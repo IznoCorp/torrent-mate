@@ -7,6 +7,7 @@ The lock is managed by the CLI caller, not by this module.
 
 from __future__ import annotations
 
+import errno
 import os
 import shutil
 import time
@@ -147,22 +148,55 @@ def _get_dir_size(path: Path) -> int:
     return total
 
 
-def _verify_transfer(source: Path, dest: Path) -> bool:
-    """Verify that dest matches source in total size.
+def _file_sizes(path: Path) -> dict[str, int] | None:
+    """List every file of a file or directory tree with its size, keyed on its relative path.
 
-    Compares aggregate file sizes (recursive for directories).
-    Catches 99% of corruption cases without reading file contents.
+    Unlike :func:`_get_dir_size`, which estimates, this is a figure to verify a transfer with: an
+    entry that cannot be listed or stat-ed makes the whole listing unknown.
+
+    Args:
+        path: Directory or file path to list.
+
+    Returns:
+        Relative path to size of each file (``{".": size}`` for a file), or ``None`` when one entry
+        could not be read.
+    """
+    if path.is_file():
+        return {".": path.stat().st_size}
+    sizes: dict[str, int] = {}
+    pending: list[str] = [str(path)]
+    while pending:
+        current = pending.pop()
+        try:
+            with os.scandir(current) as it:
+                for entry in it:
+                    if entry.is_dir(follow_symlinks=False):
+                        pending.append(entry.path)
+                    elif entry.is_file(follow_symlinks=False):
+                        sizes[os.path.relpath(entry.path, path)] = entry.stat(follow_symlinks=False).st_size
+        except OSError as exc:
+            log.warning("transfer_size_unknown", path=current, error=str(exc))
+            return None
+    return sizes
+
+
+def _verify_transfer(source: Path, dest: Path) -> bool:
+    """Verify that dest holds exactly the files of source, each with the same size.
+
+    The trees are compared whole: the same relative paths (so the same file count) and the same size
+    for each file. Contents are not read. A tree with an entry that could not be read never verifies.
 
     Args:
         source: Original source path.
         dest: Transferred destination path.
 
     Returns:
-        True if sizes match.
+        True if every file matches and every entry of both trees was read.
     """
     if not dest.exists():
         return False
-    return _get_dir_size(source) == _get_dir_size(dest)
+    source_sizes = _file_sizes(source)
+    return source_sizes is not None and source_sizes == _file_sizes(dest)
 
 
 def _sweep_ingest_orphans(ingest_dir: Path, *, dry_run: bool, recover_orphans: bool) -> int:
@@ -205,21 +239,73 @@ def _check_disk_space(staging_dir: Path, required_bytes: int, min_free_gb: int) 
     return free_after >= min_free_gb * (1024**3)
 
 
+def _discard_tmp(tmp_dest: Path) -> None:
+    """Remove a ``.ingest_tmp_`` copy this module made, best effort.
+
+    Args:
+        tmp_dest: The temporary copy, whole or partial.
+    """
+    try:
+        if tmp_dest.is_dir() and not tmp_dest.is_symlink():
+            shutil.rmtree(tmp_dest)
+        elif os.path.lexists(tmp_dest):
+            tmp_dest.unlink()
+    except OSError as cleanup_err:
+        log.warning("cleanup_failed_after_transfer", path=str(tmp_dest), error=str(cleanup_err))
+
+
+def _copy_verified(source: Path, dest: Path) -> bool:
+    """Copy *source* to a temporary sibling of *dest*, verify it, and only then rename it to *dest*.
+
+    *dest* never holds a partial copy: a copy that raises or does not verify is removed from its
+    temporary place and *dest* is not touched. The source is never touched.
+
+    Args:
+        source: Source path.
+        dest: Final destination; free.
+
+    Returns:
+        True once *dest* holds the verified copy, False when the copy did not verify.
+
+    Raises:
+        OSError: The copy or the final rename failed; the temporary copy is removed first.
+    """
+    tmp_dest = dest.parent / f"{STAGING_TMP_PREFIX}{dest.name}"
+    try:
+        if source.is_dir():
+            shutil.copytree(source, tmp_dest)
+        else:
+            tmp_dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, tmp_dest)
+        if not _verify_transfer(source, tmp_dest):
+            log.error("transfer_size_mismatch", source=str(source), tmp=str(tmp_dest))
+            _discard_tmp(tmp_dest)
+            return False
+        # Atomic rename (same filesystem): the only moment dest comes to exist.
+        os.rename(tmp_dest, dest)
+    except OSError:
+        _discard_tmp(tmp_dest)
+        raise
+    return True
+
+
 def transfer_torrent(source: Path, dest: Path, copy: bool, dry_run: bool = False) -> bool:
     """Transfer a torrent's content to staging via atomic copy or move.
 
-    For copy (seeding torrents): copies to a .ingest_tmp_ directory first,
-    verifies size, then renames atomically. For move (stopped torrents):
-    uses shutil.move which is an atomic rename on the same filesystem.
+    A destination only ever appears whole, and a place already taken is refused. For copy (seeding
+    torrents): copies to a .ingest_tmp_ sibling, verifies it file by file, then renames it atomically.
+    For move (stopped torrents): renames the source, atomic on one filesystem; a rename across volumes
+    (``EXDEV``) copies, verifies, renames, and only then removes the source.
 
     Args:
         source: Source path in torrents/complete/.
-        dest: Destination path in staging area.
+        dest: Destination path in staging area; must not exist.
         copy: True to copy (torrent is seeding), False to move.
         dry_run: If True, log the action without performing it.
 
     Returns:
-        True if transfer succeeded (or dry_run), False on failure.
+        True if transfer succeeded (or dry_run), False on failure; on False the source is whole and
+        no partial copy was left at *dest*.
     """
     action = "copy" if copy else "move"
 
@@ -227,30 +313,30 @@ def transfer_torrent(source: Path, dest: Path, copy: bool, dry_run: bool = False
         log.info("transfer_dry_run", source=str(source), dest=str(dest), action=action)
         return True
 
+    # os.rename replaces a file or an empty folder at dest: never a move onto a taken place.
+    if os.path.lexists(dest):
+        log.error("transfer_dest_exists", source=str(source), dest=str(dest), action=action)
+        return False
+
     try:
         if copy:
-            # Atomic copy: write to temp dir, verify, then rename
-            tmp_dest = dest.parent / f"{STAGING_TMP_PREFIX}{dest.name}"
-            if source.is_dir():
-                shutil.copytree(source, tmp_dest)
-            else:
-                tmp_dest.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(source, tmp_dest)
-
-            # Verify size before committing
-            if not _verify_transfer(source, tmp_dest):
-                log.error("transfer_size_mismatch", source=str(source), tmp=str(tmp_dest))
-                try:
-                    shutil.rmtree(tmp_dest) if tmp_dest.is_dir() else tmp_dest.unlink()
-                except OSError as cleanup_err:
-                    log.warning("cleanup_failed_after_mismatch", path=str(tmp_dest), error=str(cleanup_err))
+            if not _copy_verified(source, dest):
                 return False
-
-            # Atomic rename (same filesystem)
-            os.rename(tmp_dest, dest)
         else:
-            # Move: atomic rename on same filesystem (SSD)
-            shutil.move(str(source), str(dest))
+            try:
+                os.rename(source, dest)
+            except OSError as exc:
+                # Any refusal but a volume boundary touches nothing.
+                if exc.errno != errno.EXDEV:
+                    raise
+                # Another volume: the source goes only once dest holds its verified copy.
+                if not _copy_verified(source, dest):
+                    return False
+                try:
+                    shutil.rmtree(source) if source.is_dir() else source.unlink()
+                except OSError as rm_err:
+                    # dest is whole and verified; what is left of the source is only a duplicate.
+                    log.warning("transfer_source_left", source=str(source), dest=str(dest), error=str(rm_err))
 
             if not dest.exists():
                 log.error("transfer_dest_missing", source=str(source), dest=str(dest))
@@ -517,6 +603,19 @@ def run_ingest(
                     # Destination in {ingest_dir}/ (sort picks up from here)
                     dest = resolved_ingest_dir / source.name
                     if dest.exists():
+                        # Already ingested only when it verifies against the source: a partial
+                        # destination left by a failed transfer is a collision, never marked done.
+                        if not _verify_transfer(source, dest):
+                            log.error("ingest.dest_collision", name=name, source=str(source), dest=str(dest))
+                            report.error_count += 1
+                            _failed.append((name, "dest_collision"))
+                            report.details.append(f"{name}: destination exists and does not match the source")
+                            event_bus.emit(
+                                ItemProgressed(
+                                    step="ingest", item=name, status="failed", details={"error": "dest_collision"}
+                                )
+                            )
+                            continue
                         log.info("already_exists", name=name, dest=str(dest))
                         report.skip_count += 1
                         _skipped_present.append(name)
