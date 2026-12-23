@@ -119,3 +119,13 @@ describe("« Mettre en pause » and « Retirer le suivi » of the follow panel",
     expect(actOf(over, "remove")).toBeUndefined();
   });
 });
+
+describe("« Compléter → Acquisitions » (row 836, L1)", () => {
+  it("carries the follow's key on a followed incomplete series, which it searches", () => {
+    expect(actOf({ incomplete: true, isFollowed: true, followKey: "tvdb:1" }, "complete")?.["follow-key"]).toBe("tvdb:1");
+  });
+
+  it("carries no key on an incomplete series nobody follows", () => {
+    expect(actOf({ incomplete: true, isFollowed: false, followKey: null }, "complete")?.["follow-key"]).toBeUndefined();
+  });
+});

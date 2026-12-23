@@ -114,14 +114,19 @@ async function readResultsOnceSettled(runUid: string): Promise<void> {
     (queryKey) => sharedQueryClient?.invalidateQueries({ queryKey, refetchType: "all" })));
   panel.redraw();
 }
-// An incomplete series: the search for its missing episodes is said where it
+// An incomplete series: what is done about its missing episodes is said where it
 // will be seen moving, on « Maintenant ». A LINK from the panel, followed as
 // one (§ 16, Q12): it stacks on the panel, whose entry is kept, so Retour gives
 // the page and the panel back.
-registerVerb("complete", (title) => {
+// A FOLLOWED SERIES IS SEARCHED FOR (row 836, L1): the act carries the follow's key and sends what « Chercher
+// maintenant » sends, saying what the server answered. A series NOBODY follows has no search to ask — the
+// contract searches a follow — so it is never said to be searched: its panel's « Suivre » is what starts one.
+registerVerb("complete", (title, element) => {
   followLink?.("acq", "now");
+  const key = idOn(element, "followKey");
+  if (key !== null) return void searchNow(title, key);
   toast?.show({
-    message: i18next.t("verbs.acquisition.completionStarted", { title: baseTitle(title) }),
+    message: i18next.t("verbs.acquisition.completionUnfollowed", { title: baseTitle(title) }),
   });
 });
 // The journey is a panel of its own, opened OVER the one it was asked from:

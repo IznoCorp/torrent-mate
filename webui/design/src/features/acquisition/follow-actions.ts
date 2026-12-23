@@ -87,10 +87,11 @@ export function primaryAction(facts: FollowFacts): Action | null {
       text: say("takeNow"), icone: icons.play, ton: "primary",
       target: { take: follow.title, ...onFollow(facts), [ACQUISITION_ID]: facts.takeAcquisitionId },
     };
+  // A FOLLOWED INCOMPLETE SERIES CARRIES ITS FOLLOW'S KEY: the act searches it (row 836, L1).
   if (facts.incomplete)
     return {
       text: say("complete"), icone: icons.play, ton: "primary",
-      target: { complete: follow.title },
+      target: { complete: follow.title, ...(facts.isFollowed && idOffered(facts.followKey) ? onFollow(facts) : {}) },
     };
   // A GRAB ALREADY RUNNING IS NOT SEARCHED AGAIN: the follow leads to the
   // journey of what runs — a whole season's recovery first (Q14 = A).

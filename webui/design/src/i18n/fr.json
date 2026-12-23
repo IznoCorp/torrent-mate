@@ -2921,7 +2921,7 @@
     "acquisition": {
       "taken": "« {{title}} » récupéré — suivez-le dans « En vol ».",
       "searchQueued": "« {{title}} » : recherche en file — le résultat arrivera sur la fiche et dans le choix des sorties.",
-      "completionStarted": "« {{title}} » : recherche des épisodes manquants lancée.",
+      "completionUnfollowed": "« {{title}} » : personne ne suit cette série, rien n'est cherché — « Suivre » sur son panneau lance la recherche de ses épisodes manquants.",
       "tmdbConnected": "Compte TMDB connecté — la réserve se remplit, vos notes sont lues.",
       "identified": "« {{target}} » identifié comme « {{title}} » — le scrape reprend, aucun suivi créé.",
       "identifyRefused": "« {{target}} » n'a pas pu être identifié : le serveur a refusé, le dossier reste à traiter.",

@@ -8,6 +8,7 @@ import i18next from "../../lib/unit-words";
 
 const said: string[] = [];
 const stale: unknown[] = [];
+const sent: string[] = [];
 const verbs = new Map<string, (value: string, element?: unknown) => void>();
 const HELD_ANSWER = Symbol.for("test-held");
 let refusal: unknown = null;
@@ -15,7 +16,8 @@ let answer: unknown;
 
 vi.mock("../../lib/query-client", () => ({
   HELD: Symbol.for("test-held"),
-  send: async () => {
+  send: async (method: string, path: string) => {
+    sent.push(`${method} ${path}`);
     if (refusal !== null) throw refusal;
     return answer;
   },
@@ -64,6 +66,7 @@ describe("« chercher maintenant »", () => {
     vi.useFakeTimers();
     said.length = 0;
     stale.length = 0;
+    sent.length = 0;
     refusal = null;
     answer = undefined;
   });
@@ -99,5 +102,34 @@ describe("« chercher maintenant »", () => {
     refusal = new TypeError("network down");
     await search();
     expect(said).toEqual([i18next.t("verbs.acquisition.failed")]);
+  });
+});
+
+describe("« Compléter → Acquisitions » (row 836, L1)", () => {
+  afterEach(() => {
+    vi.clearAllTimers();
+    vi.useRealTimers();
+  });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    said.length = 0;
+    sent.length = 0;
+    refusal = null;
+    answer = { queued: true, runUid: "run-2" };
+  });
+
+  it("searches a followed series as « Chercher maintenant » does, and says what the server answered", async () => {
+    verbs.get("complete")?.("Lucky", { dataset: { followKey: "tvdb:1" } });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(sent).toEqual(["POST /api/v1/acquisition/followed/tvdb%3A1/search"]);
+    expect(said).toEqual([i18next.t("verbs.acquisition.searchQueued", { title: "Lucky" })]);
+  });
+
+  it("sends nothing for a series nobody follows, and never says it is searched", async () => {
+    verbs.get("complete")?.("Lucky", { dataset: {} });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(sent).toEqual([]);
+    expect(said).toEqual([i18next.t("verbs.acquisition.completionUnfollowed", { title: "Lucky" })]);
   });
 });
