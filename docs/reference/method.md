@@ -76,8 +76,12 @@ A pull request runs only the Python tests in relation with its diff, plus the ch
 unknown, deleted or file-destroying path runs the whole suite. The label `full-suite` forces the
 whole suite on a pull request; a pull request into `prod` (a hotfix) always runs it. Every push to
 `develop` runs the whole suite in four shards balanced on measured times. `promote.sh main`,
-`staging` and `prod` refuse a sha whose `develop` push run did not pass every shard and `test`, and
-print the run they read.
+`staging` and `prod` refuse a sha whose `develop` push run did not plan and pass the whole suite
+(every shard, `test`, and the run itself, its coverage threshold included), and print the run they
+read: the first deployable commit is the squash of the pull request that brought the gate
+(torrent-mate#1451); an older one has no shard to show. The way back to the previous version
+(`docs/reference/operations.md` « The way back ») moves no branch and never runs `promote.sh`, so
+the gate does not stand in its way.
 
 The pytest and the harness run on GitHub, not on the machine that also serves production. A
 rule broken by an intended change is updated or deleted in the same lot. A new rule, guard or check

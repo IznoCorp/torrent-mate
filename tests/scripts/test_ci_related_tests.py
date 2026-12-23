@@ -130,3 +130,9 @@ def test_coverage_is_judged_on_the_whole_suite_only() -> None:
     download = next(step for step in steps if step.get("uses", "").startswith("actions/download-artifact@"))
     assert download["with"]["pattern"] == "coverage-*"
     assert JOBS["test"]["outputs"]["mode"] == "${{ needs.test-plan.outputs.mode }}"
+
+
+def test_the_plan_reads_the_repository_switch() -> None:
+    """The repository variable `CI_WHOLE_SUITE` reaches the chooser: one switch, no pull request."""
+    plan = next(step for step in JOBS["test-plan"]["steps"] if step.get("id") == "plan")
+    assert plan["env"]["CI_WHOLE_SUITE"] == "${{ vars.CI_WHOLE_SUITE }}"

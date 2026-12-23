@@ -41,8 +41,9 @@
 #      `promote: #<n> exempt — <reason>`, and an entry with no reason stops the script;
 #   4. prod and tag: the `__version__` at <sha> has no tag `v<version>` yet;
 #   5. main, staging and prod: the WHOLE suite passed at <sha> — develop's CI push run
-#      there (the latest one), completed, with every `test-shard` job and `test`
-#      concluded `success`. A pull request runs only the tests in relation with it
+#      there (the latest one), completed and concluded `success` (its coverage threshold
+#      included), its `test-plan` having planned the whole suite (step `Plan mode whole`),
+#      every `test-shard` job and `test` concluded `success`. A pull request runs only the tests in relation with it
 #      (scripts/choose-tests.py), so rule 3 proves nothing whole; a push to develop
 #      runs the whole suite, and main's and staging's tips are develop commits. The
 #      run read is printed: `promote: whole suite green at <sha>: CI run <id> (<url>)`.
@@ -224,29 +225,36 @@ print(" ".join(n for n in required if not passed(n)))
   printf '%s' "${numbers# }"
 }
 
-# Rule 5: the whole suite passed at <sha> — develop's latest CI push run there, completed,
-# every `test-shard` job and `test` concluded success. Prints the line naming the run.
+# Rule 5: the whole suite passed at <sha> — develop's latest CI push run there, completed and
+# green, its plan whole, every `test-shard` job and `test` concluded success. Prints the line naming the run.
 check_whole_suite() {
-  local sha="$1" run id status url verdict
+  local sha="$1" run id status conclusion url verdict
   run="$("$GH" api "repos/{owner}/{repo}/actions/workflows/ci.yml/runs?event=push&branch=develop&head_sha=$sha&per_page=100" | python3 -c '
 import json, sys
 runs = json.load(sys.stdin).get("workflow_runs", [])
 if runs:
     run = max(runs, key=lambda run: (run.get("run_number") or 0, run.get("id") or 0))
-    print(run["id"], run.get("status") or "unknown", run.get("html_url") or "")
+    print(run["id"], run.get("status") or "unknown", run.get("conclusion") or "none", run.get("html_url") or "")
 ')" || refuse "cannot read develop's CI runs at $(short "$sha") through $GH"
   [ -n "$run" ] || refuse "no CI push run of develop at $(short "$sha") — the whole suite never ran there"
-  read -r id status url <<<"$run"
+  read -r id status conclusion url <<<"$run"
   [ "$status" = "completed" ] \
     || refuse "CI run $id ($url) at $(short "$sha") is $status — the whole suite has not finished there"
-  verdict="$("$GH" api "repos/{owner}/{repo}/actions/runs/$id/jobs?filter=latest&per_page=100" --paginate --slurp | python3 -c '
-import json, sys
+  verdict="$("$GH" api "repos/{owner}/{repo}/actions/runs/$id/jobs?filter=latest&per_page=100" --paginate --slurp | CONCLUSION="$conclusion" python3 -c '
+import json, os, sys
 jobs = [job for page in json.load(sys.stdin) for job in page.get("jobs", [])]
-shards = [job for job in jobs if job["name"] == "test-shard" or job["name"].startswith("test-shard (")]
+# `test-shard (none)` is the leg a plan that runs nothing stands down in: it is no shard.
+shards = [job for job in jobs if job["name"] == "test-shard" or job["name"].startswith("test-shard (") and job["name"] != "test-shard (none)"]
 tests = [job for job in jobs if job["name"] == "test"]
-problems = [] if shards else ["no test-shard job"]
+plans = [job for job in jobs if job["name"] == "test-plan"]
+# The plan records its mode in the name of a step of test-plan: only a whole plan proves the whole suite.
+whole = any(step.get("name") == "Plan mode whole" and step.get("conclusion") == "success" for job in plans for step in job.get("steps") or [])
+problems = [] if whole else ["its test-plan did not plan the whole suite"]
+problems += [] if shards else ["no test-shard job"]
 problems += ["%s: %s" % (job["name"], job.get("conclusion") or "not concluded") for job in shards + tests if job.get("conclusion") != "success"]
 problems += [] if tests else ["no test job"]
+# The coverage threshold is judged on this run alone: any red job of it refuses the deployment.
+problems += [] if os.environ["CONCLUSION"] == "success" else ["the run concluded %s" % os.environ["CONCLUSION"]]
 print("; ".join(problems))
 ')" || refuse "cannot read the jobs of CI run $id through $GH"
   [ -z "$verdict" ] || refuse "the whole suite is not green at $(short "$sha"): CI run $id ($url): $verdict"

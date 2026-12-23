@@ -750,3 +750,130 @@ def test_main_durations_writes_the_table(tmp_path: Path) -> None:
         "files": {"tests/scripts/test_choose_tests.py": 1.5},
         "source": "run 1",
     }
+
+
+# ── The auditor's corrections ─────────────────────────────────────────────────
+@pytest.mark.parametrize(
+    "path",
+    [
+        pytest.param("tests/fixtures/dev_lots/PLAN.md", id="markdown-in-fixtures"),
+        pytest.param(".github/PULL_REQUEST_TEMPLATE.md", id="markdown-in-github"),
+        pytest.param("personalscraper/dispatch/README.md", id="markdown-in-a-destroying-package"),
+    ],
+)
+def test_a_markdown_file_under_a_forced_folder_runs_the_whole_suite(path: str) -> None:
+    """The lists are asked before the documentation rule: a fixture's PLAN.md is data."""
+    plan = CHOOSER.choose([CHOOSER.Change("M", path)], INDEX)
+    assert plan.mode == "whole" and path in plan.reason
+
+
+def _tree(tmp_path: Path, files: dict[str, str]) -> Path:
+    """A repository holding the given files.
+
+    Args:
+        tmp_path: Where.
+        files: Path to content.
+
+    Returns:
+        The root.
+    """
+    for name, text in files.items():
+        target = tmp_path / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+    return tmp_path
+
+
+def test_a_relative_import_of_a_sibling_helper_is_followed(tmp_path: Path) -> None:
+    """`from .helpers import x` and `from . import shared` reach what those helpers import."""
+    root = _tree(
+        tmp_path,
+        {
+            "tests/__init__.py": "",
+            "tests/app/__init__.py": "",
+            "tests/app/helpers.py": "from personalscraper.dispatch import mover\n",
+            "tests/app/shared.py": "import personalscraper.scraper\n",
+            "tests/app/test_one.py": "from .helpers import build\n",
+            "tests/app/test_two.py": "from . import shared\n",
+        },
+    )
+    index = CHOOSER.build_index(root)
+    assert index["tests/app/test_one.py"].keys == {"dispatch"}
+    assert index["tests/app/test_two.py"].keys == {"scraper"}
+
+
+def test_a_test_file_that_does_not_parse_refuses_the_index(tmp_path: Path) -> None:
+    """A file read as reaching nothing would hide its selection: the index refuses it."""
+    root = _tree(tmp_path, {"tests/test_broken.py": "def (:\n", "tests/test_fine.py": "x = 1\n"})
+    with pytest.raises(ValueError, match="tests/test_broken.py does not parse"):
+        CHOOSER.build_index(root)
+    assert set(CHOOSER.build_index(root, strict=False)) == {"tests/test_broken.py", "tests/test_fine.py"}
+
+
+def test_an_unparsable_test_file_plans_the_whole_suite(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Through `plan`: the chooser fails closed, and the split still has the four shards."""
+    real = CHOOSER.build_index
+
+    def broken(root: Path = CHOOSER.ROOT, *, strict: bool = True) -> dict:
+        if strict:
+            raise ValueError("tests/test_broken.py does not parse or cannot be read")
+        return real(root, strict=False)
+
+    monkeypatch.setattr(CHOOSER, "build_index", broken)
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    assert CHOOSER.main(["plan", "--out", str(tmp_path), "--event", "pull_request", "--base", "a", "--head", "b"]) == 0
+    record = json.loads((tmp_path / "plan.json").read_text(encoding="utf-8"))
+    assert record["mode"] == "whole" and "does not parse" in record["line"]
+    assert len(record["shards"]) == 4
+
+
+@pytest.mark.parametrize("value", ["true", "TRUE", " true "])
+def test_the_repository_switch_runs_the_whole_suite_everywhere(value: str) -> None:
+    """`CI_WHOLE_SUITE=true` overrides every narrowing, without a pull request."""
+    plan = CHOOSER.choose([CHOOSER.Change("M", "README.md")], INDEX, switch=value)
+    assert plan.mode == "whole" and "CI_WHOLE_SUITE" in plan.reason
+
+
+def test_the_switch_off_leaves_the_map_alone() -> None:
+    """Unset or anything but `true`: the map decides."""
+    for value in ("", "false", "0"):
+        assert CHOOSER.choose([CHOOSER.Change("M", "README.md")], INDEX, switch=value).mode == "none"
+
+
+def test_the_switch_reaches_the_plan_through_the_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`plan` reads the variable ci.yml passes from the repository's variables."""
+    monkeypatch.setenv("CI_WHOLE_SUITE", "true")
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    monkeypatch.setattr(CHOOSER, "read_diff", lambda base, head, root=CHOOSER.ROOT: [CHOOSER.Change("M", "README.md")])
+    assert CHOOSER.main(["plan", "--out", str(tmp_path), "--base", "a", "--head", "b"]) == 0
+    assert "CI_WHOLE_SUITE is true" in json.loads((tmp_path / "plan.json").read_text(encoding="utf-8"))["line"]
+
+
+def test_a_touched_helper_selects_its_importers_in_other_folders(tmp_path: Path) -> None:
+    """A helper of tests/e2e imported by tests/integration selects that importer too."""
+    root = _tree(
+        tmp_path,
+        {
+            "tests/__init__.py": "",
+            "tests/e2e/__init__.py": "",
+            "tests/e2e/_e2e_helpers.py": "VALUE = 1\n",
+            "tests/e2e/test_flow.py": "x = 1\n",
+            "tests/integration/__init__.py": "",
+            "tests/integration/test_uses.py": "from tests.e2e._e2e_helpers import VALUE\n",
+            "tests/integration/test_other.py": "x = 1\n",
+            "tests/unit/__init__.py": "",
+            "tests/unit/helpers.py": "from tests.e2e import _e2e_helpers\n",
+            "tests/unit/test_through.py": "from .helpers import _e2e_helpers\n",
+        },
+    )
+    index = CHOOSER.build_index(root)
+    plan = CHOOSER.choose([CHOOSER.Change("M", "tests/e2e/_e2e_helpers.py")], index)
+    assert {"tests/e2e/test_flow.py", "tests/integration/test_uses.py", "tests/unit/test_through.py"} <= set(plan.files)
+    assert "tests/integration/test_other.py" not in plan.files
+
+
+def test_the_committed_durations_table_reads() -> None:
+    """The table the split balances on parses, and names files that exist."""
+    table = CHOOSER.load_durations()
+    assert table, "scripts/test-durations.json is missing or unreadable"
+    assert all((ROOT / path).is_file() for path in list(table)[:50])

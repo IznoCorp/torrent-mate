@@ -1,0 +1,32 @@
+# Maquette files that call an operation that can delete, move, replace or publish files or data, start a download,
+# lock an account out, or cut running work (contract/openapi.json; classified in tests/scripts/test_screen_lane_except.py).
+# One glob per line, repository-relative. The outbox that replays held writes is listed with them.
+
+webui/design/src/features/account/account-create-screen.tsx
+webui/design/src/features/account/panel-account-password.tsx
+webui/design/src/features/account/roster-panels.ts
+webui/design/src/features/acquisition/abandon-verb.ts
+webui/design/src/features/acquisition/delete-set-aside-verb.ts
+webui/design/src/features/acquisition/journey-verbs.ts
+webui/design/src/features/acquisition/not-media-verb.ts
+webui/design/src/features/acquisition/plex-not-found-block.tsx
+webui/design/src/features/acquisition/plex-verbs.ts
+webui/design/src/features/acquisition/queries.ts
+webui/design/src/features/library/delete-dialog.ts
+webui/design/src/features/library/queries.ts
+webui/design/src/features/maintenance/action-verbs.ts
+webui/design/src/features/maintenance/panel-action.ts
+webui/design/src/features/media/media-verbs.ts
+webui/design/src/features/media/season-grab.ts
+webui/design/src/features/settings/panel-setting.ts
+webui/design/src/features/settings/queries.ts
+webui/design/src/features/system/lever-verbs.ts
+webui/design/src/features/system/watch-run.ts
+webui/design/src/features/trackers/cross-seed-verbs.ts
+webui/design/src/features/trackers/publication-verbs.ts
+webui/design/src/features/trackers/remove-verb.ts
+webui/design/src/harness/publish.ts
+webui/design/src/lib/query-client.ts
+webui/design/src/lib/queue.ts
+webui/design/src/lib/rights.ts
+webui/design/src/lib/write-holding.ts

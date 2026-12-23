@@ -74,6 +74,8 @@ WHOLE_SHARDS = 4
 # A related run longer than this many measured seconds is split too, up to WHOLE_SHARDS.
 SHARD_SECONDS = 240.0
 FULL_SUITE_LABEL = "full-suite"
+# The repository variable that puts the whole suite back on every run, without a pull request.
+WHOLE_SUITE_VARIABLE = "CI_WHOLE_SUITE"
 # A pull request into these bases runs the whole suite: a hotfix into production is
 # deployed by its own merge, so its own run is the whole run the deployment reads.
 WHOLE_BASES = ("prod", "main")
@@ -209,10 +211,13 @@ class Reach:
     Attributes:
         keys: The package keys it imports (`indexer`, `app.store`, `cli`…).
         strings: Its string constants, docstrings excluded.
+        helpers: The helper files under `tests/` it imports, directly or through another helper
+            or a conftest (repository-relative).
     """
 
     keys: frozenset[str]
     strings: frozenset[str]
+    helpers: frozenset[str] = frozenset()
 
 
 @dataclass
@@ -363,6 +368,7 @@ def choose(
     event: str = "pull_request",
     base_ref: str = "develop",
     labels: Sequence[str] = (),
+    switch: str = "",
 ) -> Plan:
     """The tests in relation with a change: a pure function of the diff and the test index.
 
@@ -372,10 +378,13 @@ def choose(
         event: The CI event (`push` runs the whole suite).
         base_ref: The pull request's base branch.
         labels: The pull request's labels.
+        switch: The repository variable `CI_WHOLE_SUITE`: `true` runs the whole suite everywhere.
 
     Returns:
         The plan.
     """
+    if switch.strip().lower() == "true":
+        return Plan("whole", f"the repository variable {WHOLE_SUITE_VARIABLE} is true")
     if event != "pull_request":
         return Plan("whole", f"a {event} event runs the whole suite")
     if base_ref in WHOLE_BASES:
@@ -388,17 +397,18 @@ def choose(
     touched_code = False
     for change in changes:
         path = change.path
-        if _is_doc(path):
-            selected |= _readers(index, path)
-            continue
-        if change.status.startswith("D"):
-            return Plan("whole", f"{path} (deleted or renamed)")
+        # The lists first: a Markdown file under a fail-closed folder (a fixture's PLAN.md) is data.
         forced = _covered(path, FAIL_CLOSED)
         if forced:
             return Plan("whole", f"{path} (fail-closed: {forced})")
         destroying = _covered(path, DESTROYING)
         if destroying:
             return Plan("whole", f"{path} (destroys files: {destroying})")
+        if _is_doc(path):
+            selected |= _readers(index, path)
+            continue
+        if change.status.startswith("D"):
+            return Plan("whole", f"{path} (deleted or renamed)")
         top = PurePosixPath(path).parts[0]
         if top in DATA_DIRS:
             selected |= _readers(index, path)
@@ -422,7 +432,9 @@ def choose(
             elif name.startswith("test_") and name.endswith(".py"):
                 selected |= _under(index, f"{PurePosixPath(path).parent}/")
             else:
+                # A helper: its own top folder, and every test file importing it, wherever it lives.
                 selected |= _under(index, f"{parts[0]}/{parts[1]}/")
+                selected |= {test for test, info in index.items() if path in info.helpers}
         else:
             return Plan("whole", f"{path} (a path the map does not know)")
     if touched_code:
@@ -474,11 +486,30 @@ def _keys_of(module: str) -> set[str]:
     return {parts[1]}
 
 
-def _read(tree: ast.Module) -> tuple[set[str], set[str], set[str]]:
+def _relative(package: str, level: int, module: str | None) -> str | None:
+    """The absolute dotted name a relative import names.
+
+    Args:
+        package: The importing file's package (`tests.app.store`).
+        level: The number of leading dots.
+        module: What follows the dots, if anything.
+
+    Returns:
+        The dotted name, or None when the dots climb above the top package.
+    """
+    parts = package.split(".") if package else []
+    if level - 1 > len(parts) - 1:
+        return None
+    base = parts[: len(parts) - (level - 1)]
+    return ".".join(base + ([module] if module else []))
+
+
+def _read(tree: ast.Module, package: str = "") -> tuple[set[str], set[str], set[str]]:
     """The package keys, the `tests.*` helpers and the string constants of a module.
 
     Args:
         tree: The parsed module.
+        package: The module's own package, which its relative imports start from.
 
     Returns:
         (keys, helper modules, strings) — docstrings are not strings here.
@@ -496,7 +527,14 @@ def _read(tree: ast.Module) -> tuple[set[str], set[str], set[str]]:
         names: list[str] = []
         if isinstance(node, ast.Import):
             names = [alias.name for alias in node.names]
-        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+        elif isinstance(node, ast.ImportFrom) and node.level > 0:
+            # `from .helpers import x` / `from . import helpers`: a sibling module, followed like `tests.*`.
+            module = _relative(package, node.level, node.module)
+            if module:
+                names = [f"{module}.{alias.name}" for alias in node.names]
+                if node.module:
+                    names.append(module)
+        elif isinstance(node, ast.ImportFrom) and node.module:
             names = [f"{node.module}.{alias.name}" for alias in node.names]
             # `from personalscraper.app import store` reaches app.store, not the whole namespace.
             if node.module not in {f"{PACKAGE}.{space}" for space in NAMESPACES}:
@@ -542,14 +580,19 @@ def _walk(directory: Path) -> Iterable[Path]:
             yield entry
 
 
-def build_index(root: Path = ROOT) -> dict[str, Reach]:
+def build_index(root: Path = ROOT, *, strict: bool = True) -> dict[str, Reach]:
     """Index every test file under `tests/` with what it reaches.
 
     Args:
         root: The repository.
+        strict: Refuse a file that does not parse (a selection resting on it would be blind);
+            the whole-suite split, which only needs the paths, passes False.
 
     Returns:
         Repository-relative path to Reach.
+
+    Raises:
+        ValueError: A test file, conftest or helper does not parse or cannot be read (strict).
     """
     tests = root / "tests"
     read: dict[Path, tuple[set[str], set[str], set[str]]] = {}
@@ -557,18 +600,22 @@ def build_index(root: Path = ROOT) -> dict[str, Reach]:
     def reading(path: Path) -> tuple[set[str], set[str], set[str]]:
         if path not in read:
             tree = _parse(path)
-            read[path] = _read(tree) if tree else (set(), set(), set())
+            if tree is None and strict:
+                raise ValueError(f"{path.relative_to(root).as_posix()} does not parse or cannot be read")
+            package = ".".join(path.parent.relative_to(root).parts)
+            read[path] = _read(tree, package) if tree else (set(), set(), set())
         return read[path]
 
-    def helper_keys(names: set[str], seen: set[str]) -> set[str]:
+    def helper_keys(names: set[str], seen: set[str], files: set[str]) -> set[str]:
         keys: set[str] = set()
         for name in names - seen:
             seen.add(name)
             base = root.joinpath(*name.split("."))
             for candidate in (base.with_suffix(".py"), base / "__init__.py", base.parent.with_suffix(".py")):
                 if candidate.is_file() and tests in candidate.parents:
+                    files.add(candidate.relative_to(root).as_posix())
                     found, nested, _ = reading(candidate)
-                    keys |= found | helper_keys(nested, seen)
+                    keys |= found | helper_keys(nested, seen, files)
                     break
         return keys
 
@@ -585,8 +632,9 @@ def build_index(root: Path = ROOT) -> dict[str, Reach]:
                 keys |= found
                 helpers |= nested
             directory = directory.parent
-        keys |= helper_keys(helpers, set())
-        index[path.relative_to(root).as_posix()] = Reach(frozenset(keys), frozenset(strings))
+        files: set[str] = set()
+        keys |= helper_keys(helpers, set(), files)
+        index[path.relative_to(root).as_posix()] = Reach(frozenset(keys), frozenset(strings), frozenset(files))
     return index
 
 
@@ -951,14 +999,14 @@ def plan_command(args: argparse.Namespace) -> int:
         changes: list[Change] = []
         if args.event == "pull_request" and args.base_ref not in WHOLE_BASES and FULL_SUITE_LABEL not in labels:
             changes = read_diff(args.base, args.head)
-        plan = rely_on_earlier_run(
-            choose(changes, index, event=args.event, base_ref=args.base_ref, labels=labels), args
-        )
+        switch = os.environ.get(WHOLE_SUITE_VARIABLE, "")
+        chosen = choose(changes, index, event=args.event, base_ref=args.base_ref, labels=labels, switch=switch)
+        plan = rely_on_earlier_run(chosen, args)
         shards = shards_for(plan, index, load_durations())
     except Exception as error:  # noqa: BLE001 — fail-closed on itself: any failure runs everything
         plan = Plan("whole", f"the chooser failed ({type(error).__name__}: {error})")
         try:
-            shards = shards_for(plan, index or build_index(ROOT), load_durations())
+            shards = shards_for(plan, index or build_index(ROOT, strict=False), load_durations())
         except Exception:  # noqa: BLE001 — even the split failed: one shard, the whole tree
             shards = [["tests/"]]
     outputs = write_plan(out, plan, shards)

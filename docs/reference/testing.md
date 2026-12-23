@@ -102,6 +102,9 @@ in the log says which folders ran and why, or `whole suite: <path>`.
 - **Whole suite**: every push to `develop` (four shards balanced on `scripts/test-durations.json`,
   the coverage threshold judged on their combined coverage), a pull request into `prod` or `main`,
   the label `full-suite`, an empty diff, and any path the map cannot answer for (below).
+- **The switch**: the repository variable `CI_WHOLE_SUITE` set to `true` (Settings → Secrets and
+  variables → Actions → Variables) puts the whole suite back on every run, with no pull request;
+  delete it, or set anything else, to narrow again.
 - **Related** (a pull request): for each changed path —
   - `personalscraper/<pkg>/…` (or `personalscraper/app|api/<sub>/…`): `tests/<key>/`,
     `tests/unit/<key>/`, and every test file importing that package (directly, or through a
@@ -124,7 +127,10 @@ in the log says which folders ran and why, or `whole suite: <path>`.
   `develop`'s whole run, which `scripts/promote.sh` requires before any deployment.
 - **A label event** at a head that already has a run of the same or a wider plan (passed or running)
   runs no test: its `test` mirrors that run's. `full-suite` added on a narrowed head runs the whole
-  suite once.
+  suite once. When the relied run is re-run after the label run concluded, the label run's `test`
+  does not change: the required check reads the most recent `test` check run at the head (seen on
+  torrent-mate#1451 at `8c397455b`: a red `test` and a later green one, the required check read the
+  green), so the re-run's own `test` is the one that counts.
 
 `python3 scripts/choose-tests.py plan --out /tmp/plan --base origin/develop --head HEAD` prints the plan
 of a branch; `durations --out scripts/test-durations.json junit-*.xml` rewrites the table from a whole

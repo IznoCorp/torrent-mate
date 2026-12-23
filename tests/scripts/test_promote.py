@@ -43,6 +43,9 @@ with open(os.environ["TM_TEST_GH_LOG"], "a", encoding="utf-8") as log:
 answers = json.load(open(os.environ["TM_TEST_GH"], encoding="utf-8"))
 if args[:1] == ["api"]:
     path = args[1]
+    if path in answers.get("fail_paths", []):
+        print("HTTP 502: Bad Gateway", file=sys.stderr)
+        sys.exit(1)
     if "--slurp" in args:
         pages = answers.get(path, {"check_runs": []})
         print(json.dumps(pages if isinstance(pages, list) else [pages]))
@@ -175,6 +178,8 @@ class Flow:
         test: str = "success",
         status: str = "completed",
         present: bool = True,
+        conclusion: str = "success",
+        mode: str = "whole",
     ) -> int:
         """Answers develop's CI push run at `sha`: the whole suite's shards and `test`.
 
@@ -186,6 +191,8 @@ class Flow:
             test: The `test` job's conclusion.
             status: The run's status (`completed`, `in_progress`…).
             present: False answers no run at all.
+            conclusion: The run's own conclusion, once completed.
+            mode: The plan mode its `test-plan` recorded.
 
         Returns:
             The run's id.
@@ -200,7 +207,7 @@ class Flow:
                         "id": run,
                         "run_number": run,
                         "status": status,
-                        "conclusion": "success" if status == "completed" else None,
+                        "conclusion": conclusion if status == "completed" else None,
                         "html_url": f"https://github.test/actions/runs/{run}",
                     }
                 ]
@@ -210,7 +217,16 @@ class Flow:
         }
         jobs = [{"name": f"test-shard ({n})", "conclusion": c} for n, c in enumerate(shards or ("success",) * 4, 1)]
         self.answers[f"repos/{{owner}}/{{repo}}/actions/runs/{run}/jobs?filter=latest&per_page=100"] = {
-            "jobs": [{"name": "changes", "conclusion": "success"}, *jobs, {"name": "test", "conclusion": test}]
+            "jobs": [
+                {"name": "changes", "conclusion": "success"},
+                {
+                    "name": "test-plan",
+                    "conclusion": "success",
+                    "steps": [{"name": f"Plan mode {mode}", "conclusion": "success"}],
+                },
+                *jobs,
+                {"name": "test", "conclusion": test},
+            ]
         }
         return run
 
@@ -916,6 +932,56 @@ def test_anything_short_of_every_shard_green_is_refused(
     done = flow.promote("main")
     assert done.returncode == 1, _out(done)
     assert named in done.stderr
+
+
+@pytest.mark.parametrize(
+    ("override", "named"),
+    [
+        pytest.param({"mode": "related"}, "its test-plan did not plan the whole suite", id="plan-not-whole"),
+        pytest.param({"mode": "relied"}, "its test-plan did not plan the whole suite", id="plan-relied"),
+        pytest.param({"conclusion": "failure"}, "the run concluded failure", id="coverage-merge-red"),
+    ],
+)
+def test_a_green_test_is_not_enough(flow: Flow, override: dict, named: str) -> None:
+    """The plan must be whole, and the run itself green: the coverage threshold is judged there alone."""
+    sha = flow.merged_pr("0.1.1")
+    run = flow.suite(sha, **override)
+    done = flow.promote("main")
+    assert done.returncode == 1, _out(done)
+    assert f"CI run {run}" in done.stderr and named in done.stderr
+
+
+def test_the_stand_down_leg_is_no_shard(flow: Flow) -> None:
+    """`test-shard (none)` is the leg of a plan that ran nothing: a run holding only it has no shard."""
+    sha = flow.merged_pr("0.1.1")
+    run = flow.suite(sha)
+    path = f"repos/{{owner}}/{{repo}}/actions/runs/{run}/jobs?filter=latest&per_page=100"
+    jobs = flow.answers[path]["jobs"]
+    flow.answers[path] = {
+        "jobs": [job for job in jobs if not job["name"].startswith("test-shard")]
+        + [{"name": "test-shard (none)", "conclusion": "success"}]
+    }
+    done = flow.promote("main")
+    assert done.returncode == 1, _out(done)
+    assert "no test-shard job" in done.stderr
+
+
+@pytest.mark.parametrize("which", ["runs", "jobs"])
+def test_an_unreadable_api_refuses_the_deployment(flow: Flow, which: str) -> None:
+    """A failing gh call is a refusal naming what could not be read, never a pass."""
+    sha = flow.merged_pr("0.1.1")
+    run = flow.suite(sha)
+    path = (
+        _runs_at(sha)
+        if which == "runs"
+        else f"repos/{{owner}}/{{repo}}/actions/runs/{run}/jobs?filter=latest&per_page=100"
+    )
+    flow.answers["fail_paths"] = [path]
+    done = flow.promote("main")
+    assert done.returncode == 1, _out(done)
+    said = "cannot read develop's CI runs" if which == "runs" else f"cannot read the jobs of CI run {run}"
+    assert said in done.stderr
+    assert flow.tip("main") != sha
 
 
 def test_a_green_develop_run_passes_and_is_named(flow: Flow) -> None:

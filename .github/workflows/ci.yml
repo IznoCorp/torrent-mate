@@ -433,6 +433,8 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           ACTION: ${{ github.event.action }}
+          # The switch that puts the whole suite back on every run, set in the repository's variables.
+          CI_WHOLE_SUITE: ${{ vars.CI_WHOLE_SUITE }}
           GH_TOKEN: ${{ github.token }}
           BASE_REF: ${{ github.base_ref }}
           LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
