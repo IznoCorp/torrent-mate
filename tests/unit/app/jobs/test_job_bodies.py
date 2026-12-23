@@ -293,7 +293,15 @@ def test_seed_sweep_gives_its_counts_and_its_events_reach_the_callers_bus(test_c
     finally:
         context.acquire.store.close()
 
-    counts = {"open": 1, "satisfied": 0, "marked_absent": 1, "released": 0}
+    counts = {
+        "open": 1,
+        "satisfied": 0,
+        "marked_absent": 1,
+        "released": 0,
+        "backfilled": 0,
+        "written_absent": 0,
+        "backfill_skipped": 0,
+    }
     assert (result.code, result.counts) == (0, counts)
     assert row.counts == [counts]
     assert reports == [{**counts, "client_error": False, "observed": 1}]

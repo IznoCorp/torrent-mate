@@ -33,17 +33,18 @@ Import direction: acquire/ only; the client arrives through the narrow
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Protocol, cast
 
 from personalscraper.acquire.events import SeedObligationReleased, SeedObligationSatisfied
 from personalscraper.api.torrent._base import lookup_scoped
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Mapping, Sequence
+    from collections.abc import Callable, Collection, Mapping, Sequence
 
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.domain import CrossSeedPair, SatisfiedBy, SeedObligation, SeedRuleName
+    from personalscraper.acquire.obligation_backfill import BackfillClient
     from personalscraper.api.torrent._base import TorrentItem
     from personalscraper.conf.models.api_config import ClientScope, TrackerEconomyConfig
     from personalscraper.core.event_bus import EventBus
@@ -257,6 +258,10 @@ class ObligationSweepReport:
         marked_absent: Obligations whose torrent was seen missing for the first time.
         released: Obligations stamped ``released_at``.
         client_error: ``True`` when the client failed and nothing was written.
+        backfilled: Rows the back-fill wrote for a torrent the client holds (row 873).
+        written_absent: ``unknown`` rows the back-fill wrote, marked absent, for a filed torrent gone
+            from the client.
+        backfill_skipped: Torrents held with no row possible (tracker unresolved, no ``added_on``).
     """
 
     open: int
@@ -264,6 +269,9 @@ class ObligationSweepReport:
     marked_absent: int
     released: int
     client_error: bool
+    backfilled: int = 0
+    written_absent: int = 0
+    backfill_skipped: int = 0
 
 
 def _running_pairs(store: AcquireStore) -> list[CrossSeedPair]:
@@ -361,6 +369,7 @@ def sweep_obligations(
     scope: ClientScope | None,
     economies: Mapping[str, TrackerEconomyConfig],
     confirm_absent_after_s: int = 1800,
+    tracker_of: Callable[[TorrentItem], str | None] | None = None,
 ) -> ObligationSweepReport:
     """Run one sweep pass over the unreleased obligations and the running cross-seed pairs.
 
@@ -381,22 +390,39 @@ def sweep_obligations(
         economies: Each tracker's economy now (``acquire.standing.tracker_economies``): read for a
             row that records no rule (:func:`rule_of`), and to give an ``unknown`` row the rules its
             tracker has since written (:func:`_adopt_written_rules`).
+        tracker_of: The tracker resolver (:meth:`EntryTracker.of`): given, the pass first writes the
+            rows no writer recorded (:func:`~personalscraper.acquire.obligation_backfill.backfill_obligations`,
+            row 873), so this very pass judges them; ``None`` writes none (a caller with no
+            configuration to resolve trackers from).
 
     Returns:
         The :class:`ObligationSweepReport` of the pass.
     """
+    # Imported here: the back-fill module imports this one's rule writer.
+    from personalscraper.acquire.obligation_backfill import BackfillReport, backfill_obligations  # noqa: PLC0415
+
+    backfill = BackfillReport()
+    if tracker_of is not None:
+        backfill = backfill_obligations(
+            store, cast("BackfillClient", client), now=now, scope=scope, tracker_of=tracker_of, economies=economies
+        )
     open_rows = store.seed.list_unreleased()
     pairs = _running_pairs(store)
     obliged = {o.info_hash.lower() for o in open_rows}
     wanted = obliged | {p.entry_hash for p in pairs if p.entry_hash is not None}
+    counts = {
+        "backfilled": backfill.backfilled,
+        "written_absent": backfill.written_absent,
+        "backfill_skipped": backfill.skipped,
+    }
     if not wanted:
-        return ObligationSweepReport(0, 0, 0, 0, client_error=False)
+        return ObligationSweepReport(0, 0, 0, 0, client_error=False, **counts)
 
     try:
         items, foreign = lookup_scoped(client, wanted, scope)
     except Exception:  # fail-soft: a client failure ends the pass with no write, the next tick retries
         log.warning("acquire.obligations.client_error", open=len(open_rows), exc_info=True)
-        return ObligationSweepReport(len(open_rows), 0, 0, 0, client_error=True)
+        return ObligationSweepReport(len(open_rows), 0, 0, 0, client_error=True, **counts)
     by_hash = {i.hash.lower(): i for i in items}
 
     satisfied = marked_absent = released = 0
@@ -456,5 +482,6 @@ def sweep_obligations(
         satisfied=satisfied,
         marked_absent=marked_absent,
         released=released,
+        **counts,
     )
-    return ObligationSweepReport(len(open_rows), satisfied, marked_absent, released, client_error=False)
+    return ObligationSweepReport(len(open_rows), satisfied, marked_absent, released, client_error=False, **counts)

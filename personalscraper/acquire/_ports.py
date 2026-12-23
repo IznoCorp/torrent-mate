@@ -522,12 +522,22 @@ class SeedSubStore(Protocol):
         """
         ...
 
-    def mark_breached_rows_under(self, path: Path, breached_at: int) -> list[SeedObligation]:
+    def mark_breached_rows_under(
+        self, path: Path, breached_at: int, *, spare: frozenset[str] = frozenset()
+    ) -> list[SeedObligation]:
         """Breach every active obligation under *path*; return the rows this call marked.
 
         Same match and guards as :meth:`mark_breached_under`; a row already
-        breached is not marked, so not returned.
+        breached is not marked, so not returned, nor is a row of a hash in *spare*.
         """
+        ...
+
+    def unrecorded_dispatches(self) -> list[tuple[str, str, int | None]]:
+        """Return ``(info_hash, dispatch_path, grabbed_at)`` of each filed torrent no obligation row names."""
+        ...
+
+    def unrecorded_under(self, path: Path) -> list[str]:
+        """Return the hashes of :meth:`unrecorded_dispatches` filed at *path* or below it."""
         ...
 
 
