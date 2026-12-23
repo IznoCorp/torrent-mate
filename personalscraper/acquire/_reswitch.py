@@ -48,7 +48,9 @@ in its summary's ``withheld``; a pass with nothing incomplete has nothing to jud
 pass withheld for the connection or the transfers KEEPS every mark and dates it now (ruling D): a grab is
 switched only after a FULL deadline without progress counted from the last withheld pass, so the end of an
 outage deletes nothing. A pass withheld for the download root or the broken grabs deletes the marks, as the
-time it could not judge is no stall time.
+time it could not judge is no stall time. The first pass that reads the client connected after a silence longer
+than :data:`MAX_PASS_GAP_S`, or with no such pass recorded, dates every mark now and switches nothing
+(``pass_gap``, R1). A grab judged dead whose size the client does not say stays, named in ``size_unknown``.
 
 The next SEARCH+GRAB cycle then re-searches, ranks EXCLUDING the remembered hash
 (the exclusion is threaded into BOTH passes), and grabs a DIFFERENT release —
@@ -114,13 +116,14 @@ _SHARED_CAUSE_MIN = 2
 
 #: The longest time between two passes that still covers a stall (row 717, R1): the grab pass's scheduled
 #: cadence (every 12 h, ``app/schedulers/jobs.py``) plus one hour. The first pass after a longer silence, or
-#: with no pass recorded, dates every mark now: what no pass read is no stall time.
+#: with no pass recorded, dates every mark now and switches nothing: what no pass read is no stall time.
 MAX_PASS_GAP_S = 13 * 60 * 60
 
 #: Why a pass switched nothing at all: every incomplete grab read broken; the save folder of one absent, not
 #: said, on no mounted volume, or on a volume whose free space could not be read or is less than what the
 #: torrent still has to receive; the client unreadable, its network connection not read as up (disconnected,
-#: unreadable, or a value that is none of the known ones), or read transferring nothing or not read at all.
+#: unreadable, or a value that is none of the known ones), or read transferring nothing or not read at all; or
+#: the first pass that reads the client connected after a silence longer than :data:`MAX_PASS_GAP_S` (R1).
 type WithheldBecause = Literal[
     "all_broken",
     "download_root_absent",
@@ -134,6 +137,7 @@ type WithheldBecause = Literal[
     "connection_unknown",
     "client_idle",
     "transfer_unreadable",
+    "pass_gap",
 ]
 
 #: What qBittorrent's transfer info reads while its network connection works: the deadline rule runs only then.
@@ -215,6 +219,8 @@ class ReswitchSummary:
             equality: the counts are the pass's result, the reasons its explanation).
         delete_raised: Each delete that raised, its outcome unknown (R3): the torrent's name and the error's
             class (compared by no equality, as ``kept``).
+        size_unknown: The name of each incomplete grab judged dead but left in place because the client does not
+            say its size, so the room on its disk cannot be read (compared by no equality, as ``kept``).
     """
 
     checked: int = 0
@@ -222,6 +228,7 @@ class ReswitchSummary:
     withheld: WithheldBecause | None = None
     kept: tuple[KeptBecause, ...] = field(default=(), compare=False)
     delete_raised: tuple[tuple[str, str], ...] = field(default=(), compare=False)
+    size_unknown: tuple[str, ...] = field(default=(), compare=False)
 
 
 def _grabbed_age_s(item: TorrentItem, fallback_ts: int | None, now: float) -> float:
@@ -400,7 +407,10 @@ def _transfer_withheld(torrent_client: _StallClient) -> WithheldBecause | None:
 
 
 def _covered(store: AcquireStore, now: float) -> bool:
-    """Record this pass as one that read the client connected, and say whether the last one was close enough (R1).
+    """Say whether the last pass that read the client connected is close enough for the marks to count (R1).
+
+    It only reads: the pass is recorded once its own writes have gone through (round 1 finding 3), so a pass
+    that fails on the store is no read pass and the next one still sees the gap.
 
     Args:
         store: The acquire store (``stall_watch``'s read-pass record).
@@ -411,7 +421,6 @@ def _covered(store: AcquireStore, now: float) -> bool:
         :data:`MAX_PASS_GAP_S` ago: the marks then cover time no pass read.
     """
     last = store.stall_watch.read_pass()
-    store.stall_watch.record_read_pass(int(now))
     return last is not None and 0 <= now - last <= MAX_PASS_GAP_S
 
 
@@ -516,8 +525,10 @@ def _pass_withheld(
     or every incomplete grab broken deletes every mark: the time the pass could not judge is no stall time,
     and the clock restarts at the next reading it can trust ([d95a32]-[9b3b65] point A). A connection not
     read up (ruling B) or a client not read transferring (doubt d) KEEPS every mark and dates it now (ruling D).
-    A pass that reads the connection up is recorded; when the last such pass is unknown or older than
-    :data:`MAX_PASS_GAP_S` (R1), every mark is dated now before anything is judged.
+    When the last pass that read the connection up is unknown or older than :data:`MAX_PASS_GAP_S` (R1), every
+    mark is dated now and the pass switches nothing (``pass_gap``). A pass that reads the connection up and
+    withholds is recorded as a read pass after its marks are dated; one that judges is recorded by
+    :func:`reswitch_stalled` after its last write.
 
     Args:
         store: The acquire store (``stall_watch``).
@@ -533,14 +544,19 @@ def _pass_withheld(
     if withheld is not None:
         store.stall_watch.prune(())
     else:
-        withheld = _connection_withheld(torrent_client)
+        connection = _connection_withheld(torrent_client)
+        withheld = connection
         if withheld is None and not _covered(store, now):
-            # The first pass after a silence longer than the cadence allows (R1): the marks' age is not stall time.
-            log.warning("acquire.reswitch.pass_gap", count=len(by_hash))
+            # The first pass after a silence longer than the cadence allows (R1): the marks' age is not stall time,
+            # and the pass switches nothing, a single-reading dead swarm included.
+            withheld = "pass_gap"
             store.stall_watch.restamp_all(int(now))
         withheld = withheld or _transfer_withheld(torrent_client)
         if withheld is not None:
             _restamp(store, by_hash.values(), now)
+            if connection is None:
+                # Read connected, its marks dated: the next pass counts from here (recorded last, finding 3).
+                store.stall_watch.record_read_pass(int(now))
     if withheld is not None:
         log.warning("acquire.reswitch.withheld", reason=withheld, count=len(by_hash))
     return withheld
@@ -602,7 +618,8 @@ def reswitch_stalled(
     store.stall_watch.prune(hashes)
 
     # Nothing incomplete, nothing to judge (doubt e): the loop below clears the marks of the complete ones.
-    if any(item.progress < 1.0 for item in by_hash.values()):
+    judged = any(item.progress < 1.0 for item in by_hash.values())
+    if judged:
         withheld = _pass_withheld(store, torrent_client, by_hash, now)
         if withheld is not None:
             return ReswitchSummary(checked=len(by_hash), withheld=withheld)
@@ -628,6 +645,7 @@ def reswitch_stalled(
     reswitched = 0
     kept: list[KeptBecause] = []
     delete_raised: list[tuple[str, str]] = []
+    size_unknown: list[str] = []
     for read in readings:
         item, verdict, dead_reason, stalled_for = read.item, read.verdict, read.reason, read.stalled_for
         checked += 1
@@ -639,6 +657,12 @@ def reswitch_stalled(
             if stalled_for is None:
                 # The first reading of this stall (or progress since the last): it starts now.
                 store.stall_watch.mark(info_hash, int(now), item.progress)
+            continue
+        if item.progress < 1.0 and item.size_bytes <= 0:
+            # A size the client does not say is no reading of room on the disk (round 1 finding 2): this grab
+            # stays, said; the others are judged, so a magnet without metadata never holds every switch.
+            log.info("acquire.reswitch.size_unknown", info_hash=info_hash)
+            size_unknown.append(item.name)
             continue
 
         # The obligation and the listing are read BEFORE anything is written (R4): one that raises leaves the
@@ -686,4 +710,13 @@ def reswitch_stalled(
             reason=reason,
         )
 
-    return ReswitchSummary(checked=checked, reswitched=reswitched, kept=tuple(kept), delete_raised=tuple(delete_raised))
+    if judged:
+        # Every read and write of a pass that read the client connected went through: it is a read pass (R1).
+        store.stall_watch.record_read_pass(int(now))
+    return ReswitchSummary(
+        checked=checked,
+        reswitched=reswitched,
+        kept=tuple(kept),
+        delete_raised=tuple(delete_raised),
+        size_unknown=tuple(size_unknown),
+    )

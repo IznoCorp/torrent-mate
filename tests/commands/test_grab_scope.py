@@ -7,6 +7,7 @@ instance and is neither read as ours nor deleted.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -44,8 +45,12 @@ def _positive_readings(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def store(tmp_path: Path) -> Iterator[ConcreteAcquireStore]:
-    """Yield a store on a temp acquire.db and close it afterwards."""
+    """Yield a store on a temp acquire.db and close it afterwards.
+
+    A pass read the client connected a minute ago (row 717, R1): the reswitch passes these tests run are covered.
+    """
     s = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
+    s.stall_watch.record_read_pass(int(time.time()) - 60)
     try:
         yield s
     finally:
@@ -239,3 +244,35 @@ def test_a_delete_that_raised_is_said_on_the_operator_line(store: ConcreteAcquir
 
     said = t("cli_acquisition.grab.reswitch_delete_unknown", name="Show.S01E01.mkv", error="TimeoutError")
     assert said in console.export_text()
+
+
+def test_a_grab_of_unknown_size_is_said_on_the_operator_line(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """Row 717 round 1: a dead grab whose size the client does not say stays, and the operator reads which one."""
+    _grab_row(store, _OWN_HASH, 2)
+    _owed(store, tmp_path, _OWN_HASH)
+    unsized = _dead(_OWN_HASH, "tm-dev")
+    unsized.size_bytes = 0
+    client = _client(unsized)
+    console = Console(record=True, width=400)
+
+    _reswitch_before_run(_acquire(store, client), EventBus(), console, tmp_path / "app.db", scope=_SCOPE)
+
+    client.delete.assert_not_called()
+    assert t("cli_acquisition.grab.reswitch_size_unknown", name="Show.S01E01.mkv") in console.export_text()
+
+
+def test_a_gap_pass_says_so_on_the_operator_line(tmp_path: Path) -> None:
+    """Row 717 round 1 finding 1: the first pass after a gap switches nothing and says why."""
+    gapped = build_acquire_store(AcquireConfig(db_path=tmp_path / "gapped.db"))
+    try:
+        _grab_row(gapped, _OWN_HASH, 2)
+        _owed(gapped, tmp_path, _OWN_HASH)
+        client = _client(_dead(_OWN_HASH, "tm-dev"))
+        console = Console(record=True, width=400)
+
+        _reswitch_before_run(_acquire(gapped, client), EventBus(), console, tmp_path / "app.db", scope=_SCOPE)
+
+        client.delete.assert_not_called()
+        assert t("cli_acquisition.grab.reswitch_withheld_pass_gap", downloads=1) in console.export_text()
+    finally:
+        gapped.close()

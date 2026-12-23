@@ -60,10 +60,11 @@ def _positive_readings(monkeypatch: pytest.MonkeyPatch) -> None:
 def store(tmp_path: Path) -> Iterator[ConcreteAcquireStore]:
     """Yield a store on a temp acquire.db and close it afterwards.
 
-    A pass read the client connected an hour before ``_NOW`` (row 717, R1): the marks the tests seed are covered.
+    A pass read the client connected twelve hours before ``_NOW`` (row 717, R1): every pass a test runs from
+    then to ``_NOW`` is covered, and a gap pass (which switches nothing) is one a test seeds itself.
     """
     s = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
-    s.stall_watch.record_read_pass(int(_NOW - 3_600))
+    s.stall_watch.record_read_pass(int(_NOW - 12 * 3_600))
     try:
         yield s
     finally:
@@ -1427,15 +1428,22 @@ def test_an_incomplete_grab_with_no_save_folder_replaces_nothing(store: Concrete
 
 @pytest.mark.parametrize(
     ("transfer", "code"),
-    [(0, "client_idle"), (None, "transfer_unreadable"), (RuntimeError("transfer info down"), "transfer_unreadable")],
-    ids=["idle", "not-served", "raising"],
+    [
+        (0, "client_idle"),
+        (None, "transfer_unreadable"),
+        (RuntimeError("transfer info down"), "transfer_unreadable"),
+        (True, "transfer_unreadable"),
+        (-1, "transfer_unreadable"),
+        (1.5, "transfer_unreadable"),
+    ],
+    ids=["idle", "not-served", "raising", "bool", "negative", "not-whole"],
 )
 def test_a_client_that_transfers_nothing_replaces_nothing(
-    store: ConcreteAcquireStore, transfer: int | None | BaseException, code: str
+    store: ConcreteAcquireStore, transfer: object, code: str
 ) -> None:
     """Doubt (d): a client read transferring nothing, or not read at all, gives no network to judge a stall by."""
     first, second = _stalled_pair(store, "idle0001", "idle0002")
-    client = _ListingClient([first, second], transfer=transfer)
+    client = _ListingClient([first, second], transfer=transfer)  # type: ignore[arg-type]
 
     summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
 
@@ -1528,7 +1536,10 @@ def test_the_gap_bound_exceeds_the_grab_schedules_largest_interval(environment: 
     assert MAX_PASS_GAP_S - largest <= _HOUR  # never a free literal far above the cadence
 
 
-def test_a_whole_listing_without_the_torrent_keeps_the_files(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+@pytest.mark.parametrize("listed", [set(), {"othr0001"}], ids=["empty", "another-torrent-only"])
+def test_a_whole_listing_without_the_torrent_keeps_the_files(
+    store: ConcreteAcquireStore, tmp_path: Path, listed: set[str]
+) -> None:
     """R2: the whole listing does not hold the torrent the pass just read: it is a failed listing, the files stay."""
     payload = tmp_path / "Show.S01E12.mkv"
     payload.write_bytes(b"\x00")
@@ -1536,8 +1547,10 @@ def test_a_whole_listing_without_the_torrent_keeps_the_files(store: ConcreteAcqu
     _owe(store, "part0001")
     item = _torrent("part0001", swarm_seeds=0)
     item.content_path = payload
-    client = _ListingClient([item])
-    client.get_all_hashes = lambda: set()  # type: ignore[method-assign]
+    other = _torrent("othr0001", state="uploading", progress=1.0, swarm_seeds=5)
+    other.content_path = tmp_path / "Other.Show.S02E01.mkv"
+    client = _ListingClient([item, other])
+    client.get_all_hashes = lambda: set(listed)  # type: ignore[method-assign]
     journal = _Journal([])
 
     summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=journal)
@@ -1590,3 +1603,96 @@ def test_an_owed_obligation_whose_sharing_cannot_be_read_keeps_the_files(
     assert summary.kept == ("obligation_unknown",)
     assert client.deleted_with_files == [("owun0001", False)]
     assert payload.exists()
+
+
+@pytest.mark.parametrize("last_read_pass", [None, int(_NOW - 14 * _HOUR)], ids=["no-record", "gap"])
+def test_the_first_pass_after_a_gap_switches_not_even_a_dead_swarm(tmp_path: Path, last_read_pass: int | None) -> None:
+    """R1, round 1 finding 1: a gap pass restamps and switches NOTHING, a single-reading dead swarm included."""
+    gapped = build_acquire_store(AcquireConfig(db_path=tmp_path / "gapped.db"))
+    try:
+        if last_read_pass is not None:
+            gapped.stall_watch.record_read_pass(last_read_pass)
+        rowid = _grab_row(gapped, "gpds0001")
+        _owe(gapped, "gpds0001")
+        item = _torrent("gpds0001", swarm_seeds=0, added_on_ts=_OLD)
+        item.content_path = Path("/downloads/gpds0001.mkv")
+        client = _ListingClient([item])
+
+        summary = reswitch_stalled(gapped, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+        assert summary == ReswitchSummary(checked=1, reswitched=0, withheld="pass_gap")  # type: ignore[arg-type]
+        assert client.deleted == []
+        assert gapped.wanted.get(rowid).tried_hashes == ()  # type: ignore[union-attr]
+        assert gapped.stall_watch.read_pass() == int(_NOW)
+    finally:
+        gapped.close()
+
+
+def test_an_incomplete_grab_of_unknown_size_is_not_switched_and_the_others_are_judged(
+    store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Round 1 finding 2: a size the client does not say is no reading of room: that grab stays, said; others go on."""
+    unsized_row, unsized = _lone_broken_past_deadline(store, "nosz0001")
+    unsized.size_bytes = 0
+    _grab_row(store, "dead0001", tvdb_id=43)
+    _owe(store, "dead0001")
+    store.stall_watch.mark("dead0001", int(_NOW - 3 * _HOUR), 0.4)
+    judged = _stalled_alive("dead0001")
+    judged.content_path = Path("/downloads/dead0001.mkv")
+    monkeypatch.setattr("personalscraper.acquire._reswitch._free_bytes", lambda _path: 1)
+    client = _ListingClient([unsized, judged])
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary.withheld is None and summary.reswitched == 1
+    assert client.deleted == ["dead0001"]
+    assert summary.size_unknown == ("Show.S03E09.mkv",)
+    assert store.wanted.get(unsized_row).tried_hashes == ()  # type: ignore[union-attr]
+
+
+def test_a_store_error_after_the_connection_is_read_leaves_the_next_pass_uncovered(
+    store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Round 1 finding 3: a pass that failed on the store is no read pass: the next one still reads the gap."""
+    rowid = _grab_row(store, "ster0001")
+    _owe(store, "ster0001")
+    store.stall_watch.record_read_pass(int(_NOW - 20 * _HOUR))
+    store.stall_watch.mark("ster0001", int(_NOW - 5 * _HOUR), 0.4)  # after the add (_OLD), never re-read since
+    item = _stalled_alive("ster0001")
+    restamp_all = store.stall_watch.restamp_all
+
+    def _locked(_stalled_since: int) -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(store.stall_watch, "restamp_all", _locked)
+    with pytest.raises(sqlite3.OperationalError):
+        reswitch_stalled(
+            store, _ListingClient([item]), _NOW - 4 * _HOUR, event_bus=EventBus(), scope=None, journal=None
+        )
+    monkeypatch.setattr(store.stall_watch, "restamp_all", restamp_all)
+    client = _ListingClient([item])
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary.reswitched == 0 and client.deleted == []
+    assert store.wanted.get(rowid).status == "grabbed"  # type: ignore[union-attr]
+
+
+def test_a_pass_that_judged_is_a_read_pass_for_the_next(store: ConcreteAcquireStore) -> None:
+    """R1: a pass that read the client connected and judged is recorded once its writes went through."""
+    rowid = _grab_row(store, "judg0001")
+    _owe(store, "judg0001")
+    item = _stalled_alive("judg0001")
+    item.content_path = Path("/downloads/judg0001.mkv")
+
+    first = reswitch_stalled(
+        store, _ListingClient([item]), _NOW - 3 * _HOUR, event_bus=EventBus(), scope=None, journal=None
+    )
+    assert first == ReswitchSummary(checked=1, reswitched=0)
+    assert store.stall_watch.read_pass() == int(_NOW - 3 * _HOUR)
+    # 14 h after the fixture's read pass, 5 h after this one: covered, and the stall it marked has lasted.
+    client = _ListingClient([item])
+    summary = reswitch_stalled(store, client, _NOW + 2 * _HOUR, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary.reswitched == 1 and client.deleted == ["judg0001"]
+    assert store.wanted.get(rowid).status == "pending"  # type: ignore[union-attr]

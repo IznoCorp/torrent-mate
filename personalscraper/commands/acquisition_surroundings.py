@@ -221,6 +221,8 @@ def _withheld_words(reason: WithheldBecause, downloads: int) -> str:
             return t("cli_acquisition.grab.reswitch_withheld_client_idle", downloads=downloads)
         case "transfer_unreadable":
             return t("cli_acquisition.grab.reswitch_withheld_transfer_unreadable", downloads=downloads)
+        case "pass_gap":
+            return t("cli_acquisition.grab.reswitch_withheld_pass_gap", downloads=downloads)
 
 
 def _kept_words(reason: KeptBecause) -> str:
@@ -304,6 +306,10 @@ def reswitch_before_run(
         # A delete that raised has an outcome no one knows (R3): the operator reads which torrent, and why.
         raised = t("cli_acquisition.grab.reswitch_delete_unknown", name=name, error=error)
         console.print("[red]" + t("cli_acquisition.grab.reswitch_label") + "[/red] " + raised)
+    for name in summary.size_unknown:
+        # A grab judged dead whose size the client does not say stays, and the operator reads which one.
+        unsized = t("cli_acquisition.grab.reswitch_size_unknown", name=name)
+        console.print("[yellow]" + t("cli_acquisition.grab.reswitch_label") + "[/yellow] " + unsized)
     if summary.reswitched:
         switched = t("cli_acquisition.grab.reswitch_summary", reswitched=summary.reswitched, checked=summary.checked)
         console.print("[cyan]" + t("cli_acquisition.grab.reswitch_label") + "[/cyan] " + switched)
