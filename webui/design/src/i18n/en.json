@@ -852,7 +852,7 @@
       "hint1080": "Excludes 720p and below",
       "hint2160": "Only accepts 4K",
       "audioTracks": "Required audio tracks",
-      "audioHintBefore": "No selection = the general setting applies (French only, by default). With a selection, a release must carry",
+      "audioHintBefore": "No selection = the general setting applies (French only, by default; change it in Settings → What we look for). With a selection, a release must carry",
       "audioHintEmphasis": "at least one",
       "audioHintAfter": "of the ticked tracks.",
       "multiChoice": "Several choices possible",
