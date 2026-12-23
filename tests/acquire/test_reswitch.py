@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from personalscraper.acquire._reswitch import ReswitchSummary, reswitch_stalled
+from personalscraper.acquire._reswitch import DEFAULT_DEAD_AFTER_S, ReswitchSummary, reswitch_stalled
 from personalscraper.acquire._stall import DEAD_SWARM_MIN_AGE_S
 from personalscraper.acquire.domain import SeedObligation, WantedItem
 from personalscraper.acquire.events import GrabReswitched, SeedObligationReleased, TorrentRemoved
@@ -776,3 +776,67 @@ def test_a_client_that_cannot_list_its_entries_keeps_the_files(store: ConcreteAc
     assert payload.exists()
     assert client.deleted_with_files == [("nols0001", False)]
     assert journal.paths == []
+
+
+# --- bounded correction (auditor [9b3b65] point A; control review finding 1, mutant X12) ------------------------
+
+
+def test_a_withheld_pass_restarts_the_stall_clock(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """Auditor A: time a pass could not judge is not stall time — a withheld pass deletes every mark.
+
+    A mark older than the deadline; one pass withheld (save folder absent); the folder back, the lone incomplete
+    grab reads broken: nothing switched, and a fresh mark dated at that reading.
+    """
+    rowid = _grab_row(store, "volm0001")
+    store.stall_watch.mark("volm0001", int(_NOW - 24 * _HOUR), 0.5)
+    folder = tmp_path / "downloads"
+    item = _torrent(
+        "volm0001",
+        state="missingFiles",
+        progress=0.5,
+        error_code=TorrentErrorCode.MISSING_FILES,
+        added_on_ts=_NOW - 48 * _HOUR,
+    )
+    item.save_path = str(folder)
+    client = _FakeClient([item])
+
+    withheld = reswitch_stalled(store, client, _NOW - 12 * _HOUR, event_bus=EventBus(), scope=None, journal=None)
+    folder.mkdir()
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=None)
+
+    assert withheld.withheld == "download_root_absent"
+    assert summary.reswitched == 0
+    assert client.deleted == []
+    assert store.wanted.get(rowid).status == "grabbed"  # type: ignore[union-attr]
+    mark = store.stall_watch.get("volm0001")
+    assert mark is not None and mark.stalled_since == int(_NOW)
+
+
+@pytest.mark.parametrize("middle", ["stalled", "broken"])
+def test_an_intermediate_reading_keeps_the_first_mark(store: ConcreteAcquireStore, middle: str) -> None:
+    """Review finding 1 (X12): T0 marks, T0+1 h keeps the T0 mark and switches nothing, T0+deadline+1 switches."""
+    _grab_row(store, "slow0001")
+    _grab_row(store, "live0002", tvdb_id=43)
+    stalled = _stalled("slow0001", progress=0.4, added_on_ts=_OLD - 6 * _HOUR)
+    broken = _torrent(
+        "slow0001",
+        state="missingFiles",
+        progress=0.4,
+        error_code=TorrentErrorCode.MISSING_FILES,
+        added_on_ts=_OLD - 6 * _HOUR,
+    )
+    live = _downloading("live0002")
+    t0 = _NOW - DEFAULT_DEAD_AFTER_S - 1
+    bus, seen = _bus_capturing()
+
+    first = reswitch_stalled(store, _FakeClient([stalled, live]), t0, event_bus=bus, scope=None, journal=None)
+    second_client = _FakeClient([stalled if middle == "stalled" else broken, live])
+    second = reswitch_stalled(store, second_client, t0 + _HOUR, event_bus=bus, scope=None, journal=None)
+    mark = store.stall_watch.get("slow0001")
+    third_client = _FakeClient([stalled, live])
+    third = reswitch_stalled(store, third_client, _NOW, event_bus=bus, scope=None, journal=None)
+
+    assert (first.reswitched, second.reswitched) == (0, 0)
+    assert mark is not None and mark.stalled_since == int(t0)
+    assert third.reswitched == 1
+    assert third_client.deleted == ["slow0001"]

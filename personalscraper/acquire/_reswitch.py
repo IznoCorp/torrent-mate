@@ -35,7 +35,9 @@ incomplete grab is absent, or when it reads two incomplete grabs or more and eve
 one is broken
 (:func:`~personalscraper.core.source_absent.every_content_missing`, ingest's own
 count): an absent or full download volume, not as many dead releases. It writes
-no mark and burns no hash, and says why in its summary's ``withheld``.
+no mark, deletes every existing one (the time it could not judge is no stall time,
+so the clock restarts at the next reading it can trust), burns no hash, and says
+why in its summary's ``withheld``.
 
 The next SEARCH+GRAB cycle then re-searches, ranks EXCLUDING the remembered hash
 (the exclusion is threaded into BOTH passes), and grabs a DIFFERENT release —
@@ -314,6 +316,9 @@ def reswitch_stalled(
     withheld = _withheld(list(by_hash.values()))
     if withheld is not None:
         # An absent or full download volume, not as many dead releases: no mark, no switch, no hash burnt.
+        # The time this pass could not judge is no stall time: every mark goes, and the clock restarts at
+        # the next reading it can trust ([d95a32]-[9b3b65] point A).
+        store.stall_watch.prune(())
         log.warning("acquire.reswitch.withheld", reason=withheld, count=len(by_hash))
         return ReswitchSummary(checked=len(by_hash), withheld=withheld)
 
