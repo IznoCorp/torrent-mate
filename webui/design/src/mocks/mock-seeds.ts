@@ -33,7 +33,7 @@ import { poseSearchedNothing } from "./handlers/posed-searched-nothing";
 import { poseSearchFiltered } from "./handlers/posed-search-filtered";
 import { poseStepError } from "./handlers/posed-step-error";
 import { poseAskCounts } from "./handlers/posed-asks";
-import { poseUnverifiedSeasons } from "./handlers/completeness";
+import { poseKeptEpisode, poseUnverifiedSeasons } from "./handlers/completeness";
 import { poseNoSuggestionSource } from "./handlers/posed-no-source";
 import { poseSchedulerJobOff } from "./handlers/system";
 import { poseCompleteDownloads } from "./handlers/posed-arrival";
@@ -109,6 +109,7 @@ export type MockSeeds = {
   poseAskCounts: typeof poseAskCounts;
   /** Poses a follow's seasons from one on as not yet verified in Plex — a DERIVATION, never read: the backend serves each episode's state (row 611). */
   poseUnverifiedSeasons: typeof poseUnverifiedSeasons;
+  poseKeptEpisode: typeof poseKeptEpisode;
   /** Poses downloads complete and in no tunnel — a DERIVATION, never read: the backend serves the ladder (row 403). */
   poseCompleteDownloads: typeof poseCompleteDownloads;
   /** The engine sees one acquisition's cause lifted and resumes it, with its live event (BK2). */
@@ -234,6 +235,7 @@ export const mockSeeds: MockSeeds = {
   poseStepError,
   poseAskCounts,
   poseUnverifiedSeasons,
+  poseKeptEpisode,
   poseNoSuggestionSource,
   poseSchedulerJobOff,
   poseLongCast,

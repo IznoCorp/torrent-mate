@@ -14,6 +14,8 @@ const NOT_OWN = "Copper Meridian";
 const NOT_OWN_TMDB = 9_866_002;
 const REMOVED = "Quiet Lantern";
 const REMOVED_TMDB = 9_866_003;
+// The invented release a refused ingest names.
+const RUN_RELEASE = "Glass.Harbour.2031.MULTi.1080p.WEB-DL.H264-NOGRP";
 // How long the sheet waits for the list it opens over to be drawn.
 const OPEN_AFTER = 300;
 // The reads a state drops, so the next draw reads what it just posed.
@@ -50,8 +52,31 @@ function closedByTheTriage(title: string, tmdb: number, reason: "kept_for_seedin
   if (sheet) owed(() => openJourney(title), OPEN_AFTER);
 }
 
+// The seeded follow whose sheet shows one episode kept for seeding only, and that episode. Only its season's squares
+// and the legend are captured: numbers and states, no title.
+const FOLLOWED = "Silo";
+const KEPT_SEASON = 3;
+const KEPT_EPISODE = 7;
+
 export function seedOnlyStates(): NamedState[] {
   return [
+    ["acq-panel-kept-episode",
+      "Suivis — le panneau d'une série suivie dont un épisode a été attrapé sur un torrent gardé pour le partage seul : son carré dit « Gardé pour le partage seul », jamais « en cours d'acquisition » (row 866)",
+      () => {
+        window.__mocks?.reset();
+        window.__mocks?.poseKeptEpisode(FOLLOWED, KEPT_SEASON, KEPT_EPISODE);
+        applyState({ page: "acq", acqTab: "follows", scen: "loaded", phase: "ready" });
+        window.__panel.produce("media", FOLLOWED);
+      }],
+    ["run-detail-ingest-own-reason",
+      "Un passage — l'ingestion d'un film inventé refusée sur sa propre raison, un lien symbolique : la phrase de la raison, jamais le refus générique (row 864)",
+      () => {
+        window.__mocks?.reset();
+        window.__mocks?.setRunRefusedAtIngest(KEPT, RUN_RELEASE);
+        applyState({ page: "sys", phase: "ready", fault: false });
+        const run = (window.__mocks?.pipelineRuns() ?? []).find((one) => one.kind === "pipeline");
+        if (run) window.__screens.run(run.runUid);
+      }],
     ["acq-closure-kept-for-seeding",
       "À traiter — un film inventé gardé pour le partage seul : le parcours est clos, il ne sera pas rangé, son torrent reste en partage (row 866)",
       () => closedByTheTriage(KEPT, KEPT_TMDB, "kept_for_seeding", false)],

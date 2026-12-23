@@ -448,6 +448,7 @@ export type MockDials = {
   setRunTimedOut: (timedOut: boolean) => void;
   setRunRefusedForNfo: (folder: string | null) => void;
   setRunRefusedOutsideSandbox: (refused: boolean) => void;
+  setRunRefusedAtIngest: (subject: string, name: string) => void;
   setDeletionKept: (
     ref: { provider: string; providerId: string },
     reason: NonNullable<Schemas["LibraryDeletion"]["reason"]>,
@@ -601,6 +602,24 @@ export const mockDials: MockDials = {
         error: `the NFO of ${folder} names no id to compare with Plex's match`,
         errorCode: "nfo_no_id",
         errorParams: { folder },
+        steps: [],
+      });
+    }
+    mockState().pipelineRuns = runs;
+  },
+  setRunRefusedAtIngest: (subject: string, name: string) => {
+    // AN INGEST REFUSED ON ITS OWN REASON (row 864): the first pipeline row carries `ingest_refused` with the reason's
+    // code and facts — a symbolic link refused — beside the engine's English line, which the screen never shows.
+    const runs = copyOf<Schemas["RunDetail"][]>(PIPELINE_RUNS);
+    const run = runs.find((one) => one.kind === "pipeline");
+    if (run) {
+      Object.assign(run, {
+        subject,
+        outcome: "error",
+        error: `ingest refused: ${name}`,
+        errorCode: "ingest_refused",
+        errorParams: { reasonCode: "step.ingest.symlink_refused", name, path: `/downloads/${name}/sample.mkv`, kind: "file" },
+        outputTail: null,
         steps: [],
       });
     }
