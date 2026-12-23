@@ -110,7 +110,7 @@ class TestMarks:
 class TestTrackerLabel:
     """The tracker's label is positive evidence only."""
 
-    def test_v3x_multi_fr_inclus_without_mark_is_accepted(self) -> None:
+    def test_v3x_multi_french_included_label_without_mark_is_accepted(self) -> None:
         """v3x ``Multi (FR inclus)``, nothing in the name: accepted."""
         result = _result("Quiet.Harbour.2021.1080p.WEB-NOGRP", provider="v3x", label="Multi (FR inclus)")
         assert _kept(result, original_language="en")

@@ -142,7 +142,7 @@ class TestRankingAndFilterReadTheSameParse:
 class TestTrackerLabel:
     """A tracker's own language label: positive evidence for the sampled values, nothing else."""
 
-    def test_v3x_multi_fr_inclus_is_french(self) -> None:
+    def test_v3x_multi_french_included_label_is_french(self) -> None:
         """v3x ``Multi (FR inclus)`` (``_samples/v3x/search-movie.json``) states French audio."""
         assert label_tier("v3x", "Multi (FR inclus)") is AudioTier.FRENCH
 

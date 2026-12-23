@@ -23,6 +23,7 @@ from personalscraper.app.accounts.actor import Actor, RoleKind
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId, RoleId
 from personalscraper.app.accounts.rights import Right
+from personalscraper.app.acquisition.follows import RefusalCause
 from personalscraper.app.configuration.catalogue import Setting, SettingsCatalogue, TopicId
 from personalscraper.app.configuration.secrets import NOT_OFFERED
 from personalscraper.app.maintenance.actions import CATALOGUE
@@ -165,6 +166,16 @@ def test_every_journal_operation_has_a_word(language: str) -> None:
 def test_every_run_trigger_has_a_word(language: str, trigger: RunTrigger) -> None:
     """A passage says in words who asked for it."""
     assert _said(language, f"screens.system.trigger.{trigger.value}"), f"{trigger.value} has no word in {language}"
+
+
+@pytest.mark.parametrize("language", _LANGUAGES)
+@pytest.mark.parametrize("cause", list(RefusalCause), ids=str)
+def test_every_search_refusal_cause_has_its_count_sentences(language: str, cause: RefusalCause) -> None:
+    """A cause a search names (row 857) has its count sentence for each accepted set, in both plural forms."""
+    for accepted in ("vf", "vfVostfr", "profile"):
+        for form in ("one", "other"):
+            key = f"screens.acquisition.refused.{cause.value}.{accepted}_{form}"
+            assert _said(language, key), f"{key} has no word in {language}"
 
 
 @pytest.mark.parametrize("language", _LANGUAGES)

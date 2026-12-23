@@ -697,14 +697,14 @@
       "allCovered_one": "candidat — couvert par la saison {{season}}",
       "allCovered_other": "candidats — tous couverts par la saison {{season}}",
       "coveredBySeason": "Couvert par la saison {{season}}",
-      "qhint": "Retenue : meilleure résolution admise par le profil, langue MULTi préférée, et le plus de sources à qualité égale.",
+      "qhint": "Retenue : en français, sauf si le profil accepte une autre langue ; MULTi préférée, puis la meilleure résolution admise par le profil et le plus de sources à qualité égale.",
       "pickCurrent": "Reprendre celle-ci",
       "pickAlternative": "Prendre celle-ci à la place",
       "sourcesUnit": "sources",
       "goUnit": "Go",
       "scoreLabel": "score",
       "emptyTitle": "Aucune ne convient ?",
-      "emptyBody": "Élargir le profil de qualité fera revenir des candidats écartés.",
+      "emptyBody": "Seuls les candidats conformes au profil de qualité sont listés. Élargir le profil peut en faire apparaître d'autres.",
       "openProfile": "Ouvrir le profil de qualité →"
     },
     "error": {
@@ -1501,6 +1501,17 @@
       "seriesOngoing": "en cours",
       "seriesEnded": "terminée",
       "noConformRelease": "Aucune release conforme au profil.",
+      "noReleaseOnTrackers": "Aucune release trouvée sur les trackers",
+      "refused": {
+        "language": {
+          "vf_one": "{{count}} trouvée, aucune en français",
+          "vf_other": "{{count}} trouvées, aucune en français",
+          "vfVostfr_one": "{{count}} trouvée, aucune en français ni en VOSTFR",
+          "vfVostfr_other": "{{count}} trouvées, aucune en français ni en VOSTFR",
+          "profile_one": "{{count}} trouvée, aucune dans les langues acceptées par le profil",
+          "profile_other": "{{count}} trouvées, aucune dans les langues acceptées par le profil"
+        }
+      },
       "notSearchedYet": "Pas encore cherché.",
       "searchInconclusive": "La dernière recherche n'a rien conclu.",
       "asks_one": "{{count}} demande",

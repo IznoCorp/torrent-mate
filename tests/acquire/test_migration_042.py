@@ -15,8 +15,7 @@ from pathlib import Path
 import pytest
 
 from personalscraper.acquire.store import _MIGRATIONS_DIR
-from personalscraper.core.sqlite import apply_migrations
-from personalscraper.core.sqlite._migrate import SqliteMigrationError
+from personalscraper.core.sqlite import SqliteMigrationError, apply_migrations
 
 #: The last version before 042 the shipped chain holds on ``develop`` (041 belongs to another lane).
 _BEFORE = 40
