@@ -203,7 +203,9 @@ def _find_restore_rows(
     a different film, whatever the title); with no id it is matched on title AND year; with
     neither an id nor a year nothing is matched. Up to two rows are read, never one: two films
     the index keeps apart (a homonym of the same year, a remake) must surface as an ambiguity,
-    not as whichever was modified last.
+    not as whichever was modified last. Rows of every ``nfo_status`` are read, as the dispatch's
+    id lookup (``item_repo.find_by_external_id``) reads them: a row the dispatch can pick must
+    count here. The caller restores only from a ``valid`` one.
 
     Args:
         conn: Read-only ``library.db`` connection.
@@ -214,13 +216,13 @@ def _find_restore_rows(
     Returns:
         ``(basis, rows)``: the identity used (``"staged_id"`` or ``"title_year"``, ``""`` when
         none could be) and at most two matching ``media_item`` rows (``id``, ``media_year``,
-        ``external_ids_json``, ``dispatch_path``), newest first.
+        ``nfo_status``, ``external_ids_json``, ``dispatch_path``), newest first.
     """
     select = (
-        "SELECT mi.id, mi.year AS media_year, mi.external_ids_json, ia.value AS dispatch_path "
+        "SELECT mi.id, mi.year AS media_year, mi.nfo_status, mi.external_ids_json, ia.value AS dispatch_path "
         "FROM media_item mi "
         "LEFT JOIN item_attribute ia ON ia.item_id = mi.id AND ia.key = 'dispatch_path' "
-        "WHERE mi.kind = 'movie' AND mi.nfo_status = 'valid' AND "
+        "WHERE mi.kind = 'movie' AND "
     )
     order = " ORDER BY mi.date_modified DESC LIMIT 2"
     staged_ids = _staged_provider_ids(movie_dir)
@@ -277,7 +279,8 @@ def _check_library_nfo(conn: sqlite3.Connection, row: sqlite3.Row, nfo_path: Pat
 
     The restore hands the staged film whatever ids this NFO holds, and the dispatch then finds
     and REPLACES the folder those ids name. So the NFO must parse and carry an id, agree with its
-    row on every provider they share (and share one), and name ids no other filed movie holds.
+    row on every provider they share (and share one), and name ids no other movie row holds,
+    whatever that row's ``nfo_status`` (the dispatch's id lookup reads every status).
 
     Args:
         conn: Read-only ``library.db`` connection.
@@ -319,9 +322,7 @@ def _check_library_nfo(conn: sqlite3.Connection, row: sqlite3.Row, nfo_path: Pat
     held = [(p, nfo_ids[f"{p}_id"]) for p in _ID_PROVIDERS if f"{p}_id" in nfo_ids]
     clauses = [f"CAST(json_extract(external_ids_json, '$.{p}.series_id') AS TEXT) = ?" for p, _ in held]
     others = conn.execute(
-        "SELECT id FROM media_item WHERE kind = 'movie' AND nfo_status = 'valid' AND id != ? AND ("
-        + " OR ".join(clauses)
-        + ") LIMIT 1",
+        "SELECT id FROM media_item WHERE kind = 'movie' AND id != ? AND (" + " OR ".join(clauses) + ") LIMIT 1",
         (item_id, *(value for _, value in held)),
     ).fetchall()
     if others:
@@ -405,6 +406,10 @@ def _restore_from_db(
             log.warning("movie_db_restore_refused_ambiguous_row", title=title, basis=basis, item_ids=item_ids)
             return AmbiguousRow(title=title, basis=basis, item_ids=item_ids)
         row = rows[0]
+        if row["nfo_status"] != "valid":
+            # The one row is the film, but its NFO is not one the index trusts: nothing to restore from.
+            log.info("movie_db_restore_skipped_no_match", title=title, year=year, nfo_status=row["nfo_status"])
+            return NoMatch(title=title)
 
         item_id = row["id"]
         dispatch_path_str = row["dispatch_path"]

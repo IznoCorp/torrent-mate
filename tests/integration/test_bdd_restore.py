@@ -11,11 +11,14 @@ import sqlite3
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from typing import get_args
 from unittest.mock import MagicMock
 
 import pytest
 
 from personalscraper.indexer.db import apply_migrations
+from personalscraper.indexer.repos import item_repo
+from personalscraper.indexer.schema import NfoStatus
 from personalscraper.scraper._db_restore import (
     AmbiguousNfo,
     AmbiguousRow,
@@ -35,6 +38,8 @@ MIGRATIONS_DIR = Path(__file__).parent.parent.parent / "personalscraper" / "inde
 
 #: The filed film's TMDB id, held by its row and its NFO alike (row 818: an NFO proves its row's identity).
 _AGREEING_ID = "930001"
+#: Every ``nfo_status`` the schema allows but ``valid`` (``NULL`` passes its CHECK).
+_NON_VALID_STATUSES: tuple[str | None, ...] = ("missing", "invalid", None)
 _AGREEING_NFO = f'<movie><title>Mikado</title><uniqueid type="tmdb">{_AGREEING_ID}</uniqueid></movie>'
 
 
@@ -597,20 +602,102 @@ class TestRestoreReadsLibraryNfo:
         assert outcome.basis == "library_nfo_id"
         assert outcome.item_ids == (item_id, other_id)
 
-    def test_library_nfo_id_held_by_a_non_valid_row_is_not_an_ambiguity(self, tmp_path: Path) -> None:
-        """Only a VALID movie row holding the NFO's id makes it ambiguous (the auditor's rule, 2026-12-23)."""
+    @pytest.mark.parametrize("status", _NON_VALID_STATUSES)
+    def test_library_nfo_id_held_by_a_non_valid_row_is_an_ambiguity(self, tmp_path: Path, status: str | None) -> None:
+        """Another row holding the NFO's id is counted whatever its status: the dispatch's id lookup reads them all.
+
+        Correction round 1 (the auditor, 2026-12-23) reverses the first round's « valid rows only »:
+        ``item_repo.find_by_external_id`` filters no ``nfo_status``.
+        """
+        db_path, conn = self._db(tmp_path)
+        folder = self._filed(tmp_path, "Mikado (2024)", _AGREEING_NFO)
+        item_id = _seed_movie(conn, "Mikado", str(folder), tmdb_id=_AGREEING_ID)
+        other_id = _seed_movie(conn, "Zulu", str(tmp_path / "gone"), year=1999, tmdb_id=_AGREEING_ID)
+        conn.execute("UPDATE media_item SET nfo_status = ? WHERE id = ?", (status, other_id))
+        conn.commit()
+        conn.close()
+
+        outcome = self._refused(tmp_path, self._staged(tmp_path), db_path)
+
+        assert isinstance(outcome, AmbiguousRow)
+        assert outcome.basis == "library_nfo_id"
+        assert outcome.item_ids == (item_id, other_id)
+
+    @pytest.mark.parametrize("status", _NON_VALID_STATUSES)
+    def test_title_year_homonym_at_any_status_is_an_ambiguity(self, tmp_path: Path, status: str | None) -> None:
+        """A second film of the staged title and year counts whatever its row's status."""
+        db_path, conn = self._db(tmp_path)
+        one = self._filed(tmp_path, "one", '<movie><uniqueid type="tmdb">930001</uniqueid></movie>')
+        first = _seed_movie(conn, "Mikado", str(one), tmdb_id="930001")
+        second = _seed_movie(conn, "Mikado", str(tmp_path / "two"), tmdb_id="930002")
+        conn.execute("UPDATE media_item SET nfo_status = ? WHERE id = ?", (status, second))
+        conn.commit()
+        conn.close()
+
+        outcome = self._refused(tmp_path, self._staged(tmp_path), db_path)
+
+        assert isinstance(outcome, AmbiguousRow)
+        assert outcome.basis == "title_year"
+        assert set(outcome.item_ids) == {first, second}
+
+    @pytest.mark.parametrize("status", _NON_VALID_STATUSES)
+    def test_staged_id_held_by_a_row_at_any_status_is_an_ambiguity(self, tmp_path: Path, status: str | None) -> None:
+        """A second row holding the staged id counts whatever its status."""
+        db_path, conn = self._db(tmp_path)
+        one = self._filed(tmp_path, "one", _AGREEING_NFO)
+        _seed_movie(conn, "Mikado", str(one), year=2019, tmdb_id=_AGREEING_ID)
+        second = _seed_movie(conn, "Mikado", str(tmp_path / "two"), year=2020, tmdb_id=_AGREEING_ID)
+        conn.execute("UPDATE media_item SET nfo_status = ? WHERE id = ?", (status, second))
+        conn.commit()
+        conn.close()
+        staging_dir = self._staged(tmp_path, nfo_text=f'<movie><uniqueid type="tmdb">{_AGREEING_ID}</uniqueid></movie>')
+
+        outcome = self._refused(tmp_path, staging_dir, db_path)
+
+        assert isinstance(outcome, AmbiguousRow)
+        assert outcome.basis == "staged_id"
+
+    @pytest.mark.parametrize("status", _NON_VALID_STATUSES)
+    def test_single_row_not_valid_is_no_match(self, tmp_path: Path, status: str | None) -> None:
+        """The row restored FROM must be valid: a lone non-valid row restores nothing (as before)."""
+        db_path, conn = self._db(tmp_path)
+        folder = self._filed(tmp_path, "Mikado (2024)", _AGREEING_NFO)
+        item_id = _seed_movie(conn, "Mikado", str(folder), tmdb_id=_AGREEING_ID)
+        conn.execute("UPDATE media_item SET nfo_status = ? WHERE id = ?", (status, item_id))
+        conn.commit()
+        conn.close()
+
+        outcome = self._refused(tmp_path, self._staged(tmp_path), db_path)
+
+        assert isinstance(outcome, NoMatch)
+
+    def test_counted_statuses_are_every_status_the_schema_allows(self) -> None:
+        """The parametrised non-valid statuses cover the schema: a new status fails here first."""
+        assert set(_NON_VALID_STATUSES) | {"valid"} == {*get_args(NfoStatus), None}
+
+    @pytest.mark.parametrize("status", [*_NON_VALID_STATUSES, "valid"])
+    def test_restore_counts_every_row_the_dispatch_lookup_can_pick(self, tmp_path: Path, status: str | None) -> None:
+        """Pins the two populations together: a row the dispatch's id lookup returns is one the restore counts.
+
+        For each status the schema allows, the other row is the newest: ``find_by_external_id``
+        (the dispatch's provider-id pass) returns it, and the restore refuses as ambiguous.
+        """
         db_path, conn = self._db(tmp_path)
         folder = self._filed(tmp_path, "Mikado (2024)", _AGREEING_NFO)
         _seed_movie(conn, "Mikado", str(folder), tmdb_id=_AGREEING_ID)
         other_id = _seed_movie(conn, "Zulu", str(tmp_path / "gone"), year=1999, tmdb_id=_AGREEING_ID)
-        conn.execute("UPDATE media_item SET nfo_status = 'missing' WHERE id = ?", (other_id,))
+        conn.execute(
+            "UPDATE media_item SET nfo_status = ?, date_modified = date_modified + 100 WHERE id = ?", (status, other_id)
+        )
         conn.commit()
+        picked = item_repo.find_by_external_id(conn, "tmdb", _AGREEING_ID, "movie")
         conn.close()
-        staging_dir = self._staged(tmp_path)
+        assert picked is not None and picked[0].id == other_id, "the dispatch lookup must see the other row"
 
-        outcome = _restore_from_db(_make_config(db_path), False, staging_dir, "Mikado", 2024)
+        outcome = self._refused(tmp_path, self._staged(tmp_path), db_path)
 
-        assert isinstance(outcome, Restored)
+        assert isinstance(outcome, AmbiguousRow)
+        assert other_id in outcome.item_ids
 
     def test_refusal_holds_in_dry_run(self, tmp_path: Path) -> None:
         """A dry run reports the refusal, not a would-copy."""

@@ -97,9 +97,16 @@ def _snapshot(folder: Path) -> dict[str, str]:
 
 
 def _seed_row(
-    conn: sqlite3.Connection, title: str, year: int, tmdb_id: str, disk: str, folder: Path, modified: int
+    conn: sqlite3.Connection,
+    title: str,
+    year: int,
+    tmdb_id: str,
+    disk: str,
+    folder: Path,
+    modified: int,
+    nfo_status: str = "valid",
 ) -> None:
-    """Insert one valid movie row the way a library scan leaves it (key stored without the year).
+    """Insert one movie row the way a library scan leaves it (key stored without the year).
 
     Args:
         conn: ``library.db`` connection (schema applied).
@@ -109,11 +116,12 @@ def _seed_row(
         disk: The dispatch disk id.
         folder: The dispatch path.
         modified: ``date_modified`` (epoch seconds); the newest row is the one a ``LIMIT 1`` keeps.
+        nfo_status: The row's ``nfo_status`` (the dispatch's id lookup reads every status).
     """
     conn.execute(
         "INSERT INTO media_item (kind, title, title_sort, year, category_id, nfo_status, external_ids_json, "
-        "date_created, date_modified) VALUES ('movie', ?, ?, ?, ?, 'valid', ?, ?, ?)",
-        (title, title, year, CID.MOVIES, f'{{"tmdb": {{"series_id": "{tmdb_id}"}}}}', modified, modified),
+        "date_created, date_modified) VALUES ('movie', ?, ?, ?, ?, ?, ?, ?, ?)",
+        (title, title, year, CID.MOVIES, nfo_status, f'{{"tmdb": {{"series_id": "{tmdb_id}"}}}}', modified, modified),
     )
     item_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
     conn.executemany(
@@ -338,3 +346,65 @@ def test_restored_nfo_named_after_another_title_stops_at_verify(
     assert results == [], f"the film reached the dispatch: {results}"
     assert _snapshot(folder_f) == before_f
     assert (staged / "Quillon Vale Remux.mkv").is_file()
+
+
+def test_route_a_with_the_real_film_row_not_valid_loses_no_folder(
+    staging_tree: Path, fake_disks: list[Path], integration_config: Config, rsync_available: None
+) -> None:
+    """Route A, the real X's row at ``nfo_status='invalid'``: the dispatch's id lookup still sees it.
+
+    Correction round 1: the restore's « another row holds this id » count must read the rows the
+    dispatch reads (every status), or F's NFO is copied and the dispatch replaces G.
+    """
+    config = integration_config
+    movies = fake_disks[0] / config.category(CID.MOVIES).folder_name
+    folder_f = _filed_movie(movies / "Quillon Vale (2000)", "Quillon Vale", 2000, "910001", b"film-y")
+    folder_g = _filed_movie(movies / "Brask Harbor (1999)", "Brask Harbor", 1999, "910001", b"film-x")
+    config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+    MediaIndex(_library_db(config), event_bus=EventBus()).close()
+    conn = sqlite3.connect(str(_library_db(config)))
+    _seed_row(conn, "Quillon Vale", 2000, "910001", "disk1", folder_f, 1_700_000_000)
+    _seed_row(conn, "Brask Harbor", 1999, "910001", "disk1", folder_g, 1_700_000_100, nfo_status="invalid")
+    conn.commit()
+    conn.close()
+    before_f, before_g = _snapshot(folder_f), _snapshot(folder_g)
+    staged = _stage_release(config, staging_tree, "Quillon Vale (2000)", "Quillon Vale")
+
+    results, decisions = _scrape_then_dispatch(config)
+
+    assert _snapshot(folder_g) == before_g, f"the real film X was replaced; dispatch: {results}"
+    assert _snapshot(folder_f) == before_f, f"folder F was replaced; dispatch: {results}"
+    assert (str(staged), "below_threshold") in decisions, f"no decision row for the staged film: {decisions}"
+
+
+def test_route_b_with_one_homonym_row_not_valid_loses_no_folder(
+    staging_tree: Path, fake_disks: list[Path], integration_config: Config, rsync_available: None
+) -> None:
+    """Route B, one homonym's row at ``nfo_status='missing'``: still two films of that title and year."""
+    disks = [
+        d.model_copy(update={"categories": [*d.categories, CID.MOVIES]}) if d.id == "disk2" else d
+        for d in integration_config.disks
+    ]
+    config = integration_config.model_copy(update={"disks": disks})
+    movies_folder = config.category(CID.MOVIES).folder_name
+    folder_one = _filed_movie(
+        fake_disks[0] / movies_folder / "Orvel Tamsin (2011)", "Orvel Tamsin", 2011, "920001", b"one"
+    )
+    folder_two = _filed_movie(
+        fake_disks[1] / movies_folder / "Orvel Tamsin (2011)", "Orvel Tamsin", 2011, "920002", b"two"
+    )
+    config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+    MediaIndex(_library_db(config), event_bus=EventBus()).close()
+    conn = sqlite3.connect(str(_library_db(config)))
+    _seed_row(conn, "Orvel Tamsin", 2011, "920001", "disk1", folder_one, 1_700_000_000)
+    _seed_row(conn, "Orvel Tamsin", 2011, "920002", "disk2", folder_two, 1_700_000_100, nfo_status="missing")
+    conn.commit()
+    conn.close()
+    before_one, before_two = _snapshot(folder_one), _snapshot(folder_two)
+    staged = _stage_release(config, staging_tree, "Orvel Tamsin (2011)", "Orvel Tamsin")
+
+    results, decisions = _scrape_then_dispatch(config)
+
+    assert _snapshot(folder_one) == before_one, f"the valid homonym was replaced; dispatch: {results}"
+    assert _snapshot(folder_two) == before_two, f"the other homonym was replaced; dispatch: {results}"
+    assert (str(staged), "below_threshold") in decisions, f"no decision row for the staged film: {decisions}"
