@@ -9,8 +9,11 @@ NFO fixtures.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from xml.etree import ElementTree as ET
+
+import pytest
 
 from personalscraper.dispatch._identity import merge_identity_conflict, replace_identity_conflict
 
@@ -223,6 +226,7 @@ def test_idless_staged_medium_blocks(tmp_path: Path) -> None:
     assert "staged medium carries no provider id" in reason
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads a folder of mode 000")
 def test_unreadable_library_movie_folder_blocks_as_unreadable(tmp_path: Path) -> None:
     """A library movie folder that cannot be listed is a read error, never « no id » (row 645, finding 3)."""
     staging = tmp_path / "staging" / "W (2024)"

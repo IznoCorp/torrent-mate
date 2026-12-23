@@ -388,6 +388,7 @@ class TestMovieThreeState:
         recorder.record_dispatch.assert_not_called()
         recorder.mark_breach.assert_not_called()
 
+    @pytest.mark.usefixtures("config_disks_present")
     def test_new_media_records_but_no_consult(
         self,
         test_config: object,

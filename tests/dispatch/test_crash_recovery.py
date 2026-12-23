@@ -445,6 +445,7 @@ class TestMergeBackupNeverLost:
         assert parked.read_bytes() == b"old"
         assert (media / "Saison 01" / "S01E01.mkv").read_bytes() == b"new"
 
+    @pytest.mark.skipif(os.geteuid() == 0, reason="root reads a folder of mode 000")
     def test_backup_behind_an_unreadable_folder_is_left_and_reported(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ) -> None:
@@ -471,6 +472,7 @@ class TestMergeBackupNeverLost:
             dict(record.msg).get("event") for record in caplog.records if isinstance(record.msg, dict)
         ]
 
+    @pytest.mark.skipif(os.geteuid() == 0, reason="root reads a folder of mode 000")
     def test_restore_after_a_failed_merge_keeps_a_backup_it_cannot_list(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -489,6 +491,7 @@ class TestMergeBackupNeverLost:
 
         assert (hidden / "S01E01.mkv").read_bytes() == b"only copy"
 
+    @pytest.mark.skipif(os.geteuid() == 0, reason="root reads a folder of mode 000")
     def test_a_tree_holding_an_unreadable_folder_raises_os_error_only(self, tmp_path: Path) -> None:
         """``force_rmtree`` over a folder it cannot list ends in an OSError, never a TypeError (finding 2)."""
         tree = tmp_path / f"{DISPATCH_TMP_PREFIX}Movie (2024)"

@@ -51,7 +51,7 @@ from personalscraper.core.delete_permit import ALLOW, PermitDecision
 from personalscraper.core.media_types import TV_TRAILER_SUBFOLDER, VIDEO_EXTENSIONS
 from personalscraper.dispatch import _transfer
 from personalscraper.dispatch._identity import conflicting_ids, media_ref_from_nfo
-from personalscraper.dispatch._types import DispatchResult, EpisodeKey, FilingPrecedencePort
+from personalscraper.dispatch._types import DispatchResult, EpisodeKey, ExistingCopyUnknown, FilingPrecedencePort
 from personalscraper.dispatch.disk_scanner import get_disk_status
 from personalscraper.dispatch.events import ItemDispatched
 from personalscraper.dispatch.filing_signal import announce_filing_complete
@@ -407,6 +407,9 @@ _KEPT_NEWER_PREFIX = ".kept-newer-"
 #: The journal's detail for the removal of an aside folder once its show is filed, followed by the show's name.
 _ASIDE_JOURNAL_DETAIL = "kept-newer aside removed after filing"
 
+#: The journal's detail for the removal of an aside folder emptied back into its show, followed by the show's name.
+_PUT_BACK_JOURNAL_DETAIL = "kept-newer aside removed once put back"
+
 #: An ``SxxEyy`` marker with its chained episodes (``S01E01E02``) and an optional span suffix that follows
 #: the last one at once: ``-Ezz`` (the scraper's ``S02E01-E151`` season-pack name) or ``-zz``
 #: (``S09E23-24``). A spaced `` - `` separates the marker from the title, never a span.
@@ -507,33 +510,53 @@ def _aside_of(show: Path) -> Path:
     return show.parent / f"{_KEPT_NEWER_PREFIX}{show.name}"
 
 
-def _put_back(aside: Path, show: Path) -> None:
-    """Move the episodes set aside back into the staged show, then drop the empty aside folder.
+def _put_back(aside: Path, show: Path, journal: DestructionPort | None = None) -> None:
+    """Move the episodes set aside back into the staged show, then remove the emptied aside folder.
+
+    The aside may hold the only copy of an episode: an entry whose place in the show is taken stays
+    in the aside, and a folder of the aside that cannot be listed counts as left, so the aside is then
+    kept and reported. An emptied aside is removed with ``rmdir`` alone, journaled intent first, then
+    its act or its failure (row 659).
 
     Args:
         aside: The aside folder.
         show: The staged show's folder.
+        journal: The destructive journal, or ``None``.
     """
-    for file in sorted(aside.rglob("*")):
-        if not file.is_file():
-            continue
-        target = show / file.relative_to(aside)
+    entries, left = _transfer.list_tree_entries(aside)
+    for entry in sorted(entries):
+        target = show / entry.relative_to(aside)
         target.parent.mkdir(parents=True, exist_ok=True)
-        if not target.exists():
-            file.rename(target)
-    _transfer.force_rmtree(aside)
+        if target.exists() or target.is_symlink():
+            left += 1
+            continue
+        entry.rename(target)
+    if left:
+        log.error("dispatch.kept_newer_aside_left", item=show.name, aside=str(aside), left=left)
+        return
+    detail = f"{_PUT_BACK_JOURNAL_DETAIL} {show.name}"
+    if journal is not None:
+        journal.record(op=OP_DELETE, path=aside, actor="dispatch", detail=f"{INTENT_PREFIX}{detail}")
+    if not _transfer.remove_emptied_tree(aside):
+        log.error("dispatch.kept_newer_aside_left", item=show.name, aside=str(aside), left=0)
+        if journal is not None:
+            journal.record(op=OP_DELETE, path=aside, actor="dispatch", detail=f"{FAILED_PREFIX}{detail}")
+        return
+    if journal is not None:
+        journal.record(op=OP_DELETE, path=aside, actor="dispatch", detail=detail)
 
 
-def _recover_aside(show: Path) -> None:
+def _recover_aside(show: Path, journal: DestructionPort | None = None) -> None:
     """Put back an aside folder a stopped worker left, so the show is whole before anything reads it.
 
     Args:
         show: The staged show's folder.
+        journal: The destructive journal, or ``None``.
     """
     aside = _aside_of(show)
     if aside.exists() and show.is_dir():
         log.warning("dispatch.kept_newer_aside_recovered", item=show.name, aside=str(aside))
-        _put_back(aside, show)
+        _put_back(aside, show, journal)
 
 
 def _set_aside(show: Path, held: frozenset[EpisodeKey]) -> Path:
@@ -685,13 +708,13 @@ def _merge_beside(
         outcome = spec.transfer_fn(src, dest, cap)
     except BaseException as transfer_error:
         try:
-            _put_back(aside, src)
+            _put_back(aside, src, journal)
         except OSError as put_back_error:
             log.error("dispatch.kept_newer_put_back_failed", item=src.name, aside=str(aside), exc_info=True)
             transfer_error.add_note(f"the episodes set aside in {aside} were not put back: {put_back_error}")
         raise
     if not outcome.success:
-        _put_back(aside, src)
+        _put_back(aside, src, journal)
         return outcome
     detail = f"{_ASIDE_JOURNAL_DETAIL} {src.name}"
     if journal is not None:
@@ -878,7 +901,7 @@ def _dispatch_item_holding(
 
     if precedence is not None and spec.media_type != "movie" and not dispatcher.dry_run:
         # Episodes a stopped worker left set aside go back first, whatever this dispatch then does.
-        _recover_aside(src)
+        _recover_aside(src, dispatcher._destruction)
 
     # Disk statuses keyed by disk ID for the resolver / free-space gate.
     disk_statuses = [get_disk_status(c) for c in dispatcher._disk_configs]
@@ -888,7 +911,18 @@ def _dispatch_item_holding(
     # Existing-copy detection, validated against the filesystem (index can drift
     # when folders are moved manually; the resolver is year/external-id aware so
     # remakes/revivals do not collide — do not regress the dispatch_path fix).
-    existing = dispatcher._resolve_existing_on_filesystem(src.name, spec.media_type, media_dir=src)
+    try:
+        existing = dispatcher._resolve_existing_on_filesystem(src.name, spec.media_type, media_dir=src)
+    except ExistingCopyUnknown as exc:
+        # A disk that cannot be read may hold the medium: filing it as new would put a
+        # second copy on another disk. The medium waits, staged, for the disk to be read.
+        disks = ", ".join(exc.disks)
+        result.action = "skipped"
+        result.reason = f"Not filed: disk {disks} could not be read, an existing copy may live there"
+        result.step_reason = StepReason(
+            StepReasonCode.DISPATCH_EXISTING_COPY_UNKNOWN, {"name": src.name, "disk": disks}
+        )
+        return result
 
     # Family verb for the skip / dry-run reason strings (derived, not stored).
     verb = "replace" if spec.existing_action == "replaced" else "merge"
