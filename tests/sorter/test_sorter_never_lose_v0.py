@@ -125,3 +125,24 @@ def test_a_proven_replace_keeps_a_staged_film_holding_a_merge_landing(config: Co
     assert result.message == REPLACE_MERGE_LANDING
     assert (dest / ".merging-Movie Title.mkv").read_bytes() == b"landing"
     assert (src / "movie.mkv").exists()
+
+
+def test_a_proven_replace_keeps_a_staged_film_with_a_folder_it_cannot_list(config: Config) -> None:
+    """A staged film holding a subfolder at ``chmod 000`` is never replaced whole: what it hides is unknown.
+
+    On c36a9d0 ``rglob`` skipped the locked subfolder and the replace went on (correction 2, finding A).
+    """
+    nfo = '<movie><uniqueid type="tmdb">7</uniqueid></movie>'
+    src, dest = _staged_pair(config, nfo, nfo)
+    locked = dest / "sub"
+    locked.mkdir()
+    (locked / ".merging-Movie Title.mkv").write_bytes(b"landing")
+    locked.chmod(0)
+    try:
+        result = Sorter(config=config).sort_item(src, config.paths.staging_dir)
+    finally:
+        locked.chmod(0o755)
+
+    assert result.status == "skipped"
+    assert result.message == REPLACE_MERGE_LANDING
+    assert (locked / ".merging-Movie Title.mkv").read_bytes() == b"landing"

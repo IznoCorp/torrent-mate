@@ -8,6 +8,7 @@ Shared across the scraper (NFO/artwork generation), verifier, and dispatcher mod
 Patterns are MediaElch defaults — no config file needed (YAGNI).
 """
 
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path, PurePath
@@ -193,6 +194,25 @@ def is_merge_landing(path: PurePath) -> bool:
     return any(part.startswith(MERGE_LANDING_PREFIX) for part in path.parts)
 
 
+def walk_entries(directory: Path) -> list[Path] | None:
+    """Every folder and file under *directory*, or ``None`` when any folder in it cannot be listed.
+
+    Not ``rglob``: it skips a folder it cannot list in silence, and a listing that failed is never « nothing
+    found » (wave 3, correction 2). Symbolic links to folders are listed, never followed.
+
+    Args:
+        directory: The folder to walk, itself included in the listing check.
+
+    Returns:
+        The entries under *directory* (itself excluded), or ``None`` on any listing error, at the top or below.
+    """
+    failed: list[OSError] = []
+    entries: list[Path] = []
+    for root, dirs, files in os.walk(directory, onerror=failed.append):
+        entries.extend(Path(root) / name for name in (*dirs, *files))
+    return None if failed else entries
+
+
 def merge_landings_in(directory: Path) -> list[Path] | None:
     """Every merge landing under a folder a replace is about to remove whole.
 
@@ -200,13 +220,13 @@ def merge_landings_in(directory: Path) -> list[Path] | None:
         directory: The folder the replace supersedes.
 
     Returns:
-        The landings found (empty when none), or ``None`` when the folder cannot be listed: on a doubt, the
-        caller keeps the folder.
+        The landings found (empty when none), or ``None`` when the folder or any folder in it cannot be listed:
+        on a doubt, the caller keeps the folder.
     """
-    try:
-        return sorted(directory.rglob(f"{MERGE_LANDING_PREFIX}*"))
-    except OSError:
+    entries = walk_entries(directory)
+    if entries is None:
         return None
+    return sorted(p for p in entries if is_merge_landing(p.relative_to(directory)))
 
 
 # Widened to FR+EN+Specials union — the authoritative SSOT used by all callers.

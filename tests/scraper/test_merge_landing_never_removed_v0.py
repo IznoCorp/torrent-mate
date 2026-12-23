@@ -202,7 +202,71 @@ def test_the_dispatch_replace_refuses_a_disk_folder_holding_a_landing(tmp_path: 
     assert reason == f"Not replaced: {target} holds a merge landing, to check by hand"
 
 
-def test_a_folder_that_cannot_be_listed_reads_as_holding_a_landing(tmp_path: Path) -> None:
-    """An unlisted folder answers ``None``, which every replace reads as a doubt and keeps."""
-    with patch.object(Path, "rglob", side_effect=PermissionError("denied")):
-        assert merge_landings_in(tmp_path) is None
+@pytest.mark.parametrize("locked", ["top", "below"])
+def test_a_folder_that_cannot_be_listed_reads_as_holding_a_landing(tmp_path: Path, locked: str) -> None:
+    """A real folder at ``chmod 000``, the top one or one below, answers ``None``: never « nothing found ».
+
+    On c36a9d0 ``rglob`` skipped the locked folder in silence and answered ``[]``, which let a replace go over a
+    landing it could not see (correction 2, finding A).
+    """
+    film = tmp_path / "Film (2025)"
+    _write(film / "video.mkv", b"video")
+    _write(film / "sub" / ".merging-video.mkv")
+    lock = film if locked == "top" else film / "sub"
+    lock.chmod(0)
+    try:
+        assert merge_landings_in(film) is None
+    finally:
+        lock.chmod(0o755)
+
+
+def test_the_dispatch_replace_refuses_a_disk_folder_with_a_folder_it_cannot_list(tmp_path: Path) -> None:
+    """Dispatch: a landing behind an unlistable subfolder blocks the replace like a seen one."""
+    staged = _write(tmp_path / "staging" / "Film (2025)" / "Film.mkv", b"new").parent
+    target = tmp_path / "disk" / "Film (2025)"
+    _write(target / "Film.mkv", b"old")
+    _write(target / "sub" / ".merging-Film.mkv")
+    (target / "sub").chmod(0)
+    try:
+        with patch.object(_movie, "replace_identity_conflict", return_value=None):
+            reason = _movie._replace_guard(staged, target)
+    finally:
+        (target / "sub").chmod(0o755)
+
+    assert reason == f"Not replaced: {target} holds a merge landing, to check by hand"
+
+
+def test_the_release_dir_cleanup_keeps_a_folder_it_cannot_list_whole(tmp_path: Path) -> None:
+    """A release folder with a readable file and an unlistable subfolder stays whole (correction 2).
+
+    On c36a9d0 ``rglob`` skipped the subfolder, read no video and no landing, and ``rmtree`` removed the readable
+    file before it failed on the subfolder.
+    """
+    show = tmp_path / "Show (2020)"
+    readable = _write(show / "Release.Dir" / "Show.S01E01.srt", b"subtitles")
+    locked = show / "Release.Dir" / "inner"
+    _write(locked / ".merging-Show.S01E01.mkv")
+    locked.chmod(0)
+    try:
+        removed = _cleanup_empty_release_dirs(show)
+    finally:
+        locked.chmod(0o755)
+
+    assert removed == 0
+    assert readable.read_bytes() == b"subtitles"
+
+
+def test_the_sample_dir_strip_keeps_a_landing_behind_a_folder_it_cannot_list(tmp_path: Path) -> None:
+    """Process: a ``Sample/`` holding a readable file and a landing behind an unlistable folder stays whole."""
+    sample = tmp_path / "Film (2025)" / "Sample"
+    readable = _write(sample / "Film.sample.nfo", b"readable")
+    locked = sample / "inner"
+    _write(locked / ".merging-Film.mkv")
+    locked.chmod(0)
+    try:
+        strip_sample_artifacts(tmp_path, dry_run=False)
+    finally:
+        locked.chmod(0o755)
+
+    assert readable.read_bytes() == b"readable"
+    assert (locked / ".merging-Film.mkv").read_bytes() == b"landing"

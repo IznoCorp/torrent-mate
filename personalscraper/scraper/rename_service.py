@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_archive_filename, is_sample_path
 from personalscraper.logger import get_logger
-from personalscraper.naming_patterns import MERGE_LANDING_PREFIX, SEASON_DIR_RE, is_merge_landing
+from personalscraper.naming_patterns import MERGE_LANDING_PREFIX, SEASON_DIR_RE, is_merge_landing, walk_entries
 
 if TYPE_CHECKING:
     from personalscraper.scraper._shared import ScrapeResult
@@ -293,7 +293,13 @@ def _cleanup_empty_release_dirs(show_dir: Path) -> int:
             continue
         if SEASON_DIR_RE.match(subdir.name):
             continue
-        files = [f for f in subdir.rglob("*") if f.is_file()]
+        entries = walk_entries(subdir)
+        if entries is None:
+            # What a folder that cannot be listed holds is unknown: ``rmtree`` would remove every readable file
+            # before it failed on that folder. Kept whole and said (wave 3, correction 2).
+            log.warning("release_dir_unlisted_kept", directory=subdir.name)
+            continue
+        files = [f for f in entries if f.is_file()]
         landings = [f for f in files if is_merge_landing(f)]
         if landings:
             # An interrupted merge's landing may hold the only copy: said, its folder never removed (wave 3, W3).
