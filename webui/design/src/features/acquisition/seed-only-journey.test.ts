@@ -81,8 +81,9 @@ describe("a closure of the triage (row 866 (b))", () => {
   });
 
   it("the mark keeps the one form the product gives it, « gardé pour le partage seul »", () => {
-    expect(i18next.t("surfaces.card.closure.kept_for_seeding").toLowerCase()).toContain("gardé pour le partage seul");
-    expect(i18next.t("screens.torrents.seedOnly").toLowerCase()).toBe("gardé pour le partage seul");
+    const mark = "gardé pour le partage seul"; // french-ok: the one form of the rendered mark the auditor fixed (row 866)
+    expect(i18next.t("surfaces.card.closure.kept_for_seeding").toLowerCase()).toContain(mark);
+    expect(i18next.t("screens.torrents.seedOnly").toLowerCase()).toBe(mark);
   });
 });
 
