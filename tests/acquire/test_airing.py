@@ -1008,14 +1008,18 @@ def test_poll_catalog_tmdb_only_show_without_tmdb_provider_is_fail_soft() -> Non
     tv_provider.get_tv.assert_called_once_with(81189)
 
 
-def test_poll_catalog_keys_each_chain_provider_by_its_own_namespace_id() -> None:
-    """A TVDB id is never handed to the TMDB provider of the chains (prod 2026-12-13).
+def test_poll_catalog_never_hands_a_provider_an_id_of_another_namespace_nor_a_tvdb_show_to_tmdb() -> None:
+    """A TVDB id never reaches the TMDB provider, and a TVDB-followed show is never polled through TMDB.
 
-    Regression: follow-detect logged ``acquire.airing.season_provider_error « tmdb
+    Regression (prod 2026-12-13): follow-detect logged ``acquire.airing.season_provider_error « tmdb
     API 404 »`` every cycle — TVDB returned an empty season, the fall-through gave
     TMDB the show's TVDB id, and TMDB read it as a TMDB id (a 404 at best, another
     show's episodes at worst). The same held for the series details when TVDB's
     circuit was open: TMDB, first in the chain, got the TVDB id.
+
+    Row 712 (torrent-mate#1417) went further: a show followed by its TVDB id is read in TVDB's
+    numbering or not at all, so TMDB takes no fall-through even when the show carries a TMDB id, and
+    with TVDB's circuit open the show is skipped rather than polled in TMDB's numbering.
     """
     from personalscraper.acquire.airing import poll_catalog
     from personalscraper.api.metadata._contracts import EpisodeFetcher, TvDetailsProvider
