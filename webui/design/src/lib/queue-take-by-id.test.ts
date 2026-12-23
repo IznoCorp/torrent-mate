@@ -48,5 +48,7 @@ describe("taking one of two media sharing a title", () => {
     const { queueActions } = await import("./queue");
     queueActions?.take({ followKey: "tmdb:22", acquisitionId: null });
     expect(client.getQueryData<{ takeable: unknown[] }>(queueKey(""))?.takeable).toEqual([first, second]);
+    await new Promise((settle) => setTimeout(settle, 20));
+    expect(sent).toEqual(["POST /api/v1/acquisition/followed/tmdb%3A22/grab"]);
   });
 });
