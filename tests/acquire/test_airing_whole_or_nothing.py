@@ -214,6 +214,6 @@ def test_a_withheld_show_is_rendered_with_the_seasons_it_lost() -> None:
 
     row = _detect_row(action, dry_run=False)
 
-    assert row[0] == "Show"
+    assert row[:5] == ("Show", "—", "—", "—", ""), "a show has no season, episode or date: no literal None"
     assert row[-1] == "[yellow]" + t("cli_acquisition.follow.detect.cell_skipped_partial", seasons="2, 4") + "[/yellow]"
     assert "2, 4" in row[-1]
