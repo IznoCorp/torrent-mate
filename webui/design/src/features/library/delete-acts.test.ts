@@ -1,11 +1,11 @@
-// Every deletion control acts, and acts the same way (row 718): the panel's act and the row's swipe reach the one
-// `del` verb, which opens the one confirmation with the library's served reference — never the title.
+// Every deletion control that acts sends its own reference (row 718): the row's swipe its row's ids, the sheet its
+// address; the panel, addressed by a title, offers none.
 //
 // WHAT MAKES THIS NON-VACUOUS. The panel is the real `media` producer run over a query cache holding the membership
 // the library serves; the row is the real row markup. Each control's attributes are turned into the dataset a
-// browser builds from them, and handed to the verb the tap registry holds, as a tap would. Before row 718 the
-// panel's act carried the title alone and the verb returned on it in silence: the first case finds no reference,
-// and the third finds the dialog never opened. A row without an identity drew a swipe that did the same.
+// browser builds from them, and handed to the verb the tap registry holds, as a tap would. The panel's act read its
+// reference from what the title resolved to — with two media of one title, the other's: the panel cases go red on
+// any deletion it offers. A row without an identity drew a swipe that sent nothing.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
 import i18next from "../../lib/unit-words";
@@ -120,22 +120,26 @@ beforeEach(async () => {
   await i18next.changeLanguage("fr");
 });
 
-describe("« Supprimer de la médiathèque », on the follow and library panel", () => {
-  it("carries the reference and the kind the library serves, never the title alone", () => {
-    const act = deletionOf(producerFor("media")?.(TITLE, cacheHolding(held({ tmdb: "9101", imdb: "tt0000001" }))));
-    expect(act).toEqual({ del: TITLE, "del-ref": "tmdb:9101", "del-kind": "movie" });
-  });
-
-  it("is not offered where the library serves no identity: absent, never inert", () => {
-    const panel = producerFor("media")?.(TITLE, cacheHolding(held(null)));
+describe("the follow and library panel, addressed by a title", () => {
+  it("offers no deletion, even of a medium the library holds with its identity", () => {
+    const panel = producerFor("media")?.(TITLE, cacheHolding(held({ tmdb: "9101", imdb: "tt0000001" })));
     expect(panel?.title).toBe(TITLE);
     expect(deletionOf(panel)).toBeUndefined();
   });
 
-  it("opens the confirmation, naming the medium and handing it the served reference", () => {
-    const act = deletionOf(producerFor("media")?.(TITLE, cacheHolding(held({ tmdb: "9101" }))));
-    tap(act ?? {});
-    expect(world.opened).toEqual([[{ title: TITLE, ref: SERVED, kind: "movie" }]]);
+  it("offers none for either of two media of one title, one held and one followed but not held", () => {
+    // THE FOLLOWED ONE IS NOT HELD; the held one's row answers the title's membership first.
+    const cache = cacheHolding(held({ tmdb: "9101" }));
+    const client = world.client as QueryClient;
+    client.setQueryData(followsQuery().queryKey, [
+      { title: TITLE, kind: "movie", ids: { tmdb: "9202" }, status: "watching" },
+    ]);
+    expect(deletionOf(producerFor("media")?.(TITLE, cache))).toBeUndefined();
+    expect(deletionOf(producerFor("follow")?.("tmdb:9202", cache))).toBeUndefined();
+  });
+
+  it("offers none where the library serves no identity", () => {
+    expect(deletionOf(producerFor("media")?.(TITLE, cacheHolding(held(null))))).toBeUndefined();
   });
 });
 
@@ -143,7 +147,7 @@ describe("the row's swipe", () => {
   const REFERENCE = { icons: { trash: "", check: "" } };
   const row = (ids: Record<string, string> | null) => ({ title: TITLE, kind: "movie", ids }) as unknown as LibraryRow;
 
-  it("opens the same confirmation with the same reference as the panel", () => {
+  it("opens the confirmation with its own row's reference", () => {
     const swipe = swipeOf(libraryRowMarkup(REFERENCE, row({ tmdb: "9101" }), 0, ""));
     expect(swipe).not.toBeNull();
     tap(swipe ?? {});

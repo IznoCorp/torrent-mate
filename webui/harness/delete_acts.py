@@ -1,21 +1,23 @@
-"""R718 — every deletion control acts, by the served reference, and a sandbox's refusal is said in its own words.
+"""R718 — every deletion control that acts sends its own reference, and a sandbox's refusal is said in its own words.
 
 The auditor's reading of tm-design (2026-12-23, row 718): the media sheet's « Supprimer de la médiathèque » opens
-the confirmation and sends the deletion by the medium's provider reference; the panel's was INERT — enabled, tapped,
-no dialog, no request — and a deletion or a rescrape the preprod's sandbox guard refused read as a plain failure.
-Constitution § 8, « Rien en silence ».
+the confirmation and sends the deletion by the medium's provider reference; the panel's was INERT, and its address
+is a title — the reference a title resolves to may be another medium's of that title. A deletion or a rescrape the
+preprod's sandbox guard refused read as a plain failure. Constitution § 8, « Rien en silence ».
 
-1. ONE CONFIRMATION, THREE CONTROLS. The panel's act (`lib-delete-panel-confirm`), the sheet's button and the row's
-   swipe each open the same dialog, headed with the medium's title and listing what would go. Confirmed from the
-   panel, the medium the library held by its served reference is no longer held: the request named that reference.
-2. THE DELETION REFUSED (`lib-delete-kept-outside-sandbox`): the dialog after the confirmation names the medium with
+1. THE PANEL OFFERS NO DELETION (`lib-delete-panel-withheld`): it draws its acts, none of them a deletion.
+2. ONE CONFIRMATION, TWO CONTROLS. The sheet's button (`lib-delete-sheet-confirm`) and the row's swipe
+   (`lib-delete-row-confirm`) each open the same dialog, headed with the medium's title and listing what would go.
+   Confirmed from the sheet, the medium the library held by its reference is no longer held.
+3. THE DELETION REFUSED (`lib-delete-kept-outside-sandbox`): the dialog after the confirmation names the medium with
    « Suppression refusée : … hors des dossiers de cet environnement », never « a folder failed »; no toast says it
    was deleted; it is still held and its row still drawn.
-3. THE RESCRAPE REFUSED (`media-rescrape-outside-sandbox`): the toast says the refusal in `refusals.media.outside_sandbox`'s
-   words.
-4. AT 369 PX, the refused line holds its title and its reason inside its own box.
+4. THE RESCRAPE REFUSED (`media-rescrape-outside-sandbox`): the toast says `refusals.media.outside_sandbox`.
+5. THE FILING REFUSED (`run-detail-dispatch-outside-sandbox`): the run page says `screens.run.dispatchOutsideSandbox`,
+   never the guard's English line.
+6. AT 369 PX, the refused line holds its title and its reason inside its own box.
 
-The film is the seed's, picked by the page (`window.__heldFilm`), never named here.
+The film is invented and seeded by the mock layer (`window.__inventedFilm`), never a seed's medium.
 """
 
 import asyncio
@@ -39,14 +41,18 @@ DRAWN = """() => {
   };
 }"""
 
-# Taps the first element a selector finds, once drawn; true when one was found.
-TAP = """async (selector) => {
+# What the open panel draws: whether it is open, how many acts it offers, and whether one is a deletion.
+PANEL = """async () => {
   for (let frame = 0; frame < 120; frame++) {
-    const found = document.querySelector(selector);
-    if (found) { found.click(); return true; }
+    const acts = document.querySelectorAll('#sheet [data-part="sheet/action"]').length;
+    if (acts > 0) break;
     await new Promise((next) => requestAnimationFrame(next));
   }
-  return false;
+  return {
+    open: !!document.querySelector('#sheet'),
+    acts: document.querySelectorAll('#sheet [data-part="sheet/action"]').length,
+    deletion: !!document.querySelector('#sheet [data-del]'),
+  };
 }"""
 
 # The narrowest phone the interface is drawn for.
@@ -79,12 +85,12 @@ async def main():
             await page.evaluate("(id)=>window.__go(id)", state)
             await page.wait_for_timeout(SETTLED + ACTED + SETTLED)
 
-        film = await page.evaluate("()=>window.__heldFilm()")
+        film = await page.evaluate("()=>window.__inventedFilm()")
         title, ref = film["title"], film["ref"]
         heading = await say("verbs.library.delete.headingOne", title=title)
         exactly = await say("verbs.library.delete.exactly")
 
-        # ── 2. the deletion refused, read first: no earlier toast in the page ─────────────────────────────────────────
+        # ── 3. the deletion refused, read first: no earlier toast in the page ─────────────────────────────────────────
         await go("lib-delete-kept-outside-sandbox")
         drawn = await page.evaluate(DRAWN)
         separator = await say("verbs.library.delete.keptSeparator")
@@ -106,11 +112,28 @@ async def main():
             str(drawn["rows"][:6]),
         )
 
-        # ── 1. one confirmation, three controls ─────────────────────────────
-        await go("lib-delete-panel-confirm")
+        # ── 1. the panel offers no deletion ─────────────────────────────────
+        await go("lib-delete-panel-withheld")
+        panel = await page.evaluate(PANEL)
+        journal.check(
+            "the panel draws its acts, and none of them is a deletion",
+            panel["open"] and panel["acts"] > 0 and not panel["deletion"],
+            str(panel),
+        )
+
+        # ── 2. one confirmation, two controls ───────────────────────────────
+        await go("lib-delete-row-confirm")
         drawn = await page.evaluate(DRAWN)
         journal.check(
-            "the panel's act opens the confirmation, headed with the medium's title",
+            "the row's swipe, carrying its own reference, opens the confirmation headed with the medium's title",
+            drawn["heading"] == heading and exactly in drawn["text"],
+            str(drawn)[:300],
+        )
+
+        await go("lib-delete-sheet-confirm")
+        drawn = await page.evaluate(DRAWN)
+        journal.check(
+            "the sheet's button opens the same confirmation",
             drawn["heading"] == heading and exactly in drawn["text"],
             str(drawn)[:300],
         )
@@ -121,44 +144,27 @@ async def main():
         )
         await page.wait_for_timeout(ACTED + SETTLED)
         journal.check(
-            "confirmed from the panel, the medium held by its served reference is no longer held",
+            "confirmed from the sheet, the medium held by its reference is no longer held",
             confirmed and await page.evaluate(HELD, ref) is False,
             f"confirmed={confirmed}",
         )
 
-        await go("lib-list")
-        await page.evaluate(
-            "(title)=>window.__screens.mediaSheet(title, window.__carriedFor(title) ?? undefined)", title
-        )
-        tapped = await page.evaluate(TAP, 'section[data-part="screen"] [data-del]')
-        await page.wait_for_timeout(SETTLED)
-        drawn = await page.evaluate(DRAWN)
-        journal.check(
-            "the sheet's button opens the same confirmation",
-            tapped and drawn["heading"] == heading and exactly in drawn["text"],
-            str(drawn)[:300],
-        )
-
-        await go("lib-list")
-        await page.evaluate("(title)=>window.__store.write({ q: title })", title)
-        await page.wait_for_timeout(SETTLED)
-        key = f"{ref['provider']}:{ref['providerId']}"
-        tapped = await page.evaluate(TAP, f'[data-swipeact="del"][data-del-ref="{key}"]')
-        await page.wait_for_timeout(SETTLED)
-        drawn = await page.evaluate(DRAWN)
-        journal.check(
-            "the row's swipe, carrying the served reference, opens the same confirmation",
-            tapped and drawn["heading"] == heading and exactly in drawn["text"],
-            str(drawn)[:300],
-        )
-
-        # ── 3. the rescrape refused ─────────────────────────────────────────
+        # ── 4. the rescrape refused ─────────────────────────────────────────
         await go("media-rescrape-outside-sandbox")
         toast = await page.evaluate("()=>document.querySelector('#toastmsg')?.textContent ?? ''")
         journal.check(
             "the rescrape refused is said in its own words",
             toast == await say("refusals.media.outside_sandbox"),
             repr(toast),
+        )
+
+        # ── 5. the filing refused, on the run page ──────────────────────────
+        await go("run-detail-dispatch-outside-sandbox")
+        screen = await page.evaluate("()=>document.querySelector('section[data-part=\"screen\"]')?.textContent ?? ''")
+        journal.check(
+            "the run page says the filing refused plainly, never the guard's English line",
+            await say("screens.run.dispatchOutsideSandbox") in screen and "Sandbox guard" not in screen,
+            screen[:300],
         )
 
         journal.check("no page error", not errors, str(errors[:3]))

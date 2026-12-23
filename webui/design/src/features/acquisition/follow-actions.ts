@@ -11,7 +11,6 @@ import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
 import type { Action } from "../../ui/panel/contract";
 import type { FollowFacts } from "./follow-facts";
-import { refKey } from "../../lib/membership";
 import { STAGED_MEDIUM, carriedMedium } from "../../lib/queue";
 import { ACQUISITION_ID, FOLLOW_KEY, JOURNEY_ID, carriedId, idOffered } from "../../lib/act-ids";
 
@@ -140,8 +139,6 @@ export function primaryAction(facts: FollowFacts): Action | null {
 export function secondaryActions(facts: FollowFacts): (Action | null)[] {
   const { follow, isFilm } = facts;
   const beingAcquired = facts.isFollowed || facts.incomplete || facts.toTake;
-  // WHAT THE LIBRARY SERVES OF IT, which the deletion sends (row 718); none, and there is no deletion to offer.
-  const held = facts.libraryMedium ?? null;
   return [
     // « Suivre », PROPOSED on an arrived series nobody follows (ruling 1).
     facts.followOffer
@@ -209,17 +206,8 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
           icone: icons.trash, ton: "danger", target: { remove: follow.title, ...onFollow(facts) },
         }
       : null,
-    // THE SERVED REFERENCE RIDES THE ACT (row 718): the verb sends it, never the title. A medium the library serves
-    // no reference for is offered no deletion — an act that cannot act is absent, never inert.
-    facts.inLibrary && held
-      ? {
-          text: say("deleteFromLibrary"), icone: icons.trash, ton: "danger",
-          target: {
-            del: follow.title,
-            "del-ref": refKey(held.ref),
-            ...(held.kind === null ? {} : { "del-kind": held.kind }),
-          },
-        }
-      : null,
+    // NO DELETION ON THE PANEL (row 718): its address is a title, and the reference the title resolves to may be
+    // another medium's of the same title. It returns when the panel's address carries the medium's own identity.
+    // The sheet (its address) and the row's swipe (its row's ids) each delete by their own reference.
   ];
 }

@@ -3700,7 +3700,7 @@ export interface components {
              */
             outcome: "deleted" | "kept";
             /**
-             * @description why a kept medium was kept, null when it went. `seed_owed`: a tracker is still owed seeding of one of its folders; `disk_unreachable`: one of its folders is on a disk that is not mounted; `failed`: removing one of its folders failed; `outside_sandbox`: in a sandbox (the preprod, the dev environment), one of its folders lies outside the environment's own marked roots — prod's library, copied into the preprod's index — and the environment never removes it, nothing tried (row 718). When several hold, the first in that order is answered, save that `failed` outranks `outside_sandbox`
+             * @description why a kept medium was kept, null when it went. `seed_owed`: a tracker is still owed seeding of one of its folders; `disk_unreachable`: one of its folders is on a disk that is not mounted; `failed`: removing one of its folders failed; `outside_sandbox`: in a sandbox (the preprod, the dev environment), one of its folders lies outside the environment's own marked roots — prod's library, copied into the preprod's index — and the environment removes none of its folders, every one judged before any is removed (row 718). When several hold, the first in that order is answered, save that `failed` outranks `outside_sandbox`
              * @enum {string|null}
              */
             reason: "seed_owed" | "disk_unreachable" | "failed" | "outside_sandbox" | null;

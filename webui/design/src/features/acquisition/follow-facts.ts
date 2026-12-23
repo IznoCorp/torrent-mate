@@ -15,7 +15,7 @@
 // computes what is to be grabbed while the panel computes it separately is two
 // answers to one question, and they part company on the first change (§13).
 import { heldIdentity, providerAddress } from "../../lib/held-identity";
-import { mediaRefOf, membershipQuery, type MediaRef, type Membership } from "../../lib/membership";
+import { membershipQuery, type Membership } from "../../lib/membership";
 import { apartOf, completenessHeld, completenessQuery, heldOverTotal, seasonTally, seasonsQuery, seasonsHeld, type FollowCompleteness, type SeasonsAnswer } from "../../lib/season-rows";
 import { currentStagingQuery, everyCard, queueKey, queueNow, type AcquisitionQueue, type Staging } from "../../lib/queue";
 import { store } from "../../lib/store-access";
@@ -69,13 +69,6 @@ export type FollowFacts = {
   /** Watched: something is looking for it. */
   isFollowed: boolean;
   inLibrary: boolean;
-  /**
-   * The medium the library serves for it — the reference its membership answers, and the kind it holds it as —
-   * which « Supprimer de la médiathèque » sends (row 718). Null where the library serves no identity: a library
-   * folder addressed by its title, a title no identity resolves. The panel then offers no deletion at all, never an
-   * inert one.
-   */
-  libraryMedium: { ref: MediaRef; kind: "movie" | "show" | null } | null;
   /**
    * The rung a medium nobody follows stands on while its acquisition is in
    * flight — what its chip says — « clos » for a closed tunnel not yet seen,
@@ -415,9 +408,6 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
   const isFilm = follow.kind === "movie";
   const incomplete = incompleteShows.some((show) => show.title === title);
   const inLibrary = incomplete || membership.inLibrary;
-  // THE SERVED REFERENCE, never the title (row 718): what the membership read answers of the held row. A library
-  // folder's synthetic membership carries no identity, so its panel has none to send.
-  const libraryRef = folder !== undefined ? null : mediaRefOf(membership.ids, membership.kind);
   const queue = queueNow();
   const toTake = queue.takeable.some(subject.own);
   // A WHOLE SEASON'S RECOVERY OF IT, running — the journey « Voir le parcours » opens first.
@@ -450,7 +440,6 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
     incomplete,
     isFollowed,
     inLibrary,
-    libraryMedium: libraryRef === null ? null : { ref: libraryRef, kind: membership.kind ?? null },
     // A CLOSED TUNNEL SAYS « CLOS », as its card does — never the rung it
     // stopped on, which reads as one still running.
     // AND A CHECK PLEX FOUND NOTHING IN never reads « vérifié dans Plex » alone (NE-DOIT-PAS-1):

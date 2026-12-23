@@ -7,8 +7,9 @@
 import { applyState, onLeave, type NamedState } from "../drive";
 import { forgetOwed, owed } from "../owed";
 import { redraw } from "../../lib/shell-doors";
-import { openDeleteDialog } from "../../features/library/delete-dialog";
-import { heldFilm, librarySelection } from "../library-selection";
+import { openDeleteDialog, type Doomed } from "../../features/library/delete-dialog";
+import type { CarriedIdentity } from "../../lib/navigation-entry";
+import { inventedFilm, librarySelection } from "../library-selection";
 import type { Schemas } from "../../lib/contract-schemas";
 import { libraryIncompleteQuery } from "../../features/library/queries";
 import { clearRefusedDepartures, departAll, forgetOutbox } from "../../app/outbox";
@@ -33,7 +34,19 @@ function keptAfterConfirming(
   // ONE TITLE IS SEARCHED FOR, as a reader finds the row they swipe: its row is
   // then drawn, and the state shows it still drawn once the layer kept it.
   applyState({ page: "lib", libLens: "cat", libMode: "list", q: titles.length === 1 ? titles[0] : "", phase: "ready" });
-  const doomed = [...librarySelection(titles).values()];
+  confirmingKept([...librarySelection(titles).values()], keep);
+}
+
+/**
+ * Opens the delete dialog for some media, the layer keeping some of them, and confirms it as a reader would.
+ *
+ * @param doomed The media the removal names, each with its reference.
+ * @param keep The titles the layer keeps, each with its reason and the date its seeding is owed until.
+ */
+function confirmingKept(
+  doomed: Doomed[],
+  keep: Record<string, [NonNullable<Schemas["LibraryDeletion"]["reason"]>, number | null]>,
+): void {
   for (const one of doomed) {
     const kept = keep[one.title];
     if (kept !== undefined) window.__mocks?.setDeletionKept(one.ref, kept[0], kept[1]);
@@ -47,6 +60,16 @@ function keptAfterConfirming(
     };
     confirm();
   });
+}
+
+/**
+ * The identity a sheet is opened with for the invented film: its own reference, as a tap on its row carries it.
+ *
+ * @param film The invented film.
+ * @returns Its title, no poster, its ids and its kind.
+ */
+function carriedOf(film: ReturnType<typeof inventedFilm>): CarriedIdentity {
+  return { title: film.title, poster: null, ids: { [film.ref.provider]: film.ref.providerId }, kind: "movie" };
 }
 
 /**
@@ -322,34 +345,53 @@ export function libraryStates(): NamedState[] {
       "Médiathèque — suppression : gardé, un dossier n'a pas pu partir",
       () => keptAfterConfirming(["Les Animaniacs"], { "Les Animaniacs": ["failed", null] }),
     ],
-    /* ROW 718: the deletion acts from the panel, by the reference the library serves, and a sandbox's refusal is
-       said in its own words. The film is the seed's, picked (`heldFilm`), never named. */
+    /* ROW 718: the deletion acts from the sheet and the row's swipe, each by its own reference; the panel, addressed by
+       a title, offers none. A sandbox's refusal is said in its own words. The film is invented (`inventedFilm`). */
     [
-      "lib-delete-panel-confirm",
-      "Médiathèque — « Supprimer de la médiathèque » du panneau ouvre la confirmation, qui nomme le média",
+      "lib-delete-panel-withheld",
+      "Médiathèque — le panneau d'un média de la médiathèque : aucune suppression, son adresse n'étant qu'un titre",
       () => {
-        const film = heldFilm();
+        const film = inventedFilm();
         applyState({ page: "lib", libLens: "cat", libMode: "list", q: film.title, phase: "ready" });
         window.__panel.produce("media", film.title);
-        tapWhenDrawn('#sheet [data-part="sheet/action"][data-del]');
+      },
+    ],
+    [
+      "lib-delete-sheet-confirm",
+      "Fiche média — « Supprimer de la médiathèque » ouvre la confirmation, qui nomme le média",
+      () => {
+        const film = inventedFilm();
+        applyState({ page: "lib", phase: "ready" });
+        window.__screens.mediaSheet(film.title, carriedOf(film));
+        tapWhenDrawn('section[data-part="screen"] [data-del]');
+      },
+    ],
+    [
+      "lib-delete-row-confirm",
+      "Médiathèque — le glissement « Supprimer » d'une ligne ouvre la même confirmation",
+      () => {
+        const film = inventedFilm();
+        applyState({ page: "lib", libLens: "cat", libMode: "list", q: film.title, phase: "ready" });
+        tapWhenDrawn(`[data-swipeact="del"][data-del-ref="${film.ref.provider}:${film.ref.providerId}"]`);
       },
     ],
     [
       "lib-delete-kept-outside-sandbox",
       "Médiathèque — suppression refusée : le média est hors des dossiers de cet environnement",
       () => {
-        const { title } = heldFilm();
-        keptAfterConfirming([title], { [title]: ["outside_sandbox", null] });
+        const film = inventedFilm();
+        applyState({ page: "lib", libLens: "cat", libMode: "list", q: film.title, phase: "ready" });
+        confirmingKept([{ title: film.title, ref: film.ref, kind: "movie" }], { [film.title]: ["outside_sandbox", null] });
       },
     ],
     [
       "media-rescrape-outside-sandbox",
       "Fiche média — re-scrape refusé : le média est hors des dossiers de cet environnement",
       () => {
-        const { title } = heldFilm();
+        const film = inventedFilm();
         window.__mocks?.setRescrapeOutsideSandbox(true);
         applyState({ page: "lib", phase: "ready" });
-        window.__screens.mediaSheet(title, window.__carriedFor(title) ?? undefined);
+        window.__screens.mediaSheet(film.title, carriedOf(film));
         tapWhenDrawn('section[data-part="screen"] [data-rescrape]');
       },
     ],

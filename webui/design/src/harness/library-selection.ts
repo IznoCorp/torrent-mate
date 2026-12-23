@@ -29,21 +29,16 @@ export function librarySelection(titles: string[]): Map<string, Doomed> {
   return selection;
 }
 
+/** The film the delete-acts states and rule invent: a title and an id no seed holds (row 718). */
+const INVENTED_FILM = { title: "Invented Film", tmdb: 990718 } as const;
+
 /**
- * The film a state or a rule acts on without naming it: the seed's first film the library holds once, under its own
- * title, with a TMDB identity (row 718). Picked from the seed rather than written, so no state or rule carries a
- * media title, and held once so its title names it alone.
+ * The film a state or a rule acts on: one the mock layer is made to hold once, invented, so nothing drawn is a real
+ * medium's title, poster or cast (row 718). Seeded on each call — a state resets the mock layer — and idempotent.
  *
  * @returns The film's title and its identity.
- * @throws Error When the seed holds no such film — a seed change the states must hear of, never a silent pick.
  */
-export function heldFilm(): { title: string; ref: MediaRef } {
-  const seeded: { title: string; kind?: string; ids?: unknown }[] = [...LIBRARY, ...INCOMPLETE, ...RECENT];
-  for (const row of LIBRARY as { title: string; kind?: string; ids?: Record<string, string | number> | null }[]) {
-    if (row.kind !== "movie" || row.ids?.tmdb === undefined) continue;
-    if (seeded.filter((one) => one.title === row.title).length !== 1) continue;
-    const ref = mediaRefOf(row.ids, row.kind);
-    if (ref !== null) return { title: row.title, ref };
-  }
-  throw new Error("the seed holds no film once with a TMDB identity");
+export function inventedFilm(): { title: string; ref: MediaRef } {
+  window.__mocks?.seedInventedFilm(INVENTED_FILM.title, INVENTED_FILM.tmdb);
+  return { title: INVENTED_FILM.title, ref: { provider: "tmdb", providerId: String(INVENTED_FILM.tmdb) } };
 }

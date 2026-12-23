@@ -63,4 +63,10 @@ describe("a refused rescrape", () => {
     await rescrape();
     expect(world.said).toEqual([i18next.t("verbs.media.rescrapeRefused", { title: TITLE })]);
   });
+
+  it("keeps the verb's own sentence for a coded refusal the interface has no words for", async () => {
+    world.refusal = { status: 403, title: "Forbidden", detail: "unworded", code: "media.invented_refusal", params: {} };
+    await rescrape();
+    expect(world.said).toEqual([i18next.t("verbs.media.rescrapeRefused", { title: TITLE })]);
+  });
 });

@@ -48,7 +48,7 @@ type ByTitle = Record<string, unknown>;
  */
 function titlesFor(provider: string, identifier: string, kind?: string | null): string[] {
   const found: string[] = [];
-  for (const [title, sheet] of Object.entries(MEDIA_SHEETS as Sheets)) {
+  for (const [title, sheet] of Object.entries({ ...(MEDIA_SHEETS as Sheets), ...(mockState().inventedSheets as Sheets) })) {
     const identifiers = sheet.ids as Record<string, unknown> | undefined;
     if (kind && sheet.kind !== kind) continue;
     if (identifiers && String(identifiers[provider] ?? "") === identifier) {
@@ -208,7 +208,7 @@ function yearOf(written: unknown): number | null {
 function sheet(request: MockRequest): unknown {
   const kind = kindOf(request);
   const titles = titlesFor(request.parameters.provider, request.parameters.providerId, kind);
-  const found = underAnyTitle(MEDIA_SHEETS as ByTitle, titles) as
+  const found = underAnyTitle({ ...(MEDIA_SHEETS as ByTitle), ...(mockState().inventedSheets as ByTitle) }, titles) as
     | Record<string, unknown>
     | undefined;
   if (found === undefined) return candidateSheet(request.parameters.provider, request.parameters.providerId, kind);

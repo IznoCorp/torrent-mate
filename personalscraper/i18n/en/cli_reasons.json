@@ -133,7 +133,7 @@
       "existing_copy_unknown": "{{name}}: not filed, disk {{disk}} could not be read and an existing copy may live there",
       "aside_left": "{{name}}: not filed, the folder {{aside}} an earlier pass set aside is still there",
       "superseded": "{{name}}: set aside in favour of {{winner}}",
-      "destination_refused": "{{name}}: not filed, its destination is outside this environment's folders",
+      "destination_refused": "{{name}}: not filed, its folder or its destination is outside this environment's folders",
       "failed": "{{name}}: filing failed",
       "orphans_cleaned_one": "{{count}} temporary leftover removed",
       "orphans_cleaned_other": "{{count}} temporary leftovers removed",
