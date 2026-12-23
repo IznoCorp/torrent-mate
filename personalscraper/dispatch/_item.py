@@ -61,6 +61,7 @@ from personalscraper.indexer.destructive_journal import (
     FAILED_PREFIX,
     INTENT_PREFIX,
     NOTHING_DESTROYED_PREFIX,
+    OP_DELETE,
     OP_METADATA_REFRESH,
 )
 from personalscraper.indexer.outbox._disk import disk_id_for_path
@@ -70,6 +71,7 @@ from personalscraper.logger import get_logger
 from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode
 
 if TYPE_CHECKING:
+    from personalscraper.core.destruction_port import DestructionPort
     from personalscraper.dispatch.dispatcher import Dispatcher
 
 log = get_logger("dispatcher.item")
@@ -402,6 +404,9 @@ _FILED_ACTIONS = frozenset({"moved", "replaced", "merged"})
 #: the staged show (every step skips a dot folder), so the merge never sees them.
 _KEPT_NEWER_PREFIX = ".kept-newer-"
 
+#: The journal's detail for the removal of an aside folder once its show is filed, followed by the show's name.
+_ASIDE_JOURNAL_DETAIL = "kept-newer aside removed after filing"
+
 #: An ``SxxEyy`` marker with its chained episodes (``S01E01E02``) and an optional span suffix that follows
 #: the last one at once: ``-Ezz`` (the scraper's ``S02E01-E151`` season-pack name) or ``-zz``
 #: (``S09E23-24``). A spaced `` - `` separates the marker from the title, never a span.
@@ -645,12 +650,21 @@ def _apply_precedence(
     return frozenset(holders)
 
 
-def _merge_beside(spec: DispatchSpec, src: Path, dest: Path, cap: FilesystemCapability, aside: Path) -> TransferOutcome:
+def _merge_beside(
+    spec: DispatchSpec,
+    src: Path,
+    dest: Path,
+    cap: FilesystemCapability,
+    aside: Path,
+    journal: DestructionPort | None = None,
+) -> TransferOutcome:
     """Run the family's transfer while the held episodes wait aside, then settle the aside.
 
     Filed, the aside goes with the staged show; a removal that fails is logged with the folder,
     never raised: the medium is filed. Not filed, the episodes go back into the show; a transfer
-    that raised keeps its own exception, a put-back failing on top of it noted on it.
+    that raised keeps its own exception, a put-back failing on top of it noted on it. The aside holds
+    the only copy of the episodes a later choice holds: its removal is journaled, an intent row before
+    and its closing row after (row 645).
 
     Args:
         spec: The family.
@@ -658,6 +672,7 @@ def _merge_beside(spec: DispatchSpec, src: Path, dest: Path, cap: FilesystemCapa
         dest: The copy in place.
         cap: The destination disk's capability.
         aside: The aside folder.
+        journal: The destructive journal, or ``None``.
 
     Returns:
         The transfer's outcome.
@@ -678,10 +693,18 @@ def _merge_beside(spec: DispatchSpec, src: Path, dest: Path, cap: FilesystemCapa
     if not outcome.success:
         _put_back(aside, src)
         return outcome
+    detail = f"{_ASIDE_JOURNAL_DETAIL} {src.name}"
+    if journal is not None:
+        journal.record(op=OP_DELETE, path=aside, actor="dispatch", detail=f"{INTENT_PREFIX}{detail}")
     try:
         _transfer.force_rmtree(aside)
     except OSError:
         log.error("dispatch.kept_newer_aside_left", item=src.name, aside=str(aside), exc_info=True)
+        if journal is not None:
+            journal.record(op=OP_DELETE, path=aside, actor="dispatch", detail=f"{FAILED_PREFIX}{detail}")
+        return outcome
+    if journal is not None:
+        journal.record(op=OP_DELETE, path=aside, actor="dispatch", detail=detail)
     return outcome
 
 
@@ -987,7 +1010,7 @@ def _dispatch_item_holding(
             # The episodes a later choice holds wait beside the show while the rest is merged: gone with
             # the staged show once it is filed, back in it if the merge fails or raises.
             aside = _set_aside(src, kept_newer)
-            outcome = _merge_beside(spec, src, dest, cap, aside)
+            outcome = _merge_beside(spec, src, dest, cap, aside, journal)
             log.info("dispatch.kept_newer", item=src.name, episodes=sorted(kept_newer), filed=outcome.success)
         else:
             outcome = spec.transfer_fn(src, dest, cap)

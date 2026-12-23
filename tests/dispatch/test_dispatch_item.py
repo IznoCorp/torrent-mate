@@ -70,6 +70,7 @@ from personalscraper.indexer.destructive_journal import (
     OP_OVERWRITE,
     AppDestructionJournal,
     list_recent,
+    read_page,
 )
 from personalscraper.lock import library_folder_lock
 from personalscraper.pipeline_events import ItemProgressed
@@ -279,13 +280,26 @@ def _journal_rows(db_path: Path, dest: Path, op: str) -> list[dict[str, object]]
 
 
 def _overwrite_rows(db_path: Path, dest: Path) -> list[dict[str, object]]:
-    """Return the destructive ``overwrite`` acts journaled for ``dest``: its closing rows.
+    """Return the ``overwrite`` rows journaled for ``dest`` but the intent written before the transfer (row 645, 1b)."""
+    return [r for r in _journal_rows(db_path, dest, OP_OVERWRITE) if not str(r["detail"]).startswith(INTENT_PREFIX)]
 
-    The intent row written before the transfer, and the row closing an act that destroyed nothing,
-    are not acts (row 645, 1b): the served journal leaves them out the same way.
+
+def _row_kinds(db_path: Path, dest: Path, op: str) -> list[str]:
+    """Name each row journaled for ``dest`` under ``op`` by its detail's prefix, newest first.
+
+    Returns:
+        ``"intent"``, ``"failed"``, ``"nothing destroyed"`` or ``"act"`` per row.
     """
-    not_acts = (INTENT_PREFIX, FAILED_PREFIX, NOTHING_DESTROYED_PREFIX)
-    return [r for r in _journal_rows(db_path, dest, OP_OVERWRITE) if not str(r["detail"]).startswith(not_acts)]
+    kinds = {INTENT_PREFIX: "intent", FAILED_PREFIX: "failed", NOTHING_DESTROYED_PREFIX: "nothing destroyed"}
+    return [
+        next((kind for prefix, kind in kinds.items() if str(r["detail"]).startswith(prefix)), "act")
+        for r in _journal_rows(db_path, dest, op)
+    ]
+
+
+def _served_overwrites(db_path: Path, dest: Path) -> list[str]:
+    """Return the paths of the ``overwrite`` lines the served journal shows for ``dest``."""
+    return [r.path for r in read_page(db_path, limit=100, offset=0)[1] if r.op == OP_OVERWRITE and r.path == str(dest)]
 
 
 def _seed_existing_movie(char_config: Config, char_db_path: Path, char_disks: list[Path], name: str) -> Path:
@@ -401,7 +415,9 @@ def test_supersede_add_only_never_journals(
 
     assert result.action == "replaced"
     assert len(transfer.calls) == 1  # the transfer still ran
-    assert _overwrite_rows(char_config.app_db_path, existing) == []
+    # Row 645 (1b): the intent written before the transfer is closed as « nothing destroyed », and served as no line.
+    assert _row_kinds(char_config.app_db_path, existing, OP_OVERWRITE) == ["nothing destroyed", "intent"]
+    assert _served_overwrites(char_config.app_db_path, existing) == []
     assert _journal_rows(char_config.app_db_path, existing, OP_METADATA_REFRESH) == []
 
 
@@ -434,7 +450,9 @@ def test_supersede_metadata_refresh_journals_non_destructive_row(
     finally:
         index.close()
 
-    assert _overwrite_rows(char_config.app_db_path, existing) == [], "a metadata refresh is NOT an overwrite"
+    assert _journal_rows(char_config.app_db_path, existing, OP_OVERWRITE) == [], (
+        "a metadata refresh is NOT an overwrite"
+    )
     rows = _journal_rows(char_config.app_db_path, existing, OP_METADATA_REFRESH)
     assert len(rows) == 1, f"exactly one metadata-refresh row expected; got {list_recent(char_config.app_db_path)}"
     assert rows[0]["actor"] == "dispatch"
@@ -477,7 +495,7 @@ def test_identity_guard_veto_short_circuits(
     assert result.action == "skipped"
     assert result.reason == block_reason
     assert transfer.calls == []  # transfer never invoked
-    assert _overwrite_rows(char_config.app_db_path, existing) == []
+    assert _journal_rows(char_config.app_db_path, existing, OP_OVERWRITE) == []
     assert [e for e in events if isinstance(e, ItemDispatched)] == []
     # Source is untouched (nothing consumed the staging folder).
     assert source.exists()
@@ -653,7 +671,7 @@ def test_existing_copy_outside_every_preprod_root_is_refused_under_staging(
     assert transfer.calls == []
     assert [p.name for p in source.iterdir()] == ["new.mkv"]
     assert [p.name for p in existing.iterdir()] == ["old.mkv"]
-    assert _overwrite_rows(char_config.app_db_path, existing) == []
+    assert _journal_rows(char_config.app_db_path, existing, OP_OVERWRITE) == []
 
 
 def test_new_media_on_an_unmarked_disk_is_refused_under_staging(
@@ -740,7 +758,7 @@ def test_failed_transfer_reports_error_and_never_journals(
 
     assert result.action == "error"
     assert len(transfer.calls) == 1
-    assert _overwrite_rows(char_config.app_db_path, existing) == []
+    assert _served_overwrites(char_config.app_db_path, existing) == []
     # Row 645 (1b): the intent written before the transfer is closed as failed.
     all_rows = _journal_rows(char_config.app_db_path, existing, OP_OVERWRITE)
     assert [str(r["detail"]).split(": ", 1)[0] for r in all_rows] == ["failed", "intent"]  # newest first

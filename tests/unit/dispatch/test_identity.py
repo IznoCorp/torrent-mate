@@ -221,3 +221,51 @@ def test_idless_staged_medium_blocks(tmp_path: Path) -> None:
     reason = replace_identity_conflict(staging, target)
     assert reason is not None
     assert "staged medium carries no provider id" in reason
+
+
+def test_unreadable_library_movie_folder_blocks_as_unreadable(tmp_path: Path) -> None:
+    """A library movie folder that cannot be listed is a read error, never « no id » (row 645, finding 3)."""
+    staging = tmp_path / "staging" / "W (2024)"
+    target = tmp_path / "disk" / "W (2024)"
+    _write_movie_nfo(staging, tmdb="888")
+    _write_movie_nfo(target, tmdb="888")
+    target.chmod(0)
+    try:
+        reason = replace_identity_conflict(staging, target)
+    finally:
+        target.chmod(0o700)
+    assert reason is not None
+    assert "library folder's NFO cannot be read" in reason
+
+
+def test_unreadable_staged_nfo_blocks_as_unreadable(tmp_path: Path) -> None:
+    """Replace: a staged NFO that cannot be read is a read error, never « no id » (row 645, finding 8)."""
+    staging = tmp_path / "staging" / "W (2024)"
+    target = tmp_path / "disk" / "W (2024)"
+    (staging / "W (2024).nfo").mkdir(parents=True)  # reading it raises IsADirectoryError
+    _write_movie_nfo(target, tmdb="888")
+    reason = replace_identity_conflict(staging, target)
+    assert reason is not None
+    assert "staged medium's NFO cannot be read" in reason
+
+
+def test_merge_unreadable_staged_nfo_blocks_as_unreadable(tmp_path: Path) -> None:
+    """Merge: a staged ``tvshow.nfo`` that cannot be read is a read error, never « no id » (finding 8)."""
+    staging = tmp_path / "staging" / "S (2024)"
+    target = tmp_path / "disk" / "S (2024)"
+    (staging / "tvshow.nfo").mkdir(parents=True)  # reading it raises IsADirectoryError
+    _write_tvshow_nfo(target, tvdb="1")
+    reason = merge_identity_conflict(staging, target)
+    assert reason is not None
+    assert "staged medium's NFO cannot be read" in reason
+
+
+def test_merge_idless_staged_show_blocks(tmp_path: Path) -> None:
+    """Merge: a staged show with no id is no more proven than a library show with none (finding 8)."""
+    staging = tmp_path / "staging" / "S (2024)"
+    target = tmp_path / "disk" / "S (2024)"
+    staging.mkdir(parents=True)  # no tvshow.nfo
+    _write_tvshow_nfo(target, tvdb="1")
+    reason = merge_identity_conflict(staging, target)
+    assert reason is not None
+    assert "staged medium carries no provider id" in reason

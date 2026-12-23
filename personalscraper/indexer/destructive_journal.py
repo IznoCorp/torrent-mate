@@ -205,19 +205,22 @@ class JournalEntry:
 
 
 #: The rows :func:`read_page` serves: neither the closing row of an act that destroyed nothing (failed,
-#: or found nothing to destroy), nor an intent a later row on the same op, path and actor closed
-#: (another intent closes none). A detail is matched by its prefix with ``substr``, never ``LIKE``,
-#: whose ``_`` and ``%`` would read the prefixes as patterns.
+#: or found nothing to destroy), nor an intent its own closing row closed. A closing row closes only
+#: the intent just before it on the same op, path and actor: an earlier intent, abandoned by a stopped
+#: run, stays served (another intent closes none). A detail is matched by its prefix with ``substr``,
+#: never ``LIKE``, whose ``_`` and ``%`` would read the prefixes as patterns.
 _SERVED = (
     "(d.detail IS NULL OR (substr(d.detail, 1, ?) != ? AND substr(d.detail, 1, ?) != ?))"
     " AND NOT (d.detail IS NOT NULL AND substr(d.detail, 1, ?) = ? AND EXISTS ("
     "SELECT 1 FROM destructive_op c WHERE c.op = d.op AND c.path = d.path AND c.actor = d.actor AND c.id > d.id"
-    " AND (c.detail IS NULL OR substr(c.detail, 1, ?) != ?)))"
+    " AND (c.detail IS NULL OR substr(c.detail, 1, ?) != ?)"
+    " AND NOT EXISTS (SELECT 1 FROM destructive_op i WHERE i.op = d.op AND i.path = d.path AND i.actor = d.actor"
+    " AND i.id > d.id AND i.id < c.id AND i.detail IS NOT NULL AND substr(i.detail, 1, ?) = ?)))"
 )
 _SERVED_ARGS = (
     *(len(FAILED_PREFIX), FAILED_PREFIX),
     *(len(NOTHING_DESTROYED_PREFIX), NOTHING_DESTROYED_PREFIX),
-    *(len(INTENT_PREFIX), INTENT_PREFIX) * 2,
+    *(len(INTENT_PREFIX), INTENT_PREFIX) * 3,
 )
 
 
@@ -225,9 +228,11 @@ def read_page(db_path: Path, *, limit: int, offset: int) -> tuple[int, tuple[Jou
     """Read one page of the whole journal, newest first, and its total, read-only.
 
     Not fail-soft: a reader must tell an unreadable journal from an empty one. The page shows acts: an
-    intent a later row closed is left out (the closing row is the act), and so is a failed act, its
-    intent with it (nothing was destroyed; the failure is in the logs). An intent no row closed is
-    served, as the act the process stopped in the middle of.
+    intent its closing row closed is left out (the closing row is the act), and so is a failed act, its
+    intent with it (nothing was destroyed; the failure is in the logs). An intent's closing row is the
+    first non-intent row after it on the same op, path and actor with no other intent between them: an
+    intent no row closed is served, as the act the process stopped in the middle of, even when a later
+    run acted on the same path.
 
     Args:
         db_path: Absolute path to ``app.db`` (``Config.app_db_path``).

@@ -39,7 +39,7 @@ from personalscraper.conf.environment import is_sandboxed
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_within_sandbox
 from personalscraper.core.destruction_port import DestructionPort
-from personalscraper.dispatch._transfer import force_rmtree
+from personalscraper.dispatch._transfer import force_rmtree, list_tree_entries, remove_emptied_tree
 from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX, OP_DELETE, OP_MOVE
 from personalscraper.logger import get_logger
 
@@ -327,8 +327,9 @@ def _recover_merge_backup(
 
     Each file goes back to its place under *media* when that place is free. A file whose place holds
     another file stays where it is, and the backup is left and reported (``merge_backup_left``): the
-    merge that wrote it refuses to start over it, so its show waits for a hand to settle it. The
-    backup's emptied folders are removed once it holds no file.
+    merge that wrote it refuses to start over it, so its show waits for a hand to settle it. A
+    folder of the backup that cannot be listed counts as a file left. The backup's emptied folders
+    are removed with ``rmdir`` alone, never a forced removal, journaled intent first.
 
     Args:
         media: The library folder the backup belongs to.
@@ -345,12 +346,8 @@ def _recover_merge_backup(
             return 0
         log.info("orphan_would_restore", path=str(backup), kind="merge_backup")
         return 1
-    left = 0
-    try:
-        files = [f for f in backup.rglob("*") if f.is_file() or f.is_symlink()]
-    except OSError as exc:
-        log.error("merge_backup_left", path=str(backup), error=str(exc))
-        return 0
+    # A folder of the backup that cannot be listed may hide files: each counts as one left.
+    files, left = list_tree_entries(backup)
     for parked in files:
         original = media / parked.relative_to(backup)
         try:
@@ -370,8 +367,19 @@ def _recover_merge_backup(
         # Reported, never removed: the files left may be the only copies of library episodes.
         log.error("merge_backup_left", path=str(backup), files_left=left)
         return 0
-    # Only empty folders remain.
-    return _remove_dir(backup, root, dry_run=False, kind="merge_backup", destruction=destruction)
+    # Folders alone should remain: removed with ``rmdir``, which refuses any that still holds something.
+    detail = "orphan merge_backup swept"
+    if destruction is not None:
+        destruction.record(op=OP_DELETE, path=backup, actor=JOURNAL_ACTOR, detail=f"{INTENT_PREFIX}{detail}")
+    if not remove_emptied_tree(backup):
+        log.error("merge_backup_left", path=str(backup), reason="a folder still holds something")
+        if destruction is not None:
+            destruction.record(op=OP_DELETE, path=backup, actor=JOURNAL_ACTOR, detail=f"{FAILED_PREFIX}{detail}")
+        return 0
+    log.info("orphan_swept", path=str(backup), kind="merge_backup")
+    if destruction is not None:
+        destruction.record(op=OP_DELETE, path=backup, actor=JOURNAL_ACTOR, detail=detail)
+    return 1
 
 
 def _staged_media_names(staging: Path) -> frozenset[str]:

@@ -11,10 +11,13 @@ with a call counter, so boot never touches the real filesystem.
 
 from __future__ import annotations
 
+import dataclasses
 import tempfile
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
+
+import pytest
 
 from personalscraper.api.metadata.registry import ProviderRegistry
 from personalscraper.core.app_context import AppContext
@@ -170,3 +173,64 @@ class TestRecoverFlagGatesSweep:
 
         assert result == 0
         assert orphan.exists()
+
+
+class TestSweepJournalWiring:
+    """Each sweep entry point hands the sweep the destructive journal, so its removals are journaled (row 645)."""
+
+    def test_boot_recovery_gives_the_sweep_the_app_journal(self, tmp_path: Path, monkeypatch) -> None:
+        """``_recover_from_previous_run`` passes ``AppContext.destruction`` to the sweep."""
+        captured: dict[str, object] = {}
+
+        def _spy_sweep(roots, *, dry_run, **kw):
+            captured.update(kw)
+            return 0
+
+        monkeypatch.setattr("personalscraper.dispatch.crash_recovery.sweep_orphans", _spy_sweep)
+        journal = MagicMock()
+        app = dataclasses.replace(_noop_app(tmp_path), destruction=journal)
+
+        with (
+            patch("personalscraper.pipeline.find_ingest_dir"),
+            patch("personalscraper.pipeline.staging_path", return_value=tmp_path),
+        ):
+            Pipeline(app)._recover_from_previous_run(lockout_path=tmp_path / "lockout")
+
+        assert captured["destruction"] is journal
+
+    def test_standalone_dispatch_sweep_forwards_its_journal(self, tmp_path: Path, monkeypatch) -> None:
+        """``_sweep_dispatch_orphans`` passes the journal it is given to the sweep."""
+        from personalscraper.dispatch import run as run_mod
+
+        captured: dict[str, object] = {}
+        monkeypatch.setattr(run_mod, "sweep_orphans", lambda *a, **k: captured.update(k) or 0)
+        journal = MagicMock()
+
+        run_mod._sweep_dispatch_orphans(
+            MagicMock(disks=[]), tmp_path, dry_run=False, recover_orphans=True, destruction=journal
+        )
+
+        assert captured["destruction"] is journal
+
+    def test_run_dispatch_forwards_its_journal_to_the_sweep(self, tmp_path: Path, monkeypatch) -> None:
+        """``run_dispatch`` passes its ``destruction`` to its orphan sweep."""
+        from personalscraper.dispatch import run as run_mod
+
+        captured: dict[str, object] = {}
+
+        class _Stop(Exception):
+            """Ends the dispatch once the sweep was called."""
+
+        def _spy(*_a, **kw):
+            captured.update(kw)
+            raise _Stop
+
+        monkeypatch.setattr(run_mod, "_sweep_dispatch_orphans", _spy)
+        journal = MagicMock()
+        config = MagicMock()
+        config.indexer.db_path = tmp_path / "library.db"
+
+        with pytest.raises(_Stop):
+            run_mod.run_dispatch(MagicMock(), config, event_bus=EventBus(), destruction=journal)
+
+        assert captured["destruction"] is journal

@@ -22,6 +22,7 @@ blocked medium stays staged and asks; nothing is overwritten.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -56,7 +57,10 @@ def _movie_nfo_ids(movie_dir: Path) -> dict[str, Any] | None:
     Raises:
         OSError: The folder or one of its NFOs cannot be read.
     """
-    candidates = sorted(p for p in movie_dir.glob("*.nfo") if p.name.lower() != "tvshow.nfo")
+    # ``os.scandir`` raises on a folder it cannot list; ``Path.glob`` would yield nothing, read as no id.
+    with os.scandir(movie_dir) as entries:
+        names = [e.name for e in entries if e.name.lower().endswith(".nfo") and e.name.lower() != "tvshow.nfo"]
+    candidates = [movie_dir / name for name in sorted(names)]
     for nfo_path in candidates:
         nfo_path.read_bytes()  # a read error raises here, never read as an NFO with no id
         if not is_nfo_complete(nfo_path):

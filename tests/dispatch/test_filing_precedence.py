@@ -26,6 +26,7 @@ from personalscraper.conf import ids as CID
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.config import Settings
+from personalscraper.core.destruction_port import DestructionPort
 from personalscraper.core.event_bus import Event, EventBus
 from personalscraper.dispatch import _item, _transfer
 from personalscraper.dispatch._types import DispatchResult
@@ -33,6 +34,7 @@ from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.events import ItemDispatched
 from personalscraper.dispatch.filing_signal import listening_for_complete_filing
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
+from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX, OP_DELETE
 from tests._provider_ids import seed_entry, write_id_nfo
 
 _FILM = "movie:tmdb:438631"
@@ -204,6 +206,7 @@ def _dispatch(
     dry_run: bool = False,
     events: list[Event] | None = None,
     disk_lock: bool = False,
+    destruction: DestructionPort | None = None,
 ) -> DispatchResult:
     """Dispatch *source* with *precedence* through the dispatcher's entry point for its family.
 
@@ -215,6 +218,7 @@ def _dispatch(
         dry_run: Preview only.
         events: Where the bus's events are collected, if anywhere.
         disk_lock: Hold the destination disk's dispatch lock, as a tunnel's dispatch does.
+        destruction: The destructive journal, if any.
 
     Returns:
         The dispatch result.
@@ -228,7 +232,7 @@ def _dispatch(
     db_path = config.indexer.db_path
     assert db_path is not None
     index = MediaIndex(db_path, event_bus=EventBus())
-    dispatcher = Dispatcher(config, Settings(), index, event_bus=bus, dry_run=dry_run)
+    dispatcher = Dispatcher(config, Settings(), index, event_bus=bus, dry_run=dry_run, destruction=destruction)
     try:
         if category == CID.MOVIES:
             return dispatcher.dispatch_movie(source, category, disk_lock=disk_lock, precedence=precedence)
@@ -504,6 +508,77 @@ def test_a_filed_merge_whose_aside_cannot_be_removed_stays_filed(
     assert "dispatch.kept_newer_aside_left" in [
         dict(record.msg)["event"] for record in caplog.records if isinstance(record.msg, dict)
     ]
+
+
+class _Journal:
+    """A destruction port keeping ``(op, path, detail, path existed)`` per row."""
+
+    def __init__(self) -> None:
+        """Start with no row."""
+        self.rows: list[tuple[str, str, str | None, bool]] = []
+
+    def record(
+        self, *, op: str, path: Path | str, actor: str, detail: str | None = None, run_uid: str | None = None
+    ) -> None:
+        """Keep the row.
+
+        Args:
+            op: The operation kind.
+            path: The path acted on.
+            actor: What acted.
+            detail: The row's sentence.
+            run_uid: The run, unused.
+        """
+        self.rows.append((op, str(path), detail, Path(path).exists()))
+
+    def reachable(self) -> bool:
+        """Answer always.
+
+        Returns:
+            True.
+        """
+        return True
+
+
+def test_a_filed_merge_journals_the_removal_of_its_aside(config: Config, disk: Path, tmp_path: Path) -> None:
+    """The episodes set aside are a staged release's only copy: their removal is journaled, intent first (row 645)."""
+    _show_in_place(config, disk)
+    source = _pack(tmp_path)
+    aside = _aside(source)
+    journal = _Journal()
+
+    result = _dispatch(config, source, CID.TV_SHOWS, _precedence(_SHOW, 100, _NEWER_E2), destruction=journal)
+
+    assert result.action == "merged"
+    assert not aside.exists()
+    aside_rows = [(op, detail, existed) for op, path, detail, existed in journal.rows if path == str(aside)]
+    assert [(op, existed) for op, _detail, existed in aside_rows] == [(OP_DELETE, True), (OP_DELETE, False)]
+    assert aside_rows[0][1] is not None and aside_rows[0][1].startswith(INTENT_PREFIX)
+    assert aside_rows[1][1] is not None and not aside_rows[1][1].startswith((INTENT_PREFIX, FAILED_PREFIX))
+
+
+def test_an_aside_whose_removal_fails_closes_its_intent_as_failed(
+    config: Config, disk: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The aside cannot be removed: its intent is closed by a ``failed:`` row, the episodes still there."""
+    _show_in_place(config, disk)
+    source = _pack(tmp_path)
+    aside = _aside(source)
+    journal = _Journal()
+    real_rmtree = _transfer.force_rmtree
+
+    def _rmtree(path: Path) -> None:
+        if path.name.startswith(".kept-newer-"):
+            raise OSError("Directory not empty")
+        real_rmtree(path)
+
+    monkeypatch.setattr("personalscraper.dispatch._transfer.force_rmtree", _rmtree)
+
+    _dispatch(config, source, CID.TV_SHOWS, _precedence(_SHOW, 100, _NEWER_E2), destruction=journal)
+
+    details = [detail or "" for op, path, detail, _existed in journal.rows if path == str(aside)]
+    assert [d.split(":")[0] for d in details] == ["intent", "failed"]
+    assert aside.exists()
 
 
 def test_a_raising_merge_keeps_its_error_when_the_put_back_fails_too(

@@ -139,3 +139,27 @@ def test_served_journal_shows_no_line_for_an_act_that_destroyed_nothing(tmp_path
     )
 
     assert read_page(db_path, limit=10, offset=0) == (0, ())
+
+
+def test_a_later_act_does_not_close_an_earlier_abandoned_intent(tmp_path: Path) -> None:
+    """A run stopped mid-act, then the next run's act on the same path: both are served (row 645, finding 1)."""
+    db_path = _db(tmp_path)
+    for detail in (f"{INTENT_PREFIX}run1", f"{INTENT_PREFIX}run2", "run2"):
+        record_destruction(db_path, op=OP_OVERWRITE, path="/disk/Show", actor="dispatch", detail=detail)
+
+    total, rows = read_page(db_path, limit=10, offset=0)
+
+    assert total == 2
+    assert len(rows) == 2
+
+
+def test_a_later_failure_does_not_close_an_earlier_abandoned_intent(tmp_path: Path) -> None:
+    """A run stopped mid-act, then the next run's failed act on the same path: the stopped one is served."""
+    db_path = _db(tmp_path)
+    for detail in (f"{INTENT_PREFIX}run1", f"{INTENT_PREFIX}run2", f"{FAILED_PREFIX}run2"):
+        record_destruction(db_path, op=OP_OVERWRITE, path="/disk/Show", actor="dispatch", detail=detail)
+
+    total, rows = read_page(db_path, limit=10, offset=0)
+
+    assert total == 1
+    assert [r.path for r in rows] == ["/disk/Show"]
