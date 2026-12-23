@@ -15,13 +15,12 @@ from typing import Annotated, Any, Final, Literal, get_args
 
 from pydantic import Field, WithJsonSchema
 
-from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
 from personalscraper.app.acquisition.completeness import (
     Completeness,
     EpisodeCompleteness,
     SeasonCompleteness,
 )
-from personalscraper.app.acquisition.follows import AccountRef, AskCounts, FollowView
+from personalscraper.app.acquisition.follows import AccountRef, AskCounts, FollowView, RefusalCause, SearchRefusals
 from personalscraper.app.acquisition.model import QualityFloor
 from personalscraper.app.acquisition.states import EpisodeState, FollowStatus
 from personalscraper.core.identity import MediaRef

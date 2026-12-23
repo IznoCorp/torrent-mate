@@ -43,7 +43,7 @@ from personalscraper.acquire.desired import cadence_from_json, effective_cadence
 from personalscraper.acquire.domain import FollowedSeries, FollowKind
 from personalscraper.acquire.events import AcquisitionChanged, SeriesFollowed, SeriesUnfollowed
 from personalscraper.acquire.metadata_enrich import FollowMetadata, enrich_follow_metadata
-from personalscraper.acquire.refusals import SearchRefusals
+from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.accounts.events import AccountRightsChanged
 from personalscraper.app.accounts.ids import AccountId
@@ -86,7 +86,18 @@ if TYPE_CHECKING:
 
 log = get_logger("app.follows")
 
-__all__ = ["AccountRef", "AskCounts", "FollowService", "FollowView", "Reassigned", "account_rights", "prime"]
+# ``RefusalCause`` and ``SearchRefusals`` are the types :class:`FollowView` serves (row 857): the routes read them here.
+__all__ = [
+    "AccountRef",
+    "AskCounts",
+    "FollowService",
+    "FollowView",
+    "Reassigned",
+    "RefusalCause",
+    "SearchRefusals",
+    "account_rights",
+    "prime",
+]
 
 #: The card status a follow reads while a ``prime`` of it is queued or running (v0's card, DESIGN § 2.3).
 VERIFYING = "verifying"
@@ -1022,7 +1033,14 @@ class FollowService:
         try:
             # A film's year rides with the poster when the row has none: it tells a sequel from its first (row 851).
             year = resolved.year if row.kind == "movie" else None  # a stored year wins in the enrichment
-            store.follow.merge_metadata(row.id, poster_url=resolved.poster_url, overview=None, year=year)
+            # So does the original language, which tells whether an untagged release is French (row 857).
+            store.follow.merge_metadata(
+                row.id,
+                poster_url=resolved.poster_url,
+                overview=None,
+                year=year,
+                original_language=resolved.original_language,
+            )
         except Exception:  # a store that refuses the write still serves the poster this read resolved
             log.warning("app.follows.poster_not_stored", followed_id=row.id, exc_info=True)
         return replace(card, poster_url=resolved.poster_url)

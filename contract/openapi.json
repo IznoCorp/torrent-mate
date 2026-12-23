@@ -9194,6 +9194,10 @@
             "$ref": "#/components/schemas/AskCounts",
             "description": "the follow's WAITING wanted rows counted per outcome of their last search: a fact about the asks, never about the catalogue — a follow with no catalogue (\"Non vérifié\") still says what its asks found (« 18 demandes · rien trouvé »), whatever the catalogue holds. Left out when no row waits on a search (row 633)"
           },
+          "searchRefusals": {
+            "$ref": "#/components/schemas/SearchRefusals",
+            "description": "what the latest concluded search of a row waiting on a search found and which demand of the quality profile refused it: the card names the cause apart from « nothing found ». Left out when no waiting row's search concluded (row 857)"
+          },
           "owned": {
             "type": "integer",
             "description": "episodes held. Shows only"
@@ -12906,6 +12910,64 @@
           "allFiltered",
           "inconclusive",
           "notSearched"
+        ]
+      },
+      "RefusalCause": {
+        "type": "string",
+        "enum": [
+          "language"
+        ],
+        "description": "a demand of the quality profile that refused a release: `language`, no audio the profile accepts (French unless the profile lists another) (row 857)"
+      },
+      "RefusalCount": {
+        "type": "object",
+        "description": "how many releases one demand of the quality profile refused",
+        "properties": {
+          "cause": {
+            "$ref": "#/components/schemas/RefusalCause"
+          },
+          "count": {
+            "type": "integer",
+            "description": "how many it refused"
+          }
+        },
+        "required": [
+          "cause",
+          "count"
+        ]
+      },
+      "SearchRefusals": {
+        "type": "object",
+        "description": "what a concluded search found and why it kept none: the raw count the trackers returned, the count per refusing demand, and the audio the search accepted, as the search ran with it — the sentence names what the profile accepts, never guessed by the client (row 857)",
+        "properties": {
+          "rawCount": {
+            "type": "integer",
+            "description": "how many releases the trackers returned for the query that stood, before any filter"
+          },
+          "causes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RefusalCount"
+            },
+            "description": "how many each demand refused; a release refused by a filter that names no cause yet is in rawCount alone"
+          },
+          "acceptedAudio": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "VF",
+                "VOSTFR",
+                "VO"
+              ]
+            },
+            "description": "the audio the search accepted: VF (French audio), VOSTFR (French subtitles), VO (original version)"
+          }
+        },
+        "required": [
+          "rawCount",
+          "causes",
+          "acceptedAudio"
         ]
       },
       "AccountRef": {

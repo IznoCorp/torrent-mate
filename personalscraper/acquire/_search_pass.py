@@ -30,6 +30,7 @@ from personalscraper.acquire.events import (
 )
 from personalscraper.acquire.numbering import ReleaseNumbering
 from personalscraper.acquire.orchestrator import INCONCLUSIVE_OUTCOMES
+from personalscraper.acquire.refusals import SearchRefusals
 from personalscraper.acquire.season import SeasonRecovery
 from personalscraper.logger import get_logger
 
@@ -224,7 +225,7 @@ class SearchPassMixin(PassGatesMixin):
                 # episode must still state WHY its own search concluded
                 # (review F12). ``found`` is 0 — 'no_matching_episode' is a
                 # concluded not_found, never an outage.
-                self._store.wanted.record_search_outcome(wanted_id, verdict.outcome, 0)
+                self._store.wanted.record_search_outcome(wanted_id, verdict.outcome, 0, refusals=_refusals_of(verdict))
                 self._store_candidates(current, verdict)
                 converted = self._enqueue_season_from_conversion(current, now)
                 if converted is not None:
@@ -264,7 +265,9 @@ class SearchPassMixin(PassGatesMixin):
                     starved_id = current.id
                     # Verdict BEFORE status (the #320 order): an absorbed episode
                     # must still state WHY its own search concluded.
-                    self._store.wanted.record_search_outcome(wanted_id, verdict.outcome, 0)
+                    self._store.wanted.record_search_outcome(
+                        wanted_id, verdict.outcome, 0, refusals=_refusals_of(verdict)
+                    )
                     self._store_candidates(current, verdict)
                     season_wid = self._enqueue_season_from_conversion(current, now)
                     if season_wid is not None:
@@ -332,7 +335,11 @@ class SearchPassMixin(PassGatesMixin):
             found = None  # NOT concluded (outage / circuit / dead swarm / auth)
 
         self._store.wanted.record_search_outcome(
-            wanted_id, verdict.outcome, found, best=_chosen_summary(verdict.chosen)
+            wanted_id,
+            verdict.outcome,
+            found,
+            best=_chosen_summary(verdict.chosen),
+            refusals=_refusals_of(verdict) if found is not None else None,
         )
         # Right after the verdict, before the status (the #320 order): a crash in between
         # leaves a 'searching' row the stale sweep re-searches, never a status over old candidates.
@@ -710,6 +717,22 @@ class SearchPassMixin(PassGatesMixin):
 
 
 __all__ = ["SEARCH_OUTCOME_STATUS", "SearchPassMixin"]
+
+
+def _refusals_of(verdict: SearchVerdict) -> SearchRefusals | None:
+    """What a concluded search found and which profile demand refused it, for the wanted row (row 857).
+
+    Args:
+        verdict: The orchestrator's verdict.
+
+    Returns:
+        The refusals; ``None`` when the search did not conclude (no raw count).
+    """
+    if verdict.raw_count is None:
+        return None
+    return SearchRefusals(
+        raw=verdict.raw_count, causes=dict(verdict.refusals), accepted_audio=tuple(sorted(verdict.accepted_audio))
+    )
 
 
 def _chosen_summary(chosen: TrackerResult | None) -> dict[str, object] | None:
