@@ -572,6 +572,8 @@
       "errorSubject": "les torrents",
       "origin": "Téléchargé ici en premier",
       "crossSeed": "Cross-seed d'un torrent déjà présent",
+      "seedOnly": "Gardé pour le partage seul",
+      "seedOnlyLine": "Gardé pour le partage seul : il ne sera pas rangé dans la médiathèque.",
       "published": "Publié par vous",
       "draft": "Brouillon",
       "deadline": "Échéance le {{date}}",
@@ -2409,6 +2411,8 @@
         "follow": "suivi par {{name}}",
         "followRemoved": "suivi retiré",
         "requestRemoved": "demande retirée",
+        "followRemovedLine": "Suivi retiré : le téléchargement sera tout de même rangé.",
+        "requestRemovedLine": "Demande retirée : le téléchargement sera tout de même rangé.",
         "asked": "demandé par {{name}}",
         "request": "demandé par {{name}}, pour cette saison",
         "requestOfSeason": "demandé par {{name}}, pour la saison {{season}}",
@@ -2417,13 +2421,17 @@
       "plexMatch": "Plex l'a reconnu comme « {{title}} », pas comme ce titre.",
       "plexNotFound": "Plex ne montre aucun élément pour ce dossier. Titre cherché : « {{title}} ».",
       "failedStep": "L'étape « {{step}} » a échoué.",
+      "failedStepWith": "L'étape « {{step}} » a échoué. {{reason}}.",
       "closure": {
         "torrent_removed": "Le torrent a été retiré de qBittorrent : ce parcours est clos.",
         "files_absent": "Ses fichiers ont disparu du disque de qBittorrent : ce parcours est clos.",
         "folder_gone": "Son dossier n'est plus dans le dossier de transit : ce parcours est clos.",
         "superseded": "Remplacé par un choix plus récent : {{winner}} est en place.",
         "reopens": "S'il revient, un nouveau parcours s'ouvrira.",
-        "seeding": "Son torrent continue de semer."
+        "seeding": "Son torrent continue de semer.",
+        "kept_for_seeding": "Gardé pour le partage seul : il ne sera pas rangé dans la médiathèque.",
+        "not_own": "Ce torrent n'appartient plus à cette instance : il ne sera pas rangé dans sa médiathèque.",
+        "shared": "Son torrent reste en partage."
       }
     },
     "error": {
@@ -2473,6 +2481,7 @@
       "nowJustNow": "en cours depuis moins d'une minute",
       "nowSinceHours": "en cours depuis {{hours}} h {{minutes}}",
       "upcoming": "à venir",
+      "notApplicable": "sans objet",
       "toConfirm": "{{rung}} — à confirmer",
       "notFound": "{{rung}} — introuvable",
       "closed": "clos",

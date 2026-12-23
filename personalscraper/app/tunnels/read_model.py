@@ -35,6 +35,7 @@ duplicated: v1 never imports ``web/``.
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import unicodedata
 from collections import Counter
@@ -50,6 +51,7 @@ from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acquisition.states import derive_episode_state
+from personalscraper.app.tunnels.blocks import DETAIL_ERROR_PARAMS, PARAM_REASON_CODE
 from personalscraper.app.tunnels.model import (
     BlockDetails,
     BlockReason,
@@ -67,6 +69,7 @@ from personalscraper.app.tunnels.model import (
     TunnelState,
 )
 from personalscraper.app.tunnels.repository import TunnelRepository
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 __all__ = [
     "Acquisition",
@@ -447,6 +450,8 @@ class Card:
         release: The release it follows, once one is taken.
         plex_match: Plex's match, while it waits for the operator.
         failed_step: The step whose error stopped it.
+        failed_reason: That step's own reason, where its refusal named one (row 864: a failed ingest's), with
+            its facts; ``None`` else.
         dropped_by_hand: The folder was put in the staging by hand.
         closure: The tunnel's closure, until the reader saw it.
         media_id: Its staging id, while it has a staging folder.
@@ -478,6 +483,7 @@ class Card:
     release: str | None = None
     plex_match: PlexMatch | None = None
     failed_step: Rung | None = None
+    failed_reason: StepReason | None = None
     dropped_by_hand: bool = False
     closure: Closure | None = None
     media_id: str | None = None
@@ -970,6 +976,35 @@ def _pending_shelf() -> Stage:
     )
     steps = (Stage(LadderRung.SORTED, StageState.PENDING), enriched, Stage(LadderRung.SHELVED, StageState.PENDING))
     return Stage(LadderRung.SHELVED, StageState.PENDING, steps=steps)
+
+
+#: The facts of a refused ingest that word the refusal itself, not its failure's own reason (row 864).
+_REFUSAL_FACTS: Final = frozenset({PARAM_REASON_CODE, "kind", "reason"})
+
+
+def _failed_reason(tunnel: Tunnel) -> StepReason | None:
+    """The failing step's own reason, as its step error's block recorded it (row 864).
+
+    A refused ingest names its failure's reason code and that reason's facts (``kernels._ingest_refusal_params``);
+    the card words it with the reason's own sentence instead of the bare step.
+
+    Args:
+        tunnel: The tunnel.
+
+    Returns:
+        The reason, or ``None`` for a tunnel not stopped on a step error, or whose refusal named no reason.
+    """
+    if tunnel.state is not TunnelState.BLOCKED or tunnel.block_reason is not BlockReason.STEP_ERROR:
+        return None
+    raw = tunnel.block_details.get(DETAIL_ERROR_PARAMS)
+    try:
+        params = json.loads(raw) if isinstance(raw, str) else None
+        code = StepReasonCode(params.get(PARAM_REASON_CODE)) if isinstance(params, dict) else None
+    except ValueError:  # a record no reason code reads: the step alone is worded
+        return None
+    if code is None:
+        return None
+    return StepReason(code, {name: value for name, value in params.items() if name not in _REFUSAL_FACTS})
 
 
 def _not_coming(stage: Stage) -> Stage:
@@ -1550,6 +1585,7 @@ class CardReads:
             plex_match=self._plex_match(tunnel),
             # A tunnel at its end keeps the block it ended under (``Tunnel.done``), but no step is failing now.
             failed_step=tunnel.failed_step if tunnel.state is not TunnelState.DONE else None,
+            failed_reason=_failed_reason(tunnel),
             dropped_by_hand=dropped,
             closure=closure,
             media_id=media_id if owns else None,

@@ -33,8 +33,9 @@ const NOT_CLOSED = "That journey is not closed.";
 // A later choice in place: the release is not filed, its strip stops on « rangé ».
 const SUPERSEDED = "superseded";
 const SHELVED = "shelved";
-// Where a closed tunnel stops: the rung it was on, never reached.
-const NOT_REACHED = "pending";
+// Where a closed tunnel stops: the rung it was on, and every one after it, never reached and never to come — not
+// applicable, as the server lays an ended journey (row 866 (c)).
+const NOT_REACHED = "skipped";
 const DONE = "done";
 // A rung running now: a pack verified in Plex, a medium back taken again.
 const RUNNING = "now";

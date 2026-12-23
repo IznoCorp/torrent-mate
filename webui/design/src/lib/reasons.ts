@@ -6,11 +6,20 @@
 // category) or a list is worded first, under the same name with « Said ».
 import i18next from "i18next";
 
-import type { Schemas } from "../../lib/contract-schemas";
-import { diskName } from "./compose";
+import type { Schemas } from "./contract-schemas";
 
 type StepReason = Schemas["StepReason"];
 type RunDetail = Schemas["RunDetail"];
+
+/**
+ * A disk's name, the same wherever it is named: a configured disk as its
+ * configuration names it, the two volumes the pipeline works in by their words.
+ *
+ * @param id The disk's id.
+ * @returns The name.
+ */
+export const diskName = (id: string): string =>
+  i18next.t(`screens.system.disk.${id}`, { defaultValue: id });
 
 /** The code whose three counts make one list of what was found. */
 const SCRAPED = "step.scrape.scraped";
@@ -70,6 +79,25 @@ export function reasonInWords(reason: StepReason): string {
   return i18next.t(`reasons.${reason.code}`, { ...values, defaultValue: reason.code });
 }
 
+// The refusal whose facts may name the failure's own reason, and the fact that names it (row 864).
+const INGEST_REFUSED = "ingest_refused";
+const REASON_CODE = "reasonCode";
+// The facts that word the refusal itself, never its failure's own reason.
+const REFUSAL_FACTS: ReadonlySet<string> = new Set([REASON_CODE, "kind", "reason"]);
+
+/**
+ * The failure's own reason a refused ingest recorded among its facts (row 864).
+ *
+ * @param params The passage's facts.
+ * @returns The reason, its facts without the refusal's own; undefined where none is named.
+ */
+function ownReason(params: RunDetail["errorParams"]): StepReason | undefined {
+  const code = params?.[REASON_CODE];
+  if (typeof code !== "string" || params == null) return undefined;
+  const facts = Object.fromEntries(Object.entries(params).filter(([name]) => !REFUSAL_FACTS.has(name)));
+  return { code, params: facts } as StepReason;
+}
+
 /**
  * The failure a passage recorded, in the reader's words.
  *
@@ -84,6 +112,9 @@ export function runErrorInWords(run: Pick<RunDetail, "error" | "errorCode" | "er
   // A DESTINATION A SANDBOX'S GUARD REFUSED (row 718) is said plainly: the `reason` beside it is the guard's raw line.
   if (run.errorCode === "dispatch_refused" && run.errorParams?.refusal === "outside_sandbox")
     return i18next.t("screens.run.dispatchOutsideSandbox");
+  // A REFUSED INGEST NAMING ITS FAILURE'S OWN REASON (row 864) is said with that reason's sentence and facts.
+  const own = run.errorCode === INGEST_REFUSED ? ownReason(run.errorParams) : undefined;
+  if (own !== undefined) return reasonInWords(own);
   if (run.errorCode) return i18next.t(`screens.run.errors.${run.errorCode}`, { ...run.errorParams });
   return run.error ?? null;
 }

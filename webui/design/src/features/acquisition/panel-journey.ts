@@ -34,6 +34,7 @@ import type { QueueCard } from "../../lib/engine-queue";
 import { DECISIONS_QUERY, type Decisions } from "./decision-queries";
 import { settledDecisionOf } from "./decision-block";
 import { heldIdentity, providerAddress } from "../../lib/held-identity";
+import { closureWords } from "./closure-markup";
 
 
 /** One rung of a medium's ladder, as the contract answers it. */
@@ -72,8 +73,8 @@ const WITHOUT_TIME: Partial<Record<Stage["state"], string>> = {
  * What a rung's line says of its time, from the epoch it carries (K4b-G3).
  *
  * A rung passed says when; the one in motion, for how long — relative, from its epoch and now; one
- * not reached, that it is to come — and one its acquisition never lived, before the rung it stands
- * on, keeps the mark of no time.
+ * not reached, that it is to come; one its journey ended before, that it is not applicable — and one
+ * its acquisition never lived, before the rung it stands on, keeps the mark of no time.
  *
  * @param stage The rung or the step.
  * @param lived Whether its acquisition lived it — false for a rung before the one it stands on.
@@ -89,6 +90,9 @@ function timeWords(stage: Stage, lived: boolean): string {
       : stampOf(stage.at);
   }
   if (stage.state === "pending") return lived ? i18next.t("surfaces.ladder.upcoming") : NO_TIME;
+  // A RUNG THE JOURNEY WILL NOT REACH — it closed, or ended, before it — is not applicable, never
+  // « à venir » nor a bare mark (row 866 (c)).
+  if (stage.state === "skipped") return lived ? i18next.t("surfaces.ladder.notApplicable") : NO_TIME;
   const words = WITHOUT_TIME[stage.state];
   return words ? i18next.t(words) : NO_TIME;
 }
@@ -108,6 +112,29 @@ function stageLine(stage: Stage, name: string, lived = true) {
     pip: STAGE_PIP[stage.state] ?? "neutral",
     terne: stage.state === "pending" || stage.state === "skipped",
   };
+}
+
+// The requesters' `via` that say the asking was withdrawn, each with the sheet's line saying what follows.
+const REMOVED_LINE: Readonly<Record<string, string>> = {
+  followRemoved: "surfaces.card.requester.followRemovedLine",
+  requestRemoved: "surfaces.card.requester.requestRemovedLine",
+};
+
+/**
+ * The sheet's line for a journey whose follow or request was removed, while it still goes on (row 866 (a)).
+ *
+ * THE DOWNLOAD IS STILL FILED: a completed torrent opens its tunnel whatever its follow
+ * (`app/tunnels/arrivals.py` `_torrent_tunnel`), and one the triage keeps for seeding only leaves
+ * « En cours » server-side. A closed journey says its closure instead.
+ *
+ * @param own The sheet's card, if any.
+ * @returns The line, or undefined where nobody's asking was removed, or the journey is closed.
+ */
+function removedLine(own: QueueCard | undefined): string | undefined {
+  if (own === undefined || own.closure != null) return undefined;
+  const vias = new Set([own.requester?.via, ...(own.requesters ?? []).map((one) => one.via)]);
+  const removed = Object.keys(REMOVED_LINE).find((via) => vias.has(via as never));
+  return removed === undefined ? undefined : i18next.t(REMOVED_LINE[removed]);
 }
 
 /** A decision, pending or settled, as the journey sheet reads it: its folder, title and journey. */
@@ -347,6 +374,10 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
     meta: release === null ? [translate("panels.journey.metaAlone")]
       : [translate("panels.journey.metaBefore"), { m: release }],
     blocs: [
+      // THE FIRST LINE OF A CLOSED JOURNEY IS ITS CLOSURE'S SENTENCE (row 866 (c)): why it ended, what follows.
+      ...(own?.closure == null ? [] : [{ type: "note" as const, text: closureWords(own.closure) }]),
+      // A REMOVED FOLLOW OR REQUEST SAYS WHAT HAPPENS NEXT (row 866 (a)): the card keeps the short chip.
+      ...(removedLine(own) === undefined ? [] : [{ type: "note" as const, text: removedLine(own) as string }]),
       ...(pointer === null ? [] : [{ type: "note" as const, text: pointer.note }]),
       // A JOURNEY NO STAGE IS RECORDED FOR SAYS SO: an empty list drew an empty bar under the title, and the
       // note under it spoke of stages « à venir » the sheet did not show (the rehearsal's reading, finding 7).

@@ -572,6 +572,8 @@
       "errorSubject": "the torrents",
       "origin": "Downloaded here first",
       "crossSeed": "Cross-seed of a torrent already present",
+      "seedOnly": "Kept for seeding only",
+      "seedOnlyLine": "Kept for seeding only: it will not be filed in the library.",
       "published": "Published by you",
       "draft": "Draft",
       "deadline": "Deadline on {{date}}",
@@ -2409,6 +2411,8 @@
         "follow": "followed by {{name}}",
         "followRemoved": "follow removed",
         "requestRemoved": "request removed",
+        "followRemovedLine": "Follow removed: the download will still be filed.",
+        "requestRemovedLine": "Request removed: the download will still be filed.",
         "asked": "requested by {{name}}",
         "request": "requested by {{name}}, for this season",
         "requestOfSeason": "requested by {{name}}, for season {{season}}",
@@ -2417,13 +2421,17 @@
       "plexMatch": "Plex recognised it as “{{title}}”, not as this title.",
       "plexNotFound": "Plex shows no item for this folder. Title searched: “{{title}}”.",
       "failedStep": "The “{{step}}” step failed.",
+      "failedStepWith": "The “{{step}}” step failed. {{reason}}.",
       "closure": {
         "torrent_removed": "The torrent was removed from qBittorrent: this journey is closed.",
         "files_absent": "Its files have disappeared from qBittorrent's disk: this journey is closed.",
         "folder_gone": "Its folder is no longer in the transit folder: this journey is closed.",
         "superseded": "Replaced by a more recent choice: {{winner}} is in place.",
         "reopens": "If it comes back, a new journey will open.",
-        "seeding": "Its torrent keeps seeding."
+        "seeding": "Its torrent keeps seeding.",
+        "kept_for_seeding": "Kept for seeding only: it will not be filed in the library.",
+        "not_own": "This torrent no longer belongs to this instance: it will not be filed in its library.",
+        "shared": "Its torrent stays shared."
       }
     },
     "error": {
@@ -2473,6 +2481,7 @@
       "nowJustNow": "running for less than a minute",
       "nowSinceHours": "running for {{hours}} h {{minutes}}",
       "upcoming": "upcoming",
+      "notApplicable": "not applicable",
       "toConfirm": "{{rung}} — to confirm",
       "notFound": "{{rung}} — not found",
       "closed": "closed",

@@ -160,7 +160,7 @@ def volume(count):
     return f"{french(gigabytes, 1).removesuffix(',0')} Gio"
 
 # The value each provenance's mark carries on the card (`ORIGIN_MARK` of torrent-card.ts).
-ORIGIN_MARK = {"downloaded": "origin", "crossSeed": "cross", "published": "published"}
+ORIGIN_MARK = {"downloaded": "origin", "crossSeed": "cross", "seedOnly": "seed-only", "published": "published"}
 
 async def enter(page, state):
     """Drives a named state; returns the error it raised, or None."""

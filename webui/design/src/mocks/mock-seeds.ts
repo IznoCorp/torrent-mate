@@ -37,6 +37,7 @@ import { poseUnverifiedSeasons } from "./handlers/completeness";
 import { poseNoSuggestionSource } from "./handlers/posed-no-source";
 import { poseSchedulerJobOff } from "./handlers/system";
 import { poseCompleteDownloads } from "./handlers/posed-arrival";
+import { poseInventedFlight, poseSeedOnlyTorrent } from "./handlers/posed-seed-only";
 import { poseClosedNeverLived, poseClosure, poseFiled, poseFiledByHand, poseKeptNewer, poseMediumBack } from "./handlers/posed-closure";
 import { sameItem } from "./handlers/same-item";
 import {
@@ -120,6 +121,10 @@ export type MockSeeds = {
   poseClosedNeverLived: typeof poseClosedNeverLived;
   /** The vanished medium back: a new tunnel under the same key, the closed one still unseen (BK3). */
   poseMediumBack: typeof poseMediumBack;
+  /** An invented film in « En cours », for the states that show no real medium (row 866). */
+  poseInventedFlight: typeof poseInventedFlight;
+  /** An invented film's torrent kept for seeding only, never filed (row 866). */
+  poseSeedOnlyTorrent: typeof poseSeedOnlyTorrent;
   /** The medium filed by hand elsewhere: its tunnel ends with no card (BK3). */
   poseFiledByHand: typeof poseFiledByHand;
   /** A pack filed save the episodes a later choice holds, each named in its journey (BK4). */
@@ -238,6 +243,8 @@ export const mockSeeds: MockSeeds = {
   poseClosure,
   poseClosedNeverLived,
   poseMediumBack,
+  poseInventedFlight,
+  poseSeedOnlyTorrent,
   poseFiledByHand,
   poseKeptNewer,
   poseFiled,

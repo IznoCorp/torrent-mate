@@ -38,6 +38,7 @@ from typing import TYPE_CHECKING, Final, Protocol, cast, runtime_checkable
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppBadRequest
 from personalscraper.app.tunnels.blocks import (
+    PARAM_REASON_CODE,
     RungBlocked,
     RungOwned,
     RungRefused,
@@ -114,9 +115,6 @@ _DISPATCHABLE: Final = frozenset({"valid", "fixed"})
 _NO_REASON: Final = "unspecified"
 
 #: The triage's skip reasons (``triage_skip_reason``) an ingest returns, by the closure each ends its tunnel on.
-#: The fact an ingest refusal names the failure's own reason code by (:func:`_ingest_refusal_params`).
-_REASON_CODE: Final = "reasonCode"
-
 _TRIAGE_CLOSURES: Final = {
     "seed_only": ClosureReason.KEPT_FOR_SEEDING,
     "seed_pure": ClosureReason.KEPT_FOR_SEEDING,
@@ -1302,7 +1300,7 @@ def _ingest_refusal_params(outcome: IngestOutcome, reasons: list[StepReason]) ->
     if outcome.kind is OutcomeKind.FAILED and reasons:
         last = reasons[-1]
         params.update(last.params)
-        params[_REASON_CODE] = last.code.value
+        params[PARAM_REASON_CODE] = last.code.value
     params.update({"kind": str(outcome.kind), "reason": str(outcome.reason or outcome.kind)})
     return params
 

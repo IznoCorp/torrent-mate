@@ -12,6 +12,7 @@
 import { seasonCode, type TrackerOutage } from "../../lib/arrival-slots";
 import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
+import type { Schemas } from "../../lib/contract-schemas";
 import { initials } from "../../lib/titles";
 import { cardMarkup } from "../../ui/card-markup";
 import type { StripCell, StripState } from "../../ui/card";
@@ -27,6 +28,7 @@ import { currentRung, rungName } from "../../lib/current-rung";
 import { sizeOf } from "../../lib/byte-size";
 import type { Right, Rights } from "../../lib/rights";
 import { CLOSED_TONE, closureMarkup } from "./closure-markup";
+import { reasonInWords } from "../../lib/reasons";
 import type { TriggerHold } from "./trigger-wait";
 
 
@@ -93,6 +95,8 @@ export type MediumCard = {
   trigger?: "manual" | "automatic" | null;
   /** The pipeline step a tunnel error stopped on. */
   failedStep?: string;
+  /** That step's own reason and its facts, where its refusal named one (row 864). */
+  failedReason?: Schemas["StepReason"] | null;
   /** Its last search concluded and nothing is being grabbed: none found, or none passes the profile (row 585, 616). */
   foundNothing?: boolean;
   /** Releases exist and his profile rejects every one (with `foundNothing`): the card says it in words (row 616). */
@@ -481,8 +485,10 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
       // A STEP THAT FAILED says which step (B-671): a card of « À traiter » always
       // says its cause, never nothing — and the step outranks the bare token
       // `step_error` its rung carries (K4b-G8).
-      : medium.failedStep ? escapeMarkup(i18next.t("surfaces.card.failedStep", {
-        step: i18next.t(`screens.run.step.${medium.failedStep}`) }))
+      // ITS OWN REASON, where the refusal named one (row 864): the passage's sentence, with its facts.
+      : medium.failedStep ? escapeMarkup(i18next.t(medium.failedReason ? "surfaces.card.failedStepWith" : "surfaces.card.failedStep", {
+        step: i18next.t(`screens.run.step.${medium.failedStep}`),
+        reason: medium.failedReason ? reasonInWords(medium.failedReason) : undefined }))
       : onLadder?.reason ? escapeMarkup(onLadder.reason)
       // NO NEXT SEARCH IS PROMISED WHERE NONE IS SCHEDULED: the row's due date is only when the pass
       // would take it, and « à la prochaine passe » beside « Recherche automatique : arrêtée » was a lie.

@@ -2082,6 +2082,8 @@ export interface components {
              * @enum {string}
              */
             failedStep?: "ingest" | "sort" | "clean" | "scrape" | "cleanup" | "enforce" | "verify" | "trailers" | "dispatch";
+            /** @description that step's own reason and its facts, where its refusal named one — a failed ingest's (row 864): worded as the passage words it (`reasons.<code>`), in place of the bare step. Served only beside `failedStep` */
+            failedReason?: components["schemas"]["StepReason"];
             /** @description the match Plex made, when it waits for the operator's confirmation — the card sits in « À traiter » until he gives it */
             plexMatch?: components["schemas"]["PlexMatch"];
             /** @description the folder was put in the staging area by hand: no acquisition asked for it, so it carries no requester, and its ladder starts where its own row does — at « arrivé » */

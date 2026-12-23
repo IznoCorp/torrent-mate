@@ -25,6 +25,7 @@ import { trackersStates } from "./states/trackers";
 import { crossSeedStates } from "./states/cross-seed";
 import { tunnelStates } from "./states/tunnel";
 import { blockedStates } from "./states/blocked";
+import { seedOnlyStates } from "./states/seed-only";
 import { outageStates } from "./states/outage";
 import { searchedNothingStates } from "./states/searched-nothing";
 import { searchFilteredStates } from "./states/search-filtered";
@@ -53,6 +54,7 @@ function namedStates(): NamedState[] {
     ...libraryStates(),
     ...tunnelStates(),
     ...blockedStates(),
+    ...seedOnlyStates(),
     ...outageStates(),
     ...searchedNothingStates(),
     ...searchFilteredStates(),

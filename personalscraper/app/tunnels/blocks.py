@@ -33,6 +33,7 @@ if TYPE_CHECKING:
 __all__ = [
     "DETAIL_ERROR_CODE",
     "DETAIL_ERROR_PARAMS",
+    "PARAM_REASON_CODE",
     "RungBlocked",
     "RungOwned",
     "RungRefused",
@@ -46,6 +47,9 @@ __all__ = [
 #: and the facts its words name (JSON text), which the passage's run row records beside the message.
 DETAIL_ERROR_CODE: Final = "error_code"
 DETAIL_ERROR_PARAMS: Final = "error_params"
+
+#: The fact a refused ingest names its failure's own step reason code by (row 864), beside that reason's facts.
+PARAM_REASON_CODE: Final = "reasonCode"
 
 #: Where macOS mounts every volume but the system disk.
 _VOLUMES: Final = "/Volumes"

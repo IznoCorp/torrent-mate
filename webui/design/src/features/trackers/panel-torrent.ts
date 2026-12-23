@@ -67,7 +67,7 @@ export function factsOf(entry: Download, obligation: Obligation | undefined): Fa
     { c: say("name"), v: entry.name, dotted: true },
     { c: say("medium"), v: medium },
     ...(entry.tracker === null ? [] : [{ c: say("tracker"), v: entry.tracker }]),
-    { c: say("origin"), v: i18next.t(`screens.torrents.${ORIGIN_MARK[entry.provenance].word}`) },
+    { c: say("origin"), v: i18next.t(`screens.torrents.${ORIGIN_MARK[entry.provenance].line ?? ORIGIN_MARK[entry.provenance].word}`) },
     {
       c: say("state"),
       v: [i18next.t(`screens.torrents.states.${entry.state}`), errorOf(entry)].filter(Boolean).join(" — "),

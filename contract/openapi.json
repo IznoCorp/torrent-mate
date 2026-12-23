@@ -8809,6 +8809,10 @@
             ],
             "description": "the pipeline step a stopped card cannot get past — a TUNNEL ERROR, which only a relaunch or an abandon unblocks, never an identity pick. Carried only by a card no pending decision names"
           },
+          "failedReason": {
+            "$ref": "#/components/schemas/StepReason",
+            "description": "that step's own reason and its facts, where its refusal named one — a failed ingest's (row 864): worded as the passage words it (`reasons.<code>`), in place of the bare step. Served only beside `failedStep`"
+          },
           "plexMatch": {
             "$ref": "#/components/schemas/PlexMatch",
             "description": "the match Plex made, when it waits for the operator's confirmation — the card sits in « À traiter » until he gives it"

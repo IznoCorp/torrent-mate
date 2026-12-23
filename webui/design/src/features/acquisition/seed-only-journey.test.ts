@@ -1,0 +1,149 @@
+// Row 866 and row 864: what a journey kept for seeding, closed by the triage, or refused at its ingest says.
+//
+// WHAT MAKES THIS NON-VACUOUS. Each leg reads the RENDERED words against the catalogue's own:
+// - a closure of the triage that reopened, or fell back on a bare key, fails the card's leg;
+// - a closed journey whose unreached rungs still read « à venir » fails the sheet's ladder leg;
+// - a sheet whose first line is not the closure's sentence fails the first-line leg;
+// - a removed follow whose sheet keeps only the chip fails the « suivi retiré » leg;
+// - a refused ingest worded by its bare step, its reason dropped, fails the card's and the passage's legs.
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import i18next from "../../i18n";
+import type { PanelCache } from "../../ui/panel/contract";
+import { mediumCardMarkup, type MediumCard } from "./card-markup";
+import { closureMarkup } from "./closure-markup";
+import { runErrorInWords } from "../../lib/reasons";
+
+vi.mock("../../lib/shell-doors", () => ({
+  icons: new Proxy({}, { get: (_, name) => String(name) }),
+  bridge: { back: () => undefined },
+  panel: undefined, screens: undefined, toast: { show: () => undefined }, redraw: () => undefined,
+}));
+vi.mock("../../lib/store-access", () => ({
+  useUiState: () => ({ phase: "ready", scen: "" }),
+  useStoreContent: () => 0,
+  store: { read: () => ({ state: { scen: "" } }), touch: () => undefined },
+}));
+
+const { producerFor } = await import("../../ui/panel/contract");
+await import("./panel-journey");
+
+type Closure = NonNullable<MediumCard["closure"]>;
+const ID = "journey-866";
+const KEYS = ["requested", "searched", "grabbed", "downloading", "arrived", "identified", "shelved", "verified"];
+// The ladder a journey closed at its ingest answers: lived to the download, then not applicable.
+const CLOSED_LADDER = KEYS.map((rung, index) => ({ rung, state: index < 4 ? "done" : "skipped", at: null }));
+
+/** The words a card draws, tags out. */
+function wordsOf(card: Partial<MediumCard>): string {
+  return mediumCardMarkup({ title: "Glass Harbour", ...card }).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+}
+
+/** The journey sheet's blocks, over one card of the queue and the stages its journey answers. */
+function sheetOf(card: Record<string, unknown>, stages: unknown[]): { type: string; text?: string; lignes?: { c: string; v: string }[] }[] {
+  const own = { title: "Glass Harbour", journeyId: ID, ids: { tmdb: 900001 }, kind: "movie", ...card };
+  const cache: PanelCache = {
+    held: <Result>(key: readonly unknown[]) => {
+      const address = String(key[0]);
+      if (address === "/api/v1/acquisition/journeys") return stages as Result;
+      if (address === "/api/v1/acquisition/to-handle") return { arrivals: [own], inFlight: [], blocked: [], takeable: [] } as Result;
+      return undefined;
+    },
+  };
+  const descriptor = producerFor("ladder")!(ID, cache);
+  if (descriptor === null) throw new Error("the journey sheet did not open");
+  return (descriptor.blocs ?? []).filter((block) => block !== null) as { type: string; text?: string; lignes?: { c: string; v: string }[] }[];
+}
+
+beforeEach(async () => {
+  await i18next.changeLanguage("fr");
+});
+
+describe("a closure of the triage (row 866 (b))", () => {
+  it.each(["fr", "en"])("kept for seeding says it will not be filed and that its torrent stays shared, never that it reopens (%s)", async (lang) => {
+    await i18next.changeLanguage(lang);
+    const words = closureMarkup({ reason: "kept_for_seeding", at: 1, winner: null });
+    expect(words).toBe(`${i18next.t("surfaces.card.closure.kept_for_seeding")} ${i18next.t("surfaces.card.closure.shared")}`);
+    expect(words).not.toContain(i18next.t("surfaces.card.closure.reopens"));
+  });
+
+  it.each(["fr", "en"])("no longer this instance's says it will not be filed here, and a new journey if it comes back (%s)", async (lang) => {
+    await i18next.changeLanguage(lang);
+    const words = closureMarkup({ reason: "not_own", at: 1, winner: null });
+    expect(words).toBe(`${i18next.t("surfaces.card.closure.not_own")} ${i18next.t("surfaces.card.closure.reopens")}`);
+  });
+
+  it("the card of each is closed, with its sentence", () => {
+    for (const reason of ["kept_for_seeding", "not_own"] as Closure["reason"][]) {
+      const words = wordsOf({ closure: { reason, at: 1, winner: null } });
+      expect(words).toContain(i18next.t(`surfaces.card.closure.${reason}`));
+      expect(words).toContain(i18next.t("surfaces.ladder.closed"));
+    }
+  });
+
+  it("the mark keeps the one form the product gives it, « gardé pour le partage seul »", () => {
+    expect(i18next.t("surfaces.card.closure.kept_for_seeding").toLowerCase()).toContain("gardé pour le partage seul");
+    expect(i18next.t("screens.torrents.seedOnly").toLowerCase()).toBe("gardé pour le partage seul");
+  });
+});
+
+describe("the sheet of a closed journey (row 866 (c))", () => {
+  it("opens on the closure's sentence", () => {
+    const closure = { reason: "kept_for_seeding", at: 1, winner: null };
+    const blocks = sheetOf({ closure }, CLOSED_LADDER);
+    expect(blocks[0]).toEqual({ type: "note", text: `${i18next.t("surfaces.card.closure.kept_for_seeding")} ${i18next.t("surfaces.card.closure.shared")}` });
+  });
+
+  it("reads every rung it will not reach « sans objet », none « à venir »", () => {
+    const blocks = sheetOf({ closure: { reason: "not_own", at: 1, winner: null } }, CLOSED_LADDER);
+    const lines = blocks.find((block) => block.type === "faits")?.lignes ?? [];
+    const times = lines.map((line) => line.v);
+    expect(times).not.toContain(i18next.t("surfaces.ladder.upcoming"));
+    expect(times.filter((time) => time === i18next.t("surfaces.ladder.notApplicable"))).toHaveLength(KEYS.length - 4);
+  });
+});
+
+describe("a removed follow (row 866 (a))", () => {
+  const RUNNING = KEYS.map((rung, index) => ({ rung, state: index < 3 ? "done" : index === 3 ? "now" : "pending", at: null }));
+
+  it("the card keeps the short chip, the sheet says the download will still be filed", () => {
+    const requester = { name: "alex", via: "followRemoved" };
+    expect(wordsOf({ requester } as Partial<MediumCard>)).toContain(i18next.t("surfaces.card.requester.followRemoved"));
+    expect(wordsOf({ requester } as Partial<MediumCard>)).not.toContain(i18next.t("surfaces.card.requester.followRemovedLine"));
+    const texts = sheetOf({ requester }, RUNNING).map((block) => block.text);
+    expect(texts).toContain(i18next.t("surfaces.card.requester.followRemovedLine"));
+  });
+
+  it("a removed one-off request says the same of its download", () => {
+    const texts = sheetOf({ requesters: [{ name: "alex", via: "requestRemoved" }] }, RUNNING).map((block) => block.text);
+    expect(texts).toContain(i18next.t("surfaces.card.requester.requestRemovedLine"));
+  });
+
+  it("a live follow, or a closed journey, says nothing of it", () => {
+    expect(sheetOf({ requester: { name: "alex", via: "follow" } }, RUNNING).map((block) => block.text))
+      .not.toContain(i18next.t("surfaces.card.requester.followRemovedLine"));
+    const closed = { requester: { name: "alex", via: "followRemoved" }, closure: { reason: "kept_for_seeding", at: 1, winner: null } };
+    expect(sheetOf(closed, CLOSED_LADDER).map((block) => block.text)).not.toContain(i18next.t("surfaces.card.requester.followRemovedLine"));
+  });
+});
+
+describe("a refused ingest names its own reason (row 864)", () => {
+  const params = { name: "Glass.Harbour.2031", path: "/staging/Glass Harbour" };
+  const own = i18next.t("reasons.step.ingest.transfer_refused", params);
+
+  it("on its card, after the step", () => {
+    const words = wordsOf({ failedStep: "ingest", failedReason: { code: "step.ingest.transfer_refused", params } });
+    expect(words).toContain(own);
+    expect(words).toContain(i18next.t("screens.run.step.ingest"));
+  });
+
+  it("on its passage, in place of the generic refusal", () => {
+    const words = runErrorInWords({ error: "ingest failed", errorCode: "ingest_refused",
+      errorParams: { kind: "failed", reason: "transfer refused", reasonCode: "step.ingest.transfer_refused", ...params } });
+    expect(words).toBe(i18next.t("reasons.step.ingest.transfer_refused", params));
+  });
+
+  it("a refusal naming no reason keeps its own words", () => {
+    const words = runErrorInWords({ error: "ingest failed", errorCode: "ingest_refused", errorParams: { kind: "failed", reason: "copy failed" } });
+    expect(words).toBe(i18next.t("screens.run.errors.ingest_refused", { kind: "failed", reason: "copy failed" }));
+  });
+});
