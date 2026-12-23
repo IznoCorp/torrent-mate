@@ -28,6 +28,7 @@ from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING
 
 from personalscraper.acquire.cross_seed_reach import trackers_for_release
+from personalscraper.acquire.entry_settlement import release_entry, release_obligations
 from personalscraper.acquire.events import CrossSeedExclusionChanged
 from personalscraper.api.torrent import TORRENT_LISTING_ERRORS
 from personalscraper.app.accounts.authorise import requires
@@ -36,12 +37,7 @@ from personalscraper.app.supervisor.model import CrossSeedJob, RunTrigger
 from personalscraper.app.trackers.entries import own_entries
 from personalscraper.app.trackers.entry_tracker import EntryTracker
 from personalscraper.app.trackers.pairs import held_by_another, switched_trackers
-from personalscraper.app.trackers.removal import (
-    DownloadNotFound,
-    client_unavailable,
-    release_entry,
-    release_obligations,
-)
+from personalscraper.app.trackers.removal import DownloadNotFound, client_unavailable
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:

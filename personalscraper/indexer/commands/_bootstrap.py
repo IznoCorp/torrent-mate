@@ -5,6 +5,7 @@ from __future__ import annotations
 import sqlite3
 import time
 from collections.abc import Sequence
+from dataclasses import replace
 
 from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.indexer.merkle import _resolve_volume_root
@@ -73,6 +74,44 @@ def _bootstrap_disks_from_config(
         registered += 1
 
     return registered
+
+
+def _restore_disk_mounts(
+    conn: sqlite3.Connection,
+    cfg_disks: Sequence[DiskConfig],
+) -> int:
+    """Restore the mount of every configured disk whose volume verifies again.
+
+    A walk on a volume that went away sets its disk row ``is_mounted = 0,
+    mount_path = NULL``; until something writes it back the disk is never scanned,
+    its outbox events are deferred and deletions on it are refused. Each scan calls
+    this first: a configured disk whose row is unmounted gets its configured path
+    back when the volume there is mounted and carries the disk's own sentinel.
+
+    Args:
+        conn: Open :class:`sqlite3.Connection` with migrations applied.
+        cfg_disks: Sequence of :class:`~personalscraper.conf.models.DiskConfig`
+            objects from the loaded config.
+
+    Returns:
+        Number of disk rows whose mount was restored.
+    """
+    # Resolved through the module so a patched ``verify_disk_mounted`` is the one asked.
+    from personalscraper.indexer import merkle  # noqa: PLC0415
+    from personalscraper.indexer.repos import disk_repo  # noqa: PLC0415
+
+    restored = 0
+    for disk_cfg in cfg_disks:
+        row = disk_repo.get_by_label(conn, disk_cfg.id)
+        if row is None or row.is_mounted == 1:
+            continue
+        candidate = replace(row, mount_path=str(disk_cfg.path))
+        if merkle.verify_disk_mounted(candidate) is not merkle.DiskMountStatus.MOUNTED_AND_VERIFIED:
+            continue
+        disk_repo.update_mount_path(conn, row.id, str(disk_cfg.path))
+        log.info("indexer.disk.mount_restored", disk_id=disk_cfg.id, mount_path=str(disk_cfg.path))
+        restored += 1
+    return restored
 
 
 def build_fs_type_overrides(cfg_disks: Sequence[DiskConfig]) -> dict[str, str]:

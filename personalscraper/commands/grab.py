@@ -120,7 +120,9 @@ def grab(
                 # the dead torrent is removed and the row requeued with the failed
                 # hash remembered, so the next search+grab picks a DIFFERENT
                 # release. A vanished torrent is left to reconcile.
-                _reswitch_before_run(acquire, app_context.event_bus, console, scope=config.torrent.active_scope())
+                _reswitch_before_run(
+                    acquire, app_context.event_bus, console, config.app_db_path, scope=config.torrent.active_scope()
+                )
 
                 summary = grab_core.service.run(limit=limit, followed_id=followed_id, run_uid=run_rec.run_uid)
                 counts = t(

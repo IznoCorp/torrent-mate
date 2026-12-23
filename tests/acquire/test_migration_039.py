@@ -42,7 +42,7 @@ def test_a_store_at_038_takes_039_and_keeps_its_health_rows(tmp_path: Path) -> N
     )
     before = conn.execute("SELECT * FROM tracker_health").fetchall()
 
-    apply_migrations(conn, Path(_MIGRATIONS_DIR))
+    apply_migrations(conn, _shipped_upto(39, tmp_path / "at39"))
 
     assert conn.execute("PRAGMA user_version").fetchone()[0] == 39
     assert conn.execute("SELECT 1 FROM schema_version WHERE version = 39").fetchone() is not None

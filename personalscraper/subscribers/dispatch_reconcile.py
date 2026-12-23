@@ -22,7 +22,7 @@ Wired at the dispatch composition roots only (the standalone
 ``personalscraper dispatch`` command and the full-run ``DispatchStep``), never
 universally — a plain ``library-index`` scan must not gain a reconciliation
 side effect. ``DeleteAuthority`` keeps only ``may_delete`` /
-``has_active_obligation`` + the seed-obligation recording.
+``obligation_state`` + the seed-obligation recording.
 
 Import direction: composition layer — imports ``acquire/`` (reconcile + events)
 and ``indexer/`` (the scan-completed event), never triage internals.
