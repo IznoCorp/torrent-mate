@@ -569,7 +569,10 @@ class TestLibraryClean:
 
     @staticmethod
     def _fresh_install(tmp_path: Path) -> tuple[object, Path]:
-        """A configuration whose data dir holds no app.db yet, and one junk file on its disk.
+        """An install as ``init-config`` makes it, its data dir holding no app.db yet, and one junk file on its disk.
+
+        The configuration is ``config.example/`` seeded by ``init-config``, with only the local overlay an
+        operator writes first: where its data and its one disk are. No tracker is enabled.
 
         Args:
             tmp_path: Pytest's temporary directory.
@@ -577,32 +580,37 @@ class TestLibraryClean:
         Returns:
             The configuration and the junk file.
         """
-        from personalscraper.conf.models.categories import CategoryConfig
-        from personalscraper.conf.models.config import Config
-        from personalscraper.conf.models.disks import DiskConfig
-        from personalscraper.conf.models.paths import PathConfig
-        from tests.fixtures.config import CANONICAL_STAGING_DIRS
+        import json
+
+        from personalscraper.commands.init_config import init_config
+        from personalscraper.conf.loader import load_config_dir
 
         disk = tmp_path / "Disk1"
-        junk = disk / "Films" / "Movie (2020)" / ".DS_Store"
+        junk = disk / "movies" / "Movie (2020)" / ".DS_Store"
         junk.parent.mkdir(parents=True)
         junk.write_bytes(b"x")
-        config = Config(
-            paths=PathConfig(
-                torrent_complete_dir=tmp_path / "torrents",
-                staging_dir=tmp_path / "staging",
-                data_dir=tmp_path / ".data",
-            ),
-            disks=[DiskConfig(id="disk1", path=disk, categories=["movies"])],
-            categories={"movies": CategoryConfig(folder_name="Films")},
-            staging_dirs=CANONICAL_STAGING_DIRS,
-        )
+        config_dir = tmp_path / "config"
+        init_config(Path(__file__).parent.parent / "config.example", config_dir, interactive=False, force=False)
+        local = {
+            "paths": {
+                "torrent_complete_dir": str(tmp_path / "torrents"),
+                "staging_dir": str(tmp_path / "staging"),
+                "data_dir": str(tmp_path / ".data"),
+            },
+            "disks": [{"id": "disk1", "path": str(disk), "categories": ["movies"]}],
+        }
+        (config_dir / "local.json5").write_text(json.dumps(local))
+        config = load_config_dir(config_dir)
+        assert not any(provider.enabled for provider in config.tracker.providers.values())
         assert not config.app_db_path.exists()
         return config, junk
 
     @staticmethod
     def _apply_junk(config: object) -> object:
-        """Run ``library-clean --apply --only junk`` through the CLI over *config*, no acquire store.
+        """Run ``library-clean --apply --only junk`` through the CLI over *config*, its boundary the real one.
+
+        The real ``per_step_boundary`` builds the acquisition lobe, whose deletion authority reads the
+        fresh install's empty ``acquire.db`` and allows (row 662: no authority, nothing is deleted).
 
         Args:
             config: The configuration the command loads.
@@ -612,8 +620,6 @@ class TestLibraryClean:
         """
         with (
             patch(_PATCH_LOAD_CONFIG, return_value=config),
-            patch("personalscraper.cli_helpers.get_settings", return_value=MagicMock()),
-            patch("personalscraper.cli_helpers.per_step_boundary", side_effect=RuntimeError("no acquire store")),
             patch("personalscraper.cli_helpers.catalogue_hold.write_hold", new_callable=free_hold),
         ):
             return runner.invoke(app, ["library-clean", "--apply", "--only", "junk"])
