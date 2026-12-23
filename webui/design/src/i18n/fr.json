@@ -2379,7 +2379,7 @@
       "byOperator": "vous — {{via}}",
       "byOperatorAlone": "vous",
       "byEngine": "le moteur, seul",
-      "when": "Le",
+      "when": "Quand",
       "state": "Décision",
       "correct": "Corriger"
     },
@@ -2514,7 +2514,12 @@
         "tracker_unreachable": "tracker injoignable",
         "provider_unreachable": "fournisseur injoignable",
         "plex_unreachable": "Plex injoignable",
-        "client_unreachable": "qBittorrent injoignable"
+        "client_unreachable": "qBittorrent injoignable",
+        "identity_pending": "identification à trancher",
+        "plex_match": "match Plex à confirmer",
+        "step_error": "étape en échec",
+        "queued": "en attente de son tour",
+        "medium_held": "dossier du média occupé par une autre saison"
       },
       "liftWithoutThreshold": "Il repart seul dès que ce ratio remonte."
     },

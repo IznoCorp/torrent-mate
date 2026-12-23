@@ -2379,7 +2379,7 @@
       "byOperator": "you — {{via}}",
       "byOperatorAlone": "you",
       "byEngine": "the engine, alone",
-      "when": "On",
+      "when": "When",
       "state": "Decision",
       "correct": "Correct"
     },
@@ -2514,7 +2514,12 @@
         "tracker_unreachable": "tracker unreachable",
         "provider_unreachable": "provider unreachable",
         "plex_unreachable": "Plex unreachable",
-        "client_unreachable": "qBittorrent unreachable"
+        "client_unreachable": "qBittorrent unreachable",
+        "identity_pending": "identification to settle",
+        "plex_match": "Plex match to confirm",
+        "step_error": "step failed",
+        "queued": "waiting its turn",
+        "medium_held": "media folder held by another season"
       },
       "liftWithoutThreshold": "It resumes on its own once this ratio recovers."
     },
