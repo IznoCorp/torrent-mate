@@ -8,12 +8,11 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from personalscraper.conf.models.config import Config
-from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.models import StepReport
 from personalscraper.process.cleanup import cleanup_empty_dirs
 from personalscraper.process.extract import extract_release_archives, strip_sample_artifacts
-from personalscraper.process.reclean import reclean_folder, reclean_folders
+from personalscraper.process.reclean import reclean_folder
 from personalscraper.process.run import clean_item, run_clean, run_cleanup, run_process
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.sorter.cleaner import NameCleaner
@@ -61,21 +60,6 @@ def movies(config: Config) -> Path:
     directory = config.paths.staging_dir / "001-MOVIES"
     directory.mkdir(parents=True)
     return directory
-
-
-@pytest.fixture
-def disk_category(tmp_path: Path) -> Path:
-    """A category directory on the disk, holding the release under its old name.
-
-    Args:
-        tmp_path: The test's directory.
-
-    Returns:
-        The disk's category directory.
-    """
-    category = tmp_path / "disk_a" / "films"
-    (category / _RELEASE).mkdir(parents=True)
-    return category
 
 
 def _fake_rar(*, video: bool = True, error: Exception | None = None) -> type:
@@ -196,74 +180,6 @@ def test_a_sample_is_named_inside_the_staging(
     assert report.reasons == [
         StepReason(code, {"path": f"001-MOVIES/{_CLEAN}/Sample"}),
         StepReason(code, {"path": f"001-MOVIES/{_CLEAN}/movie-sample.mkv"}),
-    ]
-
-
-@pytest.mark.parametrize(
-    ("dry_run", "code", "propagated"),
-    [
-        (False, StepReasonCode.CLEAN_RENAMED, StepReasonCode.CLEAN_RENAME_PROPAGATED),
-        (True, StepReasonCode.CLEAN_WOULD_RENAME, StepReasonCode.CLEAN_WOULD_PROPAGATE_RENAME),
-    ],
-)
-def test_a_reclean_and_its_propagation_give_their_codes(
-    config: Config,
-    movies: Path,
-    disk_category: Path,
-    dry_run: bool,
-    code: StepReasonCode,
-    propagated: StepReasonCode,
-) -> None:
-    """The staging rename, then the disks that follow it, by their ids."""
-    (movies / _RELEASE).mkdir()
-
-    with patch("personalscraper.process.reclean.is_mounted", return_value=True):
-        report = reclean_folders(movies, dry_run=dry_run, config=config, journal=RecordingJournal(), media_type="movie")
-
-    assert report.reasons == [
-        StepReason(code, {"name": _RELEASE, "newName": _CLEAN}),
-        StepReason(propagated, {"disks": ["disk_a"]}),
-    ]
-    assert report.details == []
-
-
-def test_a_disk_holding_the_new_name_is_a_refused_rename(config: Config, movies: Path, disk_category: Path) -> None:
-    """The disk is left as it was: no propagation is claimed."""
-    (movies / _RELEASE).mkdir()
-    (disk_category / _CLEAN).mkdir()
-
-    with patch("personalscraper.process.reclean.is_mounted", return_value=True):
-        report = reclean_folders(movies, config=config, journal=RecordingJournal(), media_type="movie")
-
-    assert report.reasons[1:] == [
-        StepReason(StepReasonCode.CLEAN_RENAME_FAILED, {"name": _RELEASE, "errorClass": "FileExistsError"}),
-    ]
-
-
-def test_a_failed_disk_rename_gives_the_exception_s_class_only(
-    tmp_path: Path, config: Config, movies: Path, disk_category: Path
-) -> None:
-    """One disk follows, the other fails: both are said, never the exception's message."""
-    config.disks.append(DiskConfig(id="disk_b", path=tmp_path / "disk_b", categories=["movies"]))
-    (tmp_path / "disk_b" / "films" / _RELEASE).mkdir(parents=True)
-    (movies / _RELEASE).mkdir()
-    rename = Path.rename
-
-    def _rename(path: Path, target: Path) -> Path:
-        """Fail on the second disk alone."""
-        if "disk_b" in path.parts:
-            raise PermissionError("secret")
-        return rename(path, target)
-
-    with (
-        patch("personalscraper.process.reclean.is_mounted", return_value=True),
-        patch("pathlib.Path.rename", _rename),
-    ):
-        report = reclean_folders(movies, config=config, journal=RecordingJournal(), media_type="movie")
-
-    assert report.reasons[1:] == [
-        StepReason(StepReasonCode.CLEAN_RENAME_PROPAGATED, {"disks": ["disk_a"]}),
-        StepReason(StepReasonCode.CLEAN_RENAME_FAILED, {"name": _RELEASE, "errorClass": "PermissionError"}),
     ]
 
 

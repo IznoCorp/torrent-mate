@@ -11,7 +11,11 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from personalscraper.conf.models.categories import CategoryConfig
+from personalscraper.conf.models.config import Config
+from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.conf.models.fuzzy import FuzzyMatchConfig
+from personalscraper.conf.models.paths import PathConfig
 from personalscraper.core.destruction_port import require_destruction
 from personalscraper.core.event_bus import EventBus
 from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX
@@ -336,3 +340,70 @@ def test_a_destroying_step_refuses_to_run_without_a_journal() -> None:
     assert require_destruction(journal) is journal
     with pytest.raises(RuntimeError, match="no destructive journal"):
         require_destruction(None)
+
+
+def _config_with_disk(tmp_path: Path, disk: Path) -> Config:
+    """Build a Config with one mounted disk holding a ``001-MOVIES`` category.
+
+    Args:
+        tmp_path: The test's root.
+        disk: The disk's mount point.
+
+    Returns:
+        The config.
+    """
+    return Config(
+        paths=PathConfig(
+            torrent_complete_dir=tmp_path / "torrents",
+            staging_dir=tmp_path / "staging",
+            data_dir=tmp_path / ".data",
+        ),
+        disks=[DiskConfig(id="disk_0", path=disk, categories=["movies"])],
+        categories={"movies": CategoryConfig(folder_name="001-MOVIES")},
+        staging_dirs=CANONICAL_STAGING_DIRS,
+    )
+
+
+def test_reclean_never_renames_a_library_folder(tmp_path: Path) -> None:
+    """N-4: re-cleaning a staged name leaves the library folder of the same name where it is."""
+    release = "Movie.Beta.2023.1080p.BluRay.x264-GROUP"
+    staged = tmp_path / "staging" / "001-MOVIES" / release
+    staged.mkdir(parents=True)
+    disk = tmp_path / "disk"
+    library = disk / "001-MOVIES" / release
+    library.mkdir(parents=True)
+    (library / "movie.mkv").write_bytes(b"video")
+
+    clean_item(staged, _config_with_disk(tmp_path, disk), event_bus=EventBus(), journal=RecordingJournal())
+
+    assert (library / "movie.mkv").is_file()
+
+
+@pytest.mark.parametrize(
+    "disk_names",
+    [
+        ("Movie.Beta.2023.1080p.BluRay.x264-GROUP",),
+        ("Movie Beta (2023)", "Movie.Beta.2023.1080p.BluRay.x264-GROUP"),
+    ],
+    ids=["disk-holds-the-old-name", "disk-holds-the-old-and-the-clean-name"],
+)
+def test_batch_reclean_leaves_every_disk_folder_as_it_is_and_says_nothing_of_a_disk(
+    tmp_path: Path, disk_names: tuple[str, ...]
+) -> None:
+    """N-4: the batch reclean renames the staged folder only; disk folders keep their names, no reason names a disk."""
+    release = "Movie.Beta.2023.1080p.BluRay.x264-GROUP"
+    staged = tmp_path / "staging" / "001-MOVIES" / release
+    staged.mkdir(parents=True)
+    (staged / "movie.mkv").write_bytes(b"video")
+    disk = tmp_path / "disk"
+    for name in disk_names:
+        (disk / "001-MOVIES" / name).mkdir(parents=True)
+        (disk / "001-MOVIES" / name / "movie.mkv").write_bytes(name.encode())
+
+    report = run_clean(MagicMock(), _config_with_disk(tmp_path, disk), event_bus=EventBus(), journal=RecordingJournal())
+
+    assert sorted(p.name for p in (disk / "001-MOVIES").iterdir()) == sorted(disk_names)
+    for name in disk_names:
+        assert (disk / "001-MOVIES" / name / "movie.mkv").read_bytes() == name.encode()
+    assert (tmp_path / "staging" / "001-MOVIES" / "Movie Beta (2023)" / "movie.mkv").is_file()
+    assert [r for r in report.reasons if "disks" in r.params or r.code is StepReasonCode.CLEAN_RENAME_FAILED] == []

@@ -237,9 +237,7 @@ def run_clean(
 
         # Only run reclean if polluted folders exist
         if has_polluted:
-            reclean_report = reclean_folders(
-                category_dir, dry_run=dry_run, config=config, journal=journal, media_type=media_type
-            )
+            reclean_report = reclean_folders(category_dir, dry_run=dry_run, journal=journal, media_type=media_type)
             clean_report.success_count += reclean_report.success_count
             clean_report.skip_count += reclean_report.skip_count
             clean_report.error_count += reclean_report.error_count
@@ -323,7 +321,7 @@ def clean_item(
 
     Args:
         folder: The medium folder, directly under its category directory.
-        config: Loaded Config; a reclean rename is propagated to its disks.
+        config: Loaded Config, for the sandbox guard and the staging layout.
         dry_run: If True, preview without modifying files.
         event_bus: The bus the folder's ``started`` and terminal events go to.
         journal: The destructive journal every removal and merge of the clean is recorded in.
@@ -353,7 +351,7 @@ def clean_item(
 
     tvshows_dir = config.paths.staging_dir / folder_name(find_by_file_type(config, FileType.TVSHOW))
     media_type = "tvshow" if folder.parent == tvshows_dir else "movie"
-    reclean = reclean_folder(folder, NameCleaner(), config, dry_run, journal=journal, media_type=media_type)
+    reclean = reclean_folder(folder, NameCleaner(), dry_run, journal=journal, media_type=media_type)
     report.success_count += reclean.report.success_count
     report.skip_count += reclean.report.skip_count
     report.error_count += reclean.report.error_count
