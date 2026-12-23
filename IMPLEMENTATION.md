@@ -135,8 +135,8 @@ page needs:
 - File loss first: R-645 to R-648 (§ 3) are open on `develop` and in production's v0.
 - Episode 100 and above of a season, and a year-numbered season, cannot be filed (R-649).
 
-- A merged fix is not a proof: 23 rows wait for the corrected screen to be read, six of them on the
-  rehearsal once `staging` moves.
+- A merged fix is not a proof: 23 rows wait for the corrected screen to be read, five of them (R-615,
+  R-616, R-632, R-633, R-628) on the rehearsal once `staging` moves.
 - The defects the operator reported on 2026-12-22 (« Comment un truc "En vol" peut-être non suivi ? »,
   the five captures of Acquisition and Trackers) are read corrected and wait for his confirmation.
 - Open with no fix, besides R-645 to R-653: R-582 and R-583 (`served-state`), R-370, R-212, R-575b,
