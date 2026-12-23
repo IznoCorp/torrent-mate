@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import time
 from contextlib import closing
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol
 
@@ -26,6 +27,7 @@ from personalscraper.acquire.store import _SeedSubStore
 from personalscraper.api.torrent._base import lookup_scoped, scoped
 from personalscraper.core.delete_permit import (
     ALLOW,
+    ObligationState,
     ObligationsUnreadable,
     PermitDecision,
     veto,
@@ -35,6 +37,9 @@ from personalscraper.core.sqlite import connect_read_only
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
+    from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.store import ConcreteAcquireStore
     from personalscraper.api.torrent._base import TorrentItem
     from personalscraper.api.torrent._contracts import TorrentLister, TorrentStateInspector
@@ -54,6 +59,91 @@ if TYPE_CHECKING:
 
 
 log = get_logger("acquire.delete_authority")
+
+
+@dataclass(frozen=True)
+class FilesReading:
+    """What is known of the seed a torrent's files owe, and what it was read from.
+
+    Attributes:
+        state: OWED, FREE or UNKNOWN (:class:`~personalscraper.core.delete_permit.ObligationState`).
+        obligation: The obligation row the state was read from (unreleased, or released), or ``None``.
+        shared: ``True`` when a running cross-seed or an open publication keeps the files.
+        unreadable: ``True`` when the state is UNKNOWN because the store is absent or a lookup failed.
+    """
+
+    state: ObligationState
+    obligation: SeedObligation | None = None
+    shared: bool = False
+    unreadable: bool = False
+
+
+def obligation_state(store: AcquireStore | None, info_hash: str, *, added_on: datetime | None) -> FilesReading:
+    """Read what is known of the seed *info_hash*'s files owe: THE one predicate (audit A1).
+
+    Ingest's copy-or-move, the sandbox purge and the reswitch all decide on it. FREE only on a
+    positively known fact: every unreleased obligation row of the torrent is met, or its obligation
+    was released in this torrent's life, and no running cross-seed (the torrent its origin or its
+    entry) nor open publication keeps its files. OWED: any unmet obligation row ([d95a32] point 8),
+    a running cross-seed, an open publication. Everything else is UNKNOWN — no row (a tracker whose
+    economy block is not written records none, operator ruling O-3 B; a failed grab-time write
+    leaves none), a row released before the torrent was added (an earlier life of the same hash,
+    [d95a32] point 5), a released row with no add time to tell the life by, an absent store, a
+    lookup that failed. The economy model cannot declare « nothing owed » today, so a tracker's
+    configuration never frees a torrent with no row.
+
+    Args:
+        store: The acquire store, or ``None`` when there is none.
+        info_hash: The torrent's info hash, as the caller's store rows carry it.
+        added_on: When the client added the torrent, ``None`` when it does not say.
+
+    Returns:
+        The reading; its ``obligation`` is the row it was read from.
+    """
+    if store is None:
+        return FilesReading(ObligationState.UNKNOWN, unreadable=True)
+    try:
+        unmet: SeedObligation | None = store.seed.find_unmet_by_hash(info_hash)
+        active: SeedObligation | None = unmet or store.seed.find_active_by_hash(info_hash)
+    except Exception as exc:  # noqa: BLE001 — unknown is answered, never raised: every reader keeps on it
+        log.warning("acquire.delete_authority.obligation_unreadable", info_hash=info_hash, error=str(exc))
+        return FilesReading(ObligationState.UNKNOWN, unreadable=True)
+    if unmet is not None:
+        # An unmet obligation is owed whatever else the store could not say.
+        return FilesReading(ObligationState.OWED, obligation=unmet)
+    try:
+        pairs = store.cross_seed_pairs
+        shared = any(pair.state == "active" for pair in (*pairs.of_source(info_hash), *pairs.by_entry(info_hash)))
+        shared = shared or store.publications.keeps_files(info_hash)
+        obligation = active if active is not None else store.seed.find_released_by_hash(info_hash)
+    except Exception as exc:  # noqa: BLE001 — as above
+        log.warning("acquire.delete_authority.obligation_unreadable", info_hash=info_hash, error=str(exc))
+        return FilesReading(ObligationState.UNKNOWN, obligation=active, unreadable=True)
+    if shared:
+        return FilesReading(ObligationState.OWED, obligation=obligation, shared=True)
+    if obligation is None:
+        return FilesReading(ObligationState.UNKNOWN)
+    if active is None and not _released_in_this_life(obligation, added_on):
+        return FilesReading(ObligationState.UNKNOWN, obligation=obligation)
+    return FilesReading(ObligationState.FREE, obligation=obligation)
+
+
+def _released_in_this_life(obligation: SeedObligation, added_on: datetime | None) -> bool:
+    """Say whether a released obligation was released after the torrent in the client was added.
+
+    A hash re-added after its row was released is a new seed: the old release says nothing of it.
+
+    Args:
+        obligation: The released row.
+        added_on: When the client added the torrent, ``None`` when it does not say (the life cannot
+            be told, so the row frees nothing).
+
+    Returns:
+        ``True`` when the release is known to belong to this torrent's life.
+    """
+    if added_on is None or obligation.released_at is None:
+        return False
+    return obligation.released_at >= added_on.timestamp()
 
 
 class DeleteAuthority:
@@ -101,37 +191,19 @@ class DeleteAuthority:
         self._scope = scope
         self._event_bus = event_bus
 
-    def has_active_obligation(self, info_hash: str) -> bool:
-        """Return ``True`` when *info_hash*'s files are owed to a seed.
+    def obligation_state(self, torrent: TorrentItem) -> ObligationState:
+        """Return what is known of the seed *torrent*'s files owe (:func:`obligation_state`).
 
-        Owed: the hash has an unreleased seed obligation, it is the origin of a running cross-seed,
-        whose entry seeds the very same files, or a publication of them is out, or may be, with no
-        running pair, or their tracker keeps a draft of them.
-
-        Implements :class:`~personalscraper.core.delete_permit.SeedObligationChecker`
-        for ingest's fail-safe copy-vs-move decision. Fail-SAFE: on any lookup
-        error, or when the store is absent, return ``False`` — ingest then
-        relies on its live seeding probe instead of asserting a phantom
-        obligation. A positive ``True`` (obligation active, released_at NULL)
-        makes ingest COPY, preserving a paused-but-owing torrent's seed.
+        Implements :class:`~personalscraper.core.delete_permit.SeedObligationChecker` for ingest's
+        copy-or-move: only FREE moves a torrent that is not seeding.
 
         Args:
-            info_hash: The torrent info-hash to check.
+            torrent: The completed torrent.
 
         Returns:
-            ``True`` when a positively-known active obligation or running cross-seed exists.
+            OWED, FREE or UNKNOWN.
         """
-        if self._store is None:
-            return False
-        try:
-            if self._store.seed.find_active_by_hash(info_hash) is not None:
-                return True
-            if any(pair.state == "active" for pair in self._store.cross_seed_pairs.of_source(info_hash)):
-                return True
-            return self._store.publications.keeps_files(info_hash)
-        except Exception as exc:  # noqa: BLE001 — fail-safe: unknown → no positive obligation
-            log.warning("acquire.delete_authority.obligation_check_failed", info_hash=info_hash, error=str(exc))
-            return False
+        return obligation_state(self._store, torrent.hash, added_on=torrent.added_on).state
 
     def may_delete(self, path: Path) -> PermitDecision:
         """Consult persisted seed obligations before permitting a deletion.
@@ -795,4 +867,4 @@ def build_delete_authority(
     )
 
 
-__all__ = ["DeleteAuthority", "StrictDeletePermit", "build_delete_authority"]
+__all__ = ["DeleteAuthority", "FilesReading", "StrictDeletePermit", "build_delete_authority", "obligation_state"]

@@ -69,6 +69,7 @@ from personalscraper.acquire._download_marks import DownloadMarksStore
 from personalscraper.acquire._provenance_store import ProvenanceRow, _ProvenanceSubStore
 from personalscraper.acquire._publication_store import _PublicationSubStore
 from personalscraper.acquire._requester_store import _RequesterSubStore
+from personalscraper.acquire._stall_watch import _StallWatchSubStore
 from personalscraper.acquire._store_rows import (
     _media_ref_to_json,
     _row_to_followed,
@@ -998,6 +999,60 @@ class _SeedSubStore:
         ).fetchone()
         return _row_to_seed(row) if row is not None else None
 
+    def find_unmet_by_hash(self, info_hash: str) -> SeedObligation | None:
+        """Return an active obligation carrying *info_hash* that is not met, or ``None``.
+
+        One unmet row is enough for the files to be owed, whatever the other rows of the hash
+        say ([d95a32] point 8): :meth:`find_active_by_hash` returns any one active row, met or not.
+
+        Args:
+            info_hash: Torrent info-hash (hex string).
+
+        Returns:
+            The oldest active, unmet :class:`SeedObligation`, or ``None``.
+        """
+        self._conn.row_factory = sqlite3.Row
+        row = self._conn.execute(
+            """
+            SELECT id, info_hash, source_tracker, dispatched_path,
+                   min_seed_time_s, min_ratio, added_at,
+                   satisfied_at, breached_at, released_at, absent_since
+            FROM seed_obligation
+            WHERE info_hash = ? AND released_at IS NULL AND satisfied_at IS NULL
+            ORDER BY id
+            LIMIT 1
+            """,
+            (info_hash,),
+        ).fetchone()
+        return _row_to_seed(row) if row is not None else None
+
+    def find_released_by_hash(self, info_hash: str) -> SeedObligation | None:
+        """Return the latest released obligation carrying *info_hash*, or ``None``.
+
+        A released obligation is over: ingest's copy-or-move reads it as « nothing owed »
+        (audit A1), where no row at all is unknown.
+
+        Args:
+            info_hash: Torrent info-hash (hex string).
+
+        Returns:
+            The released :class:`SeedObligation`, or ``None``.
+        """
+        self._conn.row_factory = sqlite3.Row
+        row = self._conn.execute(
+            """
+            SELECT id, info_hash, source_tracker, dispatched_path,
+                   min_seed_time_s, min_ratio, added_at,
+                   satisfied_at, breached_at, released_at, absent_since
+            FROM seed_obligation
+            WHERE info_hash = ? AND released_at IS NOT NULL
+            ORDER BY released_at DESC, id DESC
+            LIMIT 1
+            """,
+            (info_hash,),
+        ).fetchone()
+        return _row_to_seed(row) if row is not None else None
+
     def latest_dispatched_path(self, info_hash: str) -> str | None:
         """Return where the torrent's files went, whether its obligation is still active or released.
 
@@ -1482,6 +1537,7 @@ class ConcreteAcquireStore:
         cross_seed_pairs: ``cross_seed_pair`` + ``cross_seed_exclusion`` sub-store (lazy).
         publications: ``cross_seed_publication`` sub-store (what was asked to be published, lazy).
         watch: ``watch_state`` KV sub-store (watcher daemon state, lazy).
+        stall_watch: ``stall_watch`` sub-store (the reswitch's stall marks, lazy).
         download_marks: ``download_marks`` advisory sub-store (O4/D7, lazy).
         requesters: ``acquisition_requester`` sub-store (who asked for a follow, lazy).
         candidates: ``wanted_candidate`` sub-store (a wanted row's ranked candidates, lazy).
@@ -1511,6 +1567,7 @@ class ConcreteAcquireStore:
         self._cross_seed_pairs: _CrossSeedPairSubStore | None = None
         self._publications: _PublicationSubStore | None = None
         self._watch: _WatchSubStore | None = None
+        self._stall_watch: _StallWatchSubStore | None = None
         self._provenance: _ProvenanceSubStore | None = None
         self._download_marks: DownloadMarksStore | None = None
         self._requesters: _RequesterSubStore | None = None
@@ -1630,6 +1687,13 @@ class ConcreteAcquireStore:
         if self._watch is None:
             self._watch = _WatchSubStore(self._ensure_open(), _write_tx)
         return self._watch
+
+    @property
+    def stall_watch(self) -> _StallWatchSubStore:
+        """``stall_watch`` sub-store: the reswitch's stall marks (ensures open)."""
+        if self._stall_watch is None:
+            self._stall_watch = _StallWatchSubStore(self._ensure_open(), _write_tx)
+        return self._stall_watch
 
     @property
     def provenance(self) -> _ProvenanceSubStore:

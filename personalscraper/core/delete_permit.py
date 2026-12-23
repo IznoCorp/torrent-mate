@@ -12,10 +12,13 @@ composition root. This ensures deleters never import acquire/.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
+    from personalscraper.api.torrent._base import TorrentItem
+
     # Type-only import (no runtime coupling): record_dispatch returns opaque
     # bus events for the dispatch layer to emit — the events are constructed by
     # the concrete acquire/ recorder, so dispatch/ never references acquire/.
@@ -147,30 +150,39 @@ class SeedObligationRecorder(Protocol):
         ...
 
 
-@runtime_checkable
-class SeedObligationChecker(Protocol):
-    """Protocol for checking a live seed obligation by torrent info-hash.
+class ObligationState(StrEnum):
+    """What is known of the seed a torrent's files owe: the three answers, never a boolean.
 
-    Consulted by ingest BEFORE the copy-vs-move decision. Unlike
-    :class:`DeletePermit` (which matches on a library ``dispatched_path``), the
-    ingest source lives in the download dir keyed by info-hash, so the check is
-    by hash. Fail-SAFE for ingest: implementations return ``True`` when an
-    active obligation is positively known — ingest then COPIES (preserves the
-    seed) rather than moving (which would break a hit-and-run torrent). An
-    unknown/unreadable state returns ``False`` (no positive obligation), and
-    ingest falls back to its live seeding probe.
+    Attributes:
+        OWED: An unmet obligation, a running cross-seed or an open publication keeps the files.
+        FREE: Positively known to owe nothing: its obligation row is met or released.
+        UNKNOWN: Anything else — no row, a store that cannot be read, a tracker whose seed rule is
+            not written. Every reader keeps the files on it.
     """
 
-    def has_active_obligation(self, info_hash: str) -> bool:
-        """Return ``True`` when *info_hash* has a live seed to preserve.
+    OWED = "owed"
+    FREE = "free"
+    UNKNOWN = "unknown"
 
-        An unreleased seed obligation, or a running cross-seed seeding the same files.
+
+@runtime_checkable
+class SeedObligationChecker(Protocol):
+    """Protocol for reading the seed a torrent's files owe, before ingest's copy-or-move.
+
+    Unlike :class:`DeletePermit` (which matches on a library ``dispatched_path``), the ingest
+    source lives in the download dir keyed by info-hash. Ingest moves a torrent that is not
+    seeding only on :attr:`ObligationState.FREE`; OWED and UNKNOWN copy (audit A1: unknown is
+    never « nothing owed »).
+    """
+
+    def obligation_state(self, torrent: TorrentItem) -> ObligationState:
+        """Return what is known of the seed *torrent*'s files owe.
 
         Args:
-            info_hash: The torrent info-hash to check.
+            torrent: The completed torrent.
 
         Returns:
-            ``True`` when a positively-known active obligation exists.
+            OWED, FREE or UNKNOWN.
         """
         ...
 
@@ -183,16 +195,18 @@ class AllowAllPermit:
     Also implements SeedObligationRecorder and SeedObligationChecker as no-ops.
     """
 
-    def has_active_obligation(self, info_hash: str) -> bool:
-        """No-op checker — reports no obligation.
+    def obligation_state(self, torrent: TorrentItem) -> ObligationState:
+        """No-op checker — knows of no seed, so it knows nothing of what any file owes ([d95a32] point 4).
+
+        Knowing of no seed is not knowing that nothing is owed: ingest copies an UNKNOWN torrent.
 
         Args:
-            info_hash: Ignored.
+            torrent: Ignored.
 
         Returns:
-            Always ``False`` (ingest then relies on its live seeding probe).
+            Always :attr:`ObligationState.UNKNOWN`.
         """
-        return False
+        return ObligationState.UNKNOWN
 
     def may_delete(self, path: Path) -> PermitDecision:
         """Always permit the deletion.
@@ -234,6 +248,7 @@ __all__ = [
     "ALLOW",
     "AllowAllPermit",
     "DeletePermit",
+    "ObligationState",
     "ObligationsUnreadable",
     "PermitDecision",
     "SeedObligationChecker",

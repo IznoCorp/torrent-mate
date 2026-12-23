@@ -88,8 +88,8 @@ class IngestStep:
 
         # Inject the seed-obligation checker (fail-safe copy-vs-move, §7 HnR)
         # from the acquire context via the core port — ingest never imports
-        # acquire/ (layering rule). None ⇒ ingest relies on the live seeding
-        # probe alone (byte-identical to the pre-E4 behaviour).
+        # acquire/ (layering rule). None ⇒ nothing is known of any seed:
+        # ingest copies every torrent (audit A1).
         acquire = getattr(ctx.app, "acquire", None)
         seed_checker = getattr(acquire, "delete_authority", None)
         # Advisory provenance writer (feature provenance / #30): the acquire store's
