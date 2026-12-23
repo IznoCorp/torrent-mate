@@ -1209,6 +1209,26 @@ class TestSafeMove:
         assert not target.exists()
         assert _journal_rows(config) == []
 
+    @pytest.mark.skipif(os.geteuid() == 0, reason="root writes into every directory")
+    def test_a_target_folder_that_cannot_be_created_is_the_typed_failure(
+        self, config: Config, store: AppStore, tracker: Path
+    ) -> None:
+        """N1: an absent parent under an unwritable folder raised a bare PermissionError before any rename."""
+        folder, media_id = _folder(config, "001-MOVIES", "Book")
+        grandparent = config.paths.staging_dir / "004-EBOOKS"
+        grandparent.mkdir(parents=True, exist_ok=True)
+        target = grandparent / "absent" / "Book"
+        grandparent.chmod(0o500)
+        try:
+            with pytest.raises(StagingMoveFailed, match="creating its target"):
+                _media(config, store, tracker)._move(folder, target, media_id)
+        finally:
+            grandparent.chmod(0o700)
+
+        assert (folder / "video.mkv").read_bytes() == b"x"
+        assert not target.parent.exists()
+        assert _journal_rows(config) == []
+
     def test_a_rename_refused_for_another_cause_copies_nothing(
         self, config: Config, store: AppStore, tracker: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

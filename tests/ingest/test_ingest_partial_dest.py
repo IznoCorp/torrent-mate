@@ -20,7 +20,13 @@ from unittest.mock import MagicMock
 import pytest
 
 from personalscraper.core.delete_permit import ObligationState
-from personalscraper.ingest.ingest import STAGING_TMP_PREFIX, IngestContext, ingest_one, transfer_torrent
+from personalscraper.ingest.ingest import (
+    STAGING_TMP_PREFIX,
+    IngestContext,
+    _verify_transfer,
+    ingest_one,
+    transfer_torrent,
+)
 from personalscraper.ingest.outcome import OutcomeKind
 from tests.ingest.test_ingest_one import _client, _config, _context, _torrent
 
@@ -56,30 +62,39 @@ def _tree(root: Path) -> dict[str, int]:
 
 
 @pytest.fixture
-def other_volume(monkeypatch: pytest.MonkeyPatch) -> Callable[[Path], None]:
-    """Make the ingest directory a different volume from the download directory.
-
-    Both views of a volume boundary are played: ``_same_volume`` answers no, and a rename of the source
-    fails with ``EXDEV`` as the kernel does (what ``shutil.move`` reacts to by copying then deleting).
+def rename_fails(monkeypatch: pytest.MonkeyPatch) -> Callable[[Path, int], None]:
+    """Make the rename of a given path fail with a given errno, as the kernel does.
 
     Args:
         monkeypatch: Pytest's patcher.
 
     Returns:
-        A function taking the source path, to arm the boundary for it.
+        A function taking the source path and the errno its rename then raises.
     """
     real_rename = os.rename
 
-    def arm(source: Path) -> None:
+    def arm(source: Path, code: int) -> None:
         def rename(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> None:
             if Path(src) == source:
-                raise OSError(errno.EXDEV, "Invalid cross-device link")
+                raise OSError(code, os.strerror(code))
             real_rename(src, dst)
 
         monkeypatch.setattr(os, "rename", rename)
-        monkeypatch.setattr("personalscraper.ingest.ingest._same_volume", lambda *_: False, raising=False)
 
     return arm
+
+
+@pytest.fixture
+def other_volume(rename_fails: Callable[[Path, int], None]) -> Callable[[Path], None]:
+    """Make the ingest directory another volume: the rename of the source fails with ``EXDEV``.
+
+    Args:
+        rename_fails: The rename-refusing fixture.
+
+    Returns:
+        A function taking the source path, to arm the boundary for it.
+    """
+    return lambda source: rename_fails(source, errno.EXDEV)
 
 
 @pytest.fixture
@@ -316,3 +331,317 @@ class TestADestinationAlreadyThere:
         assert taken.read_bytes() == b"theirs"
         assert source.read_bytes() == b"mine"
         assert not (dest_dir / f"{STAGING_TMP_PREFIX}one.mkv").exists()
+
+
+def _reasons(ctx: IngestContext) -> list[tuple[str, dict[str, object]]]:
+    """Read the reasons of the run's report as the operator's catalogue keys them.
+
+    Args:
+        ctx: The ingest context whose tally was filled.
+
+    Returns:
+        ``(code value, params)`` of each reason, in order.
+    """
+    return [(r.code.value, dict(r.params)) for r in ctx.tally.report.reasons]
+
+
+def _refuse_removal_of(monkeypatch: pytest.MonkeyPatch, source: Path) -> None:
+    """Make the removal of *source* (a folder or a file) fail, and no other.
+
+    Args:
+        monkeypatch: Pytest's patcher.
+        source: The path whose removal is refused.
+    """
+    real_rmtree = shutil.rmtree
+    real_unlink = Path.unlink
+
+    def rmtree(path: str | os.PathLike[str], *args: object, **kwargs: object) -> None:
+        if Path(path) == source:
+            raise OSError(errno.EACCES, "denied")
+        real_rmtree(path, *args, **kwargs)  # type: ignore[arg-type]
+
+    def unlink(self: Path, *args: object, **kwargs: object) -> None:
+        if self == source:
+            raise OSError(errno.EACCES, "denied")
+        real_unlink(self, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(shutil, "rmtree", rmtree)
+    monkeypatch.setattr(Path, "unlink", unlink)
+
+
+class TestASourceLeftAfterAVerifiedMove:
+    """A verified destination whose source could not be removed: nothing is orphaned in silence."""
+
+    def test_the_torrent_stays_in_the_client_and_the_left_path_is_in_the_report(
+        self, tmp_path: Path, other_volume: Callable[[Path], None], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The destination is kept as the move's result, the torrent is not removed, the path is said."""
+        ctx, source = _moving_context(tmp_path)
+        other_volume(source)
+        _refuse_removal_of(monkeypatch, source)
+
+        outcome = ingest_one(_torrent(NAME, "hash_left"), ctx)
+
+        assert outcome.kind is OutcomeKind.TRANSFERRED
+        assert _tree(ctx.ingest_dir / NAME) == SIZES
+        assert _tree(source) == SIZES
+        assert cast_client(ctx).delete.called is False
+        assert ("step.ingest.source_left", {"name": NAME, "path": str(source)}) in _reasons(ctx)
+        assert ctx.tracker.get_entry("hash_left")["action"] == "moved_source_left"  # type: ignore[index]
+
+    def test_the_next_ingest_never_takes_the_left_source_for_a_new_arrival(
+        self, tmp_path: Path, other_volume: Callable[[Path], None], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Run again after the sort consumed the destination: no second copy is staged, the path is said again."""
+        ctx, source = _moving_context(tmp_path)
+        other_volume(source)
+        _refuse_removal_of(monkeypatch, source)
+        ingest_one(_torrent(NAME, "hash_left"), ctx)
+        shutil.rmtree(ctx.ingest_dir / NAME)  # what the sort does with it
+        ctx.tally.report.reasons.clear()
+
+        second = ingest_one(_torrent(NAME, "hash_left"), ctx)
+
+        assert second.kind is OutcomeKind.SKIPPED
+        assert _left_over(ctx.ingest_dir) == []
+        assert _tree(source) == SIZES
+        assert cast_client(ctx).delete.called is False
+        assert ("step.ingest.source_left", {"name": NAME, "path": str(source)}) in _reasons(ctx)
+
+    def test_the_next_ingest_retries_the_removal_alone_when_the_destination_still_covers_it(
+        self, tmp_path: Path, other_volume: Callable[[Path], None], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The destination still holds every file of the source: the source goes, then the torrent."""
+        ctx, source = _moving_context(tmp_path)
+        other_volume(source)
+        with monkeypatch.context() as refusing:
+            _refuse_removal_of(refusing, source)
+            ingest_one(_torrent(NAME, "hash_left"), ctx)
+        ctx.tally.report.reasons.clear()
+
+        ingest_one(_torrent(NAME, "hash_left"), ctx)
+
+        assert not source.exists()
+        assert _tree(ctx.ingest_dir / NAME) == SIZES
+        assert cast_client(ctx).delete.call_count == 1
+        assert ctx.tracker.get_entry("hash_left")["action"] == "moved"  # type: ignore[index]
+        assert not [code for code, _ in _reasons(ctx) if code == "step.ingest.source_left"]
+
+    def test_a_destination_that_no_longer_covers_the_source_removes_nothing(
+        self, tmp_path: Path, other_volume: Callable[[Path], None], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A destination short of one source file is no proof: the source is kept, the path said."""
+        ctx, source = _moving_context(tmp_path)
+        other_volume(source)
+        with monkeypatch.context() as refusing:
+            _refuse_removal_of(refusing, source)
+            ingest_one(_torrent(NAME, "hash_left"), ctx)
+        (ctx.ingest_dir / NAME / "c.mkv").unlink()
+        ctx.tally.report.reasons.clear()
+
+        ingest_one(_torrent(NAME, "hash_left"), ctx)
+
+        assert _tree(source) == SIZES
+        assert cast_client(ctx).delete.called is False
+        assert ("step.ingest.source_left", {"name": NAME, "path": str(source)}) in _reasons(ctx)
+
+    def test_a_single_file_release_left_behind_is_said_too(
+        self, tmp_path: Path, other_volume: Callable[[Path], None], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The file branch of the removal: a file that cannot be unlinked is the same case."""
+        source = tmp_path / "complete" / "One (2024).mkv"
+        source.parent.mkdir(parents=True)
+        source.write_bytes(b"\x02" * 80)
+        client = _client({"One (2024).mkv": source})
+        client.is_seeding.return_value = False
+        checker = MagicMock()
+        checker.obligation_state.return_value = ObligationState.FREE
+        ctx = replace(_context(tmp_path, _config(tmp_path), client), seed_checker=checker)
+        other_volume(source)
+        _refuse_removal_of(monkeypatch, source)
+
+        ingest_one(_torrent("One (2024).mkv", "hash_file"), ctx)
+
+        assert (ctx.ingest_dir / "One (2024).mkv").read_bytes() == b"\x02" * 80
+        assert source.exists()
+        assert client.delete.called is False
+        assert ("step.ingest.source_left", {"name": "One (2024).mkv", "path": str(source)}) in _reasons(ctx)
+
+
+def cast_client(ctx: IngestContext) -> MagicMock:
+    """Read the context's client as the mock it is.
+
+    Args:
+        ctx: The ingest context.
+
+    Returns:
+        Its client.
+    """
+    assert isinstance(ctx.client, MagicMock)
+    return ctx.client
+
+
+class TestASingleFileReleaseAcrossVolumes:
+    """The unlink branch of the cross-volume move."""
+
+    def test_the_destination_arrives_whole_and_the_source_goes(
+        self, tmp_path: Path, other_volume: Callable[[Path], None]
+    ) -> None:
+        """A verified copy of one file, then its source unlinked."""
+        dest_dir = tmp_path / "097-TEMP"
+        dest_dir.mkdir()
+        source = tmp_path / "complete" / "One (2024).mkv"
+        source.parent.mkdir()
+        source.write_bytes(b"\x03" * 70)
+        other_volume(source)
+
+        assert transfer_torrent(source, dest_dir / "One (2024).mkv", copy=False) is True
+
+        assert (dest_dir / "One (2024).mkv").read_bytes() == b"\x03" * 70
+        assert not source.exists()
+        assert _left_over(dest_dir) == ["One (2024).mkv"]
+
+
+class TestARenameThatRaises:
+    """R1: a rename is the only same-volume move, and a rename that raises never falls back to a bare copy."""
+
+    def test_an_exdev_rename_ends_on_the_verified_path(
+        self, tmp_path: Path, rename_fails: Callable[[Path, int], None], copy_comes_out_short: None
+    ) -> None:
+        """EXDEV from a same-volume rename is a cross-volume move: a short copy is refused, the source whole."""
+        dest_dir = tmp_path / "097-TEMP"
+        dest_dir.mkdir()
+        source = _release(tmp_path / "complete" / NAME)
+        rename_fails(source, errno.EXDEV)
+
+        assert transfer_torrent(source, dest_dir / NAME, copy=False) is False
+
+        assert _tree(source) == SIZES
+        assert _left_over(dest_dir) == []
+
+    def test_an_exdev_rename_with_a_good_copy_completes(
+        self, tmp_path: Path, rename_fails: Callable[[Path, int], None]
+    ) -> None:
+        """The same rename, a copy that holds: the destination whole, the source gone."""
+        dest_dir = tmp_path / "097-TEMP"
+        dest_dir.mkdir()
+        source = _release(tmp_path / "complete" / NAME)
+        rename_fails(source, errno.EXDEV)
+
+        assert transfer_torrent(source, dest_dir / NAME, copy=False) is True
+
+        assert _tree(dest_dir / NAME) == SIZES
+        assert not source.exists()
+
+    def test_any_other_refusal_touches_nothing_and_copies_nothing(
+        self, tmp_path: Path, rename_fails: Callable[[Path, int], None], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """EACCES: shutil.move fell back to an unverified copytree into the final name. Now it fails typed."""
+        dest_dir = tmp_path / "097-TEMP"
+        dest_dir.mkdir()
+        source = _release(tmp_path / "complete" / NAME)
+        rename_fails(source, errno.EACCES)
+
+        def copytree(*args: object, **kwargs: object) -> None:
+            raise AssertionError("a refused rename must not become a copy")
+
+        monkeypatch.setattr(shutil, "copytree", copytree)
+
+        assert transfer_torrent(source, dest_dir / NAME, copy=False) is False
+
+        assert _tree(source) == SIZES
+        assert _left_over(dest_dir) == []
+
+    def test_a_missing_source_touches_nothing(self, tmp_path: Path) -> None:
+        """The source is gone: the transfer is a refusal and nothing appears at the destination."""
+        dest_dir = tmp_path / "097-TEMP"
+        dest_dir.mkdir()
+
+        assert transfer_torrent(tmp_path / "complete" / "Gone", dest_dir / "Gone", copy=False) is False
+
+        assert _left_over(dest_dir) == []
+
+
+class TestADestinationInPlaceWhenTheSourceIsStillThere:
+    """R2: an existing destination is already ingested only when it verifies against the source."""
+
+    def test_a_partial_destination_left_by_the_old_code_is_a_collision(self, tmp_path: Path) -> None:
+        """A partial folder at the destination and the whole source: not already_exists, nothing removed."""
+        ctx, source = _moving_context(tmp_path)
+        partial = ctx.ingest_dir / NAME
+        partial.mkdir()
+        (partial / "a.mkv").write_bytes(b"\x01" * 64)
+
+        outcome = ingest_one(_torrent(NAME, "hash_old_partial"), ctx)
+
+        assert outcome.kind is OutcomeKind.FAILED
+        assert outcome.reason == "dest_collision"
+        assert not ctx.tracker.is_ingested("hash_old_partial")
+        assert _tree(partial) == {"a.mkv": 64}
+        assert _tree(source) == SIZES
+        assert cast_client(ctx).delete.called is False
+        [(code, params)] = [r for r in _reasons(ctx) if r[0] == "step.ingest.dest_collision"]
+        assert params["name"] == NAME
+        assert params["source"] == str(source)
+        assert params["path"] == "b.mkv"
+
+    def test_a_destination_that_verifies_is_still_already_exists(self, tmp_path: Path) -> None:
+        """A whole copy in place is the case the skip is for."""
+        ctx, source = _moving_context(tmp_path)
+        shutil.copytree(source, ctx.ingest_dir / NAME)
+
+        outcome = ingest_one(_torrent(NAME, "hash_whole"), ctx)
+
+        assert outcome.kind is OutcomeKind.SKIPPED
+        assert outcome.reason == "already_exists"
+        assert ctx.tracker.is_ingested("hash_whole")
+
+    @pytest.mark.skipif(os.geteuid() == 0, reason="root reads every directory")
+    def test_an_unreadable_entry_in_the_destination_is_a_collision_that_names_it(self, tmp_path: Path) -> None:
+        """An entry that cannot be read is never a number to compare: the reason names its path."""
+        ctx, source = _moving_context(tmp_path)
+        shutil.copytree(source, ctx.ingest_dir / NAME)
+        hidden = ctx.ingest_dir / NAME / "hidden"
+        hidden.mkdir()
+        hidden.chmod(0)
+        try:
+            outcome = ingest_one(_torrent(NAME, "hash_hidden"), ctx)
+        finally:
+            hidden.chmod(0o700)
+
+        assert outcome.kind is OutcomeKind.FAILED
+        assert _tree(source) == SIZES
+        [(code, params)] = [r for r in _reasons(ctx) if r[0] == "step.ingest.dest_collision"]
+        assert params["path"] == "hidden"
+
+
+class TestTheVerificationComparesEachPath:
+    """R3: a path-by-path comparison, and an unread entry on either side fails it."""
+
+    def test_one_file_short_under_an_equal_total_does_not_verify(self, tmp_path: Path) -> None:
+        """Total bytes alone said yes: 64+64+64 against 100+28+64."""
+        source = _release(tmp_path / "src")
+        dest = tmp_path / "dst"
+        dest.mkdir()
+        for name, size in {"a.mkv": 100, "b.mkv": 28, "c.mkv": 64}.items():
+            (dest / name).write_bytes(b"\x01" * size)
+
+        assert _verify_transfer(source, dest) is False
+
+    def test_a_missing_file_made_up_by_an_extra_one_does_not_verify(self, tmp_path: Path) -> None:
+        """Same total, a different set of names."""
+        source = _release(tmp_path / "src")
+        dest = tmp_path / "dst"
+        dest.mkdir()
+        for name in ("a.mkv", "b.mkv"):
+            (dest / name).write_bytes(b"\x01" * 64)
+        (dest / "extra.mkv").write_bytes(b"\x01" * 64)
+
+        assert _verify_transfer(source, dest) is False
+
+    def test_a_copy_that_holds_every_path_verifies(self, tmp_path: Path) -> None:
+        """The positive case."""
+        source = _release(tmp_path / "src")
+        shutil.copytree(source, tmp_path / "dst")
+
+        assert _verify_transfer(source, tmp_path / "dst") is True
