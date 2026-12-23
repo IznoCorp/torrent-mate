@@ -73,7 +73,7 @@ describe("the five reads answer facts, never sentences (K8-G1)", () => {
   it.each([
     ["/system/services", "checkedAt,id,since,state"],
     ["/system/dependencies", "checkedAt,id,since,state"],
-    ["/maintenance/disks", "freeBytes,id,state,totalBytes"],
+    ["/maintenance/disks", "floorBytes,freeBytes,id,state,totalBytes"],
     ["/maintenance/index-health", "at,count,id,mode,parts,state"],
     ["/maintenance/schedulers", "command,cron,enabled,id,lastAt,lastOutcome,lastRunUid,nextAt,offBy,state"],
   ])("%s answers every row in one shape", (path, keys) => {
@@ -165,6 +165,19 @@ describe("a run is facts: reasons as codes, the failing step, the blocked count 
     expect(reasons).toBeGreaterThan(0);
     expect(runs.some((run) => run.blockedCount > 0)).toBe(true);
     expect(runs.some((run) => run.failedStep !== null)).toBe(true);
+  });
+});
+
+describe("a run's list steps and its page (row 906)", () => {
+  it("lists each step with the end its page serves, and names no journey on the list", () => {
+    const runs = call("GET", "/pipeline/history").payload.runs as any[];
+    expect(runs.length).toBeGreaterThan(0);
+    for (const summary of runs) {
+      const detail = call("GET", `/pipeline/history/${summary.runUid}`).payload;
+      expect(summary.steps.map((step: any) => step.endedAt))
+        .toEqual(detail.steps.map((step: any) => step.endedAt ?? null));
+      expect(summary).not.toHaveProperty("journeyId");
+    }
   });
 });
 
