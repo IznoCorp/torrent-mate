@@ -27,6 +27,7 @@ import {
   keep,
   waiting,
 } from "./outbox-store";
+import { noteHeldAct } from "./held-act";
 
 /** What re-issues an envelope. Set once, by the boot, to `send()`'s own core. */
 type Departure = (envelope: Envelope) => Promise<void>;
@@ -134,6 +135,8 @@ export async function holdBack(envelope: Envelope): Promise<boolean> {
   if (kept) {
     pendingCount += 1;
     announce();
+    // THE ACT'S MESSAGE SAYS IT IS HELD, not done (L5): the one seam every held act passes through.
+    noteHeldAct();
   }
   return kept;
 }

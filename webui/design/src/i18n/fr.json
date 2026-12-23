@@ -2844,6 +2844,7 @@
     }
   },
   "verbs": {
+    "heldAct": "Pas encore envoyé : l'action partira dès que le serveur répondra.",
     "decision": {
       "correctHeld": "Correction demandée — en attente du réseau.",
       "correctRefused": {
