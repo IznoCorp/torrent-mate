@@ -567,10 +567,6 @@ def transfer_torrent(
     """
     action = "copy" if copy else "move"
 
-    if dry_run:
-        log.info("transfer_dry_run", source=str(source), dest=str(dest), action=action)
-        return True
-
     # os.rename replaces an empty folder or a file, shutil.move nests into a folder: neither is a move.
     if os.path.lexists(dest):
         log.error("transfer_dest_exists", source=str(source), dest=str(dest), action=action)
@@ -586,6 +582,10 @@ def transfer_torrent(
             if links is not None:
                 links.append(link)
             return False
+        # A preview says what the run would do: judged like it up to here, and nothing is touched.
+        if dry_run:
+            log.info("transfer_dry_run", source=str(source), dest=str(dest), action=action)
+            return True
         dest.parent.mkdir(parents=True, exist_ok=True)
         if copy:
             if not copy_verified(source, dest, clone=True, refused=refused):

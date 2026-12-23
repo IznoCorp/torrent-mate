@@ -22,7 +22,7 @@ import pytest
 from personalscraper.core.delete_permit import ObligationState
 from personalscraper.ingest.ingest import IngestContext, ingest_one
 from personalscraper.ingest.outcome import OutcomeKind
-from personalscraper.reports.reasons import StepReasonCode
+from personalscraper.reports.reasons import PROBLEM_CODES, StepReasonCode
 from tests.ingest.test_ingest_one import _client, _config, _context, _torrent
 
 _NAME = "Movie (2024)"
@@ -193,6 +193,7 @@ def test_a_download_holding_a_link_is_refused_before_any_copy_or_rename(
     assert ctx.tally.report.reasons[0].params == {"name": _NAME, "path": str(link), "kind": kind}
     assert not copytree.called
     assert not rename.called
+    assert StepReasonCode.INGEST_SYMLINK_REFUSED in PROBLEM_CODES
     assert not ctx.tracker.is_ingested("hash_link")
     _assert_untouched(tmp_path, source, link, client)
 
@@ -260,10 +261,14 @@ def locked() -> Iterator[list[Path]]:
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root reads every directory")
+@pytest.mark.parametrize("dry_run", [pytest.param(False, id="run"), pytest.param(True, id="preview")])
 def test_a_directory_that_cannot_be_listed_fails_the_move_without_the_link_reason(
-    tmp_path: Path, locked: list[Path]
+    tmp_path: Path, locked: list[Path], dry_run: bool
 ) -> None:
-    """What a folder holds cannot be judged when it cannot be listed: the transfer fails, nothing moves."""
+    """What a folder holds cannot be judged when it cannot be listed: the transfer fails, nothing moves.
+
+    A preview reads the same failure as the run it previews.
+    """
     source = _release(tmp_path)
     hidden = source / "hidden"
     hidden.mkdir()
@@ -272,11 +277,40 @@ def test_a_directory_that_cannot_be_listed_fails_the_move_without_the_link_reaso
     locked.append(hidden)
     ctx, client = _ctx(tmp_path, source, ObligationState.FREE)
 
-    outcome = ingest_one(_torrent(_NAME, "hash_hidden"), ctx)
+    outcome = ingest_one(_torrent(_NAME, "hash_hidden"), replace(ctx, dry_run=dry_run))
 
     assert outcome.kind is OutcomeKind.FAILED
     assert _reason_codes(ctx) == [StepReasonCode.INGEST_TRANSFER_FAILED]
     assert (source / "movie.mkv").exists()
     assert hidden.exists()
+    assert list((tmp_path / "097-TEMP").iterdir()) == []
+    assert not client.delete.called
+
+
+@pytest.mark.parametrize(
+    "state", [pytest.param(ObligationState.FREE, id="move"), pytest.param(ObligationState.OWED, id="copy")]
+)
+def test_a_preview_refuses_the_link_the_real_run_refuses(tmp_path: Path, state: ObligationState) -> None:
+    """A dry run says what the run would do: a download holding a link is refused there too, not announced."""
+    source, link = _link_to_file(tmp_path)
+    ctx, client = _ctx(tmp_path, source, state)
+
+    outcome = ingest_one(_torrent(_NAME, "hash_preview"), replace(ctx, dry_run=True))
+
+    assert outcome.kind is OutcomeKind.FAILED
+    assert _reason_codes(ctx) == [StepReasonCode.INGEST_SYMLINK_REFUSED]
+    assert ctx.tally.report.reasons[0].params == {"name": _NAME, "path": str(link), "kind": "file"}
+    _assert_untouched(tmp_path, source, link, client)
+
+
+def test_a_preview_of_a_tree_with_no_link_still_announces_its_transfer(tmp_path: Path) -> None:
+    """The gate in a dry run refuses only a link: a clean download is still announced, nothing touched."""
+    source = _release(tmp_path)
+    ctx, client = _ctx(tmp_path, source, ObligationState.FREE)
+
+    outcome = ingest_one(_torrent(_NAME, "hash_preview_clean"), replace(ctx, dry_run=True))
+
+    assert outcome.kind is OutcomeKind.TRANSFERRED
+    assert (source / "movie.mkv").exists()
     assert list((tmp_path / "097-TEMP").iterdir()) == []
     assert not client.delete.called
