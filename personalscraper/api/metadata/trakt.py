@@ -26,6 +26,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast
 
+from personalscraper import __version__
 from personalscraper.api._contracts import ApiError, MediaType, ProviderName
 from personalscraper.api.metadata._base import (
     ArtworkItem,
@@ -58,6 +59,10 @@ log = get_logger("api.trakt")
 _DEFAULT_CIRCUIT = CircuitPolicy(failure_threshold=5, cooldown_seconds=300.0)
 _DEFAULT_RETRY = RetryPolicy(max_attempts=3)
 _DEFAULT_RATE = RateLimitPolicy(requests_per_second=5.0)
+
+# Trakt refuses (403) a client that sends the HTTP library's default User-Agent: a neutral
+# client name and the package version, nothing that identifies an account, host or address.
+_USER_AGENT = f"personalscraper/{__version__}"
 
 # Image base URL — Trakt returns relative paths like "media.trakt.tv/images/..."
 _IMAGE_BASE = "https://"
@@ -98,13 +103,14 @@ class TraktClient(
             client_id: Trakt Client ID from .env.
 
         Returns:
-            TransportPolicy with dual-header auth and rate limiting.
+            TransportPolicy with dual-header auth, a descriptive User-Agent and
+            rate limiting.
         """
         return TransportPolicy(
             provider_name=ProviderName.TRAKT,
             base_url="https://api.trakt.tv",
             auth=ApiKeyAuth(client_id, param="trakt-api-key", location="header"),
-            extra_headers={"trakt-api-version": "2"},
+            extra_headers={"trakt-api-version": "2", "User-Agent": _USER_AGENT},
             timeout_seconds=10,
             retry=_DEFAULT_RETRY,
             circuit=_DEFAULT_CIRCUIT,

@@ -499,6 +499,142 @@ def test_a_broken_obligation_owes_no_deadline_and_the_longest_unmet_one_wins(
     assert [row.deadline for row in rows] == [None, NOW + 2 * FLOOR_S - 1_000]
 
 
+#: Invented trackers (no real name in the public repository): one whose seeding rules are written,
+#: one whose rules are not.
+RULED, UNRULED = "rivertrack", "quietshelf"
+
+
+def _ruled_config(config: Config) -> Config:
+    """The configuration with the two invented trackers alone.
+
+    Args:
+        config: The tests' configuration.
+
+    Returns:
+        The configuration: :data:`RULED` with an economy block, :data:`UNRULED` with none.
+    """
+    trackers = TrackerConfig(
+        providers={
+            RULED: TrackerProviderConfig(
+                enabled=True,
+                economy=TrackerEconomyConfig(target_ratio=2.0, min_ratio=1.0, min_seed_time=FLOOR_S),
+            ),
+            UNRULED: TrackerProviderConfig(enabled=True),
+        }
+    )
+    return config.model_copy(update={"tracker": trackers})
+
+
+def test_an_entry_with_no_obligation_row_owes_its_trackers_rules_undated(
+    config: Config, stores: Stores, tunnels: TunnelRepository
+) -> None:
+    """No row yet: a tracker with rules is owed undated, one without says so, no tracker is unknown."""
+    client = FakeClient(
+        [
+            entry(HASH_A, tags=[RULED], seeding_time_s=1_000),
+            entry(HASH_B, tags=[UNRULED], seeding_time_s=1_000),
+            entry(HASH_C, seeding_time_s=1_000),
+        ]
+    )
+
+    rows = _read(_ruled_config(config), stores, tunnels, client).downloads
+
+    assert [(row.deadline, row.deadline_state, row.rules_tracker) for row in rows] == [
+        (None, "owedUndated", None),
+        (None, "rulesUnwritten", UNRULED),
+        (None, "rulesUnknown", None),
+    ]
+
+
+def test_an_entry_whose_rows_are_all_released_owes_nothing(
+    config: Config, stores: Stores, tunnels: TunnelRepository
+) -> None:
+    """Released rows only are not « no row at all »: the obligation is over, not undated."""
+    over = stores.obligation(HASH_A, RULED, seed_rule="time_or_ratio")
+    stores.seeding.seed.release(over, NOW, "removedHere")
+    client = FakeClient([entry(HASH_A, tags=[RULED], seeding_time_s=1_000)])
+
+    [row] = _read(_ruled_config(config), stores, tunnels, client).downloads
+
+    assert (row.deadline, row.deadline_state, row.rules_tracker) == (None, "released", None)
+
+
+def test_an_open_row_dates_its_deadline_or_says_the_seed_time_unknown(
+    config: Config, stores: Stores, tunnels: TunnelRepository
+) -> None:
+    """An open row with its rules written is dated by the seed time owed; with no seed time, said unknown."""
+    stores.obligation(HASH_A, RULED, seed_rule="time_or_ratio")
+    stores.obligation(HASH_B, RULED, seed_rule="time_only")
+    client = FakeClient([entry(HASH_A, tags=[RULED], seeding_time_s=1_000), entry(HASH_B, tags=[RULED])])
+
+    rows = _read(_ruled_config(config), stores, tunnels, client).downloads
+
+    assert [(row.deadline, row.deadline_state) for row in rows] == [
+        (NOW + FLOOR_S - 1_000, "dated"),
+        (None, "seedTimeUnknown"),
+    ]
+
+
+def test_an_open_row_whose_rules_are_unwritten_is_never_dated(
+    config: Config, stores: Stores, tunnels: TunnelRepository
+) -> None:
+    """An open row whose rules are not written names the row's tracker, beside a dated row too."""
+    stores.obligation(HASH_A, UNRULED, seed_rule="unknown")
+    stores.obligation(HASH_B, RULED, seed_rule="time_or_ratio")
+    stores.obligation(HASH_B, UNRULED, seed_rule="unknown")
+    client = FakeClient(
+        [entry(HASH_A, tags=[UNRULED], seeding_time_s=1_000), entry(HASH_B, tags=[RULED], seeding_time_s=1_000)]
+    )
+
+    rows = _read(_ruled_config(config), stores, tunnels, client).downloads
+
+    assert [(row.deadline_state, row.rules_tracker) for row in rows] == [
+        ("rulesUnwritten", UNRULED),
+        ("rulesUnwritten", UNRULED),
+    ]
+
+
+def test_the_missing_rules_are_named_on_the_rows_tracker_not_the_entrys(
+    config: Config, stores: Stores, tunnels: TunnelRepository
+) -> None:
+    """The row's tracker is served though the entry runs on none or another; unconfigured, it is unknown."""
+    stores.obligation(HASH_A, UNRULED, seed_rule="unknown")
+    stores.obligation(HASH_B, UNRULED, seed_rule="unknown")
+    stores.obligation(HASH_C, "gonetrack", seed_rule="unknown")
+    client = FakeClient(
+        [
+            entry(HASH_A, seeding_time_s=1_000),
+            entry(HASH_B, tags=[RULED], seeding_time_s=1_000),
+            entry(HASH_C, tags=[RULED], seeding_time_s=1_000),
+        ]
+    )
+
+    rows = _read(_ruled_config(config), stores, tunnels, client).downloads
+
+    assert [(row.tracker, row.deadline_state, row.rules_tracker) for row in rows] == [
+        (None, "rulesUnwritten", UNRULED),
+        (RULED, "rulesUnwritten", UNRULED),
+        (RULED, "rulesUnknown", None),
+    ]
+
+
+def test_a_met_obligation_is_met_and_a_broken_one_breached(
+    config: Config, stores: Stores, tunnels: TunnelRepository
+) -> None:
+    """No open row: met when one was satisfied, breached when every one was broken."""
+    met = stores.obligation(HASH_A, RULED, seed_rule="time_or_ratio")
+    stores.seeding.seed.mark_satisfied(met, NOW, "seedTime")
+    broken = stores.obligation(HASH_B, RULED, seed_rule="time_or_ratio")
+    stores.seeding.seed.mark_breached(broken, NOW)
+    client = FakeClient(
+        [entry(HASH_A, tags=[RULED], seeding_time_s=1_000), entry(HASH_B, tags=[RULED], seeding_time_s=1_000)]
+    )
+
+    rows = _read(_ruled_config(config), stores, tunnels, client).downloads
+
+    assert [(row.deadline, row.deadline_state) for row in rows] == [(None, "met"), (None, "breached")]
+
+
 def test_an_unreachable_client_is_said_and_the_quota_still_served(
     config: Config, stores: Stores, tunnels: TunnelRepository
 ) -> None:

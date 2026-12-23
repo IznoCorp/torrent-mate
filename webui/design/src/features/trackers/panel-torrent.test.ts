@@ -6,6 +6,7 @@ import i18next from "../../lib/unit-words";
 import DOWNLOADS from "../../mocks/seeds/downloads.json";
 import "../../ui/panel";
 import { rendererFor } from "../../ui/panel/contract";
+import { messageOf } from "./obligation-outcome";
 import { factsOf } from "./panel-torrent";
 import { dayOf } from "./format";
 import { torrentItemMarkup } from "./torrent-card";
@@ -53,11 +54,25 @@ describe("what a torrent owes (row 836, L7)", () => {
   it("states the seed time owed, the ratio that frees it, and what the torrent did", () => {
     const lines = factsOf({ ...entry, deadline: null }, owed);
     expect(value(lines, "seedOwed")).toBe(i18next.t("screens.torrents.panel.hours", { hours: "72" }));
-    expect(value(lines, "ratioFrees")).toBe("1,10");
+    expect(value(lines, "ratioFrees")).toBe(
+      i18next.t("screens.torrents.panel.ratioFreesValue", { ratio: "1,10", floor: "1,0", margin: "0,1" }),
+    );
     expect(value(lines, "observed")).toBe([
       i18next.t("screens.torrents.panel.observedRatio", { ratio: "0,84" }),
       i18next.t("screens.torrents.panel.observedSeedTime", { hours: "31" }),
     ].join(" · "));
+  });
+
+  // ROW 907: a time-only or unknown rule is served no ratio that frees it — no line says one.
+  it.each(["time_only", "unknown"] as const)("draws no ratio that frees a %s obligation", (seedRule) => {
+    const lines = factsOf({ ...entry, deadline: null }, { ...owed!, seedRule, requiredRatio: null });
+    expect(value(lines, "ratioFrees")).toBeUndefined();
+    expect(value(lines, "seedOwed")).toBe(i18next.t("screens.torrents.panel.hours", { hours: "72" }));
+  });
+
+  it("says a met-by-ratio outcome with no ratio served, without breaking", () => {
+    const met = { ...owed!, seedRule: "time_only" as const, requiredRatio: null, satisfiedAt: 1790900000, satisfiedBy: "ratio" as const };
+    expect(messageOf(met)?.why).toBe(i18next.t("screens.torrents.outcome.ratioReached"));
   });
 
   it("says the torrent is not read yet when the sweep never saw it", () => {
@@ -70,19 +85,20 @@ describe("what a torrent owes (row 836, L7)", () => {
     expect(value(lines, "obligation")).toBe(i18next.t("screens.torrents.panel.obligationMetBy.seedTime", { date: dayOf(1790900000) }));
   });
 
-  it("never claims « none » for a torrent with no obligation row: obligation and deadline are not known", () => {
-    const lines = factsOf({ ...entry, deadline: null }, undefined);
-    expect(value(lines, "obligation")).toBe(i18next.t("screens.torrents.panel.notKnown"));
-    expect(value(lines, "deadline")).toBe(i18next.t("screens.torrents.panel.notKnown"));
+  it("never claims « none » for a torrent with no obligation row: both lines say the served state", () => {
+    const lines = factsOf({ ...entry, deadline: null, deadlineState: "owedUndated" }, undefined);
+    expect(value(lines, "obligation")).toBe(i18next.t("screens.torrents.panel.obligationUnrecorded"));
+    expect(value(lines, "deadline")).toBe(i18next.t("screens.torrents.deadlineStates.owedUndated"));
     expect(value(lines, "seedOwed")).toBeUndefined();
   });
 });
 
 describe("a torrent card with no obligation row and no deadline (row 833)", () => {
-  it("says the deadline is not known, never « aucune échéance »", () => {
+  it("says what its deadline is as the server states it, never « aucune échéance »", () => {
     const [entry] = entries;
-    const card = torrentItemMarkup({ ...entry, deadline: null, crossSeed: null }, undefined, false, () => undefined);
-    expect(card).toContain(i18next.t("screens.torrents.deadlineNotKnown"));
-    expect(card).not.toContain(i18next.t("screens.torrents.noDeadline"));
+    const card = torrentItemMarkup(
+      { ...entry, deadline: null, deadlineState: "rulesUnknown", crossSeed: null }, undefined, false, () => undefined,
+    );
+    expect(card).toContain(i18next.t("screens.torrents.deadlineStates.rulesUnknown"));
   });
 });
