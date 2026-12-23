@@ -218,6 +218,7 @@ class TestTheRow:
             "skipped_covered": 0,
             "resurrected": 0,
             "closed_owned": 0,
+            "skipped_partial": 0,
         }
         assert search == {
             "available": 1,
