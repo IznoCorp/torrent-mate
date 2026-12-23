@@ -1,4 +1,4 @@
-"""E2E test: OSHash collision detection enqueues repair, never auto-renames.
+"""E2E test: OSHash collision detection never auto-renames, and is never queued.
 
 DESIGN §15.5 + §17.1:
 
@@ -7,7 +7,8 @@ the DB — constructing a real content collision is impractical).  On a rescan
 (``detect_rename``), the engine must:
 
 - NOT apply an auto-rename.
-- INSERT a ``repair_queue`` row with ``reason='oshash_collision'``.
+- NOT leave a ``repair_queue`` row: no handler treats a collision, so the queue's
+  gate keeps it out (the incremental scan counts it, ``oshash_collisions``).
 
 This test uses pyfakefs for filesystem isolation and an in-memory SQLite DB.
 It calls ``drift.detect_rename`` directly, which is the integration surface
@@ -81,12 +82,12 @@ def _seed_file(conn: sqlite3.Connection, path_id: int, filename: str, oshash_val
 # ---------------------------------------------------------------------------
 
 
-def test_oshash_collision_enqueues_repair_not_rename(tmp_path: Path) -> None:
+def test_oshash_collision_is_neither_renamed_nor_queued(tmp_path: Path) -> None:
     """Two DB rows sharing the same OSHash with both source paths still on disk.
 
     Expected outcomes:
     - ``detect_rename`` returns ``"oshash_collision"``.
-    - At least one ``repair_queue`` row with ``reason='oshash_collision'``.
+    - No ``repair_queue`` row with ``reason='oshash_collision'`` (untreated, kept out).
     - Neither original row's ``path_id`` or ``filename`` is changed.
     """
     # Build fake filesystem: two source files both present.
@@ -128,11 +129,11 @@ def test_oshash_collision_enqueues_repair_not_rename(tmp_path: Path) -> None:
 
     assert outcome == "oshash_collision", f"Expected 'oshash_collision', got {outcome!r}"
 
-    # At least one repair entry.
+    # No untreated repair entry: the gate keeps the collision out.
     repair_rows = conn.execute(
         "SELECT id, scope, scope_id, reason FROM repair_queue WHERE reason = 'oshash_collision'",
     ).fetchall()
-    assert len(repair_rows) >= 1, f"Expected repair_queue row with reason='oshash_collision'; found {repair_rows}"
+    assert repair_rows == [], f"an untreated collision is never queued; found {repair_rows}"
 
     # Neither original row must have been modified.
     row_a = conn.execute("SELECT path_id, filename FROM media_file WHERE id = ?", (fid_a,)).fetchone()
@@ -183,7 +184,7 @@ def test_oshash_collision_single_source_still_present(tmp_path: Path) -> None:
     repair_rows = conn.execute(
         "SELECT reason FROM repair_queue WHERE reason = 'oshash_collision'",
     ).fetchall()
-    assert len(repair_rows) >= 1, "Expected a repair entry when old path is still present"
+    assert repair_rows == [], "an untreated collision is never queued, old path present or not"
 
     # Original row untouched.
     row_old = conn.execute("SELECT path_id, filename FROM media_file WHERE id = ?", (fid_old,)).fetchone()

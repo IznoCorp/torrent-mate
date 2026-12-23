@@ -519,14 +519,52 @@ def test_rename_detected_via_oshash(tmp_path: Path) -> None:
     conn.close()
 
 
-def test_oshash_collision_enqueues_repair(tmp_path: Path) -> None:
-    """Two existing rows with the same OSHash trigger a collision repair, not a rename.
+def test_an_old_file_that_cannot_be_read_as_gone_is_not_renamed(tmp_path: Path) -> None:
+    """R-9: ``os.path.exists`` read a refused stat as « gone » and re-pointed a present file's row.
+
+    The old folder refuses its listing (mode 000): the old file is there, unreadable. Its
+    row must stay where it is; the pair is a collision, both rows kept.
+    """
+    conn = _open_mem_db()
+    disk_id = _seed_disk(conn, mount_path=str(tmp_path))
+    old_dir = tmp_path / "old_dir"
+    old_dir.mkdir()
+    old_file = old_dir / "movie.mkv"
+    old_file.write_bytes(b"A" * 200)
+    old_path_id = _seed_path(conn, disk_id, "old_dir")
+    new_path_id = _seed_path(conn, disk_id, "new_dir")
+    file_oshash = oshash(old_file)
+    file_id = _seed_file(conn, path_id=old_path_id, filename="movie.mkv", oshash_val=file_oshash, size=200)
+    new_dir = tmp_path / "new_dir"
+    new_dir.mkdir()
+    (new_dir / "movie.mkv").write_bytes(b"A" * 200)
+
+    old_dir.chmod(0)
+    try:
+        outcome = detect_rename(
+            conn=conn,
+            disk_id=disk_id,
+            current_path_id=new_path_id,
+            filename="movie.mkv",
+            current_oshash=file_oshash,
+        )
+    finally:
+        old_dir.chmod(0o755)
+
+    assert outcome == "oshash_collision"
+    assert conn.execute("SELECT path_id FROM media_file WHERE id = ?", (file_id,)).fetchone()[0] == old_path_id
+    conn.close()
+
+
+def test_oshash_collision_is_kept_out_of_the_repair_queue(tmp_path: Path) -> None:
+    """Two existing rows with the same OSHash read as a collision, not a rename.
 
     Scenario:
     1. Seed two ``media_file`` rows with different filenames but the SAME oshash.
     2. Both old paths still exist on disk (collision, not rename).
-    3. ``detect_rename`` must return ``"oshash_collision"`` and enqueue a repair.
-    4. Assert ``repair_queue`` contains a row with ``reason='oshash_collision'``.
+    3. ``detect_rename`` must return ``"oshash_collision"``.
+    4. No handler treats a collision: the queue's gate keeps it out (the scan counts it),
+       so ``repair_queue`` holds no ``oshash_collision`` row.
     """
     conn = _open_mem_db()
     disk_id = _seed_disk(conn, mount_path=str(tmp_path))
@@ -570,7 +608,7 @@ def test_oshash_collision_enqueues_repair(tmp_path: Path) -> None:
     repair_rows = conn.execute(
         "SELECT reason FROM repair_queue WHERE reason = 'oshash_collision'",
     ).fetchall()
-    assert len(repair_rows) >= 1, "Expected at least one repair_queue row with reason='oshash_collision'"
+    assert repair_rows == [], "an untreated collision is counted by the scan, never queued"
     conn.close()
 
 

@@ -110,20 +110,28 @@ def clamp_mtime_ns(mtime_ns: int, now_ns: int, max_age_ns: int = _DEFAULT_MAX_AG
 # ---------------------------------------------------------------------------
 
 
-def enqueue_repair(conn: sqlite3.Connection, file_id: int, reason: str) -> None:
+def enqueue_repair(conn: sqlite3.Connection, file_id: int, reason: str) -> bool:
     """Insert a repair queue entry for the given file.
 
     Delegates to :func:`~personalscraper.indexer.repair.enqueue_repair` with
-    ``scope='file'``, keeping backward compatibility for all existing callers.
+    ``scope='file'``, keeping backward compatibility for all existing callers. Its
+    gate keeps out a kind no handler treats (``oshash_collision``): the scan counts
+    those findings in its summary instead.
 
     Args:
         conn: Open SQLite connection.
         file_id: PK of the ``media_file`` row requiring repair.
         reason: Human-readable reason string, e.g. ``'content_drift'`` or
             ``'oshash_collision'``.
+
+    Returns:
+        ``True`` when a row is pending for the file, ``False`` when the gate kept the
+        kind out.
     """
-    _repair_mod.enqueue_repair(conn, scope="file", scope_id=file_id, reason=reason, payload=None)
+    if _repair_mod.enqueue_repair(conn, scope="file", scope_id=file_id, reason=reason, payload=None) is None:
+        return False
     log.debug("indexer.drift.repair_enqueued", file_id=file_id, reason=reason)
+    return True
 
 
 # ---------------------------------------------------------------------------
@@ -302,13 +310,17 @@ def detect_rename(
        ``oshash`` that is NOT at the current ``(path_id, filename)`` location.
     b. If no match found, return ``"no_match"``.
     c. If exactly one match: check whether the old path exists on disk.
-       - Old path missing AND ``(oshash, size_bytes)`` match → apply rename
+       - Old path listed absent AND ``(oshash, size_bytes)`` match → apply rename
          (update ``path_id`` and ``filename``, reset ``miss_strikes=0``).
          Return ``"rename_applied"``.
-       - Old path still exists → collision (two files, same hash, both present).
-         Enqueue repair and return ``"oshash_collision"``.
-    d. If multiple matches → cannot determine which is the source.  Enqueue
-       repair for all candidates and return ``"oshash_collision"``.
+       - Old path still exists, or cannot be read as gone (its folder does not
+         list, a ghost entry) → collision (two files, same hash, both present).
+         Return ``"oshash_collision"``.
+    d. If multiple matches → cannot determine which is the source.  Return
+       ``"oshash_collision"``.
+
+    A collision is offered to the repair queue, whose gate keeps it out: no handler
+    treats ``oshash_collision``. The scan counts the outcome in its summary instead.
 
     Args:
         conn: Open SQLite connection.
@@ -388,8 +400,11 @@ def detect_rename(
         )
         return "oshash_collision"
 
-    if os.path.exists(old_full_path):
-        # Old path still exists on disk — two physical files with same hash.
+    # The old file is gone only when its folder lists without it. ``os.path.exists``
+    # answered False on ANY error (a refused stat, an unreadable folder, a ghost entry),
+    # and the row of a file still there was re-pointed onto a copy (R-9). A file present,
+    # or one that cannot be read as gone, is the collision branch: both rows stay.
+    if not listed_absent(old_full_path, Path(cand["mount_path"])):
         enqueue_repair(conn, cand["id"], "oshash_collision")
         log.warning(
             "indexer.drift.oshash_collision_both_present",

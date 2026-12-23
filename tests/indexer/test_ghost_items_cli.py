@@ -57,6 +57,9 @@ class _Library:
             labels: Disk labels; each disk's root is ``tmp_path/<label>``.
         """
         self.roots = {label: tmp_path / label for label in labels}
+        # A verified disk's root is there: a folder is gone only when it lists without it (IX-6).
+        for root in self.roots.values():
+            root.mkdir(parents=True, exist_ok=True)
         self.cfg = _make_config(tmp_path, list(self.roots.values()))
         self.conn = sqlite3.connect(str(self.cfg.indexer.db_path), isolation_level=None)
         self.conn.execute("PRAGMA journal_mode=WAL")
@@ -383,3 +386,22 @@ def test_an_error_on_one_disk_reports_the_disks_done_and_exits_1(tmp_path: Path)
     assert [d["disk"] for d in payload["disks"]] == ["medias1"]
     assert [f["disk"] for f in payload["failed"]] == ["medias2"]
     assert '"disk": "medias1"' in result.stderr, "the done disk is reported as it completes"
+
+
+def test_a_ghost_entry_its_disk_still_lists_keeps_its_item(tmp_path: Path) -> None:
+    """IX-6: a stat answering « no such file » read the folder as gone, though its parent lists it.
+
+    A dangling symlink answers the stat like a macFUSE ghost entry on NTFS: the folder is
+    listed, so it is not read as gone, and its item stays. A folder its parent lists
+    without is still retired.
+    """
+    lib = _Library(tmp_path, ["medias1"])
+    lib.item("medias1", "Present (2020)", present=True, file_deleted_at=None)
+    ghost = lib.item("medias1", "Ghost (2020)", present=False)
+    gone = lib.item("medias1", "Gone (2020)", present=False)
+    (lib.roots["medias1"] / "movies" / "Ghost (2020)").symlink_to(tmp_path / "nowhere")
+
+    result = lib.invoke(["library-retire-ghost-items"])
+
+    assert result.exit_code == 0, result.output
+    assert ghost in lib.items() and gone not in lib.items()

@@ -1246,6 +1246,10 @@ class TestIncrementalMode:
         Path(mount).mkdir(parents=True, exist_ok=True)
         content = b"Z" * 200
         Path(f"{mount}/old_name.mkv").write_bytes(content)
+        # Three files the rename leaves alone: a sampled file gone counts as changed, and
+        # one rename on a one-file disk is a 100% change, which freezes the disk.
+        for n in range(3):
+            Path(f"{mount}/kept_{n}.mkv").write_bytes(bytes([n]) * 300)
 
         disk = _insert_disk(conn, mount)
 
@@ -1359,14 +1363,15 @@ class TestIncrementalMode:
     # Test 4: OSHash collision enqueues repair, does NOT auto-rename
     # ------------------------------------------------------------------
 
-    def test_incremental_oshash_collision_enqueues_repair(self, fs: FakeFilesystem) -> None:
-        """When two files share the same oshash (collision), repair is enqueued — no auto-rename.
+    def test_incremental_oshash_collision_is_counted_not_queued(self, fs: FakeFilesystem) -> None:
+        """When two files share the same oshash (collision), the scan counts it — no auto-rename.
 
         Seed the disk with two video files that have the same oshash (identical
         content).  Add a third file with the same content at a new path, simulating
         an ambiguous rename with multiple candidates.  Run incremental → assert that
-        a ``repair_queue`` row with ``reason='oshash_collision'`` is created and no
-        path update occurred on the original rows.
+        the scan counts the collision, that no handler-less ``oshash_collision`` row
+        enters ``repair_queue`` (the queue's gate keeps it out), and that no path
+        update occurred on the original rows.
         """
         fs.pause()
         conn = _make_conn_real()
@@ -1410,14 +1415,12 @@ class TestIncrementalMode:
         assert result.status == "ok"
 
         conn.row_factory = sqlite3.Row
-        # At least one repair_queue row with reason='oshash_collision' must exist.
+        # The collision is counted by the scan and kept out of the queue (no handler treats it).
+        assert result.oshash_collisions >= 1
         repair_rows = conn.execute(
             "SELECT scope_id, reason FROM repair_queue WHERE reason = 'oshash_collision'"
         ).fetchall()
-        assert len(repair_rows) >= 1, (
-            f"Expected at least one oshash_collision repair entry; repair_queue: "
-            f"{conn.execute('SELECT * FROM repair_queue').fetchall()}"
-        )
+        assert repair_rows == [], f"repair_queue: {conn.execute('SELECT * FROM repair_queue').fetchall()}"
 
         # The original two rows must not have been renamed/updated to file_new.mkv.
         filenames = {
@@ -2886,8 +2889,11 @@ class TestVerifyMode:
         assert "drift" in rows[0]["reason"]
         assert "expected_size" in rows[0]["payload_json"]
 
-    def test_verify_missing_file_enqueues_repair(self, fs: FakeFilesystem) -> None:
-        """A file deleted from disk is enqueued for repair (no soft-delete)."""
+    def test_verify_missing_file_is_counted_not_queued(self, fs: FakeFilesystem) -> None:
+        """A file deleted from disk is counted by verify, never queued nor soft-deleted.
+
+        No handler treats a missing file; the incremental walk's strikes retire it.
+        """
         fs.pause()
         conn = _make_conn_real()
         fs.resume()
@@ -2905,13 +2911,11 @@ class TestVerifyMode:
         movie.unlink()
 
         with patch(_GUARD_PATCH, return_value=None):
-            scan([disk], ScanMode.verify, generation=2, conn=conn, event_bus=EventBus())
+            result = scan([disk], ScanMode.verify, generation=2, conn=conn, event_bus=EventBus())
 
         conn.row_factory = sqlite3.Row
-        rows = conn.execute("SELECT scope, reason FROM repair_queue").fetchall()
-        assert len(rows) == 1
-        assert rows[0]["scope"] == "file"
-        assert "missing" in rows[0]["reason"]
+        assert result.files_missing == 1
+        assert conn.execute("SELECT scope, reason FROM repair_queue").fetchall() == []
 
         # The media_file row must NOT have been soft-deleted (verify is non-destructive).
         deleted_at = conn.execute("SELECT deleted_at FROM media_file WHERE filename = 'movie.mkv'").fetchone()
