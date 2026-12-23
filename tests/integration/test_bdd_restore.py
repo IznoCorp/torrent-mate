@@ -11,14 +11,21 @@ import sqlite3
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from typing import get_args
 from unittest.mock import MagicMock
 
 import pytest
 
 from personalscraper.indexer.db import apply_migrations
+from personalscraper.indexer.repos import item_repo
+from personalscraper.indexer.schema import NfoStatus
 from personalscraper.scraper._db_restore import (
     AmbiguousNfo,
+    AmbiguousRow,
     CopyFailed,
+    LibraryNfoMismatch,
+    LibraryNfoNoId,
+    LibraryNfoUnreadable,
     NoDb,
     NoDispatchPath,
     NoMatch,
@@ -28,6 +35,12 @@ from personalscraper.scraper._db_restore import (
 )
 
 MIGRATIONS_DIR = Path(__file__).parent.parent.parent / "personalscraper" / "indexer" / "migrations"
+
+#: The filed film's TMDB id, held by its row and its NFO alike (row 818: an NFO proves its row's identity).
+_AGREEING_ID = "930001"
+#: Every ``nfo_status`` the schema allows but ``valid`` (``NULL`` passes its CHECK).
+_NON_VALID_STATUSES: tuple[str | None, ...] = ("missing", "invalid", None)
+_AGREEING_NFO = f'<movie><title>Mikado</title><uniqueid type="tmdb">{_AGREEING_ID}</uniqueid></movie>'
 
 
 def _make_config(db_path: Path | None | str) -> SimpleNamespace:
@@ -129,7 +142,7 @@ class TestBddRestore:
         dispatch_dir = tmp_path / "dispatched" / "Mikado (2024)"
         dispatch_dir.mkdir(parents=True)
         nfo_file = dispatch_dir / "Mikado (2024).nfo"
-        nfo_file.write_text("<movie><title>Mikado</title></movie>")
+        nfo_file.write_text(_AGREEING_NFO)
         poster = dispatch_dir / "poster.jpg"
         poster.write_bytes(b"\xff\xd8\xff\xe0")
         fanart = dispatch_dir / "fanart.jpg"
@@ -143,7 +156,7 @@ class TestBddRestore:
         db_path = tmp_path / "library.db"
         conn = sqlite3.connect(str(db_path))
         apply_migrations(conn, MIGRATIONS_DIR)
-        _seed_movie(conn, "Mikado", str(dispatch_dir))
+        _seed_movie(conn, "Mikado", str(dispatch_dir), tmdb_id=_AGREEING_ID)
         conn.close()
 
         config = _make_config(db_path)
@@ -155,7 +168,7 @@ class TestBddRestore:
 
         staging_nfo = staging_dir / "Mikado (2024).nfo"
         assert staging_nfo.exists()
-        assert staging_nfo.read_text() == "<movie><title>Mikado</title></movie>"
+        assert staging_nfo.read_text() == _AGREEING_NFO
 
         assert (staging_dir / "poster.jpg").exists()
         assert (staging_dir / "fanart.jpg").exists()
@@ -166,7 +179,7 @@ class TestBddRestore:
         dispatch_dir = tmp_path / "dispatched" / "Mikado (2024)"
         dispatch_dir.mkdir(parents=True)
         nfo_file = dispatch_dir / "Mikado (2024).nfo"
-        nfo_file.write_text("<movie><title>Mikado</title></movie>")
+        nfo_file.write_text(_AGREEING_NFO)
         poster = dispatch_dir / "poster.jpg"
         poster.write_bytes(b"\xff\xd8\xff\xe0")
 
@@ -176,7 +189,7 @@ class TestBddRestore:
         db_path = tmp_path / "library.db"
         conn = sqlite3.connect(str(db_path))
         apply_migrations(conn, MIGRATIONS_DIR)
-        _seed_movie(conn, "Mikado", str(dispatch_dir))
+        _seed_movie(conn, "Mikado", str(dispatch_dir), tmdb_id=_AGREEING_ID)
         conn.close()
 
         config = _make_config(db_path)
@@ -197,7 +210,7 @@ class TestBddRestore:
         dispatch_dir = tmp_path / "dispatched" / "Mikado (2024)"
         dispatch_dir.mkdir(parents=True)
         nfo_file = dispatch_dir / "Mikado (2024).nfo"
-        nfo_file.write_text("<movie><title>Mikado</title></movie>")
+        nfo_file.write_text(_AGREEING_NFO)
 
         staging_dir = tmp_path / "staging" / "Mikado (2024)"
         staging_dir.mkdir(parents=True)
@@ -205,7 +218,7 @@ class TestBddRestore:
         db_path = tmp_path / "library.db"
         conn = sqlite3.connect(str(db_path))
         apply_migrations(conn, MIGRATIONS_DIR)
-        _seed_movie(conn, "Mikado", str(dispatch_dir))
+        _seed_movie(conn, "Mikado", str(dispatch_dir), tmdb_id=_AGREEING_ID)
         conn.close()
 
         config = _make_config(db_path)
@@ -221,7 +234,7 @@ class TestBddRestore:
         dispatch_dir = tmp_path / "dispatched" / "Mikado (2024)"
         dispatch_dir.mkdir(parents=True)
         nfo_file = dispatch_dir / "Mikado (2024).nfo"
-        nfo_file.write_text("<movie><title>Mikado</title></movie>")
+        nfo_file.write_text(_AGREEING_NFO)
 
         staging_dir = tmp_path / "staging" / "Mikado (2024)"
         staging_dir.mkdir(parents=True)
@@ -229,7 +242,7 @@ class TestBddRestore:
         db_path = tmp_path / "library.db"
         conn = sqlite3.connect(str(db_path))
         apply_migrations(conn, MIGRATIONS_DIR)
-        _seed_movie(conn, "Mikado", str(dispatch_dir))
+        _seed_movie(conn, "Mikado", str(dispatch_dir), tmdb_id=_AGREEING_ID)
         conn.close()
 
         config = _make_config(str(db_path))  # str, not Path
@@ -248,7 +261,7 @@ class TestBddRestore:
         dispatch_dir = tmp_path / "dispatched" / "Mikado (2024)"
         dispatch_dir.mkdir(parents=True)
         nfo_file = dispatch_dir / "Mikado (2024).nfo"
-        nfo_file.write_text("<movie><title>Mikado</title></movie>")
+        nfo_file.write_text(_AGREEING_NFO)
         (dispatch_dir / "poster.jpg").write_bytes(b"\xff\xd8\xff\xe0")
         (dispatch_dir / "fanart.jpg").write_bytes(b"\xff\xd8\xff\xe1")
 
@@ -258,7 +271,7 @@ class TestBddRestore:
         db_path = tmp_path / "library.db"
         conn = sqlite3.connect(str(db_path))
         apply_migrations(conn, MIGRATIONS_DIR)
-        _seed_movie(conn, "Mikado", str(dispatch_dir))
+        _seed_movie(conn, "Mikado", str(dispatch_dir), tmdb_id=_AGREEING_ID)
         conn.close()
 
         # Fail only on the 2nd copy2 call (1st = NFO succeeds, 2nd = poster fails)
@@ -429,3 +442,312 @@ class TestRestoreIdentity:
 
         assert isinstance(outcome, NoMatch)
         assert not (staging_dir / "poster.jpg").exists()
+
+
+def _tree(folder: Path) -> dict[str, bytes]:
+    """Read every file under *folder*, keyed by its relative path (the byte-for-byte witness)."""
+    return {str(p.relative_to(folder)): p.read_bytes() for p in sorted(folder.rglob("*")) if p.is_file()}
+
+
+class TestRestoreReadsLibraryNfo:
+    """Row 818: the filed NFO is read before it is copied, and one row alone may answer."""
+
+    @staticmethod
+    def _db(tmp_path: Path) -> tuple[Path, sqlite3.Connection]:
+        """Create an empty ``library.db`` and return it with an open connection."""
+        db_path = tmp_path / "library.db"
+        conn = sqlite3.connect(str(db_path))
+        apply_migrations(conn, MIGRATIONS_DIR)
+        return db_path, conn
+
+    @staticmethod
+    def _filed(tmp_path: Path, name: str, nfo_text: str) -> Path:
+        """Create a filed folder holding one NFO (*nfo_text*) and a poster."""
+        dispatch_dir = tmp_path / "dispatched" / name
+        dispatch_dir.mkdir(parents=True)
+        (dispatch_dir / "Mikado.nfo").write_text(nfo_text)
+        (dispatch_dir / "poster.jpg").write_bytes(b"\xff\xd8\xff\xe0filed")
+        return dispatch_dir
+
+    @staticmethod
+    def _staged(tmp_path: Path, nfo_text: str | None = None) -> Path:
+        """Create the staged folder: a release poster of its own (which a copy would overwrite), maybe an NFO."""
+        staging_dir = tmp_path / "staging" / "Mikado (2024)"
+        staging_dir.mkdir(parents=True)
+        (staging_dir / "poster.jpg").write_bytes(b"release poster")
+        if nfo_text is not None:
+            (staging_dir / "Mikado (2024).nfo").write_text(nfo_text)
+        return staging_dir
+
+    def _refused(self, tmp_path: Path, staging_dir: Path, db_path: Path, dry_run: bool = False) -> object:
+        """Run the restore and assert the staged tree is byte for byte what it was."""
+        before = _tree(staging_dir)
+        outcome = _restore_from_db(_make_config(db_path), dry_run, staging_dir, "Mikado", 2024)
+        assert _tree(staging_dir) == before, "a refused restore must copy nothing into staging"
+        return outcome
+
+    def test_library_nfo_naming_another_id_is_refused(self, tmp_path: Path) -> None:
+        """The filed NFO names TMDB 930002, its row 930001: another film, refused."""
+        db_path, conn = self._db(tmp_path)
+        folder = self._filed(tmp_path, "Mikado (2024)", '<movie><uniqueid type="tmdb">930002</uniqueid></movie>')
+        item_id = _seed_movie(conn, "Mikado", str(folder), tmdb_id=_AGREEING_ID)
+        conn.close()
+
+        outcome = self._refused(tmp_path, self._staged(tmp_path), db_path)
+
+        assert isinstance(outcome, LibraryNfoMismatch)
+        assert outcome.item_id == item_id
+        assert "930002" in outcome.reason and _AGREEING_ID in outcome.reason
+
+    def test_library_nfo_sharing_no_provider_with_its_row_is_refused(self, tmp_path: Path) -> None:
+        """The filed NFO names only an IMDB id, its row only a TMDB id: nothing proven, refused."""
+        db_path, conn = self._db(tmp_path)
+        folder = self._filed(tmp_path, "Mikado (2024)", '<movie><uniqueid type="imdb">tt0930001</uniqueid></movie>')
+        _seed_movie(conn, "Mikado", str(folder), tmdb_id=_AGREEING_ID)
+        conn.close()
+
+        outcome = self._refused(tmp_path, self._staged(tmp_path), db_path)
+
+        assert isinstance(outcome, LibraryNfoMismatch)
+        assert outcome.reason == "no provider in common with the row"
+
+    @pytest.mark.parametrize(
+        "nfo_text",
+        [
+            "<movie><title>Mikado</title></movie>",
+            '<movie><uniqueid type="tmdb">0</uniqueid></movie>',
+            "<movie><title>Mikado</title",
+        ],
+        ids=["no-id", "placeholder-id", "unparsable"],
+    )
+    def test_library_nfo_with_no_id_is_refused(self, tmp_path: Path, nfo_text: str) -> None:
+        """A filed NFO carrying no usable id (none, a placeholder, or no parse) proves nothing: refused."""
+        db_path, conn = self._db(tmp_path)
+        folder = self._filed(tmp_path, "Mikado (2024)", nfo_text)
+        _seed_movie(conn, "Mikado", str(folder), tmdb_id=_AGREEING_ID)
+        conn.close()
+
+        outcome = self._refused(tmp_path, self._staged(tmp_path), db_path)
+
+        assert isinstance(outcome, LibraryNfoNoId)
+
+    def test_unreadable_library_nfo_is_its_own_outcome(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """An I/O error reading the filed NFO is neither « no NFO » nor « no id »: its own refusal."""
+        db_path, conn = self._db(tmp_path)
+        folder = self._filed(tmp_path, "Mikado (2024)", _AGREEING_NFO)
+        _seed_movie(conn, "Mikado", str(folder), tmdb_id=_AGREEING_ID)
+        conn.close()
+        real_read_bytes = Path.read_bytes
+
+        def failing_read_bytes(path: Path) -> bytes:
+            if path.parent == folder and path.suffix == ".nfo":
+                raise PermissionError(13, "Permission denied")
+            return real_read_bytes(path)
+
+        monkeypatch.setattr(Path, "read_bytes", failing_read_bytes)
+        staging_dir = self._staged(tmp_path)
+        before = {p.name: real_read_bytes(p) for p in staging_dir.iterdir()}
+
+        outcome = _restore_from_db(_make_config(db_path), False, staging_dir, "Mikado", 2024)
+
+        assert isinstance(outcome, LibraryNfoUnreadable)
+        assert "Permission denied" in outcome.error
+        assert {p.name: real_read_bytes(p) for p in staging_dir.iterdir()} == before
+
+    def test_two_rows_of_one_title_and_year_are_an_ambiguity(self, tmp_path: Path) -> None:
+        """Two filed films of the staged title and year, the staged folder with no id: neither is restored."""
+        db_path, conn = self._db(tmp_path)
+        one = self._filed(tmp_path, "one", '<movie><uniqueid type="tmdb">930001</uniqueid></movie>')
+        two = self._filed(tmp_path, "two", '<movie><uniqueid type="tmdb">930002</uniqueid></movie>')
+        first = _seed_movie(conn, "Mikado", str(one), tmdb_id="930001")
+        second = _seed_movie(conn, "Mikado", str(two), tmdb_id="930002")
+        conn.close()
+
+        outcome = self._refused(tmp_path, self._staged(tmp_path), db_path)
+
+        assert isinstance(outcome, AmbiguousRow)
+        assert outcome.basis == "title_year"
+        assert set(outcome.item_ids) == {first, second}
+
+    def test_two_rows_holding_the_staged_id_are_an_ambiguity(self, tmp_path: Path) -> None:
+        """The staged NFO's id is held by two filed rows: neither is restored."""
+        db_path, conn = self._db(tmp_path)
+        one = self._filed(tmp_path, "one", _AGREEING_NFO)
+        two = self._filed(tmp_path, "two", _AGREEING_NFO)
+        _seed_movie(conn, "Mikado", str(one), year=2019, tmdb_id=_AGREEING_ID)
+        _seed_movie(conn, "Mikado", str(two), year=2020, tmdb_id=_AGREEING_ID)
+        conn.close()
+        staging_dir = self._staged(tmp_path, nfo_text=f'<movie><uniqueid type="tmdb">{_AGREEING_ID}</uniqueid></movie>')
+
+        outcome = self._refused(tmp_path, staging_dir, db_path)
+
+        assert isinstance(outcome, AmbiguousRow)
+        assert outcome.basis == "staged_id"
+
+    @pytest.mark.parametrize(("provider", "value"), [("tmdb", "930001"), ("imdb", "tt0930001"), ("tvdb", "930001")])
+    def test_library_nfo_id_held_by_another_row_is_an_ambiguity(
+        self, tmp_path: Path, provider: str, value: str
+    ) -> None:
+        """The one matched row agrees with its NFO, but another filed film holds that id too: refused.
+
+        Route A of row 818: the dispatch would find its target by that id and could pick the other film.
+        Each provider family alone (NFO and both rows carry only that provider).
+        """
+        db_path, conn = self._db(tmp_path)
+        nfo = f'<movie><title>Mikado</title><uniqueid type="{provider}">{value}</uniqueid></movie>'
+        folder = self._filed(tmp_path, "Mikado (2024)", nfo)
+        other = self._filed(tmp_path, "Zulu (1999)", nfo)
+        item_id = _seed_movie(conn, "Mikado", str(folder))
+        other_id = _seed_movie(conn, "Zulu", str(other), year=1999)
+        conn.execute(
+            "UPDATE media_item SET external_ids_json = ? WHERE id IN (?, ?)",
+            (json.dumps({provider: {"series_id": value}}), item_id, other_id),
+        )
+        conn.commit()
+        conn.close()
+
+        outcome = self._refused(tmp_path, self._staged(tmp_path), db_path)
+
+        assert isinstance(outcome, AmbiguousRow)
+        assert outcome.basis == "library_nfo_id"
+        assert outcome.item_ids == (item_id, other_id)
+
+    def test_show_row_holding_the_same_number_does_not_block_a_film(self, tmp_path: Path) -> None:
+        """A show row of the same title, year and TMDB number is another namespace: the film still restores.
+
+        TMDB numbers movies and shows apart, so one number can name both; only movie rows count.
+        """
+        db_path, conn = self._db(tmp_path)
+        folder = self._filed(tmp_path, "Mikado (2024)", _AGREEING_NFO)
+        _seed_movie(conn, "Mikado", str(folder), tmdb_id=_AGREEING_ID)
+        show_id = _seed_movie(conn, "Mikado", str(tmp_path / "show"), tmdb_id=_AGREEING_ID)
+        conn.execute("UPDATE media_item SET kind = 'show', category_id = 'tv_shows' WHERE id = ?", (show_id,))
+        conn.commit()
+        conn.close()
+
+        outcome = _restore_from_db(_make_config(db_path), False, self._staged(tmp_path), "Mikado", 2024)
+
+        assert isinstance(outcome, Restored)
+
+    @pytest.mark.parametrize("status", _NON_VALID_STATUSES)
+    def test_library_nfo_id_held_by_a_non_valid_row_is_an_ambiguity(self, tmp_path: Path, status: str | None) -> None:
+        """Another row holding the NFO's id is counted whatever its status: the dispatch's id lookup reads them all.
+
+        Correction round 1 (the auditor, 2026-12-23) reverses the first round's « valid rows only »:
+        ``item_repo.find_by_external_id`` filters no ``nfo_status``.
+        """
+        db_path, conn = self._db(tmp_path)
+        folder = self._filed(tmp_path, "Mikado (2024)", _AGREEING_NFO)
+        item_id = _seed_movie(conn, "Mikado", str(folder), tmdb_id=_AGREEING_ID)
+        other_id = _seed_movie(conn, "Zulu", str(tmp_path / "gone"), year=1999, tmdb_id=_AGREEING_ID)
+        conn.execute("UPDATE media_item SET nfo_status = ? WHERE id = ?", (status, other_id))
+        conn.commit()
+        conn.close()
+
+        outcome = self._refused(tmp_path, self._staged(tmp_path), db_path)
+
+        assert isinstance(outcome, AmbiguousRow)
+        assert outcome.basis == "library_nfo_id"
+        assert outcome.item_ids == (item_id, other_id)
+
+    @pytest.mark.parametrize("status", _NON_VALID_STATUSES)
+    def test_title_year_homonym_at_any_status_is_an_ambiguity(self, tmp_path: Path, status: str | None) -> None:
+        """A second film of the staged title and year counts whatever its row's status."""
+        db_path, conn = self._db(tmp_path)
+        one = self._filed(tmp_path, "one", '<movie><uniqueid type="tmdb">930001</uniqueid></movie>')
+        first = _seed_movie(conn, "Mikado", str(one), tmdb_id="930001")
+        second = _seed_movie(conn, "Mikado", str(tmp_path / "two"), tmdb_id="930002")
+        conn.execute("UPDATE media_item SET nfo_status = ? WHERE id = ?", (status, second))
+        conn.commit()
+        conn.close()
+
+        outcome = self._refused(tmp_path, self._staged(tmp_path), db_path)
+
+        assert isinstance(outcome, AmbiguousRow)
+        assert outcome.basis == "title_year"
+        assert set(outcome.item_ids) == {first, second}
+
+    @pytest.mark.parametrize("status", _NON_VALID_STATUSES)
+    def test_staged_id_held_by_a_row_at_any_status_is_an_ambiguity(self, tmp_path: Path, status: str | None) -> None:
+        """A second row holding the staged id counts whatever its status."""
+        db_path, conn = self._db(tmp_path)
+        one = self._filed(tmp_path, "one", _AGREEING_NFO)
+        _seed_movie(conn, "Mikado", str(one), year=2019, tmdb_id=_AGREEING_ID)
+        second = _seed_movie(conn, "Mikado", str(tmp_path / "two"), year=2020, tmdb_id=_AGREEING_ID)
+        conn.execute("UPDATE media_item SET nfo_status = ? WHERE id = ?", (status, second))
+        conn.commit()
+        conn.close()
+        staging_dir = self._staged(tmp_path, nfo_text=f'<movie><uniqueid type="tmdb">{_AGREEING_ID}</uniqueid></movie>')
+
+        outcome = self._refused(tmp_path, staging_dir, db_path)
+
+        assert isinstance(outcome, AmbiguousRow)
+        assert outcome.basis == "staged_id"
+
+    @pytest.mark.parametrize("status", _NON_VALID_STATUSES)
+    def test_single_row_not_valid_is_no_match(self, tmp_path: Path, status: str | None) -> None:
+        """The row restored FROM must be valid: a lone non-valid row restores nothing (as before)."""
+        db_path, conn = self._db(tmp_path)
+        folder = self._filed(tmp_path, "Mikado (2024)", _AGREEING_NFO)
+        item_id = _seed_movie(conn, "Mikado", str(folder), tmdb_id=_AGREEING_ID)
+        conn.execute("UPDATE media_item SET nfo_status = ? WHERE id = ?", (status, item_id))
+        conn.commit()
+        conn.close()
+
+        outcome = self._refused(tmp_path, self._staged(tmp_path), db_path)
+
+        assert isinstance(outcome, NoMatch)
+
+    def test_counted_statuses_are_every_status_the_schema_allows(self) -> None:
+        """The parametrised non-valid statuses cover the schema: a new status fails here first."""
+        assert set(_NON_VALID_STATUSES) | {"valid"} == {*get_args(NfoStatus), None}
+
+    @pytest.mark.parametrize("status", [*_NON_VALID_STATUSES, "valid"])
+    def test_restore_counts_every_row_the_dispatch_lookup_can_pick(self, tmp_path: Path, status: str | None) -> None:
+        """Pins the two populations together: a row the dispatch's id lookup returns is one the restore counts.
+
+        For each status the schema allows, the other row is the newest: ``find_by_external_id``
+        (the dispatch's provider-id pass) returns it, and the restore refuses as ambiguous.
+        """
+        db_path, conn = self._db(tmp_path)
+        folder = self._filed(tmp_path, "Mikado (2024)", _AGREEING_NFO)
+        _seed_movie(conn, "Mikado", str(folder), tmdb_id=_AGREEING_ID)
+        other_id = _seed_movie(conn, "Zulu", str(tmp_path / "gone"), year=1999, tmdb_id=_AGREEING_ID)
+        conn.execute(
+            "UPDATE media_item SET nfo_status = ?, date_modified = date_modified + 100 WHERE id = ?", (status, other_id)
+        )
+        conn.commit()
+        picked = item_repo.find_by_external_id(conn, "tmdb", _AGREEING_ID, "movie")
+        conn.close()
+        assert picked is not None and picked[0].id == other_id, "the dispatch lookup must see the other row"
+
+        outcome = self._refused(tmp_path, self._staged(tmp_path), db_path)
+
+        assert isinstance(outcome, AmbiguousRow)
+        assert other_id in outcome.item_ids
+
+    def test_refusal_holds_in_dry_run(self, tmp_path: Path) -> None:
+        """A dry run reports the refusal, not a would-copy."""
+        db_path, conn = self._db(tmp_path)
+        folder = self._filed(tmp_path, "Mikado (2024)", '<movie><uniqueid type="tmdb">930002</uniqueid></movie>')
+        _seed_movie(conn, "Mikado", str(folder), tmdb_id=_AGREEING_ID)
+        conn.close()
+
+        outcome = self._refused(tmp_path, self._staged(tmp_path), db_path, dry_run=True)
+
+        assert isinstance(outcome, LibraryNfoMismatch)
+
+    @pytest.mark.parametrize("external_ids_json", ["[]", '{"tmdb": "930001"}'])
+    def test_row_with_unreadable_ids_is_refused(self, tmp_path: Path, external_ids_json: str) -> None:
+        """A row whose ``external_ids_json`` names no readable id proves nothing about the NFO: refused."""
+        db_path, conn = self._db(tmp_path)
+        folder = self._filed(tmp_path, "Mikado (2024)", _AGREEING_NFO)
+        item_id = _seed_movie(conn, "Mikado", str(folder), tmdb_id=_AGREEING_ID)
+        conn.execute("UPDATE media_item SET external_ids_json = ? WHERE id = ?", (external_ids_json, item_id))
+        conn.commit()
+        conn.close()
+
+        outcome = self._refused(tmp_path, self._staged(tmp_path), db_path)
+
+        assert isinstance(outcome, LibraryNfoMismatch)
+        assert outcome.reason == "no provider in common with the row"
