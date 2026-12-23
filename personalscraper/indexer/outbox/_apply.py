@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from personalscraper.indexer.drift import soft_delete_live_files_under
 from personalscraper.indexer.outbox._disk import _ensure_path_id, _resolve_path_id
 from personalscraper.indexer.outbox._types import OutboxPayloadError
 from personalscraper.indexer.schema import ItemAttributeRow
@@ -30,8 +31,37 @@ _ALLOWED_ARTWORK_KINDS: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 
 
+#: The tombstone reason of a file retired by the deletion event of its folder.
+_FOLDER_DELETED_REASON = "folder_deleted"
+
+
+def _apply_removal(conn: sqlite3.Connection, disk_id: int, src_rel_path: str) -> None:
+    """Retire the live files of a deleted folder that are gone from the disk, each tombstoned.
+
+    A file still on the disk (a removal stopped part-way) or one the disk cannot answer for stays
+    live. Nothing is retired while the disk is not mounted: the next scan reconciles it.
+
+    Args:
+        conn: Open SQLite connection.
+        disk_id: PK of the disk holding the folder.
+        src_rel_path: The folder deleted, relative to the disk's mount point.
+    """
+    found = conn.execute("SELECT mount_path FROM disk WHERE id = ? AND is_mounted = 1", (disk_id,)).fetchone()
+    if found is None or found[0] is None:
+        log.info("indexer.outbox.removal.disk_unmounted", disk_id=disk_id, src_rel_path=src_rel_path)
+        return
+    retired = soft_delete_live_files_under(
+        conn, disk_id, {src_rel_path}, reason=_FOLDER_DELETED_REASON, gone_from=Path(found[0])
+    )
+    log.info("indexer.outbox.applied.removal", disk_id=disk_id, src_rel_path=src_rel_path, retired=retired)
+
+
 def _apply_move(conn: sqlite3.Connection, payload: dict[str, Any]) -> None:
     """Apply a ``move`` outbox row: UPSERT ``media_file`` keyed by ``(path_id, filename)``.
+
+    A row with an empty ``dst_rel_path`` and a ``src_rel_path`` is a folder's deletion
+    (:func:`personalscraper.indexer.deletion._publish_deleted`): its files gone from the disk
+    are retired (:func:`_apply_removal`).
 
     Idempotent: replaying with the same payload produces the same row.
 
@@ -51,6 +81,11 @@ def _apply_move(conn: sqlite3.Connection, payload: dict[str, Any]) -> None:
     filename_raw = payload.get("filename")
     size_bytes_raw = payload.get("size_bytes")
     mtime_ns_raw = payload.get("mtime_ns")
+    src_rel_path_raw = payload.get("src_rel_path")
+
+    if disk_id_raw is not None and dst_rel_path_raw == "" and src_rel_path_raw:
+        _apply_removal(conn, int(disk_id_raw), str(src_rel_path_raw))
+        return
 
     # disk_id, dst_rel_path, filename are required for any meaningful update.
     if disk_id_raw is None or dst_rel_path_raw is None or filename_raw is None:

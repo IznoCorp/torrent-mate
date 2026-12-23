@@ -60,6 +60,10 @@ def _dedup_key(row: IndexOutboxRow) -> tuple[int, str, str] | None:
     # Determine the rel_path field name per op.
     if row.op == "move":
         rel_path = payload.get("dst_rel_path")
+        if rel_path == "":
+            # A folder's deletion names its folder in ``src_rel_path``: two deleted folders of one name
+            # are two changes, never one superseding the other.
+            rel_path = payload.get("src_rel_path")
     else:
         rel_path = payload.get("rel_path")
 

@@ -565,6 +565,7 @@ def soft_delete_live_files_under(
     *,
     reason: str,
     unseen_before: int | None = None,
+    gone_from: Path | None = None,
 ) -> int:
     """Soft-delete every live file of a disk subtree, whatever the scanner's strike count.
 
@@ -580,6 +581,9 @@ def soft_delete_live_files_under(
         reason: Tombstone reason.
         unseen_before: When given, only the files whose ``scan_generation`` is below it —
             the ones a walk of generation ``unseen_before`` did not see — are retired.
+        gone_from: The disk's mount point. When given, only the files the disk answers « no such
+            file » for are retired: a file still there, or one whose answer is another error
+            (unknown), stays live.
 
     Returns:
         Number of ``media_file`` rows soft-deleted.
@@ -597,7 +601,8 @@ def soft_delete_live_files_under(
     try:
         rows = conn.execute(
             f"""
-            SELECT mf.id, mf.path_id, mf.filename, mf.oshash, mf.size_bytes, mf.mtime_ns, mf.miss_strikes
+            SELECT mf.id, mf.path_id, mf.filename, mf.oshash, mf.size_bytes, mf.mtime_ns, mf.miss_strikes,
+                   p.rel_path
               FROM media_file mf
               JOIN path p ON p.id = mf.path_id
              WHERE p.disk_id = ? AND mf.deleted_at IS NULL AND ({clauses}){unseen_clause}
@@ -606,9 +611,30 @@ def soft_delete_live_files_under(
         ).fetchall()
     finally:
         conn.row_factory = None
+    if gone_from is not None:
+        rows = [row for row in rows if _gone(gone_from / row["rel_path"] / row["filename"])]
     for row in rows:
         _soft_delete_file_row(conn, row, now_seconds, reason)
     return len(rows)
+
+
+def _gone(path: Path) -> bool:
+    """Tell whether the disk answers « no such file » for *path*.
+
+    Args:
+        path: The file's absolute path.
+
+    Returns:
+        ``True`` only on ``FileNotFoundError``; ``False`` when the file is there or the answer is
+        another error, which says nothing of whether it is gone.
+    """
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    return False
 
 
 # ---------------------------------------------------------------------------
