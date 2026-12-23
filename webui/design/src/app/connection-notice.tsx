@@ -36,6 +36,8 @@ import {
   outboxDepth,
   refusedDepartures,
   subscribeToOutbox,
+  unsentDepartures,
+  type UnsentDeparture,
 } from "./outbox";
 
 /** Where the header keeps its indicator. `display: contents`, so it adds no box. */
@@ -117,6 +119,30 @@ function useRefused(): number {
 }
 
 /**
+ * Reads the held writes that were dropped instead of sent.
+ *
+ * A destroying write found in the outbox at boot is not sent (`lib/write-holding.ts`); that it was
+ * not is said here, once, until the reader has understood. The array is the outbox's own, replaced
+ * by nothing and mutated in place, so its LENGTH is the snapshot `useSyncExternalStore` compares.
+ *
+ * @returns How many were dropped.
+ */
+function useUnsentCount(): number {
+  return useSyncExternalStore(subscribeToOutbox, () => unsentDepartures().length);
+}
+
+/**
+ * Names the gestures that were not sent, in the reader's words.
+ *
+ * @param dropped What was dropped.
+ * @param say The translation.
+ * @returns The gestures' names, each once, joined; an address the table does not know is named by itself.
+ */
+function gesturesNamed(dropped: readonly UnsentDeparture[], say: (key: string) => string): string {
+  return [...new Set(dropped.map((one) => (one.gesture === undefined ? one.address : say(one.gesture))))].join(", ");
+}
+
+/**
  * What the notice's one button is, decided ONCE.
  *
  * THE NAME, THE WORDS AND THE ACTION CAME FROM THREE SEPARATE LADDERS, and two
@@ -194,12 +220,13 @@ export function ConnectionNotice(): ReactElement | null {
   const { condition, currentSince } = useConnection();
   const waiting = useWaiting();
   const refused = useRefused();
+  const unsent = useUnsentCount();
   const owed = NOTICE_CONDITIONS.includes(condition);
   // SOMETHING WAITING IS ENOUGH ON ITS OWN. A mutation can be held while the
   // stream is perfectly healthy — a request refused by a network the socket
   // survived — and that is the case where saying nothing is worst: the screen
   // looks entirely current and one of the operator's actions has not left.
-  if (!owed && waiting === 0 && refused === 0) return null;
+  if (!owed && waiting === 0 && refused === 0 && unsent === 0) return null;
   const since = currentSince === null
     ? null
     : new Date(currentSince).toLocaleTimeString("fr-FR", {
@@ -207,6 +234,7 @@ export function ConnectionNotice(): ReactElement | null {
         minute: "2-digit",
       });
   const offer = whatToOffer(condition, owed, waiting, refused);
+  const said = (key: string) => t(key);
   return (
     <div
       className={connectionNotice({ condition })}
@@ -215,6 +243,7 @@ export function ConnectionNotice(): ReactElement | null {
       data-connection={condition}
       {...(waiting === 0 ? {} : { "data-pending": String(waiting) })}
       {...(refused === 0 ? {} : { "data-refused": String(refused) })}
+      {...(unsent === 0 ? {} : { "data-unsent": String(unsent) })}
       {...(currentSince === null ? {} : { "data-since": String(currentSince) })}
     >
       <span>
@@ -223,6 +252,10 @@ export function ConnectionNotice(): ReactElement | null {
         {waiting === 0 ? "" : `${owed ? " " : ""}${t("connection.waiting", { count: waiting })}`}
         {refused === 0 ? ""
           : `${owed || waiting > 0 ? " " : ""}${t("connection.refusedOnSending", { count: refused })}`}
+        {unsent === 0 ? ""
+          : `${owed || waiting > 0 || refused > 0 ? " " : ""}${t("connection.unsent", {
+            count: unsent, gesture: gesturesNamed(unsentDepartures(), said), gestures: gesturesNamed(unsentDepartures(), said),
+          })}`}
       </span>
       <button
         type="button"

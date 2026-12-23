@@ -138,6 +138,8 @@ describe("deleting a folder set aside", () => {
     expect(escaped).toEqual([]);
     expect(said).toEqual([i18next.t("verbs.acquisition.deleteStaged.failed", { title: "Lucky" })]);
     expect(said[0]).not.toBe(i18next.t("verbs.acquisition.deleteStaged.refused", { title: "Lucky" }));
+    // NEVER HELD, AND NO ANSWER: the request may have been delivered, so the reads are asked again.
+    expect(invalidated.length).toBeGreaterThan(0);
   });
 
   it("says a refusal in the words of its code, not the fallback", async () => {

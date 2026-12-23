@@ -41,7 +41,8 @@ const inFlight = new Set<string>();
  *
  * ONLY A BLANK RUN MAY WAIT FOR THE NETWORK (`send` answers `HELD`). A real run
  * leaves on the press that asked it or not at all: kept, it would delete hours
- * later, on a confirmation and a trial nobody is looking at any more.
+ * later, on a confirmation and a trial nobody is looking at any more. The table
+ * says so (`lib/write-holding.ts`, `runMaintenanceAction`), not this call.
  *
  * Args:
  *     client: The cache the maintenance surfaces read.
@@ -63,12 +64,23 @@ export async function sendRun(
   dry: boolean,
 ): Promise<string | null> {
   const say = (key: string) => i18next.t(`verbs.maintenance.${key}`);
-  const answered = await send<{ uid: string | null }>(
-    "POST",
-    `/api/v1/maintenance/actions/${encodeURIComponent(identifier)}/run`,
-    { dryRun: dry },
-    { neverHeld: !dry },
-  );
+  let answered: { uid: string | null } | typeof HELD | undefined;
+  try {
+    answered = await send<{ uid: string | null }>(
+      "POST",
+      `/api/v1/maintenance/actions/${encodeURIComponent(identifier)}/run`,
+      { dryRun: dry },
+    );
+  } catch (failure) {
+    // A REAL RUN THAT GOT NO ANSWER may have started all the same: what shows the pipeline is marked
+    // stale, so the next answer says what runs. Marked, not asked now — the network is down.
+    if (!dry && typeof (failure as { status?: unknown } | null)?.status !== "number") {
+      for (const queryKey of [["/api/v1/pipeline/status"], ["/api/v1/maintenance/locks"]]) {
+        await client.invalidateQueries({ queryKey, refetchType: "none" });
+      }
+    }
+    throw failure;
+  }
   if (answered === HELD) {
     toast?.show({ message: say("dryHeld") });
     return null;

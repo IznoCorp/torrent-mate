@@ -2581,6 +2581,8 @@
     "send": "Send now",
     "refusedOnSending_one": "One action was refused by the server when sent.",
     "refusedOnSending_other": "{{count}} actions were refused by the server when sent.",
+    "unsent_one": "Action not sent, abandoned: {{gesture}}. Do it again if you still want it.",
+    "unsent_other": "{{count}} actions not sent, abandoned: {{gestures}}. Do them again if you still want them.",
     "acknowledge": "Got it"
   },
   "navigation": {

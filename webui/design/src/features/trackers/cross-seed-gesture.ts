@@ -3,6 +3,7 @@
 import i18next from "i18next";
 import { panel, toast } from "../../lib/shell-doors";
 import { HELD, send, sharedQueryClient } from "../../lib/query-client";
+import { holdingOf } from "../../lib/write-holding";
 import { refusalCode, refusalWords } from "../../lib/refusal";
 import { downloadsKey, mediaCrossSeedKey, obligationsKey, trackersKey } from "./queries";
 import type { Schemas } from "../../lib/contract-schemas";
@@ -66,22 +67,23 @@ export function answeredBy(failure: unknown): boolean {
  * reads are asked again after an answer, a refusal included: it may say the
  * pair moved. A HELD write has not left, and nothing is asked over it.
  *
- * A PUBLICATION'S GESTURE LEAVES NOW OR NOT AT ALL (`neverHeld`, K7-G7): it is
- * never kept to leave later by itself. Offline it is not sent, and said so; sent
- * and left without an answer, its outcome is unknown, and said so
- * (NE-DOIT-PAS-1).
+ * A PUBLICATION'S GESTURE LEAVES NOW OR NOT AT ALL (K7-G7): the table says so
+ * (`lib/write-holding.ts`), and it is never kept to leave later by itself.
+ * Offline it is not sent, and said so; sent and left without an answer, its
+ * outcome is unknown, and said so (NE-DOIT-PAS-1).
  *
  * @param method The method.
  * @param path The operation's address.
  * @param body What it sends, if anything.
  * @param done What is said of a success, from its answer.
- * @param options `neverHeld`, and the gesture whose words a refusal takes.
+ * @param options The gesture whose words a refusal takes.
  */
 export async function gesture<Answer>(
   method: "POST" | "PUT" | "DELETE", path: string, body: unknown, done: (answer: Answer | undefined) => string,
-  options: { neverHeld?: boolean; refusals?: RefusalContext } = {},
+  options: { refusals?: RefusalContext } = {},
 ): Promise<void> {
-  const { neverHeld = false, refusals } = options;
+  const { refusals } = options;
+  const neverHeld = holdingOf(method, path, body) === "never";
   // READ BEFORE THE SENDING: afterwards, being offline says nothing of what left.
   if (neverHeld && globalThis.navigator?.onLine === false) {
     toast?.show({ message: say("uploadOffline") });
@@ -89,7 +91,7 @@ export async function gesture<Answer>(
   }
   let said: string;
   try {
-    const answered = await send<Answer>(method, path, body, { neverHeld });
+    const answered = await send<Answer>(method, path, body);
     if (answered === HELD) {
       toast?.show({ message: say("held") });
       return;
