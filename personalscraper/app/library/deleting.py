@@ -23,6 +23,7 @@ import os
 import socket
 import sqlite3
 import time
+import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass, field, replace
@@ -53,7 +54,7 @@ from personalscraper.app.library.deletion import (
     remove_empty_parents,
 )
 from personalscraper.app.library.identity import Provider, ref_key
-from personalscraper.app.library.listing import deletable_folder, held_of, open_reader
+from personalscraper.app.library.listing import deletable_folder, held_of, on_a_mounted_volume, open_reader
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor import hold
 from personalscraper.app.supervisor.ids import RunUid
@@ -316,6 +317,57 @@ def _with_emptied_parents(judged: Sequence[tuple[GroupReport, _CopyPlan | None]]
     return tuple(reports)
 
 
+def _already_gone(mounted: tuple[str, str]) -> bool:
+    """Read, positively, that a media folder is no longer on its mounted disk.
+
+    The disk sits on a mounted volume, the folder's category is a real directory (no symlink) that lists
+    without error, and no name in that listing is the folder's, compared NFC and casefolded; or the
+    disk's root lists without error and the category's name is absent from it. Anything
+    else — the disk off its volume, the category unreadable or a symlink, a name listed that does not
+    resolve (an NTFS ghost entry) — is not read as gone.
+
+    Args:
+        mounted: ``(mount path, "<category>/<media folder>")`` as the index names it.
+
+    Returns:
+        ``True`` only when the listing shows the folder absent.
+    """
+    mount_path, folder = mounted
+    # The index's media folder is ``<category>/<media folder>`` by construction (MEDIA_FOLDER_DEPTH).
+    category_name, name = Path(folder).parts
+    root = Path(mount_path)
+    category = root / category_name
+    try:
+        if not on_a_mounted_volume(root.resolve(strict=True)) or category.is_symlink():
+            return False
+    except (OSError, RuntimeError):
+        return False
+    if _absent_from(category, name):
+        return True
+    # The category went too (an earlier deletion removed it once emptied): the same reading one level up,
+    # the disk's root listed and the category's name absent from it. A category the root lists but that
+    # cannot be listed itself is not read as gone.
+    return _absent_from(root, category_name)
+
+
+def _absent_from(directory: Path, name: str) -> bool:
+    """Tell whether *directory*'s listing lacks *name*, compared NFC and casefolded.
+
+    Args:
+        directory: The directory to list.
+        name: The entry looked for.
+
+    Returns:
+        ``True`` when the listing lacks it, ``False`` when it holds it or cannot be read.
+    """
+    try:
+        names = os.listdir(directory)
+    except OSError:
+        return False
+    wanted = unicodedata.normalize("NFC", name).casefold()
+    return all(unicodedata.normalize("NFC", one).casefold() != wanted for one in names)
+
+
 class LibraryDeletion:
     """Deletes media everywhere: their folders, their index rows, their Plex entries."""
 
@@ -545,6 +597,11 @@ class LibraryDeletion:
                 for one in mounted:
                     found = deletable_folder(one)
                     identity = _folder_identity(found[1]) if found is not None else None
+                    if found is None and _already_gone(one):
+                        # Removed outside the app, or by an earlier call whose index write failed: nothing
+                        # to delete, and nothing that keeps the medium's rows (HR-7).
+                        log.info("app.library.delete_folder_already_gone", item_id=row.item_id, folder=one[1])
+                        continue
                     if found is None or identity is None:
                         unresolved += 1
                         continue
@@ -792,6 +849,11 @@ class LibraryDeletion:
                 vetoed += 1
                 owed.append(permit.owed_until(directory))
             elif result.outcome is DeleteOutcome.FAILED:
+                failed += 1
+            elif result.outcome is DeleteOutcome.PARTIAL:
+                # Part of the folder is gone, the rest is still there: it was not deleted. Its journal says
+                # what was left, and its index event retires the files that went.
+                log.warning("app.library.delete_folder_partial", item_id=plan.item_id, error=result.error)
                 failed += 1
             else:
                 deleted += 1
