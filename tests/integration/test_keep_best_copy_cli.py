@@ -33,6 +33,7 @@ from personalscraper.conf.models._ranking import RankingConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.i18n import Language, t, use_language
+from personalscraper.indexer.destructive_journal import INTENT_PREFIX
 from personalscraper.indexer.repair import repair_content_drift
 from tests._doubles.write_hold import free_hold
 from tests.commands._e2e_helpers import make_synthetic_db, make_test_config_with_db, run_cli
@@ -256,7 +257,10 @@ def test_the_lesser_copy_goes_only_with_apply(shelf: Shelf) -> None:
 
     assert done["deleted"] == 1
     assert not lesser.parent.exists() and best.exists()
-    assert shelf.journal() == [str(lesser.parent)]
+    # Two rows (R-5): the intent before the unlink, then the act.
+    assert shelf.journal() == [str(lesser.parent)] * 2
+    details = [str(row[0]) for row in shelf.journal_rows("SELECT detail FROM destructive_op ORDER BY id")]
+    assert details[0].startswith(INTENT_PREFIX) and not details[1].startswith(INTENT_PREFIX)
     live = shelf.conn.execute("SELECT path_id FROM media_file WHERE deleted_at IS NULL").fetchall()
     assert len(live) == 1
     attributes = dict(shelf.conn.execute("SELECT key, value FROM item_attribute").fetchall())
@@ -561,8 +565,10 @@ def test_the_lesser_copy_is_journaled_under_the_runs_uid(
 
     assert shelf.payload("--apply")["deleted"] == 1
 
-    rows = shelf.journal_rows("SELECT path, actor, run_uid FROM destructive_op")
-    assert [(path, run_uid) for path, _actor, run_uid in rows] == [(str(lesser.parent), journaled)]
+    rows = shelf.journal_rows("SELECT path, actor, run_uid, detail FROM destructive_op ORDER BY id")
+    # Two rows (R-5): the intent before the unlink, then the act, both under the run's uid.
+    assert [(path, run_uid) for path, _actor, run_uid, _detail in rows] == [(str(lesser.parent), journaled)] * 2
+    assert [str(row[3]).startswith(INTENT_PREFIX) for row in rows] == [True, False]
     assert rows[0][1].startswith("cli:")
 
 

@@ -14526,7 +14526,7 @@
           "step.cleanup.would_remove",
           "step.cleanup.remove_failed",
           "step.enforce.name_sanitized",
-          "step.enforce.duplicate_removed",
+          "step.enforce.name_collision",
           "step.enforce.ds_store_removed",
           "step.enforce.resource_fork_removed",
           "step.enforce.sanitize_failed",

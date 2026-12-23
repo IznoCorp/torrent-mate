@@ -39,8 +39,8 @@ from personalscraper.core.delete_permit import ALLOW, AllowAllPermit, DeletePerm
 from personalscraper.core.sqlite._fs_probe import is_mounted
 from personalscraper.core.unread import Unread, UnreadReason
 from personalscraper.i18n import t
-from personalscraper.indexer.deletion import DeleteOutcome, _publish_deleted, delete_media_folder
-from personalscraper.indexer.destructive_journal import OP_DELETE
+from personalscraper.indexer.deletion import JOURNAL_UNREACHABLE, DeleteOutcome, _publish_deleted, delete_media_folder
+from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX, OP_DELETE
 from personalscraper.logger import get_logger
 
 log = get_logger("library.disk_cleaner")
@@ -319,27 +319,33 @@ def _delete_file(
         result.details.append(t("cli_library.clean_entry.file", kind=_kind_in_words(label), entry=str(path)))
         return
 
+    if not journal.reachable():
+        # §7, R-5: an act the journal could not trace is not done.
+        result.error_count += 1
+        result.errors.append(
+            t("cli_maintenance.clean.failed", kind=_kind_in_words(label), entry=str(path), reason=JOURNAL_UNREACHABLE)
+        )
+        log.warning("library_clean_journal_unreachable", label=label, path=str(path))
+        return
+    detail = f"Nettoyage disque — {label}"  # french-ok: journal detail stored verbatim in destructive_op
+    # §7 / Star City, R-5: the intent row goes BEFORE the unlink, the act's row or a failed row after it.
+    journal.record(op=OP_DELETE, path=path, actor="disk-clean", detail=f"{INTENT_PREFIX}{detail}", run_uid=run_uid)
     try:
         path.unlink()
-        result.deleted_count += 1
-        result.freed_bytes += size
-        result.details.append(t("cli_maintenance.clean.deleted_file", kind=_kind_in_words(label), entry=str(path)))
-        # §7 / Star City — append-only destruction trail.
-        journal.record(
-            op=OP_DELETE,
-            path=path,
-            actor="disk-clean",
-            detail=f"Nettoyage disque — {label}",
-            run_uid=run_uid,
-        )
-        # Write-through: notify the indexer that this file was removed.
-        _publish_deleted(path, label, db_path)
     except OSError as exc:
+        journal.record(op=OP_DELETE, path=path, actor="disk-clean", detail=f"{FAILED_PREFIX}{detail}", run_uid=run_uid)
         result.error_count += 1
         result.errors.append(
             t("cli_maintenance.clean.failed", kind=_kind_in_words(label), entry=str(path), reason=str(exc))
         )
         log.warning("library_clean_file_delete_failed", label=label, path=str(path), exc_info=True, error=str(exc))
+        return
+    result.deleted_count += 1
+    result.freed_bytes += size
+    result.details.append(t("cli_maintenance.clean.deleted_file", kind=_kind_in_words(label), entry=str(path)))
+    journal.record(op=OP_DELETE, path=path, actor="disk-clean", detail=detail, run_uid=run_uid)
+    # Write-through: notify the indexer that this file was removed.
+    _publish_deleted(path, label, db_path)
 
 
 def _is_effectively_empty(directory: Path, unread: list[Unread] | None = None) -> bool:

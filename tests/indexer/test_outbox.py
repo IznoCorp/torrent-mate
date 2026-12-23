@@ -1061,6 +1061,168 @@ def test_drain_move_with_none_size_bytes_marks_row_done(conn: sqlite3.Connection
     assert mf is None, "media_file row must NOT be created when size_bytes/mtime_ns are None"
 
 
+def test_drain_a_folder_deletion_retires_the_files_gone_from_the_disk(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    """The deletion event of a folder removed part-way retires the files gone, tombstoned, and keeps the one left."""
+    mount = tmp_path / "Disk"
+    folder = mount / "movies" / "Gone (2020)"
+    folder.mkdir(parents=True)
+    (folder / "left.nfo").write_bytes(b"n")
+    disk_id = _insert_disk(conn)
+    conn.execute("UPDATE disk SET mount_path = ? WHERE id = ?", (str(mount), disk_id))
+    path_id, _item, release_id, gone_id = _seed_linked_item(conn, disk_id, "movies/Gone (2020)", "Gone.mkv")
+    left_id = _insert_media_file(conn, path_id, release_id, "left.nfo")
+    outbox_repo.insert(
+        conn,
+        source="scanner",
+        op="move",
+        payload_json=json.dumps(
+            {
+                "disk_id": disk_id,
+                "src_rel_path": "movies/Gone (2020)",
+                "dst_rel_path": "",
+                "filename": "Gone (2020)",
+                "size_bytes": None,
+                "mtime_ns": None,
+            }
+        ),
+    )
+
+    drain(conn, _make_config())
+
+    live = {row[0] for row in conn.execute("SELECT id FROM media_file WHERE deleted_at IS NULL")}
+    assert live == {left_id}
+    tombstoned = [row[0] for row in conn.execute("SELECT original_id FROM deleted_item WHERE kind = 'file'")]
+    assert tombstoned == [gone_id]
+
+
+def _deletion_row(conn: sqlite3.Connection, disk_id: int, rel: str) -> None:
+    """Queue the outbox row a folder's deletion publishes.
+
+    Args:
+        conn: Open SQLite connection.
+        disk_id: The disk holding the folder.
+        rel: The folder, relative to the disk's mount point.
+    """
+    payload = {"disk_id": disk_id, "src_rel_path": rel, "dst_rel_path": "", "filename": Path(rel).name}
+    outbox_repo.insert(
+        conn, source="scanner", op="move", payload_json=json.dumps({**payload, "size_bytes": None, "mtime_ns": None})
+    )
+
+
+def test_apply_removal_on_an_unmounted_disk_retires_nothing(conn: sqlite3.Connection) -> None:
+    """The disk is not mounted (the drain defers such rows; this is its guard), so every file stays live."""
+    from personalscraper.indexer.outbox._apply import _apply_removal
+
+    disk_id = _insert_disk(conn)
+    _seed_linked_item(conn, disk_id, "movies/Gone (2020)", "Gone.mkv")
+    conn.execute("UPDATE disk SET is_mounted = 0, mount_path = NULL WHERE id = ?", (disk_id,))
+
+    _apply_removal(conn, disk_id, "movies/Gone (2020)")
+
+    assert conn.execute("SELECT COUNT(*) FROM media_file WHERE deleted_at IS NULL").fetchone()[0] == 1
+
+
+def test_drain_a_folder_deletion_keeps_a_file_the_disk_cannot_answer_for(
+    conn: sqlite3.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A file whose folder's listing answers another error than "no such file" is unknown, and stays live."""
+    from personalscraper.core import listed_absent
+
+    disk_id = _insert_disk(conn)
+    conn.execute("UPDATE disk SET mount_path = ? WHERE id = ?", (str(tmp_path), disk_id))
+    _seed_linked_item(conn, disk_id, "movies/Gone (2020)", "Gone.mkv")
+
+    def refused(path: object) -> None:
+        raise PermissionError(13, "Permission denied", str(path))
+
+    monkeypatch.setattr(listed_absent.os, "listdir", refused)
+    _deletion_row(conn, disk_id, "movies/Gone (2020)")
+
+    stats = drain(conn, _make_config())
+
+    assert (stats.applied, stats.failed) == (1, 0)
+
+    assert conn.execute("SELECT COUNT(*) FROM media_file WHERE deleted_at IS NULL").fetchone()[0] == 1
+
+
+def test_drain_a_folder_deletion_keeps_a_ghost_its_folder_still_lists(
+    conn: sqlite3.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A file whose stat answers "no such file" while its folder still lists it is a ghost, and stays live."""
+    import os
+
+    mount = tmp_path / "Disk"
+    folder = mount / "movies" / "Ghost (2020)"
+    folder.mkdir(parents=True)
+    ghost = folder / "Ghost.mkv"
+    ghost.write_bytes(b"g")
+    disk_id = _insert_disk(conn)
+    conn.execute("UPDATE disk SET mount_path = ? WHERE id = ?", (str(mount), disk_id))
+    _seed_linked_item(conn, disk_id, "movies/Ghost (2020)", "Ghost.mkv")
+    real_lstat = os.lstat
+
+    def ghost_lstat(path: Any, *args: Any, **kwargs: Any) -> os.stat_result:
+        if Path(path) == ghost:
+            raise FileNotFoundError(2, "No such file or directory", str(path))
+        return real_lstat(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "lstat", ghost_lstat)
+    _deletion_row(conn, disk_id, "movies/Ghost (2020)")
+
+    drain(conn, _make_config())
+
+    assert conn.execute("SELECT COUNT(*) FROM media_file WHERE deleted_at IS NULL").fetchone()[0] == 1
+
+
+def test_apply_removal_under_a_mount_path_on_the_system_root_retires_nothing(
+    conn: sqlite3.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The index still says mounted, but the mount path is a plain folder of the system root: nothing retired."""
+    from personalscraper.core.sqlite import _fs_probe
+    from personalscraper.indexer.outbox._apply import _apply_removal
+
+    # The disk dropped off: the only mount point above its mount path is the system root.
+    monkeypatch.setattr(_fs_probe, "_is_mount_root", lambda path: Path(path) == Path("/"))
+
+    disk_id = _insert_disk(conn)
+    _seed_linked_item(conn, disk_id, "movies/Gone (2020)", "Gone.mkv")
+    conn.execute("UPDATE disk SET is_mounted = 1, mount_path = ? WHERE id = ?", (str(tmp_path), disk_id))
+
+    _apply_removal(conn, disk_id, "movies/Gone (2020)")
+
+    assert conn.execute("SELECT COUNT(*) FROM media_file WHERE deleted_at IS NULL").fetchone()[0] == 1
+
+
+def test_drain_two_deletions_of_same_named_folders_both_retire(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    """Two folders of one name in two categories, both deleted: neither event is deduplicated away."""
+    mount = tmp_path / "Disk"
+    mount.mkdir()
+    disk_id = _insert_disk(conn)
+    conn.execute("UPDATE disk SET mount_path = ? WHERE id = ?", (str(mount), disk_id))
+    _seed_linked_item(conn, disk_id, "movies/Same", "a.mkv")
+    _seed_linked_item(conn, disk_id, "tv/Same", "b.mkv")
+    for rel in ("movies/Same", "tv/Same"):
+        outbox_repo.insert(
+            conn,
+            source="scanner",
+            op="move",
+            payload_json=json.dumps(
+                {
+                    "disk_id": disk_id,
+                    "src_rel_path": rel,
+                    "dst_rel_path": "",
+                    "filename": "Same",
+                    "size_bytes": None,
+                    "mtime_ns": None,
+                }
+            ),
+        )
+
+    drain(conn, _make_config())
+
+    assert conn.execute("SELECT COUNT(*) FROM media_file WHERE deleted_at IS NULL").fetchone()[0] == 0
+
+
 def test_drain_nfo_write_resolves_path_from_file_path(conn: sqlite3.Connection) -> None:
     """_apply_nfo_write resolves path_id from the parent directory of rel_path.
 

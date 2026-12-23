@@ -2,8 +2,9 @@
 
 Extracted from the disk cleaner's ``_delete_dir`` so that every folder deletion
 shares the same trail: a deletion-authority consult (a consult that raises refuses), an
-NTFS-tolerant recursive removal, one ``destructive_op`` journal row and one
-best-effort outbox event the indexer drains to reconcile the removed subtree.
+intent row in the ``destructive_op`` journal, an NTFS-tolerant recursive removal, the row
+that closes the intent (the act, a failure, or a partial removal naming what was left)
+and one best-effort outbox event the indexer drains to retire the removed files.
 
 A journal or outbox failure never raises: the filesystem operation already
 succeeded and the indexer reconciles drift at its next scan.
@@ -27,7 +28,7 @@ from personalscraper.core.delete_permit import ALLOW, AllowAllPermit, DeletePerm
 from personalscraper.core.identity import ItemId
 from personalscraper.core.sqlite import refuse_newer_schema
 from personalscraper.core.sqlite._pragmas import apply_pragmas
-from personalscraper.indexer.destructive_journal import OP_DELETE
+from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX, OP_DELETE, PARTIAL_PREFIX
 from personalscraper.indexer.drift import _soft_delete_file_row
 from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
 from personalscraper.indexer.phantom_rows import tombstone_item
@@ -50,6 +51,7 @@ class DeleteOutcome(StrEnum):
     DELETED = "deleted"
     VETOED = "vetoed"
     FAILED = "failed"
+    PARTIAL = "partial"
 
 
 @dataclass(frozen=True)
@@ -61,7 +63,7 @@ class DeleteResult:
         size_bytes: Bytes under the folder before deletion (0 when vetoed).
         deleted_count: 1 when the folder was deleted (or would be, in dry-run), else 0.
         ghosts: Paths of entries that blocked the removal (NTFS NFC/NFD ghost dirents).
-        error: The OS error text when *outcome* is ``FAILED``, or the permit's failure.
+        error: The OS error text when *outcome* is ``FAILED`` or ``PARTIAL``, or the permit's failure.
         refused: ``True`` when *outcome* is ``FAILED`` because the permit could not answer:
             nothing was touched.
     """
@@ -87,6 +89,32 @@ def _dir_size(path: Path) -> int:
     except OSError as exc:
         log.warning("library_clean_dir_size_error", path=str(path), exc_info=True, error=str(exc))
     return total
+
+
+#: The error of a deletion refused because the destructive journal does not answer.
+JOURNAL_UNREACHABLE = "the deletion journal does not answer"
+
+#: How many of the entries a partial removal left its journal row names.
+_LEFT_SAMPLE = 5
+
+
+def _entries(path: Path) -> set[str] | None:
+    """List every entry below *path*, relative to it, without following symlinks.
+
+    Args:
+        path: The folder to list.
+
+    Returns:
+        The entries' relative paths (empty when *path* is gone); ``None`` when a directory of
+        the tree could not be listed, so what it holds is unknown.
+    """
+    if not os.path.lexists(path):
+        return set()
+    unreadable: list[OSError] = []
+    found: set[str] = set()
+    for top, dirs, files in os.walk(path, onerror=unreadable.append):
+        found.update(os.path.relpath(os.path.join(top, name), path) for name in (*dirs, *files))
+    return None if unreadable else found
 
 
 def _publish_deleted(path: Path, label: str, db_path: Path) -> None:
@@ -237,9 +265,10 @@ def delete_media_folder(
 
     Returns:
         A :class:`DeleteResult`: ``VETOED`` when the permit refused, ``FAILED``
-        when the permit raised (``refused`` and ``error`` filled, nothing touched)
-        or the removal raised an ``OSError`` (``ghosts`` and ``error`` filled),
-        otherwise ``DELETED`` with the folder's size.
+        when the permit raised (``refused`` and ``error`` filled, nothing touched),
+        the folder is absent, the journal does not answer, or its removal raised an ``OSError`` before anything
+        went, ``PARTIAL`` when it raised after some entries went (``ghosts`` and
+        ``error`` filled for both), otherwise ``DELETED`` with the folder's size.
 
     Raises:
         SandboxGuardError: In a sandbox, *path* is outside the sandbox's marked,
@@ -267,6 +296,18 @@ def delete_media_folder(
     if dry_run:
         return DeleteResult(DeleteOutcome.DELETED, size_bytes=size, deleted_count=1)
 
+    if not os.path.lexists(path):
+        # Nothing is there to destroy: no intent to write, the removal is reported failed as before.
+        return DeleteResult(DeleteOutcome.FAILED, error=f"{path} does not exist")
+    if not journal.reachable():
+        # §7, R-5: an act the journal could not trace is not done (as dispatch, torrent-mate#1397).
+        log.warning("library_clean_journal_unreachable", label=label, path=str(path))
+        return DeleteResult(DeleteOutcome.FAILED, size_bytes=size, error=JOURNAL_UNREACHABLE)
+    before = _entries(path)
+    detail = f"Nettoyage disque — {label}"  # french-ok: journal detail stored verbatim in destructive_op
+    # §7 / Star City, R-5: the intent row goes BEFORE the first unlink, so a removal that stops part-way
+    # is never untraced.
+    journal.record(op=OP_DELETE, path=path, actor=actor, detail=f"{INTENT_PREFIX}{detail}", run_uid=run_uid)
     ghosts: list[str] = []
     try:
         _scandir_rmtree(path, ghosts=ghosts)
@@ -292,17 +333,22 @@ def delete_media_folder(
                 exc_info=True,
                 error=str(exc),
             )
-        return DeleteResult(DeleteOutcome.FAILED, size_bytes=size, ghosts=tuple(ghosts), error=str(exc))
+        left = _entries(path)
+        if before is not None and left is not None and not before - left:
+            journal.record(op=OP_DELETE, path=path, actor=actor, detail=f"{FAILED_PREFIX}{detail}", run_uid=run_uid)
+            return DeleteResult(DeleteOutcome.FAILED, size_bytes=size, ghosts=tuple(ghosts), error=str(exc))
+        # Some entries went (or what went cannot be told): the row says what was left, the caller is told
+        # PARTIAL, and the indexer is asked to retire the files that are gone.
+        named = sorted(left)[:_LEFT_SAMPLE] if left is not None else []
+        what_left = f"{len(left)} left: {', '.join(named)}" if left is not None else "what is left is unreadable"
+        journal.record(
+            op=OP_DELETE, path=path, actor=actor, detail=f"{PARTIAL_PREFIX}{detail} — {what_left}", run_uid=run_uid
+        )
+        _publish_deleted(path, label, db_path)
+        return DeleteResult(DeleteOutcome.PARTIAL, size_bytes=size, ghosts=tuple(ghosts), error=str(exc))
 
     log.info("library_clean_deleted_dir", label=label, path=str(path))
-    # §7 / Star City — append-only destruction trail (who/what/when/where).
-    journal.record(
-        op=OP_DELETE,
-        path=path,
-        actor=actor,
-        detail=f"Nettoyage disque — {label}",  # french-ok: journal detail stored verbatim in destructive_op
-        run_uid=run_uid,
-    )
+    journal.record(op=OP_DELETE, path=path, actor=actor, detail=detail, run_uid=run_uid)
     # Write-through: notify the indexer that this subtree was removed.
     _publish_deleted(path, label, db_path)
     return DeleteResult(DeleteOutcome.DELETED, size_bytes=size, deleted_count=1)
@@ -418,4 +464,11 @@ def forget_copy_files(
     return forgotten
 
 
-__all__ = ["DeleteOutcome", "DeleteResult", "delete_media_folder", "forget_copy_files", "remove_items"]
+__all__ = [
+    "JOURNAL_UNREACHABLE",
+    "DeleteOutcome",
+    "DeleteResult",
+    "delete_media_folder",
+    "forget_copy_files",
+    "remove_items",
+]

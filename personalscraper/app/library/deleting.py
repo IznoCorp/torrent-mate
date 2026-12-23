@@ -53,7 +53,7 @@ from personalscraper.app.library.deletion import (
     remove_empty_parents,
 )
 from personalscraper.app.library.identity import Provider, ref_key
-from personalscraper.app.library.listing import deletable_folder, held_of, open_reader
+from personalscraper.app.library.listing import deletable_folder, held_of, on_a_mounted_volume, open_reader
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor import hold
 from personalscraper.app.supervisor.ids import RunUid
@@ -62,6 +62,7 @@ from personalscraper.conf.environment import StoreName, is_sandboxed, store_path
 from personalscraper.conf.sandbox_guard import SandboxGuardError
 from personalscraper.core.delete_permit import ALLOW, DeletePermit, PermitDecision
 from personalscraper.core.identity import ItemId, MediaRef
+from personalscraper.core.listed_absent import listed_absent
 from personalscraper.core.sqlite import SqliteLockError
 from personalscraper.indexer.deletion import DeleteOutcome, delete_media_folder, forget_copy_files, remove_items
 from personalscraper.indexer.duplicates import DuplicateGroup, IndexCopy
@@ -316,6 +317,35 @@ def _with_emptied_parents(judged: Sequence[tuple[GroupReport, _CopyPlan | None]]
     return tuple(reports)
 
 
+def _already_gone(mounted: tuple[str, str]) -> bool:
+    """Read, positively, that a media folder is no longer on its mounted disk.
+
+    The disk sits on a mounted volume, the folder's category is not a symlink, and the shared reading
+    (:func:`~personalscraper.core.listed_absent.listed_absent`) shows the folder absent: its category
+    lists without error and lacks its name, compared NFC and casefolded; or the category went too (an
+    earlier deletion removed it once emptied) and the disk's root lists without error and lacks the
+    category's name. Anything else — the disk off its volume, the category unreadable or a symlink, a
+    name listed that does not resolve (an NTFS ghost entry) — is not read as gone.
+
+    Args:
+        mounted: ``(mount path, "<category>/<media folder>")`` as the index names it.
+
+    Returns:
+        ``True`` only when the listing shows the folder absent.
+    """
+    mount_path, folder = mounted
+    # The index's media folder is ``<category>/<media folder>`` by construction (MEDIA_FOLDER_DEPTH).
+    category_name, name = Path(folder).parts
+    root = Path(mount_path)
+    category = root / category_name
+    try:
+        if not on_a_mounted_volume(root.resolve(strict=True)) or category.is_symlink():
+            return False
+    except (OSError, RuntimeError):
+        return False
+    return listed_absent(category / name, root)
+
+
 class LibraryDeletion:
     """Deletes media everywhere: their folders, their index rows, their Plex entries."""
 
@@ -550,6 +580,11 @@ class LibraryDeletion:
                 for one in mounted:
                     found = deletable_folder(one)
                     identity = _folder_identity(found[1]) if found is not None else None
+                    if found is None and _already_gone(one):
+                        # Removed outside the app, or by an earlier call whose index write failed: nothing
+                        # to delete, and nothing that keeps the medium's rows (HR-7).
+                        log.info("app.library.delete_folder_already_gone", item_id=row.item_id, folder=one[1])
+                        continue
                     if found is None or identity is None:
                         unresolved += 1
                         continue
@@ -831,6 +866,11 @@ class LibraryDeletion:
                 vetoed += 1
                 owed.append(permit.owed_until(directory))
             elif result.outcome is DeleteOutcome.FAILED:
+                failed += 1
+            elif result.outcome is DeleteOutcome.PARTIAL:
+                # Part of the folder is gone, the rest is still there: it was not deleted. Its journal says
+                # what was left, and its index event retires the files that went.
+                log.warning("app.library.delete_folder_partial", item_id=plan.item_id, error=result.error)
                 failed += 1
             else:
                 deleted += 1

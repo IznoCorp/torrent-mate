@@ -31,11 +31,12 @@ from personalscraper.app.library.deletion import PlexOutcome, TrashKept
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import MaintenanceJob, RunKind, RunOptions, RunRequest, RunTrigger
 from personalscraper.conf.environment import StoreName, store_path
+from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.delete_permit import ALLOW, PermitDecision, veto
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.sqlite import _lock as sqlite_lock
-from personalscraper.indexer.destructive_journal import AppDestructionJournal
+from personalscraper.indexer.destructive_journal import INTENT_PREFIX, AppDestructionJournal
 from personalscraper.indexer.events import LibraryItemsDeleted
 from personalscraper.indexer.library_view import LibraryIndex
 from personalscraper.indexer.ownership import IndexerOwnershipChecker
@@ -114,6 +115,14 @@ class Shelf:
         """The ids of every ``media_item`` row."""
         return [r[0] for r in self.index.conn.execute("SELECT id FROM media_item ORDER BY id")]
 
+    def journal_details(self) -> list[str]:
+        """The ``detail`` of every ``destructive_op`` row of ``app.db``, oldest first."""
+        conn = sqlite3.connect(self.data_dir / "app.db")
+        try:
+            return [str(row[0]) for row in conn.execute("SELECT detail FROM destructive_op ORDER BY id")]
+        finally:
+            conn.close()
+
     def journal(self) -> list[tuple[str, str, str]]:
         """Every ``destructive_op`` row of ``app.db``: op, path, actor (none when the journal was never made)."""
         journal = self.data_dir / "app.db"
@@ -155,6 +164,8 @@ def shelf(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Shelf]:
     permit = _Permit()
     view = CatalogueView(catalogue=store, ownership=ownership)
     bus = EventBus()
+    # The application opens ``app.db`` before it serves: a folder deletion refuses while its journal does not answer.
+    ensure_app_schema(tmp_path / "app.db")
     deletion = LibraryDeletion(
         index=LibraryIndex(index.path),
         index_db=index.path,
@@ -184,8 +195,10 @@ def test_one_movie_goes_from_the_disk_the_index_and_plex(shelf: Shelf) -> None:
     assert not folder.exists()
     assert other.is_dir()
     assert shelf.rows() == [item + 1]
-    # One line for the one thing deleted, the folder that names it: the index row's removal is not a second.
-    assert shelf.journal() == [("delete", str(folder), "web:owner")]
+    # The intent, then the act, for the one thing deleted, the folder that names it: the index row's removal
+    # is not a third line.
+    assert shelf.journal() == [("delete", str(folder), "web:owner")] * 2
+    assert shelf.journal_details()[0].startswith(INTENT_PREFIX)
     assert shelf.plex.calls == [
         ("refresh", str(shelf.root / "films")),
         ("scan_state", "1"),
@@ -755,20 +768,135 @@ def test_a_folder_reached_through_a_symlink_on_its_disk_is_never_deleted(shelf: 
     assert (report.deleted, report.media[0].folders_failed) == (0, 1)
 
 
-def test_a_folder_live_in_the_index_but_absent_from_the_disk_is_failed(shelf: Shelf) -> None:
-    """The index holds a live file in a folder the disk lacks: failed, rows kept, nothing journaled, Plex not asked."""
+def test_a_folder_live_in_the_index_but_absent_from_its_listed_category_is_already_gone(shelf: Shelf) -> None:
+    """The category lists, the folder is not in it: already gone, rows removed with their journal line, deleted."""
     item = shelf.index.item("Gone (2020)", tmdb="41")
     shelf.index.movie_file(item, "films/Gone (2020)")
     (shelf.root / "films").mkdir()
 
     report = shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=41)])
 
+    assert shelf.rows() == []
+    assert shelf.journal() == [("delete", f"index:media_item/{item}", "web:owner")]
+    assert shelf.plex.calls == []
+    assert report.deleted == 1
+    [one] = report.media
+    assert (one.folders_deleted, one.folders_failed, one.rows_removed, one.plex) == (0, 0, 1, PlexOutcome.NOT_NEEDED)
+
+
+@pytest.mark.parametrize("case", ["disk-off-its-volume", "category-symlink"])
+def test_an_absent_folder_is_not_read_gone_off_a_real_media_folder_of_a_mounted_disk(shelf: Shelf, case: str) -> None:
+    """Its disk dropped off its volume, or its category a symlink: the absence is not read, failed, rows kept."""
+    rel = "films/Gone (2020)"
+    (shelf.root / "films").mkdir()
+    if case == "disk-off-its-volume":
+        shelf.mounts.discard(shelf.root.parent.resolve())
+    else:
+        elsewhere = shelf.root / "elsewhere"
+        elsewhere.mkdir()
+        (shelf.root / "linked").symlink_to(elsewhere, target_is_directory=True)
+        rel = "linked/Gone (2020)"
+    item = shelf.index.item("Gone (2020)", tmdb="43")
+    shelf.index.movie_file(item, rel)
+
+    report = shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=43)])
+
     assert shelf.rows() == [item]
     assert shelf.journal() == []
-    assert shelf.plex.calls == []
-    assert report.deleted == 0
     [one] = report.media
-    assert (one.folders_deleted, one.folders_failed, one.rows_removed, one.plex) == (0, 1, 0, PlexOutcome.NOT_NEEDED)
+    assert (report.deleted, one.folders_failed, one.rows_removed) == (0, 1, 0)
+
+
+def test_a_folder_absent_under_a_category_that_cannot_be_listed_is_failed(
+    shelf: Shelf, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The category cannot be listed, so absence is not read: failed, rows kept, nothing journaled."""
+    item = shelf.index.item("Gone (2020)", tmdb="41")
+    shelf.index.movie_file(item, "films/Gone (2020)")
+    films = shelf.root / "films"
+    films.mkdir()
+    real_listdir = os.listdir
+
+    def unlistable(path: object) -> list[str]:
+        if Path(str(path)) == films:
+            raise PermissionError(errno.EACCES, "Permission denied", str(path))
+        return real_listdir(path)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(deleting.os, "listdir", unlistable)
+
+    report = shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=41)])
+
+    assert shelf.rows() == [item]
+    assert shelf.journal() == []
+    [one] = report.media
+    assert (report.deleted, one.folders_failed, one.rows_removed) == (0, 1, 0)
+
+
+def test_a_folder_its_category_lists_but_that_does_not_resolve_is_failed(
+    shelf: Shelf, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The ghost entry: listed by its category in another spelling, yet not resolved: failed, rows kept."""
+    item = shelf.index.item("Cafe (2020)", tmdb="42")
+    shelf.index.movie_file(item, "films/Cafe (2020)")
+    folder = shelf.root / "films" / "CAFE (2020)"
+    folder.mkdir(parents=True)
+    (folder / "movie.mkv").write_bytes(b"x")
+    monkeypatch.setattr(deleting, "deletable_folder", lambda mounted: None)
+
+    report = shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=42)])
+
+    assert (folder / "movie.mkv").is_file()
+    assert shelf.rows() == [item]
+    assert shelf.journal() == []
+    [one] = report.media
+    assert (report.deleted, one.folders_failed, one.rows_removed) == (0, 1, 0)
+
+
+def test_a_folder_its_category_lists_in_another_normal_form_is_failed(
+    shelf: Shelf, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The ghost entry spelled NFD on the disk, NFC in the index, and not resolved: failed, rows kept."""
+    indexed = unicodedata.normalize("NFC", "Amélie (2020)")
+    on_disk = unicodedata.normalize("NFD", indexed)
+    assert on_disk != indexed
+    item = shelf.index.item(indexed, tmdb="43")
+    shelf.index.movie_file(item, f"films/{indexed}")
+    folder = shelf.root / "films" / on_disk
+    folder.mkdir(parents=True)
+    (folder / "movie.mkv").write_bytes(b"x")
+    assert os.listdir(shelf.root / "films") == [on_disk]
+    monkeypatch.setattr(deleting, "deletable_folder", lambda mounted: None)
+
+    report = shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=43)])
+
+    assert (folder / "movie.mkv").is_file()
+    assert shelf.rows() == [item]
+    assert shelf.journal() == []
+    [one] = report.media
+    assert (report.deleted, one.folders_failed, one.rows_removed) == (0, 1, 0)
+
+
+def test_a_folder_removed_part_way_is_journaled_partial_and_kept(shelf: Shelf, monkeypatch: pytest.MonkeyPatch) -> None:
+    """One file the kernel cannot unlink, the rest gone: intent and partial lines, failed, rows kept."""
+    from personalscraper.indexer import deletion as primitive
+
+    item, folder = shelf.movie("Ghost (2020)", "51")
+    real_unlink = primitive.os.unlink
+
+    def ghost_unlink(path: str | Path) -> None:
+        if str(path).endswith("movie.nfo"):
+            raise FileNotFoundError(errno.ENOENT, "No such file or directory", str(path))
+        real_unlink(path)
+
+    monkeypatch.setattr(primitive.os, "unlink", ghost_unlink)
+
+    report = shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=51)])
+
+    assert not (folder / "movie.mkv").exists() and (folder / "movie.nfo").exists()
+    assert shelf.journal() == [("delete", str(folder), "web:owner")] * 2
+    assert shelf.rows() == [item]
+    [one] = report.media
+    assert (report.deleted, one.folders_deleted, one.folders_failed) == (0, 0, 1)
 
 
 def test_an_index_write_failure_is_reported_and_the_request_goes_on(
@@ -795,12 +923,50 @@ def test_an_index_write_failure_is_reported_and_the_request_goes_on(
 
     assert not a.exists() and not b.exists()
     assert first in shelf.rows() and second not in shelf.rows()
-    assert report.deleted == 1
+    assert report.deleted == 2
     one, two = report.media
-    assert (one.folders_deleted, one.rows_removed, one.deleted) == (1, 0, False)
+    assert (one.folders_deleted, one.rows_removed, one.deleted) == (1, 0, True)
     assert (two.folders_deleted, two.rows_removed, two.deleted) == (1, 1, True)
     assert one.plex is PlexOutcome.REFRESHED and two.plex is PlexOutcome.REFRESHED
     assert ("refresh", str(shelf.root / "films")) in shelf.plex.calls
+
+
+@pytest.mark.parametrize("last_of_its_category", [False, True])
+def test_an_index_write_failure_says_gone_and_the_identical_call_retires_the_rows(
+    shelf: Shelf, monkeypatch: pytest.MonkeyPatch, last_of_its_category: bool
+) -> None:
+    """The folder went but its rows did not: told deleted; the same call again finds it gone and removes them.
+
+    The last medium of its category takes the emptied category with it: the second call reads the category's
+    absence from the disk's root.
+    """
+    from personalscraper.app.library import deleting as service_module
+
+    real = service_module.remove_items
+    calls: list[int] = []
+
+    def failing_once(db_path: Path, item_ids: list[int], *, journal: object, actor: str, reason: str) -> int:
+        calls.append(item_ids[0])
+        if len(calls) == 1:
+            raise sqlite3.OperationalError("database is locked")
+        return real(db_path, item_ids, journal=journal, actor=actor, reason=reason)
+
+    monkeypatch.setattr(service_module, "remove_items", failing_once)
+    item, folder = shelf.movie("A (2020)", "11")
+    others = [] if last_of_its_category else [shelf.movie("B (2021)", "12")[0]]
+
+    first = shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=11)])
+
+    assert not folder.exists() and shelf.rows() == [item, *others]
+    assert (shelf.root / "films").exists() is not last_of_its_category
+    [one] = first.media
+    assert (first.deleted, one.folders_deleted, one.rows_removed, one.folders_failed) == (1, 1, 0, 0)
+
+    second = shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=11)])
+
+    assert item not in shelf.rows()
+    [again] = second.media
+    assert (second.deleted, again.folders_deleted, again.rows_removed, again.folders_failed) == (1, 0, 1, 0)
 
 
 def _sandboxed(shelf: Shelf, monkeypatch: pytest.MonkeyPatch, environment: str) -> None:
