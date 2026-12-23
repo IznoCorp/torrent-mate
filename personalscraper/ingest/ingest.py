@@ -28,7 +28,7 @@ from personalscraper.conf.models.config import Config
 from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
 from personalscraper.conf.staging import find_by_file_type, find_ingest_dir, folder_name, staging_path
 from personalscraper.config import Settings
-from personalscraper.core.delete_permit import SeedObligationChecker
+from personalscraper.core.delete_permit import ObligationState, SeedObligationChecker
 from personalscraper.core.event_bus import EventBus, current_run_uid
 from personalscraper.core.media_types import FileType
 from personalscraper.core.provenance_port import StagingProvenanceWriter
@@ -704,20 +704,21 @@ def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
     # Copy-vs-move — fail-safe toward COPY (§7, HnR). A live
     # seeding torrent is copied (its payload keeps seeding). A
     # torrent that is NOT seeding right now (paused, stopped, a
-    # transient client hiccup) but still carries an ACTIVE seed
-    # obligation is ALSO copied — moving it would destroy the
-    # download-dir payload and break a seed the tracker still
-    # expects (a hit-and-run). The origin of a running cross-seed
-    # counts as obligated: its entry seeds the same files. Only a
-    # torrent that is neither seeding nor obligated is moved (space
-    # reclaim). « Not obligated » is a positive reading (audit A1): a
-    # tracker that declares a seed rule with no row read, a tracker not
-    # identified, or a store that cannot be read, is unknown, and unknown copies.
-    owes_seed = ctx.seed_checker is not None and (
-        ctx.seed_checker.has_active_obligation(torrent_hash) or not ctx.seed_checker.files_free(torrent)
-    )
+    # transient client hiccup) is moved only when its files are
+    # positively known to owe nothing (audit A1): an obligation still
+    # owed, a running cross-seed of the same files, and an obligation
+    # that is not known (no row, a store that cannot answer) all copy —
+    # moving would destroy the download-dir payload and break a seed
+    # the tracker may still expect (a hit-and-run).
+    # No checker wired is the most unknown case of all (auditor, ruling A1): it copies too.
+    state = ctx.seed_checker.obligation_state(torrent) if ctx.seed_checker is not None else ObligationState.UNKNOWN
     force_copy = getattr(config.ingest, "force_copy", False)
-    is_copy = force_copy or client.is_seeding(torrent) or owes_seed
+    seeding = client.is_seeding(torrent)
+    is_copy = force_copy or seeding or state is not ObligationState.FREE
+    # A copy made only because what is owed is unknown says so, in its own reason.
+    copied_unknown = not (force_copy or seeding) and state is ObligationState.UNKNOWN
+    if copied_unknown:
+        log.info("ingest.copied_obligation_unknown", hash=torrent_hash, name=name)
     action = "copied" if is_copy else "moved"
     # A move purges the client's download root: judge both ends (a no-op in prod).
     assert_all_within_sandbox(config, source, dest)
@@ -726,7 +727,10 @@ def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
     if success:
         report.success_count += 1
         tally.copied.append(name)
-        done = StepReasonCode.INGEST_COPIED if is_copy else StepReasonCode.INGEST_MOVED
+        if copied_unknown:
+            done = StepReasonCode.INGEST_COPIED_OBLIGATION_UNKNOWN
+        else:
+            done = StepReasonCode.INGEST_COPIED if is_copy else StepReasonCode.INGEST_MOVED
         report.reasons.append(StepReason(done, {"name": name}))
         # Provenance (advisory / best-effort): link this torrent's hash
         # to its freshly-ingested staging folder so the scrape resolves
@@ -828,8 +832,8 @@ def run_ingest(
         seed_checker: Optional :class:`SeedObligationChecker` (the acquire
             ``DeleteAuthority`` injected at the composition root via the core
             port). Drives the fail-safe copy-vs-move decision (§7 HnR): a
-            paused torrent that still owes a seed is copied, not moved. ``None``
-            ⇒ the decision relies on the live seeding probe alone.
+            torrent that is not seeding is moved only when its files are known
+            to owe nothing. ``None`` ⇒ nothing is known: every torrent is copied.
         provenance: Optional advisory provenance writer (the acquire store's
             ``staging_provenance`` sub-store, injected via the core port). Links
             each ingested torrent's hash → its staging folder for the #30

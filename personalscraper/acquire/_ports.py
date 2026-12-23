@@ -438,6 +438,10 @@ class SeedSubStore(Protocol):
         """Return the first active obligation carrying *info_hash*, or ``None``."""
         ...
 
+    def find_released_by_hash(self, info_hash: str) -> SeedObligation | None:
+        """Return the latest released obligation carrying *info_hash*, or ``None``."""
+        ...
+
     def latest_dispatched_path(self, info_hash: str) -> str | None:
         """Return where the torrent's files went, from an active obligation or a released one."""
         ...

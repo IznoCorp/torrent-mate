@@ -34,12 +34,13 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
-from personalscraper.acquire.delete_authority import read_files
+from personalscraper.acquire.delete_authority import obligation_state
 from personalscraper.acquire.events import PreprodPurgeCompleted
 from personalscraper.api.torrent._base import scoped
 from personalscraper.conf.environment import current_environment, is_sandboxed
 from personalscraper.conf.models.api_config import ProductionScope
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_within_sandbox, sandbox_roots
+from personalscraper.core.delete_permit import ObligationState
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -314,20 +315,19 @@ def _decide(
     if not _in_scope(item, scope):
         return _kept(PurgeVerdict.KEPT_OUT_OF_SCOPE)
 
-    # The one reading ingest's copy-or-move decides on too (audit A1): unknown keeps.
-    reading = read_files(store, item.hash.lower())
+    # The one predicate ingest's copy-or-move decides on too (audit A1): only FREE purges.
+    reading = obligation_state(store, item.hash.lower())
+    obligation_id = reading.obligation.id if reading.obligation is not None else None
     if reading.shared:
         return _kept(PurgeVerdict.KEPT_CROSS_SEED)
-    if not reading.readable:
-        log.warning("acquire.preprod_purge.store_unreadable", info_hash=item.hash)
-        return _kept(PurgeVerdict.KEPT_UNKNOWN)
-    obligation = reading.obligation
-    obligation_id = obligation.id if obligation is not None else None
-    if obligation is None:
-        if not _purgeable_without_obligation(_tracker_of(item, config)):
-            return _kept(PurgeVerdict.KEPT_UNKNOWN)
-    elif obligation.satisfied_at is None:
+    if reading.state is ObligationState.OWED:
         return _kept(PurgeVerdict.KEPT_UNMET, obligation_id)
+    if reading.unreadable:
+        # Fail-closed: a store that cannot answer keeps the torrent.
+        log.warning("acquire.preprod_purge.store_unreadable", info_hash=item.hash)
+        return _kept(PurgeVerdict.KEPT_UNKNOWN, obligation_id)
+    if reading.state is ObligationState.UNKNOWN and not _purgeable_without_obligation(_tracker_of(item, config)):
+        return _kept(PurgeVerdict.KEPT_UNKNOWN)
 
     if _guard_content_path(config, item, scope) is None:
         return _kept(PurgeVerdict.KEPT_OUTSIDE_ROOT, obligation_id)

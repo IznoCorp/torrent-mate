@@ -9,13 +9,12 @@ import sqlite3
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from personalscraper.acquire.delete_authority import DeleteAuthority
-from personalscraper.acquire.entry_tracker import EntryTracker
+from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.api_config import ProductionScope, TrackerEconomyConfig
@@ -325,11 +324,15 @@ def test_a_destination_already_present_is_skipped_with_its_place(tmp_path: Path)
     assert ctx.tracker.is_ingested("hash_twice")
 
 
-@pytest.mark.parametrize(("running", "kept"), [(True, True), (False, False)])
+@pytest.mark.parametrize(("running", "kept"), [(True, True), (False, True)])
 def test_a_paused_origin_of_a_running_cross_seed_is_copied(
     tmp_path: Path, acquire_store: ConcreteAcquireStore, running: bool, kept: bool
 ) -> None:
-    """No obligation and not seeding: an active pair makes it a copy, else it is moved as before (K6 P5)."""
+    """No obligation and not seeding: an active pair makes it a copy (K6 P5), and so does no row at all.
+
+    The ``(False, True)`` case: assertion reversed by the auditor's ruling A1 (no obligation row is
+    « unknown », never « nothing owed »; it asserted a move).
+    """
     if running:
         acquire_store.cross_seed_pairs.write_outcome(
             "hash_origin", "v3x", state="active", at=1_800_000_000, entry_hash="hash_entry"
@@ -348,32 +351,43 @@ def test_a_paused_origin_of_a_running_cross_seed_is_copied(
 
 
 @pytest.mark.parametrize(
-    ("reading", "tags", "tracker_url", "copied"),
+    ("reading", "copied"),
     [
-        ("no_row", ["c411"], None, True),
-        ("store_unreadable", ["c411"], None, True),
-        ("no_store", ["c411"], None, True),
-        ("no_row", [], None, True),
-        ("no_row", [], "https://digitalcore.club/announce/0123", False),
+        ("no_economy_block_no_row", True),
+        ("rule_declared_no_row", True),
+        ("store_unreadable", True),
+        ("no_store", True),
+        ("row_released", False),
+        ("row_met", False),
     ],
-    ids=["rule_no_row", "rule_store_unreadable", "rule_no_store", "tracker_unknown", "no_rule_by_announce_host"],
 )
 def test_a_paused_torrent_is_moved_only_when_its_files_are_known_to_owe_nothing(
     tmp_path: Path,
     acquire_store: ConcreteAcquireStore,
     monkeypatch: pytest.MonkeyPatch,
     reading: str,
-    tags: list[str],
-    tracker_url: str | None,
     copied: bool,
 ) -> None:
-    """Audit A1: a paused torrent is moved only when its tracker is known to declare no rule and the store was read.
+    """Audit A1: a torrent not seeding is moved only when its obligation row is released or met.
 
-    A tracker that declares a seed rule with no obligation read (a failed grab-time write, an absent or unreadable
-    store), or a tracker not identified, is not « nothing owed »: moving would remove the torrent from the client
-    before its seed time, a hit-and-run. A configured tracker with no ``economy`` block, identified by its announce
-    host, declares none: the torrent is moved.
+    No row (whether its tracker has an ``economy`` block or not), an absent store or a lookup that fails
+    is not « nothing owed »: moving would remove the torrent from the client before its seed time, a
+    hit-and-run. The economy model cannot declare « nothing owed » today, so only a row frees.
     """
+    if reading in ("row_released", "row_met"):
+        row_id = acquire_store.seed.add(
+            SeedObligation(
+                info_hash="hash_owing",
+                source_tracker="c411",
+                min_seed_time_s=259_200,
+                min_ratio=1.0,
+                added_at=1_800_000_000,
+            )
+        )
+        if reading == "row_released":
+            acquire_store.seed.release(row_id, 1_800_000_100, "removedHere")
+        else:
+            acquire_store.seed.mark_satisfied(row_id, 1_800_000_100, "seedTime")
     if reading == "store_unreadable":
 
         def _locked(info_hash: str) -> None:
@@ -383,19 +397,17 @@ def test_a_paused_torrent_is_moved_only_when_its_files_are_known_to_owe_nothing(
     source = _source(tmp_path, "Movie (2024)")
     client = _client({"Movie (2024)": source})
     client.is_seeding.return_value = False
-    configured = SimpleNamespace(tracker=SimpleNamespace(providers={"c411": None, "digitalcore": None}))
+    economy = (
+        {"c411": TrackerEconomyConfig(target_ratio=1.0, min_seed_time=259_200)}
+        if reading == "rule_declared_no_row"
+        else {}
+    )
     authority = DeleteAuthority(
-        store=None if reading == "no_store" else acquire_store,
-        economy={"c411": TrackerEconomyConfig(target_ratio=1.0, min_seed_time=259_200)},
-        event_bus=EventBus(),
-        entry_tracker=EntryTracker(configured),  # type: ignore[arg-type]
+        store=None if reading == "no_store" else acquire_store, economy=economy, event_bus=EventBus()
     )
     ctx = replace(_context(tmp_path, _config(tmp_path), client), seed_checker=authority)
-    torrent = _torrent("Movie (2024)", "hash_owing")
-    torrent.tags = tags
-    torrent.tracker_url = tracker_url
 
-    outcome = ingest_one(torrent, ctx)
+    outcome = ingest_one(_torrent("Movie (2024)", "hash_owing"), ctx)
 
     assert outcome.kind is OutcomeKind.TRANSFERRED
     assert (tmp_path / "097-TEMP" / "Movie (2024)" / "movie.mkv").exists()

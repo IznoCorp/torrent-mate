@@ -8,6 +8,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from personalscraper.api.torrent._errors import TorrentAuthError, TorrentLockoutError, TorrentUnreachableError
+from personalscraper.core.delete_permit import AllowAllPermit, SeedObligationChecker
 from personalscraper.core.event_bus import EventBus
 from personalscraper.ingest.ingest import run_ingest
 from personalscraper.models import StepReport
@@ -75,17 +76,24 @@ def _client(tmp_path: Path, *names: str, seeding: bool = True, missing: tuple[st
     return client
 
 
-def _run(tmp_path: Path, client: MagicMock | None) -> StepReport:
+def _run(tmp_path: Path, client: MagicMock | None, seed_checker: SeedObligationChecker | None = None) -> StepReport:
     """Run the ingest step on *client*.
 
     Args:
         tmp_path: The staging root.
         client: The torrent client, or ``None`` for none configured.
+        seed_checker: What is known of each torrent's seed, or ``None`` for nothing known.
 
     Returns:
         The step's report.
     """
-    return run_ingest(MagicMock(), config=_make_config(tmp_path), event_bus=EventBus(), torrent_client=client)
+    return run_ingest(
+        MagicMock(),
+        config=_make_config(tmp_path),
+        event_bus=EventBus(),
+        torrent_client=client,
+        seed_checker=seed_checker,
+    )
 
 
 def test_a_copy_gives_its_code(tmp_path: Path, tracker: MagicMock, transfer: MagicMock) -> None:
@@ -98,10 +106,18 @@ def test_a_copy_gives_its_code(tmp_path: Path, tracker: MagicMock, transfer: Mag
 
 def test_a_move_gives_its_code(tmp_path: Path, tracker: MagicMock, transfer: MagicMock) -> None:
     """A stopped torrent's move."""
-    report = _run(tmp_path, _client(tmp_path, "A", seeding=False))
+    report = _run(tmp_path, _client(tmp_path, "A", seeding=False), AllowAllPermit())
 
     assert report.details == []
     assert report.reasons == [StepReason(StepReasonCode.INGEST_MOVED, {"name": "A"})]
+
+
+def test_a_copy_whose_seed_is_unknown_gives_its_code(tmp_path: Path, tracker: MagicMock, transfer: MagicMock) -> None:
+    """Audit A1: a stopped torrent whose obligation nobody can tell is copied, and the reason says why."""
+    report = _run(tmp_path, _client(tmp_path, "A", seeding=False))
+
+    assert transfer.call_args[1].get("copy") is True
+    assert report.reasons == [StepReason(StepReasonCode.INGEST_COPIED_OBLIGATION_UNKNOWN, {"name": "A"})]
 
 
 def test_an_orphan_entry_names_its_path_inside_the_staging(tmp_path: Path, tracker: MagicMock) -> None:
@@ -153,7 +169,7 @@ def test_a_torrent_left_in_the_client_gives_its_code(tmp_path: Path, tracker: Ma
     client = _client(tmp_path, "A", seeding=False)
     client.delete.side_effect = RuntimeError(_SECRET)
 
-    report = _run(tmp_path, client)
+    report = _run(tmp_path, client, AllowAllPermit())
 
     assert report.warnings == []
     assert _SECRET not in repr(report)

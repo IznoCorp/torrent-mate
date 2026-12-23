@@ -998,6 +998,33 @@ class _SeedSubStore:
         ).fetchone()
         return _row_to_seed(row) if row is not None else None
 
+    def find_released_by_hash(self, info_hash: str) -> SeedObligation | None:
+        """Return the latest released obligation carrying *info_hash*, or ``None``.
+
+        A released obligation is over: ingest's copy-or-move reads it as « nothing owed »
+        (audit A1), where no row at all is unknown.
+
+        Args:
+            info_hash: Torrent info-hash (hex string).
+
+        Returns:
+            The released :class:`SeedObligation`, or ``None``.
+        """
+        self._conn.row_factory = sqlite3.Row
+        row = self._conn.execute(
+            """
+            SELECT id, info_hash, source_tracker, dispatched_path,
+                   min_seed_time_s, min_ratio, added_at,
+                   satisfied_at, breached_at, released_at, absent_since
+            FROM seed_obligation
+            WHERE info_hash = ? AND released_at IS NOT NULL
+            ORDER BY released_at DESC, id DESC
+            LIMIT 1
+            """,
+            (info_hash,),
+        ).fetchone()
+        return _row_to_seed(row) if row is not None else None
+
     def latest_dispatched_path(self, info_hash: str) -> str | None:
         """Return where the torrent's files went, whether its obligation is still active or released.
 
