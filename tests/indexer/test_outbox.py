@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import time
+import unicodedata
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -1660,7 +1661,8 @@ def test_apply_artwork_write_rejects_unknown_kind(conn: sqlite3.Connection) -> N
 # ---------------------------------------------------------------------------
 
 #: An invented folder whose name has two Unicode spellings.
-_ACCENTED = "movies/Été Inventé (2031)"
+_E_ACUTE = unicodedata.lookup("LATIN CAPITAL LETTER E WITH ACUTE")
+_ACCENTED = f"movies/{_E_ACUTE}t{_E_ACUTE.lower()} Invent{_E_ACUTE.lower()} (2031)"
 
 
 @pytest.mark.parametrize(("stored", "published"), [("NFC", "NFD"), ("NFD", "NFC")])
@@ -1773,3 +1775,59 @@ def test_drain_a_folder_deletion_whose_listing_fails_retires_nothing_and_fails_i
     assert (stats.applied, stats.failed) == (0, 1)
     assert conn.execute("SELECT COUNT(*) FROM media_file WHERE deleted_at IS NULL").fetchone()[0] == 2
     assert [row[0] for row in conn.execute("SELECT status FROM index_outbox")] == ["failed"]
+
+
+def test_two_drains_holding_one_fetched_batch_apply_each_row_once_and_never_an_older_after_a_newer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Row 885: two drains on two connections to one ``library.db`` file hold the same fetched row.
+
+    The first drain fetched the older row of a file's key; before it applies it, a newer row of that key is
+    published and a second drain (the web deletion's) fetches both, deduplicates the older and applies the
+    newer. The first drain then finds its row no longer pending: it leaves it, counted neither applied nor
+    failed, and the file keeps the newer row's size.
+    """
+    from personalscraper.indexer.outbox import _drain as drain_module
+
+    db_path = tmp_path / "library.db"
+    first = sqlite3.connect(str(db_path), isolation_level=None, check_same_thread=False)
+    first.execute("PRAGMA foreign_keys=ON")
+    apply_migrations(first, MIGRATIONS_DIR)
+    second = sqlite3.connect(str(db_path), isolation_level=None, check_same_thread=False)
+    disk_id = _insert_disk(first)
+    _insert_path(first, disk_id, "movies/Twice (2031)")
+
+    def publish(size: int) -> None:
+        payload = {
+            "disk_id": disk_id,
+            "dst_rel_path": "movies/Twice (2031)",
+            "filename": "Twice.mkv",
+            "size_bytes": size,
+            "mtime_ns": size,
+        }
+        outbox_repo.insert(first, source="dispatch", op="move", payload_json=json.dumps(payload))
+
+    publish(1)
+    real_fetch = outbox_repo.fetch_pending
+    held: list[object] = []
+
+    def fetch_then_lose_the_race(conn: sqlite3.Connection, limit: int = 100) -> list[Any]:
+        rows = real_fetch(conn, limit=limit)
+        if conn is first and not held:
+            held.append(rows)
+            publish(2)
+            drain(second, _make_config())
+        return rows
+
+    monkeypatch.setattr(drain_module.outbox_repo, "fetch_pending", fetch_then_lose_the_race)
+
+    stats = drain(first, _make_config())
+
+    assert held, "the first drain never fetched"
+    sizes = [row[0] for row in first.execute("SELECT size_bytes FROM media_file")]
+    applied = first.execute("SELECT COUNT(*) FROM scan_event WHERE event = 'outbox.move'").fetchone()[0]
+    statuses = [row[0] for row in first.execute("SELECT status FROM index_outbox ORDER BY id")]
+    assert (sizes, applied, statuses) == ([2], 1, ["done", "done"])
+    assert (stats.applied, stats.failed) == (0, 0)
+    first.close()
+    second.close()
