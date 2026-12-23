@@ -295,7 +295,8 @@ def enqueue_for_resolution(
 
     Raises:
         AppNotFound: ``media.not_found``.
-        AppConflict: ``staging.not_enqueueable``, ``staging.place_taken`` or ``library.locked``.
+        AppConflict: ``staging.not_enqueueable``, ``staging.place_taken`` or ``library.locked`` (the item's
+            tunnel runs, or a writer of the staging is alive and an unsorted item would be reclassed).
         AppBadRequest: ``request.invalid`` naming ``mediaKind`` for an unsorted item with none.
         AppUnavailable: ``library.unavailable``.
     """

@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import errno
 import json
+import os
 import shutil
 import sqlite3
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -27,7 +29,7 @@ from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
 from personalscraper.app.decisions.search import ProviderSearchError
 from personalscraper.app.errors import AppForbidden, RefusalCode
 from personalscraper.app.store.store import AppStore
-from personalscraper.app.supervisor.model import RunKind, TunnelAction
+from personalscraper.app.supervisor.model import RunKind, RunOptions, RunRequest, RunTrigger, TunnelAction
 from personalscraper.app.tunnels.events import StagingChanged
 from personalscraper.app.tunnels.model import (
     BlockReason,
@@ -57,6 +59,7 @@ from personalscraper.app.tunnels.staging import (
     StagedMediumNotFound,
     StagingMoveFailed,
     UnknownDestination,
+    WriterRunning,
 )
 from personalscraper.conf import sandbox_guard
 from personalscraper.conf.models.config import Config
@@ -64,8 +67,10 @@ from personalscraper.conf.models.staging import StagingDirConfig
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.event_bus import EventBus
 from personalscraper.indexer.destructive_journal import OP_DELETE, list_recent
+from personalscraper.lock import is_tunnel_lock_held, tunnel_locks_dir_for
 from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.scraper.decision_candidate import DecisionCandidate
+from personalscraper.sorter.sorter import Sorter
 
 _OPEN = InstanceCeiling(forbidden=frozenset(), read_only=False)
 _HASH = "b" * 40
@@ -958,6 +963,65 @@ class TestSandboxGuard:
 
         assert _media(config, store, tracker).delete(_OPERATOR, media_id).journaled
         assert not folder.exists()
+
+
+def _admit_a_writer(store: AppStore) -> None:
+    """Admit a pipeline-lane request, its worker this very process: a live writer of the staging.
+
+    Args:
+        store: The store the verbs read the writer in.
+    """
+    request = RunRequest.ask(RunKind.PIPELINE, RunTrigger.WEB, RunOptions(), AccountId("account-a"), time.time() - 1)
+    request.admit(os.getpid(), time.time())
+    store.runs.insert(request)
+
+
+class TestEnqueueReclassAdmission:
+    """Row 691: the reclass of an unsorted item asks the admission every other staging writer asks."""
+
+    def test_enqueue_reclass_is_refused_while_a_writer_is_admitted(
+        self, config: Config, store: AppStore, tracker: Path
+    ) -> None:
+        """A run is admitted: the AUTRES item is not moved, the film directory is untouched, no decision is filed."""
+        folder, media_id = _folder(config, "098-AUTRES", "The.Wild.Robot.2024.1080p-GRP")
+        _admit_a_writer(store)
+
+        with pytest.raises(WriterRunning):
+            _media(config, store, tracker).enqueue(_OPERATOR, media_id, media_kind="movie")
+
+        assert (folder / "video.mkv").is_file()
+        assert list((config.paths.staging_dir / "001-MOVIES").iterdir()) == []
+        assert not is_tunnel_lock_held(folder, tunnel_locks_dir_for(config.paths.data_dir))
+
+    def test_the_item_is_claimed_for_the_whole_reclass_and_released_after(
+        self, config: Config, store: AppStore, tracker: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The pipeline lane's admission backs off from the claim between the dry run and the move."""
+        folder, media_id = _folder(config, "098-AUTRES", "The.Wild.Robot.2024.1080p-GRP")
+        locks = tunnel_locks_dir_for(config.paths.data_dir)
+        held_at: list[bool] = []
+        real = Sorter.reclass_item
+
+        def probe(self: Sorter, *args: object, **kwargs: object) -> object:
+            held_at.append(is_tunnel_lock_held(folder, locks))
+            return real(self, *args, **kwargs)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(Sorter, "reclass_item", probe)
+
+        _media(config, store, tracker).enqueue(_OPERATOR, media_id, media_kind="movie")
+
+        assert held_at == [True, True]  # the dry run and the real one
+        assert not is_tunnel_lock_held(folder, locks)
+
+    def test_the_claim_is_released_when_the_reclass_fails(self, config: Config, store: AppStore, tracker: Path) -> None:
+        """A place taken refuses the reclass: the claim does not outlive it."""
+        folder, media_id = _folder(config, "098-AUTRES", "The.Wild.Robot.2024.1080p-GRP")
+        _folder(config, "001-MOVIES", "The Wild Robot (2024)")
+
+        with pytest.raises(PlaceTaken):
+            _media(config, store, tracker).enqueue(_OPERATOR, media_id, media_kind="movie")
+
+        assert not is_tunnel_lock_held(folder, tunnel_locks_dir_for(config.paths.data_dir))
 
 
 class TestEnqueueGuards:
