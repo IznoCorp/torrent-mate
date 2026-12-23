@@ -12,6 +12,8 @@
 // HARNESS ONLY: this module is reached from the named states, which are installed
 // behind `__MOCKS_BUILT_IN__`.
 
+import { onLeave } from "./drive";
+
 const pending = new Set<number>();
 
 function publish(): void {
@@ -19,10 +21,15 @@ function publish(): void {
 }
 
 /**
- * Runs an act after a delay, and says it is owed until it has run.
+ * Runs an act after a delay, and says it is owed until it has run — or until its state is left.
  *
  * A nested `owed` armed by the act itself is counted before this one is released,
  * so a chain of acts reads as owed from its first link to its last.
+ *
+ * AN ACT IS ITS STATE'S, AND DIES WITH IT (row 768). An act that outlived its state ran
+ * over whichever state the walk had reached: `persistence.py` drives the states back to
+ * back, and `acq-superseded-pack-keeps-newer`'s journey, asked 400 ms after its drive, read
+ * a later state's world, served no « Silo|S03 » there, and `ladderOf` threw at the page.
  *
  * @param act What the state does.
  * @param ms How long after it is asked for.
@@ -39,6 +46,7 @@ export function owed(act: () => void, ms: number): number {
   }, ms);
   pending.add(timer);
   publish();
+  onLeave(() => forgetOwed(timer));
   return timer;
 }
 

@@ -69,8 +69,19 @@ type Refresh = (path: string) => void;
  */
 type IsFinal = (failure: unknown) => boolean;
 
+/**
+ * What says an envelope must not depart — a destroying write an earlier build kept, found at boot.
+ *
+ * It is injected like the rest, and for the same reason: the queue knows no domain, and whether a
+ * write may be kept is the table's knowledge (`lib/write-holding.ts`).
+ *
+ * @returns Null when the envelope may depart, else what to say of the gesture it was.
+ */
+type Unsent = (envelope: Envelope) => { gesture?: string } | null;
+
 let depart: Departure | null = null;
 let isFinal: IsFinal = () => false;
+let isUnsent: Unsent = () => null;
 let refreshFor: Refresh = () => undefined;
 let departing = false;
 // A DEPARTURE ASKED FOR WHILE ONE IS RUNNING is not dropped, it is remembered.
@@ -159,10 +170,13 @@ export async function amend(change: (envelope: Envelope) => unknown): Promise<vo
  * the kind that survives review because both halves read naturally.
  *
  * @param departure What re-issues an envelope.
+ * @param final Whether a failed departure is final.
+ * @param unsent Whether an envelope must be dropped instead of sent.
  */
-export function setDeparture(departure: Departure, final: IsFinal): void {
+export function setDeparture(departure: Departure, final: IsFinal, unsent: Unsent = () => null): void {
   depart = departure;
   isFinal = final;
+  isUnsent = unsent;
 }
 
 /**
@@ -199,10 +213,25 @@ export function refusedDepartures(): readonly Envelope[] {
   return refusedOnReplay;
 }
 
-/** Forgets the refusals, once the operator has been told. */
+/** Forgets the refusals and the writes not sent, once the operator has been told. */
 export function clearRefusedDepartures(): void {
   refusedOnReplay.length = 0;
+  unsentOnReplay.length = 0;
   announce();
+}
+
+/** A write dropped instead of sent, and the gesture it was, when the table knows its name. */
+export type UnsentDeparture = { key: string; address: string; gesture?: string };
+
+const unsentOnReplay: UnsentDeparture[] = [];
+
+/**
+ * The held writes dropped, not sent, because their operation is never held.
+ *
+ * @returns Them, oldest first. The notice says which gesture each was, once.
+ */
+export function unsentDepartures(): readonly UnsentDeparture[] {
+  return unsentOnReplay;
 }
 
 /**
@@ -238,6 +267,19 @@ export async function departAll(): Promise<void> {
         // READ AGAIN: a departure before this one may have amended what it carries.
         const envelope = (await waiting()).find((one) => one.key === key);
         if (envelope === undefined) continue;
+        // A DESTROYING WRITE LEAVES NOW OR NOT AT ALL, and this one did not: it is dropped, never
+        // sent, and REMEMBERED, because a delete that silently vanished is the same defect, seen
+        // from the other side, as one that silently ran days later.
+        const unsent = isUnsent(envelope);
+        if (unsent !== null) {
+          // FORGOTTEN BEFORE IT IS SAID: the notice shows once, and a reload — or a crash between the
+          // two — finds nothing left to say it about again.
+          await forget(envelope.key);
+          unsentOnReplay.push({ key: envelope.key, address: `${envelope.method} ${envelope.path}`, ...unsent });
+          pendingCount = Math.max(0, pendingCount - 1);
+          announce();
+          continue;
+        }
         try {
           await depart(envelope);
         } catch (failure) {
@@ -342,6 +384,7 @@ export async function forgetOutbox(): Promise<void> {
   await forgetEverything();
   pendingCount = 0;
   refusedOnReplay.length = 0;
+  unsentOnReplay.length = 0;
   announce();
 }
 

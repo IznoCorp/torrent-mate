@@ -47,7 +47,12 @@ async function deleteFolder(title: string, mediaId: string | null): Promise<void
   if (outcome.kind === "refused") {
     return void toast?.show({ message: refusalWords(outcome.failure, "verbs.acquisition.deleteStaged.refused") });
   }
-  if (outcome.kind === "failed") return void toast?.show({ message: say("failed") });
+  if (outcome.kind === "failed") {
+    // NEVER HELD, AND NO ANSWER: the request may still have reached the server, so what the reader
+    // sees is read again and the next answer shows the truth.
+    for (const queryKey of LEFT) await sharedQueryClient?.invalidateQueries({ queryKey, refetchType: "none" });
+    return void toast?.show({ message: say("failed") });
+  }
   for (const queryKey of LEFT) await sharedQueryClient?.invalidateQueries({ queryKey });
   toast?.show({ message: say("done") });
 }

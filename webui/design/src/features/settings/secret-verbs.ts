@@ -16,7 +16,7 @@
 import i18next from "i18next";
 import { HELD, sharedQueryClient } from "../../lib/query-client";
 import { registerVerb } from "../../lib/verbs";
-import { refusalWords } from "../../lib/refusal";
+import { neverHeldWords } from "../../lib/unsent-words";
 import { configurationStatusQuery, secretsQuery, writeSecret } from "./queries";
 import { dialog, panel, toast, redraw } from "../../lib/shell-doors";
 
@@ -55,8 +55,15 @@ async function writeTheKey(act: Act, key: string, value: string): Promise<void> 
     redraw();
     toast?.show({ message: say("Done") });
   } catch (failure) {
-    // A REFUSAL IS SAID BY ITS CODE when it carries one, else by the act's own words.
-    toast?.show({ message: refusalWords(failure, `verbs.secret.${act}Refused`) });
+    // NEVER HELD: a secret does not sit in browser storage, so with no answer from the network nothing
+    // was sent and nothing will be (the table, `lib/write-holding.ts`). The write may have been delivered
+    // all the same, so the read is marked stale; marked, not asked now, the network being down.
+    if (typeof (failure as { status?: unknown } | null)?.status !== "number") {
+      await sharedQueryClient?.invalidateQueries({ queryKey: secretsQuery.queryKey, refetchType: "none" });
+    }
+    // A REFUSAL IS SAID BY ITS CODE when it carries one, else by the act's own words, and no answer by
+    // the words of a write that was not sent.
+    toast?.show({ message: neverHeldWords(failure, `verbs.secret.${act}Refused`) });
   }
 }
 

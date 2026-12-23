@@ -24,6 +24,7 @@ import { amend, departAll, holdBack, matching, outboxDepth, setDeparture, subscr
 import type { components, paths } from "../contract/types";
 import { refusalCode } from "./refusal";
 import { SERVER_BASE } from "./server-base";
+import { gestureOf, holdingOf } from "./write-holding";
 
 /**
  * Lets a read CANCELLED by the cache's own reset pass in silence.
@@ -359,6 +360,12 @@ setDeparture(
   // A 401 after a session expires would have taken every queued mutation with
   // it on the next `online` edge.
   isFinalAnswer,
+  // A HELD ENVELOPE WHOSE OPERATION THE TABLE NOW SAYS IS NEVER HELD is not sent: a build before the
+  // table kept destroying writes, and sending one at a boot, days later, is the defect itself. The
+  // queue drops it and says which gesture it was.
+  (envelope) => holdingOf(envelope.method, envelope.path, envelope.body) === "never"
+    ? { gesture: gestureOf(envelope.method, envelope.path, envelope.body) }
+    : null,
 );
 
 /**
@@ -482,17 +489,18 @@ export async function postJson(path: ContractPath | (string & {}), body: unknown
  * @param method The method, upper case.
  * @param path The contract address, parameters already substituted.
  * @param body What to send, if anything.
- * @param options `neverHeld` for a mutation that leaves now or not at all: a
- *     network that does not answer then rejects as it does, and nothing is sent later.
  * @returns The parsed answer, or undefined for a status that carries no body.
- * @throws RequestFailure When the layer refuses, carrying its real reason.
+ * @throws RequestFailure When the layer refuses, carrying its real reason; or what the network threw
+ *     when it did not answer a write the table says is never held (`write-holding.ts`).
  */
 export async function send<Result>(
   method: "POST" | "PUT" | "PATCH" | "DELETE",
   path: ContractPath | (string & {}),
   body?: unknown,
-  { neverHeld = false }: { neverHeld?: boolean } = {},
 ): Promise<Result | undefined | typeof HELD> {
+  // WHETHER THIS WRITE MAY BE KEPT IS THE TABLE'S DECISION, not the caller's: a destroying write
+  // leaves now or not at all, and no call site has to remember to say so.
+  const neverHeld = holdingOf(method, path, body) === "never";
   const key = newIdempotencyKey();
   // ONE FILE, ONE WRITE AHEAD. While a write of a configuration file is held, a
   // later one waits behind it, whoever makes it: sent now over the same version,

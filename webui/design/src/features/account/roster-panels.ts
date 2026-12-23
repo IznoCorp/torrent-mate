@@ -30,6 +30,7 @@ import { accountQuery, accountsQuery, roleLabel } from "../../lib/account";
 import { RIGHTS, bypassesRights, rightsOf, sameRole, type Right } from "../../lib/rights";
 import { HELD, send } from "../../lib/query-client";
 import { refusalWords } from "../../lib/refusal";
+import { neverHeldWords } from "../../lib/unsent-words";
 import { dialog, panel, screens, toast } from "../../lib/shell-doors";
 import { registerVerb } from "../../lib/verbs";
 import { registerProducer, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
@@ -233,7 +234,9 @@ async function deleteRole(client: QueryClient, id: string): Promise<void> {
     await client.refetchQueries({ queryKey: accountsQuery.queryKey });
     toast?.show({ message: i18next.t("screens.accounts.roleDelete.done") });
   } catch (failure) {
-    toast?.show({ message: refusalWords(failure, "screens.accounts.roleDelete.refused") });
+    // NEVER HELD, AND POSSIBLY DELIVERED: the roster is marked stale, so the next answer shows the truth.
+    await client.invalidateQueries({ queryKey: accountsQuery.queryKey, refetchType: "none" });
+    toast?.show({ message: neverHeldWords(failure, "screens.accounts.roleDelete.refused") });
   }
 }
 

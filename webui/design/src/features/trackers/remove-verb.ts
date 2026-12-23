@@ -12,7 +12,7 @@ import { dialog, toast } from "../../lib/shell-doors";
 import { HELD, quietWhenCancelled, read, send, sharedQueryClient } from "../../lib/query-client";
 import type { DialogBlock } from "../../ui/dialog/contract";
 import type { Schemas } from "../../lib/contract-schemas";
-import { refusalWords } from "../../lib/refusal";
+import { neverHeldWords } from "../../lib/unsent-words";
 import { bindsEntry, downloadsKey, entryKey, obligationsKey } from "./queries";
 
 /** The two reads a removal moves: the client's entries, and their obligations. */
@@ -78,7 +78,15 @@ export async function removeEntry(entry: Schemas["Download"], deleteFiles: boole
   } catch (failure) {
     // A REFUSAL IS SAID, in its code's words (NE-DOIT-PAS-5), and both reads
     // are asked again: the client may have moved before it refused.
-    toast?.show({ message: refusalWords(failure, "verbs.trackers.remove.refused") });
+    toast?.show({ message: neverHeldWords(failure, "verbs.trackers.remove.refused") });
+    // NO ANSWER AT ALL: the request may have been delivered, so both reads are marked stale — the next
+    // answer shows the truth — but not asked now: with the network down the tab would be replaced by
+    // its failure, and the row that stayed is the truth the reader has.
+    if (typeof (failure as { status?: unknown } | null)?.status !== "number") {
+      await Promise.all(REFRESHED.map((queryKey) =>
+        sharedQueryClient?.invalidateQueries({ queryKey, refetchType: "none" })));
+      return;
+    }
     await refresh();
     return;
   }

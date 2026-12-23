@@ -273,7 +273,6 @@ describe("the confirmation draws the sheet (K7-G2, G3)", () => {
     expect(shown.sent).toEqual([[
       "POST", `/api/v1/torrents/${seeded.infoHash}/cross-seed/${TRACKER}/upload`,
       { sheet: "digest-drawn", act: "publication" },
-      { neverHeld: true },
     ]]);
     expect(shown.toasts).toEqual([fr.verbs.crossSeed.uploadQueued.replace("{{tracker}}", TRACKER)]);
   });
@@ -324,7 +323,6 @@ describe("offline, nothing is queued and nothing leaves later (K7-G7)", () => {
     await take(descriptor);
 
     expect(shown.sent).toHaveLength(1);
-    expect(shown.sent[0][3]).toEqual({ neverHeld: true });
     expect(shown.toasts).toEqual([fr.verbs.crossSeed.uploadNoAnswer]);
     expect(shown.redraws).toBe(1);
   });
@@ -447,7 +445,6 @@ describe("what a row says of a publication (K7-G4, G5, G6)", () => {
 
     expect(shown.sent).toEqual([[
       "PUT", `/api/v1/torrents/${seeded.infoHash}/cross-seed/${TRACKER}/upload/outcome`, { published: true },
-      { neverHeld: true },
     ]]);
   });
 
@@ -537,7 +534,7 @@ describe("the window offers a draft beside the publication (K7-G13, G14)", () =>
 
     await press(await openUpload(), words);
 
-    expect(shown.sent).toEqual([["POST", UPLOAD_PATH, { sheet: "digest-drawn", act }, { neverHeld: true }]]);
+    expect(shown.sent).toEqual([["POST", UPLOAD_PATH, { sheet: "digest-drawn", act }]]);
     expect(shown.toasts).toEqual([named(queued)]);
   });
 
@@ -656,7 +653,7 @@ describe("what a finger does on a draft (K7-G16, G17)", () => {
   it("records « Je l'ai publié » at once", async () => {
     await tap("cross-seed-draft-published");
 
-    expect(shown.sent).toEqual([["PUT", `${UPLOAD_PATH}/outcome`, { published: true }, { neverHeld: true }]]);
+    expect(shown.sent).toEqual([["PUT", `${UPLOAD_PATH}/outcome`, { published: true }]]);
   });
 
   it("asks before « Je l'ai supprimé », which removes the torrent", async () => {
@@ -665,7 +662,7 @@ describe("what a finger does on a draft (K7-G16, G17)", () => {
 
     await take(lastDialog());
 
-    expect(shown.sent).toEqual([["PUT", `${UPLOAD_PATH}/outcome`, { published: false }, { neverHeld: true }]]);
+    expect(shown.sent).toEqual([["PUT", `${UPLOAD_PATH}/outcome`, { published: false }]]);
   });
 
   it("asks before « Supprimer le brouillon », and says the files stay", async () => {
@@ -675,7 +672,7 @@ describe("what a finger does on a draft (K7-G16, G17)", () => {
 
     await take(lastDialog());
 
-    expect(shown.sent).toEqual([["DELETE", `${UPLOAD_PATH}/draft`, undefined, { neverHeld: true }]]);
+    expect(shown.sent).toEqual([["DELETE", `${UPLOAD_PATH}/draft`, undefined]]);
     expect(shown.toasts).toEqual([named(fr.verbs.crossSeed.discardDone)]);
   });
 
