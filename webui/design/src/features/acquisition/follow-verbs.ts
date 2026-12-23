@@ -28,6 +28,8 @@ import { collapseOpenRow, openRow } from "../../lib/swipe-arbitration";
 import { panel, toast } from "../../lib/shell-doors";
 import { followActions, suggestions } from "./queries";
 import { baseTitle } from "../../lib/titles";
+import { followKeyOf } from "../../lib/follow-key";
+import { idOn } from "../../lib/act-ids";
 
 /** A suggestion as the reserve holds it — the two fields this act reads. */
 type Suggestion = { id: string; title: string; kind: string; ids?: Follow["ids"] | null };
@@ -178,13 +180,13 @@ async function follow(title: string, kind: string,
  * fact about the medium that nothing measured.
  *
  * Args:
- *     title: The medium's title, which is the only key the follows are held
- *         by — the row reads it off its own heading and the panel carries it
- *         in the attribute, so both arrive here spelled the same way.
+ *     key: The follow's key (`<provider>:<providerId>`), which the row and the
+ *         panel both carry beside the verb (served-state P1): two media may
+ *         share a title, never a key.
  */
-function pause(title: string): void {
+function pause(key: string): void {
   const found = (followActions?.all() ?? []).find(
-    (follow) => follow.title === title);
+    (follow) => followKeyOf(follow) === key);
   if (!found) return;
   const before = found.status;
   // WHERE A LIFTED PAUSE GOES BACK TO: the two values `updateFollow` accepts besides
@@ -196,7 +198,7 @@ function pause(title: string): void {
   // and moves nothing the engine still draws. The undo needs it just as much
   // as the act does, so both go through this one door.
   const put = (status: string) => {
-    const answered = followActions?.setStatus(title, status);
+    const answered = followActions?.setStatus(key, status);
     store.touch();
     return answered;
   };
@@ -266,13 +268,13 @@ async function said(
  * would mean inventing where it belonged.
  *
  * Args:
- *     title: The medium's title — the only key the follows are held by.
+ *     key: The follow's key, as its act carried it.
  */
-function removeFollow(title: string): void {
+function removeFollow(key: string): void {
   const removed = (followActions?.all() ?? []).find(
-    (follow) => follow.title === title);
+    (follow) => followKeyOf(follow) === key);
   if (!removed) return;
-  const answered = followActions?.remove(title);
+  const answered = followActions?.remove(key);
   store.touch();
   void said(answered, removed.title, () => ({
     message: i18next.t("verbs.follows.removed", { title: removed.title }),
@@ -307,8 +309,8 @@ type FollowVerbs = {
   /** Follows a medium, and answers whether the act STOOD — false on a refusal. */
   follow: (title: string, kind: string,
            ids?: Follow["ids"] | null) => Promise<boolean>;
-  pause: (title: string) => void;
-  removeFollow: (title: string) => void;
+  pause: (key: string) => void;
+  removeFollow: (key: string) => void;
 };
 
 // THE DECLARATION RUNS AT MODULE EVALUATION, exactly as a panel producer's
@@ -376,7 +378,10 @@ registerVerb("follow", (title, element) => {
 registerVerb("pause", (title, element) => {
   settleSwipeRow(element);
   panel.close();
-  pause(title);
+  // AN ACT THAT CARRIED NO KEY IS REFUSED AND SAID, never found again by its title.
+  const key = idOn(element, "followKey");
+  if (key === null) return void toast?.show({ message: i18next.t("verbs.follows.actRefused", { title }) });
+  pause(key);
 });
 
 // THE PANEL'S OWN REMOVAL, whose target is `data-remove`. As with the pause,
@@ -387,5 +392,7 @@ registerVerb("pause", (title, element) => {
 registerVerb("remove", (title, element) => {
   settleSwipeRow(element);
   panel.close();
-  removeFollow(title);
+  const key = idOn(element, "followKey");
+  if (key === null) return void toast?.show({ message: i18next.t("verbs.follows.actRefused", { title }) });
+  removeFollow(key);
 });

@@ -125,6 +125,7 @@
       "replace_identity_conflict": "{{name}} : pas remplacé, l'identifiant {{provider}} diffère ({{sourceId}} contre {{targetId}})",
       "merge_identity_conflict": "{{name}} : pas fusionné, l'identifiant {{provider}} diffère ({{sourceId}} contre {{targetId}})",
       "identity_unverified": "{{name}} : pas rangé, l'identité du dossier en place n'a pas pu être vérifiée",
+      "existing_copy_unknown": "{{name}} : pas rangé, le disque {{disk}} n'a pas pu être lu et une copie existante s'y trouve peut-être",
       "superseded": "{{name}} : écarté au profit de {{winner}}",
       "destination_refused": "{{name}} : destination refusée",
       "failed": "{{name}} : rangement échoué",

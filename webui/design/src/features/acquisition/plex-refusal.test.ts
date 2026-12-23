@@ -17,8 +17,8 @@ vi.mock("../../lib/shell-doors", () => ({
 }));
 vi.mock("../../lib/queue", () => ({
   journeyAddress: () => "/api/v1/acquisition/journeys/tunnel-1/plex-match",
-  journeyIdOf: async () => "tunnel-1",
-  queueNow: () => ({ settled: [{ title: FOLDER, ids: { tvdb: 382389 }, plexMatch: world.match }] }),
+  // THE RESOLUTION SCREEN'S DOOR reads the journey off the card its folder names.
+  queueNow: () => ({ settled: [{ title: FOLDER, journeyId: "tunnel-1", ids: { tvdb: 382389 }, plexMatch: world.match }] }),
 }));
 vi.mock("./verb-outcome", () => ({ sendVerb: async () => ({ kind: "refused", failure: world.failure }) }));
 

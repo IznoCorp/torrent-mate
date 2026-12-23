@@ -28,7 +28,7 @@ vi.mock("./shell-doors", () => ({
 vi.mock("./store-access", () => ({ store: { read: () => ({ state: {} }), touch: () => undefined } }));
 
 const { installQueueActions, queueKey } = await import("./queue");
-const held = { takeable: [{ title: "Lucky" }], blocked: [], inFlight: [], done: [] };
+const held = { takeable: [{ title: "Lucky", acquisitionId: "wanted-lucky" }], blocked: [], inFlight: [], done: [] };
 
 describe("a refused take", () => {
   let client: QueryClient;
@@ -43,7 +43,7 @@ describe("a refused take", () => {
   /** Takes the card and lets the refusal land. */
   async function take(): Promise<void> {
     const actions = (await import("./queue")).queueActions;
-    actions?.take("Lucky", "7:abcdef");
+    actions?.take({ followKey: "tvdb:1", acquisitionId: "wanted-lucky" }, "7:abcdef");
     await new Promise((settle) => setTimeout(settle, 20));
   }
 

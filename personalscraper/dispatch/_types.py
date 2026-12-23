@@ -19,6 +19,26 @@ class DispatchError(Exception):
     """Error during dispatch operation."""
 
 
+class ExistingCopyUnknown(Exception):
+    """A configured disk could not be read, so whether the medium already lives on it is unknown.
+
+    A disk that is not mounted, or whose root cannot be listed, is not a disk without the
+    medium: reading it as absent would file the medium a second time on another disk.
+
+    Attributes:
+        disks: The ids of the disks that could not be read.
+    """
+
+    def __init__(self, disks: list[str]) -> None:
+        """Name the disks that could not be read.
+
+        Args:
+            disks: The ids of the disks that could not be read.
+        """
+        super().__init__(f"disks not readable: {', '.join(disks)}")
+        self.disks = disks
+
+
 @dataclass
 class DispatchResult:
     """Result of dispatching a single media item.

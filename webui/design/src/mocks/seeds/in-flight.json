@@ -1,6 +1,7 @@
 [
   {
     "title": "Silo",
+    "acquisitionId": "wanted-U2lsb3xTMDM",
     "secondaryLine": "S03",
     "season": 3,
     "episode": null,
@@ -34,6 +35,7 @@
   },
   {
     "title": "Silo",
+    "acquisitionId": "wanted-silo-s03e07",
     "secondaryLine": "S03E07 · 1080p · MULTi",
     "season": 3,
     "episode": 7,
@@ -67,6 +69,7 @@
   },
   {
     "title": "President Curtis",
+    "acquisitionId": "wanted-president-curtis",
     "secondaryLine": "S01E02 · 1080p · VOSTFR",
     "kind": "show",
     "strip": [
@@ -89,6 +92,7 @@
   },
   {
     "title": "Furious",
+    "acquisitionId": "wanted-furious",
     "secondaryLine": "S01E01 · 2160p",
     "kind": "show",
     "strip": [
@@ -111,6 +115,7 @@
   },
   {
     "title": "This City Is Ours",
+    "acquisitionId": "wanted-this-city-is-ours",
     "secondaryLine": "S01E06 · 1080p",
     "kind": "show",
     "strip": [

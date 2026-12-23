@@ -97,6 +97,7 @@ def _dispatch_new_movie(
     return collector.received
 
 
+@pytest.mark.usefixtures("config_disks_present")
 def test_item_dispatched_carries_the_nfo_provider_ids(test_config, tmp_path: Path) -> None:
     """A dispatched movie whose NFO carries tmdb/imdb ids names them in ``media_ref``."""
     events = _dispatch_new_movie(test_config, tmp_path, _MOVIE_NFO)
@@ -104,6 +105,7 @@ def test_item_dispatched_carries_the_nfo_provider_ids(test_config, tmp_path: Pat
     assert events[0].media_ref == MediaRef(tmdb_id=27205, imdb_id="tt1375666")
 
 
+@pytest.mark.usefixtures("config_disks_present")
 def test_item_dispatched_media_ref_prefers_the_destination_nfo(test_config, tmp_path: Path) -> None:
     """Different ids in destination and staging → the destination's (what the index will see)."""
     destination_nfo = _MOVIE_NFO.replace("27205", "999").replace("tt1375666", "tt0000999")
@@ -111,12 +113,14 @@ def test_item_dispatched_media_ref_prefers_the_destination_nfo(test_config, tmp_
     assert events[0].media_ref == MediaRef(tmdb_id=999, imdb_id="tt0000999")
 
 
+@pytest.mark.usefixtures("config_disks_present")
 def test_item_dispatched_media_ref_none_without_nfo(test_config, tmp_path: Path) -> None:
     """No NFO → ``media_ref`` is ``None`` (existing subscribers keep working)."""
     events = _dispatch_new_movie(test_config, tmp_path, None)
     assert events[0].media_ref is None
 
 
+@pytest.mark.usefixtures("config_disks_present")
 def test_item_dispatched_tvdb_id_of_a_show(test_config, tmp_path: Path) -> None:
     """A TV dispatch reads ``tvshow.nfo`` and names the tvdb id as an int."""
     bus = EventBus()
