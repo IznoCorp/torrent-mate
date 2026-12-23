@@ -37,12 +37,14 @@ describe("an act a named state owes", () => {
     expect(owedActs()).toBe(0);
   });
 
-  it("never runs once its state is left, and is no longer counted", () => {
-    const act = vi.fn();
-    owed(act, 400);
+  it("produces nothing in the next state once its own state is left", () => {
+    // A state's journey, asked 400 ms after its drive — `acq-superseded-pack-keeps-newer`'s `after`.
+    const produce = vi.fn();
+    owed(() => produce("ladder", "wanted-of-the-left-state"), 400);
     leave();
-    expect(owedActs()).toBe(0);
+    // The next state stands while the delay runs out.
     vi.advanceTimersByTime(400);
-    expect(act).not.toHaveBeenCalled();
+    expect(produce).not.toHaveBeenCalled();
+    expect(owedActs()).toBe(0);
   });
 });
