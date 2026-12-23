@@ -40,7 +40,12 @@ Rows 659 to 668 come from the readings that followed the same night, of the zone
 archive under `audits/2026-12-22-torrentmate/`). Each sentence below states only what an auditor probed in the
 code; the row's other findings are a reader's word, which the row's worker establishes by a red test first. Rows
 659 to 664 are file loss or a false index and go right after rows 645 to 648, in this order: 659, 660, 661, 662,
-663, 664, then 665; the paths of R-660, R-661, R-662 and R-664 are also in production's v0 code.
+663, 664, then 665. Read on `origin/prod` at `4b475deed`, so in production's v0 code too: of R-660 the dedup
+merge (`process/dedup.py:111`), the sample-folder removal (`process/extract.py:257-271`) and the re-clean's rename
+on the disks (`process/reclean.py:26`); of R-661 its first four paths (`scraper/movie_service.py:509`,
+`scraper/rename_service.py:25-73` and `:244-288`, `scraper/existing_validator.py:128-181`); of R-662 the orphans
+judgment (`maintenance/disk_cleaner.py:55-59`, `:406-479`); R-664 (`maintenance/rescraper.py:824`).
+The other paths of these rows, and R-659, R-663 and R-665, are not yet checked on production.
 
 | ID | Defect | Reported | Status | Dispatch |
 | -- | ------ | -------- | ------ | -------- |

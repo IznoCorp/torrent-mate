@@ -27,9 +27,9 @@ Production specifics until the switchover:
   is installed.
 - Three file-loss paths found on 2026-12-22 (`product-intent.md` § 7) are fixed on `develop`
   (`torrent-mate#1362`, `torrent-mate#1363`, `torrent-mate#1366`) and still present in production's v0
-  code, as are the ones the readings of 2026-12-23 found (R-645 to R-648, R-660, R-661, R-662 and R-664
-  of `BUGS.md`). Whether v0 gets a hotfix or the fixes ride the switchover is the operator's decision,
-  not taken.
+  code, as are the ones the readings of 2026-12-23 found (R-645 to R-648, and the paths of R-660, R-661,
+  R-662 and R-664 that `BUGS.md` names as read on `origin/prod`). Whether v0 gets a hotfix or the fixes
+  ride the switchover is the operator's decision, not taken.
 
 ## 2. What `develop` holds beyond production
 
@@ -146,9 +146,9 @@ no fix merged, 23 whose fix is merged or in flight and whose reading is owed, 15
 production has not produced or for a date, 5 awaiting their reporter's confirmation. What a reader of this
 page needs:
 
-- File loss first: R-645 to R-648 and R-659 to R-664 (§ 3) are open on `develop`; R-645 to R-648, R-660,
-  R-661, R-662 and R-664 were verified present in production's v0 too. R-645, R-647 and R-648 have a pull
-  request in review.
+- File loss first: R-645 to R-648 and R-659 to R-664 (§ 3) are open on `develop`; R-645 to R-648 and the
+  paths of R-660, R-661, R-662 and R-664 that `BUGS.md` names were read in production's v0 too, the others
+  are not yet checked there. R-645, R-647 and R-648 have a pull request in review.
 - Two writers can hold the same lock, and a live worker's lane can be freed under it (R-665).
 - Episode 100 and above of a season, and a year-numbered season, cannot be filed (R-649).
 
