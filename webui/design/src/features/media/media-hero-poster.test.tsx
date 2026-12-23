@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 import { posterArtwork } from "../../lib/engine-drawing";
 import { PosterArtwork } from "../../ui/poster";
 import { MediaHero } from "./media-hero";
+import { heroImage } from "./variants";
 import { icons } from "../../lib/shell-doors";
 
 const POSTER = "/api/v1/media/tvdb/333801/poster?kind=show";
@@ -37,5 +38,15 @@ describe("MediaHero's poster", () => {
     const markup = hero(BACKDROP, POSTER);
     expect(markup).toContain(`url(&#x27;${BACKDROP}&#x27;)`);
     expect(markup).not.toContain("data-poster-owner");
+  });
+
+  it("centres the fallback's icon in the banner instead of bleeding it out of a corner", () => {
+    const classes = heroImage({ poster: true }).split(" ");
+    // The tile's own watermark offsets (`bottom-[-14%] right-[-11%]`) are cancelled and the icon is centred.
+    expect(classes).toContain("[&>.pfall_svg]:bottom-auto");
+    expect(classes).toContain("[&>.pfall_svg]:right-auto");
+    expect(classes).toContain("[&>.pfall_svg]:top-1/2");
+    expect(classes).toContain("[&>.pfall_svg]:left-1/2");
+    expect(classes).toContain("[&>.pfall_svg]:[translate:-50%_-50%]");
   });
 });
