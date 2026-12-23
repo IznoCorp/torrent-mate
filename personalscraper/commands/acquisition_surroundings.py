@@ -156,25 +156,25 @@ class _ReswitchJournal:
         """
         self._row(path, "intent")
 
-    def close(self, path: Path, *, failed: bool) -> None:
-        """Close the intent: the act's own row, or the ``failed:`` row when the delete raised.
+    def close(self, path: Path, *, unknown: bool) -> None:
+        """Close the intent: the act's own row, or the ``unknown:`` row when the delete raised (row 717, R3).
 
         Args:
             path: The content path the intent named.
-            failed: Whether the delete raised.
+            unknown: Whether the delete raised: what it destroyed is not known.
         """
-        self._row(path, "failed" if failed else "done")
+        self._row(path, "unknown" if unknown else "done")
 
-    def _row(self, path: Path, stage: Literal["intent", "failed", "done"]) -> None:
+    def _row(self, path: Path, stage: Literal["intent", "unknown", "done"]) -> None:
         """Append one ``delete`` row, actor ``reswitch``.
 
         Args:
             path: The content path.
-            stage: ``intent`` (before the act), ``failed`` (the act raised), or ``done`` (the act's own row).
+            stage: ``intent`` (before the act), ``unknown`` (the act raised), or ``done`` (the act's own row).
         """
-        from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX, OP_DELETE
+        from personalscraper.indexer.destructive_journal import INTENT_PREFIX, OP_DELETE, UNKNOWN_PREFIX
 
-        prefix = {"intent": INTENT_PREFIX, "failed": FAILED_PREFIX, "done": ""}[stage]
+        prefix = {"intent": INTENT_PREFIX, "unknown": UNKNOWN_PREFIX, "done": ""}[stage]
         detail = f"{prefix}{_RESWITCH_DETAIL}"
         if stage == "intent":
             # The intent must be able to fail loudly: an act whose intent was not written is not done.
@@ -300,6 +300,10 @@ def reswitch_before_run(
         because = _kept_words(reason)
         kept = t("cli_acquisition.grab.reswitch_files_kept", switched=summary.kept.count(reason), because=because)
         console.print("[yellow]" + t("cli_acquisition.grab.reswitch_label") + "[/yellow] " + kept)
+    for name, error in summary.delete_raised:
+        # A delete that raised has an outcome no one knows (R3): the operator reads which torrent, and why.
+        raised = t("cli_acquisition.grab.reswitch_delete_unknown", name=name, error=error)
+        console.print("[red]" + t("cli_acquisition.grab.reswitch_label") + "[/red] " + raised)
     if summary.reswitched:
         switched = t("cli_acquisition.grab.reswitch_summary", reswitched=summary.reswitched, checked=summary.checked)
         console.print("[cyan]" + t("cli_acquisition.grab.reswitch_label") + "[/cyan] " + switched)

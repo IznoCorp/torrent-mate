@@ -55,11 +55,14 @@ OP_MOVE = "move"
 
 #: Detail prefix of the row written BEFORE a destructive call: what is about to be done. A later row on
 #: the same op, path and actor closes it: the act's own row once done, else a :data:`FAILED_PREFIX`, a
-#: :data:`PARTIAL_PREFIX` or a :data:`NOTHING_DESTROYED_PREFIX` row.
+#: :data:`PARTIAL_PREFIX`, a :data:`NOTHING_DESTROYED_PREFIX` or an :data:`UNKNOWN_PREFIX` row.
 #: An intent no row closes is an act the process stopped in the middle of.
 INTENT_PREFIX = "intent: "
 #: Detail prefix of the row that closes an intent whose act failed: nothing was destroyed.
 FAILED_PREFIX = "failed: "
+#: Detail prefix of the row that closes an intent whose act raised after the call was made: what it destroyed
+#: is not known (the client may have acted before it answered). Never read as « nothing was destroyed ».
+UNKNOWN_PREFIX = "unknown: "
 #: Detail prefix of the row that closes an intent whose act failed part-way: some of the content was destroyed,
 #: and the row names what was left.
 PARTIAL_PREFIX = "partial: "
@@ -400,6 +403,7 @@ __all__ = [
     "INTENT_PREFIX",
     "NOTHING_DESTROYED_PREFIX",
     "PARTIAL_PREFIX",
+    "UNKNOWN_PREFIX",
     "JournalEntry",
     "carry_destruction_row",
     "journal_reachable",

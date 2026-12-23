@@ -409,8 +409,8 @@ class _Journal:
         self.paths.append(path)
         self._trace.append(f"journal:{path}")
 
-    def close(self, path: Path, *, failed: bool) -> None:
-        self.closings.append("failed" if failed else "done")
+    def close(self, path: Path, *, unknown: bool) -> None:
+        self.closings.append("unknown" if unknown else "done")
         self._trace.append(f"close:{self.closings[-1]}")
 
 
@@ -1075,20 +1075,21 @@ def test_the_intent_precedes_the_delete_and_the_act_row_closes_it(store: Concret
     assert journal.closings == ["done"]
 
 
-def test_a_delete_that_raised_closes_its_intent_failed(store: ConcreteAcquireStore) -> None:
-    """RS-5: the delete raised: the intent is closed ``failed``, never left as if the files had gone."""
+def test_a_delete_that_raised_closes_its_intent_unknown(store: ConcreteAcquireStore) -> None:
+    """RS-5, row 717 R3: the delete raised: the intent is closed ``unknown``, its torrent and error named."""
     _grab_row(store, "fail0001")
     _owe(store, "fail0001")
     item = _torrent("fail0001", swarm_seeds=0)
     item.content_path = Path("/downloads/fail0001")
     journal = _Journal([])
 
-    reswitch_stalled(
+    summary = reswitch_stalled(
         store, _FakeClient([item], delete_raises=True), _NOW, event_bus=EventBus(), scope=None, journal=journal
     )
 
     assert journal.paths == [Path("/downloads/fail0001")]
-    assert journal.closings == ["failed"]
+    assert journal.closings == ["unknown"]
+    assert summary.delete_raised == (("Show.S03E09.mkv", "RuntimeError"),)
 
 
 @pytest.mark.parametrize("case", ["no_journal", "journal_down", "no_content_path"])
@@ -1281,9 +1282,9 @@ def _journal_rows(app_db: Path) -> list[tuple[str, str, str, str]]:
         conn.close()
 
 
-@pytest.mark.parametrize("failed", [False, True], ids=["done", "failed"])
-def test_the_real_journal_writes_the_intent_then_the_closing_row(tmp_path: Path, failed: bool) -> None:
-    """RS-5: ``_ReswitchJournal`` over a migrated app.db: an ``intent:`` row, then the act's row or ``failed:``."""
+@pytest.mark.parametrize("unknown", [False, True], ids=["done", "unknown"])
+def test_the_real_journal_writes_the_intent_then_the_closing_row(tmp_path: Path, unknown: bool) -> None:
+    """RS-5, row 717 R3: an ``intent:`` row, then the act's row or ``unknown:``, never ``failed:``."""
     app_db = tmp_path / "app.db"
     ensure_app_schema(app_db)
     journal = _ReswitchJournal(app_db)
@@ -1291,15 +1292,15 @@ def test_the_real_journal_writes_the_intent_then_the_closing_row(tmp_path: Path,
 
     assert journal.reachable() is True
     journal.intent(path)
-    journal.close(path, failed=failed)
+    journal.close(path, unknown=unknown)
 
     rows = _journal_rows(app_db)
     assert [(op, p, actor) for op, p, actor, _ in rows] == [("delete", str(path), "reswitch")] * 2
     intent, closing = rows[0][3], rows[1][3]
     assert intent.startswith("intent: ")
-    assert closing.startswith("failed: ") is failed
-    assert not closing.startswith("intent: ")
-    assert intent.removeprefix("intent: ") == closing.removeprefix("failed: " if failed else "")
+    assert closing.startswith("unknown: ") is unknown
+    assert not closing.startswith(("intent: ", "failed: "))
+    assert intent.removeprefix("intent: ") == closing.removeprefix("unknown: " if unknown else "")
 
 
 def test_a_pass_whose_real_intent_cannot_be_written_keeps_the_files(

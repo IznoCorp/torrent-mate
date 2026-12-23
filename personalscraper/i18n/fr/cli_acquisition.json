@@ -179,6 +179,7 @@
     "reswitch_withheld_connection_unreadable": "la connexion réseau du client torrent n'a pas pu être lue, un blocage ne prouve donc rien. {{downloads}} téléchargement(s) laissé(s) intact(s), aucune release remplacée.",
     "reswitch_withheld_connection_unknown": "le client torrent n'indique pas que sa connexion réseau est active, un blocage ne prouve donc rien. {{downloads}} téléchargement(s) laissé(s) intact(s), aucune release remplacée.",
     "reswitch_files_kept": "{{switched}} release(s) remplacée(s) ont quitté le client, leurs fichiers conservés : {{because}}.",
+    "reswitch_delete_unknown": "le client a levé {{error}} en supprimant {{name}} : ce qu'il a retiré n'est pas connu, vérifiez ses fichiers.",
     "reswitch_kept_shared": "un cross-seed ou une publication les utilise encore",
     "reswitch_kept_held_elsewhere": "un autre torrent du client détient les mêmes fichiers",
     "reswitch_kept_listing_failed": "le client n'a pas pu lister ses torrents",

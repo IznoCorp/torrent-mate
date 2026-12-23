@@ -13,7 +13,7 @@ This pass reacts to it:
   * for each ``STALLED_DEAD`` verdict — atomically remember the dead release AND
     requeue the row (:meth:`requeue_for_reswitch`), write the intent to destroy its
     files (§ 7, audit A3), remove the dead torrent and its files from the client,
-    close the intent (the act's row, or ``failed:``), and emit
+    close the intent (the act's row, or ``unknown:`` when the delete raised), and emit
     :class:`~personalscraper.acquire.events.GrabReswitched`. The files stay
     ([d95a32] point 3, audit 12) when any of these holds, each named by a
     :data:`KeptBecause` code: another entry of the WHOLE client holds any of them
@@ -26,7 +26,9 @@ This pass reacts to it:
     settled at the gesture as the operator's own removal settles it
     (:func:`~personalscraper.acquire.entry_settlement.release_entry`): obligations
     released « removedHere », pairs stopped, gone mark claimed, ``TorrentRemoved``
-    emitted. A delete that raised settles nothing. The client answers a delete before
+    emitted. A delete that raised settles nothing, and its outcome is unknown (the client may have acted
+    before it raised): the intent is closed ``unknown:``, never ``failed:`` (« nothing destroyed »), and the
+    summary names the torrent and the error. The client answers a delete before
     its files are gone: the settlement follows the gesture, not the disk.
 
 A switch therefore needs a stall that LASTED: two readings, stalled or broken,
@@ -180,8 +182,8 @@ class ReswitchJournal(Protocol):
         """Write the intent to delete *path*, before the act; MUST raise when the row could not be written."""
         ...
 
-    def close(self, path: Path, *, failed: bool) -> None:
-        """Close the intent on *path*: the act's own row, or the ``failed:`` row when the act raised.
+    def close(self, path: Path, *, unknown: bool) -> None:
+        """Close the intent on *path*: the act's own row, or the ``unknown:`` row when the act raised (R3).
 
         Best-effort: an intent no row closes reads as an act stopped part-way.
         """
@@ -211,12 +213,15 @@ class ReswitchSummary:
         withheld: Why the pass switched nothing at all, ``None`` when it did not withhold.
         kept: Why each switch that removed its torrent without the files kept them (compared by no
             equality: the counts are the pass's result, the reasons its explanation).
+        delete_raised: Each delete that raised, its outcome unknown (R3): the torrent's name and the error's
+            class (compared by no equality, as ``kept``).
     """
 
     checked: int = 0
     reswitched: int = 0
     withheld: WithheldBecause | None = None
     kept: tuple[KeptBecause, ...] = field(default=(), compare=False)
+    delete_raised: tuple[tuple[str, str], ...] = field(default=(), compare=False)
 
 
 def _grabbed_age_s(item: TorrentItem, fallback_ts: int | None, now: float) -> float:
@@ -486,18 +491,18 @@ def _trace_intent(journal: ReswitchJournal | None, item: TorrentItem) -> KeptBec
     return None
 
 
-def _close_intent(journal: ReswitchJournal | None, item: TorrentItem, *, failed: bool) -> None:
-    """Close the intent written for the torrent: the act's own row, or the ``failed:`` row.
+def _close_intent(journal: ReswitchJournal | None, item: TorrentItem, *, unknown: bool) -> None:
+    """Close the intent written for the torrent: the act's own row, or the ``unknown:`` row (R3).
 
     Args:
         journal: The journal the intent was written to.
         item: The torrent whose delete ran.
-        failed: Whether the delete raised.
+        unknown: Whether the delete raised: what it destroyed is not known.
     """
     if journal is None or item.content_path is None:
         return
     try:
-        journal.close(item.content_path, failed=failed)
+        journal.close(item.content_path, unknown=unknown)
     except Exception as exc:  # noqa: BLE001 — the intent stays open: it reads as an act stopped in the middle
         log.error("acquire.reswitch.journal_close_failed", info_hash=item.hash, error=str(exc))
 
@@ -571,7 +576,7 @@ def reswitch_stalled(
             outside the scope's category belongs to another instance: it is
             skipped with a log line, never switched nor deleted.
         journal: Traces the destruction of the files: the intent BEFORE the delete, the act's row or
-            the ``failed:`` row after it. ``None``, or a journal that does not answer, keeps the files:
+            the ``unknown:`` row after it. ``None``, or a journal that does not answer, keeps the files:
             nothing is removed untraced.
 
     Returns:
@@ -622,6 +627,7 @@ def reswitch_stalled(
     checked = 0
     reswitched = 0
     kept: list[KeptBecause] = []
+    delete_raised: list[tuple[str, str]] = []
     for read in readings:
         item, verdict, dead_reason, stalled_for = read.item, read.verdict, read.reason, read.stalled_for
         checked += 1
@@ -650,11 +656,13 @@ def reswitch_stalled(
         if kept_because is not None:
             log.info("acquire.reswitch.files_kept", info_hash=read.grabbed_hash, reason=kept_because)
             kept.append(kept_because)
-        failed = False
+        unknown = False
         try:
             torrent_client.delete(read.grabbed_hash, delete_files=kept_because is None)
-        except Exception as exc:  # noqa: BLE001 — the requeue already happened; a lingering dead torrent is harmless
-            failed = True
+        except Exception as exc:  # noqa: BLE001 — the requeue already happened; the outcome is said, not guessed
+            # The client may have acted before it raised (R3): what was destroyed is not known, and the pass says so.
+            unknown = True
+            delete_raised.append((item.name, type(exc).__name__))
             log.warning(
                 "acquire.reswitch.delete_failed",
                 info_hash=read.grabbed_hash,
@@ -666,7 +674,7 @@ def reswitch_stalled(
             tracker = reading.obligation.source_tracker if reading.obligation is not None else None
             release_entry(info_hash, tracker, store=store, event_bus=event_bus, clock=lambda: now)
         if kept_because is None:
-            _close_intent(journal, item, failed=failed)
+            _close_intent(journal, item, unknown=unknown)
         store.stall_watch.clear(info_hash)
         reason = dead_reason or "deadline"  # a STALLED_DEAD verdict always names its rule
         event_bus.emit(GrabReswitched(media_ref=read.media_ref, old_hash=read.grabbed_hash, reason=reason))
@@ -678,4 +686,4 @@ def reswitch_stalled(
             reason=reason,
         )
 
-    return ReswitchSummary(checked=checked, reswitched=reswitched, kept=tuple(kept))
+    return ReswitchSummary(checked=checked, reswitched=reswitched, kept=tuple(kept), delete_raised=tuple(delete_raised))

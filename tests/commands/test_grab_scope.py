@@ -225,3 +225,17 @@ def test_a_client_that_cannot_be_read_says_so_on_the_operator_line(store: Concre
     _reswitch_before_run(_acquire(store, client), EventBus(), console, tmp_path / "app.db", scope=None)
 
     assert t("cli_acquisition.grab.reswitch_withheld_client_unavailable", downloads=0) in console.export_text()
+
+
+def test_a_delete_that_raised_is_said_on_the_operator_line(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """Row 717 R3: a delete that raised names its torrent and the error's class to the operator."""
+    _grab_row(store, _OWN_HASH, 2)
+    _owed(store, tmp_path, _OWN_HASH)
+    client = _client(_dead(_OWN_HASH, "tm-dev"))
+    client.delete.side_effect = TimeoutError("qbit hiccup")
+    console = Console(record=True, width=400)
+
+    _reswitch_before_run(_acquire(store, client), EventBus(), console, tmp_path / "app.db", scope=_SCOPE)
+
+    said = t("cli_acquisition.grab.reswitch_delete_unknown", name="Show.S01E01.mkv", error="TimeoutError")
+    assert said in console.export_text()
