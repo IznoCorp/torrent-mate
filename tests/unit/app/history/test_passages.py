@@ -6,6 +6,7 @@ The real supervisor admits and settles, the real tunnel body climbs fake kernels
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import sqlite3
 from collections.abc import Iterator, Mapping
@@ -21,9 +22,10 @@ from personalscraper.acquire.store import build_acquire_store
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.composition import _build_system_services
 from personalscraper.app.history.passages import running_passages
 from personalscraper.app.history.reads import RunHistory, RunOutcome
-from personalscraper.app.history.run_reader import RunHistoryIndex, RunRow
+from personalscraper.app.history.run_reader import PipelineStepRecord, RunHistoryIndex, RunRow
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor import worker
 from personalscraper.app.supervisor.ids import RunUid
@@ -39,7 +41,7 @@ from personalscraper.app.supervisor.model import (
 from personalscraper.app.supervisor.service import RunService
 from personalscraper.app.supervisor.supervisor import Supervisor
 from personalscraper.app.tunnels.blocks import RungBlocked, RungVanished
-from personalscraper.app.tunnels.model import BlockReason, ClosureReason, Rung, Tunnel, TunnelId
+from personalscraper.app.tunnels.model import BlockReason, ClosureReason, Rung, RungState, Tunnel, TunnelId
 from personalscraper.app.tunnels.plex import PlexMatchRung
 from personalscraper.app.tunnels.steps import RungKernel, RungWaiting
 from personalscraper.conf.models.config import Config
@@ -49,6 +51,7 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.dispatch.filing_signal import announce_filing_complete
+from personalscraper.http_v1.models.pipeline import StepTiming
 from personalscraper.indexer.db import ensure_library_schema
 from personalscraper.pipeline_history import PipelineRunWriter
 from tests.unit.app.supervisor.fakes import FakeWorkerLauncher
@@ -264,6 +267,11 @@ def _plex_waiting(tunnel: Tunnel, medium: Path | None) -> Path | None:
 def _plex_refusing(tunnel: Tunnel, medium: Path | None) -> Path | None:
     """A Plex check whose match is refused."""
     raise RungBlocked(BlockReason.PLEX_MATCH, {}, "matched another medium")
+
+
+def _plex_failing(tunnel: Tunnel, medium: Path | None) -> Path | None:
+    """A Plex check that fails."""
+    raise OSError("plex answered nothing")
 
 
 @contextmanager
@@ -831,3 +839,130 @@ def test_a_climbing_tunnel_is_a_running_line_on_its_rung_and_its_filed_line_name
     assert running_passages(world.config, world.store) == ()
     (row,) = world.rows()
     assert (row.run_uid, row.season, row.release) == (uid, 4, "A.Show.S04.1080p")
+
+
+def _served(world: _World) -> RunHistory:
+    """The history as the application composes it, the tunnel read behind the recorded rows.
+
+    Args:
+        world: The environment.
+
+    Returns:
+        The history the routes read.
+    """
+    return _build_system_services(world.config, world.store, MagicMock()).history
+
+
+def _plex_step(history: RunHistory, uid: RunUid) -> tuple[PipelineStepRecord, PipelineStepRecord]:
+    """The Plex step of one passage, as the run page and as the list read it.
+
+    Args:
+        history: The history.
+        uid: The passage.
+
+    Returns:
+        The run page's step, then the list's.
+    """
+    run = history.run(uid)
+    assert run is not None
+    listed = next(row for row in history.page().runs if row.run_uid == uid)
+    return run.steps[-1], listed.steps[-1]
+
+
+def test_a_plex_check_settled_after_its_passage_reads_done_when_it_ended(world: _World) -> None:
+    """Row 882: the wait the passage left open ended well since: success, one verified, ended after the run."""
+    world.tunnel(release_name="Scanned later")
+    first = world.run({**_passes(world, Rung.DISPATCH), Rung.PLEX: _plex_waiting})
+    world.clock.now += 300
+    world.run(_passes(world, Rung.PLEX), TunnelAction.RESUME)
+    tunnel = world.store.tunnels.get(_TUNNEL)
+    assert tunnel is not None
+    ended = tunnel.rungs[-1].left_at
+    assert ended is not None
+
+    page, listed = _plex_step(_served(world), first)
+
+    assert (page.status, page.success_count, page.ended_at) == ("success", 1, ended)
+    assert (listed.status, listed.success_count) == ("success", 1)
+    assert (page.ended_after_run, listed.ended_after_run) == (True, True)
+    assert StepTiming.of(page).ended_after_run is True
+    run = _served(world).run(first)
+    assert run is not None
+    assert run.ended_at is not None and run.ended_at < ended
+
+
+@pytest.mark.parametrize(
+    ("kernel", "status"),
+    [(_plex_refusing, "blocked"), (_plex_failing, "error")],
+    ids=["refused", "failed"],
+)
+def test_a_plex_check_refused_or_failed_after_its_passage_reads_so(
+    world: _World, kernel: RungKernel, status: str
+) -> None:
+    """Row 882: a wait that ended refused or failed reads that end, after the run; never success nor unfinished."""
+    world.tunnel(release_name="Refused later")
+    first = world.run({**_passes(world, Rung.DISPATCH), Rung.PLEX: _plex_waiting})
+    world.clock.now += 300
+    world.run({Rung.PLEX: kernel}, TunnelAction.RESUME)
+
+    page, listed = _plex_step(_served(world), first)
+
+    assert (page.status, page.counts, page.success_count, listed.status) == (status, {"blocked": 1}, None, status)
+    assert (page.ended_after_run, listed.ended_after_run) == (True, True)
+
+
+def test_a_plex_check_still_waiting_stays_unfinished(world: _World) -> None:
+    """Row 882: the wait still open, the step is unfinished, which is then true."""
+    world.tunnel(release_name="Still waiting")
+    first = world.run({**_passes(world, Rung.DISPATCH), Rung.PLEX: _plex_waiting})
+    world.run({Rung.PLEX: _plex_waiting}, TunnelAction.RESUME)
+
+    page, listed = _plex_step(_served(world), first)
+
+    assert (page.status, page.ended_after_run, listed.status) == ("unfinished", False, "unfinished")
+
+
+@pytest.mark.parametrize("stays", ["none", "two", "left-without-end"])
+def test_a_plex_step_whose_stay_is_not_found_once_or_left_without_an_end_stays_as_recorded(
+    world: _World, monkeypatch: pytest.MonkeyPatch, stays: str
+) -> None:
+    """Row 882: no stay of the rung entered at the step's instant, two, or one left running: never guessed.
+
+    ``app.db`` refuses two stays of one rung entered at one instant, so the tunnel holding two is read, not stored.
+    """
+    world.tunnel(release_name="Ambiguous")
+    first = world.run({**_passes(world, Rung.DISPATCH), Rung.PLEX: _plex_waiting})
+    world.clock.now += 300
+    world.run(_passes(world, Rung.PLEX), TunnelAction.RESUME)
+    tunnel = world.store.tunnels.get(_TUNNEL)
+    assert tunnel is not None
+    done = tunnel.rungs[-1]
+    tunnel.rungs[-1:] = {
+        "none": [dataclasses.replace(done, entered_at=done.entered_at + 1)],
+        "two": [done, done],
+        "left-without-end": [dataclasses.replace(done, state=RungState.RUNNING)],
+    }[stays]
+    monkeypatch.setattr(world.store.tunnels, "get", lambda _tunnel_id: tunnel)
+
+    page, listed = _plex_step(_served(world), first)
+
+    assert (page.status, page.success_count, page.ended_after_run, listed.status) == (
+        "unfinished",
+        None,
+        False,
+        "unfinished",
+    )
+
+
+def test_a_passage_whose_tunnel_cannot_be_read_is_answered_as_recorded(world: _World) -> None:
+    """Row 882: the tunnel's read failing, the run and the list answer the row as recorded, never refused."""
+    world.tunnel(release_name="Unread")
+    first = world.run({**_passes(world, Rung.DISPATCH), Rung.PLEX: _plex_waiting})
+
+    def unread(row: RunRow) -> RunRow:
+        raise sqlite3.OperationalError("database is locked")
+
+    history = RunHistory(world.app_db, world.library_db, completed=unread)
+
+    page, listed = _plex_step(history, first)
+    assert (page.status, listed.status) == ("unfinished", "unfinished")

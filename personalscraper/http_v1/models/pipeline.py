@@ -177,6 +177,8 @@ class StepCounts(ContractModel):
         error_count: What failed.
         unmatched_count: What the scraper could not match.
         counts: Its own tally, keyed by what it counted.
+        ended_after_run: It ended after the run was recorded as ended: one medium's Plex check that
+            settled after its passage, its status and end read from its tunnel.
     """
 
     name: str
@@ -186,6 +188,7 @@ class StepCounts(ContractModel):
     error_count: int | None = None
     unmatched_count: int | None = None
     counts: StepTally | None = None
+    ended_after_run: bool = False
 
     @classmethod
     def of(cls, step: reads.PipelineStepRecord) -> StepCounts:
@@ -205,6 +208,7 @@ class StepCounts(ContractModel):
             error_count=step.error_count,
             unmatched_count=step.unmatched_count,
             counts=step.counts,
+            ended_after_run=step.ended_after_run,
         )
 
 
