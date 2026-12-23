@@ -376,21 +376,17 @@ def fetch_pending(conn: sqlite3.Connection, limit: int = 100) -> list[IndexOutbo
     return [_row_to_outbox(r) for r in rows]
 
 
-def failed_rows_since(conn: sqlite3.Connection, created_since: int) -> list[IndexOutboxRow]:
-    """Return the ``failed`` rows written at or after *created_since*, oldest first.
+def failed_rows(conn: sqlite3.Connection) -> list[IndexOutboxRow]:
+    """Return every ``failed`` row, oldest first.
 
     Args:
         conn: Open SQLite connection.
-        created_since: Epoch seconds; older rows are left out.
 
     Returns:
         List of :class:`IndexOutboxRow` with ``status='failed'``, ordered by ``id``.
     """
     _set_row_factory(conn)
-    rows = conn.execute(
-        "SELECT * FROM index_outbox WHERE status = 'failed' AND created_at >= ? ORDER BY id ASC",
-        (created_since,),
-    ).fetchall()
+    rows = conn.execute("SELECT * FROM index_outbox WHERE status = 'failed' ORDER BY id ASC").fetchall()
     return [_row_to_outbox(r) for r in rows]
 
 

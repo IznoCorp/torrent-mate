@@ -29,7 +29,7 @@ role of each table.
 | `media_file` | Physical file; drift signal via `(size_bytes, mtime_ns, ctime_ns, oshash)`. |
 | `media_stream` | One row per video, audio or subtitle stream inside a `media_file` (from pymediainfo). |
 | `item_issue` | Scanner-detected quality issues per item (`junk_files`, `ntfs_unsafe`, …). |
-| `index_outbox` | Write-through events from dispatch, the scraper and trailers; drained by the indexer. A failed row is retried by every drain for 24 h after it was written (unless a later row for the same file supersedes it); past that, `library-doctor` counts it (`index_outbox_failed`). |
+| `index_outbox` | Write-through events from dispatch, the scraper and trailers; drained by the indexer. A failed row is retried by every drain for 24 h after it was written; a failed row that a later row for the same file supersedes is marked done instead, whatever its age. Past the 24 h, `library-doctor` counts the rows not superseded (`index_outbox_failed`). |
 | `pending_op` | Hinted-handoff writes for unmounted disks; replayed on remount. |
 | `repair_queue` | Drift discovered during a scan is enqueued here; drained by the repair worker. |
 | `scan_run` | Audit log of every scan invocation: mode, generation, `stats_json`. |

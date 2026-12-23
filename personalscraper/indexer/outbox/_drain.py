@@ -341,15 +341,63 @@ def _apply_row_with_retry(
 # ---------------------------------------------------------------------------
 
 
+def _split_failed_rows(conn: sqlite3.Connection) -> tuple[list[IndexOutboxRow], list[IndexOutboxRow]]:
+    """Split every failed row into the superseded ones and the others.
+
+    A failed row is superseded when a later row (any status) carries the same
+    ``(disk_id, rel_path, filename)`` key: its change was replaced, so replaying it
+    would undo the newer one, and counting it as lost would be false.
+
+    Args:
+        conn: Open SQLite connection to ``library.db``.
+
+    Returns:
+        ``(superseded, live)``, both ordered by ``id``.
+    """
+    failed = outbox_repo.failed_rows(conn)
+    if not failed:
+        return [], []
+    # The newest row id seen for each file key, across every row written after the
+    # oldest failed one, whatever its status.
+    newest: dict[tuple[int, str, str], int] = {}
+    for later in outbox_repo.rows_from_id(conn, failed[0].id):
+        key = _dedup_key(later)
+        if key is not None and later.id > newest.get(key, 0):
+            newest[key] = later.id
+    superseded: list[IndexOutboxRow] = []
+    live: list[IndexOutboxRow] = []
+    for row in failed:
+        key = _dedup_key(row)
+        (superseded if key is not None and newest.get(key, row.id) > row.id else live).append(row)
+    return superseded, live
+
+
+def lost_failed_rows(conn: sqlite3.Connection, now: int) -> list[IndexOutboxRow]:
+    """Return the failed rows whose change is lost: past their retry window and not superseded.
+
+    No drain retries them any more and no later row replaced them; ``library-doctor``
+    counts them.
+
+    Args:
+        conn: Open SQLite connection to ``library.db``.
+        now: Epoch seconds the window is measured from.
+
+    Returns:
+        The lost rows, ordered by ``id``.
+    """
+    _, live = _split_failed_rows(conn)
+    return [row for row in live if row.created_at < now - FAILED_RETRY_WINDOW_S]
+
+
 def _requeue_failed_rows(conn: sqlite3.Connection, now: int) -> int:
     """Put back to ``pending`` every failed row still inside its retry window.
 
     A row fails on a passing cause as easily as on a lasting one (1.25 s of lock
     contention is enough), so failing once is not terminal: each drain retries the
     failed rows written less than :data:`FAILED_RETRY_WINDOW_S` ago. A failed row
-    that a later row for the same file supersedes is never replayed — applying it
-    after the newer one would undo it — and is marked ``done`` like the drain's own
-    deduplication does.
+    that a later row for the same file supersedes, whatever its age, is never
+    replayed — applying it after the newer one would undo it — and is marked
+    ``done`` like the drain's own deduplication does.
 
     Args:
         conn: Open SQLite connection to ``library.db``.
@@ -358,33 +406,23 @@ def _requeue_failed_rows(conn: sqlite3.Connection, now: int) -> int:
     Returns:
         Number of rows put back to ``pending``.
     """
-    failed = outbox_repo.failed_rows_since(conn, now - FAILED_RETRY_WINDOW_S)
-    if not failed:
+    superseded, live = _split_failed_rows(conn)
+    retry = [row for row in live if row.created_at >= now - FAILED_RETRY_WINDOW_S]
+    if not superseded and not retry:
         return 0
-    # The newest row id seen for each file key, across every row written after the
-    # oldest failed one, whatever its status.
-    newest: dict[tuple[int, str, str], int] = {}
-    for later in outbox_repo.rows_from_id(conn, failed[0].id):
-        key = _dedup_key(later)
-        if key is not None and later.id > newest.get(key, 0):
-            newest[key] = later.id
-    requeued = 0
     conn.execute("BEGIN IMMEDIATE")
     try:
-        for row in failed:
-            key = _dedup_key(row)
-            if key is not None and newest.get(key, row.id) > row.id:
-                outbox_repo.mark_done(conn, row.id)
-                continue
+        for row in superseded:
+            outbox_repo.mark_done(conn, row.id)
+        for row in retry:
             outbox_repo.mark_pending(conn, row.id)
-            requeued += 1
         conn.execute("COMMIT")
     except Exception:
         conn.execute("ROLLBACK")
         raise
-    if requeued:
-        log.info("indexer.outbox.failed_requeued", count=requeued)
-    return requeued
+    if retry or superseded:
+        log.info("indexer.outbox.failed_requeued", count=len(retry), superseded=len(superseded))
+    return len(retry)
 
 
 # ---------------------------------------------------------------------------

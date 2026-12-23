@@ -389,12 +389,14 @@ def _check_index_outbox_lag(conn: sqlite3.Connection, lag_threshold_s: int = 360
 
 
 def _check_index_outbox_failed(conn: sqlite3.Connection) -> CheckResult:
-    """Count the ``index_outbox`` rows that failed past their retry window.
+    """Count the ``index_outbox`` rows whose change is lost.
 
     Every drain retries a failed row for
     :data:`~personalscraper.indexer.outbox._drain.FAILED_RETRY_WINDOW_S` after it was
-    written; past it the row stays failed and its change never reaches the index.
-    Nothing else reads those rows, so this check is how the operator learns of them.
+    written; past it the row stays failed and its change never reaches the index,
+    unless a later row for the same file replaced it (that one lost nothing and is not
+    counted; the next drain marks it done). Nothing else reads those rows, so this
+    check is how the operator learns of them.
 
     Args:
         conn: Open :class:`sqlite3.Connection` on the indexer DB.
@@ -403,21 +405,17 @@ def _check_index_outbox_failed(conn: sqlite3.Connection) -> CheckResult:
         :class:`CheckResult` with status ``ok`` when no row failed for good,
         ``warn`` with their count otherwise, ``skip`` when the table is missing.
     """
-    from personalscraper.indexer.outbox._drain import FAILED_RETRY_WINDOW_S  # noqa: PLC0415
+    from personalscraper.indexer.outbox._drain import FAILED_RETRY_WINDOW_S, lost_failed_rows  # noqa: PLC0415
 
-    cutoff = int(time.time()) - FAILED_RETRY_WINDOW_S
     try:
-        row = conn.execute(
-            "SELECT COUNT(*), MIN(created_at) FROM index_outbox WHERE status='failed' AND created_at < ?",
-            (cutoff,),
-        ).fetchone()
+        lost = lost_failed_rows(conn, int(time.time()))
     except sqlite3.OperationalError:
         return CheckResult(
             name="index_outbox_failed",
             status=CheckStatus.SKIP,
             message=t("cli_library.doctor.index_outbox.table_missing"),
         )
-    count, oldest_ts = row
+    count = len(lost)
     if not count:
         return CheckResult(
             name="index_outbox_failed",
@@ -428,7 +426,10 @@ def _check_index_outbox_failed(conn: sqlite3.Connection) -> CheckResult:
         name="index_outbox_failed",
         status=CheckStatus.WARN,
         message=t("cli_library.doctor.index_outbox.failed_for_good", number=count, window=FAILED_RETRY_WINDOW_S),
-        detail=t("cli_library.doctor.index_outbox.failed_for_good_detail", created_at=oldest_ts),
+        detail=t(
+            "cli_library.doctor.index_outbox.failed_for_good_detail",
+            created_at=min(row.created_at for row in lost),
+        ),
     )
 
 

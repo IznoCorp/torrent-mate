@@ -225,6 +225,35 @@ def test_a_disk_whose_walk_aborted_takes_no_strike(tmp_path: Path, err: int) -> 
     assert strikes == [(0,)], f"an aborted walk looked for nothing and may strike nothing, got {strikes}"
 
 
+def test_a_disk_whose_walk_completed_still_takes_its_strike(tmp_path: Path) -> None:
+    """The guard must not disarm the strike: a file gone from a fully walked disk is struck."""
+    mount = tmp_path / "Disk1"
+    folder = _tree(mount)
+    cfg = _cli_config(tmp_path, [])
+    conn = _conn(cfg.indexer.db_path)
+    disk = _disk(conn, mount, label="disk1")
+    conn.close()
+
+    def _scan(request: Any) -> Any:
+        return real_scan_with(dataclasses.replace(request, config=None))
+
+    with (
+        patch(_MERKLE_VERIFY_PATCH, return_value=_VERIFIED),
+        patch(_SCANNER_VERIFY_PATCH, return_value=_VERIFIED),
+        patch(_GUARD_PATCH, return_value=None),
+    ):
+        assert _run_index(cfg, _scan) == 0  # generation 1 indexes the film
+        (folder / "Film (2020).mkv").unlink()
+        assert _run_index(cfg, _scan) == 0  # generation 2 walks the whole disk without it
+
+    conn = _conn(cfg.indexer.db_path)
+    strikes = conn.execute(
+        "SELECT mf.miss_strikes FROM media_file mf JOIN path p ON p.id = mf.path_id WHERE p.disk_id = ?",
+        (disk.id,),
+    ).fetchall()
+    assert strikes == [(1,)], f"a file gone from a completed walk takes its strike, got {strikes}"
+
+
 # ---------------------------------------------------------------------------
 # A3 — a file whose stat fails is sheltered
 # ---------------------------------------------------------------------------
@@ -335,24 +364,23 @@ def test_a_failed_outbox_row_is_applied_by_a_later_drain(tmp_path: Path) -> None
 
 def test_a_failed_row_superseded_by_a_later_one_is_not_replayed(tmp_path: Path) -> None:
     """A retried row must never undo a later event for the same file."""
+    from personalscraper.indexer.config import IndexerConfig as OutboxConfig
+    from personalscraper.indexer.outbox import _drain
+    from personalscraper.indexer.outbox._drain import drain
+
     conn = _conn()
     disk = _disk(conn, tmp_path)
     old = _outbox_move(conn, disk.id, "Film (2020).mkv")
     _drain_once(conn, "failed")
+    # The newer row for the same file was already applied by an earlier drain.
     new = _outbox_move(conn, disk.id, "Film (2020).mkv")
-    # The newer row is applied for real by a drain that retries nothing (the window
-    # check is the one this test is not about).
-    with patch("personalscraper.indexer.outbox._drain.FAILED_RETRY_WINDOW_S", -1):
-        _drain_once(conn)
-    assert (_status(conn, old), _status(conn, new)) == ("failed", "done")
+    conn.execute("UPDATE index_outbox SET status = 'done' WHERE id = ?", (new,))
 
-    with patch("personalscraper.indexer.outbox._drain._apply_row_with_retry") as apply:
-        from personalscraper.indexer.config import IndexerConfig as OutboxConfig
-        from personalscraper.indexer.outbox._drain import drain
-
+    with patch.object(_drain, "_apply_row_with_retry", wraps=_drain._apply_row_with_retry) as apply:
         drain(conn, OutboxConfig())
 
-    assert apply.call_count == 0, "the superseded row must not be applied after the newer one"
+    applied = [call.args[1].id for call in apply.call_args_list]
+    assert applied == [], f"the superseded row must not be applied after the newer one, got {applied}"
     assert (_status(conn, old), _status(conn, new)) == ("done", "done")
 
 
@@ -372,3 +400,55 @@ def test_a_failed_row_past_its_retry_window_stays_failed_and_doctor_counts_it(tm
     check = _check_index_outbox_failed(conn)
     assert check.status is CheckStatus.WARN
     assert check.message.startswith("1 "), check.message
+
+
+def test_a_busy_store_at_the_failed_row_retry_does_not_stop_the_drain(tmp_path: Path) -> None:
+    """The retry pass is best-effort: a locked store there must not keep pending rows from draining."""
+    conn = _conn()
+    disk = _disk(conn, tmp_path)
+    row_id = _outbox_move(conn, disk.id, "Film (2020).mkv")
+
+    with patch(
+        "personalscraper.indexer.outbox._drain._requeue_failed_rows",
+        side_effect=sqlite3.OperationalError("database is locked"),
+    ):
+        _drain_once(conn)
+
+    assert _status(conn, row_id) == "done"
+
+
+def test_doctor_does_not_count_an_old_failed_row_a_later_row_superseded(tmp_path: Path) -> None:
+    """A superseded failed row lost nothing: counting it kept the warning up for ever, its detail false."""
+    from personalscraper.commands.library.doctor import CheckStatus, _check_index_outbox_failed
+    from personalscraper.indexer.outbox._drain import FAILED_RETRY_WINDOW_S
+
+    conn = _conn()
+    disk = _disk(conn, tmp_path)
+    old = int(time.time()) - FAILED_RETRY_WINDOW_S - 60
+    superseded = _outbox_move(conn, disk.id, "Film (2020).mkv", created_at=old)
+    lost = _outbox_move(conn, disk.id, "Other (2021).mkv", created_at=old)
+    conn.execute("UPDATE index_outbox SET status = 'failed' WHERE id IN (?, ?)", (superseded, lost))
+    newer = _outbox_move(conn, disk.id, "Film (2020).mkv")
+    conn.execute("UPDATE index_outbox SET status = 'done' WHERE id = ?", (newer,))
+
+    check = _check_index_outbox_failed(conn)
+    assert check.status is CheckStatus.WARN
+    assert check.message.startswith("1 "), f"only the row whose change is lost counts: {check.message}"
+
+    conn.execute("UPDATE index_outbox SET status = 'done' WHERE id = ?", (lost,))
+    assert _check_index_outbox_failed(conn).status is CheckStatus.OK
+
+
+def test_a_drain_retires_an_old_failed_row_a_later_row_superseded(tmp_path: Path) -> None:
+    """The way out of the counted set: past its window too, a superseded failed row is marked done."""
+    from personalscraper.indexer.outbox._drain import FAILED_RETRY_WINDOW_S
+
+    conn = _conn()
+    disk = _disk(conn, tmp_path)
+    old = int(time.time()) - FAILED_RETRY_WINDOW_S - 60
+    superseded = _outbox_move(conn, disk.id, "Film (2020).mkv", created_at=old)
+    conn.execute("UPDATE index_outbox SET status = 'failed' WHERE id = ?", (superseded,))
+    _outbox_move(conn, disk.id, "Film (2020).mkv")
+    _drain_once(conn)
+
+    assert _status(conn, superseded) == "done"
