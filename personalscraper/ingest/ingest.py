@@ -112,8 +112,8 @@ def _is_orphan_tracker_entry(entry: dict[str, object], ingest_dir: Path | None =
     return True
 
 
-def _get_dir_size(path: Path) -> int:
-    """Calculate total size of a directory tree in bytes.
+def _measure_dir(path: Path) -> tuple[int, int]:
+    """Measure a file or directory tree in bytes, and count the entries that could not be read.
 
     Uses ``os.scandir`` recursively rather than ``Path.rglob('*')`` +
     ``Path.stat()``: scandir returns DirEntry objects whose ``stat()``
@@ -121,21 +121,22 @@ def _get_dir_size(path: Path) -> int:
     saving one ``stat()`` per file on filesystems where ``rglob`` would
     issue a separate one (notably NTFS-via-macFUSE on USB).
 
-    Handles permission errors gracefully to avoid crashing the ingest
-    step on a single inaccessible file.  Broken symlinks are silently
-    skipped (DirEntry.is_file() returns False for them when
-    ``follow_symlinks=False``).
+    An entry that cannot be listed or stat-ed adds nothing to the sum and is counted as unread:
+    a sum with an unread entry is an estimate, never a measure. Broken symlinks are silently
+    skipped (DirEntry.is_file() returns False for them when ``follow_symlinks=False``).
 
     Args:
         path: Directory or file path to measure.
 
     Returns:
-        Total size in bytes.  For a file, returns its size directly.
+        ``(total bytes of what was read, number of entries that could not be read)``. For a file,
+        its size and ``0``.
     """
     if path.is_file():
-        return path.stat().st_size
+        return path.stat().st_size, 0
 
     total = 0
+    unread = 0
     pending: list[str] = [str(path)]
     while pending:
         current = pending.pop()
@@ -143,6 +144,7 @@ def _get_dir_size(path: Path) -> int:
             it = os.scandir(current)
         except OSError as exc:
             log.warning("cannot_scan_dir", path=current, error=str(exc))
+            unread += 1
             continue
         with it:
             for entry in it:
@@ -153,7 +155,23 @@ def _get_dir_size(path: Path) -> int:
                         total += entry.stat(follow_symlinks=False).st_size
                 except OSError:
                     log.warning("cannot_stat_file", path=entry.path)
-    return total
+                    unread += 1
+    return total, unread
+
+
+def _get_dir_size(path: Path) -> int:
+    """Estimate the total size of a directory tree in bytes, for the free-space check.
+
+    What cannot be read counts as nothing (see :func:`_measure_dir`): an estimate to size a transfer
+    by, never a figure to verify one with (:func:`_verify_transfer` refuses a sum with an unread entry).
+
+    Args:
+        path: Directory or file path to measure.
+
+    Returns:
+        Total size in bytes of what could be read.  For a file, returns its size directly.
+    """
+    return _measure_dir(path)[0]
 
 
 def _verify_transfer(source: Path, dest: Path) -> bool:
@@ -161,17 +179,30 @@ def _verify_transfer(source: Path, dest: Path) -> bool:
 
     Compares aggregate file sizes (recursive for directories).
     Catches 99% of corruption cases without reading file contents.
+    A tree with one entry that could not be read has an unknown size: it never verifies, whatever
+    the other tree sums to.
 
     Args:
         source: Original source path.
         dest: Transferred destination path.
 
     Returns:
-        True if sizes match.
+        True if sizes match and every entry of both trees was read.
     """
     if not dest.exists():
         return False
-    return _get_dir_size(source) == _get_dir_size(dest)
+    source_size, source_unread = _measure_dir(source)
+    dest_size, dest_unread = _measure_dir(dest)
+    if source_unread or dest_unread:
+        log.error(
+            "transfer_size_unknown",
+            source=str(source),
+            dest=str(dest),
+            source_unread=source_unread,
+            dest_unread=dest_unread,
+        )
+        return False
+    return source_size == dest_size
 
 
 def _sweep_ingest_orphans(
