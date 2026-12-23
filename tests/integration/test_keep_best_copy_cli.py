@@ -760,3 +760,16 @@ def test_a_group_judged_again_to_delete_a_folder_not_held_is_kept_whole(
     assert done["deleted"] == 0
     assert best.is_file() and lesser.is_file()
     assert shelf.journal() == []
+
+
+def test_the_lesser_copys_deletion_drains_the_event_it_published(shelf: Shelf) -> None:
+    """Row 885: the lesser folder's deletion event is applied by the command itself, nothing left pending."""
+    release = shelf.movie()
+    shelf.file(release, 1, _FOLDER, "Film.mkv", audio=(("A_TRUEHD", "fr-FR"),))
+    lesser = shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD_IN_A_WRAPPER, audio=_FRENCH_AC3, duration=5_820_000)
+
+    assert shelf.payload("--apply")["deleted"] == 1
+
+    assert not lesser.parent.exists()
+    statuses = shelf.conn.execute("SELECT status, COUNT(*) FROM index_outbox GROUP BY status").fetchall()
+    assert dict(statuses) == {"done": 1}

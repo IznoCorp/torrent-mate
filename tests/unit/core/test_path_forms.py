@@ -117,3 +117,34 @@ def test_a_stat_error_other_than_absent_propagates(tmp_path: Path, monkeypatch: 
 
     with pytest.raises(PermissionError):
         exists_in_any_form(tmp_path / TITLE_NFC)
+
+
+def test_a_byte_exact_disk_holding_both_forms_is_walked_through_each(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The asked spelling's folder is there but lacks the file, its sibling of the other form holds it: found.
+
+    The disk is simulated byte-exact (this machine folds the two names into one folder): the walk follows
+    the component as spelt AND every sibling of the same fold, never the first match alone.
+    """
+    tree = {
+        str(tmp_path): [TITLE_NFC, TITLE_NFD],
+        str(tmp_path / TITLE_NFC): [],
+        str(tmp_path / TITLE_NFD): ["movie.mkv"],
+        str(tmp_path / TITLE_NFD / "movie.mkv"): None,
+    }
+
+    def _exact_stat(path: str) -> None:
+        if path not in tree and not str(tmp_path).startswith(path):
+            raise FileNotFoundError(errno.ENOENT, "byte-exact disk", path)
+
+    def _exact_listdir(path: str) -> list[str]:
+        listed = tree.get(path)
+        if listed is None:
+            raise FileNotFoundError(errno.ENOENT, "byte-exact disk", path)
+        return listed
+
+    monkeypatch.setattr(path_forms, "_stat", _exact_stat)
+    monkeypatch.setattr(path_forms, "_listdir", _exact_listdir)
+
+    assert exists_in_any_form(tmp_path / TITLE_NFC / "movie.mkv")

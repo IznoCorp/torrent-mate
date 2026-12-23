@@ -132,8 +132,8 @@ def exists_in_any_form(path: str | PurePath) -> bool:
     """Say whether *path* exists on the disk under any spelling :func:`fold_text` holds for the same.
 
     Reads the disk. The path is asked as spelt first. When it misses, it is walked from its root one
-    component at a time: a component found as spelt is followed, and a missing one is looked for in its
-    parent's listing among the names whose fold is the component's, every match followed. So a row that
+    component at a time: the component as spelt is followed when it is there, and so is every name of
+    its parent's listing whose fold is the component's (a byte-exact disk may hold both forms). So a row that
     names a folder composed finds it on a disk that holds it decomposed and keeps no fold of its own.
 
     Args:
@@ -158,13 +158,16 @@ def exists_in_any_form(path: str | PurePath) -> bool:
         following: list[str] = []
         for parent in candidates:
             child = os.path.join(parent, part)
-            if _is_there(child):
+            spelt = _is_there(child)
+            if spelt:
                 following.append(child)
-                continue
+            # A byte-exact disk may hold the component in both forms, the rest of the path under either:
+            # every sibling of the same fold is followed, the one found as spelt with them. A parent that
+            # will not list, its child found as spelt, keeps that one: the walk knew no more before.
             try:
                 names = _listdir(parent)
             except OSError as exc:
-                if exc.errno in _ABSENT:
+                if spelt or exc.errno in _ABSENT:
                     continue
                 raise
             following.extend(os.path.join(parent, name) for name in names if name != part and fold_text(name) == wanted)

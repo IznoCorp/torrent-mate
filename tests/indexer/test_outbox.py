@@ -1123,7 +1123,7 @@ def test_apply_removal_on_an_unmounted_disk_retires_nothing(conn: sqlite3.Connec
 def test_drain_a_folder_deletion_keeps_a_file_the_disk_cannot_answer_for(
     conn: sqlite3.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A file whose folder's listing answers another error than "no such file" is unknown, and stays live."""
+    """A file whose folder lists with another error than "no such file" is unknown: it stays live, the event fails."""
     from personalscraper.core import listed_absent
 
     disk_id = _insert_disk(conn)
@@ -1138,7 +1138,7 @@ def test_drain_a_folder_deletion_keeps_a_file_the_disk_cannot_answer_for(
 
     stats = drain(conn, _make_config())
 
-    assert (stats.applied, stats.failed) == (1, 0)
+    assert (stats.applied, stats.failed) == (0, 1)  # row 885: unknown keeps, its row fails to be retried, never done
 
     assert conn.execute("SELECT COUNT(*) FROM media_file WHERE deleted_at IS NULL").fetchone()[0] == 1
 
@@ -1653,3 +1653,123 @@ def test_apply_artwork_write_rejects_unknown_kind(conn: sqlite3.Connection) -> N
     # No UPDATE should have been executed — media_item.artwork_json stays NULL.
     row = conn.execute("SELECT artwork_json FROM media_item").fetchone()
     assert row is None or row[0] is None
+
+
+# ---------------------------------------------------------------------------
+# A folder's deletion event, its folder spelt in another Unicode form (row 885)
+# ---------------------------------------------------------------------------
+
+#: An invented folder whose name has two Unicode spellings.
+_ACCENTED = "movies/Été Inventé (2031)"
+
+
+@pytest.mark.parametrize(("stored", "published"), [("NFC", "NFD"), ("NFD", "NFC")])
+def test_drain_a_folder_deletion_spelt_in_the_other_form_retires_its_files(
+    conn: sqlite3.Connection, tmp_path: Path, stored: str, published: str
+) -> None:
+    """The row is stored in one form, the event names the folder in the other: its files gone are retired."""
+    import unicodedata
+
+    mount = tmp_path / "Disk"
+    (mount / "movies").mkdir(parents=True)
+    disk_id = _insert_disk(conn)
+    conn.execute("UPDATE disk SET mount_path = ? WHERE id = ?", (str(mount), disk_id))
+    _seed_linked_item(conn, disk_id, unicodedata.normalize(stored, _ACCENTED), "Gone.mkv")
+    _deletion_row(conn, disk_id, unicodedata.normalize(published, _ACCENTED))
+
+    drain(conn, _make_config())
+
+    assert conn.execute("SELECT COUNT(*) FROM media_file WHERE deleted_at IS NULL").fetchone()[0] == 0
+
+
+def test_drain_one_of_two_folders_differing_by_form_keeps_the_others_files(
+    conn: sqlite3.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A byte-exact disk held the folder in both forms and one went: the other's files stay live.
+
+    The disk is simulated: this machine folds the two names into one folder. The composed folder is
+    deleted, the decomposed one still lists its file. The other folder, listed as spelt, is no spelling of
+    the event's: its file is neither retired nor counted in the warning. The deleted folder's own file stays
+    live too, on the safe side: its parent lists a name of the same fold, which the one rule reads « there ».
+    """
+    import logging
+    import unicodedata
+
+    from personalscraper.core import listed_absent
+
+    caplog.set_level(logging.WARNING)
+    mount = tmp_path / "Disk"
+    composed = unicodedata.normalize("NFC", _ACCENTED)
+    decomposed = unicodedata.normalize("NFD", _ACCENTED)
+    tree = {str(mount / "movies"): [Path(decomposed).name], str(mount / decomposed): ["Kept.mkv"]}
+
+    def byte_exact(path: object) -> list[str]:
+        if str(path) not in tree:
+            raise FileNotFoundError(2, "No such file or directory", str(path))
+        return tree[str(path)]
+
+    mount.mkdir()
+    disk_id = _insert_disk(conn)
+    conn.execute("UPDATE disk SET mount_path = ? WHERE id = ?", (str(mount), disk_id))
+    _, _, _, gone = _seed_linked_item(conn, disk_id, composed, "Gone.mkv")
+    _, _, _, kept = _seed_linked_item(conn, disk_id, decomposed, "Kept.mkv")
+    monkeypatch.setattr(listed_absent.os, "listdir", byte_exact)
+    _deletion_row(conn, disk_id, composed)
+
+    drain(conn, _make_config())
+
+    live = {row[0] for row in conn.execute("SELECT id FROM media_file WHERE deleted_at IS NULL")}
+    assert (kept in live, gone in live) == (True, True)
+    [warned] = [record for record in caplog.records if "indexer.outbox.removal.nothing_retired" in record.getMessage()]
+    assert "'left': 1" in warned.getMessage()
+
+
+def test_drain_a_folder_deletion_retiring_nothing_while_files_stay_live_warns(
+    conn: sqlite3.Connection, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Every file of the deleted folder is still on the disk: nothing retired, and the drain says so."""
+    import logging
+
+    caplog.set_level(logging.WARNING)
+    mount = tmp_path / "Disk"
+    folder = mount / "movies" / "Stayed (2031)"
+    folder.mkdir(parents=True)
+    (folder / "Stayed.mkv").write_bytes(b"s")
+    disk_id = _insert_disk(conn)
+    conn.execute("UPDATE disk SET mount_path = ? WHERE id = ?", (str(mount), disk_id))
+    _seed_linked_item(conn, disk_id, "movies/Stayed (2031)", "Stayed.mkv")
+    _deletion_row(conn, disk_id, "movies/Stayed (2031)")
+
+    drain(conn, _make_config())
+
+    assert conn.execute("SELECT COUNT(*) FROM media_file WHERE deleted_at IS NULL").fetchone()[0] == 1
+    assert "indexer.outbox.removal.nothing_retired" in caplog.text
+
+
+@pytest.mark.parametrize("code", [13, 5], ids=["refused", "io-error"])
+def test_drain_a_folder_deletion_whose_listing_fails_retires_nothing_and_fails_its_row(
+    conn: sqlite3.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: int
+) -> None:
+    """Row 885: unknown keeps. A listing refused (EACCES) or failing (EIO) retires nothing; the row is not done."""
+    from personalscraper.core import listed_absent
+
+    mount = tmp_path / "Disk"
+    mount.mkdir()
+    disk_id = _insert_disk(conn)
+    conn.execute("UPDATE disk SET mount_path = ? WHERE id = ?", (str(mount), disk_id))
+    _seed_linked_item(conn, disk_id, "movies/Unread (2031)", "Unread.mkv")
+    _seed_linked_item(conn, disk_id, "movies/Unread (2031)/Extras", "Gone.mkv")
+
+    def failing(path: object) -> list[str]:
+        if str(path).endswith("Extras"):
+            return []
+        raise OSError(code, "listing failed", str(path))
+
+    monkeypatch.setattr(listed_absent.os, "listdir", failing)
+    _deletion_row(conn, disk_id, "movies/Unread (2031)")
+
+    stats = drain(conn, _make_config())
+
+    assert (stats.applied, stats.failed) == (0, 1)
+    assert conn.execute("SELECT COUNT(*) FROM media_file WHERE deleted_at IS NULL").fetchone()[0] == 2
+    assert [row[0] for row in conn.execute("SELECT status FROM index_outbox")] == ["failed"]
