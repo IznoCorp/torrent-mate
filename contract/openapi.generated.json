@@ -20605,7 +20605,7 @@
     },
     "/staging/media/{mediaId}/enqueue": {
       "post": {
-        "description": "File a pending decision for a staged medium, seeded with the providers' candidates.\n\nArgs:\n    media_id: The staged medium.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    ask: The kind an unsorted item is enqueued under.\n\nReturns:\n    The decision filed, or the one already pending; ``candidatesSeeded`` false when no\n    provider answered.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppConflict: ``staging.not_enqueueable``, ``staging.place_taken`` or ``library.locked``.\n    AppBadRequest: ``request.invalid`` naming ``mediaKind`` for an unsorted item with none.\n    AppUnavailable: ``library.unavailable``.",
+        "description": "File a pending decision for a staged medium, seeded with the providers' candidates.\n\nArgs:\n    media_id: The staged medium.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    ask: The kind an unsorted item is enqueued under.\n\nReturns:\n    The decision filed, or the one already pending; ``candidatesSeeded`` false when no\n    provider answered.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppConflict: ``staging.not_enqueueable``, ``staging.place_taken`` or ``library.locked`` (the item's\n        tunnel runs, or a writer of the staging is alive and an unsorted item would be reclassed).\n    AppBadRequest: ``request.invalid`` naming ``mediaKind`` for an unsorted item with none.\n    AppUnavailable: ``library.unavailable``.",
         "operationId": "enqueueForResolution",
         "parameters": [
           {
