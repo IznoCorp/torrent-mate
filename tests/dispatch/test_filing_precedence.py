@@ -707,6 +707,89 @@ def test_an_aside_a_stopped_worker_left_goes_back_into_a_superseded_pack(
 
 
 # ---------------------------------------------------------------------------
+# An aside a put-back left holds its show (row 677)
+# ---------------------------------------------------------------------------
+
+
+def _leftover(source: Path, episode: int) -> Path:
+    """Leave in the aside a copy of an episode whose place in the staged show is taken, as a put-back leaves it.
+
+    Args:
+        source: The staged show.
+        episode: The episode of season 1.
+
+    Returns:
+        The aside folder.
+    """
+    aside = _aside(source)
+    (aside / _SEASON).mkdir(parents=True)
+    (aside / _SEASON / f"Silo S01E0{episode}.mkv").write_bytes(f"aside-e{episode}".encode())
+    return aside
+
+
+def _assert_waits_on(result: DispatchResult, aside: Path) -> None:
+    """The show was not filed: it waits in staging, its reason naming the aside folder.
+
+    Args:
+        result: The dispatch result.
+        aside: The aside folder.
+    """
+    assert result.action == "skipped"
+    assert result.step_reason is not None
+    assert result.step_reason.code.value == "step.dispatch.aside_left"
+    assert result.step_reason.params == {"name": "Silo (2023)", "aside": aside.name}
+
+
+def test_a_leftover_whose_episode_is_held_again_is_never_set_aside_over(
+    config: Config, disk: Path, tmp_path: Path
+) -> None:
+    """The leftover of episode 2 and the pack's episode 2, held again: both stay, bytes intact, the show waits."""
+    in_place = _show_in_place(config, disk)
+    source = _pack(tmp_path)
+    aside = _leftover(source, 2)
+
+    result = _dispatch(config, source, CID.TV_SHOWS, _precedence(_SHOW, 100, _NEWER_E2))
+
+    _assert_waits_on(result, aside)
+    assert (aside / _SEASON / "Silo S01E02.mkv").read_bytes() == b"aside-e2"
+    assert (source / _SEASON / "Silo S01E02.mkv").read_bytes() == b"pack-e2"
+    assert not (in_place / _SEASON / "Silo S01E01.mkv").exists()
+
+
+def test_a_leftover_survives_a_merge_that_would_file_beside_a_held_episode(
+    config: Config, disk: Path, tmp_path: Path
+) -> None:
+    """The leftover of episode 1, episode 2 held: the merge would file and remove the aside; the aside stays."""
+    in_place = _show_in_place(config, disk)
+    source = _pack(tmp_path)
+    aside = _leftover(source, 1)
+
+    result = _dispatch(config, source, CID.TV_SHOWS, _precedence(_SHOW, 100, _NEWER_E2))
+
+    _assert_waits_on(result, aside)
+    assert (aside / _SEASON / "Silo S01E01.mkv").read_bytes() == b"aside-e1"
+    assert (source / _SEASON / "Silo S01E02.mkv").read_bytes() == b"pack-e2"
+    assert not (in_place / _SEASON / "Silo S01E01.mkv").exists()
+
+
+@pytest.mark.parametrize("tunnel", [True, False], ids=["tunnel", "batch"])
+def test_a_leftover_no_episode_holds_keeps_its_show_staged_and_told(
+    config: Config, disk: Path, tmp_path: Path, tunnel: bool
+) -> None:
+    """The leftover of episode 1, nothing held: the show would be filed and the aside hidden for good; it waits."""
+    in_place = _show_in_place(config, disk)
+    source = _pack(tmp_path)
+    aside = _leftover(source, 1)
+
+    result = _dispatch(config, source, CID.TV_SHOWS, _precedence(_SHOW, 300, _NEWER_E2) if tunnel else None)
+
+    _assert_waits_on(result, aside)
+    assert (aside / _SEASON / "Silo S01E01.mkv").read_bytes() == b"aside-e1"
+    assert (source / _SEASON / "Silo S01E01.mkv").read_bytes() == b"pack-e1"
+    assert not (in_place / _SEASON / "Silo S01E01.mkv").exists()
+
+
+# ---------------------------------------------------------------------------
 # The precedence asked again under the disk lock
 # ---------------------------------------------------------------------------
 

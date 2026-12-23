@@ -902,6 +902,14 @@ def _dispatch_item_holding(
     if precedence is not None and spec.media_type != "movie" and not dispatcher.dry_run:
         # Episodes a stopped worker left set aside go back first, whatever this dispatch then does.
         _recover_aside(src, dispatcher._destruction)
+    aside = _aside_of(src)
+    if aside.exists():
+        # What a put-back left may be the only copy of an episode: merging the show would set aside
+        # over it, remove it with the aside or hide it for good once the show is gone (row 677).
+        result.action = "skipped"
+        result.reason = f"Not filed: {aside.name} still holds what an earlier pass set aside"
+        result.step_reason = StepReason(StepReasonCode.DISPATCH_ASIDE_LEFT, {"name": src.name, "aside": aside.name})
+        return result
 
     # Disk statuses keyed by disk ID for the resolver / free-space gate.
     disk_statuses = [get_disk_status(c) for c in dispatcher._disk_configs]
