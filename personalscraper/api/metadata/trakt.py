@@ -10,23 +10,16 @@ Trakt particularities:
 - Image URLs are relative to media.trakt.tv.
 - extended=full required for rich detail fields.
 
-Status — WIRED, NOT CONSUMED
-    Nothing routes to this client. The capability chains in
-    ``config/providers.json5`` leave ``RatingProvider`` and
-    ``RecommendationProvider`` empty, and no caller anywhere consumes
-    ``RecommendationProvider`` — the only capability Trakt alone implements. So
-    the client is constructed whenever the provider is enabled, and then never
-    called: enabling it costs a Trakt application whose traffic is zero.
-
-    This is a temporary state, and it must be resolved one way or the other:
-
-    * CONNECT it to a consumer — add ``trakt`` to a capability chain in
-      ``providers.json5`` AND wire the surface that reads the result, or
-    * DEPRECATE it — delete this module, its activation entry, its factory
-      builder and its reference doc, if no Trakt source is needed any more.
-
-    Until then the provider ships disabled (``metadata.providers.trakt.enabled:
-    false``), so an unused credential cannot silently authenticate anything.
+Status — the suggestions deck's recommender
+    The one consumer is the ``suggestions-refresh`` job
+    (``app/jobs/suggestions.py``), which reads every provider listed under
+    ``providers.RecommendationProvider`` and asks each one for the titles
+    related to a held title, by IMDb id (``/movies/<id>/related``,
+    ``/shows/<id>/related``). The client is built only when ``trakt`` is listed
+    in a ``providers.json5`` section, and the registry then refuses to boot
+    without ``TRAKT_CLIENT_ID``. No chain lists it: searches, details and
+    ratings never reach it. ``metadata.providers.trakt.enabled`` has no reader
+    and gates nothing.
 """
 
 from __future__ import annotations

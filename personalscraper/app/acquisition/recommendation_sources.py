@@ -1,7 +1,7 @@
 """Which recommendation source the suggestions deck lacks, and why (dev audit D25).
 
-The deck is refilled from the providers that recommend (the registry's ``RecommendationProvider``: Trakt and
-OMDb), asked by the weekly refresh. With none of them listed under ``providers.RecommendationProvider`` the
+The deck is refilled from the providers that recommend (the registry's ``RecommendationProvider``: Trakt), asked
+by the weekly refresh. With none of them listed under ``providers.RecommendationProvider`` the
 refresh asks nobody and the deck stays empty for good; the reader was told « Aucune suggestion pour le
 moment », which promises what cannot come. This module names what is missing, in codes the interface words.
 """
@@ -19,7 +19,9 @@ if TYPE_CHECKING:
 __all__ = ["RECOMMENDER_SECRETS", "MissingSource", "SourceCause", "missing_sources", "recommendation_sources_missing"]
 
 #: The secret each provider that recommends needs (the engine's ``PROVIDER_CREDS``), in the order they are shown.
-RECOMMENDER_SECRETS: Final[dict[str, str]] = {"trakt": "TRAKT_CLIENT_ID", "omdb": "OMDB_API_KEY"}
+#: OMDb is not one: it implements the capability but answers no recommendation (``OMDbAdapter.get_recommendations``
+#: returns none), so naming its key as a remedy would ask for a key that brings nothing (dev audit r874).
+RECOMMENDER_SECRETS: Final[dict[str, str]] = {"trakt": "TRAKT_CLIENT_ID"}
 
 #: Why a recommender is no source: its secret is absent, or it is simply not listed under ``RecommendationProvider``.
 SourceCause = Literal["key_missing", "not_configured"]

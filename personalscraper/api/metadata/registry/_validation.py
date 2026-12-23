@@ -16,6 +16,7 @@ from personalscraper.api.metadata.registry._semantics import (
     CAPABILITY_KEYS,
     CHAIN_CAPABILITIES,
     LOCKED_CAPABILITIES,
+    UNMATCHED_LOCKED_CAPABILITIES,
 )
 
 if TYPE_CHECKING:
@@ -218,6 +219,11 @@ def _check_locked_capability_orphans(
     (API-TRANSPORT-03): a locked capability can only be served by a
     provider that owns the match's id, so a chain provider absent from L
     has no path to that capability.
+
+    The capabilities of ``UNMATCHED_LOCKED_CAPABILITIES`` are skipped: they
+    are never served per match (their consumers read every listed provider
+    through ``providers_for``), so a chain provider absent from them loses
+    nothing. Listing a recommender must not refuse every full registry.
     """
     issues: list[ConfigIssue] = []
     # Collect the set of chain providers (from any chain-capability section)
@@ -229,7 +235,7 @@ def _check_locked_capability_orphans(
 
     for section_name, section in providers_config.model_dump().items():
         protocol = CAPABILITY_KEYS.get(section_name)
-        if protocol is None or protocol not in LOCKED_CAPABILITIES:
+        if protocol is None or protocol not in LOCKED_CAPABILITIES or protocol in UNMATCHED_LOCKED_CAPABILITIES:
             continue
         if not section:  # empty locked section — intentionally unused
             continue
