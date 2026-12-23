@@ -77,11 +77,17 @@ describe("the follow panel's fraction", () => {
   it("says what is held in words, never « 5/0 », where a season's total is unknown", () => {
     const facts = followFacts(TITLE, cacheOf([{ number: 1, aired: null, held: 5 }]));
     expect(facts?.fraction).toBe(i18next.t("common.heldEpisodes", { count: 5 }));
+    // No season dated, no count to be outside of: the files are not said twice, in words and apart.
+    expect(facts?.apart).toBe(0);
   });
 
-  it("does the same where only one of two seasons has no total", () => {
+  // ROW 754: a season with no total adds to NEITHER side of the fraction (the numerator counts only what the
+  // denominator counts, as Incomplets does), and what it holds is said apart. It used to say « 8 épisodes en
+  // médiathèque », the 5 of the undated season added to the 3 of the dated one.
+  it("counts only the season with a total, and says the other's files apart", () => {
     const facts = followFacts(TITLE, cacheOf([{ number: 1, aired: null, held: 5 }, { number: 2, aired: 8, held: 3 }]));
-    expect(facts?.fraction).toBe(i18next.t("common.heldEpisodes", { count: 8 }));
+    expect(facts?.fraction).toBe("3/8");
+    expect(facts?.apart).toBe(5);
   });
 
   it("keeps the fraction where every total is known", () => {

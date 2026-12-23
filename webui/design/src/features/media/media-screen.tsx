@@ -25,7 +25,7 @@ import { useTranslation } from "react-i18next";
 import { sheetHeadingPlace, synopsisText } from "./variants";
 import { type MediaSheet, type Trailer } from "../../features/media/types";
 import { useStoreContent } from "../../lib/store-access";
-import { carriedSheet, completenessHeld, offCatalogueBySeason, seasonsHeld, useFollowCompleteness, useMediaFiles, useMediaSeasons, useMediaSheet } from "./queries";
+import { carriedSheet, completenessHeld, apartOf, offCatalogueBySeason, seasonTally, seasonsHeld, useFollowCompleteness, useMediaFiles, useMediaSeasons, useMediaSheet } from "./queries";
 import { backAction, body as bodyClass, screen, screenBar, scrollport, sectionHeading, screenBarNote } from "../../ui/variants";
 import { Icon } from "../../ui/icon";
 import { SkeletonLine, SurfaceError } from "../../ui/state-surfaces";
@@ -151,15 +151,9 @@ export function MediaScreen({ readFollows, crossSeed, kind }: MediaScreenPropert
     : seasonsHeld(catalogue))
     .slice()
     .sort((slice, index) => index[0] - slice[0]);
-  const own = sorted.reduce(
-    (accumulator, element) => accumulator + element[2],
-    0,
-  );
-  const aired = sorted.reduce(
-    (accumulator, element) => accumulator + (element[1] ?? 0),
-    0,
-  );
-  const pct = aired ? Math.round((own / aired) * 100) : null;
+  const { owned: own, aired, percent: pct } = seasonTally(sorted);
+  // WHAT IS HELD AND THE FIGURES ABOVE DO NOT COUNT (row 754), read from the seasons read whichever way the rows were drawn.
+  const apart = apartOf(catalogue);
   // A suggestion is NOT in the library: the sheet must say so and offer to
   // add it, not to delete it. Same template, with the only variation reality
   // imposes.
@@ -325,6 +319,9 @@ export function MediaScreen({ readFollows, crossSeed, kind }: MediaScreenPropert
             seasons={sorted}
             owned={catalogue?.owned}
             offCatalogue={offCatalogueBySeason(catalogue)}
+            undated={apart.undated}
+            uncounted={apart.uncounted}
+            apart={apart.total}
             own={own}
             aired={aired}
             pct={pct}

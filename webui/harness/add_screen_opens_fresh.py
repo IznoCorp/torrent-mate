@@ -28,15 +28,20 @@ and a reset in the middle would wipe the very leftovers this rule is about.
   f5. AND THE SAME SEARCH TYPED AGAIN MARKS NO RESULT DONE — no row wears the
       check its earlier visit put on it. Held with the rows counted, so an
       answer that drew nothing cannot pass it.
-  r1. THE EMPTY SCREEN OFFERS THE RECENT SEARCHES its note points to (B-314):
-      the chips are the store's own list, and there is at least one. The
-      store's key was renamed `recent` and the screen kept reading `recents`,
-      so the chips were gone under a note reading « Vos recherches récentes
-      sont au-dessus » — the example the operator tried the flow with.
+  r0. AT REST THE EMPTY SCREEN OFFERS NO RECENT SEARCH (row 762): the product's
+      list starts empty — a seeded one drew three searches he never made — and
+      the note points to none.
+  r1. THE EMPTY SCREEN OFFERS THE RECENT SEARCHES its note points to (B-314),
+      on `acq-add-recent`, which seeds them: the chips are the store's own
+      list, and there is at least one. The store's key was renamed `recent`
+      and the screen kept reading `recents`, so the chips were gone under a
+      note reading « Vos recherches récentes sont au-dessus » — the example
+      the operator tried the flow with.
   r2. AND A FINGER ON ONE RUNS IT: the field takes the chip's words and
       results are drawn.
 """
 import asyncio
+import json
 import pathlib
 import sys
 
@@ -49,6 +54,19 @@ from playwright.async_api import async_playwright
 # the Arrivées page, which dies; the folder is the same kind, the tab its home.
 START_STATE = "acq-todo-dense"
 QUERY = "star wars"
+# The add screen at rest with recent searches seeded (`states/acquisition.ts`): the product's own list starts empty.
+RECENT_STATE = "acq-add-recent"
+WORDS = json.loads((pathlib.Path(__file__).resolve().parents[1] / "design/src/i18n/fr.json").read_text(encoding="utf-8"))
+# What the empty screen's note says with recent searches above it, and with none.
+RECENT_NOTE = WORDS["screens"]["add"]["emptyBody"]
+NO_RECENT_NOTE = WORDS["screens"]["add"]["emptyBodyNoRecent"]
+
+# The empty add screen: the chips it offers, the store's own list, and its note.
+RECENT = """()=>({
+  offered: [...document.querySelectorAll('[data-part="screen"][data-open] .sugg button')]
+    .map((chip) => chip.textContent.trim()),
+  stored: [...(window.__store.read().state.recent || [])],
+  note: document.querySelector('[data-part="screen"][data-open] [data-part="empty-state"]')?.textContent ?? ''})"""
 
 # THE ADD SCREEN AS DRAWN: its mode is in its key, its query in its field.
 SCREEN = """()=>{
@@ -178,13 +196,27 @@ async def main():
         journal.check("and no strip says what a previous visit added",
                       again["open"] and not again["strip"], f"screen {again}")
 
-        recent = await page.evaluate("""()=>({
-          offered: [...document.querySelectorAll('[data-part="screen"][data-open] .sugg button')]
-            .map((chip) => chip.textContent.trim()),
-          stored: [...(window.__store.read().state.recent || [])]})""")
+        resting = await page.evaluate(RECENT)
+        journal.check("at rest the empty screen offers no recent search, and its note points to none (row 762)",
+                      resting["offered"] == [] and resting["stored"] == [] and NO_RECENT_NOTE in resting["note"]
+                      and RECENT_NOTE not in resting["note"], f"{resting}")
+
+        await type_query(page, QUERY)
+        retyped = await page.evaluate(SCREEN)
+        journal.check("and the same search typed again marks no result done",
+                      retyped["rows"] > 0 and retyped["done"] == 0,
+                      f"{retyped['rows']} row(s), {retyped['done']} marked done")
+
+        # THE RECENT SEARCHES ARE A NAMED STATE'S: the product's list starts empty and nothing records a search
+        # yet, so the state seeds them. Driven LAST: a named state resets the store, and the holds above are
+        # about what a visit leaves behind.
+        await page.evaluate("(id)=>window.__go(id)", RECENT_STATE)
+        await page.wait_for_timeout(SETTLED)
+        recent = await page.evaluate(RECENT)
         journal.check("the empty screen offers the recent searches its note points to (B-314)",
-                      len(recent["offered"]) > 0 and recent["offered"] == recent["stored"],
-                      f"chips {recent['offered']}, store {recent['stored']}")
+                      len(recent["offered"]) > 0 and recent["offered"] == recent["stored"]
+                      and RECENT_NOTE in recent["note"],
+                      f"chips {recent['offered']}, store {recent['stored']}, note {recent['note']!r}")
         chip = await tap(page, '[data-part="screen"][data-open] .sugg button')
         await page.wait_for_timeout(SETTLED)
         searched = await page.evaluate(SCREEN)
@@ -192,12 +224,6 @@ async def main():
                       chip["tapped"] and bool(recent["offered"])
                       and searched["query"] == recent["offered"][0] and searched["rows"] > 0,
                       f"chip {chip.get('tapped')}, query {searched['query']!r}, {searched['rows']} row(s)")
-
-        await type_query(page, QUERY)
-        retyped = await page.evaluate(SCREEN)
-        journal.check("and the same search typed again marks no result done",
-                      retyped["rows"] > 0 and retyped["done"] == 0,
-                      f"{retyped['rows']} row(s), {retyped['done']} marked done")
 
         await browser.close()
     journal.summary(errors)

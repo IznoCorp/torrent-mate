@@ -49,6 +49,11 @@ export let panel: Window["__panel"];
 export let dialog: Window["__dialog"];
 /** The titles followed right now — asked by a feature that may not import acquisition. */
 export let followedTitles: (() => string[]) | undefined;
+/**
+ * Whether the environment schedules any automatic search — asked by a feature that may not import acquisition.
+ * False once the scheduler has answered that none is; undefined while its answer is unread.
+ */
+export let searchScheduled: (() => boolean | undefined) | undefined;
 /** Stops one follow, by the follow's own title — asked by a feature that may not import acquisition. */
 export let stopFollow: ((title: string) => void) | undefined;
 /** Rewrites the current history entry's address for a page setting — a tab, a lens. */
@@ -124,6 +129,15 @@ export function fillDialogDoor(verbs: Window["__dialog"]): void {
  */
 export function fillFollowedTitlesDoor(read: () => string[]): void {
   followedTitles = read;
+}
+
+/**
+ * Fills the scheduled-search door, from the follows' install.
+ *
+ * @param read What answers whether a search is scheduled, undefined while the scheduler's answer is unread.
+ */
+export function fillSearchScheduledDoor(read: () => boolean | undefined): void {
+  searchScheduled = read;
 }
 
 /**

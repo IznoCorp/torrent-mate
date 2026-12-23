@@ -81,7 +81,8 @@ export function Levers(): ReactElement {
           label: t("screens.system.bound"),
           value: bound?.said,
           valuePart: "levers/bound-value",
-          secondaryLine: bound?.identity === undefined ? undefined : t("screens.system.boundEdit"),
+          secondaryLine: bound?.identity !== undefined ? t("screens.system.boundEdit")
+            : bound?.byHand !== undefined ? t("screens.system.boundByHand", { file: bound.byHand }) : undefined,
           target: bound?.identity === undefined ? undefined : { bound: bound.identity },
         }]} />
       </ol>

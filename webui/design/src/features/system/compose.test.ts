@@ -63,7 +63,7 @@ describe("a service and a dependency", () => {
   it("never calls what was not looked at « joignable »", () => {
     const row = serviceRow({ id: "web", state: "unknown", since: null, checkedAt: SINCE });
     expect(row).toMatchObject({ value: "inconnu", tone: "neutral" }); // french-ok: the rendered words
-    expect(row.secondaryLine).toBe(`vu pour la dernière fois : ${momentOf(SINCE)}`); // french-ok: the rendered words
+    expect(row.secondaryLine).toBe(`dernière vérification : ${momentOf(SINCE)}`); // french-ok: the rendered words
   });
 });
 
@@ -89,7 +89,13 @@ describe("the index's figures", () => {
     const row = indexRow(fact({ count: 1863, parts: { files: 97999, movies: 1018, shows: 845 } }));
     expect(row.tone).toBe("info");
     expect(flat(row.value)).toBe("1 863 titres"); // french-ok: the rendered words
-    expect(flat(row.secondaryLine)).toBe("97 999 fichiers · 1 018 films · 845 séries"); // french-ok: the rendered line
+    // Counted by kind over every category, and said so: the library's « Films » pill counts one category.
+    expect(flat(row.secondaryLine)).toBe("97 999 fichiers · 1 018 films · 845 séries · toutes catégories"); // french-ok: the rendered line
+  });
+
+  it("adds nothing of categories to parts that count no kind", () => {
+    const nfo = indexRow(fact({ id: "nfo", count: 3, state: "to_clean", parts: { invalid: 1, missing: 2 } }));
+    expect(flat(nfo.secondaryLine)).not.toContain("catégories"); // french-ok: the rendered words
   });
 
   it("says an anomaly by its figures, and a clean queue by its absence", () => {

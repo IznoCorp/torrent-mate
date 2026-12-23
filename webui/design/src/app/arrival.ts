@@ -49,7 +49,9 @@ const INITIAL_STATE = {
   tmdb: true,
   q: "",
   filter: "",
-  recent: ["star wars", "silo", "the bear"],
+  /* NO SEARCH HE DID NOT MAKE: the list starts empty, and nothing records one yet. A seeded list
+     drew three searches on the add screen as his own (the rehearsal's screen reading, row 762). */
+  recent: [],
   followMode: "list",
   /* « Suivis »' filter (`pill`) and sort (`followSort`) are NOT opened here:
      unset, the device's memory of them is in force (maquette-blocked § 1.9). */

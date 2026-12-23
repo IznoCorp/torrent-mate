@@ -14,6 +14,7 @@ import type { Schemas } from "../../lib/contract-schemas";
 import type { CodeErrors } from "./types";
 import { useTranslation } from "react-i18next";
 import type { components } from "../../contract/types";
+import { fileName, savedFile } from "../../lib/setting-files";
 
 type RunHistory = components["schemas"]["RunHistory"];
 type RunDetail = components["schemas"]["RunDetail"];
@@ -118,10 +119,11 @@ export const usePipelineState = () =>
  * a read on the contract is not a feature import, and the identity this returns
  * is the address of the setting's own panel, which is where it is edited.
  *
- * @returns Its identity and what it is worth, or undefined while the read is in
+ * @returns What it is worth, with its identity where a save can write it or the
+ *   file it is edited in by hand where none can; undefined while the read is in
  *   flight — the section prints nothing it does not yet know.
  */
-export function useBoundSetting(): { identity?: string; said: string } | undefined {
+export function useBoundSetting(): { identity?: string; byHand?: string; said: string } | undefined {
   const { t } = useTranslation();
   const { data: topics } = useQuery({
     queryKey: ["/api/v1/config/schema"],
@@ -138,10 +140,12 @@ export function useBoundSetting(): { identity?: string; said: string } | undefin
   // carrying a key no configuration file has is a seed the settings rule
   // refuses, rightly: what this interface lists is the REAL configuration.
   if (setting === undefined) return { identity: undefined, said: t("screens.system.boundOwed") };
-  return {
-    identity: `${setting.file}:${setting.key}`,
-    said: setting.raw === null || setting.raw === undefined
-      ? t("screens.system.boundUnset")
-      : String(setting.raw),
-  };
+  const said = setting.raw === null || setting.raw === undefined
+    ? t("screens.system.boundUnset")
+    : String(setting.raw);
+  // HELD BY A FILE NO SAVE WRITES (the local override): its panel offers no field, so the row
+  // offers no door onto it and names the file instead — a control is absent or it acts.
+  return savedFile(setting.file)
+    ? { identity: `${setting.file}:${setting.key}`, said }
+    : { byHand: fileName(setting.file), said };
 }

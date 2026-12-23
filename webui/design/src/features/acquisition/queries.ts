@@ -13,7 +13,7 @@ import type { ActOutcome, Follow, FollowOutcome } from "./types";
 import { queueKey, useAcquisitionQueue, type AcquisitionQueue } from "../../lib/queue";
 import { store, useUiState } from "../../lib/store-access";
 import { outageCards, todoCards } from "../../lib/arrival-slots";
-import { fillFollowedTitlesDoor, fillStopFollowDoor } from "../../lib/shell-doors";
+import { fillFollowedTitlesDoor, fillSearchScheduledDoor, fillStopFollowDoor } from "../../lib/shell-doors";
 import { sentIdentity } from "./sent-identity";
 import { followReserve } from "./reserve-positions";
 import { PIPELINE_STATUS_KEY, triggerHolds, triggerOff, type PipelineStatus, type TriggerOff } from "./trigger-wait";
@@ -326,6 +326,12 @@ export function installFollowActions(queryClient: QueryClient): void {
   const write = (follows: Follow[]) => queryClient.setQueryData(followsQuery().queryKey, follows);
   const refresh = () => void queryClient.invalidateQueries({ queryKey: FOLLOWS_KEY });
   fillFollowedTitlesDoor(() => held().map((follow) => follow.title));
+  // WHETHER A SEARCH IS SCHEDULED, for the same reader: its warning promises no « prochaine recherche »
+  // where the scheduler names none. Undefined while unread — nothing is asserted of an answer not held.
+  fillSearchScheduledDoor(() => {
+    const status = queryClient.getQueryData<AcquisitionStatus>(acquisitionStatusQuery.queryKey);
+    return status === undefined ? undefined : status.nextSearch !== null;
+  });
   // THE LIBRARY'S « SUPPRIMER ET ARRÊTER LE SUIVI » STOPS IT HERE (B-689), through
   // the same removal the follows offer — the cache first, then the layer — so the
   // sheet, the follow panel and Suivis all read it gone.
@@ -342,7 +348,11 @@ export function installFollowActions(queryClient: QueryClient): void {
   // for the reset that clears the cache.
   // BOTH WORLDS: the reset re-asks before it sets the dial, so the world the
   // next state names is not known yet.
-  refillFollows = () => followWorlds().forEach((world) => void queryClient.prefetchQuery(followsQuery(world)));
+  // THE SCHEDULER'S ANSWER WITH THEM: the dialog's warning reads whether a search is scheduled.
+  refillFollows = () => {
+    followWorlds().forEach((world) => void queryClient.prefetchQuery(followsQuery(world)));
+    void queryClient.prefetchQuery(acquisitionStatusQuery);
+  };
   refillFollows();
   // A FOLLOW IS ADDRESSED BY ITS MEDIUM'S KEY (K3-G1), the one its act carried (served-state P1): the
   // row it names is the one whose own key it is, never the first of a title two media share.

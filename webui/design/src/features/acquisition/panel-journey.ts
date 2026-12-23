@@ -348,7 +348,9 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
       : [translate("panels.journey.metaBefore"), { m: release }],
     blocs: [
       ...(pointer === null ? [] : [{ type: "note" as const, text: pointer.note }]),
-      {
+      // A JOURNEY NO STAGE IS RECORDED FOR SAYS SO: an empty list drew an empty bar under the title, and the
+      // note under it spoke of stages « à venir » the sheet did not show (the rehearsal's reading, finding 7).
+      stages.length === 0 ? { type: "note" as const, text: translate("panels.journey.noStage") } : {
         type: "faits",
         // THE LADDER WHOLE: its eight rungs, and under « rangé » the three
         // pipeline steps it merges, from the same answer the card reads. A
@@ -384,7 +386,7 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
       // THE DECISION THAT IDENTIFIED IT, once « identifié » is passed (L24 S1):
       // the block says itself nothing when the medium has none.
       identifiedDone(stages) ? { type: "decision", subject: title } : null,
-      { type: "note", text: translate("panels.journey.provenanceNote") },
+      stages.length === 0 ? null : { type: "note", text: translate("panels.journey.provenanceNote") },
       {
         type: "actions",
         // OWN TUNNEL (§ 17): the tunnel's verbs are offered on an acquisition

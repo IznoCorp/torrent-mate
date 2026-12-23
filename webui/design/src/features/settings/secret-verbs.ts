@@ -14,7 +14,7 @@
 // (`panel-secret-field.tsx`); nothing holds a copy of what was typed, so a
 // secret exists in exactly one place between the keyboard and the layer.
 import i18next from "i18next";
-import { HELD, sharedQueryClient } from "../../lib/query-client";
+import { sharedQueryClient } from "../../lib/query-client";
 import { registerVerb } from "../../lib/verbs";
 import { neverHeldWords } from "../../lib/unsent-words";
 import { configurationStatusQuery, secretsQuery, writeSecret } from "./queries";
@@ -26,9 +26,9 @@ type Act = "replace" | "remove";
 /**
  * Writes one secret's value — or clears it — and says what happened.
  *
- * THE MESSAGE COMES FROM WHAT CAME BACK, never from the tap. A write the outbox
- * HELD is not a write that landed, and saying « remplacée » over one would be
- * the defect this repairs, one layer down (P8's own discipline, `app/outbox.ts`).
+ * THE MESSAGE COMES FROM WHAT CAME BACK, never from the tap. A secret's write is
+ * never held (`lib/write-holding.ts`): it lands, is refused, or throws with no
+ * answer, and each of the three is said in its own words.
  *
  * Args:
  *     act: Which of the two was asked for.
@@ -38,11 +38,7 @@ type Act = "replace" | "remove";
 async function writeTheKey(act: Act, key: string, value: string): Promise<void> {
   const say = (outcome: string) => i18next.t(`verbs.secret.${act}${outcome}`);
   try {
-    const answered = await writeSecret(key, value);
-    if (answered === HELD) {
-      toast?.show({ message: say("Held") });
-      return;
-    }
+    await writeSecret(key, value);
     // THE SURFACES ARE RE-READ, because « posée » / « absente » is what the row
     // and the chip both draw and neither subscribes to a call. A refetch rather
     // than an invalidation for the panel's sake: a producer is a function from

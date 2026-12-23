@@ -91,6 +91,9 @@ function decisionStates(): NamedState[] {
   ]);
 }
 
+// The searches the add screen's state with recent ones is seeded with: queries the layer's search answers.
+const RECENT_SEARCHES = ["star wars", "silo", "the bear"];
+
 export function acquisitionStates(): NamedState[] {
   // The store the shell creates and publishes, read when the table is built.
   const store = window.__store;
@@ -409,6 +412,15 @@ export function acquisitionStates(): NamedState[] {
       () => {
         // THE TAB BENEATH IS PINNED: the driver's reset leaves `acqTab`.
         applyState({ page: "acq", acqTab: "follows", phase: "ready" });
+        window.__screens.add("");
+      },
+    ],
+    [
+      "acq-add-recent",
+      "Écran d'ajout — au repos, avec des recherches récentes : elles sont offertes au-dessus de la note, qui les désigne",
+      () => {
+        // SEEDED HERE, IN HARNESS CODE: the product's list starts empty and nothing records a search yet.
+        applyState({ page: "acq", acqTab: "follows", phase: "ready", recent: [...RECENT_SEARCHES] });
         window.__screens.add("");
       },
     ],

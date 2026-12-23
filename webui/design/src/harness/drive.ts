@@ -156,6 +156,8 @@ function reset(): boolean {
     // « Suivis »' sort, pinned for the same reason (its filter is `pill`, above).
     followSort: "urgency",
     sugCount: 30,
+    // The add screen's recent searches: a state that seeds some must not hand them to the next one.
+    recent: [],
     selMode: false,
     selected: new Map(),
     sugGone: new Set(),

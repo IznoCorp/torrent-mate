@@ -73,3 +73,37 @@ describe("a schedule, in English", () => {
     }
   });
 });
+
+// The rehearsal's screen reading (finding 12): « scope — category / download root / instance tags / v0 seed pure »,
+// machine words on four rows, and on an environment whose `local.json5` holds the client the file's own name read
+// as a subject before them.
+describe("a torrent client's scope", () => {
+  const SCOPE = ["category", "download_root", "instance_tags", "v0_seed_pure"];
+  const TOPIC = { id: "acquisition", fileNames: ["acquire", "tracker", "torrent"], files: [], settings: [] };
+
+  it("is named in the interface's words, leaf by leaf, and records no unnamed subject", () => {
+    settingLabels.unnamedSubjects.clear();
+    for (const leaf of SCOPE) {
+      const key = `torrent.clients.qbittorrent.scope.${leaf}`;
+      const label = settingLabels.label({ file: "torrent", key, type: "text", raw: "" });
+      expect(label, key).toBe(`qBittorrent · ${i18next.t("settings.subjects.scope")} — ${i18next.t(`settings.labels.${leaf}`)}`);
+      expect(label, key).not.toContain(leaf.replace(/_/g, " "));
+    }
+    expect([...settingLabels.unnamedSubjects]).toEqual([]);
+  });
+
+  it("reads the same under the local override: the home file's name is no subject", () => {
+    const key = "torrent.clients.qbittorrent.scope.category";
+    const held = settingLabels.subject({ file: "local", key, type: "text", raw: "", topic: TOPIC });
+    expect(held).toBe(settingLabels.subject({ file: "torrent", key, type: "text", raw: "", topic: TOPIC }));
+    expect(settingLabels.subject({
+      file: "local", key: "tracker.providers.c411.enabled", type: "boolean", raw: true, topic: TOPIC,
+    })).toBe("C411");
+  });
+
+  it("keeps a leading segment that names no file of the rubric", () => {
+    const TOPIC_OF = { id: "identite", fileNames: ["scraper"], files: [], settings: [] };
+    expect(settingLabels.subject({ file: "local", key: "fuzzy_match.movies.threshold", type: "number", raw: 1, topic: TOPIC_OF }))
+      .toBe(settingLabels.subject({ file: "scraper", key: "fuzzy_match.movies.threshold", type: "number", raw: 1, topic: TOPIC_OF }));
+  });
+});

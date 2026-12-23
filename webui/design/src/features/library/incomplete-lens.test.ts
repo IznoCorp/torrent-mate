@@ -21,7 +21,7 @@ vi.mock("./queries", async (importOriginal) => ({
   useLibraryCategories: () => ({ data: [] }),
 }));
 
-const { IncompleteLens, incompleteFraction, incompleteLine } = await import("./incomplete-lens");
+const { IncompleteLens, emptyIncompleteLead, incompleteFraction, incompleteLine } = await import("./incomplete-lens");
 
 /** An incomplete show, owning one of four aired episodes, in a given year. */
 function show(year: number | null): IncompleteShow {
@@ -80,5 +80,21 @@ describe("the Incomplets lens, drawn for a show with nothing counted as aired", 
   it("keeps the fraction on its card and its words on its tile where something aired", () => {
     expect(lensText("list", [show(2023)])).toContain("1/4");
     expect(lensText("grid", [show(2023)])).toContain(i18next.t("screens.library.incompleteEpisodes", { owned: 1, all: 4 }));
+  });
+});
+
+// The rehearsal's screen reading (finding 13): « Aucun média incomplet dans tout. »
+describe("the empty lens' sentence", () => {
+  it("names no place under the pill that keeps every category", () => {
+    expect(emptyIncompleteLead({ id: "all", label: "Tout" })).toBe(i18next.t("screens.library.emptyIncompleteEvery"));
+    expect(emptyIncompleteLead({ id: "all", label: "Tout" })).not.toMatch(/tout/i);
+  });
+
+  it("names the category of any other pill, and « cette vue » when none is known", () => {
+    expect(emptyIncompleteLead({ id: "tv", label: "Séries" })) // french-ok: a category pill's label
+      .toBe(i18next.t("screens.library.emptyIncompleteLead", { category: "séries" })); // french-ok: the label, lowered
+    expect(emptyIncompleteLead(undefined)).toBe(i18next.t("screens.library.emptyIncompleteLead", {
+      category: i18next.t("screens.library.emptyCategoryFallback"),
+    }));
   });
 });

@@ -222,7 +222,11 @@
       "plex_forward_url": "Adresse publique de retour après connexion Plex",
       "plex_sign_in_only": "Plex réservé à la connexion",
       "max_parallel": "En parallèle au maximum",
-      "settle_s": "Attente après un téléchargement terminé (secondes)"
+      "settle_s": "Attente après un téléchargement terminé (secondes)",
+      "category": "Catégorie de ses torrents",
+      "download_root": "Dossier de téléchargement",
+      "instance_tags": "Étiquettes de l'instance",
+      "v0_seed_pure": "Marque de la version en production"
     },
     "subjects": {
       "c411": "C411",
@@ -297,7 +301,8 @@
       "web": "Web",
       "youtube": "YouTube",
       "youtube_api": "API YouTube",
-      "ytdlp": "yt-dlp"
+      "ytdlp": "yt-dlp",
+      "scope": "Périmètre"
     },
     "units": {
       "gb": "Go",
@@ -532,6 +537,7 @@
         "other": "En panne"
       },
       "switchLabel": "Activation de {{tracker}}",
+      "byHand": "Son activation se règle à la main, dans {{file}}.",
       "refusedLead": "Réactivation refusée",
       "legendAlert": "Sous son seuil d'alerte",
       "legendBroken": "Obligations rompues, torrent parti",
@@ -745,6 +751,7 @@
       "seasons": "Saisons",
       "airedEpisodes": "Épisodes diffusés",
       "ownedPlural": "Possédés",
+      "apart": "Hors catalogue ou sans date",
       "completeness": "Complétude",
       "information": "Informations",
       "metadataRefreshed": "Métadonnées rafraîchies",
@@ -888,6 +895,7 @@
       "mostRelevant": "les plus pertinents d'abord.",
       "emptyTitle": "Cherchez un titre.",
       "emptyBody": "Vos recherches récentes sont au-dessus. La recherche part à la validation.",
+      "emptyBodyNoRecent": "La recherche part à la validation.",
       "byIdIdentify": "Ou identifier par identifiant fournisseur",
       "byIdAdd": "Ou ajouter par identifiant",
       "idAria": "Identifiant {{prov}}",
@@ -1038,6 +1046,7 @@
       "ageDays_other": "il y a {{count}} jours",
       "bound": "Tunnels en parallèle",
       "boundEdit": "Régler",
+      "boundByHand": "réglé à la main, dans {{file}}",
       "boundUnset": "non défini",
       "pauseAll": "Mettre tout en pause",
       "resumeAll": "Reprendre",
@@ -1105,8 +1114,9 @@
         "tvdb": "TVDB"
       },
       "since": "depuis {{time}}",
-      "unknownSeen": "vu pour la dernière fois : {{time}}",
+      "unknownSeen": "dernière vérification : {{time}}",
       "unknownNever": "jamais vérifié",
+      "indexEveryCategory": "{{parts}} · toutes catégories",
       "signInOnly": "connexion uniquement",
       "disk": {
         "staging": "Staging",
@@ -1380,6 +1390,7 @@
       "emptyCategoryMiddle": "Votre médiathèque en compte ",
       "emptyCategoryEnd": ", mais cette maquette n'embarque que les 260 titres les plus récents — cette catégorie n'y figure pas.",
       "emptyIncompleteLead": "Aucun média incomplet dans {{category}}.",
+      "emptyIncompleteEvery": "Aucun média incomplet.",
       "emptyIncompleteBody": " « Incomplets » ne liste que les séries dont des épisodes manquent.",
       "endMark": "Fin de l'échantillon — cette maquette charge {{count}} titres réels sur les 1 861 de votre médiathèque. En vrai, le défilement continuerait jusqu'au bout.",
       "loadErrorLead": "Impossible de charger la suite.",
@@ -2031,6 +2042,7 @@
       "secretSet": "définie",
       "secretUnset": "absente",
       "cannotRun": "Ne peut pas tourner : il manque « {{secret}} » (voir Secrets et accès).",
+      "stoppedByMaster": "Ne tourne pas : tous les passages programmés sont arrêtés.",
       "secretsNoteLead": "Écrire seulement ce qu'on a tapé.",
       "secretsNoteRest": " Un champ laissé vide n'efface rien : seule une clé réellement saisie part vers le serveur, sinon ouvrir cet écran et l'enregistrer suffirait à tout effacer.",
       "rankingTitle": "Classement des releases",
@@ -2507,7 +2519,9 @@
       "yesterday": "hier, {{time}}"
     },
     "season": {
-      "offCatalogue": "hors catalogue ({{count}})"
+      "offCatalogue": "hors catalogue ({{count}})",
+      "undated": "sans date de diffusion ({{count}})",
+      "uncounted": "non comptés ({{count}})"
     }
   },
   "states": {
@@ -2727,6 +2741,7 @@
       "metaBefore": "Parcours de l'acquisition · release ",
       "metaAlone": "Parcours de l'acquisition",
       "provenanceNote": "Une étape non encore atteinte affiche « à venir ».",
+      "noStage": "Aucune étape n'est enregistrée pour ce parcours.",
       "seeSheet": "Voir la fiche",
       "requeue": "Remettre en file",
       "rescrape": "Re-scraper ce passage",
@@ -2795,6 +2810,8 @@
       "deleteStaged": "Supprimer du disque",
       "foundNextPassAt": "Trouvé, récupéré à la prochaine passe, à {{at}}.",
       "foundNoNextPass": "Trouvé, sans recherche automatique programmée.",
+      "apart_one": "{{count}} épisode en médiathèque hors catalogue ou sans date, compté à part.",
+      "apart_other": "{{count}} épisodes en médiathèque hors catalogue ou sans date, comptés à part.",
       "filmLeavesNote": "Une fois acquis, ce film quittera automatiquement votre liste.",
       "grabSeason": "Récupérer la saison {{season}}",
       "readOnly": "Cette acquisition est celle d'un autre compte : elle se lit ici, elle ne se pilote pas.",
@@ -2838,13 +2855,14 @@
         "metadataValueOne": "{{count}} fichier",
         "metadataValue": "{{count}} fichiers",
         "libraryRows": "Lignes de la médiathèque",
-        "itemOne": "{{count}} item",
-        "itemMany": "{{count}} items",
+        "itemOne": "{{count}} entrée",
+        "itemMany": "{{count}} entrées",
         "plexEntry": "Entrée Plex",
         "plexEntryValue": "{{count}} · à vérifier",
         "followedOne": "« {{title}} » est suivi.",
         "followedMany": "{{count}} de ces médias sont suivis.",
         "followedText": "Sans action de votre part, ces épisodes seront re-téléchargés à la prochaine recherche.",
+        "followedTextStopped": "La recherche automatique est arrêtée : sans action de votre part, ces épisodes seront re-téléchargés quand elle reprendra.",
         "deleteAndStop": "Supprimer et arrêter le suivi",
         "followStopped": "Le suivi est arrêté.",
         "deleteAndKeep": "Supprimer, garder le suivi",
@@ -2988,11 +3006,9 @@
     },
     "secret": {
       "replaceDone": "Clé remplacée.",
-      "replaceHeld": "Clé gardée — elle sera envoyée dès le retour du réseau.",
       "replaceRefused": "La clé n'a pas pu être remplacée.",
       "replaceEmpty": "Saisir la nouvelle clé avant de valider.",
       "removeDone": "Clé retirée.",
-      "removeHeld": "Retrait gardé — il sera envoyé dès le retour du réseau.",
       "removeRefused": "La clé n'a pas pu être retirée."
     },
     "system": {

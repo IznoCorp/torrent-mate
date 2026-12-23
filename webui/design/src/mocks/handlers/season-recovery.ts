@@ -309,5 +309,17 @@ export function poseUncatalogued(title: string): void {
   state.uncataloguedShows = [...state.uncataloguedShows, title];
 }
 
+/**
+ * Poses a show's seasons read with held files OUTSIDE its count (row 754) — until the layer is next reset: every season
+ * after the first loses its air dates (the catalogue lists its episodes and dates none), and one file is held in a season
+ * the catalogue does not list. The shape of a show with undated seasons and a show with an unlisted season on the preprod.
+ *
+ * @param title The medium.
+ */
+export function poseHeldBeyondCount(title: string): void {
+  const state = mockState();
+  state.heldBeyondCountShows = [...state.heldBeyondCountShows, title];
+}
+
 /** The rung a season's card is searched on, while no release is found yet. */
 export const SEARCHING: Position = { current: rungIndex("searched"), state: "now" };

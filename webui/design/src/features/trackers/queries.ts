@@ -131,6 +131,16 @@ export function useSettingsCatalogue(): Catalogue {
   };
 }
 
+/**
+ * The catalogue's settings as the cache holds them now: what a verb reads, outside a render.
+ *
+ * @returns The settings, every topic's in turn, or undefined while the read has not landed.
+ */
+export function heldCatalogue(): Setting[] | undefined {
+  return sharedQueryClient?.getQueryData<Schemas["SettingsTopic"][]>([CATALOGUE_ADDRESS])
+    ?.flatMap((topic) => topic.settings);
+}
+
 /** What the ratio alert says of the page's answers: per tracker, and per entry. */
 export type Alert = {
   /** The trackers under their own alert threshold. */

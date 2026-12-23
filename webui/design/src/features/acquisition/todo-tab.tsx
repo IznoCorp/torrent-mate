@@ -16,13 +16,13 @@ import type { ReactElement } from "react";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import { offeredFeet } from "./act-rights";
 import { useRights } from "../../lib/account";
-import { blockDoor, mediumCardMarkup, outageCardMarkup, plexFoundNothing, triggerHoldCardMarkup } from "./card-markup";
+import { blockDoor, mediumCardMarkup, onSchedule, outageCardMarkup, plexFoundNothing, triggerHoldCardMarkup } from "./card-markup";
 import { closureFoot } from "./closure-markup";
 import { outageCards, setAsideCards, todoCards } from "../../lib/arrival-slots";
 import { causeOf, opensProfile, orderTodoItems } from "./todo-order";
 import { TODO_SEARCH_KEY, TodoPills, todoFilterInForce, todoSortInForce } from "./todo-pills";
 import { useResumedMessage } from "./resumed";
-import { useTriggerOff } from "./queries";
+import { useGrabNextSearch, useTriggerOff } from "./queries";
 import { triggerHolds } from "./trigger-wait";
 import { Disclosure } from "../../ui/disclosure";
 import { STAGED_MEDIUM, carriedMedium, useAcquisitionQueue, useStaging } from "../../lib/queue";
@@ -56,6 +56,8 @@ export function TodoTab(): ReactElement {
   useResumedMessage(queue);
   // WHY THE AUTOMATIC TRIGGER IS OFF, if it is — `NowTab`'s read (row 403).
   const off = useTriggerOff();
+  // WHETHER ANY SEARCH IS SCHEDULED, the scheduler's own answer « Suivis » reads: a card promises no next search otherwise.
+  const { data: nextSearch } = useGrabNextSearch();
   // A REFUSED READ IS SAID WHATEVER THE PHASE — `NowTab`'s reason.
   if (state.phase !== "ready" || queueRefused) {
     return (
@@ -163,7 +165,7 @@ export function TodoTab(): ReactElement {
             className={sectionClass()}
             data-part="section"
             html={drawn
-              .map((item) => (item.card ? mediumCardMarkup(item.card, feet(item.card))
+              .map((item) => (item.card ? mediumCardMarkup(onSchedule(item.card, nextSearch), feet(item.card))
                 : item.outage ? outageCardMarkup(item.outage, rights) : triggerHoldCardMarkup(item.hold, rights)))
               .join("")}
           />

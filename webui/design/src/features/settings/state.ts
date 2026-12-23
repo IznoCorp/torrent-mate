@@ -20,18 +20,8 @@ export const SETTINGS_STATE: SettingsState = {
   saving: null,
 };
 
-/**
- * The file a setting really lives in, as the save bar names it.
- *
- * A setting lives in a JSON5 file named by its concern, which the catalogue
- * names without its extension; a name that carries one keeps it.
- *
- * @param file The setting's file, as the catalogue names it.
- * @returns The file's name, with its extension.
- */
-export function fileName(file: string): string {
-  return file.includes(".") ? file : file + ".json5";
-}
+// HOW A FILE IS NAMED is `lib/setting-files`'s answer: other features name one too.
+export { fileName } from "../../lib/setting-files";
 
 /**
  * A file's name without its extension, as the catalogue names it.

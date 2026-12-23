@@ -16,7 +16,7 @@ import { read } from "../../lib/query-client";
 import { currentEntryState } from "../../lib/navigate";
 import { carriedBy } from "../../lib/navigation-entry";
 import { mediaReadPath, type MediaKind } from "../../lib/held-identity";
-import { completenessHeld, completenessQuery, offCatalogueBySeason, seasonsHeld, seasonsQuery, type SeasonsAnswer } from "../../lib/season-rows";
+import { apartOf, completenessHeld, completenessQuery, offCatalogueBySeason, seasonTally, seasonsHeld, seasonsQuery, type SeasonsAnswer } from "../../lib/season-rows";
 import { mediaFilesObserved, mediaFilesQuery, releaseFilesRead } from "../../lib/media-files";
 import type { MediaRef } from "../../lib/membership";
 
@@ -25,7 +25,7 @@ export type MediaSheetPayload = Record<string, unknown>;
 
 /** What the seasons read answers — written once, in `lib/season-rows.ts`. */
 export type MediaSeasons = SeasonsAnswer;
-export { completenessHeld, offCatalogueBySeason, seasonsHeld };
+export { apartOf, completenessHeld, offCatalogueBySeason, seasonTally, seasonsHeld };
 
 /**
  * What the current entry carries about the sheet at one address.

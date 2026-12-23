@@ -17,7 +17,7 @@ import { useRights } from "../../lib/account";
 import { seasonTakeOffered } from "../../lib/rights";
 import { heldIdentity, providerAddress, type MediaKind } from "../../lib/held-identity";
 import { useServerStateVersion } from "../../lib/query-client";
-import { offCatalogueBySeason, ownedSeason, useMediaSeasons, useMediaSheet, type MediaSeasons } from "./queries";
+import { apartOf, offCatalogueBySeason, ownedSeason, useMediaSeasons, useMediaSheet, type MediaSeasons } from "./queries";
 import { completenessQuery, heldOverTotal, type FollowCompleteness } from "../../lib/season-rows";
 import { servedEpisodeStates, type ServedEpisodeStates } from "./episode-states";
 import { registerBlock, type PanelBlockMap } from "../../ui/panel/contract";
@@ -32,7 +32,7 @@ import { useQueuedSeasons } from "./queued-seasons";
 import { useAskedSeasons } from "./asked-seasons";
 import { SeasonRequested } from "./season-requested";
 import { useSettlingSeasons } from "./season-settling";
-import { SeasonOffCatalogue } from "./season-off-catalogue";
+import { SeasonOffCatalogue, SeasonUncounted, SeasonUndated } from "./season-off-catalogue";
 import { SeasonUnknown } from "./season-unknown";
 
 // The slice of a "follow" record the season blocks read: `ids` for the medium's
@@ -68,6 +68,10 @@ type Served = {
   episodes: Record<string, EpisodeCatalog> | undefined;
   /** How many held numbers each season's catalogue does not list, by season number (BK7). */
   offCatalogue: Record<string, number>;
+  /** How many held episodes of each season carry no air date and are not past its catalogue (row 754). */
+  undated: Record<string, number>;
+  /** How many held episodes of each season lie beyond its known aired count (row 754). */
+  uncounted: Record<string, number>;
   /**
    * The episode states the SERVER derived for a followed show (its completeness answer), the one derivation
    * every surface reads (`states.py`, § 13); undefined for a medium nobody follows or while the read is out.
@@ -226,6 +230,8 @@ function SeasonDetails({
         {/* WHAT IS HELD BEYOND THE CATALOGUE (§ 1.10, B-475 = B), under the
             row and outside its fraction — the sheet's row says it the same way. */}
         <SeasonOffCatalogue count={owns ? served.offCatalogue[String(num)] : 0} />
+        <SeasonUndated count={owns ? served.undated[String(num)] : 0} />
+        <SeasonUncounted count={owns ? served.uncounted[String(num)] : 0} />
       </>}>
       <div className={episodeSet()} data-part="episode/set">
         {cells}
@@ -285,7 +291,7 @@ function SeasonsBlock({
   // keyed on nothing, each observed while the panel was open.
   return address
     ? <SeasonsAt block={block} provider={address.provider} id={address.id} kind={address.kind} />
-    : <SeasonsDrawn block={block} served={{ owned: undefined, episodes: undefined, offCatalogue: {} }} owns={false} />;
+    : <SeasonsDrawn block={block} served={{ owned: undefined, episodes: undefined, offCatalogue: {}, undated: {}, uncounted: {} }} owns={false} />;
 }
 
 /** The season block once the medium's address is known: its two served reads. */
@@ -315,6 +321,8 @@ function SeasonsAt({
     owned: seasonsRead.data?.owned,
     episodes: (sheetRead.data as { episodes?: Record<string, EpisodeCatalog> } | null | undefined)?.episodes,
     offCatalogue: offCatalogueBySeason(seasonsRead.data),
+    undated: apartOf(seasonsRead.data).undated,
+    uncounted: apartOf(seasonsRead.data).uncounted,
   };
   return <SeasonsDrawn block={block} served={served} owns={owns} />;
 }

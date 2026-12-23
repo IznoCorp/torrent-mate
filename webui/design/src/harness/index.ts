@@ -28,9 +28,11 @@ import { blockedStates } from "./states/blocked";
 import { outageStates } from "./states/outage";
 import { searchedNothingStates } from "./states/searched-nothing";
 import { searchFilteredStates } from "./states/search-filtered";
+import { stepErrorStates } from "./states/step-error";
 import { triggerWaitStates } from "./states/trigger-wait";
 import { devLotsStates } from "./states/dev-lots";
 import { followAsksStates } from "./states/follow-asks";
+import { oneFigureStates } from "./states/one-figure";
 
 /**
  * Every named state, in the order `__states()` has always listed them.
@@ -53,6 +55,7 @@ function namedStates(): NamedState[] {
     ...outageStates(),
     ...searchedNothingStates(),
     ...searchFilteredStates(),
+    ...stepErrorStates(),
     ...triggerWaitStates(),
     ...mediaStates(),
     ...drawerStates(),
@@ -71,6 +74,7 @@ function namedStates(): NamedState[] {
     ...creationStates(),
     ...devLotsStates(),
     ...followAsksStates(),
+    ...oneFigureStates(),
   ];
 }
 

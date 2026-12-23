@@ -23,3 +23,40 @@ export function SeasonOffCatalogue({ count }: { count: number | undefined }): Re
     </span>
   );
 }
+
+/**
+ * The line saying how many held episodes of a season carry no air date, under its row and outside its fraction — the
+ * same markup and tone as « hors catalogue (n) », because it is the same kind of fact: held, and not counted among
+ * what aired (row 754, § 13).
+ *
+ * @param props.count How many held episodes the season's figure does not count and the catalogue does list — none, or
+ *     undefined, draws nothing.
+ * @returns The line, or null.
+ */
+export function SeasonUndated({ count }: { count: number | undefined }): ReactElement | null {
+  const { t } = useTranslation();
+  if (!count) return null;
+  return (
+    <span className={offCatalogueMark()} data-part="season/undated">
+      {t("surfaces.season.undated", { count })}
+    </span>
+  );
+}
+
+/**
+ * The line saying how many held episodes of a season whose aired count is known lie beyond it and are not past the
+ * catalogue — said neutrally, because the server serves a count of the aired episodes and not which ones: the cause
+ * (undated, announced, or aired and not among the first) is not known (row 754; served-state P10 removes this case).
+ *
+ * @param props.count How many such held episodes — none, or undefined, draws nothing.
+ * @returns The line, or null.
+ */
+export function SeasonUncounted({ count }: { count: number | undefined }): ReactElement | null {
+  const { t } = useTranslation();
+  if (!count) return null;
+  return (
+    <span className={offCatalogueMark()} data-part="season/uncounted">
+      {t("surfaces.season.uncounted", { count })}
+    </span>
+  );
+}

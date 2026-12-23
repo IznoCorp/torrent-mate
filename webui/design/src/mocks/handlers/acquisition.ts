@@ -26,6 +26,7 @@ import { ownedBeforeUnverified } from "./completeness";
 import { followNextSearchAt, isSearchedNothing, servedNextFire } from "./posed-searched-nothing";
 import { noSuggestionSource } from "./posed-no-source";
 import { filteredCards, isSearchFiltered } from "./posed-search-filtered";
+import { stepErrorCards } from "./posed-step-error";
 import { askedFollows } from "./posed-asks";
 
 // How many suggestions one batch of the deck carries. The engine's own batch
@@ -537,7 +538,9 @@ export function acquisitionRoutes(): MockRoute[] {
       return {
         takeable: withRequesters(onTheLadder(state.takeable, TAKEABLE_AT)).map((card) => onTheWire(card)),
         // A SEARCH WHOSE RELEASES ALL FAIL HIS PROFILE STAYS BLOCKED: it waits for him, whatever the next search finds.
-        blocked: withRequesters([...onTheLadder(state.blocked), ...filteredCards()]).map((card) => onTheWire(card)),
+        // A STEP THAT CRASHED ON A RUNG NO PIPELINE STEP NAMES is blocked too, lifted by hand alone (row 597).
+        blocked: withRequesters([...onTheLadder(state.blocked), ...filteredCards(), ...stepErrorCards()])
+          .map((card) => onTheWire(card)),
         inFlight: withRequesters(onTheLadder(inFlight)).map((card) => onTheWire(card)),
         arrivals: withRequesters(arrivals).map((card) => onTheWire(card, directAdd(card))),
         // ONE PER TRACKER THAT DOES NOT ANSWER (ruling A): none at rest.

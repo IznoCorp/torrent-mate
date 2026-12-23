@@ -19,6 +19,8 @@ const removedRefs: string[][] = [];
 const ROWS: Record<string, number> = { "tvdb:78804": 2, "tvdb:gone": 0 };
 const stopped: string[] = [];
 let followed: string[] = [];
+// Whether the scheduler says a search is scheduled; undefined while its answer is unread.
+let scheduled: boolean | undefined;
 // WHAT THE LAYER KEEPS, by `provider:providerId`, and why — every other medium goes.
 let kept: Record<string, { reason: string; owedUntil: number | null }> = {};
 // Whether the network holds the request back rather than sending it.
@@ -64,6 +66,9 @@ vi.mock("../../lib/shell-doors", () => ({
     return () => followed;
   },
   stopFollow: (title: string) => stopped.push(title),
+  get searchScheduled() {
+    return () => scheduled;
+  },
 }));
 
 /** A medium a row was drawn with: its title and an identity of its own. */
@@ -103,6 +108,7 @@ describe("the library's delete flow", () => {
     removedRefs.length = 0;
     stopped.length = 0;
     followed = [];
+    scheduled = undefined;
     kept = {};
     held = false;
   });
@@ -144,6 +150,24 @@ describe("the library's delete flow", () => {
     stopped.length = 0;
     await keep.run?.();
     expect(stopped).toEqual([]);
+  });
+
+  // The rehearsal's screen reading (finding 4): « re-téléchargés à la prochaine recherche » beside
+  // « Recherche automatique : arrêtée ».
+  it("promises no next search to a followed title once the scheduler says none is scheduled", async () => {
+    followed = ["Silo"];
+    for (const [answer, expected, refused] of [
+      [true, "followedText", "followedTextStopped"],
+      [undefined, "followedText", "followedTextStopped"],
+      [false, "followedTextStopped", "followedText"],
+    ] as const) {
+      opened.length = 0;
+      scheduled = answer;
+      await openDeleteDialog(rows("Silo"));
+      const words = wordsOf(opened[0]);
+      expect(words, String(answer)).toContain(i18next.t(`verbs.library.delete.${expected}`));
+      expect(words, String(answer)).not.toContain(i18next.t(`verbs.library.delete.${refused}`));
+    }
   });
 
   it("stops every follow of a selection, and nothing that is not followed", async () => {
