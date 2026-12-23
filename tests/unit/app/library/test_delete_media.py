@@ -828,6 +828,30 @@ def test_a_folder_its_category_lists_but_that_does_not_resolve_is_failed(
     assert (report.deleted, one.folders_failed, one.rows_removed) == (0, 1, 0)
 
 
+def test_a_folder_its_category_lists_in_another_normal_form_is_failed(
+    shelf: Shelf, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The ghost entry spelled NFD on the disk, NFC in the index, and not resolved: failed, rows kept."""
+    indexed = unicodedata.normalize("NFC", "Amélie (2020)")
+    on_disk = unicodedata.normalize("NFD", indexed)
+    assert on_disk != indexed
+    item = shelf.index.item(indexed, tmdb="43")
+    shelf.index.movie_file(item, f"films/{indexed}")
+    folder = shelf.root / "films" / on_disk
+    folder.mkdir(parents=True)
+    (folder / "movie.mkv").write_bytes(b"x")
+    assert os.listdir(shelf.root / "films") == [on_disk]
+    monkeypatch.setattr(deleting, "deletable_folder", lambda mounted: None)
+
+    report = shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=43)])
+
+    assert (folder / "movie.mkv").is_file()
+    assert shelf.rows() == [item]
+    assert shelf.journal() == []
+    [one] = report.media
+    assert (report.deleted, one.folders_failed, one.rows_removed) == (0, 1, 0)
+
+
 def test_a_folder_removed_part_way_is_journaled_partial_and_kept(shelf: Shelf, monkeypatch: pytest.MonkeyPatch) -> None:
     """One file the kernel cannot unlink, the rest gone: intent and partial lines, failed, rows kept."""
     from personalscraper.indexer import deletion as primitive

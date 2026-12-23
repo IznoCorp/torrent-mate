@@ -33,6 +33,7 @@ import time
 from pathlib import Path
 from typing import Literal
 
+from personalscraper.core.listed_absent import listed_absent
 from personalscraper.indexer import repair as _repair_mod
 from personalscraper.indexer.fingerprint import is_racy, xxh3_partial
 from personalscraper.indexer.merkle import DiskMountStatus
@@ -581,9 +582,10 @@ def soft_delete_live_files_under(
         reason: Tombstone reason.
         unseen_before: When given, only the files whose ``scan_generation`` is below it —
             the ones a walk of generation ``unseen_before`` did not see — are retired.
-        gone_from: The disk's mount point. When given, only the files the disk answers « no such
-            file » for are retired: a file still there, or one whose answer is another error
-            (unknown), stays live.
+        gone_from: The disk's mount point. When given, only the files read gone are retired
+            (:func:`~personalscraper.core.listed_absent.listed_absent`: their folder lists and
+            lacks them): a file still there, a ghost its folder still lists, or one whose folder
+            cannot be listed (unknown) stays live.
 
     Returns:
         Number of ``media_file`` rows soft-deleted.
@@ -612,29 +614,10 @@ def soft_delete_live_files_under(
     finally:
         conn.row_factory = None
     if gone_from is not None:
-        rows = [row for row in rows if _gone(gone_from / row["rel_path"] / row["filename"])]
+        rows = [row for row in rows if listed_absent(gone_from / row["rel_path"] / row["filename"], gone_from)]
     for row in rows:
         _soft_delete_file_row(conn, row, now_seconds, reason)
     return len(rows)
-
-
-def _gone(path: Path) -> bool:
-    """Tell whether the disk answers « no such file » for *path*.
-
-    Args:
-        path: The file's absolute path.
-
-    Returns:
-        ``True`` only on ``FileNotFoundError``; ``False`` when the file is there or the answer is
-        another error, which says nothing of whether it is gone.
-    """
-    try:
-        os.lstat(path)
-    except FileNotFoundError:
-        return True
-    except OSError:
-        return False
-    return False
 
 
 # ---------------------------------------------------------------------------

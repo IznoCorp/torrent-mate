@@ -366,6 +366,30 @@ def test_a_partial_removal_is_journaled_before_and_after_and_told_partial(
     assert (total, [(entry.op, entry.path) for entry in entries]) == (1, [(OP_DELETE, str(folder))])
 
 
+def test_the_intent_row_is_in_the_journal_before_the_first_unlink(
+    tmp_path: Path, spies: _Spies, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """At the first unlink the journal already holds the intent row: a process killed there leaves it traced."""
+    from personalscraper.indexer.destructive_journal import INTENT_PREFIX
+
+    folder = _folder(tmp_path)
+    db_path = _journal_db(tmp_path)
+    real_unlink = deletion.os.unlink
+    at_unlink: list[list[str]] = []
+
+    def watched_unlink(path: str | Path) -> None:
+        at_unlink.append([str(row["detail"]) for row in list_recent(db_path)])
+        real_unlink(path)
+
+    monkeypatch.setattr(deletion.os, "unlink", watched_unlink)
+
+    delete_media_folder(folder, db_path=db_path, journal=spies.journal_for(db_path), actor="t", label="l")
+
+    assert at_unlink, "the folder's file was never unlinked"
+    first = at_unlink[0]
+    assert len(first) == 1 and first[0].startswith(INTENT_PREFIX)
+
+
 def test_a_removal_that_fails_before_anything_went_closes_its_intent_failed(
     tmp_path: Path, spies: _Spies, monkeypatch: pytest.MonkeyPatch
 ) -> None:

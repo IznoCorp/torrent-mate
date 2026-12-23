@@ -23,7 +23,6 @@ import os
 import socket
 import sqlite3
 import time
-import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass, field, replace
@@ -63,6 +62,7 @@ from personalscraper.conf.environment import StoreName, is_sandboxed, store_path
 from personalscraper.conf.sandbox_guard import SandboxGuardError
 from personalscraper.core.delete_permit import ALLOW, DeletePermit, PermitDecision
 from personalscraper.core.identity import ItemId, MediaRef
+from personalscraper.core.listed_absent import listed_absent
 from personalscraper.core.sqlite import SqliteLockError
 from personalscraper.indexer.deletion import DeleteOutcome, delete_media_folder, forget_copy_files, remove_items
 from personalscraper.indexer.duplicates import DuplicateGroup, IndexCopy
@@ -320,11 +320,12 @@ def _with_emptied_parents(judged: Sequence[tuple[GroupReport, _CopyPlan | None]]
 def _already_gone(mounted: tuple[str, str]) -> bool:
     """Read, positively, that a media folder is no longer on its mounted disk.
 
-    The disk sits on a mounted volume, the folder's category is a real directory (no symlink) that lists
-    without error, and no name in that listing is the folder's, compared NFC and casefolded; or the
-    disk's root lists without error and the category's name is absent from it. Anything
-    else — the disk off its volume, the category unreadable or a symlink, a name listed that does not
-    resolve (an NTFS ghost entry) — is not read as gone.
+    The disk sits on a mounted volume, the folder's category is not a symlink, and the shared reading
+    (:func:`~personalscraper.core.listed_absent.listed_absent`) shows the folder absent: its category
+    lists without error and lacks its name, compared NFC and casefolded; or the category went too (an
+    earlier deletion removed it once emptied) and the disk's root lists without error and lacks the
+    category's name. Anything else — the disk off its volume, the category unreadable or a symlink, a
+    name listed that does not resolve (an NTFS ghost entry) — is not read as gone.
 
     Args:
         mounted: ``(mount path, "<category>/<media folder>")`` as the index names it.
@@ -342,30 +343,7 @@ def _already_gone(mounted: tuple[str, str]) -> bool:
             return False
     except (OSError, RuntimeError):
         return False
-    if _absent_from(category, name):
-        return True
-    # The category went too (an earlier deletion removed it once emptied): the same reading one level up,
-    # the disk's root listed and the category's name absent from it. A category the root lists but that
-    # cannot be listed itself is not read as gone.
-    return _absent_from(root, category_name)
-
-
-def _absent_from(directory: Path, name: str) -> bool:
-    """Tell whether *directory*'s listing lacks *name*, compared NFC and casefolded.
-
-    Args:
-        directory: The directory to list.
-        name: The entry looked for.
-
-    Returns:
-        ``True`` when the listing lacks it, ``False`` when it holds it or cannot be read.
-    """
-    try:
-        names = os.listdir(directory)
-    except OSError:
-        return False
-    wanted = unicodedata.normalize("NFC", name).casefold()
-    return all(unicodedata.normalize("NFC", one).casefold() != wanted for one in names)
+    return listed_absent(category / name, root)
 
 
 class LibraryDeletion:

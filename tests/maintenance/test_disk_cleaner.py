@@ -696,6 +696,30 @@ class TestInternalHelpers:
         assert [d.startswith(prefix) for d, prefix in zip(details, (INTENT_PREFIX, FAILED_PREFIX))] == [True, True]
         assert len(details) == 2
 
+    def test_delete_file_journals_its_intent_before_the_unlink_runs(self, tmp_path: Path, monkeypatch) -> None:
+        """At the unlink the journal already holds the intent row: a process killed there leaves it traced."""
+        from personalscraper.indexer.destructive_journal import INTENT_PREFIX
+        from personalscraper.maintenance import disk_cleaner as _dc
+
+        f = tmp_path / ".DS_Store"
+        f.write_bytes(b"hi")
+        journal = RecordingJournal()
+        real_unlink = _dc.Path.unlink
+        at_unlink: list[list[str]] = []
+
+        def watched(self, *args, **kwargs):
+            at_unlink.append([str(row["detail"]) for row in journal.rows])
+            return real_unlink(self, *args, **kwargs)
+
+        monkeypatch.setattr(_dc.Path, "unlink", watched)
+        monkeypatch.setattr(_dc, "_publish_deleted", lambda *a, **k: None)
+
+        _dc._delete_file(f, _dc.CleanResult(dry_run=False), False, "junk file", tmp_path / "db.sqlite", journal)
+
+        assert len(at_unlink) == 1
+        assert len(at_unlink[0]) == 1 and at_unlink[0][0].startswith(INTENT_PREFIX)
+        assert not f.exists()
+
     def test_delete_file_refuses_while_the_journal_does_not_answer(self, tmp_path: Path) -> None:
         """A journal that does not answer: the file stays, an error is counted, nothing journaled."""
         from personalscraper.maintenance import disk_cleaner as _dc

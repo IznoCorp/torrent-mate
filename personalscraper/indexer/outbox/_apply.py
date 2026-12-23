@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from personalscraper.core.sqlite import is_mounted
 from personalscraper.indexer.drift import soft_delete_live_files_under
 from personalscraper.indexer.outbox._disk import _ensure_path_id, _resolve_path_id
 from personalscraper.indexer.outbox._types import OutboxPayloadError
@@ -39,7 +40,10 @@ def _apply_removal(conn: sqlite3.Connection, disk_id: int, src_rel_path: str) ->
     """Retire the live files of a deleted folder that are gone from the disk, each tombstoned.
 
     A file still on the disk (a removal stopped part-way) or one the disk cannot answer for stays
-    live. Nothing is retired while the disk is not mounted: the next scan reconciles it.
+    live. Nothing is retired while the disk is not mounted, read live by the shared predicate
+    (:func:`~personalscraper.core.sqlite.is_mounted`) as well as by the index's flag, which lags: a
+    dropped disk leaves a plain folder of the system root under its mount path, where every file
+    reads gone. The next scan reconciles it.
 
     Args:
         conn: Open SQLite connection.
@@ -49,6 +53,9 @@ def _apply_removal(conn: sqlite3.Connection, disk_id: int, src_rel_path: str) ->
     found = conn.execute("SELECT mount_path FROM disk WHERE id = ? AND is_mounted = 1", (disk_id,)).fetchone()
     if found is None or found[0] is None:
         log.info("indexer.outbox.removal.disk_unmounted", disk_id=disk_id, src_rel_path=src_rel_path)
+        return
+    if not is_mounted(found[0]):
+        log.info("indexer.outbox.removal.mount_path_unmounted", disk_id=disk_id, src_rel_path=src_rel_path)
         return
     retired = soft_delete_live_files_under(
         conn, disk_id, {src_rel_path}, reason=_FOLDER_DELETED_REASON, gone_from=Path(found[0])
