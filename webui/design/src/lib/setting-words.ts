@@ -91,6 +91,29 @@ export function scheduleInWords(expression: string): string {
   });
 }
 
+// The units a duration is written in, as the configuration's grammar names them, and their length in seconds —
+// the largest first, so bare seconds are said in the largest unit they fill whole.
+const DURATION_UNITS = [["w", 604_800], ["d", 86_400], ["h", 3_600], ["m", 60], ["s", 1]] as const;
+// A duration as the configuration writes it: a whole number, then one unit.
+const WRITTEN_DURATION = /^(\d+)\s*([smhdw])$/i;
+
+/**
+ * A duration in the interface's words: « 72 heures », « 5 jours ».
+ *
+ * @param value The duration as served: the configuration's text (`<int><unit>`, the unit one of s, m, h, d, w)
+ *     or whole seconds.
+ * @returns The duration in words; a value that is neither is said as served.
+ */
+function durationInWords(value: unknown): string {
+  if (typeof value === "number" && Number.isInteger(value) && value >= 0) {
+    const [unit, length] = DURATION_UNITS.find(([, seconds]) => value % seconds === 0 && value >= seconds) ?? ["s", 1];
+    return say(`duration.${unit}`, { count: value / length });
+  }
+  const written = WRITTEN_DURATION.exec(String(value).trim());
+  if (written === null) return String(value);
+  return say(`duration.${written[2].toLowerCase()}`, { count: Number(written[1]) });
+}
+
 /**
  * Says one setting's value in the interface's own words.
  *
@@ -109,6 +132,9 @@ export function settingInWords(
   // A SWITCH'S VALUE IS SAID IN THE SWITCH'S WORD: the field says « actif »,
   // and a saved value saying « oui » for it gave one value two words.
   if (typeof value === "boolean") return i18next.t(value ? "states.active" : "states.inactive");
+  // A DURATION IS SAID IN WORDS (row 836, L15): the catalogue serves the configuration's own text (« 72h ») or
+  // its seconds, never a sentence.
+  if (kind === "duration") return durationInWords(value);
   if (typeof value === "number") {
     // THE PRECISION IS THE CONTRACT'S, never derived. `4` and `4.0` are one
     // number in JSON and two different settings on screen — a size in whole

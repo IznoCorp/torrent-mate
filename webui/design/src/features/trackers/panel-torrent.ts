@@ -39,30 +39,68 @@ function say(key: string, values: Record<string, string> = {}): string {
   return i18next.t(`screens.torrents.panel.${key}`, values);
 }
 
+// Seconds in an hour: the seed time is served in seconds and said in hours.
+const SECONDS_PER_HOUR = 3600;
+
 // With no obligation row bound, what the « Obligation » line says from the served deadline state, so it
-// never reads « aucune » beside a deadline line saying seeding is owed (row 880).
+// never reads « aucune » beside a deadline line saying seeding is owed (row 880), nor where nothing tells
+// that nothing is owed (rows 833, 836 L7).
 const UNBOUND_OBLIGATION: Partial<Record<Download["deadlineState"], string>> = {
   dated: "obligationRunning",
   owedUndated: "obligationUnrecorded",
   rulesUnwritten: "obligationRulesUnwritten",
-  rulesUnknown: "obligationUnknown",
-  seedTimeUnknown: "obligationUnknown",
 };
 
 /**
- * What an obligation says on the panel: running, met, broken, released, or — with no row bound —
- * what the served deadline state says is owed, « none » only where it says nothing is.
+ * What an obligation says on the panel: running, met (and by which arm), broken, released, or — with no
+ * row bound — what the served deadline state says is owed, unknown where it says nothing more.
  *
  * @param obligation The obligation the entry owes, when it owes one.
  * @param state The entry's served deadline state, read when no obligation is bound.
  * @returns The obligation in words.
  */
 function obligationOf(obligation: Obligation | undefined, state?: Download["deadlineState"]): string {
-  if (obligation === undefined) return say((state && UNBOUND_OBLIGATION[state]) ?? "none");
+  if (obligation === undefined) return say((state && UNBOUND_OBLIGATION[state]) ?? "obligationUnknown");
   if (obligation.releasedAt !== null) return say("obligationReleased", { date: dayOf(obligation.releasedAt) });
   if (obligation.breachedAt !== null) return say("obligationBroken", { date: dayOf(obligation.breachedAt) });
-  if (obligation.satisfiedAt !== null) return say("obligationMet", { date: dayOf(obligation.satisfiedAt) });
+  if (obligation.satisfiedAt !== null)
+    return obligation.satisfiedBy === null
+      ? say("obligationMet", { date: dayOf(obligation.satisfiedAt) })
+      : say(`obligationMetBy.${obligation.satisfiedBy}`, { date: dayOf(obligation.satisfiedAt) });
   return say("obligationRunning");
+}
+
+/**
+ * Hours, as the panel writes them.
+ *
+ * @param seconds A duration, in seconds.
+ * @returns The hours, rounded.
+ */
+function hoursOf(seconds: number): string {
+  return say("hours", { hours: written(seconds / SECONDS_PER_HOUR, 0) });
+}
+
+/**
+ * What an obligation OWES and what the torrent has done towards it (row 836, L7): the seed time owed, the ratio
+ * that frees it, and the torrent's own ratio and seed time as the sweep last read them.
+ *
+ * THE RATIO LINE IS ALWAYS DRAWN, with the ratio the obligation serves: the contract serves no rule saying an
+ * obligation is freed by its seed time alone, so none is assumed here.
+ *
+ * @param obligation The obligation the entry owes.
+ * @returns The three lines.
+ */
+function owedLines(obligation: Obligation): FactLine[] {
+  const observed = [
+    obligation.observedRatio === null ? null : say("observedRatio", { ratio: written(obligation.observedRatio, 2) }),
+    obligation.accumulatedSeedTimeSeconds === null ? null
+      : say("observedSeedTime", { hours: written(obligation.accumulatedSeedTimeSeconds / SECONDS_PER_HOUR, 0) }),
+  ].filter((part): part is string => part !== null);
+  return [
+    { c: say("seedOwed"), v: hoursOf(obligation.minimumSeedTimeSeconds) },
+    { c: say("ratioFrees"), v: written(obligation.requiredRatio, 2) },
+    { c: say("observed"), v: observed.length === 0 ? say("notObserved") : observed.join(" · ") },
+  ];
 }
 
 /**
@@ -98,6 +136,7 @@ export function factsOf(entry: Download, obligation: Obligation | undefined): Fa
     // « SUR CE TRACKER » only where there is one.
     { c: say(entry.tracker === null ? "ratioAlone" : "ratio"), v: written(entry.ratio, 2) },
     { c: say("obligation"), v: obligationOf(obligation, entry.deadlineState) },
+    ...(obligation === undefined ? [] : owedLines(obligation)),
     ...(obligation?.crossSeedOf ? [{ c: say("crossSeedOf"), v: obligation.crossSeedOf.title }] : []),
     // A CLOSED OBLIGATION HAS NO DEADLINE LINE: the « Obligation » line above says it, with its date.
     ...(deadline === null ? [] : [{ c: say("deadline"), v: deadline.words }]),

@@ -649,9 +649,19 @@
         "obligation": "Obligation",
         "deadline": "Deadline",
         "unknown": "unknown",
-        "none": "none",
         "obligationRunning": "in progress",
         "obligationMet": "fulfilled on {{date}}",
+        "obligationMetBy": {
+          "seedTime": "fulfilled on {{date}}, by seed time",
+          "ratio": "fulfilled on {{date}}, by ratio"
+        },
+        "seedOwed": "Seed time owed",
+        "ratioFrees": "Ratio that frees it",
+        "observed": "Torrent's reading",
+        "hours": "{{hours}} h",
+        "observedRatio": "{{ratio}} ratio",
+        "observedSeedTime": "{{hours}} h seeded",
+        "notObserved": "not read yet",
         "obligationBroken": "breached on {{date}}",
         "obligationReleased": "released on {{date}}",
         "obligationUnrecorded": "not recorded",
@@ -702,6 +712,7 @@
       "sampleSearchAge": "· last search 12 min ago",
       "allCovered_one": "candidate — covered by season {{season}}",
       "allCovered_other": "candidates — all covered by season {{season}}",
+      "seasonHeading": "Season {{season}}",
       "coveredBySeason": "Covered by season {{season}}",
       "qhint": "Chosen: best resolution the profile allows, MULTi language preferred, and the most sources at equal quality.",
       "pickCurrent": "Take this one again",
@@ -1342,7 +1353,6 @@
         "dispatch_refused": "Filing on the disks refused ({{action}}): {{reason}}",
         "no_medium": "This run has no medium in the staging yet: it cannot go further."
       },
-      "options": "Options",
       "rawLog": "Raw log",
       "noLog": "Output not kept for this pass.",
       "notFound": "This pass does not exist or is no longer recorded.",
@@ -2388,7 +2398,7 @@
       "byOperator": "you — {{via}}",
       "byOperatorAlone": "you",
       "byEngine": "the engine, alone",
-      "when": "On",
+      "when": "When",
       "state": "Decision",
       "correct": "Correct"
     },
@@ -2484,12 +2494,12 @@
       "toConfirm": "{{rung}} — to confirm",
       "notFound": "{{rung}} — not found",
       "closed": "closed",
-      "ratioWithoutThreshold": "Deferred: the ratio on {{tracker}} is too low, and this tracker has no threshold set.",
+      "ratioWithoutThreshold": "Deferred: this torrent's ratio is below the filing floor.",
       "reasons": {
         "queued": "Queued — this pass waits for the maintenance in progress to finish.",
         "medium_held": "Queued — waits for another download of the same medium to be shelved, then resumes on its own.",
         "plex_match": "The Plex match is waiting for your confirmation.",
-        "ratio_below_threshold": "Deferred: the ratio on {{tracker}} is below its {{minimum}} threshold.",
+        "ratio_below_threshold": "Deferred: this torrent's ratio on {{tracker}} is below {{minimum}}.",
         "insufficient_space": "Deferred: not enough space on the staging disk to receive it.",
         "content_missing": "Deferred: the disk where qBittorrent downloaded it is not readable.",
         "library_full": "No library disk has room to receive it ({{size}}).",
@@ -2501,7 +2511,7 @@
         "step_error": "A step failed: only a relaunch or an abandon unblocks it."
       },
       "lifts": {
-        "ratio_below_threshold": "It resumes on its own once this ratio exceeds {{minimum}}.",
+        "ratio_below_threshold": "It resumes on its own once this ratio reaches {{minimum}}.",
         "insufficient_space": "It resumes on its own once room is made.",
         "content_missing": "It resumes on its own once this disk is back.",
         "library_full": "It is shelved on its own once a disk has room.",
@@ -2523,9 +2533,14 @@
         "tracker_unreachable": "tracker unreachable",
         "provider_unreachable": "provider unreachable",
         "plex_unreachable": "Plex unreachable",
-        "client_unreachable": "qBittorrent unreachable"
+        "client_unreachable": "qBittorrent unreachable",
+        "identity_pending": "identification to settle",
+        "plex_match": "Plex match to confirm",
+        "step_error": "step failed",
+        "queued": "waiting its turn",
+        "medium_held": "media folder held by another season"
       },
-      "liftWithoutThreshold": "It resumes on its own once this ratio recovers."
+      "liftWithoutThreshold": "It resumes on its own once this ratio reaches it."
     },
     "clock": {
       "timeOfDay": "{{hour}}:{{minute}}",
@@ -2578,7 +2593,19 @@
       "5": "Friday",
       "6": "Saturday"
     },
-    "clockTime": "{{hour}}:{{minute}}"
+    "clockTime": "{{hour}}:{{minute}}",
+    "duration": {
+      "s_one": "{{count}} second",
+      "s_other": "{{count}} seconds",
+      "m_one": "{{count}} minute",
+      "m_other": "{{count}} minutes",
+      "h_one": "{{count}} hour",
+      "h_other": "{{count}} hours",
+      "d_one": "{{count}} day",
+      "d_other": "{{count}} days",
+      "w_one": "{{count}} week",
+      "w_other": "{{count}} weeks"
+    }
   },
   "connection": {
     "since": "The information shown dates from {{time}}.",
@@ -2915,7 +2942,8 @@
     "acquisition": {
       "taken": "“{{title}}” grabbed — follow it in “In flight”.",
       "searchQueued": "“{{title}}”: search queued — the result will arrive on its sheet and in the release picker.",
-      "completionStarted": "“{{title}}”: search for the missing episodes started.",
+      "completionNotOffered": "“{{title}}”: this series' search is not started from your account, nothing is searched.",
+      "completionUnfollowed": "“{{title}}”: nobody follows this series, nothing is searched — “{{follow}}” on its panel starts the search for its missing episodes.",
       "tmdbConnected": "TMDB account connected — the reserve is filling up, your ratings are being read.",
       "identified": "“{{target}}” identified as “{{title}}” — scraping resumes, no follow created.",
       "identifyRefused": "“{{target}}” could not be identified: the server refused, the folder is still to handle.",

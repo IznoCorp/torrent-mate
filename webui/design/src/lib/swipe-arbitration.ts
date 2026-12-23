@@ -105,10 +105,18 @@ export function swallowClickMark(): { x: number; y: number } | null {
   return clickAfterDrag;
 }
 
+/*
+ * THE ROW RESTING OPEN SAYS SO ON ITSELF (row 836, L6): the floating « + » steps aside while a row's drawer is
+ * open, so it never covers the drawer's last action (« Retirer » on the last row at 390 px). Written on the card,
+ * never on the document: a list redrawn under an open row drops the card, and the « + » comes back with it.
+ */
+const OPEN_MARK = "data-swipe-open";
+
 /** Puts the open row back, from a verb that has just acted on it. */
 export function collapseOpenRow(): void {
   if (!openCard) return;
   openCard.style.transform = "";
+  openCard.removeAttribute(OPEN_MARK);
   openCard = null;
   openCardOffset = 0;
 }
@@ -205,6 +213,7 @@ export function installSwipeArbitration(frame: HTMLElement): void {
     } else if (released.offset < -right * OPEN_AT) rest = -right;
     else if (released.offset > left * OPEN_AT) rest = left;
     released.card.style.transform = rest ? `translateX(${rest}px)` : "";
+    released.card.toggleAttribute(OPEN_MARK, rest !== 0);
     openCard = rest ? released.card : null;
     openCardOffset = rest;
     /* ARMED ON WHAT THE FINGER TRAVELLED, never on what the row moved.
