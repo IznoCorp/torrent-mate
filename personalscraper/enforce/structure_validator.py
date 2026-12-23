@@ -14,7 +14,7 @@ from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.media_types import FileType
 from personalscraper.logger import get_logger
-from personalscraper.naming_patterns import SEASON_DIR_RE, season_number_from_dir
+from personalscraper.naming_patterns import SEASON_DIR_RE, is_merge_landing, season_number_from_dir
 from personalscraper.nfo_utils import is_nfo_complete
 from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.text_utils import sanitize_filename
@@ -62,6 +62,7 @@ def validate_structure(
     dry_run: bool = False,
     *,
     bus: EventBus,
+    kept: frozenset[Path] = frozenset(),
 ) -> list[StructureResult]:
     """Validate and fix directory structure for all staging items.
 
@@ -80,6 +81,8 @@ def validate_structure(
         dry_run: When ``True``, report planned fixes without modifying
             the filesystem.
         bus: Required in-process EventBus for the per-item ``started`` events.
+        kept: Files an earlier step of the same pass kept on purpose (both sides of a sanitized-name
+            collision): never removed here.
 
     Returns:
         One :class:`StructureResult` per media directory scanned.
@@ -92,19 +95,19 @@ def validate_structure(
         for folder in sorted(movies_dir.iterdir()):
             if folder.is_dir() and not folder.name.startswith("."):
                 bus.emit(ItemProgressed(step="enforce", item=folder.name, status="started"))
-                results.append(_validate_movie(folder, dry_run))
+                results.append(_validate_movie(folder, dry_run, kept))
 
     tvshows_dir = staging / folder_name(find_by_file_type(config, FileType.TVSHOW))
     if tvshows_dir.exists():
         for folder in sorted(tvshows_dir.iterdir()):
             if folder.is_dir() and not folder.name.startswith("."):
                 bus.emit(ItemProgressed(step="enforce", item=folder.name, status="started"))
-                results.append(_validate_tvshow(folder, dry_run))
+                results.append(_validate_tvshow(folder, dry_run, kept))
 
     return results
 
 
-def _validate_movie(movie_dir: Path, dry_run: bool) -> StructureResult:
+def _validate_movie(movie_dir: Path, dry_run: bool, kept: frozenset[Path] = frozenset()) -> StructureResult:
     """Validate a single movie directory.
 
     Checks:
@@ -116,6 +119,8 @@ def _validate_movie(movie_dir: Path, dry_run: bool) -> StructureResult:
         movie_dir: Path to the movie directory (e.g. ``Film (2025)/``).
         dry_run: When ``True``, report planned fixes without touching
             the filesystem.
+        kept: Files an earlier step of the same pass kept on purpose: never removed as an extra NFO or a
+            duplicate artwork.
 
     Returns:
         A :class:`StructureResult` for this movie directory.
@@ -158,6 +163,15 @@ def _validate_movie(movie_dir: Path, dry_run: bool) -> StructureResult:
             log.warning("enforce_structure_nfo_unreadable", name=nfo.name, error=str(exc))
             result.warnings.append(f"Extra NFO {nfo.name} could not be read, kept")
             continue
+        if is_merge_landing(nfo):
+            # An interrupted merge's landing may hold the only copy: said, never removed (wave 3, W3).
+            log.warning("enforce_structure_merge_landing_kept", path=str(nfo))
+            result.warnings.append(f"Merge landing kept, to check by hand: {nfo}")
+            continue
+        if nfo in kept:
+            # A name collision of this pass kept it, both sides told: never removed behind it (wave 3).
+            result.warnings.append(f"Extra NFO {nfo.name} kept: a name collision of this pass kept it")
+            continue
         if not dry_run:
             try:
                 nfo.unlink()
@@ -171,6 +185,11 @@ def _validate_movie(movie_dir: Path, dry_run: bool) -> StructureResult:
     artwork_by_type: dict[str, list[Path]] = {}
     for f in movie_dir.iterdir():
         if not f.is_file() or f.suffix.lower() not in _IMAGE_SUFFIXES:
+            continue
+        if is_merge_landing(f):
+            # An interrupted merge's landing may hold the only copy: said, never a duplicate (wave 3, W3).
+            log.warning("enforce_structure_merge_landing_kept", path=str(f))
+            result.warnings.append(f"Merge landing kept, to check by hand: {f}")
             continue
         for suffix in _ARTWORK_SUFFIXES:
             # The marker ends the stem (a copy counter aside): a name merely holding it is no artwork (E-2).
@@ -190,13 +209,18 @@ def _validate_movie(movie_dir: Path, dry_run: bool) -> StructureResult:
         for f in files:
             if f == keep:
                 continue
+            if f in kept:
+                # A name collision of this pass kept it, both sides told: never removed behind it.
+                result.warnings.append(f"Duplicate artwork {f.name} kept: a name collision of this pass kept it")
+                continue
             if not dry_run:
                 try:
                     f.unlink()
                 except OSError as exc:
                     log.warning("enforce_structure_artwork_delete_failed", name=f.name, exc_info=True, error=str(exc))
                     continue
-            result.fixes.append(f"Removed duplicate artwork: {f.name}")
+                log.info("enforce_structure_artwork_removed", path=str(f), kept=str(keep))
+            result.fixes.append(f"Removed duplicate artwork: {f.name} (kept {keep.name})")
 
     if result.fixes:
         result.action = "repaired"
@@ -278,7 +302,7 @@ def _move_orphan_episodes_to_seasons(show_dir: Path, result: StructureResult, dr
         result.fixes.append(f"Moved orphan episode: {f.name} → {season_dir.name}/")
 
 
-def _validate_tvshow(show_dir: Path, dry_run: bool) -> StructureResult:
+def _validate_tvshow(show_dir: Path, dry_run: bool, kept: frozenset[Path] = frozenset()) -> StructureResult:
     """Validate a single TV show directory.
 
     Checks:
@@ -294,6 +318,8 @@ def _validate_tvshow(show_dir: Path, dry_run: bool) -> StructureResult:
         show_dir: Path to the TV show directory (e.g. ``Show (2025)/``).
         dry_run: When ``True``, report planned fixes without touching
             the filesystem.
+        kept: Files an earlier step of the same pass kept on purpose: never removed as an orphan
+            season poster.
 
     Returns:
         A :class:`StructureResult` for this show directory.
@@ -336,6 +362,10 @@ def _validate_tvshow(show_dir: Path, dry_run: bool) -> StructureResult:
             continue
         season_num = int(match.group(1))
         if season_num not in present_seasons:
+            if f in kept:
+                # A name collision of this pass kept it, both sides told: never removed behind it (wave 3).
+                result.warnings.append(f"Season poster {f.name} kept: a name collision of this pass kept it")
+                continue
             if not dry_run:
                 try:
                     f.unlink()

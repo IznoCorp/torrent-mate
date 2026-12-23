@@ -7,6 +7,7 @@ listed, a merge that deletes the target's item before the source's item has move
 
 from __future__ import annotations
 
+import logging
 import os
 import shutil
 from pathlib import Path
@@ -73,6 +74,33 @@ def test_sample_folder_that_cannot_be_listed_is_kept(tmp_path: Path) -> None:
         assert sample.is_dir()
     finally:
         hidden.chmod(0o755)
+
+
+def test_sample_folder_with_a_readable_file_and_an_unlisted_folder_keeps_both(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The full-video guard is the one thing between a readable file and its removal (row 776).
+
+    ``Sample/`` holds a readable file and a subfolder that cannot be listed. Without the guard, ``rmtree``
+    removes the readable file before it fails on the subfolder. With it, nothing is removed and the folder is
+    said by name.
+    """
+    sample = tmp_path / "Film (2025)" / "Sample"
+    readable = sample / "Film.2025.sample.nfo"
+    hidden = sample / "inner"
+    hidden.mkdir(parents=True)
+    readable.write_bytes(b"readable")
+    (hidden / "Film.2025.mkv").write_bytes(b"\x00")
+    hidden.chmod(0)
+    try:
+        with caplog.at_level(logging.INFO):
+            strip_sample_artifacts(tmp_path, dry_run=False)
+        assert readable.read_bytes() == b"readable"
+    finally:
+        hidden.chmod(0o755)
+    events = [r.msg for r in caplog.records if isinstance(r.msg, dict)]
+    kept = [e for e in events if e.get("event") == "process_sample_dir_kept"]
+    assert [k["path"] for k in kept] == [str(Path("Film (2025)") / "Sample")]
 
 
 def test_cleanup_unlinks_only_what_it_listed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -217,10 +217,13 @@ def _files_are_ours_alone(whole: "list[TorrentItem]", item: "TorrentItem") -> bo
         item: The dead torrent.
 
     Returns:
-        True only when every other entry has a content path and none shares the dead one's path (same path,
-        inside or around it), compared case-folded.
+        True only when the listing holds the dead torrent itself, every other entry has a content path and none
+        shares the dead one's path (same path, inside or around it), compared case-folded.
     """
     if item.content_path is None or not str(item.content_path):
+        return False
+    if not any(other.hash.lower() == item.hash.lower() for other in whole):
+        # A whole listing without the dead torrent itself (an empty one included) is no reading (wave 3, W2).
         return False
     mine = _folded(item.content_path)
     for other in whole:
@@ -318,9 +321,11 @@ def reswitch_stalled(
         verdict = classify_stall(item, age, dead_after_s=dead_after_s, dead_swarm_min_age_s=dead_swarm_min_age_s)
         if verdict is not StallVerdict.STALLED_DEAD:
             continue
-        # The age since the grab is no stall: the deadline counts from the mark (a dead swarm or a
-        # broken torrent still switches on one reading, as v0 always did, the gates below permitting).
-        if _dead_reason(item) == "deadline" and (fresh or now - since[key] <= dead_after_s):
+        # The age since the grab is no stall: the deadline counts from the mark. A broken torrent takes the same
+        # guard (an earlier reading saw it stalled or broken, no progress since, longer than the deadline); only a
+        # dead swarm (progress 0, no seed, old enough) switches on one reading (wave 3, W1).
+        dead_swarm = item.progress == 0.0 and item.swarm_seeds == 0 and age >= dead_swarm_min_age_s
+        if not dead_swarm and (fresh or now - since[key] <= dead_after_s):
             continue
         candidates.append((row.id, row.grabbed_hash, row.media_ref, item))
 

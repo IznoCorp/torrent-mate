@@ -810,3 +810,37 @@ class TestRootVideoKeptOnNormalizingFilesystem:
             scraper.scrape_movie(movie_dir)
 
         assert video.read_text() == "the movie"
+
+
+class TestMergeLandingNeverRemoved:
+    """A ``.merging-`` landing an interrupted merge left at the movie root is said, never removed (correction 1)."""
+
+    def test_the_root_video_cleanup_keeps_a_merge_landing_and_says_it(
+        self, scraper: Scraper, tmp_path: Path, movie_data: dict
+    ) -> None:
+        """The orphan loop skips the landing with a warning naming it; a true orphan is still removed.
+
+        On the round-1 head the landing, a root video other than the canonical one, was unlinked as an orphan.
+        """
+        import os
+
+        movie_dir = tmp_path / "The Matrix (1999)"
+        movie_dir.mkdir()
+        canonical = movie_dir / "The Matrix.mkv"
+        canonical.write_text("canonical")
+        landing = movie_dir / ".merging-The Matrix.mkv"
+        landing.write_text("may be the only copy")
+        os.utime(landing, (1_000_000, 1_000_000))
+        os.utime(canonical, (2_000_000, 2_000_000))
+
+        with (
+            patch("personalscraper.scraper.confidence.match_movie_detailed", return_value=(_match(), [])),
+            patch.object(scraper._registry.get("tmdb"), "get_movie", return_value=movie_data),
+            patch("personalscraper.scraper.scraper.extract_stream_info", return_value=None),
+            patch.object(scraper._artwork, "download_movie_artwork", return_value=[]),
+        ):
+            result = scraper.scrape_movie(movie_dir)
+
+        assert landing.read_text() == "may be the only copy"
+        assert canonical.exists()
+        assert any(w == f"Merge landing kept, to check by hand: {landing}" for w in result.warnings)

@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, cast
 
 from personalscraper._fs_utils import name_key
 from personalscraper.logger import get_logger
-from personalscraper.naming_patterns import SEASON_DIR_RE, NamingPatterns
+from personalscraper.naming_patterns import SEASON_DIR_RE, NamingPatterns, is_merge_landing
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -157,7 +157,8 @@ class ExistingValidatorMixin:
         for season_dir in show_dir.iterdir():
             if season_dir.is_dir() and SEASON_DIR_RE.match(season_dir.name):
                 for f in season_dir.iterdir():
-                    if f.is_file() and f.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS:
+                    # A merge landing is never an organised episode, so never removed as one (wave 3, W3).
+                    if f.is_file() and f.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS and not is_merge_landing(f):
                         m = _SXXEXX_RE.search(f.stem)
                         if m:
                             organized_files[(int(m.group(1)), int(m.group(2)))] = f
@@ -167,7 +168,7 @@ class ExistingValidatorMixin:
             for f in list(show_dir.iterdir()):
                 if not f.is_file() or f.suffix.lstrip(".").lower() not in VIDEO_EXTENSIONS:
                     continue
-                if is_sample_path(f):
+                if is_sample_path(f) or is_merge_landing(f):
                     continue
                 m = _SXXEXX_RE.search(f.stem)
                 if not m:
@@ -226,6 +227,10 @@ class ExistingValidatorMixin:
             if not f.is_file() or f.suffix.lstrip(".").lower() not in VIDEO_EXTENSIONS:
                 continue
             if is_sample_path(f):
+                continue
+            if is_merge_landing(f):
+                # An interrupted merge's landing may hold the only copy: said, never deduplicated (wave 3, W3).
+                log.warning("repair_merge_landing_kept", path=str(f))
                 continue
             m = _SXXEXX_RE.search(f.stem)
             if not m:
@@ -536,6 +541,9 @@ class ExistingValidatorMixin:
         expected_nfo = sanitize_filename(title) + ".nfo"
 
         for nfo in movie_dir.glob("*.nfo"):
+            if is_merge_landing(nfo):
+                log.warning("repair_merge_landing_kept", path=str(nfo))
+                continue
             # Compared by name key: HFS+ lists every name NFD while the title is NFC,
             # and the movie's own NFO must not read as a residual.
             if name_key(nfo.name) != name_key(expected_nfo):
@@ -587,6 +595,9 @@ class ExistingValidatorMixin:
 
         # 1. Remove residual NFOs at root (keep tvshow.nfo)
         for nfo in show_dir.glob("*.nfo"):
+            if is_merge_landing(nfo):
+                log.warning("repair_merge_landing_kept", path=str(nfo))
+                continue
             if nfo.name != "tvshow.nfo":
                 if not self.dry_run:
                     try:

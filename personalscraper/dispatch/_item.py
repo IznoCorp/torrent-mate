@@ -46,7 +46,7 @@ from personalscraper.conf import resolver
 from personalscraper.core.delete_permit import ALLOW
 from personalscraper.core.media_types import TV_TRAILER_SUBFOLDER, VIDEO_EXTENSIONS
 from personalscraper.dispatch import _transfer
-from personalscraper.dispatch._types import DispatchResult
+from personalscraper.dispatch._types import DispatchResult, ExistingCopyUnknown
 from personalscraper.dispatch.disk_scanner import get_disk_status
 from personalscraper.dispatch.events import ItemDispatched
 from personalscraper.dispatch.media_index import IndexEntry
@@ -382,7 +382,14 @@ def _dispatch_item(
     # Existing-copy detection, validated against the filesystem (index can drift
     # when folders are moved manually; the resolver is year/external-id aware so
     # remakes/revivals do not collide — do not regress the dispatch_path fix).
-    existing = dispatcher._resolve_existing_on_filesystem(src.name, spec.media_type, media_dir=src)
+    try:
+        existing = dispatcher._resolve_existing_on_filesystem(src.name, spec.media_type, media_dir=src)
+    except ExistingCopyUnknown as exc:
+        # A disk that cannot be read may hold the medium: filing it as new would put a
+        # second copy on another disk. The medium waits, staged, for the disk to be read.
+        result.action = "skipped"
+        result.reason = f"Not filed: disk {', '.join(exc.disks)} could not be read, an existing copy may live there"
+        return result
 
     # Family verb for the skip / dry-run reason strings (derived, not stored).
     verb = "replace" if spec.existing_action == "replaced" else "merge"

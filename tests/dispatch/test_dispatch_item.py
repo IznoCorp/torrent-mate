@@ -939,3 +939,82 @@ def test_tv_spec_wires_the_metadata_refresh_detail() -> None:
     # The wording must state plainly that nothing was overwritten — the whole
     # point of splitting this kind out of `overwrite`.
     assert "aucun épisode écrasé" in detail
+
+
+# ---------------------------------------------------------------------------
+# v0 never-lose, wave 3 (row 659): a disk that cannot be read leaves the medium waiting in staging.
+# ---------------------------------------------------------------------------
+
+
+def test_an_unmounted_disk_holding_the_medium_leaves_it_waiting_in_staging(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    _rsync_available: None,
+) -> None:
+    """The index places the film on disk2, which is not mounted: the film is not filed again elsewhere.
+
+    On origin/prod the unmounted disk was skipped, the film read as new, and moved to another disk: a second
+    copy, and the show case files a series across two disks.
+    """
+    name = "Film (2023)"
+    _seed_index(
+        char_db_path,
+        IndexEntry(
+            name=name, disk="disk2", category=CID.MOVIES, path=str(char_disks[1] / "Films" / name), media_type="movie"
+        ),
+    )
+    char_disks[1].rmdir()  # disk2 is not mounted: its mount point is gone
+    source = _make_media_dir(tmp_path / "staging_src", name, {"movie.mkv": b"\x00" * 4096})
+    move_calls: list[tuple[Path, Path]] = []
+    index = MediaIndex(char_db_path, event_bus=EventBus())
+    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
+    monkeypatch.setattr(dispatcher, "_move_new", lambda src, dst, capability=None: move_calls.append((src, dst)))
+    try:
+        result = _dispatch_item(
+            dispatcher, source, CID.MOVIES, _spec(transfer_fn=_FakeTransfer(success=True, destroyed=True))
+        )
+    finally:
+        index.close()
+
+    assert result.action == "skipped"
+    assert result.reason is not None and "disk2" in result.reason
+    assert move_calls == []
+    assert (source / "movie.mkv").is_file()
+
+
+def test_a_disk_whose_root_cannot_be_listed_leaves_the_medium_waiting(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    _rsync_available: None,
+) -> None:
+    """A disk whose root raises on listing may hold the medium: it is never read as a disk without it."""
+    name = "Film (2023)"
+    source = _make_media_dir(tmp_path / "staging_src", name, {"movie.mkv": b"\x00" * 4096})
+    real_iterdir = Path.iterdir
+
+    def _iterdir(self: Path) -> Any:
+        if self == char_disks[0]:
+            raise PermissionError(13, "denied", str(self))
+        return real_iterdir(self)
+
+    monkeypatch.setattr(Path, "iterdir", _iterdir)
+    move_calls: list[tuple[Path, Path]] = []
+    index = MediaIndex(char_db_path, event_bus=EventBus())
+    dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
+    monkeypatch.setattr(dispatcher, "_move_new", lambda src, dst, capability=None: move_calls.append((src, dst)))
+    try:
+        result = _dispatch_item(
+            dispatcher, source, CID.MOVIES, _spec(transfer_fn=_FakeTransfer(success=True, destroyed=True))
+        )
+    finally:
+        index.close()
+
+    assert result.action == "skipped"
+    assert result.reason is not None and "disk1" in result.reason
+    assert move_calls == []

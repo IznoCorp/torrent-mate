@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import unicodedata
 from pathlib import Path
@@ -9,12 +10,14 @@ from typing import TYPE_CHECKING
 
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_archive_filename, is_sample_path
 from personalscraper.logger import get_logger
-from personalscraper.naming_patterns import SEASON_DIR_RE
+from personalscraper.naming_patterns import MERGE_LANDING_PREFIX, SEASON_DIR_RE, is_merge_landing, walk_entries
 
 if TYPE_CHECKING:
     from personalscraper.scraper._shared import ScrapeResult
 
 log = get_logger("scraper")
+
+_LANDING_PREFIX = MERGE_LANDING_PREFIX
 
 _FOLDER_PATTERN = re.compile(r"^(.+?)\s*\((\d{4})\)\s*$")
 _SXXEXX_RE = re.compile(r"S(\d+)E(\d+)", re.IGNORECASE)
@@ -56,6 +59,12 @@ def _merge_dirs(source: Path, target: Path) -> tuple[int, int]:
 
     moved = 0
     failed = 0
+    # A landing an interrupted merge left holds a file put aside: said by name, never overwritten (wave 3, W3).
+    try:
+        for left in target.glob(f"{_LANDING_PREFIX}*"):
+            log.warning("merge_landing_found", landing=str(left))
+    except OSError as exc:
+        log.warning("merge_landing_scan_failed", target=str(target), error=str(exc))
     for item in source.iterdir():
         dest = target / item.name
         try:
@@ -68,13 +77,23 @@ def _merge_dirs(source: Path, target: Path) -> tuple[int, int]:
                 # Move first, beside what it replaces, then remove the old and put the new in its place: a
                 # refused move destroys nothing (row 660). The landing name never starts with « ._ », which
                 # every listing reads as an AppleDouble sidecar.
-                landing = dest.with_name(f".merging-{dest.name}")
+                landing = dest.with_name(f"{_LANDING_PREFIX}{dest.name}")
+                if os.path.lexists(landing):
+                    # An earlier merge's landing is in the way: it may hold the only copy, so nothing moves.
+                    failed += 1
+                    log.warning("merge_landing_in_the_way", item=item.name, landing=str(landing))
+                    continue
                 _shutil.move(str(item), str(landing))
                 if dest.is_dir():
                     _shutil.rmtree(dest)
                 else:
                     dest.unlink()
-                landing.rename(dest)
+                try:
+                    landing.rename(dest)
+                except OSError as exc:
+                    failed += 1
+                    log.warning("merge_landing_left", landing=str(landing), dest=str(dest), error=str(exc))
+                    continue
                 moved += 1
             else:
                 _shutil.move(str(item), str(dest))
@@ -274,7 +293,18 @@ def _cleanup_empty_release_dirs(show_dir: Path) -> int:
             continue
         if SEASON_DIR_RE.match(subdir.name):
             continue
-        files = [f for f in subdir.rglob("*") if f.is_file()]
+        entries = walk_entries(subdir)
+        if entries is None:
+            # What a folder that cannot be listed holds is unknown: ``rmtree`` would remove every readable file
+            # before it failed on that folder. Kept whole and said (wave 3, correction 2).
+            log.warning("release_dir_unlisted_kept", directory=subdir.name)
+            continue
+        files = [f for f in entries if f.is_file()]
+        landings = [f for f in files if is_merge_landing(f)]
+        if landings:
+            # An interrupted merge's landing may hold the only copy: said, its folder never removed (wave 3, W3).
+            log.warning("release_dir_merge_landing_kept", directory=subdir.name, landings=[str(f) for f in landings])
+            continue
         # Keep the subdir if it still holds a REAL (non-sample) video — sample
         # clips no longer count as content (DEV #1) so a sample-only leftover
         # release dir is removed here.

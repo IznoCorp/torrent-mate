@@ -276,12 +276,13 @@ def test_delete_failure_still_requeues_and_emits(store: ConcreteAcquireStore) ->
 
 
 def test_broken_torrent_reason_is_broken(store: ConcreteAcquireStore) -> None:
-    """An errored torrent switches with reason 'broken'."""
+    """An errored torrent, still broken a full deadline after its first reading, switches with reason 'broken'."""
     _grab_row(store, "deadbeef")
     client = _FakeClient([_torrent("deadbeef", state="error", error_reason="boom", swarm_seeds=5)])
     bus, seen = _bus_capturing()
 
-    reswitch_stalled(store, client, _NOW, event_bus=bus)
+    reswitch_stalled(store, client, _NOW, event_bus=bus)  # first reading: marked, not switched (W1)
+    reswitch_stalled(store, client, _NOW + DEFAULT_DEAD_AFTER_S + 1, event_bus=bus)
 
     assert len(seen) == 1 and seen[0].reason == "broken"
 
@@ -297,7 +298,9 @@ def test_lone_broken_grab_is_kept_when_the_connection_is_not_read_connected(stor
         rowid = _grab_row(store, f"b{len(str(connection))}0000", tvdb_id=100 + len(str(connection)))
         info_hash = f"b{len(str(connection))}0000"
         client = _FakeClient(
-            [_torrent(info_hash, state="error", error_reason="boom", swarm_seeds=5)], connection=connection
+            # A dead swarm, the one grab that switches on one reading (W1): only the connection keeps it.
+            [_torrent(info_hash, state="error", error_reason="boom", swarm_seeds=0)],
+            connection=connection,
         )
         bus, seen = _bus_capturing()
 
@@ -562,3 +565,99 @@ def test_a_grab_that_moved_again_loses_its_mark(store: ConcreteAcquireStore) -> 
     again = reswitch_stalled(store, client, _NOW + DEFAULT_DEAD_AFTER_S + 1, event_bus=EventBus())
 
     assert again.reswitched == 0 and client.deleted == []
+
+
+# ---------------------------------------------------------------------------
+# v0 never-lose, wave 3: a broken torrent takes the stalled guard (W1); a whole listing without the dead
+# torrent itself is no reading of who shares its files (W2).
+# ---------------------------------------------------------------------------
+
+
+def test_a_lone_broken_grab_is_not_switched_on_one_reading(store: ConcreteAcquireStore) -> None:
+    """A broken incomplete grab read once, alone among the grabs, is kept: one reading is no lasting stall (W1).
+
+    On origin/prod the mark rule applied only to the deadline reason, and the shared-cause gate needs two
+    incomplete grabs: a lone broken grab switched, its files with it, on the first pass that read it.
+    """
+    rowid = _grab_row(store, "br0ken01")
+    client = _FakeClient([_torrent("br0ken01", state="error", error_reason="boom", swarm_seeds=5, progress=0.3)])
+    bus, seen = _bus_capturing()
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=bus)
+
+    assert summary.reswitched == 0 and client.deleted == [] and seen == []
+    assert store.wanted.get(rowid).status == "grabbed"  # type: ignore[union-attr]
+
+
+def test_a_broken_grab_switches_once_broken_a_full_deadline_without_progress(store: ConcreteAcquireStore) -> None:
+    """The same broken grab, still broken with no progress a full deadline after its first reading, switches (W1)."""
+    _grab_row(store, "br0ken01")
+    client = _FakeClient([_torrent("br0ken01", state="error", error_reason="boom", swarm_seeds=5, progress=0.3)])
+    bus, seen = _bus_capturing()
+
+    first = reswitch_stalled(store, client, _NOW, event_bus=bus)
+    early = reswitch_stalled(store, client, _NOW + DEFAULT_DEAD_AFTER_S - 1, event_bus=bus)
+    late = reswitch_stalled(store, client, _NOW + DEFAULT_DEAD_AFTER_S + 1, event_bus=bus)
+
+    assert (first.reswitched, early.reswitched, late.reswitched) == (0, 0, 1)
+    assert client.deleted == ["br0ken01"] and [e.reason for e in seen] == ["broken"]
+
+
+def test_a_dead_swarm_still_switches_on_one_reading(store: ConcreteAcquireStore) -> None:
+    """Only a dead swarm (progress 0, no seed, old enough) switches on the first reading (W1)."""
+    _grab_row(store, "deadbeef")
+    client = _FakeClient([_torrent("deadbeef", state="error", error_reason="boom", swarm_seeds=0)])
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus())
+
+    assert summary.reswitched == 1 and client.deleted == ["deadbeef"]
+
+
+def test_a_whole_listing_without_the_dead_torrent_keeps_its_files(tmp_path: Path, store: ConcreteAcquireStore) -> None:
+    """A whole listing that does not hold the dead torrent itself (empty included) is no reading: files kept (W2).
+
+    On origin/prod an empty listing meant « no other entry holds them » and the files went with the torrent.
+    """
+    for whole in ([], [_torrent("f0reign1", state="uploading", progress=1.0, content_path=tmp_path / "b.mkv")]):
+        info_hash = f"dead{len(whole):04d}"
+        rowid = _grab_row(store, info_hash, tvdb_id=500 + len(whole))
+        client = _FakeClient([_torrent(info_hash, swarm_seeds=0, content_path=tmp_path / "a.mkv")])
+        client.list_whole = lambda whole=whole: list(whole)  # type: ignore[attr-defined]
+
+        summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus())
+
+        assert summary.reswitched == 1 and client.deleted == [info_hash], whole
+        assert client.files_deleted == [], whole
+        store.wanted.set_status(rowid, "done")  # out of the next loop's way
+
+
+def test_a_broken_grab_with_progress_and_no_seed_is_not_switched_on_one_reading(store: ConcreteAcquireStore) -> None:
+    """A broken grab 30 % done with no seed is no dead swarm: one reading only marks it (W1, correction 1)."""
+    _grab_row(store, "br0ken30")
+    client = _FakeClient([_torrent("br0ken30", state="error", error_reason="boom", swarm_seeds=0, progress=0.3)])
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus())
+
+    assert summary.reswitched == 0 and client.deleted == []
+
+
+def test_a_young_broken_grab_with_no_progress_nor_seed_is_not_switched_on_one_reading(
+    store: ConcreteAcquireStore,
+) -> None:
+    """A broken 0 % grab with no seed younger than the dead-swarm grace is no dead swarm yet (W1, correction 1)."""
+    _grab_row(store, "y0ung001")
+    client = _FakeClient(
+        [
+            _torrent(
+                "y0ung001",
+                state="error",
+                error_reason="boom",
+                swarm_seeds=0,
+                added_on_ts=_NOW - DEAD_SWARM_MIN_AGE_S + 60,
+            )
+        ]
+    )
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus())
+
+    assert summary.reswitched == 0 and client.deleted == []

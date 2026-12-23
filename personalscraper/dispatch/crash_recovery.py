@@ -144,6 +144,7 @@ def sweep_orphans(
     *,
     artifacts: Sequence[OrphanArtifact] = ARTIFACT_TABLE,
     dry_run: bool,
+    left: list[Path] | None = None,
 ) -> int:
     """Sweep crash-recovery orphans across *roots* (the single-owner sweep).
 
@@ -159,23 +160,45 @@ def sweep_orphans(
             :data:`ARTIFACT_TABLE`; overridable for tests).
         dry_run: When True, ``SKIP`` roots do nothing and ``REPORT`` roots log
             what they *would* clean (and count it) without deleting.
+        left: When given, receives every ``.merge_backup/`` found, which the sweep never removes, so the
+            caller can say each one in its report.
 
     Returns:
         Number of orphan artifacts cleaned (or, for ``REPORT`` roots in dry-run,
         that *would* have been cleaned).
     """
     total = 0
+    found: list[Path] = []
     for root in roots:
         rules = tuple(a for a in artifacts if a.root_kind == root.kind)
         if root.kind is RootKind.MEDIA_TREE:
-            total += _sweep_media_tree(root, rules, dry_run=dry_run)
+            total += _sweep_media_tree(root, rules, dry_run=dry_run, left=found)
         elif root.kind is RootKind.INGEST_DIR:
             total += _sweep_ingest_dir(root, rules, dry_run=dry_run)
         elif root.kind is RootKind.LOCKOUT_FILE:
             total += _sweep_lockout_file(root, dry_run=dry_run)
     if total:
         log.info("orphans_swept", count=total, dry_run=dry_run)
+    if found:
+        log.warning("merge_backups_left", count=len(found), paths=[str(p) for p in found])
+    if left is not None:
+        left.extend(found)
     return total
+
+
+def merge_backup_left_warnings(left: Sequence[Path]) -> list[str]:
+    """Word one report warning per ``.merge_backup/`` the sweep left in place.
+
+    A merge stopped mid-way leaves its backup, which may hold the only copy of a library episode: the
+    sweep never removes it (row 645), so the run says each one, for the operator to check and clean it.
+
+    Args:
+        left: The backups the sweep found.
+
+    Returns:
+        One warning per backup, naming its path.
+    """
+    return [f"Merge backup left in place, to check then clean by hand: {path}" for path in left]
 
 
 def _remove_dir(target: Path, root: SweepRoot, *, dry_run: bool, kind: str) -> int:
@@ -204,13 +227,14 @@ def _remove_dir(target: Path, root: SweepRoot, *, dry_run: bool, kind: str) -> i
     return 1
 
 
-def _sweep_media_tree(root: SweepRoot, rules: Sequence[OrphanArtifact], *, dry_run: bool) -> int:
+def _sweep_media_tree(root: SweepRoot, rules: Sequence[OrphanArtifact], *, dry_run: bool, left: list[Path]) -> int:
     """Sweep a ``<root>/<category>/<media>`` tree for its media-level artifacts.
 
     Args:
         root: The media-tree root (a storage disk or the staging root).
         rules: Artifact rows applicable to :attr:`RootKind.MEDIA_TREE`.
         dry_run: Whether the sweep is in dry-run mode.
+        left: Receives every ``.merge_backup/`` found; the sweep never removes one.
 
     Returns:
         Number of artifacts cleaned (or counted in dry-run REPORT mode).
@@ -247,7 +271,10 @@ def _sweep_media_tree(root: SweepRoot, rules: Sequence[OrphanArtifact], *, dry_r
                 elif rule.shape is Shape.MEDIA_SUBDIR:
                     subdir = media / rule.marker
                     if subdir.exists():
-                        count += _remove_dir(subdir, root, dry_run=dry_run, kind="merge_backup")
+                        # A merge stopped mid-way left it: it may hold the only copy of a library episode.
+                        # Never removed by the sweep; left in place and told (row 645).
+                        log.warning("merge_backup_left", path=str(subdir))
+                        left.append(subdir)
     return count
 
 

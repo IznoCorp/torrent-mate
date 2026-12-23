@@ -47,10 +47,12 @@ import pytest
 
 from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.core.event_bus import EventBus
+from personalscraper.dispatch._types import ExistingCopyUnknown
 from personalscraper.dispatch.crash_recovery import dispatch_tmp_dir
 from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.media_index import MediaIndex
 from personalscraper.verify.verifier import VerifyResult
+from tests._provider_ids import same_identity
 
 
 @pytest.fixture(autouse=True)
@@ -105,6 +107,7 @@ class TestDispatcherInit:
 class TestDispatchMovie:
     """Tests for dispatch_movie."""
 
+    @pytest.mark.usefixtures("config_disks_present")
     def test_new_movie_dry_run(
         self,
         test_config,
@@ -135,6 +138,7 @@ class TestDispatchMovie:
         assert result.action == "moved"
         assert movie_dir.exists()  # Not moved in dry run
 
+    @pytest.mark.usefixtures("config_disks_present")
     def test_no_space_skips(
         self,
         test_config,
@@ -173,6 +177,7 @@ class TestDispatchMovie:
 class TestDispatchTvshow:
     """Tests for dispatch_tvshow."""
 
+    @pytest.mark.usefixtures("config_disks_present")
     def test_new_tvshow_dry_run(
         self,
         test_config,
@@ -210,6 +215,7 @@ class TestDispatchTvshow:
 class TestProcess:
     """Tests for process() method."""
 
+    @pytest.mark.usefixtures("config_disks_present")
     def test_process_verified_items(
         self,
         test_config,
@@ -588,6 +594,105 @@ class TestMoveNew:
         assert not source.exists()
         assert dest.exists()
         assert not tmp_dir.exists()
+
+    def test_move_new_keeps_the_filed_copy_when_the_source_cannot_be_removed_whole(
+        self,
+        test_config,
+        mock_settings: MagicMock,
+        tmp_path: Path,
+    ) -> None:
+        """A verified copy stays filed when the staged source cannot be removed whole (row 782).
+
+        The source's readable file is already gone with the first pass, so removing the filed copy would lose
+        it. On 2de40d3 the source's locked folder raised ``TypeError`` out of the move; with that answered as
+        an OSError, the move's handler removed the filed copy.
+        """
+        idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
+        d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
+
+        source = tmp_path / "source"
+        dest = tmp_path / "dest" / "movies" / "Movie (2024)"
+        (source / "sub").mkdir(parents=True)
+        (source / "file.mkv").write_bytes(b"\x00" * 1024)
+        (source / "sub" / "extra.nfo").write_bytes(b"x")
+
+        def copy_then_lock(src: Path, dst: Path, **kwargs: Any) -> bool:
+            shutil.copytree(src, dst)
+            (src / "sub").chmod(0)
+            return True
+
+        try:
+            with (
+                patch.object(d, "_rsync", side_effect=copy_then_lock),
+                patch.object(d, "_verify_transfer", return_value=True),
+            ):
+                result = d._move_new(source, dest)
+        finally:
+            (source / "sub").chmod(0o755)
+
+        assert result is True
+        assert (dest / "file.mkv").read_bytes() == b"\x00" * 1024
+        assert (dest / "sub" / "extra.nfo").read_bytes() == b"x"
+
+    def test_move_new_never_removes_a_dest_it_did_not_file(
+        self,
+        test_config,
+        mock_settings: MagicMock,
+        tmp_path: Path,
+    ) -> None:
+        """A failed commit never removes a dest already there: it is another copy, not this move's (wave 3).
+
+        On 2de40d3 the rename over a non-empty dest failed and the move's handler removed that dest whole.
+        """
+        idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
+        d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
+
+        source = tmp_path / "source"
+        dest = tmp_path / "dest" / "movies" / "Movie (2024)"
+        source.mkdir()
+        (source / "file.mkv").write_bytes(b"new")
+        dest.mkdir(parents=True)
+        (dest / "file.mkv").write_bytes(b"the copy already filed")
+
+        def mock_rsync(src: Path, dst: Path, **kwargs: Any) -> bool:
+            shutil.copytree(src, dst)
+            return True
+
+        with patch.object(d, "_rsync", side_effect=mock_rsync):
+            result = d._move_new(source, dest)
+
+        assert result is False
+        assert (dest / "file.mkv").read_bytes() == b"the copy already filed"
+        assert (source / "file.mkv").read_bytes() == b"new"
+
+    def test_move_new_removes_its_own_copy_when_the_check_raises(
+        self,
+        test_config,
+        mock_settings: MagicMock,
+        tmp_path: Path,
+    ) -> None:
+        """An error after the commit still removes the copy this move filed; the source stays (today's rule)."""
+        idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
+        d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
+
+        source = tmp_path / "source"
+        dest = tmp_path / "dest" / "movies" / "Movie (2024)"
+        source.mkdir()
+        (source / "file.mkv").write_bytes(b"new")
+
+        def mock_rsync(src: Path, dst: Path, **kwargs: Any) -> bool:
+            shutil.copytree(src, dst)
+            return True
+
+        with (
+            patch.object(d, "_rsync", side_effect=mock_rsync),
+            patch.object(d, "_verify_transfer", side_effect=OSError("stat failed")),
+        ):
+            result = d._move_new(source, dest)
+
+        assert result is False
+        assert not dest.exists()
+        assert (source / "file.mkv").read_bytes() == b"new"
 
     def test_move_new_rsync_failure(
         self,
@@ -1027,6 +1132,7 @@ class TestNtfsPreScan:
 class TestNtfsIllegalAtDispatch:
     """Dispatch-level NTFS-illegal pre-scan — the branch inside dispatch_movie / dispatch_tvshow."""
 
+    @pytest.mark.usefixtures("config_disks_present")
     def test_movie_with_ntfs_illegal_name_skipped_at_dispatch(
         self, test_config, mock_settings: MagicMock, tmp_path: Path
     ) -> None:
@@ -1063,6 +1169,7 @@ class TestNtfsIllegalAtDispatch:
         assert result.action == "skipped"
         assert "NTFS" in (result.reason or "")
 
+    @pytest.mark.usefixtures("config_disks_present")
     def test_tvshow_with_ntfs_illegal_name_skipped_at_dispatch(
         self, test_config, mock_settings: MagicMock, tmp_path: Path
     ) -> None:
@@ -1175,6 +1282,7 @@ class TestDispatchExistingItemBranches:
         movie_dir = tmp_path / "Movie (2024)"
         movie_dir.mkdir()
         (movie_dir / "Movie.mkv").write_bytes(b"\x00" * 1024)
+        same_identity("movie", movie_dir, dest_dir)
 
         with patch("personalscraper.dispatch._item.get_disk_status") as mock_status:
             from personalscraper.dispatch.disk_scanner import DiskStatus
@@ -1255,6 +1363,7 @@ class TestDispatchExistingItemBranches:
         show_dir = tmp_path / "Show (2024)"
         show_dir.mkdir()
         (show_dir / "S01E01.mkv").write_bytes(b"\x00" * 1024)
+        same_identity("show", show_dir, dest_dir)
 
         with patch("personalscraper.dispatch._item.get_disk_status") as mock_status:
             from personalscraper.dispatch.disk_scanner import DiskStatus
@@ -1270,6 +1379,7 @@ class TestDispatchExistingItemBranches:
         assert result.action == "merged"
         assert "DRY RUN" in (result.reason or "")
 
+    @pytest.mark.usefixtures("config_disks_present")
     def test_tvshow_no_disk_available_skips(self, test_config, mock_settings: MagicMock, tmp_path: Path) -> None:
         """When no disk accepts the category or has enough space, skip new TV show."""
         from personalscraper.dispatch._tv import dispatch_tvshow
@@ -1335,6 +1445,7 @@ class TestDispatchOutboxPublish:
         movie_dir = tmp_path / "Movie (2024)"
         movie_dir.mkdir()
         (movie_dir / "Movie.mkv").write_bytes(b"\x00" * 1024)
+        same_identity("movie", movie_dir, dest_dir)
 
         from personalscraper.dispatch.disk_scanner import DiskStatus as _DiskStatus
 
@@ -1382,6 +1493,7 @@ class TestDispatchOutboxPublish:
         show_dir = tmp_path / "Show (2024)"
         show_dir.mkdir()
         (show_dir / "S01E01.mkv").write_bytes(b"\x00" * 1024)
+        same_identity("show", show_dir, dest_dir)
 
         from personalscraper.dispatch.disk_scanner import DiskStatus as _DiskStatus
 
@@ -1611,8 +1723,8 @@ class TestResolveExistingOnFilesystem:
         assert result.name == "Movie (2024)"
         assert result.disk == "disk"
 
-    def test_disk_path_does_not_exist_skipped(self, test_config, mock_settings: MagicMock, tmp_path: Path) -> None:
-        """Disk whose mount path is absent is skipped during the scan."""
+    def test_disk_path_does_not_exist_is_unknown(self, test_config, mock_settings: MagicMock, tmp_path: Path) -> None:
+        """A disk whose mount path is absent is unknown, never a disk without the medium (row 659)."""
         from personalscraper.dispatch.media_index import IndexEntry
 
         idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
@@ -1631,11 +1743,12 @@ class TestResolveExistingOnFilesystem:
         d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
         d._disk_configs = [disk]
 
-        result = d._resolve_existing_on_filesystem("Movie (2024)", "movie")
-        assert result is None
+        with pytest.raises(ExistingCopyUnknown) as raised:
+            d._resolve_existing_on_filesystem("Movie (2024)", "movie")
+        assert raised.value.disks == ["disk"]
 
-    def test_disk_iterdir_oserror_skipped(self, test_config, mock_settings: MagicMock, tmp_path: Path) -> None:
-        """OSError during disk iterdir is caught and the disk is skipped."""
+    def test_disk_iterdir_oserror_is_unknown(self, test_config, mock_settings: MagicMock, tmp_path: Path) -> None:
+        """A disk whose listing raises OSError is unknown, never a disk without the medium (row 659)."""
         from personalscraper.dispatch.media_index import IndexEntry
 
         idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
@@ -1655,10 +1768,13 @@ class TestResolveExistingOnFilesystem:
         d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
         d._disk_configs = [disk]
 
-        with patch.object(Path, "iterdir", side_effect=OSError("io error")):
-            result = d._resolve_existing_on_filesystem("Movie (2024)", "movie")
+        with (
+            patch.object(Path, "iterdir", side_effect=OSError("io error")),
+            pytest.raises(ExistingCopyUnknown) as raised,
+        ):
+            d._resolve_existing_on_filesystem("Movie (2024)", "movie")
 
-        assert result is None  # disk skipped → entry's stale path not found → None
+        assert raised.value.disks == ["disk"]
 
 
 # ---------------------------------------------------------------------------

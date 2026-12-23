@@ -56,6 +56,7 @@ from personalscraper.dispatch._types import DispatchResult
 from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
 from personalscraper.indexer.destructive_journal import list_recent
+from tests._provider_ids import same_identity
 
 _GB = 1024**3
 
@@ -350,9 +351,9 @@ def test_dispatch_movie_replace_pins_destination_action_and_journal(
     """Existing movie is replaced in place; a journal ``overwrite`` row lands.
 
     An on-disk copy of ``Dune (2021)`` pre-exists on disk1 and is seeded into
-    the index, so ``dispatch_movie`` routes to replace (not new). Neither folder
-    carries an NFO, so the §7 identity guard fails open and the replace
-    proceeds. Pins: destination = the existing on-disk path (same disk), action
+    the index, so ``dispatch_movie`` routes to replace (not new). Both folders
+    carry the same NFO id, so the §7 identity guard proves them one film and the
+    replace proceeds. Pins: destination = the existing on-disk path (same disk), action
     ``"replaced"``, the old file removed / new file present, clean temp hygiene,
     and — critically — the destructive journal records exactly one ``overwrite``
     row by actor ``dispatch`` for the destination.
@@ -374,6 +375,7 @@ def test_dispatch_movie_replace_pins_destination_action_and_journal(
     )
 
     source = _make_media_dir(tmp_path / "staging_src", name, {"new_version.mkv": b"y" * 4096})
+    same_identity("movie", source, existing)
 
     index = MediaIndex(char_db_path, event_bus=EventBus())
     dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
@@ -457,6 +459,7 @@ def test_dispatch_tvshow_merge_overwrite_pins_destination_action_and_journal(
     # Same episode filename with new bytes → the rsync merge overwrites the
     # on-disk copy, destroying the previous version (which F1 must journal).
     source = _make_media_dir(tmp_path / "staging_src", name, {"Saison 01/episode1.mkv": b"y" * 4096})
+    same_identity("show", source, existing)
 
     index = MediaIndex(char_db_path, event_bus=EventBus())
     dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
@@ -525,6 +528,7 @@ def test_dispatch_tvshow_merge_overwrite_rescrape_rename_journals(
     )
 
     source = _make_media_dir(tmp_path / "staging_src", name, {new_ep: b"y" * 4096})
+    same_identity("show", source, existing)
 
     index = MediaIndex(char_db_path, event_bus=EventBus())
     dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
@@ -667,25 +671,20 @@ def test_dispatch_tvshow_merge_wrong_tvdb_id_is_blocked_identity(
     assert _residue(char_disks[0]) == []
 
 
-def test_dispatch_tvshow_merge_absent_target_ids_fails_open_identity(
+def test_dispatch_tvshow_merge_absent_target_ids_is_blocked_identity(
     char_config: Config,
     char_db_path: Path,
     char_disks: list[Path],
     tmp_path: Path,
     _rsync_available: None,
 ) -> None:
-    """A target with no verifiable ``tvshow.nfo`` IDs FAILS OPEN — the merge proceeds (§8).
+    """A target with no verifiable ``tvshow.nfo`` IDs is not proven the same show: the merge is blocked (row 645).
 
     The on-disk ``Fallout (2024)`` is a legacy folder with an episode but NO
-    ``tvshow.nfo`` (nothing to verify by ID). The staging copy carries a
-    ``tvshow.nfo`` with ``tvdb 200`` and the same episode path. Because the guard
-    cannot prove the folders are DIFFERENT media, it fails open (logged, not
-    silent) and the merge proceeds exactly as before the guard existed: action
-    ``merged`` and the on-disk episode overwritten with the staging bytes.
-
-    PASSES both before the guard is wired (``identity_guard is None``) and after
-    (the guard fails open on a missing target NFO), guarding against over-blocking
-    legitimate legacy-folder merges.
+    ``tvshow.nfo``. The staging copy carries ``tvdb 200`` and the same episode
+    path. On a doubt the library is kept: action ``skipped`` with an
+    identity-unverified reason, the on-disk episode untouched, the staged copy
+    still waiting in staging.
 
     Args:
         char_config: Dispatch-wired Config fixture.
@@ -715,7 +714,8 @@ def test_dispatch_tvshow_merge_absent_target_ids_fails_open_identity(
     finally:
         index.close()
 
-    # Fail-open: the merge proceeds and supersedes the on-disk episode.
-    assert result.action == "merged"
-    assert (existing / "Saison 01" / "episode1.mkv").read_bytes() == b"y" * 4096
-    assert not source.exists()
+    # On a doubt, keep: nothing is merged over the library show.
+    assert result.action == "skipped"
+    assert "identity unverified" in (result.reason or "")
+    assert (existing / "Saison 01" / "episode1.mkv").read_bytes() == b"x" * 16
+    assert source.exists()

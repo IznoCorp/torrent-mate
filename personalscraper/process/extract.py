@@ -38,6 +38,7 @@ from personalscraper.core.media_types import (
 )
 from personalscraper.logger import get_logger
 from personalscraper.models import StepReport
+from personalscraper.naming_patterns import is_merge_landing, merge_landings_in
 
 log = get_logger("process.extract")
 
@@ -321,6 +322,13 @@ def strip_sample_artifacts(
         if not sample_dir.exists():
             continue
         rel = sample_dir.relative_to(category_dir)
+        # ``None``: a folder in it cannot be listed. What it hides is unknown, and the full-video guard below keeps
+        # it whole (``_holds_full_size_video`` answers True on any listing error, row 776).
+        landings = ([sample_dir] if is_merge_landing(sample_dir) else merge_landings_in(sample_dir)) or []
+        if landings:
+            # An interrupted merge's landing may hold the only copy: said, its folder never removed (wave 3, W3).
+            log.warning("process_sample_merge_landing_kept", path=str(rel), landings=[str(f) for f in landings])
+            continue
         if _holds_full_size_video(sample_dir):
             # A name is no proof of a preview: a directory holding a real video, or one that cannot be read, stays.
             log.info("process_sample_dir_kept", path=str(rel))
@@ -344,6 +352,10 @@ def strip_sample_artifacts(
     # not double-count and real runs do not chase deleted paths).
     for f in sorted(category_dir.rglob("*")):
         if not f.is_file() or not _is_sample_clip(f):
+            continue
+        if is_merge_landing(f):
+            # An interrupted merge's landing may hold the only copy: said, never removed (wave 3, W3).
+            log.warning("process_sample_merge_landing_kept", path=str(f))
             continue
         if any(part.casefold() in SAMPLE_DIR_NAMES for part in f.parent.parts):
             continue

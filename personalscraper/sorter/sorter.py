@@ -18,6 +18,7 @@ from personalscraper.core.media_types import FileType
 from personalscraper.dispatch._identity import identity_proven
 from personalscraper.logger import get_logger
 from personalscraper.models import SortResult
+from personalscraper.naming_patterns import merge_landings_in
 from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.sorter.cleaner import NameCleaner
 from personalscraper.sorter.file_type import detect_dir_type, detect_file_type
@@ -35,6 +36,8 @@ _VIDEO_TYPES = frozenset({FileType.MOVIE, FileType.TVSHOW})
 
 #: The message of a replace refused because the identity of the staged film is not proven.
 REPLACE_UNPROVEN = "Already exists at destination, identity not proven"
+REPLACE_MERGE_LANDING = "Already exists at destination, holds a merge landing to check by hand"
+REPLACE_UNLISTED = "Already exists at destination, cannot be listed, what it holds is unknown"
 
 
 def _get_strategy(file_type: FileType) -> SortingStrategy:
@@ -316,6 +319,26 @@ class Sorter:
                 episode=episode,
                 status="skipped",
                 message=REPLACE_UNPROVEN,
+            )
+
+        landings = merge_landings_in(dest_path) if is_movie_dir_replace else []
+        if landings != []:
+            # A landing an interrupted merge left may hold the only copy: the folder holding it is never replaced
+            # whole, nor one that cannot be listed, each said with its own reason (wave 3, W3).
+            if landings is None:
+                log.warning("sort_replace_unlisted", source=str(item), dest=str(dest_path))
+            else:
+                log.warning("sort_replace_merge_landing", source=str(item), dest=str(dest_path), landings=landings)
+            return SortResult(
+                source=item,
+                destination=dest_path,
+                media_type=file_type.value,
+                title=title,
+                year=year,
+                season=season,
+                episode=episode,
+                status="skipped",
+                message=REPLACE_UNLISTED if landings is None else REPLACE_MERGE_LANDING,
             )
 
         if self.dry_run:

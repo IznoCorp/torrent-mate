@@ -13,6 +13,9 @@ from personalscraper.cli_helpers import CommandContext, _resolve_category, bound
 from personalscraper.cli_state import state
 from personalscraper.core.event_bus import EventBus
 
+#: The one plain message ``library-clean --apply`` answers with in v0 (never-lose, wave 3).
+LIBRARY_CLEAN_APPLY_DISABLED = "library-clean --apply is disabled until v1: nothing was deleted. --dry-run still lists."
+
 
 @app.command("library-verify")
 @handle_cli_errors
@@ -127,7 +130,7 @@ def library_repair(
 @handle_cli_errors
 def library_clean(
     ctx: typer.Context,
-    apply: bool = typer.Option(False, "--apply", help="Actually delete (default: dry-run)"),
+    apply: bool = typer.Option(False, "--apply", help="Disabled until v1: refuses and deletes nothing"),
     dry_run: bool = typer.Option(
         False,
         "--dry-run",
@@ -184,6 +187,12 @@ def library_clean(
     # (belt-and-suspenders guard — Typer does not enforce XOR automatically).
     if dry_run and apply:
         console.print("[red]--dry-run and --apply are mutually exclusive.[/red]")
+        raise typer.Exit(1)
+
+    # v0 never-lose, wave 3 (rows 697, 662): the disk cleaner deletes nothing from the library until v1. Its
+    # only caller is this command (the web maintenance runner spawns it), so refusing here refuses every path.
+    if apply:
+        console.print(f"[red]{LIBRARY_CLEAN_APPLY_DISABLED}[/red]")
         raise typer.Exit(1)
 
     # Validate --only parameter
