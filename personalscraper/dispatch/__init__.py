@@ -28,7 +28,7 @@ def covered_episodes(name: str, *, marked_only: bool = False) -> tuple[tuple[int
 def covered_episodes(name: str, *, marked_only: bool = False) -> tuple[tuple[int, int], ...] | None:
     """Every episode a release or file name covers, as the dispatch reads it (``S01E04``, ``S01E01E02``, spans).
 
-    « Unknown » is told from « no episode », as v0's ``_covered_episodes`` does (row 792): a name that
+    « Unknown » is told from « no episode », as v0's ``_covered_episodes`` does: a name that
     spells its episodes out (« Saison 1 Episode 1 & Episode 2 ») covers an unknown set, ``None``; a name
     that carries no episode (a season pack) covers none, an empty tuple. A caller falls back to what the
     sort read from the files (``carried``) on either.

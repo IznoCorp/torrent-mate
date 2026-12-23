@@ -73,7 +73,7 @@ def _merge_dirs(source: Path, target: Path) -> tuple[int, int]:
 
     moved = 0
     failed = 0
-    # Row 791: a landing an interrupted merge left holds a file put aside: said by name, never overwritten.
+    # A landing an interrupted merge left holds a file put aside: said by name, never overwritten.
     try:
         for left in target.glob(f"{_LANDING_PREFIX}*"):
             log.warning("merge_landing_found", landing=str(left))
@@ -98,7 +98,7 @@ def _merge_dirs(source: Path, target: Path) -> tuple[int, int]:
                 # as an AppleDouble sidecar, which every listing filters out and enforce removes.
                 landing = dest.with_name(f"{_LANDING_PREFIX}{dest.name}")
                 if os.path.lexists(landing):
-                    # Row 791: an earlier merge's landing is in the way: it may hold the only copy, so nothing moves.
+                    # An earlier merge's landing is in the way: it may hold the only copy, so nothing moves.
                     failed += 1
                     log.warning("merge_landing_in_the_way", item=item.name, landing=str(landing))
                     continue
@@ -180,7 +180,8 @@ def apply_canonical_dir_rename(
       recording a warning on partial failure, only when both folders' NFO ids
       are read and equal (R-2, the guard of ``process``'s merges); else no merge,
       ``SCRAPE_MERGE_IDENTITY_UNVERIFIED``. The merge is journaled first (K-1),
-      and ``result.merged`` says it happened.
+      and ``result.merged`` says it happened; ``result.merged_one_onto_one`` says each side
+      held exactly one root video before it (R-1).
     * **target present, ``samefile`` failing** — no merge, an error (R-10):
       unknown is not « distinct ».
 
@@ -230,6 +231,9 @@ def apply_canonical_dir_rename(
                     result.code = StepReasonCode.SCRAPE_MERGE_IDENTITY_UNVERIFIED
                     log.warning("media_folder_merge_refused", source=current.name, dest=canonical_name, reason=refusal)
                     return current
+                # R-1: each side's root videos are counted before the merge; a second video may go only
+                # when each side held exactly one (the same film twice), never one the target already held.
+                paired = media_type == "movie" and _holds_one_root_video(current) and _holds_one_root_video(new_path)
                 moved, merge_failed = journaled(
                     journal,
                     op=OP_OVERWRITE,
@@ -240,6 +244,7 @@ def apply_canonical_dir_rename(
                     failure=merge_failure(current),
                 )
                 result.merged = True
+                result.merged_one_onto_one = paired and not merge_failed
                 log.info("media_folder_merged", source=current.name, dest=canonical_name, items=moved)
                 if merge_failed:
                     result.warnings.append(f"Partial merge: {merge_failed} item(s) failed")
@@ -304,6 +309,24 @@ def _cleanup_stale_files(directory: Path, old_prefix: str, new_prefix: str) -> i
         except OSError as exc:
             log.warning("stale_file_remove_failed", filename=f.name, error=str(exc))
     return removed
+
+
+def _holds_one_root_video(folder: Path) -> bool:
+    """Whether a film folder holds exactly one root video, as R-1 counts them; ``False`` when unlisted.
+
+    Args:
+        folder: The film's folder.
+
+    Returns:
+        Whether it does: a folder that cannot be listed proves nothing.
+    """
+    from personalscraper.scraper._root_videos import _root_feature_videos  # noqa: PLC0415 — it imports this module's peers
+
+    try:
+        return len(_root_feature_videos(folder)) == 1
+    except OSError as exc:
+        log.warning("merge_root_videos_unlisted", folder=str(folder), error=str(exc))
+        return False
 
 
 def _listed_files(folder: Path) -> list[Path]:

@@ -59,7 +59,7 @@ class VideoPresent:
         Returns:
             Single-element list with the ``video_present`` result.
         """
-        # A trailer is not the media's video (row 784): a folder holding only its trailer has none.
+        # A trailer is not the media's video: a folder holding only its trailer has none.
         if ctx.media_type == "movie":
             video_files = _media_videos(_find_video_files(ctx.media_dir), ctx.media_dir)
             message = "" if video_files else t("cli_verify.video_present.none_movie")

@@ -1,4 +1,4 @@
-"""A name read only by the spelled-out episode pattern is of unknown coverage, never purged (row 783, v1 twin).
+"""A name read only by the spelled-out episode pattern is of unknown coverage, never purged (v1 twin of v0's reader).
 
 ``_covered_episodes`` (``dispatch/_item.py``) is the merge purge's coverage reader
 (``purge_episode_conflicts``, ``dispatch/_tv.py``), the v1 twin of v0's ``dispatch/_tv.py``
@@ -24,7 +24,7 @@ def test_a_spelled_out_name_is_of_unknown_coverage() -> None:
 
 
 def test_the_merge_purge_keeps_a_library_file_of_unknown_coverage(tmp_path: Path) -> None:
-    """Row 783: a library ``Saison 1 Episode 1 & Episode 2.mkv`` and a staged ``S01E01 - New.mkv``: E02 stays."""
+    """A library ``Saison 1 Episode 1 & Episode 2.mkv`` and a staged ``S01E01 - New.mkv``: E02 stays."""
     staged = tmp_path / "staging" / "Show (2020)"
     library = tmp_path / "disk" / "Show (2020)"
     backup = tmp_path / "backup"

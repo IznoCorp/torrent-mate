@@ -1862,7 +1862,7 @@ class _SharedFolder:
     carried: dict[str, tuple[int, ...]] = dataclasses.field(default_factory=dict)
 
 
-#: Spelled-out release names, whose coverage the dispatch reads as unknown (row 792).
+#: Spelled-out release names, whose coverage the dispatch reads as unknown.
 _SPELLED_1_2 = "Silo Saison 1 Episode 1 & Episode 2"  # french-ok: a spelled-out French release name under test
 _SPELLED_3_4 = "Silo Saison 1 Episode 3 & Episode 4"  # french-ok: a spelled-out French release name under test
 
@@ -1921,7 +1921,7 @@ _SHARED_FOLDERS = {
         ends=("b",),
         carried={"a": (1, 2), "b": (3, 4)},
     ),
-    # Row 792 (kernels.py `_owners_in_folder`): a spelled-out name's coverage is unknown (None), so the episodes
+    # kernels.py `_owners_in_folder`: a spelled-out name's coverage is unknown (None), so the episodes
     # its sort read (carried) say whose they are: episode 4 is the newer release's, not the filing one's.
     "spelled-out-name-falls-back-to-carried": _SharedFolder(
         (
@@ -2253,7 +2253,7 @@ _HELD_ON_A_FILED_FOLDER = {
     "a-fresh-pack-on-a-re-created-folder": _HeldOnAFiledFolder(
         "Silo.S01.1080p.a", 100, {1: 30}, closes=False, folder_back=True, carried=(1,)
     ),
-    # Row 792 (steps.py `_held_by_sibling_filing`): a spelled-out name's coverage is unknown (None), so its carried
+    # steps.py `_held_by_sibling_filing`: a spelled-out name's coverage is unknown (None), so its carried
     # episodes judge it: episode 2 has no record, it still has one to file.
     "a-spelled-out-name-falls-back-to-carried": _HeldOnAFiledFolder(
         _SPELLED_1_2,

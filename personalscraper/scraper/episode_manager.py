@@ -25,7 +25,7 @@ SUBTITLE_EXTENSIONS = frozenset({"srt", "sub", "vtt", "ass", "ssa", "idx"})
 
 # Spelled out, French or English, accented or not: "Saison 1 Épisode 4", "Season.01.Episode.04".
 # Some web releases name episodes this way only. It names the first episode alone: a double spelled
-# « Saison 1 Episode 1 & Episode 2 » reads as E01, so its coverage is unknown (row 783).
+# « Saison 1 Episode 1 & Episode 2 » reads as E01, so its coverage is unknown.
 # french-ok: matches French release titles
 _SPELLED_SE_RE = re.compile(
     r"(?:saison|season)[\s._-]*(\d{1,2})[\s._-]*(?:épisode|episode)[\s._-]*(\d{1,3})",  # french-ok: release titles

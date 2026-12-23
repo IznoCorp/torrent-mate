@@ -708,7 +708,7 @@ def test_an_xref_upgrade_that_fails_mid_write_leaves_the_nfo_whole(tmp_path: Pat
 
 
 def test_a_landing_left_by_an_earlier_merge_is_never_overwritten(tmp_path: Path) -> None:
-    """Row 791: a ``.merging-`` landing an interrupted merge left may hold the only copy: nothing moves onto it."""
+    """A ``.merging-`` landing an interrupted merge left may hold the only copy: nothing moves onto it."""
     source = tmp_path / "src"
     target = tmp_path / "dst"
     source.mkdir()

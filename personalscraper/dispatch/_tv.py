@@ -293,7 +293,7 @@ def purge_episode_conflicts(
             covered = _covered_episodes(f.name)
             if covered is None or not set(covered) <= src_covered:
                 # The file also holds episodes the staged show does not bring, or may (its coverage is
-                # unknown, row 783): it stays.
+                # unknown): it stays.
                 log.info("merge_episode_conflict_kept", show=dest.name, season=season_dir_name, kept=f.name)
                 continue
             # Same (season, episode) under a different filename:

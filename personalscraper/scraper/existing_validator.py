@@ -78,6 +78,8 @@ from personalscraper.text_utils import sanitize_filename
 
 log = get_logger("scraper")
 
+#: The name an organised episode is set aside under while its newer root copy takes its place.
+_ASIDE_PREFIX = ".replacing-"
 #: What the destructive journal says of an organised episode replaced by its newer root copy.
 _REPLACED_DETAIL = "organised episode replaced by its newer root copy {}"
 
@@ -166,6 +168,9 @@ class ExistingValidatorMixin:
                 for f in season_dir.iterdir():
                     # A hidden file is no organised episode: a ``.replacing-`` aside an interrupted replace
                     # left may hold the only copy, and taken as the episode it would be replaced (R-3).
+                    # It is named, never touched, as the merge names a ``.merging-`` landing.
+                    if f.name.startswith(_ASIDE_PREFIX):
+                        log.warning("replace_aside_found", aside=str(f))
                     if f.name.startswith("."):
                         continue
                     if f.is_file() and f.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS:
@@ -175,18 +180,27 @@ class ExistingValidatorMixin:
 
         repaired = False
         if organized_files:
+            root_copies: dict[tuple[int, int], list[Path]] = {}
             for f in list(show_dir.iterdir()):
                 if not f.is_file() or f.suffix.lstrip(".").lower() not in VIDEO_EXTENSIONS:
                     continue
-                if is_sample_path(f):
+                if f.name.startswith(".") or is_sample_path(f):
                     continue
                 m = _SXXEXX_RE.search(f.stem)
                 if not m:
                     continue
                 key = (int(m.group(1)), int(m.group(2)))
-                if key not in organized_files:
+                if key in organized_files:
+                    root_copies.setdefault(key, []).append(f)
+            for key, copies in root_copies.items():
+                # Only the newest root copy replaces the organised one, once (R-3): the listing order is no
+                # date, and a second replace would set aside the copy just filed. The others stay at the root.
+                newest = _newest_root_copy(copies)
+                if newest is None:
                     continue
-                if _replace_organised_episode(organized_files[key], f, show_dir, self._journal, dry_run=self.dry_run):
+                if _replace_organised_episode(
+                    organized_files[key], newest, show_dir, self._journal, dry_run=self.dry_run
+                ):
                     repaired = True
 
         return set(organized_files.keys()), repaired
@@ -633,6 +647,41 @@ def _staging_dir_of(config: Config | None) -> Path | None:
     return config.paths.staging_dir if config is not None else None
 
 
+def _newest_root_copy(copies: list[Path]) -> Path | None:
+    """The most recently modified root copy of one episode; ``None`` when a time cannot be read.
+
+    Args:
+        copies: The root copies of one organised episode.
+
+    Returns:
+        The newest (size breaks a tie), or ``None``: an unread time proves no order, and every copy stays.
+    """
+    try:
+        stats = {copy: copy.stat() for copy in copies}
+    except OSError as exc:
+        log.warning("repair_root_copies_unstated", files=[copy.name for copy in copies], error=str(exc))
+        return None
+    return max(copies, key=lambda copy: (stats[copy].st_mtime, stats[copy].st_size))
+
+
+def _put_back(moved: Path, original: Path) -> None:
+    """Rename a file back to the name it had, never over another, saying where it stays when refused.
+
+    Args:
+        moved: Where the file is now.
+        original: The name it had.
+    """
+    try:
+        if os.path.lexists(original):
+            # The name is held by another file (the root copy whose own put-back was refused): a rename
+            # would write over it.
+            raise FileExistsError(f"the name is taken: {original.name}")
+        moved.rename(original)
+    except OSError as exc:
+        # The file is kept under the name it has now: said by path, found again by the next repair's listing.
+        log.error("replace_put_back_failed", kept=str(moved), name=str(original), error=str(exc))
+
+
 def _replace_organised_episode(
     old_file: Path, root_file: Path, show_dir: Path, journal: DestructionPort, *, dry_run: bool
 ) -> bool:
@@ -664,7 +713,7 @@ def _replace_organised_episode(
         log.info("repair_root_duplicate_would_replace", new=root_file.name, removed=str(old_file.relative_to(show_dir)))
         return True
     dest = old_file.with_suffix(root_file.suffix)
-    aside = old_file.with_name(f".replacing-{old_file.name}")
+    aside = old_file.with_name(f"{_ASIDE_PREFIX}{old_file.name}")
 
     def _replace() -> None:
         if os.path.lexists(aside) or (dest != old_file and os.path.lexists(dest)):
@@ -673,14 +722,15 @@ def _replace_organised_episode(
         try:
             root_file.rename(dest)
         except OSError:
-            aside.rename(old_file)
+            _put_back(aside, old_file)
             raise
         try:
             aside.unlink()
         except OSError:
             # The older copy could not go: both are put back where they were, the key still organised.
-            dest.rename(root_file)
-            aside.rename(old_file)
+            # Each step is tried on its own, so a refused one never keeps the other from running.
+            _put_back(dest, root_file)
+            _put_back(aside, old_file)
             raise
 
     try:

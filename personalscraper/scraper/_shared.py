@@ -55,7 +55,10 @@ class ScrapeResult:
             auto-accept), or "ambiguous" (>= HIGH_CONFIDENCE but top two
             candidates within AMBIGUITY_DELTA). None for clean matches.
         merged: Whether this pass merged the folder into another whose NFO ids were read and
-            equal (R-2): the only case in which a second root video may be removed (R-1).
+            equal (R-2).
+        merged_one_onto_one: Whether that merge brought exactly one root video onto a folder that held
+            exactly one, counted on each side before the merge, every item moved: the only case in
+            which the second root video may be removed (R-1), the same film twice.
     """
 
     media_path: Path
@@ -74,6 +77,7 @@ class ScrapeResult:
     decision_candidates: list[DecisionCandidate] | None = None
     decision_trigger: str | None = None
     merged: bool = False
+    merged_one_onto_one: bool = False
 
 
 def _find_video_file(directory: Path) -> Path | None:

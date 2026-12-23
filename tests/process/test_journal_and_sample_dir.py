@@ -86,7 +86,7 @@ def test_a_sample_directory_holding_a_folder_that_cannot_be_listed_stays_with_a_
 
 
 def test_a_readable_file_beside_an_unlistable_subfolder_of_sample_survives(tmp_path: Path) -> None:
-    """Row 777: ``Sample/`` holding ONE readable file and ONE subfolder that cannot be listed loses nothing.
+    """``Sample/`` holding ONE readable file and ONE subfolder that cannot be listed loses nothing.
 
     The guard is ``_holds_full_size_video``'s ``except OSError: return True`` (``process/extract.py``): a
     listing that fails keeps the directory, told. Without it the readable file went and ``Sample/`` was

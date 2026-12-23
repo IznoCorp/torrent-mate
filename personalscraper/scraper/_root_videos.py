@@ -1,8 +1,9 @@
 """The videos at a film folder's root, and the video's rename: what the scrape may remove or write over (R-1).
 
 A second video at a film's root is removed only after this pass merged two staged folders whose NFO ids
-were read and equal (``ScrapeResult.merged``), and never a part file (``CD1``/``CD2``, ``part1``): only
-then is it the same film twice, of which the operator keeps the latest download. Otherwise every root
+were read and equal, each holding exactly one root video before the merge (``ScrapeResult.merged_one_onto_one``),
+and never a part file (``CD1``/``CD2``, ``part1``): only then is it the same film twice, of which the
+operator keeps the latest download. Otherwise every root
 video stays, the video is not renamed, and the scrape says why. The video's rename never writes over a
 file that is already there.
 """
@@ -13,7 +14,7 @@ import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_trailer_filename
+from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_sample_filename, is_trailer_filename
 from personalscraper.indexer.destructive_journal import OP_DELETE
 from personalscraper.logger import get_logger
 from personalscraper.reports.reasons import StepReason, StepReasonCode
@@ -32,7 +33,10 @@ _DUPLICATE_DETAIL = "older root video removed after a proven merge"
 
 
 def _root_feature_videos(movie_dir: Path) -> list[Path]:
-    """The videos at the film's root that are not its trailer.
+    """The videos at the film's root that are not its trailer, a sample, or a hidden file.
+
+    A hidden name (an AppleDouble ``._`` sidecar, a ``.merging-`` landing) is no video of the film, as
+    ``_find_video_file`` reads it: counted, the newest such file would be kept and the film removed.
 
     Args:
         movie_dir: The film's folder.
@@ -47,6 +51,8 @@ def _root_feature_videos(movie_dir: Path) -> list[Path]:
         entry
         for entry in movie_dir.iterdir()
         if entry.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
+        and not entry.name.startswith(".")
+        and not is_sample_filename(entry.name)
         and not is_trailer_filename(entry.name)
         and entry.is_file()
     )
@@ -62,13 +68,14 @@ def settle_root_videos(
 ) -> bool:
     """Leave the film's root with one video when that is proven safe, and say whether it has one.
 
-    With two or more root videos, the older ones are removed, each journaled first, only when this pass
-    made a proven merge (``result.merged``), the folder is staged, none is a part file and every
-    modification time was read. Otherwise all stay, with ``SCRAPE_ROOT_VIDEOS_KEPT``.
+    With two root videos, the older is removed, journaled first, only when this pass merged one root
+    video onto the one the folder held, ids proven (``result.merged_one_onto_one``), the folder is staged,
+    neither is a part file and both modification times were read. Otherwise all stay, with
+    ``SCRAPE_ROOT_VIDEOS_KEPT``.
 
     Args:
         movie_dir: The film's folder.
-        result: The scrape's result: read for ``merged``, given the reasons.
+        result: The scrape's result: read for ``merged_one_onto_one``, given the reasons.
         staged: Whether the folder is in the staging (never a library folder).
         journal: The destructive journal each removal is recorded in.
         dry_run: Remove nothing; log what would go.
@@ -84,7 +91,7 @@ def settle_root_videos(
         return False
     if len(videos) <= 1:
         return True
-    newest = _newest(videos) if result.merged and staged else None
+    newest = _newest(videos) if result.merged_one_onto_one and staged and len(videos) == 2 else None
     if newest is None or any(_PART_RE.search(video.stem) for video in videos):
         log.warning("movie_root_videos_kept", directory=movie_dir.name, files=[video.name for video in videos])
         result.reasons.append(StepReason(StepReasonCode.SCRAPE_ROOT_VIDEOS_KEPT, {"count": len(videos)}))
