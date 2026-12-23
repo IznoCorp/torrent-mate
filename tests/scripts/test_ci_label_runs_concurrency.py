@@ -5,6 +5,10 @@ exemptions read the label set from the payload. Both cancel in progress within t
 concurrency group; when a label event shared the pull request's group, a Ready/Not
 Ready label cancelled the green run of the same head. A label event now takes a group
 of its own, suffixed with its run id, and every other event keeps the pull request's.
+
+A push to develop is never cancelled: its group is its commit, and only a pull request
+event cancels in progress. With one group per ref, every merge cancelled the develop run
+of the merge before it, and the merged pull requests were never tested together.
 """
 
 from __future__ import annotations
@@ -34,5 +38,18 @@ def test_a_label_event_runs_in_a_concurrency_group_of_its_own(prefix: str) -> No
     """
     workflow = yaml.safe_load(WORKFLOWS[prefix].read_text(encoding="utf-8"))
     concurrency = workflow["concurrency"]
-    assert concurrency["cancel-in-progress"] is True
-    assert concurrency["group"] == (f"{prefix}-${{{{ github.event.pull_request.number || github.ref }}}}{LABEL_SUFFIX}")
+    assert concurrency["group"] == (f"{prefix}-${{{{ github.event.pull_request.number || github.sha }}}}{LABEL_SUFFIX}")
+
+
+@pytest.mark.parametrize("prefix", sorted(WORKFLOWS))
+def test_a_push_run_is_never_cancelled(prefix: str) -> None:
+    """Only a pull request event cancels in progress; a push's group is its own commit.
+
+    Args:
+        prefix: The workflow's concurrency group prefix, which names its file.
+    """
+    workflow = yaml.safe_load(WORKFLOWS[prefix].read_text(encoding="utf-8"))
+    concurrency = workflow["concurrency"]
+    assert concurrency["cancel-in-progress"] == "${{ github.event_name == 'pull_request' }}"
+    assert "github.ref" not in concurrency["group"]
+    assert "github.sha" in concurrency["group"]

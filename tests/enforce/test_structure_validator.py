@@ -82,6 +82,21 @@ def test_movie_duplicate_artwork_legacy_removed(tmp_path, settings, config):
     assert not (movie / "Film-poster (1).jpg").exists()
 
 
+def test_movie_artwork_with_a_year_is_not_a_copy(tmp_path, settings, config):
+    """A year in parentheses is not a copy counter: « Film-poster (2019).jpg » and « Film-poster.jpg » both stay."""
+    movie = tmp_path / "001-MOVIES" / "Film (2025)"
+    movie.mkdir(parents=True)
+    (movie / "Film.nfo").write_text('<movie><uniqueid type="tmdb">1</uniqueid></movie>')
+    (movie / "Film.mkv").write_bytes(b"\x00")
+    (movie / "Film-poster.jpg").write_bytes(b"good")
+    (movie / "Film-poster (2019).jpg").write_bytes(b"other")
+
+    validate_structure(settings, config, dry_run=False, bus=EventBus())
+
+    assert (movie / "Film-poster.jpg").exists()
+    assert (movie / "Film-poster (2019).jpg").exists()
+
+
 def test_tvshow_empty_torrent_subdir_removed(tmp_path, settings, config):
     """Empty torrent subdirectory removed."""
     show = tmp_path / "002-TVSHOWS" / "Show (2025)"
