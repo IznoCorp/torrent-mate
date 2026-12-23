@@ -867,6 +867,7 @@ def _decide(seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEcon
         return veto(
             f"seeding rules not written: tracker={first.source_tracker} info_hash={first.info_hash[:8]}...",
             owed_until=None,
+            rules_unwritten_tracker=first.source_tracker,
         )
     first = unmet[0]
     seed_time_elapsed = now - first.added_at

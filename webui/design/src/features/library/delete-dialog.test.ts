@@ -263,6 +263,15 @@ describe("the library's delete flow", () => {
       expect(reasons(await confirm(rows("Silo"))).Silo).toBe(i18next.t("verbs.library.delete.keptSeedOwedUndated"));
     });
 
+    it("reads a medium kept because its tracker's seeding rules are not written as a refusal, never a deletion", async () => {
+      // Row 832's reason, until row 862 gives it its own sentence: an undated seed owed, never a failure nor a success.
+      kept = { "tvdb:id-Silo": { reason: "seed_rules_unwritten", owedUntil: null } };
+      const after = await confirm(rows("Silo"));
+      expect(after?.heading).toBe(i18next.t("verbs.library.delete.keptHeadingOne", { title: "Silo" }));
+      expect(reasons(after).Silo).toBe(i18next.t("verbs.library.delete.keptSeedOwedUndated"));
+      expect(said.filter((message) => message.includes(i18next.t("verbs.library.delete.done", { title: "Silo" })))).toEqual([]);
+    });
+
     it("says its disk is unplugged", async () => {
       kept = { "tvdb:id-Silo": { reason: "disk_unreachable", owedUntil: null } };
       expect(reasons(await confirm(rows("Silo"))).Silo).toBe(i18next.t("verbs.library.delete.keptDiskUnreachable"));

@@ -3710,12 +3710,14 @@ export interface components {
              */
             outcome: "deleted" | "kept";
             /**
-             * @description why a kept medium was kept, null when it went. `seed_owed`: a tracker is still owed seeding of one of its folders; `disk_unreachable`: one of its folders is on a disk that is not mounted; `failed`: removing one of its folders failed. When several hold, the first in that order is answered
+             * @description why a kept medium was kept, null when it went. `seed_rules_unwritten`: one of its folders is seeded for a tracker whose seeding rules are not written (no economy in the configuration), so nothing is known of what it is owed, and it is kept until they are or its torrent leaves the client (`tracker` names it); `seed_owed`: a tracker is still owed seeding of one of its folders; `disk_unreachable`: one of its folders is on a disk that is not mounted; `failed`: removing one of its folders failed. When several hold, the first in that order is answered
              * @enum {string|null}
              */
-            reason: "seed_owed" | "disk_unreachable" | "failed" | null;
+            reason: "seed_rules_unwritten" | "seed_owed" | "disk_unreachable" | "failed" | null;
             /** @description on `seed_owed`: when the seeding owed is met, Unix-epoch seconds — the latest over its folders — or null when the store does not know it; null for any other reason */
             owedUntil: number | null;
+            /** @description on `seed_rules_unwritten`: the tracker whose seeding rules are not written, as the obligation names it (row 832); null for any other reason */
+            tracker: string | null;
         };
         /**
          * @description whether a service or a dependency answers. `unknown` is its own answer: with the engine down, what it watched is not « joignable » (K8-G1)

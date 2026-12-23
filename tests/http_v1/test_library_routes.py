@@ -35,6 +35,7 @@ from personalscraper.app.library.reads import (
     LibraryReads,
     Membership,
 )
+from personalscraper.conf.models.api_config import TrackerEconomyConfig, TrackerProviderConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.core.identity import MediaRef
 from personalscraper.http_v1.models.library import LibraryRow
@@ -813,9 +814,20 @@ class TestDeleteLibraryItemsEndToEnd:
         assert sorted(path.name for path in acquire_db.parent.glob("acquire.db*")) == ["acquire.db"]
 
     def test_a_medium_still_owed_to_a_tracker_is_kept(
-        self, v1_client: Callable[..., TestClient], test_config: Config, folder: Path
+        self,
+        v1_client: Callable[..., TestClient],
+        test_config: Config,
+        folder: Path,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """An unmet seed obligation: kept, ``seed_owed`` with its date; the folder and the index row survive (N7)."""
+        """An unmet seed obligation: kept, ``seed_owed`` with its date; the folder and the index row survive (N7).
+
+        Its tracker declares its economy: a tracker that declares none keeps the medium undated (row 832).
+        """
+        economy = TrackerEconomyConfig(target_ratio=2.0, min_seed_time=86_400)
+        monkeypatch.setitem(
+            test_config.tracker.providers, "tracker-one", TrackerProviderConfig(enabled=True, economy=economy)
+        )
         added_at = int(time.time())
         store = build_acquire_store(test_config.acquire)
         try:

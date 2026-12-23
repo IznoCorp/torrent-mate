@@ -3165,6 +3165,7 @@
       "KeptReason": {
         "description": "Why a medium was kept (operator ruling R2): the first that holds, in this order.",
         "enum": [
+          "seed_rules_unwritten",
           "seed_owed",
           "disk_unreachable",
           "failed"
@@ -3259,7 +3260,7 @@
       },
       "LibraryDeletion": {
         "additionalProperties": false,
-        "description": "The contract's ``LibraryDeletion``: what the deletion did to one medium (operator ruling R2).\n\nAttributes:\n    ref: The medium, as the request named it.\n    outcome: ``deleted`` when it went, ``kept`` when it is still in the library.\n    reason: Why a kept medium was kept, ``None`` when it went.\n    owed_until: On ``seed_owed``, when the seeding is met, epoch seconds, ``None`` when\n        the authority does not know it; ``None`` for any other reason.",
+        "description": "The contract's ``LibraryDeletion``: what the deletion did to one medium (operator ruling R2).\n\nAttributes:\n    ref: The medium, as the request named it.\n    outcome: ``deleted`` when it went, ``kept`` when it is still in the library.\n    reason: Why a kept medium was kept, ``None`` when it went.\n    owed_until: On ``seed_owed``, when the seeding is met, epoch seconds, ``None`` when\n        the authority does not know it; ``None`` for any other reason.\n    tracker: On ``seed_rules_unwritten``, the tracker whose seeding rules are not written\n        (row 832); ``None`` for any other reason.",
         "properties": {
           "outcome": {
             "enum": [
@@ -3282,6 +3283,7 @@
           },
           "reason": {
             "enum": [
+              "seed_rules_unwritten",
               "seed_owed",
               "disk_unreachable",
               "failed",
@@ -3294,13 +3296,25 @@
           },
           "ref": {
             "$ref": "#/components/schemas/MediaRefModel"
+          },
+          "tracker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tracker"
           }
         },
         "required": [
           "ref",
           "outcome",
           "reason",
-          "owedUntil"
+          "owedUntil",
+          "tracker"
         ],
         "title": "LibraryDeletion",
         "type": "object"

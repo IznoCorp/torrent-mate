@@ -247,6 +247,18 @@ class _Decided:
         owed: int | None = getattr(self._decisions[path], "owed_until", None)
         return owed
 
+    def rules_unwritten_tracker(self, path: Path) -> str | None:
+        """The tracker whose seeding rules are not written, when that is why a folder was vetoed.
+
+        Args:
+            path: A vetoed folder of the request.
+
+        Returns:
+            The tracker's name, or ``None`` when the veto is a dated (or undated) seed owed.
+        """
+        tracker: str | None = getattr(self._decisions[path], "rules_unwritten_tracker", None)
+        return tracker
+
 
 #: The Plex outcomes of a medium's sections, the worst first: the worst speaks for it.
 _PLEX_SEVERITY: Final[tuple[PlexOutcome, ...]] = (
@@ -846,6 +858,7 @@ class LibraryDeletion:
         folders: list[Path] = []
         removed: list[Path] = []
         owed: list[int | None] = []
+        unwritten: list[str | None] = []
         for root, directory in plan.targets:
             try:
                 result = delete_media_folder(
@@ -865,6 +878,7 @@ class LibraryDeletion:
             if result.outcome is DeleteOutcome.VETOED:
                 vetoed += 1
                 owed.append(permit.owed_until(directory))
+                unwritten.append(permit.rules_unwritten_tracker(directory))
             elif result.outcome is DeleteOutcome.FAILED:
                 failed += 1
             elif result.outcome is DeleteOutcome.PARTIAL:
@@ -915,6 +929,8 @@ class LibraryDeletion:
         # The latest moment its vetoed folders' seeding is met; unknown when any one's is.
         known = [moment for moment in owed if moment is not None]
         owed_until = max(known) if owed and len(known) == len(owed) else None
+        # The first tracker whose rules are not written, named for the screen (row 832).
+        rules_unwritten_tracker = next((tracker for tracker in unwritten if tracker is not None), None)
         log.info(
             "app.library.media_deleted",
             provider=provider.value,
@@ -936,6 +952,7 @@ class LibraryDeletion:
                 rows_removed=rows,
                 plex=PlexOutcome.NOT_NEEDED,
                 owed_until=owed_until,
+                rules_unwritten_tracker=rules_unwritten_tracker,
             ),
             tuple(folders),
             tuple(removed),
