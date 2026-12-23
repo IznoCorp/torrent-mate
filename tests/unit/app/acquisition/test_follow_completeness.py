@@ -118,6 +118,53 @@ def test_an_episode_grabbed_on_a_torrent_kept_for_seeding_says_so(world: FollowW
     assert len(asked) == 1 and len(asked[0]) == 2
 
 
+def test_an_episode_grabbed_on_its_own_torrent_after_its_kept_pack_fell_back_is_not_kept(world: FollowWorld) -> None:
+    """R6: the season's pack (kept) fell back on episodes; e2, re-enqueued, grabbed its OWN torrent and will be filed.
+
+    Its own governing row speaks, never the pack it left (review c1, finding 2).
+    """
+    row = _followed(world)
+    season = world.season_row(row, 1)
+    world.store.wanted.mark_grabbed(season, "a" * 40)
+    world.store.wanted.set_status(season, "fallback_episodes")
+    world.episode(row, 1, 2, "grabbed")
+
+    completeness = FollowCompleteness(
+        open_store=world.open_store,
+        open_ownership=lambda: world.ownership,
+        owner=lambda: OWNER,
+        today=lambda: TODAY,
+        kept=lambda hashes: {"A" * 40},
+    )
+    _, first = completeness.read(actor(ALICE), SHOW).seasons
+
+    assert (first.episodes[1].state, first.episodes[1].kept) == ("acquiring", False)
+
+
+def test_a_client_that_fails_says_nothing_kept_and_hides_no_episode(world: FollowWorld) -> None:
+    """Fail-soft for every error, not only the client's own: the episodes are served, acquiring, none kept."""
+    row = _followed(world)
+    world.episode(row, 1, 2, "grabbed")
+
+    def kept(hashes: Collection[str]) -> set[str]:
+        raise RuntimeError("the client could not be built")
+
+    completeness = FollowCompleteness(
+        open_store=world.open_store,
+        open_ownership=lambda: world.ownership,
+        owner=lambda: OWNER,
+        today=lambda: TODAY,
+        kept=kept,
+    )
+    _, first = completeness.read(actor(ALICE), SHOW).seasons
+
+    assert [(one.state, one.kept) for one in first.episodes] == [
+        ("unverified", False),
+        ("acquiring", False),
+        ("unverified", False),
+    ]
+
+
 def test_with_no_client_nothing_is_said_kept(world: FollowWorld) -> None:
     """No client read wired: an acquiring episode reads as before."""
     row = _followed(world)

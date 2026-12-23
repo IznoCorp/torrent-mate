@@ -18,8 +18,9 @@ from collections.abc import Callable, Collection, Iterable, Mapping
 from contextlib import closing
 from dataclasses import dataclass, replace
 from datetime import date, datetime
-from typing import TYPE_CHECKING, Final, Literal, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol
 
+from personalscraper.acquire.domain import OPEN_WANTED_STATUSES
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.acquisition.follow_repository import FollowAmbiguous, FollowRepository
 from personalscraper.app.acquisition.model import AcquisitionKey
@@ -272,38 +273,80 @@ def episode_states(
                 last_search_outcome=outcome,
             )
         )
-        if episodes[-1].state == "acquiring" and kept_hashes & {held.get((season, number)), held.get((season, None))}:
+        if episodes[-1].state == "acquiring" and _torrent_of(held, season, number) in kept_hashes:
             episodes[-1] = replace(episodes[-1], kept=True)
     return episodes, float(max(one.updated_at for one in cached)), source
 
 
-#: The statuses of a row holding a torrent it grabbed (a season fallen back on episodes keeps its pack's).
-_HOLDING: Final = frozenset({"grabbed", "fallback_episodes"})
+def _governing(rows: Iterable[WantedItem]) -> WantedItem | None:
+    """The row that speaks for one unit, as :func:`select_wanted_facts` selects it: open or absorbed, highest id.
+
+    Args:
+        rows: The unit's rows.
+
+    Returns:
+        The governing row; ``None`` when none is admitted.
+    """
+    admitted = [one for one in rows if one.status in OPEN_WANTED_STATUSES or one.status == "absorbed"]
+    return max(admitted, key=lambda one: one.id or 0, default=None)
 
 
 def _held_torrents(
     episode_rows: Iterable[WantedItem], season_rows: Iterable[WantedItem]
-) -> dict[tuple[int, int | None], str]:
-    """The torrent each grabbed row holds, by its episode (a season's by ``(season, None)``), lowercase.
+) -> dict[tuple[int, int | None], str | None]:
+    """The torrent the GOVERNING row of each unit holds, lowercase: the one its state is derived from.
+
+    An episode's own governing row speaks before its season's (:func:`facts_of_episode`): grabbed, its own
+    torrent; absorbed, its season's; anything else, none — so an episode re-enqueued after its season fell back
+    (R6) is judged on its own torrent, never on the pack it left. A season's key is ``(season, None)``.
 
     Args:
         episode_rows: The follow's episode rows.
         season_rows: The follow's season rows.
 
     Returns:
-        The hashes.
+        Each unit with a governing row, to its torrent or ``None``.
     """
-    held: dict[tuple[int, int | None], str] = {}
-    for one in (*episode_rows, *season_rows):
-        if one.season is not None and one.status in _HOLDING and one.grabbed_hash:
-            held[(one.season, one.episode if one.kind == "episode" else None)] = one.grabbed_hash.lower()
+
+    def torrent(row: WantedItem | None) -> str | None:
+        return row.grabbed_hash.lower() if row is not None and row.status == "grabbed" and row.grabbed_hash else None
+
+    by_season: dict[int, list[WantedItem]] = {}
+    for one in season_rows:
+        if one.season is not None:
+            by_season.setdefault(one.season, []).append(one)
+    held: dict[tuple[int, int | None], str | None] = {
+        (season, None): torrent(_governing(rows)) for season, rows in by_season.items()
+    }
+    by_episode: dict[tuple[int, int], list[WantedItem]] = {}
+    for one in episode_rows:
+        if one.season is not None and one.episode is not None:
+            by_episode.setdefault((one.season, one.episode), []).append(one)
+    for (season, number), rows in by_episode.items():
+        own = _governing(rows)
+        if own is not None:
+            held[(season, number)] = held.get((season, None)) if own.status == "absorbed" else torrent(own)
     return held
 
 
+def _torrent_of(held: Mapping[tuple[int, int | None], str | None], season: int, number: int) -> str | None:
+    """The torrent an episode's state is derived from: its own governing row's, else its season's.
+
+    Args:
+        held: :func:`_held_torrents`'s answer.
+        season: The episode's season.
+        number: The episode's number.
+
+    Returns:
+        The hash, or ``None``.
+    """
+    return held[(season, number)] if (season, number) in held else held.get((season, None))
+
+
 def _kept(
-    kept: Callable[[Collection[str]], Collection[str]] | None, held: Mapping[tuple[int, int | None], str]
+    kept: Callable[[Collection[str]], Collection[str]] | None, held: Mapping[tuple[int, int | None], str | None]
 ) -> set[str]:
-    """The held torrents the triage keeps, in one read; none when nothing reads it or nothing is held.
+    """The held torrents the triage keeps, in one read; none when nothing reads it, nothing is held, or it fails.
 
     Args:
         kept: The client's read (:func:`episode_states`).
@@ -312,9 +355,14 @@ def _kept(
     Returns:
         The kept hashes, lowercase.
     """
-    if kept is None or not held:
+    hashes = {one for one in held.values() if one is not None}
+    if kept is None or not hashes:
         return set()
-    return {one.lower() for one in kept(set(held.values()))}
+    try:
+        return {one.lower() for one in kept(hashes)}
+    except Exception:  # fail-soft: a client that cannot say what it keeps says nothing kept, never hides the episodes
+        log.warning("app.acquisition.completeness_kept_unreadable", torrents=len(hashes), exc_info=True)
+        return set()
 
 
 def seasons_of(episodes: list[EpisodeCompleteness]) -> tuple[SeasonCompleteness, ...]:

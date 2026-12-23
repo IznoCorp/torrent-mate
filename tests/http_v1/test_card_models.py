@@ -27,6 +27,7 @@ from personalscraper.app.tunnels.read_model import (
 )
 from personalscraper.http_v1.models.cards import QueueCardModel
 from personalscraper.http_v1.models.staging import StagingBucketsModel
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from tests.conftest import LoggedEvents
 
 
@@ -271,3 +272,30 @@ def test_a_plex_match_says_when_plex_found_nothing(match: PlexMatch, served: dic
     body = QueueCardModel.from_card(_card(plex_match=match)).model_dump(by_alias=True, exclude_unset=True)
 
     assert body["plexMatch"] == served
+
+
+@pytest.mark.parametrize("reason", [ClosureReason.KEPT_FOR_SEEDING, ClosureReason.NOT_OWN])
+def test_a_closure_of_the_triage_is_served_under_its_own_name(reason: ClosureReason) -> None:
+    """Row 866 (b): the two closures of the triage reach the wire, named as the contract spells them."""
+    body = QueueCardModel.from_card(_card(closure=Closure(reason, 9, None))).model_dump(
+        by_alias=True, exclude_unset=True
+    )
+
+    assert body["closure"]["reason"] == reason.value
+
+
+def test_a_refused_ingest_serves_its_own_reason_beside_its_step() -> None:
+    """Row 864: the step's own reason, its code and facts, beside ``failedStep``; none served without one."""
+    reason = StepReason(StepReasonCode.INGEST_SYMLINK_REFUSED, {"name": "Invented.Film", "path": "/x", "kind": "file"})
+
+    body = QueueCardModel.from_card(_card(failed_step=Rung.INGEST, failed_reason=reason)).model_dump(
+        by_alias=True, exclude_unset=True
+    )
+    bare = QueueCardModel.from_card(_card(failed_step=Rung.INGEST)).model_dump(by_alias=True, exclude_unset=True)
+
+    assert body["failedStep"] == "ingest"
+    assert body["failedReason"] == {
+        "code": "step.ingest.symlink_refused",
+        "params": {"name": "Invented.Film", "path": "/x", "kind": "file"},
+    }
+    assert "failedReason" not in bare
