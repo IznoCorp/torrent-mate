@@ -210,6 +210,7 @@ def scrape(
     bundle: CommandContext,
 ) -> None:
     """Scrape metadata and artwork from TMDB/TVDB."""
+    from personalscraper.core.destruction_port import require_destruction
     from personalscraper.scraper.run import run_scrape
 
     config = ctx.obj.config  # Guaranteed non-None by callback.
@@ -226,6 +227,7 @@ def scrape(
         tvshows_only=tvshows_only,
         event_bus=app_context.event_bus,
         registry=app_context.provider_registry,
+        journal=require_destruction(app_context.destruction),
         decisions=app_context.decisions,
     )
     console.print(_summary_line(_step_label(StepCode.SCRAPE), _counts(report)))

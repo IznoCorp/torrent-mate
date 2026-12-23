@@ -23,6 +23,15 @@ log = get_logger("episode_manager")
 # Subtitle extensions to rename alongside video files
 SUBTITLE_EXTENSIONS = frozenset({"srt", "sub", "vtt", "ass", "ssa", "idx"})
 
+# Spelled out, French or English, accented or not: "Saison 1 Épisode 4", "Season.01.Episode.04".
+# Some web releases name episodes this way only. It names the first episode alone: a double spelled
+# « Saison 1 Episode 1 & Episode 2 » reads as E01, so its coverage is unknown.
+# french-ok: matches French release titles
+_SPELLED_SE_RE = re.compile(
+    r"(?:saison|season)[\s._-]*(\d{1,2})[\s._-]*(?:épisode|episode)[\s._-]*(\d{1,3})",  # french-ok: release titles
+    re.IGNORECASE,
+)
+
 # Regex patterns for extracting season/episode from filenames
 # Ordered by specificity: most specific patterns first
 _SE_PATTERNS = [
@@ -30,10 +39,7 @@ _SE_PATTERNS = [
     re.compile(r"[Ss](\d{1,2})[Ee](\d{1,3})"),
     # 1x04 format
     re.compile(r"(\d{1,2})x(\d{1,3})"),
-    # Spelled out, French or English, accented or not: "Saison 1 Épisode 4",
-    # "Season.01.Episode.04". Some web releases name episodes this way only.
-    # french-ok: matches French release titles
-    re.compile(r"(?:saison|season)[\s._-]*(\d{1,2})[\s._-]*(?:épisode|episode)[\s._-]*(\d{1,3})", re.IGNORECASE),
+    _SPELLED_SE_RE,
 ]
 
 
@@ -307,6 +313,8 @@ def match_episode_files(
        to that season with the provider's title. A season the provider
        lists (``provider_seasons``) is never a phantom, even when it was not
        fetched: remapping it would relabel a real season as another one.
+       The remap is an invented name: it runs only when
+       ``allow_synthetic_rename`` is ``True`` (R-8).
     3. **Synthetic fallback** — no API entry available and no remap worked.
        Behavior depends on ``allow_synthetic_rename``:
 
@@ -411,8 +419,10 @@ def match_episode_files(
 
         is_phantom_season = bool(available_seasons) and season not in known_seasons
 
-        # Pass 2: phantom-season remap via (max_season, episode).
-        if is_phantom_season and max_season is not None:
+        # Pass 2: phantom-season remap via (max_season, episode). The remap is an invented name (the
+        # file's own label says another season) and gives the file another episode's ids: it runs only
+        # under the operator's ``allow_synthetic_rename`` (R-8); off, the file falls to Pass 3 and stays.
+        if is_phantom_season and max_season is not None and allow_synthetic_rename:
             remap_key = (max_season, episode)
             if remap_key in api_episodes:
                 ep_info = api_episodes[remap_key]

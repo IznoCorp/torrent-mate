@@ -31,6 +31,7 @@ from personalscraper.api.metadata.registry._events import (
 from personalscraper.core.event_bus import EventBus
 from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.scraper.orchestrator import Scraper
+from tests._destruction_journal import RecordingJournal
 
 
 class _RecordingBus:
@@ -137,6 +138,7 @@ def test_scrape_movie_chain_exhaustion_preserves_last_exception_in_result(tmp_pa
         NamingPatterns(),
         event_bus=EventBus(),
         registry=registry,
+        journal=RecordingJournal(),
     )
 
     last_exc_message = "TMDB API HTTP 503 — service unavailable"

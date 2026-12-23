@@ -24,8 +24,10 @@ import pytest
 
 from personalscraper.core.event_bus import EventBus
 from personalscraper.naming_patterns import NamingPatterns
+from personalscraper.reports.reasons import StepReasonCode
 from personalscraper.scraper.confidence import MatchResult
 from personalscraper.scraper.scraper import Scraper
+from tests._destruction_journal import RecordingJournal
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -60,7 +62,9 @@ def settings() -> MagicMock:
 def scraper(settings: MagicMock, mock_registry: MagicMock) -> Scraper:
     """Return a Scraper with mocked TMDB client."""
     with patch("personalscraper.api.metadata.tmdb.TMDBClient"):
-        return Scraper(settings, NamingPatterns(), event_bus=EventBus(), registry=mock_registry)
+        return Scraper(
+            settings, NamingPatterns(), event_bus=EventBus(), registry=mock_registry, journal=RecordingJournal()
+        )
 
 
 @pytest.fixture
@@ -274,6 +278,9 @@ class TestFolderRenameBranches:
         # Pre-existing target dir to force the merge branch.
         target = tmp_path / "The Matrix (1999)"
         target.mkdir()
+        # R-2: the merge runs only once both folders' ids are read and equal.
+        (movie_dir / "movie.nfo").write_text('<movie><uniqueid type="tmdb">603</uniqueid></movie>')
+        (target / "movie.nfo").write_text('<movie><uniqueid type="tmdb">603</uniqueid></movie>')
 
         with (
             patch("personalscraper.scraper.confidence.match_movie_detailed", return_value=(_match(), [])),
@@ -298,6 +305,9 @@ class TestFolderRenameBranches:
         movie_dir.mkdir()
         (movie_dir / "video.mkv").write_text("payload")
         (tmp_path / "The Matrix (1999)").mkdir()
+        # R-2: the merge runs only once both folders' ids are read and equal.
+        (movie_dir / "movie.nfo").write_text('<movie><uniqueid type="tmdb">603</uniqueid></movie>')
+        (tmp_path / "The Matrix (1999)" / "movie.nfo").write_text('<movie><uniqueid type="tmdb">603</uniqueid></movie>')
 
         with (
             patch("personalscraper.scraper.confidence.match_movie_detailed", return_value=(_match(), [])),
@@ -472,7 +482,7 @@ class TestVideoOrphanCleanup:
         return movie_dir, canonical, orphan
 
     def test_orphan_removed_in_real_run(self, scraper: Scraper, tmp_path: Path, movie_data: dict) -> None:
-        """Non-dry-run with two root videos → only the canonical survives."""
+        """Two root videos and no merge in this pass: both stay, the scrape says why (R-1)."""
         movie_dir, canonical, orphan = self._make_movie_dir_with_orphan(tmp_path)
 
         with (
@@ -484,12 +494,10 @@ class TestVideoOrphanCleanup:
             result = scraper.scrape_movie(movie_dir)
 
         assert result.action == "scraped"
-        # Filesystem state is authoritative: canonical kept, orphan gone.
+        # R-1: with no proven merge, nothing tells which video is the film: both stay.
         assert canonical.exists()
-        assert not orphan.exists()
-        # Exactly one root-level video remains.
-        remaining = sorted(p.name for p in movie_dir.iterdir() if p.suffix == ".mkv")
-        assert remaining == ["The Matrix.mkv"]
+        assert orphan.exists()
+        assert StepReasonCode.SCRAPE_ROOT_VIDEOS_KEPT in {reason.code for reason in result.reasons}
 
     def test_orphan_kept_in_dry_run(self, scraper: Scraper, tmp_path: Path, movie_data: dict) -> None:
         """Dry-run keeps BOTH videos on disk; nothing is unlinked."""
@@ -627,7 +635,7 @@ class TestOrphanLoopRobustness:
         return movie_dir, canonical, orphan
 
     def test_non_video_and_subdir_files_survive(self, scraper: Scraper, tmp_path: Path, movie_data: dict) -> None:
-        """D1: orphan video is removed; NFO, poster, and Extras/bonus.mkv survive.
+        """D1 + R-1: with no merge the second root video stays too; NFO, poster, and Extras/bonus.mkv survive.
 
         The root canonical (newest mtime) drives the C guard, so the root cleanup
         runs. It must remove ONLY the root orphan video — the non-video siblings
@@ -660,9 +668,9 @@ class TestOrphanLoopRobustness:
             result = scraper.scrape_movie(movie_dir)
 
         assert result.action == "scraped"
-        # Only the root orphan video is gone.
+        # R-1: no proven merge, so no root video is removed.
         assert canonical.exists()
-        assert not orphan.exists()
+        assert orphan.exists()
         # Non-video siblings and the sub-dir video all survive.
         assert sibling_nfo.exists()
         assert poster.exists()
@@ -672,9 +680,20 @@ class TestOrphanLoopRobustness:
         """B: a patched orphan ``unlink`` OSError lands in ``result.warnings``.
 
         The canonical is never targeted, the scrape still succeeds (fail-soft),
-        and the residual duplicate is visible to the operator.
+        and the residual duplicate is visible to the operator. The orphan comes from a proven
+        merge (R-1): the older staged folder of the same film, its ids read and equal (R-2).
         """
-        movie_dir, canonical, orphan = self._make_canonical_with_orphan(tmp_path)
+        import os
+
+        _, canonical, _ = self._make_canonical_with_orphan(tmp_path)
+        (canonical.parent / "movie.nfo").write_text('<movie><uniqueid type="tmdb">603</uniqueid></movie>')
+        movie_dir = tmp_path / "The Matrix"
+        movie_dir.mkdir()
+        (movie_dir / "source.nfo").write_text('<movie><uniqueid type="tmdb">603</uniqueid></movie>')
+        source_orphan = movie_dir / "The.Matrix.1080p.mkv"
+        (canonical.parent / source_orphan.name).rename(source_orphan)
+        os.utime(source_orphan, (1_000_000, 1_000_000))
+        orphan = canonical.parent / source_orphan.name
 
         real_unlink = Path.unlink
 

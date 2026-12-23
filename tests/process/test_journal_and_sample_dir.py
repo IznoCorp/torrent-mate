@@ -83,3 +83,31 @@ def test_a_sample_directory_holding_a_folder_that_cannot_be_listed_stays_with_a_
     assert (locked / "full.mkv").is_file()
     kept = [r for r in report.reasons if r.code is StepReasonCode.CLEAN_SAMPLE_DIR_KEPT]
     assert [r.params["path"] for r in kept] == [sample.relative_to(tmp_path).as_posix()]
+
+
+def test_a_readable_file_beside_an_unlistable_subfolder_of_sample_survives(tmp_path: Path) -> None:
+    """``Sample/`` holding ONE readable file and ONE subfolder that cannot be listed loses nothing.
+
+    The guard is ``_holds_full_size_video``'s ``except OSError: return True`` (``process/extract.py``): a
+    listing that fails keeps the directory, told. Without it the readable file went and ``Sample/`` was
+    left half emptied (``CLEAN_SAMPLE_STRIP_FAILED``).
+    """
+    movies = tmp_path / "001-MOVIES"
+    sample = movies / "Movie (2020)" / "Sample"
+    readable = sample / "clip.mkv"
+    readable.parent.mkdir(parents=True)
+    readable.write_bytes(b"clip")
+    locked = sample / "locked"
+    locked.mkdir()
+    locked.chmod(0)
+    journal = RecordingJournal()
+    try:
+        report = strip_sample_artifacts(movies, journal=journal)
+    finally:
+        locked.chmod(0o755)
+
+    assert readable.read_bytes() == b"clip"
+    assert locked.is_dir()
+    assert journal.rows == []
+    kept = [r for r in report.reasons if r.code is StepReasonCode.CLEAN_SAMPLE_DIR_KEPT]
+    assert [r.params["path"] for r in kept] == [sample.relative_to(tmp_path).as_posix()]

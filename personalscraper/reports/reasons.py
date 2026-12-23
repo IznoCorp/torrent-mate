@@ -91,9 +91,12 @@ class StepReasonCode(StrEnum):
     SCRAPE_MERGE_INCOMPLETE = "step.scrape.merge_incomplete"  # name, count
     SCRAPE_VIDEO_RENAME_FAILED = "step.scrape.video_rename_failed"  # name, file, errorClass
     SCRAPE_ORPHAN_VIDEO_KEPT = "step.scrape.orphan_video_kept"  # name, file, errorClass
+    SCRAPE_ROOT_VIDEOS_KEPT = "step.scrape.root_videos_kept"  # name, count: no proven merge, none removed
+    SCRAPE_MERGE_IDENTITY_UNVERIFIED = "step.scrape.merge_identity_unverified"  # name, newName
     SCRAPE_ARTWORK_FAILED = "step.scrape.artwork_failed"  # name, errorClass
     SCRAPE_ARTWORK_RECOVERY_FAILED = "step.scrape.artwork_recovery_failed"  # name, errorClass
     SCRAPE_EPISODE_NFO_FAILED = "step.scrape.episode_nfo_failed"  # name, season, episode, errorClass
+    SCRAPE_EPISODE_NFO_UNREADABLE = "step.scrape.episode_nfo_unreadable"  # name, season, episode, errorClass: kept
     SCRAPE_EPISODE_EXISTS = "step.scrape.episode_exists"  # name, file, destination
     SCRAPE_EPISODES_NOT_RENAMED = "step.scrape.episodes_not_renamed"  # name, count
     SCRAPE_EPISODES_UNMATCHED = "step.scrape.episodes_unmatched"  # name, files: list
@@ -189,9 +192,12 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.SCRAPE_MERGE_INCOMPLETE,
         StepReasonCode.SCRAPE_VIDEO_RENAME_FAILED,
         StepReasonCode.SCRAPE_ORPHAN_VIDEO_KEPT,
+        StepReasonCode.SCRAPE_ROOT_VIDEOS_KEPT,
+        StepReasonCode.SCRAPE_MERGE_IDENTITY_UNVERIFIED,
         StepReasonCode.SCRAPE_ARTWORK_FAILED,
         StepReasonCode.SCRAPE_ARTWORK_RECOVERY_FAILED,
         StepReasonCode.SCRAPE_EPISODE_NFO_FAILED,
+        StepReasonCode.SCRAPE_EPISODE_NFO_UNREADABLE,
         StepReasonCode.SCRAPE_EPISODE_EXISTS,
         StepReasonCode.SCRAPE_EPISODES_NOT_RENAMED,
         StepReasonCode.SCRAPE_EPISODES_UNMATCHED,

@@ -31,6 +31,7 @@ from personalscraper.cli_app import app
 from personalscraper.cli_helpers import handle_cli_errors, per_step_boundary
 from personalscraper.cli_state import state
 from personalscraper.commands._cli_run_row import cli_run_row
+from personalscraper.core.destruction_port import require_destruction
 from personalscraper.i18n import t
 from personalscraper.lock import (
     acquire_scrape_resolve_lock,
@@ -110,6 +111,7 @@ def _rescrape_row(row: ProvenanceRow, config: Config, settings: Settings, run_ui
                         config=config,
                         event_bus=app_context.event_bus,
                         registry=app_context.provider_registry,
+                        journal=require_destruction(app_context.destruction),
                         run_uid=run_uid,
                     )
                     if row.kind == "movie":

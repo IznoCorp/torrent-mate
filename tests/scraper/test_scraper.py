@@ -28,6 +28,7 @@ from personalscraper.scraper.scraper import (
     _rename_dir_case_safe,
     _tvdb_series_to_show_data,
 )
+from tests._destruction_journal import RecordingJournal
 
 # ---------------------------------------------------------------------------
 # Module-level fixtures
@@ -211,7 +212,14 @@ class TestScraperLanguage:
         )
 
         with patch("personalscraper.api.metadata.tvdb.TVDBClient"):
-            scraper = Scraper(settings, NamingPatterns(), config=config, event_bus=EventBus(), registry=mock_registry)
+            scraper = Scraper(
+                settings,
+                NamingPatterns(),
+                config=config,
+                event_bus=EventBus(),
+                registry=mock_registry,
+                journal=RecordingJournal(),
+            )
 
         assert scraper._scraper_language == "en-US"
         assert scraper._tvdb_language == "eng"
@@ -337,7 +345,7 @@ class TestCleanupEmptyReleaseDirs:
 
         from personalscraper.scraper.scraper import _cleanup_empty_release_dirs
 
-        removed = _cleanup_empty_release_dirs(show_dir)
+        removed = _cleanup_empty_release_dirs(show_dir, staging_dir=None, journal=RecordingJournal())
 
         assert removed == 2
         assert not (show_dir / "Show.S01E01.1080p.WEB-GROUP").exists()
@@ -367,7 +375,13 @@ class TestScrapeMovie:
     def scraper(self, mock_settings: MagicMock, mock_registry: MagicMock) -> Scraper:
         """Create a Scraper with mocked API clients."""
         with patch("personalscraper.api.metadata.tmdb.TMDBClient"):
-            s = Scraper(mock_settings, NamingPatterns(), event_bus=EventBus(), registry=mock_registry)
+            s = Scraper(
+                mock_settings,
+                NamingPatterns(),
+                event_bus=EventBus(),
+                registry=mock_registry,
+                journal=RecordingJournal(),
+            )
         return s
 
     def test_skip_if_nfo_exists(
@@ -484,7 +498,13 @@ class TestProcessMovies:
     def scraper(self, mock_settings: MagicMock, mock_registry: MagicMock) -> Scraper:
         """Create a Scraper with mocked clients."""
         with patch("personalscraper.api.metadata.tmdb.TMDBClient"):
-            s = Scraper(mock_settings, NamingPatterns(), event_bus=EventBus(), registry=mock_registry)
+            s = Scraper(
+                mock_settings,
+                NamingPatterns(),
+                event_bus=EventBus(),
+                registry=mock_registry,
+                journal=RecordingJournal(),
+            )
         return s
 
     def test_processes_all_subdirs(
@@ -560,7 +580,13 @@ class TestScrapeTvshow:
             patch("personalscraper.api.metadata.tmdb.TMDBClient"),
             patch("personalscraper.api.metadata.tvdb.TVDBClient"),
         ):
-            s = Scraper(mock_settings, NamingPatterns(), event_bus=EventBus(), registry=mock_registry)
+            s = Scraper(
+                mock_settings,
+                NamingPatterns(),
+                event_bus=EventBus(),
+                registry=mock_registry,
+                journal=RecordingJournal(),
+            )
         return s
 
     def test_skip_if_tvshow_nfo_exists(
@@ -1024,7 +1050,13 @@ class TestProcessTvshows:
             patch("personalscraper.api.metadata.tmdb.TMDBClient"),
             patch("personalscraper.api.metadata.tvdb.TVDBClient"),
         ):
-            s = Scraper(mock_settings, NamingPatterns(), event_bus=EventBus(), registry=mock_registry)
+            s = Scraper(
+                mock_settings,
+                NamingPatterns(),
+                event_bus=EventBus(),
+                registry=mock_registry,
+                journal=RecordingJournal(),
+            )
         return s
 
     def test_processes_all_subdirs(
@@ -1076,7 +1108,13 @@ class TestScrapeMovieExtra:
     def scraper(self, mock_settings: MagicMock, mock_registry: MagicMock) -> Scraper:
         """Create a Scraper with mocked API clients."""
         with patch("personalscraper.api.metadata.tmdb.TMDBClient"):
-            s = Scraper(mock_settings, NamingPatterns(), event_bus=EventBus(), registry=mock_registry)
+            s = Scraper(
+                mock_settings,
+                NamingPatterns(),
+                event_bus=EventBus(),
+                registry=mock_registry,
+                journal=RecordingJournal(),
+            )
         return s
 
     def test_process_movie_api_failure(
@@ -1150,7 +1188,13 @@ class TestScrapeTvshowExtra:
             patch("personalscraper.api.metadata.tmdb.TMDBClient"),
             patch("personalscraper.api.metadata.tvdb.TVDBClient"),
         ):
-            s = Scraper(mock_settings, NamingPatterns(), event_bus=EventBus(), registry=mock_registry)
+            s = Scraper(
+                mock_settings,
+                NamingPatterns(),
+                event_bus=EventBus(),
+                registry=mock_registry,
+                journal=RecordingJournal(),
+            )
         return s
 
     def test_process_tvshow_api_failure(
@@ -1209,7 +1253,13 @@ class TestCircuitBreakerFallback:
             patch("personalscraper.api.metadata.tmdb.TMDBClient"),
             patch("personalscraper.api.metadata.tvdb.TVDBClient"),
         ):
-            s = Scraper(mock_settings, NamingPatterns(), event_bus=EventBus(), registry=mock_registry)
+            s = Scraper(
+                mock_settings,
+                NamingPatterns(),
+                event_bus=EventBus(),
+                registry=mock_registry,
+                journal=RecordingJournal(),
+            )
         # Replace mock circuits with real ones for testing.
         # ``circuit`` is a read-only property on the real clients; the
         # MagicMock replacement still accepts assignment. Type ignores
@@ -1400,7 +1450,13 @@ class TestRepairMovieDir:
     def scraper(self, mock_settings: MagicMock, mock_registry: MagicMock) -> Scraper:
         """Create a Scraper with mocked API clients."""
         with patch("personalscraper.api.metadata.tmdb.TMDBClient"):
-            s = Scraper(mock_settings, NamingPatterns(), event_bus=EventBus(), registry=mock_registry)
+            s = Scraper(
+                mock_settings,
+                NamingPatterns(),
+                event_bus=EventBus(),
+                registry=mock_registry,
+                journal=RecordingJournal(),
+            )
         return s
 
     def test_repair_movie_dir_removes_residual_nfos(
@@ -1470,7 +1526,13 @@ class TestRepairTvshowDir:
             patch("personalscraper.api.metadata.tmdb.TMDBClient"),
             patch("personalscraper.api.metadata.tvdb.TVDBClient"),
         ):
-            s = Scraper(mock_settings, NamingPatterns(), event_bus=EventBus(), registry=mock_registry)
+            s = Scraper(
+                mock_settings,
+                NamingPatterns(),
+                event_bus=EventBus(),
+                registry=mock_registry,
+                journal=RecordingJournal(),
+            )
         return s
 
     def test_removes_root_nfo_residuals(
@@ -1499,10 +1561,9 @@ class TestRepairTvshowDir:
         """A root MKV matching an organised SxxExx replaces it (DEV #9 fix).
 
         Design contract: the latest download (root copy) always supersedes
-        a previously-organised file. ``_repair_season_dir`` removes the old
-        organised file, then ``_repair_episode_files`` moves and renames the
-        root copy into the season directory (using TMDB metadata for the
-        canonical title).
+        a previously-organised file covering the same episodes. ``_repair_season_dir``
+        moves the root copy into the organised file's place, then removes the
+        older copy (R-3).
         """
         show_dir = tmp_path / "Show (2025)"
         show_dir.mkdir()
@@ -1518,7 +1579,8 @@ class TestRepairTvshowDir:
 
         assert repaired is True
         assert not root_dup.exists(), "Root copy is moved into the season dir"
-        assert not old_organised.exists(), "Old organised file is replaced"
+        # R-3: the root copy takes the organised file's place (its name, the fresh bytes).
+        assert old_organised.read_bytes() == b"\x00" * 50, "Old organised file is replaced"
         # `_repair_episode_files` renames using the TMDB-fetched episode title;
         # exact name varies with the mocked TMDB payload — assert a single
         # SxxExx file remains under Saison 02/ instead.
@@ -1787,7 +1849,13 @@ class TestMediaPathUpdatedAfterRename:
             patch("personalscraper.api.metadata.tmdb.TMDBClient"),
             patch("personalscraper.api.metadata.tvdb.TVDBClient"),
         ):
-            s = Scraper(mock_settings, NamingPatterns(), event_bus=EventBus(), registry=mock_registry)
+            s = Scraper(
+                mock_settings,
+                NamingPatterns(),
+                event_bus=EventBus(),
+                registry=mock_registry,
+                journal=RecordingJournal(),
+            )
         return s
 
     def test_tvshow_media_path_updated_after_rename(
@@ -1926,7 +1994,12 @@ class TestClassifierIntegration:
             patch("personalscraper.api.metadata.tvdb.TVDBClient"),
         ):
             scraper = Scraper(
-                mock_settings, NamingPatterns(), config=test_config, event_bus=EventBus(), registry=mock_registry
+                mock_settings,
+                NamingPatterns(),
+                config=test_config,
+                event_bus=EventBus(),
+                registry=mock_registry,
+                journal=RecordingJournal(),
             )
 
         movie_dir = tmp_path / "Spirited Away (2001)"
@@ -1975,7 +2048,12 @@ class TestClassifierIntegration:
             patch("personalscraper.api.metadata.tvdb.TVDBClient"),
         ):
             scraper = Scraper(
-                mock_settings, NamingPatterns(), config=test_config, event_bus=EventBus(), registry=mock_registry
+                mock_settings,
+                NamingPatterns(),
+                config=test_config,
+                event_bus=EventBus(),
+                registry=mock_registry,
+                journal=RecordingJournal(),
             )
 
         show_dir = tmp_path / "Breaking Bad (2008)"
@@ -2021,7 +2099,12 @@ class TestClassifierIntegration:
             patch("personalscraper.api.metadata.tvdb.TVDBClient"),
         ):
             scraper = Scraper(
-                mock_settings, NamingPatterns(), config=test_config, event_bus=EventBus(), registry=mock_registry
+                mock_settings,
+                NamingPatterns(),
+                config=test_config,
+                event_bus=EventBus(),
+                registry=mock_registry,
+                journal=RecordingJournal(),
             )
 
         # Ensure no keyword rules are configured (test_config has none)
@@ -2108,7 +2191,12 @@ class TestClassifierIntegration:
             patch("personalscraper.api.metadata.tvdb.TVDBClient"),
         ):
             scraper = Scraper(
-                mock_settings, NamingPatterns(), config=config_with_kw, event_bus=EventBus(), registry=mock_registry
+                mock_settings,
+                NamingPatterns(),
+                config=config_with_kw,
+                event_bus=EventBus(),
+                registry=mock_registry,
+                journal=RecordingJournal(),
             )
 
         assert scraper._needs_keywords is True
@@ -2170,7 +2258,12 @@ class TestClassifierIntegration:
             patch("personalscraper.api.metadata.tvdb.TVDBClient"),
         ):
             scraper = Scraper(
-                mock_settings, NamingPatterns(), config=test_config, event_bus=EventBus(), registry=mock_registry
+                mock_settings,
+                NamingPatterns(),
+                config=test_config,
+                event_bus=EventBus(),
+                registry=mock_registry,
+                journal=RecordingJournal(),
             )
 
         movie_dir = tmp_path / "Unknown (2024)"
@@ -2212,7 +2305,11 @@ class TestClassifierIntegration:
         """Without config, classify() is never called and category_id stays None."""
         with patch("personalscraper.api.metadata.tmdb.TMDBClient"):
             scraper = Scraper(
-                mock_settings, NamingPatterns(), event_bus=EventBus(), registry=mock_registry
+                mock_settings,
+                NamingPatterns(),
+                event_bus=EventBus(),
+                registry=mock_registry,
+                journal=RecordingJournal(),
             )  # no config
 
         assert scraper.config is None
@@ -2359,7 +2456,13 @@ class TestMovieArtworkFailedNarrowedExceptions:
             Scraper instance with patched TMDBClient.
         """
         with patch("personalscraper.api.metadata.tmdb.TMDBClient"):
-            return Scraper(mock_settings, NamingPatterns(), event_bus=EventBus(), registry=mock_registry)
+            return Scraper(
+                mock_settings,
+                NamingPatterns(),
+                event_bus=EventBus(),
+                registry=mock_registry,
+                journal=RecordingJournal(),
+            )
 
     def test_movie_artwork_failed_on_key_error(
         self,
@@ -2537,7 +2640,13 @@ class TestShowArtworkFailedNarrowedExceptions:
             patch("personalscraper.api.metadata.tmdb.TMDBClient"),
             patch("personalscraper.api.metadata.tvdb.TVDBClient"),
         ):
-            return Scraper(mock_settings, NamingPatterns(), event_bus=EventBus(), registry=mock_registry)
+            return Scraper(
+                mock_settings,
+                NamingPatterns(),
+                event_bus=EventBus(),
+                registry=mock_registry,
+                journal=RecordingJournal(),
+            )
 
     def test_show_artwork_failed_on_key_error(
         self,

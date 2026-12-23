@@ -600,15 +600,15 @@ def test_a_relaunched_arrival_whose_folder_is_gone_ends_closed_not_blocked_again
     assert (closed.state, closed.closure_reason) == (TunnelState.CLOSED, ClosureReason.FILES_ABSENT)
 
 
-def test_a_filed_medium_is_not_closed_for_a_missing_folder(config: Config) -> None:
-    """The check is the staging's: a filed tunnel's scrape runs in the library and reads its own decision first."""
+def test_a_filed_medium_is_checked_for_a_missing_folder(config: Config) -> None:
+    """K-9: a filed tunnel's library folder is checked as the staging's is: gone on a mounted volume, it closes."""
     filed = _tunnel(None)
     filed.filed_path = str(config.paths.staging_dir / "library" / "Gone (2010)")
 
-    with pytest.raises(RungBlocked) as blocked:
+    with pytest.raises(RungVanished) as vanished:
         _kernels(config).scrape(filed, Path(filed.filed_path))
 
-    assert blocked.value.reason is BlockReason.IDENTITY_PENDING
+    assert vanished.value.reason is ClosureReason.FILES_ABSENT
 
 
 # ---------------------------------------------------------------------------
@@ -1529,3 +1529,41 @@ def test_a_dispatch_refused_with_no_reason_never_words_none(config: Config, monk
 
     assert refused.value.code is RunErrorCode.DISPATCH_REFUSED
     assert refused.value.params == {"action": "error", "reason": "unspecified"}
+
+
+def _filed_tunnel(path: Path) -> Tunnel:
+    """A tunnel whose dispatch filed its medium at *path*.
+
+    Args:
+        path: The library folder.
+
+    Returns:
+        The tunnel.
+    """
+    return Tunnel(id=TunnelId("tunnel-filed"), created_at=900, updated_at=900, info_hash=_HASH, filed_path=str(path))
+
+
+def test_a_filed_medium_on_a_volume_not_mounted_blocks_content_missing(config: Config) -> None:
+    """K-9: « Corriger » on a filed medium whose disk is not mounted waits for the remount; nothing is written.
+
+    Before: a filed medium was never checked, and the forced scrape recreated its folder under the mount point.
+    """
+    library = Path("/Volumes/TMScratch-absent/Films/Monster (2023)")
+    kernels = replace(_kernels(config), mounted=lambda volume: False)
+
+    with pytest.raises(RungBlocked) as blocked:
+        kernels.scrape(_filed_tunnel(library), library)
+
+    assert blocked.value.reason is BlockReason.CONTENT_MISSING
+    assert blocked.value.details == {"path": str(library), "volume": "/Volumes/TMScratch-absent"}
+
+
+def test_a_filed_medium_whose_folder_is_gone_closes_files_absent(config: Config, tmp_path: Path) -> None:
+    """K-9: the filed medium's library folder gone from a volume that is there: the same answer as the staged case."""
+    gone = tmp_path / "disk_a" / "Films" / "Monster (2023)"
+
+    with pytest.raises(RungVanished) as vanished:
+        _kernels(config).scrape(_filed_tunnel(gone), gone)
+
+    assert vanished.value.reason is ClosureReason.FILES_ABSENT
+    assert not gone.exists()

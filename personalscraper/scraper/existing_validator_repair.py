@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from personalscraper.indexer.destructive_journal import OP_DELETE
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.scraper.episode_manager import _provider_id_fields
@@ -13,8 +15,12 @@ if TYPE_CHECKING:
     from personalscraper.api.metadata._base import EpisodeInfo
     from personalscraper.api.metadata.tmdb import TMDBClient
     from personalscraper.api.metadata.tvdb import TVDBClient
+    from personalscraper.core.destruction_port import DestructionPort
 
 log = get_logger("scraper")
+
+#: What the destructive journal says of an older root copy removed once the newest is filed.
+_DUPLICATE_DETAIL = "older root copy of {} removed once the newest was filed"
 
 
 def _repair_episode_payload(ep: EpisodeInfo) -> dict[str, Any]:
@@ -127,12 +133,15 @@ def _dedup_and_move_root_episode(
     patterns: NamingPatterns,
     dry_run: bool,
     allow_synthetic_rename: bool = True,
+    *,
+    journal: DestructionPort,
 ) -> bool:  # french-ok: the docstring quotes a French title as its example
     """Deduplicate and move a root-level episode into its season directory.
 
-    When multiple files match the same ``(season, episode)``, keeps the
-    newest by mtime and deletes the rest. The keeper is then renamed using
-    the naming patterns and moved into ``Saison XX/``.
+    When multiple files match the same ``(season, episode)``, the newest by
+    mtime is renamed using the naming patterns and moved into ``Saison XX/``,
+    never over a file already there; only then are the older copies removed,
+    journaled first, and only those whose episodes the keeper covers (R-7).
 
     Args:
         show_dir: Path to the TV show directory.
@@ -149,6 +158,7 @@ def _dedup_and_move_root_episode(
             instead of being moved with a synthetic ``"Episode N"``
             title. Pinned by the Top Chef Le Concours Parallèle S17
             integration case.
+        journal: The destructive journal each removal is recorded in.
 
     Returns:
         True if any repair was applied (file deleted or moved).
@@ -167,30 +177,15 @@ def _dedup_and_move_root_episode(
         )
         return False
 
-    repaired = False
-
-    # Dedup: keep newest by mtime, delete older ones
-    if len(candidates) > 1:
-        candidates_sorted = sorted(
-            candidates,
-            key=lambda f: f.stat().st_mtime,
-            reverse=True,
-        )
-        to_delete = candidates_sorted[1:]
-        keeper = candidates_sorted[0]
-        for old_f in to_delete:
-            if not dry_run:
-                try:
-                    old_f.unlink()
-                    log.info("repair_duplicate_deleted", deleted=old_f.name, kept=keeper.name)
-                    repaired = True
-                except OSError as exc:
-                    log.warning("repair_duplicate_delete_failed", filename=old_f.name, error=str(exc))
-            else:
-                log.info("repair_duplicate_would_delete", deleted=old_f.name, kept=keeper.name)
-                repaired = True
-    else:
-        keeper = candidates[0]
+    # R-7: the newest is filed first, refusing a taken name; only then do the older copies go, each
+    # journaled first, and only those covering no episode the keeper does not (a double stays beside a
+    # newer single).
+    try:
+        candidates_sorted = sorted(candidates, key=lambda f: f.stat().st_mtime, reverse=True)
+    except OSError as exc:
+        log.warning("repair_duplicate_order_unknown", filenames=[f.name for f in candidates], error=str(exc))
+        return False
+    keeper, older = candidates_sorted[0], candidates_sorted[1:]
 
     # Rename and move keeper to Saison XX/
     ep_info = root_api_episodes.get((s_num, e_num))
@@ -199,17 +194,43 @@ def _dedup_and_move_root_episode(
     new_stem = patterns.format("episode_video", Season=s_num, Episode=e_num, EpisodeTitle=ep_title)
     season_dir = show_dir / season_dir_name
     dest = season_dir / f"{new_stem}{keeper.suffix}"
-    if not dry_run:
-        season_dir.mkdir(parents=True, exist_ok=True)
-        try:
-            keeper.rename(dest)
-            log.info("repair_episode_moved", source=keeper.name, season_dir=season_dir_name, dest=dest.name)
-            repaired = True
-        except OSError as exc:
-            log.warning("repair_episode_move_failed", filename=keeper.name, error=str(exc))
-    else:
+    if dry_run:
         log.info("repair_episode_would_move", source=keeper.name, season_dir=season_dir_name, dest=dest.name)
-        repaired = True
+        for old_f in older:
+            log.info("repair_duplicate_would_delete", deleted=old_f.name, kept=keeper.name)
+        return True
+    try:
+        season_dir.mkdir(parents=True, exist_ok=True)
+        if os.path.lexists(dest):
+            raise FileExistsError(f"the episode's name is already taken in its season: {dest.name}")
+        keeper.rename(dest)
+    except OSError as exc:
+        log.warning("repair_episode_move_failed", filename=keeper.name, error=str(exc))
+        return False
+    log.info("repair_episode_moved", source=keeper.name, season_dir=season_dir_name, dest=dest.name)
+
+    from personalscraper.dispatch._item import _covered_episodes  # noqa: PLC0415 — the dispatch's own reading
+    from personalscraper.process._journal import journaled  # noqa: PLC0415 — process imports the scraper
+
+    kept_covered = _covered_episodes(keeper.name)
+    for old_f in older:
+        old_covered = _covered_episodes(old_f.name)
+        if kept_covered is None or old_covered is None or not set(old_covered) <= set(kept_covered):
+            log.warning("repair_duplicate_kept_coverage", kept=old_f.name, filed=dest.name)
+            continue
+        try:
+            journaled(
+                journal,
+                op=OP_DELETE,
+                path=old_f,
+                actor="scrape",
+                detail=_DUPLICATE_DETAIL.format(dest.name),
+                act=old_f.unlink,
+            )
+            log.info("repair_duplicate_deleted", deleted=old_f.name, kept=keeper.name)
+        except OSError as exc:
+            log.warning("repair_duplicate_delete_failed", filename=old_f.name, error=str(exc))
+    repaired = True
 
     return repaired
 

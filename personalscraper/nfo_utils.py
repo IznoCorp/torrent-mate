@@ -173,6 +173,36 @@ def read_episode_nfo_roots(nfo_path: Path) -> list[ET.Element]:
     return list(ET.fromstring(f"<nfo>{body}</nfo>"))
 
 
+def episode_nfo_usable_or_unreadable(nfo_path: Path) -> bool:
+    """Tell whether an existing episode NFO can be kept, raising when it cannot be read (K-7).
+
+    Unreadable is not unusable: an NFO absent or malformed is unusable (``False``), but one the
+    filesystem refuses to read (EACCES, EIO) may hold content written by hand, which a writer
+    must not replace on a read it could not do.
+
+    Args:
+        nfo_path: Path to the episode ``.nfo``.
+
+    Returns:
+        The :func:`is_episode_nfo_usable` verdict when the file was read or is absent.
+
+    Raises:
+        OSError: The file is there but could not be read.
+    """
+    try:
+        roots = read_episode_nfo_roots(nfo_path)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except ET.ParseError as exc:
+        log.debug("episode_nfo_unusable", file=nfo_path.name, error=str(exc))
+        return False
+    return bool(roots) and all(
+        root.tag == _EPISODE_NFO_ROOT
+        and all((root.findtext(field) or "").strip() for field in _EPISODE_NFO_REQUIRED_FIELDS)
+        for root in roots
+    )
+
+
 def is_episode_nfo_usable(nfo_path: Path) -> bool:
     """Tell whether an existing episode NFO can be kept as it is.
 
@@ -190,15 +220,10 @@ def is_episode_nfo_usable(nfo_path: Path) -> bool:
         True when the NFO is readable and made of ``<episodedetails>`` roots only.
     """
     try:
-        roots = read_episode_nfo_roots(nfo_path)
-    except (ET.ParseError, OSError) as exc:
+        return episode_nfo_usable_or_unreadable(nfo_path)
+    except OSError as exc:
         log.debug("episode_nfo_unusable", file=nfo_path.name, error=str(exc))
         return False
-    return bool(roots) and all(
-        root.tag == _EPISODE_NFO_ROOT
-        and all((root.findtext(field) or "").strip() for field in _EPISODE_NFO_REQUIRED_FIELDS)
-        for root in roots
-    )
 
 
 def parse_title_year(dirname: str) -> tuple[str, int | None]:

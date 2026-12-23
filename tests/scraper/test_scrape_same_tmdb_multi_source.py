@@ -42,6 +42,7 @@ from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.scraper.confidence import MatchResult
 from personalscraper.scraper.scraper import Scraper
 from personalscraper.verify.checker import MediaChecker
+from tests._destruction_journal import RecordingJournal
 
 # The fixed TMDB id both staged folders resolve to (the crux of the bug).
 GOUROU_TMDB_ID = 123456
@@ -97,6 +98,7 @@ def scraper(settings: MagicMock, mock_registry: MagicMock, test_config: Config) 
             config=test_config,
             event_bus=EventBus(),
             registry=mock_registry,
+            journal=RecordingJournal(),
         )
 
 
@@ -172,6 +174,10 @@ def _build_two_sources(staging: Path) -> tuple[Path, Path, Path, Path]:
     # 2026 source wins, matching the operator spec "last downloaded survives".
     os.utime(older_video, (1_000_000, 1_000_000))
     os.utime(newer_video, (2_000_000, 2_000_000))
+    # R-2: the two folders merge only once both NFO ids are read and equal: the same film, proven.
+    nfo = f'<movie><uniqueid type="tmdb">{GOUROU_TMDB_ID}</uniqueid></movie>'
+    (older_dir / "movie.nfo").write_text(nfo, encoding="utf-8")
+    (newer_dir / "Gourou-2026.nfo").write_text(nfo, encoding="utf-8")
     return older_dir, older_video, newer_dir, newer_video
 
 

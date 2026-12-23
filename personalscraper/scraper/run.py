@@ -36,6 +36,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire.store import ConcreteAcquireStore
     from personalscraper.api.metadata.registry import ProviderRegistry
     from personalscraper.core.decision_port import DecisionPort
+    from personalscraper.core.destruction_port import DestructionPort
     from personalscraper.core.identity import MediaRef
     from personalscraper.core.provenance_port import StagingProvenanceWriter
 
@@ -377,6 +378,7 @@ def run_scrape(
     *,
     event_bus: EventBus,
     registry: "ProviderRegistry",
+    journal: "DestructionPort",
     decisions: "DecisionPort | None" = None,
 ) -> StepReport:
     """Run the scrape pipeline step.
@@ -401,6 +403,7 @@ def run_scrape(
         registry: Required :class:`ProviderRegistry` from the pipeline boot
             sequence. Owns provider instantiation and exposes capability-
             keyed access (DESIGN §6.1 / §6.2).
+        journal: The destructive journal the scraper records each merge, removal and overwrite in.
         decisions: The decision queue's writer, given by the composition root; ``None`` files no
             decision (a preview, or a caller that has none).
 
@@ -444,6 +447,7 @@ def run_scrape(
         config=config,
         event_bus=event_bus,
         registry=registry,
+        journal=journal,
         # scrape-follow-id: force the followed series' TVDB id (anti-split) when a
         # staging show came from the wanted queue. None ⇒ free match (unchanged).
         follow_tvdb_resolver=_build_follow_tvdb_resolver(config),
@@ -668,6 +672,7 @@ def open_scrape_context(
     *,
     event_bus: EventBus,
     registry: "ProviderRegistry",
+    journal: "DestructionPort",
     decisions: "DecisionPort | None" = None,
 ) -> "Iterator[ScrapeContext]":
     """Build the scraper :func:`scrape_item` runs in, as :func:`run_scrape` builds its own.
@@ -682,6 +687,7 @@ def open_scrape_context(
         dry_run: A preview: no file written, no decision.
         event_bus: The bus the scrape's events go to.
         registry: The provider registry of the boundary.
+        journal: The destructive journal the scraper records each merge, removal and overwrite in.
         decisions: The decision queue's writer, given by the composition root.
 
     Yields:
@@ -697,6 +703,7 @@ def open_scrape_context(
             config=config,
             event_bus=event_bus,
             registry=registry,
+            journal=journal,
             follow_tvdb_resolver=_build_follow_tvdb_resolver(config),
             follow_movie_resolver=_build_provenance_movie_resolver(config),
             followed_ids=_build_followed_ids(config),

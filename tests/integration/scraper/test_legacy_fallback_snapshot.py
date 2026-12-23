@@ -29,6 +29,7 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.scraper._shared import ScrapeResult
 from personalscraper.scraper.orchestrator import Scraper
+from tests._destruction_journal import RecordingJournal
 
 
 @pytest.fixture
@@ -120,7 +121,9 @@ class TestLegacyFallbackSnapshot:
     @pytest.fixture
     def scraper(self, mock_settings, mock_registry):
         """Create a Scraper wired to the mock registry."""
-        return Scraper(mock_settings, NamingPatterns(), event_bus=EventBus(), registry=mock_registry)
+        return Scraper(
+            mock_settings, NamingPatterns(), event_bus=EventBus(), registry=mock_registry, journal=RecordingJournal()
+        )
 
     # ------------------------------------------------------------------
     # Test 1 — DESIGN §8.4 scenario 1

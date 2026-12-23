@@ -44,6 +44,7 @@ from personalscraper.scraper.existing_validator import (
     _fetch_season_episodes_tvdb,
     verify_tvshow_scrape_drift,
 )
+from tests._destruction_journal import RecordingJournal
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -63,6 +64,7 @@ def _make_validator(
     The mixin only relies on the attributes injected here.
     """
     instance = ExistingValidatorMixin.__new__(ExistingValidatorMixin)
+    instance._journal = RecordingJournal()
     instance.patterns = NamingPatterns()
     instance.dry_run = dry_run
 
@@ -375,6 +377,7 @@ class TestDedupAndMoveRootEpisode:
             {(1, 1): {"title": "Pilot", "still_path": ""}},
             NamingPatterns(),
             dry_run=True,
+            journal=RecordingJournal(),
         )
         assert repaired is True
         # Files untouched in dry-run.
@@ -404,6 +407,7 @@ class TestDedupAndMoveRootEpisode:
                 {(1, 1): {"title": "Pilot", "still_path": ""}},
                 NamingPatterns(),
                 dry_run=False,
+                journal=RecordingJournal(),
             )
 
     def test_rename_oserror_is_logged_not_propagated(self, tmp_path: Path) -> None:
@@ -422,6 +426,7 @@ class TestDedupAndMoveRootEpisode:
                 {(1, 1): {"title": "Pilot", "still_path": ""}},
                 NamingPatterns(),
                 dry_run=False,
+                journal=RecordingJournal(),
             )
         # ``repaired`` stays False because the move failed and there were no
         # duplicates to delete.
@@ -736,17 +741,17 @@ class TestRepairSeasonDir:
 
         organized, repaired = validator._repair_season_dir(show)
 
+        # R-3: the fresh copy takes the organised file's place, the older copy goes only then.
         assert repaired is True
-        assert (1, 1) not in organized, "Replaced episode must drop out of organized"
-        assert not old_organised.exists(), "Old organised file must be removed"
-        assert new_root.exists(), "Fresh root download must survive"
+        assert (1, 1) in organized, "The episode stays organised, now holding the fresh copy"
+        assert old_organised.read_bytes() == b"\x00", "The organised path holds the fresh download"
+        assert not new_root.exists(), "The fresh root download moved into the season"
 
     def test_dry_run_logs_but_does_not_delete(self, tmp_path: Path) -> None:
         """Dry-run reports the replacement but leaves both files in place.
 
-        The returned ``organized`` set still reflects the post-replacement
-        state (key removed) so the caller's ``_repair_episode_files`` would
-        see the root file as a candidate to move/rename.
+        The returned ``organized`` set keeps the key: the replacement happens in
+        place (R-3), never through ``_repair_episode_files``.
         """
         validator = _make_validator(dry_run=True)
         show = tmp_path / "Show (2020)"
@@ -761,7 +766,7 @@ class TestRepairSeasonDir:
         organized, repaired = validator._repair_season_dir(show)
 
         assert repaired is True
-        assert (1, 1) not in organized, "Dry-run still simulates the drop"
+        assert (1, 1) in organized, "R-3: the replacement is in place, the key stays organised"
         assert old_organised.exists(), "Dry-run preserves the old organised file"
         assert new_root.exists(), "Dry-run preserves the root duplicate"
 

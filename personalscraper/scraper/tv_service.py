@@ -884,4 +884,10 @@ class TvServiceMixin:
         warnings = self._generate_episode_nfos(matched, show_dir, show_data, reasons=reasons)
         warnings.extend(_collision_warnings(collisions, show_dir))
         reasons.extend(_collision_reasons(collisions, show_dir))
+        # R-8: a file left unrenamed (an unmatched episode, a phantom season under the setting off) is said
+        # even when other episodes were renamed; with none renamed the caller lists them all.
+        loose = [video.name for video in video_files if video not in matched]
+        if total and loose:
+            reasons.append(StepReason(StepReasonCode.SCRAPE_EPISODES_UNMATCHED, {"files": loose}))
+            log.warning("show_episodes_left_unrenamed", show=show_dir.name, files=loose)
         return total, warnings

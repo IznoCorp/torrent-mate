@@ -424,8 +424,15 @@ _EPISODE_NUMBER_RE = re.compile(r"[Ee](\d{1,3})")
 #: and the file covers its marked episodes only. An ``-Ezz`` span is the scraper's own and is believed.
 _MAX_BARE_SPAN = 60
 
+#: Another episode marker after the ones read, whatever joins them (``-S01E02``, ``.E02``, `` & E02``,
+#: ``+E02``, ``,E02``, ``-1x02``): coverage the name holds but no parser here reads (v0's purge rule).
+#: ``[Ee]\d+`` also finds a full ``SxxEyy``.
+_FURTHER_MARKER_RE = re.compile(r"[Ee]\d+|\d+x\d+")
+#: The bare ``NxM`` marker the scraper's fallback reads (``1x04``).
+_BARE_MARKER_RE = re.compile(r"\d+x\d+")
 
-def _covered_episodes(name: str, *, marked_only: bool = False) -> tuple[EpisodeKey, ...]:
+
+def _covered_episodes(name: str, *, marked_only: bool = False) -> tuple[EpisodeKey, ...] | None:
     """Every episode one file covers, read from its name.
 
     A single episode (``S01E04``, ``1x04``) covers one; a double (``S01E01E02``) both; a span
@@ -438,16 +445,32 @@ def _covered_episodes(name: str, *, marked_only: bool = False) -> tuple[EpisodeK
             reads a resolution (``1920x1080``) as an episode.
 
     Returns:
-        The episodes, in order; empty when the name carries no episode.
+        The episodes, in order; empty when the name carries no episode; ``None`` when what it covers is
+        unknown, and no step may take it as covered by the episodes read: only the spelled-out pattern
+        reads it (« Saison 1 Episode 1 & Episode 2 », which names its first episode only), or a further
+        episode marker follows the ones read (``S01E01 & E02``, ``S01E01.E02``, ``S01E01-S01E02``,
+        ``1x01-1x02``), as v0's purge reads it. With ``marked_only`` the answer is never ``None``.
     """
-    from personalscraper.scraper.episode_manager import _extract_season_episode  # noqa: PLC0415 — as the purge
+    from personalscraper.scraper.episode_manager import (  # noqa: PLC0415 — as the purge
+        _SPELLED_SE_RE,
+        _extract_season_episode,
+    )
 
     match = _COVERED_RE.search(name)
     if match is None:
         if marked_only:
             return ()
+        if _SPELLED_SE_RE.search(name) is not None:
+            return None
         season, episode = _extract_season_episode(name)
-        return () if season is None or episode is None else ((season, episode),)
+        if season is None or episode is None:
+            return ()
+        bare = _BARE_MARKER_RE.search(name)
+        if bare is not None and _FURTHER_MARKER_RE.search(name, bare.end()) is not None:
+            return None
+        return ((season, episode),)
+    if not marked_only and _FURTHER_MARKER_RE.search(name, match.end()) is not None:
+        return None
     season = int(match.group(1))
     numbers = [int(number) for number in _EPISODE_NUMBER_RE.findall(match.group(2))]
     last = numbers[-1]
@@ -458,7 +481,7 @@ def _covered_episodes(name: str, *, marked_only: bool = False) -> tuple[EpisodeK
     return tuple((season, episode) for episode in sorted(set(numbers)))
 
 
-def _episode_files(show: Path) -> Iterator[tuple[tuple[EpisodeKey, ...], Path]]:
+def _episode_files(show: Path) -> Iterator[tuple[tuple[EpisodeKey, ...] | None, Path]]:
     """Walk a show's episode files, as the merge's conflict purge reads them.
 
     Only the files directly under a season folder carry an episode: the video and its sidecars
@@ -468,7 +491,8 @@ def _episode_files(show: Path) -> Iterator[tuple[tuple[EpisodeKey, ...], Path]]:
         show: The show's folder.
 
     Yields:
-        Each episode file with every episode it covers.
+        Each episode file with every episode it covers, or ``None`` for a file whose name holds an episode
+        but whose coverage is unknown: never « no episode », and never a reason to move it.
     """
     for season_dir in sorted(show.iterdir()):
         if not season_dir.is_dir():
@@ -477,8 +501,26 @@ def _episode_files(show: Path) -> Iterator[tuple[tuple[EpisodeKey, ...], Path]]:
             if not file.is_file():
                 continue
             covered = _covered_episodes(file.name)
-            if covered:
+            if covered is None or covered:
                 yield covered, file
+
+
+def _first_episode(name: str) -> tuple[EpisodeKey, ...]:
+    """The first episode a name of unknown coverage reads: what it is known to cover at least.
+
+    Args:
+        name: The file's name.
+
+    Returns:
+        That episode, or nothing when none reads.
+    """
+    from personalscraper.scraper.episode_manager import _extract_season_episode  # noqa: PLC0415 — as the purge
+
+    marked = _covered_episodes(name, marked_only=True)
+    if marked:
+        return marked[:1]
+    season, episode = _extract_season_episode(name)
+    return () if season is None or episode is None else ((season, episode),)
 
 
 def _episodes_of(show: Path) -> tuple[EpisodeKey, ...]:
@@ -496,7 +538,8 @@ def _episodes_of(show: Path) -> tuple[EpisodeKey, ...]:
                 key
                 for covered, file in _episode_files(show)
                 if _is_library_content(file.relative_to(show))
-                for key in covered
+                # A file of unknown coverage files its first episode at least.
+                for key in (covered if covered is not None else _first_episode(file.name))
             }
         )
     )
@@ -585,7 +628,9 @@ def _set_aside(show: Path, held: frozenset[EpisodeKey]) -> Path:
     aside.mkdir()
     (aside / _NOT_MERGED_MARK).touch()
     for covered, file in list(_episode_files(show)):
-        if held.intersection(covered):
+        # A file of unknown coverage never goes aside: the aside is removed once the show is filed, and the
+        # episodes the name holds beyond the ones read would go with it.
+        if covered is not None and held.intersection(covered):
             target = aside / file.relative_to(show)
             target.parent.mkdir(parents=True, exist_ok=True)
             file.rename(target)
@@ -672,13 +717,16 @@ def _apply_precedence(
         result.reason = f"Superseded by {winner}"
         result.step_reason = _superseded_reason(src, winner)
         return None
-    videos = [covered for covered, file in _episode_files(src) if _is_library_content(file.relative_to(src))]
+    files = [(covered, file) for covered, file in _episode_files(src) if _is_library_content(file.relative_to(src))]
+    videos = [covered for covered, _ in files if covered is not None]
+    # A video of unknown coverage is filed by its first episode, never left, and keeps the show filed.
+    unknown = sorted({key for covered, file in files if covered is None for key in _first_episode(file.name)})
     episodes = sorted({key for covered in videos for key in covered})
     holders = {key: winner for key in episodes if (winner := precedence.held_by(*key)) is not None}
     left = {key for covered in videos if holders.keys() & set(covered) for key in covered}
     result.kept_newer = tuple(sorted(left))
-    result.episodes_filed = tuple(key for key in episodes if key not in left)
-    if holders and not result.episodes_filed:
+    result.episodes_filed = tuple(sorted({key for key in episodes if key not in left} | set(unknown)))
+    if holders and not result.episodes_filed and not any(covered is None for covered, _ in files):
         result.action = "superseded"
         result.winner = holders[min(holders)]
         result.reason = f"Superseded by {result.winner}"

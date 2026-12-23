@@ -38,6 +38,7 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.scraper.confidence import MatchResult
 from personalscraper.scraper.orchestrator import Scraper
+from tests._destruction_journal import RecordingJournal
 
 GOLDEN_DIR = Path(__file__).parent / "golden"
 _CAPTURE = os.environ.get("CAPTURE_GOLDEN") == "1"
@@ -220,7 +221,9 @@ def scraper(mock_registry: Any) -> Scraper:
     settings.tmdb_api_key = "fake-key"
     settings.tvdb_api_key = "fake-key"
     with patch("personalscraper.api.metadata.tmdb.TMDBClient"):
-        return Scraper(settings, NamingPatterns(), event_bus=EventBus(), registry=mock_registry)
+        return Scraper(
+            settings, NamingPatterns(), event_bus=EventBus(), registry=mock_registry, journal=RecordingJournal()
+        )
 
 
 # ---------------------------------------------------------------------------

@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
     from personalscraper.api.metadata.registry import ProviderRegistry
+    from personalscraper.core.destruction_port import DestructionPort
     from personalscraper.core.event_bus import EventBus
     from personalscraper.core.provenance_port import StagingProvenanceWriter
 from personalscraper.naming_patterns import NamingPatterns
@@ -70,6 +71,7 @@ class Scraper(
         *,
         event_bus: EventBus,
         registry: ProviderRegistry,
+        journal: DestructionPort,
         follow_tvdb_resolver: Callable[[Path], int | None] | None = None,
         follow_movie_resolver: Callable[[Path], int | None] | None = None,
         followed_ids: Mapping[str, frozenset[tuple[str, int]]] | None = None,
@@ -93,6 +95,9 @@ class Scraper(
             registry: Required :class:`ProviderRegistry` built once per process
                 at pipeline boot (DESIGN §6.1). Replaces the legacy direct
                 ``self._{tmdb,tvdb}`` attributes.
+            journal: The destructive journal (K-1, standing rule R-5): each merge, removal and overwrite
+                the scrape does writes its intent row before the act, and a journal that does not
+                answer lets none start.
             follow_tvdb_resolver: Optional provenance hook (scrape-follow-id).
                 Given a staging show directory, returns the followed series'
                 TVDB id so the scrape forces that id (``scrape_tvshow_forced``)
@@ -123,6 +128,7 @@ class Scraper(
         self.interactive = interactive
         self._event_bus = event_bus
         self._registry = registry
+        self._journal = journal
         # Optional provenance hook (scrape-follow-id): given a staging show dir,
         # returns the followed series' TVDB id so the scrape forces that id
         # instead of re-matching a duplicate TVDB entry. None ⇒ free match
