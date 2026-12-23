@@ -10,6 +10,9 @@ from __future__ import annotations
 import sqlite3
 from unittest.mock import patch
 
+import pytest
+
+from personalscraper.indexer.merkle import DiskMountStatus
 from tests.commands._e2e_helpers import (
     assert_json_schema,
     assert_no_python_traceback,
@@ -24,6 +27,22 @@ from tests.commands._e2e_helpers import (
 )
 
 _PATCH_LOAD_CONFIG = "personalscraper.conf.loader.load_config"
+
+
+@pytest.fixture(autouse=True)
+def _disk_verified(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stand the ``tmp_path`` disk in as mounted and verified (sentinel read).
+
+    The path-missing detector and the repair drain read a disk only once
+    ``verify_disk_mounted`` says its volume is there (X-1, X-8); a ``tmp_path`` folder
+    has no volume root of its own.
+    """
+    monkeypatch.setattr(
+        "personalscraper.indexer.reconcile.verify_disk_mounted",
+        lambda disk: DiskMountStatus.MOUNTED_AND_VERIFIED,
+    )
+
+
 _PATCH_GUARD = "personalscraper.indexer.scanner.guard_disk_mounted"
 
 

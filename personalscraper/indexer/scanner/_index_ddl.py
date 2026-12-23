@@ -4,6 +4,8 @@ Provides:
 - :func:`_capture_index_ddl` — capture CREATE INDEX statements.
 - :func:`_drop_secondary_indexes` — drop non-autoindex secondary indexes.
 - :func:`_recreate_indexes` — recreate indexes from captured DDL.
+- :func:`restore_missing_indexes` — recreate the secondary indexes the schema declares
+  and the database lacks (left dropped by a run killed mid-walk).
 """
 
 from __future__ import annotations
@@ -38,6 +40,58 @@ def _capture_index_ddl(conn: sqlite3.Connection) -> list[tuple[str, str]]:
         """
     ).fetchall()
     return [(r[0], r[1]) for r in rows]
+
+
+def _declared_index_ddl() -> list[tuple[str, str]]:
+    """Return the ``media_file`` / ``media_stream`` secondary indexes the migrations declare.
+
+    The migrations are run on an empty in-memory database and its indexes are read back:
+    the schema's own declaration, which a dropped index cannot erase.
+
+    Returns:
+        ``(index_name, create_sql)`` pairs, as :func:`_capture_index_ddl` returns them.
+    """
+    from personalscraper.indexer.migrations import MIGRATIONS_DIR  # noqa: PLC0415
+
+    scratch = sqlite3.connect(":memory:")
+    try:
+        for script in sorted(MIGRATIONS_DIR.glob("*.sql")):
+            scratch.executescript(script.read_text(encoding="utf-8"))
+        return _capture_index_ddl(scratch)
+    finally:
+        scratch.close()
+
+
+def restore_missing_indexes(conn: sqlite3.Connection) -> list[str]:
+    """Recreate every secondary index the schema declares and *conn*'s database lacks.
+
+    A full walk drops the secondary indexes for its duration and recreates them from the
+    DDL it captured, held in the process only: a run killed mid-walk (SIGKILL, power) left
+    them dropped for good, since the next run captured what existed and so recreated
+    nothing (J-11). Asked before each capture, the schema's declaration brings them back.
+
+    Args:
+        conn: Open SQLite connection on the indexer database.
+
+    Returns:
+        The names of the indexes recreated (empty when none was missing).
+    """
+    present = {name for name, _ in _capture_index_ddl(conn)}
+    restored: list[str] = []
+    for name, sql in _declared_index_ddl():
+        if name in present:
+            continue
+        try:
+            _recreate_indexes(conn, [(name, sql)])
+        except sqlite3.Error as exc:
+            # A database whose table differs from the declaration: the walk still runs,
+            # and the index stays missing, named in the log.
+            log.warning("indexer.scan.index_restore_failed", index_name=name, error=str(exc))
+            continue
+        restored.append(name)
+    if restored:
+        log.warning("indexer.scan.indexes_restored", index_names=restored)
+    return restored
 
 
 def _drop_secondary_indexes(conn: sqlite3.Connection) -> list[tuple[str, str]]:

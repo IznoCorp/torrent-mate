@@ -10,6 +10,7 @@ from pathlib import Path
 
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability
 from personalscraper.indexer.fingerprint import round_mtime_ns
+from personalscraper.indexer.repair import CONTENT_DRIFT_REASON
 from personalscraper.indexer.schema import DiskRow
 from personalscraper.logger import get_logger
 
@@ -209,9 +210,15 @@ def _scan_disk_verify(
                         id=0,
                         scope="file",
                         scope_id=file_id,
-                        reason=(f"verify: drift detected (size_match={size_match}, mtime_match={mtime_match})"),
+                        # The content-drift treatment re-reads the file and refreshes its
+                        # content columns; under its own reason verify's drift was untreated
+                        # and marked done with no work (IX-10).
+                        reason=CONTENT_DRIFT_REASON,
                         payload_json=json.dumps(
                             {
+                                "detector": "verify",
+                                "size_match": size_match,
+                                "mtime_match": mtime_match,
                                 "expected_size": row["size_bytes"],
                                 "actual_size": st.st_size,
                                 "expected_mtime_ns": row["mtime_ns"],

@@ -40,17 +40,28 @@ def _checkpoint_scan_run(conn: sqlite3.Connection, scan_run_id: int, last_path_s
     conn.commit()
 
 
-def _check_crash_resume(conn: sqlite3.Connection, db_path: Path) -> str | None:
+def _check_crash_resume(conn: sqlite3.Connection, db_path: Path, own_scan_run_id: int | None = None) -> str | None:
     """Detect a previous crashed scan and return its resume position.
 
-    Queries ``scan_run`` for any row with ``status='running'``.  If found,
-    checks whether the locking process is still alive by reading the PID from
-    the companion lock file (``<db_path>.lock.json``).
+    Queries ``scan_run`` for the newest row with ``status='running'`` other than
+    *own_scan_run_id*. If found, checks whether the locking process is still alive by
+    reading the PID from the companion lock file (``<db_path>.lock.json``).
+
+    It is called after this run inserted its own ``running`` row: without excluding
+    that row the query read it, own PID, and the resume path was unreachable (J-13).
+    A predecessor found is marked ``aborted`` once its position is taken, so the next
+    run does not resume from it again.
+
+    A walk resumed from that position skips the files before it; the caller leaves
+    such a disk out of the completed set, so nothing after the walk reads the skipped
+    files as gone (:func:`~personalscraper.indexer.scanner._scan_orchestrator._scan_one_disk`).
 
     Args:
         conn: Open SQLite connection.
         db_path: Filesystem path of the SQLite database file.  Used to derive
             the lock-file path as ``<db_path.parent>/<db_path.name>.lock.json``.
+        own_scan_run_id: PK of this run's own ``scan_run`` row, never read as a
+            predecessor. ``None`` reads every running row.
 
     Returns:
         The ``last_path`` value from the stale scan_run row (may be ``None``
@@ -62,7 +73,9 @@ def _check_crash_resume(conn: sqlite3.Connection, db_path: Path) -> str | None:
             alive, indicating a genuinely concurrent scan.
     """
     row = conn.execute(
-        "SELECT id, started_at, last_path FROM scan_run WHERE status='running' ORDER BY started_at DESC LIMIT 1"
+        "SELECT id, started_at, last_path FROM scan_run WHERE status='running' AND id IS NOT ?"
+        " ORDER BY started_at DESC, id DESC LIMIT 1",
+        (own_scan_run_id,),
     ).fetchone()
     if row is None:
         return None
@@ -74,7 +87,7 @@ def _check_crash_resume(conn: sqlite3.Connection, db_path: Path) -> str | None:
     if not lock_path.exists():
         # Lock file missing — process probably died without cleanup; resume best-effort.
         log.info("indexer.scan.resumed", reason="lock_file_missing", last_path=last_path)
-        return last_path
+        return _take_position(conn, row[0], last_path)
 
     try:
         with lock_path.open() as fh:
@@ -83,22 +96,43 @@ def _check_crash_resume(conn: sqlite3.Connection, db_path: Path) -> str | None:
     except (KeyError, TypeError, ValueError, json.JSONDecodeError):
         # Invalid or unreadable lock file — treat as dead process, resume best-effort.
         log.info("indexer.scan.resumed", reason="lock_file_invalid", last_path=last_path)
-        return last_path
+        return _take_position(conn, row[0], last_path)
 
     if pid == os.getpid():
-        # Lock metadata records our own PID — this is the scan_run row we just
-        # inserted, not a concurrent scan. Nothing to resume from.
-        return None
+        # This process holds the writer lock, so the predecessor row is not a live
+        # scan: it crashed without closing its row.
+        log.info("indexer.scan.resumed", reason="lock_held_by_this_run", last_path=last_path)
+        return _take_position(conn, row[0], last_path)
 
     try:
         os.kill(pid, 0)
     except (ProcessLookupError, OSError):
         # Signal 0 raised — process is dead; safe to resume.
         log.info("indexer.scan.resumed", reason="process_dead", pid=pid, last_path=last_path)
-        return last_path
+        return _take_position(conn, row[0], last_path)
 
     # Process is alive — genuine concurrent scan; refuse to proceed.
     raise IndexerScanActiveError(pid)
+
+
+def _take_position(conn: sqlite3.Connection, scan_run_id: int, last_path: str | None) -> str | None:
+    """Close the crashed predecessor *scan_run_id* as ``aborted`` and return its *last_path*.
+
+    Args:
+        conn: Open SQLite connection.
+        scan_run_id: PK of the crashed run's row.
+        last_path: Its last checkpointed position.
+
+    Returns:
+        *last_path*, unchanged.
+    """
+    conn.execute(
+        "UPDATE scan_run SET status = 'aborted', finished_at = ? WHERE id = ? AND status = 'running'",
+        (int(time.time()), scan_run_id),
+    )
+    # No commit here: the write joins the run's transaction (a dry run's savepoint
+    # rolls it back with the rest), and the run's own commits carry it.
+    return last_path
 
 
 def _maybe_checkpoint(

@@ -302,7 +302,8 @@ def test_repair_drain_is_restricted_to_the_scope(library) -> None:
     status = dict(conn.execute("SELECT scope_id, status FROM repair_queue"))
     conn.close()
     assert processed == 1
-    assert status[ids["movies/Movie A (2020)"]] == "done"
+    # 'noop' has no treatment: drained, it is marked failed, not done (X-7).
+    assert status[ids["movies/Movie A (2020)"]] == "failed"
     assert status[ids["movies/Movie B (2020)"]] == "pending"
 
 
@@ -366,6 +367,48 @@ def test_vanished_path_whose_parent_is_gone_is_refused(library) -> None:
     before = _dump(db_path)
 
     with pytest.raises(ValueError, match="parent"):
+        run_scoped_refresh(cfg, label, [show])
+
+    assert _dump(db_path) == before
+
+
+def test_a_folder_its_parent_still_lists_is_not_removed(library) -> None:
+    """R-4: one failed stat retired the subtree, though the folder still lists the entry.
+
+    A dangling symlink answers « no such file » to a stat while its folder lists it: the
+    shape of a macFUSE ghost entry on NTFS.
+    """
+    cfg, label, _disk_id, mount, db_path = library
+    show = _indexed_show(library)
+    shutil.rmtree(show)
+    show.symlink_to(mount / "nowhere")
+    before = _dump(db_path)
+
+    with pytest.raises(ValueError, match="cannot tell whether"):
+        run_scoped_refresh(cfg, label, [show])
+
+    assert _dump(db_path) == before
+
+
+def test_a_scan_root_on_the_system_volume_removes_nothing(library, monkeypatch: pytest.MonkeyPatch) -> None:
+    """IX-7: a stale folder left under the mount path listed something, so the disk read mounted.
+
+    The mount-root seam is put back to its real reading once the show is indexed: a
+    ``tmp_path`` folder lies on the system volume, as a stale mount path does.
+    """
+    import os
+
+    from personalscraper.core.sqlite import _fs_probe
+
+    cfg, label, _disk_id, mount, db_path = library
+    show = _indexed_show(library)
+    shutil.rmtree(show)
+    before = _dump(db_path)
+    # The seam's real reading (``os.path.ismount``), the autouse « yes » of the conftest replaced.
+    monkeypatch.setattr(_fs_probe, "_is_mount_root", os.path.ismount)
+    assert any(mount.iterdir()) and not _fs_probe.is_mounted(mount)
+
+    with pytest.raises(ValueError, match="empty or missing"):
         run_scoped_refresh(cfg, label, [show])
 
     assert _dump(db_path) == before

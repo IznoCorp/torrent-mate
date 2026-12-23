@@ -37,6 +37,7 @@ from unittest.mock import patch
 import pytest
 
 from personalscraper.indexer.db import apply_migrations
+from personalscraper.indexer.merkle import DiskMountStatus
 from personalscraper.indexer.repair import (
     drain,
     enqueue_repair,
@@ -52,6 +53,19 @@ from personalscraper.indexer.schema import DeletedItemRow, RepairQueueRow
 # ---------------------------------------------------------------------------
 
 _MIGRATIONS_DIR = Path(__file__).resolve().parent.parent.parent / "personalscraper" / "indexer" / "migrations"
+
+
+@pytest.fixture(autouse=True)
+def _disk_verified(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stand the ``tmp_path`` disk in as mounted and verified (sentinel read).
+
+    A path prune re-reads the disk at drain time only once ``verify_disk_mounted`` says
+    its volume is there (X-1); a ``tmp_path`` folder has no volume root of its own.
+    """
+    monkeypatch.setattr(
+        "personalscraper.indexer.reconcile.verify_disk_mounted",
+        lambda disk: DiskMountStatus.MOUNTED_AND_VERIFIED,
+    )
 
 
 def _open_mem_db() -> sqlite3.Connection:
@@ -350,7 +364,7 @@ def test_soft_delete_subtree_refreshes_disk_merkle() -> None:
     assert new_root == expected_empty, f"Expected merkle_root to be the empty-set hash {expected_empty}, got {new_root}"
 
 
-def test_repair_processor_drains_path_missing_closes_detector_loop() -> None:
+def test_repair_processor_drains_path_missing_closes_detector_loop(tmp_path: Path) -> None:
     """End-to-end: enqueue path_missing → drain → re-detect returns 0.
 
     Regression contract (2026-05-23 incident): a repair "succeeded" 332/332
@@ -361,8 +375,11 @@ def test_repair_processor_drains_path_missing_closes_detector_loop() -> None:
     from personalscraper.indexer.reconcile import detect_path_missing  # noqa: PLC0415
 
     conn = _open_mem_db()
-    _, path_id = _seed_disk_and_path(conn)
+    disk_id, path_id = _seed_disk_and_path(conn)
     _seed_media_file(conn, path_id, "movie.mkv")
+    # A real disk root that lists without the path: gone is read from a listing (X-1).
+    conn.execute("UPDATE disk SET mount_path = ? WHERE id = ?", (str(tmp_path), disk_id))
+    conn.commit()
 
     # The seed path does NOT exist on disk (rel_path uses a synthetic name),
     # so detect_path_missing must flag it before repair.

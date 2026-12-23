@@ -134,6 +134,9 @@ class ScanRunResult:
         unfinished_disk_ids: Ids of the requested disks whose walk did not run to its
             end (skipped unmounted or behind an open breaker, aborted on an I/O error,
             stopped by the budget). Nothing may read their unwalked files as gone.
+        interrupted: ``True`` when a shutdown request (SIGTERM) cut the walk. It stops
+            the walk like the budget does, but the budget is the run's own plan and a
+            signal is not: the caller reports it as an incomplete run (J-7).
     """
 
     scan_run_id: int
@@ -144,6 +147,7 @@ class ScanRunResult:
     budget_exhausted: bool = field(default=False)
     error: str | None = None
     unfinished_disk_ids: frozenset[int] = field(default_factory=frozenset)
+    interrupted: bool = False
 
 
 # ---------------------------------------------------------------------------

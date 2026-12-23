@@ -29,6 +29,7 @@ from pathlib import Path
 
 import xxhash
 
+from personalscraper.core.sqlite import is_mounted
 from personalscraper.indexer.schema import DiskRow
 from personalscraper.logger import get_logger
 
@@ -342,9 +343,11 @@ def bootstrap_disk_identity(mount_path: Path) -> str:
 def verify_disk_mounted(disk: DiskRow) -> DiskMountStatus:
     """Classify the mount state of a disk without performing any side effects.
 
-    Resolves the actual OS mount root from ``disk.mount_path`` (which may be a
-    subdirectory, e.g. ``/Volumes/Disk1/medias``) via :func:`_resolve_volume_root`,
-    then checks ``os.path.ismount`` against that root.  The sentinel file is read
+    A disk whose path :func:`~personalscraper.core.sqlite.is_mounted` refuses (absent, or
+    resolving to the system root) is ``UNMOUNTED`` before anything else is read. Then it
+    resolves the actual OS mount root from ``disk.mount_path`` (which may be a subdirectory,
+    e.g. ``/Volumes/Disk1/medias``) via :func:`_resolve_volume_root` and checks
+    ``os.path.ismount`` against that root.  The sentinel file is read
     from ``<volume_root>/<SENTINEL_FILENAME>`` (not from the configured subdir),
     mirroring the placement chosen by :func:`bootstrap_disk_identity`.
 
@@ -359,6 +362,13 @@ def verify_disk_mounted(disk: DiskRow) -> DiskMountStatus:
         A :class:`DiskMountStatus` value classifying the current state.
     """
     if disk.mount_path is None:
+        return DiskMountStatus.UNMOUNTED
+
+    # The one rule of « is this disk mounted » (core ``is_mounted``) first: it refuses a
+    # path whose nearest mount point is the system root. Without it an unmounted disk's
+    # path (absent, or a stale folder left on the system disk) resolved to ``/``, which IS
+    # a mount, and read NO_SENTINEL — so the guard wrote a sentinel at ``/``.
+    if not is_mounted(disk.mount_path):
         return DiskMountStatus.UNMOUNTED
 
     # Resolve to the actual OS mount root: a subdir like /Volumes/Disk1/medias

@@ -198,10 +198,13 @@ def _sample_fresh_fingerprints(
     the current filesystem state against the stored fingerprints without walking
     the entire directory tree.
 
-    Files that are no longer readable (``OSError``) are silently skipped so
-    that a few missing files do not inflate the delta artificially.  Deletions
-    are handled by regular drift reconciliation; the delta guard is only
-    concerned with mass-change events (restores, disk swaps).
+    Files that are gone (``FileNotFoundError``) are skipped so that deletions
+    do not inflate the delta: they are handled by regular drift reconciliation;
+    the delta guard is only concerned with mass-change events (restores, disk
+    swaps). A file whose stat fails otherwise (EIO, EACCES, a timeout) is NOT
+    unchanged: it is sampled with an impossible size, so it counts as differing.
+    Skipped too, a disk on which every stat failed gave a delta of 0 and was never
+    frozen (IX-12).
 
     The freshly-sampled ``st_mtime_ns`` is floored to *capability*'s
     granularity bucket via :func:`round_mtime_ns` so it is comparable with the
@@ -243,8 +246,12 @@ def _sample_fresh_fingerprints(
         abs_path = os.path.join(mount, row["rel_path"], row["filename"])
         try:
             st = os.stat(abs_path, follow_symlinks=False)
+        except FileNotFoundError:
+            # Deleted — drift reconciliation's business, not a bulk change.
+            continue
         except OSError:
-            # File unreadable or deleted — skip; delta stays conservative.
+            # Unreadable is not unchanged: a size no file has makes it differ.
+            result.append(FileFingerprint(path_id=row["path_id"], size=-1, mtime_ns=-1, oshash=row["oshash"]))
             continue
         result.append(
             FileFingerprint(
