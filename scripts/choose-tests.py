@@ -1040,18 +1040,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     plan.add_argument("--repository", default=os.environ.get("GITHUB_REPOSITORY", ""))
     plan.add_argument("--run-id", default=os.environ.get("GITHUB_RUN_ID", "0"))
     plan.add_argument("--attempt", default=os.environ.get("GITHUB_RUN_ATTEMPT", "1"))
-    plan.set_defaults(run=plan_command)
+    plan.set_defaults(handler=plan_command)
     wait = commands.add_parser("wait", help="mirror the relied run's test verdict")
     wait.add_argument("--run", required=True)
     wait.add_argument("--repository", default=os.environ.get("GITHUB_REPOSITORY", ""))
-    wait.set_defaults(run=wait_command)
+    wait.set_defaults(handler=wait_command)
     durations = commands.add_parser("durations", help="write the durations table from junit reports")
     durations.add_argument("--out", required=True)
     durations.add_argument("--source", default="")
     durations.add_argument("reports", nargs="+")
-    durations.set_defaults(run=durations_command)
+    durations.set_defaults(handler=durations_command)
     args = parser.parse_args(argv)
-    return int(args.run(args))
+    return int(args.handler(args))
 
 
 if __name__ == "__main__":

@@ -698,3 +698,55 @@ def test_the_label_run_mirrors_the_relied_runs_test(answers: list[object], code:
     get, sleeps = _waiting(answers)
     clock = iter(range(0, 100000, 30))
     assert CHOOSER.wait_for(get, REPO, "1", sleep=sleeps.append, clock=lambda: next(clock), limit=600) == code
+
+
+# ── The command line, end to end ───────────────────────────────────────────────
+def test_main_wait_mirrors_the_relied_runs_test(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`wait --run <id>` reads that run's jobs and exits with its `test` verdict."""
+    asked: list[str] = []
+
+    def get(path: str) -> dict:
+        asked.append(path)
+        return {"jobs": [{"name": "test", "status": "completed", "conclusion": "success"}]}
+
+    monkeypatch.setattr(CHOOSER, "_api", lambda: (get, _whole_list))
+    assert CHOOSER.main(["wait", "--run", "1", "--repository", REPO]) == 0
+    assert asked == [f"repos/{REPO}/actions/runs/1/jobs?filter=latest&per_page=100"]
+
+
+def test_main_wait_is_red_on_a_red_relied_test(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A red relied `test` exits 1 through the command line too."""
+    answer = {"jobs": [{"name": "test", "status": "completed", "conclusion": "failure"}]}
+    monkeypatch.setattr(CHOOSER, "_api", lambda: (lambda path: answer, _whole_list))
+    assert CHOOSER.main(["wait", "--run", "1", "--repository", REPO]) == 1
+
+
+def test_main_plan_writes_the_plan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`plan` on a push writes four shards and the step outputs."""
+    output = tmp_path / "output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    assert CHOOSER.main(["plan", "--out", str(tmp_path / "plan"), "--event", "push"]) == 0
+    assert sorted(path.name for path in (tmp_path / "plan").iterdir()) == [
+        "plan.json",
+        "shard-1.txt",
+        "shard-2.txt",
+        "shard-3.txt",
+        "shard-4.txt",
+    ]
+    assert "mode=whole\n" in output.read_text(encoding="utf-8")
+
+
+def test_main_durations_writes_the_table(tmp_path: Path) -> None:
+    """`durations` sums a junit report into the table."""
+    report = tmp_path / "junit.xml"
+    report.write_text(
+        '<testsuites><testsuite><testcase classname="tests.scripts.test_choose_tests" name="a" time="1.5"/>'
+        "</testsuite></testsuites>",
+        encoding="utf-8",
+    )
+    table = tmp_path / "durations.json"
+    assert CHOOSER.main(["durations", "--out", str(table), "--source", "run 1", str(report)]) == 0
+    assert json.loads(table.read_text(encoding="utf-8")) == {
+        "files": {"tests/scripts/test_choose_tests.py": 1.5},
+        "source": "run 1",
+    }
