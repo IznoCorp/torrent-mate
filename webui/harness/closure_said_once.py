@@ -12,7 +12,9 @@ What this holds:
 1. `acq-closure-torrent-removed` and `acq-closure-files-absent`: the closure
    card stands in « À traiter », its chip « clos » in the neutral tone, its
    reason line saying why it closed and that a return opens a new tunnel, its
-   foot « Voir la fiche » alone — no « × », no other button;
+   feet « Marquer comme vu » then « Voir la fiche » — no « × », no other button
+   (RE-AIMED OUT LOUD, row 836 L8: the tab counts the card, so the card carries
+   the act that takes it out; it was « Voir la fiche » alone);
 2. BY FINGER: a tap on the card opens its panel, « Marquer comme vu » among
    its actions; a tap on it removes the card, the tab's count and the
    Acquisition badge −1;
@@ -131,10 +133,10 @@ async def tap_action(page, label):
 
 
 def said(card, reason):
-    """Whether a closure card says its reason, the reopening, « clos » neutral, and « Voir la fiche » alone."""
+    """Whether a closure card says its reason, the reopening, « clos » neutral, « Marquer comme vu » and « Voir la fiche »."""
     return (card is not None and opening(CLOSURE.get(reason, "<no copy>")) in card["reason"]
             and CLOSURE.get("reopens", "<no copy>") in card["reason"]
-            and card["chip"] == CLOSED and card["tone"] == "neutral" and card["feet"] == [SEE_SHEET]
+            and card["chip"] == CLOSED and card["tone"] == "neutral" and card["feet"] == [MARK_SEEN, SEE_SHEET]
             and set(card["buttons"]) <= CARD_BUTTONS)
 
 
@@ -151,7 +153,7 @@ async def main():
             await go(page, journal, state)
             card = await page.evaluate(CARD, key)
             journal.check(f"{state}: « {key} » says « {opening(CLOSURE.get(reason, '<no copy>'))} … » and the "
-                          f"reopening, chip « {CLOSED} » neutral, foot « {SEE_SHEET} » alone, no « × »",
+                          f"reopening, chip « {CLOSED} » neutral, feet « {MARK_SEEN} » then « {SEE_SHEET} », no « × »",
                           said(card, reason), str(card))
 
         # ── 2–3. dismissed by finger, for good ─────────────────────────────
@@ -173,6 +175,17 @@ async def main():
         again = await page.evaluate(KEYS)
         journal.check("the queue asked again from the layer does not bring it back (the seen mark is the engine's)",
                       SUBJECT not in again and await page.evaluate(BADGE) == after["badge"], str(again))
+
+        # ── 3b. dismissed by the card's own foot (row 836, L8) ─────────────
+        await go(page, journal, "acq-closure-torrent-removed")
+        foot = page.locator(f'#view [data-part="card/foot"][data-closure-seen="{SUBJECT}"]')
+        tapped = await foot.count() > 0
+        if tapped:
+            await foot.first.tap()
+        await page.wait_for_timeout(ACTED + SETTLED)
+        keys, badge = await page.evaluate(KEYS), await page.evaluate(BADGE)
+        journal.check(f"a finger on the card's « {MARK_SEEN} » foot removes the card; the badge −1",
+                      tapped and SUBJECT not in keys and badge == before["badge"] - 1, f"{keys} · badge {badge}")
 
         # ── 4. the panel and the seen, as named states ─────────────────────
         await go(page, journal, "acq-closure-panel")

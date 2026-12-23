@@ -121,9 +121,16 @@ export function TodoTab(): ReactElement {
         ...ofJourney(card, { label: t("screens.acquisition.plexConfirmFoot"), solid: true, attributes: { "data-plex-confirm": card.title, ...onJourney(card) } }),
         ...ofJourney(card, { label: t("screens.acquisition.plexCorrectFoot"), attributes: { "data-plex-correct": card.title, ...onJourney(card) } }),
       ], card, rights);
-    // A CLOSED TUNNEL leads to its sheet; « Marquer comme vu » is in its panel
-    // (DECIDED 2), never a « × » on the card.
-    if (cause === "closed") return closureFoot(card);
+    // A CLOSED TUNNEL IS READ ON ITS CARD (row 836, L8): « Marquer comme vu » is a labelled foot — never a « × »
+    // (DECIDED 2) — addressed by the card's own journey, then « Voir la fiche » where a sheet stands. The tab counts
+    // the card, so the card carries the act that takes it out of the count.
+    if (cause === "closed") {
+      const sheet = closureFoot(card);
+      return [
+        ...ofJourney(card, { label: t("panels.journey.markSeen"), solid: true, attributes: { "data-closure-seen": card.title, ...onJourney(card) } }),
+        ...(sheet === undefined ? [] : [sheet]),
+      ];
+    }
     // NO FOLDER TO RESOLVE, EVERY RELEASE REJECTED: his profile is the way out, the releases screen lists none (row 615).
     if (opensProfile(card))
       return offeredFeet({ label: t("screens.releases.openProfile"), attributes: { "data-profile": card.title } },

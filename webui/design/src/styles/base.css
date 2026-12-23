@@ -412,6 +412,13 @@ input[type="search"]::-webkit-search-decoration {
   --tm-fab-clearance: calc(var(--mq-fab-size) + var(--mq-fab-offset) + var(--spacing-4));
 }
 
+/* A ROW SWIPED OPEN OWNS THE BOTTOM CORNER (row 836, L6): the « + » floats over the right drawer of the last row
+   in view, its « Retirer » under it at 390 px. While a row rests open the button steps aside — not focusable, not
+   tappable — and comes back as the row closes. The page's clearance is kept: the list does not jump. */
+:root:has([data-swipe-open]) #fab {
+  visibility: hidden;
+}
+
 /* THE SCROLLBAR IS STYLED, NEVER REPLACED — D11 (operator, 2026-08-26), and
    nothing had implemented it until L10-bis (B-146). It is declarative and it is
    here, so it is under the oracle, which is the whole reason the decision reads

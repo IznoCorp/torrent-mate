@@ -126,7 +126,7 @@ registerVerb("complete", (title, element) => {
   const key = idOn(element, "followKey");
   if (key !== null) return void searchNow(title, key);
   toast?.show({
-    message: i18next.t("verbs.acquisition.completionUnfollowed", { title: baseTitle(title) }),
+    message: i18next.t("verbs.acquisition.completionUnfollowed", { title: baseTitle(title), follow: i18next.t("panels.follow.offerFollow") }),
   });
 });
 // The journey is a panel of its own, opened OVER the one it was asked from:

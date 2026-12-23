@@ -130,6 +130,14 @@ describe("« Compléter → Acquisitions » (row 836, L1)", () => {
     verbs.get("complete")?.("Lucky", { dataset: {} });
     await vi.advanceTimersByTimeAsync(20);
     expect(sent).toEqual([]);
-    expect(said).toEqual([i18next.t("verbs.acquisition.completionUnfollowed", { title: "Lucky" })]);
+    expect(said).toEqual([i18next.t("verbs.acquisition.completionUnfollowed", { title: "Lucky", follow: i18next.t("panels.follow.offerFollow") })]);
+  });
+});
+
+describe("the words of a series nobody follows (row 836, L1)", () => {
+  it("name the panel's own « Suivre », read from the catalogue", () => {
+    const said = i18next.t("verbs.acquisition.completionUnfollowed", { title: "Lucky", follow: i18next.t("panels.follow.offerFollow") });
+    expect(said).toContain(i18next.t("panels.follow.offerFollow"));
+    expect(said).not.toContain("{{");
   });
 });

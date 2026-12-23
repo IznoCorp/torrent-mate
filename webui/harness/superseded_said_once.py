@@ -14,8 +14,9 @@ What this holds:
    arrived after it) and `acq-superseded-film` (Conclave's 2160p, chosen
    before the 1080p in place): the card says « Remplacé par un choix plus
    récent : <winner> est en place. » with the winner's release line, then
-   « Son torrent continue de semer. »; chip « clos » neutral; foot « Voir la
-   fiche » alone, no « × »;
+   « Son torrent continue de semer. »; chip « clos » neutral; feet « Marquer
+   comme vu » then « Voir la fiche », no « × » (RE-AIMED OUT LOUD, row 836 L8:
+   it was « Voir la fiche » alone);
 2. its torrent is a SEEDING row of Trackers › « Torrents », under its own
    release name;
 3. BY FINGER on the film: the card's panel offers « Marquer comme vu »; a tap
@@ -95,10 +96,10 @@ async def go(page, journal, state):
 
 
 def said(card, winner):
-    """Whether a superseded card says the winner in place, the torrent seeding, « clos » and « Voir la fiche » alone."""
+    """Whether a superseded card says the winner in place, the torrent seeding, « clos » and its two feet."""
     sentence = SUPERSEDED.replace("{{winner}}", winner)
     return (card is not None and sentence in card["reason"] and STILL_SEEDING in card["reason"]
-            and card["chip"] == CLOSED and card["tone"] == "neutral" and card["feet"] == [SEE_SHEET]
+            and card["chip"] == CLOSED and card["tone"] == "neutral" and card["feet"] == [MARK_SEEN, SEE_SHEET]
             and set(card["buttons"]) <= CARD_BUTTONS)
 
 
@@ -117,7 +118,7 @@ async def main():
             card = await page.evaluate(CARD, key)
             badges[state] = await page.evaluate(BADGE)
             journal.check(f"{state}: « {key} » says it was replaced by « {winner} », its torrent still seeding; "
-                          f"chip « {CLOSED} », foot « {SEE_SHEET} » alone, no « × »", said(card, winner), str(card))
+                          f"chip « {CLOSED} », feet « {MARK_SEEN} » then « {SEE_SHEET} », no « × »", said(card, winner), str(card))
             await page.evaluate(TO_TORRENTS)
             await page.wait_for_timeout(ACTED)
             chip = await page.evaluate(TORRENT, own)
