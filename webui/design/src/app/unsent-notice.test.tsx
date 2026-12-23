@@ -2,7 +2,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import "../i18n";
+import i18next from "../i18n";
 import fr from "../i18n/fr.json";
 
 const dropped = vi.hoisted(() => [] as { key: string; address: string; gesture?: string }[]);
@@ -22,12 +22,12 @@ describe("the notice of the writes a boot did not send", () => {
     const { ConnectionNotice } = await import("./connection-notice");
     dropped.push({ key: "k-1", address: "DELETE /api/v1/library/items", gesture: "screens.media.delete" });
     const one = renderToStaticMarkup(createElement(ConnectionNotice));
-    expect(one).toContain(`${fr.screens.media.delete}. Refaites-la`);
+    expect(one).toContain(i18next.t("connection.unsent_one", { count: 1, gesture: fr.screens.media.delete }));
     expect(one).toContain('data-unsent="1"');
 
     dropped.push({ key: "k-2", address: "DELETE /api/v1/roles/x", gesture: "screens.accounts.roleDelete.act" });
     const two = renderToStaticMarkup(createElement(ConnectionNotice));
-    expect(two).toContain(`${fr.screens.media.delete}, ${fr.screens.accounts.roleDelete.act}. Refaites-les`);
-    expect(two).toContain("2 actions non envoyées");
+    const gestures = `${fr.screens.media.delete}, ${fr.screens.accounts.roleDelete.act}`;
+    expect(two).toContain(i18next.t("connection.unsent_other", { count: 2, gestures }));
   });
 });
