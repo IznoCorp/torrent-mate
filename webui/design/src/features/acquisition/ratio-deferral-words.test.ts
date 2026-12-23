@@ -46,6 +46,24 @@ describe("a card deferred on its ratio", () => {
     expect(words).toContain(i18next.t("surfaces.ladder.ratioWithoutThreshold"));
     expect(words).toContain(i18next.t("surfaces.ladder.liftWithoutThreshold"));
     expect(words).not.toContain("null");
+    // THE BROKEN SENTENCE NEVER REACHES THE CARD: « le ratio sur  est … » — no tracker slot left empty.
+    expect(words).not.toMatch(/\bsur\s+(est|\.|,)/);
+    expect(words).not.toContain("{{");
+  });
+
+  it("leaves no empty slot nor double space in the markup with the tracker null", () => {
+    for (const minimum of [null, 1.5]) {
+      const ladder = [
+        { rung: "requested", state: "done", at: 1 },
+        { rung: "arrived", state: "waiting", reason: "ratio_below_threshold", resumes: "auto", tracker: null, minimumRatio: minimum, at: 2 },
+      ] as unknown as MediumCard["ladder"];
+      const sentences = mediumCardMarkup({ title: "An Invented Film", ladder }).split(/<[^>]*>/).filter((part) => part.trim() !== "");
+      for (const sentence of sentences) {
+        expect(sentence).not.toMatch(/ {2}/);
+        expect(sentence).not.toMatch(/\bsur\s+(est|\.|,)/);
+        expect(sentence).not.toContain("null");
+      }
+    }
   });
 
   it("says the neutral sentence where a floor is served without its tracker", () => {
