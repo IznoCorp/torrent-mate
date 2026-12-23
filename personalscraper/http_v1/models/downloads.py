@@ -218,9 +218,9 @@ class DownloadModel(ContractModel):
         ratio: The entry's own ratio.
         deadline: When its obligation is met by seed time (epoch seconds).
         deadline_state: What the deadline is: dated (``deadline`` is the whole of what is owed),
-            owed with no obligation recorded yet, its
-            tracker's seeding rules not written or not known, met, broken, released, or owed with no
-            seed time reported. Only ``met`` and ``released`` read as nothing owed.
+            owed with no obligation recorded yet, a tracker's seeding rules not written or not
+            known, met, broken, released, or owed with no seed time reported. Only ``met`` and
+            ``released`` read as nothing owed.
         rules_tracker: For ``rulesUnwritten``, the tracker whose seeding rules are not written
             (not always the entry's own ``tracker``); ``None`` for every other state.
         deferral: Why the finished torrent is not taken in.

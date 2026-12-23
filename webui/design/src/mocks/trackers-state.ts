@@ -290,6 +290,7 @@ export const trackerDials: TrackerDials = {
         obligation.breachedAt = obligation.addedAt + obligation.minimumSeedTimeSeconds;
       }
     }
+    closeDeadline(infoHash, "breached");
   },
   poseBrokenObligation: (infoHash: string) => {
     // A DERIVATION, SHOWN AS ONE: the engine BROKE the obligation at its own
@@ -351,6 +352,7 @@ export const trackerDials: TrackerDials = {
         });
       }
     }
+    closeDeadline(infoHash, "met");
   },
   poseObligationMetByRatio: (infoHash: string) => {
     // A DERIVATION, SHOWN AS ONE: an obligation MET by its ratio arm (O4) — the
@@ -361,8 +363,22 @@ export const trackerDials: TrackerDials = {
         Object.assign(obligation, { satisfiedAt: obligation.addedAt + DAY_SECONDS, satisfiedBy: "ratio" });
       }
     }
+    closeDeadline(infoHash, "met");
   },
 };
+
+/**
+ * Closes an entry's deadline as the server does once its obligation is met or broken: no date,
+ * the state that says why.
+ *
+ * @param infoHash The entry's hash.
+ * @param state The closed state.
+ */
+function closeDeadline(infoHash: string, state: "met" | "breached"): void {
+  for (const entry of trackersState().downloads) {
+    if (entry.infoHash === infoHash) Object.assign(entry, { deadline: null, deadlineState: state, rulesTracker: null });
+  }
+}
 
 /**
  * When a posed release happened: a day after the obligation was met, or a day

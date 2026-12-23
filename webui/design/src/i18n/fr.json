@@ -575,7 +575,12 @@
       "published": "Publié par vous",
       "draft": "Brouillon",
       "deadline": "Échéance le {{date}}",
-      "noDeadline": "Aucune échéance",
+      "deadlineStates": {
+        "owedUndated": "Partage dû, échéance non enregistrée",
+        "rulesUnwritten": "Règles de partage de {{tracker}} non renseignées",
+        "rulesUnknown": "Règles de partage inconnues",
+        "seedTimeUnknown": "Échéance inconnue"
+      },
       "obligationOpen": "Obligation en cours",
       "obligationBreached": "En infraction depuis le {{date}}",
       "obligationDone": "Obligation terminée",

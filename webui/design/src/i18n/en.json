@@ -575,7 +575,12 @@
       "published": "Published by you",
       "draft": "Draft",
       "deadline": "Deadline on {{date}}",
-      "noDeadline": "No deadline",
+      "deadlineStates": {
+        "owedUndated": "Seeding owed, deadline not recorded",
+        "rulesUnwritten": "{{tracker}} seeding rules not set",
+        "rulesUnknown": "Seeding rules unknown",
+        "seedTimeUnknown": "Deadline unknown"
+      },
       "obligationOpen": "Obligation in progress",
       "obligationBreached": "In breach since {{date}}",
       "obligationDone": "Obligation fulfilled",

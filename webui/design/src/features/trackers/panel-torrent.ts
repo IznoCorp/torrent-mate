@@ -20,7 +20,7 @@ import { read } from "../../lib/query-client";
 import { sizeOf, written } from "../../lib/byte-size";
 import { dayOf } from "./format";
 import { downloadsKey, entryKey, obligationsKey, type Download, type Obligation } from "./queries";
-import { ORIGIN_MARK, episodeCode, errorOf, owedBy, sourcesOf, transferOf } from "./torrent-card";
+import { ORIGIN_MARK, deadlineOf, episodeCode, errorOf, owedBy, sourcesOf, transferOf } from "./torrent-card";
 import { isSeeding } from "./cross-seed-state";
 import { messageOf } from "./obligation-outcome";
 // The cross-seed block an origin's panel draws, declared to the panel as it evaluates.
@@ -62,6 +62,7 @@ function obligationOf(obligation: Obligation | undefined): string {
  */
 export function factsOf(entry: Download, obligation: Obligation | undefined): FactLine[] {
   const code = episodeCode(entry);
+  const deadline = deadlineOf(entry);
   const medium = entry.ids === null ? say("unknown") : code === "" ? entry.title : `${entry.title} · ${code}`;
   const lines: FactLine[] = [
     { c: say("name"), v: entry.name, dotted: true },
@@ -86,10 +87,8 @@ export function factsOf(entry: Download, obligation: Obligation | undefined): Fa
     { c: say(entry.tracker === null ? "ratioAlone" : "ratio"), v: written(entry.ratio, 2) },
     { c: say("obligation"), v: obligationOf(obligation) },
     ...(obligation?.crossSeedOf ? [{ c: say("crossSeedOf"), v: obligation.crossSeedOf.title }] : []),
-    {
-      c: say("deadline"),
-      v: entry.deadline === null ? i18next.t("screens.torrents.noDeadline") : dayOf(entry.deadline),
-    },
+    // A CLOSED OBLIGATION HAS NO DEADLINE LINE: the « Obligation » line above says it, with its date.
+    ...(deadline === null ? [] : [{ c: say("deadline"), v: deadline.words }]),
   );
   return lines;
 }

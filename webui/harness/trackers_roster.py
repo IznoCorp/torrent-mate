@@ -24,8 +24,9 @@ division a cross-seed would make by zero. So, on `torrents-list`:
    trackers is two rows;
 7. each row names its own tracker, and draws its own ratio, never one computed
    on the tracker's volume;
-8. each row's deadline is its own — its day AND its month — or says there is
-   none;
+8. each row's deadline is its own — its day AND its month — or, undated, says
+   what its served `deadlineState` is (never « none »: unknown is never free);
+   a closed obligation (met, broken, released) draws no deadline mark;
 9. each row's origin mark says origin grab, cross-seed or published by you, as
    its entry's provenance does (L23, round 11 OPEN 5 = B),
    and is DRAWN — a box a finger's eye can see, never 0×0 — and its ratio sits
@@ -54,7 +55,9 @@ RE-AIMED OUT LOUD (hold 9, correction round C16): it read the mark's
 `data-origin` alone, and stayed green over a mark drawn at 0×0 px and a ratio
 floating between two rows; it now reads the mark's box and the ratio's line.
 Hold 8 read the day alone, and a deadline a month late kept it green; it now
-reads the month too.
+reads the month too. RE-AIMED OUT LOUD (row 880): an undated row said « Aucune
+échéance », false for a torrent that still owes seeding; hold 8 now reads the
+words of the row's served `deadlineState`.
 
 `torrents-obligation-done` and `torrent-remove-confirm` read an obligation MET
 that the real data does not hold (`acquire.db` has no satisfied row): it is
@@ -102,6 +105,8 @@ WORDS = SCREENS["trackers"]
 TORRENT_WORDS = SCREENS.get("torrents", {})
 # The « Gio » of an account volume: 1024-based, as the trackers write it.
 GIGABYTE = 1024 ** 3
+# The deadline states whose obligation is closed: its own mark says it, no deadline mark does.
+CLOSED_DEADLINES = ("met", "breached", "released")
 # The months as the interface writes a date, « 18 octobre ».
 MONTHS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet",  # french-ok: the rendered date
           "août", "septembre", "octobre", "novembre", "décembre")  # french-ok: the rendered date
@@ -201,11 +206,18 @@ async def torrents(page, journal):
                       repr(row.get("tracker")))
         journal.check(f"{name}: its ratio is its own, {own}, on its own size — never {on_volume} on the tracker's volume",
                       own in ratio and (on_volume == own or on_volume not in ratio), repr(ratio))
-        deadline = row.get("deadline") or ""
-        if entry["deadline"] is None:
-            journal.check(f"{name}: it owes no deadline, and says so",
-                          TORRENT_WORDS.get("noDeadline", "<no copy>") in deadline, repr(deadline))
+        deadline = row.get("deadline")
+        state = entry["deadlineState"]
+        if state in CLOSED_DEADLINES:
+            journal.check(f"{name}: its obligation is closed ({state}), and no deadline mark says it twice",
+                          deadline is None, repr(deadline))
+        elif state != "dated":
+            said = TORRENT_WORDS.get("deadlineStates", {}).get(state, "<no copy>")
+            said = said.replace("{{tracker}}", entry.get("rulesTracker") or "")
+            journal.check(f"{name}: undated, it says what its deadline is ({state}), never « none »",
+                          deadline == said, repr(deadline))
         else:
+            deadline = deadline or ""
             moment = datetime.datetime.fromtimestamp(entry["deadline"])
             day = f"{moment.day} {MONTHS[moment.month - 1]}"
             journal.check(f"{name}: its deadline is its own, the {day} — day and month",

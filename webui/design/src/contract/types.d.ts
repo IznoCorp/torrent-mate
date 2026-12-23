@@ -3039,6 +3039,13 @@ export interface components {
             ratio: number;
             /** @description when the obligation on this entry is met by seed time, Unix-epoch seconds, or null when none is owed */
             deadline: number | null;
+            /**
+             * @description what the deadline is, so a missing date never reads as nothing owed: `dated`, `deadline` is the whole of what is owed; `owedUndated`, its tracker has seeding rules and no obligation is recorded yet; `rulesUnwritten`, the seeding rules of `rulesTracker` are not written; `rulesUnknown`, no configured tracker to read its rules from; `met`, its obligation is met; `breached`, its obligation is broken; `released`, its obligations are released; `seedTimeUnknown`, owed while the client reports no seed time. Only `met` and `released` read as nothing owed
+             * @enum {string}
+             */
+            deadlineState: "dated" | "owedUndated" | "rulesUnwritten" | "rulesUnknown" | "met" | "breached" | "released" | "seedTimeUnknown";
+            /** @description for `deadlineState` `rulesUnwritten`, the tracker whose seeding rules are not written — not always the entry's own `tracker`; null for every other state */
+            rulesTracker: string | null;
             /** @description why the finished torrent is not taken in yet, or null when nothing defers it (K5-G1). Built from the same `classify_deferrals` as the journey's ladder, with the tracker's own floor (K4b O-15 A) */
             deferral: components["schemas"]["DownloadDeferral"] | null;
             /** @description when the client added the entry, Unix-epoch seconds, or null when the client does not say. The backend HAS it on its client item (`TorrentItem.added_on`) and does not route it (a demand, T3) */

@@ -7,6 +7,7 @@
 import { applyState, type NamedState } from "../drive";
 import { openRemoveConfirm } from "../../features/trackers/remove-verb";
 import { owed } from "../owed";
+import type { Schemas } from "../../lib/contract-schemas";
 
 // How long a fold waits for the entry it sits in to be drawn before a finger opens it.
 const OPEN_AFTER = 300;
@@ -100,6 +101,39 @@ const UNLINKED = {
   poster: null,
   folder: UNLINKED_FOLDER,
 };
+// AN INVENTED ENTRY, posed on a seed entry for the deadline's states: no real title, tracker nor
+// figure — its tracker is not one the seeds hold, so no seeded obligation is read as its own.
+const INVENTED_TRACKER = "rivertrack";
+// Its own hash, so no seeded cross-seed pair (each named by a real tracker) is read as its own.
+const INVENTED_HASH = "f00dfacef00dfacef00dfacef00dfacef00dface";
+const INVENTED_FOLDER = "Harbor.Lights.S01E03.1080p.WEB";
+const INVENTED = {
+  infoHash: INVENTED_HASH,
+  kind: "episode" as const,
+  title: "Harbor Lights",
+  name: INVENTED_FOLDER,
+  season: 1,
+  episode: 3,
+  ids: null,
+  poster: null,
+  folder: INVENTED_FOLDER,
+  tracker: INVENTED_TRACKER,
+  sizeBytes: 1500000000,
+  ratio: 1.3,
+  deadline: null,
+  rulesTracker: null,
+};
+// Each deadline state with a sentence, as the server serves it: the state's id part and the fields.
+const DEADLINE_STATES: [string, string, Partial<Schemas["Download"]>][] = [
+  ["owed-undated", "partage dû, échéance non enregistrée", { deadlineState: "owedUndated" }],
+  [
+    "rules-unwritten",
+    "règles de partage du tracker non renseignées, le tracker nommé",
+    { deadlineState: "rulesUnwritten", rulesTracker: INVENTED_TRACKER },
+  ],
+  ["rules-unknown", "règles de partage inconnues", { deadlineState: "rulesUnknown" }],
+  ["seed-time-unknown", "échéance inconnue", { deadlineState: "seedTimeUnknown" }],
+];
 // How far a finger drags a card to rest it open on its right drawer.
 const SWIPE_TRAVEL = 160;
 
@@ -118,6 +152,19 @@ function oneCard(
   dropReads();
   window.__mocks?.poseEntry(infoHash, fields);
   window.__mocks?.poseOneEntry(infoHash);
+  applyState({ page: "trackers", trackersTab: "torrents", phase: "ready" });
+}
+
+/**
+ * Poses the invented entry over a seed entry, alone in the client, and lands on the « Torrents » tab.
+ *
+ * @param fields What its deadline is, as the server serves it.
+ */
+function inventedCard(fields: Partial<Schemas["Download"]>): void {
+  window.__mocks?.reset();
+  dropReads();
+  window.__mocks?.poseEntry(SEEDING_ENTRY, { ...INVENTED, ...fields });
+  window.__mocks?.poseOneEntry(INVENTED_HASH);
   applyState({ page: "trackers", trackersTab: "torrents", phase: "ready" });
 }
 
@@ -589,6 +636,21 @@ export function trackersStates(): NamedState[] {
         });
       },
     ],
+    ...DEADLINE_STATES.flatMap(([id, words, fields]): NamedState[] => [
+      [
+        `torrent-card-deadline-${id}`,
+        `Torrents — une entrée INVENTÉE (Harbor Lights sur rivertrack) : ${words}`,
+        () => inventedCard(fields),
+      ],
+      [
+        `torrent-panel-deadline-${id}`,
+        `Torrents — son panneau : la ligne « Échéance » dit ${words}`,
+        () => {
+          inventedCard(fields);
+          openTorrentPanel(INVENTED_HASH, INVENTED_TRACKER);
+        },
+      ],
+    ]),
     [
       "torrent-card-long-name",
       "Torrents — un nom de 132 caractères, le plus long d'acquire.db, POSÉ sur President Curtis : entier, jamais coupé",
