@@ -9,12 +9,17 @@ and the next dispatch treats the item as a merge rather than a
 new (duplicate) folder.
 """
 
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
+from personalscraper.core.destruction_port import DestructionPort
 from personalscraper.core.sqlite._fs_probe import is_mounted
+from personalscraper.indexer.destructive_journal import OP_OVERWRITE
 from personalscraper.logger import get_logger
 from personalscraper.models import StepReport
+from personalscraper.process._identity import merge_refusal
+from personalscraper.process._journal import journaled
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.sorter.cleaner import NameCleaner
 from personalscraper.text_utils import sanitize_filename
@@ -23,6 +28,9 @@ if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
 
 log = get_logger("process.reclean")
+
+#: What the destructive journal says of a merge, by the name of the folder merged away.
+_MERGE_DETAIL = "reclean merge of {}"
 
 
 def _propagate_rename_to_disks(
@@ -144,6 +152,15 @@ _POLLUTION_KEYS = frozenset(
 )
 
 
+#: The guessit keys a real title word can carry (« Charlotte's Web », « Cam », « VHS », « Dolby »): they
+#: flag a name only when it is written as a release.
+_TITLE_WORD_KEYS = frozenset({"source", "audio_codec"})
+
+#: Two word characters joined by a dot or an underscore: a release name's separator, never a title
+#: someone wrote with spaces (« Mr. Robot » keeps a space after its dot).
+_RELEASE_SEPARATOR = re.compile(r"\w[._]\w")
+
+
 def _has_polluted_folders(category_dir: Path) -> bool:
     """Check if any folder in category_dir has a polluted name.
 
@@ -172,7 +189,10 @@ def is_title_polluted(title: str) -> bool:
     Uses guessit to parse the title and detect non-title tokens
     such as screen_size, video_codec, release_group, source, etc.
     Clean titles like "Scream 7" or "2001 A Space Odyssey" only
-    contain title/year tokens and are not flagged.
+    contain title/year tokens and are not flagged. Nor is a title holding
+    one word guessit reads as a source or an audio codec ("Charlotte's Web",
+    "Cam", "Dolby"): such tokens flag a name only when it is written as a
+    release (dot- or underscore-separated), never on a title word alone (N-4).
 
     Args:
         title: Extracted title from folder name.
@@ -183,7 +203,10 @@ def is_title_polluted(title: str) -> bool:
     import guessit
 
     parsed = guessit.guessit(title)
-    return bool(_POLLUTION_KEYS & set(parsed.keys()))
+    tokens = _POLLUTION_KEYS & set(parsed.keys())
+    if tokens - _TITLE_WORD_KEYS:
+        return True
+    return bool(tokens) and _RELEASE_SEPARATOR.search(title) is not None
 
 
 def _format_clean_name(title: str, year: int | None) -> str:
@@ -205,6 +228,9 @@ def reclean_folders(
     category_dir: Path,
     dry_run: bool = False,
     config: "Config | None" = None,
+    *,
+    journal: DestructionPort,
+    media_type: str,
 ) -> StepReport:
     """Re-clean folder names in a category directory.
 
@@ -213,7 +239,8 @@ def reclean_folders(
     and renames to "Title (Year)" format.
 
     If the target name already exists, merges the polluted folder
-    into the existing one via _merge_dirs.
+    into the existing one via _merge_dirs — only once both folders are
+    proven one medium by their provider ids.
 
     When ``config`` is provided, each successful staging rename is
     propagated to every configured disk so dispatch can still match
@@ -227,6 +254,8 @@ def reclean_folders(
             propagated to the configured disks. When ``None``, only
             the staging folder is renamed (used by unit tests that do
             not need disk propagation).
+        journal: The destructive journal: each merge is recorded before and after it.
+        media_type: ``"movie"`` or ``"tvshow"``: which NFO proves a folder's identity.
 
     Returns:
         StepReport with success (re-cleaned), skip (already clean),
@@ -244,7 +273,7 @@ def reclean_folders(
     for folder in sorted(category_dir.iterdir()):
         if not folder.is_dir() or folder.name.startswith("."):
             continue
-        folder_report = reclean_folder(folder, cleaner, config, dry_run).report
+        folder_report = reclean_folder(folder, cleaner, config, dry_run, journal=journal, media_type=media_type).report
         report.success_count += folder_report.success_count
         report.skip_count += folder_report.skip_count
         report.error_count += folder_report.error_count
@@ -272,12 +301,18 @@ def reclean_folder(
     cleaner: NameCleaner,
     config: "Config | None" = None,
     dry_run: bool = False,
+    *,
+    journal: DestructionPort,
+    media_type: str,
 ) -> RecleanResult:
     """Re-clean one medium folder's name: the reclean's kernel.
 
     A polluted name (release tokens) is re-cleaned via ``cleaner`` and the folder
     renamed to "Title (Year)" — or merged into that folder when it already exists
-    beside it. ``reclean_folders`` calls it for each folder of a category; a
+    beside it and both are proven one medium by their provider ids; else left
+    as it is, with a reason (a name with no title left once cleaned names the
+    category itself, which no NFO proves: never a spill into it).
+    ``reclean_folders`` calls it for each folder of a category; a
     tunnel calls it on its own medium.
 
     Args:
@@ -286,6 +321,8 @@ def reclean_folder(
         config: Loaded Config. When provided, a staging rename is propagated to
             every configured disk; ``None`` renames the staging folder only.
         dry_run: If True, log without renaming.
+        journal: The destructive journal: a merge is recorded before and after it.
+        media_type: ``"movie"`` or ``"tvshow"``: which NFO proves a folder's identity.
 
     Returns:
         The folder's report (``renames`` maps ``new_name → old_name`` on an
@@ -311,6 +348,16 @@ def reclean_folder(
     target = folder.parent / clean_name
     propagation: list[StepReason] = []
 
+    if target.exists():
+        refusal = merge_refusal(media_type, folder, target)
+        if refusal is not None:
+            log.warning("process_reclean_identity_unproven", folder=folder.name, clean_name=clean_name, reason=refusal)
+            report.skip_count += 1
+            report.reasons.append(
+                StepReason(StepReasonCode.CLEAN_MERGE_IDENTITY_UNVERIFIED, {"name": folder.name, "newName": clean_name})
+            )
+            return RecleanResult(report, folder)
+
     if dry_run:
         action = "merge into" if target.exists() else "rename"
         log.info("process_reclean_dry_run", action=action, folder=folder.name, clean_name=clean_name)
@@ -326,7 +373,14 @@ def reclean_folder(
 
     try:
         if target.exists():
-            moved, merge_failed = _merge_dirs(folder, target)
+            moved, merge_failed = journaled(
+                journal,
+                op=OP_OVERWRITE,
+                path=target,
+                actor="clean",
+                detail=_MERGE_DETAIL.format(folder.name),
+                act=lambda: _merge_dirs(folder, target),
+            )
             log.info("process_reclean_merged", folder=folder.name, clean_name=clean_name, moved=moved)
             report.reasons.append(
                 StepReason(StepReasonCode.CLEAN_MERGED, {"name": folder.name, "newName": clean_name, "count": moved})

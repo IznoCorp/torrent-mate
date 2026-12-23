@@ -16,6 +16,8 @@ from personalscraper.process.reclean import (
     reclean_folders,
 )
 from personalscraper.reports.reasons import StepReason, StepReasonCode
+from tests._destruction_journal import RecordingJournal
+from tests._provider_ids import same_identity
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 
@@ -72,7 +74,7 @@ class TestRecleanFolders:
         polluted.mkdir()
         (polluted / "movie.mkv").write_text("video")
 
-        report = reclean_folders(movies_dir)
+        report = reclean_folders(movies_dir, journal=RecordingJournal(), media_type="movie")
 
         assert report.success_count == 1
         assert not polluted.exists()
@@ -87,7 +89,7 @@ class TestRecleanFolders:
         clean.mkdir()
         (clean / "movie.mkv").write_text("video")
 
-        report = reclean_folders(movies_dir)
+        report = reclean_folders(movies_dir, journal=RecordingJournal(), media_type="movie")
 
         assert report.skip_count == 1
         assert report.success_count == 0
@@ -105,7 +107,8 @@ class TestRecleanFolders:
         polluted.mkdir()
         (polluted / "movie.mkv").write_text("video")
 
-        report = reclean_folders(movies_dir)
+        same_identity("movie", polluted, existing)  # row 660: a merge needs a proven identity
+        report = reclean_folders(movies_dir, journal=RecordingJournal(), media_type="movie")
 
         assert report.success_count == 1
         assert not polluted.exists()
@@ -119,7 +122,7 @@ class TestRecleanFolders:
         polluted.mkdir()
         (polluted / "movie.mkv").write_text("video")
 
-        report = reclean_folders(movies_dir, dry_run=True)
+        report = reclean_folders(movies_dir, dry_run=True, journal=RecordingJournal(), media_type="movie")
 
         assert report.success_count == 1
         assert polluted.exists()  # Not renamed
@@ -131,14 +134,14 @@ class TestRecleanFolders:
         hidden = movies_dir / ".actors"
         hidden.mkdir()
 
-        report = reclean_folders(movies_dir)
+        report = reclean_folders(movies_dir, journal=RecordingJournal(), media_type="movie")
 
         assert report.success_count == 0
         assert report.skip_count == 0
 
     def test_empty_dir_returns_empty_report(self, tmp_path):
         """Non-existent category dir returns empty report."""
-        report = reclean_folders(tmp_path / "nonexistent")
+        report = reclean_folders(tmp_path / "nonexistent", journal=RecordingJournal(), media_type="movie")
 
         assert report.success_count == 0
         assert report.skip_count == 0
@@ -162,7 +165,7 @@ def test_reclean_removes_colon_from_folder_name(tmp_path: Path) -> None:
     dirty.mkdir()
     (dirty / "video.mkv").write_bytes(b"\x00" * 1000)
 
-    reclean_folders(category_dir, dry_run=False)
+    reclean_folders(category_dir, dry_run=False, journal=RecordingJournal(), media_type="movie")
 
     # The colon should be gone from every resulting folder name
     result_dirs = [d.name for d in category_dir.iterdir() if d.is_dir()]
@@ -326,7 +329,7 @@ class TestRecleanFoldersBranches:
             "personalscraper.process.reclean.sanitize_filename",
             return_value=polluted_name,
         ):
-            report = reclean_folders(category_dir)
+            report = reclean_folders(category_dir, journal=RecordingJournal(), media_type="movie")
 
         assert report.skip_count == 1
         assert report.success_count == 0
@@ -347,7 +350,7 @@ class TestRecleanFoldersBranches:
         (disk_cat / polluted_name).mkdir()
 
         config = _make_config_with_disks(tmp_path, [disk])
-        report = reclean_folders(staging, dry_run=True, config=config)
+        report = reclean_folders(staging, dry_run=True, config=config, journal=RecordingJournal(), media_type="movie")
 
         # Staging not renamed, disk not renamed (dry-run)
         assert (staging / polluted_name).exists()
@@ -370,7 +373,7 @@ class TestRecleanFoldersBranches:
         (disk_cat / polluted_name).mkdir()
 
         config = _make_config_with_disks(tmp_path, [disk])
-        report = reclean_folders(staging, dry_run=False, config=config)
+        report = reclean_folders(staging, dry_run=False, config=config, journal=RecordingJournal(), media_type="movie")
 
         assert report.success_count == 1
         # Source gone, target exists on both staging and disk
@@ -395,11 +398,12 @@ class TestRecleanFoldersBranches:
         (category / clean_name).mkdir()  # target exists -> merge path
 
         # Patch _merge_dirs to report 1 moved + 2 failed.
+        same_identity("movie", polluted, category / clean_name)  # row 660: a merge needs a proven identity
         with patch(
             "personalscraper.scraper.scraper._merge_dirs",
             return_value=(1, 2),
         ):
-            report = reclean_folders(category, dry_run=False)
+            report = reclean_folders(category, dry_run=False, journal=RecordingJournal(), media_type="movie")
 
         assert report.success_count == 1
         assert StepReason(StepReasonCode.CLEAN_MERGE_INCOMPLETE, {"name": polluted_name, "count": 2}) in report.reasons
@@ -414,7 +418,7 @@ class TestRecleanFoldersBranches:
         polluted.mkdir()
 
         with patch.object(Path, "rename", side_effect=OSError("rename denied")):
-            report = reclean_folders(category, dry_run=False)
+            report = reclean_folders(category, dry_run=False, journal=RecordingJournal(), media_type="movie")
 
         assert report.error_count == 1
         assert report.reasons == [
@@ -431,7 +435,7 @@ class TestRecleanFoldersBranches:
         polluted.mkdir()
 
         with patch.object(Path, "rename", side_effect=RuntimeError("boom")):
-            report = reclean_folders(category, dry_run=False)
+            report = reclean_folders(category, dry_run=False, journal=RecordingJournal(), media_type="movie")
 
         assert report.error_count == 1
         assert report.reasons == [

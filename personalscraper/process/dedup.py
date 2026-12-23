@@ -2,7 +2,9 @@
 
 Compares folder pairs within a category directory using fuzzy matching.
 When duplicates are found (e.g. "Shrinking" + "Shrinking (2023)"),
-merges the less-complete folder into the more-complete one.
+merges the less-complete folder into the more-complete one — only once both
+folders' provider ids are read and equal (N-1): a fuzzy title alone matches the
+two parts of a film, whose merge the scraper then turns into a deleted video.
 """
 
 from __future__ import annotations
@@ -11,14 +13,22 @@ import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from personalscraper.core.destruction_port import DestructionPort
+from personalscraper.indexer.destructive_journal import OP_OVERWRITE
 from personalscraper.logger import get_logger
 from personalscraper.nfo_utils import glob_nfo_candidates
+from personalscraper.process._identity import merge_refusal
+from personalscraper.process._journal import journaled
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.text_utils import fuzzy_match_score
 
 if TYPE_CHECKING:
     from personalscraper.conf.models.fuzzy import FuzzyMatchConfig
 
 log = get_logger("process.dedup")
+
+#: What the destructive journal says of a merge, by the name of the folder merged away.
+_MERGE_DETAIL = "dedup merge of {}"
 
 # Extract year from "Title (YYYY)" pattern
 _YEAR_RE = re.compile(r"\((\d{4})\)\s*$")
@@ -60,18 +70,27 @@ def dedup_folders(
     category_dir: Path,
     dry_run: bool = False,
     fuzzy_config: FuzzyMatchConfig | None = None,
+    *,
+    journal: DestructionPort,
+    media_type: str,
+    reasons: list[StepReason] | None = None,
 ) -> tuple[int, int]:
     """Find and merge fuzzy duplicate folders within a category.
 
     Compares all folder pairs using fuzzy_match_score (with year guard,
     length ratio guard, and adaptive threshold). When duplicates are
-    found, merges the less-complete folder into the more-complete one.
+    found and their provider ids are proven equal, merges the less-complete
+    folder into the more-complete one; a pair whose identity is not proven
+    stays apart, with a reason (the medium asks).
 
     Args:
         category_dir: Path to {movies_dir}/ or {tvshows_dir}/.
         dry_run: If True, log without merging.
         fuzzy_config: Optional thresholds from ``Config.fuzzy_match``.
             Defaults applied when None.
+        journal: The destructive journal: each merge is recorded before and after it.
+        media_type: ``"movie"`` or ``"tvshow"``: which NFO proves a folder's identity.
+        reasons: When given, receives one refusal per pair left apart for want of a proven identity.
 
     Returns:
         Tuple of (merged_count, failed_count).
@@ -127,6 +146,18 @@ def dedup_folders(
             else:
                 source, target = folder_b, folder_a
 
+            refusal = merge_refusal(media_type, source, target)
+            if refusal is not None:
+                log.warning("process_dedup_identity_unproven", source=source.name, target=target.name, reason=refusal)
+                if reasons is not None:
+                    reasons.append(
+                        StepReason(
+                            StepReasonCode.CLEAN_MERGE_IDENTITY_UNVERIFIED,
+                            {"name": source.name, "newName": target.name},
+                        )
+                    )
+                continue
+
             if dry_run:
                 log.info(
                     "process_dedup_would_merge",
@@ -136,7 +167,14 @@ def dedup_folders(
                 )
             else:
                 try:
-                    moved, merge_failed = _merge_dirs(source, target)
+                    moved, merge_failed = journaled(
+                        journal,
+                        op=OP_OVERWRITE,
+                        path=target,
+                        actor="clean",
+                        detail=_MERGE_DETAIL.format(source.name),
+                        act=lambda: _merge_dirs(source, target),  # noqa: B023 — called at once
+                    )
                     log.info(
                         "process_dedup_merged",
                         source=source.name,

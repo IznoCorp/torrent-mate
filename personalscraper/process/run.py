@@ -29,6 +29,7 @@ from personalscraper.reports.reasons import StepReason, StepReasonCode
 if TYPE_CHECKING:
     from personalscraper.api.metadata.registry import ProviderRegistry
     from personalscraper.core.decision_port import DecisionPort
+    from personalscraper.core.destruction_port import DestructionPort
 
 log = get_logger("process.run")
 
@@ -178,6 +179,7 @@ def run_clean(
     dry_run: bool = False,
     *,
     event_bus: EventBus,
+    journal: DestructionPort,
 ) -> StepReport:
     """Run reclean + dedup on all category directories.
 
@@ -191,6 +193,7 @@ def run_clean(
             Derives movie/tvshow dir names from staging_dirs.
         event_bus: Required in-process EventBus. Each per-item
         lifecycle transition emits an ``ItemProgressed`` event on the bus.
+        journal: The destructive journal every removal and merge of the step is recorded in.
 
     Returns:
         StepReport with combined reclean + dedup counts.
@@ -216,15 +219,15 @@ def run_clean(
     stripped_total = 0
     extract_failed_total = 0
 
-    for category_dir in (movies_dir, tvshows_dir):
+    for category_dir, media_type in ((movies_dir, "movie"), (tvshows_dir, "tvshow")):
         event_bus.emit(ItemProgressed(step="clean", item=str(category_dir.name), status="started"))
 
         # DEV #1: extract scene RAR sets + strip sample clips BEFORE scrape so
         # the scraper finds the real video and never matches a sample. Extraction
         # failures are warnings (the no_archive_files verify check blocks the
         # item from dispatch) and do NOT count as reclean work.
-        extract_report = extract_release_archives(category_dir, dry_run=dry_run)
-        strip_report = strip_sample_artifacts(category_dir, dry_run=dry_run, staging_dir=staging)
+        extract_report = extract_release_archives(category_dir, dry_run=dry_run, journal=journal)
+        strip_report = strip_sample_artifacts(category_dir, dry_run=dry_run, journal=journal, staging_dir=staging)
         extracted_total += extract_report.success_count
         stripped_total += strip_report.success_count
         extract_failed_total += extract_report.error_count
@@ -234,7 +237,9 @@ def run_clean(
 
         # Only run reclean if polluted folders exist
         if has_polluted:
-            reclean_report = reclean_folders(category_dir, dry_run=dry_run, config=config)
+            reclean_report = reclean_folders(
+                category_dir, dry_run=dry_run, config=config, journal=journal, media_type=media_type
+            )
             clean_report.success_count += reclean_report.success_count
             clean_report.skip_count += reclean_report.skip_count
             clean_report.error_count += reclean_report.error_count
@@ -243,7 +248,14 @@ def run_clean(
             clean_report.renames.update(reclean_report.renames)
 
         # Always run dedup (lightweight fuzzy comparison)
-        dedup_merged, dedup_failed = dedup_folders(category_dir, dry_run=dry_run, fuzzy_config=config.fuzzy_match)
+        dedup_merged, dedup_failed = dedup_folders(
+            category_dir,
+            dry_run=dry_run,
+            fuzzy_config=config.fuzzy_match,
+            journal=journal,
+            media_type=media_type,
+            reasons=clean_report.reasons,
+        )
         if dedup_merged:
             clean_report.success_count += dedup_merged
             clean_report.reasons.append(
@@ -300,6 +312,7 @@ def clean_item(
     *,
     dry_run: bool = False,
     event_bus: EventBus,
+    journal: DestructionPort,
 ) -> CleanedItem:
     """Clean one medium folder: the clean step's kernel for a tunnel.
 
@@ -313,6 +326,7 @@ def clean_item(
         config: Loaded Config; a reclean rename is propagated to its disks.
         dry_run: If True, preview without modifying files.
         event_bus: The bus the folder's ``started`` and terminal events go to.
+        journal: The destructive journal every removal and merge of the clean is recorded in.
 
     Returns:
         The clean's report and the folder's path afterwards.
@@ -329,13 +343,17 @@ def clean_item(
     event_bus.emit(ItemProgressed(step="clean", item=folder.name, status="started"))
     report = StepReport(name="clean")
 
-    extract_report = extract_release_archives(folder, dry_run=dry_run)
-    strip_report = strip_sample_artifacts(folder, dry_run=dry_run, staging_dir=config.paths.staging_dir)
+    extract_report = extract_release_archives(folder, dry_run=dry_run, journal=journal)
+    strip_report = strip_sample_artifacts(
+        folder, dry_run=dry_run, journal=journal, holds_media=False, staging_dir=config.paths.staging_dir
+    )
     report.error_count += strip_report.error_count
     report.reasons.extend(extract_report.reasons)
     report.reasons.extend(strip_report.reasons)
 
-    reclean = reclean_folder(folder, NameCleaner(), config, dry_run)
+    tvshows_dir = config.paths.staging_dir / folder_name(find_by_file_type(config, FileType.TVSHOW))
+    media_type = "tvshow" if folder.parent == tvshows_dir else "movie"
+    reclean = reclean_folder(folder, NameCleaner(), config, dry_run, journal=journal, media_type=media_type)
     report.success_count += reclean.report.success_count
     report.skip_count += reclean.report.skip_count
     report.error_count += reclean.report.error_count
@@ -367,6 +385,7 @@ def cleanup_item(
     config: Config,
     dry_run: bool = False,
     event_bus: EventBus,
+    journal: DestructionPort,
 ) -> StepReport:
     """Remove the empty directories under one folder: the cleanup step's kernel.
 
@@ -379,6 +398,7 @@ def cleanup_item(
         config: Loaded Config, for the sandbox guard.
         dry_run: If True, preview without deleting.
         event_bus: The bus the folder's ``started`` and terminal events go to.
+        journal: The destructive journal each removal is recorded in.
 
     Returns:
         StepReport with ``success_count`` = directories removed and their
@@ -394,7 +414,7 @@ def cleanup_item(
     assert_all_within_sandbox(config, folder)
 
     event_bus.emit(ItemProgressed(step="cleanup", item=str(folder.name), status="started"))
-    report = cleanup_empty_dirs(folder, dry_run=dry_run, staging_dir=config.paths.staging_dir)
+    report = cleanup_empty_dirs(folder, dry_run=dry_run, journal=journal, staging_dir=config.paths.staging_dir)
     # Emit "skipped" when no empty dirs were found in this folder, "removed" otherwise.
     # Aligns with plan phase-07 §7.1 (DESIGN.md §9: removed / skipped).
     terminal_status = "removed" if report.success_count > 0 else "skipped"
@@ -415,6 +435,7 @@ def run_cleanup(
     dry_run: bool = False,
     *,
     event_bus: EventBus,
+    journal: DestructionPort,
 ) -> StepReport:
     """Run empty directory cleanup on all category directories.
 
@@ -425,6 +446,7 @@ def run_cleanup(
             Derives movie/tvshow dir names from staging_dirs.
         event_bus: Required in-process EventBus. Each per-item
         lifecycle transition emits an ``ItemProgressed`` event on the bus.
+        journal: The destructive journal each removal is recorded in.
 
     Returns:
         StepReport with cleanup counts.
@@ -448,7 +470,7 @@ def run_cleanup(
     cleanup_report = StepReport(name="cleanup")
 
     for category_dir in (movies_dir, tvshows_dir, ingest_dir, other_dir):
-        cat_report = cleanup_item(category_dir, config=config, dry_run=dry_run, event_bus=event_bus)
+        cat_report = cleanup_item(category_dir, config=config, dry_run=dry_run, event_bus=event_bus, journal=journal)
         cleanup_report.success_count += cat_report.success_count
         cleanup_report.error_count += cat_report.error_count
         cleanup_report.details.extend(cat_report.details)
@@ -471,6 +493,7 @@ def run_process(
     *,
     event_bus: EventBus,
     registry: ProviderRegistry,
+    journal: DestructionPort,
     decisions: DecisionPort | None = None,
 ) -> tuple[StepReport, StepReport, StepReport]:
     """Run Phase 3: reclean + dedup + scrape + cleanup.
@@ -489,6 +512,7 @@ def run_process(
         registry: Required :class:`ProviderRegistry` from the pipeline boot
             sequence. Owns provider instantiation for the scrape sub-step
             (DESIGN §6.1).
+        journal: The destructive journal the clean and cleanup sub-steps record in.
         decisions: The decision queue's writer, given by the composition root, for the scrape
             sub-step; ``None`` files no decision.
 
@@ -499,7 +523,7 @@ def run_process(
 
     # Error isolation: each sub-step runs independently
     try:
-        clean_report = run_clean(settings, dry_run=dry_run, config=config, event_bus=event_bus)
+        clean_report = run_clean(settings, dry_run=dry_run, config=config, event_bus=event_bus, journal=journal)
     except Exception as exc:
         log.exception("process_clean_fatal", error=str(exc))
         clean_report = StepReport(
@@ -533,7 +557,7 @@ def run_process(
     revert_unmatched_recleans(config, clean_report, scrape_report, dry_run=dry_run)
 
     try:
-        cleanup_report = run_cleanup(settings, dry_run=dry_run, config=config, event_bus=event_bus)
+        cleanup_report = run_cleanup(settings, dry_run=dry_run, config=config, event_bus=event_bus, journal=journal)
     except Exception as exc:
         log.exception("process_cleanup_fatal", error=str(exc))
         cleanup_report = StepReport(

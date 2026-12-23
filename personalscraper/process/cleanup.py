@@ -7,33 +7,56 @@ as empty. Never removes the category root directory itself.
 
 from pathlib import Path
 
+from personalscraper.core.destruction_port import DestructionPort
+from personalscraper.indexer.destructive_journal import OP_DELETE
 from personalscraper.logger import get_logger
 from personalscraper.models import StepReport
+from personalscraper.process._journal import journaled
 from personalscraper.reports.reasons import StepReason, StepReasonCode, staging_relative
 from personalscraper.text_utils import JUNK_FILE_NAMES as _JUNK_FILES
 
 log = get_logger("process.cleanup")
 
+#: Who the destructive journal names for a removal of this step.
+_JOURNAL_ACTOR = "cleanup"
+#: What the destructive journal says of a removal of this step.
+_JOURNAL_DETAIL = "empty staging directory removed"
 
-def _is_effectively_empty(directory: Path) -> bool:
-    """Check if a directory is empty or contains only junk files.
+
+def _is_effectively_empty(entries: list[Path]) -> bool:
+    """Check if a directory's listing is empty or holds only junk files.
 
     Args:
-        directory: Path to check.
+        entries: The directory's entries, listed once by the caller.
 
     Returns:
-        True if the directory has no meaningful content.
+        True if the listing has no meaningful content.
     """
-    for item in directory.iterdir():
-        if item.name not in _JUNK_FILES:
-            return False
-    return True
+    return all(item.name in _JUNK_FILES for item in entries)
+
+
+def _remove_listed(directory: Path, entries: list[Path]) -> None:
+    """Remove the junk entries listed and judged, then the directory.
+
+    Only what was listed goes: a file that landed after the listing makes ``rmdir`` fail and stays.
+
+    Args:
+        directory: The directory judged effectively empty.
+        entries: Its junk entries, as listed when it was judged.
+
+    Raises:
+        OSError: An entry or the directory could not be removed.
+    """
+    for junk in entries:
+        junk.unlink()
+    directory.rmdir()
 
 
 def cleanup_empty_dirs(
     category_dir: Path,
     dry_run: bool = False,
     *,
+    journal: DestructionPort,
     staging_dir: Path | None = None,
 ) -> StepReport:
     """Recursively remove empty directories within a category.
@@ -45,6 +68,7 @@ def cleanup_empty_dirs(
     Args:
         category_dir: Path to {movies_dir}/ or {tvshows_dir}/.
         dry_run: If True, log without deleting.
+        journal: The destructive journal: each removal is recorded before and after it.
         staging_dir: The staging root a reason names a directory from;
             ``category_dir``'s parent when not given.
 
@@ -76,7 +100,8 @@ def cleanup_empty_dirs(
             continue
 
         try:
-            if not _is_effectively_empty(directory):
+            entries = list(directory.iterdir())
+            if not _is_effectively_empty(entries):
                 continue
         except OSError as exc:
             log.warning("process_cleanup_access_error", dir=directory.name, exc_info=True, error=str(exc))
@@ -91,10 +116,14 @@ def cleanup_empty_dirs(
             report.reasons.append(StepReason(StepReasonCode.CLEANUP_WOULD_REMOVE, {"path": path}))
         else:
             try:
-                # Remove junk files first, then the directory
-                for junk in directory.iterdir():
-                    junk.unlink()
-                directory.rmdir()
+                journaled(
+                    journal,
+                    op=OP_DELETE,
+                    path=directory,
+                    actor=_JOURNAL_ACTOR,
+                    detail=_JOURNAL_DETAIL,
+                    act=lambda: _remove_listed(directory, entries),  # noqa: B023 — called at once
+                )
                 log.info("process_cleanup_removed", rel_path=str(rel_path))
                 report.success_count += 1
                 report.details.append(str(rel_path))

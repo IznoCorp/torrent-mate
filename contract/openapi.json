@@ -14494,6 +14494,7 @@
           "step.clean.would_propagate_rename",
           "step.clean.merged",
           "step.clean.merge_incomplete",
+          "step.clean.merge_identity_unverified",
           "step.clean.rename_failed",
           "step.clean.deduplicated",
           "step.clean.dedup_failed",

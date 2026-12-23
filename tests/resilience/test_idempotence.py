@@ -6,6 +6,8 @@ All tests use real filesystem operations. API calls are mocked.
 from personalscraper.core.event_bus import EventBus
 from personalscraper.process.reclean import reclean_folders
 from personalscraper.sorter.run import run_sort
+from tests._destruction_journal import RecordingJournal
+from tests._provider_ids import same_identity
 
 
 class TestSortDoubleRun:
@@ -41,11 +43,11 @@ class TestCleanDoubleRun:
         (polluted / "movie.mkv").write_text("video")
 
         # First clean
-        report1 = reclean_folders(movies)
+        report1 = reclean_folders(movies, journal=RecordingJournal(), media_type="movie")
         assert report1.success_count >= 1
 
         # Second clean — all folders should be clean
-        report2 = reclean_folders(movies)
+        report2 = reclean_folders(movies, journal=RecordingJournal(), media_type="movie")
         assert report2.success_count == 0
         assert report2.skip_count >= 1
 
@@ -68,7 +70,8 @@ class TestMergePartialRecovery:
         (target / "movie.nfo").write_text("nfo")
 
         # Reclean should merge polluted into target
-        report = reclean_folders(movies)
+        same_identity("movie", polluted, target)  # row 660: a merge needs a proven identity
+        report = reclean_folders(movies, journal=RecordingJournal(), media_type="movie")
         assert report.success_count >= 1
         assert not polluted.exists()
         assert target.exists()

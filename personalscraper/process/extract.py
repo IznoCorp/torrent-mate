@@ -29,20 +29,35 @@ import re
 import shutil
 from pathlib import Path
 
+from personalscraper.core.destruction_port import DestructionPort
 from personalscraper.core.media_types import (
     SAMPLE_DIR_NAMES,
     VIDEO_EXTENSIONS,
     is_sample_filename,
     is_sample_path,
 )
+from personalscraper.indexer.destructive_journal import OP_DELETE
 from personalscraper.logger import get_logger
 from personalscraper.models import StepReport
+from personalscraper.process._journal import journaled
 from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode, staging_relative
 
 log = get_logger("process.extract")
 
 # New-style multi-volume RAR entry/continuation: ``name.partNN.rar``.
 _PART_RAR_RE = re.compile(r"\.part(\d+)\.rar$", re.IGNORECASE)
+
+#: A file named like a sample clip is one only below this size: scene preview clips weigh 30-50 MB, and
+#: verify reads a video under 100 MB as a possible sample (``verify/checks/structure.py``). A full-size
+#: video whose title ends in « Sample » (``Show.S02E03.The.Sample.mkv``) is an episode (N-7).
+_SAMPLE_MAX_BYTES = 100 * 1024 * 1024
+
+#: Who the destructive journal names for a removal of this step.
+_JOURNAL_ACTOR = "clean"
+#: What the destructive journal says of each removal of this step.
+_VOLUME_DETAIL = "extracted archive volume removed"
+_SAMPLE_DIR_DETAIL = "sample directory stripped"
+_SAMPLE_CLIP_DETAIL = "sample clip stripped"
 
 
 class _SymlinkMemberError(Exception):
@@ -119,7 +134,7 @@ def _has_real_video(directory: Path) -> bool:
     return False
 
 
-def _remove_extracted_set(volumes: list[Path], base: str, release_dir: Path) -> None:
+def _remove_extracted_set(volumes: list[Path], base: str, release_dir: Path, journal: DestructionPort) -> None:
     """Delete ONLY the just-extracted set's volumes (+ its ``.sfv``).
 
     Set-scoped (not directory-scoped) so a sibling RAR set in the same release
@@ -131,6 +146,7 @@ def _remove_extracted_set(volumes: list[Path], base: str, release_dir: Path) -> 
         volumes: The exact volume files of the extracted set (``rf.volumelist()``).
         base: The set's base stem, for the ``{base}.sfv`` sidecar.
         release_dir: Directory holding the set.
+        journal: The destructive journal: each volume's removal is recorded before and after it.
     """
     targets = list(volumes)
     sfv = release_dir / f"{base}.sfv"
@@ -139,7 +155,14 @@ def _remove_extracted_set(volumes: list[Path], base: str, release_dir: Path) -> 
     for f in targets:
         try:
             if f.exists():
-                f.unlink()
+                journaled(
+                    journal,
+                    op=OP_DELETE,
+                    path=f,
+                    actor=_JOURNAL_ACTOR,
+                    detail=_VOLUME_DETAIL,
+                    act=f.unlink,
+                )
         except OSError as exc:
             log.warning("process_extract_part_remove_failed", filename=f.name, exc_info=True, error=str(exc))
 
@@ -147,6 +170,8 @@ def _remove_extracted_set(volumes: list[Path], base: str, release_dir: Path) -> 
 def extract_release_archives(
     category_dir: Path,
     dry_run: bool = False,
+    *,
+    journal: DestructionPort,
 ) -> StepReport:
     """Extract multi-part RAR sets in place before scrape (DEV #1 C).
 
@@ -173,6 +198,7 @@ def extract_release_archives(
     Args:
         category_dir: Movies or TV-shows staging directory.
         dry_run: If True, log intended extractions without extracting.
+        journal: The destructive journal the consumed volumes' removals are recorded in.
 
     Returns:
         StepReport with ``success_count`` = archives extracted (or that would be
@@ -224,12 +250,30 @@ def extract_release_archives(
             report.reasons.append(StepReason(StepReasonCode.CLEAN_EXTRACT_NO_VIDEO, {"name": entry.name}))
             continue
 
-        _remove_extracted_set(volumes, base, release_dir)
+        _remove_extracted_set(volumes, base, release_dir, journal)
         log.info("process_extract_done", archive=entry.name, directory=release_dir.name)
         report.success_count += 1
         report.reasons.append(StepReason(StepReasonCode.CLEAN_EXTRACTED, {"name": entry.name}))
 
     return report
+
+
+def _is_sample_clip(path: Path) -> bool:
+    """Say whether a file is a sample clip: a sample's name AND a clip's size.
+
+    Args:
+        path: The file.
+
+    Returns:
+        True when its name marks a sample and it weighs under :data:`_SAMPLE_MAX_BYTES`; False when its
+        size cannot be read (an unknown is kept).
+    """
+    if not is_sample_filename(path.name):
+        return False
+    try:
+        return path.stat().st_size < _SAMPLE_MAX_BYTES
+    except OSError:
+        return False
 
 
 def _record_strip_failure(report: StepReport, rel: Path, params: dict[str, ReasonParam], exc: OSError) -> None:
@@ -252,6 +296,8 @@ def strip_sample_artifacts(
     category_dir: Path,
     dry_run: bool = False,
     *,
+    journal: DestructionPort,
+    holds_media: bool = True,
     staging_dir: Path | None = None,
 ) -> StepReport:
     """Remove scene ``Sample/`` directories and ``*-sample.*`` clips (DEV #1 A).
@@ -264,6 +310,10 @@ def strip_sample_artifacts(
     Args:
         category_dir: Movies or TV-shows staging directory.
         dry_run: If True, log intended removals without deleting.
+        journal: The destructive journal: each removal is recorded before and after it.
+        holds_media: ``category_dir`` is a category, its direct children media folders: a medium named
+            « Proof » or « Sample » is never stripped (N-2). False when ``category_dir`` is one medium
+            (a tunnel's), whose direct ``Sample/`` is a release's.
         staging_dir: The staging root a reason names a removed path from;
             ``category_dir``'s parent when not given.
 
@@ -278,7 +328,11 @@ def strip_sample_artifacts(
 
     # Remove sample directories first (deepest-first so nested cases are safe).
     sample_dirs = sorted(
-        (d for d in category_dir.rglob("*") if d.is_dir() and d.name.casefold() in SAMPLE_DIR_NAMES),
+        (
+            d
+            for d in category_dir.rglob("*")
+            if d.is_dir() and d.name.casefold() in SAMPLE_DIR_NAMES and not (holds_media and d.parent == category_dir)
+        ),
         key=lambda d: len(d.parts),
         reverse=True,
     )
@@ -293,7 +347,14 @@ def strip_sample_artifacts(
             report.reasons.append(StepReason(StepReasonCode.CLEAN_WOULD_STRIP_SAMPLE, params))
             continue
         try:
-            shutil.rmtree(sample_dir)
+            journaled(
+                journal,
+                op=OP_DELETE,
+                path=sample_dir,
+                actor=_JOURNAL_ACTOR,
+                detail=_SAMPLE_DIR_DETAIL,
+                act=lambda: shutil.rmtree(sample_dir),  # noqa: B023 — called at once
+            )
             log.info("process_sample_stripped", path=str(rel))
             report.success_count += 1
             report.reasons.append(StepReason(StepReasonCode.CLEAN_SAMPLE_STRIPPED, params))
@@ -304,7 +365,7 @@ def strip_sample_artifacts(
     # already handled by the directory removal above — skip them so dry-run does
     # not double-count and real runs do not chase deleted paths).
     for f in sorted(category_dir.rglob("*")):
-        if not f.is_file() or not is_sample_filename(f.name):
+        if not f.is_file() or not _is_sample_clip(f):
             continue
         if any(part.casefold() in SAMPLE_DIR_NAMES for part in f.parent.parts):
             continue
@@ -318,7 +379,7 @@ def strip_sample_artifacts(
             report.reasons.append(StepReason(StepReasonCode.CLEAN_WOULD_STRIP_SAMPLE, params))
             continue
         try:
-            f.unlink()
+            journaled(journal, op=OP_DELETE, path=f, actor=_JOURNAL_ACTOR, detail=_SAMPLE_CLIP_DETAIL, act=f.unlink)
             log.info("process_sample_stripped", path=str(rel))
             report.success_count += 1
             report.reasons.append(StepReason(StepReasonCode.CLEAN_SAMPLE_STRIPPED, params))

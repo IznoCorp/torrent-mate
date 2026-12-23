@@ -589,9 +589,15 @@ class EngineKernels:
         Raises:
             RungRefused: No medium, or its clean failed.
         """
+        from personalscraper.core.destruction_port import require_destruction  # noqa: PLC0415
         from personalscraper.process.run import clean_item  # noqa: PLC0415
 
-        cleaned = clean_item(self._staged(tunnel, medium), self.config, event_bus=self.event_bus)
+        cleaned = clean_item(
+            self._staged(tunnel, medium),
+            self.config,
+            event_bus=self.event_bus,
+            journal=require_destruction(self.destruction),
+        )
         if cleaned.report.error_count:
             problems = _problems(cleaned.report.reasons) or cleaned.folder.name
             raise RungRefused(
@@ -771,9 +777,15 @@ class EngineKernels:
         Returns:
             ``None``: the folder stays where it is.
         """
+        from personalscraper.core.destruction_port import require_destruction  # noqa: PLC0415
         from personalscraper.process.run import cleanup_item  # noqa: PLC0415
 
-        cleanup_item(self._staged(tunnel, medium), config=self.config, event_bus=self.event_bus)
+        cleanup_item(
+            self._staged(tunnel, medium),
+            config=self.config,
+            event_bus=self.event_bus,
+            journal=require_destruction(self.destruction),
+        )
         return None
 
     def enforce(self, tunnel: Tunnel, medium: Path | None) -> Path | None:

@@ -8,6 +8,7 @@ from unittest.mock import MagicMock, patch
 from personalscraper.core.event_bus import EventBus
 from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.process.run import run_clean, run_cleanup
+from tests._destruction_journal import RecordingJournal
 from tests.fixtures.event_bus import CollectingSubscriber
 
 
@@ -44,7 +45,9 @@ class TestCleanProgress:
     @patch("personalscraper.process.dedup.dedup_folders", return_value=(0, 0))
     def test_accepts_event_bus(self, _dedup, _has, _reclean) -> None:
         """run_clean accepts ``event_bus`` without error."""
-        report = run_clean(MagicMock(), config=_make_config(), dry_run=True, event_bus=EventBus())
+        report = run_clean(
+            MagicMock(), config=_make_config(), dry_run=True, event_bus=EventBus(), journal=RecordingJournal()
+        )
         assert report.name == "clean"
 
     @patch("personalscraper.process.reclean.reclean_folders")
@@ -54,7 +57,7 @@ class TestCleanProgress:
         """Each category dir emits started + result events."""
         bus = EventBus()
         collector = CollectingSubscriber(bus, ItemProgressed)
-        run_clean(MagicMock(), config=_make_config(), dry_run=True, event_bus=bus)
+        run_clean(MagicMock(), config=_make_config(), dry_run=True, event_bus=bus, journal=RecordingJournal())
 
         started = [e for e in collector.received if e.status == "started"]
         assert len(started) >= 2
@@ -68,7 +71,9 @@ class TestCleanupProgress:
     def test_accepts_event_bus(self, _cleanup) -> None:
         """run_cleanup accepts ``event_bus`` without error."""
         _cleanup.return_value = MagicMock(success_count=0, details=[])
-        report = run_cleanup(MagicMock(), config=_make_config(), dry_run=True, event_bus=EventBus())
+        report = run_cleanup(
+            MagicMock(), config=_make_config(), dry_run=True, event_bus=EventBus(), journal=RecordingJournal()
+        )
         assert report.name == "cleanup"
 
     @patch("personalscraper.process.cleanup.cleanup_empty_dirs")
@@ -77,7 +82,7 @@ class TestCleanupProgress:
         _cleanup.return_value = MagicMock(success_count=3, details=["removed /tmp/x"])
         bus = EventBus()
         collector = CollectingSubscriber(bus, ItemProgressed)
-        run_cleanup(MagicMock(), config=_make_config(), dry_run=True, event_bus=bus)
+        run_cleanup(MagicMock(), config=_make_config(), dry_run=True, event_bus=bus, journal=RecordingJournal())
 
         started = [e for e in collector.received if e.status == "started"]
         removed = [e for e in collector.received if e.status == "removed"]

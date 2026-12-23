@@ -3,6 +3,8 @@
 import pytest
 
 from personalscraper.process.dedup import dedup_folders
+from tests._destruction_journal import RecordingJournal
+from tests._provider_ids import same_identity
 
 
 @pytest.fixture
@@ -29,7 +31,8 @@ class TestDedupFolders:
         (canonical / "movie.mkv").write_text("video")
         (canonical / "movie.nfo").write_text("nfo")
 
-        merged, failed = dedup_folders(movies_dir)
+        same_identity("movie", dup, canonical)  # row 660: a merge needs a proven identity
+        merged, failed = dedup_folders(movies_dir, journal=RecordingJournal(), media_type="movie")
 
         assert merged == 1
         assert failed == 0
@@ -47,7 +50,7 @@ class TestDedupFolders:
         b.mkdir()
         (b / "movie.mkv").write_text("v2")
 
-        merged, failed = dedup_folders(movies_dir)
+        merged, failed = dedup_folders(movies_dir, journal=RecordingJournal(), media_type="movie")
 
         assert merged == 0
         assert failed == 0
@@ -64,7 +67,7 @@ class TestDedupFolders:
         b.mkdir()
         (b / "movie.mkv").write_text("v2")
 
-        merged, _failed = dedup_folders(movies_dir)
+        merged, _failed = dedup_folders(movies_dir, journal=RecordingJournal(), media_type="movie")
 
         assert merged == 0
 
@@ -78,7 +81,8 @@ class TestDedupFolders:
         canonical.mkdir()
         (canonical / "movie.mkv").write_text("video")
 
-        merged, _failed = dedup_folders(movies_dir, dry_run=True)
+        same_identity("movie", dup, canonical)  # row 660: a merge needs a proven identity
+        merged, _failed = dedup_folders(movies_dir, dry_run=True, journal=RecordingJournal(), media_type="movie")
 
         assert merged == 1
         # Both folders still exist
@@ -87,7 +91,7 @@ class TestDedupFolders:
 
     def test_empty_dir_returns_zero(self, tmp_path):
         """Non-existent category dir returns (0, 0)."""
-        assert dedup_folders(tmp_path / "nonexistent") == (0, 0)
+        assert dedup_folders(tmp_path / "nonexistent", journal=RecordingJournal(), media_type="movie") == (0, 0)
 
     def test_merge_oserror_counts_as_failed(self, movies_dir, monkeypatch):
         """OSError during merge is caught and increments failed counter."""
@@ -105,7 +109,8 @@ class TestDedupFolders:
 
         monkeypatch.setattr("personalscraper.scraper.scraper._merge_dirs", _raise_permission_denied)
 
-        merged, failed = dedup_folders(movies_dir)
+        same_identity("movie", dup, canonical)  # row 660: a merge needs a proven identity
+        merged, failed = dedup_folders(movies_dir, journal=RecordingJournal(), media_type="movie")
 
         assert merged == 0
         assert failed == 1
@@ -130,7 +135,8 @@ class TestDedupFolders:
 
         monkeypatch.setattr("personalscraper.scraper.scraper._merge_dirs", _partial_failure)
 
-        merged, failed = dedup_folders(movies_dir)
+        same_identity("movie", dup, canonical)  # row 660: a merge needs a proven identity
+        merged, failed = dedup_folders(movies_dir, journal=RecordingJournal(), media_type="movie")
 
         assert merged == 1
         assert failed == 1
@@ -149,7 +155,8 @@ class TestDedupFolders:
         (rich / "movie.nfo").write_text("nfo")
         (rich / "movie-poster.jpg").write_text("poster")
 
-        merged, failed = dedup_folders(movies_dir)
+        same_identity("movie", sparse, rich)  # row 660: a merge needs a proven identity
+        merged, failed = dedup_folders(movies_dir, journal=RecordingJournal(), media_type="movie")
 
         assert merged == 1
         assert failed == 0

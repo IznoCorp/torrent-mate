@@ -65,6 +65,7 @@ class StepReasonCode(StrEnum):
     CLEAN_WOULD_PROPAGATE_RENAME = "step.clean.would_propagate_rename"  # disks: list
     CLEAN_MERGED = "step.clean.merged"  # name, newName, count
     CLEAN_MERGE_INCOMPLETE = "step.clean.merge_incomplete"  # name, count
+    CLEAN_MERGE_IDENTITY_UNVERIFIED = "step.clean.merge_identity_unverified"  # name, newName
     CLEAN_RENAME_FAILED = "step.clean.rename_failed"  # name, errorClass
     CLEAN_DEDUPLICATED = "step.clean.deduplicated"  # name: the category folder, count
     CLEAN_DEDUP_FAILED = "step.clean.dedup_failed"  # name: the category folder, count
@@ -162,6 +163,7 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.CLEAN_EXTRACT_NO_VIDEO,
         StepReasonCode.CLEAN_SAMPLE_STRIP_FAILED,
         StepReasonCode.CLEAN_MERGE_INCOMPLETE,
+        StepReasonCode.CLEAN_MERGE_IDENTITY_UNVERIFIED,
         StepReasonCode.CLEAN_RENAME_FAILED,
         StepReasonCode.CLEAN_DEDUP_FAILED,
         StepReasonCode.SCRAPE_UNMATCHED,

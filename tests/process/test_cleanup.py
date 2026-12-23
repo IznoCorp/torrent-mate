@@ -9,6 +9,7 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.process.cleanup import cleanup_empty_dirs
 from personalscraper.process.run import run_cleanup
 from personalscraper.reports.reasons import StepReason, StepReasonCode
+from tests._destruction_journal import RecordingJournal
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 
@@ -29,7 +30,7 @@ class TestCleanupEmptyDirs:
         c = category_dir / "A" / "B" / "C"
         c.mkdir(parents=True)
 
-        report = cleanup_empty_dirs(category_dir)
+        report = cleanup_empty_dirs(category_dir, journal=RecordingJournal())
 
         assert report.success_count == 3
         assert not (category_dir / "A").exists()
@@ -40,7 +41,7 @@ class TestCleanupEmptyDirs:
         movie.mkdir()
         (movie / "movie.mkv").write_text("video")
 
-        report = cleanup_empty_dirs(category_dir)
+        report = cleanup_empty_dirs(category_dir, journal=RecordingJournal())
 
         assert report.success_count == 0
         assert movie.exists()
@@ -51,14 +52,14 @@ class TestCleanupEmptyDirs:
         folder.mkdir()
         (folder / ".DS_Store").write_bytes(b"\x00")
 
-        report = cleanup_empty_dirs(category_dir)
+        report = cleanup_empty_dirs(category_dir, journal=RecordingJournal())
 
         assert report.success_count == 1
         assert not folder.exists()
 
     def test_category_root_never_removed(self, category_dir):
         """The category root directory is never removed even if empty."""
-        report = cleanup_empty_dirs(category_dir)
+        report = cleanup_empty_dirs(category_dir, journal=RecordingJournal())
 
         assert report.success_count == 0
         assert category_dir.exists()
@@ -68,7 +69,7 @@ class TestCleanupEmptyDirs:
         empty = category_dir / "empty_folder"
         empty.mkdir()
 
-        report = cleanup_empty_dirs(category_dir, dry_run=True)
+        report = cleanup_empty_dirs(category_dir, dry_run=True, journal=RecordingJournal())
 
         assert report.success_count == 1
         assert empty.exists()
@@ -85,7 +86,7 @@ class TestCleanupEmptyDirs:
         empty = category_dir / "empty_folder"
         empty.mkdir()
 
-        report = cleanup_empty_dirs(category_dir)
+        report = cleanup_empty_dirs(category_dir, journal=RecordingJournal())
 
         assert report.success_count == 1
         assert not empty.exists()
@@ -97,7 +98,7 @@ class TestCleanupEmptyDirs:
         folder.mkdir()
         (folder / "desktop.ini").write_text("[ViewState]\nMode=4\n")
 
-        report = cleanup_empty_dirs(category_dir)
+        report = cleanup_empty_dirs(category_dir, journal=RecordingJournal())
 
         assert report.success_count == 1
         assert not folder.exists()
@@ -108,14 +109,14 @@ class TestCleanupEmptyDirs:
         folder.mkdir()
         (folder / "Thumbs.db").write_bytes(b"\x00" * 100)
 
-        report = cleanup_empty_dirs(category_dir)
+        report = cleanup_empty_dirs(category_dir, journal=RecordingJournal())
 
         assert report.success_count == 1
         assert not folder.exists()
 
     def test_nonexistent_dir_returns_empty_report(self, tmp_path):
         """Non-existent directory returns empty report."""
-        report = cleanup_empty_dirs(tmp_path / "nonexistent")
+        report = cleanup_empty_dirs(tmp_path / "nonexistent", journal=RecordingJournal())
         assert report.success_count == 0
 
 
@@ -127,7 +128,7 @@ def test_the_batch_cleanup_keeps_a_failed_removal(tmp_path: Path) -> None:
     (tmp_path / "001-MOVIES" / "Empty").mkdir(parents=True)
 
     with patch("pathlib.Path.rmdir", side_effect=PermissionError("denied")):
-        report = run_cleanup(MagicMock(), config, event_bus=EventBus())
+        report = run_cleanup(MagicMock(), config, event_bus=EventBus(), journal=RecordingJournal())
 
     assert report.error_count == 1
     assert report.warnings == []

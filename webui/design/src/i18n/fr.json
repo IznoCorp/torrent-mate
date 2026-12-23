@@ -3766,6 +3766,7 @@
         "merge_incomplete_one": "{{name}} : fusion incomplète, {{count}} fichier resté",
         "merge_incomplete_other": "{{name}} : fusion incomplète, {{count}} fichiers restés",
         "rename_failed": "{{name}} : renommage échoué ({{errorClass}})",
+        "merge_identity_unverified": "{{name}} : pas fusionné dans {{newName}}, leur identité n'a pas pu être vérifiée",
         "deduplicated_one": "{{name}} : {{count}} doublon retiré",
         "deduplicated_other": "{{name}} : {{count}} doublons retirés",
         "dedup_failed_one": "{{name}} : {{count}} doublon n'a pas pu être retiré",
