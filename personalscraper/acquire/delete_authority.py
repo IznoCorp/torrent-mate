@@ -657,20 +657,19 @@ class DeleteAuthority:
         # dispatched_path instead of inserting a duplicate.
         try:
             standing = self._store.seed.find_active_by_hash(item.hash)
-            if standing is not None:
+            fresh = SeedObligation(
+                info_hash=item.hash,
+                source_tracker=tracker_name,
+                min_seed_time_s=economy.min_seed_time,
+                min_ratio=economy.min_ratio,
+                added_at=int(time.time()),
+                dispatched_path=str(dispatched_dest),
+                seed_rule=written_rule(economy),
+            )
+            # Row 873: the sweep's back-fill may record the hash between the read and the write: the
+            # insert checks again under the writer lock, and a row found then takes the filed path.
+            if standing is not None or self._store.seed.add_if_absent(fresh) is None:
                 self._store.seed.set_dispatched_path(item.hash, str(dispatched_dest))
-            else:
-                self._store.seed.add(
-                    SeedObligation(
-                        info_hash=item.hash,
-                        source_tracker=tracker_name,
-                        min_seed_time_s=economy.min_seed_time,
-                        min_ratio=economy.min_ratio,
-                        added_at=int(time.time()),
-                        dispatched_path=str(dispatched_dest),
-                        seed_rule=written_rule(economy),
-                    )
-                )
         except Exception as exc:  # noqa: BLE001 — fail-soft store write
             log.warning(
                 "acquire.record_dispatch.write_failed",
@@ -740,7 +739,7 @@ class DeleteAuthority:
                 )
                 return False
             tracker_name, economy = resolved
-            self._store.seed.add(
+            written = self._store.seed.add_if_absent(
                 SeedObligation(
                     info_hash=item.hash,
                     source_tracker=tracker_name,
@@ -751,6 +750,8 @@ class DeleteAuthority:
                     seed_rule=written_rule(economy),
                 )
             )
+            if written is None:
+                return False  # another writer recorded it since the read (row 873): one row per hash
         except Exception as exc:  # noqa: BLE001 — fail-soft: the sweep must survive
             log.warning("acquire.record_grab_obligation.failed", info_hash=info_hash, error=str(exc))
             return False

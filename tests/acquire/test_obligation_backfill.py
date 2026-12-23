@@ -454,6 +454,61 @@ def test_the_dispatch_after_the_sweep_writes_no_second_row(store: ConcreteAcquir
     assert [(r["info_hash"], r["dispatched_path"]) for r in _rows(store)] == [("bdbd3333", str(dest))]
 
 
+class _SeedingClient(FakeClient):
+    """A client that says every torrent it holds is seeding."""
+
+    def is_seeding(self, item: TorrentItem) -> bool:
+        """Say *item* seeds."""
+        return True
+
+
+def _recorded_meanwhile(store: ConcreteAcquireStore, info_hash: str) -> None:
+    """Write the sweep's row for *info_hash*, then make the next writer's read miss it, as a race would."""
+    store.seed.add(
+        SeedObligation(info_hash=info_hash, source_tracker=_OWED, min_seed_time_s=1, min_ratio=0.0, added_at=1)
+    )
+
+
+def test_a_grab_that_reads_before_the_back_fill_writes_writes_no_second_row(store: ConcreteAcquireStore) -> None:
+    """The grab-time writer read no row, the sweep then wrote one: the grab's insert finds it and adds none."""
+    _recorded_meanwhile(store, "bebe4444")
+    auth = DeleteAuthority(
+        store=store,
+        torrent_client=FakeClient([_held("bebe4444")]),  # type: ignore[arg-type]
+        economy=_ECONOMIES,
+        scope=_SCOPE,
+        event_bus=EventBus(),
+    )
+
+    with patch.object(store.seed, "find_active_by_hash", return_value=None):
+        assert auth.record_grab_obligation("bebe4444") is False
+
+    assert len(_rows(store)) == 1
+
+
+def test_a_dispatch_match_that_reads_before_the_back_fill_writes_files_the_one_row(
+    store: ConcreteAcquireStore, tmp_path: Path
+) -> None:
+    """The name+size match read no row, the sweep then wrote one: no second row, the one row takes the path."""
+    _recorded_meanwhile(store, "bfbf5555")
+    staging = tmp_path / "staging" / "Invented.Film.2031.MULTi.1080p"
+    staging.mkdir(parents=True)
+    (staging / "film.mkv").write_bytes(b"x" * 1_000)
+    dest = tmp_path / "library" / "Invented Film (2031)"
+    auth = DeleteAuthority(
+        store=store,
+        torrent_client=_SeedingClient([_held("bfbf5555")]),  # type: ignore[arg-type]
+        economy=_ECONOMIES,
+        scope=_SCOPE,
+        event_bus=EventBus(),
+    )
+
+    with patch.object(store.seed, "find_active_by_hash", return_value=None):
+        auth.record_dispatch(staging_source=staging, dispatched_dest=dest)
+
+    assert [(r["info_hash"], r["dispatched_path"]) for r in _rows(store)] == [("bfbf5555", str(dest))]
+
+
 # ═══════════════════════════════════════════════════════════════════════════
 # The dispatch's writer: a held hash with no row
 # ═══════════════════════════════════════════════════════════════════════════
