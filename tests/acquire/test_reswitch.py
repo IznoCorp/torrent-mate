@@ -8,6 +8,7 @@ never strands a row whose hash was not recorded.
 
 from __future__ import annotations
 
+import itertools
 import sqlite3
 from collections.abc import Iterator
 from datetime import datetime
@@ -16,19 +17,28 @@ from types import SimpleNamespace
 
 import pytest
 
-from personalscraper.acquire._reswitch import DEFAULT_DEAD_AFTER_S, ReswitchSummary, reswitch_stalled
+from personalscraper.acquire._reswitch import (
+    DEFAULT_DEAD_AFTER_S,
+    MAX_PASS_GAP_S,
+    ReswitchSummary,
+    reswitch_stalled,
+)
 from personalscraper.acquire._stall import DEAD_SWARM_MIN_AGE_S
 from personalscraper.acquire.domain import SeedObligation, WantedItem
 from personalscraper.acquire.events import GrabReswitched, SeedObligationReleased, TorrentRemoved
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.torrent._base import TorrentErrorCode, TorrentItem
 from personalscraper.api.torrent.qbittorrent import _torrent_item
+from personalscraper.app.schedulers.jobs import cadence
 from personalscraper.commands.acquisition_surroundings import _ReswitchJournal
+from personalscraper.conf.environment import Environment
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.api_config import TorrentScope
+from personalscraper.conf.models.schedules import JobId, SchedulesConfig
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from personalscraper.scheduler import next_fire
 from tests._follows import follow_of
 from tests.acquire._scoped_qbit import SANDBOX_CATEGORY, SANDBOX_SCOPE, raw_torrent, sandbox_client
 
@@ -53,8 +63,7 @@ def store(tmp_path: Path) -> Iterator[ConcreteAcquireStore]:
     A pass read the client connected an hour before ``_NOW`` (row 717, R1): the marks the tests seed are covered.
     """
     s = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
-    if hasattr(s.stall_watch, "record_read_pass"):
-        s.stall_watch.record_read_pass(int(_NOW - 3_600))
+    s.stall_watch.record_read_pass(int(_NOW - 3_600))
     try:
         yield s
     finally:
@@ -1448,3 +1457,71 @@ def test_a_pass_with_nothing_incomplete_withholds_nothing(store: ConcreteAcquire
 
     assert summary == ReswitchSummary(checked=1, reswitched=0)
     assert store.stall_watch.get("done0001") is None
+
+
+def test_a_client_unreadable_for_three_hours_then_one_stalled_grab_is_not_switched(store: ConcreteAcquireStore) -> None:
+    """R1: the hours the client could not be read are no stall time: the first readable pass switches nothing."""
+    rowid = _grab_row(store, "unrd0001")
+    _owe(store, "unrd0001")
+    store.stall_watch.record_read_pass(int(_NOW - 3 * _HOUR))
+    store.stall_watch.mark("unrd0001", int(_NOW - 3 * _HOUR), 0.4)
+    item = _stalled_alive("unrd0001")
+    for hours in (2, 1):
+        down = _ListingClient([item], lookup_raises=True)
+        out = reswitch_stalled(store, down, _NOW - hours * _HOUR, event_bus=EventBus(), scope=None, journal=None)
+        assert out.withheld == "client_unavailable"
+    client = _ListingClient([item])
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary.reswitched == 0
+    assert client.deleted == []
+    assert store.wanted.get(rowid).status == "grabbed"  # type: ignore[union-attr]
+
+
+def test_the_first_pass_after_a_long_gap_switches_nothing(store: ConcreteAcquireStore) -> None:
+    """R1: no pass at all for longer than the bound: the mark's age is not stall time; the clock restarts."""
+    rowid = _grab_row(store, "gap00001")
+    _owe(store, "gap00001")
+    store.stall_watch.record_read_pass(int(_NOW - 14 * _HOUR))
+    # A mark the torrent's own life holds (added 6 h ago), older than the deadline, never re-read since.
+    store.stall_watch.mark("gap00001", int(_NOW - 5 * _HOUR), 0.4)
+    client = _ListingClient([_stalled_alive("gap00001")])
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary.reswitched == 0
+    assert client.deleted == []
+    assert store.wanted.get(rowid).status == "grabbed"  # type: ignore[union-attr]
+    mark = store.stall_watch.get("gap00001")
+    assert mark is not None and mark.stalled_since == int(_NOW)
+
+
+def test_a_pass_with_no_read_pass_recorded_counts_as_a_gap(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """R1 (ii): no record of the last pass that read the client (a fresh store): the marks' age is not stall time."""
+    fresh = build_acquire_store(AcquireConfig(db_path=tmp_path / "fresh.db"))
+    try:
+        _grab_row(fresh, "norc0001")
+        _owe(fresh, "norc0001")
+        fresh.stall_watch.mark("norc0001", int(_NOW - 3 * _HOUR), 0.4)
+        client = _ListingClient([_stalled_alive("norc0001")])
+
+        summary = reswitch_stalled(fresh, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+        assert summary.reswitched == 0 and client.deleted == []
+        assert fresh.stall_watch.read_pass() == int(_NOW)
+    finally:
+        fresh.close()
+
+
+@pytest.mark.parametrize("environment", list(Environment))
+def test_the_gap_bound_exceeds_the_grab_schedules_largest_interval(environment: Environment) -> None:
+    """R1 (i): the bound is the grab pass's cadence plus an hour; it falls when the schedule's interval reaches it."""
+    cron = cadence(JobId.GRAB, environment, SchedulesConfig()).cron
+    fires = [next_fire(cron, datetime(2026, 12, 1))]
+    for _ in range(60):
+        fires.append(next_fire(cron, fires[-1]))
+    largest = max((later - earlier).total_seconds() for earlier, later in itertools.pairwise(fires))
+
+    assert largest < MAX_PASS_GAP_S
+    assert MAX_PASS_GAP_S - largest <= _HOUR  # never a free literal far above the cadence

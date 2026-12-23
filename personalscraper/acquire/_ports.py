@@ -584,6 +584,18 @@ class StallWatchSubStore(Protocol):
         """Delete the marks whose hash is not in *kept_hashes*; return the count."""
         ...
 
+    def restamp_all(self, stalled_since: int) -> None:
+        """Date every mark *stalled_since*, its progress kept (row 717, R1)."""
+        ...
+
+    def read_pass(self) -> int | None:
+        """Return when a reswitch pass last read the client connected, or ``None``."""
+        ...
+
+    def record_read_pass(self, at: int) -> None:
+        """Record that a reswitch pass read the client connected at *at*."""
+        ...
+
 
 @runtime_checkable
 class CrossSeedSubStore(Protocol):

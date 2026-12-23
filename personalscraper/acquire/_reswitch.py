@@ -110,6 +110,11 @@ DEFAULT_DEAD_AFTER_S = 2 * 60 * 60  # 2 hours
 #: How many incomplete grabs, all read broken, speak of a shared cause (an absent or full volume) ([d95a32] point 2).
 _SHARED_CAUSE_MIN = 2
 
+#: The longest time between two passes that still covers a stall (row 717, R1): the grab pass's scheduled
+#: cadence (every 12 h, ``app/schedulers/jobs.py``) plus one hour. The first pass after a longer silence, or
+#: with no pass recorded, dates every mark now: what no pass read is no stall time.
+MAX_PASS_GAP_S = 13 * 60 * 60
+
 #: Why a pass switched nothing at all: every incomplete grab read broken; the save folder of one absent, not
 #: said, on no mounted volume, or on a volume whose free space could not be read or is less than what the
 #: torrent still has to receive; the client unreadable, its network connection not read as up (disconnected,
@@ -389,6 +394,22 @@ def _transfer_withheld(torrent_client: _StallClient) -> WithheldBecause | None:
     return None if rate > 0 else "client_idle"
 
 
+def _covered(store: AcquireStore, now: float) -> bool:
+    """Record this pass as one that read the client connected, and say whether the last one was close enough (R1).
+
+    Args:
+        store: The acquire store (``stall_watch``'s read-pass record).
+        now: Current Unix epoch seconds.
+
+    Returns:
+        ``False`` when no pass is recorded, the last one is later than now, or more than
+        :data:`MAX_PASS_GAP_S` ago: the marks then cover time no pass read.
+    """
+    last = store.stall_watch.read_pass()
+    store.stall_watch.record_read_pass(int(now))
+    return last is not None and 0 <= now - last <= MAX_PASS_GAP_S
+
+
 def _restamp(store: AcquireStore, items: Collection[TorrentItem], now: float) -> None:
     """Date every stall mark now, after a pass that withheld (audit 12 RS-3, ruling D): kept, never pruned.
 
@@ -485,6 +506,8 @@ def _pass_withheld(
     or every incomplete grab broken deletes every mark: the time the pass could not judge is no stall time,
     and the clock restarts at the next reading it can trust ([d95a32]-[9b3b65] point A). A connection not
     read up (ruling B) or a client not read transferring (doubt d) KEEPS every mark and dates it now (ruling D).
+    A pass that reads the connection up is recorded; when the last such pass is unknown or older than
+    :data:`MAX_PASS_GAP_S` (R1), every mark is dated now before anything is judged.
 
     Args:
         store: The acquire store (``stall_watch``).
@@ -500,7 +523,12 @@ def _pass_withheld(
     if withheld is not None:
         store.stall_watch.prune(())
     else:
-        withheld = _connection_withheld(torrent_client) or _transfer_withheld(torrent_client)
+        withheld = _connection_withheld(torrent_client)
+        if withheld is None and not _covered(store, now):
+            # The first pass after a silence longer than the cadence allows (R1): the marks' age is not stall time.
+            log.warning("acquire.reswitch.pass_gap", count=len(by_hash))
+            store.stall_watch.restamp_all(int(now))
+        withheld = withheld or _transfer_withheld(torrent_client)
         if withheld is not None:
             _restamp(store, by_hash.values(), now)
     if withheld is not None:
@@ -556,8 +584,10 @@ def reswitch_stalled(
         own, _foreign = lookup_scoped(torrent_client, hashes, scope)
         by_hash = {t.hash.lower(): t for t in own}
     except Exception as exc:  # noqa: BLE001 — fail-soft: an unreachable client is not our error
-        # Nothing was read: no mark is written nor deleted, and the pass says why it switched nothing.
+        # Nothing was read, and the time no pass read is no stall time (R1): every mark is dated now, none
+        # deleted. The pass says why it switched nothing.
         log.warning("acquire.reswitch.client_unavailable", error=str(exc))
+        store.stall_watch.restamp_all(int(now))
         return ReswitchSummary(withheld="client_unavailable")
     store.stall_watch.prune(hashes)
 
