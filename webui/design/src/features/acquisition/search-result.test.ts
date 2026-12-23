@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../../lib/unit-words";
 
 const RELEASES = ["/api/v1/acquisition/releases", "Lucky"];
-const verbs = new Map<string, (value: string) => void>();
+const verbs = new Map<string, (value: string, element?: HTMLElement) => void>();
 
 /** What the fake server holds and was asked. */
 const server = {
@@ -68,7 +68,8 @@ async function searchWithThePickerOpen(): Promise<void> {
   const observer = new QueryObserver<string[]>(client, { queryKey: RELEASES, queryFn: async () => [...server.releases] });
   close = observer.subscribe((answer) => void (drawn = answer.data));
   await vi.advanceTimersByTimeAsync(0);
-  verbs.get("sheetprim")?.("Lucky|followed");
+  // THE ACT CARRIES THE FOLLOW'S KEY beside the title (served-state P1).
+  verbs.get("sheetprim")?.("Lucky|followed", { dataset: { followKey: "tvdb:1" } } as unknown as HTMLElement);
   await vi.advanceTimersByTimeAsync(0);
 }
 

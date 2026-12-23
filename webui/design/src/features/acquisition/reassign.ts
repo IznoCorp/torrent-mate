@@ -13,7 +13,7 @@ import i18next from "i18next";
 import type { QueryClient } from "@tanstack/react-query";
 
 import { read } from "../../lib/query-client";
-import { followKeyOfTitle } from "../../lib/follow-key";
+import { FOLLOW_KEY, idOn } from "../../lib/act-ids";
 import { sendVerb } from "./verb-outcome";
 import { icons, panel, toast } from "../../lib/shell-doors";
 import { registerVerb } from "../../lib/verbs";
@@ -48,14 +48,14 @@ export function eligibleAccounts(
 /**
  * The chooser's descriptor.
  *
- * @param subject `kind|title` — a follow or a card, and the acquisition's title.
+ * @param subject `kind|title|key` — a follow or a card, the acquisition's title, and its medium's key.
  * @param cache What the query cache holds.
  * @returns The descriptor, or null while the roster has not landed.
  */
 function reassignPanel(subject: string, cache: PanelCache): PanelDescriptor | null {
   const roster = cache.held<Schemas["Roster"]>(accountsQuery.queryKey);
   if (roster === undefined) return null;
-  const [kind, title] = subject.split(PART);
+  const [kind, title, key = ""] = subject.split(PART);
   const requesters = heldAcquisition(title).requesters ?? [];
   const from = requesters[0];
   const translate = i18next.t.bind(i18next);
@@ -71,7 +71,8 @@ function reassignPanel(subject: string, cache: PanelCache): PanelDescriptor | nu
             actions: choices.map((one) => ({
               text: one.name,
               mention: roleLabel(one.role),
-              target: { "reassign-to": [kind, title, from!.id, one.id].join(PART) },
+              // THE MEDIUM'S KEY RIDES BESIDE THE VERB (served-state P1): the move is addressed by it, never by the title.
+              target: { "reassign-to": [kind, title, from!.id, one.id].join(PART), [FOLLOW_KEY]: key },
             })),
           }
         : { type: "note", text: translate("panels.reassign.empty") },
@@ -92,15 +93,17 @@ registerProducer("reassign", { produce: reassignPanel, needs: () => [accountsQue
  * The act that opens the chooser, for a panel to carry.
  *
  * @param kind A follow or a card.
- * @param title The acquisition.
+ * @param title The acquisition, for the words of the chooser.
+ * @param followKey The acquisition's medium key (K3-G4), which the move is addressed by; the caller offers
+ *   the act only where it holds one.
  * @returns The action.
  */
-export function reassignAction(kind: "follow" | "card", title: string) {
+export function reassignAction(kind: "follow" | "card", title: string, followKey = "") {
   return {
     text: i18next.t("panels.reassign.act"),
     // THE ACT'S ICON, like its neighbours' (the person: the move is to another account).
     icone: icons.user,
-    target: { panel: ["reassign", [kind, title].join(PART)].join(":") },
+    target: { panel: ["reassign", [kind, title, followKey].join(PART)].join(":") },
   };
 }
 
@@ -110,11 +113,12 @@ export function reassignAction(kind: "follow" | "card", title: string) {
  * @param client The cache the lists are read from again once the move is answered.
  */
 export function installReassignVerb(client: QueryClient): void {
-  registerVerb("reassign-to", (value) => {
-    const [kind, title, from, to] = value.split(PART);
+  registerVerb("reassign-to", (value, element) => {
+    const [kind, , from, to] = value.split(PART);
     void (async () => {
-      // THE ACQUISITION IS NAMED BY ITS MEDIUM'S KEY (K3-G4), crossed from the title at the door.
-      const acquisition = await followKeyOfTitle(title);
+      // THE ACQUISITION IS NAMED BY ITS MEDIUM'S KEY (K3-G4), the one the chooser carried; an act that
+      // carried none is refused, never found again by the title.
+      const acquisition = idOn(element, "followKey");
       if (acquisition === null) return void toast?.show({ message: i18next.t("verbs.reassign.refused") });
       const sent = await sendVerb("POST", "/api/v1/acquisition/requesters/reassign", { kind, acquisition, from, to });
       // HELD: the outbox keeps the move, the request is still where it was, and the lists are not read over it.

@@ -4,7 +4,9 @@ Used across test modules as a stable, filesystem-agnostic Config fixture that
 exercises all 11 builtin category IDs without depending on real disk paths.
 """
 
+import shutil
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -239,3 +241,27 @@ def test_config(tmp_path: Path) -> Config:
             VideoProvider={"tmdb": 1, "tvdb": 2},
         ),
     )
+
+
+@pytest.fixture
+def library_disks_mounted(test_config: Config, monkeypatch: pytest.MonkeyPatch) -> Config:
+    """Stand the three ``test_config`` library disks in as mounted, with room to spare.
+
+    Asked by name by the tests that run the health check and must not see a disk missing: no test
+    gets it unasked, so every other one still meets the unmounted branch. It stands in for
+    ``_is_mount_root``, the single seam of ``is_mounted``, and for the free space read on a mounted disk.
+
+    Args:
+        test_config: The synthetic configuration, whose disk folders are created.
+        monkeypatch: To stand in for the mount seam and the free space.
+
+    Returns:
+        *test_config*, its disks mounted.
+    """
+    roots = {str(disk.path) for disk in test_config.disks}
+    for disk in test_config.disks:
+        disk.path.mkdir(parents=True, exist_ok=True)
+    room = SimpleNamespace(total=1000 * 1024**3, used=0, free=1000 * 1024**3)
+    monkeypatch.setattr("personalscraper.core.sqlite._fs_probe._is_mount_root", lambda path: path in roots)
+    monkeypatch.setattr(shutil, "disk_usage", lambda path: room)
+    return test_config

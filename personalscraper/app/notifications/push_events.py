@@ -548,7 +548,7 @@ class PushRelay:
             code: ``system.service_down`` or one of its variants (the contract's ``PushCode``).
             params: The code's parameters.
         """
-        memory, found = self._memory, [code, str(params.get("service", ""))]
+        memory, found = self._memory, [code, str(params.get("service", params.get("disk", "")))]
         if memory is not None and memory.recall(HEALTH_FINDING) == found:
             return
 

@@ -9,6 +9,7 @@
 // NO HANDLER, like the screen that draws it: `data-plex-correct`, `data-journey-requeue` and
 // `data-plex-abandon` are the verbs the card's foot carries, answered by the same registry (R43, one
 // card, one behaviour).
+import { JOURNEY_ID, carriedId, idOffered } from "../../lib/act-ids";
 import { useTranslation } from "react-i18next";
 import { useRights } from "../../lib/account";
 import type { QueueCard } from "../../lib/engine-queue";
@@ -45,7 +46,8 @@ export function PlexNotFoundBlock({ folder, held, card }: {
       label: t("screens.acquisition.plexRecheckFoot") },
     { verb: "plex-abandon", icon: icons.trash, tone: "danger" as const,
       label: t("screens.acquisition.abandonFoot") },
-  ].filter((act) => actOffered(act.verb, card ?? {}, rights));
+    // EACH ACT CARRIES THE CARD'S OWN JOURNEY (served-state P1) and is not offered where the card serves none.
+  ].filter((act) => idOffered(card?.journeyId) && actOffered(act.verb, card ?? {}, rights));
   return (
     <>
       <ReleaseCard
@@ -68,7 +70,7 @@ export function PlexNotFoundBlock({ folder, held, card }: {
               type="button"
               className={actionButton({ kind: "panelAction", tone: act.tone })}
               data-part="sheet/action"
-              {...{ [`data-${act.verb}`]: folder }}
+              {...{ [`data-${act.verb}`]: folder, [`data-${JOURNEY_ID}`]: carriedId(card?.journeyId) }}
             >
               <Icon paths={act.icon} />
               {act.label}

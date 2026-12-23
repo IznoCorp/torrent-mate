@@ -270,9 +270,9 @@ function followPanel(subject: string, cache: PanelCache): PanelDescriptor | null
           ...offeredActs(secondaryActions(facts), follow, rights),
           // ITS OWN PAUSE, per requester (round 10 Q6): offered under
           // `acquisition.pause.own`, on a follow the account asked for.
-          ...(facts.isFollowed ? offeredActs([pause.act], follow, rights) : []),
+          ...(facts.isFollowed && facts.followKey !== null ? offeredActs([pause.act], follow, rights) : []),
           // « RÉAFFECTER… », on a follow, to whoever holds the right (round 8 Q13 = A).
-          facts.isFollowed && rights.holds("acquisition.reassign") ? reassignAction("follow", follow.title) : null,
+          facts.isFollowed && facts.followKey !== null && rights.holds("acquisition.reassign") ? reassignAction("follow", follow.title, facts.followKey) : null,
         ],
       },
       // Only a film someone FOLLOWS leaves the list once acquired; one the

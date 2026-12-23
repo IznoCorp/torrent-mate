@@ -192,7 +192,8 @@ export function rightsStates(): NamedState[] {
         window.__mocks?.setInventedRequests(true);
         reread();
         applyState({ page: "acq", acqTab: "todo", phase: "ready" });
-        window.__panel.produce("reassign", "card|Star Trek: Strange New Worlds (2022)");
+        // THE CHOOSER IS ADDRESSED BY THE MEDIUM'S KEY beside the title (served-state P1): this folder's, a series' TVDB id.
+        window.__panel.produce("reassign", "card|Star Trek: Strange New Worlds (2022)|tvdb:382389");
       },
     ],
     [

@@ -18,7 +18,8 @@ import type { QueryClient } from "@tanstack/react-query";
 import { HELD, send } from "../../lib/query-client";
 import { registerVerb } from "../../lib/verbs";
 import { panel, toast } from "../../lib/shell-doors";
-import { journeyAddress, journeyIdOf, servedCard } from "../../lib/queue";
+import { journeyAddress, servedCardOfJourney } from "../../lib/queue";
+import { idOn } from "../../lib/act-ids";
 import { watchForReblock } from "./journey-reblock";
 import { stoppedAt } from "./todo-order";
 
@@ -49,24 +50,26 @@ type Verb = "requeue" | "rescrape";
  *
  * Args:
  *     verb: Which of the two was asked for.
- *     subject: The acquisition, as this interface names it — its key. The
- *         operation is addressed by the journey's key its card serves (K4b-G1),
- *         read off the card, never composed.
+ *     subject: The acquisition, as this interface names it — for the words of
+ *         what is said, never to find the tunnel.
+ *     journeyId: The journey's key the tapped act carried — its card's own
+ *         (K4b-G1), read off the card, never composed and never found by the
+ *         subject's title.
  */
 async function resumeJourney(
   client: QueryClient,
   verb: Verb,
   subject: string,
+  journeyId: string | null,
 ): Promise<void> {
   const say = (key: string) => i18next.t(`verbs.journey.${key}`);
   try {
-    // A CARD NO TUNNEL CARRIES has no journey to resume: said as a refusal, never sent to a guess.
-    const journeyId = await journeyIdOf(subject);
-    if (journeyId === null) throw new Error("no journey answers to that acquisition");
+    // AN ACT THAT CARRIED NO JOURNEY has none to resume: said as a refusal, never sent to a guess.
+    if (journeyId === null) throw new Error("no journey answers to that act");
     const address = journeyAddress(journeyId, verb === "requeue" ? "requeue" : "rescrape");
     // WHEN THE CARD WAS BLOCKED BEFORE THE ASK, so a step that blocks again is told apart from the one it was;
     // a card that carried no date is told apart by the ask's own time.
-    const before = await servedCard(subject);
+    const before = await servedCardOfJourney(journeyId);
     const asked = Math.floor(Date.now() / 1000);
     const after = before === undefined || before.closure != null ? asked : (stoppedAt(before) ?? asked);
     const answered = await send<JourneyAnswer>("POST", address);
@@ -84,7 +87,7 @@ async function resumeJourney(
       after,
       reread: async () => {
         await client.refetchQueries({ queryKey: ["/api/v1/acquisition/to-handle"] });
-        const card = await servedCard(subject);
+        const card = await servedCardOfJourney(journeyId);
         return card === undefined || card.closure != null ? null : stoppedAt(card);
       },
       said: () => toast?.show({ message: i18next.t("verbs.journey.blockedAgain", { title: before?.title ?? subject }) }),
@@ -127,10 +130,10 @@ async function resumeJourney(
  * @param client The cache the surfaces read.
  */
 export function installJourneyVerbs(client: QueryClient): void {
-  registerVerb("journey-requeue", (subject) => {
-    void resumeJourney(client, "requeue", subject);
+  registerVerb("journey-requeue", (subject, element) => {
+    void resumeJourney(client, "requeue", subject, idOn(element, "journeyId"));
   });
-  registerVerb("journey-rescrape", (subject) => {
-    void resumeJourney(client, "rescrape", subject);
+  registerVerb("journey-rescrape", (subject, element) => {
+    void resumeJourney(client, "rescrape", subject, idOn(element, "journeyId"));
   });
 }
