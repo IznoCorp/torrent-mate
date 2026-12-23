@@ -1170,6 +1170,23 @@ class TestSafeMove:
         assert [row["path"] for row in _journal_rows(config)] == [str(target)]
         assert store.tunnels.reclassification_to(str(target)) is None
 
+    def test_a_copy_onto_an_existing_target_removes_nothing_of_it(
+        self, config: Config, store: AppStore, tracker: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """R7: the target already holds a medium: the copy is refused and that medium is never removed."""
+        folder, media_id = _folder(config, "001-MOVIES", "Book")
+        target = config.paths.staging_dir / "004-EBOOKS" / "Book"
+        target.mkdir(parents=True)
+        (target / "other.bin").write_bytes(b"theirs")
+        self._across_filesystems(monkeypatch)
+
+        with pytest.raises(StagingMoveFailed):
+            _media(config, store, tracker)._move(folder, target, media_id)
+
+        assert (target / "other.bin").read_bytes() == b"theirs"
+        assert (folder / "video.mkv").read_bytes() == b"x"
+        assert _journal_rows(config) == []
+
     def test_a_rename_refused_for_another_cause_copies_nothing(
         self, config: Config, store: AppStore, tracker: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
