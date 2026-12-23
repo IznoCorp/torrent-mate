@@ -226,6 +226,7 @@ def test_a_job_without_its_stores_gives_1(test_config: Config, job: Any) -> None
     assert (result.code, result.counts, asked) == (1, {}, [])
 
 
+@pytest.mark.usefixtures("library_disks_mounted")
 def test_health_check_healthy_gives_0(test_config: Config, tmp_path: Path) -> None:
     """Nothing found: code 0, no anomaly counted."""
     supervisor = {"name": "torrentmate-supervisor", "pid": 1, "pm2_env": {"status": "online"}}
@@ -240,6 +241,7 @@ def test_health_check_healthy_gives_0(test_config: Config, tmp_path: Path) -> No
     assert reports == [[]]
 
 
+@pytest.mark.usefixtures("library_disks_mounted")
 def test_health_check_with_a_dead_daemon_gives_1(test_config: Config, tmp_path: Path) -> None:
     """One finding: code 1, one anomaly counted, its line reported."""
     reports: list[list[str]] = []

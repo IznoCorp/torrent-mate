@@ -534,7 +534,14 @@ class EngineKernels:
             return folder is None or media_root_for(destination, staging_dir) == folder
 
         carried = _carried_by(medium)
-        result = sort_one(medium, self.config, event_bus=self.event_bus, provenance=self._provenance, admit=admit)
+        result = sort_one(
+            medium,
+            self.config,
+            event_bus=self.event_bus,
+            provenance=self._provenance,
+            admit=admit,
+            destruction=self.destruction,
+        )
         if result.status == "skipped" and result.message == DESTINATION_REFUSED:
             raise PlacementChanged(media_root_for(result.destination, staging_dir))
         if result.status != "moved":

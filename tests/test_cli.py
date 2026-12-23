@@ -567,6 +567,85 @@ class TestLibraryClean:
         assert result.exit_code == 0
         mock_lock.assert_called_once()
 
+    @staticmethod
+    def _fresh_install(tmp_path: Path) -> tuple[object, Path]:
+        """A configuration whose data dir holds no app.db yet, and one junk file on its disk.
+
+        Args:
+            tmp_path: Pytest's temporary directory.
+
+        Returns:
+            The configuration and the junk file.
+        """
+        from personalscraper.conf.models.categories import CategoryConfig
+        from personalscraper.conf.models.config import Config
+        from personalscraper.conf.models.disks import DiskConfig
+        from personalscraper.conf.models.paths import PathConfig
+        from tests.fixtures.config import CANONICAL_STAGING_DIRS
+
+        disk = tmp_path / "Disk1"
+        junk = disk / "Films" / "Movie (2020)" / ".DS_Store"
+        junk.parent.mkdir(parents=True)
+        junk.write_bytes(b"x")
+        config = Config(
+            paths=PathConfig(
+                torrent_complete_dir=tmp_path / "torrents",
+                staging_dir=tmp_path / "staging",
+                data_dir=tmp_path / ".data",
+            ),
+            disks=[DiskConfig(id="disk1", path=disk, categories=["movies"])],
+            categories={"movies": CategoryConfig(folder_name="Films")},
+            staging_dirs=CANONICAL_STAGING_DIRS,
+        )
+        assert not config.app_db_path.exists()
+        return config, junk
+
+    @staticmethod
+    def _apply_junk(config: object) -> object:
+        """Run ``library-clean --apply --only junk`` through the CLI over *config*, no acquire store.
+
+        Args:
+            config: The configuration the command loads.
+
+        Returns:
+            The runner's result.
+        """
+        with (
+            patch(_PATCH_LOAD_CONFIG, return_value=config),
+            patch("personalscraper.cli_helpers.get_settings", return_value=MagicMock()),
+            patch("personalscraper.cli_helpers.per_step_boundary", side_effect=RuntimeError("no acquire store")),
+            patch("personalscraper.cli_helpers.catalogue_hold.write_hold", new_callable=free_hold),
+        ):
+            return runner.invoke(app, ["library-clean", "--apply", "--only", "junk"])
+
+    def test_apply_on_a_fresh_install_journals_and_deletes(self, tmp_path) -> None:
+        """No app.db yet: the command brings the journal's store up, so the junk goes, intent then act journaled."""
+        from personalscraper.indexer.destructive_journal import INTENT_PREFIX, list_recent
+
+        config, junk = self._fresh_install(tmp_path)
+
+        result = self._apply_junk(config)
+
+        assert result.exit_code == 0, result.output
+        assert not junk.exists()
+        details = [str(row["detail"]) for row in reversed(list_recent(config.app_db_path))]
+        assert len(details) == 2 and details[0].startswith(INTENT_PREFIX)
+
+    def test_apply_whose_journal_store_cannot_be_brought_up_deletes_nothing(self, tmp_path) -> None:
+        """The journal's store refuses to come up: the run goes on, the junk stays, the refusal is reported."""
+        from personalscraper.indexer.deletion import JOURNAL_UNREACHABLE
+
+        config, junk = self._fresh_install(tmp_path)
+
+        with patch(
+            "personalscraper.commands.library.maintenance.ensure_app_schema", side_effect=OSError("read-only volume")
+        ):
+            result = self._apply_junk(config)
+
+        assert result.exit_code == 0, result.output
+        assert junk.exists()
+        assert JOURNAL_UNREACHABLE in result.output
+
 
 class TestLibraryValidate:
     """Tests for library-validate CLI command."""

@@ -13,9 +13,13 @@ from personalscraper.cli_app import app
 from personalscraper.cli_helpers import CommandContext, _resolve_category, boundary, handle_cli_errors
 from personalscraper.cli_state import state
 from personalscraper.commands.library._trial import echo_trial, echo_unread, would_delete
+from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.unread import Unread
 from personalscraper.i18n import format_decimal, t, t_code
+from personalscraper.logger import get_logger
+
+log = get_logger("commands.library.maintenance")
 
 
 @app.command("library-verify", help=t("cli_library.maintenance.verify_help"))
@@ -215,6 +219,14 @@ def library_clean(
             else "[bold yellow]" + t("cli_library.maintenance.mode_dry_run") + "[/bold yellow]"
         )
         console.print("[bold]" + t("cli_library.maintenance.cleaning", mode=mode) + "[/bold]")
+        if apply:
+            # A deletion refuses while its journal does not answer (R-5): bring the journal's store up
+            # first, as the application does at boot, so a fresh install cleans. A store that cannot be
+            # brought up is reported, and each deletion then refuses and is counted as an error.
+            try:
+                ensure_app_schema(config.app_db_path)
+            except Exception as exc:  # noqa: BLE001 — every deletion refuses below; the run reports them
+                log.error("library_clean.journal_store_unavailable", error=str(exc))
 
         result = clean_library(
             config,

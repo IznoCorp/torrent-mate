@@ -33,6 +33,7 @@ import time
 from pathlib import Path
 from typing import Literal
 
+from personalscraper.core.listed_absent import listed_absent
 from personalscraper.indexer import repair as _repair_mod
 from personalscraper.indexer.fingerprint import is_racy, xxh3_partial
 from personalscraper.indexer.merkle import DiskMountStatus
@@ -565,6 +566,7 @@ def soft_delete_live_files_under(
     *,
     reason: str,
     unseen_before: int | None = None,
+    gone_from: Path | None = None,
 ) -> int:
     """Soft-delete every live file of a disk subtree, whatever the scanner's strike count.
 
@@ -580,6 +582,10 @@ def soft_delete_live_files_under(
         reason: Tombstone reason.
         unseen_before: When given, only the files whose ``scan_generation`` is below it —
             the ones a walk of generation ``unseen_before`` did not see — are retired.
+        gone_from: The disk's mount point. When given, only the files read gone are retired
+            (:func:`~personalscraper.core.listed_absent.listed_absent`: their folder lists and
+            lacks them): a file still there, a ghost its folder still lists, or one whose folder
+            cannot be listed (unknown) stays live.
 
     Returns:
         Number of ``media_file`` rows soft-deleted.
@@ -597,7 +603,8 @@ def soft_delete_live_files_under(
     try:
         rows = conn.execute(
             f"""
-            SELECT mf.id, mf.path_id, mf.filename, mf.oshash, mf.size_bytes, mf.mtime_ns, mf.miss_strikes
+            SELECT mf.id, mf.path_id, mf.filename, mf.oshash, mf.size_bytes, mf.mtime_ns, mf.miss_strikes,
+                   p.rel_path
               FROM media_file mf
               JOIN path p ON p.id = mf.path_id
              WHERE p.disk_id = ? AND mf.deleted_at IS NULL AND ({clauses}){unseen_clause}
@@ -606,6 +613,8 @@ def soft_delete_live_files_under(
         ).fetchall()
     finally:
         conn.row_factory = None
+    if gone_from is not None:
+        rows = [row for row in rows if listed_absent(gone_from / row["rel_path"] / row["filename"], gone_from)]
     for row in rows:
         _soft_delete_file_row(conn, row, now_seconds, reason)
     return len(rows)

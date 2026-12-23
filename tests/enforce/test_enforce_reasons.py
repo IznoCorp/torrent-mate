@@ -16,7 +16,8 @@ import pytest
 from personalscraper.core.event_bus import EventBus
 from personalscraper.enforce.run import run_enforce
 from personalscraper.models import StepReport
-from personalscraper.reports.reasons import StepReason, StepReasonCode
+from personalscraper.pipeline_events import ItemProgressed
+from personalscraper.reports.reasons import PROBLEM_CODES, StepReason, StepReasonCode
 from tests.enforce.test_run_enforce import enforce_config, settings  # noqa: F401 — fixtures
 
 _COMPLETE_NFO = '<movie><uniqueid type="tmdb">1</uniqueid></movie>'
@@ -124,15 +125,39 @@ def test_a_sanitized_file_gives_its_code(
     assert report.reasons == [StepReason(code, params)]
 
 
-def test_a_duplicate_name_removed_gives_its_code(tmp_path: Path, enforce_config: Any) -> None:
-    """The sanitized name already exists: the illegal one goes."""
+def test_a_name_collision_gives_its_code(tmp_path: Path, enforce_config: Any) -> None:
+    """The sanitized name already exists: both files stay, and the code names both names."""
     movie = _movie(tmp_path)
-    (movie / "a?.srt").write_bytes(b"\x00")
-    (movie / "a.srt").write_bytes(b"\x00")
+    (movie / "a?.srt").write_bytes(b"legacy")
+    (movie / "a.srt").write_bytes(b"good")
 
     report = _run(enforce_config)
 
-    assert report.reasons == [StepReason(StepReasonCode.ENFORCE_DUPLICATE_REMOVED, {"name": "a?.srt"})]
+    assert report.reasons == [StepReason(StepReasonCode.ENFORCE_NAME_COLLISION, {"name": "a?.srt", "newName": "a.srt"})]
+    assert (movie / "a?.srt").read_bytes() == b"legacy"
+    assert (movie / "a.srt").read_bytes() == b"good"
+
+
+def test_a_name_collision_is_counted_skipped_told_by_its_event_and_a_problem(
+    tmp_path: Path, enforce_config: Any
+) -> None:
+    """The collision is a skip, not a success; its event says skipped with its action; its code is a problem."""
+    movie = _movie(tmp_path)
+    (movie / "a?.srt").write_bytes(b"legacy")
+    (movie / "a.srt").write_bytes(b"good")
+    bus = EventBus()
+    events: list[ItemProgressed] = []
+    bus.subscribe(ItemProgressed, events.append)
+
+    report = run_enforce(None, enforce_config, only=frozenset(), event_bus=bus)  # type: ignore[arg-type]
+
+    validated = 1  # the movie folder's structure pass, the one other skip of this tree
+    assert (report.success_count, report.skip_count) == (0, validated + 1)
+    told = [event for event in events if event.item == "a?.srt" and event.status != "started"]
+    assert [(event.status, event.details) for event in told] == [
+        ("skipped", {"action": "name_collision", "new_name": "a.srt"})
+    ]
+    assert StepReasonCode.ENFORCE_NAME_COLLISION in PROBLEM_CODES
 
 
 def test_a_sanitize_failure_gives_its_code(tmp_path: Path, enforce_config: Any) -> None:

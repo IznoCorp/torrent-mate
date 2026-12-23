@@ -3582,6 +3582,14 @@
         "log_unreadable": {
           "title": "Unreadable log",
           "body": "The health check could not read the log. See System."
+        },
+        "disk_unmounted": {
+          "title": "Disk not mounted",
+          "body": "{{disk}} is not mounted. See System."
+        },
+        "disks_unmounted": {
+          "title": "Disks not mounted",
+          "body": "{{disk}} are not mounted. See System."
         }
       },
       "supervisor_down": {
@@ -3806,7 +3814,7 @@
       },
       "enforce": {
         "name_sanitized": "{{name}} → name corrected {{newName}}",
-        "duplicate_removed": "Duplicate removed: {{name}}",
+        "name_collision": "{{name}}: name already taken by {{newName}}, neither file touched",
         "ds_store_removed": "System file removed: {{name}}",
         "resource_fork_removed": "macOS companion file removed: {{name}}",
         "sanitize_failed": "{{name}}: name not corrected",

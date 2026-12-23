@@ -84,6 +84,19 @@ class TestCleanActors:
         assert result.deleted_count > 0  # counted but not deleted
         assert result.dry_run is True
 
+    def test_dry_run_answers_without_a_journal(self, tmp_path: Path) -> None:
+        """A preview destroys nothing, so it needs no journal: a folder and a file are counted, none refused."""
+        disk = tmp_path / "medias"
+        movie = disk / "films" / "Movie (2024)"
+        (movie / ".actors").mkdir(parents=True)
+        (movie / ".DS_Store").write_bytes(b"x")
+        journal = RecordingJournal(reachable=False)
+
+        config = _make_v15_config(disk, "disk1", "films", "movies", tmp_path)
+        result = clean_library(config, apply=False, journal=journal)
+
+        assert (result.deleted_count, result.error_count, journal.rows) == (2, 0, [])
+
     def test_ntfs_error_continues(self, tmp_path: Path, monkeypatch) -> None:
         """NTFS deletion failure should log error and continue.
 
@@ -662,6 +675,64 @@ class TestInternalHelpers:
         )
         assert result.error_count == 1
         assert result.deleted_count == 0
+
+    def test_delete_file_journals_its_intent_before_and_its_failure_after(self, tmp_path: Path, monkeypatch) -> None:
+        """An unlink that fails leaves the intent row written before it, then a failed row."""
+        from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX
+        from personalscraper.maintenance import disk_cleaner as _dc
+
+        f = tmp_path / ".DS_Store"
+        f.write_bytes(b"hi")
+        journal = RecordingJournal()
+
+        def boom(self):
+            raise OSError("locked")
+
+        monkeypatch.setattr(_dc.Path, "unlink", boom)
+
+        _dc._delete_file(f, _dc.CleanResult(dry_run=False), False, "junk file", tmp_path / "db.sqlite", journal)
+
+        details = [str(row["detail"]) for row in journal.rows]
+        assert [d.startswith(prefix) for d, prefix in zip(details, (INTENT_PREFIX, FAILED_PREFIX))] == [True, True]
+        assert len(details) == 2
+
+    def test_delete_file_journals_its_intent_before_the_unlink_runs(self, tmp_path: Path, monkeypatch) -> None:
+        """At the unlink the journal already holds the intent row: a process killed there leaves it traced."""
+        from personalscraper.indexer.destructive_journal import INTENT_PREFIX
+        from personalscraper.maintenance import disk_cleaner as _dc
+
+        f = tmp_path / ".DS_Store"
+        f.write_bytes(b"hi")
+        journal = RecordingJournal()
+        real_unlink = _dc.Path.unlink
+        at_unlink: list[list[str]] = []
+
+        def watched(self, *args, **kwargs):
+            at_unlink.append([str(row["detail"]) for row in journal.rows])
+            return real_unlink(self, *args, **kwargs)
+
+        monkeypatch.setattr(_dc.Path, "unlink", watched)
+        monkeypatch.setattr(_dc, "_publish_deleted", lambda *a, **k: None)
+
+        _dc._delete_file(f, _dc.CleanResult(dry_run=False), False, "junk file", tmp_path / "db.sqlite", journal)
+
+        assert len(at_unlink) == 1
+        assert len(at_unlink[0]) == 1 and at_unlink[0][0].startswith(INTENT_PREFIX)
+        assert not f.exists()
+
+    def test_delete_file_refuses_while_the_journal_does_not_answer(self, tmp_path: Path) -> None:
+        """A journal that does not answer: the file stays, an error is counted, nothing journaled."""
+        from personalscraper.maintenance import disk_cleaner as _dc
+
+        f = tmp_path / ".DS_Store"
+        f.write_bytes(b"hi")
+        journal = RecordingJournal(reachable=False)
+        result = _dc.CleanResult(dry_run=False)
+
+        _dc._delete_file(f, result, False, "junk file", tmp_path / "db.sqlite", journal)
+
+        assert f.exists()
+        assert (result.error_count, result.deleted_count, journal.rows) == (1, 0, [])
 
     def test_delete_dir_records_ghost_summary(self, tmp_path: Path, monkeypatch) -> None:
         """When ``_scandir_rmtree`` reports ghosts, ``_delete_dir`` summarises them."""

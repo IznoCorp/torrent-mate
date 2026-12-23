@@ -163,11 +163,12 @@ class MediaDeletion:
         folders_vetoed: Its media folders the deletion authority kept (a seed obligation).
         folders_failed: Its media folders whose removal failed, that the sandbox guard
             refused (in a sandbox, a folder outside its roots), that do not
-            resolve inside their disk (absent, or reached through a symlink), or whose disk
+            resolve inside their disk (reached through a symlink, or absent without its category
+            listing it as absent), or whose disk
             root is on no mounted volume though the index says it is mounted.
         folders_unreachable: Its media folders on a disk the index says is not mounted.
         parents_removed: The parent folders its deletion left empty, removed.
-        rows_removed: Its index rows removed (none unless every folder was deleted); for a
+        rows_removed: Its index rows removed (none unless every folder was deleted or already gone); for a
             deletion of lesser copies, the files of the deleted folders tombstoned.
         plex: How Plex was told.
         plex_steps: Each Plex step's outcome, ``None`` when Plex was not asked.
@@ -189,9 +190,13 @@ class MediaDeletion:
 
     @property
     def deleted(self) -> bool:
-        """Whether the medium went entirely: no folder kept, its rows removed."""
+        """Whether the medium went entirely: no folder kept, and its rows removed or its folders deleted.
+
+        Folders deleted whose rows an index write failed to remove are gone all the same (HR-7): the
+        rows left live are removed by the identical call, which finds the folders already gone.
+        """
         kept = self.folders_vetoed + self.folders_failed + self.folders_unreachable
-        return kept == 0 and self.rows_removed > 0
+        return kept == 0 and (self.rows_removed > 0 or self.folders_deleted > 0)
 
     @property
     def kept_reason(self) -> KeptReason | None:
