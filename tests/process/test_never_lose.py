@@ -20,8 +20,9 @@ from personalscraper.conf.models.fuzzy import FuzzyMatchConfig
 from personalscraper.conf.models.paths import PathConfig
 from personalscraper.core.destruction_port import require_destruction
 from personalscraper.core.event_bus import EventBus
-from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX
+from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX, PARTIAL_PREFIX
 from personalscraper.process import cleanup, extract
+from personalscraper.process._journal import merge_failure
 from personalscraper.process.cleanup import cleanup_empty_dirs
 from personalscraper.process.dedup import dedup_folders
 from personalscraper.process.extract import strip_sample_artifacts
@@ -295,8 +296,22 @@ def test_a_merge_whose_second_move_fails_is_journaled_failed_and_loses_nothing(
     detail = f"{step} merge of {source_name}"
     assert [row["detail"] for row in journal.rows] == [
         f"{INTENT_PREFIX}{detail}",
-        f"{FAILED_PREFIX}{detail}: moved a.mkv, tvshow.nfo; stayed b.mkv",
+        f"{PARTIAL_PREFIX}{detail}: moved a.mkv, tvshow.nfo; stayed b.mkv",
     ]
+
+
+def test_a_merge_that_moved_nothing_closes_failed_and_one_that_moved_some_closes_partial(tmp_path: Path) -> None:
+    """R-5 control: ``partial`` only when something reached the target, else ``failed`` (nothing destroyed)."""
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "a.mkv").write_bytes(b"a")
+    (source / "b.mkv").write_bytes(b"b")
+    undone = merge_failure(source)
+
+    assert undone((0, 2)) == (FAILED_PREFIX, "moved ; stayed a.mkv, b.mkv")
+    (source / "a.mkv").unlink()  # the merge moved a.mkv away
+    assert undone((1, 1)) == (PARTIAL_PREFIX, "moved a.mkv; stayed b.mkv")
+    assert undone((2, 0)) is None
 
 
 def test_a_merge_stopped_before_its_landing_is_renamed_leaves_no_apple_double(

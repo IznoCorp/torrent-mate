@@ -1,9 +1,10 @@
 """The destructive journal around each destroying call of the clean and cleanup steps (R-5).
 
 Every call in ``process/`` that deletes or overwrites a staged file writes its intent row BEFORE the act,
-then the act's own row once done, or a :data:`~personalscraper.indexer.destructive_journal.FAILED_PREFIX`
-row when it raised: the prefixes the dispatch uses (torrent-mate#1397). An intent no row closes is an
-act the process stopped in the middle of.
+then the act's own row once done, a :data:`~personalscraper.indexer.destructive_journal.FAILED_PREFIX`
+row when it raised or destroyed nothing, or a :data:`~personalscraper.indexer.destructive_journal.PARTIAL_PREFIX`
+row when it stopped part-way: the prefixes the dispatch and the deletions use. An intent no row closes is
+an act the process stopped in the middle of.
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from personalscraper.core.destruction_port import DestructionPort
-from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX
+from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX, PARTIAL_PREFIX
 
 
 def journaled[T](
@@ -23,7 +24,7 @@ def journaled[T](
     actor: str,
     detail: str,
     act: Callable[[], T],
-    failure: Callable[[T], str | None] | None = None,
+    failure: Callable[[T], tuple[str, str] | None] | None = None,
 ) -> T:
     """Run one destroying act between its intent row and its closing row.
 
@@ -34,8 +35,8 @@ def journaled[T](
         actor: The step acting (``clean``, ``cleanup``).
         detail: What the act is, the same words on every row.
         act: The destroying call.
-        failure: Reads what ``act`` returned: what it left undone, or ``None`` when it is done. An act
-            left undone closes its intent with a ``failed`` row carrying those words.
+        failure: Reads what ``act`` returned: the closing prefix and the words of what it left undone, or
+            ``None`` when it is done. An act left undone closes its intent with that prefix and those words.
 
     Returns:
         What ``act`` returns.
@@ -50,16 +51,18 @@ def journaled[T](
         journal.record(op=op, path=path, actor=actor, detail=f"{FAILED_PREFIX}{detail}")
         raise
     undone = failure(outcome) if failure is not None else None
-    closing = detail if undone is None else f"{FAILED_PREFIX}{detail}: {undone}"
+    closing = detail if undone is None else f"{undone[0]}{detail}: {undone[1]}"
     journal.record(op=op, path=path, actor=actor, detail=closing)
     return outcome
 
 
-def merge_failure(source: Path) -> Callable[[tuple[int, int]], str | None]:
+def merge_failure(source: Path) -> Callable[[tuple[int, int]], tuple[str, str] | None]:
     """Read a folder merge's ``(moved, failed)``: a merge that left items in ``source`` is not done.
 
     ``_merge_dirs`` moves what it can and leaves each item it cannot move in ``source``; the words name
-    both, so the journal says what reached the target and what stayed.
+    both, so the journal says what reached the target and what stayed. A merge that moved something
+    closes ``partial`` (a moved item may have replaced the target's copy), one that moved nothing
+    closes ``failed`` (nothing was destroyed).
 
     Args:
         source: The folder merged away, listed now, before the merge.
@@ -69,19 +72,21 @@ def merge_failure(source: Path) -> Callable[[tuple[int, int]], str | None]:
     """
     listed = _files(source)
 
-    def undone(outcome: tuple[int, int]) -> str | None:
+    def undone(outcome: tuple[int, int]) -> tuple[str, str] | None:
         """Name what moved and what stayed, or ``None`` when nothing failed.
 
         Args:
             outcome: The merge's ``(moved, failed)``.
 
         Returns:
-            The words of the ``failed`` row, or ``None``.
+            The closing prefix and the words of the row, or ``None``.
         """
         if not outcome[1]:
             return None
         stayed = _files(source)
-        return f"moved {', '.join(sorted(listed - stayed))}; stayed {', '.join(sorted(stayed))}"
+        moved = listed - stayed
+        prefix = PARTIAL_PREFIX if moved else FAILED_PREFIX
+        return prefix, f"moved {', '.join(sorted(moved))}; stayed {', '.join(sorted(stayed))}"
 
     return undone
 
