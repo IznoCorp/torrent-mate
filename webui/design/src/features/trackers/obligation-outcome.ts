@@ -90,7 +90,11 @@ function metWhy(obligation: Obligation, reason: "seedTime" | "ratio" | "unknown"
   if (reason === "seedTime") {
     return say("seedTime", { hours: written(obligation.minimumSeedTimeSeconds / SECONDS_PER_HOUR, 0) });
   }
-  if (reason === "ratio") return say("ratio", { ratio: written(obligation.requiredRatio, 2) });
+  if (reason === "ratio") {
+    // A ROW SERVED NO RATIO THAT FREES IT (time-only or unknown now, row 907) still says the ratio arm met it.
+    return obligation.requiredRatio === null ? say("ratioReached")
+      : say("ratio", { ratio: written(obligation.requiredRatio, 2) });
+  }
   return say("unknown");
 }
 
