@@ -47,6 +47,7 @@ from personalscraper.conf.models.api_config import (
     TrackerProviderConfig,
 )
 from personalscraper.conf.models.config import Config
+from personalscraper.core.delete_permit import ObligationState
 from personalscraper.core.event_bus import Event, EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.tags import SEED_PURE
@@ -962,6 +963,11 @@ def test_a_follow_that_names_no_origin_does_nothing(world: World) -> None:
 # ---------------------------------------------------------------------------
 
 
+def _held(info_hash: str) -> TorrentItem:
+    """The completed torrent *info_hash*, as ingest hands it to the seed checker."""
+    return TorrentItem(hash=info_hash, name=_RELEASE, size_bytes=1, progress=1.0, state="pausedUP")
+
+
 def test_the_files_of_an_unanswered_publication_are_owed(world: World) -> None:
     """Ingest copies them even with the origin paused."""
     world.publisher.answer = Unanswered("timeout")
@@ -969,7 +975,7 @@ def test_the_files_of_an_unanswered_publication_are_owed(world: World) -> None:
     world.client.set_state(_SOURCE, "pausedUP")
     authority = DeleteAuthority(world.store, event_bus=world.bus)
 
-    assert authority.has_active_obligation(_SOURCE) is True
+    assert authority.obligation_state(_held(_SOURCE)) is ObligationState.OWED
 
 
 def test_a_sent_publication_owes_nothing_by_itself(world: World, store: ConcreteAcquireStore) -> None:
@@ -977,7 +983,7 @@ def test_a_sent_publication_owes_nothing_by_itself(world: World, store: Concrete
     store.publications.prepare(_SOURCE, _TARGET, title=_RELEASE, sheet_digest="d", asked_by="a", at=1.0)
     store.publications.answered_refused(_SOURCE, _TARGET, 2.0)
 
-    assert DeleteAuthority(store, event_bus=world.bus).has_active_obligation(_SOURCE) is False
+    assert DeleteAuthority(store, event_bus=world.bus).obligation_state(_held(_SOURCE)) is not ObligationState.OWED
 
 
 # ---------------------------------------------------------------------------
@@ -1290,7 +1296,7 @@ def test_the_files_of_a_published_torrent_without_a_running_pair_are_owed(world:
     authority = DeleteAuthority(world.store, event_bus=world.bus)
 
     assert world.row().state == "sent"
-    assert authority.has_active_obligation(_SOURCE) is True
+    assert authority.obligation_state(_held(_SOURCE)) is ObligationState.OWED
 
 
 def test_the_search_is_of_the_releases_own_name(world: World) -> None:

@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from personalscraper.api.torrent._errors import TorrentAuthError, TorrentLockoutError, TorrentUnreachableError
-from personalscraper.core.delete_permit import AllowAllPermit, SeedObligationChecker
+from personalscraper.core.delete_permit import ObligationState, SeedObligationChecker
 from personalscraper.core.event_bus import EventBus
 from personalscraper.ingest.ingest import run_ingest
 from personalscraper.models import StepReport
@@ -96,6 +96,14 @@ def _run(tmp_path: Path, client: MagicMock | None, seed_checker: SeedObligationC
     )
 
 
+class _FreeChecker:
+    """A seed checker that knows every torrent's obligation is over: ingest moves a torrent not seeding."""
+
+    def obligation_state(self, torrent: object) -> ObligationState:
+        """Answer FREE whatever the torrent."""
+        return ObligationState.FREE
+
+
 def test_a_copy_gives_its_code(tmp_path: Path, tracker: MagicMock, transfer: MagicMock) -> None:
     """A seeding torrent's copy."""
     report = _run(tmp_path, _client(tmp_path, "A"))
@@ -106,7 +114,7 @@ def test_a_copy_gives_its_code(tmp_path: Path, tracker: MagicMock, transfer: Mag
 
 def test_a_move_gives_its_code(tmp_path: Path, tracker: MagicMock, transfer: MagicMock) -> None:
     """A stopped torrent's move."""
-    report = _run(tmp_path, _client(tmp_path, "A", seeding=False), AllowAllPermit())
+    report = _run(tmp_path, _client(tmp_path, "A", seeding=False), _FreeChecker())
 
     assert report.details == []
     assert report.reasons == [StepReason(StepReasonCode.INGEST_MOVED, {"name": "A"})]
@@ -169,7 +177,7 @@ def test_a_torrent_left_in_the_client_gives_its_code(tmp_path: Path, tracker: Ma
     client = _client(tmp_path, "A", seeding=False)
     client.delete.side_effect = RuntimeError(_SECRET)
 
-    report = _run(tmp_path, client, AllowAllPermit())
+    report = _run(tmp_path, client, _FreeChecker())
 
     assert report.warnings == []
     assert _SECRET not in repr(report)

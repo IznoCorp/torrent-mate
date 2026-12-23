@@ -166,6 +166,8 @@
     "reconcile_fell_back": "{{seasons}} saison(s) repassée(s) en épisodes (pack incomplet).",
     "reswitch_label": "Bascule :",
     "reswitch_summary": "{{reswitched}} release(s) bloquée(s) remplacée(s) (sur {{checked}} en cours).",
+    "reswitch_withheld_all_broken": "tous les téléchargements en cours ont perdu leurs fichiers, le disque de téléchargement est sans doute absent ou plein. {{downloads}} téléchargement(s) laissé(s) intact(s), aucune release remplacée.",
+    "reswitch_withheld_download_root_absent": "le dossier de téléchargement est absent (disque débranché ou non monté). {{downloads}} téléchargement(s) laissé(s) intact(s), aucune release remplacée.",
     "dry_run_no_store": "Aucun magasin d'acquisition — rien à simuler.",
     "dry_run_empty": "Aucun élément wanted en attente.",
     "item_label": "Élément :",

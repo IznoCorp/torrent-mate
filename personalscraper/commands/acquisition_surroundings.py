@@ -151,7 +151,7 @@ def reswitch_before_run(
     acquire: AcquireContext,
     event_bus: EventBus,
     console: Console,
-    app_db: Path | None = None,
+    app_db: Path,
     *,
     scope: ClientScope | None,
 ) -> None:
@@ -166,10 +166,10 @@ def reswitch_before_run(
     Args:
         acquire: The live :class:`AcquireContext` (store + client).
         event_bus: The app event bus (a ``GrabReswitched`` is a visible trace).
-        console: Rich console for the operator line.
-        app_db: The environment's ``app`` store (``Config.app_db_path``): the files
-            a switch deletes are journaled there (§ 7, audit A3); ``None`` journals
-            nothing.
+        console: Rich console for the operator line: what was switched, or why
+            nothing was (an absent or full download volume, [d95a32] point 2).
+        app_db: REQUIRED — the environment's ``app`` store (``Config.app_db_path``):
+            the files a switch deletes are journaled there (§ 7, audit A3).
         scope: What this instance owns in a shared client, or ``None``; a hash held
             in another category is never switched nor deleted.
     """
@@ -186,11 +186,19 @@ def reswitch_before_run(
             time.time(),
             event_bus=event_bus,
             scope=scope,
-            journal=_reswitch_journal(app_db) if app_db is not None else None,
+            journal=_reswitch_journal(app_db),
         )
     except Exception as exc:  # noqa: BLE001 — reswitch must never abort the grab
         grab_log.warning("cli.grab.reswitch_failed", error=str(exc))
         return
+    if summary.withheld is not None:
+        # The operator reads the cause in plain words; the machine code stays in the log line.
+        withheld = (
+            t("cli_acquisition.grab.reswitch_withheld_all_broken", downloads=summary.checked)
+            if summary.withheld == "all_broken"
+            else t("cli_acquisition.grab.reswitch_withheld_download_root_absent", downloads=summary.checked)
+        )
+        console.print("[yellow]" + t("cli_acquisition.grab.reswitch_label") + "[/yellow] " + withheld)
     if summary.reswitched:
         switched = t("cli_acquisition.grab.reswitch_summary", reswitched=summary.reswitched, checked=summary.checked)
         console.print("[cyan]" + t("cli_acquisition.grab.reswitch_label") + "[/cyan] " + switched)

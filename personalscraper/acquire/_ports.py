@@ -439,6 +439,10 @@ class SeedSubStore(Protocol):
         """Return the first active obligation carrying *info_hash*, or ``None``."""
         ...
 
+    def find_unmet_by_hash(self, info_hash: str) -> SeedObligation | None:
+        """Return an active obligation carrying *info_hash* that is not met, or ``None``."""
+        ...
+
     def find_released_by_hash(self, info_hash: str) -> SeedObligation | None:
         """Return the latest released obligation carrying *info_hash*, or ``None``."""
         ...

@@ -316,7 +316,7 @@ def _decide(
         return _kept(PurgeVerdict.KEPT_OUT_OF_SCOPE)
 
     # The one predicate ingest's copy-or-move decides on too (audit A1): only FREE purges.
-    reading = obligation_state(store, item.hash.lower())
+    reading = obligation_state(store, item.hash.lower(), added_on=item.added_on)
     obligation_id = reading.obligation.id if reading.obligation is not None else None
     if reading.shared:
         return _kept(PurgeVerdict.KEPT_CROSS_SEED)

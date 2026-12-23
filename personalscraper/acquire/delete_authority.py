@@ -37,6 +37,8 @@ from personalscraper.core.sqlite import connect_read_only
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.store import ConcreteAcquireStore
     from personalscraper.api.torrent._base import TorrentItem
@@ -76,21 +78,24 @@ class FilesReading:
     unreadable: bool = False
 
 
-def obligation_state(store: AcquireStore | None, info_hash: str) -> FilesReading:
+def obligation_state(store: AcquireStore | None, info_hash: str, *, added_on: datetime | None) -> FilesReading:
     """Read what is known of the seed *info_hash*'s files owe: THE one predicate (audit A1).
 
-    Ingest's copy-or-move and the sandbox purge both decide on it. FREE only on a positively known
-    fact: the torrent's unreleased obligation row is met, or its obligation was released, and no
-    running cross-seed (the torrent its origin or its entry) nor open publication keeps its files.
-    OWED: an unmet obligation row, a running cross-seed, an open publication. Everything else is
-    UNKNOWN — no row (a tracker whose economy block is not written records none, operator ruling
-    O-3 B; a failed grab-time write leaves none), an absent store, a lookup that failed. The
-    economy model cannot declare « nothing owed » today, so a tracker's configuration never frees
-    a torrent with no row.
+    Ingest's copy-or-move, the sandbox purge and the reswitch all decide on it. FREE only on a
+    positively known fact: every unreleased obligation row of the torrent is met, or its obligation
+    was released in this torrent's life, and no running cross-seed (the torrent its origin or its
+    entry) nor open publication keeps its files. OWED: any unmet obligation row ([d95a32] point 8),
+    a running cross-seed, an open publication. Everything else is UNKNOWN — no row (a tracker whose
+    economy block is not written records none, operator ruling O-3 B; a failed grab-time write
+    leaves none), a row released before the torrent was added (an earlier life of the same hash,
+    [d95a32] point 5), a released row with no add time to tell the life by, an absent store, a
+    lookup that failed. The economy model cannot declare « nothing owed » today, so a tracker's
+    configuration never frees a torrent with no row.
 
     Args:
         store: The acquire store, or ``None`` when there is none.
         info_hash: The torrent's info hash, as the caller's store rows carry it.
+        added_on: When the client added the torrent, ``None`` when it does not say.
 
     Returns:
         The reading; its ``obligation`` is the row it was read from.
@@ -98,13 +103,14 @@ def obligation_state(store: AcquireStore | None, info_hash: str) -> FilesReading
     if store is None:
         return FilesReading(ObligationState.UNKNOWN, unreadable=True)
     try:
-        active: SeedObligation | None = store.seed.find_active_by_hash(info_hash)
+        unmet: SeedObligation | None = store.seed.find_unmet_by_hash(info_hash)
+        active: SeedObligation | None = unmet or store.seed.find_active_by_hash(info_hash)
     except Exception as exc:  # noqa: BLE001 — unknown is answered, never raised: every reader keeps on it
         log.warning("acquire.delete_authority.obligation_unreadable", info_hash=info_hash, error=str(exc))
         return FilesReading(ObligationState.UNKNOWN, unreadable=True)
-    if active is not None and active.satisfied_at is None:
+    if unmet is not None:
         # An unmet obligation is owed whatever else the store could not say.
-        return FilesReading(ObligationState.OWED, obligation=active)
+        return FilesReading(ObligationState.OWED, obligation=unmet)
     try:
         pairs = store.cross_seed_pairs
         shared = any(pair.state == "active" for pair in (*pairs.of_source(info_hash), *pairs.by_entry(info_hash)))
@@ -115,9 +121,29 @@ def obligation_state(store: AcquireStore | None, info_hash: str) -> FilesReading
         return FilesReading(ObligationState.UNKNOWN, obligation=active, unreadable=True)
     if shared:
         return FilesReading(ObligationState.OWED, obligation=obligation, shared=True)
-    if obligation is not None:
-        return FilesReading(ObligationState.FREE, obligation=obligation)
-    return FilesReading(ObligationState.UNKNOWN)
+    if obligation is None:
+        return FilesReading(ObligationState.UNKNOWN)
+    if active is None and not _released_in_this_life(obligation, added_on):
+        return FilesReading(ObligationState.UNKNOWN, obligation=obligation)
+    return FilesReading(ObligationState.FREE, obligation=obligation)
+
+
+def _released_in_this_life(obligation: SeedObligation, added_on: datetime | None) -> bool:
+    """Say whether a released obligation was released after the torrent in the client was added.
+
+    A hash re-added after its row was released is a new seed: the old release says nothing of it.
+
+    Args:
+        obligation: The released row.
+        added_on: When the client added the torrent, ``None`` when it does not say (the life cannot
+            be told, so the row frees nothing).
+
+    Returns:
+        ``True`` when the release is known to belong to this torrent's life.
+    """
+    if added_on is None or obligation.released_at is None:
+        return False
+    return obligation.released_at >= added_on.timestamp()
 
 
 class DeleteAuthority:
@@ -177,23 +203,7 @@ class DeleteAuthority:
         Returns:
             OWED, FREE or UNKNOWN.
         """
-        return obligation_state(self._store, torrent.hash).state
-
-    def has_active_obligation(self, info_hash: str) -> bool:
-        """Return ``True`` when *info_hash*'s files are positively known to be owed to a seed.
-
-        Owed: an unmet obligation, a running cross-seed of the same files (the torrent its origin or
-        its entry), or a publication of them that is out, or may be, with no running pair, or their
-        tracker keeps a draft of them. Read from :func:`obligation_state`, the one predicate: an
-        unknown state answers ``False`` here, and is never « nothing owed » — that is FREE alone.
-
-        Args:
-            info_hash: The torrent info-hash to check.
-
-        Returns:
-            ``True`` when the state reads OWED.
-        """
-        return obligation_state(self._store, info_hash).state is ObligationState.OWED
+        return obligation_state(self._store, torrent.hash, added_on=torrent.added_on).state
 
     def may_delete(self, path: Path) -> PermitDecision:
         """Consult persisted seed obligations before permitting a deletion.

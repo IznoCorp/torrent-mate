@@ -32,6 +32,7 @@ from personalscraper.core.delete_permit import ObligationState, SeedObligationCh
 from personalscraper.core.event_bus import EventBus, current_run_uid
 from personalscraper.core.media_types import FileType
 from personalscraper.core.provenance_port import StagingProvenanceWriter
+from personalscraper.core.source_absent import every_content_missing
 from personalscraper.ingest.outcome import DeferralReason, IngestOutcome, OutcomeKind
 from personalscraper.ingest.tracker import IngestTracker
 from personalscraper.logger import get_logger
@@ -961,9 +962,9 @@ def run_ingest(
                         break
 
             # Escalate if ALL completed torrents had missing content paths
-            # — likely means the source volume is unmounted
+            # — likely means the source volume is unmounted (the reswitch withholds on the same rule)
             content_missing_count = tally.content_missing
-            if content_missing_count and content_missing_count == len(torrents):
+            if every_content_missing(content_missing_count, len(torrents)):
                 log.error(
                     "all_content_missing",
                     count=content_missing_count,

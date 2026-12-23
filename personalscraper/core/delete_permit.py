@@ -196,15 +196,17 @@ class AllowAllPermit:
     """
 
     def obligation_state(self, torrent: TorrentItem) -> ObligationState:
-        """No-op checker — knows of no seed, so every file is free.
+        """No-op checker — knows of no seed, so it knows nothing of what any file owes ([d95a32] point 4).
+
+        Knowing of no seed is not knowing that nothing is owed: ingest copies an UNKNOWN torrent.
 
         Args:
             torrent: Ignored.
 
         Returns:
-            Always :attr:`ObligationState.FREE`.
+            Always :attr:`ObligationState.UNKNOWN`.
         """
-        return ObligationState.FREE
+        return ObligationState.UNKNOWN
 
     def may_delete(self, path: Path) -> PermitDecision:
         """Always permit the deletion.

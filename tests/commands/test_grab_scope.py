@@ -87,32 +87,34 @@ def _acquire(store: ConcreteAcquireStore, client: MagicMock) -> AcquireContext:
     )
 
 
-def test_scoped_reswitch_pass_never_deletes_another_instances_torrent(store: ConcreteAcquireStore) -> None:
+def test_scoped_reswitch_pass_never_deletes_another_instances_torrent(
+    store: ConcreteAcquireStore, tmp_path: Path
+) -> None:
     """The stalled hash sits in category ``prod``: the pass deletes nothing."""
     _grab_row(store, _FOREIGN_HASH, 1)
     client = _client(_dead(_FOREIGN_HASH, "prod"))
 
-    _reswitch_before_run(_acquire(store, client), EventBus(), Console(quiet=True), scope=_SCOPE)
+    _reswitch_before_run(_acquire(store, client), EventBus(), Console(quiet=True), tmp_path / "app.db", scope=_SCOPE)
 
     client.delete.assert_not_called()
 
 
-def test_scoped_reswitch_pass_still_deletes_its_own_dead_torrent(store: ConcreteAcquireStore) -> None:
+def test_scoped_reswitch_pass_still_deletes_its_own_dead_torrent(store: ConcreteAcquireStore, tmp_path: Path) -> None:
     """The stalled hash sits in the scope's category: it is switched as before."""
     _grab_row(store, _OWN_HASH, 2)
     client = _client(_dead(_OWN_HASH, "tm-dev"))
 
-    _reswitch_before_run(_acquire(store, client), EventBus(), Console(quiet=True), scope=_SCOPE)
+    _reswitch_before_run(_acquire(store, client), EventBus(), Console(quiet=True), tmp_path / "app.db", scope=_SCOPE)
 
     client.delete.assert_called_once_with(_OWN_HASH, delete_files=True)
 
 
-def test_unscoped_reswitch_pass_is_unchanged(store: ConcreteAcquireStore) -> None:
+def test_unscoped_reswitch_pass_is_unchanged(store: ConcreteAcquireStore, tmp_path: Path) -> None:
     """Without a scope the category plays no part."""
     _grab_row(store, _FOREIGN_HASH, 3)
     client = _client(_dead(_FOREIGN_HASH, "prod"))
 
-    _reswitch_before_run(_acquire(store, client), EventBus(), Console(quiet=True), scope=None)
+    _reswitch_before_run(_acquire(store, client), EventBus(), Console(quiet=True), tmp_path / "app.db", scope=None)
 
     client.delete.assert_called_once_with(_FOREIGN_HASH, delete_files=True)
 

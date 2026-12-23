@@ -79,9 +79,9 @@ def classify_stall(
             complete-copies count (``0`` = dead swarm, ``None`` = unknown).
         grabbed_age_s: Seconds since the release was grabbed. Used only for the
             dead swarm's minimum age, never for the deadline.
-        dead_after_s: The hard deadline in seconds. A torrent seen stalled with no
-            progress for longer than this is ``STALLED_DEAD`` regardless of swarm
-            knowledge.
+        dead_after_s: The hard deadline in seconds. A torrent seen stalled or broken
+            with no progress for longer than this is ``STALLED_DEAD`` regardless of
+            swarm knowledge.
         dead_swarm_min_age_s: The age from which a confirmed 0 seeds counts as a
             dead swarm. A younger torrent waits: its tracker may answer 0 only
             because the uploader has not announced yet.
@@ -92,17 +92,21 @@ def classify_stall(
     Returns:
         The :class:`StallVerdict`.
     """
-    # A broken torrent (data vanished, tracker error) is switched only when an
-    # earlier reading already saw it broken with no progress since: one reading
-    # can be a transient state (a download root unmounted for a pass reads
-    # missingFiles on every incomplete torrent). A 100 %-done torrent is never
+    # A broken torrent (data vanished, tracker error) takes the stalled torrent's
+    # guard: it is switched only once an earlier reading saw it stalled or broken
+    # with no progress since, longer than the deadline ago. One reading, or two
+    # close together, can be a transient state (a download root unmounted for a
+    # while reads missingFiles on every incomplete torrent; the reswitch also
+    # withholds every switch when all of them read broken). A 100 %-done torrent is never
     # switched: it is the pipeline's / reconciliation's business and may be seeding
     # under a min-seed obligation; the reswitch deletes files, so it must never
     # discard a complete download over a transient error state (review M2). A
     # complete-but-errored torrent falls through to the state check below →
     # HEALTHY (left alone).
     if item.error_code is not None and item.progress < 1.0:
-        return StallVerdict.STALLED_DEAD if stalled_for_s is not None else StallVerdict.STALLED_RECOVERABLE
+        if stalled_for_s is not None and stalled_for_s > dead_after_s:
+            return StallVerdict.STALLED_DEAD
+        return StallVerdict.STALLED_RECOVERABLE
 
     state = item.state.strip().lower()
     if state not in _STALLED_STATES:

@@ -8,6 +8,7 @@ deferred (with its :class:`DeferralReason`) or skipped.
 import sqlite3
 from collections.abc import Iterator
 from dataclasses import replace
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -407,7 +408,10 @@ def test_a_paused_torrent_is_moved_only_when_its_files_are_known_to_owe_nothing(
     )
     ctx = replace(_context(tmp_path, _config(tmp_path), client), seed_checker=authority)
 
-    outcome = ingest_one(_torrent("Movie (2024)", "hash_owing"), ctx)
+    torrent = _torrent("Movie (2024)", "hash_owing")
+    # [d95a32] point 5: added before the release, so a released row is of this torrent's life.
+    torrent.added_on = datetime.fromtimestamp(1_799_999_000)
+    outcome = ingest_one(torrent, ctx)
 
     assert outcome.kind is OutcomeKind.TRANSFERRED
     assert (tmp_path / "097-TEMP" / "Movie (2024)" / "movie.mkv").exists()
@@ -482,3 +486,38 @@ def test_production_never_takes_nor_marks_a_sandbox_torrent(tmp_path: Path, cate
 
     assert (outcome.kind, outcome.reason) == (OutcomeKind.SKIPPED, "not_own")
     client.add_tags.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("added_on", "copied"),
+    [(1_800_000_200, True), (1_800_000_000, False)],
+    ids=["released_before_the_torrent_came_back", "released_in_this_life"],
+)
+def test_a_released_row_moves_only_the_torrent_of_the_life_it_was_released_in(
+    tmp_path: Path, acquire_store: ConcreteAcquireStore, added_on: int, copied: bool
+) -> None:
+    """Auditor 5: a row released before the torrent was (re-)added frees nothing: the torrent is copied."""
+    row_id = acquire_store.seed.add(
+        SeedObligation(
+            info_hash="hash_back",
+            source_tracker="c411",
+            min_seed_time_s=259_200,
+            min_ratio=1.0,
+            added_at=1_799_000_000,
+        )
+    )
+    acquire_store.seed.release(row_id, 1_800_000_100, "removedHere")
+    source = _source(tmp_path, "Movie (2024)")
+    client = _client({"Movie (2024)": source})
+    client.is_seeding.return_value = False
+    ctx = replace(
+        _context(tmp_path, _config(tmp_path), client),
+        seed_checker=DeleteAuthority(store=acquire_store, event_bus=EventBus()),
+    )
+    torrent = _torrent("Movie (2024)", "hash_back")
+    torrent.added_on = datetime.fromtimestamp(added_on)
+
+    outcome = ingest_one(torrent, ctx)
+
+    assert outcome.kind is OutcomeKind.TRANSFERRED
+    assert (source / "movie.mkv").exists() is copied
