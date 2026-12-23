@@ -1,0 +1,274 @@
+"""The index never loses a disk or a file to a walk that could not look.
+
+Four defects, one contract — not seen is not gone:
+
+- A1: one ``OSError`` during a walk (EIO, ENOENT, ENOTCONN, ETIMEDOUT) set the disk
+  ``is_mounted = 0, mount_path = NULL``, and nothing ever wrote it back. ENOENT is what a
+  folder replaced by a dispatch mid-scan raises, so an ordinary dispatch could unmount a
+  whole disk in the index for ever. The walk failing is now its own fact; the disk is
+  unmounted only when its volume no longer verifies, and each scan restores the mount of
+  every configured disk whose volume verifies again.
+- A2: a disk whose walk aborted still took one strike on every file (three such runs
+  soft-delete the disk). Only a disk whose walk completed is struck now.
+- A3: a file whose ``stat`` fails was skipped unsheltered and struck although it exists.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import errno
+import os
+import sqlite3
+import time
+from pathlib import Path
+from typing import Any
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from personalscraper.cli import app
+from personalscraper.conf.models.disks import DiskConfig
+from personalscraper.conf.models.indexer import IndexerConfig
+from personalscraper.core.event_bus import EventBus
+from personalscraper.indexer.db import apply_migrations
+from personalscraper.indexer.drift import mark_missed_files
+from personalscraper.indexer.merkle import DiskMountStatus
+from personalscraper.indexer.repos import disk_repo
+from personalscraper.indexer.scanner import ScanMode, scan
+from personalscraper.indexer.scanner import scan_with as real_scan_with
+from personalscraper.indexer.scanner._walker import SkeletonVisitor, WalkBudget, WalkCheckpoint, walk
+from personalscraper.indexer.schema import DiskRow
+from tests.conftest import make_cli_runner
+
+_MIGRATIONS_DIR = Path(__file__).resolve().parents[2] / "personalscraper" / "indexer" / "migrations"
+_GUARD_PATCH = "personalscraper.indexer.scanner.guard_disk_mounted"
+_SCANNER_VERIFY_PATCH = "personalscraper.indexer.scanner.verify_disk_mounted"
+_MERKLE_VERIFY_PATCH = "personalscraper.indexer.merkle.verify_disk_mounted"
+_SCANDIR_PATCH = "personalscraper.indexer.scanner._walker.os.scandir"
+_LIST_PATCH = "personalscraper.indexer.scanner._walker._list_dir_entries"
+_VERIFIED = DiskMountStatus.MOUNTED_AND_VERIFIED
+_RUNNER = make_cli_runner()
+
+
+def _conn(db_path: Path | None = None) -> sqlite3.Connection:
+    """Open a store with every migration applied, in memory or at *db_path*."""
+    conn = sqlite3.connect(str(db_path) if db_path else ":memory:", isolation_level=None, check_same_thread=False)
+    conn.execute("PRAGMA foreign_keys=ON")
+    apply_migrations(conn, _MIGRATIONS_DIR)
+    return conn
+
+
+def _disk(conn: sqlite3.Connection, mount: Path | None, *, label: str = "NeverLose") -> DiskRow:
+    """Insert one disk row, mounted at *mount* (or unmounted when ``None``)."""
+    row = DiskRow(
+        id=0,
+        uuid=f"uuid-{label}",
+        label=label,
+        mount_path=str(mount) if mount is not None else None,
+        last_seen_at=int(time.time()),
+        merkle_root=None,
+        is_mounted=1 if mount is not None else 0,
+        unreachable_strikes=0,
+    )
+    return dataclasses.replace(row, id=disk_repo.insert(conn, row))
+
+
+def _tree(mount: Path) -> Path:
+    """One film folder holding one video; returns the folder."""
+    folder = mount / "films" / "Film (2020)"
+    folder.mkdir(parents=True)
+    (folder / "Film (2020).mkv").write_bytes(b"x" * 2048)
+    return folder
+
+
+def _scandir_failing_at(target: Path, err: int) -> Any:
+    """An ``os.scandir`` that raises *err* when listing *target*, and lists the rest."""
+    real_scandir = os.scandir
+
+    def _scandir(path: object) -> Any:
+        if str(path) == str(target):
+            raise OSError(err, os.strerror(err), str(path))
+        return real_scandir(path)  # type: ignore[arg-type]
+
+    return _scandir
+
+
+def _mount_row(conn: sqlite3.Connection, disk_id: int) -> tuple[int, str | None]:
+    row = conn.execute("SELECT is_mounted, mount_path FROM disk WHERE id = ?", (disk_id,)).fetchone()
+    return row[0], row[1]
+
+
+# ---------------------------------------------------------------------------
+# A1 — a walk error does not unmount a disk whose volume still verifies
+# ---------------------------------------------------------------------------
+
+
+def test_a_folder_vanishing_mid_walk_does_not_unmount_the_disk(tmp_path: Path) -> None:
+    """Defect A1: ENOENT on a folder replaced by a dispatch set the disk unmounted for ever."""
+    conn = _conn()
+    folder = _tree(tmp_path)
+    disk = _disk(conn, tmp_path)
+
+    with (
+        patch(_GUARD_PATCH, return_value=None),
+        patch(_SCANNER_VERIFY_PATCH, return_value=_VERIFIED),
+        patch(_SCANDIR_PATCH, side_effect=_scandir_failing_at(folder, errno.ENOENT)),
+    ):
+        scan([disk], ScanMode.full, generation=1, conn=conn, event_bus=EventBus())
+
+    assert _mount_row(conn, disk.id) == (1, str(tmp_path)), (
+        "a walk error on a volume that still verifies must leave the disk mounted"
+    )
+
+
+def _cli_config(tmp_path: Path, disks: list[DiskConfig]) -> Any:
+    """A minimal config for ``library_index_command``: a tmp store and the given disks."""
+    cfg = MagicMock()
+    cfg.indexer = IndexerConfig(db_path=tmp_path / "library.db")
+    cfg.paths.staging_dir = tmp_path / "staging"
+    cfg.paths.data_dir = tmp_path / "data"
+    cfg.all_category_ids = frozenset({"movies"})
+    cfg.torrent.active = ""  # no torrent client: the boot fail-fast stays quiet
+    cfg.disks = disks
+    return cfg
+
+
+def _run_index(cfg: Any, scan_side_effect: Any) -> int:
+    """Run ``library-index --mode full`` on *cfg*, its scan routed through *scan_side_effect*."""
+    with (
+        patch("personalscraper.conf.loader.resolve_config_path", return_value=Path("/fake/config.json5")),
+        patch("personalscraper.conf.loader.load_config", return_value=cfg),
+        patch("personalscraper.indexer.scanner.scan_with", side_effect=scan_side_effect),
+    ):
+        result = _RUNNER.invoke(app, ["library-index", "--mode", "full"])
+    assert result.exception is None or isinstance(result.exception, SystemExit), result.output
+    return result.exit_code
+
+
+def test_each_scan_restores_the_mount_of_a_configured_disk_that_verifies(tmp_path: Path) -> None:
+    """Defect A1: nothing wrote an unmounted disk back; it was never scanned again."""
+    mount = tmp_path / "Disk1" / "medias"
+    mount.mkdir(parents=True)
+    cfg = _cli_config(tmp_path, [DiskConfig(id="disk1", path=mount, categories=["movies"])])
+    conn = _conn(cfg.indexer.db_path)
+    disk = _disk(conn, None, label="disk1")
+    conn.close()
+    seen: list[DiskRow] = []
+
+    def _scan(request: Any) -> Any:
+        seen.extend(request.disks)
+        return real_scan_with(dataclasses.replace(request, config=None))
+
+    with (
+        patch(_MERKLE_VERIFY_PATCH, return_value=_VERIFIED),
+        patch(_SCANNER_VERIFY_PATCH, return_value=_VERIFIED),
+        patch(_GUARD_PATCH, return_value=None),
+    ):
+        assert _run_index(cfg, _scan) == 0
+
+    conn = _conn(cfg.indexer.db_path)
+    assert _mount_row(conn, disk.id) == (1, str(mount))
+    assert [d.mount_path for d in seen] == [str(mount)], "the restored mount must be the one the scan walks"
+
+
+def test_a_configured_disk_whose_volume_does_not_verify_stays_unmounted(tmp_path: Path) -> None:
+    """The restore is a verification, not a reset: an absent volume stays unmounted."""
+    mount = tmp_path / "Disk1" / "medias"
+    cfg = _cli_config(tmp_path, [DiskConfig(id="disk1", path=mount, categories=["movies"])])
+    conn = _conn(cfg.indexer.db_path)
+    disk = _disk(conn, None, label="disk1")
+    conn.close()
+
+    with patch(_MERKLE_VERIFY_PATCH, return_value=DiskMountStatus.UNMOUNTED):
+        assert _run_index(cfg, lambda request: real_scan_with(dataclasses.replace(request, config=None))) == 0
+
+    conn = _conn(cfg.indexer.db_path)
+    assert _mount_row(conn, disk.id) == (0, None)
+
+
+# ---------------------------------------------------------------------------
+# A2 — only a disk whose walk completed takes strikes
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("err", [errno.EIO, errno.ENOENT], ids=["EIO", "ENOENT"])
+def test_a_disk_whose_walk_aborted_takes_no_strike(tmp_path: Path, err: int) -> None:
+    """Defect A2: the aborted disk's files each took a strike; three runs soft-delete it."""
+    mount = tmp_path / "Disk1"
+    folder = _tree(mount)
+    cfg = _cli_config(tmp_path, [])
+    conn = _conn(cfg.indexer.db_path)
+    disk = _disk(conn, mount, label="disk1")
+    conn.close()
+
+    def _scan(request: Any) -> Any:
+        return real_scan_with(dataclasses.replace(request, config=None))
+
+    with (
+        patch(_MERKLE_VERIFY_PATCH, return_value=_VERIFIED),
+        patch(_SCANNER_VERIFY_PATCH, return_value=_VERIFIED),
+        patch(_GUARD_PATCH, return_value=None),
+    ):
+        assert _run_index(cfg, _scan) == 0  # generation 1 indexes the film
+        with patch(_SCANDIR_PATCH, side_effect=_scandir_failing_at(folder, err)):
+            assert _run_index(cfg, _scan) == 0  # generation 2 aborts on the film's folder
+
+    conn = _conn(cfg.indexer.db_path)
+    strikes = conn.execute(
+        "SELECT mf.miss_strikes FROM media_file mf JOIN path p ON p.id = mf.path_id WHERE p.disk_id = ?",
+        (disk.id,),
+    ).fetchall()
+    assert strikes == [(0,)], f"an aborted walk looked for nothing and may strike nothing, got {strikes}"
+
+
+# ---------------------------------------------------------------------------
+# A3 — a file whose stat fails is sheltered
+# ---------------------------------------------------------------------------
+
+
+class _FailingStatEntry:
+    """A directory entry whose ``stat`` fails, standing for a real one."""
+
+    def __init__(self, entry: os.DirEntry[str], err: int) -> None:
+        self._entry = entry
+        self._err = err
+        self.name = entry.name
+        self.path = entry.path
+
+    def stat(self, *, follow_symlinks: bool = True) -> os.stat_result:
+        raise OSError(self._err, os.strerror(self._err), self.path)
+
+    def is_dir(self, *, follow_symlinks: bool = True) -> bool:
+        return self._entry.is_dir(follow_symlinks=follow_symlinks)
+
+
+def _walk(conn: sqlite3.Connection, disk: DiskRow, generation: int) -> None:
+    walk(
+        str(disk.mount_path),
+        SkeletonVisitor(conn, disk, generation, [0], [0]),
+        budget=WalkBudget(None, time.monotonic()),
+        shutdown=lambda: False,
+        checkpoint=WalkCheckpoint(scan_run_id=0, checkpoint_every=2**62),
+    )
+
+
+@pytest.mark.parametrize("target", ["file", "folder"])
+def test_an_entry_whose_stat_fails_is_sheltered(tmp_path: Path, target: str) -> None:
+    """Defect A3: the file was skipped as if gone and took a strike although it exists."""
+    conn = _conn()
+    folder = _tree(tmp_path)
+    disk = _disk(conn, tmp_path)
+    _walk(conn, disk, 1)
+    failing = folder / "Film (2020).mkv" if target == "file" else folder
+
+    from personalscraper.indexer.scanner._walker import _list_dir_entries as real_list
+
+    def _list(dir_abs: str) -> list[Any]:
+        return [_FailingStatEntry(e, errno.EIO) if e.path == str(failing) else e for e in real_list(dir_abs)]
+
+    with patch(_LIST_PATCH, side_effect=_list):
+        _walk(conn, disk, 2)
+    mark_missed_files(conn, disk.id, 2)
+
+    strikes = conn.execute("SELECT filename, miss_strikes FROM media_file").fetchall()
+    assert strikes == [("Film (2020).mkv", 0)], f"an entry the walk could not stat is not gone, got {strikes}"

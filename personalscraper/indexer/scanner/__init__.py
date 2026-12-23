@@ -548,6 +548,7 @@ def scan_with(request: ScanRequest) -> ScanRunResult:
             scan_run_id,
             state,
             budget_seconds=budget_seconds,
+            disk_ids=frozenset(d.id for d in disks),
         )
 
     except DiskBulkChangeDetected:

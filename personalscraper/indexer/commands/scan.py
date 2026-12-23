@@ -198,6 +198,13 @@ def library_index_command(
                         disks_registered=disks_bootstrapped,
                     )
 
+                # --- Restore the mount of every configured disk that verifies ---
+                # A walk on a volume that went away marks its disk unmounted; this
+                # is the way back, so a disk returns to the scan, the outbox and
+                # deletions as soon as its volume answers again.
+                if not dry_run:
+                    indexer_cli._restore_disk_mounts(conn, cfg.disks)
+
                 # --- Resolve disk list from the ``disk`` table ---
                 conn.row_factory = sqlite3.Row
                 raw_rows = conn.execute(
@@ -349,12 +356,10 @@ def library_index_command(
                 #    row reading ``is_mounted = 1`` while the walk touched not one
                 #    of their files.
                 #
-                # Not covered here, and left visible rather than papered over: a
-                # disk whose circuit breaker was OPEN is skipped by the walk yet
-                # verifies as mounted, so it is still struck. Closing that needs
-                # the walk to report which disks it actually finished — the
-                # information exists per-worker in ``_concurrency`` and is
-                # discarded into a single run-level flag.
+                #  * a disk's walk did not finish: skipped behind an open circuit
+                #    breaker, or aborted on an I/O error (the run itself recorded
+                #    ``ok``). The scan reports those disks in
+                #    ``result.unfinished_disk_ids``; none of them is struck.
                 #
                 # This has fired on the operator's library: 49 553 rows were
                 # tombstoned with ``reason='n_strikes'`` on 2026-06-30, on a disk
@@ -376,6 +381,8 @@ def library_index_command(
                     )
 
                     for d in filtered_disks:
+                        if d.id in result.unfinished_disk_ids:
+                            continue
                         if not should_apply_drift_for_disk(d, verify_disk_mounted(d)):
                             continue
                         try:
