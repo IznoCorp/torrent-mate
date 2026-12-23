@@ -830,7 +830,7 @@ def _completed(info_hash: str, added_on: datetime | None) -> TorrentItem:
 
 def _c411_resolver() -> EntryTracker:
     """The tracker resolver of a configuration where c411 declares its economy."""
-    economy = TrackerEconomyConfig(target_ratio=2.0, min_seed_time="72h")
+    economy = TrackerEconomyConfig(target_ratio=2.0, min_seed_time=259_200)
     providers = {"c411": TrackerProviderConfig(enabled=True, economy=economy)}
     return EntryTracker(SimpleNamespace(tracker=TrackerConfig(providers=providers)))  # type: ignore[arg-type]
 

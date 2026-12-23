@@ -1,7 +1,8 @@
 """K3 P10 — the ratio standing: where a tracker's ratio stands against its own economy.
 
 ``RatioStanding.classify`` is the one derivation (DESIGN § 2.10): ``under_floor`` below the
-economy's ``account_min_ratio`` (rows 826/832: never its per-torrent ``min_ratio``), ``under_target`` below its ``target_ratio``, ``comfortable`` from there up,
+economy's ``account_min_ratio`` (rows 826/832: never its per-torrent ``min_ratio``), ``under_target``
+below its ``target_ratio``, ``comfortable`` from there up,
 ``None`` when the tracker declares no economy or no ratio was ever observed. The orchestrator fills
 ``TrackerResult.tracker_ratio_state`` from it before ``rank()``; with no resolver wired (prod today,
 nobody writes ``ratio_state`` until K5) every state stays ``None`` and no score moves (O-8 A).

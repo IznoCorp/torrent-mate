@@ -18,7 +18,6 @@ from pathlib import Path
 
 import pytest
 
-from personalscraper.acquire import preprod_purge
 from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.events import PreprodPurgeCompleted
 from personalscraper.acquire.preprod_purge import (

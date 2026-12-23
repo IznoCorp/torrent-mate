@@ -13,12 +13,12 @@ from personalscraper.conf.models.api_config import TrackerEconomyConfig
 from personalscraper.core.identity import MediaRef
 from tests.fixtures.torrent_scope import UNSCOPED_TORRENT_CONFIG
 from tests.unit.app.trackers.read_fixtures import (
+    FLOOR_S,
     HASH_A,
     HASH_B,
     HASH_C,
     HASH_D,
     NOW,
-    FLOOR_S,
     FakeClient,
     Session,
     Stores,
@@ -170,7 +170,9 @@ def test_a_cross_seed_origin_nothing_holds_is_named_by_the_client(stores: Stores
 
     rows = {
         row.info_hash: row
-        for row in ObligationsRead(stores.open, economies=_ECONOMIES, torrent=UNSCOPED_TORRENT_CONFIG, session=Session(client)).read()
+        for row in ObligationsRead(
+            stores.open, economies=_ECONOMIES, torrent=UNSCOPED_TORRENT_CONFIG, session=Session(client)
+        ).read()
     }
 
     assert rows[HASH_B].cross_seed_of == CrossSeedOrigin(
@@ -179,8 +181,10 @@ def test_a_cross_seed_origin_nothing_holds_is_named_by_the_client(stores: Stores
 
 
 def test_a_row_no_ratio_meets_says_so_through_the_sweeps_own_resolver(stores: Stores) -> None:
-    """``seedTimeOnly``: false for a time-or-ratio row; true for a time-only, an unknown, and a NULL row of a
-    tracker whose economy now says seed time only. ``requiredRatio`` is still served (a required number) and
+    """``seedTimeOnly`` is read through the sweep's own resolver, ``rule_of``.
+
+    False for a time-or-ratio row; true for a time-only, an unknown, and a NULL row of a tracker whose
+    economy now says seed time only. ``requiredRatio`` is still served (a required number) and
     frees nothing on those rows.
     """
     stores.obligation(HASH_A, seed_rule="time_or_ratio")

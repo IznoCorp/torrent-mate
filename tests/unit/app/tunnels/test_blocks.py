@@ -48,9 +48,7 @@ _HASH = "a" * 40
 _TRACKER = "c411"
 
 
-def _config(
-    tmp_path: Path, *, global_min: float = 0.5, tracker_min: float | None = 2.0
-) -> Config:
+def _config(tmp_path: Path, *, global_min: float = 0.5, tracker_min: float | None = 2.0) -> Config:
     """A config whose staging is under ``tmp_path``, with a global ratio floor and a tracker's own.
 
     Args:

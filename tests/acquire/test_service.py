@@ -26,6 +26,7 @@ Load-bearing tests called out (DESIGN §7, §11):
 
 from __future__ import annotations
 
+import logging
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -1031,6 +1032,50 @@ def test_grab_success_records_seed_obligation(store: ConcreteAcquireStore) -> No
     ).fetchone()
     assert row is not None, "a successful grab must record its seed obligation"
     assert tuple(row) == ("tvhash01", "c411", None, 259200, 1.0)
+
+
+@pytest.mark.parametrize(("seed_time_only", "rule"), [(False, "time_or_ratio"), (True, "time_only")])
+def test_grab_obligation_snapshots_its_trackers_rule(
+    store: ConcreteAcquireStore, seed_time_only: bool, rule: str
+) -> None:
+    """The row records the rule it was written under: ``economy.seed_time_only`` makes it time only (row 832)."""
+    from types import SimpleNamespace
+
+    from personalscraper.conf.models.api_config import TrackerEconomyConfig
+
+    store.wanted.add(_available_item())
+    orch = MagicMock()
+    orch.grab.return_value = GrabOutcome(
+        disposition="success", info_hash="rulehash", chosen=_make_tracker_result(provider="c411"), category="tv"
+    )
+    config = _config()
+    economy = TrackerEconomyConfig(target_ratio=2.0, min_seed_time=259200, seed_time_only=seed_time_only)
+    config.tracker.providers = {"c411": SimpleNamespace(economy=economy)}
+    service = AcquisitionService(store=store, orchestrator=orch, event_bus=MagicMock(), config=config)
+
+    service.run(limit=10)
+
+    assert [row.seed_rule for row in store.seed.list_unreleased()] == [rule]
+
+
+def test_grab_without_economy_says_its_rules_are_not_written(
+    store: ConcreteAcquireStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Red g (row 832): a grab from a tracker with no economy logs ONE info line, under its own event name."""
+    store.wanted.add(_available_item())
+    orch = MagicMock()
+    orch.grab.return_value = GrabOutcome(
+        disposition="success", info_hash="barehash", chosen=_make_tracker_result(provider="c411"), category="tv"
+    )
+    config = _config()
+    config.tracker.providers = {}
+    service = AcquisitionService(store=store, orchestrator=orch, event_bus=MagicMock(), config=config)
+
+    with caplog.at_level(logging.INFO):
+        service.run(limit=10)
+
+    lines = [r for r in caplog.records if "acquire.grab.obligation_rules_not_written" in r.getMessage()]
+    assert [r.levelno for r in lines] == [logging.INFO]
 
 
 def test_grab_without_economy_records_nothing(store: ConcreteAcquireStore) -> None:

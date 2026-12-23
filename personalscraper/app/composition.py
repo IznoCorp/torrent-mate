@@ -1074,8 +1074,8 @@ def _build_tracker_services(
     Returns:
         The bundle.
     """
-    from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — the acquisition tree loads here
     from personalscraper.acquire.standing import tracker_economies  # noqa: PLC0415 — idem
+    from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — the acquisition tree loads here
     from personalscraper.acquire.title_ids import AcquireTitleIds  # noqa: PLC0415 — idem
     from personalscraper.app import torrent_session  # noqa: PLC0415 — loads the torrent clients
     from personalscraper.app.configuration.switches import LiveSwitches  # noqa: PLC0415 — idem

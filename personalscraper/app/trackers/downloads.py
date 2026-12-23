@@ -441,8 +441,8 @@ class DownloadsRead:
         The ingest never takes an entry already ingested or one its triage skips (a cross-seed),
         so neither waits on anything. The ratio floor is the global ``ingest.min_ratio`` alone (rows
         826, 832): no tracker has a floor of its own, so a ratio deferral names neither a tracker nor
-        a tracker's minimum (the contract serves only a tracker's own floor there). A staging layout that cannot be resolved
-        defers nothing, as the watcher's poll does.
+        a tracker's minimum (the contract serves only a tracker's own floor there). A staging layout
+        that cannot be resolved defers nothing, as the watcher's poll does.
 
         Args:
             entries: This instance's entries.

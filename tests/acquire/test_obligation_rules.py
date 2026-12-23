@@ -142,7 +142,7 @@ def _seeded(info_hash: str, *, hours: float, ratio: float) -> SimpleNamespace:
 def _sweep(store: ConcreteAcquireStore, client: _Client, providers: dict[str, TrackerProviderConfig]) -> None:
     """Run one sweep pass with the configured economies."""
     sweep_obligations(
-        store,  # type: ignore[arg-type]
+        store,
         client,  # type: ignore[arg-type]
         now=_NOW,
         rule=DEFAULT_SEED_RULE,
@@ -268,7 +268,7 @@ def test_a_row_with_no_recorded_rule_reads_its_trackers_rule_now(store: Concrete
 
 
 def test_a_row_with_no_recorded_rule_of_a_tracker_with_no_economy_reads_unknown(store: ConcreteAcquireStore) -> None:
-    """A NULL row whose tracker declares no economy now reads ``unknown``: not met, even past its floor, not rewritten."""
+    """A NULL row whose tracker declares no economy reads ``unknown``: not met, even past its floor, not rewritten."""
     oid = _oblige(store, "aaaa", _UNWRITTEN, rule=None)
     row = store.seed.find_active_by_hash("aaaa")
     assert row is not None
@@ -314,7 +314,9 @@ def test_an_unknown_row_adopts_its_trackers_rules_once_they_are_written(
     nothing more, and rules removed again later leave the adopted row as it is.
     """
     oid = _oblige(store, "aaaa", _UNWRITTEN, rule="unknown", min_seed_time_s=0, min_ratio=0.0, cross_seed_of="ffff")
-    written = _providers(**{_UNWRITTEN: TrackerProviderConfig(enabled=True, economy=_economy(min_ratio=0.7, seed_time_only=True))})
+    written = _providers(
+        **{_UNWRITTEN: TrackerProviderConfig(enabled=True, economy=_economy(min_ratio=0.7, seed_time_only=True))}
+    )
 
     with caplog.at_level(logging.INFO):
         _sweep(store, _Client(_seeded("aaaa", hours=10, ratio=3.0)), written)
@@ -425,8 +427,10 @@ def test_the_composition_wires_the_tracker_resolver_into_the_delete_authority(st
     with patch("personalscraper.acquire._factory.build_tracker_registry", return_value=MagicMock()):
         ctx = build_acquire_context(config, MagicMock(), event_bus=EventBus(), cb_policy=MagicMock(), store=store)
 
-    assert ctx.delete_authority.obligation_state(_client_torrent("aaaa", tags=[_TIME_OR_RATIO])) is ObligationState.FREE
-    assert ctx.delete_authority.obligation_state(_client_torrent("aaaa", tags=[_UNWRITTEN])) is ObligationState.UNKNOWN
+    authority = ctx.delete_authority
+    assert authority is not None
+    assert authority.obligation_state(_client_torrent("aaaa", tags=[_TIME_OR_RATIO])) is ObligationState.FREE
+    assert authority.obligation_state(_client_torrent("aaaa", tags=[_UNWRITTEN])) is ObligationState.UNKNOWN
 
 
 # -- the ingest copies what is unknown (d, and the tracker arm) on a real tree --------------------
@@ -445,7 +449,9 @@ def _ingest_config(tmp_path: Path) -> MagicMock:
     return config
 
 
-def _ingest(tmp_path: Path, store: ConcreteAcquireStore, item: TorrentItem, providers: dict[str, TrackerProviderConfig]) -> Path:
+def _ingest(
+    tmp_path: Path, store: ConcreteAcquireStore, item: TorrentItem, providers: dict[str, TrackerProviderConfig]
+) -> Path:
     """Ingest *item* (paused, not seeding) from a real download tree; return its source folder."""
     source = tmp_path / "complete" / item.name
     source.mkdir(parents=True)
@@ -516,7 +522,17 @@ def test_the_permit_keeps_the_seeded_payload_of_an_unknown_cross_seed_row(
     """
     payload = tmp_path / "downloads" / "Release.2001"
     payload.mkdir(parents=True)
-    _oblige(store, "aaaa", _UNWRITTEN, rule="unknown", min_seed_time_s=0, min_ratio=0.0, path=str(payload), cross_seed_of="ffff")
+    _oblige(
+        store,
+        "aaaa",
+        _UNWRITTEN,
+        rule="unknown",
+        min_seed_time_s=0,
+        min_ratio=0.0,
+        added_at=int(time.time()) - _HOUR,  # past its floors of 0: only the rule keeps it
+        path=str(payload),
+        cross_seed_of="ffff",
+    )
 
     decision = DeleteAuthority(store=store, event_bus=EventBus()).may_delete(payload)
 
@@ -529,7 +545,9 @@ def test_the_permit_is_unchanged_for_a_library_copy(store: ConcreteAcquireStore,
     """A grab row backfilled with its library folder, past its seed time: ALLOW, as before."""
     folder = tmp_path / "library" / "Film (2001)"
     folder.mkdir(parents=True)
-    _oblige(store, "aaaa", _TIME_OR_RATIO, rule="time_or_ratio", added_at=int(time.time()) - 100 * _HOUR, path=str(folder))
+    _oblige(
+        store, "aaaa", _TIME_OR_RATIO, rule="time_or_ratio", added_at=int(time.time()) - 100 * _HOUR, path=str(folder)
+    )
 
     assert DeleteAuthority(store=store, event_bus=EventBus()).may_delete(folder) is ALLOW
 
@@ -641,7 +659,9 @@ def test_a_migration_failing_midway_leaves_the_store_at_40(tmp_path: Path) -> No
     conn = sqlite3.connect(db)
     try:
         assert conn.execute("PRAGMA user_version").fetchone()[0] == 40
-        assert conn.execute("SELECT info_hash, min_ratio, satisfied_at FROM seed_obligation").fetchall() == [("aaaa", 0.0, 2)]
+        assert conn.execute("SELECT info_hash, min_ratio, satisfied_at FROM seed_obligation").fetchall() == [
+            ("aaaa", 0.0, 2)
+        ]
     finally:
         conn.close()
 
@@ -654,3 +674,42 @@ def test_a_written_rule_survives_a_round_trip(store: ConcreteAcquireStore) -> No
     rules = {row.info_hash: row.seed_rule for row in store.seed.list_unreleased()}
 
     assert rules == {"aaaa": "time_or_ratio", "bbbb": "time_only", "cccc": "unknown"}
+
+
+# -- every writer snapshots the rule ---------------------------------------------------------------
+
+
+def test_the_cross_seed_writer_records_unknown_floors_untouched(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """The one writer of ``unknown``: a cross-seed to a tracker with no economy, floors 0 / 0.0 as before."""
+    from personalscraper.acquire._cross_seed_injection import CrossSeedInjection  # noqa: PLC0415
+
+    config = SimpleNamespace(tracker=TrackerConfig(providers=_providers()))
+    for tracker, entry in ((_UNWRITTEN, "aaaa"), (_TIME_ONLY, "bbbb")):
+        writer = SimpleNamespace(_config=config, _store=store, _open_obligations=lambda h, t: [])
+        assert CrossSeedInjection.owe(writer, entry, tracker, "ffff", str(tmp_path))  # type: ignore[arg-type]
+
+    rows = {row.info_hash: row for row in store.seed.list_unreleased()}
+    assert (rows["aaaa"].seed_rule, rows["aaaa"].min_seed_time_s, rows["aaaa"].min_ratio) == ("unknown", 0, 0.0)
+    assert (rows["bbbb"].seed_rule, rows["bbbb"].min_seed_time_s, rows["bbbb"].min_ratio) == (
+        "time_only",
+        _FLOOR_48H,
+        1.0,
+    )
+
+
+def test_the_crash_window_writer_records_its_trackers_rule(store: ConcreteAcquireStore) -> None:
+    """``record_grab_obligation`` (a grab recovered from the crash window) snapshots ``time_only``."""
+    client = MagicMock()
+    client.get_by_hashes.return_value = [_client_torrent("aaaa", tags=[_TIME_ONLY])]
+    authority = DeleteAuthority(
+        store=store, torrent_client=client, economy=tracker_economies(_providers()), event_bus=EventBus()
+    )
+
+    assert authority.record_grab_obligation("aaaa") is True
+    assert [row.seed_rule for row in store.seed.list_unreleased()] == ["time_only"]
+
+
+def test_the_store_refuses_a_rule_it_does_not_know(store: ConcreteAcquireStore) -> None:
+    """Migration 041's CHECK: a rule outside the three names is refused by the database."""
+    with pytest.raises(sqlite3.IntegrityError):
+        _oblige(store, "aaaa", _TIME_ONLY, rule="ratio_only")

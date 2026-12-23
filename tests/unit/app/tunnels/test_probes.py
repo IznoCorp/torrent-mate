@@ -207,7 +207,7 @@ def test_the_space_reading_carries_the_floors_the_config_holds_now(
 
 
 def test_the_ratio_floor_is_the_global_one_the_config_holds_now_whatever_the_tracker(tmp_path: Path) -> None:
-    """Every lift reads ``ingest.min_ratio`` alone: a tracker's ``min_ratio`` is its obligations' floor (rows 826/832)."""
+    """Every lift reads ``ingest.min_ratio`` alone: a tracker's ``min_ratio`` is its obligations' floor (826/832)."""
     config = Config.model_validate(
         {
             "paths": {

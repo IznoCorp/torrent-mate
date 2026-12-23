@@ -40,12 +40,12 @@ from personalscraper.api.torrent._base import lookup_scoped
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Collection, Mapping, Sequence
 
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.domain import CrossSeedPair, SatisfiedBy, SeedObligation, SeedRuleName
     from personalscraper.api.torrent._base import TorrentItem
-    from personalscraper.conf.models.api_config import ClientScope, TrackerEconomyConfig, TrackerProviderConfig
+    from personalscraper.conf.models.api_config import ClientScope, TrackerEconomyConfig
     from personalscraper.core.event_bus import EventBus
 
 log = get_logger("acquire.obligations")
@@ -169,13 +169,14 @@ def _adopt_written_rules(
     economy = economies.get(obligation.source_tracker)
     if obligation.seed_rule != "unknown" or economy is None or obligation.id is None:
         return obligation
+    adopted_rule = written_rule(economy)
     adopted = replace(
         obligation,
-        seed_rule=written_rule(economy),
+        seed_rule=adopted_rule,
         min_seed_time_s=economy.min_seed_time,
         min_ratio=economy.min_ratio,
     )
-    if not store.seed.adopt_rule(obligation.id, adopted.seed_rule, adopted.min_seed_time_s, adopted.min_ratio):
+    if not store.seed.adopt_rule(obligation.id, adopted_rule, adopted.min_seed_time_s, adopted.min_ratio):
         return obligation
     log.info(
         "acquire.obligations.rule_adopted",
@@ -394,9 +395,12 @@ def sweep_obligations(
             # report a seeding time leaves the previous read: 0 would be a false figure.
             if item.seeding_time_s is not None:
                 store.seed.record_observed(obligation.id, item.ratio, item.seeding_time_s, now)
-            if obligation.satisfied_at is None:
-                obligation = _adopt_written_rules(store, obligation, economies)
-            by = met_under(obligation, item, rule, economies) if obligation.satisfied_at is None else None
+            # An unmet row is judged under the rule and floors it holds once adoption had its say.
+            by = (
+                met_under(_adopt_written_rules(store, obligation, economies), item, rule, economies)
+                if obligation.satisfied_at is None
+                else None
+            )
             if by is not None and store.seed.mark_satisfied(obligation.id, now, by):
                 satisfied += 1
                 event_bus.emit(

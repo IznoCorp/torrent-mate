@@ -5,7 +5,7 @@ supervisor's own torrent client and provider registry, the mount table and the d
 
 - the client answers when it lists its hashes; the torrents it still holds, whatever their category,
   are one ``get_by_hashes`` call; the ratios are one ``get_by_hashes`` call, the floor
-  each is held against is read from the config (the tracker's own, else ``ingest.min_ratio``);
+  each is held against is the global ``ingest.min_ratio`` the config holds now;
 - a metadata provider answers when one search of it returns — a provider whose circuit is open in
   this process refuses at once, so a dead provider costs one timeout per circuit cooldown;
 - Plex answers when a fresh client lists its sections — a client kept would answer from its cache;
