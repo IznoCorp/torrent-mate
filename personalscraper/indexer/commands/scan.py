@@ -328,6 +328,10 @@ def library_index_command(
                             "cli_library.indexer_scan.bulk_restore",
                             disk=repr(bulk_exc.disk_uuid),
                             delta=f"{bulk_exc.delta:.0%}",
+                            gone=bulk_exc.gone,
+                            changed=bulk_exc.changed,
+                            unreadable=bulk_exc.unreadable,
+                            asked=bulk_exc.asked,
                         ),
                         err=True,
                     )
@@ -575,6 +579,9 @@ def library_index_command(
                     # with a summary that said so nowhere (J-7).
                     "disks_unfinished": len(result.unfinished_disk_ids),
                     "interrupted": result.interrupted,
+                    # Rename candidates an incremental walk could not settle: no repair
+                    # handler treats them, so the queue keeps them out and they are counted here.
+                    "oshash_collisions": result.oshash_collisions,
                 }
                 typer.echo(json.dumps(summary))
                 return incomplete_run_exit(result)

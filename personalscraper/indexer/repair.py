@@ -87,12 +87,18 @@ def enqueue_repair(
     scope_id: int,
     reason: str,
     payload: dict[str, Any] | None = None,
-) -> int:
+) -> int | None:
     """Insert a new repair queue entry and return the assigned rowid.
 
     The row is created with ``status='pending'``, ``attempts=0``, and
     ``attempted_at=NULL``.  The caller is responsible for managing the
     enclosing transaction.
+
+    The one gate of the queue: a kind :func:`has_treatment` does not list is not
+    enqueued, and ``None`` is returned. Enqueued, such a row was marked ``failed`` by
+    the drain (it was marked ``done`` with no work before X-7), where nothing counts
+    failed rows, and its pending row swallowed a later treated repair of the same
+    target (the pending-unique index). The producer counts what this gate keeps out.
 
     Args:
         conn: Open SQLite connection.
@@ -105,8 +111,12 @@ def enqueue_repair(
             Defaults to an empty dict when ``None``.
 
     Returns:
-        The ``rowid`` (= ``id``) of the newly inserted row.
+        The ``rowid`` (= ``id``) of the newly inserted row (or of the pending row that
+        already covered the target), or ``None`` when no handler treats the kind.
     """
+    if not has_treatment(scope, reason, payload or {}):
+        log.info("indexer.repair.untreated_not_enqueued", scope=scope, scope_id=scope_id, reason=reason)
+        return None
     payload_json: str = json.dumps(payload or {})
     now: int = int(time.time())
 
@@ -244,6 +254,11 @@ def drain(
     failed = 0
     deferred: list[int] = []
     budget_exhausted = False
+    # Keyset cursor over the FIFO order: the last row this drain fetched. A row deferred
+    # by this drain stays pending, and the cursor alone keeps it from being fetched again
+    # until the next drain. An ``id NOT IN (...)`` list of them grew one SQL variable per
+    # deferred row, past SQLite's variable limit, and was re-sent whole at every batch.
+    cursor: tuple[int, int] | None = None
 
     while True:
         # Fetch the next batch of pending rows in FIFO order.
@@ -252,10 +267,9 @@ def drain(
         if only_ids is not None:
             only_params = sorted(only_ids)
             only_clause = f" AND id IN ({','.join('?' * len(only_params))})"
-        # A row deferred by this drain stays pending: it is not fetched again until the next drain.
-        if deferred:
-            only_clause += f" AND id NOT IN ({','.join('?' * len(deferred))})"
-            only_params = [*only_params, *deferred]
+        if cursor is not None:
+            only_clause += " AND (enqueued_at > ? OR (enqueued_at = ? AND id > ?))"
+            only_params = [*only_params, cursor[0], cursor[0], cursor[1]]
         conn.row_factory = sqlite3.Row
         rows = conn.execute(
             f"""
@@ -263,7 +277,7 @@ def drain(
                    enqueued_at, status, attempted_at, attempts
               FROM repair_queue
              WHERE status = 'pending'{only_clause}
-             ORDER BY enqueued_at ASC
+             ORDER BY enqueued_at ASC, id ASC
              LIMIT ?
             """,  # noqa: S608 — only placeholders are interpolated
             (*only_params, _DRAIN_BATCH),
@@ -289,6 +303,7 @@ def drain(
                     deferred=len(deferred),
                 )
 
+            cursor = (int(raw["enqueued_at"]), int(raw["id"]))
             row = RepairQueueRow(
                 id=raw["id"],
                 scope=raw["scope"],

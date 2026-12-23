@@ -765,8 +765,10 @@ def _nfo_metadata_for_dir(media_dir: Path, title: str, is_tvshow: bool) -> tuple
     named after its folder flipped missing/valid with the scan mode, and an error read
     as « missing » (IX-9).
 
-    The metadata come from the canonical NFO (``tvshow.nfo`` / ``<title>.nfo``) when it
-    is complete, else from the first complete ``*.nfo`` by name.
+    The metadata (the identity the dispatch matches a staging folder on) come only from
+    the canonical NFO (``tvshow.nfo`` / ``<title>.nfo``) when it is complete: an NFO under
+    another name, even complete, gives no identity, as a stray copy of another film's
+    NFO would aim the dispatch at that film's folder.
 
     Args:
         media_dir: Path to the media directory.
@@ -794,24 +796,9 @@ def _nfo_metadata_for_dir(media_dir: Path, title: str, is_tvshow: bool) -> tuple
         "poster_url": None,
         "date_provider_read": None,
     }
-    nfo_status = _check_nfo_status(str(media_dir))
-    if nfo_status != "valid":
-        return blank, nfo_status
     nfo_path = media_dir / "tvshow.nfo" if is_tvshow else media_dir / f"{title}.nfo"
-    if not is_nfo_complete(nfo_path):
-        try:
-            others = sorted(
-                entry
-                for entry in media_dir.iterdir()
-                if entry.name.lower().endswith(".nfo") and not entry.name.startswith("._") and is_nfo_complete(entry)
-            )
-        except OSError:
-            # Unreadable since the status was read: unknown, the stored value is kept.
-            return blank, None
-        if not others:
-            return blank, nfo_status
-        nfo_path = others[0]
-    return {**extract_nfo_metadata(nfo_path), **_nfo_facts(nfo_path)}, nfo_status
+    meta = {**extract_nfo_metadata(nfo_path), **_nfo_facts(nfo_path)} if is_nfo_complete(nfo_path) else blank
+    return meta, _check_nfo_status(str(media_dir))
 
 
 def scan_and_stage_dir(

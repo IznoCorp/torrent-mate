@@ -10,7 +10,8 @@ from pathlib import Path
 
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability
 from personalscraper.indexer.fingerprint import round_mtime_ns
-from personalscraper.indexer.repair import CONTENT_DRIFT_REASON
+from personalscraper.indexer.repair import CONTENT_DRIFT_REASON, enqueue_repair
+from personalscraper.indexer.scanner._types import FILE_MISSING
 from personalscraper.indexer.schema import DiskRow
 from personalscraper.logger import get_logger
 
@@ -33,10 +34,14 @@ def _scan_disk_verify(
     *,
     no_enqueue: bool = False,
     capability: FilesystemCapability = NTFS_MACFUSE,
+    kept_out: list[str] | None = None,
 ) -> None:
     """Re-stat every indexed file on a disk and enqueue repair on mismatch.
 
-    Drift (size or mtime) and absence both produce a ``repair_queue`` row.
+    Drift (size or mtime) produces a ``content_drift`` repair row. Absence is a
+    finding no handler treats: it is counted (one ``FILE_MISSING`` appended to
+    *kept_out* per file), never enqueued.
+
     Verify mode is non-destructive: it never soft-deletes, never recomputes
     fingerprints, and never updates ``size_bytes`` or ``mtime_ns`` on the
     DB row.  When a file's on-disk state matches the row, only
@@ -75,15 +80,12 @@ def _scan_disk_verify(
             verify (consistent with quick / incremental).  Defaults to
             ``NTFS_MACFUSE`` (granularity 1 → identity → byte-identical to the
             legacy exact compare).
+        kept_out: Shared list the run's summary counts; one ``FILE_MISSING`` is
+            appended per indexed file the disk no longer holds. ``None`` counts nothing.
     """
     if disk.mount_path is None:
         log.warning("indexer.verify.disk_no_mount", disk_id=disk.id, label=disk.label)
         return
-
-    # Lazy imports keep the module-level import surface small and avoid a
-    # circular dependency with outbox_repo (which transitively imports schema).
-    from personalscraper.indexer.repos import outbox_repo as _outbox_repo  # noqa: PLC0415
-    from personalscraper.indexer.schema import RepairQueueRow  # noqa: PLC0415
 
     conn.row_factory = sqlite3.Row
     rows = conn.execute(
@@ -151,28 +153,11 @@ def _scan_disk_verify(
         try:
             st = os.stat(file_path, follow_symlinks=False)
         except FileNotFoundError:
-            if not no_enqueue:
-                _outbox_repo.insert_repair_queue(
-                    conn,
-                    RepairQueueRow(
-                        id=0,
-                        scope="file",
-                        scope_id=file_id,
-                        reason="verify: file missing on disk",
-                        payload_json=None,
-                        enqueued_at=now_s,
-                        status="pending",
-                        attempted_at=None,
-                        attempts=0,
-                    ),
-                )
-            else:
-                log.debug(
-                    "indexer.verify.verify_would_enqueue",
-                    file_id=file_id,
-                    path=str(file_path),
-                    reason="file missing on disk",
-                )
+            # No handler treats a missing file (the scan's strikes own disappearance): the
+            # queue's gate kept such a row out, so the run's summary counts it instead.
+            log.info("indexer.verify.file_missing", file_id=file_id, path=str(file_path))
+            if kept_out is not None:
+                kept_out.append(FILE_MISSING)
             missing += 1
             files_visited[0] += 1
             files_verified += 1
@@ -204,32 +189,23 @@ def _scan_disk_verify(
             )
         else:
             if not no_enqueue:
-                _outbox_repo.insert_repair_queue(
+                enqueue_repair(
                     conn,
-                    RepairQueueRow(
-                        id=0,
-                        scope="file",
-                        scope_id=file_id,
-                        # The content-drift treatment re-reads the file and refreshes its
-                        # content columns; under its own reason verify's drift was untreated
-                        # and marked done with no work (IX-10).
-                        reason=CONTENT_DRIFT_REASON,
-                        payload_json=json.dumps(
-                            {
-                                "detector": "verify",
-                                "size_match": size_match,
-                                "mtime_match": mtime_match,
-                                "expected_size": row["size_bytes"],
-                                "actual_size": st.st_size,
-                                "expected_mtime_ns": row["mtime_ns"],
-                                "actual_mtime_ns": st.st_mtime_ns,
-                            }
-                        ),
-                        enqueued_at=now_s,
-                        status="pending",
-                        attempted_at=None,
-                        attempts=0,
-                    ),
+                    scope="file",
+                    scope_id=file_id,
+                    # The content-drift treatment re-reads the file and refreshes its
+                    # content columns; under its own reason verify's drift was untreated
+                    # and marked done with no work (IX-10).
+                    reason=CONTENT_DRIFT_REASON,
+                    payload={
+                        "detector": "verify",
+                        "size_match": size_match,
+                        "mtime_match": mtime_match,
+                        "expected_size": row["size_bytes"],
+                        "actual_size": st.st_size,
+                        "expected_mtime_ns": row["mtime_ns"],
+                        "actual_mtime_ns": st.st_mtime_ns,
+                    },
                 )
             else:
                 log.debug(

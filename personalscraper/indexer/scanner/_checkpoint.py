@@ -50,7 +50,9 @@ def _check_crash_resume(conn: sqlite3.Connection, db_path: Path, own_scan_run_id
     It is called after this run inserted its own ``running`` row: without excluding
     that row the query read it, own PID, and the resume path was unreachable (J-13).
     A predecessor found is marked ``aborted`` once its position is taken, so the next
-    run does not resume from it again.
+    run does not resume from it again. Its position is taken only by a run of the same
+    mode and the same disk filter as its own; any other run closes it ``aborted`` too and
+    resumes from nothing (``None``).
 
     A walk resumed from that position skips the files before it; the caller leaves
     such a disk out of the completed set, so nothing after the walk reads the skipped
@@ -66,21 +68,41 @@ def _check_crash_resume(conn: sqlite3.Connection, db_path: Path, own_scan_run_id
     Returns:
         The ``last_path`` value from the stale scan_run row (may be ``None``
         if the previous scan crashed before any checkpoint was written), or
-        ``None`` if no stale run is found.
+        ``None`` if no stale run is found or it walked another mode or disk set.
 
     Raises:
         IndexerScanActiveError: When the process that holds the lock is still
             alive, indicating a genuinely concurrent scan.
     """
     row = conn.execute(
-        "SELECT id, started_at, last_path FROM scan_run WHERE status='running' AND id IS NOT ?"
+        "SELECT id, started_at, last_path, mode, disk_filter FROM scan_run WHERE status='running' AND id IS NOT ?"
         " ORDER BY started_at DESC, id DESC LIMIT 1",
         (own_scan_run_id,),
     ).fetchone()
     if row is None:
         return None
 
-    last_path: str | None = row[2]
+    # The position is a label-prefixed path of the crashed run's own walk: another mode
+    # or another disk set skips, below it, files that walk never read (a post-dispatch
+    # incremental of one disk skipped its freshly dispatched files behind a full walk's
+    # position). Only the same mode over the same disks resumes; any other run still
+    # closes the predecessor, and starts from nothing.
+    own = (
+        conn.execute("SELECT mode, disk_filter FROM scan_run WHERE id = ?", (own_scan_run_id,)).fetchone()
+        if own_scan_run_id is not None
+        else None
+    )
+    same_walk = own is None or (own[0], own[1]) == (row[3], row[4])
+    last_path: str | None = row[2] if same_walk else None
+    if not same_walk:
+        log.info(
+            "indexer.scan.resume_refused_other_walk",
+            crashed_scan_run_id=row[0],
+            crashed_mode=row[3],
+            crashed_disk_filter=row[4],
+            mode=own[0] if own is not None else None,
+            disk_filter=own[1] if own is not None else None,
+        )
 
     # Derive lock-file path alongside the database.
     lock_path = db_path.parent / (db_path.name + ".lock.json")

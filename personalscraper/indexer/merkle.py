@@ -92,18 +92,42 @@ class DiskBulkChangeDetected(RuntimeError):
         delta: Fraction of fresh files whose tier-1 fingerprint differs from
             stored, in the range ``[0.0, 1.0]``.
         disk_uuid: UUID of the disk that triggered the freeze.
+        gone: Sampled files whose stat found nothing (``FileNotFoundError``).
+        changed: Sampled files read with another size or mtime.
+        unreadable: Sampled files whose stat failed otherwise.
+        asked: Every indexed file the sample asked (the delta's denominator).
     """
 
-    def __init__(self, delta: float, disk_uuid: str) -> None:
-        """Initialize with delta ratio and disk UUID.
+    def __init__(
+        self,
+        delta: float,
+        disk_uuid: str,
+        *,
+        gone: int = 0,
+        changed: int = 0,
+        unreadable: int = 0,
+        asked: int = 0,
+    ) -> None:
+        """Initialize with the delta ratio, the disk UUID and the sample's counts.
 
         Args:
             delta: Fraction of changed files (0.0–1.0).
             disk_uuid: UUID of the affected disk.
+            gone: Sampled files gone.
+            changed: Sampled files changed.
+            unreadable: Sampled files unreadable.
+            asked: Indexed files asked.
         """
         self.delta = delta
         self.disk_uuid = disk_uuid
-        super().__init__(f"Disk {disk_uuid!r} bulk change detected: {delta:.0%} files changed")
+        self.gone = gone
+        self.changed = changed
+        self.unreadable = unreadable
+        self.asked = asked
+        super().__init__(
+            f"Disk {disk_uuid!r} bulk change detected: {delta:.0%} files changed "
+            f"({gone} gone, {changed} changed, {unreadable} unreadable, of {asked})"
+        )
 
 
 # ---------------------------------------------------------------------------

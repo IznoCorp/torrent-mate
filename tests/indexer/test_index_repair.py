@@ -271,7 +271,8 @@ def test_pass_one_reads_an_nfo_not_named_after_its_folder_as_valid(tmp_path: Pat
     meta, status = _nfo_metadata_for_dir(folder, folder.name, is_tvshow=False)
 
     assert status == "valid"
-    assert "4242" in json.dumps(meta)
+    # The identity is read from the canonical name only (row 805).
+    assert (meta["tmdb_id"], meta["imdb_id"], meta["tvdb_id"]) == (None, None, None)
 
 
 # ---------------------------------------------------------------------------
@@ -427,3 +428,191 @@ def test_a_queued_prune_of_a_folder_its_parent_lists_without_prunes_it(tmp_path:
 
     assert _live(conn, file_id) is False
     assert conn.execute("SELECT status FROM repair_queue").fetchone()[0] == "done"
+
+
+# ---------------------------------------------------------------------------
+# Correction round 1 (review of torrent-mate#1440)
+# ---------------------------------------------------------------------------
+
+
+def _incremental_scan(conn: sqlite3.Connection, disk: DiskRow, **kwargs: object) -> object:
+    """Run one real incremental scan of *disk*, its volume guard answering « mounted »."""
+    with patch(_GUARD_PATCH, return_value=None):
+        return scan([disk], ScanMode.incremental, generation=2, conn=conn, event_bus=EventBus(), **kwargs)  # type: ignore[arg-type]
+
+
+def test_an_oshash_collision_is_counted_in_the_scan_summary_and_never_enqueued(tmp_path: Path) -> None:
+    """Finding 3: drift enqueued an untreated ``oshash_collision`` row, which the drain failed uncounted.
+
+    A copy of an indexed film under another folder carries the same content hash while the
+    original is still there: a collision. The queue's gate keeps it out and the scan counts it.
+    """
+    conn = _conn()
+    folder = _film(tmp_path)
+    disk = _disk(conn, tmp_path)
+    _full_scan(conn, disk)
+    copy = tmp_path / "films" / "Copy (2020)"
+    copy.mkdir()
+    (copy / "Copy (2020).mkv").write_bytes((folder / f"{folder.name}.mkv").read_bytes())
+
+    result = _incremental_scan(conn, disk)
+
+    assert result.oshash_collisions == 1  # type: ignore[attr-defined]
+    assert conn.execute("SELECT COUNT(*) FROM repair_queue").fetchone()[0] == 0
+
+
+def test_the_queue_gate_keeps_out_a_kind_no_handler_treats(tmp_path: Path) -> None:
+    """Finding 3: the one gate is the enqueue helper itself, whoever the producer."""
+    from personalscraper.indexer.repair import enqueue_repair
+
+    conn = _conn()
+
+    assert enqueue_repair(conn, scope="file", scope_id=7, reason="oshash_collision") is None
+    assert enqueue_repair(conn, scope="file", scope_id=8, reason="content_drift") is not None
+    assert [tuple(r) for r in conn.execute("SELECT scope_id, reason FROM repair_queue")] == [(8, "content_drift")]
+
+
+def test_a_crashed_full_walks_position_is_not_taken_by_a_post_dispatch_incremental_scan(tmp_path: Path) -> None:
+    """Finding 4: any run took a crash position, mode and disk ignored.
+
+    A full walk killed on disk « Zeta » left a position the post-dispatch incremental scan
+    of disk « Alpha » took: every Alpha path sorts below it, so the freshly dispatched film
+    was skipped. Only the same mode over the same disks resumes; this run closes the
+    predecessor and starts from nothing.
+    """
+    db_path = tmp_path / "library.db"
+    conn = _conn(db_path)
+    mount = tmp_path / "alpha"
+    disk = _disk(conn, mount, label="Alpha")
+    mount.mkdir()
+    crashed = conn.execute(
+        "INSERT INTO scan_run (generation, mode, started_at, last_path, status) VALUES (1, 'full', ?, ?, 'running')",
+        (int(time.time()) - 600, "Zeta/films/Last (2020)/Last (2020).mkv"),
+    ).lastrowid
+    conn.commit()
+    dispatched = _film(mount, "Fresh (2024)")
+
+    _incremental_scan(conn, disk, db_path=db_path, disk_filter="Alpha")
+
+    names = [r[0] for r in conn.execute("SELECT filename FROM media_file")]
+    assert names == [f"{dispatched.name}.mkv"]
+    assert conn.execute("SELECT status FROM scan_run WHERE id = ?", (crashed,)).fetchone()[0] == "aborted"
+
+
+def test_a_content_drift_repair_whose_file_its_folder_still_lists_stays_pending(tmp_path: Path) -> None:
+    """Finding 5: « no such file » for an entry its folder still lists (a ghost) is not « gone ».
+
+    The file is replaced by a dangling symlink of its name: the folder lists it, every stat
+    answers ENOENT. The row stays pending and the stored fingerprint is untouched.
+    """
+    from personalscraper.indexer.repair import CONTENT_DRIFT_REASON, drain, enqueue_repair, repair_processor
+
+    conn = _conn()
+    folder = _film(tmp_path)
+    disk = _disk(conn, tmp_path)
+    _full_scan(conn, disk)
+    file_id, before = conn.execute("SELECT id, xxh3_partial FROM media_file").fetchone()
+    enqueue_repair(conn, scope="file", scope_id=file_id, reason=CONTENT_DRIFT_REASON, payload={})
+    conn.commit()
+    video = folder / f"{folder.name}.mkv"
+    video.unlink()
+    video.symlink_to(tmp_path / "nowhere.mkv")
+
+    stats = drain(conn, budget_seconds=30, processor=repair_processor)
+
+    assert stats.deferred == 1
+    assert conn.execute("SELECT status FROM repair_queue").fetchone()[0] == "pending"
+    assert conn.execute("SELECT xxh3_partial FROM media_file WHERE id = ?", (file_id,)).fetchone()[0] == before
+
+
+def test_a_sampled_file_gone_counts_as_differing_in_the_bulk_change_sample(tmp_path: Path) -> None:
+    """Finding 7: a sampled ENOENT was skipped; a disk whose files had all vanished gave a delta of 0."""
+    from personalscraper.indexer.merkle import compute_merkle_delta
+    from personalscraper.indexer.scanner._walker import _build_disk_fingerprints, _sample_fresh_fingerprints
+
+    conn = _conn()
+    folder = _film(tmp_path)
+    disk = _disk(conn, tmp_path)
+    _full_scan(conn, disk)
+    (folder / f"{folder.name}.mkv").unlink()
+
+    sample = _sample_fresh_fingerprints(conn, disk.id, str(tmp_path))
+
+    assert [fp.size for fp in sample] == [-1]
+    assert compute_merkle_delta(_build_disk_fingerprints(conn, disk.id), sample) == 1.0
+
+
+def test_a_disk_whose_sampled_files_all_vanished_freezes(tmp_path: Path) -> None:
+    """Finding 7: a mass disappearance on a verified disk is the bulk change the guard exists for."""
+    from personalscraper.indexer.merkle import DiskBulkChangeDetected
+
+    conn = _conn()
+    disk = _disk(conn, tmp_path)
+    videos = [_film(tmp_path, f"Film {n} (2020)") / f"Film {n} (2020).mkv" for n in range(3)]
+    _full_scan(conn, disk)
+    for video in videos:
+        video.unlink()
+    # The root gate compares the index with itself: a walk (and the guard) runs only on a
+    # miss, which a write to the index since the last walk causes. Stand one in.
+    disk_repo.update_merkle_root(conn, disk.id, "stale-root")
+    disk = disk_repo.get_by_id(conn, disk.id)  # type: ignore[assignment]
+
+    with pytest.raises(DiskBulkChangeDetected):
+        _incremental_scan(conn, disk)
+
+
+def test_a_drain_that_defers_more_rows_than_sqlite_takes_variables_finishes(tmp_path: Path) -> None:
+    """Note 2(a): the drain kept its deferred rows out with ``id NOT IN (...)``, one variable each.
+
+    The connection's real variable limit is lowered to 20: past it, the batch SELECT raised
+    outside the per-row handling and the drain stopped. Each row is attempted once.
+    """
+    from personalscraper.indexer.repair import CONTENT_DRIFT_REASON, RepairDeferred, drain, enqueue_repair
+
+    conn = _conn()
+    for file_id in range(1, 31):
+        enqueue_repair(conn, scope="file", scope_id=file_id, reason=CONTENT_DRIFT_REASON)
+    conn.commit()
+    conn.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 20)
+
+    def _unreadable(_conn: sqlite3.Connection, _row: object) -> None:
+        raise RepairDeferred("disk off its volume")
+
+    stats = drain(conn, budget_seconds=30, processor=_unreadable)
+
+    assert (stats.processed, stats.deferred, stats.budget_exhausted) == (30, 30, False)
+    assert {r[0] for r in conn.execute("SELECT attempts FROM repair_queue")} == {1}
+
+
+def test_a_stray_complete_nfo_of_another_film_gives_no_identity_and_no_dispatch_match(tmp_path: Path) -> None:
+    """Row 805: an NFO under another name, complete, named the staging folder's identity.
+
+    The dispatch matches a staging folder to a library entry by that identity, and a movie
+    target's folder is replaced: a stray copy of another film's NFO aimed the dispatch at
+    that film's folder. Only the canonical ``<title>.nfo`` gives an identity.
+    """
+    from personalscraper.core.event_bus import EventBus
+    from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
+    from personalscraper.indexer.scanner._modes._item_stage import _nfo_metadata_for_dir
+
+    def _nfo(path: Path, uniqueid: str) -> None:
+        path.write_text(
+            f'<?xml version="1.0" encoding="UTF-8"?>\n<movie><title>{path.stem}</title>{uniqueid}</movie>\n',
+            encoding="utf-8",
+        )
+
+    other = tmp_path / "disk1" / "films" / "Other Picture (1998)"
+    other.mkdir(parents=True)
+    _nfo(other / "Other Picture.nfo", '<uniqueid type="tmdb" default="true">795</uniqueid>')
+    staging = tmp_path / "staging" / "Brand New Picture (2024)"
+    staging.mkdir(parents=True)
+    _nfo(staging / "Brand New Picture.nfo", "")  # incomplete: no provider id
+    _nfo(staging / "Other Picture.nfo", '<uniqueid type="tmdb" default="true">795</uniqueid>')
+
+    meta, _status = _nfo_metadata_for_dir(staging, "Brand New Picture", is_tvshow=False)
+    idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
+    idx.add(IndexEntry(name=other.name, disk="disk1", category="movies", path=str(other), media_type="movie"))
+    found = idx.find(staging.name, "movie", media_dir=staging)
+
+    assert (meta["tmdb_id"], meta["imdb_id"], meta["tvdb_id"]) == (None, None, None)
+    assert found is None

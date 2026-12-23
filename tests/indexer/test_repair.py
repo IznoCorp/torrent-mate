@@ -177,7 +177,8 @@ def test_failed_processor_marks_row_failed() -> None:
     """A processor that raises transitions the row to status='failed'."""
     conn = _open_mem_db()
 
-    rowid = enqueue_repair(conn, scope="file", scope_id=99, reason="boom", payload=None)
+    # A treated kind: the queue's gate keeps out any kind no handler treats.
+    rowid = enqueue_repair(conn, scope="file", scope_id=99, reason="content_drift", payload=None)
     conn.commit()
 
     def _failing_processor(c: sqlite3.Connection, row: RepairQueueRow) -> None:

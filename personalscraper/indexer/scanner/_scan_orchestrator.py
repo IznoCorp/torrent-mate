@@ -59,7 +59,7 @@ from personalscraper.indexer.scanner._mode_dispatch import (
 )
 from personalscraper.indexer.scanner._shutdown import is_shutdown_requested
 from personalscraper.indexer.scanner._spotlight import SpotlightChangeDetector
-from personalscraper.indexer.scanner._types import ScanMode, ScanRunResult
+from personalscraper.indexer.scanner._types import FILE_MISSING, OSHASH_COLLISION, ScanMode, ScanRunResult
 from personalscraper.indexer.schema import DiskRow, ScanEventRow, ScanRunRow
 from personalscraper.logger import get_logger
 
@@ -302,6 +302,9 @@ class _ScanState:
     # Disks whose walk ran to its end; ``list.append`` is atomic, so the parallel
     # workers share it without a lock.
     completed_disk_ids: list[int] = field(default_factory=list)
+    # Findings no repair handler treats, which the queue's gate keeps out: one entry per
+    # finding (:data:`FILE_MISSING`, :data:`OSHASH_COLLISION`), shared the same way.
+    kept_out: list[str] = field(default_factory=list)
     started_at_monotonic: float = 0.0
     emit_started_monotonic: float = 0.0
 
@@ -600,6 +603,7 @@ def _scan_one_disk(
         local_resume_from=local_resume_from,
         local_files_since_ckpt=local_files_since_ckpt,
         local_exhausted=local_exhausted,
+        kept_out=state.kept_out,
     )
 
     # A walk that starts from a crash-resume position skips the files before it, so it
@@ -895,6 +899,8 @@ def _finalize_ok_scan_run(
             budget_exhausted=True,
             unfinished_disk_ids=unfinished,
             interrupted=interrupted,
+            files_missing=state.kept_out.count(FILE_MISSING),
+            oshash_collisions=state.kept_out.count(OSHASH_COLLISION),
         )
 
     # All disks processed — mark scan_run ok via the repo helper so all status
@@ -923,6 +929,8 @@ def _finalize_ok_scan_run(
         disks_skipped=state.disks_skipped[0],
         unfinished_disk_ids=unfinished,
         interrupted=interrupted,
+        files_missing=state.kept_out.count(FILE_MISSING),
+        oshash_collisions=state.kept_out.count(OSHASH_COLLISION),
     )
 
 

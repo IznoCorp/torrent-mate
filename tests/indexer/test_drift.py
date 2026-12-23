@@ -556,14 +556,15 @@ def test_an_old_file_that_cannot_be_read_as_gone_is_not_renamed(tmp_path: Path) 
     conn.close()
 
 
-def test_oshash_collision_enqueues_repair(tmp_path: Path) -> None:
-    """Two existing rows with the same OSHash trigger a collision repair, not a rename.
+def test_oshash_collision_is_kept_out_of_the_repair_queue(tmp_path: Path) -> None:
+    """Two existing rows with the same OSHash read as a collision, not a rename.
 
     Scenario:
     1. Seed two ``media_file`` rows with different filenames but the SAME oshash.
     2. Both old paths still exist on disk (collision, not rename).
-    3. ``detect_rename`` must return ``"oshash_collision"`` and enqueue a repair.
-    4. Assert ``repair_queue`` contains a row with ``reason='oshash_collision'``.
+    3. ``detect_rename`` must return ``"oshash_collision"``.
+    4. No handler treats a collision: the queue's gate keeps it out (the scan counts it),
+       so ``repair_queue`` holds no ``oshash_collision`` row.
     """
     conn = _open_mem_db()
     disk_id = _seed_disk(conn, mount_path=str(tmp_path))
@@ -607,7 +608,7 @@ def test_oshash_collision_enqueues_repair(tmp_path: Path) -> None:
     repair_rows = conn.execute(
         "SELECT reason FROM repair_queue WHERE reason = 'oshash_collision'",
     ).fetchall()
-    assert len(repair_rows) >= 1, "Expected at least one repair_queue row with reason='oshash_collision'"
+    assert repair_rows == [], "an untreated collision is counted by the scan, never queued"
     conn.close()
 
 

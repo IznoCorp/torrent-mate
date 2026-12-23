@@ -216,6 +216,32 @@ def test_verify_no_enqueue_flag_no_writes(tmp_path, test_config) -> None:
     assert pending == 0, f"--no-enqueue must not insert repair rows, got {pending}"
 
 
+def test_verify_counts_a_missing_file_in_its_summary_and_enqueues_nothing(tmp_path, test_config) -> None:
+    """Finding 3: verify enqueued an untreated « file missing » row, which the drain failed uncounted.
+
+    No handler treats a missing file (the scan's strikes own disappearance): the queue's
+    gate keeps it out, and the summary counts it.
+    """
+    db_path = make_synthetic_db(tmp_path)
+    cfg = make_test_config_with_db(test_config, db_path)
+    mount = tmp_path / "MissingDisk"
+    mount.mkdir()
+    conn = sqlite3.connect(str(db_path))
+    conn.execute("PRAGMA foreign_keys=ON")
+    disk_id = seed_disk(conn, "MissingDisk", mount)
+    seed_media_file_on_disk(conn, disk_id, mount, "gone", "gone.mkv")
+    seed_media_file_on_disk(conn, disk_id, mount, "kept", "kept.mkv")
+    conn.close()
+    (mount / "gone" / "gone.mkv").unlink()
+
+    with patch(_PATCH_LOAD_CONFIG, return_value=cfg), patch(_PATCH_GUARD, return_value=None):
+        result = run_cli(["library-verify"])
+
+    assert result.exit_code == 0, result.output
+    assert json_from_result(result, source_attr="stdout")["files_missing"] == 1
+    assert _pending_repair_count(str(db_path)) == 0
+
+
 # ── 3. Closure-of-loop (THE BD-D PATTERN) ─────────────────────────────────────
 
 
