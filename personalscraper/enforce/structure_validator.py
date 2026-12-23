@@ -218,6 +218,9 @@ def _validate_movie(movie_dir: Path, dry_run: bool) -> StructureResult:
     return result
 
 
+#: The warning of an orphan episode left at the root because its name is taken in its season folder.
+_EPISODE_COLLISION = "orphan episode {name} not moved: {folder}/{name} is taken"
+
 _EPISODE_SEASON_RE = re.compile(r"S(\d{1,2})E\d+", re.IGNORECASE)
 _VIDEO_SUFFIXES = {".mkv", ".mp4", ".avi", ".mov", ".wmv", ".m4v", ".ts"}
 
@@ -278,7 +281,7 @@ def _move_orphan_episodes_to_seasons(show_dir: Path, result: StructureResult, dr
             # ``rename`` replaces a file in place on POSIX: a name already in the season folder is a
             # collision to report, never a file to overwrite (two releases of one episode may both be staged).
             log.warning("enforce.orphan_episode_name_collision", src=str(f), dst=str(dst), error=str(taken))
-            result.warnings.append(f"Orphan episode '{f.name}' not moved: '{season_dir.name}/{f.name}' is taken")
+            result.warnings.append(_EPISODE_COLLISION.format(name=f.name, folder=season_dir.name))
             result.reasons.append(
                 StepReason(
                     StepReasonCode.ENFORCE_EPISODE_MOVE_FAILED,

@@ -26,10 +26,9 @@ from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonC
 
 log = get_logger("enforce.run")
 
-#: The code of each action the sanitizer reports, ``skipped`` apart.
+#: The code of each action the sanitizer reports, ``skipped`` and ``name_collision`` apart.
 _SANITIZE_CODES = {
     "renamed": StepReasonCode.ENFORCE_NAME_SANITIZED,
-    "deleted_duplicate": StepReasonCode.ENFORCE_DUPLICATE_REMOVED,
     "deleted_ds_store": StepReasonCode.ENFORCE_DS_STORE_REMOVED,
     "deleted_resource_fork": StepReasonCode.ENFORCE_RESOURCE_FORK_REMOVED,
     "error": StepReasonCode.ENFORCE_SANITIZE_FAILED,
@@ -101,7 +100,28 @@ def run_enforce(
 
     # Sanitize actions (``started`` already emitted by ``sanitize_files``, F8)
     for sanitize_result in sanitize_results:
-        if sanitize_result.action not in ("skipped",):
+        if sanitize_result.action == "name_collision":
+            # Neither file is touched: the sanitized name is taken. Reported with both names, counted as skipped.
+            log.warning(
+                "enforce_sanitize_name_collision_reported",
+                name=sanitize_result.old_name,
+                new_name=sanitize_result.new_name,
+            )
+            reasons.append(
+                StepReason(
+                    StepReasonCode.ENFORCE_NAME_COLLISION,
+                    {"name": sanitize_result.old_name or "", "newName": sanitize_result.new_name or ""},
+                )
+            )
+            event_bus.emit(
+                ItemProgressed(
+                    step="enforce",
+                    item=sanitize_result.old_name or "",
+                    status="skipped",
+                    details={"action": "name_collision", "new_name": sanitize_result.new_name or ""},
+                )
+            )
+        elif sanitize_result.action not in ("skipped",):
             success += 1
             if sanitize_result.action == "error":
                 failed.append((sanitize_result.old_name or "", "error"))
@@ -128,7 +148,7 @@ def run_enforce(
                 old_name=sanitize_result.old_name,
                 new_name=sanitize_result.new_name,
             )
-            if sanitize_result.action in ("renamed", "deleted_duplicate"):
+            if sanitize_result.action == "renamed":
                 log.info(
                     "enforce_sanitize_filename",
                     action=sanitize_result.action,
@@ -192,7 +212,7 @@ def run_enforce(
         warning_count += len(coherence_result.warnings)
         reasons.extend(getattr(coherence_result, "reasons", []))
 
-    skip_count = sum(1 for sr in sanitize_results if sr.action == "skipped") + sum(
+    skip_count = sum(1 for sr in sanitize_results if sr.action in ("skipped", "name_collision")) + sum(
         1 for sr in structure_results if sr.action == "validated"
     )
 

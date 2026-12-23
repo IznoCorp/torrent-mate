@@ -42,6 +42,9 @@ _VIDEO_TYPES = frozenset({FileType.MOVIE, FileType.TVSHOW})
 #: The actor of the sort's destructive journal rows.
 _JOURNAL_ACTOR = "sort"
 
+#: The message of a replace refused because the identity of the staged film is not proven (the reason is logged).
+REPLACE_UNPROVEN = "already exists at destination, identity not proven"
+
 #: The message of a move its ``admit`` refused: the destination is not the one the caller holds.
 DESTINATION_REFUSED = "destination refused: not the folder held"
 
@@ -439,7 +442,7 @@ class Sorter:
                     season=season,
                     episode=episode,
                     status="skipped",
-                    message=f"Already exists at destination: {unproven}",
+                    message=REPLACE_UNPROVEN,
                     code=StepReasonCode.SORT_ALREADY_EXISTS,
                 )
 

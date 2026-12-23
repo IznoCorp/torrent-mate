@@ -30,7 +30,7 @@ class SanitizeResult:
     """Result of sanitizing a single file or directory."""
 
     path: Path
-    action: str  # "renamed", "deleted_ds_store",
+    action: str  # "renamed", "name_collision", "deleted_ds_store",
     #              "deleted_resource_fork", "skipped"
     old_name: str | None = None
     new_name: str | None = None
@@ -186,7 +186,7 @@ def _sanitize_directory(root: Path, dry_run: bool, bus: EventBus) -> list[Saniti
                 # The sanitized name is taken: a collision to report, never a file to delete or
                 # overwrite. Two files of one name may hold two different releases.
                 log.warning("enforce_sanitize_name_collision", name=f.name, sanitized=sanitized)
-                results.append(SanitizeResult(path=f, action="error", old_name=f.name, new_name=sanitized))
+                results.append(SanitizeResult(path=f, action="name_collision", old_name=f.name, new_name=sanitized))
             else:
                 if not dry_run:
                     try:
@@ -219,8 +219,11 @@ def _sanitize_directory(root: Path, dry_run: bool, bus: EventBus) -> list[Saniti
         if _has_illegal_chars(d.name):
             sanitized = sanitize_filename(d.name)
             target = d.parent / sanitized
-            if target.exists():
-                log.warning("enforce_sanitize_dir_target_exists", name=d.name, sanitized=sanitized)
+            if _name_taken(target):
+                # Same rule as a file: a taken name is a collision to report, never a merge or an overwrite.
+                bus.emit(ItemProgressed(step="enforce", item=d.name, status="started"))
+                log.warning("enforce_sanitize_dir_name_collision", name=d.name, sanitized=sanitized)
+                results.append(SanitizeResult(path=d, action="name_collision", old_name=d.name, new_name=sanitized))
             else:
                 bus.emit(ItemProgressed(step="enforce", item=d.name, status="started"))
                 if not dry_run:
@@ -228,6 +231,8 @@ def _sanitize_directory(root: Path, dry_run: bool, bus: EventBus) -> list[Saniti
                         d.rename(target)
                     except OSError as exc:
                         log.warning("enforce_sanitize_dir_rename_failed", name=d.name, exc_info=True, error=str(exc))
+                        results.append(SanitizeResult(path=d, action="error", old_name=d.name, new_name=sanitized))
+                        continue
                 results.append(
                     SanitizeResult(
                         path=d,

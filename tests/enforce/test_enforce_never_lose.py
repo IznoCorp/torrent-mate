@@ -5,12 +5,14 @@ Every tree is real, under ``tmp_path``.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
 
 from personalscraper.core.event_bus import EventBus
+from personalscraper.enforce.file_sanitizer import SanitizeResult, sanitize_files
 from personalscraper.enforce.structure_validator import validate_structure
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
@@ -62,19 +64,99 @@ def test_a_root_episode_with_a_free_place_is_still_moved(tmp_path: Path, config:
     assert not (show / "Show S01E01.mkv").exists()
 
 
-def test_a_legacy_name_never_deletes_the_file_of_the_sanitized_name(tmp_path: Path, config: MagicMock) -> None:
-    """``Avatar : x.jpg`` next to ``Avatar x.jpg`` with other bytes: neither is deleted, the collision is an error."""
-    from personalscraper.enforce.file_sanitizer import sanitize_files
+def _sanitize(config: MagicMock, *, dry_run: bool = False) -> list[SanitizeResult]:
+    """Run the sanitizer over the staging tree."""
+    return sanitize_files(MagicMock(), config, dry_run=dry_run, bus=EventBus())
 
+
+def _movie(tmp_path: Path) -> Path:
+    """Create an empty staged movie folder."""
     movie = tmp_path / "001-MOVIES" / "Avatar (2025)"
     movie.mkdir(parents=True)
+    return movie
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_a_legacy_file_name_collision_deletes_and_renames_nothing(
+    tmp_path: Path, config: MagicMock, dry_run: bool
+) -> None:
+    """``Avatar : x.jpg`` next to ``Avatar x.jpg`` with other bytes: both stay, one collision result, dry-run too."""
+    movie = _movie(tmp_path)
     (movie / "Avatar De feu-poster.jpg").write_bytes(b"good")
     (movie / "Avatar : De feu-poster.jpg").write_bytes(b"legacy")
 
-    results = sanitize_files(MagicMock(), config, dry_run=False, bus=EventBus())
+    results = _sanitize(config, dry_run=dry_run)
 
     assert (movie / "Avatar De feu-poster.jpg").read_bytes() == b"good"
     assert (movie / "Avatar : De feu-poster.jpg").read_bytes() == b"legacy"
-    collision = [r for r in results if r.old_name == "Avatar : De feu-poster.jpg"]
-    assert [r.action for r in collision] == ["error"]
-    assert collision[0].new_name == "Avatar De feu-poster.jpg"
+    assert [(r.action, r.old_name, r.new_name) for r in results] == [
+        ("name_collision", "Avatar : De feu-poster.jpg", "Avatar De feu-poster.jpg")
+    ]
+
+
+def test_a_dangling_link_on_the_sanitized_name_is_a_collision(tmp_path: Path, config: MagicMock) -> None:
+    """``exists()`` follows the link and answers False: the rename would replace it. The place is taken."""
+    movie = _movie(tmp_path)
+    (movie / "Avatar De feu-poster.jpg").symlink_to(movie / "gone.jpg")
+    (movie / "Avatar : De feu-poster.jpg").write_bytes(b"legacy")
+
+    results = _sanitize(config)
+
+    assert (movie / "Avatar De feu-poster.jpg").is_symlink()
+    assert (movie / "Avatar : De feu-poster.jpg").read_bytes() == b"legacy"
+    assert [r.action for r in results] == ["name_collision"]
+
+
+def test_a_place_that_cannot_be_read_is_never_renamed_over(
+    tmp_path: Path, config: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The sanitized name's stat answers EACCES: it cannot be told free, so the legacy file is not renamed."""
+    movie = _movie(tmp_path)
+    (movie / "Avatar De feu-poster.jpg").write_bytes(b"good")
+    (movie / "Avatar : De feu-poster.jpg").write_bytes(b"legacy")
+    real_lstat = Path.lstat
+
+    def lstat(self: Path, *args: object, **kwargs: object) -> os.stat_result:
+        """Fail on the sanitized name only."""
+        if self.name == "Avatar De feu-poster.jpg":
+            raise PermissionError(13, "Permission denied")
+        return real_lstat(self, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "lstat", lstat)
+
+    results = _sanitize(config)
+
+    assert (movie / "Avatar : De feu-poster.jpg").read_bytes() == b"legacy"
+    assert (movie / "Avatar De feu-poster.jpg").read_bytes() == b"good"
+    assert [r.action for r in results] == ["name_collision"]
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_a_directory_name_collision_is_one_reported_result(tmp_path: Path, config: MagicMock, dry_run: bool) -> None:
+    """``Extras: cut`` next to ``Extras cut``: neither is merged nor renamed, and the collision is a result."""
+    movie = _movie(tmp_path)
+    (movie / "Extras cut").mkdir()
+    (movie / "Extras cut" / "a.mkv").write_bytes(b"A")
+    (movie / "Extras: cut").mkdir()
+    (movie / "Extras: cut" / "b.mkv").write_bytes(b"B")
+
+    results = _sanitize(config, dry_run=dry_run)
+
+    assert (movie / "Extras cut" / "a.mkv").read_bytes() == b"A"
+    assert (movie / "Extras: cut" / "b.mkv").read_bytes() == b"B"
+    assert [(r.action, r.old_name, r.new_name) for r in results] == [("name_collision", "Extras: cut", "Extras cut")]
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root renames in any directory")
+def test_a_directory_rename_that_fails_is_reported_as_failed(tmp_path: Path, config: MagicMock) -> None:
+    """The movie folder is read-only: ``d.rename`` raises, and the result must not say ``renamed``."""
+    movie = _movie(tmp_path)
+    (movie / "Extras: cut").mkdir()
+    movie.chmod(0o500)
+    try:
+        results = _sanitize(config)
+    finally:
+        movie.chmod(0o700)
+
+    assert (movie / "Extras: cut").is_dir()
+    assert [(r.action, r.old_name) for r in results] == [("error", "Extras: cut")]

@@ -89,7 +89,7 @@
     },
     "enforce": {
       "name_sanitized": "{{name}} → nom corrigé {{newName}}",
-      "duplicate_removed": "Doublon retiré : {{name}}",
+      "name_collision": "{{name}} : nom déjà pris par {{newName}}, aucun des deux fichiers touché",
       "ds_store_removed": "Fichier système retiré : {{name}}",
       "resource_fork_removed": "Fichier compagnon de macOS retiré : {{name}}",
       "sanitize_failed": "{{name}} : nom non corrigé",

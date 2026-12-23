@@ -124,15 +124,17 @@ def test_a_sanitized_file_gives_its_code(
     assert report.reasons == [StepReason(code, params)]
 
 
-def test_a_duplicate_name_removed_gives_its_code(tmp_path: Path, enforce_config: Any) -> None:
-    """The sanitized name already exists: the illegal one goes."""
+def test_a_name_collision_gives_its_code(tmp_path: Path, enforce_config: Any) -> None:
+    """The sanitized name already exists: both files stay, and the code names both names."""
     movie = _movie(tmp_path)
-    (movie / "a?.srt").write_bytes(b"\x00")
-    (movie / "a.srt").write_bytes(b"\x00")
+    (movie / "a?.srt").write_bytes(b"legacy")
+    (movie / "a.srt").write_bytes(b"good")
 
     report = _run(enforce_config)
 
-    assert report.reasons == [StepReason(StepReasonCode.ENFORCE_DUPLICATE_REMOVED, {"name": "a?.srt"})]
+    assert report.reasons == [StepReason(StepReasonCode.ENFORCE_NAME_COLLISION, {"name": "a?.srt", "newName": "a.srt"})]
+    assert (movie / "a?.srt").read_bytes() == b"legacy"
+    assert (movie / "a.srt").read_bytes() == b"good"
 
 
 def test_a_sanitize_failure_gives_its_code(tmp_path: Path, enforce_config: Any) -> None:
