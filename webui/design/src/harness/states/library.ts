@@ -8,7 +8,7 @@ import { applyState, onLeave, type NamedState } from "../drive";
 import { forgetOwed, owed } from "../owed";
 import { redraw } from "../../lib/shell-doors";
 import { openDeleteDialog } from "../../features/library/delete-dialog";
-import { librarySelection } from "../library-selection";
+import { heldFilm, librarySelection } from "../library-selection";
 import type { Schemas } from "../../lib/contract-schemas";
 import { libraryIncompleteQuery } from "../../features/library/queries";
 import { clearRefusedDepartures, departAll, forgetOutbox } from "../../app/outbox";
@@ -47,6 +47,22 @@ function keptAfterConfirming(
     };
     confirm();
   });
+}
+
+/**
+ * Taps the first element a selector finds once it is drawn, as a reader would — a panel or a sheet draws its acts
+ * once the reads it needs have landed, so the tap waits for them, frame by frame, for about two seconds at most.
+ *
+ * @param selector Where the act is drawn.
+ */
+function tapWhenDrawn(selector: string): void {
+  let framesLeft = 120;
+  const tap = () => {
+    const act = document.querySelector<HTMLElement>(selector);
+    if (act !== null) act.click();
+    else if (--framesLeft > 0) requestAnimationFrame(tap);
+  };
+  tap();
 }
 
 export function libraryStates(): NamedState[] {
@@ -305,6 +321,37 @@ export function libraryStates(): NamedState[] {
       "lib-delete-kept-failed",
       "Médiathèque — suppression : gardé, un dossier n'a pas pu partir",
       () => keptAfterConfirming(["Les Animaniacs"], { "Les Animaniacs": ["failed", null] }),
+    ],
+    /* ROW 718: the deletion acts from the panel, by the reference the library serves, and a sandbox's refusal is
+       said in its own words. The film is the seed's, picked (`heldFilm`), never named. */
+    [
+      "lib-delete-panel-confirm",
+      "Médiathèque — « Supprimer de la médiathèque » du panneau ouvre la confirmation, qui nomme le média",
+      () => {
+        const film = heldFilm();
+        applyState({ page: "lib", libLens: "cat", libMode: "list", q: film.title, phase: "ready" });
+        window.__panel.produce("media", film.title);
+        tapWhenDrawn('#sheet [data-part="sheet/action"][data-del]');
+      },
+    ],
+    [
+      "lib-delete-kept-outside-sandbox",
+      "Médiathèque — suppression refusée : le média est hors des dossiers de cet environnement",
+      () => {
+        const { title } = heldFilm();
+        keptAfterConfirming([title], { [title]: ["outside_sandbox", null] });
+      },
+    ],
+    [
+      "media-rescrape-outside-sandbox",
+      "Fiche média — re-scrape refusé : le média est hors des dossiers de cet environnement",
+      () => {
+        const { title } = heldFilm();
+        window.__mocks?.setRescrapeOutsideSandbox(true);
+        applyState({ page: "lib", phase: "ready" });
+        window.__screens.mediaSheet(title, window.__carriedFor(title) ?? undefined);
+        tapWhenDrawn('section[data-part="screen"] [data-rescrape]');
+      },
     ],
     [
       "lib-delete-partly",

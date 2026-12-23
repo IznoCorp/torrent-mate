@@ -58,7 +58,7 @@ import { baseTitle } from "../lib/titles";
 import { dateLabel } from "../features/media/format";
 import { watchNow } from "../features/system/watch-run";
 import { verbNames } from "../lib/verbs";
-import { librarySelection } from "./library-selection";
+import { heldFilm, librarySelection } from "./library-selection";
 
 declare global {
   interface Window {
@@ -66,6 +66,8 @@ declare global {
     __lensesOf: typeof lensesOf;
     /** The library selection ticking some seeded titles, keyed by identity — how a rule ticks or removes by title. */
     __librarySelection: typeof librarySelection;
+    /** The film the delete-acts states act on, picked from the seed — how their rule names it without a title. */
+    __heldFilm: typeof heldFilm;
     /** The interface's store — the domain hooks and the probes read its state. */
     __store: Store;
     /** The frame's popover door — how a rule closes a popover it opened. */
@@ -212,6 +214,7 @@ export function publishSeams(): void {
   publish("__libraryNextPage", () => libraryNextPage);
   publish("__deleteLibraryItems", () => deleteLibraryItems);
   publish("__librarySelection", () => librarySelection);
+  publish("__heldFilm", () => heldFilm);
   publish("__sortWays", () => sortWays);
   publish("__lensesOf", () => lensesOf);
   publish("__releases", () => releases);

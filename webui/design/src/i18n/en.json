@@ -2883,13 +2883,15 @@
         "keptSeedOwedUndated": "Seeding still owed to the tracker",
         "keptDiskUnreachable": "Its disk is not plugged in",
         "keptFailed": "Removing one of its folders failed",
+        "keptOutsideSandbox": "Deletion refused: this title is outside this environment's folders",
         "keptSeparator": " — ",
         "keptText": "What is kept stays whole: its files, its library row and its Plex entry."
       },
       "deletedOne": "{{count}} title deleted.",
       "deletedMany": "{{count}} titles deleted.",
       "deleteRefused": "The deletion was refused: nothing was deleted.",
-      "deleteHeld": "The deletion will go as soon as the server answers."
+      "deleteHeld": "The deletion will go as soon as the server answers.",
+      "deleteUnidentified": "“{{title}}” has no identity in the library: it cannot be deleted from here."
     },
     "acquisition": {
       "taken": "“{{title}}” grabbed — follow it in “In flight”.",
@@ -3389,7 +3391,8 @@
     },
     "media": {
       "not_found": "This title is unknown: the library no longer holds it, or its provider does not know it.",
-      "ambiguous": "One identifier designates several lines of the library: settle the duplicate before deleting."
+      "ambiguous": "One identifier designates several lines of the library: settle the duplicate before deleting.",
+      "outside_sandbox": "Rescrape refused: this title is outside this environment's folders."
     },
     "provider": {
       "unavailable": "The metadata provider is not answering: try again in a moment."
@@ -3880,7 +3883,7 @@
         "existing_copy_unknown": "{{name}}: not filed, disk {{disk}} could not be read and an existing copy may live there",
         "aside_left": "{{name}}: not filed, the folder {{aside}} an earlier pass set aside is still there",
         "superseded": "{{name}}: set aside in favour of {{winner}}",
-        "destination_refused": "{{name}}: destination refused",
+        "destination_refused": "{{name}}: not filed, its destination is outside this environment's folders",
         "failed": "{{name}}: filing failed",
         "orphans_cleaned_one": "{{count}} temporary leftover removed",
         "orphans_cleaned_other": "{{count}} temporary leftovers removed",

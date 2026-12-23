@@ -233,6 +233,12 @@ export type MockState = {
    */
   machineHealthy: boolean;
   /**
+   * A SANDBOX WHOSE LIBRARY IS ANOTHER'S (row 718): every rescrape is refused `media.outside_sandbox`, as the
+   * preprod refuses a medium of prod's library copied into its index. What the machine IS, so a named state
+   * turns this dial; nothing the layer does refuses on its own.
+   */
+  rescrapeOutsideSandbox: boolean;
+  /**
    * The stages of each journey the operator has opened, PER MEDIUM.
    *
    * WHY PER MEDIUM AND WHY MUTABLE. The layer answered ONE seeded list to every
@@ -370,6 +376,7 @@ const seeded = (): MockState => ({
   maintenanceLeavesNoRun: false,
   tmpOrphans: copyOf<Schemas["TmpOrphan"][]>(TMP_ORPHANS),
   machineHealthy: false,
+  rescrapeOutsideSandbox: false,
   journeyStages: {},
   identifiedAt: {},
   undoableResolves: {},
@@ -429,6 +436,7 @@ export type MockDials = {
   setSweepFinished: (finished: boolean) => void;
   setTmpOrphans: (present: boolean) => void;
   setMachineHealthy: (healthy: boolean) => void;
+  setRescrapeOutsideSandbox: (outside: boolean) => void;
   setRunInProgress: (going: boolean) => void;
   setRunTimedOut: (timedOut: boolean) => void;
   setRunRefusedForNfo: (folder: string | null) => void;
@@ -495,6 +503,9 @@ export const mockDials: MockDials = {
   },
   setMachineHealthy: (healthy: boolean) => {
     mockState().machineHealthy = healthy;
+  },
+  setRescrapeOutsideSandbox: (outside: boolean) => {
+    mockState().rescrapeOutsideSandbox = outside;
   },
   setDeletionKept: (ref, reason, owedUntil = null) => {
     mockState().deletionKept[`${ref.provider}:${ref.providerId}`] = { reason, owedUntil };
