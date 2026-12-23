@@ -19,6 +19,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from personalscraper.api.metadata._base import ArtworkItem, MediaDetails
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
 from personalscraper.app.errors import AppNotFound, AppUnavailable, RefusalCode
@@ -28,18 +29,17 @@ from personalscraper.app.library.facts import (
     GenreId,
     MediaSheetFacts,
     MediaStatus,
+    ProviderSheet,
     SeasonSummaryFact,
     refuse_not_found,
 )
 from personalscraper.app.library.files import MediumFiles, VideoFile
 from personalscraper.app.library.identity import Provider
-from personalscraper.app.library.reads import LibraryEntry, LibraryReads, SeasonFacts, SeasonsFacts
+from personalscraper.app.library.reads import LibraryReads, SeasonFacts, SeasonsFacts
 from personalscraper.app.library.rescrape import LibraryRescrape, RescrapeAccepted
 from personalscraper.app.library.sheets import LocalPoster, MediaSheets
 from personalscraper.conf.models.config import Config
 from personalscraper.core.identity import MediaRef
-from personalscraper.http_v1.models.library import LibraryRow
-from personalscraper.http_v1.models.media import MediaSheet
 from tests.unit.app.library.world import FixtureIndex
 
 _FILM = MediaSheetFacts(
@@ -328,43 +328,54 @@ class TestReadMediaSheet:
         assert body["poster"] == "/api/v1/media/tvdb/79168/poster?kind=show"
         assert body["posterHighDefinition"] is None
 
-    def test_the_sheet_and_the_tile_serve_one_source_for_one_medium(self) -> None:
-        """The same held medium, a provider poster beside its folder's: the tile and the sheet say one address.
-
-        The sheet's ids carry what the provider filled (a TVDB id the row lacks), which sorts before the
-        row's TMDB id for a show: the address must be asked at the row's id, as the tile asks it.
-        """
-        provider_url = "https://www.thetvdb.com/banners/posters/79168-1.jpg"
-        entry = LibraryEntry(
-            title="Heat",
-            year=1995,
-            kind="show",
-            category_id="tv_shows",
-            overview=None,
-            ids={"tmdb": 113985},
-            poster_url=provider_url,
-            local_poster=True,
-        )
-        facts = dataclasses.replace(
-            _SHOW,
-            owned=True,
-            ids={"tvdb": 79168, "tmdb": 113985},
-            held_ids={"tmdb": 113985},
-            poster_url=provider_url,
-            local_poster=True,
-        )
-
-        tile = LibraryRow.from_entry(entry).poster
-        sheet = MediaSheet.from_facts(facts).poster
-
-        assert tile == "/api/v1/media/tmdb/113985/poster?kind=show"
-        assert sheet == tile
-
     def test_no_poster_anywhere_is_null(
         self, v1_client: Callable[..., TestClient], asked: list[tuple[str, MediaRef]]
     ) -> None:
         """No provider poster and none in the folder: ``poster`` stays null."""
         assert v1_client(rights=_READ).get("/media/tvdb/79168").json()["poster"] is None
+
+
+class TestOnePosterForOneMedium:
+    """The library's tile and the media sheet of one held medium, read through their routes."""
+
+    def test_the_sheet_and_the_tile_serve_one_source_for_one_medium(
+        self, v1_client: Callable[..., TestClient], test_config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A show held with a poster file AND a provider poster: the tile and the sheet say the folder's address.
+
+        The row holds a TMDB id only and the provider fills in a TVDB id, which sorts first for a show: the
+        sheet asks the address at the row's id, as the tile does, never at the id the provider added.
+        """
+        provider_url = "https://www.thetvdb.com/banners/posters/79168-1.jpg"
+        library_db = Path(test_config.indexer.db_path)
+        library_db.parent.mkdir(parents=True, exist_ok=True)
+        index = FixtureIndex(library_db)
+        index.mount(1, tmp_path / "disk1")
+        show = index.item("Outer Range", kind="show", tmdb="113985", poster_url=provider_url, poster_file=True)
+        index.episodes(show, 1, [1], folder="series/Outer Range (2022)/Saison 01")
+        index.conn.close()
+        (tmp_path / "disk1" / "series" / "Outer Range (2022)" / "Saison 01").mkdir(parents=True)
+        (tmp_path / "disk1" / "series" / "Outer Range (2022)" / "poster.jpg").write_bytes(b"\xff\xd8poster")
+        details = MediaDetails(
+            provider="tmdb",
+            provider_id="113985",
+            title="Outer Range",
+            images=[ArtworkItem(type="poster", url="https://image.tmdb.org/poster.jpg")],
+            external_ids={"tvdb": "79168"},
+        )
+        monkeypatch.setattr(
+            MediaSheets,
+            "provider_sheet",
+            lambda self, provider, provider_id, kind: ProviderSheet(details, "show", None),
+        )
+        client = v1_client(rights=_READ)
+
+        (tile,) = client.get("/library/items").json()["items"]
+        sheet = client.get("/media/tmdb/113985?kind=show").json()
+
+        assert sheet["ids"]["tvdb"] == 79168
+        assert tile["poster"] == "/api/v1/media/tmdb/113985/poster?kind=show"
+        assert sheet["poster"] == tile["poster"]
 
 
 class TestReadMediaPoster:
@@ -489,6 +500,51 @@ class TestReadMediaPoster:
         response = client.get("/media/tmdb/949/poster", headers={"If-Modified-Since": modified})
 
         assert response.status_code == 304
+
+    @pytest.mark.parametrize(
+        "sent",
+        [
+            pytest.param("{etag}", id="the-tag-as-given"),
+            pytest.param("{strong}", id="the-strong-form-of-a-weak-tag"),
+            pytest.param("W/{strong}", id="the-weak-form-of-the-tag"),
+            pytest.param("*", id="any-tag"),
+            pytest.param('"other", W/"another", {strong}', id="a-list-holding-the-tag"),
+        ],
+    )
+    def test_if_none_match_matches_by_weak_comparison_star_and_lists(
+        self, v1_client: Callable[..., TestClient], held_heat: Path, sent: str
+    ) -> None:
+        """RFC 9110 § 13.1.2: ``W/`` is ignored when comparing, ``*`` matches any current file, a list is searched."""
+        client = v1_client(rights=_READ)
+        etag = client.get("/media/tmdb/949/poster").headers["etag"]
+
+        response = client.get(
+            "/media/tmdb/949/poster", headers={"If-None-Match": sent.format(etag=etag, strong=etag.removeprefix("W/"))}
+        )
+
+        assert response.status_code == 304
+
+    def test_a_mismatching_etag_is_not_overruled_by_a_fresh_date(
+        self, v1_client: Callable[..., TestClient], held_heat: Path
+    ) -> None:
+        """RFC 9110 § 13.1.3: ``If-Modified-Since`` is ignored when ``If-None-Match`` is sent: a stale tag is a 200."""
+        client = v1_client(rights=_READ)
+        modified = client.get("/media/tmdb/949/poster").headers["last-modified"]
+
+        response = client.get(
+            "/media/tmdb/949/poster", headers={"If-None-Match": 'W/"0-0"', "If-Modified-Since": modified}
+        )
+
+        assert response.status_code == 200
+        assert response.content == b"\x89PNG\r\n\x1a\nposter"
+
+    def test_an_unreadable_modified_since_date_is_answered_whole(
+        self, v1_client: Callable[..., TestClient], held_heat: Path
+    ) -> None:
+        """A date that is no date is no validator: 200."""
+        response = v1_client(rights=_READ).get("/media/tmdb/949/poster", headers={"If-Modified-Since": "yesterday"})
+
+        assert response.status_code == 200
 
     def test_a_changed_file_is_answered_whole_again(
         self, v1_client: Callable[..., TestClient], held_heat: Path

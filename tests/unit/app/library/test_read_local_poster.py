@@ -265,6 +265,37 @@ def test_a_held_medium_whose_file_cannot_be_read_falls_back_to_the_providers_url
     assert poster == ProviderPoster(url="https://image.tmdb.org/heat.jpg")
 
 
+@pytest.mark.parametrize(
+    "nfo_url",
+    [
+        pytest.param("javascript:alert(1)", id="javascript"),
+        pytest.param("//evil.example/p.jpg", id="scheme-relative"),
+        pytest.param("ftp://host.example/p.jpg", id="ftp"),
+        pytest.param("/api/v1/media/tmdb/1/poster", id="relative-path"),
+        pytest.param("", id="empty"),
+        pytest.param(None, id="none"),
+    ],
+)
+def test_an_nfo_url_that_is_not_https_is_never_redirected_to(world: World, tmp_path: Path, nfo_url: str | None) -> None:
+    """The file is gone and the NFO names no https address: ``media.not_found``, the client draws its fallback."""
+    world.index.mount(1, tmp_path / "disk1")
+    movie = world.index.item("Heat", tmdb="949", poster_url=nfo_url, poster_file=True)
+    world.index.movie_file(movie, "films/Heat (1995)")
+
+    _refused(world, MediaRef(tmdb_id=949))
+
+
+def test_an_http_nfo_url_is_redirected_to_only_in_its_https_form(world: World, tmp_path: Path) -> None:
+    """An older scraper's ``http://`` address is upgraded by the library's reads: the redirect never leaves TLS."""
+    world.index.mount(1, tmp_path / "disk1")
+    movie = world.index.item("Heat", tmdb="949", poster_url="http://image.tmdb.org/heat.jpg", poster_file=True)
+    world.index.movie_file(movie, "films/Heat (1995)")
+
+    poster = world.sheets.read_local_poster(world.actor, MediaRef(tmdb_id=949))
+
+    assert poster == ProviderPoster(url="https://image.tmdb.org/heat.jpg")
+
+
 def test_a_poster_file_carries_its_stamp_without_being_read(world: World, tmp_path: Path) -> None:
     """The file's size and modification time come from its stat: a caller that finds it fresh never reads it."""
     folder = _held_show(world, tmp_path / "disk1")
