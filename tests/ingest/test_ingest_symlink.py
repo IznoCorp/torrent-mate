@@ -187,16 +187,36 @@ def test_a_tree_holding_a_link_is_refused_by_the_cross_volume_move(tmp_path: Pat
     _assert_untouched(tmp_path, source, link, client)
 
 
-def test_a_tree_holding_a_link_is_refused_by_the_copy(tmp_path: Path) -> None:
-    """An obligation still owed copies: the copy does not verify a tree with a link, as before row 841."""
+@pytest.mark.parametrize(
+    ("make_link", "code", "named"),
+    [
+        # The copy keeps the link as a link, which its listing does not read as a file: not verified.
+        (_link_to_file, StepReasonCode.INGEST_TRANSFER_REFUSED, "sample.mkv"),
+        # The copy follows the link: the folder's files are not in the source's listing, not verified.
+        (_link_to_directory, StepReasonCode.INGEST_TRANSFER_REFUSED, "subs/secret.txt"),
+        # The copy cannot read what the link points to: it fails, its temporary folder discarded.
+        (_dangling_link, StepReasonCode.INGEST_TRANSFER_FAILED, None),
+    ],
+)
+def test_a_tree_holding_a_link_is_refused_by_the_copy(
+    tmp_path: Path, make_link: Callable[[Path], Path], code: StepReasonCode, named: str | None
+) -> None:
+    """An obligation still owed copies: the copy fails on a tree with a link, as before row 841.
+
+    Its reason is the copy's own (refused on the path it did not verify, or failed), and nothing of the
+    copy is left in staging.
+    """
     source = _release(tmp_path)
-    link = _link_to_file(source)
+    link = make_link(source)
     ctx, client = _ctx(tmp_path, source, ObligationState.OWED)
 
     outcome = ingest_one(_torrent(_NAME, "hash_copy"), ctx)
 
     assert outcome.kind is OutcomeKind.FAILED
-    assert _reason_codes(ctx) == [StepReasonCode.INGEST_TRANSFER_REFUSED]
+    assert _reason_codes(ctx) == [code]
+    expected = {"name": _NAME} if named is None else {"name": _NAME, "path": str(source / named)}
+    assert ctx.tally.report.reasons[0].params == expected
+    assert not ctx.tracker.is_ingested("hash_copy")
     _assert_untouched(tmp_path, source, link, client)
 
 
