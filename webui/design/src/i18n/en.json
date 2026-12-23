@@ -792,6 +792,7 @@
         "in_library": "In the library",
         "to_grab": "To grab",
         "acquiring": "Being acquired",
+        "kept": "Kept for seeding only",
         "pending": "Waiting for a torrent",
         "announced": "Announced",
         "unverified": "Not verified"

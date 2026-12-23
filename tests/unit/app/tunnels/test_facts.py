@@ -487,6 +487,26 @@ class TestSharedTorrentClient:
         assert SharedTorrentClient(test_config.torrent).download(_HASH) == Download(progress=0.5, kept="seed_pure")
         assert client.calls == 1
 
+    def test_the_kept_among_hashes_are_read_in_one_call(
+        self, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Row 866, the follow's sheet: of the hashes asked, the ones the triage keeps; an unmarked one is not."""
+        client = _Client(tags=[SEED_PURE])
+        _borrowing(monkeypatch, client)
+
+        assert SharedTorrentClient(test_config.torrent).kept_of({_HASH, "f" * 40}) == {_HASH.lower()}
+        assert client.calls == 1
+        _borrowing(monkeypatch, _Client())
+        assert SharedTorrentClient(test_config.torrent).kept_of({_HASH}) == set()
+
+    def test_a_client_that_does_not_answer_keeps_nothing(
+        self, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Fail-soft: nothing is said kept when the client does not answer."""
+        _borrowing(monkeypatch, _Client(error=ApiError(provider="qbittorrent", http_status=0, message="down")))
+
+        assert SharedTorrentClient(test_config.torrent).kept_of({_HASH}) == set()
+
     def test_a_torrent_not_held_is_none(self, test_config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
         """The client does not hold it: ``None``."""
         _borrowing(monkeypatch, _Client())

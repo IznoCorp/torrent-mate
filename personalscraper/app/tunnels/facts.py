@@ -21,7 +21,7 @@ The staging's folders are :class:`~personalscraper.app.tunnels.arrivals.StagingT
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from contextlib import closing
 from typing import TYPE_CHECKING, Final
 
@@ -431,3 +431,23 @@ class SharedTorrentClient:
             return None
         kept = triage_skip_reason(held[0], self._torrent.active_scope())  # type: ignore[arg-type]  # a client item
         return Download(progress=float(progress), kept=kept)
+
+    def kept_of(self, hashes: Collection[str]) -> set[str]:
+        """Of *hashes*, those the client holds and the instance's own triage leaves alone (row 866), in one call.
+
+        Args:
+            hashes: The hashes asked.
+
+        Returns:
+            The kept hashes, lowercase; none when the client does not answer (fail-soft: nothing is said kept).
+        """
+        try:
+            held = self.get_by_hashes(set(hashes))
+        except ApiError:
+            return set()
+        scope = self._torrent.active_scope()
+        return {
+            str(getattr(one, "hash", "")).lower()
+            for one in held
+            if triage_skip_reason(one, scope) is not None  # type: ignore[arg-type]  # a client item
+        }

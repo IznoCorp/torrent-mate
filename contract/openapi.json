@@ -12720,6 +12720,10 @@
               "string",
               "null"
             ]
+          },
+          "kept": {
+            "type": "boolean",
+            "description": "acquiring on a torrent the instance keeps for seeding only (or no longer its own): it will never be filed, and its grabbed row is never searched again — the sheet says « gardé pour le partage seul » (row 866). Served only when true"
           }
         },
         "required": [

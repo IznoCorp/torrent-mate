@@ -14,11 +14,11 @@ episode. Read only; each source fail-soft (an unreadable cache is ignorance, nev
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Iterable, Mapping
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
-from typing import TYPE_CHECKING, Literal, Protocol
+from typing import TYPE_CHECKING, Final, Literal, Protocol
 
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.acquisition.follow_repository import FollowAmbiguous, FollowRepository
@@ -35,7 +35,7 @@ from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
-    from personalscraper.acquire.domain import AiredEpisodeRow, FollowedSeries
+    from personalscraper.acquire.domain import AiredEpisodeRow, FollowedSeries, WantedItem
     from personalscraper.app.accounts.actor import Actor
     from personalscraper.app.accounts.ids import AccountId
     from personalscraper.core.identity import MediaRef
@@ -110,6 +110,8 @@ class EpisodeCompleteness:
         air_date: Its ISO ``YYYY-MM-DD`` air date, ``None`` when unknown (read as aired).
         state: The single derivation's reading.
         last_search_outcome: The verdict of the governing ``wanted`` row the state was derived from.
+        kept: Acquiring on a torrent the instance's own triage keeps for seeding only (or no longer its own):
+            it will never be filed, and a grabbed row is never searched again (row 866).
     """
 
     season: int
@@ -118,6 +120,7 @@ class EpisodeCompleteness:
     air_date: str | None
     state: EpisodeState
     last_search_outcome: str | None
+    kept: bool = False
 
 
 @dataclass(frozen=True)
@@ -184,7 +187,11 @@ def _parse_iso(value: str | None) -> date | None:
 
 
 def episode_states(
-    store: AcquireStore, ownership: OwnershipReader, row: FollowedSeries, today: date
+    store: AcquireStore,
+    ownership: OwnershipReader,
+    row: FollowedSeries,
+    today: date,
+    kept: Callable[[Collection[str]], Collection[str]] | None = None,
 ) -> tuple[list[EpisodeCompleteness], float | None, CompletenessSource]:
     """Derive the state of every aired-catalogue episode of a followed show.
 
@@ -198,6 +205,8 @@ def episode_states(
         ownership: What the library holds.
         row: The follow's row, its id set.
         today: The reference date for the aired / announced split.
+        kept: Of the hashes given, those the download client holds and the triage keeps (row 866), read in
+            one call; ``None`` reads none kept.
 
     Returns:
         The episodes, by season then number, the epoch the answering table was written at, and
@@ -235,10 +244,13 @@ def episode_states(
             for r in season_wanted
             if r.season is not None
         )
+        held = _held_torrents(store.wanted.list_for_followed(row.id, kind="episode"), season_wanted)
     except Exception:  # fail-soft: an unreadable queue reads as « never searched »
         log.warning("app.acquisition.completeness_queue_unreadable", followed_id=row.id, exc_info=True)
         facts = {}
         season_facts = {}
+        held = {}
+    kept_hashes = _kept(kept, held)
     owned = ownership.owned_pairs(row.media_ref)
     episodes: list[EpisodeCompleteness] = []
     for (season, number), one in sorted(unique.items()):
@@ -260,7 +272,49 @@ def episode_states(
                 last_search_outcome=outcome,
             )
         )
+        if episodes[-1].state == "acquiring" and kept_hashes & {held.get((season, number)), held.get((season, None))}:
+            episodes[-1] = replace(episodes[-1], kept=True)
     return episodes, float(max(one.updated_at for one in cached)), source
+
+
+#: The statuses of a row holding a torrent it grabbed (a season fallen back on episodes keeps its pack's).
+_HOLDING: Final = frozenset({"grabbed", "fallback_episodes"})
+
+
+def _held_torrents(
+    episode_rows: Iterable[WantedItem], season_rows: Iterable[WantedItem]
+) -> dict[tuple[int, int | None], str]:
+    """The torrent each grabbed row holds, by its episode (a season's by ``(season, None)``), lowercase.
+
+    Args:
+        episode_rows: The follow's episode rows.
+        season_rows: The follow's season rows.
+
+    Returns:
+        The hashes.
+    """
+    held: dict[tuple[int, int | None], str] = {}
+    for one in (*episode_rows, *season_rows):
+        if one.season is not None and one.status in _HOLDING and one.grabbed_hash:
+            held[(one.season, one.episode if one.kind == "episode" else None)] = one.grabbed_hash.lower()
+    return held
+
+
+def _kept(
+    kept: Callable[[Collection[str]], Collection[str]] | None, held: Mapping[tuple[int, int | None], str]
+) -> set[str]:
+    """The held torrents the triage keeps, in one read; none when nothing reads it or nothing is held.
+
+    Args:
+        kept: The client's read (:func:`episode_states`).
+        held: The torrents the follow's rows hold.
+
+    Returns:
+        The kept hashes, lowercase.
+    """
+    if kept is None or not held:
+        return set()
+    return {one.lower() for one in kept(set(held.values()))}
 
 
 def seasons_of(episodes: list[EpisodeCompleteness]) -> tuple[SeasonCompleteness, ...]:
@@ -298,6 +352,7 @@ class FollowCompleteness:
         open_ownership: Callable[[], OwnershipReader],
         owner: Callable[[], AccountId],
         today: Callable[[], date] = date.today,
+        kept: Callable[[Collection[str]], Collection[str]] | None = None,
     ) -> None:
         """Build the service; nothing is opened until a read.
 
@@ -306,11 +361,13 @@ class FollowCompleteness:
             open_ownership: Opens the library's ownership reader for one call (closed after it).
             owner: The account a follow with no requester is the ask of (ruling 9).
             today: Today's date.
+            kept: Of the hashes given, those the triage keeps (row 866); ``None`` reads none kept.
         """
         self._open_store = open_store
         self._open_ownership = open_ownership
         self._owner = owner
         self._today = today
+        self._kept = kept
 
     @requires("readFollowCompleteness")
     def read(self, actor: Actor, key: AcquisitionKey) -> Completeness:
@@ -340,7 +397,7 @@ class FollowCompleteness:
             if row is None:
                 raise refuse_not_found(key)
             with closing(self._open_ownership()) as ownership:
-                episodes, refreshed_at, source = episode_states(store, ownership, row, self._today())
+                episodes, refreshed_at, source = episode_states(store, ownership, row, self._today(), self._kept)
         return Completeness(
             follow_id=int(follow.id),
             key=follow.key.wire,

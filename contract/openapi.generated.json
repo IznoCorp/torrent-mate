@@ -2173,7 +2173,7 @@
       },
       "EpisodeCompletenessModel": {
         "additionalProperties": false,
-        "description": "The contract's ``EpisodeCompleteness``.\n\nAttributes:\n    episode: Its number within the season.\n    title: Its title, ``None`` when the provider gave none.\n    air_date: ISO ``YYYY-MM-DD``, ``None`` when unknown.\n    state: The single derivation's reading.\n    last_search_outcome: The verdict of the governing search, ``None`` when none ran.",
+        "description": "The contract's ``EpisodeCompleteness``.\n\nAttributes:\n    episode: Its number within the season.\n    title: Its title, ``None`` when the provider gave none.\n    air_date: ISO ``YYYY-MM-DD``, ``None`` when unknown.\n    state: The single derivation's reading.\n    last_search_outcome: The verdict of the governing search, ``None`` when none ran.\n    kept: Acquiring on a torrent kept for seeding only: never filed, never searched again (row 866);\n        served only when true.",
         "properties": {
           "airDate": {
             "anyOf": [
@@ -2189,6 +2189,17 @@
           "episode": {
             "title": "Episode",
             "type": "integer"
+          },
+          "kept": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kept"
           },
           "lastSearchOutcome": {
             "anyOf": [

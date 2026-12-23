@@ -358,6 +358,8 @@ class EpisodeCompletenessModel(ContractModel):
         air_date: ISO ``YYYY-MM-DD``, ``None`` when unknown.
         state: The single derivation's reading.
         last_search_outcome: The verdict of the governing search, ``None`` when none ran.
+        kept: Acquiring on a torrent kept for seeding only: never filed, never searched again (row 866);
+            served only when true.
     """
 
     episode: int
@@ -365,6 +367,7 @@ class EpisodeCompletenessModel(ContractModel):
     air_date: str | None = None
     state: EpisodeState
     last_search_outcome: str | None = None
+    kept: bool | None = None
 
     @classmethod
     def from_fact(cls, fact: EpisodeCompleteness) -> EpisodeCompletenessModel:
@@ -382,6 +385,7 @@ class EpisodeCompletenessModel(ContractModel):
             air_date=fact.air_date,
             state=fact.state,
             last_search_outcome=fact.last_search_outcome,
+            **({"kept": True} if fact.kept else {}),
         )
 
 

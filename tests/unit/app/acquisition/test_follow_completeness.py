@@ -9,7 +9,7 @@ Reads are filtered by membership: a follow the actor may not read is not found.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
@@ -22,10 +22,11 @@ from personalscraper.acquire._wanted_store import _WantedSubStore
 from personalscraper.acquire.airing import poll_catalog
 from personalscraper.acquire.catalogue import CatalogueEpisode, CatalogueStore
 from personalscraper.api.metadata._contracts import EpisodeFetcher, TvDetailsProvider
+from personalscraper.app.acquisition.completeness import FollowCompleteness
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppNotFound, RefusalCode
 from personalscraper.core.identity import MediaRef
-from tests.unit.app.acquisition.follow_world import ALICE, BOB, DAVE, NOW, TODAY, FollowWorld, actor
+from tests.unit.app.acquisition.follow_world import ALICE, BOB, DAVE, NOW, OWNER, TODAY, FollowWorld, actor
 
 SHOW = AcquisitionKey.parse("tvdb:81189")
 FILM = AcquisitionKey.parse("tmdb:603")
@@ -84,6 +85,47 @@ def test_each_season_tallies_aired_owned_in_motion_and_announced(world: FollowWo
     assert (second.season, second.owned, second.queued, second.total, second.announced) == (2, 0, 1, 1, 1)
     assert [one.state for one in second.episodes] == ["to_grab", "announced"]
     assert second.episodes[1].air_date == "2026-12-24"
+
+
+def test_an_episode_grabbed_on_a_torrent_kept_for_seeding_says_so(world: FollowWorld) -> None:
+    """Row 866: its torrent kept for seeding only, it is never filed and never searched again; the sheet says it.
+
+    One client read for the follow's held torrents; an episode grabbed on another torrent stays plainly acquiring.
+    """
+    row = _followed(world)
+    kept_row = world.episode(row, 1, 2, "grabbed")
+    world.episode(row, 1, 3, "grabbed")
+    asked: list[set[str]] = []
+
+    def kept(hashes: Collection[str]) -> set[str]:
+        asked.append(set(hashes))
+        return {f"{kept_row:040X}"}
+
+    completeness = FollowCompleteness(
+        open_store=world.open_store,
+        open_ownership=lambda: world.ownership,
+        owner=lambda: OWNER,
+        today=lambda: TODAY,
+        kept=kept,
+    )
+    _, first = completeness.read(actor(ALICE), SHOW).seasons
+
+    assert [(one.episode, one.state, one.kept) for one in first.episodes] == [
+        (1, "unverified", False),
+        (2, "acquiring", True),
+        (3, "acquiring", False),
+    ]
+    assert len(asked) == 1 and len(asked[0]) == 2
+
+
+def test_with_no_client_nothing_is_said_kept(world: FollowWorld) -> None:
+    """No client read wired: an acquiring episode reads as before."""
+    row = _followed(world)
+    world.episode(row, 1, 2, "grabbed")
+
+    _, first = world.completeness.read(actor(ALICE), SHOW).seasons
+
+    assert not any(one.kept for one in first.episodes)
 
 
 def test_the_completeness_names_the_follows_row(world: FollowWorld) -> None:

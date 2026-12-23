@@ -792,6 +792,7 @@
         "in_library": "En médiathèque",
         "to_grab": "À récupérer",
         "acquiring": "En cours d'acquisition",
+        "kept": "Gardé pour le partage seul",
         "pending": "En attente de torrent",
         "announced": "Annoncé",
         "unverified": "Non vérifié"

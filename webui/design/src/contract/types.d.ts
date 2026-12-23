@@ -3287,6 +3287,8 @@ export interface components {
             /** @enum {string} */
             state: "announced" | "in_library" | "to_grab" | "acquiring" | "pending" | "unverified" | "absorbed";
             lastSearchOutcome?: string | null;
+            /** @description acquiring on a torrent the instance keeps for seeding only (or no longer its own): it will never be filed, and its grabbed row is never searched again — the sheet says « gardé pour le partage seul » (row 866). Served only when true */
+            kept?: boolean;
         };
         SeasonCompleteness: {
             season: number;

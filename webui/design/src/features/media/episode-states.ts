@@ -8,6 +8,10 @@
 import type { FollowCompleteness } from "../../lib/season-rows";
 import type { EpisodeStateName } from "./episode-legend";
 
+// GRABBED ON A TORRENT KEPT FOR SEEDING ONLY (row 866): the server says it (`kept`), the sheet words it as its own
+// state — never « en cours d'acquisition », which promised a filing that will not come.
+const KEPT = "kept";
+
 /** Season number, then episode number, to the state the server derived. */
 export type ServedEpisodeStates = Record<number, Record<number, EpisodeStateName>>;
 
@@ -25,7 +29,7 @@ export function servedEpisodeStates(answer: FollowCompleteness | undefined): Ser
   const served: ServedEpisodeStates = {};
   for (const season of answer.seasons) {
     served[season.season] = Object.fromEntries(
-      season.episodes.map((episode) => [episode.episode, episode.state === "absorbed" ? "acquiring" : episode.state]),
+      season.episodes.map((episode) => [episode.episode, episode.kept === true ? KEPT : episode.state === "absorbed" ? "acquiring" : episode.state]),
     );
   }
   return served;

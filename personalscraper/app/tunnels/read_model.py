@@ -978,6 +978,10 @@ def _pending_shelf() -> Stage:
     return Stage(LadderRung.SHELVED, StageState.PENDING, steps=steps)
 
 
+#: Every step reason code, by value: a recorded code none names words the step alone.
+_REASON_CODES: Final = frozenset(code.value for code in StepReasonCode)
+
+
 def _failed_reason(tunnel: Tunnel) -> StepReason | None:
     """The failing step's own reason, as its step error's block recorded it (row 864).
 
@@ -995,12 +999,14 @@ def _failed_reason(tunnel: Tunnel) -> StepReason | None:
     raw = tunnel.block_details.get(DETAIL_ERROR_PARAMS)
     try:
         params = json.loads(raw) if isinstance(raw, str) else None
-        code = StepReasonCode(params.get(PARAM_REASON_CODE)) if isinstance(params, dict) else None
-    except ValueError:  # a record no reason code reads: the step alone is worded
+    except ValueError:  # a record that is no JSON: the step alone is worded
         return None
-    if code is None:
+    named = params.get(PARAM_REASON_CODE) if isinstance(params, dict) else None
+    if not isinstance(params, dict) or not isinstance(named, str) or named not in _REASON_CODES:
         return None
-    return StepReason(code, {name: value for name, value in params.items() if name != PARAM_REASON_CODE})
+    return StepReason(
+        StepReasonCode(named), {name: value for name, value in params.items() if name != PARAM_REASON_CODE}
+    )
 
 
 def _not_coming(stage: Stage) -> Stage:

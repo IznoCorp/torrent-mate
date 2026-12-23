@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Final
 from personalscraper.app.tunnels.model import BlockDetails, BlockReason, ClosureReason
 from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.ingest.outcome import DeferralReason
+from personalscraper.reports.reasons import ReasonParam
 
 if TYPE_CHECKING:
     from personalscraper.conf.models.api_config import TrackerEconomyConfig
@@ -65,14 +66,15 @@ class RungRefused(Exception):
     """
 
     def __init__(
-        self, message: str, *, code: RunErrorCode | None = None, params: Mapping[str, str | int] | None = None
+        self, message: str, *, code: RunErrorCode | None = None, params: Mapping[str, ReasonParam] | None = None
     ) -> None:
         """Hold the message and, for an engine-composed one, its code.
 
         Args:
             message: The refusal's English line, kept as the run's ``error``.
             code: The code the interface words.
-            params: The facts the code's words name.
+            params: The facts the code's words name; a refused ingest's may carry its failure's own reason's facts,
+                a list of names among them (row 864).
         """
         super().__init__(message)
         self.code = code
