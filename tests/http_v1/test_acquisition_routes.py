@@ -31,6 +31,7 @@ from personalscraper.acquire.store import build_acquire_store
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
 from personalscraper.app.acquisition import search as search_module
+from personalscraper.app.acquisition.follows import RefusalCause, SearchRefusals
 from personalscraper.app.supervisor.model import JobKind, RunTrigger, Settlement
 from personalscraper.conf.models.config import Config
 from personalscraper.core.identity import MediaRef
@@ -442,6 +443,32 @@ def test_a_follow_serves_how_many_of_its_asks_stand_at_each_outcome(
     served = client.get("/acquisition/followed").json()[0]
 
     assert served["askCounts"] == {"foundNothing": 1, "allFiltered": 0, "inconclusive": 0, "notSearched": 0}
+
+
+def test_a_follow_serves_what_refused_its_last_search(v1_client: ClientFactory, test_config: Config) -> None:
+    """Row 857: ``searchRefusals`` reaches the wire in camelCase with the accepted set, and is left out without one."""
+    client = v1_client()
+    _follow(client)
+    assert "searchRefusals" not in client.get("/acquisition/followed").json()[0]
+    _wait_on_a_search(test_config, SILO["providerId"], searched_ago=3_600, outcome="all_filtered")
+    store = build_acquire_store(test_config.acquire)
+    try:
+        (followed,) = store.follow.find_all_by_ref(MediaRef(tvdb_id=SILO["providerId"]), kind="show")
+        assert followed.id is not None
+        (row,) = store.wanted.list_for_followed(followed.id, kind="season")
+        assert row.id is not None
+        refused = SearchRefusals(raw=4, causes={RefusalCause.LANGUAGE: 4}, accepted_audio=("VF",))
+        store.wanted.record_search_outcome(row.id, "all_filtered", 0, refusals=refused)
+    finally:
+        store.close()
+
+    served = client.get("/acquisition/followed").json()[0]
+
+    assert served["searchRefusals"] == {
+        "rawCount": 4,
+        "causes": [{"cause": "language", "count": 4}],
+        "acceptedAudio": ["VF"],
+    }
 
 
 def test_the_follows_are_listed_with_the_contracts_shape(v1_client: ClientFactory) -> None:

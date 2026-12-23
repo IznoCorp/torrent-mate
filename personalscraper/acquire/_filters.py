@@ -226,13 +226,14 @@ def audio_tier_of(result: TrackerResult, original_language: str | None) -> Audio
 
     In order, each answering when it can:
 
-    1. a French mark in the name, after its title (MULTi, VFF, TRUEFRENCH…): French;
-    2. the tracker's label, when a sampled value proves French: French — a label is
-       positive evidence only, and never refuses a name carrying a French mark;
-    3. any other mark in the name (VOSTFR, SUBFRENCH, VO, VOST): its tier;
-    4. the label, when a sampled value proves subtitles (v3x ``VOSTFR``): subtitles —
+    1. the tracker's label, when a sampled value proves French: French — a label is
+       positive evidence only, so it never refuses a name, and a name's other mark does
+       not undo it;
+    2. the name's mark, after its title: French (MULTi, VFF, TRUEFRENCH…), subtitles
+       (VOSTFR, SUBFRENCH) or the original version (VO, VOST);
+    3. the label, when a sampled value proves subtitles (v3x ``VOSTFR``): subtitles —
        read before the untagged rule, so a French-original medium does not make it French;
-    5. an untagged name: French when the medium's original language is French, the
+    4. an untagged name: French when the medium's original language is French, the
        original version when it is known and another; unknown otherwise (``None`` or
        ``und``: unknown is not French).
 
@@ -245,8 +246,6 @@ def audio_tier_of(result: TrackerResult, original_language: str | None) -> Audio
         The tier, ``None`` when nothing tells it.
     """
     mark = tier_of(parse_language(result.title))
-    if mark is AudioTier.FRENCH:
-        return mark
     label = label_tier(result.provider, result.tracker_language)
     if label is AudioTier.FRENCH:
         return label

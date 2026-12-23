@@ -135,6 +135,11 @@ class TestTrackerLabel:
         result = _result("Quiet.Harbour.2021.1080p.WEB-NOGRP", provider="v3x", label="Multi (FR inclus)")
         assert _kept(result, original_language=None)
 
+    def test_a_positive_label_wins_over_an_original_version_mark(self) -> None:
+        """A proven French label is evidence the name's VO mark does not undo: accepted."""
+        result = _result("Quiet.Harbour.2021.VO.1080p.WEB-NOGRP", provider="v3x", label="Multi (FR inclus)")
+        assert _kept(result, original_language="en")
+
     def test_unseen_label_states_nothing(self) -> None:
         """An unseen label leaves the untagged rule: refused for a foreign film, taken for a French one."""
         foreign = _result("Quiet.Harbour.2021.1080p.WEB-NOGRP", provider="digitalcore", label="invented dialect")
@@ -164,6 +169,16 @@ class TestProfileException:
         """Listing VOSTFR does not open the door to VO."""
         profile = QualityProfile(required_audio=frozenset({"VF", "VOSTFR"}))
         assert not _kept(_result("Quiet.Harbour.2021.VO.1080p.WEB-NOGRP"), original_language="en", profile=profile)
+
+    def test_profile_listing_vo_takes_an_untagged_release_of_a_known_foreign_original(self) -> None:
+        """Untagged, a known foreign original: the original version, taken when the profile lists VO."""
+        profile = QualityProfile(required_audio=frozenset({"VO"}))
+        assert _kept(_result("Quiet.Harbour.2021.1080p.WEB-NOGRP"), original_language="en", profile=profile)
+
+    def test_profile_listing_vo_refuses_an_untagged_release_of_an_undetermined_original(self) -> None:
+        """« und » is unknown, not the original version: refused even when the profile lists VO."""
+        profile = QualityProfile(required_audio=frozenset({"VO"}))
+        assert not _kept(_result("Quiet.Harbour.2021.1080p.WEB-NOGRP"), original_language="und", profile=profile)
 
     def test_overlay_default_is_the_french_set(self) -> None:
         """The overlay key's default accepts French audio alone."""
