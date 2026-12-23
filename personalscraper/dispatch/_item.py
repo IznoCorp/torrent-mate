@@ -294,6 +294,37 @@ def _supersedes_payload(spec: DispatchSpec, source: Path, dest: Path) -> bool:
     return _classify_merge_impact(source, dest) == "overwrite"
 
 
+def _adds_media(spec: DispatchSpec, source: Path, dest: Path, held: frozenset[EpisodeKey] = frozenset()) -> bool:
+    """Tell whether filing ``source`` over ``dest`` puts in the library media it did not hold (row 820).
+
+    A replace (a movie) puts back the film already filed: nothing arrives. A merge adds an episode
+    when the staged show carries one its folder in the library does not; a merge of episodes already
+    there (a re-dispatch, an upgrade) or of sidecars alone adds nothing. The episodes a later choice
+    holds (``held``) are set aside before the merge and never filed by it: they are not counted.
+    Read before the intent row and the transfer.
+
+    Args:
+        spec: The family being dispatched.
+        source: Staging directory (the new version).
+        dest: Existing on-disk directory.
+        held: The staged episodes a later choice holds, which the merge leaves out (``kept_newer``).
+
+    Returns:
+        True when the filing brings at least one episode the library did not hold; True too when a
+        folder cannot be read or parsed: the reading never raises into the filing, and an arrival is not
+        silenced on a guess.
+    """
+    if spec.existing_action == "replaced":
+        return False
+    try:
+        return bool(set(_episodes_of(source)) - held - set(_episodes_of(dest)))
+    except Exception as exc:
+        # Any fault, not only an unreadable folder: the library folder may hold names nothing parses,
+        # and this reading must never stand between the filing and its transfer.
+        log.warning("dispatch.adds_media_unread", item=source.name, error=str(exc), error_type=type(exc).__name__)
+        return True
+
+
 def _is_library_content(rel: Path) -> bool:
     """Return True when ``rel`` is collected media, not a derived asset.
 
@@ -957,6 +988,8 @@ def _dispatch_item_holding(
     )
 
     result = DispatchResult(source=src)
+    # A medium moved new adds itself; a supersede says below what it adds (row 820).
+    adds_media = True
 
     if spec.media_type != "movie" and not dispatcher.dry_run:
         # Episodes set aside for a merge that never began go back first, whatever this dispatch then does.
@@ -1101,6 +1134,9 @@ def _dispatch_item_holding(
         # dispatched media BEFORE the FS move, so a crash mid-move never loses
         # the safety constraint. Fail-soft (never raises).
         acquired_events = dispatcher._recorder.record_dispatch(staging_source=src, dispatched_dest=dest)
+        # Row 820: what the filing adds, the episodes held aside left out. Read before the intent row, so
+        # nothing new stands between the intent and the transfer; the reading never raises.
+        adds_media = _adds_media(spec, src, dest, kept_newer)
         # §7 / row 645 — the intent row BEFORE the destructive call: a stop mid-transfer leaves it open,
         # the trace of an act begun. The act's own row (below), or a row saying it destroyed nothing, closes it.
         journal = dispatcher._destruction
@@ -1268,6 +1304,7 @@ def _dispatch_item_holding(
                 # Which medium, by provider id: the destination's NFO
                 # first (what the index will see), the staging source's second.
                 media_ref=media_ref_from_nfo(spec.media_type, result.destination, src),
+                adds_media=adds_media,
             ),
         )
 

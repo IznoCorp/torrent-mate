@@ -6,6 +6,8 @@ that was grabbed, then the folder or file the media went to. A torrent ``acquire
 named as the process's torrent client knows it. Nothing is invented and a hash is never a title: with no
 source it answers ``None``, and the relay words a neutral label in the recipient's language.
 
+:func:`path_title` names a filed medium by its folder, as an arrival's push names it (row 820).
+
 :func:`disk_name` names the disk a disk's breaker knows only by the index's uuid.
 """
 
@@ -25,7 +27,7 @@ if TYPE_CHECKING:
     from personalscraper.api.torrent._contracts import TorrentLister
     from personalscraper.conf.models.config import Config
 
-__all__ = ["disk_name", "medium_title"]
+__all__ = ["disk_name", "medium_title", "path_title"]
 
 log = get_logger("app.notifications.titles")
 
@@ -33,7 +35,7 @@ log = get_logger("app.notifications.titles")
 _VIDEO_SUFFIXES: Final = (".mkv", ".mp4", ".avi")
 
 
-def _path_title(path: str | None) -> str | None:
+def path_title(path: str | None) -> str | None:
     """Name a dispatched folder or file.
 
     Args:
@@ -72,8 +74,8 @@ def _stored_title(store: ConcreteAcquireStore, info_hash: str, dispatched_path: 
             return followed.title
     if row is not None and row.release_name:
         return row.release_name
-    named = _path_title(dispatched_path) or (_path_title(row.dispatch_path) if row is not None else None)
-    return named or _path_title(store.seed.latest_dispatched_path(info_hash))
+    named = path_title(dispatched_path) or (path_title(row.dispatch_path) if row is not None else None)
+    return named or path_title(store.seed.latest_dispatched_path(info_hash))
 
 
 def _client_name(torrent_client: TorrentLister | None, info_hash: str) -> str | None:
@@ -124,7 +126,7 @@ def medium_title(
             store.close()
     except Exception:  # an unreadable store must not cost the push its send
         log.warning("push_title_unreadable", exc_info=True)
-        title = _path_title(dispatched_path)
+        title = path_title(dispatched_path)
     return title or _client_name(torrent_client, lower)
 
 
