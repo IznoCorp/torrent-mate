@@ -22,6 +22,7 @@ from personalscraper.app.notifications.wiring import attach_push_relay, push_hea
 from personalscraper.app.system.components import service_apps
 from personalscraper.conf.environment import Environment, current_environment
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.sqlite._fs_probe import is_mounted
 from personalscraper.dispatch.disk_full import signal_full_disks
 from personalscraper.logger import LOGS_DIR, get_logger
 
@@ -56,6 +57,8 @@ _BENIGN_EVENTS = frozenset(
 _SERVICE_DOWN: Final = "system.service_down"
 _LOG_ERRORS: Final = "system.service_down.log_errors"
 _LOG_UNREADABLE: Final = "system.service_down.log_unreadable"
+_DISK_UNMOUNTED: Final = "system.service_down.disk_unmounted"
+_DISKS_UNMOUNTED: Final = "system.service_down.disks_unmounted"
 
 
 class _Anomaly(str):
@@ -199,8 +202,28 @@ def check_stuck_lock(config: Config, max_run_minutes: int) -> list[str]:
     return []
 
 
+def check_unmounted_disks(config: Config) -> list[str]:
+    """Report the configured library disks whose volume is not mounted.
+
+    The mount rule is the one every reader of a disk shares (:func:`~personalscraper.core.sqlite._fs_probe.is_mounted`):
+    a folder left on the system disk under the disk's path does not make it mounted. A full-disk check
+    reads such a disk as nothing (:mod:`personalscraper.dispatch.disk_full`), so it is told here.
+
+    Args:
+        config: Loaded configuration.
+
+    Returns:
+        A one-element anomaly list naming every disk not mounted (their ids, joined by a comma), else empty.
+    """
+    gone = [disk.id for disk in config.disks if not is_mounted(disk.path)]
+    if not gone:
+        return []
+    code = _DISK_UNMOUNTED if len(gone) == 1 else _DISKS_UNMOUNTED
+    return [_Anomaly(f"library disk not mounted: {', '.join(gone)}", code, disk=", ".join(gone))]
+
+
 def _push(config: Config, settings: Settings, anomalies: list[str]) -> None:
-    """Push what the run found, once: the services that do not answer, else the log's finding.
+    """Push what the run found, once: the services that do not answer, else the disks not mounted, else the log.
 
     A daemon the component watch pushed as down and has not seen back is left out of both.
 
@@ -221,6 +244,8 @@ def _push(config: Config, settings: Settings, anomalies: list[str]) -> None:
     down = [str(line.params["service"]) for line in found if line.code == _SERVICE_DOWN]
     if down:
         push_health_finding(config, settings, _SERVICE_DOWN, {"service": ", ".join(down)})
+    elif disks := [line for line in found if line.code in (_DISK_UNMOUNTED, _DISKS_UNMOUNTED)]:
+        push_health_finding(config, settings, disks[0].code, disks[0].params)
     else:
         push_health_finding(config, settings, found[0].code, found[0].params)
 
@@ -261,6 +286,7 @@ def run(
         anomalies = check_daemons()
         anomalies += check_recent_errors(lookback_minutes, LOGS_DIR)
         anomalies += check_stuck_lock(config, max_run_minutes)
+        anomalies += check_unmounted_disks(config)
     else:
         anomalies = detect()
     # --no-alert signals nothing, and so leaves the next pass its crossing to signal.

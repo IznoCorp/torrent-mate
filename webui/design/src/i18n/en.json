@@ -3582,6 +3582,14 @@
         "log_unreadable": {
           "title": "Unreadable log",
           "body": "The health check could not read the log. See System."
+        },
+        "disk_unmounted": {
+          "title": "Disk not mounted",
+          "body": "{{disk}} is not mounted. See System."
+        },
+        "disks_unmounted": {
+          "title": "Disks not mounted",
+          "body": "{{disk}} are not mounted. See System."
         }
       },
       "supervisor_down": {

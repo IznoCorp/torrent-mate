@@ -76,6 +76,19 @@ def _check_stuck_lock(state: AppCtx, max_run_minutes: int) -> list[str]:
     return health_check_job.check_stuck_lock(state.config, max_run_minutes)
 
 
+def _check_unmounted_disks(state: AppCtx) -> list[str]:
+    """Report the library disks whose volume is not mounted.
+
+    Args:
+        state: CLI state carrying the loaded config.
+
+    Returns:
+        A one-element anomaly list naming the disks not mounted, else empty.
+    """
+    assert state.config is not None
+    return health_check_job.check_unmounted_disks(state.config)
+
+
 def _reap_stale_runs(state: AppCtx) -> int:
     """Close the ``running`` journal rows whose process is gone (never an anomaly).
 
@@ -149,6 +162,7 @@ def health_check(
             *_check_daemons(),
             *_check_recent_errors(lookback_minutes),
             *_check_stuck_lock(state, max_run_minutes),
+            *_check_unmounted_disks(state),
         ]
 
     result = health_check_job.run(

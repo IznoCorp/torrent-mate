@@ -391,3 +391,62 @@ def test_another_component_the_watch_pushed_leaves_the_daemon_to_the_check(
     assert _run(test_config, tmp_path / "absent", online=False) == 1
 
     assert _said(push) == [("system.service_down", {"service": "torrentmate-supervisor"}, "/system")]
+
+
+def _mounted(config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Config, set[str]]:
+    """Fake the configuration's three storage disks as three volumes, all mounted.
+
+    Args:
+        config: The synthetic configuration.
+        tmp_path: Where the fake volumes live.
+        monkeypatch: To fake the mount.
+
+    Returns:
+        The configuration with its disks moved onto the volumes, and the set of mount roots, which a
+        test empties of a volume to unmount it.
+    """
+    roots: set[str] = set()
+    disks = []
+    for disk in config.disks:
+        volume = tmp_path / f"vol_{disk.id}"
+        (volume / "medias").mkdir(parents=True)
+        roots.add(str(volume))
+        disks.append(disk.model_copy(update={"path": volume / "medias"}))
+    usage = SimpleNamespace(total=1000 * 1024**3, used=0, free=1000 * 1024**3)
+    monkeypatch.setattr("personalscraper.core.sqlite._fs_probe._is_mount_root", lambda path: path in roots)
+    monkeypatch.setattr("shutil.disk_usage", lambda path: usage)
+    return config.model_copy(update={"disks": disks}), roots
+
+
+def test_an_unmounted_library_disk_is_pushed_once_per_outage(
+    test_config: Config, push: _Push, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A disk the mount probe refuses is an anomaly: one push over two passes, another after it came back and went."""
+    config, roots = _mounted(test_config, tmp_path, monkeypatch)
+    assert _run(config, tmp_path / "absent") == 0
+    assert push.sent == []
+    gone = str(config.disks[1].path.parent)
+
+    roots.remove(gone)
+    assert _run(config, tmp_path / "absent") == 1
+    assert _run(config, tmp_path / "absent") == 1
+    assert _said(push) == [("system.service_down.disk_unmounted", {"disk": "drive_b"}, "/system")]
+
+    roots.add(gone)
+    assert _run(config, tmp_path / "absent") == 0
+    roots.remove(gone)
+    assert _run(config, tmp_path / "absent") == 1
+
+    assert _said(push) == [("system.service_down.disk_unmounted", {"disk": "drive_b"}, "/system")] * 2
+
+
+def test_several_unmounted_disks_are_one_plural_push_naming_them(
+    test_config: Config, push: _Push, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two disks gone are named together under the plural code; a third going is a change, pushed again."""
+    config, roots = _mounted(test_config, tmp_path, monkeypatch)
+    roots -= {str(config.disks[0].path.parent), str(config.disks[2].path.parent)}
+
+    assert _run(config, tmp_path / "absent") == 1
+
+    assert _said(push) == [("system.service_down.disks_unmounted", {"disk": "drive_a, drive_c"}, "/system")]
