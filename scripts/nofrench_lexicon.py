@@ -43,6 +43,8 @@ def maquette_servers():
         Every `*.py` directly under the maquette root, in a stable order.
     """
     return sorted(walk(MAQUETTE, "*.py", recursive=False))
+
+
 SHELL = MAQUETTE / "design" / "src"
 HARNESS = MAQUETTE / "harness"
 REGIONS = MAQUETTE / "regions.json"
@@ -59,39 +61,168 @@ SCRIPTS = ROOT / "scripts"
 # all stay, and putting them here would make the gate lie about them.
 FRENCH_TOKENS = {
     # surfaces and objects of this application
-    "acteur", "acteurs", "adresse", "adresses", "affiche", "affiches", "ajout",
-    "arrivee", "arrivees", "bandeau", "bascule", "bouton", "boutons", "carte",
-    "attribut", "attributs", "cartes", "champ", "champs", "chemin", "chemins",
-    "composant", "composants",
-    "connexion", "coquille", "deconnexion", "demarrage", "doigt", "donnees",
-    "dossier", "dossiers", "ecran", "ecrans", "entree", "entrees", "feuille",
-    "fiche", "fiches", "fichier", "fichiers", "filtre", "filtres", "galerie",
-    "glisse", "grille", "heros", "jeton", "jetons", "legende", "libelle",
-    "libelles", "liste", "listes", "magasin", "manquant", "manquants",
-    "mediatheque", "nombre", "nombres", "panneau", "panneaux",
-    "pied", "pont", "profil", "reglage", "reglages", "recherche", "refonte",
-    "renommer", "resynchro", "saison", "saisons", "serveur", "socle", "souris",
-    "sujet", "sujets", "suivi", "suivis", "systeme", "tiroir", "titre",
-    "titres", "unite", "unites", "verrou",
+    "acteur",
+    "acteurs",
+    "adresse",
+    "adresses",
+    "affiche",
+    "affiches",
+    "ajout",
+    "arrivee",
+    "arrivees",
+    "bandeau",
+    "bascule",
+    "bouton",
+    "boutons",
+    "carte",
+    "attribut",
+    "attributs",
+    "cartes",
+    "champ",
+    "champs",
+    "chemin",
+    "chemins",
+    "composant",
+    "composants",
+    "connexion",
+    "coquille",
+    "deconnexion",
+    "demarrage",
+    "doigt",
+    "donnees",
+    "dossier",
+    "dossiers",
+    "ecran",
+    "ecrans",
+    "entree",
+    "entrees",
+    "feuille",
+    "fiche",
+    "fiches",
+    "fichier",
+    "fichiers",
+    "filtre",
+    "filtres",
+    "galerie",
+    "glisse",
+    "grille",
+    "heros",
+    "jeton",
+    "jetons",
+    "legende",
+    "libelle",
+    "libelles",
+    "liste",
+    "listes",
+    "magasin",
+    "manquant",
+    "manquants",
+    "mediatheque",
+    "nombre",
+    "nombres",
+    "panneau",
+    "panneaux",
+    "pied",
+    "pont",
+    "profil",
+    "reglage",
+    "reglages",
+    "recherche",
+    "refonte",
+    "renommer",
+    "resynchro",
+    "saison",
+    "saisons",
+    "serveur",
+    "socle",
+    "souris",
+    "sujet",
+    "sujets",
+    "suivi",
+    "suivis",
+    "systeme",
+    "tiroir",
+    "titre",
+    "titres",
+    "unite",
+    "unites",
+    "verrou",
     # verbs and states. `refuse` is NOT here and `refuser`/`refusee` are: the
     # bare stem is an English verb, and a gate that flags `refuseBlock` teaches
     # its reader to stop believing it.
-    "ajuster", "ajustement", "ajustements", "attendu", "calcule", "chercher",
-    "ecrire", "empreinte", "erreur", "erreurs", "etat", "etats", "identifiant",
-    "introuvable", "introuvables", "lire", "motdepasse", "ouvrir", "ouvre",
-    "refus", "refusee", "refuser", "sans", "toucher", "valeur", "valeurs",
-    "verifier", "vider",
+    "ajuster",
+    "ajustement",
+    "ajustements",
+    "attendu",
+    "calcule",
+    "chercher",
+    "ecrire",
+    "empreinte",
+    "erreur",
+    "erreurs",
+    "etat",
+    "etats",
+    "identifiant",
+    "introuvable",
+    "introuvables",
+    "lire",
+    "motdepasse",
+    "ouvrir",
+    "ouvre",
+    "refus",
+    "refusee",
+    "refuser",
+    "sans",
+    "toucher",
+    "valeur",
+    "valeurs",
+    "verifier",
+    "vider",
     # words a translation reaches for and gets wrong
-    "balisage", "bloc", "blocs", "debut", "deploiement", "marque", "morceau",
-    "morceaux", "objet", "objets", "parametre", "parametres", "precedent",
-    "principal", "reel", "reels", "taille", "texte", "vide",
+    "balisage",
+    "bloc",
+    "blocs",
+    "debut",
+    "deploiement",
+    "marque",
+    "morceau",
+    "morceaux",
+    "objet",
+    "objets",
+    "parametre",
+    "parametres",
+    "precedent",
+    "principal",
+    "reel",
+    "reels",
+    "taille",
+    "texte",
+    "vide",
     # the vocabulary of the repository's own tools, measured the same way — the
     # words `scripts/` actually used before this wave. `porter` is deliberately
     # absent: it is an English verb.
-    "actuel", "ambigue", "ambigues", "construire", "contrat", "ecarte",
-    "ecartees", "entete", "garde", "gardees", "harnais", "ordre", "parseur",
-    "permis", "portee", "profondeur", "racine", "regle", "regles", "refusees",
-    "selecteur", "sortie",
+    "actuel",
+    "ambigue",
+    "ambigues",
+    "construire",
+    "contrat",
+    "ecarte",
+    "ecartees",
+    "entete",
+    "garde",
+    "gardees",
+    "harnais",
+    "ordre",
+    "parseur",
+    "permis",
+    "portee",
+    "profondeur",
+    "racine",
+    "regle",
+    "regles",
+    "refusees",
+    "selecteur",
+    "sortie",
     # Measured the same way, and by the campaign that found them missing: every
     # word below named something in this repository while the gate read green.
     # `suivante`, `trier` and `fermer` were the first three; a hundred and
@@ -99,18 +230,53 @@ FRENCH_TOKENS = {
     # languages is still NOT here — `centre`, `cote`, `sortie` and `rayon` are
     # English too, and a gate that flagged them would teach its reader to stop
     # believing it.
-    "actifs", "anneau", "apparence", "apparences", "bordees", "calque",
-    "candidats", "cherche", "circulaire", "combien", "controle",
-    "coupables", "couverture", "denominateur", "depuis", "dessin", "faits",
-    "frise", "lignes", "maintenant", "masquables", "masquer", "mots",
-    "normaliser", "numerateur", "pilotage", "plages", "prendre", "reglee",
-    "remis", "restants", "retirer", "risques", "rubrique", "traiter",
-    "transparents", "tris", "trier", "trouve",
+    "actifs",
+    "anneau",
+    "apparence",
+    "apparences",
+    "bordees",
+    "calque",
+    "candidats",
+    "cherche",
+    "circulaire",
+    "combien",
+    "controle",
+    "coupables",
+    "couverture",
+    "denominateur",
+    "depuis",
+    "dessin",
+    "faits",
+    "frise",
+    "lignes",
+    "maintenant",
+    "masquables",
+    "masquer",
+    "mots",
+    "normaliser",
+    "numerateur",
+    "pilotage",
+    "plages",
+    "prendre",
+    "reglee",
+    "remis",
+    "restants",
+    "retirer",
+    "risques",
+    "rubrique",
+    "traiter",
+    "transparents",
+    "tris",
+    "trier",
+    "trouve",
     # The two state words that had no underscore to be told apart by, so they
     # travelled as VALUES (`--whole=`) and no arm ever read them as NAMES —
     # which is how `test_annonce_state.py` and `test_termine_state.py` kept
     # their spelling through a wave that renamed everything around them.
-    "annonce", "annoncee", "termine", "terminee",
+    "annonce",
+    "annoncee",
+    "termine",
+    "terminee",
 }
 # Two tokens mean different things in different halves of the repository, and
 # scope — not a word list — is what settles them. Each entry names the reason.
@@ -139,13 +305,67 @@ TOKENS_BY_SCOPE = {
 # distinct ones are required anyway, because a French SENTENCE always carries
 # several while a stray token does not.
 FRENCH_FUNCTION_WORDS = {
-    "le", "la", "les", "une", "des", "du", "aux", "et", "est", "sont", "pas",
-    "pour", "dans", "sur", "avec", "que", "qui", "quoi", "cette", "ces", "ses",
-    "leur", "elle", "ils", "elles", "tout", "tous", "toute", "toutes", "aucun",
-    "aucune", "chaque", "meme", "deja", "encore", "moins", "etre", "avoir",
-    "fait", "faire", "vers", "chez", "mais", "donc", "alors", "ainsi", "comme",
-    "quand", "lorsque", "depuis", "entre", "sous", "trop", "rien", "jamais",
-    "toujours", "nest", "cest", "un", "notre", "votre",
+    "le",
+    "la",
+    "les",
+    "une",
+    "des",
+    "du",
+    "aux",
+    "et",
+    "est",
+    "sont",
+    "pas",
+    "pour",
+    "dans",
+    "sur",
+    "avec",
+    "que",
+    "qui",
+    "quoi",
+    "cette",
+    "ces",
+    "ses",
+    "leur",
+    "elle",
+    "ils",
+    "elles",
+    "tout",
+    "tous",
+    "toute",
+    "toutes",
+    "aucun",
+    "aucune",
+    "chaque",
+    "meme",
+    "deja",
+    "encore",
+    "moins",
+    "etre",
+    "avoir",
+    "fait",
+    "faire",
+    "vers",
+    "chez",
+    "mais",
+    "donc",
+    "alors",
+    "ainsi",
+    "comme",
+    "quand",
+    "lorsque",
+    "depuis",
+    "entre",
+    "sous",
+    "trop",
+    "rien",
+    "jamais",
+    "toujours",
+    "nest",
+    "cest",
+    "un",
+    "notre",
+    "votre",
 }
 # `du`, `est` and `et` are NOT here, though they are French: they are also
 # `du -sh`, EST and « et al. » — and a guardrail that flags a shell command
@@ -158,10 +378,31 @@ FRENCH_FUNCTION_WORDS = {
 # function words never appear in those, so the label vocabulary is its own
 # signal, and ONE of these is enough.
 FRENCH_UI_WORDS = {
-    "ajouter", "annuler", "chercher", "choisir", "confirmer", "continuer",
-    "enregistrer", "fermer", "modifier", "ouvrir", "recommencer", "rechercher",
-    "reessayer", "relancer", "retirer", "retour", "supprimer", "telecharger",
-    "valider", "voir", "aucun", "aucune", "suivant", "precedent", "terminer",
+    "ajouter",
+    "annuler",
+    "chercher",
+    "choisir",
+    "confirmer",
+    "continuer",
+    "enregistrer",
+    "fermer",
+    "modifier",
+    "ouvrir",
+    "recommencer",
+    "rechercher",
+    "reessayer",
+    "relancer",
+    "retirer",
+    "retour",
+    "supprimer",
+    "telecharger",
+    "valider",
+    "voir",
+    "aucun",
+    "aucune",
+    "suivant",
+    "precedent",
+    "terminer",
 }
 
 # ── the exceptions, each with its reason ─────────────────────────────────────
@@ -218,8 +459,7 @@ QUOTED_UI = re.compile(r"«[^»]*»")
 
 def deaccent(text: str) -> str:
     """Returns the text with its accents stripped, for token comparison."""
-    return "".join(c for c in unicodedata.normalize("NFD", text)
-                   if not unicodedata.combining(c))
+    return "".join(c for c in unicodedata.normalize("NFD", text) if not unicodedata.combining(c))
 
 
 def has_accent(text: str) -> bool:
@@ -230,8 +470,7 @@ def has_accent(text: str) -> bool:
     mathematical sign as French and says so with a straight face.
     """
     decomposed = unicodedata.normalize("NFD", text)
-    return any(previous.isalpha() and unicodedata.combining(char)
-               for previous, char in zip(decomposed, decomposed[1:]))
+    return any(previous.isalpha() and unicodedata.combining(char) for previous, char in zip(decomposed, decomposed[1:]))
 
 
 def split_identifier(name: str) -> list[str]:
@@ -239,8 +478,7 @@ def split_identifier(name: str) -> list[str]:
     parts = re.split(r"[^A-Za-zÀ-ɏ]+", name)
     words: list[str] = []
     for part in parts:
-        words.extend(re.findall(
-            r"[A-Z]+(?![a-z])|[A-Z][a-zÀ-ɏ]*|[a-zÀ-ɏ]+", part))
+        words.extend(re.findall(r"[A-Z]+(?![a-z])|[A-Z][a-zÀ-ɏ]*|[a-zÀ-ɏ]+", part))
     return [w for w in words if w]
 
 
@@ -280,9 +518,28 @@ def french_tokens_in(name: str, path: str = "") -> list[str]:
 # time is an allowlist nobody decides. The identifier arm keeps the full lexicon:
 # it reads camelCase and snake_case, which do have boundaries.
 CSS_BLIND_TOKENS = {
-    "bloc", "blocs", "carte", "cartes", "debut", "entree", "entrees", "garde",
-    "gardees", "liste", "listes", "marque", "permis", "pied", "portee",
-    "principal", "reel", "reels", "sortie", "suite", "vide", "vider",
+    "bloc",
+    "blocs",
+    "carte",
+    "cartes",
+    "debut",
+    "entree",
+    "entrees",
+    "garde",
+    "gardees",
+    "liste",
+    "listes",
+    "marque",
+    "permis",
+    "pied",
+    "portee",
+    "principal",
+    "reel",
+    "reels",
+    "sortie",
+    "suite",
+    "vide",
+    "vider",
 }
 
 CSS_ENGLISH_DESPITE_A_TOKEN = {
@@ -290,9 +547,7 @@ CSS_ENGLISH_DESPITE_A_TOKEN = {
         "English, and it CONTAINS `bloc` — the price of substring matching. The "
         "class marks a medium the pipeline could not move."
     ),
-    "fblocked": (
-        "The `f*` family's member of the same English word (follow-blocked)."
-    ),
+    "fblocked": ("The `f*` family's member of the same English word (follow-blocked)."),
 }
 
 
@@ -315,9 +570,13 @@ def french_tokens_in_flat(name: str) -> list[str]:
     # `permis` — eight English names out of eight, in a repository whose subject
     # is video providers. This vocabulary compounds by prefix and suffix
     # (`bandeaufiche`, `tiroirreglages`), which is what anchoring reads.
-    return sorted({token for token in FRENCH_TOKENS - CSS_BLIND_TOKENS
-                   if len(token) >= 5
-                   and (flat.startswith(token) or flat.endswith(token))})
+    return sorted(
+        {
+            token
+            for token in FRENCH_TOKENS - CSS_BLIND_TOKENS
+            if len(token) >= 5 and (flat.startswith(token) or flat.endswith(token))
+        }
+    )
 
 
 def relative(path: Path) -> str:
@@ -409,7 +668,6 @@ def scope_of(path: Path) -> str:
     return "package"
 
 
-
 DICTIONARY_EXCEPTIONS: dict[str, str] = {
     "px": "the CSS pixel unit (`--space-px`), not a French word",
     "api": "the interface, everywhere",
@@ -467,8 +725,7 @@ def offending_string(body: str, quoting_allowed: bool = False) -> str:
     """
     body = QUOTED_UI.sub(" ", body)
     if quoting_allowed:
-        body = " ".join(w for w in re.split(r"(\s+)", body)
-                        if not (w[:1].isupper() and has_accent(w)))
+        body = " ".join(w for w in re.split(r"(\s+)", body) if not (w[:1].isupper() and has_accent(w)))
     if has_accent(body):
         accents = sorted({c for c in body if has_accent(c)})
         return f"accented characters {accents}"
@@ -553,9 +810,12 @@ def tracked_paths() -> list[str]:
     """
     listed = subprocess.run(
         ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-        cwd=ROOT, capture_output=True, text=True, check=True)
-    return sorted({p for p in listed.stdout.split("\0")
-                   if p and not p.startswith(UNWATCHED_ROOTS)})
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return sorted({p for p in listed.stdout.split("\0") if p and not p.startswith(UNWATCHED_ROOTS)})
 
 
 def walk(root: Path, pattern: str = "*", recursive: bool = True) -> list[Path]:
@@ -576,12 +836,17 @@ def walk(root: Path, pattern: str = "*", recursive: bool = True) -> list[Path]:
     Returns:
         The matching files, sorted.
     """
-    listed = subprocess.run(["git", "-C", str(root), "ls-files", "-z"],
-                            capture_output=True, text=True, check=False) if root.is_dir() else None
+    listed = (
+        subprocess.run(["git", "-C", str(root), "ls-files", "-z"], capture_output=True, text=True, check=False)
+        if root.is_dir()
+        else None
+    )
     if listed is None or listed.returncode != 0:
         found = root.rglob(pattern) if recursive else root.glob(pattern)
         return sorted(path for path in found if path.is_file())
     paths = (root / name for name in listed.stdout.split("\0") if name)
-    return sorted(path for path in paths
-                  if path.is_file() and fnmatch.fnmatchcase(path.name, pattern)
-                  and (recursive or path.parent == root))
+    return sorted(
+        path
+        for path in paths
+        if path.is_file() and fnmatch.fnmatchcase(path.name, pattern) and (recursive or path.parent == root)
+    )

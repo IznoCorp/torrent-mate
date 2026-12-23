@@ -53,7 +53,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from nofrench_lexicon import (
     walk,
-    MAQUETTE, examined, french_only, read, relative, split_identifier,
+    MAQUETTE,
+    examined,
+    french_only,
+    read,
+    relative,
+    split_identifier,
 )
 
 # The table is one file per surface; the arm reads them joined.
@@ -67,9 +72,8 @@ ENTRY_OVER_LINES = re.compile(r'\[\s*\n\s*"([A-Za-z][\w-]*)",\s*\n\s*[`"]')
 # literal `, ()` read `["signin", "…", () => …]` and walked past
 # `async () =>`, a named reference, and `function () {}` — none of which the
 # over-lines reader sees either, so both spellings escaped both readers.
-ENTRY_ON_ONE_LINE = re.compile(
-    r'\[\s*"([A-Za-z][\w-]*)",\s*"[^"]*",\s*(?:async\s*)?(?:\(|function\b|\w)')
-ENTRY_FROM_TEMPLATE = re.compile(r'`([A-Za-z][\w-]*)-\$\{(\w+)\}`')
+ENTRY_ON_ONE_LINE = re.compile(r'\[\s*"([A-Za-z][\w-]*)",\s*"[^"]*",\s*(?:async\s*)?(?:\(|function\b|\w)')
+ENTRY_FROM_TEMPLATE = re.compile(r"`([A-Za-z][\w-]*)-\$\{(\w+)\}`")
 TEMPLATE_MEMBER = re.compile(r'\["([A-Za-z][\w-]*)",\s*"')
 # `].map((` — the end of the array a generated family is built from. The members
 # are found by matching that bracket BACKWARDS rather than by sweeping the file:
@@ -179,22 +183,23 @@ def check_state_identifiers(violations: list[str]) -> None:
             f"{relative(STATES)}: {len(declared)} state id(s) read, under the "
             f"floor of {STATE_FLOOR}. This arm starts at zero violations, so a "
             "table it can no longer parse reports the same word as one it read "
-            "entirely.")
+            "entirely."
+        )
 
     french = french_only({word.lower() for name in declared for word in split_identifier(name)})
     for name in sorted(declared):
-        unknown = [word for word in split_identifier(name)
-                   if len(word) > 1 and word.lower() in french]
+        unknown = [word for word in split_identifier(name) if len(word) > 1 and word.lower() in french]
         if unknown:
             line = source.count("\n", 0, source.find(name)) + 1
             violations.append(
                 f"{relative(STATES)}:{line}: the named state {name!r} is built "
                 f"from {', '.join(repr(one) for one in unknown)}, which "
                 "French knows and English does not. A state id is a NAME someone chose — "
-                "`window.__go(\"acq-now-idle\")` designates a scenario — so it "
+                '`window.__go("acq-now-idle")` designates a scenario — so it '
                 "is English like any other name. Rename it through "
                 "`scripts/rename-identifiers.py`, and remember that its ends "
-                "include the oracle's reference and the accessibility ledgers.")
+                "include the oracle's reference and the accessibility ledgers."
+            )
 
 
 __all__ = ["check_state_identifiers", "declared_state_identifiers"]

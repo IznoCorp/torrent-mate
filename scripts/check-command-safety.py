@@ -121,21 +121,22 @@ def offences(path: pathlib.Path) -> list[str]:
                 found.append(
                     f"{shown(path)}:{line_no}: {match.group('tool')} with no "
                     "timeout — add --connect-timeout 10 --max-time 30 (CLAUDE.md "
-                    "§Network Timeout Safety: eleven hours on a host that never answered)")
+                    "§Network Timeout Safety: eleven hours on a host that never answered)"
+                )
         for match in SEARCH.finditer(line):
             args = match.group("args")
             if not any(flag in args for flag in FILTER_FLAGS):
                 found.append(
                     f"{shown(path)}:{line_no}: rg with no type filter — add "
                     "--type py or -g '*.ext' (CLAUDE.md §Search Safety: 40 GB of RAM "
-                    "over the 14 GB binary fixture)")
+                    "over the 14 GB binary fixture)"
+                )
     return found
 
 
 def tracked() -> list[pathlib.Path]:
     """Every tracked file a command could be written in."""
-    listing = subprocess.run(
-        ["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    listing = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
     out = []
     for name in listing.split("\n"):
         if not name:
@@ -166,8 +167,11 @@ def main() -> int:
         print("commands that will hang or crash the machine:", file=sys.stderr)
         for violation in violations:
             print(f"  {violation}", file=sys.stderr)
-        print(f"\n{len(violations)} found. Both of these rules exist because "
-              "the thing they forbid already happened here.", file=sys.stderr)
+        print(
+            f"\n{len(violations)} found. Both of these rules exist because "
+            "the thing they forbid already happened here.",
+            file=sys.stderr,
+        )
         return 1
     print(f"check-command-safety: {len(paths)} file(s), no unsafe command.")
     return 0

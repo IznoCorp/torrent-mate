@@ -251,8 +251,8 @@ def main() -> int:
     # Tailwind's multiplier off — so its absence from the build is what it asks
     # for, not a tree-shaken token.
     declared_tokens = {
-        name for name, value in re.findall(
-            r"^\s*(--[a-z0-9-]+)\s*:\s*([^;]+);", declarations, re.M)
+        name
+        for name, value in re.findall(r"^\s*(--[a-z0-9-]+)\s*:\s*([^;]+);", declarations, re.M)
         if value.strip() != "initial"
     }
     built = sorted((DESIGN / "dist" / "vite").glob("*.css"))
@@ -299,14 +299,18 @@ def main() -> int:
     # its corpus move out from under it once.
     holds += 1
     split: list[str] = []
-    sources = [path for path in sorted((DESIGN / "src").rglob("*.ts"))
-               if path.name.endswith("variants.ts") or path.parent.name == "variants"]
+    sources = [
+        path
+        for path in sorted((DESIGN / "src").rglob("*.ts"))
+        if path.name.endswith("variants.ts") or path.parent.name == "variants"
+    ]
     if not sources:
         failures.append(
             "  the split-class hold read NO source file. The vocabulary is "
             "named by `*variants.ts` or by a `variants/` directory under "
             f"{(DESIGN / 'src').relative_to(ROOT)}; neither matched, so this "
-            "hold measured nothing rather than finding nothing.")
+            "hold measured nothing rather than finding nothing."
+        )
     for path in sources:
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             tail = re.search(r'"([^"]*)"\s*\+\s*$', line)

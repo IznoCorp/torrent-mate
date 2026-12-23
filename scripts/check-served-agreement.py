@@ -16,6 +16,8 @@ The checks today's contract allows (PLAN P33 « What », DESIGN § 13):
   the listing walked to its last page, the listing's totals, a follow's « owned / aired » against
   the follow panel, the media's seasons and the incomplete list, a season's counters against its
   own episodes.
+- ``owned-rule`` — two operations that count « owned » by two rules (among aired, or every held pair) and
+  serve two numbers for one show: P7 settles which rule is right, the meter keeps the line.
 - ``one-tab`` — each acquisition sits in exactly ONE tab, the same on every list and on its
   journey. The tab is today's client derivation (``arrival-slots.ts``), ported here until the
   server serves it (P5).
@@ -95,6 +97,9 @@ NOT_YET: tuple[tuple[str, str], ...] = (
 
 #: The keys a medium is named by, in the order the contract prefers them for each kind.
 PREFERRED = {"show": ("tvdb", "tmdb", "imdb"), "movie": ("tmdb", "tvdb", "imdb")}
+
+#: The season the providers file the specials under: never counted as a season.
+SPECIALS = "0"
 
 #: The cause a tracker's outage holds a card by (``BlockReason``).
 TRACKER_OUTAGE = "tracker_unreachable"
@@ -319,7 +324,8 @@ def tab_of(card: Mapping[str, Any], section: str) -> str:
 
     Returns:
         ``takeable`` (the list is its own), ``aside`` (« Mis de côté »), ``todo`` (« À traiter »),
-        ``now`` (« En cours »), or ``left`` (shelved: it has left every tab).
+        ``now`` (« En cours »), ``covered`` (absorbed by a season's card: drawn in no tab), or ``left``
+        (shelved: it has left every tab).
     """
     if section == "takeable":
         return "takeable"
@@ -334,7 +340,8 @@ def tab_of(card: Mapping[str, Any], section: str) -> str:
         return "todo"
     if section != "inFlight" and any(r.get("rung") == "shelved" and r.get("state") == "done" for r in ladder):
         return "left"
-    return "now"
+    # A card a whole season's recovery COVERS is drawn in no tab (arrival-slots.ts, inFlightCards).
+    return "covered" if card.get("absorbedBy") is not None else "now"
 
 
 def journey_ended(ladder: list[dict[str, Any]]) -> bool:
@@ -463,6 +470,99 @@ def check_counters(snap: Snapshot) -> list[Disagreement]:
     return found
 
 
+def owned_of_aired(sheet: Mapping[str, Any] | None) -> tuple[int, int] | None:
+    """What a seasons read holds of what aired: the SAME rule as the follows and the incomplete list.
+
+    The server serves OWNED-OF-AIRED (``app/library/catalogue.py``, ``completeness``): the specials (season 0)
+    are left out, and an episode held but not aired is not counted. The client reads the seasons by the same
+    rule (``season-rows.ts``, ``seasonsHeld``): season 0 dropped, a held number above what aired not counted.
+    A season whose aired count is unknown has no aired episode to hold.
+
+    Args:
+        sheet: The ``readMediaSeasons`` answer of a show, or None when it was not read.
+
+    Returns:
+        ``(owned of aired, aired)``, or None when the answer names no aired count at all (no catalogue: the
+        quantity cannot be derived).
+    """
+    if sheet is None or not sheet.get("aired"):
+        return None
+    aired_by_season = {k: v for k, v in sheet["aired"].items() if k != SPECIALS and isinstance(v, int)}
+    held = 0
+    for season, numbers in (sheet.get("owned") or {}).items():
+        aired = aired_by_season.get(season)
+        if aired:
+            held += len({n for n in numbers if n <= aired})
+    return held, sum(aired_by_season.values())
+
+
+def follows_without_counts(snap: Snapshot) -> list[str]:
+    """The follows of a show that serve no ``owned`` and no ``aired``: read as 0, kept visible.
+
+    Args:
+        snap: What the walk read.
+
+    Returns:
+        One info line per follow, never a disagreement.
+    """
+    lines = []
+    for follow in snap.follows:
+        label = snap.registry.resolve(follow.get("kind"), follow.get("ids"))
+        if label is not None and follow.get("kind") == "show" and "owned" not in follow and "aired" not in follow:
+            lines.append(
+                f"[info] {snap.registry.titles[label]} | {label} | readFollows serves no owned and no aired (read as 0)"
+            )
+    return lines
+
+
+def every_held(sheet: Mapping[str, Any] | None) -> int | None:
+    """What a seasons read counts as owned: every held pair, specials and off-catalogue episodes included.
+
+    This is the rule of ``readMediaSeasons`` (``app/library/reads.py``), which is NOT the rule of the follows
+    and the incomplete list (owned among aired, ``app/library/catalogue.py``): two rules under one word.
+
+    Args:
+        sheet: The ``readMediaSeasons`` answer of a show, or None when it was not read.
+
+    Returns:
+        The number of distinct held episodes, or None when the seasons were not read.
+    """
+    if sheet is None:
+        return None
+    return sum(len(set(numbers)) for numbers in (sheet.get("owned") or {}).values())
+
+
+def _owned_rule_line(
+    title: str, label: str, op: str, value: int, sheet: Mapping[str, Any] | None
+) -> list[Disagreement]:
+    """The line that says two operations count « owned » by two rules and serve two numbers.
+
+    Args:
+        title: The medium's title.
+        label: The medium's label.
+        op: The operation that counts owned among aired.
+        value: What it serves.
+        sheet: The ``readMediaSeasons`` answer of the same show.
+
+    Returns:
+        One ``owned-rule`` disagreement when the numbers differ, else none.
+    """
+    held = every_held(sheet)
+    if held is None or held == value:
+        return []
+    return [
+        Disagreement(
+            "owned-rule",
+            title,
+            label,
+            f"{op} (owned among aired)",
+            value,
+            "readMediaSeasons owned (every held pair)",
+            held,
+        )
+    ]
+
+
 def _follow_counters(snap: Snapshot) -> list[Disagreement]:
     """A follow's « owned / aired », and a season's counters, against the lists they count.
 
@@ -478,7 +578,9 @@ def _follow_counters(snap: Snapshot) -> list[Disagreement]:
         label = registry.resolve(follow.get("kind"), follow.get("ids"))
         if label is None or follow.get("kind") != "show":
             continue
-        title, owned, aired = registry.titles[label], follow.get("owned"), follow.get("aired")
+        # AN ABSENT COUNT IS 0, as the client reads it (follow-vocabulary.ts, followFraction): the line that says
+        # « a follow serves no count » is `follows_without_counts`, apart from the disagreements.
+        title, owned, aired = registry.titles[label], follow.get("owned") or 0, follow.get("aired") or 0
         panel = snap.completeness.get(label)
         if panel is not None:
             for name, mine, theirs in (
@@ -497,33 +599,46 @@ def _follow_counters(snap: Snapshot) -> list[Disagreement]:
                             theirs,
                         )
                     )
-        sheet = snap.seasons.get(label)
-        if sheet is not None:
-            sheet_owned = _sum(len(eps) for eps in sheet.get("owned", {}).values())
-            sheet_aired = _sum(sheet.get("aired", {}).values())
-            for name, mine, theirs in (("owned", owned, sheet_owned), ("aired", aired, sheet_aired)):
+        found += _owned_rule_line(title, label, "readFollows.owned", owned, snap.seasons.get(label))
+        counted = owned_of_aired(snap.seasons.get(label))
+        if counted is not None:
+            for name, mine, theirs in (("owned", owned, counted[0]), ("aired", aired, counted[1])):
                 if mine != theirs:
                     found.append(
                         Disagreement(
-                            "counter", title, label, f"readFollows.{name}", mine, f"readMediaSeasons ({name})", theirs
+                            "counter",
+                            title,
+                            label,
+                            f"readFollows.{name}",
+                            mine,
+                            f"readMediaSeasons ({'owned among aired' if name == 'owned' else name})",
+                            theirs,
                         )
                     )
     for show in snap.incomplete:
         label = registry.resolve("show", show.get("ids"))
-        sheet = snap.seasons.get(label) if label else None
-        if label is None or sheet is None:
+        if label is None:
             continue
-        theirs = _sum(len(eps) for eps in sheet.get("owned", {}).values())
-        if show.get("owned") != theirs:
+        found += _owned_rule_line(
+            registry.titles[label],
+            label,
+            "readLibraryIncomplete.owned",
+            show.get("owned") or 0,
+            snap.seasons.get(label),
+        )
+        counted = owned_of_aired(snap.seasons.get(label))
+        if counted is None:
+            continue
+        if (show.get("owned") or 0) != counted[0]:
             found.append(
                 Disagreement(
                     "counter",
                     registry.titles[label],
                     label,
                     "readLibraryIncomplete.owned",
-                    show.get("owned"),
-                    "readMediaSeasons (owned)",
-                    theirs,
+                    show.get("owned") or 0,
+                    "readMediaSeasons (owned among aired)",
+                    counted[0],
                 )
             )
     for label, panel in snap.completeness.items():
@@ -566,7 +681,9 @@ def check_one_tab(snap: Snapshot) -> list[Disagreement]:
         ladder = snap.journeys.get(group.journey_id or "")
         if ladder is not None:
             closure = next((c.get("closure") for _o, _t, c in group.cards if c.get("closure") is not None), None)
-            sources.append(("readJourney", tab_of({"ladder": ladder, "closure": closure}, "arrivals")))
+            absorbed = next((c.get("absorbedBy") for _o, _t, c in group.cards if c.get("absorbedBy") is not None), None)
+            journey = {"ladder": ladder, "closure": closure, "absorbedBy": absorbed}
+            sources.append(("readJourney", tab_of(journey, "arrivals")))
         first = sources[0]
         other = next((s for s in sources[1:] if s[1] != first[1]), None)
         if other is not None:
@@ -1237,6 +1354,7 @@ def main(
         send("POST", f"{API}/auth/logout", None, None)
     disagreements = [d for check in CHECKS for d in check(snap)]
     short = [name for name, (walked, served) in coverage.items() if walked < served]
+    saw_nothing = not any(walked for walked, _served in coverage.values())
     say(f"served commit: {commit}")
     say(
         "coverage: "
@@ -1249,9 +1367,13 @@ def main(
         say(failure)
     for disagreement in disagreements:
         say(disagreement.line())
+    for info in follows_without_counts(snap):
+        say(info)
+    if saw_nothing:
+        say("walked nothing: no medium, no follow, no acquisition — an empty answer is not proof")
     if short:
         say(f"walked fewer than served: {', '.join(short)}")
-    failed = bool(disagreements or snap.failures or short or commit == "unreadable")
+    failed = bool(disagreements or snap.failures or short or saw_nothing or commit == "unreadable")
     say(
         f"{len(disagreements)} disagreement(s), {len(snap.failures)} read failure(s), {api.calls + 1} calls "
         f"in {time.monotonic() - started:.0f} s: " + ("FAIL" if failed else "every served answer agrees")

@@ -11,6 +11,7 @@ expired. A traceback is now printed whole — its frames are what name the call.
 Usage:
     python3 scripts/harness_excerpt.py < rule.out
 """
+
 from __future__ import annotations
 
 import re
@@ -38,8 +39,8 @@ def excerpt(log: str) -> str:
     lines = log.splitlines()
     starts = [index for index, line in enumerate(lines) if line.startswith("Traceback")]
     if starts:
-        before = [line.strip() for line in lines[:starts[-1]] if FAILING.search(line)]
-        trace = lines[starts[-1]:][:TRACEBACK_LINES]
+        before = [line.strip() for line in lines[: starts[-1]] if FAILING.search(line)]
+        trace = lines[starts[-1] :][:TRACEBACK_LINES]
         return "\n".join(before[:FAILING_LINES] + trace) + "\n"
     failing = [line.strip() for line in lines if FAILING.search(line)]
     return "\n".join(failing[:FAILING_LINES] or lines[-FAILING_LINES:]) + "\n"

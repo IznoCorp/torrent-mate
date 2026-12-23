@@ -54,8 +54,8 @@ DESIGN = DESIGN_SRC
 # day, under a floor that never moved. A floor is only a floor over a corpus
 # that cannot substitute for itself.
 DECLARED_BOX = re.compile(
-    r"aspect-ratio\s*:\s*2\s*/\s*3"              # CSS
-    r"|aspect-\[\s*2\s*/\s*3\s*\]",              # Tailwind arbitrary
+    r"aspect-ratio\s*:\s*2\s*/\s*3"  # CSS
+    r"|aspect-\[\s*2\s*/\s*3\s*\]",  # Tailwind arbitrary
 )
 
 # `styles/harness.css` is the measuring apparatus and ships nowhere — the same
@@ -115,10 +115,12 @@ def main() -> int:
     files = sources()
     violations = 0
     if len(files) < CORPUS_FLOOR:
-        print(f"  check-poster-box: {len(files)} file(s) read under "
-              f"{DESIGN.relative_to(ROOT)} — under the floor of {CORPUS_FLOOR}. "
-              "A reader that has stopped reading refuses nothing.",
-              file=sys.stderr)
+        print(
+            f"  check-poster-box: {len(files)} file(s) read under "
+            f"{DESIGN.relative_to(ROOT)} — under the floor of {CORPUS_FLOOR}. "
+            "A reader that has stopped reading refuses nothing.",
+            file=sys.stderr,
+        )
         violations += 1
 
     boxes = 0
@@ -133,16 +135,21 @@ def main() -> int:
 
     if boxes < BOX_FLOOR:
         violations += 1
-        print(f"  {boxes} declared poster box(es), under the floor of "
-              f"{BOX_FLOOR} (P29). An image with no declared box is zero-high "
-              "until its bytes arrive and everything below it jumps when they "
-              "do — and a virtualiser measuring a box that is still growing "
-              "moves the scroll position under the finger.", file=sys.stderr)
+        print(
+            f"  {boxes} declared poster box(es), under the floor of "
+            f"{BOX_FLOOR} (P29). An image with no declared box is zero-high "
+            "until its bytes arrive and everything below it jumps when they "
+            "do — and a virtualiser measuring a box that is still growing "
+            "moves the scroll position under the finger.",
+            file=sys.stderr,
+        )
 
-    print(f"check-poster-box: {len(files)} source(s) read under "
-          f"{DESIGN.relative_to(ROOT)} (floor {CORPUS_FLOOR}), {boxes} declared "
-          f"poster box(es) (floor {BOX_FLOOR}) in {', '.join(where) or 'nothing'}, "
-          f"{violations} violation(s)")
+    print(
+        f"check-poster-box: {len(files)} source(s) read under "
+        f"{DESIGN.relative_to(ROOT)} (floor {CORPUS_FLOOR}), {boxes} declared "
+        f"poster box(es) (floor {BOX_FLOOR}) in {', '.join(where) or 'nothing'}, "
+        f"{violations} violation(s)"
+    )
     return 1 if violations else 0
 
 

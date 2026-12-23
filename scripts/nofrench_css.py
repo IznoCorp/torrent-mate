@@ -23,13 +23,22 @@ from _repo_paths import DESIGN, DESIGN_SRC
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from nofrench_lexicon import (
     walk,
-    FROZEN_IDENTIFIERS, REGIONS, ROOT, examined,
-    french_only, french_tokens_in, has_accent, read, relative, split_identifier,
+    FROZEN_IDENTIFIERS,
+    REGIONS,
+    ROOT,
+    examined,
+    french_only,
+    french_tokens_in,
+    has_accent,
+    read,
+    relative,
+    split_identifier,
 )
 
 
 CSS_SELECTOR = re.compile(  # french-ok: a Latin-1 letter RANGE, not a word
-    r"\.(?P<name>-?[A-Za-z_À-ɏ][\wÀ-ɏ-]*)")
+    r"\.(?P<name>-?[A-Za-z_À-ɏ][\wÀ-ɏ-]*)"
+)
 
 
 def css_allowlist() -> dict[str, str]:
@@ -78,8 +87,7 @@ def allowed_class(name: str, allowed: dict[str, str]) -> bool:
     """Returns True when a class name is covered by a cited exception."""
     if name in allowed:
         return True
-    return any(key.endswith("*") and name.startswith(key[:-1])
-               for key in allowed)
+    return any(key.endswith("*") and name.startswith(key[:-1]) for key in allowed)
 
 
 def declared_css_classes(source: str) -> dict[str, int]:
@@ -94,7 +102,6 @@ def declared_css_classes(source: str) -> dict[str, int]:
             line_no = source.count("\n", 0, block.start() + match.start()) + 1
             found.setdefault(name, line_no)
     return found
-
 
 
 # ── arm 14: custom-property names ────────────────────────────────────────────
@@ -149,14 +156,14 @@ def check_custom_properties(violations: list[str]) -> None:
     # ones. The first scope read `refonte.html` + `src/styles/**` and stopped
     # there, which left the shell's own document outside. A scope that is
     # narrower than its sibling's is a hole nobody chose.
-    sheets = [p for p in (DESIGN / "index.html",)
-              if p.exists()]
+    sheets = [p for p in (DESIGN / "index.html",) if p.exists()]
     sheets += sorted(walk(DESIGN_SRC, "*.css"))
     sheets += [p for p in walk(DESIGN_SRC, "*.tsx")]
     for path in sheets:
         source = read(path)
-        french = french_only({w.lower() for m in CUSTOM_PROPERTY.finditer(source)
-                              for w in split_identifier(m.group(1).lstrip("-")) if w})
+        french = french_only(
+            {w.lower() for m in CUSTOM_PROPERTY.finditer(source) for w in split_identifier(m.group(1).lstrip("-")) if w}
+        )
         for match in CUSTOM_PROPERTY.finditer(source):
             name = match.group(1)
             examined["custom-property names / css"] += 1
@@ -164,16 +171,18 @@ def check_custom_properties(violations: list[str]) -> None:
                 continue
             words = [w for w in split_identifier(name.lstrip("-")) if w]
             hits = french_tokens_in(name.lstrip("-"), relative(path))
-            unknown = [w for w in words
-                       if w.lower() in french and not w.isdigit()]
+            unknown = [w for w in words if w.lower() in french and not w.isdigit()]
             if hits or has_accent(name) or unknown:
-                why = (", ".join(hits) if hits
-                       else "accented" if has_accent(name)
-                       else f"built from {unknown!r}, which French knows and English does not")
+                why = (
+                    ", ".join(hits)
+                    if hits
+                    else "accented"
+                    if has_accent(name)
+                    else f"built from {unknown!r}, which French knows and English does not"
+                )
                 line_no = source.count("\n", 0, match.start()) + 1
                 violations.append(
                     f"{relative(path)}:{line_no}: French custom-property "
                     f"name {name!r} ({why}) — a token name is a name someone chose "
-                    "(CLAUDE.md §Language), so it is English like any other")
-
-
+                    "(CLAUDE.md §Language), so it is English like any other"
+                )

@@ -684,7 +684,8 @@ def test_counter_follow_against_the_media_seasons(capsys: pytest.CaptureFixture[
     code, out = world.run(capsys)
     assert code == 1
     assert any(
-        "readFollows.owned = 2" in line and "readMediaSeasons (owned) = 1" in line for line in _lines(out, "counter")
+        "readFollows.owned = 2" in line and "readMediaSeasons (owned among aired) = 1" in line
+        for line in _lines(out, "counter")
     )
 
 
@@ -708,7 +709,7 @@ def test_counter_incomplete_against_the_media_seasons(capsys: pytest.CaptureFixt
     code, out = world.run(capsys)
     assert code == 1
     assert any(
-        "readLibraryIncomplete.owned = 1" in line and "readMediaSeasons (owned) = 2" in line
+        "readLibraryIncomplete.owned = 1" in line and "readMediaSeasons (owned among aired) = 2" in line
         for line in _lines(out, "counter")
     )
 
@@ -920,3 +921,132 @@ def test_counter_follow_aired_against_the_media_seasons(capsys: pytest.CaptureFi
     assert any(
         "readFollows.aired = 2" in line and "readMediaSeasons (aired) = 3" in line for line in _lines(out, "counter")
     )
+
+
+# ---------------------------------------------------------------------------
+# Correction round 1: like with like, absent is 0, absorbed, nothing walked
+# ---------------------------------------------------------------------------
+
+#: A seasons read that holds the specials and an episode above what aired, besides the two aired ones.
+SEASONS_WITH_EXTRAS = {
+    "seasons": [],
+    "owned": {"0": [1, 2], "1": [1, 2, 3]},
+    "aired": {"0": None, "1": 2},
+}
+
+
+def test_owned_rule_two_rules_that_differ_only_by_specials_and_unaired(capsys: pytest.CaptureFixture[str]) -> None:
+    """Owned among aired against every held pair, apart by specials and an unaired number: an owned-rule line only."""
+    world = World()
+    world.put("/api/v1/media/tvdb/100/seasons", SEASONS_WITH_EXTRAS)
+    code, out = world.run(capsys)
+    assert code == 1
+    (line,) = _lines(out, "owned-rule")
+    assert "readFollows.owned (owned among aired) = 2" in line
+    assert "readMediaSeasons owned (every held pair) = 5" in line
+    assert not _lines(out, "counter"), out
+
+
+def test_owned_rule_the_incomplete_list_against_every_held_pair(capsys: pytest.CaptureFixture[str]) -> None:
+    """The incomplete list counts among aired too: it names its rule against the seasons read's."""
+    world = World()
+    world.put("/api/v1/media/tvdb/100/seasons", SEASONS_WITH_EXTRAS)
+    world.put(
+        "/api/v1/library/incomplete",
+        [
+            {
+                "title": "Silo",
+                "owned": 2,
+                "aired": 2,
+                "ids": {"tvdb": 100},
+                "kind": "show",
+                "category": "tv_shows",
+                "year": 2023,
+            }
+        ],
+    )
+    _code, out = world.run(capsys)
+    assert any("readLibraryIncomplete.owned (owned among aired) = 2" in line for line in _lines(out, "owned-rule"))
+    assert not _lines(out, "counter"), out
+
+
+def test_counter_a_same_rule_disagreement_is_a_counter_line(capsys: pytest.CaptureFixture[str]) -> None:
+    """Owned among aired against owned among aired, one episode apart: a counter line, the rule being the same."""
+    world = World()
+    world.put("/api/v1/media/tvdb/100/seasons", {"seasons": [], "owned": {"0": [1], "1": [1, 2, 3]}, "aired": {"1": 3}})
+    world.routes["/api/v1/acquisition/followed"][0]["aired"] = 3
+    code, out = world.run(capsys)
+    assert code == 1
+    assert any(
+        "readFollows.owned = 2" in line and "readMediaSeasons (owned among aired) = 3" in line
+        for line in _lines(out, "counter")
+    )
+
+
+def test_counter_absent_counts_read_as_zero_and_say_it_apart(capsys: pytest.CaptureFixture[str]) -> None:
+    """A follow that serves no owned and no aired reads as 0 against a panel of 0: no line, one info line, exit 0."""
+    world = World()
+    follow = world.routes["/api/v1/acquisition/followed"][0]
+    del follow["owned"], follow["aired"]
+    world.put(
+        "/api/v1/acquisition/followed/tvdb:100/completeness",
+        {
+            "followedId": "tvdb:100",
+            "title": "Silo",
+            "kind": "show",
+            "source": "unknown",
+            "providerCatalogEmpty": True,
+            "seasons": [],
+        },
+    )
+    world.put("/api/v1/media/tvdb/100/seasons", {"seasons": [], "owned": {}, "aired": {}})
+    world.put(
+        "/api/v1/library/membership?tvdb:100",
+        {"inLibrary": True, "rows": 1, "incomplete": False, "ids": {"tvdb": 100}, "kind": "show"},
+    )
+    code, out = world.run(capsys)
+    assert not _lines(out, "counter") and not _lines(out, "owned-rule"), out
+    assert any(
+        line.startswith("[info] Silo | show:tvdb:100 | readFollows serves no owned and no aired")
+        for line in out.splitlines()
+    )
+    assert code == 0, out
+
+
+def test_counter_absent_counts_against_a_real_count_are_a_disagreement(capsys: pytest.CaptureFixture[str]) -> None:
+    """A follow that serves no count against a panel that counts 2 owned and 2 aired is a disagreement."""
+    world = World()
+    follow = world.routes["/api/v1/acquisition/followed"][0]
+    del follow["owned"], follow["aired"]
+    code, out = world.run(capsys)
+    assert code == 1
+    assert any("readFollows.owned = 0" in line and "readFollowCompleteness" in line for line in _lines(out, "counter"))
+
+
+def test_an_absorbed_card_is_in_no_tab(capsys: pytest.CaptureFixture[str]) -> None:
+    """A card a season's recovery covers is drawn in no tab: no RM-1, no RM-3 and no one-tab line for it."""
+    world = World()
+    world.queue(inFlight=[card(absorbedBy="A9")])
+    _code, out = world.run(capsys)
+    assert not _lines(out, "carded-but-done"), out
+    assert not _lines(out, "queue-vs-follow"), out
+    assert not _lines(out, "one-tab"), out
+
+
+def test_an_absorbed_card_is_covered_against_a_card_in_flight(capsys: pytest.CaptureFixture[str]) -> None:
+    """The same acquisition covered in one list and in flight in another sits in two places."""
+    world = World()
+    world.queue(inFlight=[card()], arrivals=[card(absorbedBy="A9")])
+    _code, out = world.run(capsys)
+    assert any("readAcquisitionQueue.arrivals = covered" in line for line in _lines(out, "one-tab")), out
+
+
+def test_a_walk_that_saw_nothing_is_exit_1(capsys: pytest.CaptureFixture[str]) -> None:
+    """A server that answers 200 with empty lists everywhere is not proof of agreement."""
+    world = World()
+    world.items, world.total = [], 0
+    world.put("/api/v1/library/categories", [])
+    world.put("/api/v1/acquisition/followed", [])
+    code, out = world.run(capsys)
+    assert code == 1
+    assert "walked nothing" in out

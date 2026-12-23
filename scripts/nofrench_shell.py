@@ -14,8 +14,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from nofrench_lexicon import (
-    ROOT, examined, french_tokens_in, has_accent, offending_string, read,
-    relative, tracked_paths,
+    ROOT,
+    examined,
+    french_tokens_in,
+    has_accent,
+    offending_string,
+    read,
+    relative,
+    tracked_paths,
 )
 from nofrench_scan import pragma_on
 
@@ -64,9 +70,11 @@ def check_shell_scripts(violations: list[str]) -> None:
         # finding and trip on the accent RANGES in this file's own regexes.
         if path.suffix == ".py":
             continue
-        if not (relative_path.endswith((".sh", ".cjs", ".mjs"))
-                or path.name in SHELL_BY_NAME
-                or first_line(path).startswith("#!")):
+        if not (
+            relative_path.endswith((".sh", ".cjs", ".mjs"))
+            or path.name in SHELL_BY_NAME
+            or first_line(path).startswith("#!")
+        ):
             continue
         lines = read(path).splitlines()
         for line_no, line in enumerate(lines, start=1):
@@ -78,4 +86,5 @@ def check_shell_scripts(violations: list[str]) -> None:
                 continue
             violations.append(
                 f"{relative_path}:{line_no}: French in a shell script "
-                f"({reason}) — a developer tool speaks English: {line.strip()[:60]!r}")
+                f"({reason}) — a developer tool speaks English: {line.strip()[:60]!r}"
+            )
