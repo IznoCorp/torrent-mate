@@ -65,6 +65,7 @@ from personalscraper.conf.models.staging import StagingDirConfig
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.event_bus import EventBus
 from personalscraper.indexer.destructive_journal import OP_DELETE, list_recent
+from personalscraper.ingest.ingest import STAGING_TMP_PREFIX
 from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.scraper.decision_candidate import DecisionCandidate
 
@@ -1110,13 +1111,20 @@ class TestSafeMove:
 
     @staticmethod
     def _across_filesystems(monkeypatch: pytest.MonkeyPatch) -> None:
-        """Make every rename cross a filesystem boundary.
+        """Make every rename of a medium cross a filesystem boundary.
+
+        The verified copy's own rename, from its temporary sibling into the target, stays on the target's
+        filesystem and goes through.
 
         Args:
             monkeypatch: The test's patcher.
         """
+        real_rename = os.rename
 
         def rename(source: object, target: object) -> None:
+            if Path(str(source)).name.startswith(STAGING_TMP_PREFIX):
+                real_rename(source, target)  # type: ignore[arg-type]
+                return
             raise OSError(errno.EXDEV, "Invalid cross-device link")
 
         monkeypatch.setattr(staging_module.os, "rename", rename)
@@ -1148,6 +1156,29 @@ class TestSafeMove:
         assert [row["path"] for row in rows] == [str(folder)]
         assert str(target) in str(rows[0]["detail"])
         assert store.tunnels.reclassification_to(str(target)) is not None
+
+    def test_a_short_copy_keeps_the_source_and_raises(
+        self, config: Config, store: AppStore, tracker: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Row 722: a copy that comes back short and raises nothing is refused: the source stays whole."""
+        folder, media_id = _folder(config, "001-MOVIES", "Book")
+        self._across_filesystems(monkeypatch)
+        real_copyfile = shutil.copyfile
+
+        def copyfile(src: str, dst: str, **kwargs: object) -> str:
+            real_copyfile(src, dst, **kwargs)  # type: ignore[arg-type]
+            Path(dst).write_bytes(b"")
+            return dst
+
+        monkeypatch.setattr(shutil, "copyfile", copyfile)
+
+        with pytest.raises(StagingMoveFailed):
+            _media(config, store, tracker).reclassify(_OPERATOR, media_id, "ebooks")
+
+        target = config.paths.staging_dir / "004-EBOOKS" / "Book"
+        assert (folder / "video.mkv").read_bytes() == b"x"
+        assert not target.exists()
+        assert sorted(p.name for p in target.parent.iterdir()) == []
 
     def test_a_failed_copy_removes_only_the_partial_copy(
         self, config: Config, store: AppStore, tracker: Path, monkeypatch: pytest.MonkeyPatch

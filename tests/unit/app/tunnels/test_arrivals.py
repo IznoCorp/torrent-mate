@@ -99,6 +99,7 @@ from personalscraper.core.tags import SEED_PURE
 from personalscraper.dispatch import run as dispatch_run
 from personalscraper.dispatch._types import DispatchResult
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
+from personalscraper.ingest.ingest import STAGING_TMP_PREFIX
 from personalscraper.lock import (
     acquire_scrape_resolve_lock,
     acquire_tunnel_lock,
@@ -3066,10 +3067,19 @@ def test_the_grab_records_follow_a_failed_reclassify_only_to_a_whole_copy(
     _grabbed_in(config, folder)
     target = config.paths.staging_dir / "003-EBOOKS" / folder.name
 
+    real_rename = os.rename
+
     def refused(*args: object, **kwargs: object) -> None:
         raise OSError(errno.EACCES if refusal == "rename-refused" else errno.EXDEV, "refused")
 
-    monkeypatch.setattr(staging_module.os, "rename", refused)
+    def rename(source: object, target: object) -> None:
+        # The verified copy's own rename, from its temporary sibling onto the target, stays on one filesystem.
+        if Path(str(source)).name.startswith(STAGING_TMP_PREFIX):
+            real_rename(source, target)  # type: ignore[arg-type]
+            return
+        refused()
+
+    monkeypatch.setattr(staging_module.os, "rename", rename)
     if refusal == "source-kept":
         monkeypatch.setattr(staging_module.shutil, "rmtree", refused)
 
@@ -3417,10 +3427,19 @@ def test_the_grab_records_close_on_a_failed_discard_only_with_a_whole_copy(
     folder = _stage(config, "001-MOVIES", "Old Film (2000)")
     _grabbed_in(config, folder)
 
+    real_rename = os.rename
+
     def refused(*args: object, **kwargs: object) -> None:
         raise OSError(errno.EACCES if refusal == "rename-refused" else errno.EXDEV, "refused")
 
-    monkeypatch.setattr(staging_module.os, "rename", refused)
+    def rename(source: object, target: object) -> None:
+        # The verified copy's own rename, from its temporary sibling onto the target, stays on one filesystem.
+        if Path(str(source)).name.startswith(STAGING_TMP_PREFIX):
+            real_rename(source, target)  # type: ignore[arg-type]
+            return
+        refused()
+
+    monkeypatch.setattr(staging_module.os, "rename", rename)
     if refusal == "source-kept":
         monkeypatch.setattr(staging_module.shutil, "rmtree", refused)
 

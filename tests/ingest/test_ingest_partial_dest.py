@@ -667,3 +667,115 @@ class TestTheVerificationComparesEachPath:
         shutil.copytree(source, tmp_path / "dst")
 
         assert _verify_transfer(source, tmp_path / "dst") is True
+
+
+class TestALeftSourceIsGoneOnlyOnAPositiveReading:
+    """Row 722 P1: a source whose reading fails is not gone; its torrent stays and the path is said."""
+
+    @pytest.mark.parametrize("reading", ["lstat_refused", "volume_root_absent"])
+    def test_an_unreadable_left_source_keeps_the_torrent(
+        self,
+        tmp_path: Path,
+        other_volume: Callable[[Path], None],
+        monkeypatch: pytest.MonkeyPatch,
+        reading: str,
+    ) -> None:
+        """``lexists`` answered False on any lstat error: the torrent left the client, its files orphaned."""
+        ctx, source = _moving_context(tmp_path)
+        other_volume(source)
+        with monkeypatch.context() as refusing:
+            _refuse_removal_of(refusing, source)
+            ingest_one(_torrent(NAME, "hash_left"), ctx)
+        ctx.tally.report.reasons.clear()
+        if reading == "lstat_refused":
+            real_lstat = os.lstat
+
+            def lstat(path: str | os.PathLike[str], *args: object, **kwargs: object) -> os.stat_result:
+                if Path(path) == source:
+                    raise PermissionError(errno.EACCES, "Permission denied")
+                return real_lstat(path, *args, **kwargs)  # type: ignore[arg-type]
+
+            monkeypatch.setattr(os, "lstat", lstat)
+        else:
+            shutil.rmtree(source.parent)  # the download volume, unmounted
+
+        ingest_one(_torrent(NAME, "hash_left"), ctx)
+
+        assert cast_client(ctx).delete.called is False
+        assert ctx.tracker.get_entry("hash_left")["action"] == "moved_source_left"  # type: ignore[index]
+        assert ("step.ingest.source_left", {"name": NAME, "path": str(source)}) in _reasons(ctx)
+
+
+class TestATreeIsNeverRemovedAgainstItself:
+    """Row 722 P2: a content path that is the recorded destination is never removed as its source."""
+
+    def test_a_content_path_relocated_onto_the_destination_is_kept(
+        self, tmp_path: Path, other_volume: Callable[[Path], None], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The torrent was relocated by hand into the ingest dir: the tree covered itself and was removed."""
+        ctx, source = _moving_context(tmp_path)
+        other_volume(source)
+        with monkeypatch.context() as refusing:
+            _refuse_removal_of(refusing, source)
+            ingest_one(_torrent(NAME, "hash_left"), ctx)
+        ctx.tally.report.reasons.clear()
+        dest = ctx.ingest_dir / NAME
+        cast_client(ctx).get_content_path.side_effect = lambda _torrent: dest
+
+        ingest_one(_torrent(NAME, "hash_left"), ctx)
+
+        assert _tree(dest) == SIZES
+        assert cast_client(ctx).delete.called is False
+        assert ("step.ingest.source_left", {"name": NAME, "path": str(dest)}) in _reasons(ctx)
+
+    @pytest.mark.parametrize(
+        ("left", "right", "overlap"),
+        [("a", "a", True), ("a", "a/b", True), ("a/b", "a", True), ("a", "b", False)],
+    )
+    def test_the_same_tree_or_one_inside_the_other_overlaps(
+        self, tmp_path: Path, left: str, right: str, overlap: bool
+    ) -> None:
+        """Same file, or one path inside the other: never a source to remove against that destination."""
+        from personalscraper.ingest.ingest import _overlaps  # noqa: PLC0415 — the guard row 722 adds
+
+        (tmp_path / "a" / "b").mkdir(parents=True)
+        (tmp_path / "b").mkdir()
+
+        assert _overlaps(tmp_path / left, tmp_path / right) is overlap
+
+
+class TestATransferRefusalNamesItsPath:
+    """Row 722 (b), R3 on the transfer side: a refused transfer says where, in the report."""
+
+    def test_a_copy_that_does_not_verify_names_the_file(
+        self, tmp_path: Path, other_volume: Callable[[Path], None], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """It was ``transfer_failed`` with the name only; the path was in a log line."""
+        ctx, source = _moving_context(tmp_path)
+        other_volume(source)
+        real_copyfile = shutil.copyfile
+
+        def copyfile(src: str, dst: str, **kwargs: object) -> str:
+            real_copyfile(src, dst, **kwargs)  # type: ignore[arg-type]
+            if Path(src).name == "b.mkv":
+                Path(dst).write_bytes(b"\x01" * 10)
+            return dst
+
+        monkeypatch.setattr(shutil, "copyfile", copyfile)
+
+        outcome = ingest_one(_torrent(NAME, "hash_refused"), ctx)
+
+        assert outcome.kind is OutcomeKind.FAILED
+        assert _tree(source) == SIZES
+        assert ("step.ingest.transfer_refused", {"name": NAME, "path": str(source / "b.mkv")}) in _reasons(ctx)
+
+    def test_a_taken_destination_names_itself(self, tmp_path: Path) -> None:
+        """The other refusal: the place is taken, and the refusal names that place."""
+        taken = tmp_path / "097-TEMP" / NAME
+        taken.mkdir(parents=True)
+        source = _release(tmp_path / "complete" / NAME)
+        refused: list[Path] = []
+
+        assert transfer_torrent(source, taken, copy=True, refused=refused) is False
+
+        assert refused == [taken]

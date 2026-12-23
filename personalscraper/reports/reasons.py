@@ -35,6 +35,7 @@ class StepReasonCode(StrEnum):
     INGEST_INSUFFICIENT_SPACE = "step.ingest.insufficient_space"  # name
     INGEST_CLIENT_REMOVAL_FAILED = "step.ingest.client_removal_failed"  # name, errorClass
     INGEST_TRANSFER_FAILED = "step.ingest.transfer_failed"  # name
+    INGEST_TRANSFER_REFUSED = "step.ingest.transfer_refused"  # name, path: the place taken or the file not verified
     INGEST_DEST_COLLISION = "step.ingest.dest_collision"  # name, source, dest, path: a copy that does not match
     INGEST_SOURCE_LEFT = "step.ingest.source_left"  # name, path: the verified move could not remove its source
     INGEST_ITEM_FAILED = "step.ingest.item_failed"  # name, errorClass
@@ -155,6 +156,7 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.INGEST_INSUFFICIENT_SPACE,
         StepReasonCode.INGEST_CLIENT_REMOVAL_FAILED,
         StepReasonCode.INGEST_TRANSFER_FAILED,
+        StepReasonCode.INGEST_TRANSFER_REFUSED,
         StepReasonCode.INGEST_DEST_COLLISION,
         StepReasonCode.INGEST_SOURCE_LEFT,
         StepReasonCode.INGEST_ITEM_FAILED,

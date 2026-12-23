@@ -11,6 +11,7 @@ import ctypes
 import errno
 import os
 import shutil
+import stat
 import sys
 import time
 from collections.abc import Callable
@@ -433,16 +434,19 @@ def _discard_tmp(tmp_dest: Path) -> None:
         log.warning("cleanup_failed_after_transfer", path=str(tmp_dest), error=str(cleanup_err))
 
 
-def _copy_verified(source: Path, dest: Path, *, clone: bool) -> bool:
+def copy_verified(source: Path, dest: Path, *, clone: bool, refused: list[Path] | None = None) -> bool:
     """Copy *source* to a temporary sibling of *dest*, verify it, and only then rename it to *dest*.
 
     *dest* never holds a partial copy: a copy that raises or that does not verify is removed from its
-    temporary place, and *dest* is not touched.
+    temporary place, and *dest* is not touched. The ingest and the staging tunnels' move both copy
+    through here.
 
     Args:
         source: Source path.
-        dest: Final destination; free.
+        dest: Final destination; free, or an empty folder the caller created to claim it (the rename
+            replaces it).
         clone: Clone each file on the same APFS volume (a copy that keeps the source); else a real copy.
+        refused: When given, receives the source path that did not verify, on a refusal.
 
     Returns:
         True once *dest* holds the verified copy, False when it was refused (nothing at *dest*).
@@ -458,9 +462,10 @@ def _copy_verified(source: Path, dest: Path, *, clone: bool) -> bool:
         else:
             copy_file(source, tmp_dest)
         if not _verify_transfer(source, tmp_dest):
-            log.error(
-                "transfer_size_mismatch", source=str(source), tmp=str(tmp_dest), path=_tree_mismatch(source, tmp_dest)
-            )
+            mismatch = _tree_mismatch(source, tmp_dest)
+            log.error("transfer_size_mismatch", source=str(source), tmp=str(tmp_dest), path=mismatch)
+            if refused is not None:
+                refused.append(source if mismatch is None else source / mismatch)
             _discard_tmp(tmp_dest)
             return False
         # Atomic rename (same filesystem): the only moment dest comes to exist.
@@ -472,7 +477,12 @@ def _copy_verified(source: Path, dest: Path, *, clone: bool) -> bool:
 
 
 def transfer_torrent(
-    source: Path, dest: Path, copy: bool, dry_run: bool = False, sources_left: list[Path] | None = None
+    source: Path,
+    dest: Path,
+    copy: bool,
+    dry_run: bool = False,
+    sources_left: list[Path] | None = None,
+    refused: list[Path] | None = None,
 ) -> bool:
     """Transfer a torrent's content to staging via atomic copy or move.
 
@@ -493,6 +503,8 @@ def transfer_torrent(
         dry_run: If True, log the action without performing it.
         sources_left: When given, receives *source* if a move succeeded with its source still in place:
             the destination was verified whole but the source could not be removed.
+        refused: When given, receives the path a refusal names: the destination already taken, or the
+            source path the copy did not verify.
 
     Returns:
         True if transfer succeeded (or dry_run), False on failure; on False the source is whole and
@@ -507,12 +519,14 @@ def transfer_torrent(
     # os.rename replaces an empty folder or a file, shutil.move nests into a folder: neither is a move.
     if os.path.lexists(dest):
         log.error("transfer_dest_exists", source=str(source), dest=str(dest), action=action)
+        if refused is not None:
+            refused.append(dest)
         return False
 
     try:
         dest.parent.mkdir(parents=True, exist_ok=True)
         if copy:
-            if not _copy_verified(source, dest, clone=True):
+            if not copy_verified(source, dest, clone=True, refused=refused):
                 return False
         else:
             try:
@@ -522,7 +536,7 @@ def transfer_torrent(
                 if exc.errno != errno.EXDEV:
                     raise
                 # Another volume: copy, verify, rename in, and only then remove the source.
-                if not _copy_verified(source, dest, clone=False):
+                if not copy_verified(source, dest, clone=False, refused=refused):
                     return False
                 try:
                     shutil.rmtree(source) if source.is_dir() else source.unlink()
@@ -650,6 +664,50 @@ def _remove_moved_torrent(torrent: TorrentItem, ctx: IngestContext) -> None:
         )
 
 
+def _read_presence(path: Path) -> bool | None:
+    """Read whether *path* is there, as a positive reading either way.
+
+    ``os.path.lexists`` answers False on any ``lstat`` error: an unmounted volume or an unsearchable
+    parent would read as a removed source. Here a path is gone only when ``lstat`` says it does not
+    exist and its parent directory is read present.
+
+    Args:
+        path: The path to read.
+
+    Returns:
+        True when it is there, False when it is positively gone, None when it could not be read.
+    """
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
+        try:
+            return False if stat.S_ISDIR(os.stat(path.parent).st_mode) else None
+        except OSError:
+            return None
+    except OSError:
+        return None
+    return True
+
+
+def _overlaps(first: Path, second: Path) -> bool:
+    """Tell whether two paths are the same file, or one lies inside the other.
+
+    Args:
+        first: A path.
+        second: Another path.
+
+    Returns:
+        True when they are the same file, one contains the other, or it could not be read.
+    """
+    try:
+        if os.path.samefile(first, second):
+            return True
+    except OSError:
+        return True
+    first_real, second_real = Path(os.path.realpath(first)), Path(os.path.realpath(second))
+    return first_real.is_relative_to(second_real) or second_real.is_relative_to(first_real)
+
+
 def _finish_left_source(torrent: TorrentItem, ctx: IngestContext, entry: dict[str, object]) -> None:
     """Retry, alone, the removal of a source a verified move left behind.
 
@@ -657,7 +715,9 @@ def _finish_left_source(torrent: TorrentItem, ctx: IngestContext, entry: dict[st
     is left of it (:func:`_tree_mismatch` with ``allow_extra``): the sort may have consumed the
     destination since, and then nothing proves the source safe to remove. While the source stays, the
     torrent stays in the client and the left path is said again. Once it is gone the torrent is removed
-    from the client and the entry becomes a plain ``moved``.
+    from the client and the entry becomes a plain ``moved``. Gone is a positive reading
+    (:func:`_read_presence`), and a content path that is the destination, or holds it, or lies in it, is
+    never removed against it.
 
     Args:
         torrent: The torrent whose entry says its source was left.
@@ -669,10 +729,14 @@ def _finish_left_source(torrent: TorrentItem, ctx: IngestContext, entry: dict[st
     dest = Path(recorded) if isinstance(recorded, str) and recorded else None
     removable = (
         not ctx.dry_run
-        and os.path.lexists(source)
+        and _read_presence(source) is True
         and dest is not None
         and _tree_mismatch(source, dest, allow_extra=True) is None
     )
+    if removable and dest is not None and _overlaps(source, dest):
+        # The torrent was relocated onto its own destination: the tree covers itself, and is the only copy.
+        log.warning("transfer_source_is_dest", source=str(source), dest=str(dest))
+        removable = False
     if removable:
         try:
             # The path is read again from the shared client, which may have moved the files since: a purge is
@@ -686,7 +750,7 @@ def _finish_left_source(torrent: TorrentItem, ctx: IngestContext, entry: dict[st
             shutil.rmtree(source) if source.is_dir() else source.unlink()
         except OSError as exc:
             log.warning("transfer_source_left", source=str(source), dest=str(dest), error=str(exc))
-    if os.path.lexists(source):
+    if _read_presence(source) is not False:
         ctx.tally.report.reasons.append(
             StepReason(StepReasonCode.INGEST_SOURCE_LEFT, {"name": torrent.name, "path": str(source)})
         )
@@ -956,7 +1020,10 @@ def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
     # A move purges the client's download root: judge both ends (a no-op in prod).
     assert_all_within_sandbox(config, source, dest)
     sources_left: list[Path] = []
-    success = transfer_torrent(source, dest, copy=is_copy, dry_run=ctx.dry_run, sources_left=sources_left)
+    refused: list[Path] = []
+    success = transfer_torrent(
+        source, dest, copy=is_copy, dry_run=ctx.dry_run, sources_left=sources_left, refused=refused
+    )
 
     if success:
         report.success_count += 1
@@ -1005,7 +1072,12 @@ def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
     else:
         report.error_count += 1
         tally.failed.append((name, "transfer_failed"))
-        report.reasons.append(StepReason(StepReasonCode.INGEST_TRANSFER_FAILED, {"name": name}))
+        if refused:
+            report.reasons.append(
+                StepReason(StepReasonCode.INGEST_TRANSFER_REFUSED, {"name": name, "path": str(refused[0])})
+            )
+        else:
+            report.reasons.append(StepReason(StepReasonCode.INGEST_TRANSFER_FAILED, {"name": name}))
         event_bus.emit(
             ItemProgressed(
                 step="ingest",
