@@ -64,11 +64,23 @@ export async function sendRun(
   dry: boolean,
 ): Promise<string | null> {
   const say = (key: string) => i18next.t(`verbs.maintenance.${key}`);
-  const answered = await send<{ uid: string | null }>(
-    "POST",
-    `/api/v1/maintenance/actions/${encodeURIComponent(identifier)}/run`,
-    { dryRun: dry },
-  );
+  let answered: { uid: string | null } | typeof HELD | undefined;
+  try {
+    answered = await send<{ uid: string | null }>(
+      "POST",
+      `/api/v1/maintenance/actions/${encodeURIComponent(identifier)}/run`,
+      { dryRun: dry },
+    );
+  } catch (failure) {
+    // A REAL RUN THAT GOT NO ANSWER may have started all the same: what shows the pipeline is marked
+    // stale, so the next answer says what runs. Marked, not asked now — the network is down.
+    if (!dry && typeof (failure as { status?: unknown } | null)?.status !== "number") {
+      for (const queryKey of [["/api/v1/pipeline/status"], ["/api/v1/maintenance/locks"]]) {
+        await client.invalidateQueries({ queryKey, refetchType: "none" });
+      }
+    }
+    throw failure;
+  }
   if (answered === HELD) {
     toast?.show({ message: say("dryHeld") });
     return null;
