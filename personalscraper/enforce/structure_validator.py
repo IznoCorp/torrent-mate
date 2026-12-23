@@ -222,6 +222,28 @@ _EPISODE_SEASON_RE = re.compile(r"S(\d{1,2})E\d+", re.IGNORECASE)
 _VIDEO_SUFFIXES = {".mkv", ".mp4", ".avi", ".mov", ".wmv", ".m4v", ".ts"}
 
 
+def _place_taken(path: Path) -> OSError | None:
+    """Say why *path* is not a free place to move a file to, when it is not.
+
+    An entry that cannot be stat-ed for another reason than being absent is not free either: what
+    cannot be seen is never overwritten.
+
+    Args:
+        path: The place.
+
+    Returns:
+        ``FileExistsError`` when something (a dangling symlink included) is there, the ``OSError`` of the
+        failed stat when it cannot be read, ``None`` when the place is free.
+    """
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        return exc
+    return FileExistsError(str(path))
+
+
 def _move_orphan_episodes_to_seasons(show_dir: Path, result: StructureResult, dry_run: bool) -> None:
     """Move root-level episode video files into the matching ``Saison NN/`` subdir.
 
@@ -230,7 +252,8 @@ def _move_orphan_episodes_to_seasons(show_dir: Path, result: StructureResult, dr
     contains a season pattern such as ``S01E03``.  Each matching file is
     moved into ``Saison 01/`` (zero-padded two digits), which is created
     if it does not yet exist.  Files without a recognisable season number
-    are left in place.
+    are left in place, and so is a file whose name is already taken in the
+    season folder (reported, never overwritten).
 
     Args:
         show_dir: Path to the TV show directory (e.g. ``Show (2025)/``).
@@ -250,6 +273,19 @@ def _move_orphan_episodes_to_seasons(show_dir: Path, result: StructureResult, dr
         season_num = int(match.group(1))
         season_dir = show_dir / f"Saison {season_num:02d}"
         dst = season_dir / f.name
+        taken = _place_taken(dst)
+        if taken is not None:
+            # ``rename`` replaces a file in place on POSIX: a name already in the season folder is a
+            # collision to report, never a file to overwrite (two releases of one episode may both be staged).
+            log.warning("enforce.orphan_episode_name_collision", src=str(f), dst=str(dst), error=str(taken))
+            result.warnings.append(f"Orphan episode '{f.name}' not moved: '{season_dir.name}/{f.name}' is taken")
+            result.reasons.append(
+                StepReason(
+                    StepReasonCode.ENFORCE_EPISODE_MOVE_FAILED,
+                    {"name": show_dir.name, "file": f.name, "errorClass": type(taken).__name__},
+                )
+            )
+            continue
         if not dry_run:
             season_dir.mkdir(exist_ok=True)
             try:
