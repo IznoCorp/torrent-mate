@@ -395,25 +395,35 @@ def _check_index_outbox_failed(conn: sqlite3.Connection) -> CheckResult:
     :data:`~personalscraper.indexer.outbox._drain.FAILED_RETRY_WINDOW_S` after it was
     written; past it the row stays failed and its change never reaches the index,
     unless a later row for the same file replaced it (that one lost nothing and is not
-    counted; the next drain marks it done). Nothing else reads those rows, so this
-    check is how the operator learns of them.
+    counted; the next drain marks it done). A full ``library-index`` whose walk of the
+    row's disk goes to its end retires it (``retire_lost_rows``); the detail names that
+    remedy.
 
     Args:
         conn: Open :class:`sqlite3.Connection` on the indexer DB.
 
     Returns:
         :class:`CheckResult` with status ``ok`` when no row failed for good,
-        ``warn`` with their count otherwise, ``skip`` when the table is missing.
+        ``warn`` with their count otherwise or when the read fails, ``skip`` when the
+        table is missing.
     """
     from personalscraper.indexer.outbox._drain import FAILED_RETRY_WINDOW_S, lost_failed_rows  # noqa: PLC0415
 
     try:
         lost = lost_failed_rows(conn, int(time.time()))
-    except sqlite3.OperationalError:
+    except sqlite3.OperationalError as exc:
+        # Only « no such table » is a pre-migration store; any other error (a locked
+        # store first) is reported as itself, not as a cause it is not.
+        if "no such table" in str(exc):
+            return CheckResult(
+                name="index_outbox_failed",
+                status=CheckStatus.SKIP,
+                message=t("cli_library.doctor.index_outbox.table_missing"),
+            )
         return CheckResult(
             name="index_outbox_failed",
-            status=CheckStatus.SKIP,
-            message=t("cli_library.doctor.index_outbox.table_missing"),
+            status=CheckStatus.WARN,
+            message=t("cli_library.doctor.index_outbox.failed_unread", error=str(exc)),
         )
     count = len(lost)
     if not count:

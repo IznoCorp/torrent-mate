@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import time
+from collections.abc import Collection
 from typing import Any, cast
 
 from personalscraper.indexer.config import IndexerConfig
@@ -387,6 +388,76 @@ def lost_failed_rows(conn: sqlite3.Connection, now: int) -> list[IndexOutboxRow]
     """
     _, live = _split_failed_rows(conn)
     return [row for row in live if row.created_at < now - FAILED_RETRY_WINDOW_S]
+
+
+def _payload_disk_id(row: IndexOutboxRow) -> int | None:
+    """Return the ``disk_id`` an outbox row's payload names, or ``None`` when it names none.
+
+    Args:
+        row: Outbox row to inspect.
+
+    Returns:
+        The disk id, or ``None`` for an unreadable payload or one without ``disk_id``.
+    """
+    try:
+        disk_id = json.loads(row.payload_json).get("disk_id")
+    except (json.JSONDecodeError, ValueError, AttributeError):
+        return None
+    return int(disk_id) if disk_id is not None else None
+
+
+def retire_lost_rows(
+    conn: sqlite3.Connection,
+    completed_disk_ids: Collection[int],
+    *,
+    walk_started_at: int,
+    every_disk_completed: bool,
+) -> int:
+    """Mark ``done`` the lost rows a completed walk has made moot.
+
+    A lost row (see :func:`lost_failed_rows`) is a change that never reached the
+    index. A walk of its disk that went to its end re-read that disk from the
+    filesystem, so the index holds the truth the row was about: the row is retired.
+    The walk must have STARTED after the row was written, or it may have read the
+    file before the change. A row whose payload names no disk is retired only when
+    every disk of the run completed its walk.
+
+    Without this exit a lost row stayed failed for ever: ``library-doctor`` warned
+    after its own remedy had run, and every drain read every row since it.
+
+    Args:
+        conn: Open SQLite connection to ``library.db``.
+        completed_disk_ids: Disks whose walk of this run went to its end.
+        walk_started_at: Epoch seconds the run's walk started at.
+        every_disk_completed: True when no disk of the run left its walk unfinished.
+
+    Returns:
+        Number of rows retired.
+    """
+    retired = []
+    for row in lost_failed_rows(conn, int(time.time())):
+        if row.created_at >= walk_started_at:
+            continue
+        disk_id = _payload_disk_id(row)
+        if (disk_id is None and every_disk_completed) or (disk_id is not None and disk_id in completed_disk_ids):
+            retired.append(row)
+    if not retired:
+        return 0
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        for row in retired:
+            outbox_repo.mark_done(conn, row.id)
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    log.info(
+        "indexer.outbox.lost_rows_retired",
+        count=len(retired),
+        row_ids=[row.id for row in retired],
+        disk_ids=sorted(completed_disk_ids),
+    )
+    return len(retired)
 
 
 def _requeue_failed_rows(conn: sqlite3.Connection, now: int) -> int:

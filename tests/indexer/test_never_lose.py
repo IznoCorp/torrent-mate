@@ -13,7 +13,7 @@ Four defects, one contract — not seen is not gone:
 - A3: a file whose ``stat`` fails was skipped unsheltered and struck although it exists.
 - A5: an outbox row that failed (1.25 s of lock contention is enough) was terminal and
   read by nothing. It is retried by every drain within a bound, and past the bound
-  ``library-doctor`` counts it.
+  ``library-doctor`` counts it until a completed walk of its disk retires it.
 """
 
 from __future__ import annotations
@@ -452,3 +452,116 @@ def test_a_drain_retires_an_old_failed_row_a_later_row_superseded(tmp_path: Path
     _drain_once(conn)
 
     assert _status(conn, superseded) == "done"
+
+
+def _lost_row(conn: sqlite3.Connection, disk_id: int | None, filename: str) -> int:
+    """Queue a ``move`` row failed past its retry window that nothing supersedes; returns its id."""
+    from personalscraper.indexer.outbox._drain import FAILED_RETRY_WINDOW_S
+    from personalscraper.indexer.repos import outbox_repo
+
+    payload: dict[str, Any] = {"dst_rel_path": "films/Film (2020)", "filename": filename, "size_bytes": 512}
+    if disk_id is not None:
+        payload["disk_id"] = disk_id
+    row_id = outbox_repo.insert(conn, source="dispatch", op="move", payload_json=json.dumps(payload))
+    conn.execute(
+        "UPDATE index_outbox SET status = 'failed', created_at = ? WHERE id = ?",
+        (int(time.time()) - FAILED_RETRY_WINDOW_S - 60, row_id),
+    )
+    conn.commit()
+    return row_id
+
+
+def test_a_completed_walk_of_its_disk_retires_a_lost_outbox_row(tmp_path: Path) -> None:
+    """A lost row had no way out: the doctor warned for ever and every drain read an ever-longer tail."""
+    from personalscraper.commands.library.doctor import CheckStatus, _check_index_outbox_failed
+    from personalscraper.indexer.outbox import _drain
+    from personalscraper.indexer.repos import outbox_repo
+
+    mount = tmp_path / "Disk1"
+    _tree(mount)
+    cfg = _cli_config(tmp_path, [])
+    conn = _conn(cfg.indexer.db_path)
+    disk = _disk(conn, mount, label="disk1")
+    lost = _lost_row(conn, disk.id, "Film (2020).mkv")
+    keyless = _lost_row(conn, None, "Other (2021).mkv")
+    assert _check_index_outbox_failed(conn).status is CheckStatus.WARN
+    conn.close()
+
+    def _scan(request: Any) -> Any:
+        return real_scan_with(dataclasses.replace(request, config=None))
+
+    with (
+        patch(_MERKLE_VERIFY_PATCH, return_value=_VERIFIED),
+        patch(_SCANNER_VERIFY_PATCH, return_value=_VERIFIED),
+        patch(_GUARD_PATCH, return_value=None),
+    ):
+        assert _run_index(cfg, _scan) == 0  # the walk of disk1 goes to its end
+
+    conn = _conn(cfg.indexer.db_path)
+    assert (_status(conn, lost), _status(conn, keyless)) == ("done", "done"), (
+        "a completed walk re-read the truth: the lost rows it covers are retired"
+    )
+    assert _check_index_outbox_failed(conn).status is CheckStatus.OK
+    with patch.object(outbox_repo, "rows_from_id", wraps=outbox_repo.rows_from_id) as tail:
+        _drain_once(conn)
+    assert tail.call_count == 0, "with no failed row left, the next drain reads no tail"
+    assert _drain.lost_failed_rows(conn, int(time.time())) == []
+
+
+def test_an_aborted_walk_retires_no_lost_outbox_row(tmp_path: Path) -> None:
+    """Only a walk that went to its end has re-read the files a lost row was about."""
+    mount = tmp_path / "Disk1"
+    folder = _tree(mount)
+    cfg = _cli_config(tmp_path, [])
+    conn = _conn(cfg.indexer.db_path)
+    disk = _disk(conn, mount, label="disk1")
+    lost = _lost_row(conn, disk.id, "Film (2020).mkv")
+    keyless = _lost_row(conn, None, "Other (2021).mkv")
+    conn.close()
+
+    def _scan(request: Any) -> Any:
+        return real_scan_with(dataclasses.replace(request, config=None))
+
+    with (
+        patch(_MERKLE_VERIFY_PATCH, return_value=_VERIFIED),
+        patch(_SCANNER_VERIFY_PATCH, return_value=_VERIFIED),
+        patch(_GUARD_PATCH, return_value=None),
+        patch(_SCANDIR_PATCH, side_effect=_scandir_failing_at(folder, errno.EIO)),
+    ):
+        assert _run_index(cfg, _scan) == 0
+
+    conn = _conn(cfg.indexer.db_path)
+    assert (_status(conn, lost), _status(conn, keyless)) == ("failed", "failed")
+
+
+def test_a_walk_started_before_a_lost_row_was_written_does_not_retire_it(tmp_path: Path) -> None:
+    """A walk that began before the row was written may have read the file before its change."""
+    from personalscraper.indexer.outbox._drain import retire_lost_rows
+
+    conn = _conn()
+    disk = _disk(conn, tmp_path)
+    lost = _lost_row(conn, disk.id, "Film (2020).mkv")
+    other = _lost_row(conn, disk.id + 1, "Film (2020).mkv")
+    written = conn.execute("SELECT created_at FROM index_outbox WHERE id = ?", (lost,)).fetchone()[0]
+
+    assert retire_lost_rows(conn, {disk.id}, walk_started_at=written, every_disk_completed=True) == 0
+    assert _status(conn, lost) == "failed"
+    assert retire_lost_rows(conn, {disk.id}, walk_started_at=written + 1, every_disk_completed=False) == 1
+    assert (_status(conn, lost), _status(conn, other)) == ("done", "failed"), "another disk's row stays lost"
+
+
+def test_doctor_reads_a_locked_store_as_unread_not_as_a_missing_table(tmp_path: Path) -> None:
+    """Every OperationalError answered « table missing », a busy store included."""
+    from personalscraper.commands.library.doctor import CheckStatus, _check_index_outbox_failed
+
+    conn = _conn()
+    with patch(
+        "personalscraper.indexer.outbox._drain.lost_failed_rows",
+        side_effect=sqlite3.OperationalError("database is locked"),
+    ):
+        check = _check_index_outbox_failed(conn)
+    assert check.status is CheckStatus.WARN
+    assert "missing" not in check.message and "database is locked" in check.message, check.message
+
+    bare = sqlite3.connect(":memory:")
+    assert _check_index_outbox_failed(bare).status is CheckStatus.SKIP

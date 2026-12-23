@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+import time
 from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -247,6 +248,8 @@ def library_index_command(
                 else:
                     effective_budget_seconds = cfg.indexer.scan.budget_seconds
 
+                # The lost outbox rows a completed walk retires must predate the walk.
+                walk_started_at = int(time.time())
                 try:
                     result = scan_with(
                         ScanRequest(
@@ -380,11 +383,13 @@ def library_index_command(
                         should_apply_drift_for_disk,
                     )
 
+                    completed: list[int] = []
                     for d in filtered_disks:
                         if d.id in result.unfinished_disk_ids:
                             continue
                         if not should_apply_drift_for_disk(d, verify_disk_mounted(d)):
                             continue
+                        completed.append(d.id)
                         try:
                             mark_missed_files(conn, d.id, next_gen)
                         except sqlite3.Error as miss_exc:
@@ -394,6 +399,23 @@ def library_index_command(
                                 error=str(miss_exc),
                                 error_type=type(miss_exc).__name__,
                             )
+                    # The same « walk went to its end » fact retires the lost outbox
+                    # rows of those disks: the walk re-read what their change was about.
+                    from personalscraper.indexer.outbox._drain import retire_lost_rows  # noqa: PLC0415
+
+                    try:
+                        retire_lost_rows(
+                            conn,
+                            completed,
+                            walk_started_at=walk_started_at,
+                            every_disk_completed=len(completed) == len(filtered_disks),
+                        )
+                    except sqlite3.Error as retire_exc:
+                        log.warning(
+                            "indexer.cli.index.retire_lost_rows_failed",
+                            error=str(retire_exc),
+                            error_type=type(retire_exc).__name__,
+                        )
                 elif not dry_run and scan_mode in (ScanMode.full,) and result.budget_exhausted:
                     log.warning(
                         "indexer.cli.index.mark_missed_skipped_truncated",

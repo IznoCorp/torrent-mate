@@ -173,7 +173,8 @@
       "lagging_detail": "created_at le plus ancien = {{created_at}}, âge = {{age}} s",
       "failed_none": "Aucune ligne index_outbox en échec au-delà de sa fenêtre de reprise",
       "failed_for_good": "{{number}} ligne(s) index_outbox en échec au-delà de leur fenêtre de reprise ({{window}} s)",
-      "failed_for_good_detail": "created_at le plus ancien en échec = {{created_at}} ; leur changement n'a jamais atteint l'index"
+      "failed_for_good_detail": "created_at le plus ancien en échec = {{created_at}} ; leur changement n'a jamais atteint l'index. Un library-index complet dont le parcours de leur disque va à son terme les retire",
+      "failed_unread": "index_outbox illisible : {{error}}"
     },
     "integrity": {
       "raised": "PRAGMA integrity_check a levé une erreur",
