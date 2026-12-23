@@ -1016,7 +1016,7 @@ class FollowService:
             return card
         try:
             # A film's year rides with the poster when the row has none: it tells a sequel from its first (row 851).
-            year = resolved.year if row.kind == "movie" and row.year is None else None
+            year = resolved.year if row.kind == "movie" else None  # a stored year wins in the enrichment
             store.follow.merge_metadata(row.id, poster_url=resolved.poster_url, overview=None, year=year)
         except Exception:  # a store that refuses the write still serves the poster this read resolved
             log.warning("app.follows.poster_not_stored", followed_id=row.id, exc_info=True)

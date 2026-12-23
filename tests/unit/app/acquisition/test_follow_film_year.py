@@ -35,6 +35,11 @@ class _Tmdb:
         images = [SimpleNamespace(type="poster", url=self.poster)] if self.poster else []
         return SimpleNamespace(title="Invented Saga 5", year=self.year, overview=None, images=images)
 
+    def get_tv(self, provider_id: int) -> object:
+        self.calls.append(provider_id)
+        images = [SimpleNamespace(type="poster", url=self.poster)] if self.poster else []
+        return SimpleNamespace(title="Invented Show", year=self.year, overview=None, images=images)
+
 
 class _Clients:
     """Opens the ``(tmdb, tvdb)`` pair; the first *refusals* opens fail, as a provider that does not answer."""
@@ -133,3 +138,17 @@ class TestFilmYear:
         )
 
         assert _stored_year(world) == 2031
+
+    def test_a_show_card_stores_no_year(self, world: FollowWorld) -> None:
+        """The rule is the films': a show's card read stores its poster and leaves its year alone."""
+        show = AcquisitionKey.parse("tmdb:990011")
+        tmdb = _Tmdb(year=2031, poster="https://img.test/poster.jpg")
+
+        _follows(world, _Clients(tmdb)).create(actor(ALICE), show, title="Invented Show", kind="show", year=None)
+
+        (row,) = world.store.follow.find_all_by_ref(show.ref(), kind="show")
+        assert row.id is not None
+        whole = world.store.follow.get(row.id)
+        assert whole is not None
+        assert whole.poster_url == "https://img.test/poster.jpg"
+        assert whole.year is None
