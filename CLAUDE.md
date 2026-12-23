@@ -35,8 +35,11 @@ The implement skills read these two lines.
   the touched modules.
 - **Lot-close gate**: `make check`.
 
-The full pytest and every harness rule run in CI (`.github/workflows/ci.yml`, `harness-full.yml` on a
-pull request touching the maquette), not on this machine. `make harness` runs the rules by hand.
+The pytest and every harness rule run in CI (`.github/workflows/ci.yml`, `harness-full.yml` on a
+pull request touching the maquette), not on this machine. `make harness` runs the rules by hand. A
+pull request runs only the Python tests in relation with its diff (`scripts/choose-tests.py`, the map
+in `docs/reference/testing.md`); the whole suite runs on every push to `develop`, in four shards, and
+on a pull request into `prod` or carrying the label `full-suite`.
 
 ## Authority — the operator's word (BINDING)
 
@@ -109,6 +112,7 @@ pull request touching the maquette), not on this machine. `make harness` runs th
 - A PR leaves `__version__` alone: the version rises once per release (`scripts/promote.sh release`
   opens that one PR); a hotfix into `prod` adds a fourth component to prod's.
 - A DRAFT PR runs no CI: open it READY (or add `run-ci-on-draft`, never both transitions at once).
+  The label `full-suite` makes a PR run the whole Python suite instead of its related tests.
   Once its diff is verified, arm `gh pr merge <n> --auto --squash --match-head-commit <sha>` (re-arm if
   the head moves). A PR need not be up to date with `develop` to merge; CI runs on `develop` after
   every merge, and a red there is reported and fixed at once. A conflicting PR merges `develop` in.

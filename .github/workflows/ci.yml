@@ -389,15 +389,84 @@ jobs:
         run: pip-licenses --fail-on="GPL;GPL-2.0;GPL-3.0;GPL-2.0-only;GPL-3.0-only;GPL-2.0-or-later;GPL-3.0-or-later;GNU General Public License (GPL);GNU General Public License v2 (GPLv2);GNU General Public License v3 (GPLv3);GNU General Public License v2 or later (GPLv2+);GNU General Public License v3 or later (GPLv3+);AGPL;AGPL-3.0;AGPL-3.0-only;AGPL-3.0-or-later;GNU Affero General Public License v3;GNU Affero General Public License v3 or later (AGPLv3+);SSPL;SSPL-1.0;Server Side Public License"
 
   # ── Stage 2: Tests & security (depend on Stage 1) ─────
-  test:
-    name: test
+  # THE TESTS IN RELATION WITH THE CHANGE, THE WHOLE SUITE AT THE DEPLOYMENT. A pull request
+  # runs the tests its paths map to (scripts/choose-tests.py: the map, its limit, its
+  # fail-closed arms); a push to develop, a pull request into prod or main, the `full-suite`
+  # label, or any doubt runs the whole suite, in four shards balanced on measured times
+  # (scripts/test-durations.json). scripts/promote.sh deploys only a commit whose develop
+  # push run passed every shard. Three jobs: `test-plan` chooses, `test-shard` runs one
+  # matrix leg per shard, `test` (the required check, its name read by develop's branch
+  # rules and promote.sh) says whether every leg the plan asked for passed.
+  test-plan:
+    name: test-plan
     runs-on: ubuntu-latest
-    needs: [changes, lint, typecheck]
+    needs: [changes]
+    if: >-
+      (github.event_name == 'push' || github.event.pull_request.draft == false ||
+      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) && !cancelled()
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      line: ${{ steps.plan.outputs.line }}
+      shards: ${{ steps.plan.outputs.shards }}
+      relied_run: ${{ steps.plan.outputs.relied_run }}
+    steps:
+      - name: A job re-run alone keeps an old decision
+        if: needs.changes.outputs.relied != '' && needs.changes.outputs.relied != github.run_attempt
+        run: |
+          echo "An earlier attempt relied on another run: re-run all jobs."
+          exit 1
+      - name: The changes job did not read what changed
+        if: needs.changes.outputs.read != 'true'
+        env:
+          CHANGES: ${{ needs.changes.result }}
+        run: |
+          echo "The changes job ended '$CHANGES': nothing says what had to run."
+          exit 1
+      # The whole history: the diff is read from the merge base of the base and the head.
+      - uses: actions/checkout@v7
+        if: needs.changes.outputs.relied == ''
+        with:
+          fetch-depth: 0
+      # The runner's bare python3: the chooser is the standard library alone.
+      - id: plan
+        if: needs.changes.outputs.relied == ''
+        env:
+          EVENT: ${{ github.event_name }}
+          ACTION: ${{ github.event.action }}
+          GH_TOKEN: ${{ github.token }}
+          BASE_REF: ${{ github.base_ref }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: >-
+          python3 scripts/choose-tests.py plan --out test-plan --event "$EVENT" --action "$ACTION"
+          --base-ref "$BASE_REF" --labels "$LABELS" --base "$BASE_SHA" --head "$HEAD_SHA"
+      # Its name records the mode, read back by a later label event at this head
+      # (choose-tests.py covering_run): a label never replays a plan already run or running.
+      - name: Plan mode ${{ steps.plan.outputs.mode }}
+        if: needs.changes.outputs.relied == ''
+        run: echo "The plan is recorded in this step's name."
+      - uses: actions/upload-artifact@v7
+        if: needs.changes.outputs.relied == ''
+        with:
+          name: test-plan
+          path: test-plan
+
+  test-shard:
+    name: test-shard
+    runs-on: ubuntu-latest
+    needs: [changes, test-plan, lint, typecheck]
     if: >-
       (github.event_name == 'push' || github.event.pull_request.draft == false ||
       contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) && !cancelled() &&
       (needs.changes.outputs.read != 'true' ||
-      needs.lint.result == 'success' && needs.typecheck.result == 'success')
+      needs.test-plan.result == 'success' && needs.lint.result == 'success' && needs.typecheck.result == 'success')
+    strategy:
+      # Every shard reports: one red shard does not hide the others' reds.
+      fail-fast: false
+      matrix:
+        # `["none"]` when the plan runs nothing: one leg that stands down, never an empty matrix.
+        shard: ${{ fromJSON(needs.test-plan.outputs.shards || '["none"]') }}
     # config-home (#326): the live config left the repo; fixtures that resolve a config
     # dir (CWD fallback) get the tracked config.example via the resolver's env-first seam.
     env:
@@ -416,9 +485,9 @@ jobs:
           echo "The changes job ended '$CHANGES': nothing says what had to run."
           exit 1
       - uses: actions/checkout@v7
-        if: needs.changes.outputs.python == 'true'
+        if: needs.changes.outputs.relied == '' && matrix.shard != 'none'
       - uses: actions/setup-python@v7
-        if: needs.changes.outputs.python == 'true'
+        if: needs.changes.outputs.relied == '' && matrix.shard != 'none'
         with:
           python-version: "3.12"
       # RAR extractor backend for the DEV #1 golden-fixture extraction test
@@ -428,9 +497,9 @@ jobs:
         timeout-minutes: 10
         with:
           packages: unar
-        if: needs.changes.outputs.python == 'true'
+        if: needs.changes.outputs.relied == '' && matrix.shard != 'none'
       - uses: ./.github/actions/locked-install
-        if: needs.changes.outputs.python == 'true'
+        if: needs.changes.outputs.relied == '' && matrix.shard != 'none'
       # The renaming tool reads JS/TS through `scripts/source-spans.mjs`, which
       # requires `webui/design/node_modules/typescript`. Without it, 13 of the 16
       # tests in `tests/scripts/test_rename_identifiers.py` SKIP here — and that
@@ -440,20 +509,24 @@ jobs:
       # into an empty prefix keeps this to seconds instead of the
       # maquette's full dependency tree (same version as its lockfile).
       - uses: actions/setup-node@v7
-        if: needs.changes.outputs.python == 'true'
+        if: needs.changes.outputs.relied == '' && matrix.shard != 'none'
         with:
           node-version: "22"
       - name: Install the TypeScript compiler the renaming tool parses through
-        if: needs.changes.outputs.python == 'true'
+        if: needs.changes.outputs.relied == '' && matrix.shard != 'none'
         run: |
           mkdir -p /tmp/tsonly webui/design/node_modules
           cd /tmp/tsonly
           npm install --no-save --no-fund --no-audit typescript@6.0.3
           cp -R /tmp/tsonly/node_modules/typescript "$GITHUB_WORKSPACE/webui/design/node_modules/"
           node -e "console.log('typescript', require('$GITHUB_WORKSPACE/webui/design/node_modules/typescript/package.json').version)"
-      # Run the full test suite (tests/) — the previous split into
-      # tests/unit/ + tests/integration/ only covered 883 of 5521 tests
-      # (~16%), yielding 44% combined coverage (well below fail_under=90).
+      - uses: actions/download-artifact@v8
+        if: needs.changes.outputs.relied == '' && matrix.shard != 'none'
+        with:
+          name: test-plan
+          path: test-plan
+      # The shard's paths, one per line (pytest reads `@file` as its arguments); the whole
+      # suite is passed as folders, which pytest discovers as `pytest tests/` would.
       # pyproject.toml's `addopts` already excludes e2e/slow/network markers.
       #
       # Dummy provider credentials are required because Phase 15 of
@@ -465,17 +538,92 @@ jobs:
       - env:
           TMDB_API_KEY: dummy
           TVDB_API_KEY: dummy
-        if: needs.changes.outputs.python == 'true'
-        run: python -m pytest tests/ -q --no-header -n auto --cov=personalscraper --cov-branch --cov-fail-under=0
-      # Rename to non-dotfile so upload-artifact@v4 picks it up
-      # (v4 silently skips dotfiles by default).
+          LINE: ${{ needs.test-plan.outputs.line }}
+          SHARD: ${{ matrix.shard }}
+        if: needs.changes.outputs.relied == '' && matrix.shard != 'none'
+        run: |
+          echo "$LINE"
+          echo "shard $SHARD: $(wc -l < "test-plan/shard-$SHARD.txt") paths"
+          python -m pytest "@test-plan/shard-$SHARD.txt" -q --no-header -n auto --cov=personalscraper --cov-branch --cov-fail-under=0 --junitxml=junit.xml
+      # Rename to non-dotfile so upload-artifact picks it up (it skips dotfiles by default).
       - run: mv .coverage coverage.dat
-        if: needs.changes.outputs.python == 'true'
+        if: needs.changes.outputs.relied == '' && matrix.shard != 'none'
       - uses: actions/upload-artifact@v7
-        if: needs.changes.outputs.python == 'true'
+        if: needs.changes.outputs.relied == '' && matrix.shard != 'none'
         with:
-          name: coverage
+          name: coverage-${{ matrix.shard }}
           path: coverage.dat
+      # The measured times the next durations table is written from (choose-tests.py durations).
+      - uses: actions/upload-artifact@v7
+        if: needs.changes.outputs.relied == '' && matrix.shard != 'none' && !cancelled()
+        with:
+          name: junit-${{ matrix.shard }}
+          path: junit.xml
+
+  # THE REQUIRED CHECK. It runs whatever its dependencies ended (`always()`): a skipped
+  # `test` would satisfy the branch rule, so it is red unless every shard the plan asked
+  # for passed. A shard skipped or cancelled is red too, save a plan that ran nothing.
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    needs: [changes, test-plan, test-shard]
+    if: >-
+      (github.event_name == 'push' || github.event.pull_request.draft == false ||
+      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) &&
+      always() && !cancelled()
+    outputs:
+      mode: ${{ needs.test-plan.outputs.mode }}
+    steps:
+      - name: A job re-run alone keeps an old decision
+        if: needs.changes.outputs.relied != '' && needs.changes.outputs.relied != github.run_attempt
+        run: |
+          echo "An earlier attempt relied on another run: re-run all jobs."
+          exit 1
+      - name: The changes job did not read what changed
+        if: needs.changes.outputs.read != 'true'
+        env:
+          CHANGES: ${{ needs.changes.result }}
+        run: |
+          echo "The changes job ended '$CHANGES': nothing says what had to run."
+          exit 1
+      - name: Every shard the plan asked for passed
+        if: needs.changes.outputs.relied == ''
+        env:
+          PLAN: ${{ needs.test-plan.result }}
+          MODE: ${{ needs.test-plan.outputs.mode }}
+          LINE: ${{ needs.test-plan.outputs.line }}
+          SHARDS: ${{ needs.test-shard.result }}
+        run: |
+          if [ "$PLAN" != success ] || [ -z "$MODE" ]; then
+            echo "The test-plan job ended '$PLAN' with no plan: nothing says what had to run."
+            exit 1
+          fi
+          echo "$LINE"
+          if [ "$MODE" = none ]; then
+            echo "The plan runs no test."
+            exit 0
+          fi
+          if [ "$MODE" = relied ]; then
+            echo "This label event runs no test: its verdict is the relied run's, read below."
+            exit 0
+          fi
+          if [ "$SHARDS" != success ]; then
+            echo "test-shard ended '$SHARDS': a shard failed, or did not run (a red lint or typecheck skips them)."
+            exit 1
+          fi
+          echo "Every shard passed."
+      - uses: actions/checkout@v7
+        if: needs.changes.outputs.relied == '' && needs.test-plan.outputs.mode == 'relied'
+        with:
+          sparse-checkout: scripts
+      # The relied run is earlier, at this head, with the same or a wider plan: its `test` is this one.
+      - name: The relied run's test passed
+        if: needs.changes.outputs.relied == '' && needs.test-plan.outputs.mode == 'relied'
+        timeout-minutes: 100
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELIED_RUN: ${{ needs.test-plan.outputs.relied_run }}
+        run: python3 scripts/choose-tests.py wait --run "$RELIED_RUN"
 
   security:
     name: security
@@ -696,8 +844,8 @@ jobs:
     # NO AUTOMATIC PROOF WITHOUT MAKING THE PIPELINE RED ON PURPOSE, and that is
     # the second of the two exceptions rule 3's amendment allows BY NAME. THE
     # NEXT GENUINELY RED `lint` RUN IS THIS CONDITION'S VERIFICATION: it must
-    # show `lint` red, `test` skipped, and coverage-merge green-and-idle rather
-    # than red-and-misleading.
+    # show `lint` red, `test-shard` skipped, `test` red saying so, and
+    # coverage-merge green-and-idle rather than red-and-misleading.
     steps:
       - name: A job re-run alone keeps an old decision
         if: needs.changes.outputs.relied != '' && needs.changes.outputs.relied != github.run_attempt
@@ -711,32 +859,33 @@ jobs:
         run: |
           echo "The changes job ended '$CHANGES': nothing says what had to run."
           exit 1
+      # A related run's coverage is a part of the package's: the threshold and the upload read
+      # the whole suite's only, its shards combined. The monotonic check below needs no coverage.
       - uses: actions/checkout@v7
-        if: needs.changes.outputs.python == 'true' && needs.test.result == 'success'
+        if: needs.changes.outputs.relied == '' && needs.test.result == 'success' && (needs.test.outputs.mode == 'whole' || needs.changes.outputs.python == 'true')
         with:
           fetch-depth: 0
       - uses: actions/setup-python@v7
-        if: needs.changes.outputs.python == 'true' && needs.test.result == 'success'
+        if: needs.changes.outputs.relied == '' && needs.test.result == 'success' && (needs.test.outputs.mode == 'whole' || needs.changes.outputs.python == 'true')
         with:
           python-version: "3.12"
       - uses: actions/download-artifact@v8
-        if: needs.changes.outputs.python == 'true' && needs.test.result == 'success'
+        if: needs.changes.outputs.relied == '' && needs.test.result == 'success' && needs.test.outputs.mode == 'whole'
         with:
-          name: coverage
+          pattern: coverage-*
       - run: pip install coverage "tomli; python_version < '3.11'"
-        if: needs.changes.outputs.python == 'true' && needs.test.result == 'success'
+        if: needs.changes.outputs.relied == '' && needs.test.result == 'success' && needs.test.outputs.mode == 'whole'
       - name: Check coverage against pyproject threshold
-        if: needs.changes.outputs.python == 'true' && needs.test.result == 'success'
+        if: needs.changes.outputs.relied == '' && needs.test.result == 'success' && needs.test.outputs.mode == 'whole'
         run: |
           set -euo pipefail
-          # Single test job already covers tests/, so no combine needed —
-          # just restore the dotfile name `coverage` expects and report.
-          mv coverage.dat .coverage
+          # One data file per shard (coverage-<n>/coverage.dat): combined into .coverage.
+          coverage combine coverage-*/coverage.dat
           THRESHOLD=$(python3 scripts/get_coverage_threshold.py)
           coverage report --fail-under="${THRESHOLD}"
           coverage xml -o coverage.xml
       - uses: codecov/codecov-action@v7
-        if: needs.changes.outputs.python == 'true' && needs.test.result == 'success'
+        if: needs.changes.outputs.relied == '' && needs.test.result == 'success' && needs.test.outputs.mode == 'whole'
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: coverage.xml
@@ -747,7 +896,7 @@ jobs:
           # is therefore true only when the token is present.
           fail_ci_if_error: ${{ secrets.CODECOV_TOKEN != '' }}
       - name: Verify fail_under is monotonic against base ref
-        if: needs.changes.outputs.python == 'true' && needs.test.result == 'success' && github.event_name == 'pull_request'
+        if: needs.changes.outputs.relied == '' && needs.changes.outputs.python == 'true' && needs.test.result == 'success' && github.event_name == 'pull_request'
         env:
           BASE_REF: ${{ github.base_ref }}
           PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}

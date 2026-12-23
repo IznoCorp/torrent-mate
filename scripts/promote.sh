@@ -39,7 +39,15 @@
 #      Exemption: a PR listed in scripts/promote-exemptions.txt (`<number> | <reason>`,
 #      added by a PR) skips the required-checks test; each one used is printed as
 #      `promote: #<n> exempt — <reason>`, and an entry with no reason stops the script;
-#   4. prod and tag: the `__version__` at <sha> has no tag `v<version>` yet.
+#   4. prod and tag: the `__version__` at <sha> has no tag `v<version>` yet;
+#   5. main, staging and prod: the WHOLE suite passed at <sha> — develop's CI push run
+#      there (the latest one), completed, with every `test-shard` job and `test`
+#      concluded `success`. A pull request runs only the tests in relation with it
+#      (scripts/choose-tests.py), so rule 3 proves nothing whole; a push to develop
+#      runs the whole suite, and main's and staging's tips are develop commits. The
+#      run read is printed: `promote: whole suite green at <sha>: CI run <id> (<url>)`.
+#      A hotfix into prod is a pull request into prod, which runs the whole suite at
+#      its head (ci.yml); `tag` and `backport` read no run.
 #
 # `--dry-run` runs every check and prints what would move, pushing nothing.
 # GH overrides the `gh` command (its tests stub it); TM_GIT_NET_TIMEOUT bounds
@@ -216,6 +224,35 @@ print(" ".join(n for n in required if not passed(n)))
   printf '%s' "${numbers# }"
 }
 
+# Rule 5: the whole suite passed at <sha> — develop's latest CI push run there, completed,
+# every `test-shard` job and `test` concluded success. Prints the line naming the run.
+check_whole_suite() {
+  local sha="$1" run id status url verdict
+  run="$("$GH" api "repos/{owner}/{repo}/actions/workflows/ci.yml/runs?event=push&branch=develop&head_sha=$sha&per_page=100" | python3 -c '
+import json, sys
+runs = json.load(sys.stdin).get("workflow_runs", [])
+if runs:
+    run = max(runs, key=lambda run: (run.get("run_number") or 0, run.get("id") or 0))
+    print(run["id"], run.get("status") or "unknown", run.get("html_url") or "")
+')" || refuse "cannot read develop's CI runs at $(short "$sha") through $GH"
+  [ -n "$run" ] || refuse "no CI push run of develop at $(short "$sha") — the whole suite never ran there"
+  read -r id status url <<<"$run"
+  [ "$status" = "completed" ] \
+    || refuse "CI run $id ($url) at $(short "$sha") is $status — the whole suite has not finished there"
+  verdict="$("$GH" api "repos/{owner}/{repo}/actions/runs/$id/jobs?filter=latest&per_page=100" --paginate --slurp | python3 -c '
+import json, sys
+jobs = [job for page in json.load(sys.stdin) for job in page.get("jobs", [])]
+shards = [job for job in jobs if job["name"] == "test-shard" or job["name"].startswith("test-shard (")]
+tests = [job for job in jobs if job["name"] == "test"]
+problems = [] if shards else ["no test-shard job"]
+problems += ["%s: %s" % (job["name"], job.get("conclusion") or "not concluded") for job in shards + tests if job.get("conclusion") != "success"]
+problems += [] if tests else ["no test job"]
+print("; ".join(problems))
+')" || refuse "cannot read the jobs of CI run $id through $GH"
+  [ -z "$verdict" ] || refuse "the whole suite is not green at $(short "$sha"): CI run $id ($url): $verdict"
+  say "whole suite green at $(short "$sha"): CI run $id ($url)"
+}
+
 # The PR numbers squash merges wrote into the subjects between two commits.
 pr_numbers_between() {
   git log --format=%s "$1..$2" | sed -n 's/.*(#\([0-9][0-9]*\))$/#\1/p' | tr '\n' ' ' | sed 's/ $//'
@@ -250,6 +287,7 @@ promote() {
     main) prs="$(check_pull_requests "$old" "$sha")" || exit 1 ;;
     *) prs="$(pr_numbers_between "$old" "$sha")" ;;
   esac
+  check_whole_suite "$sha"
   if [ "$target" = "prod" ]; then
     version="$(check_untagged "$sha")" || exit 1
   fi

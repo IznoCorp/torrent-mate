@@ -10,7 +10,7 @@ Three-tier test taxonomy, decision tree, runtime budgets, run commands, and fixt
 | **Integration** | `tests/integration/` | Module interactions, real filesystem, real subprocesses            | Network and external services mocked                |
 | **Manual E2E**  | `tests/e2e/`         | Full pipeline with real qBit, real torrents, real APIs, real disks | Nothing mocked — requires live environment          |
 
-Unit and integration tests run automatically in CI and via `make test`.
+Unit and integration tests run automatically in CI (related tests on a pull request, the whole suite on `develop`; see [CI: the related tests](#ci-the-related-tests)) and via `make test`.
 Manual E2E tests are excluded from the default suite — they require a live qBittorrent instance and API keys.
 
 ## Decision Tree — Where Does My New Test Go?
@@ -92,6 +92,43 @@ Requires TMDB/TVDB API keys in `.env`:
 ```bash
 python -m pytest -m roundtrip -v -s    # 2 tests (movie + tvshow roundtrip matching)
 ```
+
+## CI: the related tests
+
+`scripts/choose-tests.py` plans the Python tests of a CI run (job `test-plan`); `test-shard` runs
+each shard of the plan; `test`, the required check, is red unless every shard passed. The plan's line
+in the log says which folders ran and why, or `whole suite: <path>`.
+
+- **Whole suite**: every push to `develop` (four shards balanced on `scripts/test-durations.json`,
+  the coverage threshold judged on their combined coverage), a pull request into `prod` or `main`,
+  the label `full-suite`, an empty diff, and any path the map cannot answer for (below).
+- **Related** (a pull request): for each changed path —
+  - `personalscraper/<pkg>/…` (or `personalscraper/app|api/<sub>/…`): `tests/<key>/`,
+    `tests/unit/<key>/`, and every test file importing that package (directly, or through a
+    non-root conftest or a `tests.*` helper), plus the entry tests (`tests/cli/`,
+    `tests/commands/`, `tests/app_e2e/` and the files importing the CLI or the composition root);
+  - a test file: itself (a root test file) or its directory; any other file of a test folder: its
+    top folder;
+  - `docs/`, `*.md`, `webui/`, `contract/`: the test files naming the path or its folder in a string;
+  - plus the pins: `tests/architecture/`, `tests/enforce/`, `tests/reports/`, `tests/unit/i18n/` and
+    the contract and rights tests (about 40 s).
+- **Fail-closed** (whole suite): a deleted or renamed path, a top-level `personalscraper` module,
+  `core/`, `conf/`, `i18n/`, a namespace `__init__`, the packages the root conftest imports, a
+  conftest, `tests/_doubles/`, `tests/fixtures/`, a root helper of `tests/`, `pyproject.toml`,
+  `uv.lock`, `Makefile`, `.github/`, `scripts/`, `hooks/`, `config.example/`, any path the map does not
+  know, every module that deletes, moves over or replaces files (the list `DESTROYING`, kept honest by
+  a test that greps for those calls), and any failure of the chooser itself.
+- **The accepted limit**: imports are read directly, not transitively — a change to a package reaches
+  the tests that import it, not those that reach it only through another package. A test that only
+  reaches code through a subprocess, `importlib` or the HTTP app is covered by the entry tests and by
+  `develop`'s whole run, which `scripts/promote.sh` requires before any deployment.
+- **A label event** at a head that already has a run of the same or a wider plan (passed or running)
+  runs no test: its `test` mirrors that run's. `full-suite` added on a narrowed head runs the whole
+  suite once.
+
+`python3 scripts/choose-tests.py plan --out /tmp/plan --base origin/develop --head HEAD` prints the plan
+of a branch; `durations --out scripts/test-durations.json junit-*.xml` rewrites the table from a whole
+run's junit artefacts.
 
 ## Fixture Reference
 
