@@ -11,6 +11,8 @@ import type { FollowFacts } from "./follow-facts";
 import "./panel-follow";
 
 const facts = vi.hoisted(() => ({ value: null as unknown }));
+// THE ACCOUNT'S RIGHTS: every right unless a test narrows them.
+const held = vi.hoisted(() => ({ rights: null as string[] | null }));
 
 vi.mock("./follow-facts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./follow-facts")>()),
@@ -18,7 +20,11 @@ vi.mock("./follow-facts", async (importOriginal) => ({
 }));
 vi.mock("../../lib/account", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/account")>()),
-  heldRights: () => ({ known: true, id: "a", forbidden: [], holds: () => true, holdsAny: () => true }),
+  heldRights: () => ({
+    known: true, id: "a", forbidden: [],
+    holds: (right: string) => held.rights === null || held.rights.includes(right),
+    holdsAny: (rights: readonly string[]) => held.rights === null || rights.some((right) => held.rights!.includes(right)),
+  }),
 }));
 
 /** The facts of a followed series, with the key its card serves (or none). */
@@ -50,7 +56,10 @@ function targets(): Record<string, string>[] {
 }
 
 describe("the follow panel's pause of one's own and its reassignment", () => {
-  beforeEach(() => void (facts.value = null));
+  beforeEach(() => {
+    facts.value = null;
+    held.rights = null;
+  });
 
   it("carry the follow's key", () => {
     facts.value = followed("tmdb:1");
@@ -84,5 +93,33 @@ describe("a paused follow's own pause beside the generic one (row 836, L4)", () 
   it("stays offered on a follow another account asked for too", () => {
     facts.value = paused([{ id: "a", name: "A" }, { id: "b", name: "B" }]);
     expect(targets().find((target) => "pause-own" in target)).toBeDefined();
+  });
+});
+
+describe("« Compléter » on the panel of a followed incomplete series (row 836, L1)", () => {
+  beforeEach(() => {
+    facts.value = null;
+    held.rights = null;
+  });
+
+  /** A followed incomplete series, asked for by the given requesters. */
+  function incomplete(requesters: { id: string; name: string }[]): FollowFacts {
+    const base = followed("tvdb:1");
+    return { ...base, isFilm: false, incomplete: true, follow: { ...(base.follow as object), kind: "show", requesters } } as unknown as FollowFacts;
+  }
+
+  it("searches by the follow's key for the account that asked for it and pilots its own", () => {
+    held.rights = ["acquisition.request", "acquisition.pilot.own"];
+    facts.value = incomplete([{ id: "a", name: "A" }]);
+    expect(targets().find((target) => "complete" in target)?.["follow-key"]).toBe("tvdb:1");
+  });
+
+  it("carries no key for a reader of another member's follow without pilot.any", () => {
+    held.rights = ["acquisition.request", "acquisition.pilot.own"];
+    facts.value = incomplete([{ id: "b", name: "B" }]);
+    const complete = targets().find((target) => "complete" in target);
+    expect(complete).toBeDefined();
+    expect(complete?.["follow-key"]).toBeUndefined();
+    expect(complete?.["complete-search"]).toBe("not-offered");
   });
 });

@@ -13,6 +13,8 @@ import type { Action } from "../../ui/panel/contract";
 import type { FollowFacts } from "./follow-facts";
 import { STAGED_MEDIUM, carriedMedium } from "../../lib/queue";
 import { ACQUISITION_ID, FOLLOW_KEY, JOURNEY_ID, carriedId, idOffered } from "../../lib/act-ids";
+import type { Rights } from "../../lib/rights";
+import { actOffered } from "./act-rights";
 
 const say = (key: string) => i18next.t(`panels.follow.${key}`);
 
@@ -26,6 +28,10 @@ const onFollow = (facts: FollowFacts) => ({ [FOLLOW_KEY]: carriedId(facts.follow
 const BEING_ACQUIRED = "acquiring";
 // The status of a follow its requesters paused, as the contract names it.
 const PAUSED = "disabled";
+// WHAT « COMPLÉTER » CARRIES ON A FOLLOWED SERIES WHOSE SEARCH THIS ACCOUNT IS NOT OFFERED (row 836, L1): the verb
+// then says so instead of sending a search the server refuses (pilot, own-scoped).
+export const COMPLETE_SEARCH = "complete-search";
+export const SEARCH_NOT_OFFERED = "not-offered";
 
 /**
  * The ONE act the panel leads with.
@@ -39,11 +45,13 @@ const PAUSED = "disabled";
  *
  * Args:
  *     facts: What is true about the medium.
+ *     rights: What the account may do. « Compléter » carries the follow's key, and so searches, only where these
+ *         rights are given and offer the follow's search to the account; absent, no search is carried.
  *
  * Returns:
  *     The primary action, or null where the medium offers none (a card no id names).
  */
-export function primaryAction(facts: FollowFacts): Action | null {
+export function primaryAction(facts: FollowFacts, rights?: Rights): Action | null {
   const { follow } = facts;
   // PLEX FOUND NOTHING: the card's first foot, never a confirmation.
   if (facts.plexNotFound && idOffered(facts.journeyId))
@@ -87,12 +95,20 @@ export function primaryAction(facts: FollowFacts): Action | null {
       text: say("takeNow"), icone: icons.play, ton: "primary",
       target: { take: follow.title, ...onFollow(facts), [ACQUISITION_ID]: facts.takeAcquisitionId },
     };
-  // A FOLLOWED INCOMPLETE SERIES CARRIES ITS FOLLOW'S KEY: the act searches it (row 836, L1).
-  if (facts.incomplete)
+  // A FOLLOWED INCOMPLETE SERIES CARRIES ITS FOLLOW'S KEY: the act searches it (row 836, L1) — where the account is
+  // offered that search, as « Chercher maintenant » is (pilot, on its own follow). Elsewhere it carries no key and
+  // says the search is not this account's, never a search the server refuses.
+  if (facts.incomplete) {
+    const searched = facts.isFollowed && idOffered(facts.followKey)
+      && rights !== undefined && actOffered("search-again", follow, rights);
     return {
       text: say("complete"), icone: icons.play, ton: "primary",
-      target: { complete: follow.title, ...(facts.isFollowed && idOffered(facts.followKey) ? onFollow(facts) : {}) },
+      target: {
+        complete: follow.title,
+        ...(searched ? onFollow(facts) : facts.isFollowed ? { [COMPLETE_SEARCH]: SEARCH_NOT_OFFERED } : {}),
+      },
     };
+  }
   // A GRAB ALREADY RUNNING IS NOT SEARCHED AGAIN: the follow leads to the
   // journey of what runs — a whole season's recovery first (Q14 = A).
   // AND WITH NO JOURNEY HELD, it leads to nothing rather than to a search: the grab runs anyway.

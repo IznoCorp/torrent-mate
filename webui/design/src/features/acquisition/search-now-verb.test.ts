@@ -126,6 +126,15 @@ describe("« Compléter → Acquisitions » (row 836, L1)", () => {
     expect(said).toEqual([i18next.t("verbs.acquisition.searchQueued", { title: "Lucky" })]);
   });
 
+  it("sends nothing for a followed series whose search is not the account's, and says so", async () => {
+    verbs.get("complete")?.("Lucky", { dataset: { completeSearch: "not-offered" } });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(sent).toEqual([]);
+    expect(said).toEqual([i18next.t("verbs.acquisition.completionNotOffered", { title: "Lucky" })]);
+    // TRUE FOR A FOLLOW SOMEONE ELSE ASKED FOR: never « nobody follows this series ».
+    expect(said[0]).not.toBe(i18next.t("verbs.acquisition.completionUnfollowed", { title: "Lucky", follow: i18next.t("panels.follow.offerFollow") }));
+  });
+
   it("sends nothing for a series nobody follows, and never says it is searched", async () => {
     verbs.get("complete")?.("Lucky", { dataset: {} });
     await vi.advanceTimersByTimeAsync(20);

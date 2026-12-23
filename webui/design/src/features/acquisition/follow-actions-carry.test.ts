@@ -6,7 +6,8 @@
 // offered, and one that dropped the id would carry nothing.
 import { describe, expect, it, vi } from "vitest";
 import type { FollowFacts } from "./follow-facts";
-import { primaryAction, secondaryActions } from "./follow-actions";
+import { COMPLETE_SEARCH, SEARCH_NOT_OFFERED, primaryAction, secondaryActions } from "./follow-actions";
+import type { Right, Rights } from "../../lib/rights";
 
 vi.mock("../../lib/shell-doors", () => ({
   icons: new Proxy({}, { get: (_, name) => String(name) }),
@@ -121,11 +122,54 @@ describe("« Mettre en pause » and « Retirer le suivi » of the follow panel",
 });
 
 describe("« Compléter → Acquisitions » (row 836, L1)", () => {
-  it("carries the follow's key on a followed incomplete series, which it searches", () => {
-    expect(actOf({ incomplete: true, isFollowed: true, followKey: "tvdb:1" }, "complete")?.["follow-key"]).toBe("tvdb:1");
+  /**
+   * An account's rights, as `heldRights` answers them.
+   *
+   * @param held The rights it holds.
+   * @returns Them.
+   */
+  const account = (held: Right[]): Rights => ({
+    known: true, id: "me", forbidden: [],
+    holds: (right: Right) => held.includes(right),
+    holdsAny: (rights: readonly Right[]) => rights.some((right) => held.includes(right)),
+  }) as unknown as Rights;
+  /**
+   * The target of « Compléter » on a followed incomplete series, for one account.
+   *
+   * @param requesters Who asked for the follow.
+   * @param rights The account's rights, or none given.
+   * @returns The target.
+   */
+  const complete = (requesters: { id: string; name: string }[], rights?: Rights) => primaryAction(facts({
+    incomplete: true, isFollowed: true, followKey: "tvdb:1",
+    follow: { title: TITLE, kind: "show", status: "pending", ids: { tvdb: 1 }, requesters } as never,
+  }), rights)?.target as Record<string, string>;
+  const SOMEONE_ELSE = [{ id: "other", name: "Other" }];
+  const MINE = [{ id: "me", name: "Me" }];
+
+  it("carries the follow's key, and so searches, on the account's own follow it may pilot", () => {
+    expect(complete(MINE, account(["acquisition.request", "acquisition.pilot.own"]))["follow-key"]).toBe("tvdb:1");
   });
 
-  it("carries no key on an incomplete series nobody follows", () => {
-    expect(actOf({ incomplete: true, isFollowed: false, followKey: null }, "complete")?.["follow-key"]).toBeUndefined();
+  it("carries the key on another member's follow for an account that pilots any", () => {
+    expect(complete(SOMEONE_ELSE, account(["acquisition.request", "acquisition.pilot.any"]))["follow-key"]).toBe("tvdb:1");
+  });
+
+  it("carries no key on another member's follow for an account without pilot.any: it says the search is not its", () => {
+    const target = complete(SOMEONE_ELSE, account(["acquisition.request", "acquisition.pilot.own"]));
+    expect(target["follow-key"]).toBeUndefined();
+    expect(target[COMPLETE_SEARCH]).toBe(SEARCH_NOT_OFFERED);
+  });
+
+  it("carries no key on its own follow for an account without any pilot right", () => {
+    const target = complete(MINE, account(["acquisition.request"]));
+    expect(target["follow-key"]).toBeUndefined();
+    expect(target[COMPLETE_SEARCH]).toBe(SEARCH_NOT_OFFERED);
+  });
+
+  it("carries no key, and no such mark, on an incomplete series nobody follows", () => {
+    const target = actOf({ incomplete: true, isFollowed: false, followKey: null }, "complete");
+    expect(target?.["follow-key"]).toBeUndefined();
+    expect(target?.[COMPLETE_SEARCH]).toBeUndefined();
   });
 });

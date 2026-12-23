@@ -251,7 +251,7 @@ function followPanel(
   // says it is read-only rather than falling silent.
   const rights = heldRights();
   // NO PRIMARY ACT ON A LIBRARY FOLDER either: see its secondary acts below.
-  const primary = target.libraryFolder !== undefined ? [] : offeredActs([primaryAction(facts)], follow, rights);
+  const primary = target.libraryFolder !== undefined ? [] : offeredActs([primaryAction(facts, rights)], follow, rights);
   const readOnly = follow.requesters !== undefined && !isOwn(follow, rights);
   const pause = pauseOffer(follow, rights);
   return {

@@ -76,8 +76,8 @@ function hoursOf(seconds: number): string {
  * What an obligation OWES and what the torrent has done towards it (row 836, L7): the seed time owed, the ratio
  * that frees it, and the torrent's own ratio and seed time as the sweep last read them.
  *
- * A TIME-ONLY OBLIGATION (`seedTimeOnly`, served by the obligation-rules change) drops the ratio line: it is one
- * condition on that line.
+ * THE RATIO LINE IS ALWAYS DRAWN, with the ratio the obligation serves: the contract serves no rule saying an
+ * obligation is freed by its seed time alone, so none is assumed here.
  *
  * @param obligation The obligation the entry owes.
  * @returns The three lines.
