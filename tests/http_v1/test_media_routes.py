@@ -22,7 +22,7 @@ from fastapi.testclient import TestClient
 from personalscraper.api.metadata._base import ArtworkItem, MediaDetails
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
-from personalscraper.app.errors import AppNotFound, AppUnavailable, RefusalCode
+from personalscraper.app.errors import AppForbidden, AppNotFound, AppUnavailable, RefusalCode
 from personalscraper.app.library.facts import (
     CastFact,
     EpisodeFact,
@@ -147,6 +147,10 @@ def asked(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, MediaRef]]:
         """Raise the refusal the id stands for."""
         if ref.tmdb_id == 404:
             raise refuse_not_found("tmdb")
+        if ref.tmdb_id == 451:
+            raise AppForbidden(
+                "The medium's folders lie outside this sandbox's roots.", code=RefusalCode.MEDIA_OUTSIDE_SANDBOX
+            )
         if ref.tmdb_id == 503:
             raise AppUnavailable(
                 "A metadata provider did not answer.",
@@ -738,6 +742,15 @@ class TestRescrapeMedia:
 
         assert response.status_code == 404
         assert response.json()["code"] == "media.not_found"
+
+    def test_a_medium_outside_the_sandbox_roots_is_refused_with_its_reason(
+        self, v1_client: Callable[..., TestClient], asked: list[tuple[str, MediaRef]]
+    ) -> None:
+        """The medium's folders lie outside the sandbox's roots: 403 ``media.outside_sandbox`` (row 718)."""
+        response = v1_client(rights=_RESCRAPE).post("/media/tmdb/451/rescrape")
+
+        assert response.status_code == 403
+        assert response.json()["code"] == "media.outside_sandbox"
 
     def test_no_session_is_unauthenticated(
         self, v1_client: Callable[..., TestClient], asked: list[tuple[str, MediaRef]]

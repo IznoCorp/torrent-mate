@@ -309,7 +309,8 @@ class LibraryDeletion(ContractModel):
     Attributes:
         ref: The medium, as the request named it.
         outcome: ``deleted`` when it went, ``kept`` when it is still in the library.
-        reason: Why a kept medium was kept, ``None`` when it went.
+        reason: Why a kept medium was kept, ``None`` when it went; ``outside_sandbox`` when, in a
+            sandbox, the guard refused one of its folders (row 718).
         owed_until: On ``seed_owed``, when the seeding is met, epoch seconds, ``None`` when
             the authority does not know it; ``None`` for any other reason.
     """

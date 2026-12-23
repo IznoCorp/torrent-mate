@@ -637,7 +637,7 @@ def test_a_folder_escaping_its_disk_is_never_deleted(shelf: Shelf, tmp_path: Pat
 def test_under_staging_the_preprod_guard_refuses_a_folder_outside_its_roots(
     shelf: Shelf, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Preprod's roots do not hold the folder: the guard refuses it, nothing is deleted, the folder counted failed."""
+    """Preprod's roots do not hold the folder: the guard refuses it, nothing is deleted, the folder counted refused."""
     monkeypatch.setenv("PERSONALSCRAPER_ENV", "staging")
     shelf.deletion._config = SimpleNamespace(  # type: ignore[assignment]
         disks=[SimpleNamespace(path=tmp_path / "preprod")],
@@ -651,7 +651,7 @@ def test_under_staging_the_preprod_guard_refuses_a_folder_outside_its_roots(
     assert (folder / "movie.mkv").is_file()
     assert shelf.rows() == [item]
     assert shelf.journal() == []
-    assert (report.deleted, report.media[0].folders_failed) == (0, 1)
+    assert (report.deleted, report.media[0].folders_failed, report.media[0].folders_refused) == (0, 0, 1)
 
 
 def test_no_deletion_authority_refuses_and_touches_nothing(shelf: Shelf) -> None:
@@ -1177,3 +1177,189 @@ def test_a_deletion_that_removed_something_is_announced_and_a_kept_one_is_not(sh
     shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=12)])
 
     assert [one.media_count for one in said] == [1]
+
+
+# ── Row 718: a folder the sandbox guard refuses is kept for its own reason, never counted failed ──
+
+
+def _tree(root: Path) -> dict[str, bytes | None]:
+    """Every entry under *root*, byte for byte: a file's bytes, ``None`` for a directory.
+
+    Args:
+        root: The folder read.
+
+    Returns:
+        ``{path below root: bytes or None}``.
+    """
+    return {
+        str(path.relative_to(root)): None if path.is_dir() else path.read_bytes() for path in sorted(root.rglob("*"))
+    }
+
+
+def _sandboxed_elsewhere(shelf: Shelf, monkeypatch: pytest.MonkeyPatch, environment: str) -> Path:
+    """Run the shelf's deletion as a sandbox whose one marked, mounted root is NOT the shelf's disk.
+
+    The shelf's disk then stands for prod's copied library: its folders lie outside every root
+    of the sandbox, and hold no marker of its own.
+
+    Args:
+        shelf: The shelf whose service is re-configured.
+        monkeypatch: The pytest monkeypatch fixture.
+        environment: ``staging`` or ``dev``.
+
+    Returns:
+        The sandbox's own root.
+    """
+    from personalscraper.conf import sandbox_guard
+    from personalscraper.conf.environment import Environment
+
+    own = shelf.data_dir / "SandboxDisk"
+    own.mkdir()
+    monkeypatch.setenv("PERSONALSCRAPER_ENV", environment)
+    monkeypatch.setattr(sandbox_guard, "is_mounted", lambda path: True)
+    (own / sandbox_guard.root_marker(Environment(environment))).write_bytes(b"")
+    shelf.deletion._config = SimpleNamespace(  # type: ignore[assignment]
+        disks=[SimpleNamespace(path=own)],
+        paths=SimpleNamespace(staging_dir=own),
+        torrent=SimpleNamespace(clients={}),
+    )
+    return own
+
+
+@pytest.mark.parametrize("environment", ["staging", "dev"])
+def test_a_folder_inside_the_sandbox_roots_goes_its_rows_retired_and_journaled(
+    shelf: Shelf, monkeypatch: pytest.MonkeyPatch, environment: str
+) -> None:
+    """Inside the sandbox's own marked root: the folder goes, its rows are retired, the journal says it."""
+    _sandboxed(shelf, monkeypatch, environment)
+    item, folder = shelf.movie("Invented Film (2031)", "9101")
+
+    report = shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=9101)])
+
+    assert not folder.exists()
+    assert item not in shelf.rows()
+    assert shelf.journal() == [("delete", str(folder.resolve()), "web:owner")] * 2
+    [one] = report.media
+    assert (report.deleted, one.folders_deleted, one.folders_failed, one.folders_refused) == (1, 1, 0, 0)
+    assert one.kept_reason is None
+
+
+@pytest.mark.parametrize("environment", ["staging", "dev"])
+def test_a_folder_outside_the_sandbox_roots_is_kept_for_its_own_reason_and_untouched(
+    shelf: Shelf, monkeypatch: pytest.MonkeyPatch, environment: str
+) -> None:
+    """Outside every root: refused WITH its reason, counted apart from failed; no byte, row or journal line moves."""
+    from personalscraper.app.library.deletion import KeptReason
+    from personalscraper.http_v1.models.library import LibraryDeletion as WireDeletion
+
+    _sandboxed_elsewhere(shelf, monkeypatch, environment)
+    item, folder = shelf.movie("Invented Film (2031)", "9101")
+    other, _ = shelf.movie("Another Invented Film (2032)", "9102")
+    before = _tree(shelf.data_dir / "Disk1")
+
+    report = shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=9101)])
+
+    assert _tree(shelf.data_dir / "Disk1") == before
+    assert (folder / "movie.mkv").read_bytes() == b"x"
+    assert shelf.rows() == [item, other]
+    assert shelf.journal() == []
+    assert shelf.plex.calls == []
+    [one] = report.media
+    assert (report.deleted, one.folders_deleted, one.folders_failed, one.folders_refused) == (0, 0, 0, 1)
+    assert one.kept_reason is KeptReason.OUTSIDE_SANDBOX
+    wire = WireDeletion.from_deletion(one).model_dump(by_alias=True, mode="json")
+    assert (wire["outcome"], wire["reason"], wire["owedUntil"]) == ("kept", "outside_sandbox", None)
+
+
+def test_an_os_error_on_the_removal_inside_the_roots_still_reads_failed(
+    shelf: Shelf, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The kernel refuses the removal inside the sandbox's root: failed, never the sandbox's reason; rows kept."""
+    from personalscraper.app.library.deletion import KeptReason
+    from personalscraper.indexer import deletion as primitive
+
+    _sandboxed(shelf, monkeypatch, "staging")
+    item, folder = shelf.movie("Invented Film (2031)", "9101")
+
+    def refusing(path: Path, **_kwargs: object) -> None:
+        raise PermissionError(errno.EACCES, "Permission denied", str(path))
+
+    monkeypatch.setattr(primitive, "_scandir_rmtree", refusing)
+
+    report = shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=9101)])
+
+    assert (folder / "movie.mkv").is_file()
+    assert shelf.rows() == [item]
+    [one] = report.media
+    assert (report.deleted, one.folders_failed, one.folders_refused) == (0, 1, 0)
+    assert one.kept_reason is KeptReason.FAILED
+
+
+def test_a_folder_refused_beside_a_folder_failed_reads_failed(shelf: Shelf, monkeypatch: pytest.MonkeyPatch) -> None:
+    """One folder refused by the guard, the other's removal failed: both counted, each apart, the medium failed."""
+    from personalscraper.app.library import deleting as service_module
+    from personalscraper.app.library.deleting import _DeletionPlan
+    from personalscraper.app.library.deletion import KeptReason
+    from personalscraper.conf.sandbox_guard import SandboxGuardError
+    from personalscraper.indexer.deletion import DeleteOutcome, DeleteResult
+
+    item, refused = shelf.movie("Invented Film (2031)", "9101", folder="docs/Invented Film (2031)")
+    failed = shelf.root / "films" / "Invented Film (2031)"
+    failed.mkdir(parents=True)
+
+    def guarded(path: Path, **_kwargs: object) -> DeleteResult:
+        if path == refused.resolve():
+            raise SandboxGuardError(f"{path} is outside every sandbox root")
+        return DeleteResult(DeleteOutcome.FAILED, error="busy")
+
+    monkeypatch.setattr(service_module, "delete_media_folder", guarded)
+    plan = _DeletionPlan(
+        ref=MediaRef(tmdb_id=9101),
+        item_id=item,
+        targets=((shelf.root.resolve(), failed.resolve()), (shelf.root.resolve(), refused.resolve())),
+        unresolved=0,
+        unreachable=0,
+    )
+
+    report = shelf.deletion._told_plex([shelf.deletion._delete_one(shelf.actor, plan, shelf.permit)])
+
+    assert shelf.rows() == [item]
+    [one] = report.media
+    assert (one.folders_failed, one.folders_refused, one.deleted) == (1, 1, False)
+    assert one.kept_reason is KeptReason.FAILED
+
+
+def test_a_folder_refused_beside_a_folder_deleted_keeps_the_medium(
+    shelf: Shelf, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One folder went, the guard refused the other: the medium is kept for the sandbox's reason, its rows kept."""
+    from personalscraper.app.library import deleting as service_module
+    from personalscraper.app.library.deleting import _DeletionPlan
+    from personalscraper.app.library.deletion import KeptReason
+    from personalscraper.conf.sandbox_guard import SandboxGuardError
+    from personalscraper.indexer.deletion import DeleteOutcome, DeleteResult
+
+    item, refused = shelf.movie("Invented Film (2031)", "9101", folder="docs/Invented Film (2031)")
+    went = shelf.root / "films" / "Invented Film (2031)"
+    went.mkdir(parents=True)
+
+    def guarded(path: Path, **_kwargs: object) -> DeleteResult:
+        if path == refused.resolve():
+            raise SandboxGuardError(f"{path} is outside every sandbox root")
+        return DeleteResult(DeleteOutcome.DELETED, deleted_count=1)
+
+    monkeypatch.setattr(service_module, "delete_media_folder", guarded)
+    plan = _DeletionPlan(
+        ref=MediaRef(tmdb_id=9101),
+        item_id=item,
+        targets=((shelf.root.resolve(), went.resolve()), (shelf.root.resolve(), refused.resolve())),
+        unresolved=0,
+        unreachable=0,
+    )
+
+    report = shelf.deletion._told_plex([shelf.deletion._delete_one(shelf.actor, plan, shelf.permit)])
+
+    assert shelf.rows() == [item]
+    [one] = report.media
+    assert (one.folders_deleted, one.folders_refused, one.deleted) == (1, 1, False)
+    assert one.kept_reason is KeptReason.OUTSIDE_SANDBOX

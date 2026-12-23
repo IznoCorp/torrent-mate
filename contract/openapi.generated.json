@@ -3163,11 +3163,12 @@
         "type": "string"
       },
       "KeptReason": {
-        "description": "Why a medium was kept (operator ruling R2): the first that holds, in this order.",
+        "description": "Why a medium was kept (operator ruling R2).\n\nThe first that holds, in the order :attr:`MediaDeletion.kept_reason` reads them: ``seed_owed``,\n``disk_unreachable``, ``failed`` for a folder whose removal failed, ``outside_sandbox``, then\n``failed`` for whatever else kept it.",
         "enum": [
           "seed_owed",
           "disk_unreachable",
-          "failed"
+          "failed",
+          "outside_sandbox"
         ],
         "title": "KeptReason",
         "type": "string"
@@ -3259,7 +3260,7 @@
       },
       "LibraryDeletion": {
         "additionalProperties": false,
-        "description": "The contract's ``LibraryDeletion``: what the deletion did to one medium (operator ruling R2).\n\nAttributes:\n    ref: The medium, as the request named it.\n    outcome: ``deleted`` when it went, ``kept`` when it is still in the library.\n    reason: Why a kept medium was kept, ``None`` when it went.\n    owed_until: On ``seed_owed``, when the seeding is met, epoch seconds, ``None`` when\n        the authority does not know it; ``None`` for any other reason.",
+        "description": "The contract's ``LibraryDeletion``: what the deletion did to one medium (operator ruling R2).\n\nAttributes:\n    ref: The medium, as the request named it.\n    outcome: ``deleted`` when it went, ``kept`` when it is still in the library.\n    reason: Why a kept medium was kept, ``None`` when it went; ``outside_sandbox`` when, in a\n        sandbox, the guard refused one of its folders (row 718).\n    owed_until: On ``seed_owed``, when the seeding is met, epoch seconds, ``None`` when\n        the authority does not know it; ``None`` for any other reason.",
         "properties": {
           "outcome": {
             "enum": [
@@ -3285,6 +3286,7 @@
               "seed_owed",
               "disk_unreachable",
               "failed",
+              "outside_sandbox",
               null
             ],
             "type": [
@@ -6179,6 +6181,7 @@
           "plex.pin_expired",
           "media.not_found",
           "media.ambiguous",
+          "media.outside_sandbox",
           "provider.unavailable",
           "library.locked",
           "library.obligations_unreadable",

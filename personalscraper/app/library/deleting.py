@@ -839,7 +839,7 @@ class LibraryDeletion:
         """
         who = f"{'cli' if isinstance(plan, _CopyPlan) else 'web'}:{actor.account_id}"
         provider, provider_id = ref_key(plan.ref)
-        deleted = vetoed = parents_removed = 0
+        deleted = vetoed = refused = parents_removed = 0
         failed = plan.unresolved
         if plan.unresolved:
             log.warning("app.library.delete_folder_unresolved", provider=provider.value, item_id=plan.item_id)
@@ -859,8 +859,9 @@ class LibraryDeletion:
                     config=self._config,
                 )
             except SandboxGuardError as exc:
+                # Nothing was tried on it: counted apart from a removal that failed, the medium kept for this reason.
                 log.warning("app.library.delete_preprod_refused", item_id=plan.item_id, error=str(exc))
-                failed += 1
+                refused += 1
                 continue
             if result.outcome is DeleteOutcome.VETOED:
                 vetoed += 1
@@ -880,7 +881,7 @@ class LibraryDeletion:
                 folders.append(directory)
         unreachable = plan.unreachable
         rows = 0
-        if isinstance(plan, _CopyPlan) or vetoed + failed + unreachable == 0:
+        if isinstance(plan, _CopyPlan) or vetoed + failed + unreachable + refused == 0:
             try:
                 if isinstance(plan, _CopyPlan):
                     rows = forget_copy_files(
@@ -923,6 +924,7 @@ class LibraryDeletion:
             folders_vetoed=vetoed,
             folders_failed=failed,
             folders_unreachable=unreachable,
+            folders_refused=refused,
             rows_removed=rows,
         )
         return _Deleted(
@@ -936,6 +938,7 @@ class LibraryDeletion:
                 rows_removed=rows,
                 plex=PlexOutcome.NOT_NEEDED,
                 owed_until=owed_until,
+                folders_refused=refused,
             ),
             tuple(folders),
             tuple(removed),
