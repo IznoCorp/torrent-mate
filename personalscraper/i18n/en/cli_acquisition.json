@@ -170,7 +170,7 @@
     "reswitch_withheld_download_root_absent": "the download folder is absent (disk unplugged or not mounted). {{downloads}} download(s) left untouched, no release replaced.",
     "reswitch_withheld_all_stalled": "every download in progress is stalled or broken at once, a lost connection is more likely than as many dead releases. {{downloads}} download(s) left untouched, no release replaced.",
     "reswitch_withheld_client_unavailable": "the torrent client could not be read. Nothing replaced, no release judged.",
-    "reswitch_files_kept": "{{count}} replaced release(s) left the client with their files kept: {{because}}.",
+    "reswitch_files_kept": "{{switched}} replaced release(s) left the client with their files kept: {{because}}.",
     "reswitch_kept_shared": "a cross-seed or a publication still uses them",
     "reswitch_kept_held_elsewhere": "another torrent of the client holds the same files",
     "reswitch_kept_listing_failed": "the client could not list its torrents",

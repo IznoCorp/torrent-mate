@@ -276,7 +276,7 @@ def reswitch_before_run(
     for reason in dict.fromkeys(summary.kept):
         # A switch that kept its files says why, in the operator's words.
         because = _kept_words(reason)
-        kept = t("cli_acquisition.grab.reswitch_files_kept", count=summary.kept.count(reason), because=because)
+        kept = t("cli_acquisition.grab.reswitch_files_kept", switched=summary.kept.count(reason), because=because)
         console.print("[yellow]" + t("cli_acquisition.grab.reswitch_label") + "[/yellow] " + kept)
     if summary.reswitched:
         switched = t("cli_acquisition.grab.reswitch_summary", reswitched=summary.reswitched, checked=summary.checked)

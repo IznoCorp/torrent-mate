@@ -170,7 +170,7 @@
     "reswitch_withheld_download_root_absent": "le dossier de téléchargement est absent (disque débranché ou non monté). {{downloads}} téléchargement(s) laissé(s) intact(s), aucune release remplacée.",
     "reswitch_withheld_all_stalled": "tous les téléchargements en cours sont bloqués ou en erreur en même temps, une connexion perdue est plus probable que autant de releases mortes. {{downloads}} téléchargement(s) laissé(s) intact(s), aucune release remplacée.",
     "reswitch_withheld_client_unavailable": "le client torrent n'a pas pu être lu. Rien de remplacé, aucune release jugée.",
-    "reswitch_files_kept": "{{count}} release(s) remplacée(s) ont quitté le client, leurs fichiers conservés : {{because}}.",
+    "reswitch_files_kept": "{{switched}} release(s) remplacée(s) ont quitté le client, leurs fichiers conservés : {{because}}.",
     "reswitch_kept_shared": "un cross-seed ou une publication les utilise encore",
     "reswitch_kept_held_elsewhere": "un autre torrent du client détient les mêmes fichiers",
     "reswitch_kept_listing_failed": "le client n'a pas pu lister ses torrents",
