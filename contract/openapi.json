@@ -9489,7 +9489,7 @@
             "enum": [
               "no_source"
             ],
-            "description": "`no_source`: no provider that recommends (Trakt, OMDb) is listed under `RecommendationProvider`"
+            "description": "`no_source`: no provider that recommends (Trakt) is listed under `RecommendationProvider`"
           },
           "sources": {
             "type": "array",

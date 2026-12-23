@@ -2296,7 +2296,7 @@ export interface components {
         /** @description why a suggestions deck cannot be refilled */
         SuggestionsUnavailable: {
             /**
-             * @description `no_source`: no provider that recommends (Trakt, OMDb) is listed under `RecommendationProvider`
+             * @description `no_source`: no provider that recommends (Trakt) is listed under `RecommendationProvider`
              * @enum {string}
              */
             reason: "no_source";
