@@ -964,6 +964,37 @@ class TestDeleteLibraryItemsEndToEnd:
         assert (folder / "movie.mkv").is_file()
         assert self._rows(test_config) == 1
 
+    def test_a_medium_whose_filed_torrent_has_no_recorded_seeding_state_is_kept(
+        self, v1_client: Callable[..., TestClient], test_config: Config, folder: Path
+    ) -> None:
+        """Row 873: a torrent filed into the folder, no obligation row: kept, ``seed_state_unrecorded``, undated.
+
+        Before the fix the permit found nothing under the folder and the medium was deleted.
+        """
+        store = build_acquire_store(test_config.acquire)
+        try:
+            store.provenance.upsert_grab(
+                "unrecorded-one", followed_id=None, media_ref=MediaRef(tmdb_id=949), kind="movie", grabbed_at=1
+            )
+            store.provenance.set_dispatch("unrecorded-one", dispatch_path=str(folder), dispatched_at=2)
+        finally:
+            store.close()
+
+        response = _delete(v1_client(role="admin"), [{"provider": "tmdb", "providerId": "949"}])
+
+        assert response.status_code == 200
+        assert response.json()["media"] == [
+            {
+                "ref": {"provider": "tmdb", "providerId": "949"},
+                "outcome": "kept",
+                "reason": "seed_state_unrecorded",
+                "owedUntil": None,
+                "tracker": None,
+            }
+        ]
+        assert (folder / "movie.mkv").is_file()
+        assert self._rows(test_config) == 1
+
 
 class TestLibraryUnavailable:
     """Every library operation over a ``library.db`` that cannot be opened: 503 ``library.unavailable``.

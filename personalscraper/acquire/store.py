@@ -975,6 +975,28 @@ class _SeedSubStore:
         assert row_id is not None  # INSERT always sets lastrowid
         return row_id
 
+    def add_if_absent(self, obligation: SeedObligation) -> int | None:
+        """Insert *obligation* unless an active row already carries its hash, in one write transaction.
+
+        The back-fill's two writers (the sweep, the dispatch) run in different processes: the check
+        and the insert hold the writer lock together (``BEGIN IMMEDIATE``), so two of them never
+        leave two active rows for one hash (row 873). The schema has no constraint that would.
+
+        Args:
+            obligation: The :class:`SeedObligation` to persist.
+
+        Returns:
+            The new row's id, or ``None`` when an active row already stood for the hash.
+        """
+        with _write_tx(self._conn):
+            standing = self._conn.execute(
+                "SELECT 1 FROM seed_obligation WHERE lower(info_hash) = lower(?) AND released_at IS NULL LIMIT 1",
+                (obligation.info_hash,),
+            ).fetchone()
+            if standing is not None:
+                return None
+            return self.add(obligation)
+
     def find_active_by_hash(self, info_hash: str) -> SeedObligation | None:
         """Return the first active obligation carrying *info_hash*, or ``None``.
 
@@ -1147,9 +1169,10 @@ class _SeedSubStore:
             SELECT p.info_hash, p.dispatch_path, p.grabbed_at
             FROM staging_provenance AS p
             WHERE p.dispatch_path IS NOT NULL
-              AND NOT EXISTS (
-                  SELECT 1 FROM seed_obligation AS s WHERE lower(s.info_hash) = lower(p.info_hash)
-              )
+              -- NOT IN over an uncorrelated list: SQLite builds it once (no index on the hash), where a
+              -- correlated NOT EXISTS scanned every obligation for each provenance row (row 873). Safe because
+              -- seed_obligation.info_hash is NOT NULL: one NULL in the list would make NOT IN keep nothing.
+              AND lower(p.info_hash) NOT IN (SELECT lower(s.info_hash) FROM seed_obligation AS s)
             ORDER BY p.info_hash
             """
         ).fetchall()

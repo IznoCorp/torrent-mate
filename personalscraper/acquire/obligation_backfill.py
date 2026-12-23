@@ -135,21 +135,21 @@ def _recorded(store: AcquireStore, item: TorrentItem) -> bool:
 
 
 def _add(store: AcquireStore, row: SeedObligation) -> bool:
-    """Write *row*, fail-soft: a store error is logged and the next pass tries again.
+    """Write *row* unless another writer recorded its hash meanwhile, fail-soft: a store error is logged.
 
     Args:
         store: The acquire store.
         row: The obligation to write.
 
     Returns:
-        ``True`` when the row was written.
+        ``True`` when the row was written; ``False`` when an active row already stood (the dispatch
+        wrote it since this pass read) or the write failed (the next pass tries again).
     """
     try:
-        store.seed.add(row)
+        return store.seed.add_if_absent(row) is not None
     except Exception as exc:  # noqa: BLE001 — fail-soft store write: the sweep goes on
         log.warning("acquire.obligation_backfill.write_failed", info_hash=row.info_hash, error=str(exc))
         return False
-    return True
 
 
 def backfill_obligations(

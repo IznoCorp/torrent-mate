@@ -528,9 +528,8 @@ class DeleteAuthority:
             economies=self._economies_now(),
             dispatched_path=str(dispatched_dest),
         )
-        if row is None:
+        if row is None or self._store.seed.add_if_absent(row) is None:
             return
-        self._store.seed.add(row)
         self._announce_recorded(item.hash, row.source_tracker, row.min_seed_time_s, str(dispatched_dest))
 
     @staticmethod
@@ -839,8 +838,8 @@ class DeleteAuthority:
 
         The supersede replaces a library folder, and the library is a copy while seeding is owed (the
         ingest copies a torrent that is not free): the torrent's own files are untouched, so its row is
-        not breached. A torrent gone from the client, or whose content path lies at *path* or below it,
-        is breached as before. A client that cannot answer spares nothing: the breach is recorded as
+        not breached. A torrent gone from the client, in error (``error_code``: its files missing, a
+        client error), or whose content path lies at *path* or below it, is breached as before. A client that cannot answer spares nothing: the breach is recorded as
         before, never lost.
 
         Args:
@@ -862,7 +861,11 @@ class DeleteAuthority:
         spared = frozenset(
             item.hash.lower()
             for item in items
-            if item.hash.lower() in hashes and item.content_path and not is_same_or_under(item.content_path, path)
+            if item.hash.lower() in hashes
+            # A torrent the client reports in error (its files missing, a client error) seeds nothing.
+            and item.error_code is None
+            and item.content_path
+            and not is_same_or_under(item.content_path, path)
         )
         for info_hash in sorted(spared):
             log.info("acquire.supersede.copy_replaced", path=str(path), info_hash=info_hash)
@@ -882,7 +885,9 @@ def _decide(seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEcon
     declares no economy now) is unmet whatever its floors and ``satisfied_at``: it vetoes with no
     ``owed_until``. The veto names
     the first unmet obligation and carries, as ``owed_until``, the latest moment
-    any of them is met (``added_at + min_seed_time_s``).
+    any of them is met (``added_at + min_seed_time_s``). With no known debt, a torrent filed under
+    *path* whose seeding state is recorded nowhere vetoes with ``state_unrecorded`` (row 873,
+    :func:`_unrecorded_or_allow`), whatever other rows lie there.
 
     Args:
         seed: The ``seed_obligation`` sub-store to read.
@@ -890,21 +895,10 @@ def _decide(seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEcon
         economies: Each tracker's economy now (``acquire.standing.tracker_economies``).
 
     Returns:
-        ALLOW if permitted, veto(reason) if a live unmet obligation exists.
+        ALLOW if permitted, veto(reason) if a live unmet obligation exists or a filed torrent's
+        seeding state is not recorded.
     """
     obligations = seed.find_active_under(path)
-    if not obligations:
-        # Row 873, operator ruling O-3 B: a torrent filed here whose seeding no row records is
-        # unknown, and unknown is never free. Read through the same match as the rows (row 879);
-        # a read error propagates, so every deleter refuses.
-        unrecorded = seed.unrecorded_under(path)
-        if not unrecorded:
-            return ALLOW
-        log.warning("acquire.delete_authority.veto_state_unrecorded", path=str(path), info_hash=unrecorded[0])
-        return veto(
-            f"seeding state not recorded: info_hash={unrecorded[0][:8]}...", owed_until=None, state_unrecorded=True
-        )
-
     now = int(time.time())
     unmet: list[SeedObligation] = []
 
@@ -936,20 +930,15 @@ def _decide(seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEcon
             continue
         unmet.append(obligation)
 
+    # Row 873: the back-fill's absent row names no tracker (its torrent gone before any was read): its
+    # state is unrecorded, which speaks only after every known debt.
+    unrecorded = [one.info_hash for one in unmet if one.source_tracker == UNRESOLVED_TRACKER]
+    unmet = [one for one in unmet if one.source_tracker != UNRESOLVED_TRACKER]
     if not unmet:
-        return ALLOW
+        return _unrecorded_or_allow(seed, path, unrecorded)
 
     # Positively-known unmet obligation → VETO.
     unknown = [one for one in unmet if rules_unwritten(one, economies)]
-    if unknown and all(one.source_tracker == UNRESOLVED_TRACKER for one in unknown):
-        # Row 873: the back-fill's absent row names no tracker, its torrent gone before any was read.
-        log.warning("acquire.delete_authority.veto_state_unrecorded", path=str(path), info_hash=unknown[0].info_hash)
-        return veto(
-            f"seeding state not recorded: info_hash={unknown[0].info_hash[:8]}...",
-            owed_until=None,
-            state_unrecorded=True,
-        )
-    unknown = [one for one in unknown if one.source_tracker != UNRESOLVED_TRACKER]
     if unknown:
         first = unknown[0]
         log.warning(
@@ -980,6 +969,29 @@ def _decide(seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEcon
         min_seed_time_s=first.min_seed_time_s,
     )
     return veto(reason, owed_until=max(one.added_at + one.min_seed_time_s for one in unmet))
+
+
+def _unrecorded_or_allow(seed: _SeedSubStore, path: Path, unrecorded: list[str]) -> PermitDecision:
+    """Veto *path* when a torrent filed there has no recorded seeding state, else allow it (row 873).
+
+    Asked before every ALLOW :func:`_decide` returns, whatever rows lie under *path* (met, inert, or
+    none): a torrent filed there whose seeding no row records is unknown, and unknown is never free
+    (operator ruling O-3 B). Read through the same match as the rows (row 879); a read error
+    propagates, so every deleter refuses.
+
+    Args:
+        seed: The ``seed_obligation`` sub-store to read.
+        path: Absolute path about to be deleted.
+        unrecorded: The hashes of the active rows under *path* that name no tracker.
+
+    Returns:
+        A veto carrying ``state_unrecorded``, or ALLOW when every torrent filed there is recorded.
+    """
+    hashes = unrecorded or seed.unrecorded_under(path)
+    if not hashes:
+        return ALLOW
+    log.warning("acquire.delete_authority.veto_state_unrecorded", path=str(path), info_hash=hashes[0])
+    return veto(f"seeding state not recorded: info_hash={hashes[0][:8]}...", owed_until=None, state_unrecorded=True)
 
 
 #: How long a read of ``acquire.db`` waits for a writer's lock before it is unreadable.

@@ -432,6 +432,10 @@ class SeedSubStore(Protocol):
         """Insert a new :class:`SeedObligation`; returns the row id."""
         ...
 
+    def add_if_absent(self, obligation: SeedObligation) -> int | None:
+        """Insert *obligation* unless an active row carries its hash; the new row id, or ``None``."""
+        ...
+
     def find_by_dispatched_path(self, path: Path) -> SeedObligation | None:
         """Return the active obligation for *dispatched_path*, or ``None``."""
         ...

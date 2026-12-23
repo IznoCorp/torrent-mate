@@ -262,6 +262,8 @@ class ObligationSweepReport:
         written_absent: ``unknown`` rows the back-fill wrote, marked absent, for a filed torrent gone
             from the client.
         backfill_skipped: Torrents held with no row possible (tracker unresolved, no ``added_on``).
+        backfill_error: ``True`` when the back-fill failed (a store read raised): it wrote what it
+            had written, and the pass judged the rows as before.
     """
 
     open: int
@@ -272,6 +274,7 @@ class ObligationSweepReport:
     backfilled: int = 0
     written_absent: int = 0
     backfill_skipped: int = 0
+    backfill_error: bool = False
 
 
 def _running_pairs(store: AcquireStore) -> list[CrossSeedPair]:
@@ -402,10 +405,15 @@ def sweep_obligations(
     from personalscraper.acquire.obligation_backfill import BackfillReport, backfill_obligations  # noqa: PLC0415
 
     backfill = BackfillReport()
+    backfill_error = False
     if tracker_of is not None:
-        backfill = backfill_obligations(
-            store, cast("BackfillClient", client), now=now, scope=scope, tracker_of=tracker_of, economies=economies
-        )
+        try:
+            backfill = backfill_obligations(
+                store, cast("BackfillClient", client), now=now, scope=scope, tracker_of=tracker_of, economies=economies
+            )
+        except Exception:  # noqa: BLE001 — fail-soft: a back-fill that fails leaves the sweep's own work to run
+            log.warning("acquire.obligations.backfill_error", exc_info=True)
+            backfill_error = True
     open_rows = store.seed.list_unreleased()
     pairs = _running_pairs(store)
     obliged = {o.info_hash.lower() for o in open_rows}
@@ -414,6 +422,7 @@ def sweep_obligations(
         "backfilled": backfill.backfilled,
         "written_absent": backfill.written_absent,
         "backfill_skipped": backfill.skipped,
+        "backfill_error": backfill_error,
     }
     if not wanted:
         return ObligationSweepReport(0, 0, 0, 0, client_error=False, **counts)
