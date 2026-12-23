@@ -175,3 +175,36 @@ def test_a_directory_rename_that_fails_is_reported_as_failed(tmp_path: Path, con
 
     assert (movie / "Extras: cut").is_dir()
     assert [(r.action, r.old_name) for r in results] == [("error", "Extras: cut")]
+
+
+@pytest.mark.parametrize("dry_run", [False, True], ids=["real", "dry-run"])
+def test_two_files_sanitized_alike_give_one_rename_and_one_collision(
+    tmp_path: Path, config: MagicMock, dry_run: bool
+) -> None:
+    """``a*.srt`` and ``a?.srt`` both sanitize to ``a.srt``: the preview reports what the real run does."""
+    movie = _movie(tmp_path)
+    (movie / "a*.srt").write_bytes(b"STAR")
+    (movie / "a?.srt").write_bytes(b"QUESTION")
+
+    results = _sanitize(config, dry_run=dry_run)
+
+    assert sorted((r.action, r.new_name) for r in results) == [("name_collision", "a.srt"), ("renamed", "a.srt")]
+    kept = {path.read_bytes() for path in movie.iterdir()}
+    assert kept == {b"STAR", b"QUESTION"}
+
+
+@pytest.mark.parametrize("dry_run", [False, True], ids=["real", "dry-run"])
+def test_two_directories_sanitized_alike_give_one_rename_and_one_collision(
+    tmp_path: Path, config: MagicMock, dry_run: bool
+) -> None:
+    """``Extras*`` and ``Extras?`` both sanitize to ``Extras``: the preview reports what the real run does."""
+    movie = _movie(tmp_path)
+    for name, data in (("Extras*", b"STAR"), ("Extras?", b"QUESTION")):
+        (movie / name).mkdir()
+        (movie / name / "cut.mkv").write_bytes(data)
+
+    results = _sanitize(config, dry_run=dry_run)
+
+    assert sorted((r.action, r.new_name) for r in results) == [("name_collision", "Extras"), ("renamed", "Extras")]
+    kept = {path.read_bytes() for path in movie.glob("*/cut.mkv")}
+    assert kept == {b"STAR", b"QUESTION"}

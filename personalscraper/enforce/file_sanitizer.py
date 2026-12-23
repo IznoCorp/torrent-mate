@@ -151,6 +151,9 @@ def _sanitize_directory(root: Path, dry_run: bool, bus: EventBus) -> list[Saniti
 
     # Sort dirs by depth descending (deepest first) for bottom-up rename
     all_dirs.sort(key=lambda p: len(p.parts), reverse=True)
+    # The names this pass renames onto, filled in dry run too: a dry run renames nothing, so the disk
+    # alone would show a second name sanitizing alike a free place, where the real run sees a collision.
+    claimed: set[Path] = set()
 
     # 1. Process files
     for f in all_files:
@@ -182,7 +185,7 @@ def _sanitize_directory(root: Path, dry_run: bool, bus: EventBus) -> list[Saniti
             bus.emit(ItemProgressed(step="enforce", item=f.name, status="started"))
             sanitized = sanitize_filename(f.name)
             target = f.parent / sanitized
-            if _name_taken(target):
+            if target in claimed or _name_taken(target):
                 # The sanitized name is taken: a collision to report, never a file to delete or
                 # overwrite. Two files of one name may hold two different releases.
                 log.warning("enforce_sanitize_name_collision", name=f.name, sanitized=sanitized)
@@ -202,6 +205,7 @@ def _sanitize_directory(root: Path, dry_run: bool, bus: EventBus) -> list[Saniti
                             )
                         )
                         continue
+                claimed.add(target)
                 results.append(
                     SanitizeResult(
                         path=f,
@@ -219,7 +223,7 @@ def _sanitize_directory(root: Path, dry_run: bool, bus: EventBus) -> list[Saniti
         if _has_illegal_chars(d.name):
             sanitized = sanitize_filename(d.name)
             target = d.parent / sanitized
-            if _name_taken(target):
+            if target in claimed or _name_taken(target):
                 # Same rule as a file: a taken name is a collision to report, never a merge or an overwrite.
                 bus.emit(ItemProgressed(step="enforce", item=d.name, status="started"))
                 log.warning("enforce_sanitize_dir_name_collision", name=d.name, sanitized=sanitized)
@@ -233,6 +237,7 @@ def _sanitize_directory(root: Path, dry_run: bool, bus: EventBus) -> list[Saniti
                         log.warning("enforce_sanitize_dir_rename_failed", name=d.name, exc_info=True, error=str(exc))
                         results.append(SanitizeResult(path=d, action="error", old_name=d.name, new_name=sanitized))
                         continue
+                claimed.add(target)
                 results.append(
                     SanitizeResult(
                         path=d,
