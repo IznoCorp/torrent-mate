@@ -290,6 +290,32 @@ def test_a_failing_statement_leaves_the_store_at_28_unchanged(tmp_path: Path) ->
     assert _contents(again) == rows
 
 
+def test_a_statement_failing_after_the_drop_leaves_the_store_at_28_with_every_row(tmp_path: Path) -> None:
+    """The auditor's case: the script fails AFTER ``DROP TABLE tunnel``, when the old table is already gone.
+
+    A copy of 029 with a bad statement injected right after the drop, applied by ``apply_migrations`` from a
+    temporary directory: the store reopens at 28 with every row of the six tables and its schema.
+    """
+    conn = _populated_at_28(tmp_path)
+    schema, rows = _schema(conn), _contents(conn)
+    (shipped,) = Path(APP_DIR).glob("029_*.sql")
+    script = shipped.read_text()
+    assert script.count("DROP TABLE tunnel;\n") == 1
+    scripts = _scripts_upto(28, tmp_path / "broken")
+    (scripts / shipped.name).write_text(
+        script.replace("DROP TABLE tunnel;\n", "DROP TABLE tunnel;\nINSERT INTO no_such_table VALUES (1);\n")
+    )
+
+    with pytest.raises(SqliteMigrationError):
+        apply_migrations(conn, scripts)
+
+    again = sqlite3.connect(tmp_path / "app.db")
+    assert again.execute("PRAGMA user_version").fetchone()[0] == 28
+    assert _schema(again) == schema
+    assert _contents(again) == rows
+    assert all(rows[name] for name in _KEPT), "every table held rows before: the check is not vacuous"
+
+
 @pytest.mark.parametrize("reason", list(ClosureReason))
 def test_every_closure_reason_the_code_closes_on_is_one_the_store_accepts(
     tmp_path: Path, reason: ClosureReason
