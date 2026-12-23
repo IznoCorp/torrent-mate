@@ -600,19 +600,19 @@ def _check_nfo_missing(conn: sqlite3.Connection) -> CheckResult:
 def _check_phantom_paths(conn: sqlite3.Connection) -> CheckResult:
     """Check for phantom paths (path rows whose resolved absolute path is gone).
 
-    Only evaluates mounted disks.  An unmounted disk's paths are not "phantom",
-    just inaccessible — the correct remediation is the ``merkle`` or
-    unreachable-strikes detectors.
+    Only a disk whose volume verifies is read.  A disk that does not verify is not
+    « no phantom path »: its paths were not checked, so the check WARNs naming it
+    and is never ``ok`` while one such disk holds paths.
 
     Args:
         conn: Open :class:`sqlite3.Connection` on the indexer DB.
 
     Returns:
-        :class:`CheckResult` with status ``ok`` when zero phantom paths exist,
-        ``warn`` otherwise.
+        :class:`CheckResult` with status ``ok`` when every disk was read and zero
+        phantom paths exist, ``warn`` otherwise.
     """
     try:
-        from personalscraper.indexer.reconcile import detect_path_missing  # noqa: PLC0415
+        from personalscraper.indexer.reconcile import scan_path_missing  # noqa: PLC0415
     except ImportError as exc:
         return CheckResult(
             name="phantom_paths",
@@ -621,7 +621,7 @@ def _check_phantom_paths(conn: sqlite3.Connection) -> CheckResult:
             detail=str(exc),
         )
     try:
-        missing = detect_path_missing(conn)
+        found = scan_path_missing(conn)
     except sqlite3.OperationalError as exc:
         return CheckResult(
             name="phantom_paths",
@@ -629,13 +629,20 @@ def _check_phantom_paths(conn: sqlite3.Connection) -> CheckResult:
             message=t("cli_library.doctor.phantom.failed"),
             detail=str(exc),
         )
+    missing = found.missing
+    detail = t("cli_library.doctor.phantom.found_detail", ids=str(missing[:10])) if missing else ""
+    if found.unverified_disks:
+        unverified = t("cli_library.doctor.phantom.unverified", disks=", ".join(found.unverified_disks))
+        if missing:
+            unverified = f"{unverified}; {t('cli_library.doctor.phantom.found', number=len(missing))}"
+        return CheckResult(name="phantom_paths", status=CheckStatus.WARN, message=unverified, detail=detail)
     if not missing:
         return CheckResult(name="phantom_paths", status=CheckStatus.OK, message=t("cli_library.doctor.phantom.none"))
     return CheckResult(
         name="phantom_paths",
         status=CheckStatus.WARN,
         message=t("cli_library.doctor.phantom.found", number=len(missing)),
-        detail=t("cli_library.doctor.phantom.found_detail", ids=str(missing[:10])),
+        detail=detail,
     )
 
 

@@ -188,7 +188,7 @@ export const mockSeeds: MockSeeds = {
         const answer = seasonsAnswerFor(title, ids);
         // One shape since B-471: the read answers the catalogue in its own names.
         const catalogue = answer.seasons as SeasonsAnswer["seasons"];
-        return [title, seasonsHeld({ seasons: catalogue, owned: answer.owned, aired: answer.aired })];
+        return [title, seasonsHeld({ ...answer, seasons: catalogue })];
       }),
     );
   },

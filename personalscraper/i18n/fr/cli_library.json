@@ -200,7 +200,8 @@
       "failed": "Échec du contrôle phantom_paths (schéma pas prêt ?)",
       "none": "Aucun chemin fantôme détecté",
       "found": "{{number}} chemin(s) fantôme(s) détecté(s) (chemins disparus du système de fichiers)",
-      "found_detail": "ids de chemins (10 premiers) : {{ids}}"
+      "found_detail": "ids de chemins (10 premiers) : {{ids}}",
+      "unverified": "{{disks}} : disque non vérifié, ses chemins n'ont pas été contrôlés"
     },
     "repair_queue": {
       "table_missing": "Table repair_queue absente (base antérieure aux migrations)",
@@ -312,7 +313,7 @@
   },
   "indexer_scan": {
     "backfill_requires_enrich": "--backfill-streams exige --mode enrich",
-    "bulk_restore": "le disque {{disk}} ressemble à une restauration en masse ({{delta}} fichiers modifiés). Relancez avec --confirm-bulk-change pour continuer.",
+    "bulk_restore": "le disque {{disk}} ressemble à une restauration en masse ({{delta}} fichiers modifiés : {{gone}} disparus, {{changed}} modifiés, {{unreadable}} illisibles, sur {{asked}}). Relancez avec --confirm-bulk-change pour continuer.",
     "config_error": "Erreur de configuration : {{error}}",
     "invalid_mode": "Mode invalide '{{mode}}'. Modes valides : {{valid_modes}}"
   },

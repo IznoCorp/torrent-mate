@@ -152,7 +152,8 @@ export function MediaScreen({ readFollows, crossSeed, kind }: MediaScreenPropert
     : seasonsHeld(catalogue))
     .slice()
     .sort((slice, index) => index[0] - slice[0]);
-  const { owned: own, aired, percent: pct } = seasonTally(sorted);
+  // A SHOW NOBODY FOLLOWS PRINTS THE SEASONS READ'S TALLY, the server's « Incomplets » figure (row 801).
+  const { owned: own, aired, percent: pct } = seasonTally(sorted, followedTitle !== null ? null : catalogue?.tally);
   // WHAT IS HELD AND THE FIGURES ABOVE DO NOT COUNT (row 754), read from the seasons read whichever way the rows were drawn.
   const apart = apartOf(catalogue);
   // A suggestion is NOT in the library: the sheet must say so and offer to
@@ -315,6 +316,7 @@ export function MediaScreen({ readFollows, crossSeed, kind }: MediaScreenPropert
             followTitle={followTitle}
             seasons={sorted}
             owned={catalogue?.owned}
+            missing={catalogue?.missing}
             offCatalogue={offCatalogueBySeason(catalogue)}
             undated={apart.undated}
             uncounted={apart.uncounted}

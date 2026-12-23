@@ -68,7 +68,6 @@ class TestMovieIllegalNameFsAware:
         with (
             patch("personalscraper.dispatch._item.get_disk_status") as mock_status,
             patch.object(d, "_move_new", return_value=True) as mock_move,
-            patch("personalscraper.dispatch._item.disk_id_for_path", return_value=None),
         ):
             mock_status.return_value = _disk_status("drive_a", tmp_path / "drive_a", ["movies"])
             result = dispatch_movie(d, movie_dir, "movies")
@@ -119,7 +118,6 @@ class TestTvIllegalNameFsAware:
         with (
             patch("personalscraper.dispatch._item.get_disk_status") as mock_status,
             patch.object(d, "_move_new", return_value=True) as mock_move,
-            patch("personalscraper.dispatch._item.disk_id_for_path", return_value=None),
         ):
             mock_status.return_value = _disk_status("drive_a", tmp_path / "drive_a", ["tv_shows"])
             result = dispatch_tvshow(d, show_dir, "tv_shows")

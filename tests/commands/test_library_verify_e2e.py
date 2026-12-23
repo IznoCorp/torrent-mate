@@ -10,6 +10,9 @@ from __future__ import annotations
 import sqlite3
 from unittest.mock import patch
 
+import pytest
+
+from personalscraper.indexer.merkle import DiskMountStatus
 from tests.commands._e2e_helpers import (
     assert_json_schema,
     assert_no_python_traceback,
@@ -24,6 +27,22 @@ from tests.commands._e2e_helpers import (
 )
 
 _PATCH_LOAD_CONFIG = "personalscraper.conf.loader.load_config"
+
+
+@pytest.fixture(autouse=True)
+def _disk_verified(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stand the ``tmp_path`` disk in as mounted and verified (sentinel read).
+
+    The path-missing detector and the repair drain read a disk only once
+    ``verify_disk_mounted`` says its volume is there (X-1, X-8); a ``tmp_path`` folder
+    has no volume root of its own.
+    """
+    monkeypatch.setattr(
+        "personalscraper.indexer.reconcile.verify_disk_mounted",
+        lambda disk: DiskMountStatus.MOUNTED_AND_VERIFIED,
+    )
+
+
 _PATCH_GUARD = "personalscraper.indexer.scanner.guard_disk_mounted"
 
 
@@ -195,6 +214,32 @@ def test_verify_no_enqueue_flag_no_writes(tmp_path, test_config) -> None:
     # No repair rows should be inserted.
     pending = _pending_repair_count(str(db_path))
     assert pending == 0, f"--no-enqueue must not insert repair rows, got {pending}"
+
+
+def test_verify_counts_a_missing_file_in_its_summary_and_enqueues_nothing(tmp_path, test_config) -> None:
+    """Finding 3: verify enqueued an untreated « file missing » row, which the drain failed uncounted.
+
+    No handler treats a missing file (the scan's strikes own disappearance): the queue's
+    gate keeps it out, and the summary counts it.
+    """
+    db_path = make_synthetic_db(tmp_path)
+    cfg = make_test_config_with_db(test_config, db_path)
+    mount = tmp_path / "MissingDisk"
+    mount.mkdir()
+    conn = sqlite3.connect(str(db_path))
+    conn.execute("PRAGMA foreign_keys=ON")
+    disk_id = seed_disk(conn, "MissingDisk", mount)
+    seed_media_file_on_disk(conn, disk_id, mount, "gone", "gone.mkv")
+    seed_media_file_on_disk(conn, disk_id, mount, "kept", "kept.mkv")
+    conn.close()
+    (mount / "gone" / "gone.mkv").unlink()
+
+    with patch(_PATCH_LOAD_CONFIG, return_value=cfg), patch(_PATCH_GUARD, return_value=None):
+        result = run_cli(["library-verify"])
+
+    assert result.exit_code == 0, result.output
+    assert json_from_result(result, source_attr="stdout")["files_missing"] == 1
+    assert _pending_repair_count(str(db_path)) == 0
 
 
 # ── 3. Closure-of-loop (THE BD-D PATTERN) ─────────────────────────────────────

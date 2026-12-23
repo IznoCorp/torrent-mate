@@ -27,11 +27,52 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from personalscraper.core.listed_absent import listed_absent
 from personalscraper.indexer.repos import log_repo
 from personalscraper.indexer.schema import DeletedItemRow, RepairQueueRow, RepairScope
 from personalscraper.logger import get_logger
 
 log = get_logger("indexer.repair")
+
+
+class RepairDeferred(Exception):
+    """A repair that could not be done now: its row stays ``pending`` for a later drain.
+
+    Raised by a processor when what it must read cannot be read (the disk is not mounted
+    or not verified, the file cannot be stat'd or hashed). The row was not done, so it is
+    never marked ``done``; it was not refused, so it is not ``failed``.
+    """
+
+
+class RepairUntreated(Exception):
+    """A repair row of a kind no handler treats: :func:`drain` marks it ``failed``, never ``done``."""
+
+
+#: The reason of a content-drift repair (the scanner's tier-2 escalation and ``verify``).
+CONTENT_DRIFT_REASON = "content_drift"
+
+#: The action of a path whose directory is gone (``detect_path_missing``).
+SOFT_DELETE_SUBTREE_ACTION = "soft_delete_subtree"
+
+
+def has_treatment(scope: str, reason: str, payload: dict[str, Any]) -> bool:
+    """Say whether :func:`repair_processor` treats a repair row of this kind.
+
+    The one list of treated kinds: the processor dispatches on it, and a producer asks it
+    before enqueuing (a row nothing treats was marked ``done`` with no work, X-7).
+
+    Args:
+        scope: ``repair_queue.scope``.
+        reason: ``repair_queue.reason``.
+        payload: The parsed ``payload_json``.
+
+    Returns:
+        ``True`` for ``path`` + action ``soft_delete_subtree`` and for ``file`` + reason
+        ``content_drift``.
+    """
+    if scope == "path":
+        return payload.get("action") == SOFT_DELETE_SUBTREE_ACTION
+    return scope == "file" and reason == CONTENT_DRIFT_REASON
 
 
 # ---------------------------------------------------------------------------
@@ -46,12 +87,18 @@ def enqueue_repair(
     scope_id: int,
     reason: str,
     payload: dict[str, Any] | None = None,
-) -> int:
+) -> int | None:
     """Insert a new repair queue entry and return the assigned rowid.
 
     The row is created with ``status='pending'``, ``attempts=0``, and
     ``attempted_at=NULL``.  The caller is responsible for managing the
     enclosing transaction.
+
+    The one gate of the queue: a kind :func:`has_treatment` does not list is not
+    enqueued, and ``None`` is returned. Enqueued, such a row was marked ``failed`` by
+    the drain (it was marked ``done`` with no work before X-7), where nothing counts
+    failed rows, and its pending row swallowed a later treated repair of the same
+    target (the pending-unique index). The producer counts what this gate keeps out.
 
     Args:
         conn: Open SQLite connection.
@@ -64,8 +111,12 @@ def enqueue_repair(
             Defaults to an empty dict when ``None``.
 
     Returns:
-        The ``rowid`` (= ``id``) of the newly inserted row.
+        The ``rowid`` (= ``id``) of the newly inserted row (or of the pending row that
+        already covered the target), or ``None`` when no handler treats the kind.
     """
+    if not has_treatment(scope, reason, payload or {}):
+        log.info("indexer.repair.untreated_not_enqueued", scope=scope, scope_id=scope_id, reason=reason)
+        return None
     payload_json: str = json.dumps(payload or {})
     now: int = int(time.time())
 
@@ -128,7 +179,10 @@ class RepairStats:
     Args:
         processed: Total number of rows visited (regardless of outcome).
         succeeded: Number of rows transitioned to ``status='done'``.
-        failed: Number of rows transitioned to ``status='failed'``.
+        failed: Number of rows transitioned to ``status='failed'`` (an untreated kind
+            among them).
+        deferred: Number of rows left ``pending`` because their processor could not
+            read what the repair needs (:class:`RepairDeferred`); a later drain retries them.
         budget_exhausted: ``True`` if the drain loop was halted because the
             wall-clock budget was exceeded before the queue was empty.
         oldest_pending_age_seconds: Age of the oldest *still-pending* row at
@@ -142,6 +196,7 @@ class RepairStats:
     budget_exhausted: bool
     oldest_pending_age_seconds: int | None
     pending_depth: int
+    deferred: int = 0
 
 
 # ---------------------------------------------------------------------------
@@ -170,7 +225,9 @@ def drain(
     3. Within a short transaction: set ``attempted_at=now``, increment ``attempts``.
     4. Call *processor(conn, row)*.  The default processor (``None``) is a no-op
        that logs ``indexer.repair.noop`` — real handlers are wired in later phases.
-    5. On success set ``status='done'``; on any exception set ``status='failed'``
+    5. On success set ``status='done'``; on :class:`RepairDeferred` leave the row
+       ``pending`` (not fetched again by this drain); on any other exception (an
+       untreated kind among them, :class:`RepairUntreated`) set ``status='failed'``
        and log the error.
     6. Commit and log ``indexer.repair.processed``.
     7. When the batch is exhausted (no more pending rows), return.
@@ -195,7 +252,13 @@ def drain(
     processed = 0
     succeeded = 0
     failed = 0
+    deferred: list[int] = []
     budget_exhausted = False
+    # Keyset cursor over the FIFO order: the last row this drain fetched. A row deferred
+    # by this drain stays pending, and the cursor alone keeps it from being fetched again
+    # until the next drain. An ``id NOT IN (...)`` list of them grew one SQL variable per
+    # deferred row, past SQLite's variable limit, and was re-sent whole at every batch.
+    cursor: tuple[int, int] | None = None
 
     while True:
         # Fetch the next batch of pending rows in FIFO order.
@@ -204,6 +267,9 @@ def drain(
         if only_ids is not None:
             only_params = sorted(only_ids)
             only_clause = f" AND id IN ({','.join('?' * len(only_params))})"
+        if cursor is not None:
+            only_clause += " AND (enqueued_at > ? OR (enqueued_at = ? AND id > ?))"
+            only_params = [*only_params, cursor[0], cursor[0], cursor[1]]
         conn.row_factory = sqlite3.Row
         rows = conn.execute(
             f"""
@@ -211,7 +277,7 @@ def drain(
                    enqueued_at, status, attempted_at, attempts
               FROM repair_queue
              WHERE status = 'pending'{only_clause}
-             ORDER BY enqueued_at ASC
+             ORDER BY enqueued_at ASC, id ASC
              LIMIT ?
             """,  # noqa: S608 — only placeholders are interpolated
             (*only_params, _DRAIN_BATCH),
@@ -234,8 +300,10 @@ def drain(
                     budget_exhausted=True,
                     oldest_pending_age_seconds=oldest,
                     pending_depth=depth,
+                    deferred=len(deferred),
                 )
 
+            cursor = (int(raw["enqueued_at"]), int(raw["id"]))
             row = RepairQueueRow(
                 id=raw["id"],
                 scope=raw["scope"],
@@ -269,6 +337,18 @@ def drain(
                 conn.commit()
                 succeeded += 1
 
+            except RepairDeferred as exc:
+                # Not done and not refused: the row stays pending, its attempt counted.
+                conn.commit()
+                deferred.append(row.id)
+                log.warning(
+                    "indexer.repair.deferred",
+                    row_id=row.id,
+                    scope=row.scope,
+                    reason=row.reason,
+                    error=str(exc),
+                )
+
             except Exception as exc:  # noqa: BLE001 — catch-all to mark failed
                 conn.execute(
                     "UPDATE repair_queue SET status = 'failed' WHERE id = ?",
@@ -295,6 +375,7 @@ def drain(
         budget_exhausted=budget_exhausted,
         oldest_pending_age_seconds=oldest,
         pending_depth=depth,
+        deferred=len(deferred),
     )
 
 
@@ -595,14 +676,18 @@ def repair_content_drift(conn: sqlite3.Connection, file_id: int) -> None:
        stored root stays coherent with the live fingerprint set (same
        contract as :func:`soft_delete_subtree`).
 
-    Rows whose ``media_file`` is gone, tombstoned, or whose live file is
-    unreachable complete as graceful no-ops: disappearance is owned by the
-    scan's miss-strikes path, and a raise here would park the row in
-    ``status='failed'`` where it re-trips the 7-day ``library-status`` WARN.
+    Rows whose ``media_file`` row is gone or tombstoned, or whose file its folder lists
+    without, complete as graceful no-ops: disappearance is owned by the scan's
+    miss-strikes path. A live file that cannot be read (stat or hash raises otherwise,
+    or a ghost entry) is not done: :class:`RepairDeferred` leaves the row pending for
+    the next drain.
 
     Args:
         conn: Open SQLite connection.  The caller (drain loop) commits.
         file_id: PK of the ``media_file`` row to refresh.
+
+    Raises:
+        RepairDeferred: The live file could not be read.
     """
     # Lazy imports keep the (drift ↔ repair) edge acyclic — drift.py imports
     # this module at module level.
@@ -637,6 +722,15 @@ def repair_content_drift(conn: sqlite3.Connection, file_id: int) -> None:
         new_xxh3: str = _fp.xxh3_partial(full_path)
         new_oshash: str | None = _fp.oshash(full_path) if stored_oshash is not None else None
     except OSError as exc:
+        if isinstance(exc, FileNotFoundError) and listed_absent(full_path, Path(row["mount_path"])):
+            # Gone, as its folder lists: disappearance is owned by the scan's miss-strikes
+            # path, and there is nothing left to refresh.
+            log.info("indexer.repair.content_drift_file_gone", file_id=file_id, path=str(full_path))
+            return
+        # Could not read is not done: the scan already rewrote size and mtime, so no later
+        # scan sees this drift again and the streams stay those of the replaced file. The
+        # row stays pending and the next drain reads the file again (X-8). A « no such
+        # file » for an entry its folder still lists (a ghost) is the same: unknown.
         log.warning(
             "indexer.repair.content_drift_file_unreadable",
             file_id=file_id,
@@ -644,7 +738,7 @@ def repair_content_drift(conn: sqlite3.Connection, file_id: int) -> None:
             error=str(exc),
             error_type=type(exc).__name__,
         )
-        return
+        raise RepairDeferred(f"media_file {file_id} could not be read: {exc}") from exc
 
     clamped_mtime_ns = clamp_mtime_ns(stat.st_mtime_ns, time.time_ns())
     conn.execute(
@@ -675,25 +769,64 @@ def repair_content_drift(conn: sqlite3.Connection, file_id: int) -> None:
 # ---------------------------------------------------------------------------
 
 
+def _prune_still_due(conn: sqlite3.Connection, path_id: int) -> bool:
+    """Re-read, at drain time, whether the directory of *path_id* is still gone.
+
+    A row may have waited in the queue since its disk dropped, and the disk may be back.
+    So the prune is asked again here, on the same evidence ``detect_path_missing``
+    demands: the disk mounted and verified, and the directory positively absent from its
+    parent's listing.
+
+    Args:
+        conn: Open SQLite connection.
+        path_id: PK of the ``path`` row to prune.
+
+    Returns:
+        ``True`` when the directory is still gone; ``False`` when it is back (or the
+        ``path`` row is already gone), so there is nothing to prune.
+
+    Raises:
+        RepairDeferred: The disk is not mounted or not verified, or the directory
+            cannot be read as gone nor as present (an unreadable parent, a ghost entry).
+    """
+    from personalscraper.indexer.reconcile import verified_disk  # noqa: PLC0415
+
+    row = conn.execute("SELECT disk_id, rel_path FROM path WHERE id = ?", (path_id,)).fetchone()
+    if row is None:
+        return False
+    disk = verified_disk(conn, int(row[0]))
+    if disk is None or disk.mount_path is None:
+        raise RepairDeferred(f"path {path_id}: disk {row[0]} is not mounted and verified")
+    mount = Path(disk.mount_path)
+    folder = mount / str(row[1])
+    if listed_absent(folder, mount):
+        return True
+    if os.path.lexists(folder):
+        log.info("indexer.repair.path_present_again", path_id=path_id, rel_path=str(row[1]))
+        return False
+    raise RepairDeferred(f"path {path_id}: cannot tell whether {row[1]!r} is gone")
+
+
 def repair_processor(conn: sqlite3.Connection, row: RepairQueueRow) -> None:
     """Default repair processor dispatched by ``library-repair``.
 
     Dispatches on ``scope`` and the ``action`` key inside ``payload_json``
     (falling back to ``reason`` for detector rows enqueued without a payload).
-    Currently handles:
+    The treated kinds are :func:`has_treatment`'s:
 
     - ``scope='path'`` + ``action='soft_delete_subtree'``:
-      soft-delete every ``media_file`` row under the path identified by
-      ``scope_id``.  Enqueued by ``library-reconcile --enqueue-repairs`` when
+      prune the index rows under the path identified by ``scope_id``, once the
+      directory is read gone again at drain time (:func:`_prune_still_due`).
+      Enqueued by ``library-reconcile --enqueue-repairs`` when
       ``detect_path_missing`` detects a missing directory (BD-D).
     - ``scope='file'`` + ``reason='content_drift'``:
       refresh the content-derived columns (oshash, xxh3_partial, enrichment)
       of the file identified by ``scope_id``.  Enqueued by the scanner's
-      tier-2 escalation (``drift.reconcile_file`` and the incremental mode).
+      tier-2 escalation and by ``verify``.
 
-    Unknown (scope, action) combinations are logged as a warning and treated
-    as a no-op so that future actions added by later phases do not cause
-    existing ``repair_queue`` rows to fail.
+    Any other kind raises :class:`RepairUntreated`: the drain marks it ``failed``.
+    It was marked ``done`` with no work before (X-7), and ``library-repair``
+    printed it as succeeded.
 
     Args:
         conn: Open SQLite connection.  The drain loop has already set
@@ -705,28 +838,21 @@ def repair_processor(conn: sqlite3.Connection, row: RepairQueueRow) -> None:
         ValueError: When ``scope_id`` is ``None`` for a scope that requires it
             (e.g. ``'path'``), since there is no meaningful repair without a
             target ID.
+        RepairDeferred: What the repair must read cannot be read now.
+        RepairUntreated: No handler treats this kind of row.
     """
     payload: dict[str, Any] = json.loads(row.payload_json or "{}")
-    action: str | None = payload.get("action")
+    if not has_treatment(row.scope, row.reason, payload):
+        raise RepairUntreated(
+            f"repair_queue row {row.id}: no treatment for scope={row.scope!r} "
+            f"action={payload.get('action')!r} reason={row.reason!r}"
+        )
+    if row.scope_id is None:
+        raise ValueError(f"repair_queue row {row.id}: scope={row.scope!r} requires a non-NULL scope_id")
 
-    if row.scope == "path" and action == "soft_delete_subtree":
-        if row.scope_id is None:
-            raise ValueError(f"repair_queue row {row.id}: scope='path' requires a non-NULL scope_id")
-        soft_delete_subtree(conn, row.scope_id)
+    if row.scope == "path":
+        if _prune_still_due(conn, row.scope_id):
+            soft_delete_subtree(conn, row.scope_id)
         return
 
-    if row.scope == "file" and row.reason == "content_drift":
-        if row.scope_id is None:
-            raise ValueError(f"repair_queue row {row.id}: scope='file' requires a non-NULL scope_id")
-        repair_content_drift(conn, row.scope_id)
-        return
-
-    # Unknown combination — log and skip rather than fail hard so that rows
-    # enqueued by detectors added in future phases degrade gracefully here.
-    log.warning(
-        "indexer.repair.unknown_action",
-        row_id=row.id,
-        scope=row.scope,
-        action=action,
-        reason=row.reason,
-    )
+    repair_content_drift(conn, row.scope_id)

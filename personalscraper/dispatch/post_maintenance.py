@@ -17,7 +17,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from personalscraper._fs_utils import name_key, name_variants
-from personalscraper.core.sqlite import refuse_newer_schema
+from personalscraper.core.listed_absent import listed_absent
+from personalscraper.core.sqlite import is_mounted, refuse_newer_schema
 from personalscraper.indexer.events import LibraryScanSkipped, ScanSkipReason
 from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
 from personalscraper.indexer.repos.item_repo import _ATTR_DISPATCH_PATH
@@ -956,23 +957,36 @@ def _require_removable(mount: Path, given: Path, located: Path) -> None:
     deleted: the mount point is empty or absent, so every path "vanished". Removing on
     that evidence would retire the whole subtree of an unmounted disk.
 
+    The disk is read by the one mount rule (:func:`~personalscraper.core.sqlite.is_mounted`)
+    on top of the root listing something: a scan root that merely lists something (a
+    stale folder left on the system disk under the mount path) is not a mounted disk
+    (IX-7). The path is gone only when its parent lists
+    without it (:func:`~personalscraper.core.listed_absent.listed_absent`): a stat
+    answering « no such file » for an entry its parent still lists (a macFUSE ghost) is
+    not a removal, and one failed stat retired the whole subtree (R-4).
+
     Args:
         mount: The disk's scan root.
         given: The path as the operator typed it (for the message).
         located: The path that is missing from the disk.
 
     Raises:
-        ValueError: The scan root is missing or empty, or the vanished path's parent
-            folder does not exist.
+        ValueError: The scan root is not on a mounted volume (a stale folder on the
+            system disk included), the vanished path's parent
+            folder does not exist, or the path cannot be read as gone.
     """
     try:
-        mounted = any(mount.iterdir())
+        populated = any(mount.iterdir())
     except OSError:
-        mounted = False
-    if not mounted:
+        populated = False
+    if not populated or not is_mounted(mount):
         raise ValueError(f"the scan root {mount} is empty or missing (disk not mounted?); not removing {given}")
     if not located.parent.is_dir():
         raise ValueError(f"the parent folder of {given} does not exist; not removing it from the index")
+    if not listed_absent(located, mount):
+        raise ValueError(
+            f"cannot tell whether {given} is gone (its folder still lists it, or cannot be listed); not removing it"
+        )
 
 
 def run_scoped_refresh(

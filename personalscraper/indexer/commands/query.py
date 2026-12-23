@@ -385,6 +385,9 @@ def library_verify_command(
                 "disks_skipped": result.disks_skipped,
                 "scan_run_id": result.scan_run_id,
                 "status": result.status,
+                # Indexed files the disk no longer holds: no repair handler treats them, so
+                # the queue keeps them out and they are counted here.
+                "files_missing": result.files_missing,
             }
             typer.echo(json.dumps(summary))
             return 0

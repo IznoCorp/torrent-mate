@@ -108,16 +108,45 @@ def _removable(conn: sqlite3.Connection, item_id: int) -> bool:
 
 
 def item_holds_live_files(conn: sqlite3.Connection, item_id: int) -> bool:
-    """Return whether *item_id* holds a live file, through a movie release or an episode release.
+    """Return whether *item_id* holds a live file: through a release, or unlinked under its folder.
+
+    A file the release linker has not linked yet (``release_id`` NULL) lying in the
+    item's folder is the item's: the ghost pass counts it
+    (:func:`~personalscraper.indexer.ghost_items.unlinked_live_files_under`), and a removal
+    that counted release-linked files only deleted the row of a folder whose files were
+    indexed but not yet linked (IX-8).
 
     Args:
         conn: Open connection on the indexer database.
         item_id: ``media_item.id`` to check.
 
     Returns:
-        ``True`` when at least one ``media_file`` of the item has no ``deleted_at``.
+        ``True`` when at least one ``media_file`` of the item has no ``deleted_at``, or
+        when its folder is on a disk the index holds unmounted (what it holds is unknown).
     """
-    return bool(conn.execute(_HOLDS_LIVE_FILES_SQL, {"item_id": item_id}).fetchone()[0])
+    from personalscraper.indexer.ghost_items import unlinked_live_files_under  # noqa: PLC0415
+
+    if conn.execute(_HOLDS_LIVE_FILES_SQL, {"item_id": item_id}).fetchone()[0]:
+        return True
+    found = conn.execute(
+        "SELECT value FROM item_attribute WHERE item_id = ? AND key = 'dispatch_path'", (item_id,)
+    ).fetchone()
+    if found is None or not found[0]:
+        return False
+    dispatch_path = str(found[0])
+    # Every disk row with a mount path, whatever its mount state: this reads index rows,
+    # not the filesystem.
+    for disk_id, mount_path in conn.execute("SELECT id, mount_path FROM disk WHERE mount_path IS NOT NULL"):
+        if dispatch_path.startswith(str(mount_path).rstrip("/") + "/"):
+            return unlinked_live_files_under(conn, int(disk_id), str(mount_path), dispatch_path)
+    # Under no mounted disk: an unmounted disk's row has no mount path, so its unlinked
+    # files cannot be read under the folder. Its label still names it: unknown, kept.
+    offline = conn.execute(
+        "SELECT 1 FROM item_attribute ia JOIN disk d ON d.label = ia.value"
+        " WHERE ia.item_id = ? AND ia.key = 'dispatch_disk' AND d.mount_path IS NULL LIMIT 1",
+        (item_id,),
+    ).fetchone()
+    return offline is not None
 
 
 def journal_item_removal(journal: DestructionPort, item_id: int, *, run_uid: str) -> None:

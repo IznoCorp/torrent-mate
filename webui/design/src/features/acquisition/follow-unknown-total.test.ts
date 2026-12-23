@@ -40,6 +40,13 @@ function cacheOf(rows: { number: number; aired: number | null; held: number }[])
     seasons: rows.map((row) => ({ number: row.number, episodes: row.aired, airDate: null, offCatalogue: [] })),
     owned: Object.fromEntries(rows.map((row) => [String(row.number), Array.from({ length: row.held }, (_, index) => index + 1)])),
     aired: Object.fromEntries(rows.map((row) => [String(row.number), row.aired])),
+    // As the server serves them, the aired episodes being 1..aired: the held among them, and the show's tally.
+    heldAired: Object.fromEntries(rows.map((row) => [String(row.number), row.aired === null ? null : Math.min(row.held, row.aired)])),
+    tally: {
+      aired: rows.reduce((sum, row) => sum + (row.aired ?? 0), 0),
+      owned: rows.reduce((sum, row) => sum + (row.aired === null ? 0 : Math.min(row.held, row.aired)), 0),
+    },
+    missing: {},
   };
   return {
     held: <Result,>(key: readonly unknown[]) => {

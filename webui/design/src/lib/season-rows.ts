@@ -13,6 +13,9 @@ import type { components } from "../contract/types";
 /** What the completeness read answers for one follow. */
 export type FollowCompleteness = components["schemas"]["FollowCompleteness"];
 
+/** A show's aired episodes and, of those, the held ones: the server's one count (`completeness()`). */
+export type ShowTally = components["schemas"]["ShowTally"];
+
 /** What the seasons read answers: the catalogue, and what we hold of it. */
 export type SeasonsAnswer = {
   seasons: components["schemas"]["Season"][];
@@ -24,6 +27,19 @@ export type SeasonsAnswer = {
    * included, which is not the same question.
    */
   aired: Record<string, number | null>;
+  /**
+   * The show's aired episodes and the held ones among them, as the SERVER counts them — the very figure the
+   * « Incomplets » row prints (row 801). Null when the show was never catalogued.
+   */
+  tally: ShowTally | null;
+  /**
+   * How many of each season's aired episodes are held, keyed by season number: the server's count, never
+   * « held number <= aired count », which counted a held episode as aired whenever a season's aired episodes are not
+   * numbered 1..N (row 801). Null where `aired` is null.
+   */
+  heldAired: Record<string, number | null>;
+  /** The numbers of each season's aired episodes the library does not hold, ascending, keyed by season number. */
+  missing: Record<string, number[]>;
 };
 
 /**
@@ -60,6 +76,9 @@ export function seasonsQuery(provider: string, identifier: string, kind?: MediaK
         seasons: (answered.seasons ?? []) as SeasonsAnswer["seasons"],
         owned: (answered.owned ?? {}) as SeasonsAnswer["owned"],
         aired: (answered.aired ?? {}) as SeasonsAnswer["aired"],
+        tally: (answered.tally ?? null) as SeasonsAnswer["tally"],
+        heldAired: (answered.heldAired ?? {}) as SeasonsAnswer["heldAired"],
+        missing: (answered.missing ?? {}) as SeasonsAnswer["missing"],
       };
     },
   };
@@ -77,18 +96,6 @@ function heldNumbers(numbers: readonly number[] | undefined): number[] {
 }
 
 /**
- * How many of a season's held episodes its aired count counts: the first `aired` ones, the same reading the
- * season's cells make.
- *
- * @param numbers The distinct held numbers (`heldNumbers`).
- * @param aired How many episodes of the season have aired.
- * @returns The held numbers up to `aired`: never more than `aired`.
- */
-function countedAmong(numbers: readonly number[], aired: number): number {
-  return numbers.filter((one) => one <= aired).length;
-}
-
-/**
  * Crosses a season catalogue with what we hold, once.
  *
  * ONE DERIVATION PER QUESTION (§13). « How complete is this season » is asked on
@@ -101,8 +108,11 @@ function countedAmong(numbers: readonly number[], aired: number): number {
  * over a season of which seven had aired, three episodes missing that nobody
  * could have (B-380). A season the answer gives no count for is not a season
  * that aired zero: the interface then draws « n owned » rather than « n of m ».
- * And an owned number ABOVE what aired is not counted — a season of which ten
- * have aired cannot be eleven-tenths complete.
+ *
+ * WHAT IS HELD OF WHAT AIRED IS THE SERVER'S COUNT (`heldAired`), never one
+ * crossed here: « held number <= aired count » assumed a season's aired episodes
+ * are numbered 1..N, and drew 27 held where the « Incomplets » row said 13 over
+ * a season whose aired episodes are scattered (row 801).
  *
  * @param held What the layer answered.
  * @returns One entry per season: its number, what aired, and what we hold.
@@ -116,7 +126,7 @@ export function seasonsHeld(held: SeasonsAnswer | undefined): [number, number | 
       const aired = held.aired[String(season.number)] ?? null;
       // A SEASON WITH NO AIRED COUNT has no denominator: the row says what is held in words (`heldOverTotal`),
       // and `seasonTally` leaves it out of the fraction. A season of which nothing has aired holds none of what aired.
-      const own = aired === null ? numbers.length : countedAmong(numbers, aired);
+      const own = aired === null ? numbers.length : held.heldAired?.[String(season.number)] ?? 0;
       return [season.number, aired, own];
     });
   }
@@ -138,36 +148,45 @@ export function seasonsHeld(held: SeasonsAnswer | undefined): [number, number | 
  * kind over a denominator of another. A medium with NO season dated anywhere has no denominator at all: its held
  * count stands alone, in words (row 628), and there is no percentage to exceed.
  *
+ * THE SERVED TALLY WINS where the seasons read serves one with something aired: the figure is then the server's own
+ * (`completeness()`, the « Incomplets » row's), printed, not summed here (row 801).
+ *
+ * 100 % MEANS NOTHING AIRED IS MISSING. The percentage is FLOORED: 278 held of 279 aired rounded to « 100 % » over a
+ * show missing an episode (row 801); it reads 99, and 100 only when held equals aired.
+ *
  * @param rows The season rows (`seasonsHeld` or `completenessHeld`).
+ * @param served The seasons read's tally, when the rows come from it.
  * @returns What is held among what aired, what aired, and the first over the second as a percentage (null with
  *     nothing aired). Never above 100, BY CONSTRUCTION and not by a clamp: a season's counted figure never exceeds its aired
  *     count, and `one-figure-per-media.test.ts` pins it.
  */
-export function seasonTally(rows: readonly [number, number | null, number][]): {
+export function seasonTally(rows: readonly [number, number | null, number][], served?: ShowTally | null): {
   owned: number;
   aired: number;
   percent: number | null;
 } {
   const dated = rows.filter((row) => row[1] !== null);
   const counted = dated.length > 0 ? dated : rows;
-  const owned = counted.reduce((accumulator, element) => accumulator + element[2], 0);
-  const aired = dated.reduce((accumulator, element) => accumulator + (element[1] ?? 0), 0);
-  return { owned, aired, percent: aired ? Math.round((owned / aired) * 100) : null };
+  const summed = {
+    owned: counted.reduce((accumulator, element) => accumulator + element[2], 0),
+    aired: dated.reduce((accumulator, element) => accumulator + (element[1] ?? 0), 0),
+  };
+  const { owned, aired } = served != null && served.aired > 0 ? served : summed;
+  return { owned, aired, percent: aired ? Math.floor((owned / aired) * 100) : null };
 }
 
 /**
  * The held episodes a medium's figures do NOT count, and say apart (row 754, § 13).
  *
  * A held episode is outside the count when its season has no aired count (no dated episode, or a season the catalogue
- * does not list) or when it lies beyond what aired of its season. They are counted here and drawn on their own line;
- * they are never added to « Possédés ». A medium with no season dated anywhere has no count to be outside of, so
- * nothing is apart.
+ * does not list) or when the server does not count it among what aired of its season. They are counted here and drawn
+ * on their own line; they are never added to « Possédés ». A medium with no season dated anywhere has no count to be
+ * outside of, so nothing is apart.
  *
  * A SEASON ROW NEVER CLAIMS A CAUSE IT CANNOT KNOW. Three cases, no more: a season the catalogue does not list says
  * « hors catalogue » (the seasons read serves it, `offCatalogueBySeason`); a season with no aired count says « sans date
- * de diffusion » — certain, none of its episodes is dated; a season with an aired count and held numbers beyond it says
- * « non comptés », because the server serves a COUNT of the aired episodes and not which ones (P10 serves the tally per
- * season and removes this case): such an episode may be undated, announced, or aired and simply not among the first.
+ * de diffusion » — certain, none of its episodes is dated; a season with an aired count says « non comptés » of the held
+ * episodes the server's `heldAired` does not count: catalogued, and not aired (undated, or announced).
  *
  * @param held What the seasons read answered.
  * @returns `total`: every held episode outside the count. `undated`: for a season with no aired count, how many of its
@@ -188,7 +207,7 @@ export function apartOf(held: SeasonsAnswer | undefined): {
   for (const season of seasons) {
     const numbers = heldNumbers(held?.owned?.[String(season.number)]);
     const aired = held?.aired[String(season.number)] ?? null;
-    const apart = numbers.length - (aired === null ? 0 : countedAmong(numbers, aired));
+    const apart = numbers.length - (aired === null ? 0 : held?.heldAired?.[String(season.number)] ?? 0);
     total += apart;
     const catalogued = apart - (season.offCatalogue?.length ?? 0);
     if (catalogued > 0) (aired === null ? undated : uncounted)[String(season.number)] = catalogued;

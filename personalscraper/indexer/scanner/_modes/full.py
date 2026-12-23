@@ -12,7 +12,7 @@ from personalscraper.indexer.scanner._db_writes import (
     _upsert_file_row,
     _upsert_path_row,
 )
-from personalscraper.indexer.scanner._index_ddl import _recreate_indexes
+from personalscraper.indexer.scanner._index_ddl import _recreate_indexes, restore_missing_indexes
 from personalscraper.indexer.scanner._shutdown import is_shutdown_requested
 from personalscraper.indexer.scanner._walker import (
     ScanVisitor,
@@ -148,6 +148,10 @@ def _scan_disk_full(
         scan_run_id: PK of the active ``scan_run`` row.
         checkpoint_every: How many files to process between checkpoint writes.
     """
+    # A run killed mid-walk left the secondary indexes dropped, and their DDL lived in
+    # that process only: the schema's declaration brings back what is missing before
+    # anything is captured (J-11).
+    restore_missing_indexes(conn)
     ddl_pairs: list[tuple[str, str]] = []
     if drop_indexes:
         from personalscraper.indexer.scanner import _modes as modes_api  # noqa: PLC0415

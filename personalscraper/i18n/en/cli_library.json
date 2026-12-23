@@ -200,7 +200,8 @@
       "failed": "phantom_paths check failed (schema not ready?)",
       "none": "No phantom paths detected",
       "found": "{{number}} phantom path(s) detected (paths gone from filesystem)",
-      "found_detail": "path ids (first 10): {{ids}}"
+      "found_detail": "path ids (first 10): {{ids}}",
+      "unverified": "{{disks}}: disk not verified, its paths were not checked"
     },
     "repair_queue": {
       "table_missing": "repair_queue table missing (pre-migration DB)",
@@ -312,7 +313,7 @@
   },
   "indexer_scan": {
     "backfill_requires_enrich": "--backfill-streams requires --mode enrich",
-    "bulk_restore": "disk {{disk}} looks like a bulk restore ({{delta}} files changed). Re-run with --confirm-bulk-change to proceed.",
+    "bulk_restore": "disk {{disk}} looks like a bulk restore ({{delta}} files changed: {{gone}} gone, {{changed}} changed, {{unreadable}} unreadable, of {{asked}}). Re-run with --confirm-bulk-change to proceed.",
     "config_error": "Config error: {{error}}",
     "invalid_mode": "Invalid mode '{{mode}}'. Valid: {{valid_modes}}"
   },

@@ -40,8 +40,9 @@ class _DiskDispatch:
 
     Groups the worker connection, the resolved :class:`DiskRow` + mount point,
     the per-disk :class:`FilesystemCapability` and effective dir-mtime-reliable
-    flag, the shared ``_DiskWalkContext``, and the worker-local counters so the
-    mode-dispatch handlers keep a single-parameter signature.
+    flag, the shared ``_DiskWalkContext``, the worker-local counters, and the run's
+    shared ``kept_out`` list (findings the repair queue's gate keeps out, counted in the
+    summary) so the mode-dispatch handlers keep a single-parameter signature.
 
     ``scanner_pkg`` is the ``personalscraper.indexer.scanner`` package module,
     passed through so handlers resolve their driver (``_scan_disk_full`` etc.)
@@ -62,6 +63,7 @@ class _DiskDispatch:
     local_resume_from: list[str | None]
     local_files_since_ckpt: list[int]
     local_exhausted: list[bool]
+    kept_out: list[str]
 
 
 def _recompute_root_path(d: _DiskDispatch) -> None:
@@ -155,6 +157,7 @@ def _dispatch_incremental(d: _DiskDispatch) -> None:
         confirm_bulk_change=d.ctx.confirm_bulk_change,
         merkle_delta_freeze_threshold=d.ctx.merkle_delta_freeze_threshold,
         capability=d.capability,
+        kept_out=d.kept_out,
     )
 
 
@@ -195,6 +198,7 @@ def _dispatch_verify(d: _DiskDispatch) -> None:
         d.ctx.scan_run_id,
         no_enqueue=d.ctx.no_enqueue,
         capability=d.capability,
+        kept_out=d.kept_out,
     )
 
 

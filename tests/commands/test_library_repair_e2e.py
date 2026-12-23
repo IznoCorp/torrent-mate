@@ -12,6 +12,9 @@ import sqlite3
 import time
 from unittest.mock import patch
 
+import pytest
+
+from personalscraper.indexer.merkle import DiskMountStatus
 from tests.commands._e2e_helpers import (
     assert_json_schema,
     assert_no_python_traceback,
@@ -24,6 +27,20 @@ from tests.commands._e2e_helpers import (
 )
 
 _PATCH_LOAD_CONFIG = "personalscraper.conf.loader.load_config"
+
+
+@pytest.fixture(autouse=True)
+def _disk_verified(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stand the ``tmp_path`` disk in as mounted and verified (sentinel read).
+
+    The path-missing detector and the repair drain read a disk only once
+    ``verify_disk_mounted`` says its volume is there (X-1, X-8); a ``tmp_path`` folder
+    has no volume root of its own.
+    """
+    monkeypatch.setattr(
+        "personalscraper.indexer.reconcile.verify_disk_mounted",
+        lambda disk: DiskMountStatus.MOUNTED_AND_VERIFIED,
+    )
 
 
 # ── helpers ───────────────────────────────────────────────────────────────────
@@ -100,6 +117,39 @@ def test_repair_empty_queue_exits_clean(tmp_path, test_config) -> None:
 
 
 # ── 2. Realistic scenarios ────────────────────────────────────────────────────
+
+
+@pytest.mark.real_mount_check
+def test_repair_counts_its_deferred_rows_and_exits_incomplete(tmp_path, test_config, monkeypatch) -> None:
+    """Finding 6: a drain that deferred every row printed ``succeeded=0, failed=0`` and exited 0.
+
+    The disk is a ``tmp_path`` folder on the system volume, which the real mount rule
+    refuses: a disk off its volume. Its queued prunes cannot be asked again, so they
+    wait; the summary counts them and the exit is 4 (incomplete), as ``library-index``'s.
+    """
+    from personalscraper.indexer.merkle import verify_disk_mounted  # noqa: PLC0415
+
+    monkeypatch.setattr("personalscraper.indexer.reconcile.verify_disk_mounted", verify_disk_mounted)
+    db_path = make_synthetic_db(tmp_path)
+    cfg = make_test_config_with_db(test_config, db_path)
+    conn = sqlite3.connect(str(db_path))
+    disk_id = seed_disk(conn, "OffVolumeDisk", tmp_path)
+    for n in range(2):
+        path_id = seed_phantom_path(conn, disk_id, f"gone_{n}", n_files=1)
+        conn.execute(
+            "INSERT INTO repair_queue(scope, scope_id, reason, payload_json, enqueued_at, status)"
+            " VALUES ('path', ?, 'reconcile.path.missing', '{\"action\":\"soft_delete_subtree\"}', ?, 'pending')",
+            (path_id, int(time.time())),
+        )
+    conn.commit()
+    conn.close()
+
+    with patch(_PATCH_LOAD_CONFIG, return_value=cfg):
+        result = run_cli(["--format", "json", "library-repair"])
+
+    assert result.exit_code == 4, result.output
+    data = json_from_result(result, source_attr="stdout")
+    assert (data["deferred"], data["succeeded"], data["failed"], data["pending_depth"]) == (2, 0, 0, 2)
 
 
 def test_repair_drains_pending_rows(tmp_path, test_config) -> None:
