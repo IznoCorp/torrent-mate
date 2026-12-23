@@ -610,7 +610,9 @@ class TestLibraryClean:
         """Run ``library-clean --apply --only junk`` through the CLI over *config*, its boundary the real one.
 
         The real ``per_step_boundary`` builds the acquisition lobe, whose deletion authority reads the
-        fresh install's empty ``acquire.db`` and allows (row 662: no authority, nothing is deleted).
+        fresh install's empty ``acquire.db`` and allows (row 662: no authority, nothing is deleted). Only the
+        settings are a stub, read from no ``.env`` file: the real ``get_settings`` would load the machine's
+        own credentials into the test.
 
         Args:
             config: The configuration the command loads.
@@ -618,8 +620,19 @@ class TestLibraryClean:
         Returns:
             The runner's result.
         """
+        from personalscraper.config import Settings
+
+        stub = make_typed_settings_stub()
+        settings = Settings(
+            _env_file=None,
+            qbit_password=stub.qbit_password,
+            tmdb_api_key=stub.tmdb_api_key,
+            tvdb_api_key=stub.tvdb_api_key,
+            healthcheck_url=stub.healthcheck_url,
+        )
         with (
             patch(_PATCH_LOAD_CONFIG, return_value=config),
+            patch("personalscraper.cli_helpers.get_settings", return_value=settings),
             patch("personalscraper.cli_helpers.catalogue_hold.write_hold", new_callable=free_hold),
         ):
             return runner.invoke(app, ["library-clean", "--apply", "--only", "junk"])
