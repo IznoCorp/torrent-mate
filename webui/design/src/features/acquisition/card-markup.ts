@@ -99,6 +99,8 @@ export type MediumCard = {
   allFiltered?: boolean;
   /** When its own cadence tier makes its next search due, epoch seconds (row 585). */
   nextSearchAt?: number | null;
+  /** The environment schedules no search: the verdict promises none (the tab says it, from the scheduler's answer). */
+  searchStopped?: boolean;
   /** The tunnel's closure, until the account has seen it (Q8, Q9). */
   closure?: { reason: string; at: number; winner: string | null; folderGone?: boolean } | null;
 };
@@ -265,6 +267,17 @@ function searchVerdict(nextAt: number | null | undefined, filtered = false): str
   if (nextAt == null) return i18next.t(`surfaces.card.${verdict}Bare`);
   if (nextAt * 1000 <= Date.now()) return i18next.t(`surfaces.card.${verdict}Due`);
   return i18next.t(`surfaces.card.${verdict}`, { day: dayOf(nextAt) });
+}
+
+/**
+ * A card as its tab draws it, told whether any search is scheduled.
+ *
+ * @param card The card, as the queue serves it.
+ * @param nextSearch The scheduler's next fire: null when the environment schedules none, undefined while unread.
+ * @returns The card, marked when no search is scheduled; the same card otherwise.
+ */
+export function onSchedule<Card extends MediumCard>(card: Card, nextSearch: string | null | undefined): Card {
+  return nextSearch === null ? { ...card, searchStopped: true } : card;
 }
 
 /**
@@ -471,7 +484,10 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
       : medium.failedStep ? escapeMarkup(i18next.t("surfaces.card.failedStep", {
         step: i18next.t(`screens.run.step.${medium.failedStep}`) }))
       : onLadder?.reason ? escapeMarkup(onLadder.reason)
-      : medium.foundNothing ? escapeMarkup(searchVerdict(medium.nextSearchAt, medium.allFiltered === true))
+      // NO NEXT SEARCH IS PROMISED WHERE NONE IS SCHEDULED: the row's due date is only when the pass
+      // would take it, and « à la prochaine passe » beside « Recherche automatique : arrêtée » was a lie.
+      : medium.foundNothing
+      ? escapeMarkup(searchVerdict(medium.searchStopped === true ? null : medium.nextSearchAt, medium.allFiltered === true))
       : undefined,
     overview: medium.overview,
     fraction: onLadder ? onLadder.fraction : medium.f,

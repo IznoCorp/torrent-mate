@@ -1,6 +1,7 @@
 // The hero of a media sheet — the banner, the title, the metadata line, the
 // rating — and the trailer row beneath it, or the sentence that says there is
 // none. The element carrying `data-part="hero"` is this one and no other.
+import { useEffect, useState } from "react";
 import { posterArtwork, useEngineDrawing } from "../../lib/engine-drawing";
 import { useTranslation } from "react-i18next";
 import { NoInfo } from "./no-info";
@@ -12,11 +13,47 @@ import type { MediaSheetFields } from "./sheet-fields";
 import { heroImage, heroMeta, heroNote, heroText, heroTitle, heroWrap, noInfo, ratingSource, trailerPlay, trailerRow, trailerSourcePlace } from "./variants";
 import { chip } from "../../ui/variants";
 
+/**
+ * The wide visual the banner draws: the backdrop, unless its picture failed.
+ *
+ * @param backdrop The sheet's wide visual, or null when it serves none.
+ * @param failed The address a probe saw fail, or null.
+ * @returns The backdrop, or null when the sheet serves none or its picture does not load.
+ */
+export function wideVisual(backdrop: string | null, failed: string | null): string | null {
+  return backdrop === null || backdrop === failed ? null : backdrop;
+}
+
+/**
+ * The address of a background picture that failed to load.
+ *
+ * A BACKGROUND HAS NO ERROR EVENT, so the picture is probed beside it: a backdrop
+ * the server lists and cannot serve left the banner's tall muted ground and
+ * nothing on it (the rehearsal's screen reading, finding 15), where the poster
+ * was there to draw.
+ *
+ * @param address The picture's address, or null when there is none.
+ * @returns The address once its load failed; null before, and for a picture that loads.
+ */
+function useFailedPicture(address: string | null): string | null {
+  const [failed, setFailed] = useState<string | null>(null);
+  useEffect(() => {
+    if (address === null) return undefined;
+    const probe = new Image();
+    probe.onerror = () => setFailed(address);
+    probe.src = address;
+    return () => {
+      probe.onerror = null;
+    };
+  }, [address]);
+  return failed;
+}
+
 export function MediaHero({
   title,
   sheet,
   isFilm,
-  backdrop,
+  backdrop: served,
   poster,
   trailer,
   inFlight,
@@ -26,7 +63,7 @@ export function MediaHero({
   sheet: (MediaSheet & MediaSheetFields) | null;
   /** True for a film, false for a series, null while the kind is in flight. */
   isFilm: boolean | null;
-  /** The wide visual: a background, which has no error event and keeps the role it had. */
+  /** The wide visual: a background, which has no error event — a probe beside it gives it one. */
   backdrop: string | null;
   /** The vertical poster, drawn when there is no backdrop: the tiles' own `PosterArtwork`, fallback included. */
   poster: string | null;
@@ -40,7 +77,8 @@ export function MediaHero({
   const { t } = useTranslation();
   // THE BANNER PREFERS THE WIDE VISUAL AND FALLS BACK TO THE VERTICAL POSTER (row 641). The
   // poster is the tile's component, so a poster that fails draws the tile's fallback here
-  // too; a background picture cannot, it has no error event. One path per picture, no second.
+  // too; a backdrop that fails is no backdrop, and the banner falls back the same way.
+  const backdrop = wideVisual(served, useFailedPicture(served));
   const artwork = backdrop ?? poster;
   return (
     <>
@@ -48,6 +86,7 @@ export function MediaHero({
         className={heroWrap({ poster: Boolean(artwork) })}
         data-part="hero"
         data-no-poster={!artwork || undefined}
+        data-backdrop-failed={(served !== null && backdrop === null) || undefined}
       >
         <div
           className={heroImage({ poster: Boolean(artwork) })}

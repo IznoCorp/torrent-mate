@@ -222,7 +222,11 @@
       "plex_forward_url": "Public address Plex sends back to after sign-in",
       "plex_sign_in_only": "Plex for the sign-in only",
       "max_parallel": "Most at once",
-      "settle_s": "Wait after a download completes (seconds)"
+      "settle_s": "Wait after a download completes (seconds)",
+      "category": "Category of its torrents",
+      "download_root": "Download folder",
+      "instance_tags": "Instance tags",
+      "v0_seed_pure": "Mark of the version in production"
     },
     "subjects": {
       "c411": "C411",
@@ -297,7 +301,8 @@
       "web": "Web",
       "youtube": "YouTube",
       "youtube_api": "YouTube API",
-      "ytdlp": "yt-dlp"
+      "ytdlp": "yt-dlp",
+      "scope": "Scope"
     },
     "units": {
       "gb": "GB",
@@ -532,6 +537,7 @@
         "other": "Down"
       },
       "switchLabel": "Activation of {{tracker}}",
+      "byHand": "Its activation is set by hand, in {{file}}.",
       "refusedLead": "Reactivation refused",
       "legendAlert": "Below its alert threshold",
       "legendBroken": "Obligations breached, torrent gone",
@@ -889,6 +895,7 @@
       "mostRelevant": "most relevant first.",
       "emptyTitle": "Search for a title.",
       "emptyBody": "Your recent searches are above. The search starts on submit.",
+      "emptyBodyNoRecent": "The search starts on submit.",
       "byIdIdentify": "Or identify by provider ID",
       "byIdAdd": "Or add by ID",
       "idAria": "{{prov}} ID",
@@ -1039,6 +1046,7 @@
       "ageDays_other": "{{count}} days ago",
       "bound": "Parallel tunnels",
       "boundEdit": "Adjust",
+      "boundByHand": "set by hand, in {{file}}",
       "boundUnset": "not set",
       "pauseAll": "Pause everything",
       "resumeAll": "Resume",
@@ -1106,8 +1114,9 @@
         "tvdb": "TVDB"
       },
       "since": "since {{time}}",
-      "unknownSeen": "last seen: {{time}}",
+      "unknownSeen": "last checked: {{time}}",
       "unknownNever": "never checked",
+      "indexEveryCategory": "{{parts}} · every category",
       "signInOnly": "sign-in only",
       "disk": {
         "staging": "Staging area",
@@ -1381,6 +1390,7 @@
       "emptyCategoryMiddle": "Your library has ",
       "emptyCategoryEnd": ", but this mockup only carries the 260 most recent titles — this category is not among them.",
       "emptyIncompleteLead": "No incomplete title in {{category}}.",
+      "emptyIncompleteEvery": "No incomplete media.",
       "emptyIncompleteBody": " “Incomplete” only lists the series with missing episodes.",
       "endMark": "End of the sample — this mockup loads {{count}} real titles out of the 1,861 in your library. In real life, scrolling would continue to the end.",
       "loadErrorLead": "Unable to load more.",
@@ -2032,6 +2042,7 @@
       "secretSet": "set",
       "secretUnset": "absent",
       "cannotRun": "Cannot run: \"{{secret}}\" is missing (see Secrets and access).",
+      "stoppedByMaster": "Does not run: every scheduled pass is stopped.",
       "secretsNoteLead": "Write only what was typed.",
       "secretsNoteRest": " A field left empty erases nothing: only a key actually entered goes to the server, otherwise opening this screen and saving would be enough to erase everything.",
       "rankingTitle": "Release ranking",
@@ -2730,6 +2741,7 @@
       "metaBefore": "Acquisition journey · release ",
       "metaAlone": "Acquisition journey",
       "provenanceNote": "A step not yet reached shows “upcoming”.",
+      "noStage": "No stage is recorded for this journey.",
       "seeSheet": "See the sheet",
       "requeue": "Requeue",
       "rescrape": "Rescrape this pass",
@@ -2850,6 +2862,7 @@
         "followedOne": "“{{title}}” is followed.",
         "followedMany": "{{count}} of these titles are followed.",
         "followedText": "Unless you act, these episodes will be downloaded again on the next search.",
+        "followedTextStopped": "Automatic search is stopped: unless you act, these episodes will be downloaded again once it resumes.",
         "deleteAndStop": "Delete and stop following",
         "followStopped": "The follow is stopped.",
         "deleteAndKeep": "Delete, keep following",
@@ -2993,11 +3006,9 @@
     },
     "secret": {
       "replaceDone": "Key replaced.",
-      "replaceHeld": "Key kept — it will be sent as soon as the network is back.",
       "replaceRefused": "The key could not be replaced.",
       "replaceEmpty": "Enter the new key before confirming.",
       "removeDone": "Key removed.",
-      "removeHeld": "Removal kept — it will be sent as soon as the network is back.",
       "removeRefused": "The key could not be removed."
     },
     "system": {

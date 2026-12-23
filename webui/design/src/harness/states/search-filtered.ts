@@ -13,10 +13,19 @@ import { applyState, type NamedState } from "../drive";
 const FOLLOWED = "Spider-Man : Brand New Day";
 const NEXT = 4;
 
-/** Poses the search and reads the queue, the follows and the scheduler again: the pose moves what each of them serves. */
-function pose(): void {
+// A follow whose search found nothing, posed beside it where a state needs the scheduler's next fire served.
+const SEARCHED_NOTHING = "L'Odyssée";
+const SEARCHED_NOTHING_NEXT = 7;
+
+/**
+ * Poses the search and reads the queue, the follows and the scheduler again: the pose moves what each of them serves.
+ *
+ * @param scheduled Whether a next fire is served too: the layer schedules one where a search found nothing.
+ */
+function pose(scheduled = false): void {
   window.__mocks?.reset();
   window.__mocks?.poseSearchFiltered(FOLLOWED, NEXT);
+  if (scheduled) window.__mocks?.poseSearchedNothing(SEARCHED_NOTHING, SEARCHED_NOTHING_NEXT);
   for (const key of ["to-handle", "followed", "status"]) {
     window.__queries?.removeQueries({ queryKey: [`/api/v1/acquisition/${key}`] });
   }
@@ -28,6 +37,12 @@ export function searchFilteredStates(): NamedState[] {
       "À traiter — « Spider-Man : Brand New Day » : des releases existent, aucune ne passe le profil ; la carte reste sur « cherché », sa porte ouvre le profil de qualité",
       () => {
         pose();
+        applyState({ page: "acq", acqTab: "todo", scen: "loaded", phase: "ready" });
+      }],
+    ["acq-search-filtered-todo-scheduled",
+      "À traiter — la même carte quand une recherche est planifiée : elle dit le jour de sa prochaine recherche ; sans planification (`acq-search-filtered-todo`) elle n'en promet aucune",
+      () => {
+        pose(true);
         applyState({ page: "acq", acqTab: "todo", scen: "loaded", phase: "ready" });
       }],
     ["acq-search-filtered-follows",

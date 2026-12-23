@@ -10,7 +10,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { posterArtwork } from "../../lib/engine-drawing";
 import { PosterArtwork } from "../../ui/poster";
-import { MediaHero } from "./media-hero";
+import { MediaHero, wideVisual } from "./media-hero";
 import { heroImage } from "./variants";
 import { icons } from "../../lib/shell-doors";
 
@@ -38,6 +38,16 @@ describe("MediaHero's poster", () => {
     const markup = hero(BACKDROP, POSTER);
     expect(markup).toContain(`url(&#x27;${BACKDROP}&#x27;)`);
     expect(markup).not.toContain("data-poster-owner");
+  });
+
+  // The rehearsal's screen reading (finding 15): a backdrop the server lists and cannot serve left a tall
+  // empty ground. The probe's verdict takes the backdrop away, and the banner falls back as it does without one.
+  it("is no backdrop once its picture failed, and the same backdrop otherwise", () => {
+    expect(wideVisual(BACKDROP, BACKDROP)).toBeNull();
+    expect(wideVisual(BACKDROP, null)).toBe(BACKDROP);
+    // A failure seen on another sheet's picture says nothing of this one.
+    expect(wideVisual(BACKDROP, "/api/v1/media/tvdb/1/hero")).toBe(BACKDROP);
+    expect(wideVisual(null, null)).toBeNull();
   });
 
   it("centres the fallback's icon in the banner instead of bleeding it out of a corner", () => {

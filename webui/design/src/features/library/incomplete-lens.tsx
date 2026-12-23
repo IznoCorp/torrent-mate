@@ -31,6 +31,25 @@ export function incompleteLine(show: IncompleteShow): string {
     : i18next.t(`screens.library.incompleteSub${many}`, { year: show.year, count });
 }
 
+/** The pill that keeps every category. */
+const EVERY_CATEGORY = "all";
+
+/**
+ * What the lens says when it lists nothing.
+ *
+ * « TOUT » IS NO PLACE: « Aucun média incomplet dans tout. » named the pill as a category
+ * (the rehearsal's screen reading, finding 13). Under it the sentence names none.
+ *
+ * @param category The category pill in force, or undefined when none is known.
+ * @returns The sentence.
+ */
+export function emptyIncompleteLead(category: { id: string; label: string } | undefined): string {
+  if (category?.id === EVERY_CATEGORY) return i18next.t("screens.library.emptyIncompleteEvery");
+  return i18next.t("screens.library.emptyIncompleteLead", {
+    category: category?.label.toLowerCase() ?? i18next.t("screens.library.emptyCategoryFallback"),
+  });
+}
+
 /**
  * What an incomplete show holds over what aired: « 1/4 », or the held count in words where nothing is counted as
  * aired — never a fraction over zero (row 628).
@@ -74,11 +93,7 @@ export function IncompleteLens({ rows }: {
       </div>
       {INCOMPLETE.length === 0 ? (
         <div className={emptyNote()} data-part="empty-state">
-          <b>
-            {t("screens.library.emptyIncompleteLead", {
-              category: category?.label.toLowerCase() ?? t("screens.library.emptyCategoryFallback"),
-            })}
-          </b>
+          <b>{emptyIncompleteLead(category)}</b>
           {t("screens.library.emptyIncompleteBody")}
         </div>
       ) : state.libMode === "grid" ? (

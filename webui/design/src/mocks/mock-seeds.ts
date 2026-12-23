@@ -31,6 +31,7 @@ import { liftBlock, liftCause, poseBlock, poseServiceDown } from "./handlers/pos
 import { poseTrackerOutage } from "./handlers/posed-outage";
 import { poseSearchedNothing } from "./handlers/posed-searched-nothing";
 import { poseSearchFiltered } from "./handlers/posed-search-filtered";
+import { poseStepError } from "./handlers/posed-step-error";
 import { poseAskCounts } from "./handlers/posed-asks";
 import { poseUnverifiedSeasons } from "./handlers/completeness";
 import { poseNoSuggestionSource } from "./handlers/posed-no-source";
@@ -96,6 +97,8 @@ export type MockSeeds = {
   poseSearchedNothing: typeof poseSearchedNothing;
   /** Poses a follow's last search as concluded with releases that all fail the profile — a DERIVATION, never read: the backend serves the verdict, a blocked card and the follow's flag (rows 615, 616). */
   poseSearchFiltered: typeof poseSearchFiltered;
+  /** Poses a film whose tunnel a crashed step stopped on a rung no pipeline step names — a DERIVATION, never read: the backend serves the block and its token (row 597). */
+  poseStepError: typeof poseStepError;
   /** Poses a show with no catalogue whose wanted rows are counted per outcome of their last search — a DERIVATION, never read: the backend serves the counts of the rows (row 633). */
   poseAskCounts: typeof poseAskCounts;
   /** Poses a follow's seasons from one on as not yet verified in Plex — a DERIVATION, never read: the backend serves each episode's state (row 611). */
@@ -216,6 +219,7 @@ export const mockSeeds: MockSeeds = {
   poseTrackerOutage,
   poseSearchedNothing,
   poseSearchFiltered,
+  poseStepError,
   poseAskCounts,
   poseUnverifiedSeasons,
   poseNoSuggestionSource,

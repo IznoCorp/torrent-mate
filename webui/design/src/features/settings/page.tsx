@@ -42,16 +42,13 @@ import { backAction, emptyNote, factsPanel, loadError, loadErrorAction, qualityH
 import { SettingsBanners } from "./banners";
 import { flattenSettings, settingIdentifier, valueShown } from "./catalog";
 import { missingKeyOf } from "./provider-keys";
+import { stoppedByMaster } from "./job-master";
 import { cannotRunNote, settingsRow } from "./variants";
 import { guidance } from "../../ui/variants/layout";
 import { Breakable } from "../../ui/breakable";
+import { KEY_BREAKS, VALUE_BREAKS } from "./breaks";
 import { Markup, emptyNoteMarkup } from "../../ui/markup";
 import { bridge } from "../../lib/shell-doors";
-
-/** Where a key may break: after a segment or a word of it. */
-const KEY_BREAKS = /(?<=[._])/;
-/** Where a value with no space may break: between the parts of a path or an expression. */
-const VALUE_BREAKS = /(?<=[+/_=])|(?=\[)/;
 
 // The pending-edit marker and the row's own identity live on the same element:
 // the row IS the control the delegation reads.
@@ -59,11 +56,14 @@ function SettingRow({
   setting,
   withFile,
   lacks,
+  stopped,
 }: {
   setting: Setting;
   withFile?: boolean;
   /** The key of a secret the setting's provider needs and does not have, when it does not. */
   lacks?: string | null;
+  /** Whether the setting shows a scheduled job as running while the schedules are stopped as a whole. */
+  stopped?: boolean;
 }): ReactElement {
   const { t } = useTranslation();
   const identity = settingIdentifier(setting);
@@ -93,6 +93,12 @@ function SettingRow({
         {lacks ? (
           <span className={cannotRunNote()} data-part="setting/cannot-run">
             {t("screens.settings.cannotRun", { secret: t(`settings.secrets.${lacks}`, { defaultValue: lacks }) })}
+          </span>
+        ) : null}
+        {/* DOIT-2 AGAIN: a job shown « actif » under schedules stopped as a whole says it does not run. */}
+        {stopped ? (
+          <span className={cannotRunNote()} data-part="setting/stopped-by-master">
+            {t("screens.settings.stoppedByMaster")}
           </span>
         ) : null}
       </span>
@@ -159,12 +165,25 @@ function useMissingKeys(): (setting: Setting) => string | null {
   return (setting) => missingKeyOf(setting, every, secrets, SETTINGS_STATE.modifs);
 }
 
+/**
+ * What answers, for a setting, whether it shows a scheduled job as running under schedules stopped as a whole.
+ *
+ * @returns A function from a setting to whether its row must say the job does not run.
+ */
+function useStoppedJobs(): (setting: Setting) => boolean {
+  const { data: topics = [] } = useSettings();
+  const every = flattenSettings(topics);
+  return (setting) => stoppedByMaster(setting, every, SETTINGS_STATE.modifs);
+}
+
 function TopicView({ topic }: { topic: SettingsTopic }): ReactElement {
   const { t } = useTranslation();
   const { icons } = useEngineDrawing();
   const lacks = useMissingKeys();
+  const stopped = useStoppedJobs();
   const byFile = new Map<string, Setting[]>();
-  for (const setting of topic.settings) {
+  // EACH SETTING CARRIES ITS RUBRIC, as the search's rows do: its label reads the rubric's files.
+  for (const setting of flattenSettings([topic])) {
     if (!byFile.has(setting.file)) byFile.set(setting.file, []);
     byFile.get(setting.file)!.push(setting);
   }
@@ -193,7 +212,7 @@ function TopicView({ topic }: { topic: SettingsTopic }): ReactElement {
           </h2>
           <div className={factsPanel()} data-part="panel">
             {settings.map((setting) => (
-              <SettingRow key={setting.key} setting={setting} lacks={lacks(setting)} />
+              <SettingRow key={setting.key} setting={setting} lacks={lacks(setting)} stopped={stopped(setting)} />
             ))}
           </div>
         </Fragment>
@@ -217,6 +236,7 @@ export function SettingsPage(): ReactElement | null {
   // layer answers which keys exist and whether each is defined.
   const { data: SECRETS = [] } = useSecrets();
   const lacks = useMissingKeys();
+  const stopped = useStoppedJobs();
   if (SETTINGS_STATE.topic === "secrets") {
     return (
       <>
@@ -317,6 +337,7 @@ export function SettingsPage(): ReactElement | null {
                   setting={setting}
                   withFile
                   lacks={lacks(setting)}
+                  stopped={stopped(setting)}
                 />
               ))}
             </div>

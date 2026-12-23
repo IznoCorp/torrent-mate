@@ -14,7 +14,7 @@
 // verb that still shares its page with the engine's drawing redraws it
 // (`features/acquisition/resolution-verbs.ts` is the precedent).
 import { landingTab, rememberTab } from "./tab-memory";
-import { dialParts, landOnCard } from "./landing";
+import { dialParts, landOnCard, staysOn } from "./landing";
 import i18next from "i18next";
 import { registerVerb } from "../../lib/verbs";
 import { followSegment } from "../../lib/follow-key";
@@ -163,8 +163,10 @@ fillLandingDoor((page, dial) => {
   // A LANDING MAY NAME ONE CARD after its tab (`now:Silo|S03`): that card is
   // brought into view, focused and highlighted (`./landing`).
   const { tab, acquisition } = dialParts(dial);
-  store.write({ acqTab: landingTab(tab) });
-  if (acquisition !== undefined) landOnCard(acquisition);
+  const landed = landingTab(tab);
+  store.write({ acqTab: landed });
+  // LOOKED FOR WHILE HE STAYS on that tab of this page, and no longer (row 781).
+  if (acquisition !== undefined) landOnCard(acquisition, () => staysOn(store.read().state, landed));
 });
 
 /* DÉCOUVRIR'S HEADER, cut at the view switch, says its sentence whole in a panel. */

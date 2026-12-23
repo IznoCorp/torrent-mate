@@ -431,6 +431,7 @@ export type MockDials = {
   setMachineHealthy: (healthy: boolean) => void;
   setRunInProgress: (going: boolean) => void;
   setRunTimedOut: (timedOut: boolean) => void;
+  setRunRefusedForNfo: (folder: string | null) => void;
   setDeletionKept: (
     ref: { provider: string; providerId: string },
     reason: NonNullable<Schemas["LibraryDeletion"]["reason"]>,
@@ -550,6 +551,23 @@ export const mockDials: MockDials = {
         error: "Timed out: pipeline.lock still held after 1800s; run abandoned, relaunch it.",
         errorCode: "queue_timeout",
         errorParams: { seconds: 1800 },
+        steps: [],
+      });
+    }
+    mockState().pipelineRuns = runs;
+  },
+  setRunRefusedForNfo: (folder: string | null) => {
+    // THE SNAPSHOT HOLDS NO RUN THE PLEX CHECK REFUSED: the first maintenance row is the one whose
+    // filed folder carries an NFO naming no id — a code and the folder beside the English line of
+    // the log, which the screen never shows (row 607).
+    const runs = copyOf<Schemas["RunDetail"][]>(PIPELINE_RUNS);
+    const run = runs.find((one) => one.kind === "maintenance");
+    if (folder !== null && run) {
+      Object.assign(run, {
+        outcome: "error",
+        error: `the NFO of ${folder} names no id to compare with Plex's match`,
+        errorCode: "nfo_no_id",
+        errorParams: { folder },
         steps: [],
       });
     }

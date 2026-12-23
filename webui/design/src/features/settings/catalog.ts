@@ -71,18 +71,8 @@ export function valueShown(
   return edit === undefined ? setting.raw : edit;
 }
 
-/** The files no save writes: the master's own keys, and what `local.json5` overrides. */
-const NOT_SAVED: ReadonlySet<string> = new Set(["config", "local"]);
-
-/**
- * Whether a setting of this file can be saved from here.
- *
- * @param file The file.
- * @returns False for the master and the local override.
- */
-export function savedFile(file: string): boolean {
-  return !NOT_SAVED.has(file);
-}
+// WHICH FILES A SAVE WRITES is `lib/setting-files`'s answer: other features read it too.
+export { savedFile } from "../../lib/setting-files";
 
 /**
  * The digest one file was read at.

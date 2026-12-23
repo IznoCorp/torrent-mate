@@ -49,14 +49,14 @@ export function ageInWords(seconds: number | null | undefined, say: SayAge): str
 }
 
 /**
- * Since when a component is as it is, or when it was last seen.
+ * Since when a component is as it is, or when it was last looked at.
  *
  * @param fact The service or the dependency.
  * @returns The line, or none when the server holds no instant for it.
  */
 function componentLine(fact: ServiceFact | DependencyFact): string | undefined {
   // WHAT WAS NOT LOOKED AT SAYS WHEN IT LAST WAS: « depuis » would claim a state
-  // nobody holds.
+  // nobody holds, and « vu » that it answered then — `checkedAt` is the look, not an answer.
   if (fact.state === "unknown") {
     return fact.checkedAt === null
       ? i18next.t("screens.system.unknownNever")
@@ -174,6 +174,9 @@ export function diskRow(fact: DiskFact): FactRow {
 const counted = (key: string, count: number): string =>
   i18next.t(key, { count, figure: written(count, 0) });
 
+/** The parts that count media by their kind, whatever category holds them. */
+const BY_KIND = ["movies", "shows"];
+
 /**
  * What an index figure's second line says.
  *
@@ -190,7 +193,14 @@ function indexLine(fact: IndexFact): string | undefined {
   }
   const parts = Object.entries(fact.parts ?? {})
     .map(([name, count]) => counted(`screens.system.indexPart.${name}`, count));
-  if (parts.length > 0) return parts.join(" · ");
+  // FILMS AND SHOWS ARE COUNTED BY KIND, OVER EVERY CATEGORY, and the line says so: the library's pills count
+  // the « Films » and « Séries » CATEGORIES, and the two pairs of figures read as one count said twice
+  // (the rehearsal's screen reading, finding 8).
+  if (parts.length > 0) {
+    const said = parts.join(" · ");
+    return BY_KIND.some((kind) => kind in (fact.parts ?? {}))
+      ? i18next.t("screens.system.indexEveryCategory", { parts: said }) : said;
+  }
   if (fact.id === "items" || fact.count === null) return undefined;
   return fact.count === 0
     ? i18next.t(`screens.system.indexNothing.${fact.id}`)

@@ -31,24 +31,15 @@ import { dayOf, volumeOf } from "./format";
 import { ratioOf } from "../../lib/tracker-figures";
 import { legendOf, type Code } from "./torrent-card";
 import { rosterLine } from "./cross-seed-state";
-import { isOn } from "./activation";
-import { alertOf, useDownloads, useObligations, useSettingsCatalogue, useTrackers, type Alert, type Tracker } from "./queries";
+import { activationOf, activationSetting, isOn } from "./activation";
+import { fileName, savedFile } from "../../lib/setting-files";
+import { alertOf, useDownloads, useObligations, useSettingsCatalogue, useTrackers, type Alert, type Setting, type Tracker } from "./queries";
 
 // The status of a write the engine refuses: the value will not be taken.
 const REFUSED = 422;
 
 /** One chip a row wears, the word its legend entry says, and the part its readers find it by. */
 type RosterMark = { tone: ChipTone; label: string; word: string; part: string };
-
-/**
- * The setting one tracker's activation is kept under — the one Réglages draws.
- *
- * @param tracker The tracker's configured name.
- * @returns The setting's identity, `<file>:<key>`.
- */
-export function activationSetting(tracker: string): string {
-  return `tracker:tracker.providers.${tracker}.enabled`;
-}
 
 /**
  * Why a tracker a failure switched off is off, and since when.
@@ -140,15 +131,22 @@ export function WriteRefusalLine({ refusal }: { refusal: WriteRefusal }): ReactE
  *
  * @param props.tracker The tracker, as its own answer carries it.
  * @param props.alert The page's one alert derivation.
+ * @param props.settings The catalogue's settings, or undefined while unread.
  * @returns The row.
  */
-function TrackerRow({ tracker, alert }: { tracker: Tracker; alert: Alert }): ReactElement {
+function TrackerRow({ tracker, alert, settings }: {
+  tracker: Tracker; alert: Alert; settings: readonly Setting[] | undefined;
+}): ReactElement {
   const { t } = useTranslation();
-  const identity = activationSetting(tracker.name);
+  // THE IDENTITY IS THE CATALOGUE'S: null while it is unread, and for a setting no save writes.
+  const identity = activationSetting(tracker.name, settings);
+  // HELD BY A FILE EDITED BY HAND: the row says where, in place of a switch that would file nothing.
+  const held = activationOf(tracker.name, settings);
+  const byHand = held !== undefined && !savedFile(held.file) ? fileName(held.file) : null;
   // THE SWITCH DRAWS THE PENDING VALUE when an edit waits, the served one otherwise.
-  const pending = pendingEdits()?.pending(identity);
+  const pending = identity === null ? undefined : pendingEdits()?.pending(identity);
   const on = pending === undefined ? isOn(tracker) : pending.value === true;
-  const refusal = pendingEdits()?.refusal(identity);
+  const refusal = identity === null ? undefined : pendingEdits()?.refusal(identity);
   const control = useRights().holds("trackers.control");
   const marks = rosterMarks(tracker, alert);
   // UNKNOWN IS SAID, never drawn as a zero (K5-G6): no figures, no ratio, no volumes, no trend.
@@ -200,9 +198,13 @@ function TrackerRow({ tracker, alert }: { tracker: Tracker; alert: Alert }): Rea
             ))}
           </span>
         ) : null}
+        {control && byHand !== null ? (
+          <span className={factDetail()} data-part="trackers/by-hand">{t("screens.trackers.byHand", { file: byHand })}</span>
+        ) : null}
       </button>
-      {/* THE SWITCH IS A WRITE (`trackers.control`): the entry still says its state. */}
-      {control ? <Switch checked={on} label={t("screens.trackers.switchLabel", { tracker: tracker.name })}
+      {/* THE SWITCH IS A WRITE (`trackers.control`): the entry still says its state. ABSENT TOO where no
+          save writes its setting — a control is absent or it acts. */}
+      {control && identity !== null ? <Switch checked={on} label={t("screens.trackers.switchLabel", { tracker: tracker.name })}
         data-part="trackers/switch" data-tracker-switch={tracker.name} /> : null}
       {refusal === undefined ? null : <WriteRefusalLine refusal={refusal} />}
     </li>
@@ -227,7 +229,7 @@ export function TrackersTab(): ReactElement {
   const { data: obligations } = useObligations();
   // THE SAME CATALOGUE Réglages reads, so the switch can file its edit — and the
   // panel's policy rows read it too.
-  useSettingsCatalogue();
+  const { settings } = useSettingsCatalogue();
   // THE READ IN FLIGHT, OR FAILED, IS SAID — never an empty tab standing for either.
   if (read.isError) {
     return <SurfaceError
@@ -253,7 +255,7 @@ export function TrackersTab(): ReactElement {
     <>
       <Legend entries={legendOf(codes)} />
       <ol className={factList()} data-part="trackers/roster">
-        {trackers.map((tracker) => <TrackerRow key={tracker.name} tracker={tracker} alert={alert} />)}
+        {trackers.map((tracker) => <TrackerRow key={tracker.name} tracker={tracker} alert={alert} settings={settings} />)}
       </ol>
     </>
   );

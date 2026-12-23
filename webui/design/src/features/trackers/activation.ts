@@ -3,7 +3,50 @@
 // OFF IS `disabled`, NOT THE SETTING ALONE: a failure the engine switched a
 // tracker off for leaves `tracker.providers.<name>.enabled` as the operator wrote
 // it, so the answer reads `enabled: true` beside `disabled.by: failure`.
-import type { Tracker } from "./queries";
+import { savedFile } from "../../lib/setting-files";
+import type { Setting, Tracker } from "./queries";
+
+/**
+ * The key one tracker's activation is kept under, in whichever file holds it.
+ *
+ * @param tracker The tracker's configured name.
+ * @returns The setting's key.
+ */
+export function activationKey(tracker: string): string {
+  return `tracker.providers.${tracker}.enabled`;
+}
+
+/**
+ * The setting one tracker's activation is kept under, as the catalogue serves it.
+ *
+ * THE FILE IS THE CATALOGUE'S, never assumed: an environment whose `local.json5`
+ * holds the tracker serves the setting under that file, and an edit filed under
+ * another file's name is filed for a setting that does not exist.
+ *
+ * @param tracker The tracker's configured name.
+ * @param settings The catalogue's settings, or undefined while unread.
+ * @returns The setting, or undefined while the catalogue is unread or holds none.
+ */
+export function activationOf(tracker: string, settings: readonly Setting[] | undefined): Setting | undefined {
+  const key = activationKey(tracker);
+  return settings?.find((one) => one.key === key);
+}
+
+/**
+ * The identity a tap on a tracker's switch files its edit under — the one Réglages draws.
+ *
+ * A SWITCH IS OFFERED ONLY WHERE A SAVE CAN WRITE IT: a setting the local
+ * override holds is edited by hand, so there is no identity to file under and
+ * the row offers no switch (a control is absent or it acts).
+ *
+ * @param tracker The tracker's configured name.
+ * @param settings The catalogue's settings, or undefined while unread.
+ * @returns The setting's identity, `<file>:<key>`, or null when no save writes it.
+ */
+export function activationSetting(tracker: string, settings: readonly Setting[] | undefined): string | null {
+  const setting = activationOf(tracker, settings);
+  return setting === undefined || !savedFile(setting.file) ? null : `${setting.file}:${setting.key}`;
+}
 
 /** One edit of a tracker's activation setting, as the pending edits' door takes it. */
 export type SwitchEdit = {

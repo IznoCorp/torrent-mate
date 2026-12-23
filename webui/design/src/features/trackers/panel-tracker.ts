@@ -21,12 +21,12 @@ import { ratioOf } from "../../lib/tracker-figures";
 import { momentOf } from "../../lib/clock";
 import { trackersKey, type Setting, type Tracker } from "./queries";
 import { failureSentence, ratioReasonWords } from "./trackers-tab";
+import { isOn } from "./activation";
 import { switchedThisVisit } from "./cross-seed-verbs";
 import "./panel-cross-seed";
 
-// THE POLICY IS THE TRACKER'S ECONOMY BLOCK, in the tracker's configuration
-// file: the floor, the seed time and the alert threshold, in that order.
-const POLICY_FILE = "tracker";
+// THE POLICY IS THE TRACKER'S ECONOMY BLOCK: the floor, the seed time and the
+// alert threshold, in that order.
 const POLICY_FIELDS = [
   { field: "min_ratio", label: "screens.trackers.minRatio" },
   { field: "min_seed_time", label: "screens.trackers.minSeedTime" },
@@ -104,17 +104,37 @@ function stateOf(tracker: Tracker): string {
  * @param settings The settings catalogue, flattened.
  * @returns One action per policy setting the configuration holds.
  */
-function policyActions(tracker: string, settings: Setting[]): Action[] {
+export function policyActions(tracker: string, settings: Setting[]): Action[] {
   return POLICY_FIELDS.flatMap(({ field, label }) => {
     const key = `tracker.providers.${tracker}.economy.${field}`;
-    const setting = settings.find((candidate) => candidate.file === POLICY_FILE && candidate.key === key);
+    // BY ITS KEY, IN WHICHEVER FILE THE CATALOGUE SERVES IT: the local override holds it on some environments.
+    const setting = settings.find((candidate) => candidate.key === key);
     return setting === undefined
       ? []
       : [{
           text: say("panel.policyRow", { label: i18next.t(label), value: settingInWords(setting.type, setting.raw, setting.precision) }),
-          target: { setting: `${POLICY_FILE}:${key}` },
+          target: { setting: `${setting.file}:${key}` },
         }];
   });
+}
+
+/**
+ * Whether a tracker answers, and since when it does not (maquette-blocked § 1.3): « Voir le tracker » on a
+ * block waiting on it lands here, saying the cause.
+ *
+ * A TRACKER SWITCHED OFF IS NOT ASKED: « Joignable » beside « son compte n'est pas lu » said a reading
+ * nobody makes. Off, the line is drawn only for an outage the server dates; on, as before.
+ *
+ * @param tracker The tracker, as its own answer carries it.
+ * @returns The line, or none for a tracker that is off and has no dated outage.
+ */
+export function reachabilityLines(tracker: Tracker): FactLine[] {
+  const down = !tracker.reachable && tracker.unreachableSince !== null;
+  if (!isOn(tracker) && !down) return [];
+  return [{
+    c: say("panel.reachability"),
+    v: down ? say("panel.unreachableSince", { time: momentOf(tracker.unreachableSince as number) }) : say("panel.reachable"),
+  }];
 }
 
 /**
@@ -133,14 +153,7 @@ function trackerPanel(name: string, cache: PanelCache): PanelDescriptor | null {
   const settings = (catalogue ?? []).flatMap((topic) => topic.settings);
   const facts: FactLine[] = [
     { c: say("panel.state"), v: stateOf(tracker) },
-    // WHETHER IT ANSWERS, and since when it does not (maquette-blocked § 1.3):
-    // « Voir le tracker » on a block waiting on it lands here, saying the cause.
-    {
-      c: say("panel.reachability"),
-      v: tracker.reachable || tracker.unreachableSince === null
-        ? say("panel.reachable")
-        : say("panel.unreachableSince", { time: momentOf(tracker.unreachableSince) }),
-    },
+    ...reachabilityLines(tracker),
     { c: say("panel.ratio"), v: ratio === null ? say("ratioUnknown") : written(ratio, 2) },
     // AN UNKNOWN ACCOUNT HAS NO TREND AND NO VOLUMES (K5-G6): the two lines are not drawn, never zeroed.
     ...(tracker.trend === null ? [] : [{ c: say("panel.trend"), v: say(`trends.${tracker.trend}`) }]),
