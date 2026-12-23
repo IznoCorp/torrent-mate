@@ -35,6 +35,13 @@ _OWN_HASH = "a" * 40
 _FOREIGN_HASH = "b" * 40
 
 
+@pytest.fixture(autouse=True)
+def _positive_readings(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Read every download root as a mounted volume with room to spare (row 717)."""
+    monkeypatch.setattr("personalscraper.acquire._reswitch.is_mounted", lambda _path: True)
+    monkeypatch.setattr("personalscraper.acquire._reswitch._free_bytes", lambda _path: 10**15)
+
+
 @pytest.fixture
 def store(tmp_path: Path) -> Iterator[ConcreteAcquireStore]:
     """Yield a store on a temp acquire.db and close it afterwards."""
@@ -71,6 +78,7 @@ def _dead(info_hash: str, category: str) -> TorrentItem:
         category=category,
         swarm_seeds=0,
         content_path=Path("/srv/downloads/Show.S01E01.mkv"),
+        save_path="/",  # a folder that exists, read mounted by the autouse readings (row 717)
         # Added long past the reswitch grace for a fresh torrent (torrent-mate#1256).
         added_on=datetime(2026, 1, 1, tzinfo=UTC),
     )
@@ -91,6 +99,7 @@ def _client(*items: TorrentItem) -> MagicMock:
     client = MagicMock()
     client.get_by_hashes.side_effect = lambda hashes: [i for i in items if i.hash in hashes]
     client.connection_status.return_value = "connected"
+    client.transfer_rate.return_value = 1  # the client transfers: its network works (row 717)
     return client
 
 

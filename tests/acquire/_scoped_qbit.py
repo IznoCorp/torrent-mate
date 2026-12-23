@@ -75,7 +75,11 @@ def sandbox_client(raws: list[SimpleNamespace]) -> tuple[QBitClient, MagicMock]:
     ):
         get.return_value.status_code = 200
         api_cls.return_value.torrents_info.side_effect = torrents_info
-        api_cls.return_value.transfer_info.return_value = {"connection_status": "connected"}
+        api_cls.return_value.transfer_info.return_value = {
+            "connection_status": "connected",
+            "dl_info_speed": 1,  # the client transfers: its network works (row 717)
+            "up_info_speed": 0,
+        }
         client = build_client(
             "qbittorrent", TorrentClientEntry(scope=SANDBOX_SCOPE), {"QBIT_USERNAME": "a", "QBIT_PASSWORD": "b"}
         )

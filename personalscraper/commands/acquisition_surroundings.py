@@ -199,10 +199,16 @@ def _withheld_words(reason: WithheldBecause, downloads: int) -> str:
     match reason:
         case "all_broken":
             return t("cli_acquisition.grab.reswitch_withheld_all_broken", downloads=downloads)
-        case "all_stalled":
-            return t("cli_acquisition.grab.reswitch_withheld_all_stalled", downloads=downloads)
         case "download_root_absent":
             return t("cli_acquisition.grab.reswitch_withheld_download_root_absent", downloads=downloads)
+        case "download_root_unknown":
+            return t("cli_acquisition.grab.reswitch_withheld_download_root_unknown", downloads=downloads)
+        case "download_root_unmounted":
+            return t("cli_acquisition.grab.reswitch_withheld_download_root_unmounted", downloads=downloads)
+        case "free_space_unreadable":
+            return t("cli_acquisition.grab.reswitch_withheld_free_space_unreadable", downloads=downloads)
+        case "disk_full":
+            return t("cli_acquisition.grab.reswitch_withheld_disk_full", downloads=downloads)
         case "client_unavailable":
             return t("cli_acquisition.grab.reswitch_withheld_client_unavailable", downloads=downloads)
         case "client_disconnected":
@@ -211,6 +217,10 @@ def _withheld_words(reason: WithheldBecause, downloads: int) -> str:
             return t("cli_acquisition.grab.reswitch_withheld_connection_unreadable", downloads=downloads)
         case "connection_unknown":
             return t("cli_acquisition.grab.reswitch_withheld_connection_unknown", downloads=downloads)
+        case "client_idle":
+            return t("cli_acquisition.grab.reswitch_withheld_client_idle", downloads=downloads)
+        case "transfer_unreadable":
+            return t("cli_acquisition.grab.reswitch_withheld_transfer_unreadable", downloads=downloads)
 
 
 def _kept_words(reason: KeptBecause) -> str:

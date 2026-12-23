@@ -35,10 +35,26 @@ from tests.acquire._scoped_qbit import SANDBOX_CATEGORY, SANDBOX_SCOPE, raw_torr
 _NOW = 2_000_000_000.0
 
 
+#: Free space the readings answer by default: far more than any test torrent still has to receive.
+_ROOMY = 10**15
+
+
+@pytest.fixture(autouse=True)
+def _positive_readings(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Read every download root as a mounted volume with room to spare, unless a test says otherwise (row 717)."""
+    monkeypatch.setattr("personalscraper.acquire._reswitch.is_mounted", lambda _path: True, raising=False)
+    monkeypatch.setattr("personalscraper.acquire._reswitch._free_bytes", lambda _path: _ROOMY, raising=False)
+
+
 @pytest.fixture
 def store(tmp_path: Path) -> Iterator[ConcreteAcquireStore]:
-    """Yield a store on a temp acquire.db and close it afterwards."""
+    """Yield a store on a temp acquire.db and close it afterwards.
+
+    A pass read the client connected an hour before ``_NOW`` (row 717, R1): the marks the tests seed are covered.
+    """
     s = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
+    if hasattr(s.stall_watch, "record_read_pass"):
+        s.stall_watch.record_read_pass(int(_NOW - 3_600))
     try:
         yield s
     finally:
@@ -80,6 +96,7 @@ def _torrent(
         swarm_seeds=swarm_seeds,
         error_code=error_code,
         added_on=datetime.fromtimestamp(added_on_ts),
+        save_path="/",  # a folder that exists, read mounted by the autouse readings (row 717)
     )
 
 
@@ -92,16 +109,23 @@ class _FakeClient:
         *,
         delete_raises: bool = False,
         connection: str | BaseException = "connected",
+        transfer: int | None | BaseException = 1,
     ) -> None:
         self._items = items
         self.deleted: list[str] = []
         self._delete_raises = delete_raises
         self._connection = connection
+        self._transfer = transfer
 
     def connection_status(self) -> str:
         if isinstance(self._connection, BaseException):
             raise self._connection
         return self._connection
+
+    def transfer_rate(self) -> int | None:
+        if isinstance(self._transfer, BaseException):
+            raise self._transfer
+        return self._transfer
 
     def get_by_hashes(self, hashes: set[str]) -> list[TorrentItem]:
         return [t for t in self._items if t.hash.lower() in hashes]
@@ -538,8 +562,9 @@ class _ListingClient(_FakeClient):
         *,
         lookup_raises: bool = False,
         connection: str | BaseException = "connected",
+        transfer: int | None | BaseException = 1,
     ) -> None:
-        super().__init__(items, connection=connection)
+        super().__init__(items, connection=connection, transfer=transfer)
         self.deleted_with_files: list[tuple[str, bool]] = []
         self._lookup_raises = lookup_raises
 
@@ -902,8 +927,14 @@ def _stalled_alive(info_hash: str, *, progress: float = 0.4) -> TorrentItem:
     return item
 
 
-def test_several_grabs_stalled_past_the_deadline_together_switch_none(store: ConcreteAcquireStore) -> None:
-    """RS-3: a lost connection stalls every download at once: no switch, no hash burnt, the reason said."""
+def test_several_grabs_stalled_past_the_deadline_beside_a_transferring_client_all_switch(
+    store: ConcreteAcquireStore,
+) -> None:
+    """Row 717 (doubt d): the client transfers, its network works: grabs stalled past the deadline together are dead.
+
+    The all-stalled guess (RS-3) is replaced by positive readings; a client transferring nothing is withheld
+    (:func:`test_a_client_that_transfers_nothing_replaces_nothing`).
+    """
     hashes = ["lost0001", "lost0002", "lost0003"]
     rows = [_grab_row(store, h, tvdb_id=60 + i) for i, h in enumerate(hashes)]
     for h in hashes:
@@ -914,11 +945,9 @@ def test_several_grabs_stalled_past_the_deadline_together_switch_none(store: Con
 
     summary = reswitch_stalled(store, client, _NOW, event_bus=bus, scope=None, journal=_Journal([]))
 
-    assert summary == ReswitchSummary(checked=3, reswitched=0, withheld="all_stalled")
-    assert client.deleted == [] and seen == []
-    assert [store.wanted.get(r).tried_hashes for r in rows] == [(), (), ()]  # type: ignore[union-attr]
-    # The marks are kept (ruling D) and dated at this withheld pass: the clock restarts here.
-    assert [getattr(store.stall_watch.get(h), "stalled_since", None) for h in hashes] == [int(_NOW)] * 3
+    assert summary == ReswitchSummary(checked=3, reswitched=3)
+    assert sorted(client.deleted) == hashes and len(seen) == 3
+    assert [store.wanted.get(r).tried_hashes for r in rows] == [(h,) for h in hashes]  # type: ignore[union-attr]
 
 
 def test_a_stalled_grab_past_the_deadline_beside_a_downloading_one_is_still_switched(
@@ -937,8 +966,10 @@ def test_a_stalled_grab_past_the_deadline_beside_a_downloading_one_is_still_swit
     assert client.deleted == ["slow0003"]
 
 
-def test_a_grab_that_wrote_nothing_yet_beside_a_broken_one_switches_nothing(store: ConcreteAcquireStore) -> None:
-    """RS-4 (c): two incomplete grabs, one still at metaDL 0 %, one broken: not « every one broken », yet no switch."""
+def test_a_grab_that_wrote_nothing_yet_beside_a_broken_one_is_judged_on_positive_readings(
+    store: ConcreteAcquireStore,
+) -> None:
+    """RS-4 (c), row 717 (doubt b): root mounted and roomy, client transferring: both past their deadline are dead."""
     _grab_row(store, "meta0001")
     _grab_row(store, "brok0001", tvdb_id=43)
     _owe(store, "brok0001")
@@ -953,8 +984,8 @@ def test_a_grab_that_wrote_nothing_yet_beside_a_broken_one_switches_nothing(stor
 
     summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
 
-    assert summary.reswitched == 0 and summary.withheld == "all_stalled"
-    assert client.deleted == []
+    assert summary.reswitched == 2 and summary.withheld is None
+    assert sorted(client.deleted) == ["brok0001", "meta0001"]
 
 
 def test_the_reason_is_the_rule_that_decided_not_a_second_reading_of_the_torrent(store: ConcreteAcquireStore) -> None:
@@ -1157,20 +1188,16 @@ def test_a_dead_grab_beside_one_that_only_now_reads_stalled_is_switched(store: C
     assert store.stall_watch.get("dead0002") is not None  # its own clock starts now
 
 
-def test_two_grabs_past_the_deadline_keep_their_marks_at_the_next_pass(store: ConcreteAcquireStore) -> None:
-    """RS-3 (review): the guard that fires keeps the marks; it never prunes them, and the clock restarts at it."""
+def test_two_grabs_past_the_deadline_are_both_switched_at_the_first_pass(store: ConcreteAcquireStore) -> None:
+    """Row 717 (doubt d): two dead grabs together are no longer restamped pass after pass: both go at once."""
     first, second = _stalled_pair(store, "pair0001", "pair0002")
     client = _ListingClient([first, second])
 
-    withheld = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
-    later = reswitch_stalled(store, client, _NOW + 60, event_bus=EventBus(), scope=None, journal=_Journal([]))
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
 
-    assert withheld.withheld == "all_stalled" and withheld.reswitched == 0
-    assert later.withheld is None and later.reswitched == 0  # not a full deadline since the withheld pass
-    assert [getattr(store.stall_watch.get(h), "stalled_since", None) for h in ("pair0001", "pair0002")] == [
-        int(_NOW)
-    ] * 2
-    assert client.deleted == []
+    assert summary.withheld is None and summary.reswitched == 2
+    assert sorted(client.deleted) == ["pair0001", "pair0002"]
+    assert [store.stall_watch.get(h) for h in ("pair0001", "pair0002")] == [None, None]
 
 
 @pytest.mark.parametrize(
@@ -1309,3 +1336,115 @@ def test_two_confirmed_dead_swarms_are_still_switched(store: ConcreteAcquireStor
     summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
 
     assert summary.withheld is None and summary.reswitched == 2
+
+
+# --- row 717: a download is replaced only on POSITIVE readings (RS-4 a b, R1 to R5) -------------------------------
+
+
+def _lone_broken_past_deadline(store: ConcreteAcquireStore, info_hash: str) -> tuple[int, TorrentItem]:
+    """Grab and owe one download read in ``error``, its mark past the deadline with no progress."""
+    rowid = _grab_row(store, info_hash)
+    _owe(store, info_hash)
+    store.stall_watch.mark(info_hash, int(_NOW - 3 * _HOUR), 0.5)
+    item = _torrent(info_hash, state="error", progress=0.5, error_code=TorrentErrorCode.CLIENT_ERROR, added_on_ts=_OLD)
+    item.size_bytes = 10_000
+    item.content_path = Path("/downloads") / f"{info_hash}.mkv"
+    return rowid, item
+
+
+def test_a_lone_grab_in_error_on_a_full_disk_is_not_replaced(
+    store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """RS-4 (a): the disk has less room than the torrent still has to receive: nothing replaced, no release burnt."""
+    rowid, item = _lone_broken_past_deadline(store, "full0001")
+    monkeypatch.setattr("personalscraper.acquire._reswitch._free_bytes", lambda _path: 4_999, raising=False)
+    client = _ListingClient([item])
+    bus, seen = _bus_capturing()
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=bus, scope=None, journal=_Journal([]))
+
+    assert summary.withheld == "disk_full" and summary.reswitched == 0
+    assert client.deleted == [] and seen == []
+    assert store.wanted.get(rowid).tried_hashes == ()  # type: ignore[union-attr]
+
+
+def test_a_volume_unmounted_under_an_existing_folder_replaces_nothing(
+    store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """RS-4 (b): the save folder exists but sits on no mounted volume (the system disk under /Volumes): withheld."""
+    rowid, item = _lone_broken_past_deadline(store, "umnt0001")
+    monkeypatch.setattr("personalscraper.acquire._reswitch.is_mounted", lambda _path: False, raising=False)
+    client = _ListingClient([item])
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary.withheld == "download_root_unmounted" and summary.reswitched == 0
+    assert client.deleted == []
+    assert store.wanted.get(rowid).tried_hashes == ()  # type: ignore[union-attr]
+
+
+def test_free_space_that_cannot_be_read_replaces_nothing(
+    store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A free-space reading that fails is no reading: withheld, said."""
+    rowid, item = _lone_broken_past_deadline(store, "fsro0001")
+
+    def _refused(_path: str) -> int:
+        raise PermissionError("statfs refused")
+
+    monkeypatch.setattr("personalscraper.acquire._reswitch._free_bytes", _refused, raising=False)
+    client = _ListingClient([item])
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary.withheld == "free_space_unreadable" and summary.reswitched == 0
+    assert client.deleted == []
+    assert store.wanted.get(rowid).tried_hashes == ()  # type: ignore[union-attr]
+
+
+def test_an_incomplete_grab_with_no_save_folder_replaces_nothing(store: ConcreteAcquireStore) -> None:
+    """A torrent whose save folder the client does not say cannot be read mounted nor roomy: withheld."""
+    rowid, item = _lone_broken_past_deadline(store, "nosv0001")
+    item.save_path = ""
+    client = _ListingClient([item])
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary.withheld == "download_root_unknown" and summary.reswitched == 0
+    assert client.deleted == []
+    assert store.wanted.get(rowid).tried_hashes == ()  # type: ignore[union-attr]
+
+
+@pytest.mark.parametrize(
+    ("transfer", "code"),
+    [(0, "client_idle"), (None, "transfer_unreadable"), (RuntimeError("transfer info down"), "transfer_unreadable")],
+    ids=["idle", "not-served", "raising"],
+)
+def test_a_client_that_transfers_nothing_replaces_nothing(
+    store: ConcreteAcquireStore, transfer: int | None | BaseException, code: str
+) -> None:
+    """Doubt (d): a client read transferring nothing, or not read at all, gives no network to judge a stall by."""
+    first, second = _stalled_pair(store, "idle0001", "idle0002")
+    client = _ListingClient([first, second], transfer=transfer)
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary == ReswitchSummary(checked=2, reswitched=0, withheld=code)  # type: ignore[arg-type]
+    assert client.deleted == []
+    # The time it could not judge is no stall time: the marks are dated at this pass.
+    assert [getattr(store.stall_watch.get(h), "stalled_since", None) for h in ("idle0001", "idle0002")] == [
+        int(_NOW)
+    ] * 2
+
+
+def test_a_pass_with_nothing_incomplete_withholds_nothing(store: ConcreteAcquireStore) -> None:
+    """Doubt (e): no incomplete grab, nothing to judge: no withheld line, whatever the connection reads."""
+    _grab_row(store, "done0001")
+    store.stall_watch.mark("done0001", int(_NOW - 3 * _HOUR), 0.9)
+    done = _torrent("done0001", state="uploading", progress=1.0, swarm_seeds=5)
+    client = _ListingClient([done], connection="disconnected", transfer=0)
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary == ReswitchSummary(checked=1, reswitched=0)
+    assert store.stall_watch.get("done0001") is None

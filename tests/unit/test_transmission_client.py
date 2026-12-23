@@ -323,6 +323,18 @@ class TestTransmissionClient:
         client.delete("hash4")
         client._client.remove_torrent.assert_called_once_with(ids="hash4", delete_data=False)
 
+    def test_connection_status_says_nothing(self) -> None:
+        """R5 (row 717): Transmission's RPC carries no connection word: ``""``, read as unknown, asks nothing."""
+        client = self._client()
+        assert client.connection_status() == ""
+        assert client._client.method_calls == []
+
+    def test_transfer_rate_says_nothing(self) -> None:
+        """Row 717: no whole-client rate is read here: ``None``, read as a rate not read, asks nothing."""
+        client = self._client()
+        assert client.transfer_rate() is None
+        assert client._client.method_calls == []
+
 
 # -- build_client factory ---------------------------------------------------
 

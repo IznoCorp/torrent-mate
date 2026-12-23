@@ -34,17 +34,19 @@ more than the deadline apart with no progress between them, or a dead swarm
 (0 confirmed seeds, 0 % progress, older than ``DEAD_SWARM_MIN_AGE_S``), the one
 case a single reading switches. The age since the grab is never a stall.
 
-A pass switches nothing at all ([d95a32] point 2, audit 12 RS-3) when the save folder of an
-incomplete grab is absent, when the client cannot be read, when it reads two incomplete
-grabs or more and every one is broken (:func:`~personalscraper.core.source_absent.every_content_missing`,
-ingest's own count: an absent or full download volume), when its network connection is not READ as up
-(transfer info ``connected`` or ``firewalled``: disconnected, unreadable or any other value, ruling B), or
-when two or more incomplete grabs are all stalled past the deadline with no progress (a connection lost,
-not as many dead releases). It burns no hash and says why in its summary's ``withheld``. A pass withheld
-for the connection or the stalls KEEPS every mark and dates it now (ruling D): a grab is switched only
-after a FULL deadline without progress counted from the last withheld pass, so the end of an outage
-deletes nothing. A pass withheld for the volume deletes the marks, as the time it could not judge is no
-stall time.
+A pass switches nothing at all ([d95a32] point 2, audit 12 RS-3 and RS-4, row 717) unless what a switch needs
+is read POSITIVELY: the save folder of every incomplete grab said, present, on a mounted volume
+(:func:`~personalscraper.core.sqlite.is_mounted`) with more free space than the torrent still has to receive
+(a torrent in error is then the release's fault, not a full or absent disk's); not every one of two incomplete
+grabs or more broken (:func:`~personalscraper.core.source_absent.every_content_missing`); the client readable,
+its network connection read up (transfer info ``connected`` or ``firewalled``, ruling B), and the whole client
+read transferring something, up or down, for any torrent (a client that moves bytes has a working network, so
+grabs stalled past their deadline beside it are dead, however many). Otherwise it burns no hash and says why
+in its summary's ``withheld``; a pass with nothing incomplete has nothing to judge and withholds nothing. A
+pass withheld for the connection or the transfers KEEPS every mark and dates it now (ruling D): a grab is
+switched only after a FULL deadline without progress counted from the last withheld pass, so the end of an
+outage deletes nothing. A pass withheld for the download root or the broken grabs deletes the marks, as the
+time it could not judge is no stall time.
 
 The next SEARCH+GRAB cycle then re-searches, ranks EXCLUDING the remembered hash
 (the exclusion is threaded into BOTH passes), and grabs a DIFFERENT release —
@@ -66,6 +68,7 @@ real qBittorrent.
 from __future__ import annotations
 
 import os
+import shutil
 from collections.abc import Collection
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -85,6 +88,7 @@ from personalscraper.acquire.file_footprint import FileFootprints
 from personalscraper.api.torrent._base import list_whole, lookup_scoped
 from personalscraper.core.delete_permit import ObligationState
 from personalscraper.core.source_absent import every_content_missing
+from personalscraper.core.sqlite import is_mounted
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -106,17 +110,23 @@ DEFAULT_DEAD_AFTER_S = 2 * 60 * 60  # 2 hours
 #: How many incomplete grabs, all read broken, speak of a shared cause (an absent or full volume) ([d95a32] point 2).
 _SHARED_CAUSE_MIN = 2
 
-#: Why a pass switched nothing at all: every incomplete grab read broken, or stalled past the deadline with no
-#: progress, the save folder of one absent, the client unreadable, or its network connection not read as up
-#: (disconnected, unreadable, or a value that is none of the known ones).
+#: Why a pass switched nothing at all: every incomplete grab read broken; the save folder of one absent, not
+#: said, on no mounted volume, or on a volume whose free space could not be read or is less than what the
+#: torrent still has to receive; the client unreadable, its network connection not read as up (disconnected,
+#: unreadable, or a value that is none of the known ones), or read transferring nothing or not read at all.
 type WithheldBecause = Literal[
     "all_broken",
-    "all_stalled",
     "download_root_absent",
+    "download_root_unknown",
+    "download_root_unmounted",
+    "free_space_unreadable",
+    "disk_full",
     "client_unavailable",
     "client_disconnected",
     "connection_unreadable",
     "connection_unknown",
+    "client_idle",
+    "transfer_unreadable",
 ]
 
 #: What qBittorrent's transfer info reads while its network connection works: the deadline rule runs only then.
@@ -147,6 +157,10 @@ class _StallClient(Protocol):
 
     def connection_status(self) -> str:
         """Return the client's network connection word, from its transfer info (``connected``…)."""
+        ...
+
+    def transfer_rate(self) -> int | None:
+        """Return the bytes per second the whole client transfers, up and down, or ``None`` when not served."""
         ...
 
 
@@ -260,20 +274,66 @@ def _stalled_for_s(store: AcquireStore, item: TorrentItem, now: float, fallback_
     return max(0.0, now - mark.stalled_since)
 
 
-def _withheld(items: Collection[TorrentItem]) -> WithheldBecause | None:
-    """Say why this pass must switch nothing at all, from the grabbed torrents it read.
+def _free_bytes(path: str) -> int:
+    """Read the free space of the volume *path* is on.
 
     Args:
-        items: The grabbed torrents the client reported, of this instance.
+        path: A folder on the volume.
 
     Returns:
-        ``download_root_absent`` when the save folder of an incomplete one is absent,
-        ``all_broken`` when two or more incomplete ones were read and every one reads
-        broken, else ``None``.
+        The bytes free.
+
+    Raises:
+        OSError: The volume could not be read.
     """
-    incomplete = [item for item in items if item.progress < 1.0]
-    if any(item.save_path and not os.path.isdir(item.save_path) for item in incomplete):
+    return shutil.disk_usage(path).free
+
+
+def _root_withheld(item: TorrentItem) -> WithheldBecause | None:
+    """Say why the download root of an incomplete torrent cannot be read as able to receive it (RS-4 a b).
+
+    A torrent in error is the release's fault only when its root is positively read: its save folder said,
+    present, on a mounted volume (:func:`~personalscraper.core.sqlite.is_mounted`: a folder left on the system
+    disk under an unmounted volume's path is not one), with more free space than the torrent still has to
+    receive (its size times what is left; a size the client does not say yet counts nothing, so any free space
+    above zero answers). A free-space reading that raises is no reading.
+
+    Args:
+        item: An incomplete torrent as the client reported it.
+
+    Returns:
+        ``download_root_unknown``, ``download_root_absent``, ``download_root_unmounted``,
+        ``free_space_unreadable`` or ``disk_full``, else ``None``.
+    """
+    if not item.save_path:
+        return "download_root_unknown"
+    if not os.path.isdir(item.save_path):
         return "download_root_absent"
+    if not is_mounted(item.save_path):
+        return "download_root_unmounted"
+    try:
+        free = _free_bytes(item.save_path)
+    except Exception as exc:  # noqa: BLE001 — a volume that cannot be read is not read roomy
+        log.warning("acquire.reswitch.free_space_unreadable", info_hash=item.hash, error=type(exc).__name__)
+        return "free_space_unreadable"
+    to_receive = max(0.0, item.size_bytes * (1.0 - item.progress))
+    return None if free > to_receive else "disk_full"
+
+
+def _withheld(incomplete: Collection[TorrentItem]) -> WithheldBecause | None:
+    """Say why this pass must switch nothing at all, from the incomplete grabbed torrents it read.
+
+    Args:
+        incomplete: The incomplete grabbed torrents the client reported, of this instance.
+
+    Returns:
+        The first download root not read able to receive its torrent (:func:`_root_withheld`),
+        ``all_broken`` when two or more were read and every one reads broken, else ``None``.
+    """
+    for item in incomplete:
+        root = _root_withheld(item)
+        if root is not None:
+            return root
     broken = sum(1 for item in incomplete if item.error_code is not None)
     # One broken download alone is no shared cause: it takes the mark rule like any other.
     if every_content_missing(broken, len(incomplete), at_least=_SHARED_CAUSE_MIN):
@@ -304,6 +364,29 @@ def _connection_withheld(torrent_client: _StallClient) -> WithheldBecause | None
     if word in _CONNECTED:
         return None
     return "client_disconnected" if word == "disconnected" else "connection_unknown"
+
+
+def _transfer_withheld(torrent_client: _StallClient) -> WithheldBecause | None:
+    """Say why the client's transfers forbid judging a stall, ``None`` when it is read transferring (doubt d).
+
+    A client that moves bytes, up or down, for any torrent, has a working network: grabs stalled past their
+    deadline beside it are dead, however many. One that transfers nothing, or whose rate cannot be read (a
+    read that raised, no rate served, a value of another kind), proves no network and judges nothing.
+
+    Args:
+        torrent_client: The torrent client; ``transfer_rate`` is its whole-client rate.
+
+    Returns:
+        ``client_idle`` or ``transfer_unreadable``, else ``None``.
+    """
+    try:
+        rate = torrent_client.transfer_rate()
+    except Exception as exc:  # noqa: BLE001 — a rate that cannot be read is not read transferring
+        log.warning("acquire.reswitch.transfer_unreadable", error=type(exc).__name__)
+        return "transfer_unreadable"
+    if isinstance(rate, bool) or not isinstance(rate, int) or rate < 0:
+        return "transfer_unreadable"
+    return None if rate > 0 else "client_idle"
 
 
 def _restamp(store: AcquireStore, items: Collection[TorrentItem], now: float) -> None:
@@ -393,6 +476,38 @@ def _close_intent(journal: ReswitchJournal | None, item: TorrentItem, *, failed:
         log.error("acquire.reswitch.journal_close_failed", info_hash=item.hash, error=str(exc))
 
 
+def _pass_withheld(
+    store: AcquireStore, torrent_client: _StallClient, by_hash: dict[str, TorrentItem], now: float
+) -> WithheldBecause | None:
+    """Read what a switch needs positively, and say why this pass must switch nothing, ``None`` when it may judge.
+
+    A download root not read able to receive its torrent (absent, unsaid, unmounted, unreadable or full space)
+    or every incomplete grab broken deletes every mark: the time the pass could not judge is no stall time,
+    and the clock restarts at the next reading it can trust ([d95a32]-[9b3b65] point A). A connection not
+    read up (ruling B) or a client not read transferring (doubt d) KEEPS every mark and dates it now (ruling D).
+
+    Args:
+        store: The acquire store (``stall_watch``).
+        torrent_client: The torrent client.
+        by_hash: The grabbed torrents the client reported, of this instance, by lower-case hash.
+        now: Current Unix epoch seconds.
+
+    Returns:
+        The reason, logged, or ``None``.
+    """
+    incomplete = [item for item in by_hash.values() if item.progress < 1.0]
+    withheld = _withheld(incomplete)
+    if withheld is not None:
+        store.stall_watch.prune(())
+    else:
+        withheld = _connection_withheld(torrent_client) or _transfer_withheld(torrent_client)
+        if withheld is not None:
+            _restamp(store, by_hash.values(), now)
+    if withheld is not None:
+        log.warning("acquire.reswitch.withheld", reason=withheld, count=len(by_hash))
+    return withheld
+
+
 def reswitch_stalled(
     store: AcquireStore,
     torrent_client: _StallClient,
@@ -446,20 +561,11 @@ def reswitch_stalled(
         return ReswitchSummary(withheld="client_unavailable")
     store.stall_watch.prune(hashes)
 
-    withheld = _withheld(list(by_hash.values()))
-    if withheld is not None:
-        # An absent or full download volume, not as many dead releases: no mark, no switch, no hash burnt.
-        # The time this pass could not judge is no stall time: every mark goes, and the clock restarts at
-        # the next reading it can trust ([d95a32]-[9b3b65] point A).
-        store.stall_watch.prune(())
-        log.warning("acquire.reswitch.withheld", reason=withheld, count=len(by_hash))
-        return ReswitchSummary(checked=len(by_hash), withheld=withheld)
-
-    disconnected = _connection_withheld(torrent_client)
-    if disconnected is not None:
-        _restamp(store, by_hash.values(), now)
-        log.warning("acquire.reswitch.withheld", reason=disconnected, count=len(by_hash))
-        return ReswitchSummary(checked=len(by_hash), withheld=disconnected)
+    # Nothing incomplete, nothing to judge (doubt e): the loop below clears the marks of the complete ones.
+    if any(item.progress < 1.0 for item in by_hash.values()):
+        withheld = _pass_withheld(store, torrent_client, by_hash, now)
+        if withheld is not None:
+            return ReswitchSummary(checked=len(by_hash), withheld=withheld)
 
     # Read every grab first: the guard below judges the whole pass, and nothing is written before it has.
     readings: list[_Reading] = []
@@ -478,15 +584,6 @@ def reswitch_stalled(
             stalled_for_s=stalled_for,
         )
         readings.append(_Reading(row.id, row.media_ref, row.grabbed_hash, item, verdict, dead_reason, stalled_for))
-    # Every incomplete grab stalled with no progress past the deadline: a shared cause (the network, the
-    # volume) reads like as many dead releases. A tracker-confirmed dead swarm is evidence of its own.
-    incomplete = [r for r in readings if r.item.progress < 1.0]
-    past_deadline = sum(1 for r in incomplete if r.verdict is StallVerdict.STALLED_DEAD and r.reason != "dead_swarm")
-    if every_content_missing(past_deadline, len(incomplete), at_least=_SHARED_CAUSE_MIN):
-        _restamp(store, by_hash.values(), now)
-        log.warning("acquire.reswitch.withheld", reason="all_stalled", count=len(by_hash))
-        return ReswitchSummary(checked=len(by_hash), withheld="all_stalled")
-
     checked = 0
     reswitched = 0
     kept: list[KeptBecause] = []

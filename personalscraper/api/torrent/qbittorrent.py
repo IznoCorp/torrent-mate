@@ -267,6 +267,26 @@ class QBitClient(
         status = info.get("connection_status") if hasattr(info, "get") else None
         return status if isinstance(status, str) else ""
 
+    def transfer_rate(self) -> int | None:
+        """Read what the whole client transfers now, from its transfer info.
+
+        Returns:
+            The download and upload rates summed, in bytes per second, or ``None`` when the transfer info
+            does not carry both as whole numbers.
+
+        Raises:
+            TorrentAuthError: qBittorrent rejected the session (401/403).
+            TorrentUnreachableError: qBittorrent could not be reached.
+        """
+        try:
+            info = self._client.transfer_info()
+        except (qbittorrentapi.APIConnectionError, requests.ConnectionError) as exc:
+            _raise_neutral_torrent_error("transfer_rate", exc)
+        rates = [info.get(key) if hasattr(info, "get") else None for key in ("dl_info_speed", "up_info_speed")]
+        if not all(isinstance(rate, int) and not isinstance(rate, bool) for rate in rates):
+            return None
+        return sum(rates)  # type: ignore[arg-type]
+
     def get_by_hashes(self, hashes: set[str]) -> list[TorrentItem]:
         """Return the :class:`TorrentItem` records for a specific hash set.
 

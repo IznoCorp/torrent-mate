@@ -826,6 +826,30 @@ class TestQBitNeutralErrorTranslation:
         with pytest.raises(TorrentUnreachableError):
             client.connection_status()
 
+    def test_transfer_rate_sums_download_and_upload(self) -> None:
+        """Row 717: what the whole client transfers is its download and upload rates summed."""
+        client = self._client()
+        client._client.transfer_info.return_value = {"dl_info_speed": 0, "up_info_speed": 2048}
+        assert client.transfer_rate() == 2048
+
+    @pytest.mark.parametrize(
+        "info",
+        [{"dl_info_speed": 5}, {"dl_info_speed": "5", "up_info_speed": 0}, {"dl_info_speed": True, "up_info_speed": 0}],
+        ids=["no-upload", "text", "bool"],
+    )
+    def test_transfer_rate_not_served_whole_is_none(self, info: dict[str, object]) -> None:
+        """Row 717: a transfer info that does not carry both rates as whole numbers reads no rate."""
+        client = self._client()
+        client._client.transfer_info.return_value = info
+        assert client.transfer_rate() is None
+
+    def test_transfer_rate_connection_error_maps_to_unreachable(self) -> None:
+        """APIConnectionError on the transfer info → TorrentUnreachableError."""
+        client = self._client()
+        client._client.transfer_info.side_effect = qbittorrentapi.APIConnectionError("refused")  # type: ignore[attr-defined]
+        with pytest.raises(TorrentUnreachableError):
+            client.transfer_rate()
+
 
 class TestQBitProviderErrorMap:
     """One consolidated ``_map_qbit_api_error`` table for the mutation methods.
