@@ -390,6 +390,19 @@ def test_a_folder_its_parent_still_lists_is_not_removed(library) -> None:
     assert _dump(db_path) == before
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every directory")
+def test_a_given_folder_whose_parent_cannot_be_listed_is_not_removed(library) -> None:
+    """A folder whose parent refuses its listing is unknown, never « gone » (audit 8, QUESTION 4)."""
+    cfg, label, _disk_id, mount, db_path = library
+    show = _indexed_show(library)
+    before = _dump(db_path)
+
+    with _unreadable(show.parent), pytest.raises((ValueError, PermissionError)):
+        run_scoped_refresh(cfg, label, [show])
+
+    assert _dump(db_path) == before
+
+
 def test_a_scan_root_on_the_system_volume_removes_nothing(library, monkeypatch: pytest.MonkeyPatch) -> None:
     """IX-7: a stale folder left under the mount path listed something, so the disk read mounted.
 
