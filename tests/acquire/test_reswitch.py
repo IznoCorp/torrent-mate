@@ -1065,3 +1065,23 @@ def test_a_foreign_entry_on_the_same_files_keeps_them_though_the_scoped_client_d
 
     assert summary.reswitched == 1 and summary.kept == ("held_elsewhere",)
     qbit.torrents_delete.assert_called_once_with(torrent_hashes="mine0001", delete_files=False)
+
+
+def test_an_unmet_obligation_beside_a_running_cross_seed_keeps_the_files(
+    store: ConcreteAcquireStore, tmp_path: Path
+) -> None:
+    """Audit 12 C: the unmet obligation answered OWED without reading the cross-seed that holds the same files."""
+    payload = tmp_path / "Show.S01E08.mkv"
+    payload.write_bytes(b"\x00")
+    _grab_row(store, "both0001")
+    _owe(store, "both0001")
+    store.cross_seed_pairs.write_outcome("both0001", "v3x", state="active", at=1_800_000_000, entry_hash="entr0002")
+    item = _torrent("both0001", swarm_seeds=0)
+    item.content_path = payload
+    client = _ListingClient([item])
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary.kept == ("shared",)
+    assert client.deleted_with_files == [("both0001", False)]
+    assert payload.exists()

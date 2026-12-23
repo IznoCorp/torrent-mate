@@ -31,7 +31,7 @@ from unittest.mock import patch
 import pytest
 
 from personalscraper.acquire import delete_authority
-from personalscraper.acquire.delete_authority import StrictDeletePermit, build_delete_authority
+from personalscraper.acquire.delete_authority import StrictDeletePermit, build_delete_authority, obligation_state
 from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.events import SeedObligationBreached
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
@@ -837,3 +837,31 @@ def test_a_released_row_frees_only_the_life_it_was_released_in(
 def test_the_allow_all_permit_knows_no_obligation() -> None:
     """Auditor 4: the no-op permit knows nothing of any seed: UNKNOWN, never « nothing owed »."""
     assert AllowAllPermit().obligation_state(_completed("any", None)) is ObligationState.UNKNOWN
+
+
+def test_an_unmet_obligation_reads_the_cross_seed_that_shares_its_files(store: ConcreteAcquireStore) -> None:
+    """Audit 12 C: owed AND shared are independent facts: an unmet row beside a running pair says both."""
+    store.seed.add(_obligation(dispatched_path=None, info_hash="hashOwe"))
+    store.cross_seed_pairs.write_outcome("hashOwe", "v3x", state="active", at=1_800_000_000, entry_hash="entry001")
+
+    reading = obligation_state(store, "hashOwe", added_on=None)
+
+    assert reading.state is ObligationState.OWED
+    assert reading.shared is True
+
+
+def test_an_unmet_obligation_whose_sharing_cannot_be_read_says_so(
+    store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Audit 12 C: still OWED, and flagged unreadable so that a reader deleting on OWED alone can keep."""
+
+    def _locked(source_hash: str) -> list[object]:
+        raise sqlite3.OperationalError("database is locked")
+
+    store.seed.add(_obligation(dispatched_path=None, info_hash="hashOwe"))
+    monkeypatch.setattr(store.cross_seed_pairs, "of_source", _locked)
+
+    reading = obligation_state(store, "hashOwe", added_on=None)
+
+    assert reading.state is ObligationState.OWED
+    assert reading.unreadable is True
