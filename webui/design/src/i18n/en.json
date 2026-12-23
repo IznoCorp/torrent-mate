@@ -3838,6 +3838,7 @@
         "no_disk_with_room": "{{name}}: no disk has room ({{categorySaid}})",
         "replace_identity_conflict": "{{name}}: not replaced, the {{provider}} id differs ({{sourceId}} against {{targetId}})",
         "merge_identity_conflict": "{{name}}: not merged, the {{provider}} id differs ({{sourceId}} against {{targetId}})",
+        "identity_unverified": "{{name}}: not filed, the identity of the folder in place could not be verified",
         "superseded": "{{name}}: set aside in favour of {{winner}}",
         "destination_refused": "{{name}}: destination refused",
         "failed": "{{name}}: filing failed",

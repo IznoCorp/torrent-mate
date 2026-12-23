@@ -57,7 +57,17 @@ export const heroImage = cva(
   // On a cold load there is no transition and the hero simply appears, as
   // every other element on a cold load does. An entry conditioned on that
   // arrival would be new design and is not invented here.
-  "herobg relative bg-cover bg-muted [background-position:center_16%] " +
+  // `isolate`: the cover and the melt (z-index 1 and 2) stack inside the banner, under the title
+  // that follows it, and not against the title.
+  "herobg relative isolate bg-cover bg-muted [background-position:center_16%] " +
+    // THE VERTICAL POSTER, when the sheet has no wide visual, is the tiles' `PosterArtwork` (row 641):
+    // its picture and its fallback fill the banner the way the background did, from the same 16%.
+    "[&>img]:absolute [&>img]:inset-0 [&>img]:w-full [&>img]:h-full [&>img]:object-cover " +
+    "[&>img]:[object-position:center_16%] [&>.pfall]:absolute [&>.pfall]:inset-0 [&>.pfall]:text-[64px] " +
+    // THE FALLBACK'S ICON, centred behind the initials. The tile's watermark bleeds out of a corner
+    // (`bottom-[-14%] right-[-11%]`, 66 % of the box), which at banner scale is a shape cut off by the edges.
+    "[&>.pfall_svg]:bottom-auto [&>.pfall_svg]:right-auto [&>.pfall_svg]:top-1/2 [&>.pfall_svg]:left-1/2 " +
+    "[&>.pfall_svg]:w-[132px] [&>.pfall_svg]:h-[132px] [&>.pfall_svg]:[translate:-50%_-50%] " +
     // THE MELT: the image gives itself fully at the top, then dissolves into
     // the body colour. No edge, no seam — that is the whole effect.
     //
@@ -68,7 +78,7 @@ export const heroImage = cva(
     // element's own computed style and its rectangle, and a missing
     // pseudo-element changes neither. R26 caught it, by reading
     // `getComputedStyle(bg, '::after')`. A gate proves what it reads.
-    "after:content-[''] after:absolute after:inset-0 " +
+    "after:content-[''] after:absolute after:inset-0 after:z-[2] " +
     "after:[background:linear-gradient(to_bottom,transparent_0%,transparent_34%,color-mix(in_oklab,var(--color-background)_45%,transparent)_66%,color-mix(in_oklab,var(--color-background)_88%,transparent)_87%,var(--color-background)_100%)]",
   {
     variants: {

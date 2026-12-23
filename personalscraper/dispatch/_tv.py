@@ -9,6 +9,7 @@ from personalscraper.dispatch import _transfer
 from personalscraper.dispatch._identity import merge_identity_conflict
 from personalscraper.dispatch._item import (
     DispatchSpec,
+    _covered_episodes,
     _dispatch_item,
     canonical_name_from_destination,
     merge_transfer,
@@ -63,8 +64,8 @@ def _tv_metadata_journal_detail(source_dir: Path) -> str:
 #: TV specialisation of the shared dispatch template: merge into an existing
 #: on-disk show (backup/restore), gated by the §7 provider-ID identity guard so
 #: a same-named but DIFFERENT series is never overwritten (``tvshow.nfo``, TVDB
-#: primary; fail-open + logged when unverifiable). Journals a supersede of an
-#: existing episode as one ``overwrite`` row (F1); a merge that only rewrote the
+#: primary; blocked too when the identity cannot be proven, row 645). Journals a
+#: supersede of an existing episode as an intent row, then one ``overwrite`` row (F1); a merge that only rewrote the
 #: regenerated NFO/artwork sidecars as one non-destructive ``metadata-refresh``
 #: row. An add-only merge touches nothing pre-existing and journals nothing
 #: (see ``merge_transfer``).
@@ -137,6 +138,11 @@ def merge(
     different filename, so the rsync that follows produces exactly
     one file per (season, episode) — the source version.
 
+    A ``.merge_backup`` already in ``dest`` is an earlier merge's, stopped mid-way; it may hold
+    the only copy of a library episode, which this merge's cleanup would delete with its own
+    backup: the merge refuses to start (row 645). Once the transfer is verified the merge has
+    succeeded: a cleanup that fails afterwards is logged, never reported as a failed merge.
+
     Args:
         source: Source TV show directory.
         dest: Existing destination directory.
@@ -148,6 +154,9 @@ def merge(
         True if successful.
     """
     backup_dir = dest / ".merge_backup"
+    if backup_dir.exists() or backup_dir.is_symlink():
+        log.error("merge_refused_backup_present", show=dest.name, backup=str(backup_dir))
+        return False
 
     try:
         # Resolve filename conflicts on (season, episode) key BEFORE
@@ -163,10 +172,15 @@ def merge(
         # Verify transfer
         if _transfer.verify_transfer(source, dest):
             announce_filed()
-            # Success — clean backup and source
-            if backup_dir.exists():
-                _transfer.force_rmtree(backup_dir)
-            _transfer.force_rmtree(source)
+            # Success — clean backup and source. A failure here leaves a leftover the next sweep
+            # settles (the backup) or the next run sees again (the staged copy): the merge is done,
+            # and the outer handler's restore would write the old episodes back over the new ones.
+            for leftover in (backup_dir, source):
+                try:
+                    if leftover.exists():
+                        _transfer.force_rmtree(leftover)
+                except OSError as e:
+                    log.error("merge_cleanup_failed", path=str(leftover), error=str(e))
             return True
 
         log.error("merge_verify_failed", source=source.name)
@@ -198,6 +212,10 @@ def purge_episode_conflicts(
     immediately after sees a clean destination for these episodes
     and writes exactly one file per (season, episode) — the source
     version — so duplicates cannot survive.
+
+    A destination file is moved only when the source files of its season cover EVERY episode it
+    covers (row 645): a double episode ``S01E01E02`` or a season pack ``S02E01-E10`` met by a
+    single ``S01E01`` stays, or its other episodes would be in no copy once the backup is cleared.
 
     On rsync failure ``restore_merge_backup`` puts the moved files
     back, restoring the previous state.
@@ -250,9 +268,11 @@ def purge_episode_conflicts(
         # "same key, different filename" (must purge).
         src_filenames_for_keys: dict[tuple[int, int], set[str]] = {}
         src_season = source / season_dir_name
+        src_covered: set[tuple[int, int]] = set()
         for f in src_season.iterdir():
             if not f.is_file():
                 continue
+            src_covered.update(_covered_episodes(f.name))
             s, e = _extract_season_episode(f.name)
             if s is None or e is None:
                 continue
@@ -269,6 +289,10 @@ def purge_episode_conflicts(
                 continue
             if f.name in src_filenames_for_keys.get((s, e), set()):
                 # Same filename → rsync will overwrite normally.
+                continue
+            if not set(_covered_episodes(f.name)) <= src_covered:
+                # The file also holds episodes the staged show does not bring: it stays.
+                log.info("merge_episode_conflict_kept", show=dest.name, season=season_dir_name, kept=f.name)
                 continue
             # Same (season, episode) under a different filename:
             # move it to backup_dir mirroring its relative path so

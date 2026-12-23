@@ -87,6 +87,9 @@ LOCAL_DETAILS = {
     ("::view-transition-group(leaving-panel)", 20):
         "the same crossing's other group, ranked above the bar's",
     ("viewTabs", 30): "tabs sticky over the body they scroll with",
+    ("heroImage", 2): "the banner's melt, over the arrival cover and the poster, inside the banner's own isolated stacking context",
+    ('[data-part="hero/background"][data-arrival="faded"]::before', 1):
+        "the arrival cover, over a poster `<img>` and under the melt, inside the banner's own isolated stacking context",
     ("heroTitle", -10): "the title's scrim, under its own glyphs and over the melt, inside the hero text's isolated stacking context",
 }
 

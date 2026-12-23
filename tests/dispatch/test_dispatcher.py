@@ -53,7 +53,7 @@ from personalscraper.dispatch.crash_recovery import dispatch_tmp_dir, replace_tm
 from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.media_index import MediaIndex
 from personalscraper.verify.verifier import VerifyResult
-from tests._provider_ids import seed_entry, write_id_nfo
+from tests._provider_ids import same_identity, seed_entry, write_id_nfo
 
 
 @pytest.fixture(autouse=True)
@@ -1574,6 +1574,7 @@ class TestDispatchExistingItemBranches:
         movie_dir = tmp_path / "Movie (2024)"
         movie_dir.mkdir()
         (movie_dir / "Movie.mkv").write_bytes(b"\x00" * 1024)
+        same_identity("movie", movie_dir, dest_dir)
 
         with patch("personalscraper.dispatch._item.get_disk_status") as mock_status:
             from personalscraper.dispatch.disk_scanner import DiskStatus
@@ -1656,6 +1657,7 @@ class TestDispatchExistingItemBranches:
         show_dir = tmp_path / "Show (2024)"
         show_dir.mkdir()
         (show_dir / "S01E01.mkv").write_bytes(b"\x00" * 1024)
+        same_identity("show", show_dir, dest_dir)
 
         with patch("personalscraper.dispatch._item.get_disk_status") as mock_status:
             from personalscraper.dispatch.disk_scanner import DiskStatus
@@ -1737,6 +1739,7 @@ class TestDispatchOutboxPublish:
         movie_dir = tmp_path / "Movie (2024)"
         movie_dir.mkdir()
         (movie_dir / "Movie.mkv").write_bytes(b"\x00" * 1024)
+        same_identity("movie", movie_dir, dest_dir)
 
         from personalscraper.dispatch.disk_scanner import DiskStatus as _DiskStatus
 
@@ -1785,6 +1788,7 @@ class TestDispatchOutboxPublish:
         show_dir = tmp_path / "Show (2024)"
         show_dir.mkdir()
         (show_dir / "S01E01.mkv").write_bytes(b"\x00" * 1024)
+        same_identity("show", show_dir, dest_dir)
 
         from personalscraper.dispatch.disk_scanner import DiskStatus as _DiskStatus
 
@@ -1903,6 +1907,96 @@ class TestPurgeEpisodeConflicts:
         self._purge(src.parent, dst.parent, backup)
 
         assert (dst / "fanart.jpg").exists()
+
+    def test_multi_episode_library_file_kept_when_staged_covers_one(self, tmp_path: Path) -> None:
+        """A library ``S01E01E02`` is kept when the staged show brings only ``S01E01`` (row 645, R2).
+
+        The purge keyed a library file by its first episode only: the double episode went to the
+        backup, then was destroyed with it, and ``S01E02`` was in no copy.
+        """
+        src = tmp_path / "src" / "Show (2021)" / "Saison 01"
+        dst = tmp_path / "dst" / "Show (2021)" / "Saison 01"
+        src.mkdir(parents=True)
+        dst.mkdir(parents=True)
+        (src / "S01E01 - Pilot.mkv").write_bytes(b"new")
+        (dst / "S01E01E02 - Pilot.mkv").write_bytes(b"double")
+        (src.parent / "Saison 02").mkdir()
+        (src.parent / "Saison 02" / "S02E01 - First.mkv").write_bytes(b"new")
+        (dst.parent / "Saison 02").mkdir()
+        (dst.parent / "Saison 02" / "S02E01-E10 - Pack.mkv").write_bytes(b"pack")
+        backup = dst.parent / ".merge_backup"
+
+        self._purge(src.parent, dst.parent, backup)
+
+        assert (dst / "S01E01E02 - Pilot.mkv").read_bytes() == b"double"
+        assert (dst.parent / "Saison 02" / "S02E01-E10 - Pack.mkv").read_bytes() == b"pack"
+
+    def test_multi_episode_library_file_purged_when_staged_covers_all(self, tmp_path: Path) -> None:
+        """A library ``S01E01E02`` goes aside when the staged files cover both of its episodes."""
+        src = tmp_path / "src" / "Show (2021)" / "Saison 01"
+        dst = tmp_path / "dst" / "Show (2021)" / "Saison 01"
+        src.mkdir(parents=True)
+        dst.mkdir(parents=True)
+        (src / "S01E01 - Pilot.mkv").write_bytes(b"new1")
+        (src / "S01E02 - Second.mkv").write_bytes(b"new2")
+        (dst / "S01E01E02 - Pilot.mkv").write_bytes(b"double")
+        backup = dst.parent / ".merge_backup"
+
+        self._purge(src.parent, dst.parent, backup)
+
+        assert not (dst / "S01E01E02 - Pilot.mkv").exists()
+        assert (backup / "Saison 01" / "S01E01E02 - Pilot.mkv").read_bytes() == b"double"
+
+
+class TestMergeNeverLoses:
+    """The TV merge never destroys the only copy of a library file (row 645)."""
+
+    @staticmethod
+    def _copying_rsync(source: Path, dest: Path, backup_dir: Path, **_kwargs: object) -> bool:
+        """Stand in for ``rsync_merge``: copy the staged tree over the library one."""
+        shutil.copytree(source, dest, dirs_exist_ok=True)
+        return True
+
+    @staticmethod
+    def _show(root: Path, files: dict[str, bytes]) -> Path:
+        """Create a show folder holding *files* (relative path to bytes)."""
+        show = root / "Show (2021)"
+        for rel, data in files.items():
+            (show / rel).parent.mkdir(parents=True, exist_ok=True)
+            (show / rel).write_bytes(data)
+        return show
+
+    def test_merge_refuses_to_start_over_an_existing_backup(self, tmp_path: Path) -> None:
+        """A ``.merge_backup`` left by an earlier merge may hold the only copy: the merge refuses (1a)."""
+        from personalscraper.dispatch._tv import merge
+
+        src = self._show(tmp_path / "staging", {"Saison 01/S01E02.mkv": b"new"})
+        dest = self._show(
+            tmp_path / "disk",
+            {"Saison 01/S01E03.mkv": b"lib", ".merge_backup/Saison 01/S01E01.mkv": b"only copy"},
+        )
+
+        with patch.object(_transfer, "rsync_merge", side_effect=self._copying_rsync):
+            assert merge(src, dest) is False
+
+        assert (dest / ".merge_backup" / "Saison 01" / "S01E01.mkv").read_bytes() == b"only copy"
+        assert (src / "Saison 01" / "S01E02.mkv").exists()
+
+    def test_merge_whose_cleanup_fails_is_not_reported_failed(self, tmp_path: Path) -> None:
+        """A merge that filed and verified its episodes, then could not remove the staged copy, succeeded (1b)."""
+        from personalscraper.dispatch._tv import merge
+
+        src = self._show(tmp_path / "staging", {"Saison 01/S01E02.mkv": b"new"})
+        dest = self._show(tmp_path / "disk", {"Saison 01/S01E01.mkv": b"lib"})
+
+        with (
+            patch.object(_transfer, "rsync_merge", side_effect=self._copying_rsync),
+            patch.object(_transfer, "force_rmtree", side_effect=OSError("busy")),
+        ):
+            assert merge(src, dest) is True
+
+        assert (dest / "Saison 01" / "S01E02.mkv").read_bytes() == b"new"
+        assert (dest / "Saison 01" / "S01E01.mkv").read_bytes() == b"lib"
 
 
 # ---------------------------------------------------------------------------

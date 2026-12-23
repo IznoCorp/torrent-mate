@@ -232,8 +232,8 @@ export function MediaScreen({ readFollows, crossSeed, kind }: MediaScreenPropert
   // to the vertical poster, and draws nothing when the sheet carries neither;
   // the trailer is its `trailerVideo`. While the read is out the placeholder
   // carries none of the three, so the trailer's place is a skeleton.
-  const artwork = (sheet?.hero as string | null | undefined)
-    ?? (sheet?.poster as string | null | undefined) ?? null;
+  const backdrop = (sheet?.hero as string | null | undefined) ?? null;
+  const poster = (sheet?.poster as string | null | undefined) ?? null;
   const trailer = (sheet?.trailerVideo as Trailer | null | undefined) ?? null;
 
   return (
@@ -282,7 +282,7 @@ export function MediaScreen({ readFollows, crossSeed, kind }: MediaScreenPropert
               onRetry={() => void sheetRead.refetch()}
             />
           ) : null}
-          <MediaHero title={title} sheet={sheet} isFilm={isFilm} artwork={artwork} trailer={trailer} inFlight={inFlight} failed={failed} />
+          <MediaHero title={title} sheet={sheet} isFilm={isFilm} backdrop={backdrop} poster={poster} trailer={trailer} inFlight={inFlight} failed={failed} />
 
           <div>
             <h2 className={`${sectionHeading()} ${sheetHeadingPlace()}`} data-part="heading">
