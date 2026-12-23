@@ -9,11 +9,13 @@ import sqlite3
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from personalscraper.acquire.delete_authority import DeleteAuthority
+from personalscraper.acquire.entry_tracker import EntryTracker
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.api_config import ProductionScope, TrackerEconomyConfig
@@ -345,14 +347,32 @@ def test_a_paused_origin_of_a_running_cross_seed_is_copied(
     assert (source / "movie.mkv").exists() is kept
 
 
-@pytest.mark.parametrize("reading", ["no_row", "store_unreadable", "no_store"])
-def test_a_paused_torrent_whose_tracker_declares_a_rule_is_copied_unless_its_obligation_is_read(
-    tmp_path: Path, acquire_store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch, reading: str
+@pytest.mark.parametrize(
+    ("reading", "tags", "tracker_url", "copied"),
+    [
+        ("no_row", ["c411"], None, True),
+        ("store_unreadable", ["c411"], None, True),
+        ("no_store", ["c411"], None, True),
+        ("no_row", [], None, True),
+        ("no_row", [], "https://digitalcore.club/announce/0123", False),
+    ],
+    ids=["rule_no_row", "rule_store_unreadable", "rule_no_store", "tracker_unknown", "no_rule_by_announce_host"],
+)
+def test_a_paused_torrent_is_moved_only_when_its_files_are_known_to_owe_nothing(
+    tmp_path: Path,
+    acquire_store: ConcreteAcquireStore,
+    monkeypatch: pytest.MonkeyPatch,
+    reading: str,
+    tags: list[str],
+    tracker_url: str | None,
+    copied: bool,
 ) -> None:
-    """Audit A1: its tracker declares a seed rule, no obligation is read, the torrent is paused: a copy, never a move.
+    """Audit A1: a paused torrent is moved only when its tracker is known to declare no rule and the store was read.
 
-    A missing grab-time row or an unreadable store is not « nothing owed »: moving would remove the torrent
-    from the client before its seed time, a hit-and-run.
+    A tracker that declares a seed rule with no obligation read (a failed grab-time write, an absent or unreadable
+    store), or a tracker not identified, is not « nothing owed »: moving would remove the torrent from the client
+    before its seed time, a hit-and-run. A configured tracker with no ``economy`` block, identified by its announce
+    host, declares none: the torrent is moved.
     """
     if reading == "store_unreadable":
 
@@ -363,21 +383,24 @@ def test_a_paused_torrent_whose_tracker_declares_a_rule_is_copied_unless_its_obl
     source = _source(tmp_path, "Movie (2024)")
     client = _client({"Movie (2024)": source})
     client.is_seeding.return_value = False
+    configured = SimpleNamespace(tracker=SimpleNamespace(providers={"c411": None, "digitalcore": None}))
     authority = DeleteAuthority(
         store=None if reading == "no_store" else acquire_store,
         economy={"c411": TrackerEconomyConfig(target_ratio=1.0, min_seed_time=259_200)},
         event_bus=EventBus(),
+        entry_tracker=EntryTracker(configured),  # type: ignore[arg-type]
     )
     ctx = replace(_context(tmp_path, _config(tmp_path), client), seed_checker=authority)
     torrent = _torrent("Movie (2024)", "hash_owing")
-    torrent.tags = ["c411"]
+    torrent.tags = tags
+    torrent.tracker_url = tracker_url
 
     outcome = ingest_one(torrent, ctx)
 
     assert outcome.kind is OutcomeKind.TRANSFERRED
     assert (tmp_path / "097-TEMP" / "Movie (2024)" / "movie.mkv").exists()
-    assert (source / "movie.mkv").exists()
-    client.delete.assert_not_called()
+    assert (source / "movie.mkv").exists() is copied
+    assert client.delete.called is not copied
 
 
 # -- production's scope: a torrent added by hand is marked when it is taken ----------------------

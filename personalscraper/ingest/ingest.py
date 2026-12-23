@@ -711,11 +711,10 @@ def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
     # counts as obligated: its entry seeds the same files. Only a
     # torrent that is neither seeding nor obligated is moved (space
     # reclaim). « Not obligated » is a positive reading (audit A1): a
-    # tracker that declares a seed rule with no row read, or a store that
-    # cannot be read, is unknown, and unknown copies.
+    # tracker that declares a seed rule with no row read, a tracker not
+    # identified, or a store that cannot be read, is unknown, and unknown copies.
     owes_seed = ctx.seed_checker is not None and (
-        ctx.seed_checker.has_active_obligation(torrent_hash)
-        or not ctx.seed_checker.files_free(torrent_hash, torrent.tags)
+        ctx.seed_checker.has_active_obligation(torrent_hash) or not ctx.seed_checker.files_free(torrent)
     )
     force_copy = getattr(config.ingest, "force_copy", False)
     is_copy = force_copy or client.is_seeding(torrent) or owes_seed

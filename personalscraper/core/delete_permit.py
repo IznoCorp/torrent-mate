@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from personalscraper.api.torrent._base import TorrentItem
 
     # Type-only import (no runtime coupling): record_dispatch returns opaque
     # bus events for the dispatch layer to emit — the events are constructed by
@@ -176,15 +176,15 @@ class SeedObligationChecker(Protocol):
         """
         ...
 
-    def files_free(self, info_hash: str, tags: Iterable[str]) -> bool:
-        """Return ``True`` only when *info_hash*'s files are positively known to owe nothing.
+    def files_free(self, torrent: TorrentItem) -> bool:
+        """Return ``True`` only when *torrent*'s files are positively known to owe nothing.
 
-        Ingest moves a torrent that is not seeding only on this answer: an unreadable store, or a
-        tracker that declares a seed rule with no obligation read, is unknown, and unknown copies.
+        Ingest moves a torrent that is not seeding only on this answer: an unreadable store, a
+        tracker that declares a seed rule with no obligation read, or a tracker not identified, is
+        unknown, and unknown copies.
 
         Args:
-            info_hash: The torrent info-hash to check.
-            tags: The torrent's tags, which name the tracker it came from.
+            torrent: The completed torrent (its hash, tags and announce URL are read).
 
         Returns:
             ``True`` when moving the files breaks no seed the implementation knows of.
@@ -211,12 +211,11 @@ class AllowAllPermit:
         """
         return False
 
-    def files_free(self, info_hash: str, tags: Iterable[str]) -> bool:
+    def files_free(self, torrent: TorrentItem) -> bool:
         """No-op checker — knows of no seed, so every file is free.
 
         Args:
-            info_hash: Ignored.
-            tags: Ignored.
+            torrent: Ignored.
 
         Returns:
             Always ``True``.

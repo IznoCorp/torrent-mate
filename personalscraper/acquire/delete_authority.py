@@ -36,9 +36,8 @@ from personalscraper.core.sqlite import connect_read_only
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
-
     from personalscraper.acquire._ports import AcquireStore
+    from personalscraper.acquire.entry_tracker import EntryTracker
     from personalscraper.acquire.store import ConcreteAcquireStore
     from personalscraper.api.torrent._base import TorrentItem
     from personalscraper.api.torrent._contracts import TorrentLister, TorrentStateInspector
@@ -125,6 +124,7 @@ class DeleteAuthority:
             resolve the source tracker from the torrent's tags and snapshot
             the min_seed_time / min_ratio into the obligation, or None.
         _event_bus: The bus an obligation created, or breached, is announced on.
+        _entry_tracker: Identifies the configured tracker a torrent runs on, or None.
     """
 
     def __init__(
@@ -135,6 +135,7 @@ class DeleteAuthority:
         scope: ClientScope | None = None,
         *,
         event_bus: EventBus,
+        entry_tracker: EntryTracker | None = None,
     ) -> None:
         """Initialise with the acquire store, torrent client, and economy map.
 
@@ -148,12 +149,15 @@ class DeleteAuthority:
                 then correlates only the torrents of its category; ``None`` =
                 the whole client.
             event_bus: The bus ``SeedObligationRecorded`` and ``SeedObligationBreached`` are emitted on.
+            entry_tracker: Identifies the configured tracker a torrent runs on, for
+                :meth:`files_free`; ``None`` identifies none, so no torrent is known free.
         """
         self._store = store
         self._torrent_client = torrent_client
         self._economy = economy
         self._scope = scope
         self._event_bus = event_bus
+        self._entry_tracker = entry_tracker
 
     def has_active_obligation(self, info_hash: str) -> bool:
         """Return ``True`` when *info_hash*'s files are owed to a seed.
@@ -177,27 +181,31 @@ class DeleteAuthority:
         reading = read_files(self._store, info_hash)
         return reading.obligation is not None or reading.shared
 
-    def files_free(self, info_hash: str, tags: Iterable[str]) -> bool:
-        """Return ``True`` only when *info_hash*'s files are positively known to owe nothing.
+    def files_free(self, torrent: TorrentItem) -> bool:
+        """Return ``True`` only when *torrent*'s files are positively known to owe nothing.
 
         Ingest moves a torrent that is not seeding only on this answer (audit A1). Known free: the
         store was read, holds no unreleased obligation, no running cross-seed nor open publication
-        keeps the files, and no tag names a tracker whose configuration declares a seed rule (an
-        ``economy`` block). A tracker that declares a rule with no row read — the grab-time write
-        failed, the store is absent or unreadable — is unknown, never free.
+        keeps the files, and the torrent's tracker is identified — by a tag, else by its announce
+        host (:class:`~personalscraper.acquire.entry_tracker.EntryTracker`) — as a configured
+        tracker whose configuration declares no seed rule (no ``economy`` block). A tracker that
+        declares a rule with no row read, a tracker not identified, a store absent or unreadable:
+        unknown, never free.
 
         Args:
-            info_hash: The torrent info-hash to check.
-            tags: The torrent's tags; the tracker it came from is one of them.
+            torrent: The completed torrent (its hash, tags and announce URL are read).
 
         Returns:
             ``True`` when moving the files breaks no seed this application knows of.
         """
-        reading = read_files(self._store, info_hash)
+        reading = read_files(self._store, torrent.hash)
         if not reading.readable or reading.obligation is not None or reading.shared:
             return False
         economy = self._economy or {}
-        return not any(tag in economy for tag in tags)
+        if any(tag in economy for tag in torrent.tags):
+            return False
+        tracker = self._entry_tracker.of(torrent) if self._entry_tracker is not None else None
+        return tracker is not None and tracker not in economy
 
     def may_delete(self, path: Path) -> PermitDecision:
         """Consult persisted seed obligations before permitting a deletion.
@@ -842,6 +850,7 @@ def build_delete_authority(
     scope: ClientScope | None = None,
     *,
     event_bus: EventBus,
+    entry_tracker: EntryTracker | None = None,
 ) -> DeleteAuthority:
     """Build a DeleteAuthority over the given store, torrent client, and economy map.
 
@@ -852,12 +861,18 @@ def build_delete_authority(
         economy: Tracker-name → TrackerEconomyConfig map, or None.
         scope: The instance's scope in a shared client, or None for the whole client.
         event_bus: The bus a breach is announced on.
+        entry_tracker: Identifies the configured tracker a torrent runs on, or None.
 
     Returns:
         A DeleteAuthority ready for injection into dispatch/maintenance.
     """
     return DeleteAuthority(
-        store=store, torrent_client=torrent_client, economy=economy, scope=scope, event_bus=event_bus
+        store=store,
+        torrent_client=torrent_client,
+        economy=economy,
+        scope=scope,
+        event_bus=event_bus,
+        entry_tracker=entry_tracker,
     )
 
 
