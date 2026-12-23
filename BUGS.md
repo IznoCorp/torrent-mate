@@ -23,8 +23,8 @@
    tables = the open defect and fix rows of the record, the rows left out under rule 1 named; (b) the rows
    still `to open`; (c) the TM Bugs reports received since the last reading, each entered here; (d) rows with a
    status other than the three of rule 3 = 0. At this writing (record read 2026-12-23, `develop` at
-   `ba0aa8abd`): (a) 55 = 59 open defect and fix rows less the four left out (608, 638 and 639, CI and harness
-   flakes; 629, the dev host's build stamp); R-575b is a second entry of row 575, R-578 carries rows 578 and
+   `ba0aa8abd`): (a) 55 = 58 open defect and fix rows less the three left out (608, 638 and 639, CI and harness
+   flakes); R-575b is a second entry of row 575, R-578 carries rows 578 and
    595, R-556 rows 556 and 571; apart, 5 entries `to confirm` whose record rows are closed; (b) 0; (c) 0
    received since 2026-11-22 (store read 2026-12-22; it keeps closed reports 30 days); (d) 0.
 7. A requested evolution (`E-nnn`) stays in its table while a file of the tree cites it, and goes when none does.
