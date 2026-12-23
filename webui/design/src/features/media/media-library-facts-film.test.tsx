@@ -24,7 +24,7 @@ const FILM: Props = {
   sheet: { kind: "movie", title: "Nosferatu", year: 1922, owned: true, ids: { tmdb: 653 } } as unknown as Props["sheet"],
   isFilm: true, owns: true, ownershipKnown: true, inFlight: false, followed: false, standing: "off" as Props["standing"],
   followTitle: "Nosferatu", seasons: [], owned: undefined, offCatalogue: {}, own: 0, aired: 0, pct: null, catalog: [],
-  catalogEp: 0, title: "Nosferatu", seasonsInFlight: false, seasonsFailed: false, failed: false, sheetInFlight: false,
+  title: "Nosferatu", seasonsInFlight: false, seasonsFailed: false, failed: false, sheetInFlight: false,
   files: undefined,
 };
 

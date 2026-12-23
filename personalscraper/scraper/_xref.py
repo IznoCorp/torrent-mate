@@ -31,6 +31,7 @@ canonical scrape.
 
 from __future__ import annotations
 
+import io
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from functools import partial
@@ -38,6 +39,7 @@ from pathlib import Path
 from typing import Any
 
 from personalscraper.api.metadata._base import Notations
+from personalscraper.io_utils import _atomic_write_bytes
 from personalscraper.logger import get_logger
 
 log = get_logger("scraper")
@@ -465,7 +467,11 @@ def augment_episode_nfo_with_xref(
 
     if not added or dry_run:
         return
+    # K-10: serialized first, then written through a temporary file replaced over the NFO: a write
+    # cut short (ENOSPC, EIO) leaves the existing sheet whole instead of truncated.
+    buffer = io.BytesIO()
+    tree.write(buffer, encoding="utf-8", xml_declaration=True)
     try:
-        tree.write(nfo_path, encoding="utf-8", xml_declaration=True)
+        _atomic_write_bytes(nfo_path, buffer.getvalue())
     except OSError as exc:
         log.warning("xref_nfo_augment_write_failed", path=str(nfo_path), error=str(exc))

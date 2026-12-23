@@ -5,7 +5,7 @@
 // went on counting them. The rows the lens shows and the figure its pill prints
 // are one derivation; it is asked here with a query, a category and both.
 import { describe, expect, it } from "vitest";
-import { incompleteShown } from "./category-filter";
+import { incompleteListed, incompleteShown } from "./category-filter";
 import type { LibraryCategory } from "./types";
 
 const ROWS = [
@@ -28,5 +28,26 @@ describe("the rows « Incomplets » shows", () => {
   it("combines the search with the category", () => {
     expect(incompleteShown(ROWS, CATEGORY_PILL, "a").map((row) => row.title)).toEqual(["Les Animaniacs", "Regular Show"]);
     expect(incompleteShown(ROWS, CATEGORY_PILL, "friends")).toEqual([]);
+  });
+});
+
+// The line over the list counts the list (row 786, item j).
+//
+// WHAT MAKES THIS NON-VACUOUS. A search that kept nothing left « Séries incomplètes 120 » over the pill's « Tout 0 »
+// and an empty list: the line printed the lens' whole count whatever the list drew.
+describe("the count over « Incomplets »' list", () => {
+  const WHOLE = 120;
+
+  it("is the rows a search keeps, down to none", () => {
+    expect(incompleteListed(ROWS, undefined, "no such title", WHOLE)).toBe(0);
+    expect(incompleteListed(ROWS, undefined, "fri", WHOLE)).toBe(1);
+  });
+
+  it("is the rows the category pill keeps", () => {
+    expect(incompleteListed(ROWS, CATEGORY_PILL, "", WHOLE)).toBe(2);
+  });
+
+  it("is the lens' own count while every row is drawn", () => {
+    expect(incompleteListed(ROWS, undefined, "", WHOLE)).toBe(WHOLE);
   });
 });

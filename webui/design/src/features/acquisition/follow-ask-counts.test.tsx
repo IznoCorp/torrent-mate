@@ -68,7 +68,7 @@ async function tabText(follows: Follow[], nextSearch: string | null | undefined)
 /** The words of the follow's sheet, as one string. */
 function panelWords(follow: Follow, nextSearch: string | null): string {
   facts.value = {
-    follow, seasons: [], seasonsPending: false, isFilm: false, incomplete: false, isFollowed: true, inLibrary: false,
+    follow, seasons: [], seasonsPending: false, catalogue: null, isFilm: false, incomplete: false, isFollowed: true, inLibrary: false,
     stage: null, toTake: false, toResolve: false, plexMatch: false, tunnelError: false, closure: null, setAside: false,
     hasSheet: true, fraction: null,
   } as unknown as FollowFacts;

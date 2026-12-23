@@ -102,6 +102,51 @@ function portraitsFor(cast: unknown): Record<string, string> {
   return found;
 }
 
+/** One member of a sheet's cast, as the seeds write one. */
+type CastMember = { name: string; role?: string };
+
+/** The media posed with a long cast, per state of the layer — renewed by a reset like the rest of its state. */
+const longCasts = new WeakMap<object, Set<string>>();
+
+// How many members a posed long cast holds: more than one row of any desktop column.
+const LONG_CAST = 14;
+
+/**
+ * Poses one medium's sheet with a long cast, until the layer is next reset.
+ *
+ * A DERIVATION, never read: the server serves the provider's cast, often a dozen names and more, and no seeded sheet
+ * holds over six. Posed so a cast longer than its row can be drawn (row 786 j).
+ *
+ * @param title The medium's title, as a seed spells it.
+ */
+export function poseLongCast(title: string): void {
+  const owner = mockState();
+  longCasts.set(owner, new Set([...(longCasts.get(owner) ?? []), title]));
+}
+
+/**
+ * A sheet's cast as the layer answers it: the seed's, or lengthened where the medium was posed so.
+ *
+ * THE NAMES ADDED ARE THE OTHER SEEDED SHEETS' OWN, each once: a name the portraits family may hold, never one
+ * invented here.
+ *
+ * @param cast The sheet's seeded cast.
+ * @param titles Every title the identity names.
+ * @returns The cast to answer.
+ */
+function castAsPosed(cast: unknown, titles: string[]): unknown {
+  const posed = longCasts.get(mockState());
+  if (posed === undefined || !titles.some((title) => posed.has(title)) || !Array.isArray(cast)) return cast;
+  const named = new Map<string, CastMember>((cast as CastMember[]).map((member) => [member.name, member]));
+  for (const other of Object.values(MEDIA_SHEETS as Sheets)) {
+    for (const member of (other.cast ?? []) as CastMember[]) {
+      if (named.size >= LONG_CAST) return [...named.values()];
+      if (!named.has(member.name)) named.set(member.name, member);
+    }
+  }
+  return [...named.values()];
+}
+
 /**
  * The sheet of a medium the library does not hold, composed from a resolution
  * candidate carrying that identity (B-578).
@@ -225,8 +270,10 @@ function sheet(request: MockRequest): unknown {
   // know about a mutation; a sheet reopened after a confirmed delete answered
   // « Possédés 24 » and offered to delete it again.
   const deleted = titles.some((title) => mockState().deletedTitles.includes(title));
+  const cast = castAsPosed(found.cast, titles);
   return {
     ...found,
+    ...(cast === found.cast ? {} : { cast }),
     // A SHOW NEVER CATALOGUED HAS NO EPISODE LIST, and its seasons no date.
     ...(uncatalogued(titles) ? withoutCatalogue(found) : {}),
     // A SEASON THE SEASONS READ SERVES WITH NO AIRED COUNT HAS NO DATED EPISODE IN THE SHEET EITHER (row 754): the server
@@ -252,7 +299,7 @@ function sheet(request: MockRequest): unknown {
     // THIS TITLE's cast, not the whole map. The fixture is a global lookup of
     // 170 portraits; serving it entire on every sheet gave the payload a scope
     // the fixture does not have.
-    castPortraits: portraitsFor(found.cast),
+    castPortraits: portraitsFor(cast),
   };
 }
 

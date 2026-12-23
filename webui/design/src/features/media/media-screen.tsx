@@ -36,6 +36,7 @@ import { MediaLibraryFacts } from "./media-library-facts";
 import { servedEpisodeStates } from "./episode-states";
 import type { Follow, MediaSheetFields } from "./sheet-fields";
 import { bridge } from "../../lib/shell-doors";
+import { catalogueSeasons } from "../../lib/media-sheet";
 import { followOf, followStanding } from "./follow-of";
 import { DecisionBlock } from "../acquisition/decision-block";
 
@@ -206,15 +207,11 @@ export function MediaScreen({ readFollows, crossSeed, kind }: MediaScreenPropert
   // answer began a second one beside it. One show, one identity — the test, the
   // address and the waiting seasons all read the follow this line found.
   const followTitle = followedTitle ?? title;
-  const catalog = (sheet?.seasons ?? [])
+  // THE SPECIALS ARE NO SEASON (row 599): the rows drawn from the catalogue leave them out as every other row
+  // does — « Saison 0 · ? ép. » stood on the sheet of a show nobody holds (row 786).
+  const catalog = catalogueSeasons(sheet?.seasons)
     .slice()
     .sort((slice, index) => index.number - slice.number);
-  // `?? 0` where the legacy addition simply let `null` coerce to zero: same
-  // total, spelled so the type says what the arithmetic already did.
-  const catalogEp = catalog.reduce(
-    (accumulator, element) => accumulator + (element.episodes ?? 0),
-    0,
-  );
   const prov = sheet?.ids ?? {};
   // THE HEADER NAMES THE MEDIUM, NEVER ITS ADDRESS (row 532, D9). `/media/tmdb/14337` is
   // the route's own plumbing and tells a reader nothing; the title is what the tap carried
@@ -326,7 +323,6 @@ export function MediaScreen({ readFollows, crossSeed, kind }: MediaScreenPropert
             aired={aired}
             pct={pct}
             catalog={catalog}
-            catalogEp={catalogEp}
             title={title}
             seasonsInFlight={seasonsInFlight}
             sheetInFlight={inFlight}

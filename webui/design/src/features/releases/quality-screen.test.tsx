@@ -9,8 +9,10 @@ import { describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 
 const route = vi.hoisted(() => ({ name: "global" }));
+// What the releases read answers: the candidates on record for the title, or nothing while it is out.
+const releases = vi.hoisted(() => ({ data: [] as unknown[] | undefined }));
 vi.mock("@tanstack/react-router", () => ({ useParams: () => ({ name: route.name }) }));
-vi.mock("./queries", () => ({ useReleases: () => ({ data: [] }) }));
+vi.mock("./queries", () => ({ useReleases: () => ({ data: releases.data }) }));
 vi.mock("../../lib/engine-drawing", () => ({ useEngineDrawing: () => ({ icons: {} }) }));
 vi.mock("../../ui/icon", () => ({ Icon: () => null }));
 vi.mock("../../lib/store-access", () => ({
@@ -48,5 +50,41 @@ describe("the quality screen opened on the global profile", () => {
     const { note, text } = await readQualityScreen();
     expect(note).toBe("Dune");
     expect(text).toContain("ce suivi seulement"); // french-ok: the per-follow scope line
+  });
+});
+
+// « Candidats retenus » prints no fraction over an empty list (row 786, item g).
+//
+// WHAT MAKES THIS NON-VACUOUS. A card said « des releases existent, aucune ne passe le profil » and its quality page
+// « Candidats retenus par ce profil 0 sur 0 »: the list is the candidates on record, empty here, and « 0 sur 0 » read
+// as a search that found nothing.
+describe("the quality screen's count of kept candidates", () => {
+  const LABEL = "Candidats retenus par ce profil"; // french-ok: the row's label
+  const NONE = "aucun candidat listé"; // french-ok: the words for an empty list
+
+  it("says no candidate is listed, never « 0 sur 0 »", async () => {
+    route.name = "Dune";
+    releases.data = [];
+    const { text } = await readQualityScreen();
+    expect(text).toContain(`${LABEL}${NONE}`);
+    expect(text).not.toContain("0 sur 0"); // french-ok: the fraction it must not print
+  });
+
+  it("keeps the fraction over a list that holds candidates", async () => {
+    route.name = "Dune";
+    releases.data = [{ resolution: "1080p", language: "VF" }, { resolution: "720p", language: "VO" }];
+    const { text } = await readQualityScreen();
+    expect(text).toContain(`${LABEL}2 sur 2`); // french-ok: the rendered fraction
+    expect(text).not.toContain(NONE);
+    releases.data = [];
+  });
+
+  it("prints no figure while the read is out", async () => {
+    route.name = "Dune";
+    releases.data = undefined;
+    const { text } = await readQualityScreen();
+    expect(text).not.toContain(NONE);
+    expect(text).not.toMatch(/\d sur \d/); // french-ok: the fraction's shape
+    releases.data = [];
   });
 });

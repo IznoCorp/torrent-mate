@@ -16,11 +16,12 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.scraper._shared import ScrapeResult
 from personalscraper.scraper.scraper import Scraper
+from tests._destruction_journal import RecordingJournal
 
 
 def _make_scraper(mock_registry: Any, resolver: Any) -> Scraper:
     """Build a registry-backed Scraper with the given follow_tvdb_resolver."""
-    kwargs = {"event_bus": EventBus(), "registry": mock_registry}
+    kwargs = {"event_bus": EventBus(), "registry": mock_registry, "journal": RecordingJournal()}
     if resolver is not _UNSET:
         kwargs["follow_tvdb_resolver"] = resolver
     return Scraper(MagicMock(), NamingPatterns(), **kwargs)

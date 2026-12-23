@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
@@ -16,6 +17,8 @@ if TYPE_CHECKING:
     from personalscraper.api.metadata.registry import ProviderRegistry
     from personalscraper.api.metadata.tmdb import TMDBClient
     from personalscraper.api.metadata.tvdb import TVDBClient
+    from personalscraper.conf.models.config import Config
+    from personalscraper.core.destruction_port import DestructionPort
     from personalscraper.scraper.artwork import ArtworkDownloader
 
 # DIRECT-mode capabilities (IDValidator) use ``registry.get("name")``
@@ -49,6 +52,7 @@ if TYPE_CHECKING:
 # directly, dropping two ``Callable`` cross-mixin contracts.
 
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_sample_path
+from personalscraper.indexer.destructive_journal import OP_DELETE
 from personalscraper.nfo_utils import extract_nfo_metadata
 from personalscraper.scraper.episode_manager import (
     create_season_dirs,
@@ -73,6 +77,11 @@ from personalscraper.scraper.rename_service import _cleanup_empty_release_dirs
 from personalscraper.text_utils import sanitize_filename
 
 log = get_logger("scraper")
+
+#: The name an organised episode is set aside under while its newer root copy takes its place.
+_ASIDE_PREFIX = ".replacing-"
+#: What the destructive journal says of an organised episode replaced by its newer root copy.
+_REPLACED_DETAIL = "organised episode replaced by its newer root copy {}"
 
 _SXXEXX_RE = re.compile(r"S(\d+)E(\d+)", re.IGNORECASE)
 
@@ -122,6 +131,7 @@ class ExistingValidatorMixin:
     patterns: NamingPatterns
     dry_run: bool
     _registry: ProviderRegistry
+    _journal: DestructionPort
     _artwork: ArtworkDownloader
     _generate_episode_nfos: Callable[..., list[str]]  # from TvServiceNfoMixin (Phase 27.2 S3 extraction)
 
@@ -130,10 +140,11 @@ class ExistingValidatorMixin:
 
         Iterates ``Saison XX/`` directories to build the ``organized`` mapping of
         already-organised ``(season, episode)`` tuples, then for every root-level
-        video file that targets an already-organised episode, deletes the OLDER
-        organised file and removes its key from ``organized`` so the caller's
-        ``_repair_episode_files`` can move/rename the fresher root file into the
-        season directory.
+        video file that targets an already-organised episode and covers exactly
+        the episodes it covers, moves the root file into the organised file's
+        place and only then removes the older copy, journaled first (R-3). A root
+        file covering other episodes (a single against a double), or of unknown
+        coverage, replaces nothing: both stay. The key stays organised either way.
 
         Design contract (operator-confirmed 2026-05-21): the latest download
         ALWAYS supersedes a previously-organised file. A fresh root download is
@@ -148,15 +159,20 @@ class ExistingValidatorMixin:
 
         Returns:
             Tuple of ``(organized_set, repaired_flag)``. The set contains the
-            ``(season, episode)`` tuples STILL organised after replacement
-            (i.e. without keys whose organised file was just removed in favour
-            of a root duplicate). The flag is ``True`` when at least one
-            organised file was removed to make room for a fresher root copy.
+            organised ``(season, episode)`` tuples. The flag is ``True`` when at
+            least one organised file was replaced by a fresher root copy.
         """
         organized_files: dict[tuple[int, int], Path] = {}
         for season_dir in show_dir.iterdir():
             if season_dir.is_dir() and SEASON_DIR_RE.match(season_dir.name):
                 for f in season_dir.iterdir():
+                    # A hidden file is no organised episode: a ``.replacing-`` aside an interrupted replace
+                    # left may hold the only copy, and taken as the episode it would be replaced (R-3).
+                    # It is named, never touched, as the merge names a ``.merging-`` landing.
+                    if f.name.startswith(_ASIDE_PREFIX):
+                        log.warning("replace_aside_found", aside=str(f))
+                    if f.name.startswith("."):
+                        continue
                     if f.is_file() and f.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS:
                         m = _SXXEXX_RE.search(f.stem)
                         if m:
@@ -164,41 +180,28 @@ class ExistingValidatorMixin:
 
         repaired = False
         if organized_files:
+            root_copies: dict[tuple[int, int], list[Path]] = {}
             for f in list(show_dir.iterdir()):
                 if not f.is_file() or f.suffix.lstrip(".").lower() not in VIDEO_EXTENSIONS:
                     continue
-                if is_sample_path(f):
+                if f.name.startswith(".") or is_sample_path(f):
                     continue
                 m = _SXXEXX_RE.search(f.stem)
                 if not m:
                     continue
                 key = (int(m.group(1)), int(m.group(2)))
-                if key not in organized_files:
+                if key in organized_files:
+                    root_copies.setdefault(key, []).append(f)
+            for key, copies in root_copies.items():
+                # Only the newest root copy replaces the organised one, once (R-3): the listing order is no
+                # date, and a second replace would set aside the copy just filed. The others stay at the root.
+                newest = _newest_root_copy(copies)
+                if newest is None:
                     continue
-                old_file = organized_files[key]
-                if not self.dry_run:
-                    try:
-                        old_file.unlink()
-                        log.info(
-                            "repair_root_duplicate_replaced",
-                            new=f.name,
-                            removed=str(old_file.relative_to(show_dir)),
-                        )
-                    except OSError as exc:
-                        log.warning(
-                            "repair_root_duplicate_replace_failed",
-                            old_file=old_file.name,
-                            error=str(exc),
-                        )
-                        continue
-                else:
-                    log.info(
-                        "repair_root_duplicate_would_replace",
-                        new=f.name,
-                        removed=str(old_file.relative_to(show_dir)),
-                    )
-                del organized_files[key]
-                repaired = True
+                if _replace_organised_episode(
+                    organized_files[key], newest, show_dir, self._journal, dry_run=self.dry_run
+                ):
+                    repaired = True
 
         return set(organized_files.keys()), repaired
 
@@ -304,6 +307,7 @@ class ExistingValidatorMixin:
                     self.patterns,
                     self.dry_run,
                     allow_synthetic_rename=allow_synthetic_rename,
+                    journal=self._journal,
                 ):
                     repaired = True
 
@@ -618,10 +622,128 @@ class ExistingValidatorMixin:
         # Always clean residual torrent dirs (even if no unorganized episodes)
         if not self.dry_run:
             try:
-                cleaned = _cleanup_empty_release_dirs(show_dir)
+                cleaned = _cleanup_empty_release_dirs(
+                    show_dir,
+                    staging_dir=_staging_dir_of(getattr(self, "config", None)),
+                    journal=self._journal,
+                )
                 if cleaned > 0:
                     repaired = True
             except OSError as exc:
                 log.warning("repair_clean_release_dirs_failed", show=show_dir.name, error=str(exc))
 
         return repaired
+
+
+def _staging_dir_of(config: Config | None) -> Path | None:
+    """The staging root of *config*, ``None`` without one.
+
+    Args:
+        config: The scraper's config, if any.
+
+    Returns:
+        The staging directory, or ``None``.
+    """
+    return config.paths.staging_dir if config is not None else None
+
+
+def _newest_root_copy(copies: list[Path]) -> Path | None:
+    """The most recently modified root copy of one episode; ``None`` when a time cannot be read.
+
+    Args:
+        copies: The root copies of one organised episode.
+
+    Returns:
+        The newest (size breaks a tie), or ``None``: an unread time proves no order, and every copy stays.
+    """
+    try:
+        stats = {copy: copy.stat() for copy in copies}
+    except OSError as exc:
+        log.warning("repair_root_copies_unstated", files=[copy.name for copy in copies], error=str(exc))
+        return None
+    return max(copies, key=lambda copy: (stats[copy].st_mtime, stats[copy].st_size))
+
+
+def _put_back(moved: Path, original: Path) -> None:
+    """Rename a file back to the name it had, never over another, saying where it stays when refused.
+
+    Args:
+        moved: Where the file is now.
+        original: The name it had.
+    """
+    try:
+        if os.path.lexists(original):
+            # The name is held by another file (the root copy whose own put-back was refused): a rename
+            # would write over it.
+            raise FileExistsError(f"the name is taken: {original.name}")
+        moved.rename(original)
+    except OSError as exc:
+        # The file is kept under the name it has now: said by path, found again by the next repair's listing.
+        log.error("replace_put_back_failed", kept=str(moved), name=str(original), error=str(exc))
+
+
+def _replace_organised_episode(
+    old_file: Path, root_file: Path, show_dir: Path, journal: DestructionPort, *, dry_run: bool
+) -> bool:
+    """Put a root copy of an organised episode in its place, the older copy removed last (R-3).
+
+    The operator's « the latest download supersedes » holds for the same episodes only: the two names
+    must cover the same episodes, read whole (``S01E01-E02``), else nothing is touched. The root file
+    is moved in first, under the organised name (its extension kept), and only then is the older copy
+    removed, the whole act journaled first; a move or a removal that fails puts both back.
+
+    Args:
+        old_file: The organised episode.
+        root_file: The root copy of it.
+        show_dir: The show's folder, for the log.
+        journal: The destructive journal.
+        dry_run: Touch nothing; log what would be done.
+
+    Returns:
+        Whether the organised episode was (or would be) replaced.
+    """
+    from personalscraper.dispatch._item import _covered_episodes  # noqa: PLC0415 — the dispatch's own reading
+    from personalscraper.process._journal import journaled  # noqa: PLC0415 — process imports the scraper
+
+    old_covered, root_covered = _covered_episodes(old_file.name), _covered_episodes(root_file.name)
+    if old_covered is None or root_covered is None or set(old_covered) != set(root_covered):
+        log.warning("repair_root_duplicate_kept_coverage", new=root_file.name, kept=str(old_file.relative_to(show_dir)))
+        return False
+    if dry_run:
+        log.info("repair_root_duplicate_would_replace", new=root_file.name, removed=str(old_file.relative_to(show_dir)))
+        return True
+    dest = old_file.with_suffix(root_file.suffix)
+    aside = old_file.with_name(f"{_ASIDE_PREFIX}{old_file.name}")
+
+    def _replace() -> None:
+        if os.path.lexists(aside) or (dest != old_file and os.path.lexists(dest)):
+            raise FileExistsError(f"cannot replace {old_file.name} in place: its aside or new name is taken")
+        old_file.rename(aside)
+        try:
+            root_file.rename(dest)
+        except OSError:
+            _put_back(aside, old_file)
+            raise
+        try:
+            aside.unlink()
+        except OSError:
+            # The older copy could not go: both are put back where they were, the key still organised.
+            # Each step is tried on its own, so a refused one never keeps the other from running.
+            _put_back(dest, root_file)
+            _put_back(aside, old_file)
+            raise
+
+    try:
+        journaled(
+            journal,
+            op=OP_DELETE,
+            path=old_file,
+            actor="scrape",
+            detail=_REPLACED_DETAIL.format(root_file.name),
+            act=_replace,
+        )
+    except OSError as exc:
+        log.warning("repair_root_duplicate_replace_failed", old_file=old_file.name, error=str(exc))
+        return False
+    log.info("repair_root_duplicate_replaced", new=root_file.name, removed=str(old_file.relative_to(show_dir)))
+    return True

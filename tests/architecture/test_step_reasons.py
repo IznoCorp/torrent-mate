@@ -35,6 +35,7 @@ _EXEMPT = {
     "verify/config_home.py": "the warnings of the configuration directory's check, no step",
     "verify/library_checks.py": "the check names of a library verification, no step",
     "enforce/structure_validator.py": "a StructureResult's warnings, logged by the step; its reasons go to the report",
+    "scraper/_root_videos.py": "a ScrapeResult's warnings, never a report's; its reasons go to the report",
     "scraper/_writeback.py": "a ScrapeResult's warnings, never a report's; its reasons go to the report",
     "scraper/movie_service.py": "a ScrapeResult's warnings, never a report's; its reasons go to the report",
     "scraper/rename_service.py": "a ScrapeResult's warnings, never a report's; its reasons go to the report",

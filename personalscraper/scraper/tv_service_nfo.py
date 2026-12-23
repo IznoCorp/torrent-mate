@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 import requests
 
 from personalscraper.logger import get_logger
-from personalscraper.nfo_utils import is_episode_nfo_usable, read_episode_nfo_roots
+from personalscraper.nfo_utils import episode_nfo_usable_or_unreadable, read_episode_nfo_roots
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper.nfo_generator import NFOGenerator
 
@@ -43,6 +43,34 @@ def _episode_nfo_failed(season: int, episode: int, error: Exception) -> StepReas
         StepReasonCode.SCRAPE_EPISODE_NFO_FAILED,
         {"season": season, "episode": episode, "errorClass": type(error).__name__},
     )
+
+
+def _existing_nfo_verdict(nfo_path: Path, season: int, episode: int, reasons: list[StepReason]) -> bool | None:
+    """Read an existing episode NFO's verdict: usable, unusable, or unreadable and kept (K-7).
+
+    Unreadable is not unusable: an NFO the filesystem refuses to read may be a sheet written by hand,
+    and the writer would replace it on a read it could not do. It is left as it is and reported.
+
+    Args:
+        nfo_path: The episode NFO's path.
+        season: Season number.
+        episode: Episode number (a season pack's first).
+        reasons: Receives the unreadable NFO's code.
+
+    Returns:
+        ``True`` usable, ``False`` absent or unusable (to be written), ``None`` unreadable (left).
+    """
+    try:
+        return episode_nfo_usable_or_unreadable(nfo_path)
+    except OSError as exc:
+        log.warning("episode_nfo_unreadable_kept", nfo=nfo_path.name, error=str(exc))
+        reasons.append(
+            StepReason(
+                StepReasonCode.SCRAPE_EPISODE_NFO_UNREADABLE,
+                {"season": season, "episode": episode, "errorClass": type(exc).__name__},
+            )
+        )
+        return None
 
 
 class TvServiceNfoMixin:
@@ -165,8 +193,12 @@ class TvServiceNfoMixin:
             thumb_path = show_dir / season_dir_name / thumb_name
 
             # A non-conformant NFO (empty, unparseable, foreign root) is rewritten like an
-            # absent one: skipping it would leave the episode without usable metadata.
-            if is_episode_nfo_usable(nfo_path):
+            # absent one: skipping it would leave the episode without usable metadata. One that cannot
+            # be read is left as it is (K-7).
+            verdict = _existing_nfo_verdict(nfo_path, season, episode, reasons)
+            if verdict is None:
+                continue
+            if verdict:
                 # Phase 5.4 : upgrade-in-place. An NFO already on disk
                 # may have been written by an earlier scrape that did
                 # not yet have the xref IDs available — append the
@@ -275,7 +307,7 @@ class TvServiceNfoMixin:
             EpisodeTitle=api_title,
         )
         nfo_path = show_dir / season_dir_name / f"{new_stem}.nfo"
-        if is_episode_nfo_usable(nfo_path):
+        if _existing_nfo_verdict(nfo_path, season, ep_start, reasons) is not False:
             return warnings
 
         renamed_video = show_dir / season_dir_name / f"{new_stem}{video_path.suffix}"

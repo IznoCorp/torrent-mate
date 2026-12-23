@@ -199,6 +199,7 @@ class ScrapeStep:
                 Pipeline always seeds it (see ``Pipeline.run``); a missing
                 entry is a wiring bug, not a recoverable runtime condition.
         """
+        from personalscraper.core.destruction_port import require_destruction
         from personalscraper.scraper.run import run_scrape
 
         registry = ctx.extras.get("registry")
@@ -216,6 +217,7 @@ class ScrapeStep:
             interactive=ctx.interactive,
             event_bus=ctx.app.event_bus,
             registry=registry,
+            journal=require_destruction(ctx.app.destruction),
             decisions=ctx.app.decisions,
         )
 

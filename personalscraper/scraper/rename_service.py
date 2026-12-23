@@ -2,20 +2,31 @@
 
 from __future__ import annotations
 
+import os
 import re
 import unicodedata
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_archive_filename, is_sample_path
+from personalscraper.indexer.destructive_journal import OP_DELETE, OP_OVERWRITE
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import SEASON_DIR_RE
 from personalscraper.reports.reasons import StepReason, StepReasonCode
+from personalscraper.scraper.episode_manager import SUBTITLE_EXTENSIONS
 
 if TYPE_CHECKING:
+    from personalscraper.core.destruction_port import DestructionPort
     from personalscraper.scraper._shared import ScrapeResult
 
 log = get_logger("scraper")
+
+#: The name a merged item lands under beside what it replaces, before it takes its place.
+_LANDING_PREFIX = ".merging-"
+#: What the destructive journal says of a merge, by the name of the folder merged away.
+_MERGE_DETAIL = "scrape merge of {}"
+#: What the destructive journal says of a residual release folder removed.
+_RELEASE_DIR_DETAIL = "residual release folder removed"
 
 _FOLDER_PATTERN = re.compile(r"^(.+?)\s*\((\d{4})\)\s*$")
 _SXXEXX_RE = re.compile(r"S(\d+)E(\d+)", re.IGNORECASE)
@@ -29,7 +40,9 @@ def _merge_dirs(source: Path, target: Path) -> tuple[int, int]:
     Files in source that already exist in target are replaced
     (source always wins), once the source's item has moved in beside
     them: a refused move destroys nothing. Subdirectories are merged recursively.
-    Per-item errors are logged and skipped — the merge continues
+    A file never replaces a directory, nor a directory a file (R-2): the item
+    stays in source and counts failed. A ``samefile`` that cannot answer is no
+    merge (R-10). Per-item errors are logged and skipped — the merge continues
     with remaining items. Source is only removed if fully emptied.
 
     Args:
@@ -52,11 +65,20 @@ def _merge_dirs(source: Path, target: Path) -> tuple[int, int]:
         if source.samefile(target):
             log.warning("merge_dirs_same_directory_skipped", source=str(source), target=str(target))
             return 0, 0
-    except OSError:
-        pass  # target does not exist / not statable → a real merge, proceed.
+    except OSError as exc:
+        # R-10: unknown is not « distinct ». A merge into a target that cannot be told apart from the
+        # source could unlink each item against itself; nothing moves, and the whole source counts failed.
+        log.warning("merge_dirs_identity_unknown", source=str(source), target=str(target), error=str(exc))
+        return 0, 1
 
     moved = 0
     failed = 0
+    # A landing an interrupted merge left holds a file put aside: said by name, never overwritten.
+    try:
+        for left in target.glob(f"{_LANDING_PREFIX}*"):
+            log.warning("merge_landing_found", landing=str(left))
+    except OSError as exc:
+        log.warning("merge_landing_scan_failed", target=str(target), error=str(exc))
     for item in source.iterdir():
         dest = target / item.name
         try:
@@ -65,16 +87,24 @@ def _merge_dirs(source: Path, target: Path) -> tuple[int, int]:
                 sub_moved, sub_failed = _merge_dirs(item, dest)
                 moved += sub_moved
                 failed += sub_failed
+            elif dest.exists() and item.is_dir() != dest.is_dir():
+                # R-2: a file meeting a directory (or the reverse) is no copy of it; replacing one by the
+                # other would remove a whole tree, or a file, that the source does not hold.
+                failed += 1
+                log.warning("merge_item_kind_mismatch", item=item.name, dest=str(dest))
             elif dest.exists():
                 # Move first, beside what it replaces: a refused move leaves both where they were.
                 # The landing name never starts with « ._ »: an item named « _… » would otherwise land
                 # as an AppleDouble sidecar, which every listing filters out and enforce removes.
-                landing = dest.with_name(f".merging-{dest.name}")
+                landing = dest.with_name(f"{_LANDING_PREFIX}{dest.name}")
+                if os.path.lexists(landing):
+                    # An earlier merge's landing is in the way: it may hold the only copy, so nothing moves.
+                    failed += 1
+                    log.warning("merge_landing_in_the_way", item=item.name, landing=str(landing))
+                    continue
                 _shutil.move(str(item), str(landing))
-                if dest.is_dir():
-                    _shutil.rmtree(dest)
-                else:
-                    dest.unlink()
+                # Both are files here (a kind mismatch never reaches this branch): no tree is removed.
+                dest.unlink()
                 landing.rename(dest)
                 moved += 1
             else:
@@ -125,6 +155,8 @@ def apply_canonical_dir_rename(
     *,
     dry_run: bool,
     result: ScrapeResult,
+    media_type: str,
+    journal: DestructionPort,
 ) -> Path:
     """Rename a media directory to its canonical name (case-safe, NFC-aware).
 
@@ -145,7 +177,13 @@ def apply_canonical_dir_rename(
       see each dest as "already existing", unlink it against itself and destroy
       the only copy of the video).
     * **target present, distinct dir** — merge *current* into it (source wins),
-      recording a warning on partial failure.
+      recording a warning on partial failure, only when both folders' NFO ids
+      are read and equal (R-2, the guard of ``process``'s merges); else no merge,
+      ``SCRAPE_MERGE_IDENTITY_UNVERIFIED``. The merge is journaled first (K-1),
+      and ``result.merged`` says it happened; ``result.merged_one_onto_one`` says each side
+      held exactly one root video before it (R-1).
+    * **target present, ``samefile`` failing** — no merge, an error (R-10):
+      unknown is not « distinct ».
 
     On an :class:`OSError` the message is recorded on ``result.error`` and
     *current* is returned unchanged — the caller MUST check ``result.error`` and
@@ -157,6 +195,8 @@ def apply_canonical_dir_rename(
         dry_run: When True, only log the intended action (no filesystem change).
         result: The :class:`ScrapeResult` to update (``media_path`` on success,
             ``error`` on OS failure, ``warnings`` on partial merge).
+        media_type: ``"movie"`` or ``"tvshow"``: which NFO the identity guard reads.
+        journal: The destructive journal the merge is recorded in.
 
     Returns:
         The resulting directory path — the new path on a successful rename/merge,
@@ -171,20 +211,40 @@ def apply_canonical_dir_rename(
         log.info("media_folder_would_rename", action=action, source=current.name, dest=canonical_name)
         return current
 
+    from personalscraper.process._identity import merge_refusal  # noqa: PLC0415 — process imports this module
+    from personalscraper.process._journal import journaled, merge_failure  # noqa: PLC0415
+
     try:
         if new_path.exists():
             # Case-only rename trap (macOS case-insensitive FS): the target
             # ALIASES the source, so merging would unlink each item against
             # itself. Same-dir → two-step case-safe rename, never a merge.
-            try:
-                is_same_dir = current.samefile(new_path)
-            except OSError:
-                is_same_dir = False
+            # R-10: a samefile that cannot answer raises here, into the refusal below.
+            is_same_dir = current.samefile(new_path)
             if is_same_dir:
                 _rename_dir_case_safe(current, new_path)
                 log.info("media_folder_renamed", source=current.name, dest=canonical_name)
             else:
-                moved, merge_failed = _merge_dirs(current, new_path)
+                refusal = merge_refusal(media_type, current, new_path)
+                if refusal is not None:
+                    result.error = f"Merge refused, identity unverified: {refusal}"
+                    result.code = StepReasonCode.SCRAPE_MERGE_IDENTITY_UNVERIFIED
+                    log.warning("media_folder_merge_refused", source=current.name, dest=canonical_name, reason=refusal)
+                    return current
+                # R-1: each side's root videos are counted before the merge; a second video may go only
+                # when each side held exactly one (the same film twice), never one the target already held.
+                paired = media_type == "movie" and _holds_one_root_video(current) and _holds_one_root_video(new_path)
+                moved, merge_failed = journaled(
+                    journal,
+                    op=OP_OVERWRITE,
+                    path=new_path,
+                    actor="scrape",
+                    detail=_MERGE_DETAIL.format(current.name),
+                    act=lambda: _merge_dirs(current, new_path),
+                    failure=merge_failure(current),
+                )
+                result.merged = True
+                result.merged_one_onto_one = paired and not merge_failed
                 log.info("media_folder_merged", source=current.name, dest=canonical_name, items=moved)
                 if merge_failed:
                     result.warnings.append(f"Partial merge: {merge_failed} item(s) failed")
@@ -251,24 +311,78 @@ def _cleanup_stale_files(directory: Path, old_prefix: str, new_prefix: str) -> i
     return removed
 
 
-def _cleanup_empty_release_dirs(show_dir: Path) -> int:
+def _holds_one_root_video(folder: Path) -> bool:
+    """Whether a film folder holds exactly one root video, as R-1 counts them; ``False`` when unlisted.
+
+    Args:
+        folder: The film's folder.
+
+    Returns:
+        Whether it does: a folder that cannot be listed proves nothing.
+    """
+    from personalscraper.scraper._root_videos import _root_feature_videos  # noqa: PLC0415 — it imports this module's peers
+
+    try:
+        return len(_root_feature_videos(folder)) == 1
+    except OSError as exc:
+        log.warning("merge_root_videos_unlisted", folder=str(folder), error=str(exc))
+        return False
+
+
+def _listed_files(folder: Path) -> list[Path]:
+    """Every non-directory entry under *folder*, raising when any folder of it cannot be listed.
+
+    ``rglob`` skips a folder it cannot list without a word (Python 3.12); a listing that failed is
+    never « nothing found » (R-6).
+
+    Args:
+        folder: The folder to walk.
+
+    Returns:
+        The entries that are not directories, judged by the listing's names.
+
+    Raises:
+        OSError: A folder under *folder* could not be listed.
+    """
+
+    def _raise(exc: OSError) -> None:
+        raise exc
+
+    files: list[Path] = []
+    for root, _dirs, names in os.walk(folder, onerror=_raise):
+        files.extend(Path(root) / name for name in names)
+    return files
+
+
+def _cleanup_empty_release_dirs(show_dir: Path, *, staging_dir: Path | None, journal: DestructionPort) -> int:
     """Remove release-group subdirectories with no video files.
 
     After episodes are moved to Saison XX/ directories, the original
     release-group subdirectories (e.g., Show.S01E01.1080p.WEB-GROUP/)
     may be left empty or contain only residual NFOs. This function
-    removes them if they have no video files (recursively).
+    removes them if they have no video, no subtitle and no archive
+    (recursively), each removal journaled first (K-1).
 
     Skips hidden directories (.actors/) and season directories (Saison XX/).
+    Never runs on a show outside the staging (R-6: « Corriger » scrapes a filed
+    library folder), and keeps a folder any part of which cannot be listed.
 
     Args:
         show_dir: Path to the TV show directory.
+        staging_dir: The staging root: a show outside it is never cleaned. ``None`` checks nothing
+            (a scraper built without a config).
+        journal: The destructive journal each removal is recorded in.
 
     Returns:
         Number of directories removed.
     """
     import shutil
 
+    from personalscraper.process._journal import journaled  # noqa: PLC0415 — process imports this module
+
+    if staging_dir is not None and not show_dir.is_relative_to(staging_dir):
+        log.info("release_dir_cleanup_skipped_outside_staging", show=str(show_dir))
+        return 0
     removed = 0
     for subdir in list(show_dir.iterdir()):
         if not subdir.is_dir():
@@ -277,12 +391,20 @@ def _cleanup_empty_release_dirs(show_dir: Path) -> int:
             continue
         if SEASON_DIR_RE.match(subdir.name):
             continue
-        files = [f for f in subdir.rglob("*") if f.is_file()]
+        try:
+            files = _listed_files(subdir)
+        except OSError as exc:
+            log.warning("release_dir_unlistable_kept", directory=subdir.name, error=str(exc))
+            continue
         # Keep the subdir if it still holds a REAL (non-sample) video — sample
         # clips no longer count as content (DEV #1) so a sample-only leftover
         # release dir is removed here.
         has_real_video = any(f.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS and not is_sample_path(f) for f in files)
         if has_real_video:
+            continue
+        # Subtitles left behind by the episode move are content the show still needs (R-6).
+        if any(f.suffix.lstrip(".").lower() in SUBTITLE_EXTENSIONS for f in files):
+            log.warning("release_dir_subtitles_retained", directory=subdir.name, files=[f.name for f in files])
             continue
         # Preserve a subdir that still holds un-extracted archives: extraction
         # failed (or never ran), and deleting it would destroy the only copy of
@@ -295,7 +417,14 @@ def _cleanup_empty_release_dirs(show_dir: Path) -> int:
         if non_video_files:
             log.warning("release_dir_residual_files", directory=subdir.name, files=non_video_files)
         try:
-            shutil.rmtree(subdir)
+            journaled(
+                journal,
+                op=OP_DELETE,
+                path=subdir,
+                actor="scrape",
+                detail=_RELEASE_DIR_DETAIL,
+                act=lambda: shutil.rmtree(subdir),  # noqa: B023 — called at once
+            )
             log.info("release_dir_removed", directory=subdir.name)
             removed += 1
         except OSError as exc:

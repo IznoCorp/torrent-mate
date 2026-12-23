@@ -16,6 +16,7 @@ from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.scraper.run import ScrapeContext, open_scrape_context, run_scrape, scrape_item
 from personalscraper.scraper.scraper import Scraper, ScrapeResult
+from tests._destruction_journal import RecordingJournal
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 
@@ -61,7 +62,9 @@ def scraper(mock_registry: ProviderRegistry) -> Scraper:
     Returns:
         The scraper.
     """
-    real = Scraper(MagicMock(), NamingPatterns(), event_bus=EventBus(), registry=mock_registry)
+    real = Scraper(
+        MagicMock(), NamingPatterns(), event_bus=EventBus(), registry=mock_registry, journal=RecordingJournal()
+    )
     real.scrape_movie = MagicMock(  # type: ignore[method-assign]
         side_effect=lambda folder: ScrapeResult(media_path=folder, media_type="movie", action="scraped")
     )
@@ -123,7 +126,9 @@ def test_the_batch_calls_the_kernel_once_per_medium(tmp_path: Path, scraper: Scr
         patch("personalscraper.scraper.run.Scraper", return_value=scraper),
         patch.object(scraper, "scrape_movie_folder", wraps=scraper.scrape_movie_folder) as spy,
     ):
-        report = run_scrape(MagicMock(), _config(tmp_path), event_bus=EventBus(), registry=MagicMock())
+        report = run_scrape(
+            MagicMock(), _config(tmp_path), event_bus=EventBus(), registry=MagicMock(), journal=RecordingJournal()
+        )
 
     assert [call.args[0] for call in spy.call_args_list] == [first, second]
     assert report.success_count == 2
@@ -168,7 +173,9 @@ def test_the_scrape_context_settles_a_tie_toward_the_followed_media(
         patch("personalscraper.scraper.run._build_provenance_movie_resolver", return_value=None),
         patch("personalscraper.scraper.run._build_followed_ids", return_value=followed),
         patch("personalscraper.scraper.run.Scraper", return_value=MagicMock()) as scraper_class,
-        open_scrape_context(MagicMock(), _config(tmp_path), event_bus=EventBus(), registry=mock_registry),
+        open_scrape_context(
+            MagicMock(), _config(tmp_path), event_bus=EventBus(), registry=mock_registry, journal=RecordingJournal()
+        ),
     ):
         pass
 
@@ -188,7 +195,9 @@ def test_the_scrape_context_holds_the_provenance_store_open_for_its_block(
         patch("personalscraper.scraper.run.Scraper", return_value=built) as scraper_class,
     ):
         bus = EventBus()
-        with open_scrape_context(MagicMock(), _config(tmp_path), event_bus=bus, registry=mock_registry) as ctx:
+        with open_scrape_context(
+            MagicMock(), _config(tmp_path), event_bus=bus, registry=mock_registry, journal=RecordingJournal()
+        ) as ctx:
             assert ctx.scraper is built
             assert ctx.event_bus is bus
             assert ctx.dry_run is False

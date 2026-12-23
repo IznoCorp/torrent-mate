@@ -46,6 +46,7 @@ from personalscraper.scraper.tv_service import (
 )
 from personalscraper.scraper.tv_service_nfo import TvServiceNfoMixin
 from personalscraper.scraper.tv_service_write import TvServiceWriteMixin
+from tests._destruction_journal import RecordingJournal
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -83,6 +84,7 @@ def _make_mixin(
         A ready-to-use _TestTvMixin instance.
     """
     mixin = _TestTvMixin.__new__(_TestTvMixin)
+    mixin._journal = RecordingJournal()
     mixin.dry_run = dry_run
 
     _tvdb_client = tvdb if tvdb is not None else MagicMock()

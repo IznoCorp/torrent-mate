@@ -20,7 +20,7 @@ const TITLE = "Severance";
 function facts(over: Partial<FollowFacts>): FollowFacts {
   return {
     follow: { title: TITLE, kind: "show", status: "pending", ids: { tvdb: 1 } },
-    seasons: [], seasonsPending: false, isFilm: false, kindKnown: true, incomplete: false, isFollowed: false,
+    seasons: [], seasonsPending: false, catalogue: null, isFilm: false, kindKnown: true, incomplete: false, isFollowed: false,
     inLibrary: false, stage: null, toTake: false, toResolve: false, toProfile: false, plexMatch: false,
     plexNotFound: false, tunnelError: false, errorMedium: null, setAsideMedium: null, resolveMedium: null,
     closure: null, journeyId: null, closureJourneyId: null, followKey: null, takeAcquisitionId: null,

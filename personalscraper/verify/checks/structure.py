@@ -20,7 +20,7 @@ import re
 from typing import TYPE_CHECKING
 
 from personalscraper.core.completeness import media_completeness
-from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_archive_filename
+from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_archive_filename, is_trailer_filename
 from personalscraper.i18n import t
 from personalscraper.naming_patterns import SEASON_DIR_RE
 from personalscraper.nfo_utils import parse_title_year
@@ -59,11 +59,12 @@ class VideoPresent:
         Returns:
             Single-element list with the ``video_present`` result.
         """
+        # A trailer is not the media's video: a folder holding only its trailer has none.
         if ctx.media_type == "movie":
-            video_files = _find_video_files(ctx.media_dir)
+            video_files = _media_videos(_find_video_files(ctx.media_dir), ctx.media_dir)
             message = "" if video_files else t("cli_verify.video_present.none_movie")
         else:
-            video_files = _find_video_files_recursive(ctx.media_dir)
+            video_files = _media_videos(_find_video_files_recursive(ctx.media_dir), ctx.media_dir)
             message = "" if video_files else t("cli_verify.video_present.none_tvshow")
         return [
             CheckResult(
@@ -418,6 +419,24 @@ def _find_video_files(directory: Path) -> list[Path]:
         List of video file paths, sorted by path for deterministic order.
     """
     return sorted(f for f in directory.iterdir() if f.is_file() and f.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS)
+
+
+def _media_videos(videos: list[Path], media_dir: Path) -> list[Path]:
+    """Keep the videos that are the media's own: neither a trailer by name nor a file under ``Trailers/``.
+
+    Args:
+        videos: The video files found.
+        media_dir: The media folder they were found in.
+
+    Returns:
+        The videos that are not trailers, in their order.
+    """
+    return [
+        video
+        for video in videos
+        if not is_trailer_filename(video.name)
+        and not any(part.casefold() == "trailers" for part in video.relative_to(media_dir).parts[:-1])
+    ]
 
 
 def _find_video_files_recursive(directory: Path) -> list[Path]:

@@ -16,6 +16,7 @@ import { factKey, factsPanel, keyValueRow, sectionHeading } from "../../ui/varia
 import { Chip } from "../../ui/chip";
 import { STANDING_CHIP, type FollowStanding } from "./follow-of";
 import { wholly, type MediaFiles } from "../../lib/media-files";
+import { catalogueWords, knownCatalogue } from "../../lib/media-sheet";
 
 /**
  * The names of the video files of a film, or what the read says in their place.
@@ -57,7 +58,6 @@ export function MediaLibraryFacts({
   aired,
   pct,
   catalog,
-  catalogEp,
   title,
   seasonsInFlight,
   seasonsFailed,
@@ -111,7 +111,6 @@ export function MediaLibraryFacts({
   aired: number;
   pct: number | null;
   catalog: CatalogSeason[];
-  catalogEp: number;
   title: string;
   /** Whether the seasons' read is still out — a missing count is then a skeleton, never « inconnu ». */
   seasonsInFlight: boolean;
@@ -132,6 +131,7 @@ export function MediaLibraryFacts({
   sheetInFlight: boolean;
 }) {
   const { t } = useTranslation();
+  const known = knownCatalogue(catalog);
   return (
     <div>
       <h2 className={`${sectionHeading()} ${sheetHeadingPlace()}`} data-part="heading">
@@ -188,12 +188,11 @@ export function MediaLibraryFacts({
                 <Chip tone={STANDING_CHIP[standing].tone} label={t(STANDING_CHIP[standing].word)} />
               </span>
             </div>
-            {catalog.length ? (
-              <div className={keyValueRow()} data-part="key-value">
+            {known !== null ? (
+              <div className={keyValueRow()} data-part="key-value" data-line="catalogue">
                 <span>{`${t("screens.media.catalogue")} ${isFilm ? "" : t("screens.media.catalogueKnown")}`}</span>
-                <span>
-                  {`${catalog.length} ${catalog.length > 1 ? t("screens.media.seasonLowerPlural") : t("screens.media.seasonLower")} · ${catalogEp} ${t("screens.media.episodes")}`}
-                </span>
+                {/* THE SAME WORDS THE FOLLOW PANEL SAYS OF IT (`lib/media-sheet.ts`, row 786). */}
+                <span>{catalogueWords(known)}</span>
               </div>
             ) : (
               ""

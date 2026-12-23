@@ -27,6 +27,7 @@ from personalscraper.core.sqlite._pragmas import apply_pragmas
 from personalscraper.scraper.decision_writer import DecisionWriter
 from personalscraper.scraper.run import run_scrape
 from personalscraper.scraper.scraper import ScrapeResult
+from tests._destruction_journal import RecordingJournal
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 
@@ -83,6 +84,7 @@ def test_awaiting_projected_on_tracked_item_and_manual_noop(tmp_path: Path) -> N
             movies_only=True,
             event_bus=EventBus(),
             registry=MagicMock(),
+            journal=RecordingJournal(),
             decisions=DecisionWriter(library_db),
         )
 
@@ -154,6 +156,7 @@ def test_dry_run_touches_neither_decision_nor_spine(tmp_path: Path) -> None:
             movies_only=True,
             event_bus=EventBus(),
             registry=MagicMock(),
+            journal=RecordingJournal(),
             decisions=DecisionWriter(library_db),
         )
 

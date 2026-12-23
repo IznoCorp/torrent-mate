@@ -37,6 +37,26 @@ export function incompleteShown<Row extends { title: string; category: string }>
 }
 
 /**
+ * What the line over « Incomplets »' list counts: the rows drawn under it.
+ *
+ * THE LINE HEADS THE LIST, SO IT COUNTS THE LIST (row 786 j). It printed the lens' whole count over a search that
+ * kept nothing — « Séries incomplètes 120 » above the pill's « Tout 0 » and an empty list. Narrowed by the pill or
+ * by the search it counts what they keep, the pill's own derivation; with every row drawn it is the lens' count.
+ *
+ * @param rows The incomplete series, as the lens reads them.
+ * @param category The category pill, or undefined when none is known.
+ * @param query What the search field holds.
+ * @param whole What the lens counts when it draws every row it read.
+ * @returns The count the line prints.
+ */
+export function incompleteListed(
+  rows: readonly { title: string; category: string }[], category: LibraryCategory | undefined, query: string, whole: number,
+): number {
+  const shown = incompleteShown(rows, category, query).length;
+  return shown === rows.length ? whole : shown;
+}
+
+/**
  * What a category counts on a lens — ONE derivation, read by the filter pill
  * and by its panel (§13). EVERY LENS IS FILTERED BY THE SAME PILL, and the
  * category is the same remembered one: « Médias » prints the library's counts;

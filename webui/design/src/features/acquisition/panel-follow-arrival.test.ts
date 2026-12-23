@@ -49,7 +49,7 @@ function unidentified(closure: string | null = null): FollowFacts {
   return {
     follow: { title: SUBJECT, kind: "show", status: "pending", year: "", ids: null, poster: null } as never,
     seasons: [],
-    seasonsPending: false,
+    seasonsPending: false, catalogue: null,
     isFilm: false,
     kindKnown: false,
     incomplete: false,

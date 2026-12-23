@@ -127,6 +127,8 @@ const FILM_KIND = "movie"; // A follow of this kind ends alone once confirmed in
 // The statuses of a follow still waiting on a grab, and the one a running grab moves it to.
 const WAITING_ON_A_GRAB = new Set(["pending", "to_grab"]);
 const BEING_ACQUIRED = "acquiring";
+// The status of a follow whose catalogue nobody listed: nothing was counted, so nothing is verified.
+const UNVERIFIED = "unverified";
 
 /**
  * Finds one follow by the key the address carries (K3-G1).
@@ -245,6 +247,12 @@ export function acquisitionRoutes(): MockRoute[] {
         .map((follow) => {
           const owned = ownedBeforeUnverified(follow.title);
           return owned === undefined ? follow : { ...follow, owned };
+        })
+        // A FOLLOWED SHOW POSED WITH NO CATALOGUE READS « unverified » AND CARRIES NO COUNT, as the backend serves one
+        // (`posed-asks.ts`): never the seed's own figures beside seasons nobody listed (row 786).
+        .map((follow) => {
+          if (!mockState().uncataloguedShows.includes(follow.title)) return follow;
+          return { ...follow, owned: undefined, aired: undefined, status: UNVERIFIED };
         })
         // A FOLLOW WITH NO CATALOGUE WHOSE ROWS WERE SEARCHED says what its asks found, beside « Non vérifié » (row 633).
         .concat(askedFollows());

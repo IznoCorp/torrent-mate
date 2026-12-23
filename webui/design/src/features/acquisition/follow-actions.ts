@@ -24,6 +24,8 @@ const onFollow = (facts: FollowFacts) => ({ [FOLLOW_KEY]: carriedId(facts.follow
 
 // The status of a follow whose grab is running.
 const BEING_ACQUIRED = "acquiring";
+// The status of a follow its requesters paused, as the contract names it.
+const PAUSED = "disabled";
 
 /**
  * The ONE act the panel leads with.
@@ -194,11 +196,18 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
     // Pausing or dropping a follow requires a follow. An incomplete series in
     // the library is not one: nothing is watching it, so there is nothing to
     // stop.
+    // THE ACT TOGGLES, AND ITS LABEL SAYS WHICH WAY (row 817): on a paused follow it resumes, and « Mettre en pause »
+    // there named the opposite of what a tap does. The verb, its target and its key are the same either way.
     facts.isFollowed && idOffered(facts.followKey)
-      ? {
-          text: say(isFilm ? "stopSearchingFilm" : "pauseSeries"),
-          icone: icons.x, target: { pause: follow.title, ...onFollow(facts) },
-        }
+      ? follow.status === PAUSED
+        ? {
+            text: say(isFilm ? "resumeSearchingFilm" : "resumeSeries"),
+            icone: icons.play, target: { pause: follow.title, ...onFollow(facts) },
+          }
+        : {
+            text: say(isFilm ? "stopSearchingFilm" : "pauseSeries"),
+            icone: icons.x, target: { pause: follow.title, ...onFollow(facts) },
+          }
       : null,
     facts.isFollowed && idOffered(facts.followKey)
       ? {

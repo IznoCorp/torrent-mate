@@ -36,7 +36,7 @@ describe("a setting's words, in the interface's language", () => {
   it("labels and explains in English once the interface reads English", async () => {
     await i18next.changeLanguage("en");
     try {
-      expect(settingLabels.label(trackerSetting("tracker.providers.c411.enabled"))).toBe("C411 — Enabled");
+      expect(settingLabels.label(trackerSetting("tracker.providers.c411.enabled"))).toBe("C411 — State");
       expect(settingNote("thresholds.min_free_space_disk_gb")).toBe("Below it, nothing more is filed onto a storage disk.");
     } finally {
       await i18next.changeLanguage("fr");

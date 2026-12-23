@@ -224,6 +224,15 @@ export function RunList(): ReactElement {
     <div className={headedGroup()} data-part="runs" data-region="system/runs">
       <h2 className={sectionHeading()} data-part="heading">{t("screens.system.runs")}</h2>
 
+      {/* WHAT THE LIST HOLDS, SAID ONCE (row 786 g, the auditor's addition): the server leaves some schedulers'
+          passes out of it, so a scheduler whose last pass is not listed here read as a hole in the history. It
+          names no job: no served fact says which passes are left out, only that each scheduler's last one is read
+          from its own row. Row 810 drops this line if the list ever holds every pass.
+      */}
+      <div className={guidance()} data-part="runs/scope">
+        {t("screens.system.runsScope", { section: t("screens.system.schedulers") })}
+      </div>
+
       {history?.degraded ? (
         // ABOVE THE ROWS IT QUALIFIES, because a warning under a list is read
         // after the list has already been believed.

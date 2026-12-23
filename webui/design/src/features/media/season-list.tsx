@@ -312,7 +312,13 @@ export function SeasonList({
                         : t(failed ? "screens.media.unread" : "screens.media.unknown"))
                     : owns
                       ? heldOverTotal(nbOwn, row.aired)
-                      : `${row.aired ?? "?"} ${t("screens.media.episodesShort")}`}
+                      // WITH NO AIRED COUNT, THE CATALOGUE'S OWN (row 786): « ? ép. » printed a question mark beside
+                      // a sheet whose head counted the season's episodes.
+                      : row.aired != null
+                        ? `${row.aired} ${t("screens.media.episodesShort")}`
+                        : listed != null
+                          ? t("screens.media.listedAiredUnknown", { count: listed })
+                          : t("screens.media.episodeCountUnknown")}
               </span>{" "}
               {/* DOIT-4's VISIBLE HALF, and it is the only thing this lot
                   draws. An ask that arrived while the pipeline was running is

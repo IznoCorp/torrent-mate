@@ -8,6 +8,7 @@ result: the codes are what the interface words, the texts stay what the command 
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -343,6 +344,9 @@ def test_a_partial_merge_is_counted(
     movie_dir = tmp_path / "The Matrix"
     movie_dir.mkdir()
     (tmp_path / "The Matrix (1999)").mkdir()
+    # R-2: the merge runs only once both folders' ids are read and equal.
+    (movie_dir / "movie.nfo").write_text('<movie><uniqueid type="tmdb">603</uniqueid></movie>')
+    (tmp_path / "The Matrix (1999)" / "movie.nfo").write_text('<movie><uniqueid type="tmdb">603</uniqueid></movie>')
 
     result = _movie_scraped(
         scraper,
@@ -384,17 +388,22 @@ def test_an_orphan_video_kept_names_the_file(
     tmp_path: Path,
     movie_data: dict[str, Any],
 ) -> None:
-    """A second video at the root that cannot be removed."""
+    """A second video at the root, brought by a proven merge (R-1, R-2), that cannot be removed."""
     movie_dir = tmp_path / "The Matrix (1999)"
     movie_dir.mkdir()
+    source = tmp_path / "The Matrix"
+    source.mkdir()
+    (movie_dir / "movie.nfo").write_text('<movie><uniqueid type="tmdb">603</uniqueid></movie>')
+    (source / "source.nfo").write_text('<movie><uniqueid type="tmdb">603</uniqueid></movie>')
     canonical = movie_dir / "The Matrix.mkv"
-    orphan = movie_dir / "old.mkv"
+    orphan = source / "old.mkv"
     orphan.write_text("old")
+    os.utime(orphan, (1_000_000, 1_000_000))
     canonical.write_text("new, written last")
 
     with patch("personalscraper.scraper.movie_service._find_video_file", return_value=canonical):
         result = _movie_scraped(
-            scraper, movie_dir, movie_data, patch("pathlib.Path.unlink", side_effect=PermissionError("EACCES"))
+            scraper, source, movie_data, patch("pathlib.Path.unlink", side_effect=PermissionError("EACCES"))
         )
 
     assert _warning_reasons(result) == [

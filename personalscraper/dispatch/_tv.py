@@ -272,7 +272,7 @@ def purge_episode_conflicts(
         for f in src_season.iterdir():
             if not f.is_file():
                 continue
-            src_covered.update(_covered_episodes(f.name))
+            src_covered.update(_covered_episodes(f.name) or ())
             s, e = _extract_season_episode(f.name)
             if s is None or e is None:
                 continue
@@ -290,8 +290,10 @@ def purge_episode_conflicts(
             if f.name in src_filenames_for_keys.get((s, e), set()):
                 # Same filename → rsync will overwrite normally.
                 continue
-            if not set(_covered_episodes(f.name)) <= src_covered:
-                # The file also holds episodes the staged show does not bring: it stays.
+            covered = _covered_episodes(f.name)
+            if covered is None or not set(covered) <= src_covered:
+                # The file also holds episodes the staged show does not bring, or may (its coverage is
+                # unknown): it stays.
                 log.info("merge_episode_conflict_kept", show=dest.name, season=season_dir_name, kept=f.name)
                 continue
             # Same (season, episode) under a different filename:

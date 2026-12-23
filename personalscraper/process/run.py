@@ -538,6 +538,7 @@ def run_process(
             interactive=interactive,
             event_bus=event_bus,
             registry=registry,
+            journal=journal,
             decisions=decisions,
         )
     except Exception as exc:
