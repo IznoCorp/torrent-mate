@@ -122,6 +122,9 @@ def test_dedup_merges_fuzzy_duplicates(staging_tree: Path, integration_config: C
         encoding="utf-8",
     )
 
+    for folder in (sparse, complete):
+        (folder / "identity.nfo").write_text('<movie><uniqueid type="tmdb">1</uniqueid></movie>')
+
     run_clean(_make_settings(), config=integration_config, event_bus=EventBus())
 
     # Complete folder (the merge target) must survive.

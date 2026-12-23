@@ -18,6 +18,12 @@ from personalscraper.process.reclean import (
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 
+def _proven_same(*folders):
+    """Give each folder the same film's NFO, so a merge between them is proven by its provider id."""
+    for folder in folders:
+        (folder / "identity.nfo").write_text('<movie><uniqueid type="tmdb">1</uniqueid></movie>')
+
+
 class TestIsTitlePolluted:
     """Tests for release token detection in folder names."""
 
@@ -104,6 +110,7 @@ class TestRecleanFolders:
         polluted.mkdir()
         (polluted / "movie.mkv").write_text("video")
 
+        _proven_same(existing, polluted)
         report = reclean_folders(movies_dir)
 
         assert report.success_count == 1
@@ -390,6 +397,7 @@ class TestRecleanFoldersBranches:
         clean_name = "Movie Title (2024)"
         (category / clean_name).mkdir()  # target exists -> merge path
 
+        _proven_same(polluted, category / clean_name)
         # Patch _merge_dirs to report 1 moved + 2 failed.
         with patch(
             "personalscraper.scraper.scraper._merge_dirs",

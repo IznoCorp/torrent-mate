@@ -12,6 +12,7 @@ new (duplicate) folder.
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from personalscraper.dispatch._identity import identity_proven
 from personalscraper.logger import get_logger
 from personalscraper.models import StepReport
 from personalscraper.sorter.cleaner import NameCleaner
@@ -184,6 +185,8 @@ def reclean_folders(
     category_dir: Path,
     dry_run: bool = False,
     config: "Config | None" = None,
+    *,
+    media_type: str = "movie",
 ) -> StepReport:
     """Re-clean folder names in a category directory.
 
@@ -206,6 +209,7 @@ def reclean_folders(
             propagated to the configured disks. When ``None``, only
             the staging folder is renamed (used by unit tests that do
             not need disk propagation).
+        media_type: ``"tvshow"`` proves a merge by the ``tvshow.nfo``, anything else by the movie NFO.
 
     Returns:
         StepReport with success (re-cleaned), skip (already clean),
@@ -240,6 +244,13 @@ def reclean_folders(
             continue
 
         target = category_dir / clean_name
+
+        if target.exists() and not identity_proven(media_type, folder, target):
+            # A cleaned title matching a folder proves nothing: the merge would overwrite the other medium's
+            # files with this one's. Merged only once both provider ids are read and equal (row 660, N-1).
+            log.warning("process_reclean_identity_unproven", folder=folder.name, clean_name=clean_name)
+            report.skip_count += 1
+            continue
 
         if dry_run:
             action = "merge into" if target.exists() else "rename"
