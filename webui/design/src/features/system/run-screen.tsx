@@ -274,12 +274,9 @@ export function RunBody({ run }: { run: RunDetail }): ReactElement {
         </div>
       ) : null}
 
-      {/* A PASSAGE'S OPTIONS ONLY NAME ITS MEDIUM, said above in words. */}
-      {run.optionsJson && !run.subject ? (
-        <p className={runSummary()} data-part="run/options">
-          {t("screens.run.options")} <code>{run.optionsJson}</code>
-        </p>
-      ) : null}
+      {/* A RUN'S OPTIONS ARE NEVER PRINTED AS RECORDED: raw JSON with the engine's own keys is no sentence
+          (row 845). A passage's medium is said above, from `subject`; what else they hold the server does not
+          word yet, so the line is absent. */}
 
       {run.steps.length + ahead.length > 0 ? (
         <div className={headedGroup()}>

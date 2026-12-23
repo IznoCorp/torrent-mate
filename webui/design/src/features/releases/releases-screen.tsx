@@ -15,9 +15,11 @@
 // document-level click delegation the legacy engine still runs is the seam
 // this screen leans on, exactly as `media.tsx` and `profile.tsx`.
 import { useEngineDrawing } from "../../lib/engine-drawing";
+import { Fragment } from "react";
 import { useParams } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { useReleases } from "./queries";
+import { openItemsOf } from "./open-items";
 import type { Release } from "./types";
 import { episodeSeason } from "./season";
 import { actionButton, backAction, body, chip, emptyNote, qualityHint, resultCount, screen, screenBar, scrollport, screenBarNote } from "../../ui/variants";
@@ -59,8 +61,12 @@ export function ReleasesScreen() {
     icons,
   } = useEngineDrawing();
   const { t } = useTranslation();
-  // FROM THE CACHE (invariant 4).
-  const { data: answered } = useReleases(baseTitle(title));
+  // FROM THE CACHE (invariant 4). A SERIES IS ASKED BY THE ITEMS ITS LIVE CARDS SERVE (row 836, L11).
+  const scenario = useStoreContent((content) => (content.state.scen === "loaded" ? "loaded" : ""));
+  const { data: queue } = useAcquisitionQueue(scenario);
+  const items = openItemsOf(queue, baseTitle(title));
+  const { data: answered } = useReleases(baseTitle(title), items);
+  const bySeason = items !== null && items.length > 0;
   const RELEASES = answered ?? [];
   // WHILE A WHOLE SEASON IS RECOVERED, its episodes are not taken alone (17:36:
   // « aucun téléchargement d'épisode de la saison … en parallèle »): each release
@@ -109,10 +115,16 @@ export function ReleasesScreen() {
             {!allCovered && readsTheMocksSample() ? ` ${t("screens.releases.sampleSearchAge")}` : null}
           </p>
           {RELEASES.map((release, index) => (
+            <Fragment key={release.id}>
+            {/* EACH SEASON HEADS ITS CANDIDATES, where a series is asked by season (row 836, L11). */}
+            {bySeason && release.season != null && release.season !== RELEASES[index - 1]?.season ? (
+              <p className={resultCount({ flush: true })} data-part="release/season">
+                {t("screens.releases.seasonHeading", { season: release.season })}
+              </p>
+            ) : null}
             <article
               className={releaseRow({ best: index === 0 })}
               data-part="release"
-              key={release.name}
             >
               <span className={releaseName()}>{release.name}</span>{" "}
               <span className={releaseTags()}>
@@ -174,6 +186,7 @@ export function ReleasesScreen() {
                   : t("screens.releases.pickAlternative")}
               </button>}
             </article>
+            </Fragment>
           ))}
           <div className={emptyNote()} data-part="empty-state">
             {/* « None of them » needs some: an answer with no candidate says there is none. */}
