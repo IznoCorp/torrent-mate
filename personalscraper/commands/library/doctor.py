@@ -15,6 +15,8 @@ Health checks implemented (SH-8 / BD-Y / CL-M):
 - **repair_queue_backlog** — ``repair_queue`` pending rows < threshold (default 100).
 - **index_outbox_lag** — oldest pending ``index_outbox`` row < threshold seconds old
   (default 3600 s).
+- **index_outbox_failed** — no ``index_outbox`` row failed past its retry window
+  (a failed row is retried by every drain for 24 h after it was written).
 - **merkle_drift** — live-recomputed merkle root matches stored value for all disks
   (zero drifted disks).
 - **canonical_provider_populated** — ``canonical_provider`` set on > 50 % of items
@@ -386,6 +388,50 @@ def _check_index_outbox_lag(conn: sqlite3.Connection, lag_threshold_s: int = 360
     )
 
 
+def _check_index_outbox_failed(conn: sqlite3.Connection) -> CheckResult:
+    """Count the ``index_outbox`` rows that failed past their retry window.
+
+    Every drain retries a failed row for
+    :data:`~personalscraper.indexer.outbox._drain.FAILED_RETRY_WINDOW_S` after it was
+    written; past it the row stays failed and its change never reaches the index.
+    Nothing else reads those rows, so this check is how the operator learns of them.
+
+    Args:
+        conn: Open :class:`sqlite3.Connection` on the indexer DB.
+
+    Returns:
+        :class:`CheckResult` with status ``ok`` when no row failed for good,
+        ``warn`` with their count otherwise, ``skip`` when the table is missing.
+    """
+    from personalscraper.indexer.outbox._drain import FAILED_RETRY_WINDOW_S  # noqa: PLC0415
+
+    cutoff = int(time.time()) - FAILED_RETRY_WINDOW_S
+    try:
+        row = conn.execute(
+            "SELECT COUNT(*), MIN(created_at) FROM index_outbox WHERE status='failed' AND created_at < ?",
+            (cutoff,),
+        ).fetchone()
+    except sqlite3.OperationalError:
+        return CheckResult(
+            name="index_outbox_failed",
+            status=CheckStatus.SKIP,
+            message=t("cli_library.doctor.index_outbox.table_missing"),
+        )
+    count, oldest_ts = row
+    if not count:
+        return CheckResult(
+            name="index_outbox_failed",
+            status=CheckStatus.OK,
+            message=t("cli_library.doctor.index_outbox.failed_none"),
+        )
+    return CheckResult(
+        name="index_outbox_failed",
+        status=CheckStatus.WARN,
+        message=t("cli_library.doctor.index_outbox.failed_for_good", number=count, window=FAILED_RETRY_WINDOW_S),
+        detail=t("cli_library.doctor.index_outbox.failed_for_good_detail", created_at=oldest_ts),
+    )
+
+
 def _check_merkle_drift(
     conn: sqlite3.Connection,
     fs_type_overrides: dict[str, str] | None = None,
@@ -622,6 +668,7 @@ def run_doctor(
         _check_no_stuck_scan_run(conn, stuck_threshold_s=stuck_scan_threshold_s),
         _check_repair_queue_backlog(conn, threshold=repair_queue_threshold),
         _check_index_outbox_lag(conn, lag_threshold_s=outbox_lag_threshold_s),
+        _check_index_outbox_failed(conn),
         _check_merkle_drift(conn, fs_type_overrides),
         _check_canonical_provider_populated(conn, threshold_pct=canonical_provider_threshold_pct),
         _check_phantom_paths(conn),

@@ -27,6 +27,10 @@ _RETRY_DELAYS: tuple[float, ...] = (0.05, 0.20, 1.0)
 #: Maximum number of retries on ``OperationalError: database is locked``.
 _MAX_RETRIES: int = len(_RETRY_DELAYS)
 
+#: How long after it was written a ``failed`` outbox row is retried, by every drain
+#: (seconds). Past it the row stays failed and ``library-doctor`` counts it.
+FAILED_RETRY_WINDOW_S: int = 24 * 3600
+
 
 # ---------------------------------------------------------------------------
 # Deduplication key extraction
@@ -333,6 +337,57 @@ def _apply_row_with_retry(
 
 
 # ---------------------------------------------------------------------------
+# Failed-row retry
+# ---------------------------------------------------------------------------
+
+
+def _requeue_failed_rows(conn: sqlite3.Connection, now: int) -> int:
+    """Put back to ``pending`` every failed row still inside its retry window.
+
+    A row fails on a passing cause as easily as on a lasting one (1.25 s of lock
+    contention is enough), so failing once is not terminal: each drain retries the
+    failed rows written less than :data:`FAILED_RETRY_WINDOW_S` ago. A failed row
+    that a later row for the same file supersedes is never replayed — applying it
+    after the newer one would undo it — and is marked ``done`` like the drain's own
+    deduplication does.
+
+    Args:
+        conn: Open SQLite connection to ``library.db``.
+        now: Epoch seconds the window is measured from.
+
+    Returns:
+        Number of rows put back to ``pending``.
+    """
+    failed = outbox_repo.failed_rows_since(conn, now - FAILED_RETRY_WINDOW_S)
+    if not failed:
+        return 0
+    # The newest row id seen for each file key, across every row written after the
+    # oldest failed one, whatever its status.
+    newest: dict[tuple[int, str, str], int] = {}
+    for later in outbox_repo.rows_from_id(conn, failed[0].id):
+        key = _dedup_key(later)
+        if key is not None and later.id > newest.get(key, 0):
+            newest[key] = later.id
+    requeued = 0
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        for row in failed:
+            key = _dedup_key(row)
+            if key is not None and newest.get(key, row.id) > row.id:
+                outbox_repo.mark_done(conn, row.id)
+                continue
+            outbox_repo.mark_pending(conn, row.id)
+            requeued += 1
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    if requeued:
+        log.info("indexer.outbox.failed_requeued", count=requeued)
+    return requeued
+
+
+# ---------------------------------------------------------------------------
 # Pending-op replay
 # ---------------------------------------------------------------------------
 
@@ -441,7 +496,8 @@ def drain(conn: sqlite3.Connection, config: IndexerConfig) -> DrainStats:
     - Each row is processed in its own short ``BEGIN IMMEDIATE`` transaction.
     - On ``OperationalError: database is locked``, retries up to 3× with
       backoff (50 ms, 200 ms, 1 s).  After exhaustion the row is marked
-      ``'failed'`` and ``indexer.outbox.row_failed`` is logged.
+      ``'failed'`` and ``indexer.outbox.row_failed`` is logged; later drains
+      retry it for :data:`FAILED_RETRY_WINDOW_S` (``_requeue_failed_rows``).
     - When the target disk is unreachable (``is_mounted=0``), the row is moved
       to ``pending_op`` with ``status='deferred'`` and
       ``indexer.outbox.deferred`` is logged.
@@ -478,6 +534,9 @@ def drain(conn: sqlite3.Connection, config: IndexerConfig) -> DrainStats:
     for disk_id in mounted_disk_ids:
         if _disk_is_mounted(conn, disk_id):
             _replay_pending_ops(conn, disk_id, stats)
+
+    # --- Retry the failed rows still inside their window ---
+    _requeue_failed_rows(conn, int(time.time()))
 
     # --- Fetch pending outbox rows (in batches of 100 to bound memory) ---
     while True:

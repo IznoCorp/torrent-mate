@@ -11,12 +11,16 @@ Four defects, one contract — not seen is not gone:
 - A2: a disk whose walk aborted still took one strike on every file (three such runs
   soft-delete the disk). Only a disk whose walk completed is struck now.
 - A3: a file whose ``stat`` fails was skipped unsheltered and struck although it exists.
+- A5: an outbox row that failed (1.25 s of lock contention is enough) was terminal and
+  read by nothing. It is retried by every drain within a bound, and past the bound
+  ``library-doctor`` counts it.
 """
 
 from __future__ import annotations
 
 import dataclasses
 import errno
+import json
 import os
 import sqlite3
 import time
@@ -272,3 +276,99 @@ def test_an_entry_whose_stat_fails_is_sheltered(tmp_path: Path, target: str) -> 
 
     strikes = conn.execute("SELECT filename, miss_strikes FROM media_file").fetchall()
     assert strikes == [("Film (2020).mkv", 0)], f"an entry the walk could not stat is not gone, got {strikes}"
+
+
+# ---------------------------------------------------------------------------
+# A5 — a failed outbox row is retried, within a bound, and counted past it
+# ---------------------------------------------------------------------------
+
+
+def _outbox_move(conn: sqlite3.Connection, disk_id: int, filename: str, *, created_at: int | None = None) -> int:
+    """Queue one ``move`` outbox row for *filename* on *disk_id*; returns its id."""
+    from personalscraper.indexer.repos import outbox_repo
+
+    row_id = outbox_repo.insert(
+        conn,
+        source="dispatch",
+        op="move",
+        payload_json=json.dumps(
+            {"disk_id": disk_id, "dst_rel_path": "films/Film (2020)", "filename": filename, "size_bytes": 512}
+        ),
+    )
+    if created_at is not None:
+        conn.execute("UPDATE index_outbox SET created_at = ? WHERE id = ?", (created_at, row_id))
+    return row_id
+
+
+def _status(conn: sqlite3.Connection, row_id: int) -> str:
+    return conn.execute("SELECT status FROM index_outbox WHERE id = ?", (row_id,)).fetchone()[0]
+
+
+def _drain_once(conn: sqlite3.Connection, outcome: str | None = None) -> None:
+    """Drain the outbox, every apply answering *outcome* (``None``: the real apply).
+
+    Only ``"failed"`` or ``"skip"`` may be faked: a faked ``"done"`` leaves the row
+    pending and the drain loops on it.
+    """
+    from personalscraper.indexer.config import IndexerConfig as OutboxConfig
+    from personalscraper.indexer.outbox._drain import drain
+
+    if outcome is None:
+        drain(conn, OutboxConfig())
+        return
+    with patch("personalscraper.indexer.outbox._drain._apply_row_with_retry", return_value=outcome):
+        drain(conn, OutboxConfig())
+
+
+def test_a_failed_outbox_row_is_applied_by_a_later_drain(tmp_path: Path) -> None:
+    """Defect A5: a row failed on lock contention was terminal; its effect never reached the index."""
+    conn = _conn()
+    disk = _disk(conn, tmp_path)
+    row_id = _outbox_move(conn, disk.id, "Film (2020).mkv")
+
+    _drain_once(conn, "failed")
+    assert _status(conn, row_id) == "failed"
+    _drain_once(conn)
+
+    assert _status(conn, row_id) == "done", "a failed row inside its retry window is applied by the next drain"
+
+
+def test_a_failed_row_superseded_by_a_later_one_is_not_replayed(tmp_path: Path) -> None:
+    """A retried row must never undo a later event for the same file."""
+    conn = _conn()
+    disk = _disk(conn, tmp_path)
+    old = _outbox_move(conn, disk.id, "Film (2020).mkv")
+    _drain_once(conn, "failed")
+    new = _outbox_move(conn, disk.id, "Film (2020).mkv")
+    # The newer row is applied for real by a drain that retries nothing (the window
+    # check is the one this test is not about).
+    with patch("personalscraper.indexer.outbox._drain.FAILED_RETRY_WINDOW_S", -1):
+        _drain_once(conn)
+    assert (_status(conn, old), _status(conn, new)) == ("failed", "done")
+
+    with patch("personalscraper.indexer.outbox._drain._apply_row_with_retry") as apply:
+        from personalscraper.indexer.config import IndexerConfig as OutboxConfig
+        from personalscraper.indexer.outbox._drain import drain
+
+        drain(conn, OutboxConfig())
+
+    assert apply.call_count == 0, "the superseded row must not be applied after the newer one"
+    assert (_status(conn, old), _status(conn, new)) == ("done", "done")
+
+
+def test_a_failed_row_past_its_retry_window_stays_failed_and_doctor_counts_it(tmp_path: Path) -> None:
+    """Past the bound the row is no longer retried, and library-doctor tells the operator."""
+    from personalscraper.commands.library.doctor import CheckStatus, _check_index_outbox_failed
+    from personalscraper.indexer.outbox._drain import FAILED_RETRY_WINDOW_S
+
+    conn = _conn()
+    disk = _disk(conn, tmp_path)
+    old = int(time.time()) - FAILED_RETRY_WINDOW_S - 60
+    row_id = _outbox_move(conn, disk.id, "Film (2020).mkv", created_at=old)
+    _drain_once(conn, "failed")
+    _drain_once(conn)
+
+    assert _status(conn, row_id) == "failed"
+    check = _check_index_outbox_failed(conn)
+    assert check.status is CheckStatus.WARN
+    assert check.message.startswith("1 "), check.message

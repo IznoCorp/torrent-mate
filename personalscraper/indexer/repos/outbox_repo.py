@@ -376,6 +376,49 @@ def fetch_pending(conn: sqlite3.Connection, limit: int = 100) -> list[IndexOutbo
     return [_row_to_outbox(r) for r in rows]
 
 
+def failed_rows_since(conn: sqlite3.Connection, created_since: int) -> list[IndexOutboxRow]:
+    """Return the ``failed`` rows written at or after *created_since*, oldest first.
+
+    Args:
+        conn: Open SQLite connection.
+        created_since: Epoch seconds; older rows are left out.
+
+    Returns:
+        List of :class:`IndexOutboxRow` with ``status='failed'``, ordered by ``id``.
+    """
+    _set_row_factory(conn)
+    rows = conn.execute(
+        "SELECT * FROM index_outbox WHERE status = 'failed' AND created_at >= ? ORDER BY id ASC",
+        (created_since,),
+    ).fetchall()
+    return [_row_to_outbox(r) for r in rows]
+
+
+def rows_from_id(conn: sqlite3.Connection, first_id: int) -> list[IndexOutboxRow]:
+    """Return every row whose id is at least *first_id*, whatever its status, oldest first.
+
+    Args:
+        conn: Open SQLite connection.
+        first_id: The smallest id returned.
+
+    Returns:
+        List of :class:`IndexOutboxRow`, ordered by ``id``.
+    """
+    _set_row_factory(conn)
+    rows = conn.execute("SELECT * FROM index_outbox WHERE id >= ? ORDER BY id ASC", (first_id,)).fetchall()
+    return [_row_to_outbox(r) for r in rows]
+
+
+def mark_pending(conn: sqlite3.Connection, row_id: int) -> None:
+    """Put a row back to ``status='pending'`` so the next drain retries it.
+
+    Args:
+        conn: Open SQLite connection.
+        row_id: PK of the outbox row to retry.
+    """
+    conn.execute("UPDATE index_outbox SET status = 'pending', processed_at = NULL WHERE id = ?", (row_id,))
+
+
 def mark_done(conn: sqlite3.Connection, row_id: int) -> None:
     """Mark an outbox row as ``'done'``, recording ``processed_at=now``.
 

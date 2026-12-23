@@ -170,7 +170,10 @@
       "empty": "No pending index_outbox rows (outbox is empty)",
       "fresh": "Oldest pending outbox row is {{age}}s old ({{limit}}s)",
       "lagging": "Oldest pending index_outbox row is {{age}}s old (threshold {{threshold}}s)",
-      "lagging_detail": "oldest created_at = {{created_at}}, age = {{age}}s"
+      "lagging_detail": "oldest created_at = {{created_at}}, age = {{age}}s",
+      "failed_none": "No index_outbox row failed past its retry window",
+      "failed_for_good": "{{number}} index_outbox row(s) failed past their retry window ({{window}}s)",
+      "failed_for_good_detail": "oldest failed created_at = {{created_at}}; their change never reached the index"
     },
     "integrity": {
       "raised": "PRAGMA integrity_check raised an error",
