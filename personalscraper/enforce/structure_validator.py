@@ -16,13 +16,18 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.core.media_types import FileType
 from personalscraper.enforce._items import media_folders
 from personalscraper.logger import get_logger
-from personalscraper.naming_patterns import SEASON_DIR_RE
+from personalscraper.naming_patterns import SEASON_DIR_RE, season_number_from_dir
 from personalscraper.nfo_utils import is_nfo_complete
 from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.text_utils import sanitize_filename
 
 log = get_logger("enforce.structure")
+#: Artwork is an image: a file of another kind is never grouped, nor unlinked, for what its name holds.
+_IMAGE_SUFFIXES = frozenset({".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tbn"})
+#: The counter a file manager appends to a copy (``Film-poster (1).jpg``): the marker still ends the stem. A
+#: year (``Film-poster (2019).jpg``) is not a counter: four digits never match.
+_COPY_COUNTER_RE = re.compile(r" \(\d{1,3}\)$")
 _ARTWORK_SUFFIXES = (
     "-poster",
     "-fanart",
@@ -143,10 +148,20 @@ def _validate_movie(movie_dir: Path, dry_run: bool) -> StructureResult:
     # mis-named (e.g. a manual resolve wrote "Title (Year).nfo" instead of the
     # canonical "Title.nfo"), REPAIR it by renaming to the canonical name rather
     # than deleting it — never leaving the item un-identified. Only genuinely
-    # residual NFOs (unparseable / no <uniqueid>) are removed.
+    # residual NFOs (read, then unparseable / no <uniqueid>) are removed; an unreadable one is kept.
     canonical_nfo = movie_dir / expected_nfo
     for nfo in list(movie_dir.glob("*.nfo")):
         if nfo.name == expected_nfo:
+            continue
+        try:
+            nfo.read_bytes()
+        except OSError as exc:
+            # A sheet that cannot be read says nothing about what it holds: never judged residual, kept.
+            log.warning("enforce_structure_nfo_unreadable", name=nfo.name, error=str(exc))
+            result.warnings.append(_NFO_UNREADABLE.format(name=nfo.name))
+            result.reasons.append(
+                StepReason(StepReasonCode.ENFORCE_NFO_UNREADABLE, {"name": movie_dir.name, "file": nfo.name})
+            )
             continue
         if is_nfo_complete(nfo):
             # A valid identification under a non-canonical name.
@@ -183,10 +198,10 @@ def _validate_movie(movie_dir: Path, dry_run: bool) -> StructureResult:
     # Group files by artwork type suffix so we can detect duplicates.
     artwork_by_type: dict[str, list[Path]] = {}
     for f in movie_dir.iterdir():
-        if not f.is_file():
+        if not f.is_file() or f.suffix.lower() not in _IMAGE_SUFFIXES:
             continue
         for suffix in _ARTWORK_SUFFIXES:
-            if suffix in f.stem:
+            if _COPY_COUNTER_RE.sub("", f.stem).endswith(suffix):
                 artwork_by_type.setdefault(suffix, []).append(f)
                 break
 
@@ -217,6 +232,9 @@ def _validate_movie(movie_dir: Path, dry_run: bool) -> StructureResult:
         result.action = "repaired"
     return result
 
+
+#: The warning of an extra NFO that cannot be read: it is kept.
+_NFO_UNREADABLE = "extra NFO {name} could not be read, kept"
 
 #: The warning of an orphan episode left at the root because its name is taken in its season folder.
 _EPISODE_COLLISION = "orphan episode {name} not moved: {folder}/{name} is taken"
@@ -371,17 +389,17 @@ def _validate_tvshow(show_dir: Path, dry_run: bool) -> StructureResult:
         result.reasons.append(StepReason(StepReasonCode.ENFORCE_TVSHOW_NFO_MISSING, {"name": show_dir.name}))
 
     # Remove season posters for non-present seasons
-    present_seasons = {d.name for d in show_dir.iterdir() if d.is_dir() and SEASON_DIR_RE.match(d.name)}
+    # The season is read by its number, whatever the folder's language or padding ("Saison 1", "Season 01").
+    present_seasons = {season_number_from_dir(d.name) for d in show_dir.iterdir() if d.is_dir()} - {None}
     for f in list(show_dir.iterdir()):
-        if not f.is_file() or not f.name.startswith("season"):
+        if not f.is_file() or not f.name.startswith("season") or f.suffix.lower() not in _IMAGE_SUFFIXES:
             continue
         # Extract season number from "seasonNN-poster.jpg"
         match = re.match(r"^season(\d+)-", f.name)
         if not match:
             continue
         season_num = int(match.group(1))
-        season_dir_name = f"Saison {season_num:02d}"
-        if season_dir_name not in present_seasons:
+        if season_num not in present_seasons:
             if not dry_run:
                 try:
                     f.unlink()
