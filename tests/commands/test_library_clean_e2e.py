@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 from unittest.mock import patch
 
+from personalscraper.indexer.destructive_journal import INTENT_PREFIX
 from tests.commands._e2e_helpers import (
     assert_no_python_traceback,
     capture_event_bus,
@@ -301,6 +302,9 @@ def test_clean_idempotent_second_run_noop(tmp_path, test_config) -> None:
 def _journal_rows(db_path: Path) -> list[tuple[str, str, str | None]]:
     """Read the ``destructive_op`` rows as ``(path, actor, run_uid)``, oldest first.
 
+    Every deletion writes two rows (R-5): its intent before the unlink, then its act. Each
+    path's first row is asserted to be its intent.
+
     Args:
         db_path: ``app.db``, where the clean journaled.
 
@@ -309,9 +313,15 @@ def _journal_rows(db_path: Path) -> list[tuple[str, str, str | None]]:
     """
     conn = sqlite3.connect(str(db_path))
     try:
-        return conn.execute("SELECT path, actor, run_uid FROM destructive_op ORDER BY id").fetchall()
+        rows = conn.execute("SELECT path, actor, run_uid, detail FROM destructive_op ORDER BY id").fetchall()
     finally:
         conn.close()
+    first: dict[str, str] = {}
+    for path, _actor, _uid, detail in rows:
+        first.setdefault(path, str(detail))
+    assert all(detail.startswith(INTENT_PREFIX) for detail in first.values()), first
+    assert sum(str(row[3]).startswith(INTENT_PREFIX) for row in rows) == len(first)
+    return [(path, actor, uid) for path, actor, uid, _detail in rows]
 
 
 def test_clean_apply_journals_the_runs_uid(tmp_path, test_config, monkeypatch) -> None:
@@ -336,7 +346,7 @@ def test_clean_apply_journals_the_runs_uid(tmp_path, test_config, monkeypatch) -
 
     assert result.exit_code == 0, result.output
     assert sorted(_journal_rows(cfg.app_db_path)) == sorted(
-        (str(path), "disk-clean", "8fc8ad86run") for path in (actors_dir, junk, empty, release)
+        (str(path), "disk-clean", "8fc8ad86run") for path in (actors_dir, junk, empty, release) for _row in range(2)
     )
 
 
@@ -350,7 +360,7 @@ def test_clean_orphans_apply_journals_the_runs_uid(tmp_path, test_config, monkey
         result = run_cli(["library-clean", "--apply", "--only", "orphans"])
 
     assert result.exit_code == 0, result.output
-    assert _journal_rows(cfg.app_db_path) == [(str(orphan), "disk-clean", "orphanrun")]
+    assert _journal_rows(cfg.app_db_path) == [(str(orphan), "disk-clean", "orphanrun")] * 2
 
 
 def test_clean_apply_outside_a_run_journals_no_uid(tmp_path, test_config, monkeypatch) -> None:
@@ -362,7 +372,7 @@ def test_clean_apply_outside_a_run_journals_no_uid(tmp_path, test_config, monkey
         result = run_cli(["library-clean", "--apply"])
 
     assert result.exit_code == 0, result.output
-    assert _journal_rows(cfg.app_db_path) == [(str(actors_dir), "disk-clean", None)]
+    assert _journal_rows(cfg.app_db_path) == [(str(actors_dir), "disk-clean", None)] * 2
 
 
 # ── 9. Closure-of-loop ──
