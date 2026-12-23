@@ -677,6 +677,7 @@ def test_an_aside_a_stopped_worker_left_is_filed_with_its_pack(config: Config, d
     source = _pack(tmp_path)
     aside = _aside(source)
     (aside / _SEASON).mkdir(parents=True)
+    (aside / _item._NOT_MERGED_MARK).touch()
     for suffix in (".mkv", ".nfo"):
         (source / _SEASON / f"Silo S01E02{suffix}").rename(aside / _SEASON / f"Silo S01E02{suffix}")
 
@@ -696,6 +697,7 @@ def test_an_aside_a_stopped_worker_left_goes_back_into_a_superseded_pack(
     source = _pack(tmp_path)
     aside = _aside(source)
     (aside / _SEASON).mkdir(parents=True)
+    (aside / _item._NOT_MERGED_MARK).touch()
     (source / _SEASON / "Silo S01E02.mkv").rename(aside / _SEASON / "Silo S01E02.mkv")
     held = [_in_place(FilingUnit(_SHOW, 1, episode), f"Silo.S01E0{episode}.2160p", 200) for episode in (1, 2, 3)]
 
@@ -786,6 +788,73 @@ def test_a_leftover_no_episode_holds_keeps_its_show_staged_and_told(
     _assert_waits_on(result, aside)
     assert (aside / _SEASON / "Silo S01E01.mkv").read_bytes() == b"aside-e1"
     assert (source / _SEASON / "Silo S01E01.mkv").read_bytes() == b"pack-e1"
+    assert not (in_place / _SEASON / "Silo S01E01.mkv").exists()
+
+
+def test_the_superseded_aside_of_a_filed_merge_is_never_merged_by_the_next_release(
+    config: Config, disk: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A filed, its aside (A's superseded episode 2) not removed; B, chosen last, comes: held, the later choice kept."""
+    in_place = _show_in_place(config, disk)
+    source = _pack(tmp_path)
+    real_rmtree = _transfer.force_rmtree
+
+    def _rmtree(path: Path) -> None:
+        if path.name.startswith(".kept-newer-"):
+            raise OSError("Directory not empty")
+        real_rmtree(path)
+
+    monkeypatch.setattr("personalscraper.dispatch._transfer.force_rmtree", _rmtree)
+    assert _dispatch(config, source, CID.TV_SHOWS, _precedence(_SHOW, 100, _NEWER_E2)).action == "merged"
+    monkeypatch.setattr("personalscraper.dispatch._transfer.force_rmtree", real_rmtree)
+    aside = _aside(source)
+    later = _folder(
+        tmp_path / "staging",
+        "Silo (2023)",
+        {"tvshow.nfo": b"<tvshow/>", f"{_SEASON}/Silo S01E04.mkv": b"b-e4", f"{_SEASON}/Silo S01E04.nfo": b"<e/>"},
+    )
+
+    result = _dispatch(config, later, CID.TV_SHOWS, _precedence(_SHOW, 300, _NEWER_E2))
+
+    _assert_waits_on(result, aside)
+    assert (aside / _SEASON / "Silo S01E02.mkv").read_bytes() == b"pack-e2"
+    assert not (later / _SEASON / "Silo S01E02.mkv").exists()
+    assert (in_place / _SEASON / "Silo S01E02 - The Newer.mkv").read_bytes() == b"newer-e2"
+    assert not (in_place / _SEASON / "Silo S01E02.mkv").exists()
+
+
+@pytest.mark.parametrize("tunnel", [True, False], ids=["tunnel", "batch"])
+def test_the_aside_of_a_merge_that_never_began_is_put_back_and_filed(
+    config: Config, disk: Path, tmp_path: Path, tunnel: bool
+) -> None:
+    """A worker stopped once episode 2 was set aside, before its merge began: put back, the show whole, then filed."""
+    in_place = _show_in_place(config, disk)
+    source = _pack(tmp_path)
+    aside = _item._set_aside(source, frozenset({(1, 2)}))
+    assert not (source / _SEASON / "Silo S01E02.mkv").exists()
+
+    result = _dispatch(config, source, CID.TV_SHOWS, _precedence(_SHOW, 300, _NEWER_E2) if tunnel else None)
+
+    assert result.action == "merged"
+    assert (in_place / _SEASON / "Silo S01E02.mkv").read_bytes() == b"pack-e2"
+    assert (in_place / _SEASON / "Silo S01E02.nfo").exists()
+    assert not aside.exists()
+    assert not (in_place / _item._NOT_MERGED_MARK).exists()
+
+
+def test_an_aside_nothing_proves_unmerged_is_held_untouched(config: Config, disk: Path, tmp_path: Path) -> None:
+    """An aside whose episode could go back, but no proof its merge did not complete: held, nothing put back."""
+    in_place = _show_in_place(config, disk)
+    source = _pack(tmp_path)
+    aside = _aside(source)
+    (aside / _SEASON).mkdir(parents=True)
+    (source / _SEASON / "Silo S01E02.mkv").rename(aside / _SEASON / "Silo S01E02.mkv")
+
+    result = _dispatch(config, source, CID.TV_SHOWS, _precedence(_SHOW, 300, _NEWER_E2))
+
+    _assert_waits_on(result, aside)
+    assert (aside / _SEASON / "Silo S01E02.mkv").read_bytes() == b"pack-e2"
+    assert not (source / _SEASON / "Silo S01E02.mkv").exists()
     assert not (in_place / _SEASON / "Silo S01E01.mkv").exists()
 
 

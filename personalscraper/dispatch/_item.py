@@ -404,6 +404,10 @@ _FILED_ACTIONS = frozenset({"moved", "replaced", "merged"})
 #: the staged show (every step skips a dot folder), so the merge never sees them.
 _KEPT_NEWER_PREFIX = ".kept-newer-"
 
+#: The proof, at the root of an aside folder, that the merge its episodes were set aside for has not begun: written
+#: before the first episode is set aside, removed before the merge. Only an aside carrying it is put back.
+_NOT_MERGED_MARK = ".not-merged"
+
 #: The journal's detail for the removal of an aside folder once its show is filed, followed by the show's name.
 _ASIDE_JOURNAL_DETAIL = "kept-newer aside removed after filing"
 
@@ -549,18 +553,26 @@ def _put_back(aside: Path, show: Path, journal: DestructionPort | None = None) -
 def _recover_aside(show: Path, journal: DestructionPort | None = None) -> None:
     """Put back an aside folder a stopped worker left, so the show is whole before anything reads it.
 
+    Only an aside proven unmerged (:data:`_NOT_MERGED_MARK`) goes back: one whose merge may have filed holds
+    copies a later choice superseded, and stays where it is (row 677).
+
     Args:
         show: The staged show's folder.
         journal: The destructive journal, or ``None``.
     """
     aside = _aside_of(show)
-    if aside.exists() and show.is_dir():
+    mark = aside / _NOT_MERGED_MARK
+    if mark.is_file() and show.is_dir():
         log.warning("dispatch.kept_newer_aside_recovered", item=show.name, aside=str(aside))
+        # Removed first: a stop during the put-back leaves an aside without proof, which holds its show.
+        mark.unlink()
         _put_back(aside, show, journal)
 
 
 def _set_aside(show: Path, held: frozenset[EpisodeKey]) -> Path:
     """Move the files covering an episode a later choice holds out of the staged show, before its merge.
+
+    The aside is created with its :data:`_NOT_MERGED_MARK` before any file moves into it.
 
     Args:
         show: The staged show's folder, whole (:func:`_recover_aside` ran).
@@ -570,6 +582,8 @@ def _set_aside(show: Path, held: frozenset[EpisodeKey]) -> Path:
         The aside folder, holding their files under their relative paths.
     """
     aside = _aside_of(show)
+    aside.mkdir()
+    (aside / _NOT_MERGED_MARK).touch()
     for covered, file in list(_episode_files(show)):
         if held.intersection(covered):
             target = aside / file.relative_to(show)
@@ -702,8 +716,11 @@ def _merge_beside(
 
     Raises:
         BaseException: Whatever the transfer raised, once the episodes are put back.
-        OSError: A failed transfer's episodes could not be put back.
+        OSError: A failed transfer's episodes could not be put back, or the aside's proof could not be removed
+            (the merge then never begins).
     """
+    # From here the merge may file: the aside is no longer proven unmerged.
+    (aside / _NOT_MERGED_MARK).unlink()
     try:
         outcome = spec.transfer_fn(src, dest, cap)
     except BaseException as transfer_error:
@@ -899,15 +916,16 @@ def _dispatch_item_holding(
 
     result = DispatchResult(source=src)
 
-    if precedence is not None and spec.media_type != "movie" and not dispatcher.dry_run:
-        # Episodes a stopped worker left set aside go back first, whatever this dispatch then does.
+    if spec.media_type != "movie" and not dispatcher.dry_run:
+        # Episodes set aside for a merge that never began go back first, whatever this dispatch then does.
         _recover_aside(src, dispatcher._destruction)
     aside = _aside_of(src)
     if aside.exists():
-        # What a put-back left may be the only copy of an episode: merging the show would set aside
-        # over it, remove it with the aside or hide it for good once the show is gone (row 677).
+        # What a put-back left may be the only copy of an episode, and an aside not proven unmerged may hold
+        # copies a filed merge superseded: merging the show would set aside over it, put it back over a later
+        # choice, remove it with the aside or hide it for good once the show is gone (row 677).
         result.action = "skipped"
-        result.reason = f"Not filed: {aside.name} still holds what an earlier pass set aside"
+        result.reason = f"Not filed: the folder {aside.name} an earlier pass set aside is still there"
         result.step_reason = StepReason(StepReasonCode.DISPATCH_ASIDE_LEFT, {"name": src.name, "aside": aside.name})
         return result
 
