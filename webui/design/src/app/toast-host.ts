@@ -41,7 +41,6 @@ import { setMessagePresent } from "./message-presence";
 import { readLayerOpen, subscribeToLayerOpen } from "./layer-presence";
 import type { Message, Edge } from "../ui/toast";
 import { fillToastDoor } from "../lib/shell-doors";
-import { heldWording } from "./held-act";
 
 const MESSAGE_MS = 5000;
 const MESSAGE_WITH_UNDO_MS = 6000;
@@ -127,11 +126,9 @@ export function subscribeToMessage(onChange: () => void): () => void {
  * Shows a message, replacing whatever was up.
  *
  * Args:
- *     said: What happened, and optionally what undoes it.
+ *     descriptor: What happened, and optionally what undoes it.
  */
-export function showMessage(said: Message): void {
-  // AN ACT THE OUTBOX HAS JUST TAKEN IS SAID HELD, never done (L5, `held-act.ts`).
-  const descriptor = heldWording(said);
+export function showMessage(descriptor: Message): void {
   window.clearTimeout(exitTimer);
   window.clearTimeout(moveTimer);
   moving = false;

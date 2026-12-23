@@ -2856,7 +2856,6 @@
     }
   },
   "verbs": {
-    "heldAct": "Not sent yet: the action will leave as soon as the server answers.",
     "decision": {
       "correctHeld": "Correction requested — waiting for the network.",
       "correctRefused": {
