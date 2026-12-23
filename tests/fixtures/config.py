@@ -141,6 +141,11 @@ def test_config(tmp_path: Path) -> Config:
         ),
     ]
 
+    # The disks are real folders: a configured disk that cannot be read leaves the dispatch
+    # unable to tell a new medium from one already filed there (row 659).
+    for disk in ("drive_a", "drive_b", "drive_c"):
+        (tmp_path / disk).mkdir(exist_ok=True)
+
     return Config(
         paths=PathConfig(
             torrent_complete_dir=tmp_path / "torrents_complete",

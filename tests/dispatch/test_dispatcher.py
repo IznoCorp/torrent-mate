@@ -51,6 +51,7 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.dispatch import _transfer
 from personalscraper.dispatch.crash_recovery import dispatch_tmp_dir, replace_tmp_dirs
 from personalscraper.dispatch.dispatcher import Dispatcher
+from personalscraper.dispatch.disk_scanner import DiskStatus
 from personalscraper.dispatch.media_index import MediaIndex
 from personalscraper.verify.verifier import VerifyResult
 from tests._provider_ids import same_identity, seed_entry, write_id_nfo
@@ -2160,6 +2161,72 @@ class TestResolveExistingOnFilesystem:
             result = d._resolve_existing_on_filesystem("Movie (2024)", "movie")
 
         assert result is None  # disk skipped → entry's stale path not found → None
+
+
+class TestUnreadableDiskIsUnknown:
+    """A disk that cannot be read is not a disk without the medium (row 659, K-5)."""
+
+    @pytest.mark.skipif(os.geteuid() == 0, reason="root reads a folder of mode 000")
+    def test_show_on_an_unreadable_disk_waits_instead_of_filing_on_another(
+        self, test_config, mock_settings: MagicMock, tmp_path: Path
+    ) -> None:
+        """The show lives on a disk whose listing raises: it is not filed again elsewhere, it waits with a reason."""
+        disk_a = DiskConfig(id="disk_a", path=tmp_path / "disk_a", categories=["tv_shows"])
+        disk_b = DiskConfig(id="disk_b", path=tmp_path / "disk_b", categories=["tv_shows"])
+        folder = test_config.category("tv_shows").folder_name
+        in_place = write_id_nfo(disk_a.path / folder / "Silo (2023)", "show")
+        (in_place / "Season 01").mkdir()
+        (in_place / "Season 01" / "Silo S01E01.mkv").write_bytes(b"in place")
+        disk_b.path.mkdir()
+        config = test_config.model_copy(
+            update={
+                "disks": [disk_a, disk_b],
+                "thresholds": test_config.thresholds.model_copy(
+                    update={"min_free_space_staging_gb": 0, "min_free_space_disk_gb": 0.0}
+                ),
+            }
+        )
+        source = write_id_nfo(tmp_path / "staging" / "Silo (2023)", "show")
+        (source / "Season 01").mkdir()
+        (source / "Season 01" / "Silo S01E02.mkv").write_bytes(b"new")
+        idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
+        d = Dispatcher(config, mock_settings, idx, event_bus=EventBus())
+
+        def status(cfg: DiskConfig) -> DiskStatus:
+            # disk_b has the most room: the one a medium read as new would go to.
+            return DiskStatus(config=cfg, free_space_gb=500 if cfg.id == "disk_b" else 100, is_mounted=True)
+
+        disk_a.path.chmod(0)
+        try:
+            with patch("personalscraper.dispatch._item.get_disk_status", side_effect=status):
+                result = d.dispatch_tvshow(source, "tv_shows")
+        finally:
+            disk_a.path.chmod(0o700)
+
+        assert result.action == "skipped"
+        assert not (disk_b.path / folder / "Silo (2023)").exists()
+        assert (source / "Season 01" / "Silo S01E02.mkv").read_bytes() == b"new"
+        assert (in_place / "Season 01" / "Silo S01E01.mkv").read_bytes() == b"in place"
+        assert result.step_reason is not None
+        assert result.step_reason.code.value == "step.dispatch.existing_copy_unknown"
+        assert result.step_reason.params["disk"] == "disk_a"
+
+    def test_copy_found_on_a_readable_disk_is_known_whatever_the_unreadable_one(
+        self, test_config, mock_settings: MagicMock, tmp_path: Path
+    ) -> None:
+        """A copy on a readable disk is a known answer: the unreadable disk before it changes nothing."""
+        unmounted = DiskConfig(id="disk_a", path=tmp_path / "disk_a", categories=["tv_shows"])
+        readable = DiskConfig(id="disk_b", path=tmp_path / "disk_b", categories=["tv_shows"])
+        in_place = tmp_path / "disk_b" / "cat_tv_shows" / "Silo (2023)"
+        in_place.mkdir(parents=True)
+        d = Dispatcher(test_config, mock_settings, MediaIndex(tmp_path / "index.db", event_bus=EventBus()), event_bus=EventBus())
+        d._disk_configs = [unmounted, readable]
+
+        result = d._resolve_existing_on_filesystem("Silo (2023)", "tvshow")
+
+        assert result is not None
+        assert result.disk == "disk_b"
+        assert result.path == str(in_place)
 
 
 # ---------------------------------------------------------------------------
