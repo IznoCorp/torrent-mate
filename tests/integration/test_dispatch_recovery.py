@@ -8,6 +8,7 @@ index was not persisted), and performs the correct action (replace for movies)
 rather than treating the item as new.
 """
 
+import shutil
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -153,6 +154,8 @@ def test_crash_recovery_uses_filesystem_scan(
     # ({title}.mkv); a second root video would trip the no_duplicate_videos check.
     new_marker = new_movie_dir / "file_new.txt"
     new_marker.write_bytes(b"new_content" * 10)
+    # The folder in place carries the same NFO id: the identity guard proves it the same movie (row 645).
+    shutil.copy2(new_movie_dir / f"{title}.nfo", existing_movie_dir / f"{title}.nfo")
 
     report, _ = run_dispatch(_make_settings(), config, dry_run=False, verified=None, event_bus=EventBus())
 

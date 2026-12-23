@@ -1725,6 +1725,8 @@ def test_an_engine_grab_climbing_to_its_dispatch_files_by_the_last_chosen(
     in_place = disk / config.category(CID.MOVIES).folder_name / name
     in_place.mkdir(parents=True)
     (in_place / f"{name}.mkv").write_bytes(b"in-place")
+    # The film in place carries its id: the identity guard proves an identified staged copy the same film (row 645).
+    (in_place / f"{name}.nfo").write_text(_FILM_NFO)
     assert config.indexer.db_path is not None
     with closing(MediaIndex(config.indexer.db_path, event_bus=EventBus())) as index:
         index.add(IndexEntry(name=name, disk="disk_a", category=CID.MOVIES, path=str(in_place), media_type="movie"))
@@ -1935,8 +1937,9 @@ def test_tunnels_sharing_a_show_folder_file_and_record_each_episode_with_the_gra
     (in_place / "Season 01").mkdir(parents=True)
     holder = TunnelId("t-in-place")
     store.tunnels.save(Tunnel(id=holder, created_at=1, updated_at=1, state=TunnelState.DONE))
+    # The show folder in place carries its id: the identity guard proves the staged show the same (row 645).
+    (in_place / "tvshow.nfo").write_text(_SHOW_NFO)
     if shared.in_place:
-        (in_place / "tvshow.nfo").write_text(_SHOW_NFO)
         assert config.indexer.db_path is not None
         with closing(MediaIndex(config.indexer.db_path, event_bus=EventBus())) as index:
             index.add(
