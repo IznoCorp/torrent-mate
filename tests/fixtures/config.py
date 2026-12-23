@@ -39,6 +39,21 @@ CANONICAL_STAGING_DIRS: list[StagingDirConfig] = [
 
 
 @pytest.fixture
+def config_disks_present(test_config: Config) -> None:
+    """Create the folders of ``test_config``'s disks, for a test that dispatches onto them.
+
+    A configured disk that cannot be read leaves the dispatch unable to tell a new medium from one
+    already filed there, so it files nothing (row 659). Asked by name, never autouse: a test reading
+    ``tmp_path`` sees the disk folders only when it asks for them.
+
+    Args:
+        test_config: The synthetic Config whose disks are created.
+    """
+    for disk in test_config.disks:
+        disk.path.mkdir(parents=True, exist_ok=True)
+
+
+@pytest.fixture
 def test_config(tmp_path: Path) -> Config:
     """Build a complete synthetic Config with 3 neutral disks.
 
@@ -140,11 +155,6 @@ def test_config(tmp_path: Path) -> Config:
             applies_to="tv",
         ),
     ]
-
-    # The disks are real folders: a configured disk that cannot be read leaves the dispatch
-    # unable to tell a new medium from one already filed there (row 659).
-    for disk in ("drive_a", "drive_b", "drive_c"):
-        (tmp_path / disk).mkdir(exist_ok=True)
 
     return Config(
         paths=PathConfig(

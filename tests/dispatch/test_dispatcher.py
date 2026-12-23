@@ -110,6 +110,7 @@ class TestDispatcherInit:
 class TestDispatchMovie:
     """Tests for dispatch_movie."""
 
+    @pytest.mark.usefixtures("config_disks_present")
     def test_new_movie_dry_run(
         self,
         test_config,
@@ -140,6 +141,7 @@ class TestDispatchMovie:
         assert result.action == "moved"
         assert movie_dir.exists()  # Not moved in dry run
 
+    @pytest.mark.usefixtures("config_disks_present")
     def test_no_space_skips(
         self,
         test_config,
@@ -178,6 +180,7 @@ class TestDispatchMovie:
 class TestDispatchTvshow:
     """Tests for dispatch_tvshow."""
 
+    @pytest.mark.usefixtures("config_disks_present")
     def test_new_tvshow_dry_run(
         self,
         test_config,
@@ -215,6 +218,7 @@ class TestDispatchTvshow:
 class TestProcess:
     """Tests for process() method."""
 
+    @pytest.mark.usefixtures("config_disks_present")
     def test_process_verified_items(
         self,
         test_config,
@@ -1426,6 +1430,7 @@ class TestNtfsPreScan:
 class TestNtfsIllegalAtDispatch:
     """Dispatch-level NTFS-illegal pre-scan — the branch inside dispatch_movie / dispatch_tvshow."""
 
+    @pytest.mark.usefixtures("config_disks_present")
     def test_movie_with_ntfs_illegal_name_skipped_at_dispatch(
         self, test_config, mock_settings: MagicMock, tmp_path: Path
     ) -> None:
@@ -1462,6 +1467,7 @@ class TestNtfsIllegalAtDispatch:
         assert result.action == "skipped"
         assert "NTFS" in (result.reason or "")
 
+    @pytest.mark.usefixtures("config_disks_present")
     def test_tvshow_with_ntfs_illegal_name_skipped_at_dispatch(
         self, test_config, mock_settings: MagicMock, tmp_path: Path
     ) -> None:
@@ -1675,6 +1681,7 @@ class TestDispatchExistingItemBranches:
         assert result.action == "merged"
         assert "DRY RUN" in (result.reason or "")
 
+    @pytest.mark.usefixtures("config_disks_present")
     def test_tvshow_no_disk_available_skips(self, test_config, mock_settings: MagicMock, tmp_path: Path) -> None:
         """When no disk accepts the category or has enough space, skip new TV show."""
         from personalscraper.dispatch._tv import dispatch_tvshow
