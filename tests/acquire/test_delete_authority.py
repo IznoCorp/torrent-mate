@@ -21,6 +21,8 @@ an unjudged one falls back to the clock-based seed-time check (K5 O-13).
 
 from __future__ import annotations
 
+import errno
+import os
 import sqlite3
 import time
 import unicodedata
@@ -42,6 +44,7 @@ from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_st
 from personalscraper.api.torrent._base import TorrentItem
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.api_config import TrackerConfig, TrackerEconomyConfig, TrackerProviderConfig
+from personalscraper.core import path_forms
 from personalscraper.core.delete_permit import ALLOW, AllowAllPermit, ObligationState, ObligationsUnreadable
 from personalscraper.core.event_bus import EventBus
 from tests._doubles.idle_wal import leave_wal_database, refuse_idle_wal_read_only
@@ -237,7 +240,7 @@ def test_path_exists_oserror_refuses_with_mutation_proof(
     caplog: pytest.LogCaptureFixture,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """F1: a dispatched_path raising OSError on .exists() → ObligationsUnreadable, never ALLOW.
+    """F1: a dispatched_path whose stat raises OSError → ObligationsUnreadable, never ALLOW.
 
     Reversed by row 662 (auditor ruling Q1): this pinned ALLOW. The guard still spans the WHOLE
     obligation loop, not just find_active_under: ``Path.exists()`` re-raises an OSError whose errno
@@ -253,16 +256,16 @@ def test_path_exists_oserror_refuses_with_mutation_proof(
 
     auth = build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus())
 
-    real_exists = Path.exists
+    real_stat = path_forms._stat
 
-    def _boom(self: Path, *args: object, **kwargs: object) -> bool:
-        # Only the obligation's dispatched_path detonates; everything else is
-        # delegated to the real implementation.
-        if str(self) == str(path):
+    def _boom(asked: str) -> None:
+        # Only the obligation's dispatched_path detonates, in the guard's own stat (row 879: the guard
+        # asks the disk through path_forms.exists_in_any_form); everything else is the real stat.
+        if asked == str(path):
             raise OSError(36, "File name too long")  # errno 36 == ENAMETOOLONG
-        return real_exists(self)
+        real_stat(asked)
 
-    monkeypatch.setattr(Path, "exists", _boom)
+    monkeypatch.setattr(path_forms, "_stat", _boom)
 
     # OSError in the loop → the typed unknown, raised.
     with pytest.raises(ObligationsUnreadable):
@@ -1111,3 +1114,95 @@ def test_a_non_ascii_case_difference_is_folded_on_both_arms(
     decision = StrictDeletePermit(tmp_path / "acquire.db", economies=_ECONOMIES).may_delete(folder.parent / capital)
 
     assert decision is not ALLOW
+
+
+def _byte_exact_disk(monkeypatch: pytest.MonkeyPatch, root: Path) -> None:
+    """Make every path under *root* exist only in the exact bytes its listing holds, as on a Linux disk.
+
+    The local disks fold the Unicode forms, so a stat of the other spelling succeeds here and the red of
+    a byte-exact disk shows only on CI's Linux runner. Below *root*, ``Path.exists`` (the guard before
+    the fix) and the helper's stat (the guard after it) both answer "absent" unless every component is
+    one of its parent's listed names, byte for byte. The helper's listing is the disk's own, already
+    in the bytes it holds.
+
+    Args:
+        monkeypatch: The test's monkeypatch.
+        root: The folder below which names are byte-exact.
+    """
+    real_exists = Path.exists
+    real_stat = path_forms._stat
+
+    def _held_exactly(path: str) -> bool:
+        relative = os.path.relpath(path, root)
+        if relative.startswith(".."):
+            return True
+        parent = str(root)
+        for part in Path(relative).parts:
+            if part == ".":
+                continue
+            if part not in os.listdir(parent):
+                return False
+            parent = os.path.join(parent, part)
+        return True
+
+    def _exists(self: Path, *args: Any, **kwargs: Any) -> bool:
+        return _held_exactly(str(self)) and real_exists(self, *args, **kwargs)
+
+    def _stat(path: str) -> None:
+        if not _held_exactly(path):
+            raise FileNotFoundError(errno.ENOENT, "byte-exact disk", path)
+        real_stat(path)
+
+    monkeypatch.setattr(Path, "exists", _exists)
+    monkeypatch.setattr(path_forms, "_stat", _stat)
+
+
+@pytest.mark.parametrize(("on_disk", "on_row"), [("NFC", "NFD"), ("NFD", "NFC")])
+def test_on_a_byte_exact_disk_the_folder_spelt_the_other_way_is_not_stale(
+    store: ConcreteAcquireStore,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    on_disk: Literal["NFC", "NFD"],
+    on_row: Literal["NFC", "NFD"],
+) -> None:
+    """The path-exists guard asks the disk in any spelling: the row's other form is not a stale obligation."""
+    folder = tmp_path / "films" / unicodedata.normalize(on_disk, _TITLE_NFC)
+    folder.mkdir(parents=True)
+    (folder / "movie.mkv").write_text("fake content")
+    store.seed.add(_obligation(str(_spelt(folder, on_row))))
+    _byte_exact_disk(monkeypatch, tmp_path / "films")
+
+    assert build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus()).may_delete(folder) is not ALLOW
+    assert StrictDeletePermit(tmp_path / "acquire.db", economies=_ECONOMIES).may_delete(folder) is not ALLOW
+
+
+@pytest.mark.parametrize("form", ["NFC", "NFD"])
+def test_an_obligation_whose_folder_is_gone_stays_inert_in_either_spelling(
+    store: ConcreteAcquireStore, tmp_path: Path, form: Literal["NFC", "NFD"]
+) -> None:
+    """A row naming a folder absent under every spelling is still stale: the folder asked may go."""
+    folder = tmp_path / "films" / _TITLE_NFC
+    (tmp_path / "films").mkdir()
+    store.seed.add(_obligation(str(_spelt(folder / "movie.mkv", form))))
+
+    assert build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus()).may_delete(folder) is ALLOW
+    assert StrictDeletePermit(tmp_path / "acquire.db", economies=_ECONOMIES).may_delete(folder) is ALLOW
+
+
+def test_a_listing_error_in_the_path_exists_guard_refuses_never_allows(
+    store: ConcreteAcquireStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A parent that cannot be listed is unknown, not absent: the permit raises, the deleter refuses."""
+    folder = _accented_folder(tmp_path)
+    store.seed.add(_obligation(str(_spelt(folder, "NFD"))))
+    _byte_exact_disk(monkeypatch, tmp_path / "films")
+
+    def _refused(path: str) -> list[str]:
+        raise PermissionError(errno.EACCES, "listing refused", path)
+
+    monkeypatch.setattr(path_forms, "_listdir", _refused)
+
+    with pytest.raises(ObligationsUnreadable):
+        build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus()).may_delete(folder)
+    with pytest.raises(ObligationsUnreadable):
+        StrictDeletePermit(tmp_path / "acquire.db", economies=_ECONOMIES).may_delete(folder)

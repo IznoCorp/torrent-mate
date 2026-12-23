@@ -9,6 +9,10 @@ to the asked path and to every stored path alike: the seed-obligation lookups an
 (:func:`personalscraper.lock._library_folder_key`); the files' footprint
 (:func:`personalscraper.acquire.file_footprint.folded`) folds its resolved path with :func:`fold_text`.
 
+:func:`exists_in_any_form` is the one function here that reads the disk: it says whether a stored path names
+something that is there, on a disk that keeps names in the bytes it was given (a Linux one) as on one that
+folds them (APFS, HFS+).
+
 The case is folded as well: the library's disks are case-insensitive, and a guard that folds can only keep
 more, never less. The consequence is accepted: on a case-sensitive volume, two folders whose names differ
 only by letter case are one path here, so an obligation on either vetoes both, and their locks exclude
@@ -17,6 +21,7 @@ each other.
 
 from __future__ import annotations
 
+import errno
 import os
 import unicodedata
 from pathlib import PurePath, PurePosixPath
@@ -69,3 +74,101 @@ def is_same_or_under(candidate: str | PurePath, root: str | PurePath) -> bool:
     """
     root_parts = PurePosixPath(path_key(root)).parts
     return PurePosixPath(path_key(candidate)).parts[: len(root_parts)] == root_parts
+
+
+#: The errors that mean "nothing there", the only ones read as absent; any other propagates.
+_ABSENT = frozenset({errno.ENOENT, errno.ENOTDIR})
+
+
+def _stat(path: str) -> None:
+    """Stat *path*, following links, as :meth:`pathlib.Path.exists` does.
+
+    Args:
+        path: The path to stat.
+
+    Raises:
+        OSError: The stat's own error, absent or not.
+    """
+    os.stat(path)
+
+
+def _listdir(path: str) -> list[str]:
+    """List the names in the directory *path*, as the disk holds them.
+
+    Args:
+        path: The directory to list.
+
+    Returns:
+        Its entries' names.
+
+    Raises:
+        OSError: The listing's own error, absent or not.
+    """
+    return os.listdir(path)
+
+
+def _is_there(path: str) -> bool:
+    """Say whether *path*, spelt exactly so, exists.
+
+    Args:
+        path: The path to stat.
+
+    Returns:
+        ``True`` when the stat succeeds, ``False`` when it answers ENOENT or ENOTDIR.
+
+    Raises:
+        OSError: Any other error of the stat (EACCES, EIO, ENAMETOOLONG...): unknown is not absent.
+    """
+    try:
+        _stat(path)
+    except OSError as exc:
+        if exc.errno in _ABSENT:
+            return False
+        raise
+    return True
+
+
+def exists_in_any_form(path: str | PurePath) -> bool:
+    """Say whether *path* exists on the disk under any spelling :func:`fold_text` holds for the same.
+
+    Reads the disk. The path is asked as spelt first. When it misses, it is walked from its root one
+    component at a time: a component found as spelt is followed, and a missing one is looked for in its
+    parent's listing among the names whose fold is the component's, every match followed. So a row that
+    names a folder composed finds it on a disk that holds it decomposed and keeps no fold of its own.
+
+    Args:
+        path: A path, absolute or read from the working directory, not collapsed (``..`` is followed as
+            the disk follows it).
+
+    Returns:
+        ``True`` when some spelling of the path exists, ``False`` only when, at some component, nothing
+        exists under any spelling.
+
+    Raises:
+        OSError: Any error of a stat or of a listing other than ENOENT and ENOTDIR (EACCES, EIO,
+            ENAMETOOLONG...), so that a guard reading it refuses rather than call a path absent.
+    """
+    text = str(path) if os.path.isabs(str(path)) else os.path.join(os.getcwd(), str(path))
+    if _is_there(text):
+        return True
+    parts = PurePosixPath(text).parts
+    candidates = [parts[0]]
+    for part in parts[1:]:
+        wanted = fold_text(part)
+        following: list[str] = []
+        for parent in candidates:
+            child = os.path.join(parent, part)
+            if _is_there(child):
+                following.append(child)
+                continue
+            try:
+                names = _listdir(parent)
+            except OSError as exc:
+                if exc.errno in _ABSENT:
+                    continue
+                raise
+            following.extend(os.path.join(parent, name) for name in names if name != part and fold_text(name) == wanted)
+        if not following:
+            return False
+        candidates = following
+    return True

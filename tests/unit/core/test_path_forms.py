@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import errno
 import unicodedata
 from pathlib import Path
 
-from personalscraper.core.path_forms import fold_text, is_same_or_under, path_key
+import pytest
+
+from personalscraper.core import path_forms
+from personalscraper.core.path_forms import exists_in_any_form, fold_text, is_same_or_under, path_key
 
 #: An invented accented title, composed (one code point per accented letter).
 TITLE_NFC = unicodedata.normalize("NFC", "\u00c9t\u00e9 Br\u00fbl\u00e9 (2031)")
@@ -64,3 +68,52 @@ def test_the_fold_answers_a_composed_text_even_when_case_folding_decomposes() ->
 def test_a_relative_path_is_read_from_the_working_directory() -> None:
     """The key is absolute, as the library folder lock's always was."""
     assert path_key("films/x") == path_key(Path.cwd() / "films" / "x")
+
+
+def test_a_path_present_as_spelt_exists(tmp_path: Path) -> None:
+    """The first stat answers: a folder created composed and asked composed exists."""
+    (tmp_path / TITLE_NFC).mkdir()
+
+    assert exists_in_any_form(tmp_path / TITLE_NFC)
+
+
+def test_a_path_absent_under_every_spelling_does_not_exist(tmp_path: Path) -> None:
+    """No entry folds to the missing component: absent, in either form."""
+    (tmp_path / "other").mkdir()
+
+    assert not exists_in_any_form(tmp_path / TITLE_NFC / "movie.mkv")
+    assert not exists_in_any_form(tmp_path / TITLE_NFD / "movie.mkv")
+
+
+def test_a_file_taken_for_a_folder_is_absent(tmp_path: Path) -> None:
+    """ENOTDIR, a file met where a folder is named, means absent."""
+    (tmp_path / "movie.mkv").write_text("x")
+
+    assert not exists_in_any_form(tmp_path / "movie.mkv" / "inside")
+
+
+def test_the_other_spelling_is_found_through_the_listing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """When the stat of the asked spelling misses (a byte-exact disk), the parent's listing holds the other."""
+    (tmp_path / TITLE_NFC).mkdir()
+    real_stat = path_forms._stat
+
+    def _exact(path: str) -> None:
+        if TITLE_NFD in path:
+            raise FileNotFoundError(errno.ENOENT, "byte-exact disk", path)
+        real_stat(path)
+
+    monkeypatch.setattr(path_forms, "_stat", _exact)
+
+    assert exists_in_any_form(tmp_path / TITLE_NFD)
+
+
+def test_a_stat_error_other_than_absent_propagates(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """EACCES is unknown, never absent: the caller gets the error."""
+
+    def _refused(path: str) -> None:
+        raise PermissionError(errno.EACCES, "refused", path)
+
+    monkeypatch.setattr(path_forms, "_stat", _refused)
+
+    with pytest.raises(PermissionError):
+        exists_in_any_form(tmp_path / TITLE_NFC)

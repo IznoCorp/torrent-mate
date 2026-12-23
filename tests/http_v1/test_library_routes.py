@@ -892,7 +892,8 @@ class TestDeleteLibraryItemsEndToEnd:
         movie = index.item("Invented", tmdb="949")
         index.movie_file(movie, unicodedata.normalize("NFD", f"films/{title}"))
         index.conn.close()
-        folder = root / "films" / title
+        # On the disk, as the index names it: decomposed. The row holds the dispatch's composed spelling.
+        folder = root / "films" / unicodedata.normalize("NFD", title)
         folder.mkdir(parents=True)
         (folder / "movie.mkv").write_bytes(b"x")
         economy = TrackerEconomyConfig(target_ratio=2.0, min_seed_time=86_400)
@@ -909,7 +910,7 @@ class TestDeleteLibraryItemsEndToEnd:
                     min_seed_time_s=86_400,
                     min_ratio=1.0,
                     added_at=added_at,
-                    dispatched_path=str(folder),
+                    dispatched_path=str(root / "films" / title),
                 )
             )
         finally:
