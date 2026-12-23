@@ -21,8 +21,9 @@ WHAT IS READ, every expected word from the ONE settled read the layer answered
      template's time while the mock laid it done — nor with « — », which says
      nothing lived: a done rung with no time recorded says « fait »
      (orchestrator, 2026-10-01);
-  5b. each sheet names the release of ITS OWN acquisition — its decision's
-     folder — never another medium's (the reader, 2026-10-01: President
+  5b. each sheet names the release of ITS OWN acquisition — the one its card
+     serves, else none (« Parcours de l'acquisition » alone), never its
+     decision's folder, a staging path (RE-AIMED OUT LOUD, row 836 L3) — never another medium's (the reader, 2026-10-01: President
      Curtis's journey read « release Furious.S01E01… »);
   6. a medium whose decision is PENDING (« Lucky », an « À traiter » card), its
      ladder laid past identification: no block — its card opens the arbitration;
@@ -51,6 +52,8 @@ STATES = (
 )
 
 IDENTIFIED = WORDS["surfaces"]["ladder"]["rungs"]["identified"]
+# The sheet's meta where its card serves no release: the journey's own words, alone.
+META_ALONE = WORDS["panels"]["journey"]["metaAlone"]
 NO_TIME = "—"
 # A running rung's words, whatever its duration: « en cours depuis … » (K4b-G3).
 RUNNING = running_lead(WORDS)
@@ -73,6 +76,13 @@ READ = """(subject) => {
           identified: identified ? {tone: identified.querySelector('[data-part="status-dot"]')?.dataset.tone,
                                     value: identified.querySelectorAll(':scope > span')[1]?.textContent.trim()} : null,
           settled: answer?.settled.find((one) => one.title === subject || one.choice?.title === subject) ?? null,
+          // THE RELEASE THE SHEET'S CARD SERVES: the card carrying the settled decision's journey.
+          release: (() => {
+            const decision = answer?.settled.find((one) => one.title === subject || one.choice?.title === subject);
+            const cards = window.__queries.getQueriesData({queryKey: ['/api/v1/acquisition/to-handle']})
+              .flatMap(([, queue]) => queue ? [...(queue.arrivals ?? []), ...(queue.inFlight ?? []), ...(queue.blocked ?? []), ...(queue.takeable ?? [])] : []);
+            return cards.find((card) => decision && card.journeyId === decision.journeyId)?.release ?? null;
+          })(),
           stamps: Object.fromEntries((answer?.settled ?? []).map((one) => [one.id, dayStamp(one.at, %s)]))};
 }""" % (json.dumps(IDENTIFIED), DAY_STAMP_JS, json.dumps(FROZEN_DAY))
 
@@ -142,9 +152,15 @@ async def main():
                           rung.get("tone") == "success" and not (rung.get("value") or "").startswith(RUNNING), str(rung))
             journal.check(f"{state}: « {IDENTIFIED} » done says so in words, never « {NO_TIME} »",
                           rung.get("value") not in (NO_TIME, None, ""), str(rung))
-            journal.check(f"{state}: the sheet names the release of its own acquisition",
-                          seen["meta"].endswith(seen["settled"]["folder"]),
-                          f"meta {seen['meta']!r}, its decision's folder {seen['settled']['folder']!r}")
+            # RE-AIMED OUT LOUD (row 836, L3): a decision's folder is its STAGING PATH on the wire, never a release.
+            # The sheet names the release its card serves, and where the card serves none, « Parcours de
+            # l'acquisition » alone — never the decision's folder, path or name.
+            folder = seen["settled"]["folder"]
+            release = seen.get("release")
+            journal.check(f"{state}: the sheet names its card's release, never its decision's folder",
+                          folder.rsplit("/", 1)[-1] not in seen["meta"]
+                          and (seen["meta"].endswith(release) if release else seen["meta"] == META_ALONE),
+                          f"meta {seen['meta']!r}, card's release {release!r}, decision's folder {folder!r}")
         journal.check("the three states cover both authors", authors == {"operator", "engine"}, str(authors))
 
         running = await read_at(page, "sheet-journey", READ, "Furious", wait=PANEL_IN + SETTLED)

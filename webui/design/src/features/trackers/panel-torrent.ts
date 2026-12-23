@@ -39,18 +39,60 @@ function say(key: string, values: Record<string, string> = {}): string {
   return i18next.t(`screens.torrents.panel.${key}`, values);
 }
 
+// Seconds in an hour: the seed time is served in seconds and said in hours.
+const SECONDS_PER_HOUR = 3600;
+
 /**
- * What an obligation says on the panel: running, met, broken, released, or none.
+ * What an obligation says on the panel: running, met (and by which arm), broken, released, or not known.
+ *
+ * NO ROW IS NOT « NONE » (rows 833, 836 L7): a torrent from a tracker whose rules are not written gets no
+ * obligation row, and the client cannot tell that from a torrent that owes nothing — so it never says « aucune ».
  *
  * @param obligation The obligation the entry owes, when it owes one.
  * @returns The obligation in words.
  */
 function obligationOf(obligation: Obligation | undefined): string {
-  if (obligation === undefined) return say("none");
+  if (obligation === undefined) return say("notKnown");
   if (obligation.releasedAt !== null) return say("obligationReleased", { date: dayOf(obligation.releasedAt) });
   if (obligation.breachedAt !== null) return say("obligationBroken", { date: dayOf(obligation.breachedAt) });
-  if (obligation.satisfiedAt !== null) return say("obligationMet", { date: dayOf(obligation.satisfiedAt) });
+  if (obligation.satisfiedAt !== null)
+    return obligation.satisfiedBy === null
+      ? say("obligationMet", { date: dayOf(obligation.satisfiedAt) })
+      : say(`obligationMetBy.${obligation.satisfiedBy}`, { date: dayOf(obligation.satisfiedAt) });
   return say("obligationRunning");
+}
+
+/**
+ * Hours, as the panel writes them.
+ *
+ * @param seconds A duration, in seconds.
+ * @returns The hours, rounded.
+ */
+function hoursOf(seconds: number): string {
+  return say("hours", { hours: written(seconds / SECONDS_PER_HOUR, 0) });
+}
+
+/**
+ * What an obligation OWES and what the torrent has done towards it (row 836, L7): the seed time owed, the ratio
+ * that frees it, and the torrent's own ratio and seed time as the sweep last read them.
+ *
+ * THE RATIO LINE IS ALWAYS DRAWN, with the ratio the obligation serves: the contract serves no rule saying an
+ * obligation is freed by its seed time alone, so none is assumed here.
+ *
+ * @param obligation The obligation the entry owes.
+ * @returns The three lines.
+ */
+function owedLines(obligation: Obligation): FactLine[] {
+  const observed = [
+    obligation.observedRatio === null ? null : say("observedRatio", { ratio: written(obligation.observedRatio, 2) }),
+    obligation.accumulatedSeedTimeSeconds === null ? null
+      : say("observedSeedTime", { hours: written(obligation.accumulatedSeedTimeSeconds / SECONDS_PER_HOUR, 0) }),
+  ].filter((part): part is string => part !== null);
+  return [
+    { c: say("seedOwed"), v: hoursOf(obligation.minimumSeedTimeSeconds) },
+    { c: say("ratioFrees"), v: written(obligation.requiredRatio, 2) },
+    { c: say("observed"), v: observed.length === 0 ? say("notObserved") : observed.join(" · ") },
+  ];
 }
 
 /**
@@ -85,10 +127,13 @@ export function factsOf(entry: Download, obligation: Obligation | undefined): Fa
     // « SUR CE TRACKER » only where there is one.
     { c: say(entry.tracker === null ? "ratioAlone" : "ratio"), v: written(entry.ratio, 2) },
     { c: say("obligation"), v: obligationOf(obligation) },
+    ...(obligation === undefined ? [] : owedLines(obligation)),
     ...(obligation?.crossSeedOf ? [{ c: say("crossSeedOf"), v: obligation.crossSeedOf.title }] : []),
     {
       c: say("deadline"),
-      v: entry.deadline === null ? i18next.t("screens.torrents.noDeadline") : dayOf(entry.deadline),
+      // NO DEADLINE AND NO OBLIGATION ROW is not known, never « aucune échéance » (row 833).
+      v: entry.deadline !== null ? dayOf(entry.deadline)
+        : say(obligation === undefined ? "notKnown" : "none"),
     },
   );
   return lines;

@@ -10,9 +10,20 @@ import { read } from "../../lib/query-client";
 import { followKeyOfTitle } from "../../lib/follow-key";
 import { baseTitle } from "../../lib/titles";
 import type { Release } from "./types";
+import type { WantedItem } from "./open-items";
 
-/** The cache key of one title's releases; the empty title is the list of every release. */
-const releasesKey = (title: string) => ["/api/v1/acquisition/releases", title];
+/** The cache key of one title's releases, the items asked last when there are any; the empty title is every release. */
+const releasesKey = (title: string, items = "") =>
+  items === "" ? ["/api/v1/acquisition/releases", title] : ["/api/v1/acquisition/releases", title, items];
+
+/** The items, written as one key: `season:episode`, comma-separated. */
+const itemsKey = (items: readonly WantedItem[]) => items.map((item) => `${item.season}:${item.episode ?? ""}`).join(",");
+
+/*
+ * THE ITEMS EACH TITLE'S PICKER LAST ASKED FOR: the take reads the list the screen draws, and that list is keyed by
+ * the items as well as the title.
+ */
+const drawnItems = new Map<string, string>();
 
 /**
  * The releases a search turned up, for one title.
@@ -26,17 +37,33 @@ const releasesKey = (title: string) => ["/api/v1/acquisition/releases", title];
  * THE READ IS ADDRESSED BY THE MEDIUM'S KEY (K3-G5), crossed from the title at
  * the door; a title nothing identifies has no releases to ask for.
  *
+ * A SERIES IS ASKED ITEM BY ITEM (row 836, L11): with its season (and its episode), never with its key alone,
+ * which the server reads as a film's and answers nothing for. The lists are joined in the items' order, each
+ * release once — the first item it answers keeps it — so its season heads it.
+ *
  * @param title The medium the releases are for. An empty title asks for all of
  *     them, which is what the quality profile counts against.
+ * @param items The items asked for, a season before its episodes: empty for a film (asked by its key alone), null
+ *     while they are not known — nothing is asked then.
  * @returns The query, holding the releases in the engine's own shape.
  */
-export function useReleases(title = "") {
+export function useReleases(title = "", items: readonly WantedItem[] | null = []) {
+  const asked = items === null ? "" : itemsKey(items);
+  if (title !== "" && items !== null) drawnItems.set(title, asked);
   return useQuery({
-    queryKey: releasesKey(title),
+    queryKey: releasesKey(title, asked),
+    enabled: items !== null,
     queryFn: async () => {
       const key = title === "" ? null : await followKeyOfTitle(title);
       if (title !== "" && key === null) return [] as Release[];
-      return read<Release[]>("/api/v1/acquisition/releases", new URLSearchParams(key === null ? {} : { followedId: key }));
+      const base: Record<string, string> = key === null ? {} : { followedId: key };
+      if (items === null || items.length === 0)
+        return read<Release[]>("/api/v1/acquisition/releases", new URLSearchParams(base));
+      const lists = await Promise.all(items.map((item) => read<Release[]>("/api/v1/acquisition/releases", new URLSearchParams({
+        ...base, season: String(item.season), ...(item.episode === null ? {} : { episode: String(item.episode) }),
+      }))));
+      const seen = new Set<string>();
+      return lists.flat().filter((release) => !seen.has(release.id) && Boolean(seen.add(release.id)));
     },
   });
 }
@@ -56,7 +83,10 @@ export function useReleases(title = "") {
  * @param queryClient The cache the surfaces read.
  */
 export function installReleasesLookup(queryClient: QueryClient): void {
-  releases = (title) => queryClient.getQueryData<Release[]>(releasesKey(baseTitle(title))) ?? [];
+  releases = (title) => {
+    const base = baseTitle(title);
+    return queryClient.getQueryData<Release[]>(releasesKey(base, drawnItems.get(base) ?? "")) ?? [];
+  };
 }
 
 declare global {

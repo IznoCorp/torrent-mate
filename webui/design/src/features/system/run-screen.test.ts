@@ -83,3 +83,16 @@ describe("one medium's passage", () => {
     expect(row).toContain("non terminée"); // french-ok: the rendered words
   });
 });
+
+describe("a run whose options name no medium", () => {
+  it("prints no raw options: no JSON, no engine key (row 845)", () => {
+    const run: Schemas["RunDetail"] = {
+      runUid: "b", trigger: "manual", dryRun: false, startedAt: "2026-08-14T05:08:22+00:00", endedAt: null,
+      outcome: "success", durationS: 3, kind: "pipeline", command: null, steps: [], error: null,
+      subject: null, optionsJson: '{"followed_id": 44}', outputTail: null,
+    };
+    const markup = renderToStaticMarkup(createElement(RunBody, { run }));
+    expect(markup).not.toContain("run/options");
+    expect(markup).not.toContain("followed_id");
+  });
+});
