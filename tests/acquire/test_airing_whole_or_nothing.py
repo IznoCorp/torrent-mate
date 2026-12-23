@@ -46,18 +46,13 @@ class _Provider:
         result = self._seasons[season]
         if isinstance(result, Exception):
             raise result
-        return [
-            SimpleNamespace(episode_number=n, season_number=season, air_date=air, title="")
-            for n, air in result
-        ]
+        return [SimpleNamespace(episode_number=n, season_number=season, air_date=air, title="") for n, air in result]
 
 
 def _registry(*providers: _Provider) -> MagicMock:
     """A registry whose chains hold *providers* in order (an open circuit = absent from the list)."""
     registry = MagicMock()
-    registry.chain.side_effect = lambda cap: (
-        list(providers) if cap in (TvDetailsProvider, EpisodeFetcher) else []
-    )
+    registry.chain.side_effect = lambda cap: list(providers) if cap in (TvDetailsProvider, EpisodeFetcher) else []
     return registry
 
 
