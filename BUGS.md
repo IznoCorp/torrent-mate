@@ -23,7 +23,7 @@
    tables = the open defect and fix rows of the record, the rows left out under rule 1 named; (b) the rows
    still `to open`; (c) the TM Bugs reports received since the last reading, each entered here; (d) rows with a
    status other than the three of rule 3 = 0. At this writing (record read 2026-12-23, `develop` at
-   `d1c8caacc`): (a) 110 = 113 open defect and fix rows less the three left out (608, a harness timing rule; R-715 and
+   `3b19fcc8a`): (a) 112 = 115 open defect and fix rows less the three left out (608, a harness timing rule; R-715 and
    R-724, tooling rows: the test suite can read the machine's own secrets, and a test fails on a workspace whose
    interpreter and package belong to another checkout, torrent-mate#1419 in flight); R-684, a harness row too, is
    entered on the auditor's order because it is the method's blind spot; R-711, a CI row entered on the same order
@@ -31,10 +31,10 @@
    consecutive merges (51277034565, 51277034430, 51277188589, 51277188505, 51277357992, 51277357903, read by the
    auditor on 2026-12-23), and left the file with R-673 (closed on its reading) and R-700 (closed on its reading
    of the merged code, never entered); R-575b is a second entry of row 575, R-578 carries rows 578 and 595,
-   R-556 rows 556 and 571, R-647 rows 647 and 658, R-662 rows 662 and 698; the 110 read 60 rows in « Open — no
-   fix merged » (60 entries, the fixes in flight among them), 34 in « Open — fix merged or in flight, a reading
-   owed » (32 entries) and 17 in « Open — fix merged, waits for its case in production or on a date » (15
-   entries), 111 in all, row 575 being cited twice (R-575b, R-575); apart, 5 entries `to confirm` whose
+   R-556 rows 556 and 571, R-647 rows 647 and 658, R-662 rows 662 and 698; the 112 read 58 rows in « Open — no
+   fix merged » (58 entries, the fixes in flight among them), 38 in « Open — fix merged or in flight, a reading
+   owed » (36 entries) and 17 in « Open — fix merged, waits for its case in production or on a date » (15
+   entries), 113 in all, row 575 being cited twice (R-575b, R-575); apart, 5 entries `to confirm` whose
    record rows are closed; (b) 0; (c) 0
    received since 2026-11-22 (store read 2026-12-22; it keeps closed reports 30 days); (d) 0.
 7. A requested evolution (`E-nnn`) stays in its table while a file of the tree cites it, and goes when none does.
@@ -180,9 +180,9 @@ The reading is a screen (tm-design signed in, or the rehearsal on the preprod) o
 | R-459 | v1 sign-out swallowed a failed logout request and never deleted the push token: a signed-out iPhone kept its session and push subscription. | audit | `fixing` — merged #1259; owed on a real device | row 459 |
 | R-693 | An aside left on the batch path holds its show for ever, no pass puts it back (established, `dispatch/_item.py:904`; absent from production's v0 code). The fix follows R-677's rule: put back only on positive proof that the merge did not complete, unknown holds. | review | `fixing` — merged torrent-mate#1408, with R-677; its reading owed, none named yet | row 693 |
 | R-680 | Ingest: a cross-volume move that fails midway leaves a partial destination that the next run takes as already ingested (a worker's word, to be established by a red test first). Before the switchover. | audit | `fixing` — merged torrent-mate#1414 (`655b5b567`); its reading owed: a real ingest pass in dev read in its journal | row 680 |
-| R-691 | The staging screen's reclass (`POST /staging/media/{id}/enqueue`) replaces a staged film with no writer admission, lease or lock (probed): a boot sweep or a dispatch sweep that runs between the park and the move renames the parked film back and the new one is nested inside it, the layout broken, nothing deleted. Narrow: an id-equal film must appear between the dry run and the real run. Ruling: the route asks the admission every other staging writer asks, no new lock. Before the switchover. | audit | `fixing` — merged torrent-mate#1418 (`3b19fcc8a`); its proof owed, named on its dispatch row | row 691 |
+| R-691 | The staging screen's reclass (`POST /staging/media/{id}/enqueue`) replaces a staged film with no writer admission, lease or lock (probed): a boot sweep or a dispatch sweep that runs between the park and the move renames the parked film back and the new one is nested inside it, the layout broken, nothing deleted. Narrow: an id-equal film must appear between the dry run and the real run. Ruling: the route asks the admission every other staging writer asks, no new lock. Before the switchover. | audit | `fixing` — merged torrent-mate#1418 (`3b19fcc8a`); its reading owed: none named yet | row 691 |
 | R-702 | The reswitch destroys on a guess (RS-1 to RS-9, probed by the auditor, `report-audit12-reswitch.md`): several incomplete grabs all stalled together, or a client disconnected, switch downloads and delete their files; « another entry holds the files » is read on a part of the listing; an unknown or unreadable obligation does not keep the files; the intent and the act row are written after the act. One row, one pull request, after R-682 and before R-680; it takes DA-18 out of R-667. What torrent-mate#1413 leaves (a lone stalled grab switched on a client outage) is carried by R-717. | audit | `fixing` — merged torrent-mate#1413 (`e1ca3432a`); what it leaves is R-717, and the row closes with that remainder's proof | row 702 |
-| R-712 | The airing poll in the wrong numbering, or partial, replaces the aired cache: with the TVDB circuit open a show followed in TVDB numbering is polled in TMDB numbering and replaces its cache; a poll where one season failed to read replaces the whole cache (SV-1, DT-6). Ruling: polled in the followed id's numbering or not at all; a poll that lost a season or changed provider replaces nothing, a partial catalogue is withheld from the enqueue. Before the switchover, right after R-703. | audit | `fixing` — merged torrent-mate#1417 (`c4157d706`); its proof owed, named on its dispatch row; what it leaves is R-727 | row 712 |
+| R-712 | The airing poll in the wrong numbering, or partial, replaces the aired cache: with the TVDB circuit open a show followed in TVDB numbering is polled in TMDB numbering and replaces its cache; a poll where one season failed to read replaces the whole cache (SV-1, DT-6). Ruling: polled in the followed id's numbering or not at all; a poll that lost a season or changed provider replaces nothing, a partial catalogue is withheld from the enqueue. Before the switchover, right after R-703. | audit | `fixing` — merged torrent-mate#1417 (`c4157d706`); its reading owed: none named yet; what it leaves is R-727 | row 712 |
 
 ## Open — fix merged, waits for its case in production or on a date
 
