@@ -19,7 +19,36 @@ from personalscraper.logger import get_logger
 if TYPE_CHECKING:
     from typing import Any
 
+    from personalscraper.indexer.scanner import ScanRunResult
+
 log = get_logger("indexer.cli")
+
+
+#: Exit code of a run that did not read what it was asked to (:func:`incomplete_run_exit`).
+INCOMPLETE_EXIT = 4
+
+
+def incomplete_run_exit(result: ScanRunResult) -> int:
+    """Return the exit code a finished scan's *result* earns: ``0``, or :data:`INCOMPLETE_EXIT`.
+
+    The budget stopping a walk is the run's own plan (the next run resumes), so it
+    exits ``0``. A signal cutting the walk, or a requested disk left unwalked for any
+    other cause (no mount path, open breaker, unmounted, aborted on an I/O error), is
+    not: the job recorded success having read nothing, and the scheduler, the jobs
+    lane and the operator's terminal could not tell (J-7).
+
+    Args:
+        result: The scan's :class:`~personalscraper.indexer.scanner.ScanRunResult`.
+
+    Returns:
+        ``0`` when the run read everything it was asked to, or stopped at its budget;
+        :data:`INCOMPLETE_EXIT` otherwise.
+    """
+    if result.interrupted:
+        return INCOMPLETE_EXIT
+    if result.unfinished_disk_ids and not result.budget_exhausted:
+        return INCOMPLETE_EXIT
+    return 0
 
 
 def library_index_command(
@@ -79,7 +108,11 @@ def library_index_command(
 
     Returns:
         ``0`` on success, ``1`` on infrastructure error, ``2`` on unknown disk,
-        ``3`` when a bulk-change freeze is triggered on a disk.
+        ``3`` when a bulk-change freeze is triggered on a disk, ``4``
+        (:data:`INCOMPLETE_EXIT`) when the run did not read what it was asked to:
+        a shutdown signal cut it, or a requested disk's walk did not finish for a
+        reason other than the budget (skipped unmounted or behind an open breaker,
+        aborted on an I/O error).
     """
     import json  # noqa: PLC0415
 
@@ -295,6 +328,10 @@ def library_index_command(
                             "cli_library.indexer_scan.bulk_restore",
                             disk=repr(bulk_exc.disk_uuid),
                             delta=f"{bulk_exc.delta:.0%}",
+                            gone=bulk_exc.gone,
+                            changed=bulk_exc.changed,
+                            unreadable=bulk_exc.unreadable,
+                            asked=bulk_exc.asked,
                         ),
                         err=True,
                     )
@@ -403,11 +440,19 @@ def library_index_command(
                     # rows of those disks: the walk re-read what their change was about.
                     from personalscraper.indexer.outbox._drain import retire_lost_rows  # noqa: PLC0415
 
+                    # A row naming no disk is about one of them: it retires only when the
+                    # run walked EVERY disk the config lists to its end (each listed disk has
+                    # its row and completed; a --disk filter leaves the others unwalked).
+                    rowed = {d.label: d.id for d in filtered_disks}
+                    every_disk_completed = bool(cfg.disks) and all(
+                        dc.id in rowed and rowed[dc.id] in completed for dc in cfg.disks
+                    )
                     try:
                         retire_lost_rows(
                             conn,
                             completed,
                             walk_started_at=walk_started_at,
+                            every_disk_completed=every_disk_completed,
                         )
                     except sqlite3.Error as retire_exc:
                         log.warning(
@@ -529,9 +574,17 @@ def library_index_command(
                     "ghost_items_lower_bound": dry_run,
                     "dry_run": dry_run,
                     "rebuild": rebuild,
+                    # The requested disks whose walk did not finish, and whether a
+                    # signal cut the run: a run that read nothing used to exit 0
+                    # with a summary that said so nowhere (J-7).
+                    "disks_unfinished": len(result.unfinished_disk_ids),
+                    "interrupted": result.interrupted,
+                    # Rename candidates an incremental walk could not settle: no repair
+                    # handler treats them, so the queue keeps them out and they are counted here.
+                    "oshash_collisions": result.oshash_collisions,
                 }
                 typer.echo(json.dumps(summary))
-                return 0
+                return incomplete_run_exit(result)
 
     except IndexerLockError as exc:
         typer.echo(failure_words(exc), err=True)

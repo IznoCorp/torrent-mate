@@ -21,6 +21,7 @@ from personalscraper.indexer.scanner._merkle_gate import (
     recompute_disk_merkle_after_walk,
 )
 from personalscraper.indexer.scanner._shutdown import is_shutdown_requested
+from personalscraper.indexer.scanner._types import OSHASH_COLLISION
 from personalscraper.indexer.scanner._walker import (
     DirMtimeSkipVisitor,
     WalkBudget,
@@ -57,6 +58,7 @@ def _scan_disk_incremental(
     confirm_bulk_change: bool = False,
     merkle_delta_freeze_threshold: float = 0.50,
     capability: FilesystemCapability = NTFS_MACFUSE,
+    kept_out: list[str] | None = None,
 ) -> None:
     """Run the incremental-mode walk for a single disk.
 
@@ -113,6 +115,10 @@ def _scan_disk_incremental(
             normalisation at the comparison site (ctime drop / mtime bucketing).
             Defaults to ``NTFS_MACFUSE`` so an un-threaded caller is byte-identical
             to the legacy behaviour.
+        kept_out: Shared list the run's summary counts; one
+            :data:`~personalscraper.indexer.scanner._types.OSHASH_COLLISION` is appended
+            per collision (no repair handler treats it, so the queue keeps it out).
+            ``None`` counts nothing.
 
     Raises:
         DiskBulkChangeDetected: When the Merkle delta exceeds
@@ -145,6 +151,7 @@ def _scan_disk_incremental(
         dirs_visited,
         dir_mtime_reliable,
         capability,
+        kept_out=kept_out,
     )
     walk(
         mount,
@@ -188,7 +195,32 @@ class IncrementalVisitor(DirMtimeSkipVisitor):
     (:func:`~personalscraper.indexer.drift.enqueue_repair` with
     ``reason='content_drift'``). Byte-identical to the legacy
     ``_walk_dir_incremental`` per-file body.
+
+    An OSHash collision is a finding no repair handler treats: the queue's gate keeps
+    its row out, and the visitor appends one ``OSHASH_COLLISION`` to *kept_out* so the
+    run's summary counts it.
     """
+
+    def __init__(
+        self,
+        conn: sqlite3.Connection,
+        disk: DiskRow,
+        generation: int,
+        files_visited: list[int],
+        dirs_visited: list[int],
+        dir_mtime_reliable: bool,
+        capability: FilesystemCapability = NTFS_MACFUSE,
+        *,
+        kept_out: list[str] | None = None,
+    ) -> None:
+        """Bind the per-disk state, the dir-mtime skip configuration and the kept-out list."""
+        super().__init__(conn, disk, generation, files_visited, dirs_visited, dir_mtime_reliable, capability)
+        self.kept_out = kept_out
+
+    def _count_collision(self, outcome: str) -> None:
+        """Count *outcome* in the run's summary when it is an OSHash collision."""
+        if outcome == "oshash_collision" and self.kept_out is not None:
+            self.kept_out.append(OSHASH_COLLISION)
 
     def visit_file(self, entry: os.DirEntry[str], st: os.stat_result, parent_rel: str) -> None:
         """Apply the incremental per-file fingerprint / rename / drift logic."""
@@ -264,6 +296,7 @@ class IncrementalVisitor(DirMtimeSkipVisitor):
                         entry.name,
                         oshash_value,
                     )
+                    self._count_collision(outcome)
                     if outcome == "rename_applied":
                         # The old row was updated in-place to (path_id, entry.name).
                         # Update its tier-1 fields to reflect the current stat.
@@ -377,6 +410,7 @@ class IncrementalVisitor(DirMtimeSkipVisitor):
                         entry.name,
                         new_oshash,
                     )
+                    self._count_collision(outcome)
                     if outcome == "no_match":
                         # No rename candidate found — this is real content drift.
                         _drift.enqueue_repair(conn, existing.id, "content_drift")

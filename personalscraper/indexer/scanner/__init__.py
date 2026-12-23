@@ -456,7 +456,7 @@ def scan_with(request: ScanRequest) -> ScanRunResult:
     # Crash-resume state (sub-phase 3.4).  Loaded after scan_run insertion so
     # the resume cursor is fresh for this run.
     if db_path is not None:
-        state.resume_from[0] = _check_crash_resume(conn, db_path)
+        state.resume_from[0] = _check_crash_resume(conn, db_path, scan_run_id)
 
     # Enrich-mode legacy cleanup: pre-extension-skip enrich runs inserted
     # ``media_stream`` rows for sidecars (.jpg → "video/JPEG", .srt →

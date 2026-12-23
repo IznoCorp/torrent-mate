@@ -87,7 +87,7 @@ def build_item_row(
     tmdb_id: str | None,
     imdb_id: str | None = None,
     nfo_default: str | None = None,
-    nfo_status: NfoStatus,
+    nfo_status: NfoStatus | None,
     artwork_json: str = "{}",
     ratings: list[dict[str, Any]] | None = None,
     scan_epoch: int | None = None,
@@ -118,7 +118,8 @@ def build_item_row(
         imdb_id: IMDB id surfaced from the NFO, or ``None``.
         nfo_default: The ``<uniqueid default="true">`` family from the NFO,
             forwarded to :func:`derive_canonical_provider` for the WARN trail.
-        nfo_status: ``"missing"``, ``"invalid"``, or ``"valid"``.
+        nfo_status: ``"missing"``, ``"invalid"``, or ``"valid"``; ``None`` when the
+            directory could not be read (the stored value is kept).
         artwork_json: Pre-serialised :class:`ArtworkInventory` JSON; defaults
             to the empty inventory ``"{}"``.
         ratings: Optional list of ``{source, score, votes}`` rating dicts;
@@ -735,7 +736,7 @@ def _nfo_title(media_dir: Path, is_tvshow: bool, folder_title: str) -> str | Non
     return (root.findtext("title") or "").strip() or None
 
 
-def idless_reason(nfo_status: NfoStatus) -> str:
+def idless_reason(nfo_status: NfoStatus | None) -> str:
     """Name why a media directory gives no provider id.
 
     Args:
@@ -753,14 +754,21 @@ def idless_reason(nfo_status: NfoStatus) -> str:
     return "no_provider_id"
 
 
-def _nfo_metadata_for_dir(media_dir: Path, title: str, is_tvshow: bool) -> tuple[dict[str, Any], NfoStatus]:
+def _nfo_metadata_for_dir(media_dir: Path, title: str, is_tvshow: bool) -> tuple[dict[str, Any], NfoStatus | None]:
     """Resolve the NFO for a media dir and return its metadata + DB status.
 
-    Mirrors the NFO branch of ``library.scanner.scan_movie_dir`` /
-    ``scan_tvshow_dir``: the show NFO is the fixed ``tvshow.nfo``; the movie NFO
-    is ``<title>.nfo``. ``nfo_status`` follows ``_nfo_status_string`` (lines
-    562-576): ``valid`` when present + complete, ``invalid`` when present but
-    incomplete, ``missing`` when absent.
+    ``nfo_status`` is the one rule the enrich pass writes too
+    (:func:`~personalscraper.indexer.scanner._modes.enrich._check_nfo_status`): any real
+    ``*.nfo`` of the directory counts, content-valid or not, and a directory that
+    cannot be listed gives ``None`` so the stored value is kept. Pass 1 used to read one
+    name (``tvshow.nfo`` / ``<title>.nfo``) through ``exists()``: a movie whose NFO is not
+    named after its folder flipped missing/valid with the scan mode, and an error read
+    as « missing » (IX-9).
+
+    The metadata (the identity the dispatch matches a staging folder on) come only from
+    the canonical NFO (``tvshow.nfo`` / ``<title>.nfo``) when it is complete: an NFO under
+    another name, even complete, gives no identity, as a stray copy of another film's
+    NFO would aim the dispatch at that film's folder.
 
     Args:
         media_dir: Path to the media directory.
@@ -773,9 +781,11 @@ def _nfo_metadata_for_dir(media_dir: Path, title: str, is_tvshow: bool) -> tuple
 
     Returns:
         Tuple of (NFO metadata dict from :func:`extract_nfo_metadata` plus the
-        three fact keys, ``media_item.nfo_status`` value).
+        three fact keys, ``media_item.nfo_status`` value or ``None`` when the
+        directory could not be read).
     """
-    nfo_path = media_dir / "tvshow.nfo" if is_tvshow else media_dir / f"{title}.nfo"
+    from personalscraper.indexer.scanner._modes.enrich import _check_nfo_status  # noqa: PLC0415
+
     blank: dict[str, Any] = {
         "tmdb_id": None,
         "imdb_id": None,
@@ -786,18 +796,9 @@ def _nfo_metadata_for_dir(media_dir: Path, title: str, is_tvshow: bool) -> tuple
         "poster_url": None,
         "date_provider_read": None,
     }
-    present = nfo_path.exists()
-    valid = is_nfo_complete(nfo_path)
-    meta = {**extract_nfo_metadata(nfo_path), **_nfo_facts(nfo_path)} if valid else blank
-
-    nfo_status: NfoStatus
-    if not present:
-        nfo_status = "missing"
-    elif valid:
-        nfo_status = "valid"
-    else:
-        nfo_status = "invalid"
-    return meta, nfo_status
+    nfo_path = media_dir / "tvshow.nfo" if is_tvshow else media_dir / f"{title}.nfo"
+    meta = {**extract_nfo_metadata(nfo_path), **_nfo_facts(nfo_path)} if is_nfo_complete(nfo_path) else blank
+    return meta, _check_nfo_status(str(media_dir))
 
 
 def scan_and_stage_dir(

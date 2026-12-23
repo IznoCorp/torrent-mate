@@ -215,7 +215,10 @@ class TestPersistingFlockFileIsFree:
         with db_lock(db_path):
             pass
         conn = sqlite3.connect(":memory:")
-        conn.execute("CREATE TABLE scan_run (id INTEGER, started_at REAL, last_path TEXT, status TEXT)")
-        conn.execute("INSERT INTO scan_run VALUES (1, 0.0, '/media/x', 'running')")
+        conn.execute(
+            "CREATE TABLE scan_run (id INTEGER, started_at REAL, last_path TEXT, status TEXT, finished_at INTEGER,"
+            " mode TEXT, disk_filter TEXT)"
+        )
+        conn.execute("INSERT INTO scan_run VALUES (1, 0.0, '/media/x', 'running', NULL, 'full', NULL)")
 
         assert _check_crash_resume(conn, db_path) == "/media/x"

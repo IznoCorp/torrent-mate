@@ -37,13 +37,13 @@ on disks the reconcile flagged) → ``library-repair`` (drain).
 from __future__ import annotations
 
 import sqlite3
-import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
-from personalscraper.indexer.repos import outbox_repo
-from personalscraper.indexer.schema import RepairQueueRow
+from personalscraper.core.listed_absent import listed_absent
+from personalscraper.indexer.merkle import DiskMountStatus, verify_disk_mounted
+from personalscraper.indexer.schema import DiskRow
 from personalscraper.logger import get_logger
 
 log = get_logger("indexer.reconcile")
@@ -579,17 +579,109 @@ def detect_items_without_files(conn: sqlite3.Connection) -> list[int]:
     return [int(r[0]) for r in rows]
 
 
+def verified_disk(conn: sqlite3.Connection, disk_id: int) -> DiskRow | None:
+    """Return the disk row of *disk_id* when its volume is mounted and its identity verified.
+
+    The ``disk.is_mounted`` column is not the signal (it lags: a physically unmounted disk
+    keeps reading 1); the volume is read live through :func:`verify_disk_mounted`, which
+    asks the one mount rule (:func:`~personalscraper.core.sqlite.is_mounted`) first. Only
+    ``MOUNTED_AND_VERIFIED`` lets an index row of that disk be read as gone, as the ghost
+    pass demands.
+
+    Args:
+        conn: Open SQLite connection on the indexer DB.
+        disk_id: PK of the ``disk`` row.
+
+    Returns:
+        The :class:`DiskRow`, or ``None`` when the disk is unknown, has no mount path, or
+        does not verify.
+    """
+    row = conn.execute(
+        "SELECT id, uuid, label, mount_path, last_seen_at, merkle_root, is_mounted, unreachable_strikes "
+        "FROM disk WHERE id = ?",
+        (disk_id,),
+    ).fetchone()
+    if row is None or row[3] is None:
+        return None
+    disk = DiskRow(
+        id=int(row[0]),
+        uuid=str(row[1]),
+        label=str(row[2]),
+        mount_path=str(row[3]),
+        last_seen_at=row[4],
+        merkle_root=row[5],
+        is_mounted=int(row[6]),
+        unreachable_strikes=int(row[7]),
+    )
+    if verify_disk_mounted(disk) is not DiskMountStatus.MOUNTED_AND_VERIFIED:
+        log.warning("indexer.reconcile.disk_not_verified", disk_id=disk.id, label=disk.label)
+        return None
+    return disk
+
+
+@dataclass(frozen=True)
+class PathMissingScan:
+    """What :func:`scan_path_missing` read: the gone paths, and the disks it could not read.
+
+    Attributes:
+        missing: Sorted ``path.id`` values whose directory is positively gone.
+        unverified_disks: Labels of the disks holding paths whose volume did not verify,
+            by label. None of their paths was checked: an empty ``missing`` says nothing
+            about them.
+    """
+
+    missing: list[int]
+    unverified_disks: list[str]
+
+
+def scan_path_missing(conn: sqlite3.Connection) -> PathMissingScan:
+    """Read every path row against its disk's listing, and name the disks not read.
+
+    A disk is read only when its volume verifies (:func:`verified_disk`); the
+    ``disk.is_mounted`` column alone let every path of a physically unmounted disk read
+    missing. A directory is gone only when its parent lists without it
+    (:func:`~personalscraper.core.listed_absent.listed_absent`): a stat refused, a ghost
+    entry the parent still lists, or an unreadable parent is not « missing ». A disk
+    with a mount path whose volume does not verify is named in ``unverified_disks``:
+    skipping it silently read « no phantom path » for a disk nobody looked at.
+
+    Args:
+        conn: Open SQLite connection on the indexer DB.
+
+    Returns:
+        The :class:`PathMissingScan`.
+    """
+    rows = conn.execute("SELECT p.id, p.disk_id, p.rel_path FROM path p ORDER BY p.id").fetchall()
+    disks: dict[int, DiskRow | None] = {}
+    missing: list[int] = []
+    for path_id, disk_id, rel_path in rows:
+        if disk_id not in disks:
+            disks[disk_id] = verified_disk(conn, int(disk_id))
+        disk = disks[disk_id]
+        if disk is None or disk.mount_path is None or rel_path == "":
+            continue
+        mount = Path(disk.mount_path)
+        if listed_absent(mount / rel_path, mount):
+            missing.append(int(path_id))
+    unread = [disk_id for disk_id, disk in disks.items() if disk is None]
+    unverified: list[str] = []
+    if unread:
+        marks = ",".join("?" * len(unread))
+        unverified = sorted(
+            str(label)
+            for (label,) in conn.execute(
+                f"SELECT label FROM disk WHERE id IN ({marks}) AND mount_path IS NOT NULL",  # noqa: S608 — placeholders only
+                unread,
+            )
+        )
+    return PathMissingScan(missing=missing, unverified_disks=unverified)
+
+
 def detect_path_missing(conn: sqlite3.Connection) -> list[int]:
-    """Return path.id values whose resolved absolute path no longer exists on FS.
+    """Return path.id values whose directory is positively gone from a mounted, verified disk.
 
-    Resolves the absolute path for each ``path`` row belonging to a mounted
-    disk (``disk.is_mounted = 1``) by joining ``disk.mount_path`` with
-    ``path.rel_path``.  Any row whose resolved path does not exist on the
-    filesystem is returned.
-
-    Unmounted disks are excluded — a path on an offline disk is not
-    "missing", just inaccessible; the correct reconcile action for missing
-    disks is the ``merkle`` or unreachable-strikes detectors, not this one.
+    The gone half of :func:`scan_path_missing`; a caller that reports « nothing found »
+    reads :func:`scan_path_missing` instead, which names the disks it could not read.
 
     Args:
         conn: Open SQLite connection on the indexer DB.
@@ -598,21 +690,7 @@ def detect_path_missing(conn: sqlite3.Connection) -> list[int]:
         Sorted list of ``path.id`` values whose absolute path is gone from
         the filesystem.
     """
-    conn.row_factory = sqlite3.Row
-    rows = conn.execute(
-        """
-        SELECT p.id, p.disk_id, p.rel_path, d.mount_path
-          FROM path p JOIN disk d ON d.id = p.disk_id
-         WHERE d.is_mounted = 1
-         ORDER BY p.id
-        """
-    ).fetchall()
-    missing: list[int] = []
-    for r in rows:
-        abs_path = Path(r["mount_path"]) / r["rel_path"]
-        if not abs_path.exists():
-            missing.append(int(r["id"]))
-    return missing
+    return scan_path_missing(conn).missing
 
 
 # ---------------------------------------------------------------------------
@@ -632,8 +710,8 @@ def reconcile(
     ``scopes=['enrich']``) is useful when the operator already knows
     which divergence they want to converge.
 
-    When ``enqueue_repairs=True``, every finding is translated into a
-    ``repair_queue`` row via :func:`outbox_repo.insert_repair_queue` so
+    When ``enqueue_repairs=True``, every finding a handler treats is translated into a
+    ``repair_queue`` row via :func:`~personalscraper.indexer.repair.enqueue_repair` so
     the existing ``library-repair`` worker can drain them.  The partial
     UNIQUE INDEX added in migration 003 deduplicates findings that the
     last reconcile already enqueued; the report's ``enqueued_repairs``
@@ -642,7 +720,10 @@ def reconcile(
     Args:
         conn: Open SQLite connection on the indexer DB.
         scopes: Subset of detectors to run.  ``None`` runs all.
-        enqueue_repairs: When True, push every finding into ``repair_queue``.
+        enqueue_repairs: When True, push every finding a handler treats into
+            ``repair_queue``; the queue's gate
+            (:func:`~personalscraper.indexer.repair.has_treatment`) keeps the others out,
+            and they stay counts of the report.
 
     Returns:
         Populated :class:`ReconcileReport`.
@@ -747,24 +828,19 @@ def reconcile(
     )
 
     if enqueue_repairs and divergences:
-        import json  # noqa: PLC0415
+        from personalscraper.indexer.repair import enqueue_repair  # noqa: PLC0415
 
-        now = int(time.time())
         before = conn.execute("SELECT COUNT(*) FROM repair_queue WHERE status='pending'").fetchone()[0]
         for div in divergences:
-            outbox_repo.insert_repair_queue(
+            # A finding no handler treats is kept out by the queue's one gate and stays a
+            # count of the report: enqueued, it was marked done with no work by every drain
+            # and enqueued again by every reconcile.
+            enqueue_repair(
                 conn,
-                RepairQueueRow(
-                    id=0,
-                    scope=div.scope,  # type: ignore[arg-type]
-                    scope_id=div.scope_id,
-                    reason=div.reason,
-                    payload_json=json.dumps(div.payload),
-                    enqueued_at=now,
-                    status="pending",
-                    attempted_at=None,
-                    attempts=0,
-                ),
+                scope=div.scope,  # type: ignore[arg-type]
+                scope_id=div.scope_id,  # type: ignore[arg-type]  # every treated kind names its row
+                reason=div.reason,
+                payload=div.payload,
             )
         after = conn.execute("SELECT COUNT(*) FROM repair_queue WHERE status='pending'").fetchone()[0]
         report.enqueued_repairs = max(0, after - before)

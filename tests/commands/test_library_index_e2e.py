@@ -6,6 +6,7 @@ and the BD-D #2 regression guard (soft_delete_subtree merkle refresh).
 
 from __future__ import annotations
 
+import os
 import sqlite3
 from pathlib import Path
 from unittest.mock import patch
@@ -192,6 +193,61 @@ def test_index_quick_bulk_change_passes_with_confirm(tmp_path, test_config) -> N
 
     data = json_from_result(result)
     assert data["files_walked"] > 0, f"With confirm-bulk-change, quick mode should walk files: {data}"
+
+
+def test_index_counts_an_oshash_collision_in_its_summary_and_enqueues_nothing(tmp_path, test_config) -> None:
+    """Finding 3: an incremental walk's collision was an untreated repair row, failed uncounted.
+
+    A copy of an indexed file in a new folder has the same content hash while the originals
+    are still there: the queue's gate keeps the collision out, the summary counts it.
+    """
+    db_path = make_synthetic_db(tmp_path)
+    mount = tmp_path / "drive_a"
+    mount.mkdir()
+    for n in range(3):
+        # Distinct contents: one content hash per file, so only the copy collides.
+        (mount / f"test_{n:03d}.mkv").write_bytes(os.urandom(131072))
+    _pre_seed_disk(db_path, "drive_a", mount)
+    _full_scan(db_path, test_config)
+    (mount / "copy").mkdir()
+    (mount / "copy" / "copy.mkv").write_bytes((mount / "test_000.mkv").read_bytes())
+    # The root gate compares the index with itself; stand in the index write that makes it miss.
+    conn = sqlite3.connect(str(db_path))
+    conn.execute("UPDATE disk SET merkle_root = 'stale-root'")
+    conn.commit()
+    conn.close()
+
+    result = _run_index(["--mode", "incremental"], test_config, db_path)
+
+    assert result.exit_code == 0, result.output
+    assert json_from_result(result)["oshash_collisions"] == 1
+    conn = sqlite3.connect(str(db_path))
+    assert conn.execute("SELECT COUNT(*) FROM repair_queue").fetchone()[0] == 0
+    conn.close()
+
+
+def test_index_freezes_a_disk_whose_only_file_was_renamed_and_names_the_counts(tmp_path, test_config) -> None:
+    """Finding 7: a sampled file gone counts as changed, with no bound on a small disk.
+
+    The only indexed file of a disk renamed: the one file asked is gone, a 100% delta,
+    and the disk freezes (exit 3). The message names gone, changed and of how many.
+    """
+    db_path = make_synthetic_db(tmp_path)
+    mount = tmp_path / "drive_a"
+    _create_disk_with_files(mount, n_files=1)
+    _pre_seed_disk(db_path, "drive_a", mount)
+    _full_scan(db_path, test_config)
+    (mount / "test_000.mkv").rename(mount / "renamed.mkv")
+    # The root gate compares the index with itself; stand in the index write that makes it miss.
+    conn = sqlite3.connect(str(db_path))
+    conn.execute("UPDATE disk SET merkle_root = 'stale-root'")
+    conn.commit()
+    conn.close()
+
+    result = _run_index(["--mode", "incremental"], test_config, db_path)
+
+    assert result.exit_code == 3, result.output
+    assert "100% files changed: 1 gone, 0 changed, 0 unreadable, of 1" in result.output
 
 
 # ── 4. BD-D #2 regression guard ──────────────────────────────────────────────

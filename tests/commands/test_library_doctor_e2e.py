@@ -12,6 +12,9 @@ import sqlite3
 import time
 from unittest.mock import patch
 
+import pytest
+
+from personalscraper.indexer.merkle import DiskMountStatus
 from tests.commands._e2e_helpers import (
     assert_json_schema,
     assert_no_python_traceback,
@@ -24,6 +27,20 @@ from tests.commands._e2e_helpers import (
 )
 
 _PATCH_LOAD_CONFIG = "personalscraper.conf.loader.load_config"
+
+
+@pytest.fixture
+def _disk_verified(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stand the ``tmp_path`` disk in as mounted and verified (sentinel read).
+
+    The path-missing detector behind ``phantom_paths`` and the repair drain read a disk
+    only once ``verify_disk_mounted`` says its volume is there (X-1); a ``tmp_path``
+    folder has no volume root of its own.
+    """
+    monkeypatch.setattr(
+        "personalscraper.indexer.reconcile.verify_disk_mounted",
+        lambda disk: DiskMountStatus.MOUNTED_AND_VERIFIED,
+    )
 
 
 # ── helpers ───────────────────────────────────────────────────────────────────
@@ -154,6 +171,7 @@ def test_doctor_reports_repair_queue_backlog_above_threshold(tmp_path, test_conf
 # ── 3. Closure-of-loop (THE BD-D PATTERN) ─────────────────────────────────────
 
 
+@pytest.mark.usefixtures("_disk_verified")
 def test_doctor_after_phantom_paths_then_repair_closes_warning(tmp_path, test_config) -> None:
     """Seed phantom → doctor WARNs → reconcile+repair → doctor OK.
 
@@ -205,6 +223,32 @@ def test_doctor_after_phantom_paths_then_repair_closes_warning(tmp_path, test_co
     assert d4["overall_status"] in ("ok", "skip"), (
         f"CLOSURE-OF-LOOP BROKEN: overall_status={d4['overall_status']} after repair: {d4}"
     )
+
+
+@pytest.mark.real_mount_check
+def test_doctor_names_a_disk_that_does_not_verify_and_never_reads_ok(tmp_path, test_config) -> None:
+    """Row 797: a disk off its volume had its paths skipped, and the check read « no phantom path ».
+
+    A ``tmp_path`` folder lies on the system volume, which the one mount rule refuses: it is
+    a stale mount path left behind by a disk that dropped off. Its path row is real and
+    present; nobody read it, so the check must say so by the disk's name.
+    """
+    db_path = make_synthetic_db(tmp_path)
+    cfg = make_test_config_with_db(test_config, db_path)
+    (tmp_path / "films").mkdir()
+    conn = sqlite3.connect(str(db_path))
+    disk_id = seed_disk(conn, "OffVolumeDisk", tmp_path)
+    conn.execute("INSERT INTO path (disk_id, rel_path, dir_mtime_ns) VALUES (?, 'films', 0)", (disk_id,))
+    conn.commit()
+    conn.close()
+
+    with patch(_PATCH_LOAD_CONFIG, return_value=cfg):
+        result = run_cli(["--format", "json", "library-doctor"])
+
+    phantom = _get_check(json_from_result(result, source_attr="stdout"), "phantom_paths")
+    assert phantom is not None
+    assert phantom["status"] == "warn", phantom
+    assert "OffVolumeDisk" in phantom["message"], phantom
 
 
 # ── 4. Idempotence ────────────────────────────────────────────────────────────

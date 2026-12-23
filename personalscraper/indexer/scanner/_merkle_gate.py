@@ -34,6 +34,8 @@ from personalscraper.indexer.merkle import (
 from personalscraper.indexer.repos import disk_repo
 from personalscraper.indexer.scanner._db_writes import _upsert_path_row
 from personalscraper.indexer.scanner._walker import (
+    SAMPLE_GONE_MTIME,
+    SAMPLE_UNREADABLE_MTIME,
     _build_disk_fingerprints,
     _sample_fresh_fingerprints,
 )
@@ -114,6 +116,11 @@ def guard_bulk_change(
     unless the operator passed ``--confirm-bulk-change``. Only guards when a
     stored root exists (a first-ever scan has nothing to compare against).
 
+    The delta is (changed + unreadable + gone) over every indexed file the sample
+    asked, with no bound: on a disk of few files one rename can freeze it (the only
+    file of a disk renamed reads 100%). The freeze carries those counts, which the
+    CLI's message names.
+
     Args:
         conn: Open SQLite connection.
         disk: :class:`~personalscraper.indexer.schema.DiskRow` being scanned.
@@ -140,7 +147,18 @@ def guard_bulk_change(
                 delta=delta,
                 threshold=merkle_delta_freeze_threshold,
             )
-            raise DiskBulkChangeDetected(delta=delta, disk_uuid=disk.uuid)
+            asked = len(fresh_fps)
+            gone = sum(1 for fp in fresh_fps if fp.size == -1 and fp.mtime_ns == SAMPLE_GONE_MTIME)
+            unreadable = sum(1 for fp in fresh_fps if fp.size == -1 and fp.mtime_ns == SAMPLE_UNREADABLE_MTIME)
+            raise DiskBulkChangeDetected(
+                delta=delta,
+                disk_uuid=disk.uuid,
+                gone=gone,
+                # The delta is (changed + unreadable + gone) / asked: changed is the rest.
+                changed=round(delta * asked) - gone - unreadable,
+                unreadable=unreadable,
+                asked=asked,
+            )
 
 
 def recompute_disk_merkle_after_walk(

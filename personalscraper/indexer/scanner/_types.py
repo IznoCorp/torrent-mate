@@ -109,6 +109,13 @@ class ScanMode(str, Enum):
     verify = "verify"
 
 
+#: A verify finding: an indexed file its disk no longer holds. No repair handler treats it.
+FILE_MISSING = "file_missing"
+
+#: An incremental finding: a rename candidate the walk could not settle. No repair handler treats it.
+OSHASH_COLLISION = "oshash_collision"
+
+
 # ---------------------------------------------------------------------------
 # ScanRunResult
 # ---------------------------------------------------------------------------
@@ -134,6 +141,13 @@ class ScanRunResult:
         unfinished_disk_ids: Ids of the requested disks whose walk did not run to its
             end (skipped unmounted or behind an open breaker, aborted on an I/O error,
             stopped by the budget). Nothing may read their unwalked files as gone.
+        interrupted: ``True`` when a shutdown request (SIGTERM) cut the walk. It stops
+            the walk like the budget does, but the budget is the run's own plan and a
+            signal is not: the caller reports it as an incomplete run (J-7).
+        files_missing: Indexed files a verify run did not find on their disk. No repair
+            handler treats them, so the queue keeps them out and the summary counts them.
+        oshash_collisions: Rename candidates an incremental walk could not settle (same
+            content hash, the old file not read as gone). Untreated, counted the same way.
     """
 
     scan_run_id: int
@@ -144,6 +158,9 @@ class ScanRunResult:
     budget_exhausted: bool = field(default=False)
     error: str | None = None
     unfinished_disk_ids: frozenset[int] = field(default_factory=frozenset)
+    interrupted: bool = False
+    files_missing: int = 0
+    oshash_collisions: int = 0
 
 
 # ---------------------------------------------------------------------------

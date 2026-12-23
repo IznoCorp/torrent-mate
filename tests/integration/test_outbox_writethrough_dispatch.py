@@ -1,18 +1,10 @@
-"""Integration test: Dispatcher.dispatch_movie → outbox publish → drain round-trip.
+"""Integration test: Dispatcher.dispatch_movie publishes no outbox row.
 
-Verifies the full write-through path introduced in sub-phase 5.3b:
-  1. Dispatcher.dispatch_movie moves a movie dir to a fake disk and calls
-     publish_event via disk_id_for_path (both hooked into the real outbox module).
-  2. Exactly one ``index_outbox`` row is inserted with op='move'.
-  3. drain_if_present processes the row (marks it 'done').
-  4. The primary assertion is outbox row presence + drain marks the row 'done'.
-
-Note on size_bytes/mtime_ns: Dispatcher.dispatch_movie publishes
-size_bytes=None and mtime_ns=None in the payload (best-effort contract from
-DESIGN §9.1).  Per the Bug 2 fix, _apply_move treats missing size_bytes/mtime_ns
-as best-effort and marks the row 'done' without creating a media_file row.
-The next scan reconciles the file via dir-mtime walk (DESIGN §17.1).
-The test therefore asserts status == 'done'.
+The ``move`` op keys a ``media_file`` row (a FILE) while a dispatch hands a FOLDER:
+the dispatch's publish either made phantom rows (with the folder's sizes) or a row
+whose apply wrote nothing and went done (without them). It is gone; the dispatched
+files are indexed by the post-dispatch scan. This test dispatches a real movie to a
+fake disk and checks that no outbox row is published and no folder-named row appears.
 """
 
 from __future__ import annotations
@@ -168,14 +160,14 @@ def _build_verified_movie_dir(parent: Path, title: str = "Oppenheimer", year: in
 # ---------------------------------------------------------------------------
 
 
-def test_dispatch_movie_publishes_outbox_row_and_drains(
+def test_dispatch_movie_publishes_no_outbox_row(
     staging_tree: Path,
     fake_disks: list[Path],
     integration_config: Config,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """dispatch_movie inserts a move outbox row and drain processes it.
+    """dispatch_movie publishes no outbox row, and a drain writes no row for the folder.
 
     Steps:
     - Create library.db in tmp_path with full schema.
@@ -184,15 +176,9 @@ def test_dispatch_movie_publishes_outbox_row_and_drains(
     - Monkeypatch shutil.disk_usage so disk1 wins the free-space election.
     - Build a verified movie directory in the staging area.
     - Invoke Dispatcher(...).dispatch_movie(movie_dir, "movies") directly.
-    - Assert exactly one index_outbox row exists with op='move'.
-    - Assert the payload contains dst_rel_path pointing to the destination disk.
+    - Assert no index_outbox row exists.
     - Drain the outbox via drain_if_present(conn).
-    - Assert the outbox row is processed (status == 'done').
-
-    Note on size_bytes/mtime_ns: Dispatcher publishes size_bytes=None and
-    mtime_ns=None (best-effort contract). Per the Bug 2 fix, _apply_move
-    treats missing fields as best-effort and marks the row 'done' without
-    inserting a media_file row.  The next scan reconciles via dir-mtime walk.
+    - Assert no media_file row is named after the dispatched folder.
 
     Args:
         staging_tree: Staging root fixture (tmp_path/staging).
@@ -278,82 +264,25 @@ def test_dispatch_movie_publishes_outbox_row_and_drains(
     )
     assert result.destination is not None, "Expected a non-None destination after successful dispatch"
 
-    # --- Assert exactly one pending outbox row with op='move' ---
-    import json  # noqa: PLC0415
-
+    # --- The dispatch publishes no outbox row ---
+    # The ``move`` op keys a ``media_file`` row — a FILE — while a dispatch hands a
+    # FOLDER. Filled with the folder's sizes it made 46 phantom rows in production
+    # (973 GiB counted twice); published without them its apply wrote nothing and the
+    # row went done — a treatment that did nothing (the X-7 family). The files are
+    # indexed by the post-dispatch scan.
     conn.row_factory = sqlite3.Row
-    rows = conn.execute("SELECT * FROM index_outbox WHERE op = 'move'").fetchall()
-    assert len(rows) == 1, f"Expected 1 move outbox row, got {len(rows)}"
+    rows = conn.execute("SELECT * FROM index_outbox").fetchall()
+    assert rows == [], f"the dispatch must publish no outbox row, got {[dict(r) for r in rows]}"
 
-    outbox_row = rows[0]
-    payload = json.loads(outbox_row["payload_json"])
-
-    # The payload must contain dst_rel_path pointing at the destination.
-    assert "dst_rel_path" in payload, "move payload must contain dst_rel_path"
-    dst_rel_path: str = payload["dst_rel_path"]
-
-    # The destination is under one of the fake disks.
-    assert any(str(result.destination).startswith(str(d)) for d in fake_disks), (
-        f"destination {result.destination} should be under a fake disk"
-    )
-
-    # dst_rel_path must be a non-empty relative path string.
-    assert dst_rel_path, f"dst_rel_path must be non-empty, got {dst_rel_path!r}"
-
-    # disk_id in the payload must correspond to a registered disk.
-    assert "disk_id" in payload, "move payload must contain disk_id"
-    assert isinstance(payload["disk_id"], int), f"disk_id must be an int, got {type(payload['disk_id'])}"
-
-    # --- Drain the outbox ---
+    # --- A drain then writes nothing for the folder ---
     drain_if_present(conn)
-
-    # --- Assert the outbox row is marked 'done' ---
-    # Per the Bug 2 fix: _apply_move treats missing size_bytes/mtime_ns as
-    # best-effort (DESIGN §17.1) and returns without inserting a media_file row,
-    # so the drainer still marks the row 'done'.
-    conn.row_factory = sqlite3.Row
-    row_after = conn.execute(
-        "SELECT status FROM index_outbox WHERE op = 'move'",
-    ).fetchone()
-    assert row_after is not None, "Outbox row must still exist after drain"
-    assert row_after["status"] == "done", (
-        f"Outbox row must be marked 'done' after drain, got status={row_after['status']!r}"
-    )
-
-    # --- The payload describes a DIRECTORY, so it must carry no file metrics ---
-    # ``result.destination`` is the media FOLDER. The move contract keys a
-    # ``media_file`` row on ``(dst_rel_path, filename)``, i.e. it expects a FILE
-    # (docs/reference/indexer-json-shapes.md documents ``"Inception (2010).mkv"``).
-    # Publishing a folder's recursive ``dir_stats`` total as ``size_bytes`` makes
-    # ``_apply_move`` materialise a row for a path that has never existed —
-    # ``<folder>/<folder>`` — carrying the whole folder's bytes.
-    assert payload["size_bytes"] is None, (
-        "a move payload naming a DIRECTORY must publish size_bytes=None so "
-        f"_apply_move takes its best-effort skip, got {payload['size_bytes']!r}"
-    )
-    assert payload["mtime_ns"] is None, (
-        f"same for mtime_ns — a directory has no file mtime to record, got {payload['mtime_ns']!r}"
-    )
-
-    # --- And the drain must therefore have created no row FOR THE FOLDER ---
-    # Scoped to the folder-named row on purpose. Asserting « no media_file row at
-    # all » would pin the absence of a FEATURE rather than the presence of the
-    # defect: publishing one move op per real FILE, with that file's own metrics,
-    # is the correct way to make this write-through do what its name promises, and
-    # a blanket zero would refuse it as a regression. What must never come back is
-    # a row whose filename IS its parent directory.
-    #
-    # The regression this pins cost 46 rows in production, one per dispatched
-    # media folder, each claiming its folder's entire size: 973 GiB counted twice
-    # across the analytics totals, the top-largest ranking and /index/health.
     folder_rows = conn.execute(
-        "SELECT COUNT(*) FROM media_file mf JOIN path p ON p.id = mf.path_id WHERE p.rel_path = ? AND mf.filename = ?",
-        (dst_rel_path, result.destination.name),
+        "SELECT COUNT(*) FROM media_file mf WHERE mf.filename = ?",
+        (result.destination.name,),
     ).fetchone()[0]
     assert folder_rows == 0, (
-        f"the drain created {folder_rows} media_file row(s) at "
-        f"{dst_rel_path}/{result.destination.name} — a path that is a DIRECTORY, "
-        "so the row describes a file the filesystem does not have."
+        f"the drain created {folder_rows} media_file row(s) named after the folder "
+        f"{result.destination.name} — a DIRECTORY, a file the filesystem does not have."
     )
 
     conn.close()
