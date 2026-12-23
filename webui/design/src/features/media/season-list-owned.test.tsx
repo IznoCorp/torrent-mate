@@ -36,7 +36,8 @@ async function offeredTakes(held: number[]): Promise<string[]> {
         followed: false,
         followTitle: "The Rookie Le Flic de Los Angeles", // french-ok: a media title
         title: "The Rookie Le Flic de Los Angeles", // french-ok: a media title
-        sheet: { seasons: [{ number: 8, episodes: 18, airDate: null }], episodes: {} },
+        // THE SHEET'S IDENTITY, which the season take is addressed by (served-state P1): without one it is not offered.
+        sheet: { kind: "show", ids: { tvdb: 1 }, seasons: [{ number: 8, episodes: 18, airDate: null }], episodes: {} },
         sheetInFlight: false,
         failed: false,
         ownershipKnown: true,

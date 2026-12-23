@@ -55,22 +55,22 @@ function setAsideOn(card: Card): Card {
 /**
  * Sets one card aside in the cached queue, at once.
  *
- * IN EVERY LIST THE ANSWER CARRIES, not in two named ones: a title is queued in
- * one list only, so the card is set aside wherever it is, and this module need
+ * IN EVERY LIST THE ANSWER CARRIES, not in two named ones: a card is queued in
+ * one list only, so it is set aside wherever it is, and this module need
  * not know what the queue calls its lists (invariant 10).
  *
  * @param queryClient The cache.
  * @param key The queue's key, scenario included.
- * @param title The card's own title, which is how the queue keys one.
+ * @param matches Whether a card is the one the act was taken on — by an id it served, never its title.
  * @returns What the cache held before, so a refusal can put it back.
  */
 export function setAsideInQueue<Queue extends Lists>(
-  queryClient: QueryClient, key: unknown[], title: string,
+  queryClient: QueryClient, key: unknown[], matches: (card: Card) => boolean,
 ): Queue | undefined {
   const queue = queryClient.getQueryData<Queue>(key);
   if (queue === undefined) return undefined;
   const aside = (value: unknown) => (Array.isArray(value)
-    ? (value as Card[]).map((card) => (card.title === title ? setAsideOn(card) : card))
+    ? (value as Card[]).map((card) => (matches(card) ? setAsideOn(card) : card))
     : value);
   queryClient.setQueryData<Queue>(key, Object.fromEntries(
     Object.entries(queue).map(([name, value]) => [name, aside(value)])) as Queue);

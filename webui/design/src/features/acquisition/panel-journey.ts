@@ -20,6 +20,8 @@ import { dayOf, momentOf, runningSince, stampOf } from "../../lib/clock";
 import { currentRung } from "../../lib/current-rung";
 import { heldAcquisition, offeredActs } from "./act-rights";
 import { reassignAction } from "./reassign";
+import { JOURNEY_ID, carriedId } from "../../lib/act-ids";
+import { followKeyOf } from "../../lib/follow-key";
 import { accountQuery, heldRights } from "../../lib/account";
 import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
@@ -323,6 +325,8 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
   const { own, cover, coverKey, tab, covered } = coverOf(subject, cache.held<AcquisitionQueue>(queueQuery().queryKey));
   // THE TUNNEL'S VERBS ARE ADDRESSED BY ITS KEY (K4b-G1): a card no tunnel carries yet offers none.
   const tunnelled = own?.journeyId != null;
+  // THE MOVE OF A REQUESTER IS ADDRESSED BY THE MEDIUM'S KEY, read off the card's own identity: offered only where it serves one.
+  const reassignKey = own === undefined ? null : followKeyOf(own);
   const standing = stages.length === 0 ? 0 : currentRung(stages);
   const season = own?.season ?? null;
   const decisions = cache.held<Decisions>(DECISIONS_QUERY.queryKey);
@@ -420,12 +424,12 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
             text: translate("panels.journey.requeue"),
             icone: icons.refresh,
             ton: "primary" as const,
-            target: { "journey-requeue": subject },
+            target: { "journey-requeue": subject, [JOURNEY_ID]: carriedId(own?.journeyId) },
           }]),
           ...(tunnelled ? [{
             text: translate("panels.journey.rescrape"),
             icone: icons.search,
-            target: { "journey-rescrape": subject },
+            target: { "journey-rescrape": subject, [JOURNEY_ID]: carriedId(own?.journeyId) },
           }] : []),
           ...(toSheet === null ? [] : [{
             text: translate("panels.journey.seeSheet"),
@@ -433,7 +437,7 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
             target: toSheet,
           }]),
           // « RÉAFFECTER… », to whoever holds the right (round 8 Q13 = A).
-          heldRights().holds("acquisition.reassign") ? reassignAction("card", title) : null,
+          heldRights().holds("acquisition.reassign") && reassignKey !== null ? reassignAction("card", title, reassignKey) : null,
         ], heldAcquisition(title), heldRights()),
       },
     ],

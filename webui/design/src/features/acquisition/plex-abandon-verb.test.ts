@@ -18,7 +18,7 @@ const notFound = {
   title: FOLDER, journeyId: "tunnel-1", plexMatch: { title: "Star Trek: Strange New Worlds", found: false, ids: null },
 } as unknown as QueueCard;
 
-const verbs = new Map<string, (value: string) => void>();
+const verbs = new Map<string, (value: string, element?: HTMLElement) => void>();
 const opened: DialogDescriptor[] = [];
 const said: string[] = [];
 const sent: string[] = [];
@@ -45,7 +45,7 @@ vi.mock("../../lib/shell-doors", () => ({
   icons: {},
 }));
 vi.mock("../../lib/verbs", () => ({
-  registerVerb: (name: string, run: (value: string) => void) => void verbs.set(name, run),
+  registerVerb: (name: string, run: (value: string, element?: HTMLElement) => void) => void verbs.set(name, run),
 }));
 vi.mock("../../lib/queue", async (importOriginal) => {
   const real = await importOriginal<typeof import("../../lib/queue")>();
@@ -54,8 +54,7 @@ vi.mock("../../lib/queue", async (importOriginal) => {
     queueNow: () => ({ settled: [] }),
     journeyAddress: real.journeyAddress,
     // THE REAL CHOICE AMONG THE CARDS SERVED: only the reading of the answer is replaced.
-    journeyIdOf: async (subject: string, which?: (card: QueueCard) => boolean) =>
-      real.cardOfSubject(served, subject, which)?.journeyId ?? null,
+    servedCardOfJourney: async (journeyId: string) => real.cardOfJourney(served, journeyId),
   };
 });
 
@@ -64,9 +63,12 @@ const { installPlexVerbs } = await import("./plex-verbs");
 const settle = () => new Promise((done) => setTimeout(done, 20));
 const say = (key: string) => i18next.t(`verbs.acquisition.plexAbandon.${key}`, { title: FOLDER });
 
+/** The element the tap lands on: the foot of the card tapped, carrying its own journey (served-state P1). */
+const foot = { dataset: { journeyId: "tunnel-1" } } as unknown as HTMLElement;
+
 /** Taps the verb, then runs the action that confirms it, as the dialog's button does. */
 async function confirm(): Promise<void> {
-  verbs.get("plex-abandon")?.(FOLDER);
+  verbs.get("plex-abandon")?.(FOLDER, foot);
   opened[0]?.actions.find((action) => action.tone === "danger")?.run?.();
   await settle();
 }
@@ -92,7 +94,7 @@ describe("abandoning a folder Plex shows no item for", () => {
   afterEach(() => void vi.unstubAllGlobals());
 
   it("opens a confirmation naming the medium, and sends nothing until it is confirmed", async () => {
-    verbs.get("plex-abandon")?.(FOLDER);
+    verbs.get("plex-abandon")?.(FOLDER, foot);
     await settle();
     expect(opened).toHaveLength(1);
     expect(opened[0].heading).toContain(FOLDER);

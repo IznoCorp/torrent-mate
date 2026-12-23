@@ -9,7 +9,8 @@ import i18next from "i18next";
 import type { QueryClient } from "@tanstack/react-query";
 
 import { sendVerb } from "./verb-outcome";
-import { followKeyOfTitle, followSegment } from "../../lib/follow-key";
+import { followKeyOf, followSegment } from "../../lib/follow-key";
+import { FOLLOW_KEY, carriedId, idOn } from "../../lib/act-ids";
 import { icons, panel, toast } from "../../lib/shell-doors";
 import { registerVerb } from "../../lib/verbs";
 import type { Schemas } from "../../lib/contract-schemas";
@@ -26,7 +27,10 @@ const PART = "|";
  * @param rights What the account may do.
  * @returns The act (its verb gated by `act-rights`), and the note, or null when nothing is paused.
  */
-export function pauseOffer(follow: Pick<Schemas["Follow"], "title" | "ownPaused" | "paused">, rights: Rights) {
+export function pauseOffer(
+  follow: Pick<Schemas["Follow"], "title" | "ownPaused" | "paused"> & Partial<Pick<Schemas["Follow"], "ids" | "kind">>,
+  rights: Rights,
+) {
   // A PAUSE OF ONE'S OWN EXISTS ONLY UNDER THE RIGHT: a setting left from a role
   // that held it, or seeded for one that never did, counts for nothing (round
   // 10 Q6) and is never said as « notée ».
@@ -36,7 +40,8 @@ export function pauseOffer(follow: Pick<Schemas["Follow"], "title" | "ownPaused"
       text: i18next.t(own ? "panels.follow.resumeOwn" : "panels.follow.pauseOwn"),
       // THE ICON FLIPS WITH THE ACT, like its label: « pause » to pause, « play » to resume.
       icone: own ? icons.play : icons.pause,
-      target: { "pause-own": [follow.title, String(!own)].join(PART) },
+      // THE FOLLOW'S KEY RIDES BESIDE THE VERB (served-state P1); the caller offers the act only where it holds one.
+      target: { "pause-own": [follow.title, String(!own)].join(PART), [FOLLOW_KEY]: carriedId(followKeyOf(follow)) },
     },
     note: follow.paused
       ? i18next.t("panels.follow.pausedForAll")
@@ -52,13 +57,12 @@ export function pauseOffer(follow: Pick<Schemas["Follow"], "title" | "ownPaused"
  * @param client The cache the follows are read from again once the pause is answered.
  */
 export function installAcquisitionSettingVerbs(client: QueryClient): void {
-  registerVerb("pause-own", (value) => {
-    const cut = value.lastIndexOf(PART);
-    const title = value.slice(0, cut);
-    const paused = value.slice(cut + 1) === "true";
+  registerVerb("pause-own", (value, element) => {
+    const paused = value.slice(value.lastIndexOf(PART) + 1) === "true";
     void (async () => {
-      // THE FOLLOW IS ADDRESSED BY ITS MEDIUM'S KEY (K3-G1), crossed from the title at the door.
-      const key = await followKeyOfTitle(title);
+      // THE FOLLOW IS ADDRESSED BY ITS MEDIUM'S KEY (K3-G1), the one its act carried; an act that
+      // carried none is refused, never found again by the title.
+      const key = idOn(element, "followKey");
       if (key === null) return void toast?.show({ message: i18next.t("verbs.acquisitionSettings.refused") });
       const sent = await sendVerb("PUT", `/api/v1/acquisition/followed/${followSegment(key)}/pause`, { paused });
       // HELD: the outbox keeps the pause, the follow is not paused yet, and the list is not read over it.

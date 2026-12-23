@@ -52,6 +52,13 @@ const AUTOMATIC = "automatic";
 
 export type MediumCard = {
   title: string;
+  /**
+   * The ids the server serves for the card, which its acts address by (served-state P1): the wanted row
+   * (null for a direct add), the tunnel (null until one carries the card) and the staged folder.
+   */
+  acquisitionId?: string | null;
+  journeyId?: string | null;
+  mediaId?: string | null;
   k?: string;
   secondaryLine?: string;
   reason?: unknown;

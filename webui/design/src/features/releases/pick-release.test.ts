@@ -18,9 +18,13 @@ vi.mock("../../lib/shell-doors", () => ({
   screens: {},
   redraw: () => undefined,
 }));
+// THE TAKE IS BY THE IDS THE DOOR CROSSES (served-state P1): the screen's title is crossed to its follow's key,
+// which this stands in for by answering the title itself, so what is read below is the title the door crossed.
 vi.mock("../../lib/queue", () => ({
-  queueActions: { take: (title: string, releaseId?: string) => void taken.push([title, releaseId]) },
+  queueNow: () => ({ takeable: [] }),
+  queueActions: { take: (target: { followKey: string }, releaseId?: string) => void taken.push([target.followKey, releaseId]) },
 }));
+vi.mock("../../lib/follow-key", () => ({ followKeyOfTitle: async (title: string) => title }));
 vi.mock("../../lib/verbs", () => ({
   registerVerb: (name: string, run: (value: string) => void) => void verbs.set(name, run),
 }));
@@ -30,6 +34,9 @@ await import("./verbs");
 
 const client = createQueryClient();
 installReleasesLookup(client);
+
+/** Lets the door's crossing of the title to its key land. */
+const settled = () => new Promise((done) => setTimeout(done, 0));
 
 /** Caches the list of one title, as answered at *updatedAt*. */
 function answered(title: string, id: string, updatedAt: number): void {
@@ -49,20 +56,22 @@ describe("a tap on the release picker", () => {
     vi.unstubAllGlobals();
   });
 
-  it("takes the row of the title on screen though other lists were answered since", () => {
+  it("takes the row of the title on screen though other lists were answered since", async () => {
     answered("Silo", "silo-1", 1_000);
     answered("Ted Lasso", "ted-1", 2_000);
     answered("", "any-1", 3_000);
 
     verbs.get("pick-release")?.("0");
+    await settled();
 
     expect(taken).toEqual([["Silo (2023)", "silo-1"]]);
   });
 
-  it("takes nothing when the title on screen has no list, whatever another title holds", () => {
+  it("takes nothing when the title on screen has no list, whatever another title holds", async () => {
     answered("Ted Lasso", "ted-1", 2_000);
 
     verbs.get("pick-release")?.("0");
+    await settled();
 
     expect(taken).toEqual([]);
   });

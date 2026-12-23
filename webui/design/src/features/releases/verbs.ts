@@ -27,7 +27,8 @@
 import i18next from "i18next";
 import { registerVerb } from "../../lib/verbs";
 import { bridge, panel, screens, toast, redraw } from "../../lib/shell-doors";
-import { queueActions } from "../../lib/queue";
+import { queueActions, queueNow } from "../../lib/queue";
+import { followKeyOfTitle } from "../../lib/follow-key";
 import { releases } from "./queries";
 import { baseTitle } from "../../lib/titles";
 
@@ -74,7 +75,12 @@ registerVerb("pick-release", (value) => {
   const chosen = (releases?.(title) ?? [])[value as unknown as number];
   if (chosen === undefined) return;
   bridge.back();
-  queueActions?.take(title, chosen.id);
+  // THE SCREEN IS ADDRESSED BY A TITLE UNTIL ITS ROUTE IS BY ID (served-state P4): the follow's key and the
+  // card's acquisition id are crossed from it HERE, at the door, and the take itself is by those two ids.
+  const acquisitionId = queueNow().takeable.find((one) => one.title === title)?.acquisitionId ?? null;
+  void followKeyOfTitle(title).then((followKey) => {
+    if (followKey !== null) queueActions?.take({ followKey, acquisitionId }, chosen.id);
+  });
   redraw();
   toast?.show({
     message: i18next.t("verbs.releases.taken", {

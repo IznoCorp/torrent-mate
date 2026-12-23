@@ -23,6 +23,7 @@
 import i18next from "i18next";
 import { registerVerb } from "../../lib/verbs";
 import { queueNow, queueActions, stagedMediumOf, type Identity } from "../../lib/queue";
+import { idOn } from "../../lib/act-ids";
 import { bridge, panel, screens, toast, redraw } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
 import { baseTitle } from "../../lib/titles";
@@ -41,10 +42,15 @@ import { pendingMediumOf } from "./decision-queries";
  * the branch this replaces closed the panel and waited 260 ms before acting,
  * which is B-249's shape, and R123 reads the queue at 120 ms to say it is gone.
  */
-registerVerb("take", (value) => {
-  if (!queueNow().takeable.some((one) => one.title === value)) return;
+registerVerb("take", (value, element) => {
+  // THE CARD IS THE ONE THE ACT CARRIED, by its acquisition id (served-state P1): a title names every card
+  // of that name, and an act that carried no follow key or no card is refused, never found by the title.
+  const key = idOn(element, "followKey");
+  const acquisitionId = idOn(element, "acquisitionId");
+  if (key === null || acquisitionId === null) return;
+  if (!queueNow().takeable.some((one) => one.acquisitionId === acquisitionId)) return;
   panel.close();
-  queueActions?.take(value);
+  queueActions?.take({ followKey: key, acquisitionId });
   redraw();
   toast?.show({
     message: i18next.t("verbs.acquisition.taken", {

@@ -10,8 +10,10 @@ const written: string[] = [];
 const verbs = new Map<string, (value: string, element: HTMLElement) => void>();
 const toasts: { message: string; undo?: () => void }[] = [];
 // A row that sits in no swipe container: `settleSwipeRow` finds no card and leaves it alone.
-const ROW = { closest: () => null } as unknown as HTMLElement;
-let held: { title: string; kind: string; status: string }[] = [];
+// It carries the follow's key beside the verb, as the swipe row and the panel do (served-state P1).
+let rowKey = "";
+const row = () => ({ closest: () => null, dataset: { followKey: rowKey } }) as unknown as HTMLElement;
+let held: { title: string; kind: string; status: string; ids: Record<string, number> }[] = [];
 
 vi.mock("../../lib/verbs", () => ({
   registerVerb: (name: string, run: (value: string, element: HTMLElement) => void) => void verbs.set(name, run),
@@ -38,8 +40,9 @@ vi.mock("./queries", () => ({
 await import("./follow-verbs");
 
 /** Runs the pause verb, lets its detached promise settle and returns the undo it offered. */
-async function pauseThenUndo(title: string): Promise<void> {
-  verbs.get("pause")?.(title, ROW);
+async function pauseThenUndo(title: string, key: string): Promise<void> {
+  rowKey = key;
+  verbs.get("pause")?.(title, row());
   await new Promise((settle) => setTimeout(settle, 20));
   toasts.at(-1)?.undo?.();
   await new Promise((settle) => setTimeout(settle, 20));
@@ -52,20 +55,20 @@ describe("the undo of a pause", () => {
   });
 
   it("resumes a show with the status a lifted pause goes back to, not the one it was read at", async () => {
-    held = [{ title: "Silo", kind: "show", status: "acquiring" }];
-    await pauseThenUndo("Silo");
+    held = [{ title: "Silo", kind: "show", status: "acquiring", ids: { tvdb: 1 } }];
+    await pauseThenUndo("Silo", "tvdb:1");
     expect(written).toEqual(["disabled", "up_to_date"]);
   });
 
   it("resumes a film at pending", async () => {
-    held = [{ title: "Kyma", kind: "movie", status: "to_grab" }];
-    await pauseThenUndo("Kyma");
+    held = [{ title: "Kyma", kind: "movie", status: "to_grab", ids: { tmdb: 2 } }];
+    await pauseThenUndo("Kyma", "tmdb:2");
     expect(written).toEqual(["disabled", "pending"]);
   });
 
   it("puts a resumed follow back to disabled", async () => {
-    held = [{ title: "Silo", kind: "show", status: "disabled" }];
-    await pauseThenUndo("Silo");
+    held = [{ title: "Silo", kind: "show", status: "disabled", ids: { tvdb: 1 } }];
+    await pauseThenUndo("Silo", "tvdb:1");
     expect(written).toEqual(["up_to_date", "disabled"]);
   });
 });
