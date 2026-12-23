@@ -1,5 +1,5 @@
 # Maquette files that call an operation that can delete, move, replace or publish files or data, start a download,
-# lock an account out, or cut running work (contract/openapi.json; classified in tests/scripts/test_screen_lane_except.py).
+# lock an account out, or cut running work (contract/openapi.json; classified in tests/scripts/test_screen_lane.py).
 # One glob per line, repository-relative. The outbox that replays held writes is listed with them.
 
 webui/design/src/features/account/account-create-screen.tsx

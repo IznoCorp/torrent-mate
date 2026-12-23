@@ -136,6 +136,19 @@ in the log says which folders ran and why, or `whole suite: <path>`.
 of a branch; `durations --out scripts/test-durations.json junit-*.xml` rewrites the table from a whole
 run's junit artefacts.
 
+## The screen lane's list
+
+`.github/screen-lane.txt` lists, one glob per line, every file of `webui/design/src` (tests, mocks,
+harness states and the generated contract types left out) that calls an operation that can delete,
+move, replace or publish files or data, start a download, lock an account out, or cut running work.
+`tests/scripts/test_screen_lane.py` classifies every mutating operation of `contract/openapi.json` (a
+new one fails until its author classifies it), and fails on a caller missing from the list or on a
+glob that no longer covers a file. Its reader is the github plugin's screen lane. Two limits:
+
+- a pull request stacked on another pull request keeps its review;
+- the list is read on the BASE branch: absent, empty or unreadable there, it covers nothing, so it
+  must be on `develop` before the lane is first used.
+
 ## Fixture Reference
 
 - **`tests/conftest.py`** — root-level conftest. Patches **`tenacity` sleep at

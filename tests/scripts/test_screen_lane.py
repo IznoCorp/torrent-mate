@@ -1,4 +1,4 @@
-"""`.github/screen-lane-except.txt` lists every maquette file that calls a destroying operation.
+"""`.github/screen-lane.txt` lists every maquette file that calls a destroying operation.
 
 An operation of `contract/openapi.json` is destroying when it deletes, moves, replaces or
 publishes files or data, starts a download, locks an account out, or cuts running work
@@ -19,7 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "webui" / "design" / "src"
-LIST = ROOT / ".github" / "screen-lane-except.txt"
+LIST = ROOT / ".github" / "screen-lane.txt"
 CONTRACT = ROOT / "contract" / "openapi.json"
 MUTATING = ("post", "put", "patch", "delete")
 
