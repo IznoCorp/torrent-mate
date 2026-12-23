@@ -19,6 +19,7 @@ from _repo_paths import DESIGN_SRC
 from pydantic import BaseModel
 
 import personalscraper.verify.checks  # noqa: F401 — registers the checks
+from personalscraper.api.tracker._language import FRENCH_MARKS, AudioTier
 from personalscraper.app.accounts.actor import Actor, RoleKind
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId, RoleId
@@ -176,6 +177,19 @@ def test_every_search_refusal_cause_has_its_count_sentences(language: str, cause
         for form in ("one", "other"):
             key = f"screens.acquisition.refused.{cause.value}.{accepted}_{form}"
             assert _said(language, key), f"{key} has no word in {language}"
+
+
+@pytest.mark.parametrize("language", _LANGUAGES)
+def test_the_accepted_audio_note_names_exactly_the_french_marks(language: str) -> None:
+    """The note under ``acquire.accepted_audio`` lists the marks the language parser reads as French audio, no other.
+
+    The operator types the words he knows (MULTI, VFF…) in a free list that accepts VF, VOSTFR and VO alone: the
+    note tells him which marks VF stands for, and it must be the parser's own list (row 857).
+    """
+    note = _words(language)["settings"]["notes"]["acquire.accepted_audio"]
+    french = FRENCH_MARKS - {AudioTier.FRENCH.value}
+    named = set(re.findall(r"\b[A-Z0-9]{2,}\b", note)) - {"VF", "VOSTFR", "VO"}
+    assert named == french
 
 
 @pytest.mark.parametrize("language", _LANGUAGES)

@@ -61,6 +61,11 @@ _TOKEN_TIERS: Final[dict[str, AudioTier]] = {
     "VO": AudioTier.ORIGINAL,
 }
 
+#: The marks read as French audio: the settings note of ``acquire.accepted_audio`` names them (row 857).
+FRENCH_MARKS: Final[frozenset[str]] = frozenset(
+    token for token, tier in _TOKEN_TIERS.items() if tier is AudioTier.FRENCH
+)
+
 #: The tokens, best first.
 LANGUAGE_PRIORITY: Final[tuple[str, ...]] = tuple(_TOKEN_TIERS)
 
@@ -177,4 +182,13 @@ def label_tier(provider: str, label: str | None) -> AudioTier | None:
     return tier
 
 
-__all__ = ["LANGUAGE_PRIORITY", "TRACKER_LABELS", "AudioTier", "label_text", "label_tier", "parse_language", "tier_of"]
+__all__ = [
+    "FRENCH_MARKS",
+    "LANGUAGE_PRIORITY",
+    "TRACKER_LABELS",
+    "AudioTier",
+    "label_text",
+    "label_tier",
+    "parse_language",
+    "tier_of",
+]
