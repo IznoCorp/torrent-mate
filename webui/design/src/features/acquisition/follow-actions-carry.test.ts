@@ -81,12 +81,12 @@ describe("the Plex and relaunch acts of the follow panel", () => {
 
 describe("« Marquer comme vu » of a closed tunnel", () => {
   it("carries the closed tunnel's own journey, not the open card's", () => {
-    const over = { closure: "Severance|S02E01", closureJourneyId: "tunnel-closed", journeyId: "tunnel-open" };
+    const over = { closure: "The Invented Harbor|S01E01", closureJourneyId: "tunnel-closed", journeyId: "tunnel-open" };
     expect(actOf(over, "closure-seen")?.["journey-id"]).toBe("tunnel-closed");
   });
 
   it("is not offered when the closed tunnel serves no journey", () => {
-    expect(actOf({ closure: "Severance|S02E01", closureJourneyId: null, journeyId: "tunnel-open" }, "closure-seen"))
+    expect(actOf({ closure: "The Invented Harbor|S01E01", closureJourneyId: null, journeyId: "tunnel-open" }, "closure-seen"))
       .toBeUndefined();
   });
 });
@@ -180,11 +180,11 @@ describe("« Abandonner » on a closed tunnel (row 869, iii)", () => {
   const NOT_FOUND = { plexNotFound: true, journeyId: "tunnel-open" };
 
   it("is not offered on a closed card whose sibling by title has a failed step", () => {
-    expect(actOf({ ...IN_ERROR, closure: "Severance|S02E01", closureJourneyId: "tunnel-closed" }, "journey-abandon")).toBeUndefined();
+    expect(actOf({ ...IN_ERROR, closure: "The Invented Harbor|S01E01", closureJourneyId: "tunnel-closed" }, "journey-abandon")).toBeUndefined();
   });
 
   it("is not offered on a closed card whose Plex check found nothing", () => {
-    expect(actOf({ ...NOT_FOUND, closure: "Severance|S02E01", closureJourneyId: "tunnel-closed" }, "plex-abandon")).toBeUndefined();
+    expect(actOf({ ...NOT_FOUND, closure: "The Invented Harbor|S01E01", closureJourneyId: "tunnel-closed" }, "plex-abandon")).toBeUndefined();
   });
 
   it("stays offered on an open card with a failed step", () => {
