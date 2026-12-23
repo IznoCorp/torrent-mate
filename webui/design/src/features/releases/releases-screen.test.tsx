@@ -5,13 +5,17 @@
 // screen rather than from the catalogue. The sentence is written out here, not read back from fr.json.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 import type { Release } from "./types";
+import { REFUSED_FOLLOWS, refusedFollow } from "../../mocks/handlers/posed-refusals";
 
 // The candidates the read answers with, set per test.
-const reads = vi.hoisted(() => ({ releases: [] as unknown[] }));
-vi.mock("@tanstack/react-router", () => ({ useParams: () => ({ title: "Dune" }) }));
+const reads = vi.hoisted(() => ({ releases: [] as unknown[], follows: [] as unknown[], title: "Dune" }));
+vi.mock("@tanstack/react-router", () => ({ useParams: () => ({ title: reads.title }) }));
+vi.mock("../../lib/own-quality", () => ({
+  useFollowOf: (title: string) => (reads.follows as { title: string }[]).find((one) => one.title === title),
+}));
 vi.mock("./queries", () => ({ useReleases: () => ({ data: reads.releases }) }));
 vi.mock("../../lib/engine-drawing", () => ({ useEngineDrawing: () => ({ icons: {} }) }));
 vi.mock("../../ui/icon", () => ({ Icon: () => null }));
@@ -22,6 +26,11 @@ vi.mock("../../lib/mock-sample", () => ({ readsTheMocksSample: () => false }));
 /** A candidate release, with the fields the row draws. */
 const candidate = (name: string): Release =>
   ({ name, resolution: "1080p", source: "WEB-DL", language: "fr", seeders: 12, sizeGigabytes: 2.5, score: 80 }) as Release;
+
+beforeEach(() => {
+  reads.title = "Dune";
+  reads.follows = [];
+});
 
 /** The visible text of the screen, whitespace folded. */
 async function screenText(): Promise<string> {
@@ -42,5 +51,28 @@ describe("the release list's empty note", () => {
     const text = await screenText();
     expect(text).toContain("Aucune release conforme au profil."); // french-ok: the empty note's title over no candidate
     expect(text).not.toContain("Aucune ne convient ?"); // french-ok: the title that must not show over no candidate
+  });
+});
+
+// The releases screen of a follow whose last search kept nothing says what « Suivis » says (row 857, the named states
+// `releases-refused-french-only` and `releases-nothing-on-trackers`), never « 0 candidat retenu » beside it.
+describe("the release list of a follow whose last search kept nothing", () => {
+  it("releases-refused-french-only: says how many were found and that none is in French", async () => {
+    reads.title = REFUSED_FOLLOWS.frenchOnly.title;
+    reads.follows = [refusedFollow("frenchOnly")];
+    reads.releases = [];
+    const text = await screenText();
+    expect(text).toContain("3 trouvées, aucune en français"); // french-ok: the ruled sentence, refused.language.vf_other
+    expect(text).not.toContain("0 candidat"); // french-ok: the count line it replaces
+    expect(text).not.toContain("Aucune release conforme au profil."); // french-ok: the note title it replaces
+  });
+
+  it("releases-nothing-on-trackers: says the trackers returned nothing", async () => {
+    reads.title = REFUSED_FOLLOWS.nothingOnTrackers.title;
+    reads.follows = [refusedFollow("nothingOnTrackers")];
+    reads.releases = [];
+    const text = await screenText();
+    expect(text).toContain("Aucune release trouvée sur les trackers"); // french-ok: the ruled sentence
+    expect(text).not.toContain("0 candidat"); // french-ok: the count line it replaces
   });
 });

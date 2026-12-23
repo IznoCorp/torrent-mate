@@ -1513,6 +1513,8 @@
       "seriesOngoing": "en cours",
       "seriesEnded": "terminée",
       "noConformRelease": "Aucune release conforme au profil.",
+      "lastRefusedSearch": "Dernière recherche, {{row}}, {{moment}} : {{verdict}}",
+      "lastRefusedSearchRow": "Dernière recherche, {{row}} : {{verdict}}",
       "noReleaseOnTrackers": "Aucune release trouvée sur les trackers",
       "refused": {
         "language": {
