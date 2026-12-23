@@ -214,6 +214,7 @@ def test_pm2_unread_is_pm2_not_answering(test_config: Config, push: _Push, tmp_p
     assert _said(push) == [("system.service_down", {"service": "PM2"}, "/system")]
 
 
+@pytest.mark.usefixtures("library_disks_mounted")
 def test_log_errors_are_pushed_with_their_count(test_config: Config, push: _Push, tmp_path: Path) -> None:
     """Errors in the log alone: their number, never worded as a service that does not answer."""
     assert _run(test_config, _log_errors(tmp_path / "logs", 7)) == 1
@@ -221,6 +222,7 @@ def test_log_errors_are_pushed_with_their_count(test_config: Config, push: _Push
     assert _said(push) == [("system.service_down.log_errors", {"count": 7}, "/system")]
 
 
+@pytest.mark.usefixtures("library_disks_mounted")
 def test_a_log_that_cannot_be_read_is_pushed(test_config: Config, push: _Push, tmp_path: Path) -> None:
     """The log is there and cannot be read."""
     logs = tmp_path / "logs"
@@ -231,6 +233,7 @@ def test_a_log_that_cannot_be_read_is_pushed(test_config: Config, push: _Push, t
     assert _said(push) == [("system.service_down.log_unreadable", {}, "/system")]
 
 
+@pytest.mark.usefixtures("library_disks_mounted")
 @pytest.mark.parametrize(("args", "online"), [(("--no-alert",), False), ((), True)])
 def test_nothing_is_pushed_without_an_anomaly_or_under_no_alert(
     test_config: Config, push: _Push, tmp_path: Path, args: tuple[str, ...], online: bool
@@ -321,6 +324,7 @@ def test_a_dev_pass_never_consumes_prods_disk_crossing(
     monkeypatch.setattr("personalscraper.core.sqlite._fs_probe._is_mount_root", lambda path: path == staging)
     monkeypatch.setattr("shutil.disk_usage", lambda path: usage)
     full = ("system.disk_full", {"disk": test_config.paths.staging_dir.name}, "/system")
+    monkeypatch.setattr(hc, "_check_unmounted_disks", lambda *_args: [])
     monkeypatch.setenv("PERSONALSCRAPER_ENV", "dev")
     _admin(test_config)
     _run(test_config, tmp_path / "absent")
@@ -333,6 +337,7 @@ def test_a_dev_pass_never_consumes_prods_disk_crossing(
     assert _said(push) == [full]
 
 
+@pytest.mark.usefixtures("library_disks_mounted")
 def test_a_persisting_finding_is_pushed_again_only_when_it_changes_or_after_a_healthy_pass(
     test_config: Config, push: _Push, tmp_path: Path
 ) -> None:
@@ -357,6 +362,7 @@ def test_a_persisting_finding_is_pushed_again_only_when_it_changes_or_after_a_he
     assert pushed(online=False) == [watch]
 
 
+@pytest.mark.usefixtures("library_disks_mounted")
 @pytest.mark.parametrize(
     ("lock_held", "errors", "said"),
     [
