@@ -10,6 +10,7 @@ sweep, never ignored. Every failure here is a real tree under ``tmp_path``.
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -31,7 +32,7 @@ from personalscraper.dispatch.crash_recovery import (
 )
 from personalscraper.dispatch.media_index import MediaIndex
 from personalscraper.enforce._items import media_folders
-from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX
+from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX, OP_MOVE
 from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.reports.reasons import StepReasonCode
 from personalscraper.scraper.run import _needs_repair
@@ -351,6 +352,76 @@ class TestOldTmpIsRecovered:
         assert swept == 0
         assert (backup / "old.mkv").read_text() == "OLD"
         assert (taken / "new.mkv").read_text() == "NEW"
+        assert any("old_tmp_left" in record.getMessage() for record in caplog.records)
+
+    @_PARKED_NAMES
+    def test_a_restore_is_journaled_as_a_move(self, staging: Path, parked_name: str) -> None:
+        """The film put back leaves one move row, from its parking folder to its place."""
+        movies = staging / "001-MOVIES"
+        backup = movies / parked_name
+        backup.mkdir()
+        (backup / "old.mkv").write_text("OLD")
+        journal = _Journal()
+
+        swept = sweep_orphans([SweepRoot(staging, RootKind.MEDIA_TREE)], dry_run=False, destruction=journal)
+
+        original = movies / "Movie Title (2024)"
+        assert swept == 1
+        assert journal.rows == [(OP_MOVE, backup, f"{backup} -> {original}")]
+
+    @_PARKED_NAMES
+    def test_a_place_that_cannot_be_read_keeps_the_film_parked(
+        self, staging: Path, parked_name: str, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The place's stat answers EACCES: it cannot be told free, so nothing is renamed onto it."""
+        movies = staging / "001-MOVIES"
+        backup = movies / parked_name
+        backup.mkdir()
+        (backup / "old.mkv").write_text("OLD")
+        original = movies / "Movie Title (2024)"
+        real_stat, real_lstat = Path.stat, Path.lstat
+
+        def failing(real: Callable[..., os.stat_result]) -> Callable[..., os.stat_result]:
+            """Wrap a stat so that it fails on the film's place only."""
+
+            def wrapped(self: Path, *args: object, **kwargs: object) -> os.stat_result:
+                if self == original:
+                    raise PermissionError(13, "Permission denied")
+                return real(self, *args, **kwargs)
+
+            return wrapped
+
+        monkeypatch.setattr(Path, "stat", failing(real_stat))
+        monkeypatch.setattr(Path, "lstat", failing(real_lstat))
+        with caplog.at_level("ERROR"):
+            swept = self._sweep(staging)
+        monkeypatch.undo()
+
+        assert swept == 0
+        assert (backup / "old.mkv").read_text() == "OLD"
+        assert not original.exists()
+        assert any("old_tmp_left" in record.getMessage() for record in caplog.records)
+
+    @needs_non_root
+    @_PARKED_NAMES
+    def test_a_film_that_cannot_be_put_back_stays_parked(
+        self, staging: Path, parked_name: str, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """The category folder is read-only: the rename back fails, the film stays parked and is reported."""
+        movies = staging / "001-MOVIES"
+        backup = movies / parked_name
+        backup.mkdir()
+        (backup / "old.mkv").write_text("OLD")
+        movies.chmod(0o500)
+        try:
+            with caplog.at_level("ERROR"):
+                swept = self._sweep(staging)
+        finally:
+            movies.chmod(0o700)
+
+        assert swept == 0
+        assert (backup / "old.mkv").read_text() == "OLD"
+        assert not (movies / "Movie Title (2024)").exists()
         assert any("old_tmp_left" in record.getMessage() for record in caplog.records)
 
     @_PARKED_NAMES
