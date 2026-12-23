@@ -6,7 +6,7 @@ backend lots' vocabulary (K0–K9) is `docs/reference/backend-brief.md` § 6. Th
 this page at each deployment of `develop` to `main` (`docs/reference/method.md`), not at each PR.
 History: `git log -- IMPLEMENTATION.md`.
 Rewritten on 2026-12-23 for the deployment of 12:08Z (`main` and `staging` at `e9ca9f201`), against `develop`
-at `a893e5c0d` and the dispatch record read at 2026-12-23T13:05Z (15:05 Paris). It says what was read on the
+at `a893e5c0d` and the dispatch record read at 2026-12-23T13:05Z (14:05 Paris). It says what was read on the
 screens, and names what was only proved on a test set; the readings it cites keep their own dates.
 
 ## 1. Environments and what each runs
@@ -36,7 +36,7 @@ Production specifics until the switchover:
   - wave 1, torrent-mate#1426 (indexer, size-verified ingest move): merged and deployed, `0.98.136.37`;
   - wave 2, torrent-mate#1428 (reswitch, sort, enforce): merged as `ad01bfab7` on 2026-12-23 at 12:00:19Z and
     deployed, `0.98.136.38`;
-  - wave 3 (dispatch guards; the destructive commands refuse): in flight, row 746, `0.98.136.39` owed.
+  - wave 3, torrent-mate#1434 (dispatch guards; the destructive commands refuse): open at `0.98.136.39`, row 746, not yet merged nor deployed.
   The proofs of waves 1 and 2 are owed on production's real use (rows 744, 745); after the last wave `prod` is
   tagged and merged back into `develop` (row 747).
 
@@ -97,8 +97,7 @@ admission, the acquisition engine's remainder, the interface's shell and setting
 `BUGS.md`. Of them the fixes of rows 659 (a disk that cannot be read is not an empty disk), 660 (the staging
 clean-up) and 662 (the library clean-up and deletion) are merged, their readings owed; rows 661 (the scraper),
 663 (the index repair), 664 (the library rescrape), 665 (the writer exclusion) and 667 (the acquisition
-engine) are not dispatched, each held by a « row N closed » whose reading is owed; the order they now go in is
-§ 6. The readings that followed opened defect rows 670 to 684 (`report-audit8-*.md`, `report-audit9-*.md`,
+engine) are not dispatched: no row holds them, they wait their turn in the auditor's queue, which is § 6. The readings that followed opened defect rows 670 to 684 (`report-audit8-*.md`, `report-audit9-*.md`,
 `report-audit10-*.md`); three go before the switchover: the episodes kept aside that the next dispatch merges over
 (677), the structure check deleting on a name or a failed read (682), both file loss, and the partial
 cross-volume ingest move (680), a possible file loss established by its red test first; the three are merged, their
@@ -161,7 +160,7 @@ Carried, not started:
 
 ## 5. Known defects
 
-Counts read on 2026-12-23 at 13:05Z (15:05 Paris). The dispatch record holds 773 rows, 172 of them open: 121
+Counts read on 2026-12-23 at 13:05Z (14:05 Paris). The dispatch record holds 773 rows, 172 of them open: 121
 defect, 15 fix, 10 investigation, 9 feature, 6 behaviour-phase, 3 ops, 3 planned, 2 docs, and one each of
 addition, chore and other. `BUGS.md` holds each open defect with its reporter's words and its dispatch row, in
 four tables: 73 entries with no fix merged, 39 whose fix is merged or in flight and whose reading is owed, 16
@@ -173,32 +172,41 @@ of `BUGS.md` gives the figure against the record). What a reader of this page ne
   scheduled dev pass that ingests and dispatches a real download (the auditor rules again on 2026-12-24, 09:00
   Paris, if none has). Not dispatched: R-661, R-663, R-664, R-665 and R-667. Established and not fixed: R-766
   (enforce deletes an artwork a name collision kept) and R-764 (the outbox replays refused destroying writes:
-  torrent-mate#1432 in review). The paths of R-645 to R-648, R-660, R-661, R-662 and R-664 read in production's
-  v0 are ported by the hotfix waves, the last one in flight (§ 1).
+  torrent-mate#1432 in review). What the hotfix waves do for production's v0 (§ 1): wave 1 ports the indexer's never-lose rule
+  (R-648) and a size-verified ingest move, wave 2 the reswitch's positive readings (rows 702 and 705) and the sort,
+  enforce and process guards (R-646, R-682, R-660's library rename), wave 3 (torrent-mate#1434, open), the dispatch guards
+  (R-645, R-659) and the refusal of v0's three destructive commands (`library-clean --apply`, the disk cleaner, the
+  library delete), which are refused, not ported (R-662's paths). R-661 and R-664 are in no wave: the paths of
+  them read on `origin/prod` stay in v0 until the switchover.
 - Two writers can hold the same lock, and a live worker's lane can be freed under it (R-665).
 - Episode 100 and above of a season, and a year-numbered season, cannot be filed (R-649).
 - A merged fix is not a proof: the 39 entries of the « reading owed » table wait for the corrected screen or
   log to be read; of them R-741, R-754 and R-764 are not fully merged. On the rehearsal, which `staging` now
-  carries, R-615's third point, R-628 and R-633 are owed; R-611 is read in the interface pull request.
+  carries, R-615's third point, R-628 and R-633 are owed; R-611 and R-615's third point are read
+  in the screen lane's pull request (§ 6).
 - The defects the operator reported on 2026-12-22 (« Comment un truc "En vol" peut-être non suivi ? »,
   the five captures of Acquisition and Trackers) are read corrected and wait for his confirmation.
-- Open with no fix: the readings' rows R-649 to R-769, and R-582 and R-583 (`served-state`), R-212, B-154,
-  B-319. R-681 is ruled: Transmission is removed after the switchover (the operator's answer A of 2026-12-23).
+- Open with no fix: the entries of the first table of `BUGS.md` (R-649 to R-769, R-582 and R-583 of
+  `served-state`, R-212, B-154, B-319). R-681 is ruled: Transmission is removed after the switchover (the operator's answer A of 2026-12-23).
 
 ## 6. What comes next, and before the switchover
 
 The queue the auditor ruled on 2026-12-23, in this order:
 
-1. In flight: the third wave of v0 hotfixes into `prod` (row 746), and the corrections of the one-figure-per-media
-   and never-held-writes pull requests (rows 754, 764).
-2. The harness failure in `ladderOf` (row 768): it can redden `develop` at random and hold every deployment.
-3. The never-lose groups not yet dispatched: the scraper (661), the index repair (663), the library rescrape
-   (664), the writer exclusion (665) and the acquisition engine (667).
-4. Then the file-loss and false-fact rows: the enforce pass deleting a kept artwork (766), the search pass's
-   season-years resolver (769), the reswitch pull request (729 with 721 and 751), the staging move-back (733), a
-   film on disk with no item (749), the rule for « gone from the client » (705, then 708) and the
-   episode-to-season escalation (713, then 727).
-5. The interface pull request.
+1. In flight: the third wave of v0 hotfixes into `prod` (row 746, torrent-mate#1434), and the corrections of the
+   one-figure-per-media and never-held-writes pull requests (rows 754, 764).
+2. The harness failure in `ladderOf` (row 768), dispatched ahead of everything that waits: it can redden
+   `develop` at random and hold every deployment.
+3. The never-lose groups, in this order: the scraper (661) and the index repair (663) side by side, then the library
+   rescrape (664). Then the search pass's season-years resolver (769) and the reswitch pull request (729 with 721
+   and 751), before the acquisition engine. Then the writer exclusion (665), carrying the staging move-back (733)
+   and the family of the staging reclass (691). The acquisition engine (667) is last.
+4. The rows the ruling does not place follow as slots free: the enforce pass deleting a kept artwork (766, whether
+   it rides row 661 is decided at that row's brief), a film on disk with no item (749), the rule for « gone from the
+   client » (705, then 708) and the episode-to-season escalation (713, then 727).
+5. The screen lane (row 774), under the operator's answer A of 2026-12-23: display defects go by one agent and one
+   pull request, CI green, no review round, and whatever can destroy a file keeps the complete method. Rows 716
+   and 718 are out of the lane, and so is row 739: they keep the complete method.
 6. The `served-state` phases from P3, with rows 704 and 643 first.
 
 What the switchover still waits for:
