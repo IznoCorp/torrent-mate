@@ -164,6 +164,5 @@ def main() -> None:
     )
     print(f"OpenAPI schema written to {SERVED_CONTRACT}")
 
-
 if __name__ == "__main__":
     main()

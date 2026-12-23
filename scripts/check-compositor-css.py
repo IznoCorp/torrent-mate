@@ -167,7 +167,6 @@ def _without_comments(text: str, suffix: str) -> str:
         The text with comment bodies replaced by spaces, newlines preserved so
         every reported line number still points where it did.
     """
-
     def blank(match: re.Match[str]) -> str:
         return re.sub(r"[^\n]", " ", match.group(0))
 
