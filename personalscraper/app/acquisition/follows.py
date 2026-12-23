@@ -346,7 +346,7 @@ class FollowService:
             key: The medium's key.
             title: Its title, for a new row.
             kind: ``"show"`` or ``"movie"``.
-            year: Its year, for a new row.
+            year: Its year, for a new row; a film's is read from the provider when the client sends none.
 
         Returns:
             The follow as the actor reads it.
@@ -356,6 +356,8 @@ class FollowService:
         """
         now = int(self._clock())
         owner = self._owner()
+        if year is None and kind == "movie":
+            year = self._film_year(key, title)
         with self._guarded(key) as store:
             repository = FollowRepository(store)
             found = repository.get(key, kind)
@@ -949,6 +951,36 @@ class FollowService:
             paused=in_force.paused,
         )
 
+    def _film_year(self, key: AcquisitionKey, title: str) -> int | None:
+        """A film's year, read from the provider by the film's own ids, for a follow created without one.
+
+        The year tells a sequel from its first film when the trackers are searched (row 851), and the
+        client need not send it. Fail-soft: a provider that does not answer leaves the year unknown, and
+        the search reads it before it runs.
+
+        Args:
+            key: The film's key.
+            title: Its title, as the client sent it.
+
+        Returns:
+            The year, or ``None`` when no provider gave one.
+        """
+        if self._clients is None:
+            return None
+        try:
+            with self._clients() as (tmdb_client, tvdb_client):
+                resolved = enrich_follow_metadata(
+                    key.ref(),
+                    "movie",
+                    tmdb_client=tmdb_client,
+                    tvdb_client=tvdb_client,
+                    existing=FollowMetadata(title=title),
+                )
+        except Exception:  # the search reads the year it did not get here
+            log.warning("app.follows.year_unresolved", media_ref=str(key.ref()), exc_info=True)
+            return None
+        return resolved.year
+
     def _card(self, store: AcquireStore, row: FollowedSeries) -> FollowCard | None:
         """A follow's card facts, its poster resolved by the follow's own ids and stored when the row has none.
 
@@ -983,7 +1015,9 @@ class FollowService:
         if resolved.poster_url is None:
             return card
         try:
-            store.follow.merge_metadata(row.id, poster_url=resolved.poster_url, overview=None, year=None)
+            # A film's year rides with the poster when the row has none: it tells a sequel from its first (row 851).
+            year = resolved.year if row.kind == "movie" and row.year is None else None
+            store.follow.merge_metadata(row.id, poster_url=resolved.poster_url, overview=None, year=year)
         except Exception:  # a store that refuses the write still serves the poster this read resolved
             log.warning("app.follows.poster_not_stored", followed_id=row.id, exc_info=True)
         return replace(card, poster_url=resolved.poster_url)

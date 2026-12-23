@@ -268,6 +268,7 @@ def _finish_app_context(
     # handed to the acquisition context. The registry is then built with the health: its factory skips a tracker
     # the engine switched off for a failure, and the registry reports each search's outcome to it. The process
     # subscribes the health to its bus where it hears of real calls (:func:`attach_tracker_health`).
+    from personalscraper.acquire.film_year import tmdb_film_year  # noqa: PLC0415 — keeps --help / init-config network-light, like the store below
     from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — keeps --help / init-config network-light (see above)
     from personalscraper.app.trackers.wiring import (  # noqa: PLC0415 — same
         build_tracker_health,
@@ -286,6 +287,8 @@ def _finish_app_context(
         store=acquire_store,
         health=fail_open(tracker_health),
         on_outcome=tracker_health.on_search_outcome,
+        # A followed film with no year has it read from TMDB before its search (row 851).
+        film_year=tmdb_film_year(provider_registry),
     )
 
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source module
