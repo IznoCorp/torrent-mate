@@ -68,7 +68,7 @@ describe("settingInWords", () => {
       said("tracker.providers.c411.economy.min_seed_time"),
       said("schedules.jobs.search.cron"),
     ]).toEqual([
-      "movies", "actif", "100", "c411, draupnirr.xyz", "aucun", "4 entrées", "non défini", "72h", // french-ok: rendered output
+      "movies", "actif", "100", "c411, draupnirr.xyz", "aucun", "4 entrées", "non défini", "72 heures", // french-ok: rendered output
       "à 03 h 10 et 15 h 10", // french-ok: rendered output
     ]);
   });
@@ -140,5 +140,20 @@ describe("scheduleInWords", () => {
     for (const unreadable of ["*/5 * * * *", "0 3 1 * *", "not a cron", "0 3 * *"]) {
       expect(scheduleInWords(unreadable)).toBe(unreadable);
     }
+  });
+});
+
+describe("a duration in words (row 836, L15)", () => {
+  it("says the configuration's written duration in the catalogue's units, never raw", async () => {
+    await i18next.changeLanguage("fr");
+    expect(["72h", "48h", "5d", "2w", "90m", "30s"].map((raw) => settingInWords("duration", raw))).toEqual(
+      [["h", 72], ["h", 48], ["d", 5], ["w", 2], ["m", 90], ["s", 30]].map(([unit, count]) => i18next.t(`settingValue.duration.${unit}`, { count })));
+    expect(settingInWords("duration", "1d")).toBe(i18next.t("settingValue.duration.d", { count: 1 }));
+  });
+
+  it("says bare seconds in the largest whole unit, and a value it cannot read as served", () => {
+    expect(settingInWords("duration", 259_200)).toBe(i18next.t("settingValue.duration.d", { count: 3 }));
+    expect(settingInWords("duration", 5_400)).toBe(i18next.t("settingValue.duration.m", { count: 90 }));
+    expect(settingInWords("duration", "soon")).toBe("soon");
   });
 });

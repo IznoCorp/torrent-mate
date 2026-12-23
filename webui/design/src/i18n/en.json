@@ -2586,7 +2586,19 @@
       "5": "Friday",
       "6": "Saturday"
     },
-    "clockTime": "{{hour}}:{{minute}}"
+    "clockTime": "{{hour}}:{{minute}}",
+    "duration": {
+      "s_one": "{{count}} second",
+      "s_other": "{{count}} seconds",
+      "m_one": "{{count}} minute",
+      "m_other": "{{count}} minutes",
+      "h_one": "{{count}} hour",
+      "h_other": "{{count}} hours",
+      "d_one": "{{count}} day",
+      "d_other": "{{count}} days",
+      "w_one": "{{count}} week",
+      "w_other": "{{count}} weeks"
+    }
   },
   "connection": {
     "since": "The information shown dates from {{time}}.",
