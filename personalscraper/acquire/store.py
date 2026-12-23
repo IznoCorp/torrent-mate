@@ -366,8 +366,8 @@ class _FollowSubStore:
                 INSERT INTO followed_series
                   (media_ref_json, title, active,
                    quality_profile_json, cadence_json, added_at, kind, year, replace_owned,
-                   original_title)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   original_title, original_language)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 RETURNING id
                 """,
                 (
@@ -381,6 +381,7 @@ class _FollowSubStore:
                     series.year,
                     1 if series.replace_owned else 0,
                     series.original_title,
+                    series.original_language,
                 ),
             ).fetchone()
         assert row is not None  # RETURNING always yields the affected row
@@ -433,7 +434,8 @@ class _FollowSubStore:
               removed_at = NULL,
               title = ?,
               replace_owned = MAX(replace_owned, ?),
-              original_title = COALESCE(?, original_title)
+              original_title = COALESCE(?, original_title),
+              original_language = COALESCE(?, original_language)
             WHERE id = ?
             """,
             (
@@ -441,6 +443,7 @@ class _FollowSubStore:
                 series.title,
                 1 if series.replace_owned else 0,
                 series.original_title,
+                series.original_language,
                 target.id,
             ),
         )
@@ -460,7 +463,7 @@ class _FollowSubStore:
             """
             SELECT id, media_ref_json, title, active,
                    quality_profile_json, cadence_json, added_at, kind, year, replace_owned,
-                   original_title, scope, removed_at
+                   original_title, original_language, scope, removed_at
             FROM followed_series WHERE id = ?
             """,
             (followed_id,),
@@ -500,7 +503,7 @@ class _FollowSubStore:
             SELECT * FROM (
                 SELECT id, media_ref_json, title, active,
                        quality_profile_json, cadence_json, added_at, kind, replace_owned,
-                       original_title, scope, removed_at,
+                       original_title, original_language, scope, removed_at,
                        CASE
                          WHEN json_extract(media_ref_json, '$.tvdb_id') = :tvdb
                               AND (:kind IS NULL OR kind = :kind) THEN 0
@@ -565,7 +568,7 @@ class _FollowSubStore:
             SELECT * FROM (
                 SELECT asked.n AS n, f.id, f.media_ref_json, f.title, f.active,
                        f.quality_profile_json, f.cadence_json, f.added_at, f.kind, f.replace_owned,
-                       f.original_title, f.scope, f.removed_at,
+                       f.original_title, f.original_language, f.scope, f.removed_at,
                        CASE
                          WHEN json_extract(f.media_ref_json, '$.tvdb_id') = asked.tvdb
                               AND (asked.kind IS NULL OR f.kind = asked.kind) THEN 0
@@ -626,7 +629,7 @@ class _FollowSubStore:
             """
             SELECT id, media_ref_json, title, active,
                    quality_profile_json, cadence_json, added_at, kind, replace_owned,
-                   original_title, scope, removed_at
+                   original_title, original_language, scope, removed_at
             FROM followed_series
             WHERE active = 1 AND scope = 'follow' AND removed_at IS NULL
             ORDER BY id
@@ -649,7 +652,7 @@ class _FollowSubStore:
             """
             SELECT id, media_ref_json, title, active,
                    quality_profile_json, cadence_json, added_at, kind, replace_owned,
-                   original_title, scope, removed_at
+                   original_title, original_language, scope, removed_at
             FROM followed_series
             WHERE active = 1 AND scope = 'request' AND removed_at IS NULL
             ORDER BY id
@@ -671,7 +674,7 @@ class _FollowSubStore:
             """
             SELECT id, media_ref_json, title, active,
                    quality_profile_json, cadence_json, added_at, kind, replace_owned,
-                   original_title, scope, removed_at
+                   original_title, original_language, scope, removed_at
             FROM followed_series
             ORDER BY id
             """
@@ -887,6 +890,7 @@ class _FollowSubStore:
         year: int | None,
         title: str | None = None,
         original_title: str | None = None,
+        original_language: str | None = None,
     ) -> None:
         """Merge the OBJ3 card metadata columns of a followed series (additive).
 
@@ -913,15 +917,18 @@ class _FollowSubStore:
                 ``None`` to leave the stored one intact (COALESCE, like the
                 card fields — an add path that does not know it must never
                 erase a healed value).
+            original_language: The medium's original language, two letters or
+                ``und`` (row 857), or ``None`` to leave the stored one intact.
         """
         with _write_tx(self._conn):
             self._conn.execute(
                 "UPDATE followed_series SET poster_url = COALESCE(?, poster_url), "
                 "overview = COALESCE(?, overview), year = COALESCE(?, year), "
                 "title = CASE WHEN trim(COALESCE(title, '')) = '' THEN COALESCE(?, title) ELSE title END, "
-                "original_title = COALESCE(?, original_title) "
+                "original_title = COALESCE(?, original_title), "
+                "original_language = COALESCE(?, original_language) "
                 "WHERE id = ?",
-                (poster_url, overview, year, title, original_title, followed_id),
+                (poster_url, overview, year, title, original_title, original_language, followed_id),
             )
 
 

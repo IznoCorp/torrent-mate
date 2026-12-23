@@ -43,6 +43,7 @@ from personalscraper.acquire.desired import cadence_from_json, effective_cadence
 from personalscraper.acquire.domain import FollowedSeries, FollowKind
 from personalscraper.acquire.events import AcquisitionChanged, SeriesFollowed, SeriesUnfollowed
 from personalscraper.acquire.metadata_enrich import FollowMetadata, enrich_follow_metadata
+from personalscraper.acquire.refusals import SearchRefusals
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.accounts.events import AccountRightsChanged
 from personalscraper.app.accounts.ids import AccountId
@@ -171,6 +172,8 @@ class FollowView:
             trackers hold (an outage, a broken key, an API error): the card must not say « nothing found ».
         ask_counts: Its waiting wanted rows counted per outcome of their last search; ``None`` when no row waits on
             a search.
+        search_refusals: What the latest concluded search of a row waiting on a search found and why it kept none
+            (row 857); ``None`` when no waiting row's search concluded with a stored refusal.
         aired: Aired episodes known, shows only (``None`` for a film or with no cached catalogue).
         owned: Aired episodes the library holds, shows only (``None`` likewise).
         ids: The medium's provider ids.
@@ -195,6 +198,7 @@ class FollowView:
     all_filtered: bool
     search_inconclusive: bool
     ask_counts: AskCounts | None
+    search_refusals: SearchRefusals | None
     aired: int | None
     owned: int | None
     ids: MediaRef
@@ -938,6 +942,7 @@ class FollowService:
             all_filtered=self._all_filtered(store, row),
             search_inconclusive=self._search_inconclusive(store, row),
             ask_counts=self._ask_counts(store, row),
+            search_refusals=self._search_refusals(store, row),
             aired=aired,
             owned=owned,
             ids=row.media_ref,
@@ -1042,6 +1047,31 @@ class FollowService:
             for kind in _ROW_KINDS
             for item in self._rows(store, row, kind)
         )
+
+    def _search_refusals(self, store: AcquireStore, row: FollowedSeries) -> SearchRefusals | None:
+        """What the latest concluded search of a waiting row found and why it kept none (row 857).
+
+        Only a row still waiting on a search speaks, and only one whose last search concluded: the refusal is
+        cleared by every pass that does not conclude, so a stored one always describes the row's last search.
+        Of several, the one searched last speaks: the card says one sentence.
+
+        Args:
+            store: The open acquire store.
+            row: The follow's row.
+
+        Returns:
+            The refusals, ``None`` when no waiting row holds one.
+        """
+        stored = [
+            item
+            for kind in _ROW_KINDS
+            for item in self._rows(store, row, kind)
+            if item.status == _WAITING_ON_SEARCH
+            and item.last_search_outcome in _CONCLUDED_OUTCOMES
+            and item.last_search_refusals is not None
+        ]
+        latest = max(stored, key=lambda item: (item.last_search_at or 0, item.id or 0), default=None)
+        return None if latest is None else latest.last_search_refusals
 
     def _ask_counts(self, store: AcquireStore, row: FollowedSeries) -> AskCounts | None:
         """A follow's waiting rows counted per outcome of their last search.

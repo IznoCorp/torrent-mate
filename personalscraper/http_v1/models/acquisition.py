@@ -11,10 +11,11 @@ The follow is named on the wire by the medium's key, ``<provider>:<providerId>``
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Final, Literal
+from typing import Annotated, Any, Final, Literal, get_args
 
 from pydantic import Field, WithJsonSchema
 
+from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
 from personalscraper.app.acquisition.completeness import (
     Completeness,
     EpisodeCompleteness,
@@ -87,6 +88,59 @@ def _ids(ref: MediaRef) -> dict[str, int | str]:
     if ref.imdb_id is not None:
         ids["imdb"] = ref.imdb_id
     return ids
+
+
+#: An audio tier a quality profile may accept (``acquire.accepted_audio``, row 857).
+AudioTierName = Literal["VF", "VOSTFR", "VO"]
+
+#: The tiers :data:`AudioTierName` names, for the membership test.
+_AUDIO_TIERS: Final = frozenset(get_args(AudioTierName))
+
+
+class RefusalCountModel(ContractModel):
+    """The contract's ``RefusalCount``: how many releases one demand of the quality profile refused.
+
+    Attributes:
+        cause: The demand that refused them.
+        count: How many it refused.
+    """
+
+    cause: RefusalCause
+    count: int
+
+
+class SearchRefusalsModel(ContractModel):
+    """The contract's ``SearchRefusals``: what a concluded search found and why it kept none (row 857).
+
+    Attributes:
+        raw_count: How many releases the trackers returned for the query that stood, before any filter.
+        causes: How many each demand of the quality profile refused; empty when the trackers returned
+            nothing, or no demand named its cause. A release refused by a filter that names no cause yet
+            is counted in ``raw_count`` alone.
+        accepted_audio: The audio the search accepted, as the profile or the overlay held it then: the
+            sentence that names the language cause says what the profile accepts.
+    """
+
+    raw_count: int
+    causes: list[RefusalCountModel]
+    accepted_audio: list[AudioTierName]
+
+    @classmethod
+    def from_refusals(cls, refusals: SearchRefusals) -> SearchRefusalsModel:
+        """Map a stored refusal.
+
+        Args:
+            refusals: What the item's last concluded search stored.
+
+        Returns:
+            The body; an audio tier this contract does not name is left out.
+        """
+        accepted: list[AudioTierName] = [tier for tier in refusals.accepted_audio if tier in _AUDIO_TIERS]  # type: ignore[misc]  # narrowed by the membership test
+        return cls(
+            raw_count=refusals.raw,
+            causes=[RefusalCountModel(cause=cause, count=count) for cause, count in refusals.causes.items()],
+            accepted_audio=accepted,
+        )
 
 
 class AccountRefModel(ContractModel):
@@ -176,6 +230,8 @@ class FollowModel(ContractModel):
         quality: The floor in force, ``None`` when none is set.
         own_paused: Whether the caller asked for a pause.
         paused: Whether the follow is paused in force.
+        search_refusals: What the latest concluded search of a row waiting on a search found and why it kept
+            none (row 857); left out when no waiting row's search concluded.
     """
 
     title: str
@@ -200,6 +256,7 @@ class FollowModel(ContractModel):
     quality: str | None = None
     own_paused: bool | None = None
     paused: bool | None = None
+    search_refusals: SearchRefusalsModel | None = None
 
     @classmethod
     def from_view(cls, view: FollowView, now: float) -> FollowModel:
@@ -225,6 +282,12 @@ class FollowModel(ContractModel):
         asks: dict[str, Any] = (
             {} if view.ask_counts is None else {"ask_counts": AskCountsModel.from_counts(view.ask_counts)}
         )
+        # Left out, not null, where no waiting row's search concluded: the same reading.
+        refused: dict[str, Any] = (
+            {}
+            if view.search_refusals is None
+            else {"search_refusals": SearchRefusalsModel.from_refusals(view.search_refusals)}
+        )
         return cls(
             title=view.title,
             kind=view.kind,
@@ -246,6 +309,7 @@ class FollowModel(ContractModel):
             **filtered,
             **inconclusive,
             **asks,
+            **refused,
             **shows_only,
         )
 
