@@ -101,6 +101,7 @@ from personalscraper.acquire.errors import (
 )
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
+from personalscraper.core.path_forms import is_same_or_under, path_key
 from personalscraper.core.sqlite import apply_migrations, db_lock, open_db
 from personalscraper.core.sqlite._open import OpenDbErrorFactories
 from personalscraper.logger import get_logger
@@ -1105,49 +1106,17 @@ class _SeedSubStore:
 
         An obligation is "active" when it is neither satisfied nor released.
 
+        The path is compared through :func:`~personalscraper.core.path_forms.path_key` on both sides
+        (row 879): a row and a question that spell the path in two Unicode forms, or two letter cases,
+        name the same path.
+
         Args:
             path: The dispatched media path to look up (exact match).
 
         Returns:
             A :class:`SeedObligation` if found, else ``None``.
         """
-        self._conn.row_factory = sqlite3.Row
-        row = self._conn.execute(
-            """
-            SELECT id, info_hash, source_tracker, dispatched_path,
-                   min_seed_time_s, min_ratio, added_at,
-                   satisfied_at, breached_at, released_at, absent_since, seed_rule
-            FROM seed_obligation
-            WHERE dispatched_path = ?
-              AND satisfied_at IS NULL
-              AND released_at IS NULL
-            LIMIT 1
-            """,
-            (str(path),),
-        ).fetchone()
-        return _row_to_seed(row) if row is not None else None
-
-    def find_active_under(self, path: Path) -> list[SeedObligation]:
-        """Return all active obligations for *path* or any of its descendants.
-
-        Matches obligations whose ``dispatched_path`` is either exactly *path*
-        OR a descendant of *path* (i.e. starts with ``path/``).  Uses a
-        boundary-safe LIKE with ESCAPE so that ``/a/b`` matches ``/a/b/x``
-        but NOT ``/a/bc`` or ``/a/b-other``.  Only returns obligations where
-        ``released_at IS NULL`` (still active).
-
-        Args:
-            path: Absolute path to match against ``dispatched_path``.
-
-        Returns:
-            A list of :class:`SeedObligation` (possibly empty).
-        """
-        path_str = str(path)
-        # Escape LIKE wildcards in the path prefix so that literal %
-        # and _ characters in the path string don't act as patterns.
-        escaped = path_str.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        like_pattern = escaped + "/%"
-
+        wanted = path_key(path)
         self._conn.row_factory = sqlite3.Row
         rows = self._conn.execute(
             """
@@ -1155,12 +1124,46 @@ class _SeedSubStore:
                    min_seed_time_s, min_ratio, added_at,
                    satisfied_at, breached_at, released_at, absent_since, seed_rule
             FROM seed_obligation
-            WHERE (dispatched_path = ? OR dispatched_path LIKE ? ESCAPE '\\')
+            WHERE dispatched_path IS NOT NULL
+              AND satisfied_at IS NULL
               AND released_at IS NULL
-            """,
-            (path_str, like_pattern),
+            ORDER BY id
+            """
         ).fetchall()
-        return [_row_to_seed(r) for r in rows]
+        row = next((r for r in rows if path_key(r["dispatched_path"]) == wanted), None)
+        return _row_to_seed(row) if row is not None else None
+
+    def find_active_under(self, path: Path) -> list[SeedObligation]:
+        """Return all active obligations for *path* or any of its descendants.
+
+        Matches obligations whose ``dispatched_path`` is either exactly *path*
+        OR a descendant of *path*, by whole components
+        (:func:`~personalscraper.core.path_forms.is_same_or_under`), so that ``/a/b`` matches
+        ``/a/b/x`` but NOT ``/a/bc`` or ``/a/b-other``. Both sides are spelt through the one guard
+        spelling (row 879): an HFS+ disk lists an accented folder decomposed while the dispatch wrote it
+        composed, and a byte comparison found nothing under the folder and let it go. The comparison is
+        made here, over the unreleased rows, and not in SQL, which knows no Unicode form; nothing stored
+        is rewritten. Only returns obligations where ``released_at IS NULL`` (still active).
+
+        Args:
+            path: Absolute path to match against ``dispatched_path``.
+
+        Returns:
+            A list of :class:`SeedObligation` (possibly empty).
+        """
+        self._conn.row_factory = sqlite3.Row
+        rows = self._conn.execute(
+            """
+            SELECT id, info_hash, source_tracker, dispatched_path,
+                   min_seed_time_s, min_ratio, added_at,
+                   satisfied_at, breached_at, released_at, absent_since, seed_rule
+            FROM seed_obligation
+            WHERE dispatched_path IS NOT NULL
+              AND released_at IS NULL
+            ORDER BY id
+            """
+        ).fetchall()
+        return [_row_to_seed(r) for r in rows if is_same_or_under(r["dispatched_path"], path)]
 
     def list_open(self) -> list[SeedObligation]:
         """Return every obligation that is neither satisfied nor released.
@@ -1422,17 +1425,20 @@ class _SeedSubStore:
 
         Marks the breach (DESIGN §7.3) for all still-active obligations whose
         ``dispatched_path`` is either exactly *path* OR a descendant of *path*
-        (boundary-safe LIKE with ESCAPE, mirroring :meth:`find_active_under` so
-        ``D/child`` is matched but ``D-other`` / ``Dx`` are not). Only rows
+        (by whole components in the one guard spelling, the same match as
+        :meth:`find_active_under`, so ``D/child`` is matched but ``D-other`` / ``Dx``
+        are not, whatever the Unicode form or case of either side). Only rows
         where ``released_at IS NULL`` are touched, and only those not already
         breached (``breached_at IS NULL``), so a re-run is idempotent and marks,
         so returns, nothing.
 
         This avoids the id-juggling the deletion-time caller would otherwise
         need: :meth:`find_active_under` returns value objects WITHOUT the row
-        id, so a path-scoped UPDATE is the natural breach primitive. The rows
-        come back from the same statement (``RETURNING``), so what is returned
-        is exactly what this call marked, never a row another writer marked.
+        id. The candidates are chosen and marked inside one write transaction,
+        and the rows come back from the marking statement itself (``RETURNING``,
+        which repeats the ``released_at`` / ``breached_at`` conditions), so what
+        is returned is exactly what this call marked, never a row another writer
+        marked.
 
         Args:
             path: Absolute path whose active obligations should be breached.
@@ -1441,27 +1447,32 @@ class _SeedSubStore:
         Returns:
             The obligations this call marked, as they stand once marked.
         """
-        path_str = str(path)
-        # Escape LIKE wildcards in the path prefix so that literal % and _
-        # characters in the path string don't act as patterns (same scheme as
-        # find_active_under to keep the descendant boundary safe).
-        escaped = path_str.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        like_pattern = escaped + "/%"
-
         self._conn.row_factory = sqlite3.Row
         with _write_tx(self._conn):
-            rows = self._conn.execute(
+            candidates = self._conn.execute(
                 """
+                SELECT id, dispatched_path FROM seed_obligation
+                WHERE dispatched_path IS NOT NULL
+                  AND released_at IS NULL
+                  AND breached_at IS NULL
+                """
+            ).fetchall()
+            ids = [r["id"] for r in candidates if is_same_or_under(r["dispatched_path"], path)]
+            if not ids:
+                return []
+            marks = ", ".join("?" for _ in ids)
+            rows = self._conn.execute(
+                f"""
                 UPDATE seed_obligation
                 SET breached_at = ?
-                WHERE (dispatched_path = ? OR dispatched_path LIKE ? ESCAPE '\\')
+                WHERE id IN ({marks})
                   AND released_at IS NULL
                   AND breached_at IS NULL
                 RETURNING id, info_hash, source_tracker, dispatched_path,
                           min_seed_time_s, min_ratio, added_at,
                           satisfied_at, breached_at, released_at, absent_since, seed_rule
-                """,
-                (breached_at, path_str, like_pattern),
+                """,  # noqa: S608 — only "?" placeholders are formatted in; the ids are bound
+                (breached_at, *ids),
             ).fetchall()
         return [_row_to_seed(row) for row in rows]
 
