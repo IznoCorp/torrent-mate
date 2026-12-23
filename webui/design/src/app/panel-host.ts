@@ -17,13 +17,13 @@ import {
   type PanelDescriptor,
 } from "../ui/panel/contract";
 import type { QueryClient } from "@tanstack/react-query";
-import { addressOf, isScreenPath, withPanel } from "../lib/addresses";
 import type { Store } from "./store";
-import { fillPanelDoor, bridge } from "../lib/shell-doors";
-import { layerRecordOf, panelRecord } from "../lib/navigation-entry";
+import { fillPanelDoor, bridge, toast } from "../lib/shell-doors";
+import { panelRecord } from "../lib/navigation-entry";
 import { store } from "../lib/store-access";
 import { registerLayer, unwindLayer } from "./layers";
 import { askPanel, interfaceMoved, stillAsked, watchLandings } from "./panel-moves";
+import { isOnItsOwnEntry, notOpenedWords, panelAddress } from "./panel-readers";
 
 declare global {
   interface Window {
@@ -55,26 +55,6 @@ export let unknownProducer: (() => void) | undefined;
    dialog. Flushing keeps the ordering every caller already relies on, and the
    panel's own content changes in the same task as the class that reveals it,
    so the sheet never slides in showing the previous panel for a frame. */
-/* The address an addressed panel travels at — D1 read literally. The query
-   says how THIS surface is being looked at, and under a screen the surface IS
-   the screen: the panel hangs off the path one is already on, with whatever
-   else that address carries kept verbatim.
-
-   Composing it from `state.page` instead is not a cosmetic difference. A
-   screen is a ROUTE, mounted by the router, so pushing the page's own path
-   stops the route matching and the screen the operator linked to unmounts
-   behind the panel — measured on `/media/$provider/$id`. Off a screen, the
-   page composes its address as it always did: the page IS the surface
-   there. */
-function panelAddress(address: string): string {
-  if (isScreenPath(window.location.pathname))
-    return (
-      window.location.pathname + withPanel(window.location.search, address)
-    );
-  const { state } = store.read();
-  return addressOf(String(state.page ?? ""), state, address);
-}
-
 /* Raised while a panel is being put back onto the entry that ALREADY records
    it. It is the one case where a panel opens and history must not move: a
    Forward lands on the layer entry the first open pushed, and that entry is
@@ -114,28 +94,6 @@ function openPanelOnCurrentEntry(open: () => void): void {
   } finally {
     onCurrentEntry = false;
   }
-}
-
-/**
- * Whether the entry stood on already records this very panel.
- *
- * A REDRAW IS AN ADJUSTMENT, NOT AN ARRIVAL: re-producing the panel the entry
- * already records — after an edit, on a Forward, on a Back that reopens it —
- * replaces what is drawn and writes no entry. Decided by READING the entry
- * rather than by a flag raised around the call, so it holds on the deferred
- * open as surely as on the synchronous one, and for every caller that produces
- * again without knowing it is standing on its own entry.
- *
- * Args:
- *     produced: The kind and subject being opened, if it was produced.
- *
- * Returns:
- *     True when the current entry is this panel's own.
- */
-function isOnItsOwnEntry(produced?: { kind: string; subject: string }): boolean {
-  if (!produced) return false;
-  const record = layerRecordOf(window.history.state, "sheet");
-  return record?.kind === produced.kind && record.subject === produced.subject;
 }
 
 /**
@@ -240,6 +198,10 @@ function isPanelOpen(): boolean {
    it is what the engine's own producers already did by returning early. A KIND
    nobody registered is the other case entirely, and it RAISES — the two look
    the same from outside and only one of them is a defect. */
+/* SET FOR THE ONE SYNCHRONOUS CALL `redrawPanel` makes, and captured by the deferred open it may start: a redraw
+   whose subject left says nothing, where a tap or a typed address is told (`notOpenedWords`). */
+let redrawing = false;
+
 function producePanel(kind: string, subject = ""): void {
   const produce = producerFor(kind);
   if (produce === null) refuseProducer(kind);
@@ -280,6 +242,7 @@ function producePanel(kind: string, subject = ""): void {
      captured here and put back around the open, which is the only place that
      knows both that the open was deferred and that it was addressed. */
   const addressed = onCurrentEntry;
+  const silent = redrawing;
   void Promise.all(
     needsFor(kind, subject).map((required) => queryClient.prefetchQuery(required)),
   ).then(() => {
@@ -299,6 +262,10 @@ function producePanel(kind: string, subject = ""): void {
       console.warn(
         "the panel's subject is not in what the layer answered, and nothing opens:",
         kind, subject);
+      /* AND THE READER IS TOLD, on the screen (served-state P2, the auditor's round 2 on torrent-mate#1416):
+         an id address typed or reloaded cold, or a tap whose id is gone, opened nothing in silence. A REDRAW
+         stays silent: the panel it puts back was open, and the act that moved its subject says its own. */
+      if (!silent) toast?.show({ message: notOpenedWords(queryClient, kind, subject) });
       return;
     }
     /* RECORDED HERE AS WELL AS ON THE SYNCHRONOUS PATH, and leaving it out
@@ -389,7 +356,12 @@ function redrawPanel(): void {
   if (openKind === null || !isPanelOpen()) return;
   const kind = openKind;
   const subject = openSubject;
-  openPanelOnCurrentEntry(() => producePanel(kind, subject));
+  redrawing = true;
+  try {
+    openPanelOnCurrentEntry(() => producePanel(kind, subject));
+  } finally {
+    redrawing = false;
+  }
 }
 
 fillPanelDoor({

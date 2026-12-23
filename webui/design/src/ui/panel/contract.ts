@@ -258,6 +258,11 @@ export type PanelProducer = (
 export type PanelNeed = {
   queryKey: readonly unknown[];
   queryFn: () => Promise<unknown>;
+  /**
+   * How long an answer stands, by what it says — absent, the cache's own policy. A need whose answer can say
+   * « not yet » asks again when it said so (the follow producers' resolved subject).
+   */
+  staleTime?: (query: { state: { data: unknown } }) => number;
 };
 
 /**

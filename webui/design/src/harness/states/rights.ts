@@ -6,9 +6,11 @@
 // Each entry is `[id, label, run]`: the id is what `window.__go(id)` takes and
 // what the oracle's reference names, the label says the state in words, and
 // `run` builds the state.
+import { quietWhenCancelled } from "../../lib/query-client";
 import { applyState, onLeave, type NamedState } from "../drive";
 import { openDrawer } from "../../app/frame-verbs";
 import { WRITE_RIGHTS, type Right } from "../../lib/rights";
+import { ladderOf } from "../served-ids";
 
 /**
  * Signs one invented account in, until the next state resets the layer.
@@ -182,7 +184,7 @@ export function rightsStates(): NamedState[] {
       () => {
         as("household-member-sees-all");
         applyState({ page: "acq", acqTab: "todo", phase: "ready" });
-        window.__panel.produce("journey", "Lucky");
+        void ladderOf("Lucky").then((id) => window.__panel.produce("ladder", id)).catch(quietWhenCancelled);
       },
     ],
     [
@@ -204,7 +206,7 @@ export function rightsStates(): NamedState[] {
         window.__mocks?.setRoleRights("household", HOUSEHOLD_WITH_QUALITY);
         as("household-member");
         applyState({ page: "acq", acqTab: "follows", phase: "ready" });
-        window.__panel.produce("follow", SHARED_FOLLOW);
+        window.__panel.produce("media", SHARED_FOLLOW);
       },
     ],
     [
@@ -213,7 +215,7 @@ export function rightsStates(): NamedState[] {
       () => {
         as("guest");
         applyState({ page: "acq", acqTab: "follows", phase: "ready" });
-        window.__panel.produce("follow", SHARED_FOLLOW);
+        window.__panel.produce("media", SHARED_FOLLOW);
       },
     ],
     [

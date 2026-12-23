@@ -741,7 +741,7 @@ async def main():
 # is the same answer read where the surfaces read it.
             "()=>{const first = (window.__queue?.().takeable ?? [])[0];"
             " if (!first) return null;"
-            " window.__panel.produce('follow', first.title);"
+            " window.__panel.produce('media', first.title);"
             " return first.title;}")
         # RE-AIMED OUT LOUD: « Récupérer maintenant » lives on the follow's
         # sheet, not on a card of this page; the tap is the sheet's, and the

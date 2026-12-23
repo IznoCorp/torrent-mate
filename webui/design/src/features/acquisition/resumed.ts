@@ -10,7 +10,9 @@
 // abandoned, closed — is not « reparti ».
 import { useEffect, useRef } from "react";
 import i18next from "i18next";
-import { acquisitionKey, inFlightCards, todoCards } from "../../lib/arrival-slots";
+// THE ID A CARD IS FOLLOWED BY BETWEEN TWO ANSWERS is its sheet's, `ladderIdOf`: its wanted row's, which a tunnel
+// opening under it keeps, else its tunnel's (a direct add has no wanted row).
+import { inFlightCards, ladderIdOf, todoCards } from "../../lib/arrival-slots";
 import type { QueueCard } from "../../lib/engine-queue";
 import type { AcquisitionQueue } from "../../lib/queue";
 import { toast } from "../../lib/shell-doors";
@@ -37,17 +39,32 @@ export function useResumedMessage(queue: AcquisitionQueue | undefined): void {
   const held = useRef<Map<string, string> | null>(null);
   useEffect(() => {
     if (queue === undefined) return;
-    const blocked = new Map(todoCards(queue).filter(liftsOnItsOwn).map((card) => [acquisitionKey(card), card.title]));
+    // EACH CARD BY THE ID IT SERVES (served-state P2): two cards of one title are two acquisitions.
+    const blocked = new Map(
+      todoCards(queue)
+        .filter(liftsOnItsOwn)
+        .flatMap((card) => {
+          const id = ladderIdOf(card);
+          return id === null ? [] : [[id, card.title] as const];
+        }),
+    );
     const before = held.current;
     held.current = blocked;
     if (before === null) return;
-    const onTheirWay = new Set(inFlightCards(queue).map(acquisitionKey));
-    const resumed = [...before].filter(([key]) => !blocked.has(key) && onTheirWay.has(key));
+    const onTheirWay = new Set(inFlightCards(queue).map(ladderIdOf));
+    const resumed = [...before].filter(
+      ([key]) => !blocked.has(key) && onTheirWay.has(key),
+    );
     if (resumed.length === 0) return;
     toast?.show({
-      message: resumed.length === 1
-        ? i18next.t("screens.acquisition.resumedOne", { title: resumed[0][1] })
-        : i18next.t("screens.acquisition.resumedMany", { count: resumed.length }),
+      message:
+        resumed.length === 1
+          ? i18next.t("screens.acquisition.resumedOne", {
+              title: resumed[0][1],
+            })
+          : i18next.t("screens.acquisition.resumedMany", {
+              count: resumed.length,
+            }),
     });
   }, [queue]);
 }

@@ -4,11 +4,13 @@
 // what the oracle's reference names, the label says the state in words, and
 // `run` builds the state. The driver resets the interface before every state,
 // so an entry pins only what its state means to show.
+import { quietWhenCancelled } from "../../lib/query-client";
 import { applyState, type NamedState } from "../drive";
 import { redraw } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
 import { owed } from "../owed";
 import { suggestionsQuery } from "../../features/acquisition/queries";
+import { ladderOf } from "../served-ids";
 
 // How long after the list is drawn the paused fold is opened, as a finger would.
 const OPEN_AFTER = 300;
@@ -84,7 +86,7 @@ function decisionStates(): NamedState[] {
       // THE WORLD WHOSE STAGING SERVES ITS FOLDER: the journey is read by the key its card serves
       // (K4b-G1), and these folders are moving in the loaded world alone.
       applyState({ page: "acq", scen: "loaded", phase: "ready" });
-      window.__panel.produce("journey", subject);
+      void ladderOf(subject).then((id) => window.__panel.produce("ladder", id)).catch(quietWhenCancelled);
     },
   ]);
 }
@@ -424,7 +426,7 @@ export function acquisitionStates(): NamedState[] {
       "Feuille de suivi — gros catalogue complet",
       () => {
         applyState({ page: "acq", acqTab: "follows", phase: "ready" });
-        window.__panel.produce("follow", "American Dad!");
+        window.__panel.produce("media", "American Dad!");
       },
     ],
     [
@@ -432,7 +434,7 @@ export function acquisitionStates(): NamedState[] {
       "Feuille de suivi — matrice à trous",
       () => {
         applyState({ page: "lib", libLens: "inc", phase: "ready" });
-        window.__panel.produce("follow", "Les aventures de Tintin");
+        window.__panel.produce("media", "Les aventures de Tintin");
       },
     ],
     [
@@ -467,7 +469,7 @@ export function acquisitionStates(): NamedState[] {
       "Feuille de parcours",
       () => {
         applyState({ page: "acq", scen: "loaded", phase: "ready" });
-        window.__panel.produce("journey", "Furious");
+        void ladderOf("Furious").then((id) => window.__panel.produce("ladder", id)).catch(quietWhenCancelled);
       },
     ],
     ...decisionStates(),
@@ -478,7 +480,7 @@ export function acquisitionStates(): NamedState[] {
         window.__mocks?.reset();
         window.__mocks?.placeInEnrichment("President Curtis");
         applyState({ page: "acq", scen: "loaded", phase: "ready" });
-        window.__panel.produce("journey", "President Curtis");
+        void ladderOf("President Curtis").then((id) => window.__panel.produce("ladder", id)).catch(quietWhenCancelled);
       },
     ],
     [

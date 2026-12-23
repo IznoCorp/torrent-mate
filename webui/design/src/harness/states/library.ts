@@ -84,7 +84,7 @@ export function libraryStates(): NamedState[] {
         // A FILM THE LIBRARY HOLDS AND NOBODY FOLLOWS: its panel is the one
         // whose kind is read from the library's own item, not from a follow.
         // french-ok: a media title, which is data.
-        window.__panel.produce("follow", "On l'appelait Robin des Bois");
+        window.__panel.produce("media", "On l'appelait Robin des Bois");
       },
     ],
     [

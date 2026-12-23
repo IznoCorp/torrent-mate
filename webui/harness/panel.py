@@ -311,6 +311,10 @@ async def main():
         ctx, pg = await open_page(b)
         errors = []
         pg.on("pageerror", lambda e: errors.append(str(e)))
+        # THE KEY THE FOLLOW IS TYPED BY (served-state P2): read off the served follow, never composed
+        # here — a title in a typed address opens nothing.
+        follow_key = await pg.evaluate("(t)=>window.__followKeyOf(t)", FOLLOW_TITLE)
+        check("the follow the walks type is served, with its key", bool(follow_key), repr(follow_key))
         await pg.evaluate("()=>window.__measure(true)")
 
         empty, styles, titles, without_destination = [], [], [], []
@@ -365,7 +369,7 @@ async def main():
         await pg2.evaluate("()=>window.__loadingDone?.()")
         await pg2.wait_for_timeout(300)
 
-        await pg2.evaluate("()=>window.__panel.produce('follow', 'Silo')")
+        await pg2.evaluate("()=>window.__panel.produce('media', 'Silo')")
         await pg2.wait_for_timeout(400)
         addressed = pg2.url
         check("an addressed panel writes its address",
@@ -515,7 +519,7 @@ async def main():
         pg5 = await ctx5.new_page()
         walk_errors = []
         pg5.on("pageerror", lambda e: walk_errors.append(str(e)))
-        await pg5.goto(PROTOTYPE + f"acquisition?panel=follow:{FOLLOW_TITLE}",
+        await pg5.goto(PROTOTYPE + f"acquisition?panel=follow:{follow_key}",
                        wait_until="load")
         await pg5.evaluate("()=>window.__loadingDone?.()")
         await pg5.wait_for_timeout(600)
@@ -585,7 +589,7 @@ async def main():
         await pg10.goto(PROTOTYPE + "acquisition", wait_until="load")
         await pg10.evaluate("()=>window.__loadingDone?.()")
         await pg10.wait_for_timeout(600)
-        await pg10.evaluate(f"()=>window.__panel.produce('follow', {FOLLOW_TITLE!r})")
+        await pg10.evaluate(f"()=>window.__panel.produce('media', {FOLLOW_TITLE!r})")
         await pg10.wait_for_timeout(500)
         # The tab the tap goes to is read off the BAR, never written down: which
         # pages are tabs is the bar's own decision, and a constant here would
@@ -682,7 +686,7 @@ async def main():
         pg9 = await ctx9.new_page()
         encoded_errors = []
         pg9.on("pageerror", lambda e: encoded_errors.append(str(e)))
-        await pg9.goto(PROTOTYPE + f"acquisition?%70anel=follow:{FOLLOW_TITLE}",
+        await pg9.goto(PROTOTYPE + f"acquisition?%70anel=follow:{follow_key}",
                        wait_until="load")
         await pg9.evaluate("()=>window.__loadingDone?.()")
         await pg9.wait_for_timeout(600)
@@ -728,7 +732,7 @@ async def main():
         pg6 = await ctx6.new_page()
         screen_errors = []
         pg6.on("pageerror", lambda e: screen_errors.append(str(e)))
-        await pg6.goto(PROTOTYPE.rstrip("/") + screen_path + f"?panel=follow:{FOLLOW_TITLE}",
+        await pg6.goto(PROTOTYPE.rstrip("/") + screen_path + f"?panel=follow:{follow_key}",
                        wait_until="load")
         await pg6.evaluate("()=>window.__loadingDone?.()")
         await pg6.wait_for_timeout(650)
@@ -761,7 +765,7 @@ async def main():
         await pg7.wait_for_timeout(300)
         await pg7.evaluate(f"()=>window.__screens.mediaSheet({SHEET_TITLE!r}, window.__carriedFor({SHEET_TITLE!r}) ?? undefined)")
         await pg7.wait_for_timeout(500)
-        await pg7.evaluate(f"()=>window.__panel.produce('follow', {FOLLOW_TITLE!r})")
+        await pg7.evaluate(f"()=>window.__panel.produce('media', {FOLLOW_TITLE!r})")
         await pg7.wait_for_timeout(500)
         check("a panel opened in-app over a screen leaves the screen standing",
               await pg7.evaluate("()=>window.__panel.isOpen()")
@@ -777,7 +781,7 @@ async def main():
         # honour, and the parameter comes off the address.
         ctx8 = await b.new_context(**PHONE)
         pg8 = await ctx8.new_page()
-        await pg8.goto(PROTOTYPE + f"nimportequoi?panel=follow:{FOLLOW_TITLE}",
+        await pg8.goto(PROTOTYPE + f"nimportequoi?panel=follow:{follow_key}",
                        wait_until="load")
         await pg8.evaluate("()=>window.__loadingDone?.()")
         await pg8.wait_for_timeout(650)
@@ -823,7 +827,7 @@ async def main():
         found = await acquisition_page.evaluate("""async ()=>{
           const found = {primary: null, complete: null};
           for (const follow of (window.__followActions?.all() || [])) {
-            window.__panel.produce('follow', follow.title);
+            window.__panel.produce('media', follow.title);
             await new Promise((resolve) => setTimeout(resolve, 200));
             const primary = document.querySelector('#sheet [data-sheetprim]');
             const complete = document.querySelector('#sheet [data-complete]');
@@ -845,7 +849,7 @@ async def main():
         if check("a followed medium's panel offers its primary act",
                  found["primary"] is not None, str(found)):
             title, status = found["primary"].split("|", 1)
-            await acquisition_page.evaluate("(t)=>window.__panel.produce('follow', t)", title)
+            await acquisition_page.evaluate("(t)=>window.__panel.produce('media', t)", title)
             await acquisition_page.wait_for_timeout(400)
             await acquisition_page.click("#sheet [data-sheetprim]")
             await acquisition_page.wait_for_timeout(700)
@@ -863,7 +867,7 @@ async def main():
                  found["complete"] is not None, str(found)):
             await acquisition_page.evaluate("()=>window.__go('acq-follows-list')")
             await acquisition_page.wait_for_timeout(400)
-            await acquisition_page.evaluate("(t)=>window.__panel.produce('follow', t)", found["complete"])
+            await acquisition_page.evaluate("(t)=>window.__panel.produce('media', t)", found["complete"])
             await acquisition_page.wait_for_timeout(400)
             await acquisition_page.click("#sheet [data-complete]")
             await acquisition_page.wait_for_timeout(600)

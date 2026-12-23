@@ -2609,6 +2609,7 @@
     "railExpand": "Déployer le menu",
     "appearanceGroup": "Apparence",
     "appearanceLabel": "Thème",
+    "panelNotReopened": "Ce panneau ne se rouvre pas depuis l’adresse : ouvrez-le depuis sa carte.",
     "appearance": {
       "system": "Système",
       "light": "Clair",
@@ -2798,7 +2799,8 @@
       "pauseOwn": "Mettre en pause pour moi",
       "resumeOwn": "Reprendre pour moi",
       "pausedForAll": "En pause : chaque demandeur qui peut la mettre en pause l'a demandé.",
-      "pauseWaitsForOthers": "Votre pause est notée ; l'acquisition continue tant que les autres demandeurs ne l'ont pas mise en pause."
+      "pauseWaitsForOthers": "Votre pause est notée ; l'acquisition continue tant que les autres demandeurs ne l'ont pas mise en pause.",
+      "folderAmbiguous": "Plusieurs dossiers de la médiathèque portent ce titre : ce panneau ne peut pas savoir lequel ouvrir."
     },
     "reassign": {
       "act": "Réaffecter…",

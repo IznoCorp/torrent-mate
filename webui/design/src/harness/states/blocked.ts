@@ -8,10 +8,12 @@
 // DERIVATION, SHOWN AS ONE: no real card is stopped by an external cause, so
 // the cause is posed (`poseBlock`) on a real acquisition, and the backend
 // serves it (BK1).
+import { quietWhenCancelled } from "../../lib/query-client";
 import { applyState, type NamedState } from "../drive";
 import { as } from "./rights";
 import type { BlockDetails } from "../../mocks/handlers/posed-block";
 import { owed } from "../owed";
+import { ladderOf, seedKeyOf } from "../served-ids";
 
 // The one acquisition in flight of the dense world that has not arrived: the
 // subject of every deferral since R265.
@@ -72,12 +74,23 @@ function tapPill(pill: string): void {
 }
 
 /**
+ * The drawn card a seed key names, read off the served card its body names (served-state P2: a card carries
+ * the ids it serves, never a key).
+ *
+ * @param key The acquisition the card stands for.
+ * @returns The card, if drawn.
+ */
+function cardOf(key: string): HTMLElement | undefined {
+  return [...document.querySelectorAll<HTMLElement>('#view [data-part="card"]')].find((one) => seedKeyOf(one) === key);
+}
+
+/**
  * A finger on one card's door, the way a finger does.
  *
  * @param key The acquisition the card stands for.
  */
 function tapDoor(key: string): void {
-  document.querySelector<HTMLElement>(`#view [data-part="card"][data-acquisition="${CSS.escape(key)}"] [data-go]`)?.click();
+  cardOf(key)?.querySelector<HTMLElement>("[data-go]")?.click();
 }
 
 /**
@@ -96,7 +109,7 @@ function tapOutageDoor(tracker: string): void {
  * @param key The acquisition the card stands for.
  */
 function tapCard(key: string): void {
-  document.querySelector<HTMLElement>(`#view [data-part="card"][data-acquisition="${CSS.escape(key)}"] [data-part="card/body"]`)?.click();
+  cardOf(key)?.querySelector<HTMLElement>('[data-part="card/body"]')?.click();
 }
 
 // How long after the finger on a card its panel has the reads it needs to
@@ -244,7 +257,7 @@ export function blockedStates(): NamedState[] {
       [[SUBJECT, "insufficient_space", { minutesAgo: 40 }]],
       { after: () => {
         window.__mocks?.liftBlock(SUBJECT);
-        window.__panel.produce("journey", SUBJECT);
+        void ladderOf(SUBJECT).then((id) => window.__panel.produce("ladder", id)).catch(quietWhenCancelled);
       } }),
     // THE CLOSURES (Q8) — a vanished medium, said once, « Marquer comme vu » in its panel.
     posed("acq-closure-torrent-removed",
@@ -291,7 +304,7 @@ export function blockedStates(): NamedState[] {
     posed("acq-superseded-pack-keeps-newer",
       "Le parcours du pack Silo · S03 rangé, S03E07 gardé car choisi plus récemment : aucune carte",
       [], { before: () => window.__mocks?.poseKeptNewer(SEASON_IN_FLIGHT, ["S03E07"]),
-        after: () => window.__panel.produce("journey", SEASON_IN_FLIGHT) }),
+        after: () => void ladderOf(SEASON_IN_FLIGHT).then((id) => window.__panel.produce("ladder", id)).catch(quietWhenCancelled) }),
     // THE LIST WHOLE — one card per cause, flat, in the urgency order.
     posed("acq-todo-every-cause",
       "À traiter — une carte par cause, à plat, par urgence : jugement, puis ce qui repart seul, puis ce qui est clos",

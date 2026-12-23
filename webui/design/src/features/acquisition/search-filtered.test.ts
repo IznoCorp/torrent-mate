@@ -92,7 +92,7 @@ describe("the follow panel of a blocked follow with no folder", () => {
   // releases would be a broken promise: the primary act opens the profile, and neither « Autre release » nor a second
   // « Profil de qualité » is offered beside it.
   it("leads with the quality profile, not the identification nor the releases, and offers it once", () => {
-    const primary = primaryAction(facts(true));
+    const primary = primaryAction(facts(true))!;
     expect(primary.text).toBe(i18next.t("screens.releases.openProfile"));
     expect(primary.target).toEqual({ profile: "LOLA" });
     const others = secondaryActions(facts(true)).filter((one) => one !== null);
@@ -101,6 +101,6 @@ describe("the follow panel of a blocked follow with no folder", () => {
   });
 
   it("keeps the identification for a block that has a folder", () => {
-    expect(primaryAction(facts(false)).target).toMatchObject({ resolution: "LOLA" });
+    expect(primaryAction(facts(false))!.target).toMatchObject({ resolution: "LOLA" });
   });
 });

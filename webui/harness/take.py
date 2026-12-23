@@ -66,7 +66,7 @@ async def main():
             "subject",
             len(before["takeable"]) > 0, str(before["takeable"]))
         title = before["takeable"][0] if before["takeable"] else ""
-        await page.evaluate("(t)=>window.__panel.produce('follow', t)", title)
+        await page.evaluate("(t)=>window.__panel.produce('media', t)", title)
         await page.wait_for_timeout(PANEL_IN)
         # SELECTED BY `data-part`, and the take READ from its dataset. A
         # selection on `[data-take]`'s PRESENCE would make the attribute a

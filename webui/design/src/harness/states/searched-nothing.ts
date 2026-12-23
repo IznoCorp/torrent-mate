@@ -61,7 +61,7 @@ export function searchedNothingStates(): NamedState[] {
       () => {
         pose();
         applyState({ page: "acq", acqTab: "follows", scen: "loaded", phase: "ready" });
-        window.__panel.produce("follow", "Silo");
+        window.__panel.produce("media", "Silo");
       }],
   ];
 }

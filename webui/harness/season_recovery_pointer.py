@@ -64,8 +64,8 @@ TAP = """(text) => {
 }"""
 
 LANDED = """(key) => {
-  const card = [...document.querySelectorAll('#view [data-part="card"][data-acquisition]')]
-    .find((one) => one.dataset.acquisition === key);
+  const card = [...document.querySelectorAll('#view [data-part="card"]:not([data-outage])')]
+    .find((one) => window.__seedKeyOf(one) === key);
   const tab = document.querySelector('[data-acqtab][aria-selected="true"]');
   const state = window.__store.read().state;
   if (!card) return {card: false, tab: tab ? tab.dataset.acqtab : null, page: state.page, acqTab: state.acqTab};
@@ -85,9 +85,11 @@ async def follow(page, journal, state, where, tab):
     journal.check(f"{where}: the episode's journey draws the note « {COVERED} »",
                   sheet["open"] and COVERED in sheet.get("text", ""), sheet.get("text", "")[:200])
     primary = [one for one in sheet.get("actions", []) if one["tone"] == "primary"]
+    # THE SEASON'S CARD NAMED BY THE ID IT SERVES (served-state P2), read off the served card.
+    season = (await page.evaluate("(k)=>window.__servedIdsOf(k)", SEASON_CARD))["acquisitionId"]
     journal.check(f"{where}: its primary action is « {SEE_CARD} », the landing naming the season's card",
                   bool(primary) and primary[0]["text"] == SEE_CARD
-                  and primary[0]["dial"] == f"{tab}:{SEASON_CARD}", str(primary))
+                  and primary[0]["dial"] == f"{tab}:{season}", str(primary))
     journal.check(f"{where}: the episode is not relaunched alone from its journey (no « Remettre en file »)",
                   not any("Remettre en file" in one["text"] for one in sheet.get("actions", [])),  # french-ok: an action asserted absent
                   str([one["text"] for one in sheet.get("actions", [])]))
@@ -122,9 +124,12 @@ async def main():
         await page.wait_for_timeout(PANEL_IN + SETTLED)
         await page.locator('#sheet [data-journey]').first.tap()
         await page.wait_for_timeout(PANEL_IN + SETTLED)
-        await page.locator(f'#sheet [data-journey="{EPISODE}"]').tap()
+        # THE IDS THE SERVED CARDS CARRY (served-state P2): the episode's journey sheet and the season's dial.
+        episode = await page.evaluate("(k)=>window.__servedIdsOf(k)", EPISODE)
+        season = await page.evaluate("(k)=>window.__servedIdsOf(k)", SEASON_CARD)
+        await page.locator(f'#sheet [data-journey="{episode["ladder"]}"]').tap()
         await page.wait_for_timeout(PANEL_IN + SETTLED)
-        await page.locator(f'#sheet [data-dial="now:{SEASON_CARD}"]').tap()
+        await page.locator(f'#sheet [data-dial="now:{season["acquisitionId"]}"]').tap()
         await page.wait_for_timeout(SETTLED * 3)
         landed = await page.evaluate(LANDED, SEASON_CARD)
         journal.check("by finger: « Suivis » → Silo → « Voir le parcours » → S03E07 → « Voir la carte de la saison » "
@@ -159,8 +164,9 @@ async def main():
                       not any(one["text"] == REQUEUE for one in sheet.get("actions", [])),
                       str([one["text"] for one in sheet.get("actions", [])]))
         covered = [one for one in sheet.get("actions", []) if one["text"] == RUNNING]
+        episode_ladder = (await page.evaluate("(k)=>window.__servedIdsOf(k)", EPISODE))["ladder"]
         journal.check("the season's journey names S03E07, « téléchargement déjà en cours », a path to its journey",
-                      len(covered) == 1 and covered[0]["journey"] == EPISODE,
+                      len(covered) == 1 and covered[0]["journey"] == episode_ladder,
                       str([one["text"] for one in sheet.get("actions", [])]))
         await page.evaluate(TAP, RUNNING)
         await page.wait_for_timeout(PANEL_IN + SETTLED)

@@ -28,7 +28,7 @@ import json
 import os
 import pathlib
 
-from common import SETTLED, Journal, browser_channel, chrome_launch_args, open_desktop, open_page
+from common import SETTLED, Journal, browser_channel, chrome_launch_args, open_desktop, open_page, card_of
 from playwright.async_api import async_playwright
 
 SOURCE = pathlib.Path(__file__).resolve().parents[1] / "design/src"
@@ -51,9 +51,9 @@ FOLLOW_DAYS = 7
 UNCHECKED = "Silo"
 SHOTS = os.environ.get("TM_SHOTS")
 
-CARDS = """() => [...document.querySelectorAll('#view [data-part="card"][data-acquisition]')]
+CARDS = """() => [...document.querySelectorAll('#view [data-part="card"]:not([data-outage])')]
   .map(card => ({
-    key: card.dataset.acquisition,
+    key: window.__seedKeyOf(card),
     chip: card.querySelector('[data-part="chip"]')?.textContent.trim() ?? '',
     figure: card.querySelector('.frac')?.textContent.trim() ?? '',
     reason: card.querySelector('[data-part="card/reason"]')?.textContent.trim() ?? '',
@@ -148,7 +148,7 @@ async def shoot(page, name, card=None):
         await page.screenshot(path=path)
         await page.set_viewport_size(size)
     else:
-        target = page.locator(f'[data-part="card"][data-acquisition="{card}"]').first
+        target = page.locator(await card_of(page, card)).first
         # CENTRED in the viewport, so neither the floating button nor the tab bar covers the card's foot.
         await target.evaluate("(node)=>node.scrollIntoView({block:'center'})")
         await page.wait_for_timeout(400)

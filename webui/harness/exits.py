@@ -342,7 +342,7 @@ async def main():
         # « American Dad! », the named state's follow, has no card: its journey draws no rung.
         for verb, drive, tap in (
             ("journey",
-             """()=>{window.__go('followsheet-complete'); window.__panel.produce('follow', 'Wicker');}""",
+             """()=>{window.__go('followsheet-complete'); window.__panel.produce('media', 'Wicker');}""",
              """()=>{const a = document.querySelector('#sheet [data-journey]');
                      if (!a) return false; a.click(); return true;}"""),
         ):

@@ -172,7 +172,7 @@ async def main():
         writers = writers_of_the_line()
         journal.check("one source file writes the off-catalogue line's markup — one markup for both surfaces",
                       len(writers) == 1, str(writers))
-        await page.evaluate("(title) => window.__panel.produce('follow', title)", SHOW)
+        await page.evaluate("(title) => window.__panel.produce('media', title)", SHOW)
         await page.wait_for_timeout(PANEL_IN + SETTLED + SETTLED)
         panel = await page.evaluate(ROWS, "panel")
         row = season(panel, SEASON)

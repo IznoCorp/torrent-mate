@@ -5,7 +5,7 @@
 // `no_matching_*` is in none of the queue's buckets (`personalscraper/app/tunnels/read_model.py`, `_bucket_of`:
 // « En vol » holds what moves, the auditor's ruling of 2026-12-22), and its follow carries `nextSearchAt`, the
 // sooner of its waiting rows' own cadence dates (`app/acquisition/follows.py`).
-import { keyTitle } from "../../lib/arrival-slots";
+import { keyTitle } from "../held-card";
 import { mockState } from "../state";
 import { askedFollows } from "./posed-asks";
 

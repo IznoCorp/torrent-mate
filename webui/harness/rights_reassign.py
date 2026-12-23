@@ -45,7 +45,7 @@ async def main():
 
         await page.evaluate("()=>window.__go('acq-card-plural-requesters')")
         await page.wait_for_timeout(SETTLED)
-        await page.evaluate("(title)=>window.__panel.produce('journey', title)", CARD)
+        await page.evaluate("(title)=>window.__ladderOf(title).then((id)=>window.__panel.produce('ladder', id))", CARD)
         await page.wait_for_timeout(PANEL_IN + SETTLED)
         journal.check("R-L18-i: the owner's journey panel offers « Réaffecter… »", await page.evaluate(OFFERED))
         await page.evaluate("()=>window.__go('acq-card-read-only')")

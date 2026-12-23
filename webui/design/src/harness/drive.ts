@@ -13,6 +13,7 @@
 // THE HISTORY LATCH STAYS WITH ITS READERS. A driven state writes no history,
 // and the writers that check the latch live in the page switch, so the driver never
 // holds it: it hands each state to `drivenWithoutHistory`, the verb that does.
+import { installServedIds } from "./served-ids";
 import { refillProducers } from "../app/panel-host";
 import { refillFollows, refillSuggestions } from "../features/acquisition/queries";
 import { forgetHeldReserve } from "../features/acquisition/reserve-positions";
@@ -307,6 +308,8 @@ export function installDriver(states: NamedState[]): void {
   window.__carriedFor = carriedFor;
   window.__addressOf = (title) => providerAddress(carriedFor(title)?.ids);
   window.__sheetOf = sheetOf;
+  // The ids a rule opens a panel by, read off the served card or follow of a seed (served-state P2).
+  installServedIds();
   // Rules build some states by hand, patch by patch, the way a named state does.
   window.applyState = applyState;
   // The pipeline's state for a rule, through the layer — see `setPipeline`.

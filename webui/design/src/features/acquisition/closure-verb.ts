@@ -17,8 +17,6 @@ import type { Schemas } from "../../lib/contract-schemas";
 
 /** The queue's reads, in every world the cache holds one for. */
 const QUEUE = ["/api/v1/acquisition/to-handle"];
-// Between a title and the season or episode it is of, in a key.
-const KEY_SEPARATOR = "|";
 
 type Queue = Partial<Record<string, Schemas["QueueCard"][]>>;
 
@@ -46,7 +44,7 @@ function takeOut(journeyId: string): [readonly unknown[], Queue | undefined][] {
 /**
  * Marks one closed tunnel seen, for the account.
  *
- * @param subject The acquisition's key, for the words said of it.
+ * @param subject The medium's title, for the words said of it — the act's words, never decoded from an id.
  * @param journeyId The closed tunnel's journey key, as the act carried it (K4b-G1): the card's own, so a
  *   fresh tunnel of the same acquisition is never the one marked.
  */
@@ -60,7 +58,7 @@ async function markSeen(subject: string, journeyId: string | null): Promise<void
   } catch {
     for (const [key, queue] of before) sharedQueryClient?.setQueryData(key, queue);
     toast?.show({
-      message: i18next.t("verbs.acquisition.closureSeenRefused", { title: subject.split(KEY_SEPARATOR)[0] }),
+      message: i18next.t("verbs.acquisition.closureSeenRefused", { title: subject }),
     });
   }
 }

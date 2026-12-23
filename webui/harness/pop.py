@@ -87,7 +87,7 @@ async def main():
 
     print("── Silo (including announced episodes) ──")
     await pg.evaluate("()=>{window.__popover.close();window.__go('acq-follows-list');}"); await pg.wait_for_timeout(300)
-    await pg.evaluate("()=>window.__panel.produce('follow', 'Silo')"); await pg.wait_for_timeout(450)
+    await pg.evaluate("()=>window.__panel.produce('media', 'Silo')"); await pg.wait_for_timeout(450)
     # THE SAME SHAPE as the two above, so `click_` can read the cell's own
     # `data-ep` from it before tapping. It used to be a block statement, which
     # answered nothing when read as an expression — and the identity half then
@@ -150,7 +150,7 @@ async def announced():
     await pg.goto("http://127.0.0.1:8899/", wait_until="load")
     await pg.evaluate("()=>window.__measure(true)")
     await pg.evaluate("()=>window.__go('acq-follows-list')"); await pg.wait_for_timeout(300)
-    await pg.evaluate("()=>window.__panel.produce('follow', 'Silo')"); await pg.wait_for_timeout(450)
+    await pg.evaluate("()=>window.__panel.produce('media', 'Silo')"); await pg.wait_for_timeout(450)
     await pg.evaluate("""()=>document.querySelector('[data-part="episode"][data-announced]').click()"""); await pg.wait_for_timeout(330)
     txt = await pg.evaluate("""()=>document.querySelector('[data-part="episode/popover"]')?.innerText.replace(/\\n/g,' | ')""")
     print("  popover for an ANNOUNCED episode:", txt)

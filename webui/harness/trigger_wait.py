@@ -47,8 +47,8 @@ SECTIONS = """() => [...document.querySelectorAll('#view [data-region="acquisiti
   .map(section => ({
     part: section.dataset.part ?? '',
     title: section.querySelector('[data-part="section/title"]')?.textContent.trim() ?? '',
-    cards: [...section.querySelectorAll('[data-part="card"][data-acquisition]')].map(card => ({
-      key: card.dataset.acquisition,
+    cards: [...section.querySelectorAll('[data-part="card"]:not([data-outage])')].map(card => ({
+      key: window.__seedKeyOf(card),
       reason: card.querySelector('[data-part="card/reason"]')?.textContent.trim() ?? '',
     })),
   }))"""
@@ -61,8 +61,8 @@ HOLDS = """() => [...document.querySelectorAll('#view [data-region="acquisition/
     door: [...card.querySelectorAll('[data-part="card/foot"]')].map(foot => ({
       label: foot.textContent.trim(), go: foot.dataset.go ?? '', dial: foot.dataset.dial ?? '' })),
   }))"""
-MEDIA = """() => [...document.querySelectorAll('#view [data-region="acquisition/body"] [data-part="card"][data-acquisition]')]
-  .map(card => card.dataset.acquisition)"""
+MEDIA = """() => [...document.querySelectorAll('#view [data-region="acquisition/body"] [data-part="card"]:not([data-outage])')]
+  .map(card => window.__seedKeyOf(card))"""
 CARDS = """() => document.querySelectorAll('#view [data-region="acquisition/body"] [data-part="card"]').length"""
 EMPTY = """() => document.querySelector('#view [data-region="acquisition/body"] [data-part="empty-state"]') !== null"""
 BADGE = """() => {

@@ -320,7 +320,7 @@ async def one_season_on_both_surfaces(page, journal, errors, bare, key, season):
     sheet = await page.evaluate(ROW, [SHEET_SCOPE, SEASON_WORD, season])
     await page.evaluate("(id)=>window.__go(id)", START_STATE)
     await page.wait_for_timeout(SETTLED)
-    await page.evaluate("(title)=>window.__panel.produce('follow', title)", bare)
+    await page.evaluate("(title)=>window.__panel.produce('media', title)", bare)
     await page.wait_for_timeout(PANEL_IN + SETTLED)
     panel = await page.evaluate(ROW, [PANEL_SCOPE, SEASON_WORD, season])
 

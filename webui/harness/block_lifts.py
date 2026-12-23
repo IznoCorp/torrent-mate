@@ -44,7 +44,7 @@ SUBJECT = "This City Is Ours"
 HELD_BY_CLIENT = ["Silo|S03", "President Curtis", "Furious"]
 
 TODO_KEYS = """() => [...document.querySelectorAll('#view [data-region="acquisition/body"] [data-part="card"]')]
-  .map(card => card.dataset.acquisition)"""
+  .map(card => window.__seedKeyOf(card))"""
 TODO_COUNT = """() => {
   const count = document.querySelector('[data-acqtab="todo"] [data-part="segment/count"]');
   return count ? Number(count.textContent.trim()) : 0;

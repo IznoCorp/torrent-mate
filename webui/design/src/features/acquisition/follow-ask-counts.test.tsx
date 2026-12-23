@@ -77,7 +77,7 @@ function panelWords(follow: Follow, nextSearch: string | null): string {
     held: <Result,>(key: readonly unknown[]) =>
       JSON.stringify(key) === JSON.stringify(acquisitionStatusQuery.queryKey) ? (status as unknown as Result) : undefined,
   };
-  const descriptor = producerFor("follow")?.("follow:unknown", cache);
+  const descriptor = producerFor("media")?.("follow:unknown", cache);
   if (!descriptor) throw new Error("the follow sheet has no descriptor");
   return JSON.stringify(descriptor);
 }

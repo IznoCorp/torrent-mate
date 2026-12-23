@@ -39,9 +39,9 @@ const BEING_ACQUIRED = "acquiring";
  *     facts: What is true about the medium.
  *
  * Returns:
- *     The primary action.
+ *     The primary action, or null where the medium offers none (a card no id names).
  */
-export function primaryAction(facts: FollowFacts): Action {
+export function primaryAction(facts: FollowFacts): Action | null {
   const { follow } = facts;
   // PLEX FOUND NOTHING: the card's first foot, never a confirmation.
   if (facts.plexNotFound && idOffered(facts.journeyId))
@@ -92,8 +92,9 @@ export function primaryAction(facts: FollowFacts): Action {
     };
   // A GRAB ALREADY RUNNING IS NOT SEARCHED AGAIN: the follow leads to the
   // journey of what runs — a whole season's recovery first (Q14 = A).
+  // AND WITH NO JOURNEY HELD, it leads to nothing rather than to a search: the grab runs anyway.
   if (facts.isFollowed && follow.status === BEING_ACQUIRED)
-    return {
+    return facts.journey === null ? null : {
       text: say("seeJourney"), icone: icons.list, ton: "primary",
       target: { journey: facts.journey },
     };
@@ -115,10 +116,12 @@ export function primaryAction(facts: FollowFacts): Action {
   // FOLLOW without one is refused at its creation now (B-366), but a queued
   // folder nothing has identified yet is drawn through these same facts, and
   // offering it a sheet would be the broken promise B-313 is about. It leads to
-  // the journey, which every acquisition has.
-  return {
+  // the journey of its card, by the id the card serves — and to nothing where
+  // the card serves none (a direct add no tunnel carries yet): never a button
+  // that leads nowhere (served-state P2).
+  return facts.journey === null ? null : {
     text: say("seeJourney"), icone: icons.list, ton: "primary",
-    target: { journey: follow.title },
+    target: { journey: facts.journey },
   };
 }
 
@@ -172,7 +175,7 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
     // chasing. Without this condition the panel drew the same words twice and
     // gave the reader two buttons he could not tell apart (B-313).
     (facts.hasSheet || facts.toResolve || facts.toTake || facts.incomplete || facts.isFollowed)
-      && primaryAction(facts).target?.journey === undefined
+      && primaryAction(facts)?.target?.journey === undefined && facts.journey !== null
       ? { text: say("seeJourney"), icone: icons.list, target: { journey: facts.journey } }
       : null,
     // Chasing a release only means something for a medium still being acquired.

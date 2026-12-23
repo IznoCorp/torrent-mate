@@ -70,14 +70,14 @@ const cache: PanelCache = { held: () => undefined };
 
 /** Every word the panel draws, as one string. */
 function words(): string {
-  const descriptor = producerFor("follow")?.(SUBJECT, cache);
+  const descriptor = producerFor("media")?.(SUBJECT, cache);
   if (!descriptor) throw new Error("the follow panel has no descriptor");
   return JSON.stringify(descriptor);
 }
 
 beforeEach(async () => {
   held.client = new QueryClient();
-  held.shown = { address: "follow:" + SUBJECT };
+  held.shown = { address: "media:" + SUBJECT };
   held.redraw = vi.fn();
   await i18next.changeLanguage("fr");
 });
@@ -130,7 +130,7 @@ describe("the panel left open while its journey closes", () => {
 describe("the head of the panel of a folder nobody identified (dev pass 2026-12-22, N3)", () => {
   /** The descriptor the panel draws. */
   function drawn() {
-    const descriptor = producerFor("follow")?.(SUBJECT, cache);
+    const descriptor = producerFor("media")?.(SUBJECT, cache);
     if (!descriptor) throw new Error("the follow panel has no descriptor");
     return descriptor;
   }
@@ -168,7 +168,7 @@ describe("the head of the panel and the card of the same medium agree on the fol
 
   it.each(CASES)("%s", (_name, facts, ids) => {
     held.facts = { ...unidentified(), ...facts };
-    const panelWearsFolder = producerFor("follow")?.(SUBJECT, cache)?.poster?.folder !== undefined;
+    const panelWearsFolder = producerFor("media")?.(SUBJECT, cache)?.poster?.folder !== undefined;
     const cardWearsFolder = mediumCardMarkup({
       title: SUBJECT,
       kind: "show",

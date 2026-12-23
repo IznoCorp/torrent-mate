@@ -81,7 +81,7 @@ async def seasons_on_the_panel(page, title):
     """
     await page.evaluate("()=>{window.__reset?.(); window.__go('acq-follows-list');}")
     await page.wait_for_timeout(400)
-    await page.evaluate("(t)=>window.__panel.produce('follow', t)", title)
+    await page.evaluate("(t)=>window.__panel.produce('media', t)", title)
     await page.wait_for_timeout(1000)
     return await page.evaluate(ROWS, "#sheet[data-open]")
 

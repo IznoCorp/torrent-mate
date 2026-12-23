@@ -84,12 +84,14 @@ async def main():
         await page.wait_for_timeout(SETTLED * 2)
         during = await page.evaluate(ROWS)
         covered = episodes(during)
+        # THE SEASON CARD'S DIAL CARRIES ITS SERVED ACQUISITION ID (served-state P2), read off the served card.
+        season_dial = "now:" + (await page.evaluate("(k)=>window.__servedIdsOf(k)", "Silo|S03"))["acquisitionId"]
         journal.check("R-d: during the recovery the four S03E07 releases keep their rows",
                       len(covered) == 4, str([row["name"] for row in during.get("rows", [])]))
         journal.check("R-d: none of them offers a pick act; each carries « Couvert par la saison 3 »",
                       all(not row["pick"] and row["chip"] == COVERED for row in covered), str(covered))
         journal.check("R-d: each carries « Voir la carte de la saison », landing on the season's card",
-                      all(row["pointer"] == {"text": SEE_CARD, "dial": "now:Silo|S03"} for row in covered),
+                      all(row["pointer"] == {"text": SEE_CARD, "dial": season_dial} for row in covered),
                       str([row["pointer"] for row in covered]))
         pack = [row for row in during.get("rows", []) if row["name"].startswith(PACK)]
         journal.check("R-d: the season pack keeps its pick act and no refusal",
@@ -126,7 +128,8 @@ async def main():
         await pointer.tap()
         await page.wait_for_timeout(SETTLED * 3)
         landed = await page.evaluate("""() => {
-          const card = document.querySelector('#view [data-part="card"][data-acquisition="Silo|S03"]');
+          const card = [...document.querySelectorAll('#view [data-part="card"]')]
+            .find((one) => window.__seedKeyOf(one) === 'Silo|S03');
           const state = window.__store.read().state;
           return {page: state.page, tab: state.acqTab, landed: !!card && card.hasAttribute('data-landed'),
                   screen: !!document.querySelector('[data-part="screen"][data-open][data-key^="releases:"]')};

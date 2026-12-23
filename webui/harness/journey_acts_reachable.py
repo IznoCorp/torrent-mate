@@ -54,7 +54,7 @@ async def main():
                         const one = (now.blocked || [])[0] || (now.inFlight || [])[0];
                         return one ? one.title : "";}""")
             journal.check(f"{name}: the queue carries a medium whose journey can be opened", bool(subject), subject)
-            await page.evaluate("(t)=>window.__panel.produce('journey', t)", subject)
+            await page.evaluate("(t)=>window.__ladderOf(t).then((id)=>window.__panel.produce('ladder', id))", subject)
             await page.wait_for_timeout(PANEL_IN)
             await ready(page)
             read = await page.evaluate(READ, TOLERANCE_PX)

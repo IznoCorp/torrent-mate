@@ -22,6 +22,7 @@ import { journeyAddress, servedCardOfJourney } from "../../lib/queue";
 import { idOn } from "../../lib/act-ids";
 import { watchForReblock } from "./journey-reblock";
 import { stoppedAt } from "./todo-order";
+import { ladderIdOf } from "../../lib/arrival-slots";
 
 /** What both journey operations answer, as the contract declares it. */
 type JourneyAnswer = {
@@ -101,8 +102,11 @@ async function resumeJourney(
     // was already looking at and the sheet never moved. Measured: the rule read
     // the same five stages before and after a call that had demonstrably
     // happened.
+    // BY THE ID ITS SHEET IS ADDRESSED AND CACHED BY (`ladder:<id>`, DESIGN § 3.2): its card's acquisition's,
+    // else the journey's own — never the journey's alone, which caches no sheet of a card an acquisition carries.
+    const ladderId = before === undefined ? journeyId : (ladderIdOf(before) ?? journeyId);
     await client.refetchQueries({
-      queryKey: ["/api/v1/acquisition/journeys", subject],
+      queryKey: ["/api/v1/acquisition/journeys", ladderId],
     });
     // AND THE SHEET IS PUT BACK FROM WHAT THE REFETCH BROUGHT. The refetch
     // above moves the CACHE, and the paragraph above says why nothing

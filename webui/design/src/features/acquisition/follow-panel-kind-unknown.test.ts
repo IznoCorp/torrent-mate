@@ -57,7 +57,7 @@ function cacheOf(card: QueueCard, membershipKind: "movie" | "show" | null = null
 /** The line under the panel's title, as the producer composes it. */
 function metaOf(card: QueueCard, membershipKind: "movie" | "show" | null = null): string {
   const cache = cacheOf(card, membershipKind);
-  const descriptor = producerFor("follow")?.(RELEASE, cache);
+  const descriptor = producerFor("media")?.(RELEASE, cache);
   return String(descriptor?.meta ?? "");
 }
 

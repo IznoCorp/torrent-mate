@@ -34,24 +34,24 @@ SUBJECT = "Furious"
 SHIPPED = [path for path in SOURCE.rglob("*") if path.suffix in {".ts", ".tsx"}
            and "node_modules" not in path.parts]
 
-CARD = """(subject) => {
+CARD = """async (subject) => {
   const card = [...document.querySelectorAll('#view [data-part="card"]')]
     .find((one) => one.querySelector('[data-part="card/title"]')?.textContent.trim() === subject);
   const chips = [...(card?.querySelectorAll('[data-part="chip"]') ?? [])]
     .map((chip) => ({label: chip.textContent.trim(), tone: chip.dataset.tone}));
-  const stages = window.__queries.getQueryData(['/api/v1/acquisition/journeys', subject]) ?? null;
+  const stages = window.__queries.getQueryData(['/api/v1/acquisition/journeys', await window.__ladderOf(subject)]) ?? null;
   return {card: !!card, chips, stages};
 }"""
 
 # THE JOURNEY IS READ BY THE KEY ITS CARD SERVES (K4b-G1), never by a title: the
 # card is found in the answers the screen drew from, and its journey cached under the
-# acquisition, as the sheet caches it.
+# id its sheet is addressed by (served-state P2), as the sheet caches it.
 JOURNEY = """async (subject) => {
   const held = [['/api/v1/acquisition/to-handle'], ['/api/v1/staging/media']]
     .flatMap((queryKey) => window.__queries.getQueriesData({queryKey}))
     .flatMap(([, answer]) => Object.values(answer ?? {}).filter(Array.isArray).flat());
   const card = held.find((one) => one.title === subject);
-  return window.__queries.fetchQuery({queryKey: ['/api/v1/acquisition/journeys', subject],
+  return window.__queries.fetchQuery({queryKey: ['/api/v1/acquisition/journeys', await window.__ladderOf(subject)],
     queryFn: () => fetch('/api/v1/acquisition/journeys/' + encodeURIComponent(card.journeyId))
       .then((answer) => answer.json())});
 }"""
@@ -87,7 +87,7 @@ async def main():
                       any(chip["label"] == IDENTIFYING and chip["tone"] == "info" for chip in seen["chips"]),
                       str(seen["chips"]))
 
-        await page.evaluate("(subject) => window.__panel.produce('journey', subject)", SUBJECT)
+        await page.evaluate("(subject) => window.__ladderOf(subject).then((id)=>window.__panel.produce('ladder', id))", SUBJECT)
         await page.wait_for_timeout(PANEL_IN + SETTLED)
         row = await page.evaluate(SHEET, IDENTIFIED)
         journal.check("its journey sheet draws « identifié » running, with the running rung's words",

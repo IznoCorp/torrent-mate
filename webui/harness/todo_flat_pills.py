@@ -82,7 +82,7 @@ LIST = """() => {
     titles: [...body.querySelectorAll('[data-part="section/title"]')]
       .filter(title => !title.closest('[data-part="section/set-aside"]')).map(title => title.textContent.trim()),
     keys: [...body.querySelectorAll('[data-part="card"]')].filter(card => !card.closest('[data-part="section/set-aside"]'))
-      .map(card => card.dataset.acquisition ?? card.dataset.outage),
+      .map(card => window.__seedKeyOf(card)),
     filter: pill('data-todo-filter-pill'),
     sort: pill('data-todo-sort-pill'),
   };

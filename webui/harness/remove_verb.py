@@ -165,7 +165,7 @@ async def main():
         whole = await page.evaluate(ONE_FOLLOW, subject["t"])
 
         # ── THE PANEL'S ACT ────────────────────────────────────────────────
-        await page.evaluate("(t)=>window.__panel.produce('follow', t)", subject["t"])
+        await page.evaluate("(t)=>window.__panel.produce('media', t)", subject["t"])
         await page.wait_for_timeout(PANEL_IN)
         aim = await page.evaluate(THE_REMOVAL)
         journal.check(

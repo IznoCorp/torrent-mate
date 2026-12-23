@@ -49,9 +49,9 @@ OUTAGES = """() => [...document.querySelectorAll('#view [data-region="acquisitio
     door: [...card.querySelectorAll('[data-part="card/foot"]')].map(foot => ({
       label: foot.textContent.trim(), go: foot.dataset.go ?? '', dial: foot.dataset.dial ?? '' })),
   }))"""
-MEDIA = """() => [...document.querySelectorAll('#view [data-region="acquisition/body"] [data-part="card"][data-acquisition]')]
+MEDIA = """() => [...document.querySelectorAll('#view [data-region="acquisition/body"] [data-part="card"]:not([data-outage])')]
   .map(card => ({
-    key: card.dataset.acquisition,
+    key: window.__seedKeyOf(card),
     reason: card.querySelector('[data-part="card/reason"]')?.textContent.trim() ?? '',
   }))"""
 BADGE = """() => {

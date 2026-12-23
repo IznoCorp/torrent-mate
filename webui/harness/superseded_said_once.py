@@ -30,7 +30,7 @@ import asyncio
 import json
 import pathlib
 
-from common import ACTED, PANEL_IN, SETTLED, Journal, browser_channel, chrome_launch_args, open_page
+from common import ACTED, PANEL_IN, SETTLED, Journal, browser_channel, chrome_launch_args, open_page, card_body_of
 from playwright.async_api import async_playwright
 
 SOURCE = pathlib.Path(__file__).resolve().parents[1] / "design/src"
@@ -55,7 +55,7 @@ KEPT_EPISODE = "S03E07"
 
 CARD = """(key) => {
   const card = [...document.querySelectorAll('#view [data-region="acquisition/body"] [data-part="card"]')]
-    .find(one => one.dataset.acquisition === key);
+    .find(one => window.__seedKeyOf(one) === key);
   if (!card) return null;
   const chip = card.querySelector('[data-part="card/meta"] [data-part="chip"]');
   return {reason: card.querySelector('[data-part="card/reason"]')?.textContent.trim() ?? '',
@@ -64,7 +64,7 @@ CARD = """(key) => {
     buttons: [...card.querySelectorAll('button')].map(button => button.dataset.part)};
 }"""
 KEYS = """() => [...document.querySelectorAll('#view [data-region="acquisition/body"] [data-part="card"]')]
-  .map(card => card.dataset.acquisition)"""
+  .map(card => window.__seedKeyOf(card))"""
 BADGE = """() => {
   const badge = document.querySelector('#nav button[data-page="acq"] [data-part="shell/tab-badge"]');
   return badge ? Number(badge.textContent.trim()) : 0;
@@ -126,7 +126,7 @@ async def main():
 
         # ── 3. dismissed by finger: the film ───────────────────────────────
         await go(page, journal, FILM[0])
-        body = page.locator(f'#view [data-part="card"][data-acquisition="{FILM[1]}"] [data-part="card/body"]')
+        body = page.locator(f'#view {await card_body_of(page, FILM[1])}')
         if await body.count():
             await body.first.tap()
         await page.wait_for_timeout(PANEL_IN + SETTLED)

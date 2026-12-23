@@ -148,7 +148,7 @@ async def main():
         await page.wait_for_timeout(SETTLED)
         swiped = await page.evaluate(ROW_ACTS, SHARED)
         journal.check("4: nor on the shared follow's swipe", swiped is not None and "pause" not in swiped, str(swiped))
-        await panel("follow", SHARED)
+        await panel("media", SHARED)
         await page.click("#sheet [data-remove]")
         await page.wait_for_timeout(ACTED + SETTLED)
         mine = await page.evaluate(FOLLOW, SHARED)
@@ -176,7 +176,7 @@ async def main():
         await page.wait_for_timeout(ACTED + SETTLED * 2)
         card = await page.evaluate("(title)=>[...document.querySelectorAll('#view [data-part=\"card\"]')].find((one)=>one.textContent.includes(title))?.textContent || ''", MOVED)
         journal.check("5: after « Réaffecter… », the card says « suivi par Sam »", "suivi par Sam" in card, card[:200])
-        await panel("follow", MOVED)
+        await panel("media", MOVED)
         text = await page.evaluate("()=>document.querySelector('#sheet')?.textContent || ''")
         journal.check("5: … and its panel too", "suivi par Sam" in text, text[:300])
 

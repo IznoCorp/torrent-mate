@@ -138,7 +138,7 @@ async def at(page, state, title, season, panel=None):
     await page.evaluate("(id)=>window.__go(id)", state)
     await page.wait_for_timeout(SETTLED * 2)
     if panel:
-        await page.evaluate("(title)=>window.__panel.produce('follow', title)", panel)
+        await page.evaluate("(title)=>window.__panel.produce('media', title)", panel)
         await page.wait_for_timeout(PANEL_IN + SETTLED)
     return await page.evaluate(ROW, [title, season])
 

@@ -79,7 +79,7 @@ async def main():
         journal.check("sheet: no other season words it", noted(sheet) == [asked.get("head")], str(noted(sheet)))
         journal.check("sheet: the act is still offered on the season refused", asked.get("act"), str(asked))
 
-        await page.evaluate("(title)=>window.__panel.produce('follow', title)", SHOW)
+        await page.evaluate("(title)=>window.__panel.produce('media', title)", SHOW)
         await page.wait_for_timeout(PANEL_IN + SETTLED * 3)
         panel = await page.evaluate(ROWS, PANEL)
         asked = of_season(panel)

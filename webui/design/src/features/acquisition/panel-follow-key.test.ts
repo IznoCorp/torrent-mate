@@ -33,7 +33,7 @@ function followed(followKey: string | null): FollowFacts {
 
 /** Every target the sheet's acts carry. */
 function targets(): Record<string, string>[] {
-  const descriptor = producerFor("follow")?.("follow:kyma", { held: () => undefined } as unknown as PanelCache) as unknown as {
+  const descriptor = producerFor("media")?.("follow:kyma", { held: () => undefined } as unknown as PanelCache) as unknown as {
     blocks?: { actions?: { target?: Record<string, string> }[] }[];
   };
   const found: Record<string, string>[] = [];

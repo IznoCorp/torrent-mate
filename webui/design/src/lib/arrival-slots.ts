@@ -158,13 +158,17 @@ export function seasonCode(card: Pick<QueueCard, "season" | "episode">): string 
 }
 
 /**
- * The title a key names — « Silo » for « Silo|S03E07 », a bare title for itself.
+ * The id a card's journey sheet is addressed by (`ladder:<id>`, served-state P2, DESIGN § 3.2): its
+ * acquisition's, else its tunnel's — a direct add no acquisition carries is read by its tunnel.
  *
- * @param key An acquisition's key, or a title.
- * @returns The title before the separator.
+ * SERVED, NEVER COMPOSED. Two tunnels of one acquisition (a closed one, the fresh one a medium back
+ * opened) share the acquisition: the sheet resolves that id to the live one first (`panel-journey.ts`).
+ *
+ * @param card The card.
+ * @returns The id, or null for a card that serves neither.
  */
-export function keyTitle(key: string): string {
-  return key.split(KEY_SEPARATOR)[0];
+export function ladderIdOf(card: Pick<QueueCard, "journeyId" | "acquisitionId">): string | null {
+  return card.acquisitionId ?? card.journeyId ?? null;
 }
 
 /**
@@ -236,14 +240,14 @@ export function inFlightCards(queue: { inFlight: QueueCard[]; arrivals: QueueCar
  * nothing once it has left both.
  *
  * @param queue The queue's answer.
- * @param key The acquisition's key.
+ * @param acquisitionId The acquisition's id, as its card serves it.
  * @returns `now`, `todo`, or undefined.
  */
 export function tabHolding(
-  queue: { inFlight: QueueCard[]; arrivals: QueueCard[]; blocked: QueueCard[] }, key: string,
+  queue: { inFlight: QueueCard[]; arrivals: QueueCard[]; blocked: QueueCard[] }, acquisitionId: string,
 ): "now" | "todo" | undefined {
-  if (inFlightCards(queue).some((card) => acquisitionKey(card) === key)) return "now";
-  return todoCards(queue).some((card) => acquisitionKey(card) === key) ? "todo" : undefined;
+  if (inFlightCards(queue).some((card) => card.acquisitionId === acquisitionId)) return "now";
+  return todoCards(queue).some((card) => card.acquisitionId === acquisitionId) ? "todo" : undefined;
 }
 
 /**

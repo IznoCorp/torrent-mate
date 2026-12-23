@@ -20,14 +20,16 @@
 import i18next from "i18next";
 import { heldIdentity, providerAddress } from "../../lib/held-identity";
 import { membershipQuery } from "../../lib/membership";
-import { sharedQueryClient } from "../../lib/query-client";
-import { queueKey } from "../../lib/queue";
+import { askFor, sharedQueryClient } from "../../lib/query-client";
+import { currentQueueQuery, currentStagingQuery, heldCardWhere, queueKey, servedCardWhere } from "../../lib/queue";
 import { panel } from "../../lib/shell-doors";
 import { completenessQuery, seasonsQuery } from "../../lib/season-rows";
-import { keyTitle } from "../../lib/arrival-slots";
+import { followKeyOf } from "../../lib/follow-key";
+import type { QueueCard } from "../../lib/engine-queue";
 import { store } from "../../lib/store-access";
-import { registerProducer, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
-import { followFacts, type Follow } from "./follow-facts";
+import { registerProducer, type PanelCache, type PanelDescriptor, type PanelNeed } from "../../ui/panel/contract";
+import { followFacts, followOf, identityOf, titleTarget, type Follow, type FollowFacts, type MediumTarget } from "./follow-facts";
+import { DECISIONS_QUERY } from "./decision-queries";
 import { primaryAction, secondaryActions } from "./follow-actions";
 import { offeredActs } from "./act-rights";
 import { reassignAction } from "./reassign";
@@ -59,20 +61,19 @@ let cancelWaiting: (() => void) | null = null;
  * wait, and a closed panel has nothing to put back.
  *
  * Args:
- *     subject: The panel's subject — the medium's title, or a closed tunnel's key.
+ *     address: The panel's address, as its descriptor writes it.
+ *     target: What the panel is about.
  */
-function redrawOnIdentityArrival(subject: string): void {
+function redrawOnIdentityArrival(address: string, target: MediumTarget): void {
   cancelWaiting?.();
   cancelWaiting = null;
   if (sharedQueryClient === undefined) return;
-  const title = keyTitle(subject);
-  const address = "follow:" + subject;
   const cancel = sharedQueryClient.getQueryCache().subscribe((event) => {
     if (event.type !== "updated" || event.query.state.data === undefined) return;
     const shown = store.read().state.panelDescriptor as PanelDescriptor | undefined;
     const shownNow = panel?.isOpen() === true && shown?.address === address;
-    if (shownNow && heldIdentity(title) === null) return;
-    const pending = shownNow ? pendingSeasons(title) : null;
+    if (shownNow && identityOf(target) == null) return;
+    const pending = shownNow ? pendingSeasons(target) : null;
     if (pending !== null && sharedQueryClient !== undefined) {
       void sharedQueryClient.prefetchQuery(pending);
       return;
@@ -99,14 +100,14 @@ let cancelClosureWatch: (() => void) | null = null;
  * re-derives the closure: the panel a fresh tap opens and this redraw read one derivation.
  *
  * Args:
- *     subject: The panel's subject — the medium's title, or a closed tunnel's key.
+ *     address: The panel's address, as its descriptor writes it.
+ *     target: What the panel is about.
  */
-function redrawOnClosure(subject: string): void {
+function redrawOnClosure(address: string, target: MediumTarget): void {
   cancelClosureWatch?.();
   cancelClosureWatch = null;
   const client = sharedQueryClient;
   if (client === undefined) return;
-  const address = "follow:" + subject;
   const queue = queueKey("")[0];
   const cancel = client.getQueryCache().subscribe((event) => {
     if (event.type !== "updated" || event.query.queryKey[0] !== queue) return;
@@ -118,7 +119,7 @@ function redrawOnClosure(subject: string): void {
       return;
     }
     if (panel?.isOpen() !== true) return;
-    const facts = followFacts(subject, { held: (key) => client.getQueryData(key as unknown[]) as never });
+    const facts = followFacts(target, { held: (key) => client.getQueryData(key as unknown[]) as never });
     if (facts?.closure == null) return;
     cancel();
     if (cancelClosureWatch === cancel) cancelClosureWatch = null;
@@ -131,16 +132,17 @@ function redrawOnClosure(subject: string): void {
  * The seasons read of a medium, when its identity is known and the read is out.
  *
  * Args:
- *     title: The medium.
+ *     target: What the panel is about.
  *
  * Returns:
  *     The query to ask for, or null when nothing is out.
  */
-function pendingSeasons(title: string): { queryKey: readonly unknown[]; queryFn: () => Promise<unknown> } | null {
+function pendingSeasons(target: MediumTarget): { queryKey: readonly unknown[]; queryFn: () => Promise<unknown> } | null {
   if (sharedQueryClient === undefined) return null;
+  const { title } = target;
   const followed = sharedQueryClient.getQueryData<Follow[]>(followsQuery().queryKey) ?? [];
-  const follow = followed.find((one) => one.title === title);
-  const held = heldIdentity(title);
+  const follow = followOf(target, followed);
+  const held = identityOf(target);
   const address = providerAddress(follow?.ids ?? held?.ids, follow?.kind ?? held?.kind);
   if (address === null) return null;
   // NEVER ASKED OF A FILM: its seasons address answers 404 `media.not_found`, so only a show is read.
@@ -151,7 +153,7 @@ function pendingSeasons(title: string): { queryKey: readonly unknown[]; queryFn:
   // AND A FOLLOW'S COMPLETENESS, which a followed series' season figures read
   // (NE-DOIT-PAS-1): the panel waits for it as it waits for the seasons.
   const completeness = completenessQuery(title);
-  const followedHere = followed.some((one) => one.title === title);
+  const followedHere = follow !== undefined;
   return followedHere && sharedQueryClient.getQueryData(completeness.queryKey) === undefined ? completeness : null;
 }
 
@@ -165,35 +167,43 @@ function pendingSeasons(title: string): { queryKey: readonly unknown[]; queryFn:
  * standing.
  *
  * Args:
- *     subject: The panel's subject — the medium's title, or a closed tunnel's key.
+ *     address: The panel's address, as its descriptor writes it.
+ *     target: What the panel is about.
  */
-function askForSeasons(subject: string): void {
-  const query = pendingSeasons(keyTitle(subject));
+function askForSeasons(address: string, target: MediumTarget): void {
+  const query = pendingSeasons(target);
   if (query === null || sharedQueryClient === undefined) return;
   void sharedQueryClient.prefetchQuery(query);
-  redrawOnIdentityArrival(subject);
+  redrawOnIdentityArrival(address, target);
 }
 
 /**
- * Builds a medium's follow panel.
+ * Builds a medium's follow panel, about what its address names.
  *
  * Args:
- *     subject: The medium's title, or a closed tunnel's acquisition key.
+ *     addressed: The address the descriptor writes — the panel's kind and the id it is resolved by — or
+ *         what derives it from the facts read.
+ *     target: What the panel is about, resolved from that address against the served data.
  *     cache: What the query cache holds.
  *
  * Returns:
  *     The descriptor, or null while the follows have not landed.
  */
-function followPanel(subject: string, cache: PanelCache): PanelDescriptor | null {
-  const title = keyTitle(subject);
-  const facts = followFacts(subject, cache);
+function followPanel(
+  addressed: string | ((facts: FollowFacts) => string),
+  target: MediumTarget,
+  cache: PanelCache,
+): PanelDescriptor | null {
+  const { title } = target;
+  const facts = followFacts(target, cache);
   if (facts === null) return null;
+  const address = typeof addressed === "string" ? addressed : addressed(facts);
   // AND A MEDIUM STILL BEING IDENTIFIED — a queued folder, never a follow since
   // B-366 — waits for its identity to arrive and redraws when it does.
-  if (!facts.hasSheet) redrawOnIdentityArrival(subject);
-  else if (facts.seasonsPending) askForSeasons(subject);
+  if (!facts.hasSheet) redrawOnIdentityArrival(address, target);
+  else if (facts.seasonsPending) askForSeasons(address, target);
   // AND A JOURNEY STILL OPEN may close under the panel: see `redrawOnClosure`.
-  if (facts.closure === null) redrawOnClosure(subject);
+  if (facts.closure === null) redrawOnClosure(address, target);
   const translate = i18next.t.bind(i18next);
   const { follow, isFilm, seasons, fraction } = facts;
   // IDENTIFIED is the library's, a follow's or a sheet's identity (see the season note below).
@@ -215,11 +225,12 @@ function followPanel(subject: string, cache: PanelCache): PanelDescriptor | null
   // acquisition where an act asks that; another account's follow reads, and
   // says it is read-only rather than falling silent.
   const rights = heldRights();
-  const primary = offeredActs([primaryAction(facts)], follow, rights);
+  // NO PRIMARY ACT ON A LIBRARY FOLDER either: see its secondary acts below.
+  const primary = target.libraryFolder !== undefined ? [] : offeredActs([primaryAction(facts)], follow, rights);
   const readOnly = follow.requesters !== undefined && !isOwn(follow, rights);
   const pause = pauseOffer(follow, rights);
   return {
-    address: "follow:" + subject,
+    address,
     title: follow.title,
     // A FOLDER WITH NO SHEET wears the folder its card wears — « Dossier » — not initials over a
     // kind's icon the card never showed (dev pass 2026-12-22, N3). The card's own test is « no
@@ -228,7 +239,7 @@ function followPanel(subject: string, cache: PanelCache): PanelDescriptor | null
     poster: {
       t: follow.title,
       k: follow.kind,
-      source: follow.poster ?? heldIdentity(title)?.poster,
+      source: follow.poster ?? (target.card !== undefined ? target.card.poster : identityOf(target) === null ? null : heldIdentity(title)?.poster),
       ...(facts.hasSheet ? {} : { folder: translate("surfaces.card.folder") }),
     },
     // AN EPISODE COUNT NOBODY HAS is not printed: « Série · — épisodes » said a figure was missing
@@ -239,7 +250,8 @@ function followPanel(subject: string, cache: PanelCache): PanelDescriptor | null
     // A MEDIUM IN FLIGHT that nobody follows says the rung it stands on.
     // A CLOSED TUNNEL'S « CLOS » in the neutral tone its card's chip wears.
     // AND « INTROUVABLE » in the tone its card's chip wears: one chip, one variant.
-    puce: [facts.closure !== null ? CLOSED_TONE
+    // A LIBRARY FOLDER WEARS NO STATUS: its row serves none (the auditor's round 2 on torrent-mate#1416, point 5).
+    puce: target.libraryFolder !== undefined ? null : [facts.closure !== null ? CLOSED_TONE
       : facts.plexNotFound && facts.stage !== null ? AWAITING_ANSWER_TONE : STATUS_TONE[follow.status as string],
       facts.stage ?? followStatusLabel(follow)],
     blocs: [
@@ -263,7 +275,10 @@ function followPanel(subject: string, cache: PanelCache): PanelDescriptor | null
           : identified
             ? { type: "note", text: translate("panels.follow.noSeasonData") }
             : null,
-      {
+      // A LIBRARY FOLDER'S PANEL OFFERS NO ACT (auditor, 2026-12-23): each would be addressed by the title
+      // alone — « Re-scraper » by whatever identity that title names elsewhere, « Supprimer » by no identity
+      // at all — so none ships until the contract serves the folder an id (row 704).
+      target.libraryFolder !== undefined ? null : {
         type: "actions",
         secondary: true,
         actions: [
@@ -284,8 +299,219 @@ function followPanel(subject: string, cache: PanelCache): PanelDescriptor | null
   };
 }
 
+/**
+ * What every follow panel reads, whatever its address: the incomplete shows, the next search, the account,
+ * the decisions. Asked when a panel opens, never at the module's load.
+ *
+ * Returns:
+ *     The needs.
+ */
+function sharedNeeds(): PanelNeed[] {
+  return [incompleteShowsQuery, acquisitionStatusQuery, accountQuery, DECISIONS_QUERY];
+}
+
+/**
+ * A read that lands what a panel's subject resolves to, and the membership of the title it names.
+ *
+ * THE TITLE IS KNOWN ONLY ONCE THE ID IS RESOLVED, so the membership read — exact and per title —
+ * cannot be a fixed need: this read resolves the id against the served answer it names, then asks
+ * the membership of what it found. The producer itself resolves again from the cache, never from
+ * this answer.
+ *
+ * Args:
+ *     key: The read's cache key, the address it resolves.
+ *     resolve: What finds the medium's title, the served answers read.
+ *
+ * Returns:
+ *     The need.
+ */
+function resolvedNeed(key: readonly unknown[], resolve: () => Promise<string | undefined>): PanelNeed {
+  return {
+    queryKey: ["panel-subject", ...key],
+    queryFn: async () => {
+      const title = await resolve();
+      if (title !== undefined) await sharedQueryClient?.ensureQueryData(membershipQuery(title));
+      return title ?? null;
+    },
+    // AN ID NO SERVED ANSWER CARRIED YET IS ASKED AGAIN at the next open (the auditor's round 2 on
+    // torrent-mate#1416, answer b): a null kept for the session left the card served later unopenable, its title's
+    // membership never asked. A resolved title stands, as every read does until a mutation moves it.
+    staleTime: (query) => (query.state.data === null ? 0 : Infinity),
+  };
+}
+
+/**
+ * The served follow a follow key names (`follow:<provider>:<providerId>`, the contract's key, served-state P2).
+ *
+ * Args:
+ *     key: The follow's key.
+ *     followed: The follows held.
+ *
+ * Returns:
+ *     The follow, or undefined where none carries that key.
+ */
+function followOfKey(key: string, followed: readonly Follow[] | undefined): Follow | undefined {
+  return followed?.find((one) => followKeyOf(one) === key);
+}
+
+/**
+ * The target a follow key names: that follow, and every card of its medium by the same key.
+ *
+ * Args:
+ *     key: The follow's key.
+ *     cache: What the query cache holds.
+ *
+ * Returns:
+ *     The target, or null where no held follow carries that key.
+ */
+function followTarget(key: string, cache: PanelCache): MediumTarget | null {
+  const follow = followOfKey(key, cache.held<Follow[]>(followsQuery().queryKey));
+  return follow === undefined ? null : { title: follow.title, follow, own: (card) => followKeyOf(card) === key };
+}
+
+/** The three kinds a card's own panel is addressed by, each with the id it reads off the card. */
+const CARD_KINDS = {
+  journey: (id: string) => (card: QueueCard) => card.journeyId === id,
+  acquisition: (id: string) => (card: QueueCard) => card.acquisitionId === id,
+  dossier: (id: string) => (card: QueueCard) => card.mediaId === id,
+} as const;
+
+/**
+ * The target a card's id names: that card alone, and its medium's follow by its key, never by its title.
+ *
+ * Args:
+ *     which: The id the address carries, as a predicate on a card.
+ *     cache: What the query cache holds.
+ *
+ * Returns:
+ *     The target, or null where no held card serves that id.
+ */
+function cardTarget(which: (card: QueueCard) => boolean, cache: PanelCache): MediumTarget | null {
+  const card = heldCardWhere(cache.held, which);
+  if (card === undefined) return null;
+  const key = followKeyOf(card);
+  const follow = key === null ? null : followOfKey(key, cache.held<Follow[]>(followsQuery().queryKey)) ?? null;
+  // A LIVE CARD'S PANEL IS ITS OWN: the closed tunnel sharing its acquisition's id is no card of it (`liveFirst`).
+  const own = card.closure == null ? (one: QueueCard) => which(one) && one.closure == null : which;
+  return { title: card.title, card, own, follow };
+}
+
 registerProducer("follow", {
-  produce: followPanel,
+  produce: (key, cache) => {
+    const target = followTarget(key, cache);
+    return target === null ? null : followPanel("follow:" + key, target, cache);
+  },
+  // THE FOLLOWS, AND THE MEMBERSHIP OF THE TITLE THE KEY NAMES — exact and per title, so the kind's needs
+  // are a function of the subject, which takes the panel out of the boot's prefill by construction.
+  // AND THE SCHEDULER'S NEXT SEARCH, which names the hour a found release is taken at anyway.
+  // AND THE QUEUE AND THE STAGING its cards are served in: the journey « Voir le parcours » opens is a card's.
+  needs: (key) => [followsQuery(), currentQueueQuery(), currentStagingQuery(), ...sharedNeeds(), resolvedNeed(["follow", key], async () =>
+    followOfKey(key, await sharedQueryClient?.ensureQueryData(followsQuery()))?.title)],
+  // HELD WHEN A SERVED FOLLOW CARRIES THE KEY: never a title, which no longer opens a follow (ruling).
+  holds: (key, cache) => {
+    const followed = cache.held<Follow[]>(followsQuery().queryKey);
+    if (followed === undefined) askFor([followsQuery()]);
+    return followOfKey(key, followed) !== undefined;
+  },
+});
+
+/** The library listing's read, every listing the cache holds whatever its question. */
+const LIBRARY_LISTING = "/api/v1/library/items";
+
+/** A page of the library listing, as its infinite read holds it. */
+type LibraryListing = {
+  pages?: { items?: { title: string; ids?: Record<string, unknown> | null; kind?: string | null; year?: number | null }[] }[];
+};
+
+/**
+ * The target of a library folder's `dossier:` panel, named by its title — the library serves a folder no id.
+ *
+ * THE TITLE FALLBACK, AND THE ONLY ONE (auditor, 2026-12-23). A library card that names no medium (no provider
+ * ids) addresses `dossier:<title>`, because the contract serves no id for a library folder; a staged card is
+ * never resolved here, its `mediaId` resolves it first. IT ENDS THE DAY THE CONTRACT SERVES A LIBRARY FOLDER
+ * ID (row 704): the card addresses that id and this function is deleted.
+ *
+ * TWO FOLDERS OF ONE TITLE OPEN NO FOLDER'S PANEL: the title cannot say which one was tapped, and opening the
+ * first would act on a folder the operator did not touch. The panel SAYS so instead (auditor, 2026-12-23),
+ * never a silent nothing. Counted within each listing held — a listing holds a row once, and the same row
+ * stands in every listing that matches it.
+ *
+ * Args:
+ *     title: The folder's title, as its card addresses it.
+ *
+ * Returns:
+ *     The target — the title, no card, no follow, its acts by the title withheld — « ambiguous » where a
+ *     listing holds two folders of that title, or null where none holds one.
+ */
+function libraryFolderTarget(title: string): MediumTarget | "ambiguous" | null {
+  const listings = sharedQueryClient?.getQueryCache().findAll({ queryKey: [LIBRARY_LISTING] }) ?? [];
+  const folders = listings.map((listing) =>
+    ((listing.state.data as LibraryListing | undefined)?.pages ?? [])
+      .flatMap((page) => page.items ?? [])
+      .filter((row) => row.title === title && row.ids == null));
+  const most = Math.max(0, ...folders.map((rows) => rows.length));
+  if (most > 1) return "ambiguous";
+  const row = folders.find((rows) => rows.length === 1)?.[0];
+  if (row === undefined) return null;
+  // NO CARD IS A LIBRARY FOLDER'S: none of a same-titled staged card's facts or acts are read for it. ITS WORDS
+  // ARE ITS ROW'S: its kind and its year, never a same-titled follow's or incomplete show's.
+  return { title, own: () => false, follow: null, libraryFolder: { kind: row.kind ?? null, year: row.year ?? null } };
+}
+
+/**
+ * The panel two library folders of one title open: it says which question the title cannot answer, and offers
+ * nothing — no act can be addressed by a title two folders share. TRANSIENT: no address, nothing to reopen.
+ *
+ * Args:
+ *     title: The title the two folders share.
+ *
+ * Returns:
+ *     The descriptor.
+ */
+function ambiguousFolderPanel(title: string): PanelDescriptor {
+  return {
+    title,
+    poster: { t: title, folder: i18next.t("surfaces.card.folder") },
+    blocs: [{ type: "note", text: i18next.t("panels.follow.folderAmbiguous") }],
+  };
+}
+
+for (const [kind, which] of Object.entries(CARD_KINDS)) {
+  registerProducer(kind, {
+    produce: (id, cache) => {
+      const target = cardTarget(which(id), cache);
+      if (target !== null) return followPanel(`${kind}:${id}`, target, cache);
+      // A STAGED CARD ALWAYS RESOLVES BY ITS `mediaId`, above: the title is read only where none serves it.
+      const folder = kind === "dossier" ? libraryFolderTarget(id) : null;
+      if (folder === "ambiguous") return ambiguousFolderPanel(id);
+      return folder === null ? null : followPanel(`${kind}:${id}`, folder, cache);
+    },
+    // THE QUEUE AND THE STAGING the card is served in, and the membership of the title it names.
+    needs: (id) => [followsQuery(), currentQueueQuery(), currentStagingQuery(), ...sharedNeeds(),
+      resolvedNeed([kind, id], async () => (await servedCardWhere(which(id)))?.title)],
+    // HELD WHEN A SERVED CARD CARRIES THE ID.
+    holds: (id, cache) => {
+      if (cache.held(currentQueueQuery().queryKey) === undefined || cache.held(currentStagingQuery().queryKey) === undefined)
+        askFor([currentQueueQuery(), currentStagingQuery(), followsQuery()]);
+      return heldCardWhere(cache.held, which(id)) !== undefined;
+    },
+  });
+}
+
+registerProducer("media", {
+  // A MEDIUM NAMED BY ITS TITLE ALONE — a library card, a follows tile, a card that serves no id — until P3
+  // gives it its kind and provider id. ITS ADDRESS IS ITS FOLLOW'S where it shows a served follow, so a
+  // reload reopens it by key; else `media:<title>`, which no typed address reopens.
+  produce: (title, cache) =>
+    followPanel(
+      // THE FOLLOW THE PANEL SHOWS, by its served key: a reload reopens exactly what was drawn.
+      (facts) => {
+        const key = facts.isFollowed ? followKeyOf(facts.follow) : null;
+        return key === null ? "media:" + title : "follow:" + key;
+      },
+      titleTarget(title),
+      cache,
+    ),
   // THE FOLLOWS, AND THE READ THAT CARRIES THE IDENTITY OF A MEDIUM NOBODY
   // FOLLOWS. Without the second, a panel typed onto any page but the
   // Médiathèque waits for an identity nobody asks for: no « Voir la fiche »,
@@ -294,8 +520,5 @@ registerProducer("follow", {
   // exact and per subject, so the kind's needs are a function of it — which
   // takes the follow panel out of the boot's prefill by construction, and its
   // first open about any title goes down the deferred path.
-  // AND THE SCHEDULER'S NEXT SEARCH, which names the hour a found release is
-  // taken at anyway.
-  needs: (subject) => [followsQuery(), incompleteShowsQuery, membershipQuery(keyTitle(subject)), acquisitionStatusQuery,
-    accountQuery],
+  needs: (title) => [followsQuery(), membershipQuery(title), currentQueueQuery(), currentStagingQuery(), ...sharedNeeds()],
 });

@@ -43,7 +43,7 @@ import asyncio
 import json
 import pathlib
 
-from common import PANEL_IN, SETTLED, Journal, browser_channel, chrome_launch_args, open_page
+from common import PANEL_IN, SETTLED, Journal, browser_channel, chrome_launch_args, open_page, card_of
 from playwright.async_api import async_playwright
 
 SOURCE = pathlib.Path(__file__).resolve().parents[1] / "design/src"
@@ -101,11 +101,11 @@ ENTRIES = "()=>history.length"
 PORT = "()=>document.querySelector('#port')?.scrollTop ?? null"
 # A CARD IS NAMED by its acquisition, or — a tracker's outage — by its tracker.
 FEET = """(key) => [...document.querySelectorAll('#view [data-part="card"]')]
-  .filter(card => (card.dataset.acquisition ?? card.dataset.outage) === key)
+  .filter(card => (window.__seedKeyOf(card)) === key)
   .flatMap(card => [...card.querySelectorAll('[data-part="card/foot"]')])
   .map(foot => foot.textContent.trim())"""
 CARD = """(key) => {
-  const card = [...document.querySelectorAll('#view [data-part="card"]')].find(one => one.dataset.acquisition === key);
+  const card = [...document.querySelectorAll('#view [data-part="card"]')].find(one => window.__seedKeyOf(one) === key);
   return card ? {reason: card.querySelector('[data-part="card/reason"]')?.textContent.trim() ?? '',
     doors: card.querySelectorAll('[data-go]').length} : null}"""
 # Where a landing on Système stands: the address, the section's heading in the
@@ -123,7 +123,7 @@ SECTION = """(section) => {
 TODO_BACK = """(key) => ({path: location.pathname,
   todo: document.querySelector('[data-acqtab="todo"]')?.getAttribute('aria-selected') === 'true',
   card: [...document.querySelectorAll('#view [data-part="card"]')]
-    .some(card => (card.dataset.acquisition ?? card.dataset.outage) === key)})"""
+    .some(card => (window.__seedKeyOf(card)) === key)})"""
 PANEL = """() => ({path: location.pathname,
   title: document.querySelector('#sheet[data-open] [data-part="sheet/title"]')?.textContent.trim() ?? '',
   text: document.querySelector('#sheet[data-open]')?.textContent.replace(/\\s+/g, ' ') ?? ''})"""
@@ -141,7 +141,7 @@ async def tap_door(page, key, label):
     """A finger on « À traiter »'s tab, then on a card's door."""
     await page.locator("[data-acqtab=todo]").first.tap()
     await page.wait_for_timeout(SETTLED)
-    card = f'#view [data-part="card"]:is([data-acquisition="{key}"], [data-outage="{key}"])'
+    card = f'#view :is({await card_of(page, key)}, [data-part="card"][data-outage="{key}"])'
     door = page.locator(f'{card} [data-part="card/foot"]', has_text=label)
     if await door.count():
         await door.first.tap()
@@ -259,7 +259,7 @@ async def main():
 
         # THE SCROLL KEPT: the list whole, scrolled to its door, Retour.
         await go(page, journal, "acq-todo-every-cause")
-        door = page.locator('#view [data-part="card"][data-acquisition="This City Is Ours"] [data-part="card/foot"]',
+        door = page.locator(f'#view {await card_of(page, "This City Is Ours")} [data-part="card/foot"]',
                             has_text=DISKS)
         # THE FINGER WHERE THE DOOR STANDS, the list scrolled by hand first: a
         # locator's tap scrolls again before it touches, and the offset read

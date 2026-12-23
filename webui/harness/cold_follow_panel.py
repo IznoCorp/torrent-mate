@@ -23,6 +23,13 @@ WHAT IT READS, and each reading is the ELEMENT, never a box or a count:
   - the query cache, for a medium's read built on an empty address by a panel
     about a medium no identity names (B-503).
 
+THE TYPED ADDRESS, SINCE SERVED-STATE P2 (auditor, 2026-12-23, ruling on finding 11 a of torrent-mate#1416).
+A medium nobody follows has no id an address can carry: its typed `?panel=media:<title>` is LOST until P3
+serves its kind and provider id (owed by the served-state plan, review-archive d87040a § P3) — a title is not
+an id. Meanwhile that typed address is SAID on the screen, never a silent nothing. The panel above is opened
+by its producer away from the Médiathèque, which holds the same cold reads. The typed half the rule held
+stays held where an id is served: `?panel=follow:<key>` of a FOLLOWED medium reopens cold with its identity.
+
 THE WAIT HAS A DEADLINE. The identity read lands in a few hundred milliseconds;
 the typed panel is read as soon as it matches, and at the latest after
 IDENTITY_DEADLINE — so a build that never asks the read is a named fall, not a
@@ -42,10 +49,19 @@ from playwright.async_api import async_playwright
 TITLE = "Les aventures de Tintin"  # french-ok: a media title the seeds hold
 # The named state that opens the same panel on the Médiathèque.
 WARM_STATE = "followsheet-gaps"
-# A page that does not ask the incomplete shows for itself.
-TYPED_PATH = "acquisition?panel=" + urllib.parse.quote("follow:" + TITLE)
+# A page that does not ask the incomplete shows for itself. THE PANEL IS OPENED ON IT BY ITS PRODUCER,
+# no longer by a typed address (served-state P2): a medium nobody follows has no follow key, and a typed
+# `follow:<title>` opens nothing by ruling — its `media:<title>` reopens cold again with P3's kind and
+# provider id. The defect held is the same: the panel opened away from the Médiathèque, its reads cold.
+TYPED_PATH = "acquisition"
 SHEET_ACTION = "Voir la fiche"  # french-ok: the interface text this hold asserts
 IDENTITY_DEADLINE = 4000
+# A medium the seeds follow, with a catalogue and a poster: its follow key reopens it cold by a typed address.
+FOLLOWED = "American Dad!"
+# A follow key no seed carries: its typed address names nothing served.
+GONE_KEY = "tvdb:999999999"
+# The words the interface says of a medium's address it cannot reopen.
+NOT_REOPENED = "Ce panneau ne se rouvre pas depuis l’adresse"  # french-ok: the interface text this hold asserts
 POLL_INTERVAL = 100
 MISSING_STATES = {"to_grab", "pending", "acquiring"}
 
@@ -144,11 +160,12 @@ async def main():
             warm["open"] and warm["sheetAction"] and bool(holes),
             f"{len(warm['cells'])} cell(s), holes {holes[:4]}")
 
-        # COLD: typed onto a page that does not ask the identity read itself.
+        # COLD: opened on a page that does not ask the identity read itself.
         context = await browser.new_context(**PHONE)
         page = await context.new_page()
         await page.goto(urllib.parse.urljoin(PROTOTYPE, TYPED_PATH), wait_until="load")
         await page.evaluate("()=>window.__loadingDone?.()")
+        await page.evaluate("(title)=>window.__panel.produce('media', title)", TITLE)
         typed, waited = await read_until(
             page,
             lambda reading: reading["sheetAction"] and reading["cells"] == warm["cells"]
@@ -169,12 +186,68 @@ async def main():
             "the panel head draws the poster as an image, not the initials",
             typed["image"] is not None,
             f"image {typed['image']}" if typed["image"] else f"initials « {typed['initials']} »")
+        await context.close()
+
+        # TYPED, BY A FOLLOW'S KEY: the address an id is served for reopens cold, its identity read.
+        context = await browser.new_context(**PHONE)
+        page = await context.new_page()
+        await page.goto(urllib.parse.urljoin(PROTOTYPE, TYPED_PATH), wait_until="load")
+        await page.evaluate("()=>window.__loadingDone?.()")
+        await page.wait_for_timeout(SETTLED)
+        key = await page.evaluate("(title)=>window.__followKeyOf(title)", FOLLOWED)
+        await page.goto(urllib.parse.urljoin(PROTOTYPE, f"{TYPED_PATH}?panel=follow:{key}"), wait_until="load")
+        await page.evaluate("()=>window.__loadingDone?.()")
+        keyed, waited = await read_until(
+            page, lambda reading: reading["sheetAction"] and bool(reading["cells"]) and reading["image"] is not None,
+            IDENTITY_DEADLINE)
+        keyed_title = await page.evaluate("()=>(window.__store.read().state.panelDescriptor||{}).title")
+        journal.check(
+            f"a typed `?panel=follow:<key>` of « {FOLLOWED} », followed, reopens its panel cold with its identity "
+            "read — « Voir la fiche », its episode cells and its poster image",
+            keyed["open"] and keyed_title == FOLLOWED and keyed["sheetAction"] and bool(keyed["cells"])
+            and keyed["image"] is not None,
+            f"key={key} title={keyed_title!r} after {waited} ms · action={keyed['sheetAction']} "
+            f"cells={len(keyed['cells'])} image={keyed['image']}")
+        await context.close()
+
+        # TYPED, BY A TITLE: lost until P3, and SAID on the screen.
+        context = await browser.new_context(**PHONE)
+        page = await context.new_page()
+        await page.goto(urllib.parse.urljoin(PROTOTYPE, f"{TYPED_PATH}?panel=media:{urllib.parse.quote(TITLE)}"),
+                        wait_until="load")
+        await page.evaluate("()=>window.__loadingDone?.()")
+        await page.wait_for_timeout(SETTLED)
+        said = await page.evaluate(
+            "()=>({open: window.__panel.isOpen(), toast: document.querySelector('#toastmsg')?.textContent ?? ''})")
+        journal.check(
+            f"a typed `?panel=media:<title>` of « {TITLE} », followed by nobody, opens nothing and says so on the screen",
+            not said["open"] and NOT_REOPENED in said["toast"],
+            f"open={said['open']} toast={said['toast']!r}")
+        await context.close()
+
+        # TYPED, BY AN ID NOBODY SERVES: opens nothing, and SAYS so on the screen (the auditor's round 2 on
+        # torrent-mate#1416, point 1). The read answers first: until then the address is held, a beat later refused.
+        context = await browser.new_context(**PHONE)
+        page = await context.new_page()
+        await page.goto(urllib.parse.urljoin(PROTOTYPE, f"{TYPED_PATH}?panel=follow:{urllib.parse.quote(GONE_KEY)}"),
+                        wait_until="load")
+        await page.evaluate("()=>window.__loadingDone?.()")
+        await page.wait_for_timeout(SETTLED)
+        gone = await page.evaluate(
+            "()=>({open: window.__panel.isOpen(), toast: document.querySelector('#toastmsg')?.textContent ?? ''})")
+        journal.check(
+            f"a typed `?panel=follow:{GONE_KEY}`, a key no served follow carries, opens nothing and says so on the screen",
+            not gone["open"] and NOT_REOPENED in gone["toast"],
+            f"open={gone['open']} toast={gone['toast']!r}")
+        await context.close()
+
+        context, page = await open_page(browser)
         # B-503: a panel about a medium with NO identity asked the season
         # block's two reads with an empty provider and id — disabled, but
         # built, and left in the cache after the panel closed.
         await page.evaluate("()=>{window.__reset?.(); window.__go('acq-follows-list');}")
         await page.wait_for_timeout(SETTLED)
-        await page.evaluate("(title)=>window.__panel.produce('follow', title)", UNIDENTIFIED)
+        await page.evaluate("(title)=>window.__panel.produce('media', title)", UNIDENTIFIED)
         await page.wait_for_timeout(SETTLED)
         opened = await page.evaluate("()=>!!document.querySelector('#sheet[data-open]')")
         empty = await page.evaluate(EMPTY_ADDRESS_READS)

@@ -37,7 +37,7 @@ SEEDS = ROOT / "design" / "src" / "mocks" / "seeds"
 KEY = '["/api/v1/library/incomplete"]'
 
 PANEL = """async (title)=>{
-  window.__panel.produce('follow', title);
+  window.__panel.produce('media', title);
   await new Promise((done) => setTimeout(done, 900));
   const sheet = document.querySelector('#sheet');
   const offered = !!sheet?.querySelector('[data-complete]');

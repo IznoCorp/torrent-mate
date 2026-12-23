@@ -38,7 +38,7 @@ export function followAsksStates(): NamedState[] {
       () => {
         pose();
         applyState({ page: "acq", acqTab: "follows", scen: "loaded", phase: "ready" });
-        window.__panel.produce("follow", FOLLOWED);
+        window.__panel.produce("media", FOLLOWED);
       }],
     ["media-season-unknown-total",
       "Fiche — « Les aventures de Tintin », sans catalogue : chaque saison dit ce que la médiathèque tient en toutes lettres, jamais « n/? »",

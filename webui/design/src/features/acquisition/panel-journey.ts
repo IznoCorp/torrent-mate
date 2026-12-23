@@ -26,11 +26,11 @@ import { accountQuery, heldRights } from "../../lib/account";
 import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
 import { registerProducer, type Action, type PanelCache, type PanelDescriptor, type PanelNeed } from "../../ui/panel/contract";
-import { read } from "../../lib/query-client";
-import { acquisitionKey, tabHolding } from "../../lib/arrival-slots";
-import { cardOfSubject, everyCard, heldRead, journeyAddress, queueKey, servedCard, type AcquisitionQueue } from "../../lib/queue";
-import { store } from "../../lib/store-access";
+import { askFor, read } from "../../lib/query-client";
+import { ladderIdOf, seasonCode, tabHolding } from "../../lib/arrival-slots";
+import { currentQueueQuery, currentStagingQuery, everyCard, heldCardWhere, heldRead, journeyAddress, liveFirst, servedCardWhere, type AcquisitionQueue, type Staging } from "../../lib/queue";
 import type { Schemas } from "../../lib/contract-schemas";
+import type { QueueCard } from "../../lib/engine-queue";
 import { DECISIONS_QUERY, type Decisions } from "./decision-queries";
 import { settledDecisionOf } from "./decision-block";
 import { heldIdentity, providerAddress } from "../../lib/held-identity";
@@ -110,38 +110,24 @@ function stageLine(stage: Stage, name: string, lived = true) {
   };
 }
 
-/**
- * The release a journey followed: the folder of ITS OWN acquisition's decision.
- *
- * A FIXTURE NAMED ONE RELEASE FOR EVERY JOURNEY — President Curtis's journey
- * read « release Furious.S01E01… ». The contract's `readJourney` answers the
- * stages alone (demand D7), so the release is read where the layer does hold
- * it: the decision about this medium, settled or pending, names its folder.
- * None known, none named.
- *
- * @param title The medium.
- * @param decisions The decisions read, both lists.
- * @returns The release's folder, or null.
- */
-function releaseOf(title: string, decisions: Decisions | undefined): string | null {
-  const pending = decisions?.pending.find((decision) => decision.title === title || decision.folder === title);
-  return pending?.folder ?? settledDecisionOf(decisions, { title })?.folder ?? null;
-}
+/** A decision, pending or settled, as the journey sheet reads it: its folder, title and journey. */
+type JourneyDecision = { folder?: string | null; title?: string | null; journeyId?: string | null };
 
 /**
- * The journey a medium's decision names, for a medium no card serves (row 101).
+ * The decision whose journey a sheet shows: the one naming that journey, pending first.
  *
- * A MEDIUM OPENED FROM A DECISION — its folder, or a shelved medium the Médiathèque names — has no
- * card in the queue or the staging, and so no `journeyId` of a card. Its decision names the journey
- * its folder's tunnel is (row 141): the one waiting on that folder, else its latest settled decision.
+ * BY THE JOURNEY'S ID (served-state P2): a medium opened from a decision — its folder, or a shelved
+ * medium the Médiathèque names — has no card in the queue or the staging; its decision names the
+ * journey its folder's tunnel is (row 101, row 141), and the sheet is addressed by that id.
  *
  * @param decisions The decisions read, both lists.
- * @param subject The medium.
- * @returns The journey's key, or null where no decision names one.
+ * @param ladderId The id the sheet is addressed by.
+ * @returns The decision, or undefined where none names that journey.
  */
-export function decisionJourneyOf(decisions: Decisions | undefined, subject: string): string | null {
-  const pending = decisions?.pending.find((decision) => decision.title === subject || decision.folder === subject);
-  return (pending ?? settledDecisionOf(decisions, { title: subject }))?.journeyId ?? null;
+function decisionOfJourney(decisions: Decisions | undefined, ladderId: string): JourneyDecision | undefined {
+  const named = (decision: JourneyDecision) => decision.journeyId === ladderId;
+  return (decisions?.pending as JourneyDecision[] | undefined)?.find(named)
+    ?? (decisions?.settled as JourneyDecision[] | undefined)?.find(named);
 }
 
 /**
@@ -201,79 +187,72 @@ function identifiedDone(stages: Stage[]): boolean {
 }
 
 /**
- * The stages of one journey, as a query definition.
+ * Whether a card is one a journey sheet's id names: its acquisition's id, or — no acquisition carrying
+ * it, a direct add — its tunnel's (`ladderIdOf`, DESIGN § 3.2).
  *
- * CACHED BY THE ACQUISITION, READ BY ITS JOURNEY'S KEY (K4b-G1): the sheet is addressed by the
- * acquisition the interface names, and the read by the opaque key its card serves. A card no tunnel
- * carries yet answers its own ladder — the same list the journey would. A medium no card serves is
- * read by the journey its decision names, and draws no rung where none does.
- *
- * @param subject The acquisition's key.
- * @returns The query.
+ * @param ladderId The id the sheet is addressed by.
+ * @returns The predicate.
  */
-function journeyQuery(subject: string): PanelNeed {
-  return {
-    queryKey: ["/api/v1/acquisition/journeys", subject],
-    queryFn: async () => {
-      const card = await servedCard(subject);
-      if (card !== undefined) return card.journeyId != null ? read<Stage[]>(journeyAddress(card.journeyId)) : card.ladder ?? [];
-      // NO CARD SERVES IT: the journey its decision names, read by that key (row 101).
-      const journeyId = decisionJourneyOf(await heldRead(DECISIONS_QUERY), subject);
-      return journeyId === null ? [] : read<Stage[]>(journeyAddress(journeyId));
-    },
-  };
+function ofLadder(ladderId: string): (card: { journeyId?: string | null; acquisitionId?: string | null }) => boolean {
+  return (card) => card.acquisitionId === ladderId || (card.acquisitionId == null && card.journeyId === ladderId);
 }
-
-/** The world the harness's dial names — the key the queue is cached under carries it. */
-function scenario(): string {
-  return String(store.read().state.scen) === "loaded" ? "loaded" : "";
-}
-
-/** The acquisition queue, as a query definition: a journey reads what covers it there. */
-function queueQuery(): PanelNeed {
-  const world = scenario();
-  return {
-    queryKey: queueKey(world),
-    queryFn: async () => read<AcquisitionQueue>("/api/v1/acquisition/to-handle",
-      new URLSearchParams(world ? { scenario: world } : {})),
-  };
-}
-
-// Between a title and the season or episode its acquisition is of, in a key.
-const KEY_SEPARATOR = "|";
 
 /**
- * The part of an acquisition's key that names its season or episode.
+ * The card a journey sheet's id names, among the cards given: the live one first.
  *
- * @param key The key, « Silo|S03E07 ».
- * @returns « S03E07 », or an empty string for a key naming a title alone.
+ * @param cards The cards served.
+ * @param ladderId The id the sheet is addressed by.
+ * @returns The card, or undefined where none serves the id.
  */
-function itemOf(key: string): string {
-  const at = key.indexOf(KEY_SEPARATOR);
-  return at === -1 ? "" : key.slice(at + 1);
+function ladderCardOf(cards: readonly QueueCard[], ladderId: string): QueueCard | undefined {
+  return liveFirst(cards, ofLadder(ladderId));
+}
+
+/**
+ * The stages of one journey, as a query definition.
+ *
+ * CACHED AND ADDRESSED BY THE ID ITS CARD SERVES (served-state P2): its acquisition's, else its tunnel's
+ * (`ladderIdOf`, DESIGN § 3.2). The stages are READ by the card's tunnel key (K4b-G1); a card no tunnel
+ * carries yet answers its own ladder — the same list the journey would. A medium no card serves is read by
+ * the journey its decision names, and draws no rung where none does.
+ *
+ * @param ladderId The id the sheet is addressed by.
+ * @returns The query.
+ */
+function journeyQuery(ladderId: string): PanelNeed {
+  return {
+    queryKey: ["/api/v1/acquisition/journeys", ladderId],
+    queryFn: async () => {
+      const card = await servedCardWhere(ofLadder(ladderId));
+      if (card !== undefined) return card.journeyId != null ? read<Stage[]>(journeyAddress(card.journeyId)) : card.ladder ?? [];
+      // NO CARD SERVES IT: the journey a decision names by that id (row 101).
+      const decision = decisionOfJourney(await heldRead(DECISIONS_QUERY), ladderId);
+      return decision === undefined ? [] : read<Stage[]>(journeyAddress(ladderId));
+    },
+  };
 }
 
 /**
  * What a whole season's recovery says of one acquisition: what covers it, and
  * what it covers — each from the served pointer, never a label (DECIDED 5).
  *
- * @param subject The acquisition's key.
+ * @param ladderId The id the sheet is addressed by.
  * @param queue The queue's answer, when held.
+ * @param staging The staging's answer, when held: a staged card's sheet is its own too.
  * @returns Its own card, the tab holding its cover now, and the cards it covers.
  */
-function coverOf(subject: string, queue: AcquisitionQueue | undefined) {
-  const cards = everyCard(queue);
-  const own = cardOfSubject(cards, subject);
+function coverOf(ladderId: string, queue: AcquisitionQueue | undefined, staging: Staging | undefined) {
+  const cards = everyCard(queue, staging);
+  const own = ladderCardOf(cards, ladderId);
   // THE POINTER NAMES THE COVERING ACQUISITION (K4b-G4), not its journey: a season pack still
-  // downloading has none yet. The card found by that key names the acquisition a landing is dialled to.
+  // downloading has none yet. The id a landing is dialled to is that acquisition's.
   const cover = own?.absorbedBy ?? undefined;
   const covering = cover === undefined ? undefined : cards.find((card) => card.acquisitionId === cover);
-  const coverKey = covering === undefined ? undefined : acquisitionKey(covering);
   return {
     own,
     cover,
-    coverKey,
-    tab: queue && coverKey ? tabHolding(queue, coverKey) : undefined,
+    coverKey: cover,
+    tab: queue && covering !== undefined && cover !== undefined ? tabHolding(queue, cover) : undefined,
     covered: own?.acquisitionId == null ? [] : cards.filter((card) => card.absorbedBy === own.acquisitionId),
   };
 }
@@ -307,30 +286,40 @@ function running(stages: Stage[]): boolean {
 /**
  * Builds one journey's descriptor.
  *
- * A JOURNEY PER ACQUISITION (Q14 = A): the subject is the acquisition's key —
- * « Silo|S03 », « Silo|S03E07 » — and a key naming a title alone is the title.
+ * A JOURNEY PER ACQUISITION (Q14 = A): the subject is the id its card serves — its wanted row's, else
+ * its tunnel's (`ladderIdOf`, DESIGN § 3.2) — or the journey a decision names (served-state P2).
  *
  * Args:
- *     subject: The acquisition the journey followed.
+ *     subject: The id the sheet is addressed by.
  *     cache: What the query cache holds.
  *
  * Returns:
- *     The descriptor, or null while the stages have not landed.
+ *     The descriptor, or null while the stages have not landed, and where no card and no decision serves the id.
  */
 function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | null {
   const stages = cache.held<Stage[]>(journeyQuery(subject).queryKey);
   if (stages === undefined) return null;
   const translate = i18next.t.bind(i18next);
-  const title = subject.split(KEY_SEPARATOR)[0];
-  const { own, cover, coverKey, tab, covered } = coverOf(subject, cache.held<AcquisitionQueue>(queueQuery().queryKey));
+  const decisions = cache.held<Decisions>(DECISIONS_QUERY.queryKey);
+  const { own, cover, coverKey, tab, covered } = coverOf(subject, cache.held<AcquisitionQueue>(currentQueueQuery().queryKey),
+    cache.held<Staging>(currentStagingQuery().queryKey));
+  const decision = own === undefined ? decisionOfJourney(decisions, subject) : undefined;
+  // NO CARD AND NO DECISION SERVES THE ID: nothing opens, and the host says so (the auditor's round 2 on
+  // torrent-mate#1416, point 2) — never a sheet with an empty title.
+  if (own === undefined && decision === undefined) return null;
+  // THE WORDS ARE THE CARD'S, else its decision's: the id names it, the title only says it.
+  const title = own?.title ?? decision?.title ?? decision?.folder ?? "";
+  const item = own === undefined ? undefined : seasonCode(own);
   // THE TUNNEL'S VERBS ARE ADDRESSED BY ITS KEY (K4b-G1): a card no tunnel carries yet offers none.
   const tunnelled = own?.journeyId != null;
   // THE MOVE OF A REQUESTER IS ADDRESSED BY THE MEDIUM'S KEY, read off the card's own identity: offered only where it serves one.
   const reassignKey = own === undefined ? null : followKeyOf(own);
   const standing = stages.length === 0 ? 0 : currentRung(stages);
   const season = own?.season ?? null;
-  const decisions = cache.held<Decisions>(DECISIONS_QUERY.queryKey);
-  const release = own?.release || releaseOf(title, decisions);
+  // THE RELEASE OF ITS OWN JOURNEY'S DECISION, read by that journey's id.
+  const ownDecision = own?.journeyId == null ? decision : decisionOfJourney(decisions, own.journeyId);
+  // THE RELEASE IS THE CARD'S, else its own decision's, by id: never a same-titled medium's decision.
+  const release = own?.release || ownDecision?.folder || null;
   const toSheet = sheetTarget(title, own?.ids, decisions, own?.kind);
   // COVERED BY A WHOLE SEASON'S RECOVERY (Q6): the pointer, FOLLOWED (§ 13) —
   // the tab holding the season's card now, that card named — or, once the
@@ -349,8 +338,8 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
           ton: "primary" as const, target: toSheet },
       };
   return {
-    address: "journey:" + subject,
-    title: itemOf(subject) === "" ? title : `${title} · ${itemOf(subject)}`,
+    address: "ladder:" + subject,
+    title: item === undefined ? title : `${title} · ${item}`,
     // THE RELEASE ITS OWN ACQUISITION FOLLOWED: the one its card carries (SR4 —
     // the season's pack for a season, the episode's own for an episode), else
     // the folder of its decision; none named while neither knows, never
@@ -409,12 +398,15 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
           : [
           // THE SEASON'S JOURNEY NAMES EACH EPISODE IT COVERS, with its state,
           // each a path to that episode's own journey (Q16 = A).
-          ...covered.map((card) => ({
-            text: translate(alreadyRunning(card) ? "panels.journey.absorbedRunning" : "panels.journey.absorbedCovered",
-              { episode: itemOf(acquisitionKey(card)) }),
-            icone: icons.refresh,
-            target: { journey: acquisitionKey(card) },
-          })),
+          ...covered.flatMap((card) => {
+            const episodeLadder = ladderIdOf(card);
+            return episodeLadder === null ? [] : [{
+              text: translate(alreadyRunning(card) ? "panels.journey.absorbedRunning" : "panels.journey.absorbedCovered",
+                { episode: seasonCode(card) ?? "" }),
+              icone: icons.refresh,
+              target: { journey: episodeLadder },
+            }];
+          }),
           // THE TUNNEL'S OWN VERBS (B-302, §20: it « reprend là où il s'est
           // arrêté, par l'opérateur »). Their `data-*` names are answered by
           // `lib/verbs`: a verb that never existed in the engine had no branch
@@ -424,12 +416,12 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
             text: translate("panels.journey.requeue"),
             icone: icons.refresh,
             ton: "primary" as const,
-            target: { "journey-requeue": subject, [JOURNEY_ID]: carriedId(own?.journeyId) },
+            target: { "journey-requeue": title, [JOURNEY_ID]: carriedId(own?.journeyId) },
           }]),
           ...(tunnelled ? [{
             text: translate("panels.journey.rescrape"),
             icone: icons.search,
-            target: { "journey-rescrape": subject, [JOURNEY_ID]: carriedId(own?.journeyId) },
+            target: { "journey-rescrape": title, [JOURNEY_ID]: carriedId(own?.journeyId) },
           }] : []),
           ...(toSheet === null ? [] : [{
             text: translate("panels.journey.seeSheet"),
@@ -444,10 +436,18 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
   };
 }
 
-registerProducer("journey", {
+registerProducer("ladder", {
   produce: journeyPanel,
   // THE QUEUE FIRST: it lays the acquisition's ladder where its card stands,
   // and the stages are then read off that one ladder; the decisions name the
   // release when the card carries none.
-  needs: (subject) => [queueQuery(), journeyQuery(subject), DECISIONS_QUERY, accountQuery],
+  needs: (subject) => [currentQueueQuery(), currentStagingQuery(), journeyQuery(subject), DECISIONS_QUERY, accountQuery],
+  // HELD WHEN A CARD — queued or staged — OR A DECISION SERVES THE ID: never decoded, never a title
+  // (served-state P2). A cold load starts the three reads and waits for them.
+  holds: (subject, cache) => {
+    const decisions = cache.held<Decisions>(DECISIONS_QUERY.queryKey);
+    if (cache.held(currentQueueQuery().queryKey) === undefined || cache.held(currentStagingQuery().queryKey) === undefined
+      || decisions === undefined) askFor([currentQueueQuery(), currentStagingQuery(), DECISIONS_QUERY]);
+    return heldCardWhere(cache.held, ofLadder(subject)) !== undefined || decisionOfJourney(decisions, subject) !== undefined;
+  },
 });

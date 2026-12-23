@@ -61,9 +61,9 @@ CARDS = """() => {
   return [...document.querySelectorAll('#view [data-region="acquisition/body"] [data-part="card"]')]
     .filter(card => !card.closest('[data-part="section/set-aside"]'))
     .map(card => {
-      const served = rows.filter(one => keyOf(one) === card.dataset.acquisition);
+      const served = rows.filter(one => keyOf(one) === window.__seedKeyOf(card));
       return {
-        key: card.dataset.acquisition ?? card.dataset.outage,
+        key: window.__seedKeyOf(card),
         nonmedia: card.dataset.nonmedia ?? null,
         markup: card.className.split(/\\s+/).filter(name => name && name !== 'fresh').sort().join(' '),
         parts: ['card/body', 'card/title', 'card/strip', 'card/reason'].every(part => card.querySelector(`[data-part="${part}"]`)),

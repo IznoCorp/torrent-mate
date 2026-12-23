@@ -44,12 +44,12 @@ NOTHING_FOUND = "Wicker"
 SHOTS = os.environ.get("TM_SHOTS")
 
 CARD = """(title) => {
-  const card = [...document.querySelectorAll('#view [data-part="card"][data-acquisition]')]
+  const card = [...document.querySelectorAll('#view [data-part="card"]:not([data-outage])')]
     .find(one => one.querySelector('[data-part="card/title"]')?.textContent.trim() === title);
   if (!card) return null;
   const foot = card.querySelector('[data-part="card/foot"]');
   return {
-    key: card.dataset.acquisition,
+    key: window.__seedKeyOf(card),
     chip: card.querySelector('[data-part="chip"]')?.textContent.trim() ?? '',
     figure: card.querySelector('.frac')?.textContent.trim() ?? '',
     reason: card.querySelector('[data-part="card/reason"]')?.textContent.trim() ?? '',

@@ -574,7 +574,7 @@ async def main():
         await page.evaluate(SHOW, PROBE)
         await page.wait_for_timeout(SETTLED)
         first = await page.evaluate("()=>(window.__followActions?.all() || [])[0]?.title || ''")
-        await page.evaluate("(t)=>window.__panel.produce('follow', t)", first)
+        await page.evaluate("(t)=>window.__panel.produce('media', t)", first)
         await page.wait_for_timeout(PANEL_IN)
         before = await page.evaluate(MEETS, SHEET_CONTROLS)
         journal.check("a message up before a sheet opens meets none of the sheet's controls once it is open",
@@ -657,7 +657,7 @@ async def main():
         first = await page.evaluate("()=>(window.__followActions?.all() || [])[0]?.title || ''")
         opening = await page.evaluate(
             ACROSS_THE_CHANGE.replace(
-                "/*CHANGE*/", f"window.__panel.produce('follow', {first!r});"),
+                "/*CHANGE*/", f"window.__panel.produce('media', {first!r});"),
             SAMPLED_FOR)
         hold_no_jump(journal, "a sheet opens", opening)
 

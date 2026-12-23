@@ -4,8 +4,8 @@
 // card, that card scrolled into view, focused and highlighted.
 //
 // THE TRACKERS DOOR'S SHAPE, ADAPTED: `data-dial="<tab>:<acquisition>"`, the tab
-// first, the acquisition's key after the first separator (a key holds none of
-// its own: « Silo|S03 »).
+// first, the acquisition's id after the first separator — the id its card serves
+// in `acquisitionId` and carries in `data-acquisition` (served-state P2).
 
 // Between the tab and the acquisition, in a dial.
 const DIAL_SEPARATOR = ":";
@@ -18,7 +18,7 @@ const LOOK_EVERY = 100;
  * Splits a landing's dial into the tab and the acquisition it names.
  *
  * @param dial The dial, as the control carries it.
- * @returns The tab, and the acquisition's key when one is named.
+ * @returns The tab, and the acquisition's id when one is named.
  */
 export function dialParts(dial: string | undefined): { tab?: string; acquisition?: string } {
   if (dial === undefined) return {};
@@ -30,7 +30,7 @@ export function dialParts(dial: string | undefined): { tab?: string; acquisition
  * Brings the card of one acquisition into view once the tab has drawn it,
  * focuses it and marks it landed — the card's own variant draws the ring.
  *
- * @param acquisition The acquisition's key.
+ * @param acquisition The acquisition's id, as its card serves it.
  */
 export function landOnCard(acquisition: string): void {
   const started = Date.now();

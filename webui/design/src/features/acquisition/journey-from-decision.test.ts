@@ -1,5 +1,5 @@
 // The journey sheet opened on a medium no card serves reads its ladder by the journey its decision
-// names (row 101, row 141).
+// names (row 101, row 141) — addressed by that journey's id since served-state P2 (`ladder:<id>`).
 //
 // WHAT MAKES THIS NON-VACUOUS. Every read goes to the mock layer's own routes — the queue, the staging,
 // the decisions and `readJourney` — over the seeded world, never a cache filled by hand; the sheet's
@@ -44,9 +44,10 @@ vi.mock("../../lib/store-access", () => ({
   store: { read: () => ({ state: { scen: "" } }), touch: () => undefined },
 }));
 
-const { installQueueActions, servedCard } = await import("../../lib/queue");
-const { needsFor } = await import("../../ui/panel/contract");
+const { installQueueActions, servedCardWhere } = await import("../../lib/queue");
+const { needsFor, producerFor } = await import("../../ui/panel/contract");
 await import("./panel-journey");
+await import("./panel-follow");
 
 type Decision = { folder: string; title: string; journeyId: string | null; choice?: { title: string } };
 
@@ -62,11 +63,11 @@ const PAN_AM_FOLDER = "The Bombing of Pan Am 103";
 /**
  * The stages the journey sheet reads for a subject, by its own registered need.
  *
- * @param subject What the sheet was opened on.
+ * @param subject The id the sheet is addressed by.
  * @returns The stages.
  */
 async function sheetStages(subject: string): Promise<unknown[]> {
-  const need = needsFor("journey", subject).find((one) => one.queryKey[0] === "/api/v1/acquisition/journeys");
+  const need = needsFor("ladder", subject).find((one) => one.queryKey[0] === "/api/v1/acquisition/journeys");
   if (need === undefined) throw new Error("the journey sheet declares no stages read");
   return (await need.queryFn()) as unknown[];
 }
@@ -90,7 +91,7 @@ describe("the journey sheet opened from a decision", () => {
     expect(journeyId).toEqual(expect.any(String));
     const expected = answered(`/api/v1/acquisition/journeys/${encodeURIComponent(journeyId!)}`) as unknown[];
 
-    const stages = await sheetStages(folder);
+    const stages = await sheetStages(journeyId!);
 
     expect(stages.length).toBeGreaterThan(0);
     expect(stages).toEqual(expected);
@@ -106,10 +107,10 @@ describe("the journey sheet opened from a decision", () => {
     mockState().pendingDecisions.find((one) => one.folder === folder)!.title = "Backrooms (2026)";
     const decision = decisionOn(folder);
     const subject = subjectOf(decision);
-    expect(await servedCard(subject)).toBeUndefined();
+    expect(await servedCardWhere((card) => card.title === subject)).toBeUndefined();
     const expected = answered(`/api/v1/acquisition/journeys/${encodeURIComponent(decision.journeyId!)}`) as unknown[];
 
-    const stages = await sheetStages(subject);
+    const stages = await sheetStages(decision.journeyId!);
 
     expect(stages.length).toBeGreaterThan(0);
     expect(stages).toEqual(expected);
@@ -122,10 +123,10 @@ describe("the journey sheet opened from a decision", () => {
     const decision = decisionOn(folder);
     const subject = subjectOf(decision);
     expect(subject).not.toBe(folder);
-    expect(await servedCard(subject)).toBeUndefined();
+    expect(await servedCardWhere((card) => card.title === subject)).toBeUndefined();
     const expected = answered(`/api/v1/acquisition/journeys/${encodeURIComponent(decision.journeyId!)}`) as unknown[];
 
-    const stages = await sheetStages(subject);
+    const stages = await sheetStages(decision.journeyId!);
 
     expect(stages.length).toBeGreaterThan(0);
     expect(stages).toEqual(expected);
@@ -133,6 +134,60 @@ describe("the journey sheet opened from a decision", () => {
 
   it("draws no rung where no tunnel carries the decision's folder", async () => {
     expect(decisionOn(UNCARRIED).journeyId).toBeNull();
-    expect(await sheetStages(UNCARRIED)).toEqual([]);
+    // NO ID TO ADDRESS: an id no card and no decision serves draws no rung.
+    expect(await sheetStages("no-such-journey")).toEqual([]);
+  });
+});
+
+/**
+ * The journeys the medium panel of a title offers to open, its reads answered by its own registered needs.
+ *
+ * @param subject The title the medium panel is addressed by.
+ * @returns The journey ids its acts target.
+ */
+async function journeysOffered(subject: string): Promise<string[]> {
+  const held = new QueryClient();
+  for (const need of needsFor("media", subject)) {
+    try {
+      held.setQueryData(need.queryKey as unknown[], await need.queryFn());
+    } catch {
+      // A READ THE MOCK LAYER REFUSES is a read the panel draws without.
+    }
+  }
+  const panel = producerFor("media")?.(subject, { held: (key) => held.getQueryData(key as unknown[]) });
+  const found: string[] = [];
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) node.forEach(walk);
+    else if (node !== null && typeof node === "object") {
+      const journey = (node as { target?: { journey?: string } }).target?.journey;
+      if (journey !== undefined) found.push(journey);
+      Object.values(node).forEach(walk);
+    }
+  };
+  walk(panel);
+  return found;
+}
+
+// THE DECISION → JOURNEY RESOLUTION ITSELF (rows 101/141, review of torrent-mate#1416, finding 7): a medium
+// no card serves, opened by its title, leads to the journey its decision names — by the pending decision's
+// folder, or, none pending, the settled decision of that title. A retitled pending decision's title names no
+// medium the panel knows (no card, no follow, no library row): it draws no panel, so it has no case here.
+describe("the medium panel of a decision's medium, no card serving it", () => {
+  it.each([
+    ["its pending decision's folder", BACKROOMS_FOLDER, (one: Decision) => one.folder],
+    ["its settled decision's title", TOP_CHEF_FOLDER, (one: Decision) => one.title],
+    ["its settled decision's choice", PAN_AM_FOLDER, (one: Decision) => one.choice!.title],
+  ])("leads to the decision's journey, opened by %s", async (_by, folder, subjectOf) => {
+    const pending = mockState().pendingDecisions.find((one) => one.folder === folder);
+    if (pending !== undefined) pending.title = "Backrooms (2026)";
+    const decision = decisionOn(folder);
+    const subject = subjectOf(decision);
+    expect(await servedCardWhere((card) => card.title === subject)).toBeUndefined();
+
+    expect(await journeysOffered(subject)).toEqual([decision.journeyId]);
+  });
+
+  it("leads to no journey where no tunnel carries the decision's folder", async () => {
+    expect(await journeysOffered(UNCARRIED)).toEqual([]);
   });
 });
