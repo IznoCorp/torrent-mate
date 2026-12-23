@@ -15,15 +15,16 @@ chercher l'efficacité. »
 - The maquette (`webui/design/`) is the v1 frontend, developed together with its backend
   (product-intent § 15); what is in it is validated, the existing is the reference, new work conforms
   to it.
-- He decides the functional; everything else goes on without him: decide, merge, promote to `main`.
-  Deploying `staging` and `prod` is his (operator-method § 3, 10-01): they move on his word only. His
+- He decides the functional; everything else goes on without him: decide, merge, deploy `develop` to `main`.
+  `staging` follows `develop` at each green `develop`, without his word (his 2026-12-23: « Donne moi la manip à faire pour que ça ne bloque plus jamais, on ajoute une permission définitive, tu dois être autonome là dessus ! » and
+  « Tu corrige tout par la voie la plus rapide possible et tu arrête de me demandé mon mot pour déployer ! »). Deploying to `prod`, the switchover, stays his: it moves on his word only. His
   feedback corrects what was expected; it enters the lot in flight, whichever lot caused it.
 
 ## Lots here
 
 - Order and done-when: the frontend's in `docs/reference/frontend-architecture.md` § 4, the backend's
   (K0–K9) in `docs/reference/backend-brief.md` § 6. Where it stands, front AND back: `IMPLEMENTATION.md`,
-  rewritten by the orchestrator at each promotion to `main`, not at each PR (a file every PR touched
+  rewritten by the orchestrator at each deployment of `develop` to `main`, not at each PR (a file every PR touched
   would conflict them all); no CI check holds it. A phase is one surface. `CLAUDE.md` names the two
   gates the skills run.
 - Push at every commit: tm-design shows him the work in flight (`develop` plus the lot), and he
@@ -31,8 +32,8 @@ chercher l'efficacité. »
 - A lot's PRs target `develop` and merge as soon as their CI is green — that is what puts them on
   tm-design. A lot is done when its gates are green and ONE independent reader has looked at the
   lot's screens at 390 px on tm-design, in one round, every major fixed; the orchestrator then
-  promotes its last merged commit to `main`. One lot at a time stands on `develop` beyond `main` (a
-  promotion is a fast-forward: an unvalidated commit holds back all that follows it). His own trial
+  deploys its last merged commit to `main`. One lot at a time stands on `develop` beyond `main` (a
+  deployment to `main` is a fast-forward: an unvalidated commit holds back all that follows it). His own trial
   may come long after; what it finds is noted and fixed in whichever lot is in flight.
 
 ## The flow's scripts
@@ -45,8 +46,8 @@ forces.
 
 | Step | Invocation | Who, when |
 | --- | --- | --- |
-| Promote a validated lot | `scripts/promote.sh main [<sha>]` — `develop` → `main`; refused unless every commit is a merged PR into `develop` whose required checks were green (a PR listed with its reason in `scripts/promote-exemptions.txt` skips that test and is printed at each promotion; an entry is added by a PR) | the orchestrator, when the lot's reading passed |
-| Deploy the preprod | `scripts/promote.sh staging [<sha>]` — `main` → `staging`; the poller deploys it within 60 s (`tm-staging`'s `/api/v1/health` → `buildCommit` `staging @ <sha>`) | any session, on his word only (« passe en staging ») |
+| Deploy a validated lot to `main` | `scripts/promote.sh main [<sha>]` — `develop` → `main`; refused unless every commit is a merged PR into `develop` whose required checks were green (a PR listed with its reason in `scripts/promote-exemptions.txt` skips that test and is printed at each deployment; an entry is added by a PR) | the orchestrator, when the lot's reading passed, and any session at each green `develop`, before deploying the preprod |
+| Deploy the preprod | `scripts/promote.sh staging [<sha>]` — `main` → `staging`; the poller deploys it within 60 s (`tm-staging`'s `/api/v1/health` → `buildCommit` `staging @ <sha>`) | any session, at each green `develop`, right after `promote.sh main` at the same sha, without his word |
 | Deploy production | `scripts/promote.sh prod [<sha>]` — `staging` → `prod`, then the tag `v<__version__>`; refused if that tag exists | any session, on his word only (« mets en prod ») |
 | Raise the version | `scripts/promote.sh release` — when `develop`'s version is already tagged, opens the one PR into `develop` that raises it a patch (armed); otherwise says there is nothing to raise | before `promote.sh prod`, when it refuses a version already released |
 | Tag a hotfix | `scripts/promote.sh tag` — tags `prod`'s tip after a hotfix PR merged into `prod` | whoever merged the hotfix |
@@ -78,11 +79,11 @@ comes only from a defect that reached him or the product; rigour comes back when
 
 - Every defect he or a tester (TM Bugs) reports is a row in `BUGS.md` the same day, with their words and its
   dispatch row. Its fix carries a regression test seen red and repairs the family (09-28): the cause is fixed, no instrument is built for it.
-- At each promotion to `main` the orchestrator rewrites `IMPLEMENTATION.md` and re-reads the whole `BUGS.md`
+- At each deployment of `develop` to `main` the orchestrator rewrites `IMPLEMENTATION.md` and re-reads the whole `BUGS.md`
   table against `dispatch-record.sh summary --open` (`BUGS.md` rule 6 gives the three figures and the rows left
   out of the count).
 - The review archive (`~/dev/review-archive`, a private git repository): at each lot close and each
-  promotion to `main` the orchestrator commits and pushes it, and `git -C ~/dev/review-archive status --short | wc -l`
+  deployment of `develop` to `main` the orchestrator commits and pushes it, and `git -C ~/dev/review-archive status --short | wc -l`
   reads 0 after it. A file its `.gitignore` keeps out is never force-added.
 
 ## Code

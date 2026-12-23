@@ -102,8 +102,8 @@ pull request touching the maquette), not on this machine. `make harness` runs th
 - Git flow `feature → develop → main → staging → prod` (`docs/features/git-flow/DESIGN.md`): a PR
   targets `develop` (`--base develop`, the default branch), or `prod` for a hotfix — never `main` nor
   `staging`. `main` and `staging` move only through `scripts/promote.sh`, by fast-forward; `prod` too,
-  save a hotfix's PR: `main` when a lot is validated (the orchestrator), `staging` and `prod` on the
-  operator's word only; any session may run it (`docs/reference/method.md` « The flow's scripts »). A
+  save a hotfix's PR: `main` then `staging` at each green `develop` (any session, without the operator's word), `prod`
+  on his word only; any session may run it (`docs/reference/method.md` « The flow's scripts »). A
   hotfix is cut from `prod`, PR into `prod`, then `scripts/promote.sh tag` and
   `scripts/promote.sh backport <c>`, which merges it back into `develop`.
 - A PR leaves `__version__` alone: the version rises once per release (`scripts/promote.sh release`
