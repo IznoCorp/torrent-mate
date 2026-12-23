@@ -1760,7 +1760,7 @@
       },
       "DownloadModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Download``: one entry of the download client.\n\nAttributes:\n    info_hash: The entry's hash.\n    name: The torrent's name in the client.\n    title: The medium's title.\n    kind: Film, episode or season pack.\n    season: The season, ``None`` for a film.\n    episode: The episode, ``None`` for a film or a pack.\n    state: The client's state.\n    progress: ``0.0`` to ``1.0``.\n    size_bytes: The size.\n    eta_seconds: Time left, ``None`` when none runs.\n    error_code: Why the client refuses it, as a closed code the interface words.\n    ids: The medium's provider ids, ``None`` when unidentified.\n    tracker: The tracker it runs on, ``None`` when it runs on none of the configured ones.\n    provenance: Where the entry comes from.\n    ratio: The entry's own ratio.\n    deadline: When its obligation is met by seed time (epoch seconds).\n    deferral: Why the finished torrent is not taken in.\n    added_at: When the client added it (epoch seconds).\n    swarm_seeds: Complete sources.\n    swarm_leechers: Incomplete peers.\n    downloaded_bytes: Received.\n    uploaded_bytes: Sent.\n    download_rate: Bytes per second.\n    upload_rate: Bytes per second.\n    poster: The medium's poster.\n    folder: The staging folder held for it.\n    cross_seed: The origin's cross-seed: ``None`` on a cross-seed's own entry.",
+        "description": "The contract's ``Download``: one entry of the download client.\n\nAttributes:\n    info_hash: The entry's hash.\n    name: The torrent's name in the client.\n    title: The medium's title.\n    kind: Film, episode or season pack.\n    season: The season, ``None`` for a film.\n    episode: The episode, ``None`` for a film or a pack.\n    state: The client's state.\n    progress: ``0.0`` to ``1.0``.\n    size_bytes: The size.\n    eta_seconds: Time left, ``None`` when none runs.\n    error_code: Why the client refuses it, as a closed code the interface words.\n    ids: The medium's provider ids, ``None`` when unidentified.\n    tracker: The tracker it runs on, ``None`` when it runs on none of the configured ones.\n    provenance: Where the entry comes from.\n    ratio: The entry's own ratio.\n    deadline: When its obligation is met by seed time (epoch seconds).\n    deadline_state: What the deadline is: dated (``deadline`` is the whole of what is owed),\n        owed with no obligation recorded yet, a tracker's seeding rules not written or not\n        known, met, broken, released, or owed with no seed time reported. Only ``met`` and\n        ``released`` read as nothing owed.\n    rules_tracker: For ``rulesUnwritten``, the tracker whose seeding rules are not written\n        (not always the entry's own ``tracker``); ``None`` for every other state.\n    deferral: Why the finished torrent is not taken in.\n    added_at: When the client added it (epoch seconds).\n    swarm_seeds: Complete sources.\n    swarm_leechers: Incomplete peers.\n    downloaded_bytes: Received.\n    uploaded_bytes: Sent.\n    download_rate: Bytes per second.\n    upload_rate: Bytes per second.\n    poster: The medium's poster.\n    folder: The staging folder held for it.\n    cross_seed: The origin's cross-seed: ``None`` on a cross-seed's own entry.",
         "properties": {
           "addedAt": {
             "anyOf": [
@@ -1793,6 +1793,20 @@
               }
             ],
             "title": "Deadline"
+          },
+          "deadlineState": {
+            "enum": [
+              "dated",
+              "owedUndated",
+              "rulesUnwritten",
+              "rulesUnknown",
+              "met",
+              "breached",
+              "released",
+              "seedTimeUnknown"
+            ],
+            "title": "Deadlinestate",
+            "type": "string"
           },
           "deferral": {
             "anyOf": [
@@ -1936,6 +1950,17 @@
             "title": "Ratio",
             "type": "number"
           },
+          "rulesTracker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rulestracker"
+          },
           "season": {
             "anyOf": [
               {
@@ -2031,6 +2056,8 @@
           "provenance",
           "ratio",
           "deadline",
+          "deadlineState",
+          "rulesTracker",
           "deferral",
           "addedAt",
           "swarmSeeds",
@@ -4445,7 +4472,7 @@
       },
       "ObligationModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Obligation``: one seeding obligation.\n\nAttributes:\n    info_hash: The torrent it is owed on.\n    source_tracker: Who it is owed to.\n    title: The composed title.\n    dispatched_path: Where the dispatch put the files.\n    minimum_ratio: The ratio floor owed.\n    required_ratio: The ratio that meets it; meets nothing unless ``seed_rule`` is ``time_or_ratio``.\n    seed_rule: The rule that meets it: by seed time or ratio, by seed time only, or ``unknown``\n        (its tracker's rules are not written: nothing meets it).\n    minimum_seed_time_seconds: The seed time owed.\n    observed_ratio: The torrent's own ratio at the last sweep.\n    accumulated_seed_time_seconds: The torrent's own seed time at the last sweep.\n    hit_and_run_count: The tracker account's count.\n    added_at: When it began (epoch seconds).\n    satisfied_at: When it was met.\n    satisfied_by: Which arm met it.\n    breached_at: When it was broken.\n    released_at: When it ended early.\n    released_by: How it ended.\n    cross_seed_of: The origin, when a cross-seed created it.",
+        "description": "The contract's ``Obligation``: one seeding obligation.\n\nAttributes:\n    info_hash: The torrent it is owed on.\n    source_tracker: Who it is owed to.\n    title: The composed title.\n    dispatched_path: Where the dispatch put the files.\n    minimum_ratio: The ratio floor owed.\n    required_ratio: The ratio that meets it: the floor plus the margin; ``None`` unless ``seed_rule``\n        is ``time_or_ratio``, no ratio meeting it then.\n    seed_rule: The rule that meets it: by seed time or ratio, by seed time only, or ``unknown``\n        (its tracker's rules are not written: nothing meets it).\n    minimum_seed_time_seconds: The seed time owed.\n    observed_ratio: The torrent's own ratio at the last sweep.\n    accumulated_seed_time_seconds: The torrent's own seed time at the last sweep.\n    hit_and_run_count: The tracker account's count.\n    added_at: When it began (epoch seconds).\n    satisfied_at: When it was met.\n    satisfied_by: Which arm met it.\n    breached_at: When it was broken.\n    released_at: When it ended early.\n    released_by: How it ended.\n    cross_seed_of: The origin, when a cross-seed created it.",
         "properties": {
           "accumulatedSeedTimeSeconds": {
             "anyOf": [
@@ -4552,8 +4579,15 @@
             ]
           },
           "requiredRatio": {
-            "title": "Requiredratio",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requiredratio"
           },
           "satisfiedAt": {
             "anyOf": [
@@ -8228,7 +8262,7 @@
       },
       "StepCounts": {
         "additionalProperties": false,
-        "description": "One step of a run, as a list row needs it (the contract's ``StepCounts``).\n\nAttributes:\n    name: The step's code.\n    status: How it ended, as the run recorded it; empty when its entry names none.\n    success_count: What it did.\n    skip_count: What it skipped.\n    error_count: What failed.\n    unmatched_count: What the scraper could not match.\n    counts: Its own tally, keyed by what it counted.",
+        "description": "One step of a run, as a list row needs it (the contract's ``StepCounts``).\n\nAttributes:\n    name: The step's code.\n    status: How it ended, as the run recorded it; empty when its entry names none.\n    success_count: What it did.\n    skip_count: What it skipped.\n    error_count: What failed.\n    unmatched_count: What the scraper could not match.\n    counts: Its own tally, keyed by what it counted.\n    ended_after_run: It ended after the run was recorded as ended: one medium's Plex check that\n        settled after its passage, its status and end read from its tunnel.",
         "properties": {
           "counts": {
             "anyOf": [
@@ -8254,6 +8288,11 @@
               }
             ],
             "title": "Counts"
+          },
+          "endedAfterRun": {
+            "default": false,
+            "title": "Endedafterrun",
+            "type": "boolean"
           },
           "errorCount": {
             "anyOf": [
@@ -8511,6 +8550,11 @@
               }
             ],
             "title": "Elapseds"
+          },
+          "endedAfterRun": {
+            "default": false,
+            "title": "Endedafterrun",
+            "type": "boolean"
           },
           "endedAt": {
             "anyOf": [

@@ -71,7 +71,10 @@ def test_the_end_of_the_suggestions_speaks_of_no_mockup(app_server: AppServer, s
 def test_an_empty_deck_with_no_source_says_so_and_names_what_each_lacks(
     app_server: AppServer, signed_in_page: Page, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """D25: nothing recommends, so no refresh will fill the deck: the note says it, not « for the moment »."""
+    """D25: nothing recommends, so no refresh will fill the deck: the note says it, not « for the moment ».
+
+    Only Trakt is named: OMDb answers no recommendation, so its key is no remedy (dev audit r874).
+    """
     monkeypatch.delenv("TRAKT_CLIENT_ID", raising=False)
     monkeypatch.delenv("OMDB_API_KEY", raising=False)
     page = signed_in_page
@@ -84,7 +87,7 @@ def test_an_empty_deck_with_no_source_says_so_and_names_what_each_lacks(
     text = note.inner_text()
     assert "No suggestion can come." in text
     assert 'Trakt: "Trakt client ID" is missing' in text
-    assert 'OMDb: "OMDb API key" is missing' in text
+    assert "OMDb" not in text
     assert "for the moment" not in text
 
 

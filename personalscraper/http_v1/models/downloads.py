@@ -217,6 +217,12 @@ class DownloadModel(ContractModel):
         provenance: Where the entry comes from.
         ratio: The entry's own ratio.
         deadline: When its obligation is met by seed time (epoch seconds).
+        deadline_state: What the deadline is: dated (``deadline`` is the whole of what is owed),
+            owed with no obligation recorded yet, a tracker's seeding rules not written or not
+            known, met, broken, released, or owed with no seed time reported. Only ``met`` and
+            ``released`` read as nothing owed.
+        rules_tracker: For ``rulesUnwritten``, the tracker whose seeding rules are not written
+            (not always the entry's own ``tracker``); ``None`` for every other state.
         deferral: Why the finished torrent is not taken in.
         added_at: When the client added it (epoch seconds).
         swarm_seeds: Complete sources.
@@ -246,6 +252,10 @@ class DownloadModel(ContractModel):
     provenance: Literal["downloaded", "crossSeed", "published", "draft"]
     ratio: float
     deadline: float | None
+    deadline_state: Literal[
+        "dated", "owedUndated", "rulesUnwritten", "rulesUnknown", "met", "breached", "released", "seedTimeUnknown"
+    ]
+    rules_tracker: str | None
     deferral: DownloadDeferralModel | None
     added_at: float | None
     swarm_seeds: int | None
@@ -285,6 +295,8 @@ class DownloadModel(ContractModel):
             provenance=download.provenance,
             ratio=download.ratio,
             deadline=download.deadline,
+            deadline_state=download.deadline_state,
+            rules_tracker=download.rules_tracker,
             deferral=None if download.deferral is None else DownloadDeferralModel.from_deferral(download.deferral),
             added_at=download.added_at,
             swarm_seeds=download.swarm_seeds,
@@ -396,7 +408,8 @@ class ObligationModel(ContractModel):
         title: The composed title.
         dispatched_path: Where the dispatch put the files.
         minimum_ratio: The ratio floor owed.
-        required_ratio: The ratio that meets it; meets nothing unless ``seed_rule`` is ``time_or_ratio``.
+        required_ratio: The ratio that meets it: the floor plus the margin; ``None`` unless ``seed_rule``
+            is ``time_or_ratio``, no ratio meeting it then.
         seed_rule: The rule that meets it: by seed time or ratio, by seed time only, or ``unknown``
             (its tracker's rules are not written: nothing meets it).
         minimum_seed_time_seconds: The seed time owed.
@@ -417,7 +430,7 @@ class ObligationModel(ContractModel):
     title: str | None
     dispatched_path: str | None
     minimum_ratio: float
-    required_ratio: float
+    required_ratio: float | None
     seed_rule: Literal["time_or_ratio", "time_only", "unknown"]
     minimum_seed_time_seconds: int
     observed_ratio: float | None

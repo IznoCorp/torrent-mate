@@ -19,6 +19,7 @@ on the rung it is on, for the history to list beside the rows (row 414 D22).
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from contextlib import closing
 from pathlib import Path, PurePosixPath
@@ -68,6 +69,9 @@ _RUNNING: Final = "running"
 
 #: The outcome of a request no worker has taken yet.
 _QUEUED: Final = "queued"
+
+#: The status of a step whose stay was still open when its passage was recorded.
+_UNFINISHED: Final = "unfinished"
 
 
 def mark_passage_start(data_dir: Path, uid: RunUid, stays: int) -> None:
@@ -239,7 +243,7 @@ def _line(config: Config, store: AppStore, request: RunRequest, before: int) -> 
                 params = json.loads(str(details.get(DETAIL_ERROR_PARAMS) or "{}")) if code else {}
             step.update(status="error" if failed else "blocked", counts={"blocked": 1})
         else:
-            step.update(status="unfinished")
+            step.update(status=_UNFINISHED)
         steps.append(step)
     return {
         "trigger": request.trigger.value,
@@ -293,6 +297,64 @@ def running_passages(config: Config, store: AppStore) -> tuple[RunRow, ...]:
             )
         )
     return tuple(lines)
+
+
+def completed_steps(store: AppStore, row: RunRow) -> RunRow:
+    """A passage's row with each step it recorded unfinished read from the stay that step was (row 882).
+
+    A passage is recorded when its request settles, which may be while the Plex check still waits: that
+    step is stored ``unfinished``, and the re-check that ends the wait writes no line. The stay is found in
+    the tunnel by its rung and its entry instant, the one the line was computed from; ended since, the step
+    reads as it ended, when it ended, and ``ended_after_run`` when that was after the passage. A step whose
+    stay is not found exactly once, is still open, or was left without an end stays as stored: never a guess.
+
+    Args:
+        store: The environment's ``app.db``.
+        row: A run as ``pipeline_run`` holds it.
+
+    Returns:
+        The row, its unfinished steps completed where the tunnel tells how they ended.
+    """
+    if row.command != TUNNEL_COMMAND or not any(step.status == _UNFINISHED for step in row.steps):
+        return row
+    request = store.runs.get(RunUid(row.run_uid))
+    tunnel = (
+        store.tunnels.get(TunnelId(request.tunnel_job.tunnel_id))
+        if request is not None and request.kind is RunKind.TUNNEL
+        else None
+    )
+    if tunnel is None:
+        return row
+    steps = tuple(_completed(tunnel, step, row.ended_at) for step in row.steps)
+    return dataclasses.replace(row, steps=steps)
+
+
+def _completed(tunnel: Tunnel, step: PipelineStepRecord, run_ended_at: float | None) -> PipelineStepRecord:
+    """One step as its stay ended, when it was recorded unfinished and its stay has ended since.
+
+    Args:
+        tunnel: The passage's tunnel.
+        step: The recorded step.
+        run_ended_at: When the passage was recorded as ended.
+
+    Returns:
+        The step completed; *step* itself when it is no unfinished step whose one stay ended.
+    """
+    if step.status != _UNFINISHED or step.started_at is None:
+        return step
+    stays = [stay for stay in tunnel.rungs if stay.rung.value == step.name and stay.entered_at == step.started_at]
+    if len(stays) != 1:
+        return step
+    stay = stays[0]
+    if stay.left_at is None or stay.state is RungState.RUNNING:
+        return step
+    after = run_ended_at is not None and stay.left_at > run_ended_at
+    ended = dataclasses.replace(step, ended_at=float(stay.left_at), ended_after_run=after)
+    if stay.state is RungState.DONE:
+        return dataclasses.replace(ended, status="success", success_count=1)
+    reason, details = _block_of(tunnel, stay)
+    failed = reason is BlockReason.STEP_ERROR and details.get("error") != _KILLED_ERROR
+    return dataclasses.replace(ended, status="error" if failed else "blocked", counts={"blocked": 1})
 
 
 def waiting_request(store: AppStore, run_uid: str) -> RunRow | None:

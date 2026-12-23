@@ -132,6 +132,8 @@ function addPublishedEntry(
       ...structuredClone(origin), infoHash: entryHash, tracker, provenance, ratio: 0,
       // A PUBLISHED COPY IS DEFERRED BY NOTHING: the deferral is its origin's, never inherited.
       deadline: null, deferral: null, addedAt: nowSeconds(), uploadedBytes: 0, downloadedBytes: 0,
+      // ITS OBLIGATION IS NOT WRITTEN YET: owed, undated — never read as nothing owed.
+      deadlineState: "owedUndated", rulesTracker: null,
       downloadRate: null, uploadRate: null,
     });
   }

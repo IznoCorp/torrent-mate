@@ -55,6 +55,8 @@ class PipelineStepRecord:
         started_at: When it started, epoch seconds, ``None`` when not recorded.
         ended_at: When it ended, likewise.
         reasons: Why it did what it did, as codes; ``None`` when the entry stores no code.
+        ended_after_run: The step ended after its run was recorded as ended (a passage's Plex check that
+            settled later, read from its tunnel); never stored.
     """
 
     name: str
@@ -67,6 +69,7 @@ class PipelineStepRecord:
     started_at: float | None = None
     ended_at: float | None = None
     reasons: tuple[StepReason, ...] | None = None
+    ended_after_run: bool = False
 
 
 @dataclass(frozen=True)

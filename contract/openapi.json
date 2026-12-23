@@ -9489,7 +9489,7 @@
             "enum": [
               "no_source"
             ],
-            "description": "`no_source`: no provider that recommends (Trakt, OMDb) is listed under `RecommendationProvider`"
+            "description": "`no_source`: no provider that recommends (Trakt) is listed under `RecommendationProvider`"
           },
           "sources": {
             "type": "array",
@@ -10940,6 +10940,10 @@
             "type": "string",
             "description": "how it ended, as the run recorded it. One medium's passage also says `blocked` (the rung it stayed blocked at) and `unfinished` (a rung it left without ending it)"
           },
+          "endedAfterRun": {
+            "type": "boolean",
+            "description": "it ended after the run was recorded as ended: one medium's Plex check that settled after its passage, its status and end read from its tunnel. Absent or false for every other step"
+          },
           "successCount": {
             "type": [
               "integer",
@@ -11001,6 +11005,10 @@
           "status": {
             "type": "string",
             "description": "how it ended, as the run recorded it. One medium's passage also says `blocked` (the rung it stayed blocked at) and `unfinished` (a rung it left without ending it)"
+          },
+          "endedAfterRun": {
+            "type": "boolean",
+            "description": "it ended after the run was recorded as ended: one medium's Plex check that settled after its passage, its status and end read from its tunnel. Absent or false for every other step"
           },
           "startedAt": {
             "type": [
@@ -11672,8 +11680,11 @@
             "description": "the ratio floor owed, read from the tracker's economy when the grab happened"
           },
           "requiredRatio": {
-            "type": "number",
-            "description": "the ratio that MEETS the obligation: `minimumRatio` plus the 0.1 margin the operator set on 2026-10-03 (« On peut monter le ratio nécessaire à 1.1 pour prendre une marge »), applied by the rule, never written into the tracker's configuration. Served on every row; on a row whose `seedRule` is not `time_or_ratio` no ratio meets it"
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "the ratio that MEETS the obligation: `minimumRatio` plus the 0.1 margin the operator set on 2026-10-03 (« On peut monter le ratio nécessaire à 1.1 pour prendre une marge »), applied by the rule, never written into the tracker's configuration. Null on a row whose `seedRule` is not `time_or_ratio`: no ratio meets it, so none is served"
           },
           "seedRule": {
             "type": "string",
@@ -11921,6 +11932,27 @@
             ],
             "description": "when the obligation on this entry is met by seed time, Unix-epoch seconds, or null when none is owed"
           },
+          "deadlineState": {
+            "type": "string",
+            "enum": [
+              "dated",
+              "owedUndated",
+              "rulesUnwritten",
+              "rulesUnknown",
+              "met",
+              "breached",
+              "released",
+              "seedTimeUnknown"
+            ],
+            "description": "what the deadline is, so a missing date never reads as nothing owed: `dated`, `deadline` is the whole of what is owed; `owedUndated`, its tracker has seeding rules and no obligation is recorded yet; `rulesUnwritten`, the seeding rules of `rulesTracker` are not written; `rulesUnknown`, no configured tracker to read its rules from; `met`, its obligation is met; `breached`, its obligation is broken; `released`, its obligations are released; `seedTimeUnknown`, owed while the client reports no seed time. Only `met` and `released` read as nothing owed"
+          },
+          "rulesTracker": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "for `deadlineState` `rulesUnwritten`, the tracker whose seeding rules are not written — not always the entry's own `tracker`; null for every other state"
+          },
           "deferral": {
             "oneOf": [
               {
@@ -12011,6 +12043,7 @@
           "addedAt",
           "crossSeed",
           "deadline",
+          "deadlineState",
           "deferral",
           "downloadRate",
           "downloadedBytes",
@@ -12026,6 +12059,7 @@
           "poster",
           "progress",
           "ratio",
+          "rulesTracker",
           "season",
           "sizeBytes",
           "state",

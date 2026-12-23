@@ -2296,7 +2296,7 @@ export interface components {
         /** @description why a suggestions deck cannot be refilled */
         SuggestionsUnavailable: {
             /**
-             * @description `no_source`: no provider that recommends (Trakt, OMDb) is listed under `RecommendationProvider`
+             * @description `no_source`: no provider that recommends (Trakt) is listed under `RecommendationProvider`
              * @enum {string}
              */
             reason: "no_source";
@@ -2750,6 +2750,8 @@ export interface components {
             name: string;
             /** @description how it ended, as the run recorded it. One medium's passage also says `blocked` (the rung it stayed blocked at) and `unfinished` (a rung it left without ending it) */
             status: string;
+            /** @description it ended after the run was recorded as ended: one medium's Plex check that settled after its passage, its status and end read from its tunnel. Absent or false for every other step */
+            endedAfterRun?: boolean;
             successCount?: number | null;
             skipCount?: number | null;
             errorCount?: number | null;
@@ -2768,6 +2770,8 @@ export interface components {
             name: string;
             /** @description how it ended, as the run recorded it. One medium's passage also says `blocked` (the rung it stayed blocked at) and `unfinished` (a rung it left without ending it) */
             status: string;
+            /** @description it ended after the run was recorded as ended: one medium's Plex check that settled after its passage, its status and end read from its tunnel. Absent or false for every other step */
+            endedAfterRun?: boolean;
             startedAt?: string | null;
             endedAt?: string | null;
             elapsedS?: number | null;
@@ -2955,8 +2959,8 @@ export interface components {
             dispatchedPath: string | null;
             /** @description the ratio floor owed, read from the tracker's economy when the grab happened */
             minimumRatio: number;
-            /** @description the ratio that MEETS the obligation: `minimumRatio` plus the 0.1 margin the operator set on 2026-10-03 (« On peut monter le ratio nécessaire à 1.1 pour prendre une marge »), applied by the rule, never written into the tracker's configuration. Served on every row; on a row whose `seedRule` is not `time_or_ratio` no ratio meets it */
-            requiredRatio: number;
+            /** @description the ratio that MEETS the obligation: `minimumRatio` plus the 0.1 margin the operator set on 2026-10-03 (« On peut monter le ratio nécessaire à 1.1 pour prendre une marge »), applied by the rule, never written into the tracker's configuration. Null on a row whose `seedRule` is not `time_or_ratio`: no ratio meets it, so none is served */
+            requiredRatio: number | null;
             /**
              * @description the rule that meets the obligation. `time_or_ratio`: `minimumSeedTimeSeconds` or `requiredRatio`, whichever comes first. `time_only`: `minimumSeedTimeSeconds` alone, no ratio meets it (its tracker's `economy.seed_time_only`). `unknown`: its tracker's seeding rules are not written (a cross-seed to a tracker with no economy, or a tracker whose economy is gone): nothing meets it until they are, and its `minimumRatio`, `requiredRatio` and `minimumSeedTimeSeconds` mean nothing. Read from the rule the row recorded, else from its tracker's economy now — the resolver the obligation sweep reads (rows 826, 832)
              * @enum {string}
@@ -3039,6 +3043,13 @@ export interface components {
             ratio: number;
             /** @description when the obligation on this entry is met by seed time, Unix-epoch seconds, or null when none is owed */
             deadline: number | null;
+            /**
+             * @description what the deadline is, so a missing date never reads as nothing owed: `dated`, `deadline` is the whole of what is owed; `owedUndated`, its tracker has seeding rules and no obligation is recorded yet; `rulesUnwritten`, the seeding rules of `rulesTracker` are not written; `rulesUnknown`, no configured tracker to read its rules from; `met`, its obligation is met; `breached`, its obligation is broken; `released`, its obligations are released; `seedTimeUnknown`, owed while the client reports no seed time. Only `met` and `released` read as nothing owed
+             * @enum {string}
+             */
+            deadlineState: "dated" | "owedUndated" | "rulesUnwritten" | "rulesUnknown" | "met" | "breached" | "released" | "seedTimeUnknown";
+            /** @description for `deadlineState` `rulesUnwritten`, the tracker whose seeding rules are not written — not always the entry's own `tracker`; null for every other state */
+            rulesTracker: string | null;
             /** @description why the finished torrent is not taken in yet, or null when nothing defers it (K5-G1). Built from the same `classify_deferrals` as the journey's ladder, with the tracker's own floor (K4b O-15 A) */
             deferral: components["schemas"]["DownloadDeferral"] | null;
             /** @description when the client added the entry, Unix-epoch seconds, or null when the client does not say. The backend HAS it on its client item (`TorrentItem.added_on`) and does not route it (a demand, T3) */
