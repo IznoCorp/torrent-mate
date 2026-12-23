@@ -3,7 +3,7 @@
 A movie folder the sort finds under the name it would give its own is a STAGED film, perhaps the
 only copy of a download whose torrent was moved at ingest. It is replaced only when the identity is
 proven (the provider ids of both NFOs read and equal, through the dispatch guard's readers); a
-replace that leaves the old film in ``<Title (Year)>.old.tmp`` is recovered by the crash-recovery
+replace that leaves the old film in ``.tmp_sort_old_<Title (Year)>`` is recovered by the crash-recovery
 sweep, never ignored. Every failure here is a real tree under ``tmp_path``.
 """
 
@@ -11,21 +11,58 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 
+from personalscraper.conf.models.categories import CategoryConfig
 from personalscraper.conf.models.config import Config
+from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.conf.staging import folder_name
-from personalscraper.dispatch.crash_recovery import DryRunPolicy, RootKind, SweepRoot, sweep_orphans
+from personalscraper.core.event_bus import EventBus
+from personalscraper.core.media_types import FileType
+from personalscraper.dispatch.crash_recovery import (
+    LEGACY_REPLACE_BACKUP_SUFFIX,
+    SORT_PARKED_PREFIX,
+    DryRunPolicy,
+    RootKind,
+    SweepRoot,
+    sweep_orphans,
+)
+from personalscraper.dispatch.media_index import MediaIndex
+from personalscraper.enforce._items import media_folders
 from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX
+from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.reports.reasons import StepReasonCode
+from personalscraper.scraper.run import _needs_repair
 from personalscraper.sorter.cleaner import NameCleaner
 from personalscraper.sorter.sorter import Sorter
+from personalscraper.verify.verifier import Verifier
+from tests._provider_ids import write_id_nfo
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 _RELEASE = "Movie.Title.2024.1080p"
 
 needs_non_root = pytest.mark.skipif(os.geteuid() == 0, reason="root reads every directory")
+
+#: The names a parked film may carry: the sorter's own, and the one older code gave it.
+_PARKED_NAMES = pytest.mark.parametrize(
+    "parked_name",
+    [f"{SORT_PARKED_PREFIX}Movie Title (2024)", f"Movie Title (2024){LEGACY_REPLACE_BACKUP_SUFFIX}"],
+    ids=["parked", "legacy"],
+)
+
+
+def _parked(staged: Path) -> Path:
+    """Name the folder the sorter parks *staged* in while it replaces it.
+
+    Args:
+        staged: The staged film folder.
+
+    Returns:
+        Its parking folder, beside it.
+    """
+    return staged.parent / f"{SORT_PARKED_PREFIX}{staged.name}"
 
 
 class _Journal:
@@ -120,7 +157,7 @@ class TestReplaceNeedsAnIdentity:
         assert result.code is StepReasonCode.SORT_ALREADY_EXISTS
         assert (staged / "old.mkv").read_text() == "OLD"
         assert (release / "new.mkv").read_text() == "NEW"
-        assert not list(staged.parent.glob("*.old.tmp"))
+        assert not _parked(staged).exists()
 
     def test_a_staged_film_with_no_id_is_not_replaced(self, staging: Path, config: Config) -> None:
         """The film in place carries no provider id: the identity is unproven, nothing is replaced."""
@@ -170,7 +207,7 @@ class TestReplaceNeedsAnIdentity:
         assert result.status == "moved"
         assert (staged / "new.mkv").read_text() == "NEW"
         assert not (staged / "old.mkv").exists()
-        assert not list(staged.parent.glob("*.old.tmp"))
+        assert not _parked(staged).exists()
         details = [detail or "" for _op, _path, detail in journal.rows]
         assert len(details) == 2
         assert details[0].startswith(INTENT_PREFIX)
@@ -200,10 +237,10 @@ class TestReplaceFailures:
         try:
             result = Sorter(config=config).sort_item(release, staging)
         finally:
-            for leftover in staged.parent.glob("*.old.tmp/extras"):
-                leftover.chmod(0o700)
+            if (_parked(staged) / "extras").exists():
+                (_parked(staged) / "extras").chmod(0o700)
 
-        backup = staged.parent / f"{staged.name}.old.tmp"
+        backup = _parked(staged)
         assert result.status == "moved"
         assert (staged / "new.mkv").read_text() == "NEW"
         assert not release.exists()
@@ -218,8 +255,8 @@ class TestReplaceFailures:
         try:
             Sorter(config=config, destruction=journal).sort_item(release, staging)
         finally:
-            for leftover in staged.parent.glob("*.old.tmp/extras"):
-                leftover.chmod(0o700)
+            if (_parked(staged) / "extras").exists():
+                (_parked(staged) / "extras").chmod(0o700)
 
         details = [detail or "" for _op, _path, detail in journal.rows]
         assert details[0].startswith(INTENT_PREFIX)
@@ -242,14 +279,14 @@ class TestReplaceFailures:
 
         result = Sorter(config=config).sort_item(release, staging)
 
-        backup = staged.parent / f"{staged.name}.old.tmp"
+        backup = _parked(staged)
         assert result.status == "error"
         assert (backup / "old.mkv").read_text() == "OLD"
         assert (release / "new.mkv").read_text() == "NEW"
 
 
 class TestOldTmpIsRecovered:
-    """K-6: a ``<Title (Year)>.old.tmp`` left by a kill between the move and the removal."""
+    """K-6: a parked film left by a kill between the move and the removal, under either name."""
 
     @staticmethod
     def _sweep(staging: Path, *, dry_run: bool = False, policy: DryRunPolicy = DryRunPolicy.SKIP) -> int:
@@ -265,10 +302,11 @@ class TestOldTmpIsRecovered:
         """
         return sweep_orphans([SweepRoot(staging, RootKind.MEDIA_TREE, policy)], dry_run=dry_run)
 
-    def test_the_old_film_comes_back_when_its_place_is_free(self, staging: Path) -> None:
+    @_PARKED_NAMES
+    def test_the_old_film_comes_back_when_its_place_is_free(self, staging: Path, parked_name: str) -> None:
         """A kill after the backup rename left no film at its name: the sweep puts the old one back."""
         movies = staging / "001-MOVIES"
-        backup = movies / "Movie Title (2024).old.tmp"
+        backup = movies / parked_name
         backup.mkdir()
         (backup / "old.mkv").write_text("OLD")
 
@@ -278,12 +316,13 @@ class TestOldTmpIsRecovered:
         assert (movies / "Movie Title (2024)" / "old.mkv").read_text() == "OLD"
         assert not backup.exists()
 
+    @_PARKED_NAMES
     def test_the_old_film_is_left_and_reported_when_its_place_is_taken(
-        self, staging: Path, caplog: pytest.LogCaptureFixture
+        self, staging: Path, caplog: pytest.LogCaptureFixture, parked_name: str
     ) -> None:
         """A kill after the move left both: the old film is kept, never deleted, and the sweep says so."""
         movies = staging / "001-MOVIES"
-        backup = movies / "Movie Title (2024).old.tmp"
+        backup = movies / parked_name
         backup.mkdir()
         (backup / "old.mkv").write_text("OLD")
         taken = movies / "Movie Title (2024)"
@@ -298,10 +337,11 @@ class TestOldTmpIsRecovered:
         assert (taken / "new.mkv").read_text() == "NEW"
         assert any("old_tmp_left" in record.getMessage() for record in caplog.records)
 
-    def test_a_preview_touches_nothing(self, staging: Path) -> None:
+    @_PARKED_NAMES
+    def test_a_preview_touches_nothing(self, staging: Path, parked_name: str) -> None:
         """A dry run counts the backup it would restore and moves nothing."""
         movies = staging / "001-MOVIES"
-        backup = movies / "Movie Title (2024).old.tmp"
+        backup = movies / parked_name
         backup.mkdir()
         (backup / "old.mkv").write_text("OLD")
 
@@ -313,10 +353,87 @@ class TestOldTmpIsRecovered:
 
 
 def test_the_replace_leaves_no_backup_behind(staging: Path, config: Config) -> None:
-    """The happy replace keeps its crash-safe order: no ``.old.tmp`` once it ends."""
+    """The happy replace keeps its crash-safe order: no parked film once it ends."""
     staged = _staged(staging, tmdb=603)
     release = _incoming(staging, tmdb=603)
 
     Sorter(config=config).sort_item(release, staging)
 
     assert sorted(path.name for path in staged.parent.iterdir()) == [staged.name]
+
+
+class TestAParkedFilmIsNoStagedFilm:
+    """Finding 1 of the review round: the film the sort parked is listed by no staging reader."""
+
+    @needs_non_root
+    def test_a_parked_film_left_by_the_sweep_is_listed_by_no_reader(
+        self, staging: Path, config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A replace whose removal fails leaves the old film parked; the sweep leaves it; no reader takes it.
+
+        Readers run on the real tree: the scraper's repair scan (``scraper/run.py``), enforce's media
+        folders (``enforce/_items.py``), the verify listing that feeds dispatch, and the dispatch index
+        rebuild (``dispatch/media_index.py``) over the same tree as a disk.
+        """
+        staged = TestReplaceFailures._staged_with_locked_extras(staging)
+        release = _incoming(staging, tmdb=603)
+        movies = staged.parent
+        try:
+            assert Sorter(config=config).sort_item(release, staging).status == "moved"
+            sweep_orphans([SweepRoot(staging, RootKind.MEDIA_TREE)], dry_run=False)
+        finally:
+            for locked in movies.glob("*/extras"):
+                locked.chmod(0o700)
+        parked = [entry for entry in movies.iterdir() if entry != staged]
+        assert len(parked) == 1, "the failed removal leaves the old film parked beside the new one"
+        assert (parked[0] / "extras" / "bonus.mkv").read_text() == "BONUS"
+        # Two NFOs make a listed folder need a repair: the scraper's scan then tells it was listed.
+        for nfo in ("movie.nfo", "release.nfo"):
+            (parked[0] / nfo).write_text("<movie/>", encoding="utf-8")
+
+        assert not _needs_repair(movies, FileType.MOVIE)
+        assert list(media_folders(movies, None)) == [staged]
+        verified = Verifier(MagicMock(), NamingPatterns(), config).verify_all_movies(movies)
+        assert [result.media_path for result in verified] == [staged]
+        write_id_nfo(staged)
+        write_id_nfo(parked[0])
+        monkeypatch.setattr("personalscraper.dispatch.media_index.is_mounted", lambda _path: True)
+        index = MediaIndex(config.paths.data_dir / "index.db", event_bus=EventBus())
+        disk = DiskConfig(id="staging_as_disk", path=staging, categories=["movies"])
+        assert index.rebuild([disk], categories={"movies": CategoryConfig(folder_name=movies.name)}) == 1
+
+
+class TestTheSortNeverChoosesAParkedFilm:
+    """The movie strategy never fuzzy-matches the sort onto a hidden folder (auditor's grant, strategies.py:74)."""
+
+    def test_a_film_sorted_again_beside_its_parked_copy_goes_to_its_own_name(
+        self, staging: Path, config: Config
+    ) -> None:
+        """A parked film is left, its place free; the same film comes again: it lands under its own name."""
+        movies = staging / "001-MOVIES"
+        clean = "The Lord of the Rings The Fellowship of the Ring (2001)"
+        parked = movies / f"{SORT_PARKED_PREFIX}{clean}"
+        parked.mkdir()
+        (parked / "old.mkv").write_text("OLD")
+        release = staging / "The.Lord.of.the.Rings.The.Fellowship.of.the.Ring.2001.1080p"
+        release.mkdir()
+        (release / "new.mkv").write_text("NEW")
+
+        result = Sorter(config=config).sort_item(release, staging)
+
+        assert result.destination == movies / clean
+        assert (movies / clean / "new.mkv").read_text() == "NEW"
+        assert sorted(entry.name for entry in parked.iterdir()) == ["old.mkv"]
+        assert (parked / "old.mkv").read_text() == "OLD"
+
+    @pytest.mark.parametrize(
+        ("release", "folder"),
+        [
+            (".45.2006.1080p.BluRay.x264", "45 (2006)"),
+            ("...And.Justice.for.All.1979.1080p.BluRay.x264", "And Justice for All (1979)"),
+            (".hack.GU.Trilogy.2007.1080p.BluRay.x264", "hack GU Trilogy (2007)"),
+        ],
+    )
+    def test_a_release_named_with_a_leading_dot_gets_a_visible_folder(self, release: str, folder: str) -> None:
+        """The filter rests on this: the folder name the sort gives a film never starts with a dot."""
+        assert NameCleaner().clean_for_folder(release) == folder

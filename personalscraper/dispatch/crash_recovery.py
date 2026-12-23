@@ -26,9 +26,10 @@ to its place in the library when that place is free; a file whose place is taken
 stays in the backup, which is then left and reported. Every removal is journaled
 when a destruction port is given: an intent row before, a closing row after.
 
-A ``<Title (Year)>.old.tmp`` is the staged film the sorter parked while it replaced it (row 646): after a
-kill between the move and the removal it may be the only copy. It is renamed back when its place is free,
-else left and reported (``old_tmp_left``); the sweep never deletes it.
+A ``.tmp_sort_old_<Title (Year)>`` is the staged film the sorter parked while it replaced it (row 646),
+hidden so that no staging reader takes it for a film; ``<Title (Year)>.old.tmp`` is the name the sorter
+gave it before. After a kill between the move and the removal either may be the only copy. It is renamed
+back when its place is free, else left and reported (``old_tmp_left``); the sweep never deletes it.
 """
 
 from __future__ import annotations
@@ -71,10 +72,15 @@ REPLACE_NEW_PREFIX = ".tmp_replace_new_"
 REPLACE_OLD_PREFIX = ".tmp_replace_old_"
 #: Prefix of the copy-stage temp directory created during ingest transfers.
 INGEST_TMP_PREFIX = ".ingest_tmp_"
-#: Suffix of the folder the sorter parks a staged film in while it replaces it
-#: (``<Title (Year)>.old.tmp``, beside the film). A kill between the move and the removal leaves
-#: the old film only there: the sweep puts it back when its place is free, else leaves and reports it.
-REPLACE_BACKUP_SUFFIX = ".old.tmp"
+#: Prefix of the folder the sorter parks a staged film in while it replaces it
+#: (``.tmp_sort_old_<Title (Year)>``, beside the film). Hidden, as :data:`INGEST_TMP_PREFIX` is, so
+#: every staging reader skips it. A kill between the move and the removal leaves the old film only
+#: there: the sweep puts it back when its place is free, else leaves and reports it.
+SORT_PARKED_PREFIX = ".tmp_sort_old_"
+#: Suffix the sorter parked a staged film under before :data:`SORT_PARKED_PREFIX`
+#: (``<Title (Year)>.old.tmp``): a crash under older code can still leave one, so the sweep keeps
+#: giving it back.
+LEGACY_REPLACE_BACKUP_SUFFIX = ".old.tmp"
 #: Name of the merge-backup snapshot directory left inside a media folder.
 MERGE_BACKUP_NAME = ".merge_backup"
 #: A qBittorrent auth-lockout file is considered stale after this age (seconds).
@@ -103,6 +109,8 @@ class Shape(Enum):
     MEDIA_DIR = "media_dir"
     #: The marker is a subdirectory inside each media dir (``<media>/<marker>``).
     MEDIA_SUBDIR = "media_subdir"
+    #: The marker starts the name of a media directory (``<category>/<marker><media>``): a parked original.
+    PARKED_MEDIA_DIR = "parked_media_dir"
     #: The marker ends the name of a media directory (``<category>/<media><marker>``): a parked original.
     MEDIA_DIR_SUFFIX = "media_dir_suffix"
     #: The marker names a directory directly under the root (``<root>/<marker>*``).
@@ -146,7 +154,8 @@ ARTIFACT_TABLE: tuple[OrphanArtifact, ...] = (
     OrphanArtifact(DISPATCH_TMP_PREFIX, RootKind.MEDIA_TREE, Shape.TOP_LEVEL_DIR),
     OrphanArtifact(LEGACY_DISPATCH_TMP_PREFIX, RootKind.MEDIA_TREE, Shape.MEDIA_DIR),
     OrphanArtifact(MERGE_BACKUP_NAME, RootKind.MEDIA_TREE, Shape.MEDIA_SUBDIR),
-    OrphanArtifact(REPLACE_BACKUP_SUFFIX, RootKind.MEDIA_TREE, Shape.MEDIA_DIR_SUFFIX),
+    OrphanArtifact(SORT_PARKED_PREFIX, RootKind.MEDIA_TREE, Shape.PARKED_MEDIA_DIR),
+    OrphanArtifact(LEGACY_REPLACE_BACKUP_SUFFIX, RootKind.MEDIA_TREE, Shape.MEDIA_DIR_SUFFIX),
     OrphanArtifact(INGEST_TMP_PREFIX, RootKind.INGEST_DIR, Shape.TOP_LEVEL_DIR),
     OrphanArtifact("", RootKind.LOCKOUT_FILE, Shape.STALE_FILE),
 )
@@ -394,17 +403,17 @@ def _recover_merge_backup(
 
 
 def _recover_replace_backup(
-    backup: Path, suffix: str, root: SweepRoot, *, dry_run: bool, destruction: DestructionPort | None = None
+    backup: Path, original: Path, root: SweepRoot, *, dry_run: bool, destruction: DestructionPort | None = None
 ) -> int:
-    """Give a parked staged film (``<media>.old.tmp``) back to its place; never delete it.
+    """Give a parked staged film (``.tmp_sort_old_<media>``, or ``<media>.old.tmp``) back to its place; never delete it.
 
     The sorter parks the film it replaces beside it. After a kill the parked film may be the only copy.
     When its place is free it is renamed back; when the place is taken (the new film landed, or
     something else did) it is left and reported (``old_tmp_left``): which of the two to keep is for a hand.
 
     Args:
-        backup: The parked film folder, ``<category>/<media><suffix>``.
-        suffix: The parking suffix.
+        backup: The parked film folder.
+        original: The place it was parked from, ``<category>/<media>``.
         root: The owning sweep root (supplies the dry-run policy).
         dry_run: Whether the sweep is in dry-run mode.
         destruction: The destructive journal (one move row for a restore), or ``None``.
@@ -412,7 +421,6 @@ def _recover_replace_backup(
     Returns:
         1 when the film was put back (or counted in dry-run REPORT mode); 0 otherwise.
     """
-    original = backup.with_name(backup.name.removesuffix(suffix))
     try:
         taken = original.exists() or original.is_symlink()
     except OSError as exc:
@@ -515,8 +523,12 @@ def _sweep_media_tree(
                     subdir = media / rule.marker
                     if subdir.exists():
                         count += _recover_merge_backup(media, subdir, root, dry_run=dry_run, destruction=destruction)
+                elif rule.shape is Shape.PARKED_MEDIA_DIR and media.name.startswith(rule.marker):
+                    original = media.with_name(media.name.removeprefix(rule.marker))
+                    count += _recover_replace_backup(media, original, root, dry_run=dry_run, destruction=destruction)
                 elif rule.shape is Shape.MEDIA_DIR_SUFFIX and media.name.endswith(rule.marker):
-                    count += _recover_replace_backup(media, rule.marker, root, dry_run=dry_run, destruction=destruction)
+                    original = media.with_name(media.name.removesuffix(rule.marker))
+                    count += _recover_replace_backup(media, original, root, dry_run=dry_run, destruction=destruction)
     return count
 
 
@@ -589,11 +601,12 @@ __all__ = [
     "DISPATCH_TMP_PREFIX",
     "INGEST_TMP_PREFIX",
     "LEGACY_DISPATCH_TMP_PREFIX",
+    "LEGACY_REPLACE_BACKUP_SUFFIX",
     "LOCKOUT_STALE_AGE_S",
     "MERGE_BACKUP_NAME",
-    "REPLACE_BACKUP_SUFFIX",
     "REPLACE_NEW_PREFIX",
     "REPLACE_OLD_PREFIX",
+    "SORT_PARKED_PREFIX",
     "DryRunPolicy",
     "OrphanArtifact",
     "RootKind",

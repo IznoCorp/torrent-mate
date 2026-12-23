@@ -19,7 +19,7 @@ from personalscraper.core.destruction_port import DestructionPort
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.media_types import FileType
 from personalscraper.dispatch._identity import replace_identity_conflict
-from personalscraper.dispatch.crash_recovery import REPLACE_BACKUP_SUFFIX
+from personalscraper.dispatch.crash_recovery import SORT_PARKED_PREFIX
 from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX, OP_DELETE
 from personalscraper.logger import get_logger
 from personalscraper.models import SortResult
@@ -305,11 +305,11 @@ class Sorter:
     def _replace(self, item: Path, dest_path: Path) -> None:
         """Replace the staged film at *dest_path* by *item*, crash-safe: park the old, move the new, remove the old.
 
-        The old film is parked beside it as ``<name>.old.tmp`` (:data:`REPLACE_BACKUP_SUFFIX`). A move that
-        fails puts it back when its place is free; when the move left a partial folder there, the old film
-        stays parked and the crash-recovery sweep reports it, so neither copy is ever deleted. The
-        removal of the parked film runs after the move succeeded, and its failure leaves it parked: the
-        film is in place, the sort is done.
+        The old film is parked beside it as ``.tmp_sort_old_<name>`` (:data:`SORT_PARKED_PREFIX`), a hidden
+        name every staging reader skips. A move that fails puts it back when its place is free; when the move
+        left a partial folder there, the old film stays parked and the crash-recovery sweep reports it, so
+        neither copy is ever deleted. The removal of the parked film runs after the move succeeded, and its
+        failure leaves it parked: the film is in place, the sort is done.
 
         Args:
             item: The proven-identical folder to move into place.
@@ -319,7 +319,7 @@ class Sorter:
             OSError: The old film could not be parked, or the move failed (the old film is then back in
                 place, or left parked beside a partial destination).
         """
-        backup = dest_path.parent / f"{dest_path.name}{REPLACE_BACKUP_SUFFIX}"
+        backup = dest_path.parent / f"{SORT_PARKED_PREFIX}{dest_path.name}"
         os.rename(dest_path, backup)
         try:
             shutil.move(str(item), str(dest_path))
