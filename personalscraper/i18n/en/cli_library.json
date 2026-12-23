@@ -364,6 +364,7 @@
   "maintenance": {
     "and_more": "… and {{items}} more",
     "api_issues": "{{items}} items have API-dependent issues.",
+    "authority_unreadable": "The deletion authority cannot be read ({{reason}}): nothing that needs it is deleted.",
     "apply_requires_fix": "--apply requires --fix",
     "check_help": "Run only the named check(s); repeatable",
     "clean_apply_help": "Actually delete (default: dry-run)",

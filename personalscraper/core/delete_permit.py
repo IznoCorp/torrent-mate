@@ -76,9 +76,9 @@ def veto(reason: str, *, owed_until: int | None = None) -> _Veto:
 class ObligationsUnreadable(Exception):
     """The seed obligations a permit consults could not be read.
 
-    Raised by a permit that must REFUSE rather than allow when it cannot tell (the
-    library's deletion from the interface, operator ruling R1); a fail-open permit
-    (:class:`DeletePermit`'s contract) never raises it.
+    Raised by a permit that cannot tell what a path's seeding owes (its store absent,
+    unreadable or locked, a check that fails): every deleter refuses the deletion on it
+    (operator ruling R1, row 662 auditor ruling Q1).
     """
 
 
@@ -87,8 +87,9 @@ class DeletePermit(Protocol):
     """Protocol for deletion-authority implementations.
 
     A ``DeletePermit`` is consulted before any media deletion.
-    Implementations MUST be fail-open: any lookup error → ALLOW.
-    VETO is only returned on a positively-known unmet seed obligation.
+    A lookup error MUST raise :class:`ObligationsUnreadable`, never answer ALLOW: every
+    deleter refuses on it (row 662, auditor ruling Q1). VETO is only returned on a
+    positively-known unmet seed obligation.
     """
 
     def may_delete(self, path: Path) -> PermitDecision:
@@ -188,10 +189,11 @@ class SeedObligationChecker(Protocol):
 
 
 class AllowAllPermit:
-    """Fail-open no-op DeletePermit — always returns ALLOW.
+    """No-op DeletePermit — always returns ALLOW.
 
-    Used as the default for tests, for dispatch/maintenance when no store
-    is present, and as the fallback when the store is unreadable.
+    The default of a caller with no seed to guard (tests, dispatch when no store is
+    wired), and the permit of a ``library-clean`` dry run whose authority cannot be
+    built, which deletes nothing.
     Also implements SeedObligationRecorder and SeedObligationChecker as no-ops.
     """
 
