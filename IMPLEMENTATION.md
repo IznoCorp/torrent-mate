@@ -6,7 +6,8 @@ backend lots' vocabulary (K0–K9) is `docs/reference/backend-brief.md` § 6. Th
 this page at each promotion to `main`, not at each PR. History: `git log -- IMPLEMENTATION.md`.
 Read at `develop` `ba0aa8abd`, 2026-12-23, by the audit: it says what was read on the screens, and
 names what was only proved on a test set. Amended by the audit at `dcba0af0f` the same day (§§ 1, 3, 5
-and 6) with the rows the later readings opened, 659 to 668.
+and 6) with the rows the later readings opened, 659 to 668; by the orchestrator at `28bef5ee4` (§§ 3, 5 and 6)
+with rows 670 to 682 and the pull requests merged since.
 
 ## 1. Environments and what each runs
 
@@ -87,7 +88,10 @@ admission, the acquisition engine's remainder, the interface's shell and setting
 `BUGS.md`. The queue, one row at a time, file loss first: rows 645 to 648, then 659 (a disk that cannot be read
 is not an empty disk), the `served-state` amendment, the staging clean-up (660), the scraper (661), the
 library clean-up and deletion (662), the index repair (663), the library rescrape (664), the writer exclusion
-(665); then the interface (666), the acquisition engine (667) and a configuration row (668). One standing rule
+(665); then the interface (666), the acquisition engine (667) and a configuration row (668). The readings
+that followed opened rows 670 to 682 (`report-audit8-*.md`, `report-audit9-*.md`); three of them are file loss
+and go before the switchover: the episodes kept aside that the next dispatch merges over (677), the partial
+cross-volume ingest move (680), the structure check deleting on a name or a failed read (682). One standing rule
 for every destroying row: the intent line is written before the act. The auditor reads the pull request of
 each of rows 645 to 648 and 659 to 665 before it is armed. The readings' reports, the audit's report and its
 orders are kept in the review archive under `audits/2026-12-22-torrentmate/`.
@@ -141,27 +145,28 @@ Carried, not started:
 
 ## 5. Known defects
 
-`BUGS.md` holds each open defect with its reporter's words and its dispatch row, in four tables: 26 with
-no fix merged, 23 whose fix is merged or in flight and whose reading is owed, 15 that wait for a case
+`BUGS.md` holds each open defect with its reporter's words and its dispatch row, in four tables: 34 with
+no fix merged, 25 whose fix is merged or in flight and whose reading is owed, 15 that wait for a case
 production has not produced or for a date, 5 awaiting their reporter's confirmation. What a reader of this
 page needs:
 
-- File loss first: R-645 to R-648 and R-659 to R-664 (§ 3) are open on `develop`; R-645 to R-648 and the
-  paths of R-660, R-661, R-662 and R-664 that `BUGS.md` names were read in production's v0 too, the others
-  are not yet checked there. R-645, R-647 and R-648 have a pull request in review.
+- File loss first: R-645, R-647 and R-648 are merged (torrent-mate#1397, torrent-mate#1399, torrent-mate#1398), their readings owed; R-646,
+  R-659 to R-664, R-677, R-680 and R-682 are open on `develop`, R-646 and R-659 with a pull request in review
+  (torrent-mate#1403, torrent-mate#1401). R-645 to R-648 and the paths of R-660, R-661, R-662 and R-664 that
+  `BUGS.md` names were read in production's v0 too, the others are not yet checked there.
 - Two writers can hold the same lock, and a live worker's lane can be freed under it (R-665).
 - Episode 100 and above of a season, and a year-numbered season, cannot be filed (R-649).
 
-- A merged fix is not a proof: 23 rows wait for the corrected screen to be read, five of them (R-615,
+- A merged fix is not a proof: 25 rows wait for the corrected screen to be read, five of them (R-615,
   R-616, R-632, R-633, R-628) on the rehearsal once `staging` moves.
 - The defects the operator reported on 2026-12-22 (« Comment un truc "En vol" peut-être non suivi ? »,
   the five captures of Acquisition and Trackers) are read corrected and wait for his confirmation.
-- Open with no fix, besides R-645 to R-653 and R-659 to R-668: R-582 and R-583 (`served-state`), R-370,
+- Open with no fix, besides R-646, R-649 to R-653, R-659 to R-668 and R-670 to R-682: R-582 and R-583 (`served-state`), R-370,
   R-212, R-575b, B-154, B-319.
 
 ## 6. Before the switchover
 
-1. R-645 to R-648 and R-659 to R-665 merged: the switchover does not carry a known file-loss path nor two
+1. R-645 to R-648, R-659 to R-665, R-677, R-680 and R-682 merged and read: the switchover does not carry a known file-loss path nor two
    writers on one folder.
 1. The `served-state` phases the audit placed before the switchover (§ 3): his answer of 2026-12-22 makes
    the switchover wait until he sees nothing incoherent, and this lot is the remedy of that incoherence.
