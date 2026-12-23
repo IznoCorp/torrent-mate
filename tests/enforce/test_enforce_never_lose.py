@@ -6,12 +6,14 @@ Every tree is real, under ``tmp_path``.
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
 
 from personalscraper.core.event_bus import EventBus
+from personalscraper.enforce import file_sanitizer as sanitizer_module
 from personalscraper.enforce.file_sanitizer import SanitizeResult, sanitize_files
 from personalscraper.enforce.structure_validator import validate_structure
 from personalscraper.reports.reasons import StepReason, StepReasonCode
@@ -114,15 +116,28 @@ def test_a_place_that_cannot_be_read_is_never_renamed_over(
     movie = _movie(tmp_path)
     (movie / "Avatar De feu-poster.jpg").write_bytes(b"good")
     (movie / "Avatar : De feu-poster.jpg").write_bytes(b"legacy")
-    real_lstat = Path.lstat
+    real_lstat, real_stat = Path.lstat, Path.stat
+    real_sanitize = sanitizer_module.sanitize_filename
+    armed: list[bool] = []
 
-    def lstat(self: Path, *args: object, **kwargs: object) -> os.stat_result:
-        """Fail on the sanitized name only."""
-        if self.name == "Avatar De feu-poster.jpg":
-            raise PermissionError(13, "Permission denied")
-        return real_lstat(self, *args, **kwargs)  # type: ignore[arg-type]
+    def failing(real: Callable[..., os.stat_result]) -> Callable[..., os.stat_result]:
+        """Wrap a stat so that it fails on the sanitized name, once the sanitizer has computed it."""
 
-    monkeypatch.setattr(Path, "lstat", lstat)
+        def wrapped(self: Path, *args: object, **kwargs: object) -> os.stat_result:
+            if armed and self.name == "Avatar De feu-poster.jpg":
+                raise PermissionError(13, "Permission denied")
+            return real(self, *args, **kwargs)
+
+        return wrapped
+
+    def sanitize(name: str) -> str:
+        """Arm the failure: the listing is over, the next look at the target is the sanitizer's own."""
+        armed.append(True)
+        return real_sanitize(name)
+
+    monkeypatch.setattr(Path, "lstat", failing(real_lstat))
+    monkeypatch.setattr(Path, "stat", failing(real_stat))
+    monkeypatch.setattr(sanitizer_module, "sanitize_filename", sanitize)
 
     results = _sanitize(config)
 
