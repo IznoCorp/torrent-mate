@@ -115,7 +115,9 @@ registerVerb("selected-title", (title, element) => {
 
 registerVerb("del", (title, element) => {
   const ref = refOfKey(element.dataset.delRef);
-  if (ref === null) return;
+  // SAID, NEVER SILENT (row 718): no surface draws the act without the reference it sends, so a tap reaching here
+  // without one says why nothing opens rather than leaving the reader before a control that did nothing.
+  if (ref === null) return void toast?.show({ message: i18next.t("verbs.library.deleteUnidentified", { title }) });
   panel.close();
   // THE KIND THE ROW OR THE SHEET WAS DRAWN WITH: a film and a show can share a number (row 533).
   openDeleteDialog([{ title, ref, kind: asMediaKind(element.dataset.delKind) ?? undefined }]);

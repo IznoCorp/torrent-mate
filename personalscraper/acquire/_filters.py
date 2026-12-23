@@ -739,7 +739,9 @@ def filter_to_movie(
             matching the pre-#435 behavior of a nameless follow (a guard that
             silently switched off would re-open the Wicker wrong-movie class
             on exactly the rows that carry the least identity).
-        year: The wanted movie's release year, or ``None`` (year check disabled).
+        year: The wanted movie's release year, or ``None``: the year check is then
+            off and the title must be a known title word for word
+            (:func:`_names_title_word_for_word`).
 
     Returns:
         The subset whose parsed identity matches the wanted movie (possibly empty).
@@ -761,6 +763,11 @@ def filter_to_movie(
         if parsed_title and not _names_wanted_title(
             parsed_title, parsed_year, known_titles, year is not None and _original_title_known(titles)
         ):
+            continue
+        # With no wanted year nothing tells a sequel from its first film but the
+        # title itself, so the subset rule is off: ``Invented.Saga.2009`` must not
+        # pass for « Invented Saga 5 », nor the reverse (row 851).
+        if year is None and parsed_title and not _names_title_word_for_word(r.title, parsed_title, known_titles):
             continue
         if year is not None and parsed_year is not None and abs(parsed_year - year) > 1:
             continue
@@ -852,6 +859,85 @@ def _words_cover(words: Sequence[str], other: Sequence[str]) -> bool:
             return False
         i += step
     return True
+
+
+def _names_title_word_for_word(release_name: str, release_title: str, known_titles: Sequence[str]) -> bool:
+    """Tell whether a release's title is one known title, word for word.
+
+    The movie guard's rule when the wanted year is unknown: :func:`_titles_match`
+    lets a release drop or add words, which only the year can then check, so
+    without a year a first film (``Invented.Saga``) would name its sequel
+    (« Invented Saga 5 ») and the reverse. Every distinct word must be on both
+    sides; an article or a year may be left out (:data:`_ARTICLE_WORDS`, as
+    :func:`_drops_distinct_words` reads them), and the spelling of a word may
+    differ, glued or split as :func:`_words_cover` reads it (``DAller`` for
+    « d'aller »). guessit takes a ``Part.N`` out of the parsed title: the number
+    is put back, so ``Invented.Saga.Part.5`` is not « Invented Saga ».
+
+    Args:
+        release_name: The release's whole name.
+        release_title: Its parsed title.
+        known_titles: Every known title of the wanted movie.
+
+    Returns:
+        ``True`` when the release's distinct words and one known title's distinct
+        words are each found in the other.
+    """
+    release_words = _title_words(release_title)
+    part = _release_part(release_name)
+    if part is not None:
+        release_words += ["part", str(part)]
+    for title in known_titles:
+        wanted_words = _title_words(title)
+        if _covers_distinct(release_words, wanted_words) and _covers_distinct(wanted_words, release_words):
+            return True
+    return False
+
+
+def _covers_distinct(words: Sequence[str], other: Sequence[str]) -> bool:
+    """Tell whether *other* holds every word of *words*, articles and years aside.
+
+    The whole words are tried first: an article glued to its neighbour (« n'a »
+    released as ``Na``) is found that way, and would be lost once dropped.
+
+    Args:
+        words: The words that must be found.
+        other: The words they are looked for in.
+
+    Returns:
+        ``True`` when every distinct word of *words* is accounted for in *other*.
+    """
+    return _words_cover(words, other) or _words_cover(_distinct_words(words), other)
+
+
+def _distinct_words(words: Sequence[str]) -> list[str]:
+    """Drop the words that do not tell one title from another: articles and years.
+
+    Args:
+        words: Comparable words (:func:`_title_words`).
+
+    Returns:
+        The words that are neither an article nor a year, in order.
+    """
+    return [word for word in words if word not in _ARTICLE_WORDS and not _YEAR_WORD.fullmatch(word)]
+
+
+def _release_part(release_name: str) -> int | None:
+    """Return the part number guessit reads in a release name (``Dune.Part.2`` → 2), fail-soft.
+
+    Args:
+        release_name: The release's whole name.
+
+    Returns:
+        The part number, or ``None`` when the name carries none or cannot be parsed.
+    """
+    try:
+        from guessit import guessit  # noqa: PLC0415 — heavy import, grab-path only
+
+        part = guessit(release_name).get("part")
+    except Exception:  # noqa: BLE001 — fail-soft: no part read is no part
+        return None
+    return part if isinstance(part, int) else None
 
 
 def _titles_match(release_title: str, wanted_title: str) -> bool:

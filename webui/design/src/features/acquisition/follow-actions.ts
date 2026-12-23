@@ -215,11 +215,8 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
           icone: icons.trash, ton: "danger", target: { remove: follow.title, ...onFollow(facts) },
         }
       : null,
-    facts.inLibrary
-      ? {
-          text: say("deleteFromLibrary"), icone: icons.trash, ton: "danger",
-          target: { del: follow.title },
-        }
-      : null,
+    // NO DELETION ON THE PANEL (row 718): its address is a title, and the reference the title resolves to may be
+    // another medium's of the same title. It returns when the panel's address carries the medium's own identity.
+    // The sheet (its address) and the row's swipe (its row's ids) each delete by their own reference.
   ];
 }

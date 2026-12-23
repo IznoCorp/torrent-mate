@@ -77,6 +77,7 @@ from personalscraper.acquire._query import build_search_query, build_spaced_sear
 from personalscraper.acquire._resolve_walk import resolve_first_available
 from personalscraper.acquire.domain import CHOSEN_RELEASE_GONE, release_handle
 from personalscraper.acquire.events import GrabFailed, TrackerAuthFailed
+from personalscraper.acquire.film_year import FilmYearUnresolved
 from personalscraper.api._contracts import ApiError, MediaType
 from personalscraper.api.torrent._base import TorrentLimits, category_refusal, in_sandbox, whole_hashes
 from personalscraper.api.torrent._contracts import GlobalRateLimiter, HeldCategoryReader, TorrentLimiter, TorrentLister
@@ -673,7 +674,9 @@ class GrabOrchestrator:
             year_resolver: Resolves a claimed ``WantedItem`` to its release year
                 (from the followed-series row) — disambiguates an ambiguous movie
                 title (#28). ``None`` (or a miss) leaves the query yearless and
-                the movie identity filter inert on the year axis.
+                the movie identity filter inert on the year axis. A resolver that
+                raises :class:`~personalscraper.acquire.film_year.FilmYearUnresolved`
+                stops the search (row 851).
             original_title_resolver: Resolves a claimed ``WantedItem`` to the
                 movie's ORIGINAL-language title (from the followed-series row,
                 #435) so the identity filter accepts releases named in the
@@ -1011,7 +1014,12 @@ class GrabOrchestrator:
         # #28 — resolve the follow's release year to narrow an ambiguous movie
         # title (« Wicker » → every « Wicker* » film) in BOTH the query and the
         # identity filter below.
-        year = self._year_resolver(item) if self._year_resolver is not None else None
+        try:
+            year = self._year_resolver(item) if self._year_resolver is not None else None
+        except FilmYearUnresolved:
+            # A film whose year could not be read is not searched (row 851): an outage is
+            # not an answer, so the verdict is the retryable one and the row stays queued.
+            return _SearchChainResult(exit_path="search_api_error", ranked=[], top=None)
         original_title = self._original_title_resolver(item) if self._original_title_resolver is not None else None
 
         # --- First attempt: the display-title query. Hard failures (outage,

@@ -336,6 +336,15 @@ export function systemStates(): NamedState[] {
       },
     ],
     [
+      "run-detail-dispatch-outside-sandbox",
+      "Un passage — rangement refusé par le garde du bac à sable : la phrase claire, jamais la raison anglaise du garde",
+      () => {
+        window.__mocks?.reset();
+        window.__mocks?.setRunRefusedOutsideSandbox(true);
+        openRun((run) => run.kind === "maintenance");
+      },
+    ],
+    [
       "run-detail-log",
       "Un passage — le journal brut déplié",
       () => {

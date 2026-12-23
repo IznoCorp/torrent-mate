@@ -233,6 +233,17 @@ export type MockState = {
    */
   machineHealthy: boolean;
   /**
+   * A SANDBOX WHOSE LIBRARY IS ANOTHER'S (row 718): every rescrape is refused `media.outside_sandbox`, as the
+   * preprod refuses a medium of prod's library copied into its index. What the machine IS, so a named state
+   * turns this dial; nothing the layer does refuses on its own.
+   */
+  rescrapeOutsideSandbox: boolean;
+  /**
+   * MEDIA A RULE INVENTED (row 718), by title: their sheet as the media read answers it. A rule that shows a medium
+   * on screen seeds one of its own (`seedInventedFilm`) rather than show a seed's real title, poster and cast.
+   */
+  inventedSheets: Record<string, Record<string, unknown>>;
+  /**
    * The stages of each journey the operator has opened, PER MEDIUM.
    *
    * WHY PER MEDIUM AND WHY MUTABLE. The layer answered ONE seeded list to every
@@ -370,6 +381,8 @@ const seeded = (): MockState => ({
   maintenanceLeavesNoRun: false,
   tmpOrphans: copyOf<Schemas["TmpOrphan"][]>(TMP_ORPHANS),
   machineHealthy: false,
+  rescrapeOutsideSandbox: false,
+  inventedSheets: {},
   journeyStages: {},
   identifiedAt: {},
   undoableResolves: {},
@@ -429,9 +442,12 @@ export type MockDials = {
   setSweepFinished: (finished: boolean) => void;
   setTmpOrphans: (present: boolean) => void;
   setMachineHealthy: (healthy: boolean) => void;
+  setRescrapeOutsideSandbox: (outside: boolean) => void;
+  seedInventedFilm: (title: string, tmdb: number) => void;
   setRunInProgress: (going: boolean) => void;
   setRunTimedOut: (timedOut: boolean) => void;
   setRunRefusedForNfo: (folder: string | null) => void;
+  setRunRefusedOutsideSandbox: (refused: boolean) => void;
   setDeletionKept: (
     ref: { provider: string; providerId: string },
     reason: NonNullable<Schemas["LibraryDeletion"]["reason"]>,
@@ -495,6 +511,23 @@ export const mockDials: MockDials = {
   },
   setMachineHealthy: (healthy: boolean) => {
     mockState().machineHealthy = healthy;
+  },
+  setRescrapeOutsideSandbox: (outside: boolean) => {
+    mockState().rescrapeOutsideSandbox = outside;
+  },
+  // A FILM THE LIBRARY HOLDS ONCE, INVENTED BY THE RULE (row 718): its row, and a filled-in sheet (audit R1) with no
+  // poster and a placeholder synopsis and cast — nothing on screen is a real medium's. Seeded once per state; a second
+  // call changes nothing.
+  seedInventedFilm: (title: string, tmdb: number) => {
+    const state = mockState();
+    if (state.inventedSheets[title] !== undefined) return;
+    const ids = { tmdb: String(tmdb) };
+    state.library.unshift({ title, year: 2031, kind: "movie", category: "movies", ids, poster: null } as Schemas["LibraryItem"]);
+    state.inventedSheets[title] = {
+      title, kind: "movie", year: "2031", rating: null, genres: ["drama"], runtime: null, overview: "Lorem ipsum dolor sit amet.", director: null,
+      creator: null, cast: [{ name: "Invented Actor", role: "Invented Role" }], trailer: null, ids, status: "released",
+      owned: true,
+    };
   },
   setDeletionKept: (ref, reason, owedUntil = null) => {
     mockState().deletionKept[`${ref.provider}:${ref.providerId}`] = { reason, owedUntil };
@@ -568,6 +601,23 @@ export const mockDials: MockDials = {
         error: `the NFO of ${folder} names no id to compare with Plex's match`,
         errorCode: "nfo_no_id",
         errorParams: { folder },
+        steps: [],
+      });
+    }
+    mockState().pipelineRuns = runs;
+  },
+  setRunRefusedOutsideSandbox: (refused: boolean) => {
+    // A FILING THE SANDBOX'S GUARD REFUSED (row 718): the first maintenance row carries the dispatch refusal with its
+    // `refusal` fact beside the guard's raw English reason, which the screen never shows.
+    const runs = copyOf<Schemas["RunDetail"][]>(PIPELINE_RUNS);
+    const run = runs.find((one) => one.kind === "maintenance");
+    if (refused && run) {
+      const reason = "Sandbox guard refused the destination: outside every sandbox root";
+      Object.assign(run, {
+        outcome: "error",
+        error: `dispatch error: ${reason}`,
+        errorCode: "dispatch_refused",
+        errorParams: { action: "error", reason, refusal: "outside_sandbox" },
         steps: [],
       });
     }

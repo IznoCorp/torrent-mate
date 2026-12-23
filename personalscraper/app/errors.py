@@ -73,6 +73,7 @@ class RefusalCode(StrEnum):
     PLEX_PIN_EXPIRED = "plex.pin_expired"
     MEDIA_NOT_FOUND = "media.not_found"
     MEDIA_AMBIGUOUS = "media.ambiguous"
+    MEDIA_OUTSIDE_SANDBOX = "media.outside_sandbox"
     PROVIDER_UNAVAILABLE = "provider.unavailable"
     LIBRARY_LOCKED = "library.locked"
     LIBRARY_OBLIGATIONS_UNREADABLE = "library.obligations_unreadable"

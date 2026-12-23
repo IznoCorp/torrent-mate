@@ -16,6 +16,8 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Callable
+from contextlib import nullcontext
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -28,6 +30,7 @@ from personalscraper.acquire.domain import WantedItem
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
+from personalscraper.app.acquisition import search as search_module
 from personalscraper.app.supervisor.model import JobKind, RunTrigger, Settlement
 from personalscraper.conf.models.config import Config
 from personalscraper.core.identity import MediaRef
@@ -202,6 +205,32 @@ def test_a_create_without_an_identity_is_a_400_naming_it(v1_client: ClientFactor
     assert response.status_code == 400
     assert response.json()["code"] == "request.invalid"
     assert _titles(client) == []
+
+
+def test_a_film_created_without_a_year_ends_with_its_year_stored(
+    v1_client: ClientFactory, test_config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Row 851: the client sends no year; the server reads the film's from the provider and stores it."""
+
+    class _Tmdb:
+        """A TMDB fake answering one invented film, with no poster."""
+
+        def get_movie(self, provider_id: int) -> object:
+            return SimpleNamespace(title="Invented Saga 5", year=2031, overview=None, images=[])
+
+    monkeypatch.setattr(search_module, "scoped_provider_clients", lambda providers: nullcontext((_Tmdb(), object())))
+    client = v1_client()
+
+    _follow(client, {"title": "Invented Saga 5", "kind": "movie", "provider": "tmdb", "providerId": 990020})
+
+    store = build_acquire_store(test_config.acquire)
+    try:
+        (row,) = store.follow.find_all_by_ref(MediaRef(tmdb_id=990020), kind="movie")
+        assert row.id is not None
+        whole = store.follow.get(row.id)
+    finally:
+        store.close()
+    assert whole is not None and whole.year == 2031
 
 
 @pytest.mark.parametrize(
