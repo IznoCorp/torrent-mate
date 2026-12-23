@@ -16,7 +16,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from personalscraper.acquire.detect import DetectOutcome, DetectResult, DetectService
+from personalscraper.acquire.detect import DetectAction, DetectOutcome, DetectResult, DetectService
 from personalscraper.acquire.domain import FollowedSeries
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api._contracts import ApiError
@@ -194,3 +194,26 @@ def test_a_show_with_a_season_unread_does_nothing_this_pass_and_enqueues_when_re
     assert store.wanted.list_for_followed(fid, kind="episode") or store.wanted.find(
         followed_id=fid, kind="season", season=1, episode=None
     )
+
+
+def test_a_withheld_show_is_rendered_with_the_seasons_it_lost() -> None:
+    """The CLI row of a partial show names its lost seasons, never the « enqueued » label."""
+    from personalscraper.commands.follow import _detect_row
+    from personalscraper.i18n import t
+
+    action = DetectAction(
+        kind="show",
+        title="Show",
+        season=None,
+        episode=None,
+        air_date=None,
+        episode_title=None,
+        outcome=DetectOutcome.SKIPPED_PARTIAL,
+        unread_seasons=(2, 4),
+    )
+
+    row = _detect_row(action, dry_run=False)
+
+    assert row[0] == "Show"
+    assert row[-1] == "[yellow]" + t("cli_acquisition.follow.detect.cell_skipped_partial", seasons="2, 4") + "[/yellow]"
+    assert "2, 4" in row[-1]

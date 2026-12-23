@@ -1283,6 +1283,7 @@
         "enqueued": "queued",
         "skipped_owned": "already owned",
         "skipped_dup": "duplicates",
+        "skipped_partial": "shows not read in full",
         "resurrected": "resumed",
         "closed_owned": "closed, already owned",
         "available": "available",

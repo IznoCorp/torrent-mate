@@ -262,7 +262,7 @@ def poll_catalog(
             continue
 
         seen_pairs: set[tuple[int, int]] = set()
-        complete = True
+        unread_seasons: list[int] = []
         for season_info in seasons:
             season_num = season_info.season_number
             try:
@@ -275,7 +275,7 @@ def poll_catalog(
                     season=season_num,
                     error=str(exc),
                 )
-                complete = False
+                unread_seasons.append(season_num)
                 continue
 
             for ep in episodes:
@@ -307,13 +307,14 @@ def poll_catalog(
                 media_ref=media_ref,
                 series_status=details.series_status,
                 episodes=result,
-                complete=complete,
+                unread_seasons=tuple(unread_seasons),
             )
         )
-        if not complete:
+        if unread_seasons:
             log.warning(
                 "acquire.airing.partial_poll",
                 reason=REASON_SEASON_UNREAD,
+                unread_seasons=list(unread_seasons),
                 tvdb_id=tvdb_id,
                 tmdb_id=tmdb_id,
                 title=fs.title,
