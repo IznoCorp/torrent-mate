@@ -1077,6 +1077,7 @@ def _build_tracker_services(
     Returns:
         The bundle.
     """
+    from personalscraper.acquire.standing import tracker_economies  # noqa: PLC0415 — idem
     from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — the acquisition tree loads here
     from personalscraper.acquire.title_ids import AcquireTitleIds  # noqa: PLC0415 — idem
     from personalscraper.app import torrent_session  # noqa: PLC0415 — loads the torrent clients
@@ -1131,7 +1132,12 @@ def _build_tracker_services(
     roster = TrackerRoster(config, open_store, session, pairs=pairs, switches=switches)
     downloads = DownloadService(
         DownloadsRead(config, open_store, tunnels, session, pairs=pairs, switches=switches),
-        ObligationsRead(open_store, torrent=config.torrent, session=session),
+        ObligationsRead(
+            open_store,
+            economies=tracker_economies(config.tracker.providers),
+            torrent=config.torrent,
+            session=session,
+        ),
         MediaCrossSeedRead(config, open_store, tunnels, session, pairs=pairs, switches=switches),
         config=config,
         session=session,
@@ -1456,6 +1462,7 @@ def _build_library_services(
     from personalscraper.acquire.delete_authority import (  # noqa: PLC0415 — the library tree loads when these services are built (see above)
         StrictDeletePermit,
     )
+    from personalscraper.acquire.standing import tracker_economies  # noqa: PLC0415 — the library tree loads when these services are built (see above)
     from personalscraper.app.library.completeness import (  # noqa: PLC0415 — the library tree loads when these services are built (see above)
         CatalogueView,
     )
@@ -1484,7 +1491,7 @@ def _build_library_services(
     # The pipeline's decision, read-only and refusing what it cannot read (operator ruling
     # R1): the web process never creates nor migrates acquire.db, and a deletion whose seed
     # obligations are unreadable is refused rather than allowed.
-    delete_permit = StrictDeletePermit(acquire_db)
+    delete_permit = StrictDeletePermit(acquire_db, economies=tracker_economies(config.tracker.providers))
     index = LibraryIndex(index_db)
     view = CatalogueView(catalogue=CatalogueStore.read_only(acquire_db), ownership=IndexerOwnershipChecker(index_db))
     sheets = MediaSheets(index=index, view=view, providers=providers)

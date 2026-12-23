@@ -684,7 +684,8 @@ def reswitch_stalled(
 
         # The obligation and the listing are read BEFORE anything is written (R4): one that raises leaves the
         # row grabbed, its hash unburnt, the torrent in the client.
-        reading = obligation_state(store, info_hash, added_on=item.added_on)
+        # Today's reading, untouched (A2/A3 open): no tracker arm, no row arm.
+        reading = obligation_state(store, info_hash, added_on=item.added_on, rule_unknown=False, economies=None)
         kept_because = _keeps_files(torrent_client, item, reading)
         # Atomic append-hash + requeue before the delete — a delete failure afterwards can
         # never leave the hash unrecorded (which would loop back onto it). The

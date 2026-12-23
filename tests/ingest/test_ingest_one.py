@@ -11,15 +11,22 @@ from collections.abc import Iterator
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from personalscraper.acquire.delete_authority import DeleteAuthority
 from personalscraper.acquire.domain import SeedObligation
+from personalscraper.acquire.entry_tracker import EntryTracker
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.conf.models.acquire import AcquireConfig
-from personalscraper.conf.models.api_config import ProductionScope, TrackerEconomyConfig
+from personalscraper.conf.models.api_config import (
+    ProductionScope,
+    TrackerConfig,
+    TrackerEconomyConfig,
+    TrackerProviderConfig,
+)
 from personalscraper.core.event_bus import EventBus
 from personalscraper.ingest import deferral
 from personalscraper.ingest.ingest import IngestContext, ingest_one, run_ingest
@@ -83,6 +90,17 @@ def _torrent(name: str, torrent_hash: str, *, ratio: float = 2.0) -> MagicMock:
     torrent.ratio = ratio
     torrent.tags = []
     return torrent
+
+
+def _c411_resolver() -> EntryTracker:
+    """The tracker resolver of a configuration where c411 declares its economy.
+
+    Returns:
+        The resolver: an untagged torrent runs on no configured tracker, so its rule is not unknown.
+    """
+    economy = TrackerEconomyConfig(target_ratio=2.0, min_seed_time=259_200)
+    providers = {"c411": TrackerProviderConfig(enabled=True, economy=economy)}
+    return EntryTracker(SimpleNamespace(tracker=TrackerConfig(providers=providers)))  # type: ignore[arg-type]
 
 
 def _client(sources: dict[str, Path]) -> MagicMock:
@@ -399,17 +417,20 @@ def test_a_paused_torrent_is_moved_only_when_its_files_are_known_to_owe_nothing(
     source = _source(tmp_path, "Movie (2024)")
     client = _client({"Movie (2024)": source})
     client.is_seeding.return_value = False
-    economy = (
-        {"c411": TrackerEconomyConfig(target_ratio=1.0, min_seed_time=259_200)}
-        if reading == "rule_declared_no_row"
-        else {}
-    )
+    # c411 declares its economy in every case: its rows are read through it (row 832), and a declared
+    # economy with no row is still UNKNOWN.
+    economy = {"c411": TrackerEconomyConfig(target_ratio=1.0, min_seed_time=259_200)}
+    # Wired as the composition wires it (rows 832, 647): without its tracker resolver nothing reads FREE.
     authority = DeleteAuthority(
-        store=None if reading == "no_store" else acquire_store, economy=economy, event_bus=EventBus()
+        store=None if reading == "no_store" else acquire_store,
+        economy=economy,
+        event_bus=EventBus(),
+        entry_tracker=_c411_resolver(),
     )
     ctx = replace(_context(tmp_path, _config(tmp_path), client), seed_checker=authority)
 
     torrent = _torrent("Movie (2024)", "hash_owing")
+    torrent.tracker_url = None
     # [d95a32] point 5: added before the release, so a released row is of this torrent's life.
     torrent.added_on = datetime.fromtimestamp(1_799_999_000)
     outcome = ingest_one(torrent, ctx)
@@ -513,9 +534,15 @@ def test_a_released_row_moves_only_the_torrent_of_the_life_it_was_released_in(
     client.is_seeding.return_value = False
     ctx = replace(
         _context(tmp_path, _config(tmp_path), client),
-        seed_checker=DeleteAuthority(store=acquire_store, event_bus=EventBus()),
+        seed_checker=DeleteAuthority(
+            store=acquire_store,
+            economy={"c411": TrackerEconomyConfig(target_ratio=1.0, min_seed_time=259_200)},
+            event_bus=EventBus(),
+            entry_tracker=_c411_resolver(),
+        ),
     )
     torrent = _torrent("Movie (2024)", "hash_back")
+    torrent.tracker_url = None
     torrent.added_on = datetime.fromtimestamp(added_on)
 
     outcome = ingest_one(torrent, ctx)

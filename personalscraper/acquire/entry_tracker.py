@@ -61,6 +61,8 @@ class EntryTracker:
         _hosts: Each configured tracker's announce hosts (its base URL's, and a reserve one it
             has), mapped to the tracker's name (the first configured tracker wins a host two of
             them share).
+        _unwritten: The configured trackers that declare no ``economy`` block: their seeding
+            rules are not written (operator ruling O-3 B).
     """
 
     def __init__(self, config: Config) -> None:
@@ -70,6 +72,9 @@ class EntryTracker:
             config: The loaded configuration; only ``tracker.providers`` is read.
         """
         self._names = frozenset(config.tracker.providers)
+        self._unwritten = frozenset(
+            name for name, provider in config.tracker.providers.items() if provider.economy is None
+        )
         hosts: dict[str, str] = {}
         for name in config.tracker.providers:
             # A configured name with no client has no base URL: it only resolves by tag.
@@ -101,3 +106,20 @@ class EntryTracker:
             return None
         host = _host_of(item.tracker_url)
         return self._hosts.get(host) if host is not None else None
+
+    def rule_unknown(self, item: TorrentItem) -> bool:
+        """Say whether *item*'s seeding rule is not written: the tracker arm of « unknown » (rows 832, 647).
+
+        Read by the one predicate every decider shares (``acquire.delete_authority.obligation_state``):
+        a torrent whose tracker (:meth:`of`, the widest resolver) is a configured tracker with no
+        ``economy`` block is never free, whatever its obligation row says.
+
+        Args:
+            item: A torrent of the client.
+
+        Returns:
+            ``True`` when :meth:`of` names a configured tracker declaring no economy; ``False`` for a
+            tracker with one, and for an entry on no configured tracker (the row alone decides then).
+        """
+        tracker = self.of(item)
+        return tracker is not None and tracker in self._unwritten

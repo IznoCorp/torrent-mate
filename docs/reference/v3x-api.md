@@ -414,8 +414,8 @@ figures `/api/me` publishes. (wiki: `ratio-seedtime`, `comprendre-le-ratio`,
 - Jackett's public `minimumratio 0.8` is superseded by the wiki above (aim ≥ 1, floor 0.5,
   warning 0.7).
 
-For the `economy` config block: `target_ratio` ≥ 1, `min_ratio` 0.5 (warning level 0.7),
-`min_seed_time` 48 h, `hit_and_run_grace` 14 days. The operator fills it in his overlay.
+For the `economy` config block: `target_ratio` ≥ 1, `account_min_ratio` 0.5 (the account's floor, warning level
+0.7), `seed_time_only: true` (every download is seeded 48 h whatever its ratio), `min_seed_time` 48 h, `hit_and_run_grace` 14 days. The operator fills it in his overlay.
 
 ---
 

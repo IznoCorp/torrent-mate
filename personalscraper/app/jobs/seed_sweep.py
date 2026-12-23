@@ -172,6 +172,7 @@ def run(
                 rule=DEFAULT_SEED_RULE,
                 event_bus=EventBus() if silent else app_context.event_bus,
                 scope=config.torrent.active_scope(),
+                economies=tracker_economies(config.tracker.providers),
             )
             if not silent:
                 # Before the probe: a tracker the poll just called is no longer idle, so it is called once per pass.

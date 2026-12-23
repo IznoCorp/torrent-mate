@@ -15,6 +15,9 @@ import { refused, type MockRequest, type MockRoute } from "../router";
 import { holdersOf, incompleteHolding, type MediaRef } from "./membership";
 import type { Schemas } from "../../lib/contract-schemas";
 
+/** The tracker a kept medium's seeding rules are not written for, in the mock's answers. */
+const UNWRITTEN_RULES_TRACKER = "tracker-one";
+
 // How many rows one page carries. A page size belongs to the interface, not to
 // a server — the register classifies it `interface` — so the layer states its
 // own rather than seeding one.
@@ -193,7 +196,14 @@ export function libraryRoutes(): MockRoute[] {
         seen.add(medium);
         const kept = state.deletionKept[`${one.provider}:${one.providerId}`];
         if (kept !== undefined) {
-          answered.push({ ref: one, outcome: "kept", reason: kept.reason, owedUntil: kept.reason === "seed_owed" ? kept.owedUntil : null });
+          answered.push({
+            ref: one,
+            outcome: "kept",
+            reason: kept.reason,
+            owedUntil: kept.reason === "seed_owed" ? kept.owedUntil : null,
+            // A tracker whose seeding rules are not written is named (row 832).
+            tracker: kept.reason === "seed_rules_unwritten" ? UNWRITTEN_RULES_TRACKER : null,
+          });
           continue;
         }
         state.library = state.library.filter((row) => !rows.includes(row));
@@ -204,7 +214,7 @@ export function libraryRoutes(): MockRoute[] {
         // An incomplete series the seed holds no row of still goes as one medium.
         for (const title of [...rows.map((row) => row.title), ...(show ? [show.title] : [])])
           if (!state.deletedTitles.includes(title)) state.deletedTitles.push(title);
-        answered.push({ ref: one, outcome: "deleted", reason: null, owedUntil: null });
+        answered.push({ ref: one, outcome: "deleted", reason: null, owedUntil: null, tracker: null });
       }
       return { media: answered };
     }),

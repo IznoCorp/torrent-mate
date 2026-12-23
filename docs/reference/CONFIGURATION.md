@@ -169,7 +169,7 @@ The category ids and the move rules each family follows are in [`storage.md`](st
 | `scraper.prefer_local_title` | bool | true | Prefer the title in the configured language over the API match's. |
 | `scraper.episode_default_name` | string | `Episode` | The prefix of the synthetic title of an episode the provider lacks (`Episode 8`). |
 | `scraper.artwork_language` | string | `en` | The preferred artwork language (ISO 639-1). |
-| `ingest.min_ratio` | float | 0.0 | The seeding ratio a completed torrent needs to be ingested; below it, it stays in the client. 0 disables the threshold. |
+| `ingest.min_ratio` | float | 0.0 | The seeding ratio a completed torrent needs to be ingested; below it, it stays in the client. 0 disables the threshold. The one floor of the ingest deferral and its lifts: a tracker's `economy.min_ratio` never replaces it. |
 | `ingest.force_copy` | bool | false | Always copy, never move, so the client's payload is always preserved. Off, ingest copies while the torrent seeds or a seed obligation lives, and moves otherwise. |
 | `sort.verify_seed_pure` | bool | false | The sort step also skips any staging item matching a torrent the triage leaves alone (`seed-pure`), as a defence in depth behind the always-on ingest skip. |
 | `fuzzy_match.min_length_ratio` | float (0, 1] | 0.67 | `len(shorter) / len(longer)` under which two titles are rejected before scoring. |
@@ -263,8 +263,10 @@ How the scopes keep the environments apart is [`operations.md`](operations.md#th
 | `tracker.providers.<name>.enabled` | bool | false | Switches a tracker (`c411`, `draupnirr`, `v3x`, `digitalcore`). It stays inactive until its gating credential is also present. |
 | `tracker.providers.<name>.cross_seed` | bool | false | Whether the tracker takes part in cross-seeding. |
 | `tracker.providers.<name>.accepts_uploads` | bool | false | Opt-in: the operator uploads to this tracker. |
-| `tracker.providers.<name>.economy.target_ratio` | float | required | The ratio the seeding loop works toward; at least `min_ratio`. |
-| `tracker.providers.<name>.economy.min_ratio` | float | 1.0 | The deletion floor. |
+| `tracker.providers.<name>.economy.target_ratio` | float | required | The ratio the seeding loop works toward; at least `min_ratio` and `account_min_ratio`. |
+| `tracker.providers.<name>.economy.min_ratio` | float | 1.0 | Each torrent's floor, snapshotted on its seed obligation: the obligation is met when the torrent's own ratio reaches it plus the 0.1 margin, or at `min_seed_time`. It serves that rule alone: neither the ingest's deferral (`ingest.min_ratio`) nor the account's standing (`account_min_ratio`) reads it. |
+| `tracker.providers.<name>.economy.account_min_ratio` | float or null | null | The ACCOUNT's floor: the tracker's standing reads `under_floor` when the account's ratio is below it. Absent: no account floor is written, and no `under_floor` is ever given. Finite, at least 0, at most `target_ratio`. |
+| `tracker.providers.<name>.economy.seed_time_only` | bool | false | An obligation of this tracker is met by `min_seed_time` alone; no ratio meets it. Snapshotted on each obligation when it is written: changing it later leaves existing obligations under the rule they were written with (a row written before the rule was recorded reads the tracker's economy as it is now). |
 | `tracker.providers.<name>.economy.min_seed_time` | duration | required | `"72h"` and the like (`s`, `m`, `h`, `d`, `w`), or integer seconds. |
 | `tracker.providers.<name>.economy.hit_and_run_grace` | duration | 0 | The grace after a download before a hit-and-run counts. |
 | `tracker.providers.<name>.economy.alert_threshold` | float or null | 1.2 | A ratio alert under this value; null switches it off. Absent applies 1.2, also with no economy block. |

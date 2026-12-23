@@ -313,12 +313,15 @@ class LibraryDeletion(ContractModel):
             sandbox, the guard refused one of its folders and none of them was removed (row 718).
         owed_until: On ``seed_owed``, when the seeding is met, epoch seconds, ``None`` when
             the authority does not know it; ``None`` for any other reason.
+        tracker: On ``seed_rules_unwritten``, the tracker whose seeding rules are not written
+            (row 832); ``None`` for any other reason.
     """
 
     ref: MediaRefModel
     outcome: Literal["deleted", "kept"]
     reason: _KeptReasonOrNone
     owed_until: _EpochSeconds
+    tracker: str | None
 
     @classmethod
     def from_deletion(cls, deletion: MediaDeletion) -> LibraryDeletion:
@@ -337,6 +340,7 @@ class LibraryDeletion(ContractModel):
             outcome="kept" if reason is not None else "deleted",
             reason=reason,
             owed_until=deletion.owed_until if reason is KeptReason.SEED_OWED else None,
+            tracker=deletion.rules_unwritten_tracker if reason is KeptReason.SEED_RULES_UNWRITTEN else None,
         )
 
 

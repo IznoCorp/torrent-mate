@@ -90,11 +90,15 @@ class PlexOutcome(StrEnum):
 class KeptReason(StrEnum):
     """Why a medium was kept (operator ruling R2).
 
-    The first that holds, in the order :attr:`MediaDeletion.kept_reason` reads them: ``seed_owed``,
-    ``disk_unreachable``, ``failed`` for a folder whose removal failed, ``outside_sandbox``, then
-    ``failed`` for whatever else kept it.
+    The first that holds, in the order :attr:`MediaDeletion.kept_reason` reads them:
+    ``seed_rules_unwritten`` / ``seed_owed`` (a vetoed folder, row 832), ``disk_unreachable``,
+    ``failed`` for a folder whose removal failed, ``outside_sandbox``, then ``failed`` for
+    whatever else kept it.
     """
 
+    SEED_RULES_UNWRITTEN = "seed_rules_unwritten"
+    """The deletion authority kept one of its folders: its tracker's seeding rules are not written,
+    so nothing is known of what it is owed (row 832)."""
     SEED_OWED = "seed_owed"
     """The deletion authority kept one of its folders: a tracker is still owed its seeding."""
     DISK_UNREACHABLE = "disk_unreachable"
@@ -182,6 +186,8 @@ class MediaDeletion:
         owed_until: When the seeding its vetoed folders owe is met, epoch seconds — the
             latest over them — or ``None`` when none was vetoed or the authority does not
             know it.
+        rules_unwritten_tracker: The first tracker whose seeding rules are not written among its
+            vetoed folders' (row 832), ``None`` when none is.
         folders_refused: Its media folders the sandbox guard refused: in a sandbox, a folder
             outside its own marked roots. Counted apart from ``folders_failed``: nothing was
             tried on them, and the medium is kept for its own reason (row 718).
@@ -197,6 +203,7 @@ class MediaDeletion:
     plex: PlexOutcome
     plex_steps: PlexSteps | None = None
     owed_until: int | None = None
+    rules_unwritten_tracker: str | None = None
     folders_refused: int = 0
 
     @property
@@ -219,7 +226,8 @@ class MediaDeletion:
         if self.deleted:
             return None
         if self.folders_vetoed:
-            return KeptReason.SEED_OWED
+            # Rules not written name no date at all: they speak first (row 832).
+            return KeptReason.SEED_RULES_UNWRITTEN if self.rules_unwritten_tracker else KeptReason.SEED_OWED
         if self.folders_unreachable:
             return KeptReason.DISK_UNREACHABLE
         if self.folders_refused and not self.folders_failed:

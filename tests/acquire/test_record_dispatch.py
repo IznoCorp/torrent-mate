@@ -785,7 +785,7 @@ def _correlate_over_shared_client(store: ConcreteAcquireStore, tmp_path: Path, *
         store=store,
         torrent_client=_client([foreign]),
         economy={"c411": _C411_ECONOMY},
-        **({"scope": SCOPE} if scoped else {}),
+        scope=SCOPE if scoped else None,
         event_bus=EventBus(),
     )
     authority.record_dispatch(staging_source=source, dispatched_dest=tmp_path / "dest")
@@ -936,3 +936,37 @@ def test_record_dispatch_backfills_the_path_of_every_hash_the_staging_folder_hol
 
     rows = {row["info_hash"]: row["dispatched_path"] for row in _read_rows(tmp_path / "acquire.db")}
     assert rows == {"aaaa1111": str(dest), "bbbb2222": str(dest)}
+
+
+def test_record_dispatch_snapshots_the_trackers_rule(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """Row 832: the dispatch-time row records the rule its tracker's economy says: seed time only here."""
+    staging = tmp_path / "staging" / "MyShow.S01E02.mkv"
+    staging.parent.mkdir()
+    staging.write_bytes(b"x" * 2048)
+    item = _torrent_item(name="MyShow.S01E02.mkv", size_bytes=2048, tags=["c411"], info_hash="abc123def457")
+    economy = TrackerEconomyConfig(target_ratio=2.0, min_seed_time=259200, seed_time_only=True)
+    auth = DeleteAuthority(store=store, torrent_client=_client([item]), economy={"c411": economy}, event_bus=EventBus())
+
+    auth.record_dispatch(staging_source=staging, dispatched_dest=tmp_path / "library" / "MyShow.S01E02.mkv")
+
+    assert [row.seed_rule for row in store.seed.list_unreleased()] == ["time_only"]
+
+
+@pytest.mark.parametrize("min_ratio", [0.0, 0.7])
+def test_record_dispatch_snapshots_the_trackers_own_min_ratio(
+    store: ConcreteAcquireStore, tmp_path: Path, min_ratio: float
+) -> None:
+    """Red a, the snapshot half (round 1, finding 3): the dispatch-time row carries ``economy.min_ratio``.
+
+    The model's default is 1.0: a writer reading it, or a constant, would store 1.0.
+    """
+    staging = tmp_path / "staging" / "MyShow.S01E03.mkv"
+    staging.parent.mkdir()
+    staging.write_bytes(b"x" * 2048)
+    item = _torrent_item(name="MyShow.S01E03.mkv", size_bytes=2048, tags=["c411"], info_hash="abc123def458")
+    economy = TrackerEconomyConfig(target_ratio=2.0, min_seed_time=259200, min_ratio=min_ratio)
+    auth = DeleteAuthority(store=store, torrent_client=_client([item]), economy={"c411": economy}, event_bus=EventBus())
+
+    auth.record_dispatch(staging_source=staging, dispatched_dest=tmp_path / "library" / "MyShow.S01E03.mkv")
+
+    assert [row.min_ratio for row in store.seed.list_unreleased()] == [min_ratio]

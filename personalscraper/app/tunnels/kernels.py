@@ -43,7 +43,6 @@ from personalscraper.app.tunnels.blocks import (
     RungRefused,
     RungVanished,
     deferral_block,
-    ratio_threshold,
     volume_of,
 )
 from personalscraper.app.tunnels.model import (
@@ -329,7 +328,6 @@ class EngineKernels:
             SandboxGuardError: In a sandbox, the ingest directory is outside its marked, mounted
                 roots; nothing is created. A no-op in prod.
         """
-        from personalscraper.acquire.standing import tracker_economies  # noqa: PLC0415
         from personalscraper.api.torrent import TorrentUnreachableError, scoped  # noqa: PLC0415
         from personalscraper.conf.sandbox_guard import assert_within_sandbox  # noqa: PLC0415
         from personalscraper.conf.staging import find_ingest_dir, staging_path  # noqa: PLC0415
@@ -354,12 +352,6 @@ class EngineKernels:
                 code=RunErrorCode.TORRENT_NOT_COMPLETED,
                 params={"hash": tunnel.info_hash},
             )
-        # The ratio floor is the torrent's tracker's own, else the global one (ruling O-15 A).
-        tracker, threshold = ratio_threshold(
-            getattr(torrent, "tags", None) or (),
-            tracker_economies(self.config.tracker.providers),
-            self.config.ingest.min_ratio,
-        )
         ingest_dir = staging_path(self.config, find_ingest_dir(self.config))
         assert_within_sandbox(self.config, ingest_dir)
         ingest_dir.mkdir(parents=True, exist_ok=True)
@@ -373,7 +365,7 @@ class EngineKernels:
             staging_dir=self.config.paths.staging_dir,
             seed_checker=getattr(self.acquire, "delete_authority", None),
             provenance=self._provenance,
-            min_ratio=threshold,
+            # No min_ratio: the ingest waits on the global ``ingest.min_ratio`` alone (rows 826, 832).
         )
         try:
             outcome = ingest_one(torrent, context)
@@ -384,7 +376,7 @@ class EngineKernels:
         if outcome.kind is OutcomeKind.SKIPPED and outcome.reason == "already_ingested" and medium is not None:
             return None
         if outcome.kind is OutcomeKind.DEFERRED:
-            self._raise_deferral(outcome, tracker)
+            self._raise_deferral(outcome)
         raise RungRefused(
             f"ingest {outcome.kind}: {outcome.reason}",
             code=RunErrorCode.INGEST_REFUSED,
@@ -454,19 +446,18 @@ class EngineKernels:
 
         return library_owns(self.acquire, tunnel)
 
-    def _raise_deferral(self, outcome: IngestOutcome, tracker: str | None) -> None:
+    def _raise_deferral(self, outcome: IngestOutcome) -> None:
         """Raise the block an ingest deferral waits on, or the closure of content gone for good.
 
         Args:
             outcome: The deferred outcome.
-            tracker: The torrent's tracker, when the ratio floor was its own.
 
         Raises:
             RungBlocked: The deferral's block (:func:`~personalscraper.app.tunnels.blocks.deferral_block`).
             RungVanished: ``files_absent``: the content is missing from a volume still mounted, or from
                 the system disk.
         """
-        block = deferral_block(outcome.reason, outcome.details, tracker=tracker, mounted=self.mounted)
+        block = deferral_block(outcome.reason, outcome.details, mounted=self.mounted)
         if block is not None:
             raise block
         if outcome.reason == DeferralReason.CONTENT_MISSING:

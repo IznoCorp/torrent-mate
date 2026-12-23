@@ -1,7 +1,8 @@
 """K3 P10 — the ratio standing: where a tracker's ratio stands against its own economy.
 
 ``RatioStanding.classify`` is the one derivation (DESIGN § 2.10): ``under_floor`` below the
-economy's ``min_ratio``, ``under_target`` below its ``target_ratio``, ``comfortable`` from there up,
+economy's ``account_min_ratio`` (rows 826/832: never its per-torrent ``min_ratio``), ``under_target``
+below its ``target_ratio``, ``comfortable`` from there up,
 ``None`` when the tracker declares no economy or no ratio was ever observed. The orchestrator fills
 ``TrackerResult.tracker_ratio_state`` from it before ``rank()``; with no resolver wired (prod today,
 nobody writes ``ratio_state`` until K5) every state stays ``None`` and no score moves (O-8 A).
@@ -34,7 +35,7 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.units import ByteSize
 
-_ECONOMY = TrackerEconomyConfig(target_ratio=2.0, min_ratio=1.0, min_seed_time="72h")
+_ECONOMY = TrackerEconomyConfig(target_ratio=2.0, account_min_ratio=1.0, min_seed_time="72h")
 
 
 def _wanted() -> WantedItem:
@@ -133,11 +134,11 @@ class TestClassify:
     """Each threshold of ``RatioStanding.classify``."""
 
     def test_below_the_floor_is_under_floor(self) -> None:
-        """An observed ratio under ``min_ratio`` is ``under_floor``."""
+        """An observed ratio under ``account_min_ratio`` is ``under_floor``."""
         assert RatioStanding.classify(0.5, _ECONOMY) == "under_floor"
 
     def test_at_the_floor_is_under_target(self) -> None:
-        """The floor itself is not under it: ``observed == min_ratio`` is ``under_target``."""
+        """The floor itself is not under it: ``observed == account_min_ratio`` is ``under_target``."""
         assert RatioStanding.classify(1.0, _ECONOMY) == "under_target"
 
     def test_between_floor_and_target_is_under_target(self) -> None:
@@ -157,8 +158,8 @@ class TestClassify:
         assert RatioStanding.classify(math.inf, _ECONOMY) == "comfortable"
 
     def test_a_zero_floor_never_reads_under_floor(self) -> None:
-        """With ``min_ratio = 0`` no observed ratio is below the floor."""
-        economy = TrackerEconomyConfig(target_ratio=1.0, min_ratio=0.0, min_seed_time="1h")
+        """With ``account_min_ratio = 0`` no observed ratio is below the floor."""
+        economy = TrackerEconomyConfig(target_ratio=1.0, account_min_ratio=0.0, min_seed_time="1h")
         assert RatioStanding.classify(0.0, economy) == "under_target"
 
     def test_no_economy_is_none(self) -> None:

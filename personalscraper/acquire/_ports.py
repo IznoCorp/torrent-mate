@@ -59,6 +59,7 @@ from personalscraper.acquire.domain import (
     SatisfiedBy,
     SearchClaim,
     SeedObligation,
+    SeedRuleName,
     SuggestionRow,
     TrackerDisabledReason,
     TrackerHealthRow,
@@ -478,6 +479,10 @@ class SeedSubStore(Protocol):
 
     def mark_satisfied(self, obligation_id: int, satisfied_at: int, by: SatisfiedBy | None = None) -> int:
         """Set ``satisfied_at`` (and the rule met, when given) on an open obligation row; return the row count."""
+        ...
+
+    def adopt_rule(self, obligation_id: int, seed_rule: SeedRuleName, min_seed_time_s: int, min_ratio: float) -> bool:
+        """Write a tracker's rule and floors on an open, unmet ``unknown`` row; ``True`` when written."""
         ...
 
     def mark_absent(self, obligation_id: int, seen_at: int) -> int:

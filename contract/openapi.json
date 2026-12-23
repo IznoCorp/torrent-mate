@@ -11673,7 +11673,12 @@
           },
           "requiredRatio": {
             "type": "number",
-            "description": "the ratio that MEETS the obligation: `minimumRatio` plus the 0.1 margin the operator set on 2026-10-03 (« On peut monter le ratio nécessaire à 1.1 pour prendre une marge »), applied by the rule, never written into the tracker's configuration"
+            "description": "the ratio that MEETS the obligation: `minimumRatio` plus the 0.1 margin the operator set on 2026-10-03 (« On peut monter le ratio nécessaire à 1.1 pour prendre une marge »), applied by the rule, never written into the tracker's configuration. Served on every row; on a row whose `seedRule` is not `time_or_ratio` no ratio meets it"
+          },
+          "seedRule": {
+            "type": "string",
+            "enum": ["time_or_ratio", "time_only", "unknown"],
+            "description": "the rule that meets the obligation. `time_or_ratio`: `minimumSeedTimeSeconds` or `requiredRatio`, whichever comes first. `time_only`: `minimumSeedTimeSeconds` alone, no ratio meets it (its tracker's `economy.seed_time_only`). `unknown`: its tracker's seeding rules are not written (a cross-seed to a tracker with no economy, or a tracker whose economy is gone): nothing meets it until they are, and its `minimumRatio`, `requiredRatio` and `minimumSeedTimeSeconds` mean nothing. Read from the rule the row recorded, else from its tracker's economy now — the resolver the obligation sweep reads (rows 826, 832)"
           },
           "minimumSeedTimeSeconds": {
             "type": "integer",
@@ -11777,6 +11782,7 @@
           "requiredRatio",
           "satisfiedAt",
           "satisfiedBy",
+          "seedRule",
           "sourceTracker",
           "title"
         ]
@@ -14149,13 +14155,14 @@
               "null"
             ],
             "enum": [
+              "seed_rules_unwritten",
               "seed_owed",
               "disk_unreachable",
               "failed",
               "outside_sandbox",
               null
             ],
-            "description": "why a kept medium was kept, null when it went. `seed_owed`: a tracker is still owed seeding of one of its folders; `disk_unreachable`: one of its folders is on a disk that is not mounted; `failed`: removing one of its folders failed; `outside_sandbox`: in a sandbox (the preprod, the dev environment), one of its folders lies outside the environment's own marked roots — prod's library, copied into the preprod's index — and the environment removes none of its folders, every one judged before any is removed (row 718). When several hold, the first in that order is answered, save that `failed` outranks `outside_sandbox`"
+            "description": "why a kept medium was kept, null when it went. `seed_rules_unwritten`: one of its folders is seeded for a tracker whose seeding rules are not written (no economy in the configuration), so nothing is known of what it is owed, and it is kept until they are or its torrent leaves the client (`tracker` names it); `seed_owed`: a tracker is still owed seeding of one of its folders; `disk_unreachable`: one of its folders is on a disk that is not mounted; `failed`: removing one of its folders failed; `outside_sandbox`: in a sandbox (the preprod, the dev environment), one of its folders lies outside the environment's own marked roots — prod's library, copied into the preprod's index — and the environment removes none of its folders, every one judged before any is removed (row 718). When several hold, the first in that order is answered, save that `failed` outranks `outside_sandbox`"
           },
           "owedUntil": {
             "type": [
@@ -14163,13 +14170,21 @@
               "null"
             ],
             "description": "on `seed_owed`: when the seeding owed is met, Unix-epoch seconds — the latest over its folders — or null when the store does not know it; null for any other reason"
+          },
+          "tracker": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "on `seed_rules_unwritten`: the tracker whose seeding rules are not written, as the obligation names it (row 832); null for any other reason"
           }
         },
         "required": [
           "ref",
           "outcome",
           "reason",
-          "owedUntil"
+          "owedUntil",
+          "tracker"
         ]
       },
       "ComponentState": {
