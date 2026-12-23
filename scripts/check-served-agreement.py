@@ -43,7 +43,7 @@ environment runs, so a baseline on one commit is not read as another.
 
 THE MACHINE. Sequential GETs only, no parallelism, a pause after every call (``--pause``).
 About ``2 x media + 1 x follows + 2 x acquisitions`` calls, plus ten for the lists: on the
-rehearsal's 1 030 media and 46 follows, about 2 200 calls, ``--pause`` 0.25 s: about 15 minutes.
+rehearsal's 1 030 media and 46 follows (measured at the baseline): 2 332 calls in 1 028 s with ``--pause`` 0.25 s.
 
 SIGN-IN. The public address's password sign-in with ``TM_STAGING_LOGIN`` and
 ``TM_STAGING_PASSWORD`` of ``~/.env`` (or the environment). The values are never printed; no
