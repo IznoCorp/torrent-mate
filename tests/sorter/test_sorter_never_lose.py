@@ -36,7 +36,7 @@ from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.reports.reasons import StepReasonCode
 from personalscraper.scraper.run import _needs_repair
 from personalscraper.sorter.cleaner import NameCleaner
-from personalscraper.sorter.sorter import Sorter
+from personalscraper.sorter.sorter import REPLACE_UNPROVEN, Sorter
 from personalscraper.verify.verifier import Verifier
 from tests._provider_ids import write_id_nfo
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
@@ -158,6 +158,22 @@ class TestReplaceNeedsAnIdentity:
         assert (staged / "old.mkv").read_text() == "OLD"
         assert (release / "new.mkv").read_text() == "NEW"
         assert not _parked(staged).exists()
+
+    @pytest.mark.parametrize("dry_run", [False, True], ids=["real", "dry-run"])
+    def test_a_dry_run_refuses_where_the_real_run_refuses(self, staging: Path, config: Config, dry_run: bool) -> None:
+        """Ruling (b): the preview of an unproven replace says skipped with the real run's reason, not dry-run."""
+        staged = _staged(staging, tmdb=603)
+        release = _incoming(staging, tmdb=None)
+
+        result = Sorter(config=config, dry_run=dry_run).sort_item(release, staging)
+
+        assert (result.status, result.code, result.message) == (
+            "skipped",
+            StepReasonCode.SORT_ALREADY_EXISTS,
+            REPLACE_UNPROVEN,
+        )
+        assert (staged / "old.mkv").read_text() == "OLD"
+        assert (release / "new.mkv").read_text() == "NEW"
 
     def test_a_staged_film_with_no_id_is_not_replaced(self, staging: Path, config: Config) -> None:
         """The film in place carries no provider id: the identity is unproven, nothing is replaced."""
