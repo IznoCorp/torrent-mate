@@ -5,18 +5,23 @@ Each test builds a real tree under ``tmp_path`` and runs the real merge primitiv
 - a ``.merge_backup`` an earlier merge left is never removed by the orphan sweep, and a merge refuses to start
   over one (its own cleanup would delete it);
 - a backup folder that cannot be listed counts as a failed restore, so the backup stays;
-- the conflict purge moves a library file aside only when the staged files cover every episode it covers.
+- the conflict purge moves a library file aside only when the staged files cover every episode it covers;
+- a staged show holding a merge landing, or that cannot be listed whole, is not merged, and a backup holding a
+  landing is never removed (correction 3, finding 3).
 """
 
 from __future__ import annotations
 
+import logging
 import shutil
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
 from personalscraper.dispatch import _transfer, _tv
 from personalscraper.dispatch.crash_recovery import RootKind, SweepRoot, sweep_orphans
+from personalscraper.naming_patterns import merge_landings_in
 
 
 def _tree(root: Path, files: dict[str, bytes]) -> Path:
@@ -197,3 +202,176 @@ def test_the_purge_still_moves_an_x_form_episode_the_staged_show_brings(tmp_path
     _tv.purge_episode_conflicts(source, dest, backup)
 
     assert (backup / "Saison 01" / "1x01 - Old.mkv").read_bytes() == b"old"
+
+
+@pytest.mark.parametrize(
+    "library_name",
+    ["S01E01 & S01E02.mkv", "S01E01+E02.mkv", "S01E01,E02.mkv", "S01E01~E02.mkv"],
+    ids=["ampersand", "plus", "comma", "tilde"],
+)
+def test_the_purge_keeps_a_second_marker_whatever_joins_it(tmp_path: Path, library_name: str) -> None:
+    """A further episode marker anywhere after the ones read leaves the coverage unknown: the file stays.
+
+    On 2de40d3 only three separator characters were looked past, so each of these read as ``{(1, 1)}`` and was
+    moved into the backup a successful merge removes (correction 3, finding 2).
+    """
+    source = _tree(tmp_path / "staging" / "Show (2024)", {"Saison 01/S01E01 - New.mkv": b"new"})
+    dest = _tree(tmp_path / "disk" / "Show (2024)", {f"Saison 01/{library_name}": b"two episodes"})
+    backup = dest / ".merge_backup"
+
+    _tv.purge_episode_conflicts(source, dest, backup)
+
+    assert (dest / "Saison 01" / library_name).read_bytes() == b"two episodes"
+    assert not backup.exists()
+
+
+def _landing_on_both_sides(tmp_path: Path) -> tuple[Path, Path]:
+    """The reviewer's probe: a landing of the same relative path in the staged show and in the library show.
+
+    Args:
+        tmp_path: pytest's temporary folder.
+
+    Returns:
+        The staged show folder and the library show folder.
+    """
+    source = _tree(
+        tmp_path / "staging" / "Show (2024)",
+        {"Saison 01/.merging-S01E01 - Pilot.mkv": b"staged landing", "Saison 01/S01E02 - New.mkv": b"new e02"},
+    )
+    dest = _tree(
+        tmp_path / "disk" / "Show (2024)",
+        {"Saison 01/S01E01 - Pilot.mkv": b"e01", "Saison 01/.merging-S01E01 - Pilot.mkv": b"disk landing, only copy"},
+    )
+    return source, dest
+
+
+@pytest.mark.skipif(shutil.which("rsync") is None, reason="rsync not available")
+def test_a_merge_never_overwrites_a_library_landing(tmp_path: Path) -> None:
+    """A staged show holding a landing is not merged: the library landing keeps its content.
+
+    On 2de40d3 the merge ran, rsync's ``--backup`` moved the library landing into ``.merge_backup`` under the
+    staged one, and the cleanup removed the backup: the only copy was gone.
+    """
+    source, dest = _landing_on_both_sides(tmp_path)
+
+    assert _tv.merge(source, dest) is False
+
+    assert (dest / "Saison 01" / ".merging-S01E01 - Pilot.mkv").read_bytes() == b"disk landing, only copy"
+    assert (source / "Saison 01" / "S01E02 - New.mkv").read_bytes() == b"new e02"
+    assert not (dest / ".merge_backup").exists()
+
+
+@pytest.mark.skipif(shutil.which("rsync") is None, reason="rsync not available")
+def test_a_merge_refuses_a_staged_show_it_cannot_list_whole(tmp_path: Path) -> None:
+    """A staged show with a folder at ``chmod 000`` is not merged: what that folder holds is unknown.
+
+    On 2de40d3 the merge went on: rsync filed the readable part into the library, then failed on the locked
+    folder, and the show was left half merged.
+    """
+    source = _tree(
+        tmp_path / "staging" / "Show (2024)",
+        {"Saison 01/S01E02 - New.mkv": b"new e02", "Saison 01/extras/bonus.mkv": b"bonus"},
+    )
+    dest = _tree(tmp_path / "disk" / "Show (2024)", {"Saison 01/S01E01 - Pilot.mkv": b"e01"})
+    locked = source / "Saison 01" / "extras"
+    locked.chmod(0)
+    try:
+        assert _tv.merge(source, dest) is False
+    finally:
+        locked.chmod(0o755)
+
+    assert not (dest / "Saison 01" / "S01E02 - New.mkv").exists()
+    assert (source / "Saison 01" / "S01E02 - New.mkv").read_bytes() == b"new e02"
+
+
+def test_dispatch_skips_a_staged_show_holding_a_landing_and_says_it(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Dispatch: the merge is skipped with its true reason, the landing named, whatever the identity says."""
+    source, dest = _landing_on_both_sides(tmp_path)
+
+    with patch.object(_tv, "merge_identity_conflict", return_value=None), caplog.at_level(logging.WARNING):
+        reason = _tv._merge_guard(source, dest)
+
+    landing = source / "Saison 01" / ".merging-S01E01 - Pilot.mkv"
+    assert reason == f"Not merged: {source} holds a merge landing, to check by hand: {landing}"
+    assert any(
+        isinstance(r.msg, dict) and r.msg.get("event") == "dispatch.merge_staged_landing" for r in caplog.records
+    )
+
+
+def test_dispatch_skips_a_staged_show_it_cannot_list_whole_and_says_it(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Dispatch: an unlistable staged show is skipped as unknown, never told as holding a landing."""
+    source = _tree(tmp_path / "staging" / "Show (2024)", {"Saison 01/S01E02 - New.mkv": b"new e02"})
+    dest = _tree(tmp_path / "disk" / "Show (2024)", {"Saison 01/S01E01 - Pilot.mkv": b"e01"})
+    locked = source / "Saison 01"
+    locked.chmod(0)
+    try:
+        with patch.object(_tv, "merge_identity_conflict", return_value=None), caplog.at_level(logging.WARNING):
+            reason = _tv._merge_guard(source, dest)
+    finally:
+        locked.chmod(0o755)
+
+    assert reason == f"Not merged: {source} cannot be listed whole, what it holds is unknown"
+    assert any(
+        isinstance(r.msg, dict) and r.msg.get("event") == "dispatch.merge_staged_unlisted" for r in caplog.records
+    )
+
+
+@pytest.mark.skipif(shutil.which("rsync") is None, reason="rsync not available")
+def test_a_merge_never_removes_a_backup_holding_a_landing(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """The belt: should a landing reach ``.merge_backup``, the merge keeps the backup and says it.
+
+    The staged-tree refusal is lifted to let rsync move the library landing into the backup.
+    """
+    source, dest = _landing_on_both_sides(tmp_path)
+
+    with patch.object(_tv, "_staged_tree_refusal", return_value=None, create=True), caplog.at_level(logging.WARNING):
+        assert _tv.merge(source, dest) is True
+
+    kept = dest / ".merge_backup" / "Saison 01" / ".merging-S01E01 - Pilot.mkv"
+    assert kept.read_bytes() == b"disk landing, only copy"
+    assert any(
+        isinstance(r.msg, dict) and r.msg.get("event") == "dispatch.merge_backup_landing_kept" for r in caplog.records
+    )
+
+
+@pytest.mark.skipif(shutil.which("rsync") is None, reason="rsync not available")
+def test_a_merge_never_removes_a_backup_it_cannot_list_whole(tmp_path: Path) -> None:
+    """The belt: a backup whose listing fails is kept like one holding a landing (never « nothing found »)."""
+    source = _tree(tmp_path / "staging" / "Show (2024)", {"Saison 01/S01E01 - Pilot.mkv": b"new e01, another size"})
+    dest = _tree(tmp_path / "disk" / "Show (2024)", {"Saison 01/S01E01 - Pilot.mkv": b"old e01"})
+
+    def backup_unlisted(directory: Path) -> list[Path] | None:
+        return None if directory.name == ".merge_backup" else merge_landings_in(directory)
+
+    with patch.object(_tv, "merge_landings_in", side_effect=backup_unlisted, create=True):
+        assert _tv.merge(source, dest) is True
+
+    assert (dest / ".merge_backup" / "Saison 01" / "S01E01 - Pilot.mkv").read_bytes() == b"old e01"
+
+
+@pytest.mark.skipif(shutil.which("rsync") is None, reason="rsync not available")
+@pytest.mark.parametrize("failing", ["backup", "source"])
+def test_a_verified_merge_never_restores_the_backup_over_the_new_files(tmp_path: Path, failing: str) -> None:
+    """A verified merge whose cleanup fails keeps the new files in the library; the failure is said.
+
+    On 2de40d3 the cleanup's OSError reached the merge's handler, which copied the backup's old files back over
+    the new ones, while the staged source could already be partly removed.
+    """
+    source = _tree(tmp_path / "staging" / "Show (2024)", {"Saison 01/S01E01 - Pilot.mkv": b"new e01, another size"})
+    dest = _tree(tmp_path / "disk" / "Show (2024)", {"Saison 01/S01E01 - Pilot.mkv": b"old e01"})
+    target = dest / ".merge_backup" if failing == "backup" else source
+    real = _transfer.force_rmtree
+
+    def fail_on_target(path: Path) -> None:
+        if path == target:
+            raise OSError(f"force_rmtree incomplete for {path}: 1 file(s) could not be removed")
+        real(path)
+
+    with patch.object(_transfer, "force_rmtree", side_effect=fail_on_target):
+        assert _tv.merge(source, dest) is True
+
+    assert (dest / "Saison 01" / "S01E01 - Pilot.mkv").read_bytes() == b"new e01, another size"

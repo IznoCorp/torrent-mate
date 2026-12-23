@@ -18,7 +18,7 @@ from personalscraper.dispatch._types import DispatchResult
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability
 from personalscraper.indexer.destructive_journal import OP_OVERWRITE
 from personalscraper.logger import get_logger
-from personalscraper.naming_patterns import is_merge_landing
+from personalscraper.naming_patterns import is_merge_landing, merge_landings_in
 
 if TYPE_CHECKING:
     from personalscraper.dispatch.dispatcher import Dispatcher
@@ -29,9 +29,11 @@ log = get_logger("dispatcher.tv")
 #: are the indexer's parser's.
 _COVERED_RE = re.compile(r"[Ss](\d{1,2})((?:[Ee]\d{1,3})+)")
 _EPISODE_NUMBER_RE = re.compile(r"[Ee](\d{1,3})")
-#: Another episode marker right after the ones read (``-S01E02``, ``-1x02``, ``.E02``): a coverage the
-#: name holds but no v0 parser reads.
-_FURTHER_MARKER_RE = re.compile(r"[-\u2013._ ]{0,3}(?:[Ss]\d{1,2}[Ee]\d|[Ee]\d|\d{1,2}x\d)")
+#: Another episode marker ANYWHERE after the ones read, whatever joins them (``-S01E02``, ``.E02``,
+#: `` & S01E02``, ``+E02``, ``,E02``, ``~E02``, ``-1x02``): a coverage the name holds but no v0 parser reads.
+#: ``[Ee]\d+`` also finds a full ``SxxEyy``. A title holding such a marker reads unknown too: its older twin
+#: then stays beside the new file (said).
+_FURTHER_MARKER_RE = re.compile(r"[Ee]\d+|\d+x\d+")
 
 
 def _covered_episodes(name: str) -> set[tuple[int, int]] | None:
@@ -71,7 +73,7 @@ def _covered_episodes(name: str) -> set[tuple[int, int]] | None:
         season = spanned_season
         numbers.update(range(span[0], span[1] + 1))
     end = max(m.end() for m in (chained, spanned) if m is not None)
-    if _FURTHER_MARKER_RE.match(name, end):
+    if _FURTHER_MARKER_RE.search(name, end):
         return None
     return {(season, episode) for episode in numbers}
 
@@ -111,6 +113,42 @@ def _tv_metadata_journal_detail(source_dir: Path) -> str:
     return f"MERGE série — métadonnées et visuels régénérés pour « {source_dir.name} » (aucun épisode écrasé)"
 
 
+def _staged_tree_refusal(source: Path) -> str | None:
+    """Refuse a merge of a staged show holding a merge landing anywhere, or that cannot be listed whole.
+
+    The merge's rsync ``--backup`` moves a library file of the same relative path into ``.merge_backup``, which
+    a successful merge removes: a staged landing could thus overwrite a library landing, which may hold the
+    only copy. With no landing in the staged tree, rsync has nothing that can overwrite one (wave 3, finding 3).
+
+    Args:
+        source: The staged show folder.
+
+    Returns:
+        The reason the merge is refused, each said by its own log event, or ``None`` when it may proceed.
+    """
+    landings = merge_landings_in(source)
+    if landings is None:
+        log.warning("dispatch.merge_staged_unlisted", source=str(source))
+        return f"Not merged: {source} cannot be listed whole, what it holds is unknown"
+    if landings:
+        log.warning("dispatch.merge_staged_landing", source=str(source), landings=[str(p) for p in landings])
+        return f"Not merged: {source} holds a merge landing, to check by hand: {', '.join(map(str, landings))}"
+    return None
+
+
+def _merge_guard(staging_dir: Path, target_dir: Path) -> str | None:
+    """Skip a merge of a staged show holding a landing or unlisted, then apply the §7 identity guard.
+
+    Args:
+        staging_dir: The staged show folder.
+        target_dir: The library show folder the merge would write into.
+
+    Returns:
+        The reason the merge is skipped, or ``None`` when it may proceed.
+    """
+    return _staged_tree_refusal(staging_dir) or merge_identity_conflict(staging_dir, target_dir)
+
+
 #: TV specialisation of the shared dispatch template: merge into an existing
 #: on-disk show (backup/restore), gated by the §7 provider-ID identity guard so
 #: a same-named but DIFFERENT series is never overwritten (``tvshow.nfo``, TVDB
@@ -123,7 +161,7 @@ _TV_SPEC = DispatchSpec(
     media_type="tvshow",
     existing_action="merged",
     transfer_fn=merge_transfer,
-    identity_guard=merge_identity_conflict,
+    identity_guard=_merge_guard,
     canonical_name_rule=canonical_name_from_destination,
     journal_op=OP_OVERWRITE,
     journal_detail=_tv_journal_detail,
@@ -189,7 +227,9 @@ def merge(
 
     A ``.merge_backup`` already in ``dest`` is an earlier merge's, stopped mid-way: it may hold the
     only copy of a library episode, which this merge's cleanup would delete with its own backup, so
-    the merge refuses to start (row 645).
+    the merge refuses to start (row 645). So does a staged show holding a merge landing or that cannot be
+    listed whole (:func:`_staged_tree_refusal`); a backup holding a landing, or that cannot be listed whole,
+    is kept and said, never removed (wave 3, finding 3).
 
     Returns:
         True if successful.
@@ -197,6 +237,8 @@ def merge(
     backup_dir = dest / ".merge_backup"
     if backup_dir.exists() or backup_dir.is_symlink():
         log.error("merge_refused_backup_present", show=dest.name, backup=str(backup_dir))
+        return False
+    if _staged_tree_refusal(source) is not None:
         return False
 
     try:
@@ -211,20 +253,48 @@ def merge(
             return False
 
         # Verify transfer
-        if _transfer.verify_transfer(source, dest):
-            # Success — clean backup and source
-            if backup_dir.exists():
-                _transfer.force_rmtree(backup_dir)
-            _transfer.force_rmtree(source)
-            return True
-
-        log.error("merge_verify_failed", source=source.name)
-        _transfer.restore_merge_backup(dest, backup_dir)
-        return False
+        if not _transfer.verify_transfer(source, dest):
+            log.error("merge_verify_failed", source=source.name)
+            _transfer.restore_merge_backup(dest, backup_dir)
+            return False
     except OSError as e:
         log.error("merge_failed", error=str(e), exc_info=True)
         _transfer.restore_merge_backup(dest, backup_dir)
         return False
+
+    _clean_after_merge(source, backup_dir)
+    return True
+
+
+def _clean_after_merge(source: Path, backup_dir: Path) -> None:
+    """Remove a verified merge's backup and staged source; a failure here never restores the backup.
+
+    The merge is done and verified: restoring the backup now would put the old files back over the new ones,
+    while a partly removed source may no longer hold them (wave 3, finding 3).
+
+    Args:
+        source: The staged show folder, merged and verified.
+        backup_dir: The merge's ``.merge_backup``.
+    """
+    if backup_dir.exists():
+        landings = merge_landings_in(backup_dir)
+        if landings is None or landings:
+            # A landing may hold the only copy: the backup stays, said here and by every sweep's
+            # ``merge_backups_left``, and the show's next merge refuses until it is checked by hand.
+            log.warning(
+                "dispatch.merge_backup_landing_kept",
+                backup=str(backup_dir),
+                landings="unlisted" if landings is None else [str(p) for p in landings],
+            )
+        else:
+            try:
+                _transfer.force_rmtree(backup_dir)
+            except OSError as e:
+                log.warning("merge_backup_cleanup_failed", backup=str(backup_dir), error=str(e))
+    try:
+        _transfer.force_rmtree(source)
+    except OSError as e:
+        log.warning("merge_source_cleanup_failed", source=str(source), error=str(e))
 
 
 def purge_episode_conflicts(

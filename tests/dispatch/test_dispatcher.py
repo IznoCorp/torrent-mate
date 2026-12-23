@@ -595,6 +595,105 @@ class TestMoveNew:
         assert dest.exists()
         assert not tmp_dir.exists()
 
+    def test_move_new_keeps_the_filed_copy_when_the_source_cannot_be_removed_whole(
+        self,
+        test_config,
+        mock_settings: MagicMock,
+        tmp_path: Path,
+    ) -> None:
+        """A verified copy stays filed when the staged source cannot be removed whole (row 782).
+
+        The source's readable file is already gone with the first pass, so removing the filed copy would lose
+        it. On 2de40d3 the source's locked folder raised ``TypeError`` out of the move; with that answered as
+        an OSError, the move's handler removed the filed copy.
+        """
+        idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
+        d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
+
+        source = tmp_path / "source"
+        dest = tmp_path / "dest" / "movies" / "Movie (2024)"
+        (source / "sub").mkdir(parents=True)
+        (source / "file.mkv").write_bytes(b"\x00" * 1024)
+        (source / "sub" / "extra.nfo").write_bytes(b"x")
+
+        def copy_then_lock(src: Path, dst: Path, **kwargs: Any) -> bool:
+            shutil.copytree(src, dst)
+            (src / "sub").chmod(0)
+            return True
+
+        try:
+            with (
+                patch.object(d, "_rsync", side_effect=copy_then_lock),
+                patch.object(d, "_verify_transfer", return_value=True),
+            ):
+                result = d._move_new(source, dest)
+        finally:
+            (source / "sub").chmod(0o755)
+
+        assert result is True
+        assert (dest / "file.mkv").read_bytes() == b"\x00" * 1024
+        assert (dest / "sub" / "extra.nfo").read_bytes() == b"x"
+
+    def test_move_new_never_removes_a_dest_it_did_not_file(
+        self,
+        test_config,
+        mock_settings: MagicMock,
+        tmp_path: Path,
+    ) -> None:
+        """A failed commit never removes a dest already there: it is another copy, not this move's (wave 3).
+
+        On 2de40d3 the rename over a non-empty dest failed and the move's handler removed that dest whole.
+        """
+        idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
+        d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
+
+        source = tmp_path / "source"
+        dest = tmp_path / "dest" / "movies" / "Movie (2024)"
+        source.mkdir()
+        (source / "file.mkv").write_bytes(b"new")
+        dest.mkdir(parents=True)
+        (dest / "file.mkv").write_bytes(b"the copy already filed")
+
+        def mock_rsync(src: Path, dst: Path, **kwargs: Any) -> bool:
+            shutil.copytree(src, dst)
+            return True
+
+        with patch.object(d, "_rsync", side_effect=mock_rsync):
+            result = d._move_new(source, dest)
+
+        assert result is False
+        assert (dest / "file.mkv").read_bytes() == b"the copy already filed"
+        assert (source / "file.mkv").read_bytes() == b"new"
+
+    def test_move_new_removes_its_own_copy_when_the_check_raises(
+        self,
+        test_config,
+        mock_settings: MagicMock,
+        tmp_path: Path,
+    ) -> None:
+        """An error after the commit still removes the copy this move filed; the source stays (today's rule)."""
+        idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
+        d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
+
+        source = tmp_path / "source"
+        dest = tmp_path / "dest" / "movies" / "Movie (2024)"
+        source.mkdir()
+        (source / "file.mkv").write_bytes(b"new")
+
+        def mock_rsync(src: Path, dst: Path, **kwargs: Any) -> bool:
+            shutil.copytree(src, dst)
+            return True
+
+        with (
+            patch.object(d, "_rsync", side_effect=mock_rsync),
+            patch.object(d, "_verify_transfer", side_effect=OSError("stat failed")),
+        ):
+            result = d._move_new(source, dest)
+
+        assert result is False
+        assert not dest.exists()
+        assert (source / "file.mkv").read_bytes() == b"new"
+
     def test_move_new_rsync_failure(
         self,
         test_config,

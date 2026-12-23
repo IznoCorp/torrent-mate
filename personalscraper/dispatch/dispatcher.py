@@ -414,6 +414,7 @@ class Dispatcher:
             True if successful.
         """
         tmp_dir = dispatch_tmp_dir(dest)
+        committed = False  # whether dest is this move's own copy, the only one a failure may remove
 
         try:
             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -431,10 +432,16 @@ class Dispatcher:
 
             # Commit: atomic rename to final destination
             os.rename(tmp_dir, dest)
+            committed = True
 
             # Verify and clean source
             if self._verify_transfer(source, dest):
-                _transfer.force_rmtree(source)
+                # The new copy is filed and verified: a staged source that cannot be removed whole is said,
+                # never a reason to remove that copy (the source may already be partly gone, wave 3, row 782).
+                try:
+                    _transfer.force_rmtree(source)
+                except OSError as cleanup_err:
+                    log.warning("move_source_cleanup_failed", source=str(source), error=str(cleanup_err))
                 return True
 
             # Verification failed -- remove dest to restore clean state
@@ -448,8 +455,8 @@ class Dispatcher:
             return False
         except OSError as e:
             log.error("move_failed", error=str(e), exc_info=True)
-            # Clean up temp or dest on any failure
-            for path in (tmp_dir, dest):
+            # Clean up temp, and dest when this move filed it: a dest already there is another copy (wave 3).
+            for path in (tmp_dir, dest) if committed else (tmp_dir,):
                 try:
                     if path.exists():
                         _transfer.force_rmtree(path)
