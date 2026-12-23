@@ -16,7 +16,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from personalscraper.acquire.detect import DetectService
+from personalscraper.acquire.detect import DetectOutcome, DetectResult, DetectService
 from personalscraper.acquire.domain import FollowedSeries
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api._contracts import ApiError
@@ -73,11 +73,11 @@ def _follow_seeded(store: ConcreteAcquireStore, ref: MediaRef) -> int:
     return fid
 
 
-def _detect(store: ConcreteAcquireStore, registry: MagicMock) -> None:
+def _detect(store: ConcreteAcquireStore, registry: MagicMock) -> DetectResult:
     """Run one real detect pass over the store with *registry*."""
     config = SimpleNamespace(acquire=SimpleNamespace(cadence=CadenceConfig()))
     ownership = SimpleNamespace(owns=lambda *a, **k: False)
-    DetectService(store=store, ownership=ownership, registry=registry, event_bus=EventBus(), config=config).run(
+    return DetectService(store=store, ownership=ownership, registry=registry, event_bus=EventBus(), config=config).run(
         series=None, dry_run=False, today=TODAY, now=int(time.time())
     )
 
@@ -166,3 +166,31 @@ def test_a_season_read_with_no_tvdb_numbered_fetcher_left_is_unread_not_empty(st
 
     assert _cache(store, fid) == [(s, e, t, d) for s, e, t, d in SEEDED]
     assert not any(call[0] == "get_episodes" for call in tmdb.calls)
+
+
+def test_a_show_with_a_season_unread_does_nothing_this_pass_and_enqueues_when_read_whole(
+    store: ConcreteAcquireStore,
+) -> None:
+    """A partial show feeds neither the enqueue nor the season mint, says which season is lost, and recovers."""
+    fid = store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=468000), title="Show", added_at=1))
+    season_1 = [(1, "2026-01-01"), (2, "2026-01-08"), (3, "2026-01-15")]
+    season_2 = [(1, "2026-02-01"), (2, "2026-02-08")]
+    down = ApiError(provider="tvdb", http_status=500, message="season 2 down")
+
+    first = _detect(store, _registry(_Provider("tvdb", {1: season_1, 2: down})))
+
+    assert store.wanted.list_for_followed(fid, kind="episode") == []
+    assert store.wanted.find(followed_id=fid, kind="season", season=1, episode=None) is None
+    assert first.summary.enqueued == 0
+    assert first.summary.skipped_partial == 1
+    assert [(a.outcome, a.title, a.unread_seasons) for a in first.actions] == [
+        (DetectOutcome.SKIPPED_PARTIAL, "Show", (2,))
+    ]
+
+    second = _detect(store, _registry(_Provider("tvdb", {1: season_1, 2: season_2})))
+
+    assert second.summary.skipped_partial == 0
+    assert second.summary.enqueued > 0
+    assert store.wanted.list_for_followed(fid, kind="episode") or store.wanted.find(
+        followed_id=fid, kind="season", season=1, episode=None
+    )
