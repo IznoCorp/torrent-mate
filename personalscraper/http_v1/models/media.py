@@ -324,18 +324,39 @@ class SeasonModel(ContractModel):
         )
 
 
+class ShowTallyModel(ContractModel):
+    """The contract's ``ShowTally``: a show's aired episodes and, of those, the held ones.
+
+    The figure the « Incomplets » row prints, served by the same ``completeness()``.
+
+    Attributes:
+        aired: The episodes aired (specials excluded).
+        owned: Of those, the episodes held.
+    """
+
+    aired: int
+    owned: int
+
+
 class MediaSeasons(ContractModel):
-    """``readMediaSeasons``'s answer: the seasons, the held episodes, the aired counts.
+    """``readMediaSeasons``'s answer: the seasons, the held episodes, the aired counts and the tally.
 
     Attributes:
         seasons: The catalogued and held seasons, by number.
         owned: The held episode numbers, keyed by season number.
         aired: How many episodes of each season have aired, keyed by season number.
+        tally: The show's aired episodes and the held ones among them, or ``None`` when never catalogued.
+        held_aired: How many of each season's aired episodes are held, keyed by season number; ``None``
+            where ``aired`` is.
+        missing: The numbers of each season's aired episodes not held, ascending, keyed by season number.
     """
 
     seasons: list[SeasonModel]
     owned: dict[int, list[int]]
     aired: dict[int, int | None]
+    tally: ShowTallyModel | None
+    held_aired: dict[int, int | None]
+    missing: dict[int, list[int]]
 
     @classmethod
     def from_facts(cls, facts: SeasonsFacts) -> MediaSeasons:
@@ -351,6 +372,11 @@ class MediaSeasons(ContractModel):
             seasons=[SeasonModel.from_fact(season) for season in facts.seasons],
             owned={season: list(numbers) for season, numbers in facts.owned.items()},
             aired=dict(facts.aired),
+            tally=(
+                ShowTallyModel(aired=facts.tally.aired, owned=facts.tally.owned) if facts.tally is not None else None
+            ),
+            held_aired=dict(facts.held_aired),
+            missing={season: list(numbers) for season, numbers in facts.missing.items()},
         )
 
 

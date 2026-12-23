@@ -3892,7 +3892,7 @@
       },
       "MediaSeasons": {
         "additionalProperties": false,
-        "description": "``readMediaSeasons``'s answer: the seasons, the held episodes, the aired counts.\n\nAttributes:\n    seasons: The catalogued and held seasons, by number.\n    owned: The held episode numbers, keyed by season number.\n    aired: How many episodes of each season have aired, keyed by season number.",
+        "description": "``readMediaSeasons``'s answer: the seasons, the held episodes, the aired counts and the tally.\n\nAttributes:\n    seasons: The catalogued and held seasons, by number.\n    owned: The held episode numbers, keyed by season number.\n    aired: How many episodes of each season have aired, keyed by season number.\n    tally: The show's aired episodes and the held ones among them, or ``None`` when never catalogued.\n    held_aired: How many of each season's aired episodes are held, keyed by season number; ``None``\n        where ``aired`` is.\n    missing: The numbers of each season's aired episodes not held, ascending, keyed by season number.",
         "properties": {
           "aired": {
             "additionalProperties": {
@@ -3906,6 +3906,30 @@
               ]
             },
             "title": "Aired",
+            "type": "object"
+          },
+          "heldAired": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Heldaired",
+            "type": "object"
+          },
+          "missing": {
+            "additionalProperties": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "title": "Missing",
             "type": "object"
           },
           "owned": {
@@ -3924,12 +3948,25 @@
             },
             "title": "Seasons",
             "type": "array"
+          },
+          "tally": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ShowTallyModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "seasons",
           "owned",
-          "aired"
+          "aired",
+          "tally",
+          "heldAired",
+          "missing"
         ],
         "title": "MediaSeasons",
         "type": "object"
@@ -8016,6 +8053,26 @@
           "settledBy"
         ],
         "title": "SettledDecisionModel",
+        "type": "object"
+      },
+      "ShowTallyModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``ShowTally``: a show's aired episodes and, of those, the held ones.\n\nThe figure the \u00ab Incomplets \u00bb row prints, served by the same ``completeness()``.\n\nAttributes:\n    aired: The episodes aired (specials excluded).\n    owned: Of those, the episodes held.",
+        "properties": {
+          "aired": {
+            "title": "Aired",
+            "type": "integer"
+          },
+          "owned": {
+            "title": "Owned",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "aired",
+          "owned"
+        ],
+        "title": "ShowTallyModel",
         "type": "object"
       },
       "SignInBody": {

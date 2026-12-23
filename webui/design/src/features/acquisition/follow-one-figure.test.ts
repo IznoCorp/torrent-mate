@@ -51,6 +51,10 @@ function showUndatedSeasons(): SeasonsAnswer {
     seasons: upTo(10).map((number) => ({ number, episodes: number === 10 ? 17 : 50, airDate: null, offCatalogue: [] })),
     owned: held,
     aired: { "1": 1, "2": null, "3": null, "4": null, "5": null, "6": null, "7": null, "8": null, "9": null, "10": 1 },
+    // As the server serves them: S01E01 aired and held, S10E17 aired and not held.
+    tally: { aired: 2, owned: 1 },
+    heldAired: { "1": 1, "2": null, "3": null, "4": null, "5": null, "6": null, "7": null, "8": null, "9": null, "10": 0 },
+    missing: { "1": [], "10": [17] },
   } as SeasonsAnswer;
 }
 
@@ -63,6 +67,9 @@ function showUnlistedSeason(): SeasonsAnswer {
     ],
     owned: { "1988": [1] },
     aired: { "1": 26, "1988": null },
+    tally: { aired: 26, owned: 0 },
+    heldAired: { "1": 0, "1988": null },
+    missing: { "1": upTo(26), "1988": [] },
   } as SeasonsAnswer;
 }
 

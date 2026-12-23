@@ -2629,6 +2629,11 @@ export interface components {
             /** @description the held episode numbers of this season ABOVE what the catalogue lists (`episodes`), ascending; empty when the library holds nothing beyond it — what the row's line « hors catalogue (n) » counts, without judgement, the fraction staying on what aired (maquette-blocked § 1.10, B-475 = B). A DEMAND (BK7): the backend reads the held numbers and does not serve those off the catalogue */
             offCatalogue: number[];
         };
+        /** @description a show's aired episodes (specials excluded) and, of those, the held ones, as the server counts them once for the « Incomplets » row and the seasons read alike */
+        ShowTally: {
+            aired: number;
+            owned: number;
+        };
         /** @description one video of a medium, as it is filed on its disk */
         VideoFile: {
             /** @description the file's own name, with no folder */
@@ -4572,6 +4577,16 @@ export interface operations {
                         /** @description how many episodes of each season have AIRED at the server's today, keyed by season number — derived from the catalogue's own episode air dates, never from its total, which counts announced episodes too. A « manquant » is an episode that has aired and is not held, so this is the denominator of every season row. Null when the catalogue gives a total and no episode dates to count. */
                         aired: {
                             [key: string]: number | null;
+                        };
+                        /** @description the show's aired episodes and, of those, the held ones — the server's one count (`completeness()`), the very figure the « Incomplets » row prints; every figure the panel and the sheet draw from the seasons read (« Possédés », « Complétude », « À récupérer ») reads it, never a client count. Null when the show was never catalogued. Specials (season 0) are never counted. */
+                        tally: components["schemas"]["ShowTally"] | null;
+                        /** @description how many of each season's AIRED episodes are held, keyed by season number — the same count as `tally`, per season: the aired (season, episode) pairs held, never « held number <= aired count », which counts a held episode as aired whenever a season's aired episodes are not numbered 1..N. Null where `aired` is null. */
+                        heldAired: {
+                            [key: string]: number | null;
+                        };
+                        /** @description the numbers of each season's aired episodes the library does not hold, ascending, keyed by season number — what the row's « Manquants » names and its « n manquants » counts; empty for a season with nothing aired, the specials and a show never catalogued. */
+                        missing: {
+                            [key: string]: number[];
                         };
                     };
                 };

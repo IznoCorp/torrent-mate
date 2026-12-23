@@ -83,7 +83,7 @@ def kinds(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, MediaRef, str | No
     def read_seasons(self: LibraryReads, actor: object, ref: MediaRef, kind: str | None = None) -> SeasonsFacts:
         """Record, answer no season."""
         calls.append(("read_seasons", ref, kind))
-        return SeasonsFacts(seasons=(), owned={}, aired={})
+        return SeasonsFacts(seasons=(), owned={}, aired={}, tally=None, held_aired={}, missing={})
 
     def request_rescrape(
         self: LibraryRescrape, actor: object, ref: MediaRef, kind: str | None = None
