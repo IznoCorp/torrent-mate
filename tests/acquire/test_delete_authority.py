@@ -21,13 +21,16 @@ an unjudged one falls back to the clock-based seed-time check (K5 O-13).
 
 from __future__ import annotations
 
+import errno
+import os
 import sqlite3
 import time
+import unicodedata
 from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Literal
 from unittest.mock import patch
 
 import pytest
@@ -41,6 +44,7 @@ from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_st
 from personalscraper.api.torrent._base import TorrentItem
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.api_config import TrackerConfig, TrackerEconomyConfig, TrackerProviderConfig
+from personalscraper.core import path_forms
 from personalscraper.core.delete_permit import ALLOW, AllowAllPermit, ObligationState, ObligationsUnreadable
 from personalscraper.core.event_bus import EventBus
 from tests._doubles.idle_wal import leave_wal_database, refuse_idle_wal_read_only
@@ -236,7 +240,7 @@ def test_path_exists_oserror_refuses_with_mutation_proof(
     caplog: pytest.LogCaptureFixture,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """F1: a dispatched_path raising OSError on .exists() → ObligationsUnreadable, never ALLOW.
+    """F1: a dispatched_path whose stat raises OSError → ObligationsUnreadable, never ALLOW.
 
     Reversed by row 662 (auditor ruling Q1): this pinned ALLOW. The guard still spans the WHOLE
     obligation loop, not just find_active_under: ``Path.exists()`` re-raises an OSError whose errno
@@ -252,16 +256,16 @@ def test_path_exists_oserror_refuses_with_mutation_proof(
 
     auth = build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus())
 
-    real_exists = Path.exists
+    real_stat = path_forms._stat
 
-    def _boom(self: Path, *args: object, **kwargs: object) -> bool:
-        # Only the obligation's dispatched_path detonates; everything else is
-        # delegated to the real implementation.
-        if str(self) == str(path):
+    def _boom(asked: str) -> None:
+        # Only the obligation's dispatched_path detonates, in the guard's own stat (row 879: the guard
+        # asks the disk through path_forms.exists_in_any_form); everything else is the real stat.
+        if asked == str(path):
             raise OSError(36, "File name too long")  # errno 36 == ENAMETOOLONG
-        return real_exists(self)
+        real_stat(asked)
 
-    monkeypatch.setattr(Path, "exists", _boom)
+    monkeypatch.setattr(path_forms, "_stat", _boom)
 
     # OSError in the loop → the typed unknown, raised.
     with pytest.raises(ObligationsUnreadable):
@@ -906,3 +910,299 @@ def test_an_unmet_obligation_whose_sharing_cannot_be_read_says_so(
 
     assert reading.state is ObligationState.OWED
     assert reading.unreadable is True
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# SPELLINGS family (row 879): the Unicode form and the letter case of a path never let a folder go
+# ═══════════════════════════════════════════════════════════════════════════
+
+#: An invented accented title, composed (NFC), as the dispatch writes it on the row.
+_TITLE_NFC = unicodedata.normalize("NFC", "\u00c9t\u00e9 Br\u00fbl\u00e9 (2031)")
+#: The same title decomposed (NFD), as an HFS+ disk lists it and the index hands it to the deletion.
+_TITLE_NFD = unicodedata.normalize("NFD", _TITLE_NFC)
+
+
+def _accented_folder(tmp_path: Path) -> Path:
+    """Create the film's folder (composed name) holding one file, and return it.
+
+    Args:
+        tmp_path: Pytest temp directory.
+
+    Returns:
+        The folder, spelt composed.
+    """
+    folder = tmp_path / "films" / _TITLE_NFC
+    folder.mkdir(parents=True)
+    (folder / "movie.mkv").write_text("fake content")
+    return folder
+
+
+def _spelt(path: Path, form: Literal["NFC", "NFD"]) -> Path:
+    """Return *path* with its whole text in Unicode *form*.
+
+    Args:
+        path: A path.
+        form: ``"NFC"`` or ``"NFD"``.
+
+    Returns:
+        The same path, every character in that form.
+    """
+    return Path(unicodedata.normalize(form, str(path)))
+
+
+@pytest.mark.parametrize(("stored", "asked"), [("NFC", "NFD"), ("NFD", "NFC")])
+def test_an_obligation_vetoes_its_folder_asked_in_the_other_unicode_form(
+    store: ConcreteAcquireStore, tmp_path: Path, stored: Literal["NFC", "NFD"], asked: Literal["NFC", "NFD"]
+) -> None:
+    """The row spelt one way, the deletion asking the other: the pipeline's permit and the web's both veto."""
+    folder = _accented_folder(tmp_path)
+    store.seed.add(_obligation(str(_spelt(folder, stored))))
+
+    assert (
+        build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus()).may_delete(_spelt(folder, asked))
+        is not ALLOW
+    )
+    assert (
+        StrictDeletePermit(tmp_path / "acquire.db", economies=_ECONOMIES).may_delete(_spelt(folder, asked)) is not ALLOW
+    )
+
+
+@pytest.mark.parametrize("asked", ["NFC", "NFD"])
+def test_a_row_mixing_both_forms_vetoes_its_folder_asked_in_either(
+    store: ConcreteAcquireStore, tmp_path: Path, asked: Literal["NFC", "NFD"]
+) -> None:
+    """A root typed composed and a title listed decomposed on the row: asked wholly in either form, it vetoes."""
+    root = tmp_path / unicodedata.normalize("NFC", "m\u00e9dias")
+    folder = root / _TITLE_NFC
+    folder.mkdir(parents=True)
+    store.seed.add(_obligation(f"{root}/{_TITLE_NFD}"))
+
+    decision = StrictDeletePermit(tmp_path / "acquire.db", economies=_ECONOMIES).may_delete(_spelt(folder, asked))
+
+    assert decision is not ALLOW
+
+
+def test_a_file_under_an_accented_folder_vetoes_the_folder_asked_decomposed(
+    store: ConcreteAcquireStore, tmp_path: Path
+) -> None:
+    """The descendant match holds across forms: the row names a file below the folder, composed."""
+    folder = _accented_folder(tmp_path)
+    store.seed.add(_obligation(str(folder / "movie.mkv")))
+
+    decision = build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus()).may_delete(
+        _spelt(folder, "NFD")
+    )
+
+    assert decision is not ALLOW
+
+
+def test_letter_case_does_not_let_an_owed_folder_go(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """The library's disks are case-insensitive: a folder asked in other letter case is the row's folder."""
+    folder = _accented_folder(tmp_path)
+    store.seed.add(_obligation(str(folder)))
+
+    decision = StrictDeletePermit(tmp_path / "acquire.db", economies=_ECONOMIES).may_delete(
+        folder.parent / _TITLE_NFD.upper()
+    )
+
+    assert decision is not ALLOW
+
+
+def test_another_folder_sharing_the_accented_prefix_is_still_allowed(
+    store: ConcreteAcquireStore, tmp_path: Path
+) -> None:
+    """The row is under "<title>-bis": the folder "<title>", asked decomposed, owes nothing."""
+    folder = _accented_folder(tmp_path)
+    other = folder.parent / f"{_TITLE_NFC}-bis"
+    other.mkdir()
+    (other / "movie.mkv").write_text("fake content")
+    store.seed.add(_obligation(str(other / "movie.mkv")))
+
+    decision = StrictDeletePermit(tmp_path / "acquire.db", economies=_ECONOMIES).may_delete(_spelt(folder, "NFD"))
+
+    assert decision is ALLOW
+
+
+def test_an_unaccented_folder_reads_as_before(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """Control: an ASCII folder still vetoes on its own row and its sibling still goes."""
+    folder = tmp_path / "films" / "Plain Film (2031)"
+    folder.mkdir(parents=True)
+    (folder / "movie.mkv").write_text("fake content")
+    sibling = tmp_path / "films" / "Plain Film (2031) 2"
+    sibling.mkdir()
+    store.seed.add(_obligation(str(folder / "movie.mkv")))
+    permit = StrictDeletePermit(tmp_path / "acquire.db", economies=_ECONOMIES)
+
+    assert permit.may_delete(folder) is not ALLOW
+    assert permit.may_delete(sibling) is ALLOW
+
+
+def test_a_breach_on_an_accented_folder_asked_decomposed_is_recorded(
+    store: ConcreteAcquireStore, tmp_path: Path
+) -> None:
+    """mark_breach finds the composed rows under the folder asked decomposed; the prefix sibling stays."""
+    folder = _accented_folder(tmp_path)
+    store.seed.add(_obligation(str(folder / "movie.mkv"), info_hash="hashIn"))
+    store.seed.add(_obligation(f"{folder}-bis/movie.mkv", info_hash="hashSibling"))
+    bus, seen = _bus_and_events()
+
+    build_delete_authority(store=store, economy=_ECONOMIES, event_bus=bus).mark_breach(_spelt(folder, "NFD"))
+
+    assert [event.info_hash for event in seen] == ["hashIn"]
+    sibling = store.seed.find_by_dispatched_path(Path(f"{folder}-bis/movie.mkv"))
+    assert sibling is not None
+    assert sibling.breached_at is None
+
+
+def test_the_exact_lookup_finds_a_row_asked_in_the_other_form(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """find_by_dispatched_path answers the same question the same way."""
+    folder = _accented_folder(tmp_path)
+    store.seed.add(_obligation(str(folder / "movie.mkv"), info_hash="hashIn"))
+
+    found = store.seed.find_by_dispatched_path(_spelt(folder / "movie.mkv", "NFD"))
+
+    assert found is not None
+    assert found.info_hash == "hashIn"
+
+
+def test_a_row_marked_by_another_writer_between_the_choice_and_the_marking_is_not_returned(
+    store: ConcreteAcquireStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The breach returns what THIS call marked: a candidate breached meanwhile is neither re-marked nor returned."""
+    from personalscraper.acquire import store as store_module
+
+    folder = _accented_folder(tmp_path)
+    store.seed.add(_obligation(str(folder / "a.mkv"), info_hash="hashMine"))
+    store.seed.add(_obligation(str(folder / "b.mkv"), info_hash="hashTheirs"))
+    real = store_module.is_same_or_under
+
+    def _meanwhile(candidate: str, root: Path) -> bool:
+        # Another writer marks one candidate after the choice, before the marking statement.
+        store._conn.execute("UPDATE seed_obligation SET breached_at = 7 WHERE info_hash = 'hashTheirs'")
+        return real(candidate, root)
+
+    monkeypatch.setattr(store_module, "is_same_or_under", _meanwhile)
+
+    marked = store.seed.mark_breached_rows_under(_spelt(folder, "NFD"), 99)
+
+    assert [(row.info_hash, row.breached_at) for row in marked] == [("hashMine", 99)]
+
+
+def test_the_exact_arm_folds_an_ascii_case_difference(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """SQL's ``=`` never folded case (only its LIKE did, for ASCII): the folder itself, asked in capitals, vetoes."""
+    folder = tmp_path / "films" / "Plain Film (2031)"
+    folder.mkdir(parents=True)
+    store.seed.add(_obligation(str(folder)))
+
+    decision = StrictDeletePermit(tmp_path / "acquire.db", economies=_ECONOMIES).may_delete(
+        folder.parent / "PLAIN FILM (2031)"
+    )
+
+    assert decision is not ALLOW
+
+
+@pytest.mark.parametrize("under", [False, True])
+def test_a_non_ascii_case_difference_is_folded_on_both_arms(
+    store: ConcreteAcquireStore, tmp_path: Path, under: bool
+) -> None:
+    """LIKE never folded a non-ASCII letter: the row's small e acute and the question's capital meet."""
+    folder = _accented_folder(tmp_path)
+    store.seed.add(_obligation(str(folder / "movie.mkv") if under else str(folder)))
+    capital = unicodedata.normalize("NFC", _TITLE_NFC.replace("\u00e9", "\u00c9"))
+    assert capital != _TITLE_NFC
+
+    decision = StrictDeletePermit(tmp_path / "acquire.db", economies=_ECONOMIES).may_delete(folder.parent / capital)
+
+    assert decision is not ALLOW
+
+
+def _byte_exact_disk(monkeypatch: pytest.MonkeyPatch, root: Path) -> None:
+    """Make every path under *root* exist only in the exact bytes its listing holds, as on a Linux disk.
+
+    The local disks fold the Unicode forms, so a stat of the other spelling succeeds here and the red of
+    a byte-exact disk shows only on CI's Linux runner. Below *root*, ``Path.exists`` (the guard before
+    the fix) and the helper's stat (the guard after it) both answer "absent" unless every component is
+    one of its parent's listed names, byte for byte. The helper's listing is the disk's own, already
+    in the bytes it holds.
+
+    Args:
+        monkeypatch: The test's monkeypatch.
+        root: The folder below which names are byte-exact.
+    """
+    real_exists = Path.exists
+    real_stat = path_forms._stat
+
+    def _held_exactly(path: str) -> bool:
+        relative = os.path.relpath(path, root)
+        if relative.startswith(".."):
+            return True
+        parent = str(root)
+        for part in Path(relative).parts:
+            if part == ".":
+                continue
+            if part not in os.listdir(parent):
+                return False
+            parent = os.path.join(parent, part)
+        return True
+
+    def _exists(self: Path, *args: Any, **kwargs: Any) -> bool:
+        return _held_exactly(str(self)) and real_exists(self, *args, **kwargs)
+
+    def _stat(path: str) -> None:
+        if not _held_exactly(path):
+            raise FileNotFoundError(errno.ENOENT, "byte-exact disk", path)
+        real_stat(path)
+
+    monkeypatch.setattr(Path, "exists", _exists)
+    monkeypatch.setattr(path_forms, "_stat", _stat)
+
+
+@pytest.mark.parametrize(("on_disk", "on_row"), [("NFC", "NFD"), ("NFD", "NFC")])
+def test_on_a_byte_exact_disk_the_folder_spelt_the_other_way_is_not_stale(
+    store: ConcreteAcquireStore,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    on_disk: Literal["NFC", "NFD"],
+    on_row: Literal["NFC", "NFD"],
+) -> None:
+    """The path-exists guard asks the disk in any spelling: the row's other form is not a stale obligation."""
+    folder = tmp_path / "films" / unicodedata.normalize(on_disk, _TITLE_NFC)
+    folder.mkdir(parents=True)
+    (folder / "movie.mkv").write_text("fake content")
+    store.seed.add(_obligation(str(_spelt(folder, on_row))))
+    _byte_exact_disk(monkeypatch, tmp_path / "films")
+
+    assert build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus()).may_delete(folder) is not ALLOW
+    assert StrictDeletePermit(tmp_path / "acquire.db", economies=_ECONOMIES).may_delete(folder) is not ALLOW
+
+
+@pytest.mark.parametrize("form", ["NFC", "NFD"])
+def test_an_obligation_whose_folder_is_gone_stays_inert_in_either_spelling(
+    store: ConcreteAcquireStore, tmp_path: Path, form: Literal["NFC", "NFD"]
+) -> None:
+    """A row naming a folder absent under every spelling is still stale: the folder asked may go."""
+    folder = tmp_path / "films" / _TITLE_NFC
+    (tmp_path / "films").mkdir()
+    store.seed.add(_obligation(str(_spelt(folder / "movie.mkv", form))))
+
+    assert build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus()).may_delete(folder) is ALLOW
+    assert StrictDeletePermit(tmp_path / "acquire.db", economies=_ECONOMIES).may_delete(folder) is ALLOW
+
+
+def test_a_listing_error_in_the_path_exists_guard_refuses_never_allows(
+    store: ConcreteAcquireStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A parent that cannot be listed is unknown, not absent: the permit raises, the deleter refuses."""
+    folder = _accented_folder(tmp_path)
+    store.seed.add(_obligation(str(_spelt(folder, "NFD"))))
+    _byte_exact_disk(monkeypatch, tmp_path / "films")
+
+    def _refused(path: str) -> list[str]:
+        raise PermissionError(errno.EACCES, "listing refused", path)
+
+    monkeypatch.setattr(path_forms, "_listdir", _refused)
+
+    with pytest.raises(ObligationsUnreadable):
+        build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus()).may_delete(folder)
+    with pytest.raises(ObligationsUnreadable):
+        StrictDeletePermit(tmp_path / "acquire.db", economies=_ECONOMIES).may_delete(folder)

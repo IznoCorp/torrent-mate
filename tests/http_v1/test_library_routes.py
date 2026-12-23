@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import time
+import unicodedata
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
@@ -866,6 +867,61 @@ class TestDeleteLibraryItemsEndToEnd:
                 }
             ]
         }
+        assert (folder / "movie.mkv").is_file()
+        assert self._rows(test_config) == 1
+
+    def test_an_accented_medium_still_owed_is_kept_whatever_the_unicode_form(
+        self,
+        v1_client: Callable[..., TestClient],
+        test_config: Config,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Row 879: the index names the folder decomposed (an HFS+ listing), the row holds it composed: kept.
+
+        Before the fix the permit compared bytes, found nothing under the folder and the medium was deleted.
+        """
+        title = unicodedata.normalize("NFC", "\u00c9t\u00e9 Br\u00fbl\u00e9 (2031)")
+        root = tmp_path / "Disk1" / "medias"
+        mounts = {root.parent.resolve(), Path("/")}
+        monkeypatch.setattr(os.path, "ismount", lambda path: Path(path) in mounts)
+        library_db = Path(test_config.indexer.db_path)
+        library_db.parent.mkdir(parents=True, exist_ok=True)
+        index = FixtureIndex(library_db)
+        index.mount(1, root)
+        movie = index.item("Invented", tmdb="949")
+        index.movie_file(movie, unicodedata.normalize("NFD", f"films/{title}"))
+        index.conn.close()
+        # On the disk, as the index names it: decomposed. The row holds the dispatch's composed spelling.
+        folder = root / "films" / unicodedata.normalize("NFD", title)
+        folder.mkdir(parents=True)
+        (folder / "movie.mkv").write_bytes(b"x")
+        economy = TrackerEconomyConfig(target_ratio=2.0, min_seed_time=86_400)
+        monkeypatch.setitem(
+            test_config.tracker.providers, "tracker-one", TrackerProviderConfig(enabled=True, economy=economy)
+        )
+        added_at = int(time.time())
+        store = build_acquire_store(test_config.acquire)
+        try:
+            store.seed.add(
+                SeedObligation(
+                    info_hash="obligation-accented",
+                    source_tracker="tracker-one",
+                    min_seed_time_s=86_400,
+                    min_ratio=1.0,
+                    added_at=added_at,
+                    dispatched_path=str(root / "films" / title),
+                )
+            )
+        finally:
+            store.close()
+
+        response = _delete(v1_client(role="admin"), [{"provider": "tmdb", "providerId": "949"}])
+
+        assert response.status_code == 200
+        assert [(one["outcome"], one["reason"], one["owedUntil"]) for one in response.json()["media"]] == [
+            ("kept", "seed_owed", added_at + 86_400)
+        ]
         assert (folder / "movie.mkv").is_file()
         assert self._rows(test_config) == 1
 
