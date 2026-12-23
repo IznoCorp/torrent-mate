@@ -14468,6 +14468,8 @@
           "step.ingest.insufficient_space",
           "step.ingest.client_removal_failed",
           "step.ingest.transfer_failed",
+          "step.ingest.dest_collision",
+          "step.ingest.source_left",
           "step.ingest.item_failed",
           "step.ingest.aborted",
           "step.ingest.no_torrent_client",

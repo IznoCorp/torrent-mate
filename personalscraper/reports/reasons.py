@@ -35,6 +35,8 @@ class StepReasonCode(StrEnum):
     INGEST_INSUFFICIENT_SPACE = "step.ingest.insufficient_space"  # name
     INGEST_CLIENT_REMOVAL_FAILED = "step.ingest.client_removal_failed"  # name, errorClass
     INGEST_TRANSFER_FAILED = "step.ingest.transfer_failed"  # name
+    INGEST_DEST_COLLISION = "step.ingest.dest_collision"  # name, source, dest, path: a copy that does not match
+    INGEST_SOURCE_LEFT = "step.ingest.source_left"  # name, path: the verified move could not remove its source
     INGEST_ITEM_FAILED = "step.ingest.item_failed"  # name, errorClass
     INGEST_ABORTED = "step.ingest.aborted"  # count, errorClass
     INGEST_NO_TORRENT_CLIENT = "step.ingest.no_torrent_client"
@@ -153,6 +155,8 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.INGEST_INSUFFICIENT_SPACE,
         StepReasonCode.INGEST_CLIENT_REMOVAL_FAILED,
         StepReasonCode.INGEST_TRANSFER_FAILED,
+        StepReasonCode.INGEST_DEST_COLLISION,
+        StepReasonCode.INGEST_SOURCE_LEFT,
         StepReasonCode.INGEST_ITEM_FAILED,
         StepReasonCode.INGEST_ABORTED,
         StepReasonCode.INGEST_NO_TORRENT_CLIENT,

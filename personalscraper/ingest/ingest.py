@@ -25,7 +25,7 @@ from personalscraper.api.torrent._errors import (
     TorrentUnreachableError,
 )
 from personalscraper.conf.models.config import Config
-from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
+from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_all_within_sandbox
 from personalscraper.conf.staging import find_by_file_type, find_ingest_dir, folder_name, staging_path
 from personalscraper.config import Settings
 from personalscraper.core.delete_permit import ObligationState, SeedObligationChecker
@@ -52,6 +52,8 @@ if TYPE_CHECKING:
 log = get_logger("ingest")
 
 STAGING_TMP_PREFIX = ".ingest_tmp_"
+#: The tracker action of a move whose destination was verified but whose source could not be removed.
+SOURCE_LEFT_ACTION = "moved_source_left"
 
 
 def _is_orphan_tracker_entry(entry: dict[str, object], ingest_dir: Path | None = None) -> bool:
@@ -113,8 +115,8 @@ def _is_orphan_tracker_entry(entry: dict[str, object], ingest_dir: Path | None =
     return True
 
 
-def _measure_dir(path: Path) -> tuple[int, int]:
-    """Measure a file or directory tree in bytes, and count the entries that could not be read.
+def _tree_listing(path: Path) -> tuple[dict[str, int], list[str]]:
+    """List the files of a file or directory tree with their sizes, and the entries that could not be read.
 
     Uses ``os.scandir`` recursively rather than ``Path.rglob('*')`` +
     ``Path.stat()``: scandir returns DirEntry objects whose ``stat()``
@@ -122,9 +124,46 @@ def _measure_dir(path: Path) -> tuple[int, int]:
     saving one ``stat()`` per file on filesystems where ``rglob`` would
     issue a separate one (notably NTFS-via-macFUSE on USB).
 
-    An entry that cannot be listed or stat-ed adds nothing to the sum and is counted as unread:
-    a sum with an unread entry is an estimate, never a measure. Broken symlinks are silently
-    skipped (DirEntry.is_file() returns False for them when ``follow_symlinks=False``).
+    An entry that cannot be listed or stat-ed is returned by its path and is not in the sizes: a tree
+    with an unread entry is an estimate, never a measure. Broken symlinks are silently skipped
+    (DirEntry.is_file() returns False for them when ``follow_symlinks=False``).
+
+    Args:
+        path: Directory or file path to list.
+
+    Returns:
+        ``(relative path to size of each file read, relative paths of the entries that could not be
+        read)``. For a file, ``{".": its size}`` and no unread entry.
+    """
+    if path.is_file():
+        return {".": path.stat().st_size}, []
+
+    sizes: dict[str, int] = {}
+    unread: list[str] = []
+    pending: list[str] = [str(path)]
+    while pending:
+        current = pending.pop()
+        try:
+            it = os.scandir(current)
+        except OSError as exc:
+            log.warning("cannot_scan_dir", path=current, error=str(exc))
+            unread.append(os.path.relpath(current, path))
+            continue
+        with it:
+            for entry in it:
+                try:
+                    if entry.is_dir(follow_symlinks=False):
+                        pending.append(entry.path)
+                    elif entry.is_file(follow_symlinks=False):
+                        sizes[os.path.relpath(entry.path, path)] = entry.stat(follow_symlinks=False).st_size
+                except OSError:
+                    log.warning("cannot_stat_file", path=entry.path)
+                    unread.append(os.path.relpath(entry.path, path))
+    return sizes, unread
+
+
+def _measure_dir(path: Path) -> tuple[int, int]:
+    """Measure a file or directory tree in bytes, and count the entries that could not be read.
 
     Args:
         path: Directory or file path to measure.
@@ -133,38 +172,15 @@ def _measure_dir(path: Path) -> tuple[int, int]:
         ``(total bytes of what was read, number of entries that could not be read)``. For a file,
         its size and ``0``.
     """
-    if path.is_file():
-        return path.stat().st_size, 0
-
-    total = 0
-    unread = 0
-    pending: list[str] = [str(path)]
-    while pending:
-        current = pending.pop()
-        try:
-            it = os.scandir(current)
-        except OSError as exc:
-            log.warning("cannot_scan_dir", path=current, error=str(exc))
-            unread += 1
-            continue
-        with it:
-            for entry in it:
-                try:
-                    if entry.is_dir(follow_symlinks=False):
-                        pending.append(entry.path)
-                    elif entry.is_file(follow_symlinks=False):
-                        total += entry.stat(follow_symlinks=False).st_size
-                except OSError:
-                    log.warning("cannot_stat_file", path=entry.path)
-                    unread += 1
-    return total, unread
+    sizes, unread = _tree_listing(path)
+    return sum(sizes.values()), len(unread)
 
 
 def _get_dir_size(path: Path) -> int:
     """Estimate the total size of a directory tree in bytes, for the free-space check.
 
-    What cannot be read counts as nothing (see :func:`_measure_dir`): an estimate to size a transfer
-    by, never a figure to verify one with (:func:`_verify_transfer` refuses a sum with an unread entry).
+    What cannot be read counts as nothing (see :func:`_tree_listing`): an estimate to size a transfer
+    by, never a figure to verify one with (:func:`_tree_mismatch` refuses a tree with an unread entry).
 
     Args:
         path: Directory or file path to measure.
@@ -175,26 +191,29 @@ def _get_dir_size(path: Path) -> int:
     return _measure_dir(path)[0]
 
 
-def _verify_transfer(source: Path, dest: Path) -> bool:
-    """Verify that dest matches source in total size.
+def _tree_mismatch(source: Path, dest: Path, *, allow_extra: bool = False) -> str | None:
+    """Compare two trees path by path, and name the first entry that does not match.
 
-    Compares aggregate file sizes (recursive for directories).
-    Catches 99% of corruption cases without reading file contents.
-    A tree with one entry that could not be read has an unknown size: it never verifies, whatever
-    the other tree sums to.
+    Every relative path of the source must be in the destination with the same size, and the
+    destination holds no path the source lacks. An entry that cannot be read on either side fails the
+    comparison: an unread entry is never a number to compare. Contents are not read.
 
     Args:
         source: Original source path.
         dest: Transferred destination path.
+        allow_extra: The destination may hold more than the source: the question is whether it
+            covers the source, as when a source left half removed is checked before it is removed.
 
     Returns:
-        True if sizes match and every entry of both trees was read.
+        ``None`` when the trees match, else the relative path of the first entry (in sorted order,
+        an unread one first) that is unread, missing from the destination, of another size, or extra.
     """
-    if not dest.exists():
-        return False
-    source_size, source_unread = _measure_dir(source)
-    dest_size, dest_unread = _measure_dir(dest)
-    if source_unread or dest_unread:
+    if not os.path.lexists(dest):
+        return "."
+    source_sizes, source_unread = _tree_listing(source)
+    dest_sizes, dest_unread = _tree_listing(dest)
+    unread = sorted({*source_unread, *dest_unread})
+    if unread:
         log.error(
             "transfer_size_unknown",
             source=str(source),
@@ -202,8 +221,27 @@ def _verify_transfer(source: Path, dest: Path) -> bool:
             source_unread=source_unread,
             dest_unread=dest_unread,
         )
-        return False
-    return source_size == dest_size
+        return unread[0]
+    for rel in sorted({*source_sizes, *dest_sizes}):
+        if source_sizes.get(rel) != dest_sizes.get(rel) and not (allow_extra and rel not in source_sizes):
+            return rel
+    return None
+
+
+def _verify_transfer(source: Path, dest: Path) -> bool:
+    """Verify that dest holds exactly what source holds, path by path and size by size.
+
+    Catches a short or missing file whatever the totals say, without reading file contents. A tree
+    with one entry that could not be read never verifies (:func:`_tree_mismatch`).
+
+    Args:
+        source: Original source path.
+        dest: Transferred destination path.
+
+    Returns:
+        True if every path matches and every entry of both trees was read.
+    """
+    return _tree_mismatch(source, dest) is None
 
 
 def _sweep_ingest_orphans(
@@ -377,23 +415,88 @@ def _check_disk_space(staging_dir: Path, required_bytes: int, min_free_gb: int) 
     return free_after >= min_free_gb * (1024**3)
 
 
-def transfer_torrent(source: Path, dest: Path, copy: bool, dry_run: bool = False) -> bool:
+def _discard_tmp(tmp_dest: Path) -> None:
+    """Remove a ``.ingest_tmp_`` copy this call made, best effort.
+
+    Only ever called on a path this module named for its own copy: a leftover is swept at boot, but a
+    leftover also makes the next copy of the same release fail on « exists », so it goes at once.
+
+    Args:
+        tmp_dest: The temporary copy, whole or partial.
+    """
+    try:
+        if tmp_dest.is_dir() and not tmp_dest.is_symlink():
+            shutil.rmtree(tmp_dest)
+        elif tmp_dest.exists() or tmp_dest.is_symlink():
+            tmp_dest.unlink()
+    except OSError as cleanup_err:
+        log.warning("cleanup_failed_after_transfer", path=str(tmp_dest), error=str(cleanup_err))
+
+
+def _copy_verified(source: Path, dest: Path, *, clone: bool) -> bool:
+    """Copy *source* to a temporary sibling of *dest*, verify it, and only then rename it to *dest*.
+
+    *dest* never holds a partial copy: a copy that raises or that does not verify is removed from its
+    temporary place, and *dest* is not touched.
+
+    Args:
+        source: Source path.
+        dest: Final destination; free.
+        clone: Clone each file on the same APFS volume (a copy that keeps the source); else a real copy.
+
+    Returns:
+        True once *dest* holds the verified copy, False when it was refused (nothing at *dest*).
+
+    Raises:
+        OSError: The copy or the final rename failed; the temporary copy is removed first.
+    """
+    tmp_dest = dest.parent / f"{STAGING_TMP_PREFIX}{dest.name}"
+    try:
+        copy_file = _clone_or_copy if clone and _clones_in_place(source, tmp_dest.parent) else shutil.copy2
+        if source.is_dir():
+            shutil.copytree(source, tmp_dest, copy_function=copy_file)
+        else:
+            copy_file(source, tmp_dest)
+        if not _verify_transfer(source, tmp_dest):
+            log.error(
+                "transfer_size_mismatch", source=str(source), tmp=str(tmp_dest), path=_tree_mismatch(source, tmp_dest)
+            )
+            _discard_tmp(tmp_dest)
+            return False
+        # Atomic rename (same filesystem): the only moment dest comes to exist.
+        os.rename(tmp_dest, dest)
+    except OSError:
+        _discard_tmp(tmp_dest)
+        raise
+    return True
+
+
+def transfer_torrent(
+    source: Path, dest: Path, copy: bool, dry_run: bool = False, sources_left: list[Path] | None = None
+) -> bool:
     """Transfer a torrent's content to staging via atomic copy or move.
 
-    For copy (seeding torrents): copies to a .ingest_tmp_ directory first,
-    verifies size, then renames atomically. On the same APFS volume each file
-    is cloned rather than copied, falling back to a real copy when the clone
-    fails. For move (stopped torrents):
-    uses shutil.move which is an atomic rename on the same filesystem.
+    A destination only ever appears whole: it is renamed into place from a ``.ingest_tmp_`` sibling
+    that was verified against the source, or the source itself is renamed there. A place already taken
+    is refused, never replaced nor nested into.
+
+    For copy (seeding torrents): copies to a .ingest_tmp_ directory first, verifies it path by path,
+    then renames atomically. On the same APFS volume each file is cloned rather than copied, falling
+    back to a real copy when the clone fails. For move (stopped torrents): renames the source, atomic
+    on one filesystem; a rename that crosses volumes (``EXDEV``) copies, verifies, renames, and only
+    then removes the source; any other refusal of the rename fails with nothing touched.
 
     Args:
         source: Source path in torrents/complete/.
-        dest: Destination path in staging area.
+        dest: Destination path in staging area; must not exist.
         copy: True to copy (torrent is seeding), False to move.
         dry_run: If True, log the action without performing it.
+        sources_left: When given, receives *source* if a move succeeded with its source still in place:
+            the destination was verified whole but the source could not be removed.
 
     Returns:
-        True if transfer succeeded (or dry_run), False on failure.
+        True if transfer succeeded (or dry_run), False on failure; on False the source is whole and
+        nothing was left at *dest*.
     """
     action = "copy" if copy else "move"
 
@@ -401,31 +504,34 @@ def transfer_torrent(source: Path, dest: Path, copy: bool, dry_run: bool = False
         log.info("transfer_dry_run", source=str(source), dest=str(dest), action=action)
         return True
 
+    # os.rename replaces an empty folder or a file, shutil.move nests into a folder: neither is a move.
+    if os.path.lexists(dest):
+        log.error("transfer_dest_exists", source=str(source), dest=str(dest), action=action)
+        return False
+
     try:
+        dest.parent.mkdir(parents=True, exist_ok=True)
         if copy:
-            # Atomic copy: write to temp dir, verify, then rename
-            tmp_dest = dest.parent / f"{STAGING_TMP_PREFIX}{dest.name}"
-            tmp_dest.parent.mkdir(parents=True, exist_ok=True)
-            copy_file = _clone_or_copy if _clones_in_place(source, tmp_dest.parent) else shutil.copy2
-            if source.is_dir():
-                shutil.copytree(source, tmp_dest, copy_function=copy_file)
-            else:
-                copy_file(source, tmp_dest)
-
-            # Verify size before committing
-            if not _verify_transfer(source, tmp_dest):
-                log.error("transfer_size_mismatch", source=str(source), tmp=str(tmp_dest))
-                try:
-                    shutil.rmtree(tmp_dest) if tmp_dest.is_dir() else tmp_dest.unlink()
-                except OSError as cleanup_err:
-                    log.warning("cleanup_failed_after_mismatch", path=str(tmp_dest), error=str(cleanup_err))
+            if not _copy_verified(source, dest, clone=True):
                 return False
-
-            # Atomic rename (same filesystem)
-            os.rename(tmp_dest, dest)
         else:
-            # Move: atomic rename on same filesystem (SSD)
-            shutil.move(str(source), str(dest))
+            try:
+                os.rename(source, dest)
+            except OSError as exc:
+                # Any refusal but a volume boundary touches nothing: no copy stands in for a rename.
+                if exc.errno != errno.EXDEV:
+                    raise
+                # Another volume: copy, verify, rename in, and only then remove the source.
+                if not _copy_verified(source, dest, clone=False):
+                    return False
+                try:
+                    shutil.rmtree(source) if source.is_dir() else source.unlink()
+                except OSError as rm_err:
+                    # dest is whole and verified, the source may be partial: dest is the copy to keep,
+                    # and the caller, seeing the source still there, keeps the torrent and says so.
+                    log.warning("transfer_source_left", source=str(source), dest=str(dest), error=str(rm_err))
+                    if sources_left is not None:
+                        sources_left.append(source)
 
             if not dest.exists():
                 log.error("transfer_dest_missing", source=str(source), dest=str(dest))
@@ -519,6 +625,77 @@ def _mark_taken(torrent: TorrentItem, ctx: IngestContext) -> None:
         log.warning("ingest.instance_tag_failed", hash=torrent.hash, error=str(exc))
 
 
+def _remove_moved_torrent(torrent: TorrentItem, ctx: IngestContext) -> None:
+    """Remove from the client a torrent whose files a move relocated.
+
+    A MOVE relocated the payload out of the download dir: the torrent can no longer seed. Leaving it
+    registered in the client turns it into a missingFiles/error torrent (a dangling "en erreur"
+    entry, cf. the downloads panel). Files already moved, so ``delete_files=False``. Fail-soft: a
+    client error never fails the ingest, it is a reason in the report.
+
+    Args:
+        torrent: The moved torrent.
+        ctx: The ingest context (client and report).
+    """
+    try:
+        ctx.client.delete(torrent.hash, delete_files=False)
+        log.info("ingest.torrent_removed_after_move", hash=torrent.hash, name=torrent.name)
+    except Exception as exc:  # noqa: BLE001 — client cleanup is best-effort
+        log.warning("ingest.torrent_remove_failed", hash=torrent.hash, name=torrent.name, error=str(exc))
+        ctx.tally.report.reasons.append(
+            StepReason(
+                StepReasonCode.INGEST_CLIENT_REMOVAL_FAILED,
+                {"name": torrent.name, "errorClass": type(exc).__name__},
+            )
+        )
+
+
+def _finish_left_source(torrent: TorrentItem, ctx: IngestContext, entry: dict[str, object]) -> None:
+    """Retry, alone, the removal of a source a verified move left behind.
+
+    The source goes only when the recorded destination is still in place and covers every file of what
+    is left of it (:func:`_tree_mismatch` with ``allow_extra``): the sort may have consumed the
+    destination since, and then nothing proves the source safe to remove. While the source stays, the
+    torrent stays in the client and the left path is said again. Once it is gone the torrent is removed
+    from the client and the entry becomes a plain ``moved``.
+
+    Args:
+        torrent: The torrent whose entry says its source was left.
+        ctx: The ingest context.
+        entry: The torrent's tracker entry.
+    """
+    source = ctx.client.get_content_path(torrent)
+    recorded = entry.get("dest_path")
+    dest = Path(recorded) if isinstance(recorded, str) and recorded else None
+    removable = (
+        not ctx.dry_run
+        and os.path.lexists(source)
+        and dest is not None
+        and _tree_mismatch(source, dest, allow_extra=True) is None
+    )
+    if removable:
+        try:
+            # The path is read again from the shared client, which may have moved the files since: a purge is
+            # judged against the sandbox's roots like the first move (a no-op in prod).
+            assert_all_within_sandbox(ctx.config, source)
+        except SandboxGuardError as exc:
+            log.warning("transfer_source_left_outside_sandbox", source=str(source), error=str(exc))
+            removable = False
+    if removable:
+        try:
+            shutil.rmtree(source) if source.is_dir() else source.unlink()
+        except OSError as exc:
+            log.warning("transfer_source_left", source=str(source), dest=str(dest), error=str(exc))
+    if os.path.lexists(source):
+        ctx.tally.report.reasons.append(
+            StepReason(StepReasonCode.INGEST_SOURCE_LEFT, {"name": torrent.name, "path": str(source)})
+        )
+        return
+    if not ctx.dry_run:
+        _remove_moved_torrent(torrent, ctx)
+        ctx.tracker.mark_ingested(torrent.hash, torrent.name, "moved", dest_path=str(dest) if dest else None)
+
+
 def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
     """Ingest one completed torrent: the ingest step's kernel.
 
@@ -576,6 +753,8 @@ def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
                     {"name": name, "path": staging_relative(Path(dest_str), ctx.staging_dir)},
                 )
             )
+        if entry is not None and entry.get("action") == SOURCE_LEFT_ACTION:
+            _finish_left_source(torrent, ctx, entry)
         event_bus.emit(
             ItemProgressed(step="ingest", item=name, status="skipped", details={"reason": "already_ingested"})
         )
@@ -701,7 +880,29 @@ def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
 
     # Destination in {ingest_dir}/ (sort picks up from here)
     dest = ctx.ingest_dir / source.name
-    if dest.exists():
+    if os.path.lexists(dest):
+        # A destination is already ingested only on a positive verification against the source, the one
+        # the transfer uses. Anything else is a collision: nothing is overwritten, removed or marked.
+        mismatch = _tree_mismatch(source, dest)
+        if mismatch is not None:
+            log.error("ingest.dest_collision", name=name, source=str(source), dest=str(dest), path=mismatch)
+            report.error_count += 1
+            tally.failed.append((name, "dest_collision"))
+            report.reasons.append(
+                StepReason(
+                    StepReasonCode.INGEST_DEST_COLLISION,
+                    {
+                        "name": name,
+                        "source": str(source),
+                        "dest": staging_relative(dest, ctx.staging_dir),
+                        "path": mismatch,
+                    },
+                )
+            )
+            event_bus.emit(
+                ItemProgressed(step="ingest", item=name, status="failed", details={"error": "dest_collision"})
+            )
+            return IngestOutcome(OutcomeKind.FAILED, reason="dest_collision", dest=dest)
         log.info("already_exists", name=name, dest=str(dest))
         report.skip_count += 1
         tally.skipped_present.append(name)
@@ -754,16 +955,23 @@ def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
     action = "copied" if is_copy else "moved"
     # A move purges the client's download root: judge both ends (a no-op in prod).
     assert_all_within_sandbox(config, source, dest)
-    success = transfer_torrent(source, dest, copy=is_copy, dry_run=ctx.dry_run)
+    sources_left: list[Path] = []
+    success = transfer_torrent(source, dest, copy=is_copy, dry_run=ctx.dry_run, sources_left=sources_left)
 
     if success:
         report.success_count += 1
         tally.copied.append(name)
-        if copied_unknown:
-            done = StepReasonCode.INGEST_COPIED_OBLIGATION_UNKNOWN
+        # A move whose destination was verified but whose source could not be removed: the files stay in
+        # the download root, so the torrent stays in the client and the left path is said.
+        source_left = bool(sources_left)
+        if source_left:
+            report.reasons.append(StepReason(StepReasonCode.INGEST_SOURCE_LEFT, {"name": name, "path": str(source)}))
         else:
-            done = StepReasonCode.INGEST_COPIED if is_copy else StepReasonCode.INGEST_MOVED
-        report.reasons.append(StepReason(done, {"name": name}))
+            if copied_unknown:
+                done = StepReasonCode.INGEST_COPIED_OBLIGATION_UNKNOWN
+            else:
+                done = StepReasonCode.INGEST_COPIED if is_copy else StepReasonCode.INGEST_MOVED
+            report.reasons.append(StepReason(done, {"name": name}))
         # Provenance (advisory / best-effort): link this torrent's hash
         # to its freshly-ingested staging folder so the scrape resolves
         # identity deterministically (#30). No-op for an untracked
@@ -787,32 +995,12 @@ def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
             )
         )
         if not ctx.dry_run:
-            tracker.mark_ingested(torrent_hash, name, action, dest_path=str(dest))
+            tracker.mark_ingested(
+                torrent_hash, name, SOURCE_LEFT_ACTION if source_left else action, dest_path=str(dest)
+            )
             _mark_taken(torrent, ctx)
-            # A MOVE relocated the payload out of the download
-            # dir — the torrent can no longer seed. Leaving it
-            # registered in the client turns it into a
-            # missingFiles/error torrent (a dangling "en erreur"
-            # entry, cf. the downloads panel). Remove it from the
-            # client (files already moved, so delete_files=False).
-            # Fail-soft: a client error must not fail the ingest.
-            if not is_copy:
-                try:
-                    client.delete(torrent_hash, delete_files=False)
-                    log.info("ingest.torrent_removed_after_move", hash=torrent_hash, name=name)
-                except Exception as exc:  # noqa: BLE001 — client cleanup is best-effort
-                    log.warning(
-                        "ingest.torrent_remove_failed",
-                        hash=torrent_hash,
-                        name=name,
-                        error=str(exc),
-                    )
-                    report.reasons.append(
-                        StepReason(
-                            StepReasonCode.INGEST_CLIENT_REMOVAL_FAILED,
-                            {"name": name, "errorClass": type(exc).__name__},
-                        )
-                    )
+            if not is_copy and not source_left:
+                _remove_moved_torrent(torrent, ctx)
         return IngestOutcome(OutcomeKind.TRANSFERRED, dest=dest, action=action)
     else:
         report.error_count += 1

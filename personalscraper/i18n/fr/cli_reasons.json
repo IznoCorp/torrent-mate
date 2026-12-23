@@ -15,6 +15,8 @@
       "insufficient_space": "{{name}} : pas assez de place en transit",
       "client_removal_failed": "{{name}} : le client n'a pas pu le retirer ({{errorClass}})",
       "transfer_failed": "{{name}} : transfert échoué",
+      "dest_collision": "{{name}} : une copie différente est déjà dans {{dest}} (première différence : {{path}}), rien n'a été modifié et les fichiers de {{source}} sont conservés",
+      "source_left": "{{name}} : déplacé, mais ses fichiers n'ont pas pu être retirés de {{path}} : le torrent reste dans le client",
       "item_failed": "{{name}} : arrivée échouée ({{errorClass}})",
       "aborted_one": "Arrivée interrompue après {{count}} élément ({{errorClass}})",
       "aborted_other": "Arrivée interrompue après {{count}} éléments ({{errorClass}})",

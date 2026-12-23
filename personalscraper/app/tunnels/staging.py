@@ -1189,7 +1189,14 @@ class StagedMedia:
         Raises:
             StagingMoveFailed: The move failed; the error names where the whole copy is.
         """
-        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            log.error("app.tunnels.staging.target_not_created", media_id=media_id, target=str(target), error=str(exc))
+            raise StagingMoveFailed(
+                f"move of staged medium {media_id} failed creating its target: {exc.__class__.__name__}, "
+                "nothing moved, source whole"
+            ) from exc
         try:
             os.rename(source, target)
             return
@@ -1206,6 +1213,19 @@ class StagedMedia:
             log.error("app.tunnels.staging.target_taken", media_id=media_id, source=str(source), target=str(target))
             raise StagingMoveFailed(
                 f"move of staged medium {media_id} failed: its target exists, nothing moved, source whole"
+            ) from exc
+        except OSError as exc:
+            # Parent unwritable or gone: nothing was created, so nothing is removed and the source is whole.
+            log.error(
+                "app.tunnels.staging.target_not_created",
+                media_id=media_id,
+                source=str(source),
+                target=str(target),
+                error=str(exc),
+            )
+            raise StagingMoveFailed(
+                f"move of staged medium {media_id} failed creating its target: {exc.__class__.__name__}, "
+                "nothing moved, source whole"
             ) from exc
         try:
             shutil.copytree(source, target, symlinks=True, dirs_exist_ok=True)
