@@ -15,6 +15,7 @@
       "insufficient_space": "{{name}}: not enough room in staging",
       "client_removal_failed": "{{name}}: the client could not remove it ({{errorClass}})",
       "transfer_failed": "{{name}}: transfer failed",
+      "transfer_refused": "{{name}}: transfer refused at {{path}}, nothing was changed and the source is kept",
       "dest_collision": "{{name}}: a different copy is already at {{dest}} (first difference: {{path}}), nothing was changed and the files at {{source}} are kept",
       "source_left": "{{name}}: moved, but its files could not be removed from {{path}}: the torrent is kept in the client",
       "item_failed": "{{name}}: arrival failed ({{errorClass}})",

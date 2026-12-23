@@ -57,6 +57,7 @@ from personalscraper.core import ApiError
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.media_types import FileType
 from personalscraper.indexer.destructive_journal import OP_DELETE, journal_reachable, list_recent, record_destruction
+from personalscraper.ingest.ingest import copy_verified
 from personalscraper.ingest.tracker import IngestTracker
 from personalscraper.lock import acquire_tunnel_lock, release_tunnel_lock, tunnel_locks_dir_for
 from personalscraper.logger import get_logger
@@ -766,7 +767,6 @@ class StagedMedia:
             LibraryUnavailable: The journal or the decisions (``app.db``) do not answer (nothing moved),
                 or the decision could not be written (a reclassed item is moved back first).
             PlaceTaken: The reclassed item's place is taken: nothing moved.
-            WriterRunning: A writer of the staging is alive (``library.locked``): nothing moved.
             WriterRunning: A writer of the staging is alive, or the item is held: nothing moved.
             IllegalMove: The tunnel carrying an ``other`` item runs: nothing moved.
             OutsideSandbox: In a sandbox, the item or its new place is outside its roots: nothing moved.
@@ -1221,10 +1221,11 @@ class StagedMedia:
         """Move a medium's folder to a free place; a failure never destroys its only whole copy.
 
         A rename first: on one filesystem nothing is copied, a failure leaves the source whole.
-        Across filesystems the folder is copied, then its source removed. A copy that fails is
-        removed, the source being whole, and only when this call created it: a target already in place is
-        refused untouched; a removal of the source that fails keeps both, the target being the whole copy.
-        Either destruction is journaled.
+        Across filesystems the folder goes through the ingest's verified copy (copied aside, verified path
+        by path, renamed onto the target this call claimed), and only then is its source removed. A copy
+        that fails or does not verify leaves no copy behind, the source being whole: a target already in
+        place is refused untouched; a removal of the source that fails keeps both, the target being the
+        whole copy. Either destruction is journaled.
 
         Args:
             source: Where it is.
@@ -1273,21 +1274,15 @@ class StagedMedia:
                 "nothing moved, source whole"
             ) from exc
         try:
-            shutil.copytree(source, target, symlinks=True, dirs_exist_ok=True)
+            verified = copy_verified(source, target, clone=False)
         except OSError as exc:
-            self._journal.record(target, f"Remove partial copy of staged medium: {source} -> {target}")
-            shutil.rmtree(target, ignore_errors=True)
-            log.error(
-                "app.tunnels.staging.copy_failed",
-                media_id=media_id,
-                source=str(source),
-                target=str(target),
-                target_left=target.exists(),
-                error=str(exc),
-            )
+            self._remove_partial_copy(source, target, media_id, str(exc))
             raise StagingMoveFailed(
                 f"move of staged medium {media_id} failed while copying: {exc.__class__.__name__}, source whole"
             ) from exc
+        if not verified:
+            self._remove_partial_copy(source, target, media_id, "copy not verified")
+            raise StagingMoveFailed(f"move of staged medium {media_id} failed: its copy did not verify, source whole")
         try:
             shutil.rmtree(source)
         except OSError as exc:
@@ -1303,6 +1298,31 @@ class StagedMedia:
                 f"move of staged medium {media_id} failed removing its source: {exc.__class__.__name__}, "
                 "whole copy at its target"
             ) from exc
+
+    def _remove_partial_copy(self, source: Path, target: Path, media_id: str, cause: str) -> None:
+        """Journal and undo a copy that failed: the copy discarded its temporary, the claimed target goes too.
+
+        Only an empty target is removed: what is in it is not this call's.
+
+        Args:
+            source: The whole source.
+            target: The target this call created, empty.
+            media_id: The medium, for the log.
+            cause: Why the copy failed.
+        """
+        self._journal.record(target, f"Remove partial copy of staged medium: {source} -> {target}")
+        try:
+            target.rmdir()
+        except OSError:
+            pass
+        log.error(
+            "app.tunnels.staging.copy_failed",
+            media_id=media_id,
+            source=str(source),
+            target=str(target),
+            target_left=target.exists(),
+            error=cause,
+        )
 
     def _now(self) -> int:
         """The clock, in whole seconds.

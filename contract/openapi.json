@@ -14468,6 +14468,7 @@
           "step.ingest.insufficient_space",
           "step.ingest.client_removal_failed",
           "step.ingest.transfer_failed",
+          "step.ingest.transfer_refused",
           "step.ingest.dest_collision",
           "step.ingest.source_left",
           "step.ingest.item_failed",
