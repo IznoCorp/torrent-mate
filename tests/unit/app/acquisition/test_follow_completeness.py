@@ -118,15 +118,19 @@ def test_an_episode_grabbed_on_a_torrent_kept_for_seeding_says_so(world: FollowW
     assert len(asked) == 1 and len(asked[0]) == 2
 
 
-def test_an_episode_grabbed_on_its_own_torrent_after_its_kept_pack_fell_back_is_not_kept(world: FollowWorld) -> None:
+@pytest.mark.parametrize("season_status", ["fallback_episodes", "grabbed"])
+def test_an_episode_grabbed_on_its_own_torrent_is_judged_on_it_not_on_its_seasons_kept_pack(
+    world: FollowWorld, season_status: str
+) -> None:
     """R6: the season's pack (kept) fell back on episodes; e2, re-enqueued, grabbed its OWN torrent and will be filed.
 
-    Its own governing row speaks, never the pack it left (review c1, finding 2).
+    Its own governing row speaks, never the pack it left — nor a season row still holding a pack (review c1, finding 2).
     """
     row = _followed(world)
     season = world.season_row(row, 1)
     world.store.wanted.mark_grabbed(season, "a" * 40)
-    world.store.wanted.set_status(season, "fallback_episodes")
+    if season_status != "grabbed":
+        world.store.wanted.set_status(season, season_status)  # type: ignore[arg-type]
     world.episode(row, 1, 2, "grabbed")
 
     completeness = FollowCompleteness(
