@@ -279,8 +279,6 @@ class TestIdentityGuardTitleCoverage:
             ("Avant.D.aller.Dormir.2014.MULTI.VFI.1080p.BluRay", "Avant d'aller dormir"),
             ("Avant.DAller.Dormir.2014.MULTI.VFI.1080p.BluRay", "Avant d'aller dormir"),
             ("Je.Sappelle.Groot.S01.MULTI.1080p.WEB", "Je s'appelle Groot"),
-            ("The.Wicker.Man.2006.1080p.BluRay", "Wicker"),
-            ("The.Rookie.S08.MULTI.1080p.WEB", "The Rookie : Le Flic de Los Angeles"),
             ("Tombe.Du.Ciel.S01.MULTI.1080p.WEB", "Tombé du ciel"),
             ("Dexter.Resurrection.S01.MULTI.1080p.WEB", "Dexter : Resurrection"),
             ("One.Punch.Man.S03.VOSTFR.1080p.WEB", "One-Punch Man"),
@@ -304,8 +302,22 @@ class TestIdentityGuardTitleCoverage:
         ],
     )
     def test_right_releases_still_pass(self, release: str, wanted: str) -> None:
-        """Spellings of the wanted title, and titles one of which contains the other, pass."""
+        """Spellings of the wanted title pass, the wanted year unknown (row 851: word for word)."""
         assert filter_to_movie([_result(release)], [wanted], None) != []
+
+    @pytest.mark.parametrize(
+        ("release", "wanted", "year"),
+        [
+            ("The.Wicker.Man.2006.1080p.BluRay", "Wicker", 2006),
+            ("The.Rookie.S08.MULTI.1080p.WEB", "The Rookie : Le Flic de Los Angeles", 2018),
+        ],
+    )
+    def test_titles_one_of_which_contains_the_other_pass_when_the_year_agrees(
+        self, release: str, wanted: str, year: int
+    ) -> None:
+        """A release that adds or drops words passes when a wanted year agrees, and only then (row 851)."""
+        assert filter_to_movie([_result(release)], [wanted], year) != []
+        assert filter_to_movie([_result(release)], [wanted], None) == []
 
 
 class TestSpinOffIdentity:
@@ -384,10 +396,10 @@ class TestSpinOffIdentity:
         kept = filter_to_season([_result(release)], 1, titles=["Test Show"], year_window=(2024, 2024))
         assert _titles(kept) == [release]
 
-    def test_movie_without_a_wanted_year_is_unchanged(self) -> None:
-        """No wanted year, no year evidence to ask for: the guard stays as #1252 left it."""
+    def test_movie_without_a_wanted_year_needs_the_whole_title(self) -> None:
+        """No wanted year: a release that drops the subtitle is refused, nothing else can tell them apart (row 851)."""
         release = "The.Rookie.1080p.WEB"
-        assert filter_to_movie([_result(release)], ["The Rookie : Le Flic de Los Angeles"], None) != []
+        assert filter_to_movie([_result(release)], ["The Rookie : Le Flic de Los Angeles"], None) == []
 
     def test_movie_spin_off_title_needs_its_year(self) -> None:
         """A yearless release naming the franchise is not the wanted film of that franchise."""

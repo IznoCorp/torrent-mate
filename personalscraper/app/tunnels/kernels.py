@@ -67,7 +67,7 @@ from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.core.sqlite import is_mounted
 from personalscraper.ingest.outcome import DeferralReason
 from personalscraper.logger import get_logger
-from personalscraper.reports.reasons import PROBLEM_CODES, StepReason
+from personalscraper.reports.reasons import PROBLEM_CODES, StepReason, StepReasonCode
 
 if TYPE_CHECKING:
     from personalscraper.acquire.context import AcquireContext
@@ -955,10 +955,18 @@ class EngineKernels:
                 raise RungSuperseded(result.winner)
             if result.action not in _FILED:
                 _raise_lack_of_room(result, verified.category)
+                params = {"action": result.action, "reason": result.reason or _NO_REASON}
+                # A SANDBOX'S GUARD REFUSED THE DESTINATION (row 718): marked beside the raw reason, so the
+                # run page says it plainly; the reason itself stays the log's.
+                if (
+                    result.step_reason is not None
+                    and result.step_reason.code is StepReasonCode.DISPATCH_DESTINATION_REFUSED
+                ):
+                    params["refusal"] = "outside_sandbox"
                 raise RungRefused(
                     f"dispatch {result.action}: {result.reason}",
                     code=RunErrorCode.DISPATCH_REFUSED,
-                    params={"action": result.action, "reason": result.reason or _NO_REASON},
+                    params=params,
                 )
             if result.destination is not None:
                 # The dispatch's template announced it already; said again for whatever filed without it, and

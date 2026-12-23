@@ -108,8 +108,10 @@ export function libraryRowMarkup(
   // THE SWIPE DELETES, so it is offered to an account that may delete (§ 17):
   // without `library.delete` the row is the card alone.
   if (!heldRights().holds("library.delete")) return card;
+  // NOR TO A ROW THE LIBRARY SERVES NO IDENTITY FOR (row 718): its swipe would send nothing — absent, never inert.
+  if (key === undefined) return card;
   return swipeRowMarkup(
     card,
-    `<button class="${swipeAction({ tone: "remove" })}" data-part="swipe/action" data-action="remove" data-swipeact="del" data-del="${escapeHtml(row.title)}"${key === undefined ? "" : ` data-del-ref="${escapeHtml(key)}"`}${row.kind === "movie" || row.kind === "show" ? ` data-del-kind="${row.kind}"` : ""}>${svgIcon(reference.icons.trash)}${removeLabel}</button>`,
+    `<button class="${swipeAction({ tone: "remove" })}" data-part="swipe/action" data-action="remove" data-swipeact="del" data-del="${escapeHtml(row.title)}" data-del-ref="${escapeHtml(key)}"${row.kind === "movie" || row.kind === "show" ? ` data-del-kind="${row.kind}"` : ""}>${svgIcon(reference.icons.trash)}${removeLabel}</button>`,
   );
 }

@@ -38,7 +38,8 @@
   },
   "media": {
     "not_found": "No media answers this provider id.",
-    "ambiguous": "Several library rows or folders hold this provider id: settle the duplicate before deleting; nothing was deleted."
+    "ambiguous": "Several library rows or folders hold this provider id: settle the duplicate before deleting; nothing was deleted.",
+    "outside_sandbox": "Rescrape refused: this media's folders are outside this environment's folders; nothing was asked."
   },
   "acquisition": {
     "not_found": "This acquisition is unknown: nothing is followed or requested under this identifier, and the library does not hold it.",

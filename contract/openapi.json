@@ -1922,7 +1922,7 @@
           }
         ],
         "x-unseeded": "an acknowledgement. The interface offers « Re-scraper les métadonnées » on two surfaces — the follow panel and the media sheet — and the backend has no operation for it: this declaration IS the demand (D7). No fixture covers it, because until this wave nothing ever asked.",
-        "description": "Refused 404 `media.not_found` when no library row holds the id. 503 `library.unavailable` when the library index (`library.db`) is absent or cannot be read: a typed refusal the interface words, never a 500 (B-697, B-698, B-699)."
+        "description": "Refused 404 `media.not_found` when no library row holds the id. 403 `media.outside_sandbox` when, in a sandbox (the preprod, the dev environment), a media folder of the medium lies outside the environment's own marked roots — prod's library, copied into the preprod's index: nothing is asked, since the rescrape would refuse it there (row 718). 503 `library.unavailable` when the library index (`library.db`) is absent or cannot be read: a typed refusal the interface words, never a 500 (B-697, B-698, B-699)."
       }
     },
     "/acquisition/followed": {
@@ -10927,7 +10927,7 @@
           "dispatch_refused",
           "no_medium"
         ],
-        "description": "WHY A RUN FAILED when the engine itself says so, as a closed code the interface words in the account's language (`screens.run.errors.<code>`) with its facts (`RunDetail.errorParams`): `queue_timeout`, `pipeline.lock` stayed held past the wait (`seconds`); `requeue_timeout`, the lock stayed busy through the retries (`seconds`); `step_timeout`, a step overran its ceiling and was killed (`step`, `seconds`); `nfo_no_id`, the Plex check of a filed folder found no provider id in its NFO (`folder`); the tunnel's other refusals: `no_filed_folder`, `no_torrent_client` and `no_medium` (no fact), `torrent_not_completed` (`hash`), `ingest_refused` (`kind`, `reason`), `sort_refused` (`status`, `detail`), `clean_failed` and `enforce_failed` (`problems`), `scrape_failed` (`error`), `verify_blocked` and `verify_blocked_at_dispatch` (`status`, `checks`), `dispatch_refused` (`action`, `reason`). An exception's text and a child's output are not codes: they stay in `error`, verbatim."
+        "description": "WHY A RUN FAILED when the engine itself says so, as a closed code the interface words in the account's language (`screens.run.errors.<code>`) with its facts (`RunDetail.errorParams`): `queue_timeout`, `pipeline.lock` stayed held past the wait (`seconds`); `requeue_timeout`, the lock stayed busy through the retries (`seconds`); `step_timeout`, a step overran its ceiling and was killed (`step`, `seconds`); `nfo_no_id`, the Plex check of a filed folder found no provider id in its NFO (`folder`); the tunnel's other refusals: `no_filed_folder`, `no_torrent_client` and `no_medium` (no fact), `torrent_not_completed` (`hash`), `ingest_refused` (`kind`, `reason`), `sort_refused` (`status`, `detail`), `clean_failed` and `enforce_failed` (`problems`), `scrape_failed` (`error`), `verify_blocked` and `verify_blocked_at_dispatch` (`status`, `checks`), `dispatch_refused` (`action`, `reason`, and `refusal`: `outside_sandbox` when a sandbox's guard refused the destination). An exception's text and a child's output are not codes: they stay in `error`, verbatim."
       },
       "StepCounts": {
         "type": "object",
@@ -13962,6 +13962,7 @@
           "password.reset_own",
           "media.not_found",
           "media.ambiguous",
+          "media.outside_sandbox",
           "provider.unavailable",
           "library.locked",
           "library.obligations_unreadable",
@@ -14151,9 +14152,10 @@
               "seed_owed",
               "disk_unreachable",
               "failed",
+              "outside_sandbox",
               null
             ],
-            "description": "why a kept medium was kept, null when it went. `seed_owed`: a tracker is still owed seeding of one of its folders; `disk_unreachable`: one of its folders is on a disk that is not mounted; `failed`: removing one of its folders failed. When several hold, the first in that order is answered"
+            "description": "why a kept medium was kept, null when it went. `seed_owed`: a tracker is still owed seeding of one of its folders; `disk_unreachable`: one of its folders is on a disk that is not mounted; `failed`: removing one of its folders failed; `outside_sandbox`: in a sandbox (the preprod, the dev environment), one of its folders lies outside the environment's own marked roots — prod's library, copied into the preprod's index — and the environment removes none of its folders, every one judged before any is removed (row 718). When several hold, the first in that order is answered, save that `failed` outranks `outside_sandbox`"
           },
           "owedUntil": {
             "type": [
