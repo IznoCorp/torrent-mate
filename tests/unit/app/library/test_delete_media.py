@@ -1472,3 +1472,82 @@ def test_a_seeding_state_recorded_nowhere_names_the_medium_only_when_no_debt_is_
     )
 
     assert medium.kept_reason is KeptReason(reason)
+
+
+def _outbox(shelf: Shelf, status: str = "pending") -> int:
+    """How many index events of ``library.db`` stand in *status*, read on its own connection.
+
+    Args:
+        shelf: The shelf.
+        status: The outbox status counted.
+
+    Returns:
+        The count.
+    """
+    conn = sqlite3.connect(shelf.index.path)
+    try:
+        return int(conn.execute("SELECT COUNT(*) FROM index_outbox WHERE status = ?", (status,)).fetchone()[0])
+    finally:
+        conn.close()
+
+
+def test_a_web_deletion_drains_the_event_it_published(shelf: Shelf, caplog: pytest.LogCaptureFixture) -> None:
+    """Row 885: the folder's deletion event is applied by the deletion itself, on the real ``library.db`` file.
+
+    The System page counted it one index write waiting until the next pass that drains, up to a week.
+    """
+    caplog.set_level(logging.INFO)
+    shelf.movie("Drained (2031)", "71")
+
+    shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=71)])
+
+    assert (_outbox(shelf, "pending"), _outbox(shelf, "failed"), _outbox(shelf, "done")) == (0, 0, 1)
+    assert "app.library.delete_outbox_drained" in caplog.text
+
+
+def test_a_folder_removed_part_way_has_its_gone_files_retired_at_once(
+    shelf: Shelf, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Row 885: a partial removal keeps its rows; the files that left the disk are retired by its drained event."""
+    from personalscraper.indexer import deletion as primitive
+
+    item, _folder = shelf.movie("Halfway (2031)", "72")
+    real_unlink = primitive.os.unlink
+
+    def ghost_unlink(path: str | Path) -> None:
+        if str(path).endswith("movie.nfo"):
+            raise FileNotFoundError(errno.ENOENT, "No such file or directory", str(path))
+        real_unlink(path)
+
+    monkeypatch.setattr(primitive.os, "unlink", ghost_unlink)
+
+    shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=72)])
+
+    assert shelf.rows() == [item]
+    live = shelf.index.conn.execute("SELECT COUNT(*) FROM media_file WHERE deleted_at IS NULL").fetchone()[0]
+    assert (live, _outbox(shelf)) == (0, 0)
+
+
+def test_a_drain_that_fails_leaves_the_answer_and_the_event_counted(
+    shelf: Shelf, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Row 885: the drain raising changes nothing of the deletion's answer; its event stays, read « to clean »."""
+    from personalscraper.app.system.reads import IndexState, _counted
+
+    caplog.set_level(logging.WARNING)
+    item, folder = shelf.movie("Undrained (2031)", "73")
+
+    def broken(db_path: Path, config: object = None) -> int:
+        raise sqlite3.OperationalError("disk I/O error")
+
+    monkeypatch.setattr(deleting, "drain_library", broken)
+
+    report = shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=73)])
+
+    assert not folder.exists() and item not in shelf.rows()
+    [one] = report.media
+    assert (report.deleted, one.folders_deleted, one.rows_removed, one.plex) == (1, 1, 1, PlexOutcome.REFRESHED)
+    assert "app.library.delete_outbox_drain_failed" in caplog.text
+    with LibraryIndex(shelf.index.path).reader() as reader:
+        pending = reader.index_figures().outbox_pending
+    assert (pending, _counted("outbox", pending).state) == (1, IndexState.TO_CLEAN)

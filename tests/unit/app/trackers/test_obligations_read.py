@@ -185,8 +185,7 @@ def test_a_row_no_ratio_meets_says_so_through_the_sweeps_own_resolver(stores: St
     """``seedRule`` is read through the sweep's own resolver, ``rule_of``, and tells time-only from unknown.
 
     The recorded rule for a written row; for a NULL row, its tracker's economy now (time-only here)
-    or ``unknown`` when its tracker declares none. ``requiredRatio`` is still served (a required
-    number) and frees nothing on the rows that are not time-or-ratio.
+    or ``unknown`` when its tracker declares none.
     """
     stores.obligation(HASH_A, seed_rule="time_or_ratio")
     stores.obligation(HASH_B, "tracker-time")
@@ -203,4 +202,30 @@ def test_a_row_no_ratio_meets_says_so_through_the_sweeps_own_resolver(stores: St
         HASH_D: "time_only",
         HASH_E: "unknown",
     }
-    assert rows[HASH_B].required_ratio == 1.1
+
+
+def test_a_row_a_ratio_meets_serves_the_ratio_that_frees_it(stores: Stores) -> None:
+    """Row 907: under ``time_or_ratio`` the ratio that frees it is served, the floor plus the margin."""
+    stores.obligation(HASH_A, seed_rule="time_or_ratio", min_ratio=1.0)
+
+    assert _read(stores)[HASH_A].required_ratio == 1.1
+
+
+def test_a_time_only_row_serves_no_ratio_that_frees_it(stores: Stores) -> None:
+    """Row 907: a time-only row is met by no ratio, recorded or read from its tracker's economy now."""
+    stores.obligation(HASH_A, "tracker-time", seed_rule="time_only")
+    stores.obligation(HASH_B, "tracker-time")
+
+    rows = _read(stores)
+
+    assert (rows[HASH_A].required_ratio, rows[HASH_B].required_ratio) == (None, None)
+
+
+def test_a_row_whose_rules_are_unknown_serves_no_ratio_that_frees_it(stores: Stores) -> None:
+    """Row 907: a row whose rules are not written is met by nothing, so no ratio is served as freeing it."""
+    stores.obligation(HASH_A, "tracker-bare", seed_rule="unknown")
+    stores.obligation(HASH_B, "tracker-bare")
+
+    rows = _read(stores)
+
+    assert (rows[HASH_A].required_ratio, rows[HASH_B].required_ratio) == (None, None)
