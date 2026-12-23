@@ -245,6 +245,28 @@ def test_with_the_engine_down_a_dependency_is_unknown_since_its_last_look(reader
     assert facts["plex"] == {"id": "plex", "state": "unknown", "since": None, "checkedAt": 20.0}
 
 
+def test_plex_is_said_sign_in_only_where_it_serves_nothing_else(
+    test_config: Config, reader: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``web.plex_sign_in_only``: Plex says ``restriction`` and no state, whatever its row says; the others none."""
+    monkeypatch.setattr(test_config.web, "plex_sign_in_only", True)
+    store = _services_of(reader).app_store
+    store.components.save(Component(ComponentKind.DEPENDENCY, "plex", ComponentState.REACHABLE, 10.0, 20.0))
+
+    response = reader.get("/system/dependencies")
+
+    assert response.status_code == 200
+    facts = {fact["id"]: fact for fact in response.json()}
+    assert facts["plex"] == {
+        "id": "plex",
+        "state": "unknown",
+        "since": None,
+        "checkedAt": None,
+        "restriction": "sign_in_only",
+    }
+    assert all("restriction" not in fact for key, fact in facts.items() if key != "plex")
+
+
 def test_the_errors_of_the_week(test_config: Config, reader: TestClient) -> None:
     """A history with no run: nothing failed out of nothing."""
     test_config.app_db_path.parent.mkdir(parents=True, exist_ok=True)

@@ -3737,6 +3737,11 @@ export interface components {
             since: number | null;
             /** @description when it was last looked at, epoch seconds; null before the first look */
             checkedAt: number | null;
+            /**
+             * @description `sign_in_only` for Plex where it serves the sign-in alone (`web.plex_sign_in_only`): the interface says so in place of a state; absent otherwise
+             * @enum {string}
+             */
+            restriction?: "sign_in_only";
         };
         /** @description One disk, as figures (K8-G1, DESIGN § 2.6). */
         DiskFact: {

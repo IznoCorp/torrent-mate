@@ -47,6 +47,7 @@ from personalscraper.app.supervisor.requesters import AcquireRequesters
 from personalscraper.app.supervisor.service import RunService
 from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.conf.environment import StoreName, store_path
+from personalscraper.conf.plex_scope import library_settings
 from personalscraper.config import env_file_path
 from personalscraper.core.app_context import AppContext
 from personalscraper.core.event_bus import EventBus
@@ -640,7 +641,12 @@ def build_app_services(
     else:
         given = providers
         lookup = LazyProviders(lambda: given)
-    plex = PlexClient(settings.plex_url, settings.plex_token) if settings.plex_token else None
+    # ONE client of the Plex server the settings name. The sign-in door always gets it; the library's services
+    # (the deletion's refresh and empty-trash) and the tunnels (the match correction) get it only where
+    # ``web.plex_sign_in_only`` leaves them the token: a rehearsal sharing the production Plex server must
+    # write nothing there.
+    server = PlexClient(settings.plex_url, settings.plex_token) if settings.plex_token else None
+    plex = server if library_settings(config, settings).plex_token else None
     app_store = build_app_store(config)
     acquire_db = config.acquire.db_path
     assert acquire_db is not None  # resolved by the config loader
@@ -675,7 +681,7 @@ def build_app_services(
         accounts=accounts,
         roles=roles,
         credentials=credentials,
-        plex_sign_in=_build_plex_sign_in(config, settings, app_store, credentials, event_bus, plex),
+        plex_sign_in=_build_plex_sign_in(config, settings, app_store, credentials, event_bus, server),
         own_sessions=OwnSessionService(app_store, sessions),
         notices=NoticeService(app_store),
         runs=runs,
@@ -895,7 +901,7 @@ def _build_tunnel_services(
         credentials: Names the account a direct add or a requester-less follow is the ask of (ruling 9).
         event_bus: The process's bus.
         plex: The process's client of the Plex server, which a Plex match correction goes to; ``None``
-            without a ``PLEX_TOKEN``.
+            without a ``PLEX_TOKEN`` and under ``web.plex_sign_in_only``.
 
     Returns:
         The bundle.
@@ -1425,7 +1431,8 @@ def _build_library_services(
         config: The typed configuration; ``indexer.db_path`` and ``acquire.db_path`` are
             resolved by the loader.
         providers: Where the TMDB and TVDB clients are found.
-        plex: The process's client of the Plex server; ``None`` without a ``PLEX_TOKEN``.
+        plex: The process's client of the Plex server; ``None`` without a ``PLEX_TOKEN`` and under
+            ``web.plex_sign_in_only``.
         runs: The run service the rescrape asks through.
         event_bus: The process's bus, where a deletion is published.
         app_store: The environment's ``app.db``, where a deletion reads who writes the library.

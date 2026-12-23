@@ -1546,7 +1546,7 @@
       },
       "DependencyFact": {
         "additionalProperties": false,
-        "description": "One thing the engine depends on (the contract's ``DependencyFact``).\n\nAttributes:\n    id: Which one; the interface names it.\n    state: Whether it answers.\n    since: Since when, epoch seconds; ``None`` when never established.\n    checked_at: When it was last looked at; ``None`` before the first look.",
+        "description": "One thing the engine depends on (the contract's ``DependencyFact``).\n\nAttributes:\n    id: Which one; the interface names it.\n    state: Whether it answers.\n    since: Since when, epoch seconds; ``None`` when never established.\n    checked_at: When it was last looked at; ``None`` before the first look.\n    restriction: ``\"sign_in_only\"`` for Plex where it serves the sign-in alone (``web.plex_sign_in_only``):\n        the interface says so instead of a state; absent otherwise.",
         "properties": {
           "checkedAt": {
             "anyOf": [
@@ -1569,6 +1569,18 @@
             ],
             "title": "Id",
             "type": "string"
+          },
+          "restriction": {
+            "anyOf": [
+              {
+                "const": "sign_in_only",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restriction"
           },
           "since": {
             "anyOf": [
@@ -21000,7 +21012,7 @@
     },
     "/system/dependencies": {
       "get": {
-        "description": "What the engine depends on, and whether each answers.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The dependencies; each is ``unknown`` while the engine is down.",
+        "description": "What the engine depends on, and whether each answers.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The dependencies; each is ``unknown`` while the engine is down, and Plex says ``restriction`` when it serves\n    the sign-in alone.",
         "operationId": "readDependencies",
         "responses": {
           "200": {

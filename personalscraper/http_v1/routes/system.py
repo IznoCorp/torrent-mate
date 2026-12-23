@@ -85,6 +85,8 @@ def read_services(
     "/system/dependencies",
     operation_id="readDependencies",
     response_model=list[DependencyFact],
+    # ``restriction`` is set only where there is one (Plex under ``web.plex_sign_in_only``): the rest read as before.
+    response_model_exclude_unset=True,
     status_code=200,
     responses=PROBLEM_RESPONSES,
 )
@@ -99,7 +101,8 @@ def read_dependencies(
         app_services: The application services.
 
     Returns:
-        The dependencies; each is ``unknown`` while the engine is down.
+        The dependencies; each is ``unknown`` while the engine is down, and Plex says ``restriction`` when it serves
+        the sign-in alone.
     """
     return [DependencyFact.from_fact(fact) for fact in app_services.system.reads.dependencies(signed_in)]
 

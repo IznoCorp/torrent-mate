@@ -54,6 +54,7 @@ def plex_guard(
     from datetime import datetime  # noqa: PLC0415
 
     from personalscraper.api.plex import PlexClient  # noqa: PLC0415
+    from personalscraper.conf.plex_scope import library_settings  # noqa: PLC0415
     from personalscraper.io_utils import write_json  # noqa: PLC0415
     from personalscraper.maintenance.plex_guard import STATE_MISALIGNED, run_plex_guard  # noqa: PLC0415
 
@@ -63,9 +64,16 @@ def plex_guard(
         console.print("[red]" + t("cli_acquisition.plex_guard.no_indexer_db") + "[/red]")
         raise typer.Exit(1)
 
-    settings = bundle.settings
+    # ``--repair`` writes matches into Plex: ``web.plex_sign_in_only`` leaves this command no token.
+    settings = library_settings(bundle.config, bundle.settings)
     if not settings.plex_token:
-        console.print("[yellow]" + t("cli_acquisition.plex_guard.no_token") + "[/yellow]")
+        # The same refusal, told apart: a token IS set, and the switch keeps it to the sign-in.
+        refusal = (
+            t("cli_acquisition.plex_guard.sign_in_only")
+            if bundle.settings.plex_token
+            else t("cli_acquisition.plex_guard.no_token")
+        )
+        console.print("[yellow]" + refusal + "[/yellow]")
         raise typer.Exit(1)
 
     client = PlexClient(settings.plex_url, settings.plex_token)

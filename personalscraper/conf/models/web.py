@@ -32,6 +32,12 @@ class WebConfig(_StrictModel):
             Plex. Configuration only, never derived from a request: a ``Host`` header is the
             caller's to forge. ``web`` refuses to start without it under ``prod``
             and ``staging``.
+        plex_sign_in_only: Plex serves the sign-in and nothing else. With ``PLEX_TOKEN`` set, the
+            sign-in door gets its server client and its vault, and no other consumer gets a client:
+            no section refresh after a dispatch, no deletion refresh nor empty-trash, no match
+            correction or match rung, no lift or dependency probe. A rehearsal on a copy of the
+            production library that shares the production Plex server sets it, so the server stays
+            read by the sign-in alone. ``False`` leaves every consumer served by the token.
     """
 
     enabled: bool = True
@@ -45,6 +51,7 @@ class WebConfig(_StrictModel):
     cookie_secure: bool = True
     dev_mode: bool = False
     plex_forward_url: str | None = None
+    plex_sign_in_only: bool = False
 
     @field_validator("plex_forward_url")
     @classmethod

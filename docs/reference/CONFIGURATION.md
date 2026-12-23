@@ -62,7 +62,7 @@ secret never deactivates anything.
 | `DIGITALCORE_API_KEY` | digitalcore | Gating: sent as the `X-API-KEY` header, in no URL. |
 | `DIGITALCORE_PASSKEY` | digitalcore | Optional: the announce passkey, which the announce URL of a torrent made to be uploaded carries. The publisher sends with `DIGITALCORE_API_KEY` (the site has no scope) and publishes nothing without this one. |
 | `PLEX_URL` | Plex | The server root; `http://localhost:32400` when unset. |
-| `PLEX_TOKEN` | Plex | Gating for the post-dispatch refresh: with it empty the refresh subscriber is not wired and no request is made. Sent as the `X-Plex-Token` header, never logged. |
+| `PLEX_TOKEN` | Plex | Gating for the post-dispatch refresh: with it empty the refresh subscriber is not wired and no request is made. Sent as the `X-Plex-Token` header, never logged. Under `web.plex_sign_in_only` it serves the sign-in door alone. |
 | `PLEX_TOKEN_KEYS` | the interface's sign-in | Comma-separated Fernet keys that seal the Plex tokens a sign-in keeps (`app.db`). The first encrypts, every one decrypts; to rotate, put the new key first, run `accounts token-key rotate`, then drop the old key. Empty: tokens are not kept. |
 | `FCM_SERVICE_ACCOUNT_FILE` | push | The path of the Firebase service-account JSON, the push channel's one secret (mode 600, outside every checkout). Empty: no push is sent. |
 | `HEALTHCHECK_URL` | Healthchecks | Gating for `notify.healthchecks`. |
@@ -336,3 +336,4 @@ The job ids, their default cadence per environment and which of them are heavy a
 | `web.cookie_secure` | bool | true | The session cookie carries the `Secure` flag (HTTPS only). |
 | `web.dev_mode` | bool | false | Allow the web to boot without a built interface (a Vite dev proxy). |
 | `web.plex_forward_url` | string | none | Where plex.tv sends the sign-in window once the person confirms: the interface's public address. Configuration only, never derived from a request. `web` refuses to start without it under `prod` and `staging`. |
+| `web.plex_sign_in_only` | bool | false | `PLEX_TOKEN` serves the Plex sign-in alone: the door keeps its server client and its vault, and the post-dispatch section refresh, the deletion's refresh and empty-trash, the match correction and the tunnels' match rung, the lift and dependency probes and `plex-guard` get no client. The dependencies page then says « sign-in only » for Plex. For an environment on a copy of the production library that shares the production Plex server (the K9 rehearsal's preprod). Without a `PLEX_TOKEN` it changes nothing: no server, no sign-in. |

@@ -47,6 +47,19 @@ describe("a service and a dependency", () => {
     expect(row.secondaryLine).toBe(`ne répond pas depuis ${momentOf(SINCE)}`); // french-ok: the rendered words
   });
 
+  it("says « connexion uniquement » for a Plex that serves the sign-in alone, never a state", () => {
+    const row = dependencyRow({ id: "plex", state: "unknown", since: null, checkedAt: null, restriction: "sign_in_only" });
+    expect(row).toEqual({ label: "Plex", value: "connexion uniquement", tone: "neutral" }); // french-ok: the rendered words
+    // The same fact in English: the word is the interface's, in both resources.
+    expect(i18next.t("screens.system.signInOnly", { lng: "en" })).toBe("sign-in only");
+  });
+
+  it("keeps the state of a dependency with no restriction", () => {
+    expect(dependencyRow({ id: "plex", state: "reachable", since: SINCE, checkedAt: SINCE })).toMatchObject(
+      { value: "joignable", tone: "success" }, // french-ok: the rendered words
+    );
+  });
+
   it("never calls what was not looked at « joignable »", () => {
     const row = serviceRow({ id: "web", state: "unknown", since: null, checkedAt: SINCE });
     expect(row).toMatchObject({ value: "inconnu", tone: "neutral" }); // french-ok: the rendered words

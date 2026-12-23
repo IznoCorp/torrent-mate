@@ -71,12 +71,15 @@ class DependencyFact(ContractModel):
         state: Whether it answers.
         since: Since when, epoch seconds; ``None`` when never established.
         checked_at: When it was last looked at; ``None`` before the first look.
+        restriction: ``"sign_in_only"`` for Plex where it serves the sign-in alone (``web.plex_sign_in_only``):
+            the interface says so instead of a state; absent otherwise.
     """
 
     id: Literal["redis", "qbittorrent", "plex", "tmdb", "tvdb"]
     state: ServiceState
     since: float | None
     checked_at: float | None
+    restriction: Literal["sign_in_only"] | None = None
 
     @classmethod
     def from_fact(cls, fact: ComponentFact) -> DependencyFact:
@@ -88,9 +91,11 @@ class DependencyFact(ContractModel):
         Returns:
             The body.
         """
-        return cls.model_validate(
-            {"id": fact.id, "state": fact.state, "since": fact.since, "checked_at": fact.checked_at}
-        )
+        body = {"id": fact.id, "state": fact.state, "since": fact.since, "checked_at": fact.checked_at}
+        if fact.restriction is not None:
+            # Set only when there is one: the route leaves an unset field out (``response_model_exclude_unset``).
+            body["restriction"] = fact.restriction
+        return cls.model_validate(body)
 
 
 class LatestError(ContractModel):
