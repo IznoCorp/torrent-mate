@@ -30,7 +30,7 @@ class SanitizeResult:
     """Result of sanitizing a single file or directory."""
 
     path: Path
-    action: str  # "renamed", "deleted_duplicate", "deleted_ds_store",
+    action: str  # "renamed", "name_collision", "deleted_ds_store",
     #              "deleted_resource_fork", "skipped"
     old_name: str | None = None
     new_name: str | None = None
@@ -46,6 +46,27 @@ def _has_illegal_chars(name: str) -> bool:
         True if name contains at least one NTFS-illegal character.
     """
     return any(c in _FILENAME_ILLEGAL_CHARS for c in name)
+
+
+def _name_taken(path: Path) -> bool:
+    """Tell whether *path* is not a free place to rename a file to.
+
+    An entry that cannot be stat-ed for another reason than being absent counts as taken:
+    what cannot be seen is never overwritten.
+
+    Args:
+        path: The place.
+
+    Returns:
+        ``False`` only when the place is known to be free.
+    """
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    return True
 
 
 def sanitize_files(
@@ -130,6 +151,9 @@ def _sanitize_directory(root: Path, dry_run: bool, bus: EventBus) -> list[Saniti
 
     # Sort dirs by depth descending (deepest first) for bottom-up rename
     all_dirs.sort(key=lambda p: len(p.parts), reverse=True)
+    # The names this pass renames onto, filled in dry run too: a dry run renames nothing, so the disk
+    # alone would show a second name sanitizing alike a free place, where the real run sees a collision.
+    claimed: set[Path] = set()
 
     # 1. Process files
     for f in all_files:
@@ -161,35 +185,11 @@ def _sanitize_directory(root: Path, dry_run: bool, bus: EventBus) -> list[Saniti
             bus.emit(ItemProgressed(step="enforce", item=f.name, status="started"))
             sanitized = sanitize_filename(f.name)
             target = f.parent / sanitized
-            if target.exists():
-                # Sanitized name already present — legacy file is the duplicate
-                if not dry_run:
-                    try:
-                        f.unlink()
-                    except OSError as exc:
-                        log.warning(
-                            "enforce_sanitize_delete_duplicate_failed",
-                            name=f.name,
-                            exc_info=True,
-                            error=str(exc),
-                        )
-                        results.append(
-                            SanitizeResult(
-                                path=f,
-                                action="error",
-                                old_name=f.name,
-                                new_name=sanitized,
-                            )
-                        )
-                        continue
-                results.append(
-                    SanitizeResult(
-                        path=f,
-                        action="deleted_duplicate",
-                        old_name=f.name,
-                        new_name=sanitized,
-                    )
-                )
+            if target in claimed or _name_taken(target):
+                # The sanitized name is taken: a collision to report, never a file to delete or
+                # overwrite. Two files of one name may hold two different releases.
+                log.warning("enforce_sanitize_name_collision", name=f.name, sanitized=sanitized)
+                results.append(SanitizeResult(path=f, action="name_collision", old_name=f.name, new_name=sanitized))
             else:
                 if not dry_run:
                     try:
@@ -205,6 +205,7 @@ def _sanitize_directory(root: Path, dry_run: bool, bus: EventBus) -> list[Saniti
                             )
                         )
                         continue
+                claimed.add(target)
                 results.append(
                     SanitizeResult(
                         path=f,
@@ -222,8 +223,11 @@ def _sanitize_directory(root: Path, dry_run: bool, bus: EventBus) -> list[Saniti
         if _has_illegal_chars(d.name):
             sanitized = sanitize_filename(d.name)
             target = d.parent / sanitized
-            if target.exists():
-                log.warning("enforce_sanitize_dir_target_exists", name=d.name, sanitized=sanitized)
+            if target in claimed or _name_taken(target):
+                # Same rule as a file: a taken name is a collision to report, never a merge or an overwrite.
+                bus.emit(ItemProgressed(step="enforce", item=d.name, status="started"))
+                log.warning("enforce_sanitize_dir_name_collision", name=d.name, sanitized=sanitized)
+                results.append(SanitizeResult(path=d, action="name_collision", old_name=d.name, new_name=sanitized))
             else:
                 bus.emit(ItemProgressed(step="enforce", item=d.name, status="started"))
                 if not dry_run:
@@ -231,6 +235,9 @@ def _sanitize_directory(root: Path, dry_run: bool, bus: EventBus) -> list[Saniti
                         d.rename(target)
                     except OSError as exc:
                         log.warning("enforce_sanitize_dir_rename_failed", name=d.name, exc_info=True, error=str(exc))
+                        results.append(SanitizeResult(path=d, action="error", old_name=d.name, new_name=sanitized))
+                        continue
+                claimed.add(target)
                 results.append(
                     SanitizeResult(
                         path=d,

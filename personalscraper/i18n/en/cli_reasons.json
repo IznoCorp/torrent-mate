@@ -90,7 +90,7 @@
     },
     "enforce": {
       "name_sanitized": "{{name}} → name corrected {{newName}}",
-      "duplicate_removed": "Duplicate removed: {{name}}",
+      "name_collision": "{{name}}: name already taken by {{newName}}, neither file touched",
       "ds_store_removed": "System file removed: {{name}}",
       "resource_fork_removed": "macOS companion file removed: {{name}}",
       "sanitize_failed": "{{name}}: name not corrected",

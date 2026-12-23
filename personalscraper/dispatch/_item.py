@@ -1064,7 +1064,8 @@ def _dispatch_item_holding(
             )
         if kept_newer:
             # The episodes a later choice holds wait beside the show while the rest is merged: gone with
-            # the staged show once it is filed, back in it if the merge fails or raises.
+            # the staged show once it is filed, back in it only if the merge returns a failure; a raise
+            # leaves them aside, and the next pass holds the show.
             aside = _set_aside(src, kept_newer)
             outcome = _merge_beside(spec, src, dest, cap, aside, journal)
             log.info("dispatch.kept_newer", item=src.name, episodes=sorted(kept_newer), filed=outcome.success)

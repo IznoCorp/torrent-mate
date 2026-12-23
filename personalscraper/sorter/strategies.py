@@ -71,7 +71,9 @@ class MovieStrategy(SortingStrategy):
 
         # Check for existing matching folder
         if movies_dir.is_dir():
-            candidates = [d for d in movies_dir.iterdir() if d.is_dir()]
+            # A hidden folder is a parked or staged copy (``.tmp_sort_old_*``, ``.ingest_tmp_*``), never a film
+            # to sort onto; a cleaned folder name never starts with a dot, so no film is lost from the match.
+            candidates = [d for d in movies_dir.iterdir() if d.is_dir() and not d.name.startswith(".")]
             match = find_matching_directory(clean_name, candidates, respect_year=True, fuzzy_config=config.fuzzy_match)
             if match is not None:
                 return match
