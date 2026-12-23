@@ -7,6 +7,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
+import FR from "../../i18n/fr.json";
 
 const history = vi.hoisted(() => ({ data: undefined as unknown }));
 vi.mock("./queries", () => ({
@@ -16,7 +17,8 @@ vi.mock("./queries", () => ({
 vi.mock("../../ui/fact-rows", () => ({ FactRows: () => null }));
 vi.mock("./run-verbs", () => ({}));
 
-const SCOPE = "Tous les passages des planificateurs n'y figurent pas : le dernier de chacun se lit dans « Planificateurs »."; // french-ok: the rendered sentence
+// The sentence as the resources hold it, never retyped, over the section it names.
+const SCOPE = FR.screens.system.runsScope.replace("{{section}}", FR.screens.system.schedulers);
 
 /** The text of the section's scope line. */
 async function scope(): Promise<string> {

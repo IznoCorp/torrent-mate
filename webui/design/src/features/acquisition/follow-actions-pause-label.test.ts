@@ -7,6 +7,7 @@
 // then paused; and the act's target is read beside it, the same in both states — only the words move.
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
+import FR from "../../i18n/fr.json";
 import { secondaryActions } from "./follow-actions";
 import type { FollowFacts } from "./follow-facts";
 
@@ -16,7 +17,10 @@ vi.mock("../../lib/shell-doors", () => ({
   panel: undefined, screens: undefined, toast: undefined, redraw: () => undefined,
 }));
 
-const TITLE = "Les Veilleurs du phare";
+// THE WORDS ARE READ FROM THE RESOURCES, never retyped: what is under test is which key each status draws.
+const WORDS = FR.panels.follow;
+
+const TITLE = "The Quiet Tin Orchard";
 const KEY = "tvdb:424242";
 
 /**
@@ -47,13 +51,18 @@ describe("the pause act of the follow panel", () => {
   });
 
   it("reads « Mettre en pause » on an active show and « Reprendre » on a paused one", () => {
-    expect(pauseAct("show", "pending").text).toBe("Mettre en pause");
-    expect(pauseAct("show", "disabled").text).toBe("Reprendre");
+    expect(pauseAct("show", "pending").text).toBe(WORDS.pauseSeries);
+    expect(pauseAct("show", "disabled").text).toBe(WORDS.resumeSeries);
   });
 
   it("reads « Ne plus chercher » on an active film and « Reprendre la recherche » on a paused one", () => {
-    expect(pauseAct("movie", "pending").text).toBe("Ne plus chercher");
-    expect(pauseAct("movie", "disabled").text).toBe("Reprendre la recherche");
+    expect(pauseAct("movie", "pending").text).toBe(WORDS.stopSearchingFilm);
+    expect(pauseAct("movie", "disabled").text).toBe(WORDS.resumeSearchingFilm);
+  });
+
+  it("says two different things in the two states, for each kind", () => {
+    expect(WORDS.resumeSeries).not.toBe(WORDS.pauseSeries);
+    expect(WORDS.resumeSearchingFilm).not.toBe(WORDS.stopSearchingFilm);
   });
 
   it("carries the same verb and the same key in both states: only the words move", () => {

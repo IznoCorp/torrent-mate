@@ -9,6 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider, type UseQueryResult } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
+import FR from "../../i18n/fr.json";
 
 const held = vi.hoisted(() => ({ sheet: undefined as unknown, seasons: undefined as unknown }));
 
@@ -48,6 +49,9 @@ const SEASONS = [{ number: 0, episodes: 1, airDate: null }, { number: 1, episode
   { number: 2, episodes: 8, airDate: null }];
 const NOTHING_AIRED = { seasons: [], owned: {}, aired: {} };
 
+// The short word for « episodes », read from the resources, and the « ? » the rows used to print before it.
+const SHORT = FR.screens.media.episodesShort;
+const UNKNOWN = `? ${SHORT}`;
 const LISTED = "8 ép. · diffusion inconnue"; // french-ok: the rendered row
 const UNCOUNTED = "nombre d'épisodes inconnu"; // french-ok: the rendered row
 
@@ -92,21 +96,21 @@ describe("the sheet of a show the library does not hold", () => {
   it("says each season's listed count with no aired count, never « ? ép. »", async () => {
     const text = textOf(await screen());
     expect(text.split(LISTED)).toHaveLength(3);
-    expect(text).not.toContain("? ép.");
+    expect(text).not.toContain(UNKNOWN);
   });
 
   it("says the count is unknown where the catalogue gives none, and prints no episode total", async () => {
     held.sheet = { ...SHOW, seasons: [SEASONS[1], { number: 2, episodes: null, airDate: null }] };
     const html = await screen();
     expect(textOf(html)).toContain(UNCOUNTED);
-    expect(textOf(html)).not.toContain("? ép.");
+    expect(textOf(html)).not.toContain(UNKNOWN);
     expect(catalogueLine(html)).toBe("Catalogue connu 2 saisons"); // french-ok: the rendered line
   });
 
   it("keeps the aired count where the seasons read gives one", async () => {
     held.seasons = { seasons: SEASONS, owned: {}, aired: { "1": 6, "2": null } };
     const text = textOf(await screen());
-    expect(text).toContain("6 ép.");
+    expect(text).toContain(`6 ${SHORT}`);
     expect(text.split(LISTED)).toHaveLength(2);
   });
 });
