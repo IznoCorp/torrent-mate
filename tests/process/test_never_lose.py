@@ -12,6 +12,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from personalscraper._fs_utils import is_apple_double
 from personalscraper.conf.models.categories import CategoryConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.disks import DiskConfig
@@ -27,6 +28,7 @@ from personalscraper.process.extract import strip_sample_artifacts
 from personalscraper.process.reclean import is_title_polluted, reclean_folder
 from personalscraper.process.run import clean_item, run_clean
 from personalscraper.reports.reasons import StepReason, StepReasonCode
+from personalscraper.scraper.rename_service import _merge_dirs
 from personalscraper.sorter.cleaner import NameCleaner
 from tests._destruction_journal import RecordingJournal
 from tests._provider_ids import same_identity, write_id_nfo
@@ -295,6 +297,34 @@ def test_a_merge_whose_second_move_fails_is_journaled_failed_and_loses_nothing(
         f"{INTENT_PREFIX}{detail}",
         f"{FAILED_PREFIX}{detail}: moved a.mkv, tvshow.nfo; stayed b.mkv",
     ]
+
+
+def test_a_merge_stopped_before_its_landing_is_renamed_leaves_no_apple_double(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R-5 control: an item named « _… » stopped between the unlink and the rename is no sidecar."""
+    source = tmp_path / "source"
+    target = tmp_path / "target"
+    source.mkdir()
+    target.mkdir()
+    (source / "_extras.mkv").write_bytes(b"the only copy")
+    (target / "_extras.mkv").write_bytes(b"replaced")
+    rename = Path.rename
+
+    def stop_on_landing(self: Path, dest: Path) -> Path:
+        """Stop the process when the landed item is renamed onto its place."""
+        if Path(dest).name == "_extras.mkv":
+            raise KeyboardInterrupt
+        return rename(self, dest)
+
+    monkeypatch.setattr(Path, "rename", stop_on_landing)
+
+    with pytest.raises(KeyboardInterrupt):
+        _merge_dirs(source, target)
+
+    (left,) = [entry for entry in target.iterdir()]
+    assert left.read_bytes() == b"the only copy"
+    assert not is_apple_double(left.name)
 
 
 def test_a_sample_named_file_whose_size_cannot_be_read_is_not_a_clip(tmp_path: Path) -> None:

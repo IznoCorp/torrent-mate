@@ -67,7 +67,9 @@ def _merge_dirs(source: Path, target: Path) -> tuple[int, int]:
                 failed += sub_failed
             elif dest.exists():
                 # Move first, beside what it replaces: a refused move leaves both where they were.
-                landing = dest.with_name(f".{dest.name}.merging")
+                # The landing name never starts with « ._ »: an item named « _… » would otherwise land
+                # as an AppleDouble sidecar, which every listing filters out and enforce removes.
+                landing = dest.with_name(f".merging-{dest.name}")
                 _shutil.move(str(item), str(landing))
                 if dest.is_dir():
                     _shutil.rmtree(dest)
