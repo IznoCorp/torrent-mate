@@ -222,6 +222,75 @@ def _clean_structlog_contextvars() -> Iterator[None]:
     structlog.contextvars.clear_contextvars()
 
 
+@pytest.fixture(autouse=True)
+def _restore_cli_state() -> Iterator[None]:
+    """End every test with the CLI's process-wide ``state`` as it began.
+
+    The root callback of the app (``personalscraper.cli.main``) REPLACES ``state["console"]`` with a
+    fresh ``Console(quiet=...)`` and sets ``verbose``, ``quiet`` and ``format``, and nothing puts them
+    back. A test that runs the app with ``--quiet`` therefore leaves a muted console to every later
+    test of the same worker, and a test that reads what a command prints through ``capsys`` gets
+    ``''``: the refusal of a step under a supervisor failed so in CI, in whatever order xdist dealt
+    the tests. The dict is restored in place, since modules hold the object itself.
+
+    Yields:
+        None, with ``state`` restored after the test.
+    """
+    from personalscraper.cli_state import state
+
+    saved = dict(state)
+    yield
+    state.clear()
+    state.update(saved)
+
+
+@pytest.fixture(autouse=True)
+def _restore_logging_state() -> Iterator[None]:
+    """End every test with the stdlib logging handlers and levels as it began.
+
+    ``configure_logging`` (which the app's root callback calls too) hands the whole tree to
+    ``dictConfig``: it closes and drops the handlers of the session, installs a console and a file
+    handler of its own, and sets the levels of a dozen loggers. A test that monkeypatches ``LOGS_DIR``
+    to its ``tmp_path`` and runs the app therefore leaves a file handler on that folder to every later
+    test of the worker, and the first log record written once the folder is gone raises
+    ``FileNotFoundError`` in ``logging``. The handlers a test added are removed and closed, the ones
+    the session had are put back, and every level returns. pytest's own capture handlers are neither
+    snapshotted nor touched: the plugin adds and removes them around each phase itself.
+
+    Yields:
+        None, with the logging tree restored after the test.
+    """
+    import logging
+
+    from _pytest.logging import LogCaptureHandler
+
+    def _own(handlers: list[logging.Handler]) -> list[logging.Handler]:
+        return [handler for handler in handlers if not isinstance(handler, LogCaptureHandler)]
+
+    root = logging.getLogger()
+    handlers = _own(root.handlers)
+    root_level = root.level
+    levels = {
+        name: (found.level, found.propagate, found.disabled)
+        for name, found in list(logging.root.manager.loggerDict.items())
+        if isinstance(found, logging.Logger)
+    }
+    yield
+    for added in _own(root.handlers):
+        if added not in handlers:
+            root.removeHandler(added)
+            added.close()
+    for kept in handlers:
+        if kept not in root.handlers:
+            root.addHandler(kept)
+    root.setLevel(root_level)
+    for name, (level, propagate, disabled) in levels.items():
+        restored = logging.getLogger(name)
+        restored.setLevel(level)
+        restored.propagate = propagate
+        restored.disabled = disabled
+
+
 #: The keys the configured processor chain adds to every event, which ``capture_logs`` never shows.
 _STRUCTLOG_FRAME = frozenset({"level", "logger", "timestamp"})
 
