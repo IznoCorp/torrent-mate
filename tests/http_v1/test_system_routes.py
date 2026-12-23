@@ -245,10 +245,28 @@ def test_with_the_engine_down_a_dependency_is_unknown_since_its_last_look(reader
     assert facts["plex"] == {"id": "plex", "state": "unknown", "since": None, "checkedAt": 20.0}
 
 
+@pytest.fixture
+def reader_with_token(v1_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    """The same reader, its services built with a ``PLEX_TOKEN`` set: the sign-in door has its server.
+
+    Args:
+        v1_client: The client factory.
+        monkeypatch: Names the environment and sets the token before the services are built.
+
+    Returns:
+        The client.
+    """
+    monkeypatch.setenv("PERSONALSCRAPER_ENV", "staging")
+    monkeypatch.setenv("PLEX_URL", "http://plex.invalid:32400")
+    monkeypatch.setenv("PLEX_TOKEN", "test-token")
+    return v1_client(rights=frozenset({Right.SYSTEM_VIEW}))
+
+
 def test_plex_is_said_sign_in_only_where_it_serves_nothing_else(
-    test_config: Config, reader: TestClient, monkeypatch: pytest.MonkeyPatch
+    test_config: Config, reader_with_token: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """``web.plex_sign_in_only``: Plex says ``restriction`` and no state, whatever its row says; the others none."""
+    """``web.plex_sign_in_only`` with a token: Plex says ``restriction`` and no state, whatever its row says."""
+    reader = reader_with_token
     monkeypatch.setattr(test_config.web, "plex_sign_in_only", True)
     store = _services_of(reader).app_store
     store.components.save(Component(ComponentKind.DEPENDENCY, "plex", ComponentState.REACHABLE, 10.0, 20.0))
@@ -265,6 +283,22 @@ def test_plex_is_said_sign_in_only_where_it_serves_nothing_else(
         "restriction": "sign_in_only",
     }
     assert all("restriction" not in fact for key, fact in facts.items() if key != "plex")
+
+
+def test_plex_is_not_said_sign_in_only_without_a_token(
+    test_config: Config, reader: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The switch ON but no ``PLEX_TOKEN``: the door has no server, so the page says no « sign-in only »."""
+    monkeypatch.delenv("PLEX_TOKEN", raising=False)
+    monkeypatch.setattr(test_config.web, "plex_sign_in_only", True)
+    store = _services_of(reader).app_store
+    store.components.save(Component(ComponentKind.DEPENDENCY, "plex", ComponentState.REACHABLE, 10.0, 20.0))
+
+    response = reader.get("/system/dependencies")
+
+    assert response.status_code == 200
+    plex = {fact["id"]: fact for fact in response.json()}["plex"]
+    assert "restriction" not in plex
 
 
 def test_the_errors_of_the_week(test_config: Config, reader: TestClient) -> None:

@@ -308,18 +308,21 @@ def test_plex_guard_reaches_no_plex_client_with_the_switch_on(
 # -- what the dependencies page reads -------------------------------------------------------------------------------
 
 
-def _reads(config: Config, tmp_path: Path) -> tuple[SystemReads, AppStore]:
+def _reads(config: Config, tmp_path: Path, *, token: bool = True) -> tuple[SystemReads, AppStore]:
     """The system reads over *config* and an empty ``app.db``.
 
     Args:
         config: The configuration.
         tmp_path: A directory.
+        token: Whether a ``PLEX_TOKEN`` is set (the door has its server).
 
     Returns:
         ``(reads, store)``; the caller closes the store.
     """
     store = AppStore(tmp_path / "app.db")
-    reads = SystemReads(config, store, library_db=tmp_path / "library.db", environment=Environment.PROD)
+    reads = SystemReads(
+        config, store, library_db=tmp_path / "library.db", environment=Environment.PROD, plex_token_set=token
+    )
     return reads, store
 
 
@@ -334,6 +337,17 @@ def test_the_dependencies_page_says_sign_in_only_for_plex(test_config: Config, t
     assert facts["plex"].restriction == "sign_in_only"
     assert facts["plex"].state is ServiceState.UNKNOWN
     assert {fact.restriction for fact in facts.values() if fact.id != "plex"} == {None}
+
+
+def test_the_dependencies_page_reads_no_restriction_without_a_token(test_config: Config, tmp_path: Path) -> None:
+    """Switch on but no ``PLEX_TOKEN``: the door has no server, so no dependency is said « sign-in only »."""
+    reads, store = _reads(_config(test_config, sign_in_only=True), tmp_path, token=False)
+    try:
+        facts = reads.dependencies()
+    finally:
+        store.close()
+
+    assert {fact.restriction for fact in facts} == {None}
 
 
 def test_the_dependencies_page_reads_no_restriction_with_the_switch_off(test_config: Config, tmp_path: Path) -> None:

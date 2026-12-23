@@ -692,7 +692,7 @@ def build_app_services(
         tunnels=_build_tunnel_services(config, settings, lookup, app_store, credentials, event_bus, plex),
         trackers=trackers,
         notifications=NotificationServices(devices=PushDevices(app_store, config.push.fcm.web, sessions)),
-        system=_build_system_services(config, app_store, runs),
+        system=_build_system_services(config, app_store, runs, plex_token_set=bool(settings.plex_token)),
         configuration=_build_configuration_services(config, app_store, event_bus, trackers.cross_seed),
         owned_providers=owned,
         sign_in_notifier=sign_in_notifier,
@@ -700,7 +700,9 @@ def build_app_services(
     )
 
 
-def _build_system_services(config: Config, app_store: AppStore, runs: RunService) -> SystemServices:
+def _build_system_services(
+    config: Config, app_store: AppStore, runs: RunService, *, plex_token_set: bool = False
+) -> SystemServices:
     """Build the system's and maintenance's services (K8), inert: the stores are opened and the disks read at each call.
 
     One :class:`~personalscraper.app.system.reads.SystemReads` per process: the memory of its walk for
@@ -711,6 +713,7 @@ def _build_system_services(config: Config, app_store: AppStore, runs: RunService
         config: The typed configuration; ``indexer.db_path`` is resolved.
         app_store: The environment's ``app.db``.
         runs: The queue's one enqueue.
+        plex_token_set: Whether a ``PLEX_TOKEN`` is set, for the dependencies page's « sign-in only ».
 
     Returns:
         The bundle.
@@ -735,6 +738,7 @@ def _build_system_services(config: Config, app_store: AppStore, runs: RunService
         library_db=index_db,
         environment=current_environment(),
         schedules=LiveSchedules(resolve_config_path(), config.schedules).read,
+        plex_token_set=plex_token_set,
     )
     return SystemServices(
         reads=SystemService(reads),

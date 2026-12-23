@@ -750,6 +750,7 @@ class SystemReads:
         environment: Environment,
         clock: Callable[[], float] = time.time,
         schedules: Callable[[], SchedulesConfig] | None = None,
+        plex_token_set: bool = False,
     ) -> None:
         """Hold what is read; nothing is opened and no thread runs yet.
 
@@ -761,8 +762,11 @@ class SystemReads:
             clock: The epoch clock.
             schedules: Reads the ``schedules`` configuration at each call, so a saved cadence shows
                 without a restart; ``config``'s own when not given.
+            plex_token_set: Whether a ``PLEX_TOKEN`` is set. With none the sign-in door has no server, so
+                ``web.plex_sign_in_only`` serves nothing and Plex is not said « sign-in only ».
         """
         self._config = config
+        self._plex_token_set = plex_token_set
         self._store = store
         self._library_db = library_db
         self._index = LibraryIndex(library_db)
@@ -815,7 +819,12 @@ class SystemReads:
         up = self._supervisor_up(self._clock())
         facts: list[ComponentFact] = []
         for component_id in ids:
-            if kind is ComponentKind.DEPENDENCY and component_id == "plex" and self._config.web.plex_sign_in_only:
+            if (
+                kind is ComponentKind.DEPENDENCY
+                and component_id == "plex"
+                and self._config.web.plex_sign_in_only
+                and self._plex_token_set
+            ):
                 # Nothing asks Plex here, whatever an earlier look left in the row: it serves the sign-in.
                 facts.append(ComponentFact(component_id, ServiceState.UNKNOWN, None, None, SIGN_IN_ONLY))
                 continue
