@@ -94,6 +94,46 @@ def _format_clean_name(title: str, year: int | None) -> str:
     return title
 
 
+def _library_folders_kept(config: "Config | None", old_name: str) -> list[str]:
+    """Name every library folder on the disks that still carries a staged folder's old name (read only).
+
+    The clean step renames in staging alone (row 660): a same-named library folder keeps its name, and the
+    step says so rather than renaming it on a cleaned title.
+
+    Args:
+        config: Loaded Config with the disk layout, or ``None`` (nothing to read).
+        old_name: The staged folder's name before the rename.
+
+    Returns:
+        ``"<disk id>:<category folder>"`` for each library folder named *old_name*; a disk that is absent
+        or cannot be listed is passed over.
+    """
+    if config is None:
+        return []
+    found: list[str] = []
+    for disk in config.disks:
+        try:
+            categories = [p for p in disk.path.iterdir() if p.is_dir()]
+        except OSError:
+            continue
+        found.extend(f"{disk.id}:{cat.name}" for cat in categories if (cat / old_name).is_dir())
+    return found
+
+
+def _report_kept(report: StepReport, old_name: str, clean_name: str, kept: list[str]) -> None:
+    """Tell, as a warning of the step, each library folder left under its old name by a staged rename.
+
+    Args:
+        report: The step's report.
+        old_name: The staged folder's name before the rename.
+        clean_name: Its name after it.
+        kept: ``"<disk id>:<category folder>"`` of each library folder kept under *old_name*.
+    """
+    for where in kept:
+        log.warning("process_reclean_library_name_kept", old_name=old_name, clean_name=clean_name, where=where)
+        report.warnings.append(f"{old_name} → {clean_name}: library folder kept under its name on {where}")
+
+
 def reclean_folders(
     category_dir: Path,
     dry_run: bool = False,
@@ -116,7 +156,7 @@ def reclean_folders(
     Args:
         category_dir: Path to {movies_dir}/ or {tvshows_dir}/.
         dry_run: If True, log without renaming.
-        config: Loaded Config, accepted for the callers; no disk is renamed from here.
+        config: Loaded Config, read to report a library folder kept under its old name; no disk is renamed.
         media_type: ``"tvshow"`` proves a merge by the ``tvshow.nfo``, anything else by the movie NFO.
 
     Returns:
@@ -165,6 +205,8 @@ def reclean_folders(
             log.info("process_reclean_dry_run", action=action, folder=folder.name, clean_name=clean_name)
             report.success_count += 1
             report.details.append(f"[DRY-RUN] {folder.name} → {clean_name}")
+            if not target.exists():
+                _report_kept(report, folder.name, clean_name, _library_folders_kept(config, folder.name))
             continue
 
         try:
@@ -183,6 +225,7 @@ def reclean_folders(
                 report.details.append(f"{old_name} → {clean_name}")
                 # The rename stays in staging: a library folder on a disk is never renamed from the clean
                 # step, on a cleaned title (row 660). Dispatch matches the medium on the disks.
+                _report_kept(report, old_name, clean_name, _library_folders_kept(config, old_name))
             report.success_count += 1
         except OSError as exc:
             log.warning("process_reclean_failed", folder=folder.name, exc_info=True, error=str(exc))

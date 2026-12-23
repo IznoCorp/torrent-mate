@@ -57,8 +57,9 @@ def _staged_pair(config: Config, nfo_new: str | None, nfo_old: str | None) -> tu
         (None, None),
         ('<movie><uniqueid type="tmdb">1</uniqueid></movie>', None),
         ('<movie><uniqueid type="tmdb">1</uniqueid></movie>', '<movie><uniqueid type="imdb">tt2</uniqueid></movie>'),
+        ('<movie><uniqueid type="tmdb">1</uniqueid></movie>', '<movie><uniqueid type="tmdb">2</uniqueid></movie>'),
     ],
-    ids=["no-nfo", "one-side", "no-shared-provider"],
+    ids=["no-nfo", "one-side", "no-shared-provider", "different-ids"],
 )
 def test_unproven_replace_keeps_the_staged_film(config: Config, nfo_new: str | None, nfo_old: str | None) -> None:
     """A title match with no proven identity is skipped: the staged film and the new folder both stay."""
@@ -90,3 +91,19 @@ def test_proven_replace_still_replaces(config: Config) -> None:
 
     assert result.status == "moved"
     assert (dest / "movie.mkv").read_bytes() == b"new release"
+
+
+def test_unreadable_nfo_keeps_the_staged_film(config: Config) -> None:
+    """The staged film's NFO cannot be read: the identity is not proven, nothing is renamed or deleted."""
+    nfo = '<movie><uniqueid type="tmdb">7</uniqueid></movie>'
+    src, dest = _staged_pair(config, nfo, nfo)
+    unreadable = dest / "Movie Title.nfo"
+    unreadable.chmod(0)
+    try:
+        result = Sorter(config=config).sort_item(src, config.paths.staging_dir)
+    finally:
+        unreadable.chmod(0o644)
+
+    assert result.status == "skipped"
+    assert (dest / "Movie Title.mkv").read_bytes() == b"staged film, the only copy"
+    assert (src / "movie.mkv").exists()

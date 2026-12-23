@@ -261,6 +261,7 @@ class TestRecleanFoldersBranches:
         assert (staging / polluted_name).exists()
         assert (disk_cat / polluted_name).exists()
         assert not any("disk-propagate" in d for d in report.details)
+        assert any("library folder kept under its name" in w for w in report.warnings)
 
     def test_rename_with_config_never_renames_a_library_folder(self, tmp_path: Path) -> None:
         """Real rename with a config: staging is renamed, the same-named library folder on a disk is not (row 660)."""
@@ -287,6 +288,7 @@ class TestRecleanFoldersBranches:
         assert not (disk_cat / new_name).exists()
         assert report.renames.get(new_name) == polluted_name
         assert not any("disk-propagate" in d for d in report.details)
+        assert any("library folder kept under its name" in w for w in report.warnings)
 
     def test_merge_failed_warning_recorded(self, tmp_path: Path) -> None:
         """When _merge_dirs reports failures, they appear as warnings."""

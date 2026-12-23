@@ -63,6 +63,7 @@ def dedup_folders(
     fuzzy_config: FuzzyMatchConfig | None = None,
     *,
     media_type: str = "movie",
+    unproven: list[str] | None = None,
 ) -> tuple[int, int]:
     """Find and merge fuzzy duplicate folders within a category.
 
@@ -76,6 +77,8 @@ def dedup_folders(
         fuzzy_config: Optional thresholds from ``Config.fuzzy_match``.
             Defaults applied when None.
         media_type: ``"tvshow"`` proves a pair by its ``tvshow.nfo``, anything else by the movie NFO.
+        unproven: When given, receives ``"<source> / <target>"`` for each pair left apart because its
+            identity is not proven, so the caller can count and tell it.
 
     Returns:
         Tuple of (merged_count, failed_count).
@@ -135,6 +138,8 @@ def dedup_folders(
                 # A fuzzy title alone matches the two parts of a film; their merge overwrites one with the other.
                 # Folders are merged only once both provider ids are read and equal (row 660, N-1).
                 log.warning("process_dedup_identity_unproven", source=source.name, target=target.name)
+                if unproven is not None:
+                    unproven.append(f"{source.name} / {target.name}")
                 continue
 
             if dry_run:
