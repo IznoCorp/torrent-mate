@@ -1283,6 +1283,7 @@
         "enqueued": "mis en file",
         "skipped_owned": "déjà possédés",
         "skipped_dup": "doublons",
+        "skipped_partial": "séries lues en partie",
         "resurrected": "repris",
         "closed_owned": "clos, déjà possédés",
         "available": "disponibles",

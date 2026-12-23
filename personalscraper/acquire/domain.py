@@ -297,12 +297,21 @@ class SeriesCatalog:
             or ``None`` when the provider names none. ``None`` is IGNORANCE, not
             « still running » — the card never claims « Terminé » on it.
         episodes: Every episode with a known air date, futures included.
+        unread_seasons: The seasons of the poll that could not be read, empty for a whole poll.
+            The episodes are then a part of the show, and a show is read whole or not at all:
+            detect withholds a partial catalogue from the cache, the enqueue and the season mint.
     """
 
     followed_id: int | None
     media_ref: MediaRef
     series_status: str | None
     episodes: list[AiredEpisode]
+    unread_seasons: tuple[int, ...] = ()
+
+    @property
+    def complete(self) -> bool:
+        """Whether every season of the poll was read."""
+        return not self.unread_seasons
 
 
 @dataclass(frozen=True)

@@ -42,6 +42,7 @@ from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.decisions.search import ProviderSearchError
 from personalscraper.app.store.store import AppStore
+from personalscraper.app.supervisor import hold
 from personalscraper.app.supervisor.model import RunTrigger
 from personalscraper.app.supervisor.service import RunAsked
 from personalscraper.app.tunnels.events import StagingChanged
@@ -58,6 +59,7 @@ from personalscraper.core.media_types import FileType
 from personalscraper.indexer.destructive_journal import OP_DELETE, journal_reachable, list_recent, record_destruction
 from personalscraper.ingest.ingest import copy_verified
 from personalscraper.ingest.tracker import IngestTracker
+from personalscraper.lock import acquire_tunnel_lock, release_tunnel_lock, tunnel_locks_dir_for
 from personalscraper.logger import get_logger
 from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.scraper.decision_candidate import DecisionCandidate
@@ -88,6 +90,7 @@ __all__ = [
     "StagingMoveFailed",
     "TorrentHolder",
     "UnknownDestination",
+    "WriterRunning",
 ]
 
 log = get_logger("app.tunnels.staging")
@@ -135,6 +138,13 @@ class InTunnel(IllegalMove):
 
     An ``IllegalMove`` that is not a lock: the route answers it ``staging.in_tunnel``, and a running
     tunnel's ``IllegalMove`` ``library.locked``.
+    """
+
+
+class WriterRunning(IllegalMove):
+    """A writer of the staging holds it (a pipeline-lane request, a hand command), or the item is held.
+
+    An ``IllegalMove`` the route answers ``library.locked``, as a library deletion a writer refuses.
     """
 
 
@@ -757,6 +767,8 @@ class StagedMedia:
             LibraryUnavailable: The journal or the decisions (``app.db``) do not answer (nothing moved),
                 or the decision could not be written (a reclassed item is moved back first).
             PlaceTaken: The reclassed item's place is taken: nothing moved.
+            WriterRunning: A writer of the staging is alive (``library.locked``): nothing moved.
+            WriterRunning: A writer of the staging is alive, or the item is held: nothing moved.
             IllegalMove: The tunnel carrying an ``other`` item runs: nothing moved.
             OutsideSandbox: In a sandbox, the item or its new place is outside its roots: nothing moved.
             StagingMoveFailed: The reclass move failed.
@@ -871,6 +883,39 @@ class StagedMedia:
         )
 
     def _reclass(self, actor: Actor, folder: Path, file_type: FileType) -> Path:
+        """Place an unsorted item under the writers' admission: its item lock claimed, then no writer read.
+
+        The claim-first-then-verify of ``lock.py``, as a tunnel's: a writer admitted before the claim
+        refuses the reclass, and the pipeline lane's admission backs off from the claim held, so no sweep
+        runs between the dry run and the move.
+
+        Args:
+            actor: Who asks.
+            folder: The item.
+            file_type: The kind.
+
+        Returns:
+            Its new folder.
+
+        Raises:
+            WriterRunning: A writer is alive, or the item is held: nothing moved.
+            PlaceTaken: A folder of that name is in the kind's directory.
+            OutsideSandbox: In a sandbox, the item or its place is outside its roots.
+            IllegalMove: The tunnel carrying it runs.
+            StagingMoveFailed: The move failed.
+        """
+        read_writer = hold.reader(self._store)
+        claim = acquire_tunnel_lock(
+            folder, lambda: hold.excludes(read_writer()), tunnel_locks_dir_for(Path(self._config.paths.data_dir))
+        )
+        if claim is None:
+            raise WriterRunning(f"reclass of {folder.name!r} refused: a writer holds the staging")
+        try:
+            return self._reclass_held(actor, folder, file_type)
+        finally:
+            release_tunnel_lock(claim)
+
+    def _reclass_held(self, actor: Actor, folder: Path, file_type: FileType) -> Path:
         """Place an unsorted item as a sort would place it under the kind named, the tunnel carrying it ended.
 
         The sorter's place is read first by a dry run: a folder already there refuses the reclass,
