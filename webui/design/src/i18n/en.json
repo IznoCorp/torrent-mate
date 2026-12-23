@@ -706,6 +706,7 @@
       "sampleSearchAge": "· last search 12 min ago",
       "allCovered_one": "candidate — covered by season {{season}}",
       "allCovered_other": "candidates — all covered by season {{season}}",
+      "seasonHeading": "Season {{season}}",
       "coveredBySeason": "Covered by season {{season}}",
       "qhint": "Chosen: best resolution the profile allows, MULTi language preferred, and the most sources at equal quality.",
       "pickCurrent": "Take this one again",

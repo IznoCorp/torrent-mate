@@ -706,6 +706,7 @@
       "sampleSearchAge": "· dernière recherche il y a 12 min",
       "allCovered_one": "candidat — couvert par la saison {{season}}",
       "allCovered_other": "candidats — tous couverts par la saison {{season}}",
+      "seasonHeading": "Saison {{season}}",
       "coveredBySeason": "Couvert par la saison {{season}}",
       "qhint": "Retenue : meilleure résolution admise par le profil, langue MULTi préférée, et le plus de sources à qualité égale.",
       "pickCurrent": "Reprendre celle-ci",
