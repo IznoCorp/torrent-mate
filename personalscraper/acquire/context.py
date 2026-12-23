@@ -16,6 +16,8 @@ from typing import TYPE_CHECKING
 from personalscraper.core.ownership import NullOwnershipChecker
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.cross_seed import CrossSeedService
     from personalscraper.acquire.delete_authority import DeleteAuthority
@@ -23,6 +25,7 @@ if TYPE_CHECKING:
     from personalscraper.api.torrent.qbittorrent import QBitClient
     from personalscraper.api.torrent.transmission import TransmissionClient
     from personalscraper.api.tracker._registry import TrackerRegistry
+    from personalscraper.core.identity import MediaRef
     from personalscraper.core.ownership import OwnershipChecker
 
 
@@ -81,6 +84,11 @@ class AcquireContext:
             handle takes no lifetime lock at the composition root. OWNED:
             ``close()`` closes it when it exposes a ``close()`` method (the
             indexer impl does; ``NullOwnershipChecker`` does not).
+        film_year: Reads a followed film's year from the metadata provider
+            (:func:`~personalscraper.acquire.film_year.tmdb_film_year`), or
+            ``None``. BORROWED: it reads through the process's provider
+            registry, which this context does not close. The search pass's
+            resolvers take it from here, the grab's took it at build (row 851).
     """
 
     tracker_registry: TrackerRegistry
@@ -90,6 +98,7 @@ class AcquireContext:
     grab: GrabCore | None = None
     cross_seed: CrossSeedService | None = None
     ownership: OwnershipChecker = field(default_factory=NullOwnershipChecker)
+    film_year: Callable[[MediaRef], int | None] | None = None
 
     def close(self) -> None:
         """Close OWNED resources: tracker_registry, store, and ownership.

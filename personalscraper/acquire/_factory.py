@@ -34,6 +34,7 @@ if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
     from personalscraper.config import Settings
     from personalscraper.core.event_bus import EventBus
+    from personalscraper.core.identity import MediaRef
     from personalscraper.core.ownership import OwnershipChecker
 
 logger = get_logger(__name__)
@@ -57,7 +58,9 @@ class OrchestratorResolvers(TypedDict):
 
 
 def build_orchestrator_resolvers(
-    store: AcquireStore, economy: dict[str, TrackerEconomyConfig]
+    store: AcquireStore,
+    economy: dict[str, TrackerEconomyConfig],
+    film_year: Callable[[MediaRef], int | None] | None = None,
 ) -> OrchestratorResolvers:
     """Build the orchestrator's resolvers over *store*, for the grab and the search pass alike.
 
@@ -67,6 +70,8 @@ def build_orchestrator_resolvers(
     Args:
         store: The acquire store (follow rows, aired catalog, ratio state).
         economy: Tracker name → its economy block, from :func:`tracker_economies`.
+        film_year: Reads a film's year from the provider (:func:`~personalscraper.acquire.film_year.tmdb_film_year`),
+            for a movie whose follow holds none; ``None`` reads nothing.
 
     Returns:
         The resolvers, keyed by the :class:`GrabOrchestrator` parameter each one fills.
@@ -84,10 +89,17 @@ def build_orchestrator_resolvers(
 
     # Follow year resolver (#28): the followed_series row carries the release
     # year chosen at `follow add`, which disambiguates an ambiguous movie
-    # title ("Wicker" → every "Wicker*" film). None for a missing row.
+    # title ("Wicker" → every "Wicker*" film). None for a missing row. A movie
+    # follow with no year has it read once and stored before its search (row 851);
+    # a failed read raises FilmYearUnresolved, and the search does not run.
     def _year_resolver(item: WantedItem) -> int | None:
         row = store.follow.get(item.followed_id)
-        return row.year if row is not None else None
+        if row is None or row.year is not None or item.kind != "movie" or film_year is None:
+            return row.year if row is not None else None
+        year = film_year(row.media_ref)
+        if year is not None and row.id is not None:
+            store.follow.merge_metadata(row.id, poster_url=None, overview=None, year=year)
+        return year
 
     # Original-title resolver (#435): the followed_series row carries the
     # movie's original-language title (captured at add / detect backfill),
@@ -145,6 +157,7 @@ def build_acquire_context(
     store: ConcreteAcquireStore | None = None,
     health: Callable[[str], bool] | None = None,
     on_outcome: OutcomeCallback | None = None,
+    film_year: Callable[[MediaRef], int | None] | None = None,
 ) -> AcquireContext:
     """Build the AcquireContext at the composition-root boundary.
 
@@ -193,6 +206,8 @@ def build_acquire_context(
             forwarded to ``build_tracker_registry``, which skips that tracker. ``None`` skips nothing.
         on_outcome: The registry's per-search outcome callback (``TrackerHealth.on_search_outcome``), forwarded
             to ``build_tracker_registry``. ``None`` records nothing.
+        film_year: Reads a film's year from the provider for a movie whose follow holds none, given to the
+            grab's resolvers and kept on the context for the search pass's (row 851). ``None`` reads nothing.
 
     Returns:
         A populated :class:`AcquireContext` with ``tracker_registry`` set, a
@@ -264,7 +279,7 @@ def build_acquire_context(
             bandwidth=config.acquire.bandwidth,
             scope=config.torrent.active_scope(),
             sandbox_categories=config.torrent.active_sandbox_categories(),
-            **build_orchestrator_resolvers(store, economy),
+            **build_orchestrator_resolvers(store, economy, film_year),
         )
         service = AcquisitionService(
             store=store,
@@ -328,6 +343,7 @@ def build_acquire_context(
         grab=grab,
         cross_seed=cross_seed,
         ownership=ownership if ownership is not None else NullOwnershipChecker(),
+        film_year=film_year,
     )
 
 
@@ -361,7 +377,7 @@ def build_search_service(
 
     # The grab's own resolvers (row 769): the search pass records the verdict the grab acts on,
     # so it must judge a release by the same title, years, coverage and ratio standing.
-    resolvers = build_orchestrator_resolvers(store, tracker_economies(config.tracker.providers))
+    resolvers = build_orchestrator_resolvers(store, tracker_economies(config.tracker.providers), acquire.film_year)
 
     orchestrator = GrabOrchestrator(
         tracker_registry=acquire.tracker_registry,

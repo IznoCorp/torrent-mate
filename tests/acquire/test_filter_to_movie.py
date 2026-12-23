@@ -67,13 +67,60 @@ class TestFilterToMovie:
         unrelated = _result("Batman.2026.1080p.WEB-DL", seeders=50)
         assert unrelated not in filter_to_movie([unrelated], ["Wicker"], 2026)
 
-    def test_no_year_wanted_disables_year_check(self) -> None:
-        """When the follow has no year, only the title guard applies (degraded)."""
+    def test_no_year_wanted_keeps_only_the_title_word_for_word(self) -> None:
+        """When the follow has no year, the year check is off and the title must match word for word (row 851)."""
         a = _result("Wicker.2026.1080p")
         b = _result("The.Wicker.Man.2006.1080p")
         kept = filter_to_movie([a, b], ["Wicker"], None)
-        # Both are title-similar and the year check is off → both survive.
-        assert a in kept and b in kept
+        # The year cannot tell them apart, so a title with words of its own is refused.
+        assert a in kept
+        assert b not in kept
+
+
+class TestSequelIdentity:
+    """A sequel and its first film are told apart, with or without a wanted year (row 851)."""
+
+    def test_unreleased_sequel_never_takes_its_first_film_without_year(self) -> None:
+        """Wanted « Invented Saga 5 » with no year: the first film's release is refused."""
+        first_film = _result("Invented.Saga.2009.1080p.DDP.5.1.x264-GRP", seeders=999)
+        assert filter_to_movie([first_film], ["Invented Saga 5", "Invented Saga 5"], None) == []
+
+    def test_unreleased_sequel_never_takes_its_first_film_with_year(self) -> None:
+        """Wanted « Invented Saga 5 » of a future year: the first film's release of another year is refused."""
+        first_film = _result("Invented.Saga.2009.1080p.DDP.5.1.x264-GRP", seeders=999)
+        sequel = _result("Invented.Saga.5.2031.1080p.WEB-DL.x264-GRP")
+        assert filter_to_movie([first_film, sequel], ["Invented Saga 5", "Invented Saga 5"], 2031) == [sequel]
+
+    def test_first_film_never_takes_its_sequel_without_year(self) -> None:
+        """Wanted « Invented Saga » with no year: the sequel's release is refused."""
+        sequel = _result("Invented.Saga.5.1080p.WEB-DL.x264-GRP", seeders=999)
+        first_film = _result("Invented.Saga.2009.1080p.WEB-DL.x264-GRP")
+        assert filter_to_movie([sequel, first_film], ["Invented Saga"], None) == [first_film]
+
+    def test_dropped_subtitle_still_accepted_when_the_year_agrees(self) -> None:
+        """With a wanted year that agrees, a release that drops the subtitle is still accepted."""
+        release = _result("Invented.Saga.2031.1080p.WEB-DL.x264-GRP")
+        assert filter_to_movie([release], ["Invented Saga: The Long Subtitle"], 2031) == [release]
+
+    def test_a_part_number_is_not_dropped_without_year(self) -> None:
+        """Guessit takes ``Part.5`` out of the parsed title: wanted « Invented Saga » with no year refuses it."""
+        sequel = _result("Invented.Saga.Part.5.1080p.WEB-DL.x264-GRP")
+        assert filter_to_movie([sequel], ["Invented Saga"], None) == []
+
+    def test_a_part_number_spelled_out_still_matches_without_year(self) -> None:
+        """« Invented Saga: Part Five » with no year accepts ``Invented.Saga.Part.5``."""
+        release = _result("Invented.Saga.Part.5.1080p.WEB-DL.x264-GRP")
+        assert filter_to_movie([release], ["Invented Saga: Part Five"], None) == [release]
+
+    def test_an_article_or_a_year_may_be_left_out_without_year(self) -> None:
+        """Articles and years tell no title apart: « The Invented Saga (2031) » accepts ``Invented.Saga``."""
+        release = _result("Invented.Saga.1080p.WEB-DL.x264-GRP")
+        assert filter_to_movie([release], ["The Invented Saga (2031)"], None) == [release]
+
+    def test_glued_word_still_matches_without_year(self) -> None:
+        """Word for word reads a glued elision as the two words it spells (``DAller`` for « d'aller »)."""
+        release = _result("Avant.DAller.Plus.Loin.1080p.WEB-DL.x264-GRP")
+        assert filter_to_movie([release], ["Avant d'aller plus loin"], None) == [release]
 
 
 class TestMovieQueryYear:

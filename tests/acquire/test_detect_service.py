@@ -968,16 +968,20 @@ def _series_status_of(store: ConcreteAcquireStore, followed_id: int) -> str | No
 class _FakeMovieDetails:
     """Minimal movie-details payload carrying only what the backfill reads."""
 
-    def __init__(self, original_title: str) -> None:
+    def __init__(self, original_title: str, year: int | None = None) -> None:
         self.original_title = original_title
+        self.year = year
 
 
 class _FakeTmdb:
     """TMDB stand-in recording get_movie / get_tv calls."""
 
-    def __init__(self, original_title: str = "Before I Go to Sleep", *, boom: Exception | None = None) -> None:
+    def __init__(
+        self, original_title: str = "Before I Go to Sleep", *, boom: Exception | None = None, year: int | None = None
+    ) -> None:
         self._original_title = original_title
         self._boom = boom
+        self._year = year
         self.calls: list[int] = []
         self.tv_calls: list[int] = []
 
@@ -985,13 +989,13 @@ class _FakeTmdb:
         self.calls.append(movie_id)
         if self._boom is not None:
             raise self._boom
-        return _FakeMovieDetails(self._original_title)
+        return _FakeMovieDetails(self._original_title, self._year)
 
     def get_tv(self, tv_id: int) -> _FakeMovieDetails:
         self.tv_calls.append(tv_id)
         if self._boom is not None:
             raise self._boom
-        return _FakeMovieDetails(self._original_title)
+        return _FakeMovieDetails(self._original_title, self._year)
 
 
 def _registry_with(tmdb: _FakeTmdb) -> MagicMock:
@@ -1038,6 +1042,51 @@ def test_detect_backfills_missing_movie_original_title(store: ConcreteAcquireSto
 
     assert tmdb.calls == [204922], "the backfill must query TMDB with its OWN id"
     assert _original_title_of(store, fid) == "Before I Go to Sleep"
+
+
+def _detect_with(store: ConcreteAcquireStore, tmdb: _FakeTmdb) -> None:
+    """Run one detect pass whose registry serves *tmdb*."""
+    DetectService(
+        store=store,
+        ownership=_StubOwnership(set()),
+        registry=_registry_with(tmdb),
+        event_bus=EventBus(),
+        config=_config(),
+    ).run(series=None, dry_run=False, today=date(2024, 1, 1), now=100)
+
+
+def test_detect_stores_an_undated_film_year_with_its_original_title(store: ConcreteAcquireStore) -> None:
+    """Row 851: the backfill's answer carries the film's year, stored when the follow has none."""
+    fid = store.follow.add(
+        FollowedSeries(media_ref=MediaRef(tmdb_id=990002), title="Invented Saga 5", added_at=1, kind="movie")
+    )
+
+    _detect_with(store, _FakeTmdb(original_title="Invented Saga 5", year=2031))
+
+    fetched = store.follow.get(fid)
+    assert fetched is not None and fetched.year == 2031
+
+
+def test_detect_keeps_a_film_year_already_stored(store: ConcreteAcquireStore) -> None:
+    """Row 851: a follow's own year is never replaced by the provider's."""
+    fid = _movie_follow(store)
+
+    _detect_with(store, _FakeTmdb(year=2031))
+
+    fetched = store.follow.get(fid)
+    assert fetched is not None and fetched.year == 2014
+
+
+def test_detect_writes_no_year_on_a_show(store: ConcreteAcquireStore) -> None:
+    """Row 851 is the films' rule: a show's backfill leaves its year alone."""
+    fid = store.follow.add(
+        FollowedSeries(media_ref=MediaRef(tmdb_id=990003), title="Invented Show", added_at=1, kind="show")
+    )
+
+    _detect_with(store, _FakeTmdb(original_title="Invented Show", year=2031))
+
+    fetched = store.follow.get(fid)
+    assert fetched is not None and fetched.year is None
 
 
 def test_detect_backfill_skips_healed_rows(store: ConcreteAcquireStore) -> None:

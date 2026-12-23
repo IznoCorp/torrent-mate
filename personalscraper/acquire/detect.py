@@ -383,6 +383,18 @@ class DetectService:
                     error=str(exc),
                 )
 
+    def _undated(self, followed_id: int) -> bool:
+        """Tell whether a follow's stored row holds no year.
+
+        Args:
+            followed_id: The follow's id.
+
+        Returns:
+            ``True`` when the row exists and its year is unknown.
+        """
+        row = self._store.follow.get(followed_id)
+        return row is not None and row.year is None
+
     def _backfill_original_titles(self, follows: list[FollowedSeries]) -> None:
         """Resolve + persist the missing original title of follows (#435).
 
@@ -453,8 +465,13 @@ class DetectService:
                     # would refetch this row on every detect run forever.
                     original = mf.title
                 assert mf.id is not None  # filtered above; narrows for mypy
+                # The film's year comes with the same answer: stored when the follow has
+                # none, it is the identity filter's discriminator (row 851). The row is read
+                # whole: the active listing omits the year.
+                year = getattr(details, "year", None)
+                stored_year = year if mf.kind == "movie" and isinstance(year, int) and self._undated(mf.id) else None
                 self._store.follow.merge_metadata(
-                    mf.id, poster_url=None, overview=None, year=None, original_title=original
+                    mf.id, poster_url=None, overview=None, year=stored_year, original_title=original
                 )
                 log.info(
                     "acquire.detect.original_title_backfilled",
