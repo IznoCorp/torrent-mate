@@ -395,7 +395,7 @@ events, a hard import boundary (see Module relationships).
 
 - **Import direction**: downward only; the ownership and the delete authority reach triage through ports
   (`core.ownership`, `core.delete_permit`: `acquire/delete_authority.py` implements `DeletePermit` and
-  `SeedObligationRecorder`, fail-open).
+  `SeedObligationRecorder`; a lookup it cannot read raises `ObligationsUnreadable`, which every deleter refuses on).
 - **Store**: `ConcreteAcquireStore` (`acquire/store.py`) backs `acquire.db` with sub-stores on one connection
   (follow, wanted, seed, ratio, cross-seed, watch, aired catalogue, provenance, trackers, suggestions, requesters, the
   candidates of a search). The larger ones live in their own `_*_store.py`. Writers serialise on `BEGIN IMMEDIATE`;

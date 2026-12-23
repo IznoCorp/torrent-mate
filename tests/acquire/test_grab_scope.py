@@ -37,6 +37,7 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.units import ByteSize
 from tests._follows import seeded
+from tests.acquire._scoped_qbit import SANDBOX_SCOPE, raw_torrent, sandbox_client
 
 _RESOLVE = "personalscraper.acquire._resolve_walk.resolve_source"
 PROVIDER = "c411"
@@ -657,3 +658,15 @@ def test_a_lone_candidate_whose_payload_was_tried_is_never_added() -> None:
     assert client.add_calls == []
     assert outcome.disposition == "not_found"
     assert outcome.reason == "all_filtered"
+
+
+def test_a_hash_the_production_instance_holds_is_refused_by_a_sandbox_whose_client_is_scoped() -> None:
+    """OR-3: a real sandbox client lists its own torrents alone, yet the hash production holds is in the client."""
+    client, qbit = sandbox_client([raw_torrent(INFO_HASH, "", content_path="/downloads/Movie.2010.mkv")])
+    assert client.get_all_hashes() == set()  # what the scoped listing shows: the guard must not rest on it
+
+    outcome = _grab(_orchestrator(client, scope=SANDBOX_SCOPE))
+
+    assert outcome.disposition != "success"
+    assert outcome.reason == "shared_hash"
+    qbit.torrents_add.assert_not_called()

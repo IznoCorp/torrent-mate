@@ -21,6 +21,8 @@ Moved from the legacy library disk-cleaner module during lib-fold Phase 5.
 
 from __future__ import annotations
 
+import re
+import stat
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -54,18 +56,22 @@ log = get_logger("library.disk_cleaner")
 from personalscraper.core.media_types import VIDEO_EXTENSIONS as _VIDEO_EXTENSIONS  # noqa: E402
 from personalscraper.text_utils import JUNK_FILE_NAMES as _JUNK_FILES  # noqa: E402
 
-# A "main" video must be at least this large. Trailers and shorts under this
-# threshold do not count, even if their filename does not match the trailer
-# pattern. 50 MB filters out lyric clips while still accepting low-bitrate
-# 30-min episodes (~30 MB / min × 30 ≈ a comfortable margin).
-_MAIN_VIDEO_MIN_BYTES: int = 50 * 1024 * 1024
+# Filename markers that demote a video file to "trailer / extra" status — matched
+# case-insensitively against the WHOLE stem or its final token only (``movie-trailer``,
+# ``sample``), never inside a word: « Extraction.mkv » is a film. No size is read: a short
+# film or a low-bitrate episode is still the folder's film (row 662, auditor ruling Q2).
+_TRAILER_MARKERS: frozenset[str] = frozenset({"trailer", "teaser", "sample", "extra"})
 
-# Filename markers that demote a video file to "trailer / extra" status —
-# matched case-insensitively against the basename.
-_TRAILER_MARKERS: tuple[str, ...] = ("trailer", "teaser", "sample", "extra")
+# What separates the final token of a stem from the rest: ``-``, ``.``, ``_`` or a space.
+_STEM_TOKEN_SEPARATORS = re.compile(r"[-._ ]")
 
-# TV-show season folder names — canonical SSOT from naming_patterns.
-from personalscraper.naming_patterns import SEASON_DIR_RE as _TV_SEASON_DIR_RE  # noqa: E402
+# The kinds a lost medium leaves behind, by extension (without the dot): its NFO, its artwork,
+# its subtitles, text. A folder is an orphan only when every file of its subtree is one of these,
+# a junk file, or a trailer / sample video (:func:`_looks_like_main_video`); any other kind keeps
+# it (row 697): a disc image, a DVD or Blu-ray structure, a film split in ``CD1/``.
+_RESIDUE_EXTENSIONS: frozenset[str] = frozenset(
+    {"nfo", "jpg", "jpeg", "png", "gif", "webp", "bmp", "tbn", "srt", "sub", "idx", "ass", "ssa", "vtt", "sup", "txt"}
+)
 
 # Categories whose "main content" is not a video file. ``orphans`` mode
 # always skips these because its definition of orphan ("no main video") is
@@ -149,7 +155,8 @@ def _delete_dir(
         db_path: Resolved ``Config.indexer.db_path`` forwarded to
             :func:`delete_media_folder` for the outbox (DESIGN §9.4).
         journal: The destructive journal, given by the composition root, that records it.
-        permit: Deletion authority (fail-open default: AllowAllPermit).
+        permit: Deletion authority (default: AllowAllPermit, for a caller with no seed to guard);
+            a consult that raises refuses.
         config: Loaded configuration forwarded to :func:`delete_media_folder`, whose
             sandbox guard needs it in a sandbox.
         run_uid: The ``pipeline_run`` uid the journal row is tied to, ``None`` outside a run.
@@ -178,6 +185,12 @@ def _delete_dir(
         return
     if outcome.outcome is DeleteOutcome.VETOED:
         result.skipped_by_obligation += 1
+        return
+    if outcome.refused:
+        result.error_count += 1
+        result.errors.append(
+            t("cli_maintenance.clean.refused", kind=_kind_in_words(label), entry=str(path), reason=str(outcome.error))
+        )
         return
     if outcome.outcome is DeleteOutcome.DELETED:
         result.deleted_count += outcome.deleted_count
@@ -249,7 +262,8 @@ def _delete_file(
         db_path: Resolved ``Config.indexer.db_path`` forwarded to
             :func:`_publish_deleted` (DESIGN §9.4).
         journal: The destructive journal, given by the composition root, that records it.
-        permit: Deletion authority (fail-open default: AllowAllPermit).
+        permit: Deletion authority (default: AllowAllPermit, for a caller with no seed to guard);
+            a consult that raises refuses.
         config: Loaded configuration naming the sandbox's roots. Only read in
             a sandbox, where it is required: a file outside the marked, mounted
             roots (or any file when no *config* is given) is refused and counted as
@@ -267,14 +281,23 @@ def _delete_file(
                 t("cli_maintenance.clean.refused", kind=_kind_in_words(label), entry=str(path), reason=str(exc))
             )
             return
-    # F2: the consult itself is fail-open (DESIGN §7.3 / §9). A permit whose
-    # may_delete raises must NOT abort cleanup — treat the error as ALLOW (the
-    # deletion proceeds) and log it.
+    # A permit whose may_delete raises refuses this deletion (row 662, auditor ruling Q1): what
+    # the file's seeding owes is unknown, and unknown is never deleted. The error is counted and
+    # the clean goes on.
     try:
         decision: PermitDecision = permit.may_delete(path)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 — any failure of the consult is an unknown, refused
         log.warning("disk_cleaner.permit_error", path=str(path), label=label, error=str(exc))
-        decision = ALLOW
+        result.error_count += 1
+        result.errors.append(
+            t(
+                "cli_maintenance.clean.refused",
+                kind=_kind_in_words(label),
+                entry=str(path),
+                reason=str(exc) or type(exc).__name__,
+            )
+        )
+        return
     if decision is not ALLOW:
         log.info(
             "disk_cleaner.skipped_by_obligation",
@@ -339,25 +362,24 @@ def _is_effectively_empty(directory: Path, unread: list[Unread] | None = None) -
 
 
 def _has_main_video(directory: Path) -> bool:
-    """Return True if *directory* contains at least one main video file.
+    """Return True unless the whole subtree of *directory* is read as residue.
 
-    A "main" video is any file whose extension is in :data:`_VIDEO_EXTENSIONS`,
-    whose size is at least :data:`_MAIN_VIDEO_MIN_BYTES`, and whose basename
-    does not contain a trailer / extra marker (``trailer``, ``teaser``,
-    ``sample``, ``extra``). For TV shows, ``Saison NN/`` and ``Season NN/``
-    sub-folders are descended into one level — the orphan check must consider
-    episodes, not just files at the show root.
+    Every entry is read, at every depth: a file is residue when it is a junk file, its
+    extension is one of :data:`_RESIDUE_EXTENSIONS`, or it is a video named as a trailer /
+    sample / extra (:func:`_looks_like_main_video`; its size is never read). Any other file
+    (a film, an episode in a release-named folder, a disc image, a ``VIDEO_TS`` or ``BDMV``
+    structure) keeps the folder (row 697).
 
-    The function returns on the first match (short-circuit). On any OSError
-    listing the directory it conservatively returns True, because we never
-    want to delete a directory we cannot inspect.
+    It returns True on the first entry that is not residue, and on any OSError listing a
+    folder or reading the type of an entry (a macFUSE ghost dirent): a folder holding
+    something it cannot read is never an orphan. A symbolic link is judged by its name and
+    never followed: removing it removes nothing it points to.
 
     Args:
         directory: Absolute path to the release / show root to inspect.
 
     Returns:
-        True if a main video is present (or the directory is unreadable),
-        False otherwise.
+        False only when every entry of the subtree was read as residue.
     """
     try:
         entries = list(directory.iterdir())
@@ -365,36 +387,52 @@ def _has_main_video(directory: Path) -> bool:
         return True
 
     for entry in entries:
-        if entry.is_file() and _looks_like_main_video(entry):
+        try:
+            mode = entry.stat(follow_symlinks=False).st_mode
+        except OSError:
             return True
-        if entry.is_dir() and _TV_SEASON_DIR_RE.match(entry.name):
-            try:
-                for sub in entry.iterdir():
-                    if sub.is_file() and _looks_like_main_video(sub):
-                        return True
-            except OSError:
+        if stat.S_ISDIR(mode):
+            if _has_main_video(entry):
                 return True
+        elif not _is_residue(entry):
+            return True
     return False
 
 
+def _is_residue(path: Path) -> bool:
+    """Return True if *path* is named as what a lost medium leaves behind.
+
+    Args:
+        path: A file's path; nothing is read from the disk.
+
+    Returns:
+        True for a junk file, a :data:`_RESIDUE_EXTENSIONS` file, or a trailer / sample video.
+    """
+    if path.name in _JUNK_FILES or path.suffix.lower().lstrip(".") in _RESIDUE_EXTENSIONS:
+        return True
+    return path.suffix.lower().lstrip(".") in _VIDEO_EXTENSIONS and not _looks_like_main_video(path)
+
+
 def _looks_like_main_video(path: Path) -> bool:
-    """Return True if *path* is a substantial video file (not a trailer/sample)."""
+    """Return True if *path* is named as a video that is not a trailer / sample / extra.
+
+    Args:
+        path: A file's path; nothing is read from the disk.
+
+    Returns:
+        True when its extension is a video's and neither its whole stem nor its final token
+        (after ``-``, ``.``, ``_`` or a space) is a marker of :data:`_TRAILER_MARKERS`.
+    """
     if path.suffix.lower().lstrip(".") not in _VIDEO_EXTENSIONS:
         return False
-    stem_lower = path.stem.lower()
-    if any(marker in stem_lower for marker in _TRAILER_MARKERS):
-        return False
-    try:
-        return path.stat().st_size >= _MAIN_VIDEO_MIN_BYTES
-    except OSError:
-        return False
+    return _STEM_TOKEN_SEPARATORS.split(path.stem.lower())[-1] not in _TRAILER_MARKERS
 
 
 def _is_orphan_release_dir(media_dir: Path, unread: list[Unread]) -> bool:
-    """Return True if *media_dir* looks like a stale release with no main video.
+    """Return True if *media_dir* is read as a stale release holding only residue.
 
-    A release directory is considered an orphan when it has no main video
-    file at the root and no episode in any season sub-folder. Such directories
+    A release directory is an orphan only when every file of its subtree is read
+    as residue (:func:`_has_main_video`). Such directories
     typically result from a manual delete of the video file that left behind
     the ``.actors/`` thumbnails, the ``-trailer.mp4`` extra, the ``.nfo``,
     and the artwork — a real-world residue pattern observed across this
@@ -408,7 +446,7 @@ def _is_orphan_release_dir(media_dir: Path, unread: list[Unread]) -> bool:
         unread: Receives the folder when it cannot be listed, so a dry run names it.
 
     Returns:
-        True if the directory is non-empty AND contains no main video.
+        True if the directory is non-empty AND holds nothing but residue.
     """
     if _is_effectively_empty(media_dir, unread):
         return False
@@ -441,7 +479,7 @@ def clean_library(
         apply: If True, actually delete files. If False, only report.
         only: Filter cleanup type: "actors", "empty", "junk", "release",
             "orphans", or None (all). ``orphans`` removes release dirs that
-            have no main video file (typical residue: ``.actors/`` + trailer
+            hold nothing but residue (typical residue: ``.actors/`` + trailer
             + NFO left behind after a manual video delete) and is opt-in:
             it is NEVER part of the default "all" run because deletion is
             irreversible at the release-dir granularity.
@@ -449,8 +487,8 @@ def clean_library(
         category_filter: Only clean this category_id. None = all.
         permit: Deletion authority consulted before each deletion.
             Defaults to :class:`~personalscraper.core.delete_permit.AllowAllPermit`
-            (fail-open — always ALLOW). Inject a real ``DeletePermit``
-            via the command boundary when seed-safety is desired.
+            (always ALLOW); the command boundary injects the real one. A consult that
+            raises refuses that deletion, counted as an error, and the clean goes on.
         run_uid: The ``pipeline_run`` uid of the run that asked the clean, written on every journal
             row so a row can be tied to its run; ``None`` outside a run (a command typed by hand).
         journal: The destructive journal, given by the composition root, that every deletion is recorded in.
@@ -584,7 +622,7 @@ def _clean_media_dir(
             helpers for write-through outbox publish (DESIGN §9.4).
         journal: The destructive journal, given by the composition root, that records it.
         permit: Deletion authority forwarded to ``_delete_dir`` / ``_delete_file``
-            (fail-open default: AllowAllPermit).
+            (default: AllowAllPermit).
         config: Loaded configuration forwarded to ``_delete_dir`` / ``_delete_file`` for the sandbox guard.
         run_uid: The ``pipeline_run`` uid forwarded to ``_delete_dir`` / ``_delete_file`` for the journal.
     """

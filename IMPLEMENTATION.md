@@ -60,7 +60,7 @@ the rehearsal on the operator's real data showed is in § 4.
 | K7 publication (`torrent-mate#1328`) | everything but P19 and P15 merged, inert by default | **P19** (C411's drafts, read then written), then **P15** (one real publication, on his day) |
 | K8 Système and Maintenance (`torrent-mate#1114`) | merged, proved on the test set; read on the rehearsal | — |
 | K9 reprise and switchover (`torrent-mate#1246`) | P1–P20 done, v0 deleted from `develop`; the rehearsal is up | **P21** the day, **P22** the way back given up, **P23** dev on the shared client |
-| `served-state` (dispatch row 643) | DESIGN and PLAN accepted by the audit, an amendment in flight, no code | the whole lot (below): P1 to P13, P15 to P21 and P25 before the switchover; P14, P22 to P24, P26 and P27 after it |
+| `served-state` (dispatch row 643) | DESIGN and PLAN accepted by the audit and amended; P1 (`torrent-mate#1404`) and P33, the read-only meter `scripts/check-served-agreement.py` (`torrent-mate#1410`), merged; P2 in flight (`torrent-mate#1416`) | the whole lot (below): P1 to P13, P15 to P21 and P25 before the switchover; P14, P22 to P24, P26 and P27 after it |
 
 The frontend lots L01–L24 and `maquette-blocked` are all landed; the freeze was reached at L24's close.
 

@@ -225,6 +225,7 @@ class TestTheRow:
             "resurrected": 0,
             "closed_owned": 0,
             "ownership_unknown": 0,
+            "skipped_partial": 0,
         }
         assert search == {
             "available": 1,

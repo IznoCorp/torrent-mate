@@ -356,6 +356,54 @@ class WholeHashLookup(Protocol):
         ...
 
 
+class WholeHashLister(Protocol):
+    """Capability: the hash of every entry the client holds, whoever's, scope aside."""
+
+    def get_all_hashes_whole(self) -> set[str]:
+        """Return the hash of every entry the client holds, the other instances' included."""
+        ...
+
+
+def whole_hashes(client: object) -> set[str]:
+    """List the hash of every entry the client holds, whoever's: the other instances' included.
+
+    A scoped client's ``get_all_hashes`` answers its own torrents alone, so a guard that asks « is it in the
+    client » or « does another entry hold these files » reads through this. A client with no scope to leave
+    aside (no ``get_all_hashes_whole``) lists everything through ``get_all_hashes``. Looked up on the class: a
+    mock answers any attribute, a real client declares it.
+
+    Args:
+        client: A client answering ``get_all_hashes``, and ``get_all_hashes_whole`` when it is scoped.
+
+    Returns:
+        The hashes, in the client's own case.
+
+    Raises:
+        Exception: Whatever the client raises when it cannot list.
+    """
+    if callable(getattr(type(client), "get_all_hashes_whole", None)):
+        return cast("WholeHashLister", client).get_all_hashes_whole()
+    return cast("TorrentLister", client).get_all_hashes()
+
+
+def list_whole(client: object) -> list[TorrentItem]:
+    """List every entry the client holds, whoever's: the other instances' included (for reading, never acting).
+
+    Args:
+        client: A client answering ``get_by_hashes`` and ``get_all_hashes``, and their ``_whole`` twins when scoped.
+
+    Returns:
+        Every entry of the whole client.
+
+    Raises:
+        Exception: Whatever the client raises when it cannot list.
+    """
+    hashes = whole_hashes(client)
+    if callable(getattr(type(client), "get_by_hashes_whole", None)):
+        return cast("WholeHashLookup", client).get_by_hashes_whole(hashes)
+    return cast("HashLookup", client).get_by_hashes(hashes)
+
+
 def lookup_scoped(
     client: HashLookup, hashes: set[str], scope: ClientScope | None
 ) -> tuple[list[TorrentItem], set[str]]:

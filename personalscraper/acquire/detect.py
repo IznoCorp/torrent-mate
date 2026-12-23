@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import TYPE_CHECKING
 
-from personalscraper.acquire.airing import poll_catalog
+from personalscraper.acquire.airing import REASON_SEASON_UNREAD, poll_catalog
 from personalscraper.acquire.domain import OPEN_WANTED_STATUSES, WantedItem, WantedKind
 from personalscraper.acquire.events import FilmAcquired, SeasonAbsorbedEpisodes, WantedEnqueued
 from personalscraper.acquire.reconcile import reconcile_wanted
@@ -77,6 +77,8 @@ class DetectOutcome(str, Enum):
     RESURRECTED = "resurrected"
     ENQUEUED = "enqueued"
     OWNERSHIP_UNKNOWN = "ownership_unknown"
+    #: A show whose poll lost a season: read whole or not at all, it does nothing this pass.
+    SKIPPED_PARTIAL = "skipped_partial"
 
 
 @dataclass(frozen=True)
@@ -92,6 +94,7 @@ class DetectAction:
         episode_title: Episode title, or ``None`` for a film row.
         outcome: The decision — the CLI maps ``outcome`` (+ dry-run) to the
             exact rich-markup label used before the extraction.
+        unread_seasons: The seasons a ``SKIPPED_PARTIAL`` show lost, empty for every other outcome.
     """
 
     kind: str
@@ -101,6 +104,7 @@ class DetectAction:
     air_date: str | None
     episode_title: str | None
     outcome: DetectOutcome
+    unread_seasons: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -120,6 +124,8 @@ class DetectSummary:
             them (its index cannot be read): nothing enqueued, resurrected, closed or absorbed.
         ownership_unknown_reason: Why the library could not answer (``OwnershipUnknown.reason``), the first
             met; empty when it always answered.
+        skipped_partial: Shows withheld this pass because a season of their poll was unread. Not an
+            item: it is not part of :attr:`detected`.
     """
 
     enqueued: int = 0
@@ -130,6 +136,7 @@ class DetectSummary:
     closed_owned: int = 0
     ownership_unknown: int = 0
     ownership_unknown_reason: str = ""
+    skipped_partial: int = 0
 
     @property
     def detected(self) -> int:
@@ -237,8 +244,21 @@ class DetectService:
         # returns every known-date episode, futures included, plus the series'
         # production status — the same single provider poll, nothing added.
         catalogs = self._poll([*show_follows, *request_by_ref.values()], today=today)
-        known = [ep for catalog in catalogs for ep in catalog.episodes if ep.media_ref not in request_by_ref]
-        request_known = [ep for catalog in catalogs for ep in catalog.episodes if ep.media_ref in request_by_ref]
+        # A show whose poll lost a season is read whole or not at all: it feeds neither the cache, nor
+        # the enqueue, nor the season mint this pass, and is read again at the next.
+        partial = {c.media_ref: c for c in catalogs if not c.complete}
+        known = [
+            ep
+            for catalog in catalogs
+            for ep in catalog.episodes
+            if ep.media_ref not in request_by_ref and ep.media_ref not in partial
+        ]
+        request_known = [
+            ep
+            for catalog in catalogs
+            for ep in catalog.episodes
+            if ep.media_ref in request_by_ref and ep.media_ref not in partial
+        ]
         if not dry_run:
             # The cache stores EVERY known episode — the future ones are what the
             # completeness matrix reads as ``announced``.
@@ -267,6 +287,26 @@ class DetectService:
 
         actions: list[DetectAction] = []
         counts = _MutableCounts()
+        for ref, catalog in partial.items():
+            fs = by_ref.get(ref) or request_by_ref[ref]
+            log.warning(
+                "acquire.detect.show_withheld",
+                reason=REASON_SEASON_UNREAD,
+                title=fs.title,
+                unread_seasons=list(catalog.unread_seasons),
+            )
+            actions.append(
+                DetectAction(
+                    kind="show",
+                    title=fs.title,
+                    season=None,
+                    episode=None,
+                    air_date=None,
+                    episode_title=None,
+                    outcome=DetectOutcome.SKIPPED_PARTIAL,
+                    unread_seasons=catalog.unread_seasons,
+                )
+            )
         for mf in movie_follows:
             self._detect_movie(mf, actions, counts, dry_run=dry_run, now=now)
         for ep in known:
@@ -301,6 +341,7 @@ class DetectService:
             closed_owned=closed_owned,
             ownership_unknown=counts.ownership_unknown,
             ownership_unknown_reason=counts.ownership_unknown_reason,
+            skipped_partial=len(partial),
         )
         return DetectResult(DetectStatus.OK, actions, summary)
 

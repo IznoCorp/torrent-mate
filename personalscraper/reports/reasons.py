@@ -35,6 +35,8 @@ class StepReasonCode(StrEnum):
     INGEST_INSUFFICIENT_SPACE = "step.ingest.insufficient_space"  # name
     INGEST_CLIENT_REMOVAL_FAILED = "step.ingest.client_removal_failed"  # name, errorClass
     INGEST_TRANSFER_FAILED = "step.ingest.transfer_failed"  # name
+    INGEST_DEST_COLLISION = "step.ingest.dest_collision"  # name, source, dest, path: a copy that does not match
+    INGEST_SOURCE_LEFT = "step.ingest.source_left"  # name, path: the verified move could not remove its source
     INGEST_ITEM_FAILED = "step.ingest.item_failed"  # name, errorClass
     INGEST_ABORTED = "step.ingest.aborted"  # count, errorClass
     INGEST_NO_TORRENT_CLIENT = "step.ingest.no_torrent_client"
@@ -59,6 +61,7 @@ class StepReasonCode(StrEnum):
     CLEAN_SAMPLE_STRIPPED = "step.clean.sample_stripped"  # path
     CLEAN_WOULD_STRIP_SAMPLE = "step.clean.would_strip_sample"  # path
     CLEAN_SAMPLE_STRIP_FAILED = "step.clean.sample_strip_failed"  # path, errorClass
+    CLEAN_SAMPLE_DIR_KEPT = "step.clean.sample_dir_kept"  # path: holds a video above the clip size
     CLEAN_RENAMED = "step.clean.renamed"  # name, newName
     CLEAN_WOULD_RENAME = "step.clean.would_rename"  # name, newName
     CLEAN_RENAME_PROPAGATED = "step.clean.rename_propagated"  # disks: list
@@ -105,6 +108,7 @@ class StepReasonCode(StrEnum):
     ENFORCE_SANITIZE_FAILED = "step.enforce.sanitize_failed"  # name
     ENFORCE_NFO_RENAMED = "step.enforce.nfo_renamed"  # name, file, newName
     ENFORCE_EXTRA_NFO_REMOVED = "step.enforce.extra_nfo_removed"  # name, file
+    ENFORCE_NFO_UNREADABLE = "step.enforce.nfo_unreadable"  # name, file: kept, never judged residual
     ENFORCE_DUPLICATE_ARTWORK_REMOVED = "step.enforce.duplicate_artwork_removed"  # name, file
     ENFORCE_ORPHAN_EPISODE_MOVED = "step.enforce.orphan_episode_moved"  # name, file, folder
     ENFORCE_EPISODE_MOVE_FAILED = "step.enforce.episode_move_failed"  # name, file, errorClass
@@ -151,6 +155,8 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.INGEST_INSUFFICIENT_SPACE,
         StepReasonCode.INGEST_CLIENT_REMOVAL_FAILED,
         StepReasonCode.INGEST_TRANSFER_FAILED,
+        StepReasonCode.INGEST_DEST_COLLISION,
+        StepReasonCode.INGEST_SOURCE_LEFT,
         StepReasonCode.INGEST_ITEM_FAILED,
         StepReasonCode.INGEST_ABORTED,
         StepReasonCode.INGEST_NO_TORRENT_CLIENT,
@@ -164,6 +170,7 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.CLEAN_EXTRACT_FAILED,
         StepReasonCode.CLEAN_EXTRACT_NO_VIDEO,
         StepReasonCode.CLEAN_SAMPLE_STRIP_FAILED,
+        StepReasonCode.CLEAN_SAMPLE_DIR_KEPT,
         StepReasonCode.CLEAN_MERGE_INCOMPLETE,
         StepReasonCode.CLEAN_MERGE_IDENTITY_UNVERIFIED,
         StepReasonCode.CLEAN_RENAME_FAILED,
@@ -190,6 +197,7 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.ENFORCE_SANITIZE_FAILED,
         StepReasonCode.ENFORCE_NAME_COLLISION,
         StepReasonCode.ENFORCE_EPISODE_MOVE_FAILED,
+        StepReasonCode.ENFORCE_NFO_UNREADABLE,
         StepReasonCode.ENFORCE_TVSHOW_NFO_MISSING,
         StepReasonCode.ENFORCE_INCOHERENT,
         StepReasonCode.VERIFY_BLOCKED,

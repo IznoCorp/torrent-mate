@@ -184,6 +184,10 @@ For multi-file torrents: `Path(download_dir)`. The `files` array provides per-fi
    Error format: `{"jsonrpc": "2.0", "error": {"code": N, "message": "..."}, "id": N}`.
 9. **DNS rebinding protection**: host whitelisting on by default. `localhost` always allowed.
 10. **`ids` parameter** accepts int, [int|"hashString", ...], or `"recently_active"`.
+11. **No connection word, so no stalled grab is ever replaced on its deadline**: the RPC carries nothing like
+    qBittorrent's `connection_status`, so `TransmissionClient.connection_status()` returns `""`. The reswitch pass
+    reads that as an unknown connection and withholds every deadline switch, saying `connection_unknown` at each pass.
+    A positive reading (from `session-stats`, for example) is owed before Transmission carries acquisition again.
 
 ## `transmission-rpc` library coverage
 

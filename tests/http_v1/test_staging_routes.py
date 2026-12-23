@@ -11,6 +11,7 @@ import errno
 import os
 import shutil
 import sqlite3
+import time
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
@@ -20,10 +21,18 @@ import pytest
 from fastapi.testclient import TestClient
 
 from personalscraper.app.accounts.ceiling import InstanceCeiling
+from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
 from personalscraper.app.composition import LazyProviders
 from personalscraper.app.services import AppServices
-from personalscraper.app.supervisor.model import RunKind, TunnelAction, TunnelJob
+from personalscraper.app.supervisor.model import (
+    RunKind,
+    RunOptions,
+    RunRequest,
+    RunTrigger,
+    TunnelAction,
+    TunnelJob,
+)
 from personalscraper.app.tunnels import facts as facts_module
 from personalscraper.app.tunnels import staging as staging_module
 from personalscraper.app.tunnels.model import (
@@ -906,6 +915,23 @@ class TestEnqueue:
 
         assert _problem(response) == (400, "request.invalid")
         assert response.json()["params"] == {"fields": ["mediaKind"]}
+
+    def test_an_unsorted_item_is_not_reclassed_while_a_writer_is_admitted(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """Row 691: a run admitted holds the staging: 409 ``library.locked``, the item stays."""
+        folder, media_id = _folder(test_config, _dir(test_config, "other"), "The.Wild.Robot.2024.1080p-GRP")
+        client = v1_client(rights=_CONTROL)
+        request = RunRequest.ask(
+            RunKind.PIPELINE, RunTrigger.WEB, RunOptions(), AccountId("account-a"), time.time() - 1
+        )
+        request.admit(os.getpid(), time.time())
+        _services(client).app_store.runs.insert(request)
+
+        response = client.post(f"/staging/media/{media_id}/enqueue", json={"mediaKind": "movie"})
+
+        assert _problem(response) == (409, "library.locked")
+        assert (folder / "video.mkv").is_file()
 
     def test_enqueue_of_an_unknown_id_is_not_found(self, v1_client: Callable[..., TestClient]) -> None:
         """No staged folder has the id: 404 ``media.not_found``."""

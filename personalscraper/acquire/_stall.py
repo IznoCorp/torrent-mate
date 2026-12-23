@@ -27,7 +27,7 @@ stall lasted comes from the first reading that saw it, kept by the caller
 from __future__ import annotations
 
 from enum import Enum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
     from personalscraper.api.torrent._base import TorrentItem
@@ -62,6 +62,22 @@ _STALLED_STATES = frozenset({"stalleddl", "metadl"})
 DEAD_SWARM_MIN_AGE_S = 10 * 60
 
 
+#: Why a torrent was declared dead (machine-stable token, carried by ``GrabReswitched``).
+type DeadReason = Literal["broken", "deadline", "dead_swarm"]
+
+
+def is_stalled(item: TorrentItem) -> bool:
+    """Say whether an incomplete torrent reads stalled or broken: no transfer, whatever the cause.
+
+    Args:
+        item: The torrent as read from the client.
+
+    Returns:
+        ``True`` when it is not complete and is broken, or in a stalled client state.
+    """
+    return item.progress < 1.0 and (item.error_code is not None or item.state.strip().lower() in _STALLED_STATES)
+
+
 def classify_stall(
     item: TorrentItem,
     grabbed_age_s: float,
@@ -70,7 +86,36 @@ def classify_stall(
     dead_swarm_min_age_s: float = DEAD_SWARM_MIN_AGE_S,
     stalled_for_s: float | None = None,
 ) -> StallVerdict:
-    """Classify why a grabbed torrent is (not) stuck.
+    """Classify why a grabbed torrent is (not) stuck (:func:`classify_stall_reason`, the verdict alone).
+
+    Args:
+        item: The torrent as read from the client.
+        grabbed_age_s: Seconds since the release was grabbed.
+        dead_after_s: The hard deadline in seconds.
+        dead_swarm_min_age_s: The age from which a confirmed 0 seeds counts as a dead swarm.
+        stalled_for_s: Seconds since an earlier reading first saw this torrent stalled or broken.
+
+    Returns:
+        The :class:`StallVerdict`.
+    """
+    return classify_stall_reason(
+        item,
+        grabbed_age_s,
+        dead_after_s=dead_after_s,
+        dead_swarm_min_age_s=dead_swarm_min_age_s,
+        stalled_for_s=stalled_for_s,
+    )[0]
+
+
+def classify_stall_reason(
+    item: TorrentItem,
+    grabbed_age_s: float,
+    *,
+    dead_after_s: float,
+    dead_swarm_min_age_s: float = DEAD_SWARM_MIN_AGE_S,
+    stalled_for_s: float | None = None,
+) -> tuple[StallVerdict, DeadReason | None]:
+    """Classify why a grabbed torrent is (not) stuck, and by which rule it is dead.
 
     Args:
         item: The torrent as read from the client. ``item.error_code`` marks a
@@ -90,7 +135,8 @@ def classify_stall(
             earlier reading did (this reading is the first).
 
     Returns:
-        The :class:`StallVerdict`.
+        The :class:`StallVerdict`, and for ``STALLED_DEAD`` the rule that decided it (one derivation: the
+        reason is never re-read from the torrent afterwards), else ``None``.
     """
     # A broken torrent (data vanished, tracker error) takes the stalled torrent's
     # guard: it is switched only once an earlier reading saw it stalled or broken
@@ -105,24 +151,24 @@ def classify_stall(
     # HEALTHY (left alone).
     if item.error_code is not None and item.progress < 1.0:
         if stalled_for_s is not None and stalled_for_s > dead_after_s:
-            return StallVerdict.STALLED_DEAD
-        return StallVerdict.STALLED_RECOVERABLE
+            return StallVerdict.STALLED_DEAD, "broken"
+        return StallVerdict.STALLED_RECOVERABLE, None
 
     state = item.state.strip().lower()
     if state not in _STALLED_STATES:
-        return StallVerdict.HEALTHY
+        return StallVerdict.HEALTHY, None
 
     # Stalled with no progress for longer than the hard deadline → dead even if the
     # swarm is unknown.
     if stalled_for_s is not None and stalled_for_s > dead_after_s:
-        return StallVerdict.STALLED_DEAD
+        return StallVerdict.STALLED_DEAD, "deadline"
 
     # Never started AND a provably dead swarm (0 known seeds) → dead now; there is
     # nothing to wait for. ``swarm_seeds is None`` (unknown) does NOT qualify —
     # only a confirmed 0 switches early, and only once the torrent is old enough
     # for the 0 to be more than a fresh upload not announced yet.
     if item.progress == 0.0 and item.swarm_seeds == 0 and grabbed_age_s >= dead_swarm_min_age_s:
-        return StallVerdict.STALLED_DEAD
+        return StallVerdict.STALLED_DEAD, "dead_swarm"
 
     # Not stalled long enough, and the swarm is alive or unknown → give it more time.
-    return StallVerdict.STALLED_RECOVERABLE
+    return StallVerdict.STALLED_RECOVERABLE, None

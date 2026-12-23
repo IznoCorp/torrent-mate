@@ -1052,16 +1052,17 @@ def test_poll_catalog_keys_each_chain_provider_by_its_own_namespace_id() -> None
     tvdb.get_episodes.assert_called_once_with("468000", 1)
     tmdb.get_episodes.assert_not_called()
 
-    # Same show with both ids: TMDB's fall-through takes ITS id.
+    # Same show with both ids: a TVDB-followed show is read in TVDB's numbering or not at all, so
+    # TMDB takes no fall-through (row 712).
     tvdb, tmdb = _provider("tvdb"), _provider("tmdb")
     poll_catalog([_follow(MediaRef(tvdb_id=468000, tmdb_id=777))], _registry([tvdb], [tvdb, tmdb]), today=today)
-    tmdb.get_episodes.assert_called_once_with("777", 1)
+    tmdb.get_episodes.assert_not_called()
 
-    # TVDB's circuit is open (TMDB alone in the chains): the details take the TMDB id,
-    # and a show with no TMDB id is left out rather than handed a TVDB id.
+    # TVDB's circuit is open (TMDB alone in the chains): the show is skipped, not polled in TMDB's
+    # numbering (row 712); a show with no TMDB id is left out rather than handed a TVDB id.
     tmdb = _provider("tmdb")
     poll_catalog([_follow(MediaRef(tvdb_id=468000, tmdb_id=777))], _registry([tmdb], [tmdb]), today=today)
-    tmdb.get_tv.assert_called_once_with(777)
+    tmdb.get_tv.assert_not_called()
     tmdb = _provider("tmdb")
     poll_catalog([_follow(MediaRef(tvdb_id=468000))], _registry([tmdb], [tmdb]), today=today)
     tmdb.get_tv.assert_not_called()

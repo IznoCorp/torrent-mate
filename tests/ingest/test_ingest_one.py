@@ -5,6 +5,7 @@ release. The outcome names what happened: transferred (with its destination),
 deferred (with its :class:`DeferralReason`) or skipped.
 """
 
+import shutil
 import sqlite3
 from collections.abc import Iterator
 from dataclasses import replace
@@ -315,7 +316,7 @@ def test_a_destination_already_present_is_skipped_with_its_place(tmp_path: Path)
     source = _source(tmp_path, "Twice (2024)")
     ctx = _context(tmp_path, config, _client({"Twice (2024)": source}))
     present = tmp_path / "097-TEMP" / "Twice (2024)"
-    present.mkdir()
+    shutil.copytree(source, present)  # a whole copy: only a verified one is already ingested
 
     outcome = ingest_one(_torrent("Twice (2024)", "hash_twice"), ctx)
 
