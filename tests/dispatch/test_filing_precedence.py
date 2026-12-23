@@ -649,26 +649,26 @@ def test_a_put_back_journals_the_removal_of_the_emptied_aside(tmp_path: Path) ->
     assert rows[0][1] is not None and rows[0][1].startswith(INTENT_PREFIX)
 
 
-def test_a_raising_merge_keeps_its_error_when_the_put_back_fails_too(
+def test_a_raising_merge_keeps_its_error_and_leaves_its_aside_named(
     config: Config, disk: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The merge raises, then putting the held episode back fails: the merge's error surfaces, the other noted."""
+    """The merge raises: its error surfaces, noted with the aside, which keeps the held episode; nothing goes back."""
     _show_in_place(config, disk)
     source = _pack(tmp_path)
+    aside = _aside(source)
 
     def _merge(*args: object, **kwargs: object) -> bool:
         raise RuntimeError("rsync died")
 
-    def _put_back(aside: Path, show: Path, journal: object = None) -> None:
-        raise OSError("Read-only file system")
-
     monkeypatch.setattr("personalscraper.dispatch._transfer.rsync_merge", _merge)
-    monkeypatch.setattr("personalscraper.dispatch._item._put_back", _put_back)
 
-    with pytest.raises(RuntimeError, match="rsync died") as raised:
+    with pytest.raises(RuntimeError) as raised:
         _dispatch(config, source, CID.TV_SHOWS, _precedence(_SHOW, 100, _NEWER_E2))
 
-    assert any("were not put back: Read-only file system" in note for note in raised.value.__notes__)
+    assert raised.value.args == ("rsync died",)
+    assert any(str(aside) in note for note in raised.value.__notes__)
+    assert (aside / _SEASON / "Silo S01E02.mkv").read_bytes() == b"pack-e2"
+    assert not (source / _SEASON / "Silo S01E02.mkv").exists()
 
 
 def test_an_aside_a_stopped_worker_left_is_filed_with_its_pack(config: Config, disk: Path, tmp_path: Path) -> None:
