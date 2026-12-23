@@ -211,11 +211,43 @@ class QBitClient(
             TorrentAuthError: qBittorrent rejected the session (401/403).
             TorrentUnreachableError: qBittorrent could not be reached.
         """
+        return self._all_hashes("get_all_hashes", own_only=True)
+
+    def get_all_hashes_whole(self) -> set[str]:
+        """Return the hash of every torrent the client holds, whoever's, scope aside.
+
+        A guard that asks « does the client hold it, or does anything share its files » must read the
+        whole client: a scoped client's :meth:`get_all_hashes` leaves the other instances' torrents out.
+        The hidden categories still apply. The result is for reading, never for acting on.
+
+        Returns:
+            The hashes of the whole client, the other instances' included.
+
+        Raises:
+            TorrentAuthError: qBittorrent rejected the session (401/403).
+            TorrentUnreachableError: qBittorrent could not be reached.
+        """
+        return self._all_hashes("get_all_hashes_whole", own_only=False)
+
+    def _all_hashes(self, op: str, *, own_only: bool) -> set[str]:
+        """List the hashes, with or without the scope's filter.
+
+        Args:
+            op: The public method's name, for the neutral error.
+            own_only: Keep to the scope's own torrents.
+
+        Returns:
+            The hashes, the hidden categories left out.
+
+        Raises:
+            TorrentAuthError: qBittorrent rejected the session (401/403).
+            TorrentUnreachableError: qBittorrent could not be reached.
+        """
         try:
             raw = self._client.torrents_info()
         except (qbittorrentapi.APIConnectionError, requests.ConnectionError) as exc:
-            _raise_neutral_torrent_error("get_all_hashes", exc)
-        return {t.hash for t in raw if not self._hidden(t)}
+            _raise_neutral_torrent_error(op, exc)
+        return {t.hash for t in raw if not (self._hidden(t) if own_only else self._hidden_category(t))}
 
     def get_by_hashes(self, hashes: set[str]) -> list[TorrentItem]:
         """Return the :class:`TorrentItem` records for a specific hash set.

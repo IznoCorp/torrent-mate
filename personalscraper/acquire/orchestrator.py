@@ -78,7 +78,7 @@ from personalscraper.acquire._resolve_walk import resolve_first_available
 from personalscraper.acquire.domain import CHOSEN_RELEASE_GONE, release_handle
 from personalscraper.acquire.events import GrabFailed, TrackerAuthFailed
 from personalscraper.api._contracts import ApiError, MediaType
-from personalscraper.api.torrent._base import TorrentLimits, category_refusal, in_sandbox
+from personalscraper.api.torrent._base import TorrentLimits, category_refusal, in_sandbox, whole_hashes
 from personalscraper.api.torrent._contracts import GlobalRateLimiter, HeldCategoryReader, TorrentLimiter, TorrentLister
 from personalscraper.api.tracker._errors import TorrentFetchError, TrackerAuthError
 from personalscraper.api.tracker._ranking import rank
@@ -459,7 +459,8 @@ def _scope_refusal(client: TorrentAdder, source: TorrentSource, scope: TorrentSc
     except ValueError:
         log.warning("acquire.grab.hash_underivable", category=scope.category)
         return "hash_underivable"
-    if info_hash in {h.lower() for h in client.get_all_hashes()}:
+    # The WHOLE client, not a sandbox's own torrents: the hash another instance holds is as present (audit OR-3).
+    if info_hash in {h.lower() for h in whole_hashes(client)}:
         log.info("acquire.grab.shared_hash", info_hash=info_hash, category=scope.category)
         return "shared_hash"
     return None

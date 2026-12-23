@@ -11,14 +11,18 @@ This pass reacts to it:
     broken reading with no mark, or with progress gained since the mark, writes a
     fresh mark and switches nothing; a reading not stalled deletes the mark;
   * for each ``STALLED_DEAD`` verdict — atomically remember the dead release AND
-    requeue the row (:meth:`requeue_for_reswitch`), journal the destruction of its
+    requeue the row (:meth:`requeue_for_reswitch`), write the intent to destroy its
     files (§ 7, audit A3), remove the dead torrent and its files from the client,
-    and emit :class:`~personalscraper.acquire.events.GrabReswitched`. The files stay
-    ([d95a32] point 3) when another entry of the client holds any of them
+    close the intent (the act's row, or ``failed:``), and emit
+    :class:`~personalscraper.acquire.events.GrabReswitched`. The files stay
+    ([d95a32] point 3, audit 12) when any of these holds, each named by a
+    :data:`KeptBecause` code: another entry of the WHOLE client holds any of them
     (:class:`~personalscraper.acquire.file_footprint.FileFootprints`, the operator's
-    removal's own rule) or when a running cross-seed or an open publication keeps
-    them (:func:`~personalscraper.acquire.delete_authority.obligation_state`); then
-    nothing is journaled. After a delete call that did not raise, the removal is
+    removal's own rule); a running cross-seed or an open publication keeps them; the
+    obligation is unknown or unreadable (operator ruling O-3 B: the files leave only on a
+    known fact, :func:`~personalscraper.acquire.delete_authority.obligation_state`); the
+    journal does not answer or the torrent has no content path (nothing is removed
+    untraced); then nothing is journaled. After a delete call that did not raise, the removal is
     settled at the gesture as the operator's own removal settles it
     (:func:`~personalscraper.acquire.entry_settlement.release_entry`): obligations
     released « removedHere », pairs stopped, gone mark claimed, ``TorrentRemoved``
@@ -30,11 +34,11 @@ more than the deadline apart with no progress between them, or a dead swarm
 (0 confirmed seeds, 0 % progress, older than ``DEAD_SWARM_MIN_AGE_S``), the one
 case a single reading switches. The age since the grab is never a stall.
 
-A pass switches nothing at all ([d95a32] point 2) when the save folder of an
-incomplete grab is absent, or when it reads two incomplete grabs or more and every
-one is broken
+A pass switches nothing at all ([d95a32] point 2, audit 12 RS-3) when the save folder of an
+incomplete grab is absent, when the client cannot be read, or when it reads two incomplete
+grabs or more and every one is broken, or every one is stalled or broken
 (:func:`~personalscraper.core.source_absent.every_content_missing`, ingest's own
-count): an absent or full download volume, not as many dead releases. It writes
+count): an absent or full download volume, a connection lost, not as many dead releases. It writes
 no mark, deletes every existing one (the time it could not judge is no stall time,
 so the clock restarts at the next reading it can trust), burns no hash, and says
 why in its summary's ``withheld``.
@@ -59,17 +63,18 @@ real qBittorrent.
 from __future__ import annotations
 
 import os
-from collections.abc import Callable, Collection
-from dataclasses import dataclass
+from collections.abc import Collection
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Protocol
 
-from personalscraper.acquire._stall import DEAD_SWARM_MIN_AGE_S, StallVerdict, classify_stall
+from personalscraper.acquire._stall import DEAD_SWARM_MIN_AGE_S, StallVerdict, classify_stall_reason, is_stalled
 from personalscraper.acquire.delete_authority import FilesReading, obligation_state
 from personalscraper.acquire.entry_settlement import release_entry
 from personalscraper.acquire.events import GrabReswitched
 from personalscraper.acquire.file_footprint import FileFootprints
-from personalscraper.api.torrent._base import lookup_scoped
+from personalscraper.api.torrent._base import list_whole, lookup_scoped
+from personalscraper.core.delete_permit import ObligationState
 from personalscraper.core.source_absent import every_content_missing
 from personalscraper.logger import get_logger
 
@@ -91,8 +96,16 @@ DEFAULT_DEAD_AFTER_S = 2 * 60 * 60  # 2 hours
 #: How many incomplete grabs, all read broken, speak of a shared cause (an absent or full volume) ([d95a32] point 2).
 _SHARED_CAUSE_MIN = 2
 
-#: Why a pass switched nothing at all: every incomplete grab read broken, or the save folder of one absent.
-type WithheldBecause = Literal["all_broken", "download_root_absent"]
+#: Why a pass switched nothing at all: every incomplete grab read broken or stalled, the save folder of one
+#: absent, or the client unreadable.
+type WithheldBecause = Literal["all_broken", "all_stalled", "download_root_absent", "client_unavailable"]
+
+#: Why a switch removed the dead torrent WITHOUT its files: a running cross-seed or an open publication, another
+#: entry of the whole client on the same files, a listing that failed, an obligation unknown or unreadable
+#: (O-3 B), a journal that does not answer, a torrent with no content path to journal.
+type KeptBecause = Literal[
+    "shared", "held_elsewhere", "listing_failed", "obligation_unknown", "journal_unavailable", "no_content_path"
+]
 
 
 class _StallClient(Protocol):
@@ -111,6 +124,22 @@ class _StallClient(Protocol):
         ...
 
 
+class ReswitchJournal(Protocol):
+    """The destruction journal of a switch, as the composition root wires it (acquire/ never imports the journal)."""
+
+    def reachable(self) -> bool:
+        """Say whether the journal answers, asked BEFORE the files go."""
+        ...
+
+    def intent(self, path: Path) -> None:
+        """Write the intent to delete *path*, before the act; raises when it could not be written."""
+        ...
+
+    def close(self, path: Path, *, failed: bool) -> None:
+        """Close the intent on *path*: the act's own row, or the ``failed:`` row when the act raised."""
+        ...
+
+
 @dataclass(frozen=True)
 class ReswitchSummary:
     """Counts of one reswitch pass (feeds the run row / CLI output).
@@ -119,20 +148,14 @@ class ReswitchSummary:
         checked: How many ``grabbed`` rows with a live torrent were classified.
         reswitched: How many were dead-stalled and switched to another release.
         withheld: Why the pass switched nothing at all, ``None`` when it did not withhold.
+        kept: Why each switch that removed its torrent without the files kept them (compared by no
+            equality: the counts are the pass's result, the reasons its explanation).
     """
 
     checked: int = 0
     reswitched: int = 0
     withheld: WithheldBecause | None = None
-
-
-def _dead_reason(item: TorrentItem) -> str:
-    """Name why a torrent was declared dead (machine-stable token for the event)."""
-    if item.error_code is not None:
-        return "broken"
-    if item.progress == 0.0 and item.swarm_seeds == 0:
-        return "dead_swarm"
-    return "deadline"
+    kept: tuple[KeptBecause, ...] = field(default=(), compare=False)
 
 
 def _grabbed_age_s(item: TorrentItem, fallback_ts: int | None, now: float) -> float:
@@ -204,7 +227,8 @@ def _withheld(items: Collection[TorrentItem]) -> WithheldBecause | None:
     Returns:
         ``download_root_absent`` when the save folder of an incomplete one is absent,
         ``all_broken`` when two or more incomplete ones were read and every one reads
-        broken, else ``None``.
+        broken, ``all_stalled`` when two or more were read and every one reads stalled or
+        broken (a lost connection stalls them all together, audit 12 RS-3), else ``None``.
     """
     incomplete = [item for item in items if item.progress < 1.0]
     if any(item.save_path and not os.path.isdir(item.save_path) for item in incomplete):
@@ -213,51 +237,79 @@ def _withheld(items: Collection[TorrentItem]) -> WithheldBecause | None:
     # One broken download alone is no shared cause: it takes the mark rule like any other.
     if every_content_missing(broken, len(incomplete), at_least=_SHARED_CAUSE_MIN):
         return "all_broken"
+    stalled = sum(1 for item in incomplete if is_stalled(item))
+    if every_content_missing(stalled, len(incomplete), at_least=_SHARED_CAUSE_MIN):
+        return "all_stalled"
     return None
 
 
-def _keeps_files(torrent_client: _StallClient, item: TorrentItem, reading: FilesReading) -> bool:
-    """Say whether the dead torrent must leave the client without its files ([d95a32] point 3).
+def _keeps_files(torrent_client: _StallClient, item: TorrentItem, reading: FilesReading) -> KeptBecause | None:
+    """Say why the dead torrent must leave the client without its files, ``None`` when they may go ([d95a32] point 3).
 
-    They stay when another entry of the client holds any of them (the operator's removal's
-    rule), or when a running cross-seed or an open publication keeps them. Unsure keeps.
+    They stay when a running cross-seed or an open publication keeps them, when the obligation is
+    unknown or unreadable (O-3 B: the files leave only on a known fact; an unmet one on an incomplete
+    download is known, and goes), or when another entry of the WHOLE client holds any of them (the
+    operator's removal's rule). Unsure keeps.
 
     Args:
-        torrent_client: The torrent client, listed whole.
+        torrent_client: The torrent client, listed whole (every instance's entries, not a sandbox's own).
         item: The dead torrent.
         reading: Its obligation reading (:func:`obligation_state`).
 
     Returns:
-        ``True`` when the files must stay.
+        The reason the files must stay, or ``None``.
     """
     info_hash = item.hash.lower()
     if reading.shared:
-        return True
+        return "shared"
+    if reading.unreadable or reading.state is ObligationState.UNKNOWN:
+        return "obligation_unknown"
     try:
-        listed = torrent_client.get_by_hashes(torrent_client.get_all_hashes())
+        listed = list_whole(torrent_client)
     except Exception as exc:  # noqa: BLE001 — fail-safe: a client that cannot list keeps the files
         log.warning("acquire.reswitch.listing_failed", info_hash=info_hash, error=type(exc).__name__)
-        return True
-    return FileFootprints(torrent_client).held_elsewhere(item, (info_hash,), listed)
+        return "listing_failed"
+    return "held_elsewhere" if FileFootprints(torrent_client).held_elsewhere(item, (info_hash,), listed) else None
 
 
-def _journal(journal: Callable[[Path], None] | None, item: TorrentItem) -> None:
-    """Journal the destruction of the torrent's files, before the delete (§ 7, audit A3).
+def _trace_intent(journal: ReswitchJournal | None, item: TorrentItem) -> KeptBecause | None:
+    """Write the intent to delete the files, or say why they must stay: nothing is removed untraced (audit 12 RS-6).
 
     Args:
-        journal: The destruction journal, or ``None`` to journal nothing.
+        journal: The destruction journal, or ``None`` when the caller has none.
         item: The torrent about to be deleted with its files.
+
+    Returns:
+        ``no_content_path`` (the save path is the shared download root, not what the delete removes),
+        ``journal_unavailable`` (none, one that does not answer, or an intent that could not be written),
+        or ``None`` when the intent is written and the act may go.
     """
-    if journal is None:
-        return
     if item.content_path is None:
-        # The save path is the shared download root, not what the delete removes: never journaled.
-        log.warning("acquire.reswitch.journal_no_path", info_hash=item.hash)
+        return "no_content_path"
+    try:
+        if journal is None or not journal.reachable():
+            return "journal_unavailable"
+        journal.intent(item.content_path)
+    except Exception as exc:  # noqa: BLE001 — a journal that cannot answer or write is not one
+        log.error("acquire.reswitch.journal_failed", info_hash=item.hash, error=str(exc))
+        return "journal_unavailable"
+    return None
+
+
+def _close_intent(journal: ReswitchJournal | None, item: TorrentItem, *, failed: bool) -> None:
+    """Close the intent written for the torrent: the act's own row, or the ``failed:`` row.
+
+    Args:
+        journal: The journal the intent was written to.
+        item: The torrent whose delete ran.
+        failed: Whether the delete raised.
+    """
+    if journal is None or item.content_path is None:
         return
     try:
-        journal(item.content_path)
-    except Exception as exc:  # noqa: BLE001 — a journal failure never blocks the switch it records
-        log.error("acquire.reswitch.journal_failed", info_hash=item.hash, error=str(exc))
+        journal.close(item.content_path, failed=failed)
+    except Exception as exc:  # noqa: BLE001 — the intent stays open: it reads as an act stopped in the middle
+        log.error("acquire.reswitch.journal_close_failed", info_hash=item.hash, error=str(exc))
 
 
 def reswitch_stalled(
@@ -269,7 +321,7 @@ def reswitch_stalled(
     scope: ClientScope | None,
     dead_after_s: float = DEFAULT_DEAD_AFTER_S,
     dead_swarm_min_age_s: float = DEAD_SWARM_MIN_AGE_S,
-    journal: Callable[[Path], None] | None = None,
+    journal: ReswitchJournal | None = None,
 ) -> ReswitchSummary:
     """Switch every dead-stalled grabbed release for a fresh one (reswitch #342).
 
@@ -289,13 +341,13 @@ def reswitch_stalled(
             cannot silently act unscoped. Under a scope a stored hash whose torrent sits
             outside the scope's category belongs to another instance: it is
             skipped with a log line, never switched nor deleted.
-        journal: Records one destruction, given the path of the files the client
-            is about to delete; called BEFORE the delete. ``None`` journals nothing
-            (a caller with no ``app`` store).
+        journal: Traces the destruction of the files: the intent BEFORE the delete, the act's row or
+            the ``failed:`` row after it. ``None``, or a journal that does not answer, keeps the files:
+            nothing is removed untraced.
 
     Returns:
-        A :class:`ReswitchSummary` with the checked / reswitched counts, and why
-        the pass switched nothing when it withheld.
+        A :class:`ReswitchSummary` with the checked / reswitched counts, why the pass switched nothing
+        when it withheld, and why the files of each switch were kept.
     """
     grabbed = store.wanted.list_grabbed()
     hashes = {row.grabbed_hash.lower() for row in grabbed if row.grabbed_hash}
@@ -308,9 +360,9 @@ def reswitch_stalled(
         own, _foreign = lookup_scoped(torrent_client, hashes, scope)
         by_hash = {t.hash.lower(): t for t in own}
     except Exception as exc:  # noqa: BLE001 — fail-soft: an unreachable client is not our error
-        # Nothing was read: no mark is written nor deleted.
+        # Nothing was read: no mark is written nor deleted, and the pass says why it switched nothing.
         log.warning("acquire.reswitch.client_unavailable", error=str(exc))
-        return ReswitchSummary()
+        return ReswitchSummary(withheld="client_unavailable")
     store.stall_watch.prune(hashes)
 
     withheld = _withheld(list(by_hash.values()))
@@ -324,6 +376,7 @@ def reswitch_stalled(
 
     checked = 0
     reswitched = 0
+    kept: list[KeptBecause] = []
     for row in grabbed:
         if row.grabbed_hash is None or row.id is None:
             continue
@@ -336,7 +389,7 @@ def reswitch_stalled(
         info_hash = row.grabbed_hash.lower()
         age = _grabbed_age_s(item, row.last_search_at or row.enqueued_at, now)
         stalled_for = _stalled_for_s(store, item, now, row.last_search_at or row.enqueued_at)
-        verdict = classify_stall(
+        verdict, dead_reason = classify_stall_reason(
             item,
             age,
             dead_after_s=dead_after_s,
@@ -352,7 +405,6 @@ def reswitch_stalled(
                 store.stall_watch.mark(info_hash, int(now), item.progress)
             continue
 
-        reason = _dead_reason(item)
         # Atomic append-hash + requeue FIRST — a delete failure afterwards can
         # never leave the hash unrecorded (which would loop back onto it). The
         # clock is reset (enqueued_at = now) so the cutoff does not abandon the
@@ -360,14 +412,16 @@ def reswitch_stalled(
         if not store.wanted.requeue_for_reswitch(row.id, row.grabbed_hash, int(now)):
             continue
         reading = obligation_state(store, info_hash, added_on=item.added_on)
-        keep_files = _keeps_files(torrent_client, item, reading)
-        if keep_files:
-            log.info("acquire.reswitch.files_kept", info_hash=row.grabbed_hash)
-        else:
-            _journal(journal, item)
+        # The intent is written BEFORE the act; what could not be traced keeps the files.
+        kept_because = _keeps_files(torrent_client, item, reading) or _trace_intent(journal, item)
+        if kept_because is not None:
+            log.info("acquire.reswitch.files_kept", info_hash=row.grabbed_hash, reason=kept_because)
+            kept.append(kept_because)
+        failed = False
         try:
-            torrent_client.delete(row.grabbed_hash, delete_files=not keep_files)
+            torrent_client.delete(row.grabbed_hash, delete_files=kept_because is None)
         except Exception as exc:  # noqa: BLE001 — the requeue already happened; a lingering dead torrent is harmless
+            failed = True
             log.warning(
                 "acquire.reswitch.delete_failed",
                 info_hash=row.grabbed_hash,
@@ -378,7 +432,10 @@ def reswitch_stalled(
             # left to the sweep, which would say « gone from the client » ([d95a32] point 10, corrected).
             tracker = reading.obligation.source_tracker if reading.obligation is not None else None
             release_entry(info_hash, tracker, store=store, event_bus=event_bus, clock=lambda: now)
+        if kept_because is None:
+            _close_intent(journal, item, failed=failed)
         store.stall_watch.clear(info_hash)
+        reason = dead_reason or "deadline"  # a STALLED_DEAD verdict always names its rule
         event_bus.emit(GrabReswitched(media_ref=row.media_ref, old_hash=row.grabbed_hash, reason=reason))
         reswitched += 1
         log.info(
@@ -388,4 +445,4 @@ def reswitch_stalled(
             reason=reason,
         )
 
-    return ReswitchSummary(checked=checked, reswitched=reswitched)
+    return ReswitchSummary(checked=checked, reswitched=reswitched, kept=tuple(kept))

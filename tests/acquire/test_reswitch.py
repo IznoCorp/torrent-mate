@@ -27,6 +27,7 @@ from personalscraper.conf.models.api_config import TorrentScope
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from tests._follows import follow_of
+from tests.acquire._scoped_qbit import SANDBOX_CATEGORY, SANDBOX_SCOPE, raw_torrent, sandbox_client
 
 _NOW = 2_000_000_000.0
 
@@ -97,6 +98,19 @@ class _FakeClient:
         if self._delete_raises:
             raise RuntimeError("qbit hiccup")
         self.deleted.append(hash)
+
+
+def _owe(store: ConcreteAcquireStore, info_hash: str) -> None:
+    """Record an unmet obligation for *info_hash*: what the torrent owes is KNOWN, so its files may leave (O-3 B)."""
+    store.seed.add(
+        SeedObligation(
+            info_hash=info_hash,
+            source_tracker="c411",
+            min_seed_time_s=259_200,
+            min_ratio=1.0,
+            added_at=int(_NOW - 900),
+        )
+    )
 
 
 def _bus_capturing() -> tuple[EventBus, list[GrabReswitched]]:
@@ -236,7 +250,7 @@ def test_client_unavailable_is_a_fail_soft_no_op(store: ConcreteAcquireStore) ->
     bus, seen = _bus_capturing()
     summary = reswitch_stalled(store, _Boom(), _NOW, event_bus=bus, scope=None)
 
-    assert summary == ReswitchSummary(checked=0, reswitched=0)
+    assert summary == ReswitchSummary(checked=0, reswitched=0, withheld="client_unavailable")
     assert store.wanted.get(rowid).status == "grabbed"  # type: ignore[union-attr]
     assert seen == []
 
@@ -329,15 +343,23 @@ _HOUR = 3_600.0
 
 
 class _Journal:
-    """Records each destruction journaled, and the client's deletes, in one ordered trace."""
+    """Records each destruction journaled (its intent, then its closing row), and the client's deletes, in one trace."""
 
-    def __init__(self, trace: list[str]) -> None:
+    def __init__(self, trace: list[str], *, answers: bool = True) -> None:
         self._trace = trace
+        self._answers = answers
         self.paths: list[Path] = []
+        self.closings: list[str] = []
 
-    def __call__(self, path: Path) -> None:
+    def reachable(self) -> bool:
+        return self._answers
+
+    def intent(self, path: Path) -> None:
         self.paths.append(path)
         self._trace.append(f"journal:{path}")
+
+    def close(self, path: Path, *, failed: bool) -> None:
+        self.closings.append("failed" if failed else "done")
 
 
 class _TracingClient(_FakeClient):
@@ -395,6 +417,7 @@ def test_a_stall_that_lasted_past_the_deadline_with_no_progress_is_switched_jour
 ) -> None:
     """(c) Stalled at two readings more than the deadline apart, no progress: switched, journaled BEFORE the delete."""
     rowid = _grab_row(store, "pack0003")
+    _owe(store, "pack0003")
     added = _NOW - 6 * _HOUR
     bus, seen = _bus_capturing()
     trace: list[str] = []
@@ -597,6 +620,7 @@ def test_a_switch_keeps_the_files_another_torrent_seeds(store: ConcreteAcquireSt
     shared = tmp_path / "Show.S01E01.mkv"
     shared.write_bytes(b"\x00")
     _grab_row(store, "h2000001")
+    _owe(store, "h2000001")
     h1 = _torrent("h1000001", state="uploading", progress=1.0, swarm_seeds=10)
     h1.content_path = shared
     h2 = _torrent("h2000001", swarm_seeds=0)
@@ -761,6 +785,7 @@ def test_a_client_that_cannot_list_its_entries_keeps_the_files(store: ConcreteAc
     payload = tmp_path / "Show.S01E03.mkv"
     payload.write_bytes(b"\x00")
     _grab_row(store, "nols0001")
+    _owe(store, "nols0001")
     item = _torrent("nols0001", swarm_seeds=0)
     item.content_path = payload
     client = _ListingClient([item])
@@ -840,3 +865,203 @@ def test_an_intermediate_reading_keeps_the_first_mark(store: ConcreteAcquireStor
     assert mark is not None and mark.stalled_since == int(t0)
     assert third.reswitched == 1
     assert third_client.deleted == ["slow0001"]
+
+
+# --- audit 12 (row 702): the reswitch never destroys on a guess ---------------------------------------------------
+
+
+def _stalled_alive(info_hash: str, *, progress: float = 0.4) -> TorrentItem:
+    """A stalled download with a live swarm, saved under a folder that exists, with a content path of its own."""
+    item = _stalled(info_hash, progress=progress, added_on_ts=_OLD)
+    item.save_path = "/"
+    return item
+
+
+def test_several_grabs_stalled_past_the_deadline_together_switch_none(store: ConcreteAcquireStore) -> None:
+    """RS-3: a lost connection stalls every download at once: no switch, no hash burnt, the reason said."""
+    hashes = ["lost0001", "lost0002", "lost0003"]
+    rows = [_grab_row(store, h, tvdb_id=60 + i) for i, h in enumerate(hashes)]
+    for h in hashes:
+        _owe(store, h)
+        store.stall_watch.mark(h, int(_NOW - 3 * _HOUR), 0.4)
+    client = _ListingClient([_stalled_alive(h) for h in hashes])
+    bus, seen = _bus_capturing()
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=bus, scope=None, journal=_Journal([]))
+
+    assert summary == ReswitchSummary(checked=3, reswitched=0, withheld="all_stalled")
+    assert client.deleted == [] and seen == []
+    assert [store.wanted.get(r).tried_hashes for r in rows] == [(), (), ()]  # type: ignore[union-attr]
+    assert all(store.stall_watch.get(h) is None for h in hashes)
+
+
+def test_a_stalled_grab_past_the_deadline_beside_a_downloading_one_is_still_switched(
+    store: ConcreteAcquireStore,
+) -> None:
+    """RS-3: a connection that works moves the other download: the stalled one alone keeps today's rule."""
+    _grab_row(store, "slow0003")
+    _grab_row(store, "live0003", tvdb_id=43)
+    _owe(store, "slow0003")
+    store.stall_watch.mark("slow0003", int(_NOW - 3 * _HOUR), 0.4)
+    client = _ListingClient([_stalled_alive("slow0003"), _downloading("live0003")])
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary.reswitched == 1 and summary.withheld is None
+    assert client.deleted == ["slow0003"]
+
+
+def test_a_grab_that_wrote_nothing_yet_beside_a_broken_one_switches_nothing(store: ConcreteAcquireStore) -> None:
+    """RS-4 (c): two incomplete grabs, one still at metaDL 0 %, one broken: not « every one broken », yet no switch."""
+    _grab_row(store, "meta0001")
+    _grab_row(store, "brok0001", tvdb_id=43)
+    _owe(store, "brok0001")
+    store.stall_watch.mark("brok0001", int(_NOW - 3 * _HOUR), 0.5)
+    fresh = _torrent("meta0001", state="metaDL", progress=0.0, swarm_seeds=None, added_on_ts=_OLD)
+    broken = _torrent(
+        "brok0001", state="missingFiles", progress=0.5, error_code=TorrentErrorCode.MISSING_FILES, added_on_ts=_OLD
+    )
+    broken.save_path = "/"
+    client = _ListingClient([fresh, broken])
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary.reswitched == 0 and summary.withheld == "all_stalled"
+    assert client.deleted == []
+
+
+def test_the_reason_is_the_rule_that_decided_not_a_second_reading_of_the_torrent(store: ConcreteAcquireStore) -> None:
+    """RS-7: a 0 %, 0-seed torrent killed by the DEADLINE is announced « deadline », not « dead_swarm »."""
+    _grab_row(store, "late0001")
+    store.stall_watch.mark("late0001", int(_NOW - 3 * _HOUR), 0.0)
+    item = _torrent("late0001", state="stalledDL", progress=0.0, swarm_seeds=0, added_on_ts=_OLD)
+    bus, seen = _bus_capturing()
+
+    # The dead-swarm rule does not hold (the torrent is younger than its minimum age): only the deadline does.
+    reswitch_stalled(store, _FakeClient([item]), _NOW, event_bus=bus, scope=None, dead_swarm_min_age_s=30 * 24 * _HOUR)
+
+    assert [e.reason for e in seen] == ["deadline"]
+
+
+def test_an_obligation_nobody_recorded_keeps_the_files(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """DA-18 / RS-1: no row says what the torrent owes (O-3 B): it leaves the client, its files stay, untraced."""
+    payload = tmp_path / "Show.S01E04.mkv"
+    payload.write_bytes(b"\x00")
+    _grab_row(store, "norow001")
+    item = _torrent("norow001", swarm_seeds=0)
+    item.content_path = payload
+    client = _ListingClient([item])
+    journal = _Journal([])
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=journal)
+
+    assert summary.reswitched == 1 and summary.kept == ("obligation_unknown",)
+    assert client.deleted_with_files == [("norow001", False)]
+    assert payload.exists() and journal.paths == []
+
+
+def test_an_obligation_the_store_cannot_read_keeps_the_files(
+    store: ConcreteAcquireStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """DA-18 / RS-1: the seed lookup raised: unreadable is not « nothing owed », the files stay."""
+    payload = tmp_path / "Show.S01E05.mkv"
+    payload.write_bytes(b"\x00")
+    _grab_row(store, "bad00001")
+    _owe(store, "bad00001")
+    monkeypatch.setattr(store.seed, "find_unmet_by_hash", lambda _hash: (_ for _ in ()).throw(RuntimeError("locked")))
+    item = _torrent("bad00001", swarm_seeds=0)
+    item.content_path = payload
+    client = _ListingClient([item])
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary.kept == ("obligation_unknown",)
+    assert client.deleted_with_files == [("bad00001", False)]
+
+
+def test_an_unmet_obligation_on_an_incomplete_download_still_lets_the_files_go(store: ConcreteAcquireStore) -> None:
+    """DA-18: the OWED case stays as the test of the gesture pins it: nothing was seeded, the partial files leave."""
+    _grab_row(store, "owed0001")
+    _owe(store, "owed0001")
+    item = _torrent("owed0001", swarm_seeds=0)
+    item.content_path = Path("/downloads/owed0001")
+    client = _ListingClient([item])
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary.kept == ()
+    assert client.deleted_with_files == [("owed0001", True)]
+
+
+def test_the_intent_precedes_the_delete_and_the_act_row_closes_it(store: ConcreteAcquireStore) -> None:
+    """RS-5: intent, delete, then the act's row."""
+    _grab_row(store, "act00001")
+    _owe(store, "act00001")
+    trace: list[str] = []
+    item = _torrent("act00001", swarm_seeds=0)
+    item.content_path = Path("/downloads/act00001")
+    journal = _Journal(trace)
+
+    reswitch_stalled(store, _TracingClient([item], trace), _NOW, event_bus=EventBus(), scope=None, journal=journal)
+
+    assert trace == ["journal:/downloads/act00001", "delete:act00001"]
+    assert journal.closings == ["done"]
+
+
+def test_a_delete_that_raised_closes_its_intent_failed(store: ConcreteAcquireStore) -> None:
+    """RS-5: the delete raised: the intent is closed ``failed``, never left as if the files had gone."""
+    _grab_row(store, "fail0001")
+    _owe(store, "fail0001")
+    item = _torrent("fail0001", swarm_seeds=0)
+    item.content_path = Path("/downloads/fail0001")
+    journal = _Journal([])
+
+    reswitch_stalled(
+        store, _FakeClient([item], delete_raises=True), _NOW, event_bus=EventBus(), scope=None, journal=journal
+    )
+
+    assert journal.paths == [Path("/downloads/fail0001")]
+    assert journal.closings == ["failed"]
+
+
+@pytest.mark.parametrize("case", ["no_journal", "journal_down", "no_content_path"])
+def test_a_destruction_that_cannot_be_traced_keeps_the_files(
+    store: ConcreteAcquireStore, tmp_path: Path, case: str
+) -> None:
+    """RS-6: no journal, a journal that does not answer, or no content path to name: nothing is removed untraced."""
+    payload = tmp_path / "Show.S01E06.mkv"
+    payload.write_bytes(b"\x00")
+    _grab_row(store, "untr0001")
+    _owe(store, "untr0001")
+    item = _torrent("untr0001", swarm_seeds=0)
+    item.content_path = None if case == "no_content_path" else payload
+    client = _ListingClient([item])
+    journal = None if case == "no_journal" else _Journal([], answers=case != "journal_down")
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=journal)
+
+    assert summary.kept == (
+        {"no_journal": "journal_unavailable", "journal_down": "journal_unavailable"}.get(case, case),
+    )
+    assert client.deleted_with_files == [("untr0001", False)]
+    assert payload.exists()
+
+
+def test_a_foreign_entry_on_the_same_files_keeps_them_though_the_scoped_client_does_not_list_it(
+    store: ConcreteAcquireStore,
+) -> None:
+    """RS-2: the sandbox's client lists its own torrents alone; production's entry on the same path still holds them."""
+    shared = "/downloads/Show.S01E07.mkv"
+    _grab_row(store, "mine0001")
+    _owe(store, "mine0001")
+    client, qbit = sandbox_client(
+        [
+            raw_torrent("mine0001", SANDBOX_CATEGORY, content_path=shared, state="stalledDL", progress=0.0),
+            raw_torrent("prod0001", "", content_path=shared),
+        ]
+    )
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=SANDBOX_SCOPE, journal=_Journal([]))
+
+    assert summary.reswitched == 1 and summary.kept == ("held_elsewhere",)
+    qbit.torrents_delete.assert_called_once_with(torrent_hashes="mine0001", delete_files=False)

@@ -10,9 +10,8 @@ commands run these on their direct path; the worker runs the same ones around a 
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from rich.console import Console
 
@@ -32,6 +31,7 @@ search_log = get_logger("cli.search")
 
 #: The destruction journal's actor for the files a reswitch deletes.
 _RESWITCH_ACTOR = "reswitch"
+_RESWITCH_DETAIL = "Stalled grab switched: removed from the download client with its files"
 
 
 def reconcile_before_run(
@@ -124,27 +124,59 @@ def reconcile_before_run(
     return summary
 
 
-def _reswitch_journal(app_db: Path) -> Callable[[Path], None]:
-    """Build the reswitch's destruction journal over the environment's ``app`` store.
+class _ReswitchJournal:
+    """The reswitch's destruction journal over the ``app`` store (R-5: intent, then the act or ``failed:``)."""
 
-    Args:
-        app_db: The environment's ``app`` store (``Config.app_db_path``).
+    def __init__(self, app_db: Path) -> None:
+        """Name the store.
 
-    Returns:
-        A callable recording one ``delete`` row, actor ``reswitch``, per content path.
-    """
-    from personalscraper.core.event_bus import current_run_uid
-    from personalscraper.indexer.destructive_journal import OP_DELETE, record_destruction
+        Args:
+            app_db: The environment's ``app`` store (``Config.app_db_path``).
+        """
+        from personalscraper.core.event_bus import current_run_uid
+        from personalscraper.indexer.destructive_journal import AppDestructionJournal
 
-    run_uid = current_run_uid()
+        self._journal = AppDestructionJournal(app_db)
+        self._run_uid = current_run_uid()
 
-    def journal(path: Path) -> None:
-        if not app_db.is_file():
-            grab_log.warning("cli.grab.reswitch_journal_unavailable", db_path=str(app_db), path=str(path))
-            return
-        record_destruction(app_db, op=OP_DELETE, path=path, actor=_RESWITCH_ACTOR, run_uid=run_uid)
+    def reachable(self) -> bool:
+        """Say whether the store answers (an absent store is a journal that cannot trace the act).
 
-    return journal
+        Returns:
+            True when ``destructive_op`` answers a read.
+        """
+        return self._journal.reachable()
+
+    def intent(self, path: Path) -> None:
+        """Write the intent to delete *path*, before the act.
+
+        Args:
+            path: The content path the client is about to delete.
+        """
+        self._row(path, "intent")
+
+    def close(self, path: Path, *, failed: bool) -> None:
+        """Close the intent: the act's own row, or the ``failed:`` row when the delete raised.
+
+        Args:
+            path: The content path the intent named.
+            failed: Whether the delete raised.
+        """
+        self._row(path, "failed" if failed else "done")
+
+    def _row(self, path: Path, stage: Literal["intent", "failed", "done"]) -> None:
+        """Append one ``delete`` row, actor ``reswitch``.
+
+        Args:
+            path: The content path.
+            stage: ``intent`` (before the act), ``failed`` (the act raised), or ``done`` (the act's own row).
+        """
+        from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX, OP_DELETE
+
+        prefix = {"intent": INTENT_PREFIX, "failed": FAILED_PREFIX, "done": ""}[stage]
+        self._journal.record(
+            op=OP_DELETE, path=path, actor=_RESWITCH_ACTOR, detail=f"{prefix}{_RESWITCH_DETAIL}", run_uid=self._run_uid
+        )
 
 
 def reswitch_before_run(
@@ -186,19 +218,20 @@ def reswitch_before_run(
             time.time(),
             event_bus=event_bus,
             scope=scope,
-            journal=_reswitch_journal(app_db),
+            journal=_ReswitchJournal(app_db),
         )
     except Exception as exc:  # noqa: BLE001 — reswitch must never abort the grab
         grab_log.warning("cli.grab.reswitch_failed", error=str(exc))
         return
     if summary.withheld is not None:
         # The operator reads the cause in plain words; the machine code stays in the log line.
-        withheld = (
-            t("cli_acquisition.grab.reswitch_withheld_all_broken", downloads=summary.checked)
-            if summary.withheld == "all_broken"
-            else t("cli_acquisition.grab.reswitch_withheld_download_root_absent", downloads=summary.checked)
-        )
+        withheld = t(f"cli_acquisition.grab.reswitch_withheld_{summary.withheld}", downloads=summary.checked)
         console.print("[yellow]" + t("cli_acquisition.grab.reswitch_label") + "[/yellow] " + withheld)
+    for reason in dict.fromkeys(summary.kept):
+        # A switch that kept its files says why, in the operator's words.
+        because = t(f"cli_acquisition.grab.reswitch_kept_{reason}")
+        kept = t("cli_acquisition.grab.reswitch_files_kept", count=summary.kept.count(reason), because=because)
+        console.print("[yellow]" + t("cli_acquisition.grab.reswitch_label") + "[/yellow] " + kept)
     if summary.reswitched:
         switched = t("cli_acquisition.grab.reswitch_summary", reswitched=summary.reswitched, checked=summary.checked)
         console.print("[cyan]" + t("cli_acquisition.grab.reswitch_label") + "[/cyan] " + switched)
