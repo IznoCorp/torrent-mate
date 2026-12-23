@@ -111,9 +111,6 @@ def obligation_state(store: AcquireStore | None, info_hash: str, *, added_on: da
     except Exception as exc:  # noqa: BLE001 — unknown is answered, never raised: every reader keeps on it
         log.warning("acquire.delete_authority.obligation_unreadable", info_hash=info_hash, error=str(exc))
         return FilesReading(ObligationState.UNKNOWN, unreadable=True)
-    if unmet is not None:
-        # An unmet obligation is owed whatever else the store could not say.
-        return FilesReading(ObligationState.OWED, obligation=unmet)
     try:
         pairs = store.cross_seed_pairs
         shared = any(pair.state == "active" for pair in (*pairs.of_source(info_hash), *pairs.by_entry(info_hash)))
@@ -121,7 +118,15 @@ def obligation_state(store: AcquireStore | None, info_hash: str, *, added_on: da
         obligation = active if active is not None else store.seed.find_released_by_hash(info_hash)
     except Exception as exc:  # noqa: BLE001 — as above
         log.warning("acquire.delete_authority.obligation_unreadable", info_hash=info_hash, error=str(exc))
+        if unmet is not None:
+            # Owed whatever else the store could not say, but a reader that deletes on OWED alone must
+            # see that « shared » could not be read.
+            return FilesReading(ObligationState.OWED, obligation=unmet, unreadable=True)
         return FilesReading(ObligationState.UNKNOWN, obligation=active, unreadable=True)
+    if unmet is not None:
+        # An unmet obligation is owed, and the files a running cross-seed or an open publication keeps are
+        # shared as well: the two facts are independent.
+        return FilesReading(ObligationState.OWED, obligation=unmet, shared=shared)
     if shared:
         return FilesReading(ObligationState.OWED, obligation=obligation, shared=True)
     if obligation is None:
