@@ -29,6 +29,7 @@
 import i18next from "i18next";
 import fr from "../../i18n/fr.json";
 import { type Setting } from "../../features/settings/types";
+import { savedFile } from "../../lib/setting-files";
 
 /**
  * One of the settings' tables, in the interface's language.
@@ -102,9 +103,13 @@ export function settingSubject(setting: Setting): string {
   // The SUBJECT names, keyed by the path segment they name: a segment absent
   // from the table falls back to itself, underscores spaced out.
   const names = words("subjects");
+  // A SETTING THE LOCAL OVERRIDE HOLDS KEEPS ITS HOME FILE'S PATH: its leading segment names that file, one of
+  // its rubric's, and is no more a subject there than under the file itself (« torrent · qBittorrent » read the
+  // file's name as a subject on an environment whose `local.json5` holds the client).
+  const homes = savedFile(setting.file) ? [] : (setting.topic?.fileNames as readonly string[] | undefined) ?? [];
   const segments = keySegments(setting.key)
     .slice(0, -1)
-    .filter((s) => s !== setting.file && !SETTING_CONTAINERS.has(s));
+    .filter((s, index) => s !== setting.file && !(index === 0 && homes.includes(s)) && !SETTING_CONTAINERS.has(s));
   return segments
     .map((s) => {
       // A DOMAIN NAMES ITSELF: it is the tracker's name as the Trackers page reads it.

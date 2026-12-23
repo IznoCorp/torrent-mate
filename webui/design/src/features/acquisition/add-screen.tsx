@@ -343,21 +343,25 @@ export function AddScreen() {
           </>
         ) : (
           <>
-            <div className={suggestions()}>
-              {recents.map((recent) => (
-                <button
-                  key={recent}
-                  className={suggestionChip()}
-                  onClick={() => search(recent)}
-                >
-                  {recent}
-                </button>
-              ))}
-            </div>
+            {/* THE RECENT SEARCHES, WHEN THERE ARE ANY: with none, no empty row is drawn and the note
+                points to none (row 762). */}
+            {recents.length > 0 ? (
+              <div className={suggestions()}>
+                {recents.map((recent) => (
+                  <button
+                    key={recent}
+                    className={suggestionChip()}
+                    onClick={() => search(recent)}
+                  >
+                    {recent}
+                  </button>
+                ))}
+              </div>
+            ) : null}
             <div className={emptyNotePlace()}>
               <div className={emptyNote()} data-part="empty-state">
                 <b>{t("screens.add.emptyTitle")}</b>
-                {t("screens.add.emptyBody")}
+                {t(recents.length > 0 ? "screens.add.emptyBody" : "screens.add.emptyBodyNoRecent")}
               </div>
             </div>
           </>

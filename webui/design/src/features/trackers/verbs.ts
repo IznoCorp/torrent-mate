@@ -6,10 +6,9 @@ import { registerVerb } from "../../lib/verbs";
 import { fillLandingDoor, panel, recordAddress, redraw, replaceAddress } from "../../lib/shell-doors";
 import { quietWhenCancelled, read, send, sharedQueryClient } from "../../lib/query-client";
 import { store } from "../../lib/store-access";
-import { trackersKey, type Tracker } from "./queries";
+import { heldCatalogue, trackersKey, type Tracker } from "./queries";
 import { pendingEdits } from "../../lib/pending-edits-door";
-import { switchEdit } from "./activation";
-import { activationSetting } from "./trackers-tab";
+import { activationSetting, switchEdit } from "./activation";
 import { onEditsWritten } from "../../lib/pending-edits-door";
 import { tabMemory } from "../../lib/tab-memory";
 import { closeThenApply } from "../../ui/pill-select";
@@ -80,7 +79,10 @@ registerVerb("tracker-open", (tracker) => panel.produce("tracker", tracker));
 registerVerb("tracker-switch", (tracker) => {
   const door = pendingEdits();
   if (door === undefined) return;
-  const identity = activationSetting(tracker);
+  // THE SETTING AS THE CATALOGUE SERVES IT: none while it is unread, or where no save writes it —
+  // the row then draws no switch, and a tap that still reached here files nothing.
+  const identity = activationSetting(tracker, heldCatalogue());
+  if (identity === null) return;
   const served = sharedQueryClient?.getQueryData<Tracker[]>(trackersKey)?.find((one) => one.name === tracker);
   const edit = switchEdit(served, door.pending(identity));
   door.file(identity, edit.value, edit.kept);

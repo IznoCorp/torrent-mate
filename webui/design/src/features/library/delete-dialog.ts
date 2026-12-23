@@ -21,7 +21,7 @@ import { membershipByRefQuery, type MediaRef, type Membership } from "../../lib/
 import { mediaFilesQuery, wholly, type MediaFiles } from "../../lib/media-files";
 import { sizeOf } from "../../lib/byte-size";
 import { HELD, quietWhenCancelled, sharedQueryClient } from "../../lib/query-client";
-import { dialog, followedTitles, stopFollow, toast, redraw } from "../../lib/shell-doors";
+import { dialog, followedTitles, searchScheduled, stopFollow, toast, redraw } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
 import { deleteLibraryItems, libraryIncompleteQuery, type LibraryDeletion } from "./queries";
 import { timeOfDay } from "../../lib/clock";
@@ -379,7 +379,8 @@ export async function openDeleteDialog(doomed: Doomed[]): Promise<void> {
         followed.length === 1
           ? say("followedOne", { title: followed[0] })
           : say("followedMany", { count: followedMedia }),
-      text: say("followedText"),
+      // NO « PROCHAINE RECHERCHE » IS PROMISED WHERE NONE IS SCHEDULED: the sentence says the search is stopped.
+      text: say(searchScheduled?.() === false ? "followedTextStopped" : "followedText"),
     });
 
   /* THE CONFIRMATION SAYS WHAT WAS DONE ITSELF, and carries no `data-toast`:

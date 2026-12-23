@@ -47,6 +47,7 @@ vi.mock("./resumed", () => ({ useResumedMessage: () => undefined }));
 vi.mock("./queries", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./queries")>()),
   useTriggerOff: () => null,
+  useGrabNextSearch: () => ({ data: undefined }),
 }));
 vi.mock("./todo-pills", () => ({
   TODO_SEARCH_KEY: "todoSearch", TodoPills: () => null,

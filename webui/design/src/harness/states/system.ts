@@ -19,6 +19,9 @@ const OPEN_AFTER = 300;
 
 type RunDetail = components["schemas"]["RunDetail"];
 
+// The filed folder whose NFO names no id: invented, held by no seed.
+const REFUSED_FOLDER = "Le Phare des Sables (1962)";
+
 /**
  * Opens one passage's screen, over Système.
  *
@@ -320,6 +323,15 @@ export function systemStates(): NamedState[] {
       () => {
         window.__mocks?.reset();
         window.__mocks?.setRunTimedOut(true);
+        openRun((run) => run.kind === "maintenance");
+      },
+    ],
+    [
+      "run-detail-engine-refusal",
+      "Un passage — refusé par la vérification Plex, le NFO du dossier ne nommant aucun identifiant : la cause est dite en français par son code, jamais la ligne anglaise du journal",
+      () => {
+        window.__mocks?.reset();
+        window.__mocks?.setRunRefusedForNfo(REFUSED_FOLDER);
         openRun((run) => run.kind === "maintenance");
       },
     ],

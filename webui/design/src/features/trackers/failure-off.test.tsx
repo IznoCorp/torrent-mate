@@ -33,7 +33,8 @@ vi.mock("./queries", async (importOriginal) => ({
   useTrackers: () => ({ data: reads.trackers, isError: false }),
   useDownloads: () => ({ data: { downloads: [] } }),
   useObligations: () => ({ data: { items: [] } }),
-  useSettingsCatalogue: () => undefined,
+  // THE CATALOGUE AS THE HOOK ANSWERS IT: the row reads its settings to know whether a save writes the switch.
+  useSettingsCatalogue: () => ({ settings: [{ file: "tracker", key: "tracker.providers.c411.enabled", type: "boolean", raw: true }], isError: false, retry: () => undefined }),
 }));
 vi.mock("../../lib/account", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/account")>()),

@@ -109,8 +109,7 @@ const IDENTICAL_IN_BOTH_LANGUAGES: ReadonlySet<string> = new Set([
   "screens.accountPage.transport", "screens.accountPage.notifications.heading", "screens.notFound.menuLink",
   "surfaces.decision.heading", "surfaces.card.automatic", "surfaces.card.automaticAlone",
   "navigation.groups.supervision",
-  "navigation.groups.configuration", "navigation.drawerLabel", "panels.add.meta", "panels.add.metaNoYear", "verbs.library.delete.itemOne",
-  "verbs.library.delete.itemMany",
+  "navigation.groups.configuration", "navigation.drawerLabel", "panels.add.meta", "panels.add.metaNoYear",
 ]);
 
 describe("the English catalogue", () => {
