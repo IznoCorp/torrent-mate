@@ -51,6 +51,7 @@ import {
   addRow,
   byIdentifier,
   byIdentifierBody,
+  byIdentifierPlace,
   emptyNotePlace,
   identifyFolder,
   identifyNotice,
@@ -366,6 +367,7 @@ export function AddScreen() {
             </div>
           </>
         )}
+        <div className={byIdentifierPlace()}>
         <div className={byIdentifier()} data-part="add/by-id">
         <Disclosure summary={identify ? t("screens.add.byIdIdentify") : t("screens.add.byIdAdd")}>
           <div className={byIdentifierBody()}>
@@ -439,6 +441,7 @@ export function AddScreen() {
             </button>
           </div>
         </Disclosure>
+        </div>
         </div>
         <AddFooter count={addedCount()} icons={icons} toFollows={toFollows} />
       </div>

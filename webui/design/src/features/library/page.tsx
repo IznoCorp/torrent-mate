@@ -23,7 +23,8 @@
 import { useTranslation } from "react-i18next";
 import type { ReactElement } from "react";
 import { useUiState } from "../../lib/store-access";
-import { useLibraryIncomplete } from "./queries";
+import { useLibraryCategories, useLibraryIncomplete } from "./queries";
+import { incompleteListed } from "./category-filter";
 import { useRights } from "../../lib/account";
 import { IncompleteLens } from "./incomplete-lens";
 import { CountLine, SelectAction } from "./library-count";
@@ -35,6 +36,9 @@ export function LibraryPage(): ReactElement | null {
   const state = useUiState();
   const { t } = useTranslation();
   const { data: INCOMPLETE = [] } = useLibraryIncomplete();
+  // THE SAME REMEMBERED PILL THE LENS AND ITS HEAD READ: the count line counts what they keep.
+  const { data: CATS = [] } = useLibraryCategories();
+  const category = CATS.find((entry) => entry.id === state.libCat);
   const rights = useRights();
   // THE « INCOMPLETS » LENS'S RESOURCE IS READ HERE, for every lens, exactly
   // where it was read before this page was cut: the read starts when the page
@@ -51,7 +55,9 @@ export function LibraryPage(): ReactElement | null {
         <div className={countLine()} data-part="count-line" data-region="library/count-line">
           <span className={statusDot({ tone: "warning" })} data-part="status-dot"></span>
           <span>{t("screens.library.incompleteTitle")}</span>
-          <span className={sectionCount()} data-part="count-line/count">{incompleteCount(INCOMPLETE.length)}</span>
+          <span className={sectionCount()} data-part="count-line/count">
+            {incompleteListed(INCOMPLETE, category, String(state.q ?? ""), incompleteCount(INCOMPLETE.length))}
+          </span>
         </div>
         <IncompleteLens rows={INCOMPLETE} />
       </>

@@ -173,9 +173,15 @@ export function FollowsTab(): ReactElement {
     // never found again by the title two follows may share; a follow serving no identity is offered neither.
     const key = escapeHtml(carriedId(followKeyOf(follow)));
     const keyed = (verb: string, markup: string) => (key === "" ? "" : offered(verb, markup));
+    // THE ROW'S ACT TOGGLES, AND ITS LABEL SAYS WHICH WAY (row 817): under « En pause » it resumes the follow, and
+    // « Pause » there named the opposite of what a tap does. The verb and what it carries are the same either way.
+    const paused = follow.status === "disabled";
+    const pauseLabel = paused
+      ? "screens.acquisition.swipeResume"
+      : follow.kind === "movie" ? "screens.acquisition.swipeStopSearching" : "screens.acquisition.swipePause";
     return swipeRowMarkup(
       mediumCardMarkup(descriptorOf(follow, showStatus)),
-      keyed("pause", `<button class="${swipeAction({ tone: "pause" })}" data-part="swipe/action" data-action="pause" data-swipeact="pause" data-pause="${title}" data-${FOLLOW_KEY}="${key}">${svgIcon(icons.x)}${t(follow.kind === "movie" ? "screens.acquisition.swipeStopSearching" : "screens.acquisition.swipePause")}</button>`)
+      keyed("pause", `<button class="${swipeAction({ tone: "pause" })}" data-part="swipe/action" data-action="pause" data-swipeact="pause" data-pause="${title}" data-${FOLLOW_KEY}="${key}">${svgIcon(paused ? icons.play : icons.x)}${t(pauseLabel)}</button>`)
         + keyed("remove", `<button class="${swipeAction({ tone: "remove" })}" data-part="swipe/action" data-action="remove" data-swipeact="remove" data-remove="${title}" data-${FOLLOW_KEY}="${key}">${svgIcon(icons.trash)}${t("screens.acquisition.swipeRemove")}</button>`),
       follow.status === "pending" || follow.status === "to_grab"
         ? offered("search-again", `<button class="${swipeAction({ tone: "resume" })}" data-part="swipe/action" data-action="resume" data-swipeact="${SEARCH_AGAIN}" data-search-again="${title}">${svgIcon(icons.refresh)}${t("screens.acquisition.swipeSearch")}</button>`)

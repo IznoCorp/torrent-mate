@@ -16,6 +16,7 @@
 // answers to one question, and they part company on the first change (§13).
 import { heldIdentity, providerAddress } from "../../lib/held-identity";
 import { membershipQuery, type Membership } from "../../lib/membership";
+import { knownCatalogue, mediaSheetQuery, type CatalogueSeason, type KnownCatalogue } from "../../lib/media-sheet";
 import { apartOf, completenessHeld, completenessQuery, heldOverTotal, seasonTally, seasonsQuery, seasonsHeld, type FollowCompleteness, type SeasonsAnswer } from "../../lib/season-rows";
 import { currentStagingQuery, everyCard, queueKey, queueNow, type AcquisitionQueue, type Staging } from "../../lib/queue";
 import { store } from "../../lib/store-access";
@@ -57,6 +58,11 @@ export type FollowFacts = {
   apart: number;
   /** The medium has an identity and its seasons read has not landed yet. */
   seasonsPending: boolean;
+  /**
+   * What the medium's SHEET says its catalogue holds, when the cache holds that sheet: the one source the media
+   * screen's « Catalogue connu » line reads (row 786). Null where no sheet is held or it lists no season.
+   */
+  catalogue: KnownCatalogue | null;
   isFilm: boolean;
   /**
    * Something says what the medium is: a follow, its card or the library. False for a release nothing
@@ -395,6 +401,10 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
   const seasonsAnswer = address
     ? cache.held<SeasonsAnswer>(seasonsQuery(address.provider, address.id, address.kind).queryKey)
     : undefined;
+  // THE SHEET THE MEDIA SCREEN READS, when the cache holds it: what the provider's catalogue lists.
+  const sheet = address
+    ? cache.held<{ seasons?: CatalogueSeason[] } | null>(mediaSheetQuery(address.provider, address.id, address.kind).queryKey)
+    : undefined;
   const isFollowed = served !== undefined;
   // A FOLLOWED SERIES READS THE ENGINE'S OWN COMPLETENESS (NE-DOIT-PAS-1): the
   // Médiathèque sheet reads the same answer, so the two cannot disagree. A
@@ -435,6 +445,7 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
     seasons,
     apart,
     seasonsPending: (address !== null && seasonsAnswer === undefined) || (isFollowed && completeness === undefined),
+    catalogue: knownCatalogue(sheet?.seasons),
     isFilm,
     kindKnown: known,
     incomplete,

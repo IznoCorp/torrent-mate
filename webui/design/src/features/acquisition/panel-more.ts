@@ -28,6 +28,19 @@ import { schedulersQuery } from "./queries";
 const DETECTION_JOB = "follow-detect";
 
 /**
+ * The detection's job, as the scheduler read holds it.
+ *
+ * Args:
+ *     cache: What the query cache holds.
+ *
+ * Returns:
+ *     The job, or undefined while the read has not landed (or holds no such job).
+ */
+function detectionJob(cache: PanelCache): Schemas["SchedulerFact"] | undefined {
+  return cache.held<Schemas["SchedulerFact"][]>(schedulersQuery.queryKey)?.find((one) => one.id === DETECTION_JOB);
+}
+
+/**
  * The detection's two fact lines, from the scheduler read.
  *
  * Args:
@@ -38,7 +51,7 @@ const DETECTION_JOB = "follow-detect";
  *     then offers its button without a figure it cannot back.
  */
 function passes(cache: PanelCache): FactLine[] {
-  const job = cache.held<Schemas["SchedulerFact"][]>(schedulersQuery.queryKey)?.find((one) => one.id === DETECTION_JOB);
+  const job = detectionJob(cache);
   if (job === undefined) return [];
   const translate = i18next.t.bind(i18next);
   return [
@@ -62,7 +75,9 @@ function standbyPanel(_subject: string, cache: PanelCache): PanelDescriptor {
   const lines = passes(cache);
   return {
     title: translate("panels.standby.title"),
-    meta: translate("panels.standby.meta"),
+    // A DETECTION THE READ SAYS IS OFF does not « se fait automatiquement » (row 786 j): the explanation said it
+    // ran at regular intervals right above « Aucune : la détection est désactivée ».
+    meta: translate(detectionJob(cache)?.enabled === false ? "panels.standby.metaOff" : "panels.standby.meta"),
     blocs: [
       lines.length === 0 ? null : { type: "faits", lignes: lines },
       {

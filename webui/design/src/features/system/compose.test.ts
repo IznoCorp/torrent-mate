@@ -123,13 +123,13 @@ describe("a scheduled job", () => {
     const row = schedulerRow(job({}));
     // french-ok: the rendered words
     expect(row).toMatchObject({ label: "Récupération des releases", value: "à l'heure", tone: "success" });
-    expect(row.secondaryLine).toBe(`à 03 h 20 et 15 h 20 · dernier passage : ${momentOf(SINCE)}`); // french-ok: the rendered line
+    expect(row.secondaryLine).toBe(`à 03 h 20 et 15 h 20 · dernier passage entier : ${momentOf(SINCE)}`); // french-ok: the rendered line
   });
 
   it("says how long ago a late job last ran, and that a failed pass failed", () => {
     const now = (SINCE + AGO_3_DAYS) * 1000;
     expect(schedulerRow(job({ state: "late" }), now).secondaryLine)
-      .toBe("à 03 h 20 et 15 h 20 · dernier passage : il y a 3 jours"); // french-ok: the rendered line
+      .toBe("à 03 h 20 et 15 h 20 · dernier passage entier : il y a 3 jours"); // french-ok: the rendered line
     expect(schedulerRow(job({ lastOutcome: "error" })).secondaryLine)
       .toContain("dernier passage en échec : "); // french-ok: the rendered words
   });

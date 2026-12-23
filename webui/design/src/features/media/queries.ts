@@ -12,10 +12,10 @@
 // place rather than once per surface (§13).
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { read } from "../../lib/query-client";
 import { currentEntryState } from "../../lib/navigate";
 import { carriedBy } from "../../lib/navigation-entry";
-import { mediaReadPath, type MediaKind } from "../../lib/held-identity";
+import type { MediaKind } from "../../lib/held-identity";
+import { mediaSheetQuery } from "../../lib/media-sheet";
 import { apartOf, completenessHeld, completenessQuery, offCatalogueBySeason, seasonTally, seasonsHeld, seasonsQuery, type SeasonsAnswer } from "../../lib/season-rows";
 import { mediaFilesObserved, mediaFilesQuery, releaseFilesRead } from "../../lib/media-files";
 import type { MediaRef } from "../../lib/membership";
@@ -72,13 +72,9 @@ export function useMediaSheet(provider: string, identifier: string, kind?: Media
   // what lets a rule tell PRIMED content from SERVED content. A rule that cannot
   // is green on a screen that never enriches.
   return useQuery({
-    queryKey: ["/api/v1/media", provider, identifier, kind ?? null],
+    // THE KEY AND THE READ ARE THE SHARED ONES (`lib/media-sheet.ts`): the follow panel reads the same entry.
+    ...mediaSheetQuery(provider, identifier, kind),
     placeholderData: () => carriedSheet(provider, identifier),
-    queryFn: async () => {
-      const answered = await read<MediaSheetPayload | null>(
-        mediaReadPath({ provider, id: identifier, ...(kind ? { kind } : {}) }));
-      return answered;
-    },
     enabled: provider !== "" && identifier !== "",
   });
 }

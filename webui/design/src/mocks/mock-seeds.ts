@@ -17,7 +17,7 @@ import SETTINGS from "./seeds/settings.json";
 import PIPELINE_RUNS from "./seeds/pipeline-runs.json";
 import type { components } from "../contract/types";
 import SEASON_FAMILY from "./seeds/seasons.json";
-import { candidateSheet, seasonsAnswerFor } from "./handlers/media";
+import { candidateSheet, poseLongCast, seasonsAnswerFor } from "./handlers/media";
 import FOLLOWS from "./seeds/follows.json";
 import INCOMPLETE_SHOWS from "./seeds/incomplete-shows.json";
 import { seasonsHeld, type SeasonsAnswer } from "../lib/season-rows";
@@ -35,6 +35,7 @@ import { poseStepError } from "./handlers/posed-step-error";
 import { poseAskCounts } from "./handlers/posed-asks";
 import { poseUnverifiedSeasons } from "./handlers/completeness";
 import { poseNoSuggestionSource } from "./handlers/posed-no-source";
+import { poseSchedulerJobOff } from "./handlers/system";
 import { poseCompleteDownloads } from "./handlers/posed-arrival";
 import { poseClosedNeverLived, poseClosure, poseFiled, poseFiledByHand, poseKeptNewer, poseMediumBack } from "./handlers/posed-closure";
 import { sameItem } from "./handlers/same-item";
@@ -91,6 +92,10 @@ export type MockSeeds = {
   poseServiceDown: typeof poseServiceDown;
   /** Poses a deck no provider that recommends can refill — a DERIVATION, never read: the server serves the reason (dev audit D25). */
   poseNoSuggestionSource: typeof poseNoSuggestionSource;
+  /** Poses one scheduled job off by its own switch — a DERIVATION, never read: the server serves each job's switch (row 786 j). */
+  poseSchedulerJobOff: typeof poseSchedulerJobOff;
+  /** Poses one medium's sheet with a long cast — a DERIVATION, never read: the server serves the provider's cast (row 786 j). */
+  poseLongCast: typeof poseLongCast;
   /** Poses one tracker down holding searches — a DERIVATION, never read: the backend serves its outage, one card (ruling A). */
   poseTrackerOutage: typeof poseTrackerOutage;
   /** Poses an acquisition's last search as concluded with nothing found — a DERIVATION, never read: the backend serves the verdict and the row's own next search (row 585). */
@@ -223,6 +228,8 @@ export const mockSeeds: MockSeeds = {
   poseAskCounts,
   poseUnverifiedSeasons,
   poseNoSuggestionSource,
+  poseSchedulerJobOff,
+  poseLongCast,
   poseCompleteDownloads,
   liftBlock,
   liftCause,

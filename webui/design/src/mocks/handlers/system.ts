@@ -81,6 +81,34 @@ function disksUnderBlocks(disks: Schemas["DiskFact"][]): Schemas["DiskFact"][] {
   return [...Object.keys(named).filter((cause) => causes.has(cause)).map((cause) => named[cause]), ...library];
 }
 
+/** The scheduled jobs posed off, per state of the layer — renewed by a reset like the rest of its state. */
+const jobsOff = new WeakMap<object, Set<string>>();
+
+/**
+ * Poses one scheduled job as switched off by its own switch, until the layer is next reset.
+ *
+ * A DERIVATION, never read: the server serves each job's switch (`SchedulerFact.enabled` and `offBy`), and the seed
+ * holds the detection on. Posed so the « ⋮ » sheet of a detection that is off can be drawn (row 786 j).
+ *
+ * @param id The job, as the contract names it.
+ */
+export function poseSchedulerJobOff(id: string): void {
+  const owner = mockState();
+  jobsOff.set(owner, new Set([...(jobsOff.get(owner) ?? []), id]));
+}
+
+/**
+ * The scheduled jobs as the layer answers them: the seed, a posed job answered as the server answers one that is off.
+ *
+ * @returns Every job, a posed one with no next pass and its own switch named.
+ */
+function schedulersAsPosed(): Schemas["SchedulerFact"][] {
+  const seeded = SCHEDULERS as Schemas["SchedulerFact"][];
+  const off = jobsOff.get(mockState());
+  if (off === undefined) return seeded;
+  return seeded.map((job) => (off.has(job.id) ? { ...job, enabled: false, nextAt: null, offBy: "job" } : job));
+}
+
 // What an answer carries when the maquette genuinely has nothing to put there.
 const NOTHING_TO_REPORT = "";
 
@@ -90,7 +118,7 @@ export function systemRoutes(): MockRoute[] {
     route("readServices", GET, "/system/services", () => SERVICES),
     route("readDependencies", GET, "/system/dependencies", () => (DEPENDENCIES as Schemas["DependencyFact"][]).map(downWhenPosed)),
     route("readErrors", GET, "/system/errors", () => ERRORS),
-    route("readSchedulers", GET, "/maintenance/schedulers", () => SCHEDULERS),
+    route("readSchedulers", GET, "/maintenance/schedulers", schedulersAsPosed),
     route("readDisks", GET, "/maintenance/disks", () => disksUnderBlocks(disksAsPosed())),
     route("readIndexHealth", GET, "/maintenance/index-health", indexAsPosed),
     // No build of its own either: the commit is empty, as `readVersion`'s is below.
