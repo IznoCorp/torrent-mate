@@ -11,11 +11,12 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+import threading
 from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -25,6 +26,7 @@ from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.entry_tracker import EntryTracker
 from personalscraper.acquire.obligation_backfill import UNRESOLVED_TRACKER
 from personalscraper.acquire.obligations import DEFAULT_SEED_RULE, ObligationSweepReport, sweep_obligations
+from personalscraper.acquire.service import AcquisitionService
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.torrent._base import TorrentErrorCode, TorrentItem
 from personalscraper.conf.models.acquire import AcquireConfig
@@ -427,6 +429,46 @@ def test_a_second_writer_finds_the_row_and_writes_none(store: ConcreteAcquireSto
     assert len(_rows(store)) == 1
 
 
+def test_two_connections_writing_one_hash_leave_one_active_row(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """Two processes' writers on one file: the second waits for the first's lock, then finds its row.
+
+    The first writer is held between its check and its insert; the second, on its own connection, must
+    neither see the file free nor insert: with the lock dropped it inserts at once and two rows stand.
+    """
+    other = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
+    try:
+        assert other.seed.find_active_by_hash("cdcd6666") is None  # opens and migrates before the race
+        checked, release = threading.Event(), threading.Event()
+        real_add = store.seed.add
+
+        def add_after_the_other_tried(obligation: SeedObligation) -> int:
+            """Insert once the main thread has let the second writer try."""
+            checked.set()
+            assert release.wait(10)
+            return real_add(obligation)
+
+        row = SeedObligation(info_hash="cdcd6666", source_tracker=_OWED, min_seed_time_s=1, min_ratio=0.0, added_at=1)
+        results: dict[str, int | None] = {}
+        with patch.object(store.seed, "add", side_effect=add_after_the_other_tried):
+            first = threading.Thread(target=lambda: results.update(first=store.seed.add_if_absent(row)))
+            first.start()
+            assert checked.wait(10)
+            second = threading.Thread(target=lambda: results.update(second=other.seed.add_if_absent(row)))
+            second.start()
+            second.join(0.5)
+            waited = second.is_alive()
+            release.set()
+            first.join(10)
+            second.join(10)
+    finally:
+        other.close()
+
+    assert waited, "the second writer went through while the first held its check"
+    assert results["first"] is not None
+    assert results["second"] is None
+    assert len(_rows(store)) == 1
+
+
 def test_the_dispatch_after_the_sweep_writes_no_second_row(store: ConcreteAcquireStore, tmp_path: Path) -> None:
     """The sweep wrote the held torrent's row; the dispatch of its folder then sets its path, adds no row."""
     item = _held("bdbd3333")
@@ -484,6 +526,24 @@ def test_a_grab_that_reads_before_the_back_fill_writes_writes_no_second_row(stor
         assert auth.record_grab_obligation("bebe4444") is False
 
     assert len(_rows(store)) == 1
+
+
+def test_the_grab_pass_after_the_back_fill_wrote_writes_no_second_row_and_announces_none(
+    store: ConcreteAcquireStore,
+) -> None:
+    """A torrent complete at once: the back-fill recorded it first, the grab pass's writer adds no row, says nothing."""
+    _recorded_meanwhile(store, "c0c07777")
+    config = MagicMock()
+    config.acquire = AcquireConfig()
+    config.tracker = TrackerConfig(providers={_OWED: TrackerProviderConfig(enabled=True, economy=_ECONOMY)})
+    bus = MagicMock()
+    service = AcquisitionService(store=store, orchestrator=MagicMock(), event_bus=bus, config=config)
+
+    with patch.object(store.seed, "find_active_by_hash", return_value=None):
+        service._record_seed_obligation("c0c07777", _OWED)
+
+    assert len(_rows(store)) == 1
+    bus.emit.assert_not_called()
 
 
 def test_a_dispatch_match_that_reads_before_the_back_fill_writes_files_the_one_row(

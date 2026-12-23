@@ -411,9 +411,9 @@ class GrabPassMixin(PassGatesMixin):
         if economy is None:
             log.info("acquire.grab.obligation_rules_not_written", info_hash=info_hash, tracker=source_tracker)
             return
-        if self._store.seed.find_active_by_hash(info_hash) is not None:
-            return
-        self._store.seed.add(
+        # One write transaction checks and inserts: the sweep's back-fill may list a torrent that
+        # completes at once and record it between a read and a write here (row 873).
+        written = self._store.seed.add_if_absent(
             SeedObligation(
                 info_hash=info_hash,
                 source_tracker=source_tracker,
@@ -424,6 +424,8 @@ class GrabPassMixin(PassGatesMixin):
                 seed_rule=written_rule(economy),
             )
         )
+        if written is None:
+            return
         self._event_bus.emit(
             SeedObligationRecorded(
                 info_hash=info_hash,
