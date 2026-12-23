@@ -43,7 +43,8 @@ export function poseInventedFlight(title: string, tmdb: number, extra: InventedF
   if (template === undefined || state.inFlight.some((row) => row.title === title)) return;
   state.inFlight.unshift({
     ...structuredClone(template),
-    title, kind: "movie", season: null, episode: null, release: releaseOf(title),
+    title, kind: "movie", season: null, episode: null, release: releaseOf(title), secondaryLine: undefined,
+    acquisitionId: `wanted-invented-${tmdb}`, journeyId: undefined, mediaId: undefined,
     ids: { tmdb: String(tmdb) }, poster: null, overview: undefined,
     ...(extra.requester === undefined ? {} : { requester: extra.requester }),
   } as HeldCard);

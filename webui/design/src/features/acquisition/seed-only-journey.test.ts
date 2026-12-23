@@ -100,6 +100,16 @@ describe("the sheet of a closed journey (row 866 (c))", () => {
     expect(times).not.toContain(i18next.t("surfaces.ladder.upcoming"));
     expect(times.filter((time) => time === i18next.t("surfaces.ladder.notApplicable"))).toHaveLength(KEYS.length - 4);
   });
+
+  it("reads the steps under « rangé » « sans objet » too, and drops the note about « à venir »", () => {
+    const steps = [{ rung: "sorted", state: "pending", at: null }, { rung: "enriched", state: "pending", at: null,
+      steps: [{ rung: "metadata", state: "pending", at: null }] }];
+    const ladder = CLOSED_LADDER.map((stage) => stage.rung === "shelved" ? { ...stage, steps } : stage);
+    const blocks = sheetOf({ closure: { reason: "kept_for_seeding", at: 1, winner: null } }, ladder);
+    const times = (blocks.find((block) => block.type === "faits")?.lignes ?? []).map((line) => line.v);
+    expect(times).not.toContain(i18next.t("surfaces.ladder.upcoming"));
+    expect(blocks.map((block) => block.text)).not.toContain(i18next.t("panels.journey.provenanceNote"));
+  });
 });
 
 describe("a removed follow (row 866 (a))", () => {

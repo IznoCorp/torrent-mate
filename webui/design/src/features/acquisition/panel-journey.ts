@@ -369,6 +369,8 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
         action: toSheet === null ? null : { text: translate("panels.journey.seeSheet"), icone: icons.eye,
           ton: "primary" as const, target: toSheet },
       };
+  // A CLOSED JOURNEY RUNS NOTHING AGAIN (a closure that reopens opens a new one): what it did not reach will not come.
+  const closed = own?.closure != null;
   return {
     address: "ladder:" + subject,
     title: item === undefined ? title : `${title} · ${item}`,
@@ -393,7 +395,7 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
         // covered episode's stops at the rung it had reached: the season's
         // progress is the season's to say.
         lignes: stages.flatMap((stage, index) => [
-          stageLine(stage, translate(`surfaces.ladder.rungs.${stage.rung}`), index >= standing, own?.closure != null),
+          stageLine(stage, translate(`surfaces.ladder.rungs.${stage.rung}`), index >= standing, closed),
           // EACH BLOCK THE ENGINE LIFTED ON THIS RUNG, its trace (Q7,
           // maquette-blocked § 1.4): « bloqué — <cause> » and « repris », timed.
           ...(stage.blocks ?? []).flatMap((block) => [
@@ -409,20 +411,21 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
           ...(stage.steps ?? []).flatMap((step) => [
             stageLine(step, translate("surfaces.ladder.step", {
               name: translate(`surfaces.ladder.steps.${step.rung}`),
-            })),
+            }), true, closed),
             // « ENRICHI » UNFOLDED (L24 OPEN 5 = B): what the enrichment
             // fetched, each part with its own state — the sheet only; the
             // card keeps its eight rungs.
             ...(step.steps ?? []).map((part) => stageLine(part, translate("surfaces.ladder.subStep", {
               name: translate(`surfaces.ladder.steps.${part.rung}`),
-            }))),
+            }), true, closed)),
           ]),
         ]),
       },
       // THE DECISION THAT IDENTIFIED IT, once « identifié » is passed (L24 S1):
       // the block says itself nothing when the medium has none.
       identifiedDone(stages) ? { type: "decision", subject: title } : null,
-      stages.length === 0 ? null : { type: "note", text: translate("panels.journey.provenanceNote") },
+      // A CLOSED JOURNEY HAS NOTHING « à venir »: the note that explains the word would speak of none.
+      stages.length === 0 || closed ? null : { type: "note", text: translate("panels.journey.provenanceNote") },
       {
         type: "actions",
         // OWN TUNNEL (§ 17): the tunnel's verbs are offered on an acquisition
