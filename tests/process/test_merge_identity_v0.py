@@ -55,10 +55,11 @@ def test_reclean_never_merges_into_an_unproven_folder(tmp_path: Path) -> None:
     polluted.mkdir()
     (polluted / "movie.mkv").write_bytes(b"another medium")
 
-    reclean_folders(tmp_path)
+    report = reclean_folders(tmp_path)
 
     assert (existing / "movie.mkv").read_bytes() == b"the staged medium"
     assert (polluted / "movie.mkv").read_bytes() == b"another medium"
+    assert report.warnings == [f"Reclean: identity not proven, kept apart: {polluted.name} / {existing.name}"]
 
 
 def test_dedup_leaves_a_pair_with_an_unreadable_nfo_apart_and_tells_it(tmp_path: Path) -> None:
@@ -114,9 +115,10 @@ def test_reclean_never_merges_on_an_unreadable_nfo(tmp_path: Path) -> None:
     unreadable = existing / "identity.nfo"
     unreadable.chmod(0)
     try:
-        reclean_folders(tmp_path)
+        report = reclean_folders(tmp_path)
     finally:
         unreadable.chmod(0o644)
 
     assert (existing / "movie.mkv").read_bytes() == b"the staged medium"
     assert (polluted / "movie.mkv").read_bytes() == b"another medium"
+    assert report.warnings == [f"Reclean: identity not proven, kept apart: {polluted.name} / {existing.name}"]

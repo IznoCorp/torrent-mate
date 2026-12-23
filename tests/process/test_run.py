@@ -207,6 +207,27 @@ class TestRunCleanFastSkip:
         assert report.success_count >= 1
 
 
+class TestRunCleanTellsUnprovenDedup:
+    """The clean step tells and counts a fuzzy pair the dedup leaves apart for want of a proven identity."""
+
+    def test_unproven_dedup_pair_is_warned_and_counted_skipped(self, tmp_path):
+        """Two fuzzy-matched folders with no NFO: one warning naming the pair, and the pair counted skipped."""
+        movies = tmp_path / "001-MOVIES"
+        (movies / "Shrinking").mkdir(parents=True)
+        (movies / "Shrinking (2023)").mkdir()
+        (tmp_path / "002-TVSHOWS").mkdir()
+        config = _make_config(tmp_path)
+        config.fuzzy_match = None
+
+        report = run_clean(_make_settings(), config, event_bus=EventBus())
+
+        dedup_warnings = [w for w in report.warnings if w.startswith("Dedup: identity not proven, kept apart: ")]
+        assert len(dedup_warnings) == 1
+        assert "Shrinking" in dedup_warnings[0]
+        assert report.skip_count == 1
+        assert (movies / "Shrinking").is_dir() and (movies / "Shrinking (2023)").is_dir()
+
+
 class TestRevertUnmatchedRecleans:
     """Tests for _revert_unmatched_recleans() helper."""
 

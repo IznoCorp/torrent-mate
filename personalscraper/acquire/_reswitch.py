@@ -46,6 +46,7 @@ real qBittorrent.
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, cast
@@ -207,27 +208,42 @@ def _list_whole(torrent_client: _StallClient) -> "list[TorrentItem] | None":
 def _files_are_ours_alone(whole: "list[TorrentItem]", item: "TorrentItem") -> bool:
     """Tell whether the dead torrent's files may go with it: no other entry of the WHOLE client holds them.
 
-    A torrent with no content path is a doubt: its files are kept.
+    A torrent with no content path is a doubt: its files are kept. Another entry with no content path may sit on
+    the same files, so its sharing is unread: the files are kept too (row 667). The disks are case-insensitive,
+    so paths are compared case-folded.
 
     Args:
         whole: Every entry of the whole client, read in this pass.
         item: The dead torrent.
 
     Returns:
-        True only when no other entry's content shares the dead one's path (same path, inside or around it).
+        True only when every other entry has a content path and none shares the dead one's path (same path,
+        inside or around it), compared case-folded.
     """
     if item.content_path is None or not str(item.content_path):
         return False
-    mine = Path(item.content_path)
+    mine = _folded(item.content_path)
     for other in whole:
         if other.hash.lower() == item.hash.lower():
             continue
         if other.content_path is None or not str(other.content_path):
-            continue
-        theirs = Path(other.content_path)
-        if theirs == mine or mine in theirs.parents or theirs in mine.parents:
+            return False
+        theirs = _folded(other.content_path)
+        if theirs == mine or theirs.startswith(mine + os.sep) or mine.startswith(theirs + os.sep):
             return False
     return True
+
+
+def _folded(path: Path | str) -> str:
+    """Fold a content path for a comparison on a case-insensitive disk.
+
+    Args:
+        path: A content path as the client reports it.
+
+    Returns:
+        The path, normalized (no trailing separator, no ``.`` segment) and case-folded.
+    """
+    return str(Path(path)).casefold()
 
 
 def reswitch_stalled(

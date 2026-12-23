@@ -198,6 +198,7 @@ def reclean_folders(
             # files with this one's. Merged only once both provider ids are read and equal (row 660, N-1).
             log.warning("process_reclean_identity_unproven", folder=folder.name, clean_name=clean_name)
             report.skip_count += 1
+            report.warnings.append(f"Reclean: identity not proven, kept apart: {folder.name} / {clean_name}")
             continue
 
         if dry_run:

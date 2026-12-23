@@ -425,9 +425,39 @@ def test_files_another_entry_holds_are_kept(tmp_path: Path, store: ConcreteAcqui
     client = _FakeClient(
         [_torrent("deadbeef", swarm_seeds=0, content_path=tmp_path / "Show/Show.S03E09.mkv")],
         others=[
-            _torrent("n0path00", state="uploading", progress=1.0),
             _torrent("f0reign1", state="uploading", progress=1.0, content_path=tmp_path / theirs),
         ],
+    )
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus())
+
+    assert summary.reswitched == 1
+    assert client.deleted == ["deadbeef"] and client.files_deleted == []
+
+
+def test_files_are_kept_when_another_entry_has_no_content_path(tmp_path: Path, store: ConcreteAcquireStore) -> None:
+    """Another entry with no content path may sit on the same files: its sharing is unread, the files are kept."""
+    _grab_row(store, "deadbeef")
+    client = _FakeClient(
+        [_torrent("deadbeef", swarm_seeds=0, content_path=tmp_path / "Show/Show.S03E09.mkv")],
+        others=[_torrent("n0path00", state="uploading", progress=1.0)],
+    )
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus())
+
+    assert summary.reswitched == 1
+    assert client.deleted == ["deadbeef"] and client.files_deleted == []
+
+
+@pytest.mark.parametrize("theirs", ["show/show.s03e09.mkv", "SHOW", "show/SHOW.S03E09.MKV/inner"])
+def test_files_are_kept_when_another_entry_differs_only_by_case(
+    tmp_path: Path, store: ConcreteAcquireStore, theirs: str
+) -> None:
+    """The disks are case-insensitive: a path differing only by case is the same file, so the files are kept."""
+    _grab_row(store, "deadbeef")
+    client = _FakeClient(
+        [_torrent("deadbeef", swarm_seeds=0, content_path=tmp_path / "Show/Show.S03E09.mkv")],
+        others=[_torrent("f0reign1", state="uploading", progress=1.0, content_path=tmp_path / theirs)],
     )
 
     summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus())
