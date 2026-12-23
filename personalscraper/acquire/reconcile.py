@@ -67,7 +67,14 @@ from typing import TYPE_CHECKING
 from personalscraper.acquire._provenance_store import LANDED_JOURNEY_STATUSES
 from personalscraper.acquire._season_fallback import fall_back_to_episodes
 from personalscraper.acquire.events import DownloadCompleted, DownloadProgressed, DownloadStarted
+from personalscraper.acquire.obligations import DEFAULT_CONFIRM_ABSENT_AFTER_S
 from personalscraper.logger import get_logger
+
+#: ``watch_state`` namespace of the absence marks: the first sweep that read a hash absent from the client.
+#: One reading lacking a torrent is no removal (a client restarting answers before its torrents are loaded):
+#: the row is requeued only when a later reading, the confirmation delay past the first, lacks it too — the
+#: obligation sweep's own rule and delay (row 705).
+_ABSENT_SINCE = "absent_since:"
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -473,6 +480,15 @@ def reconcile_wanted(
     # an ``enqueued_at``, so their cadence stays comparable row to row.
     now = int(time.time())
     closed_movie_followed_ids: list[int] = []
+    # The absence marks: None when there is no client reading, or when the marks cannot be read (no reading
+    # either: nothing is requeued on a vanished torrent this pass).
+    absent_since: dict[str, float] | None = None
+    if client_hashes is not None:
+        try:
+            absent_since = store.watch.get_marks(_ABSENT_SINCE)
+        except Exception as exc:  # noqa: BLE001 — an unreadable mark is no second reading: requeue nothing
+            log.warning("acquire.reconcile.absence_marks_unreadable", error=str(exc))
+    still_absent: dict[str, float] = {}
     # EVERY open status (OPEN_WANTED_STATUSES), because ownership — the file is
     # ON DISK — outranks whatever the queue thinks, whichever state the row is in:
     #
@@ -598,6 +614,13 @@ def reconcile_wanted(
             continue
 
         if client_hashes is not None and row_hash not in client_hashes:
+            first_absent = absent_since.get(row_hash) if absent_since is not None else None
+            if first_absent is None or now - first_absent < DEFAULT_CONFIRM_ABSENT_AFTER_S:
+                # Absent once is marked, never acted on: in flight until a later reading confirms it.
+                if absent_since is not None:
+                    still_absent[row_hash] = first_absent if first_absent is not None else now
+                in_flight += 1
+                continue
             if store.wanted.requeue_missing(row.id):
                 requeued += 1
                 log.warning(
@@ -635,6 +658,12 @@ def reconcile_wanted(
             continue
 
         in_flight += 1
+
+    if absent_since is not None:
+        try:
+            store.watch.set_marks(_ABSENT_SINCE, still_absent, delete=set(absent_since) - set(still_absent))
+        except Exception as exc:  # noqa: BLE001 — a mark not written only delays a later requeue
+            log.warning("acquire.reconcile.absence_marks_unwritable", error=str(exc))
 
     # O4/D6 — the emission pass runs over a FRESH fetch of the open rows, so a
     # row the sweep just closed or requeued never fires an event. Skipped

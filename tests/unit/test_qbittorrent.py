@@ -606,6 +606,41 @@ class TestQBitNeutralErrorTranslation:
         with pytest.raises(TorrentUnreachableError):
             client.is_seeding(torrent)
 
+    def test_connection_status_reads_the_transfer_info_word(self) -> None:
+        """The client's own network connection is the word of its transfer info."""
+        client = self._client()
+        client._client.transfer_info.return_value = {"connection_status": "connected", "dl_info_speed": 0}  # type: ignore[attr-defined]
+        assert client.connection_status() == "connected"
+
+    def test_connection_status_without_a_word_is_empty(self) -> None:
+        """A transfer info that carries no status says nothing (the reswitch withholds on it)."""
+        client = self._client()
+        client._client.transfer_info.return_value = {"dl_info_speed": 0}  # type: ignore[attr-defined]
+        assert client.connection_status() == ""
+
+    def test_connection_status_connection_error_maps_to_unreachable(self) -> None:
+        """APIConnectionError on the transfer info → TorrentUnreachableError."""
+        client = self._client()
+        client._client.transfer_info.side_effect = qbittorrentapi.APIConnectionError("refused")  # type: ignore[attr-defined]
+        with pytest.raises(TorrentUnreachableError):
+            client.connection_status()
+
+    def test_list_whole_keeps_the_sandboxes_torrents(self) -> None:
+        """The whole listing (for « does another entry hold these files ») leaves no sandbox entry out."""
+        client = self._client()
+        raw = MagicMock(hash="dev", total_size=1, progress=1.0, state="uploading", content_path="/d", category="tm-dev")
+        raw.name = "dev"
+        raw.added_on = 1712345678
+        client._client.torrents_info.return_value = [raw]  # type: ignore[attr-defined]
+        assert [t.hash for t in client.list_whole()] == ["dev"]
+
+    def test_list_whole_connection_error_maps_to_unreachable(self) -> None:
+        """APIConnectionError on the whole listing → TorrentUnreachableError (the reswitch then switches nothing)."""
+        client = self._client()
+        client._client.torrents_info.side_effect = qbittorrentapi.APIConnectionError("refused")  # type: ignore[attr-defined]
+        with pytest.raises(TorrentUnreachableError):
+            client.list_whole()
+
 
 class TestQBitProviderErrorMap:
     """One consolidated ``_map_qbit_api_error`` table for the mutation methods.
