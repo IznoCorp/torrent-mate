@@ -39,7 +39,17 @@ export const suggestionChip = cva(
  * The « by identifier » box. The fold inside it is the interface's one
  * disclosure, chevron and all; the box only places it on the screen.
  */
-export const byIdentifier = cva("byid mt-7 mx-7 mb-0 border border-border rounded-3 py-2 px-6");
+export const byIdentifier = cva("byid mt-7 mb-0 border border-border rounded-3 py-2 px-6");
+
+/**
+ * Where the « by identifier » box sits: inside the form's own inset.
+ *
+ * THE INSET IS A PADDING, NEVER THE BOX'S MARGIN (row 786 j). On a desktop a scrollport centres its children and
+ * caps them at the column (`scrollport`), which overrides a child's side margins: the box wore `mx-7` and stood the
+ * whole column wide, 14 px past the search field on each side. The padding of this place survives the centring, so
+ * the box and the field above it share one edge at every width.
+ */
+export const byIdentifierPlace = cva("px-7");
 
 /** Which folder an identification is for, at the bar's right end. */
 export const identifyFolder = cva("ml-auto text-2 text-muted-foreground");

@@ -24,7 +24,7 @@ function foundNotTaken(): FollowFacts {
   return {
     follow: { title: "Kyma", kind: "movie", status: "pending", year: 2026, requesters: undefined, ids: { tmdb: 1 }, poster: null } as never,
     seasons: [],
-    seasonsPending: false,
+    seasonsPending: false, catalogue: null,
     isFilm: true,
     incomplete: false,
     isFollowed: true,

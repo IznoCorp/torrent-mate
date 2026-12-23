@@ -83,7 +83,8 @@ export function QualityScreen() {
   // FROM THE CACHE (invariant 4). THE TITLE'S RELEASES, not every release: the
   // profile is opened for one medium, and « kept out of » a list holding every
   // other title's releases counted what this medium was never offered.
-  const { data: RELEASES = [] } = useReleases(title ? baseTitle(title) : "");
+  const { data: listed } = useReleases(title ? baseTitle(title) : "");
+  const RELEASES = listed ?? [];
   const kept = countKept(profile, RELEASES);
   // WHAT IS IN FORCE is the server's: the highest floor among the requesters
   // whose role holds the right — never this screen's own guess.
@@ -278,8 +279,16 @@ export function QualityScreen() {
           <div className={factsPanel()} data-part="panel">
             <div className={keyValueRow()} data-part="key-value">
               <span>{t("screens.profile.candidatesKept")}</span>
-              <span>
-                {kept} {t("screens.profile.outOf")} {RELEASES.length}
+              {/* NO FRACTION OVER AN EMPTY LIST (row 786 g): « 0 sur 0 » read as « the search found nothing » beside
+                  a card saying releases exist and none passes the profile — the list holds the candidates kept on
+                  record, and an empty one counts nothing. A read still out prints no figure at all (§ 13).
+              */}
+              <span data-part="profile/kept">
+                {listed === undefined ? "" : RELEASES.length === 0 ? t("screens.profile.noCandidates") : (
+                  <>
+                    {kept} {t("screens.profile.outOf")} {RELEASES.length}
+                  </>
+                )}
               </span>
             </div>
             <div className={keyValueRow()} data-part="key-value">

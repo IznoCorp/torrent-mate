@@ -72,3 +72,28 @@ describe("the « ⋮ » sheet's two facts", () => {
     expect(needsFor("more", "").map((need) => need.queryKey)).toContainEqual(SCHEDULERS_KEY);
   });
 });
+
+// The sheet's explanation follows the same read (row 786, item j).
+//
+// WHAT MAKES THIS NON-VACUOUS. With the detection off the sheet said « Se fait automatiquement à intervalles
+// réguliers. » right above « Aucune : la détection est désactivée »: one sheet, two answers to one question.
+describe("the « ⋮ » sheet's explanation", () => {
+  const AUTOMATIC = "Se fait automatiquement"; // french-ok: the promise an off detection must not make
+  const OFF = "La détection automatique est désactivée"; // french-ok: what an off detection says instead
+
+  /** The explanation the sheet prints over one cache. */
+  const explained = (cache: PanelCache): string => String(producerFor("more")?.("", cache)?.meta ?? "");
+
+  it("promises no automatic pass when the read says the detection is off", () => {
+    const said = explained(holding([detection(null, null, false)]));
+    expect(said).toContain(OFF);
+    expect(said).not.toContain(AUTOMATIC);
+  });
+
+  it("keeps its promise when the detection is on, and while the read is out", () => {
+    for (const cache of [holding([detection(1_786_323_600, 1_786_410_000)]), holding(undefined)]) {
+      expect(explained(cache)).toContain(AUTOMATIC);
+      expect(explained(cache)).not.toContain(OFF);
+    }
+  });
+});

@@ -51,7 +51,7 @@ async function tabText(): Promise<string> {
 // THE SENTENCES, WRITTEN OUT: reading them from the catalogue would make the test agree with the code.
 const UNAVAILABLE = "qBittorrent ne répond pas."; // french-ok: the sentence the tab must show
 const NOTHING = "Rien en cours sur aucun tracker."; // french-ok: the empty sentence it must NOT show
-const OFF = "Le client de torrents est désactivé."; // french-ok: the sentence for a client switched off
+const OFF = "Le client de torrents est inactif."; // french-ok: the sentence for a client switched off
 
 describe("the Torrents tab over a download client that does not answer", () => {
   it("says the client does not answer, never that nothing is in progress", async () => {

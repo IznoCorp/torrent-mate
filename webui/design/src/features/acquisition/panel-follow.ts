@@ -24,6 +24,7 @@ import { askFor, sharedQueryClient } from "../../lib/query-client";
 import { currentQueueQuery, currentStagingQuery, heldCardWhere, queueKey, servedCardWhere } from "../../lib/queue";
 import { panel } from "../../lib/shell-doors";
 import { completenessQuery, seasonsQuery } from "../../lib/season-rows";
+import { catalogueWords, mediaSheetQuery } from "../../lib/media-sheet";
 import { followKeyOf } from "../../lib/follow-key";
 import type { QueueCard } from "../../lib/engine-queue";
 import { store } from "../../lib/store-access";
@@ -154,7 +155,17 @@ function pendingSeasons(target: MediumTarget): { queryKey: readonly unknown[]; q
   // (NE-DOIT-PAS-1): the panel waits for it as it waits for the seasons.
   const completeness = completenessQuery(title);
   const followedHere = follow !== undefined;
-  return followedHere && sharedQueryClient.getQueryData(completeness.queryKey) === undefined ? completeness : null;
+  if (followedHere && sharedQueryClient.getQueryData(completeness.queryKey) === undefined) return completeness;
+  // AND THE SHEET, FOR A SERIES THOSE READS GAVE NO SEASON (row 786): its catalogue is what the media screen
+  // says of the same series, so the panel reads the same source before it says what is known. Asked of the
+  // facts, never re-derived: the note this read feeds and the wait for it stand on one derivation.
+  const client = sharedQueryClient;
+  const facts = followFacts(target, { held: (key) => client.getQueryData(key as unknown[]) as never });
+  if (facts === null || facts.isFilm || facts.seasons.length > 0 || facts.catalogue !== null) return null;
+  const sheet = mediaSheetQuery(address.provider, address.id, address.kind);
+  const asked = client.getQueryState(sheet.queryKey);
+  // ASKED ONCE: an answer stands, null included, and a failed read is not asked again by every redraw.
+  return asked?.data === undefined && asked?.status !== "error" ? sheet : null;
 }
 
 /**
@@ -201,7 +212,9 @@ function followPanel(
   // AND A MEDIUM STILL BEING IDENTIFIED — a queued folder, never a follow since
   // B-366 — waits for its identity to arrive and redraws when it does.
   if (!facts.hasSheet) redrawOnIdentityArrival(address, target);
-  else if (facts.seasonsPending) askForSeasons(address, target);
+  // A SERIES WITH NO SEASON TO DRAW asks for its sheet too, once: see `pendingSeasons`.
+  else if (facts.seasonsPending || (!facts.isFilm && facts.seasons.length === 0 && facts.catalogue === null))
+    askForSeasons(address, target);
   // AND A JOURNEY STILL OPEN may close under the panel: see `redrawOnClosure`.
   if (facts.closure === null) redrawOnClosure(address, target);
   const translate = i18next.t.bind(i18next);
@@ -275,8 +288,15 @@ function followPanel(
           // folder has no catalogue to read until it is identified (dev audit 2, E5): it says nothing.
           // IDENTIFIED is the library's, a follow's or a sheet's identity — a library series
           // can be held with no provider id the facts read, and it still has a catalogue to read.
+          // AND IT SAYS WHAT THE SHEET SAYS (row 786): where the sheet's catalogue is held, its seasons and
+          // episodes in the sheet's own words — never « pas encore récupéré » beside a sheet that counts them.
           : identified
-            ? { type: "note", text: translate("panels.follow.noSeasonData") }
+            ? {
+                type: "note",
+                text: facts.catalogue !== null && !facts.seasonsPending
+                  ? translate("panels.follow.catalogueAiredUnknown", { catalogue: catalogueWords(facts.catalogue) })
+                  : translate("panels.follow.noSeasonData"),
+              }
             : null,
       // A LIBRARY FOLDER'S PANEL OFFERS NO ACT (auditor, 2026-12-23): each would be addressed by the title
       // alone — « Re-scraper » by whatever identity that title names elsewhere, « Supprimer » by no identity

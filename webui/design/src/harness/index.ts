@@ -28,6 +28,7 @@ import { blockedStates } from "./states/blocked";
 import { outageStates } from "./states/outage";
 import { searchedNothingStates } from "./states/searched-nothing";
 import { searchFilteredStates } from "./states/search-filtered";
+import { secondReadingStates } from "./states/second-reading";
 import { stepErrorStates } from "./states/step-error";
 import { triggerWaitStates } from "./states/trigger-wait";
 import { devLotsStates } from "./states/dev-lots";
@@ -55,6 +56,7 @@ function namedStates(): NamedState[] {
     ...outageStates(),
     ...searchedNothingStates(),
     ...searchFilteredStates(),
+    ...secondReadingStates(),
     ...stepErrorStates(),
     ...triggerWaitStates(),
     ...mediaStates(),
