@@ -33,9 +33,13 @@ permissions:
 # to cancel a green run). On a ready pull request its jobs run in full, except the shards
 # when the head already passed them (scripts/harness-label-proof.py; any doubt runs them);
 # on a draft they follow the draft gate like any other event.
+# A push to develop is never cancelled, and its group is its commit: every merge gets its own
+# complete develop run. With one group per ref, each merge cancelled the run of the merge before
+# it (or replaced it while pending), and the combination of merged pull requests went untested.
+# Only a pull request's newer push cancels its older run.
 concurrency:
-  group: harness-full-${{ github.event.pull_request.number || github.ref }}${{ (github.event.action == 'labeled' || github.event.action == 'unlabeled') && format('-label-{0}', github.run_id) || '' }}
-  cancel-in-progress: true
+  group: harness-full-${{ github.event.pull_request.number || github.sha }}${{ (github.event.action == 'labeled' || github.event.action == 'unlabeled') && format('-label-{0}', github.run_id) || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   changes:
