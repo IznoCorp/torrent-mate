@@ -148,7 +148,8 @@ describe("a duration in words (row 836, L15)", () => {
     await i18next.changeLanguage("fr");
     expect(["72h", "48h", "5d", "2w", "90m", "30s"].map((raw) => settingInWords("duration", raw))).toEqual(
       [["h", 72], ["h", 48], ["d", 5], ["w", 2], ["m", 90], ["s", 30]].map(([unit, count]) => i18next.t(`settingValue.duration.${unit}`, { count })));
-    expect(settingInWords("duration", "1d")).toBe(i18next.t("settingValue.duration.d", { count: 1 }));
+    // SINGULAR AND PLURAL, written out: « 1 heure », « 1 jour », « 72 heures ».
+    expect(["1h", "1d", "72h"].map((raw) => settingInWords("duration", raw))).toEqual(["1 heure", "1 jour", "72 heures"]); // french-ok: rendered output
   });
 
   it("says bare seconds in the largest whole unit, and a value it cannot read as served", () => {
