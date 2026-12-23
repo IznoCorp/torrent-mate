@@ -15,6 +15,7 @@ from personalscraper.conf.models.config import Config
 from personalscraper.conf.staging import folder_name
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.media_types import FileType
+from personalscraper.dispatch._identity import identity_proven
 from personalscraper.logger import get_logger
 from personalscraper.models import SortResult
 from personalscraper.pipeline_events import ItemProgressed
@@ -31,6 +32,9 @@ log = get_logger("sorter")
 
 #: The types the name markers decide between, the only ones a grab's kind may correct.
 _VIDEO_TYPES = frozenset({FileType.MOVIE, FileType.TVSHOW})
+
+#: The message of a replace refused because the identity of the staged film is not proven.
+REPLACE_UNPROVEN = "Already exists at destination, identity not proven"
 
 
 def _get_strategy(file_type: FileType) -> SortingStrategy:
@@ -296,6 +300,22 @@ class Sorter:
                 episode=episode,
                 status="skipped",
                 message="Already exists at destination",
+            )
+
+        if is_movie_dir_replace and not identity_proven("movie", item, dest_path):
+            # A staged film may be the only copy of a download: it is replaced only when both folders'
+            # provider ids are read and equal, never on a title match (row 646, R3).
+            log.warning("sort_replace_refused", source=str(item), dest=str(dest_path))
+            return SortResult(
+                source=item,
+                destination=dest_path,
+                media_type=file_type.value,
+                title=title,
+                year=year,
+                season=season,
+                episode=episode,
+                status="skipped",
+                message=REPLACE_UNPROVEN,
             )
 
         if self.dry_run:

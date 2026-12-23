@@ -1,6 +1,7 @@
 """Tests for personalscraper.sorter.sorter — main sorting orchestrator."""
 
 import shutil
+from pathlib import Path
 
 import pytest
 
@@ -254,6 +255,12 @@ class TestErrorHandling:
         assert "moved" in statuses
 
 
+def _same_film_nfos(*folders: Path) -> None:
+    """Give each folder the same film's NFO, so a replace between them is proven by its provider id."""
+    for folder in folders:
+        (folder / "movie.nfo").write_text('<movie><uniqueid type="tmdb">603</uniqueid></movie>')
+
+
 # --- Edge cases — missing-branch coverage ---
 
 
@@ -283,6 +290,7 @@ class TestEdgeBranches:
         existing_dest = movies_root / cleaned_folder
         existing_dest.mkdir()
         (existing_dest / "old.mkv").write_text("OLD")
+        _same_film_nfos(src, existing_dest)
 
         sorter = Sorter(config=config, dry_run=False)
         result = sorter.sort_item(src, staging)
@@ -307,6 +315,7 @@ class TestEdgeBranches:
         existing_dest = movies_root / cleaned_folder
         existing_dest.mkdir()
         (existing_dest / "keep.mkv").write_text("OLD")
+        _same_film_nfos(src, existing_dest)
 
         import personalscraper.sorter.sorter as sorter_mod
 
@@ -336,6 +345,7 @@ class TestEdgeBranches:
         existing_dest = movies_root / cleaned_folder
         existing_dest.mkdir()
         (existing_dest / "keep.mkv").write_text("OLD")
+        _same_film_nfos(src, existing_dest)
 
         import personalscraper.sorter.sorter as sorter_mod
 
