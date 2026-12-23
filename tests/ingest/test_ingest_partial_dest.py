@@ -24,6 +24,7 @@ from personalscraper.core.delete_permit import ObligationState
 from personalscraper.ingest.ingest import (
     STAGING_TMP_PREFIX,
     IngestContext,
+    _tree_mismatch,
     _verify_transfer,
     ingest_one,
     transfer_torrent,
@@ -396,8 +397,11 @@ class TestASourceLeftAfterAVerifiedMove:
         """Run again after the sort consumed the destination: no second copy is staged, the path is said again."""
         ctx, source = _moving_context(tmp_path)
         other_volume(source)
-        _refuse_removal_of(monkeypatch, source)
-        ingest_one(_torrent(NAME, "hash_left"), ctx)
+        # The refusal is armed for the first move only: the second ingest removes nothing because the
+        # destination no longer covers the source (the cover check), not because the removal is refused.
+        with monkeypatch.context() as refusing:
+            _refuse_removal_of(refusing, source)
+            ingest_one(_torrent(NAME, "hash_left"), ctx)
         shutil.rmtree(ctx.ingest_dir / NAME)  # what the sort does with it
         ctx.tally.report.reasons.clear()
 
@@ -779,3 +783,149 @@ class TestATransferRefusalNamesItsPath:
         assert transfer_torrent(source, taken, copy=True, refused=refused) is False
 
         assert refused == [taken]
+
+
+def _leave_a_source(
+    tmp_path: Path, other_volume: Callable[[Path], None], monkeypatch: pytest.MonkeyPatch
+) -> tuple[IngestContext, Path]:
+    """Run the first ingest of a move whose source cannot be removed: the verified destination stays.
+
+    Args:
+        tmp_path: Root of the test tree.
+        other_volume: The volume-boundary fixture.
+        monkeypatch: Pytest's patcher; the removal refusal is armed only for this first ingest.
+
+    Returns:
+        The context (tracker entry ``moved_source_left``, reasons cleared) and the left source.
+    """
+    ctx, source = _moving_context(tmp_path)
+    other_volume(source)
+    with monkeypatch.context() as refusing:
+        _refuse_removal_of(refusing, source)
+        ingest_one(_torrent(NAME, "hash_left"), ctx)
+    ctx.tally.report.reasons.clear()
+    return ctx, source
+
+
+class TestADestinationHoldingMoreThanTheSourceCoversIt:
+    """``allow_extra``: what the sort added to the destination does not stop the left source's removal."""
+
+    def test_the_source_goes_and_the_torrent_with_it(
+        self, tmp_path: Path, other_volume: Callable[[Path], None], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The destination holds every source file plus one more: it covers the source, which is removed."""
+        ctx, source = _leave_a_source(tmp_path, other_volume, monkeypatch)
+        (ctx.ingest_dir / NAME / "poster.jpg").write_bytes(b"\x05" * 12)
+
+        ingest_one(_torrent(NAME, "hash_left"), ctx)
+
+        assert not source.exists()
+        assert _tree(ctx.ingest_dir / NAME) == {**SIZES, "poster.jpg": 12}
+        assert cast_client(ctx).delete.call_count == 1
+        assert ctx.tracker.get_entry("hash_left")["action"] == "moved"  # type: ignore[index]
+        assert not [code for code, _ in _reasons(ctx) if code == "step.ingest.source_left"]
+
+    def test_an_extra_path_is_excused_a_missing_or_short_one_is_not(self, tmp_path: Path) -> None:
+        """``_tree_mismatch``: with ``allow_extra`` only a path the source lacks is excused."""
+        source = _release(tmp_path / "src")
+        dest = tmp_path / "dst"
+        shutil.copytree(source, dest)
+        (dest / "extra.mkv").write_bytes(b"\x01" * 5)
+
+        assert _tree_mismatch(source, dest, allow_extra=True) is None
+        assert _tree_mismatch(source, dest) == "extra.mkv"
+
+        (dest / "c.mkv").write_bytes(b"\x01" * 10)
+        assert _tree_mismatch(source, dest, allow_extra=True) == "c.mkv"
+
+        (dest / "c.mkv").unlink()
+        assert _tree_mismatch(source, dest, allow_extra=True) == "c.mkv"
+
+
+class TestARetriedRemovalRefusedAgain:
+    """The retry reaches the removal, the removal fails again: nothing changes and the path is said again."""
+
+    def test_the_torrent_is_kept_and_the_path_is_said_again(
+        self, tmp_path: Path, other_volume: Callable[[Path], None], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Destination intact, removal still refused: the removal was tried, the source stays, the entry too."""
+        ctx, source = _leave_a_source(tmp_path, other_volume, monkeypatch)
+        _refuse_removal_of(monkeypatch, source)
+        refused_removals: list[str] = []
+        refusing_rmtree = shutil.rmtree
+
+        def rmtree(path: str | os.PathLike[str], *args: object, **kwargs: object) -> None:
+            refused_removals.append(str(path))
+            refusing_rmtree(path, *args, **kwargs)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(shutil, "rmtree", rmtree)
+
+        ingest_one(_torrent(NAME, "hash_left"), ctx)
+
+        assert refused_removals == [str(source)]
+        assert _tree(source) == SIZES
+        assert _tree(ctx.ingest_dir / NAME) == SIZES
+        assert cast_client(ctx).delete.called is False
+        assert ctx.tracker.get_entry("hash_left")["action"] == "moved_source_left"  # type: ignore[index]
+        assert ("step.ingest.source_left", {"name": NAME, "path": str(source)}) in _reasons(ctx)
+
+
+class TestALeftSourceInADryRun:
+    """A dry run reads the left source and says it; it removes nothing and marks nothing."""
+
+    def test_a_source_still_there_is_not_removed(
+        self, tmp_path: Path, other_volume: Callable[[Path], None], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The removal would succeed and the destination covers the source: a dry run leaves both alone."""
+        ctx, source = _leave_a_source(tmp_path, other_volume, monkeypatch)
+
+        ingest_one(_torrent(NAME, "hash_left"), replace(ctx, dry_run=True))
+
+        assert _tree(source) == SIZES
+        assert _tree(ctx.ingest_dir / NAME) == SIZES
+        assert cast_client(ctx).delete.called is False
+        assert ctx.tracker.get_entry("hash_left")["action"] == "moved_source_left"  # type: ignore[index]
+        assert ("step.ingest.source_left", {"name": NAME, "path": str(source)}) in _reasons(ctx)
+
+    def test_a_source_already_gone_removes_no_torrent_and_marks_nothing(
+        self, tmp_path: Path, other_volume: Callable[[Path], None], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The source went by another hand: a dry run does not remove the torrent nor rewrite the entry."""
+        ctx, source = _leave_a_source(tmp_path, other_volume, monkeypatch)
+        shutil.rmtree(source)
+
+        ingest_one(_torrent(NAME, "hash_left"), replace(ctx, dry_run=True))
+
+        assert cast_client(ctx).delete.called is False
+        assert ctx.tracker.get_entry("hash_left")["action"] == "moved_source_left"  # type: ignore[index]
+
+
+class TestTheFinalRenameOfTheTemporaryCopyFails:
+    """``copy_verified``: the verified copy cannot be renamed into place."""
+
+    @pytest.mark.parametrize("copy", [True, False], ids=["copy", "move_across_volumes"])
+    def test_the_temporary_copy_is_discarded_and_the_source_stays_whole(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, copy: bool
+    ) -> None:
+        """Nothing is at the destination, no ``.ingest_tmp_`` folder is left, the source is whole."""
+        source = _release(tmp_path / "complete" / NAME)
+        dest_dir = tmp_path / "097-TEMP"
+        dest_dir.mkdir()
+        tmp_copy = dest_dir / f"{STAGING_TMP_PREFIX}{NAME}"
+        real_rename = os.rename
+
+        def rename(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> None:
+            if Path(src) == source:
+                raise OSError(errno.EXDEV, os.strerror(errno.EXDEV))
+            if Path(src) == tmp_copy:
+                raise OSError(errno.EIO, os.strerror(errno.EIO))
+            real_rename(src, dst)
+
+        monkeypatch.setattr(os, "rename", rename)
+        # The clone path is off, so the copy is a real one on every platform.
+        monkeypatch.setattr("personalscraper.ingest.ingest._clones_in_place", lambda *_: False)
+
+        assert transfer_torrent(source, dest_dir / NAME, copy=copy) is False
+
+        assert _tree(source) == SIZES
+        assert _left_over(dest_dir) == []

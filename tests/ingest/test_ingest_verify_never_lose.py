@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from personalscraper.ingest.ingest import _get_dir_size, _verify_transfer, transfer_torrent
+from personalscraper.ingest.ingest import _get_dir_size, _tree_mismatch, _verify_transfer, transfer_torrent
 
 pytestmark = pytest.mark.skipif(os.geteuid() == 0, reason="root reads every directory")
 
@@ -87,6 +87,40 @@ def test_a_source_file_whose_size_cannot_be_read_does_not_hide_a_missing_file(
     assert _verify_transfer(src, dst) is False
 
 
+def _unstattable_file(root: Path, locked: list[Path]) -> None:
+    """Add ``names/b.mkv`` under *root*: the file is listed, but its size cannot be read (read, no search).
+
+    Args:
+        root: The release folder.
+        locked: Collects ``names/`` so the test restores its mode.
+    """
+    names = root / "names"
+    names.mkdir()
+    (names / "b.mkv").write_bytes(b"\x00" * 50)
+    names.chmod(0o600)
+    locked.append(names)
+
+
+def test_a_source_entry_whose_size_cannot_be_read_is_the_mismatch_named(tmp_path: Path, locked: list[Path]) -> None:
+    """The per-entry stat that raises fails the comparison and the entry is named, not skipped as absent."""
+    src = _tree(tmp_path / "src", readable={"a.mkv": 150}, unreadable={}, locked=locked)
+    _unstattable_file(src, locked)
+    dst = _tree(tmp_path / "dst", readable={"a.mkv": 150}, unreadable={}, locked=locked)
+
+    assert _tree_mismatch(src, dst) == "names/b.mkv"
+
+
+def test_a_destination_entry_whose_size_cannot_be_read_is_not_an_excused_extra(
+    tmp_path: Path, locked: list[Path]
+) -> None:
+    """With ``allow_extra`` an extra file is excused; one whose size is unknown is not an extra, it is unread."""
+    src = _tree(tmp_path / "src", readable={"a.mkv": 150}, unreadable={}, locked=locked)
+    dst = _tree(tmp_path / "dst", readable={"a.mkv": 150}, unreadable={}, locked=locked)
+    _unstattable_file(dst, locked)
+
+    assert _tree_mismatch(src, dst, allow_extra=True) == "names/b.mkv"
+
+
 def test_a_copy_with_an_unreadable_folder_does_not_verify_against_a_read_source(
     tmp_path: Path, locked: list[Path]
 ) -> None:
@@ -115,7 +149,8 @@ def test_the_space_estimate_still_counts_an_unreadable_folder_as_nothing(tmp_pat
 def test_a_copy_of_a_tree_with_an_unreadable_folder_is_not_committed(tmp_path: Path, locked: list[Path]) -> None:
     """What follows in copy mode: the copy fails before any verification and nothing reaches the ingest dir.
 
-    The move branch (``copy=False``) never calls ``_verify_transfer``: ``shutil.move`` is its only check.
+    A move across volumes verifies its copy too, before it removes the source (see
+    ``test_ingest_partial_dest.py``); a move on one volume is a rename and copies nothing.
     """
     src = _tree(tmp_path / "src" / "Release", readable={"a.mkv": 150}, unreadable={"b.mkv": 50}, locked=locked)
     ingest = tmp_path / "ingest"
