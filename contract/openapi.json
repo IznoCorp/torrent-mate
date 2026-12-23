@@ -11672,8 +11672,11 @@
             "description": "the ratio floor owed, read from the tracker's economy when the grab happened"
           },
           "requiredRatio": {
-            "type": "number",
-            "description": "the ratio that MEETS the obligation: `minimumRatio` plus the 0.1 margin the operator set on 2026-10-03 (« On peut monter le ratio nécessaire à 1.1 pour prendre une marge »), applied by the rule, never written into the tracker's configuration. Served on every row; on a row whose `seedRule` is not `time_or_ratio` no ratio meets it"
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "the ratio that MEETS the obligation: `minimumRatio` plus the 0.1 margin the operator set on 2026-10-03 (« On peut monter le ratio nécessaire à 1.1 pour prendre une marge »), applied by the rule, never written into the tracker's configuration. Null on a row whose `seedRule` is not `time_or_ratio`: no ratio meets it, so none is served"
           },
           "seedRule": {
             "type": "string",

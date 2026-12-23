@@ -408,7 +408,8 @@ class ObligationModel(ContractModel):
         title: The composed title.
         dispatched_path: Where the dispatch put the files.
         minimum_ratio: The ratio floor owed.
-        required_ratio: The ratio that meets it; meets nothing unless ``seed_rule`` is ``time_or_ratio``.
+        required_ratio: The ratio that meets it: the floor plus the margin; ``None`` unless ``seed_rule``
+            is ``time_or_ratio``, no ratio meeting it then.
         seed_rule: The rule that meets it: by seed time or ratio, by seed time only, or ``unknown``
             (its tracker's rules are not written: nothing meets it).
         minimum_seed_time_seconds: The seed time owed.
@@ -429,7 +430,7 @@ class ObligationModel(ContractModel):
     title: str | None
     dispatched_path: str | None
     minimum_ratio: float
-    required_ratio: float
+    required_ratio: float | None
     seed_rule: Literal["time_or_ratio", "time_only", "unknown"]
     minimum_seed_time_seconds: int
     observed_ratio: float | None

@@ -657,6 +657,7 @@
         },
         "seedOwed": "Seed time owed",
         "ratioFrees": "Ratio that frees it",
+        "ratioFreesValue": "{{ratio}} = tracker minimum {{floor}} + margin {{margin}}",
         "observed": "Torrent's reading",
         "hours": "{{hours}} h",
         "observedRatio": "{{ratio}} ratio",
@@ -679,6 +680,7 @@
         "releasedLead": "Obligation released on {{date}}",
         "seedTime": "The {{hours}} h of seeding the tracker requires are reached.",
         "ratio": "The ratio of {{ratio}} is reached on this tracker (its minimum plus a margin of 0.1).",
+        "ratioReached": "The ratio the tracker asks for is reached.",
         "unknown": "The reason is not known.",
         "released": {
           "removedHere": "The torrent was removed from qBittorrent through TorrentMate",

@@ -98,6 +98,7 @@ export type TrackerDials = {
   poseTrackerRatio: (tracker: string, ratio: number) => void;
   poseRatioUnknown: (tracker: string, reason: NonNullable<Schemas["Tracker"]["ratioUnknownReason"]>) => void;
   poseEntry: (infoHash: string, fields: Partial<Schemas["Download"]>) => void;
+  poseObligation: (fields: Partial<HeldObligation> & Pick<HeldObligation, "infoHash" | "sourceTracker">) => void;
   poseOneEntry: (infoHash: string) => void;
   trackerRemovals: () => TrackersHeld["removals"];
 };
@@ -335,6 +336,19 @@ export const trackerDials: TrackerDials = {
     for (const entry of trackersState().downloads) {
       if (entry.infoHash === infoHash) Object.assign(entry, fields);
     }
+  },
+  poseObligation: (fields) => {
+    // A DERIVATION, SHOWN AS ONE: a running obligation on an entry no seed owes, its figures the named
+    // state's own (an invented entry's), written over a seed row's shape.
+    const held = trackersState();
+    const [shape] = held.obligations;
+    held.obligations = [
+      ...held.obligations.filter((row) => row.infoHash !== fields.infoHash || row.sourceTracker !== fields.sourceTracker),
+      {
+        ...structuredClone(shape), title: null, dispatchedPath: null, satisfiedAt: null,
+        satisfiedBy: null, breachedAt: null, releasedAt: null, releasedBy: null, ...fields,
+      },
+    ];
   },
   poseOneEntry: (infoHash: string) => {
     // ONE ENTRY LEFT IN THE CLIENT, a real one: the list at its smallest.

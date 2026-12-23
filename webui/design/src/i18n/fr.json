@@ -657,6 +657,7 @@
         },
         "seedOwed": "Partage dû",
         "ratioFrees": "Ratio qui libère",
+        "ratioFreesValue": "{{ratio}} = minimum du tracker {{floor}} + marge {{margin}}",
         "observed": "Relevé du torrent",
         "hours": "{{hours}} h",
         "observedRatio": "ratio {{ratio}}",
@@ -679,6 +680,7 @@
         "releasedLead": "Obligation libérée le {{date}}",
         "seedTime": "Les {{hours}} h de seed demandées par le tracker sont atteintes.",
         "ratio": "Le ratio de {{ratio}} est atteint sur ce tracker (son minimum plus une marge de 0,1).",
+        "ratioReached": "Le ratio demandé par le tracker est atteint.",
         "unknown": "La raison n'est pas connue.",
         "released": {
           "removedHere": "Le torrent a été retiré de qBittorrent depuis TorrentMate",

@@ -134,6 +134,12 @@ const DEADLINE_STATES: [string, string, Partial<Schemas["Download"]>][] = [
   ["rules-unknown", "règles de partage inconnues", { deadlineState: "rulesUnknown" }],
   ["seed-time-unknown", "échéance inconnue", { deadlineState: "seedTimeUnknown" }],
 ];
+// Row 907: the invented entry owing a running obligation to its invented tracker, under each rule a
+// ratio line depends on — invented figures (floor 1.0, 72 h owed, 0.6 and 40 h read).
+const RATIO_RULES: [string, string, Schemas["Obligation"]["seedRule"], number | null][] = [
+  ["time-or-ratio", "un ratio la libère : la ligne dit sa marge", "time_or_ratio", 1.1],
+  ["time-only", "le temps seul la libère : aucune ligne de ratio", "time_only", null],
+];
 // How far a finger drags a card to rest it open on its right drawer.
 const SWIPE_TRAVEL = 160;
 
@@ -159,12 +165,14 @@ function oneCard(
  * Poses the invented entry over a seed entry, alone in the client, and lands on the « Torrents » tab.
  *
  * @param fields What its deadline is, as the server serves it.
+ * @param owes What it owes, posed before the screen reads: none when omitted.
  */
-function inventedCard(fields: Partial<Schemas["Download"]>): void {
+function inventedCard(fields: Partial<Schemas["Download"]>, owes?: () => void): void {
   window.__mocks?.reset();
   dropReads();
   window.__mocks?.poseEntry(SEEDING_ENTRY, { ...INVENTED, ...fields });
   window.__mocks?.poseOneEntry(INVENTED_HASH);
+  owes?.();
   applyState({ page: "trackers", trackersTab: "torrents", phase: "ready" });
 }
 
@@ -650,6 +658,18 @@ export function trackersStates(): NamedState[] {
           openTorrentPanel(INVENTED_HASH, INVENTED_TRACKER);
         },
       ],
+    ]),
+    ...RATIO_RULES.map(([id, words, seedRule, requiredRatio]): NamedState => [
+      `torrent-panel-ratio-${id}`,
+      `Torrents — le panneau de l'entrée INVENTÉE, une obligation en cours : ${words}`,
+      () => {
+        inventedCard({ deadlineState: "dated", deadline: 1790860805 }, () => window.__mocks?.poseObligation({
+          infoHash: INVENTED_HASH, sourceTracker: INVENTED_TRACKER, seedRule, minimumRatio: 1, requiredRatio,
+          minimumSeedTimeSeconds: 72 * 3600, observedRatio: 0.6, accumulatedSeedTimeSeconds: 40 * 3600,
+          hitAndRunCount: null,
+        }));
+        openTorrentPanel(INVENTED_HASH, INVENTED_TRACKER);
+      },
     ]),
     [
       "torrent-card-long-name",

@@ -4472,7 +4472,7 @@
       },
       "ObligationModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Obligation``: one seeding obligation.\n\nAttributes:\n    info_hash: The torrent it is owed on.\n    source_tracker: Who it is owed to.\n    title: The composed title.\n    dispatched_path: Where the dispatch put the files.\n    minimum_ratio: The ratio floor owed.\n    required_ratio: The ratio that meets it; meets nothing unless ``seed_rule`` is ``time_or_ratio``.\n    seed_rule: The rule that meets it: by seed time or ratio, by seed time only, or ``unknown``\n        (its tracker's rules are not written: nothing meets it).\n    minimum_seed_time_seconds: The seed time owed.\n    observed_ratio: The torrent's own ratio at the last sweep.\n    accumulated_seed_time_seconds: The torrent's own seed time at the last sweep.\n    hit_and_run_count: The tracker account's count.\n    added_at: When it began (epoch seconds).\n    satisfied_at: When it was met.\n    satisfied_by: Which arm met it.\n    breached_at: When it was broken.\n    released_at: When it ended early.\n    released_by: How it ended.\n    cross_seed_of: The origin, when a cross-seed created it.",
+        "description": "The contract's ``Obligation``: one seeding obligation.\n\nAttributes:\n    info_hash: The torrent it is owed on.\n    source_tracker: Who it is owed to.\n    title: The composed title.\n    dispatched_path: Where the dispatch put the files.\n    minimum_ratio: The ratio floor owed.\n    required_ratio: The ratio that meets it: the floor plus the margin; ``None`` unless ``seed_rule``\n        is ``time_or_ratio``, no ratio meeting it then.\n    seed_rule: The rule that meets it: by seed time or ratio, by seed time only, or ``unknown``\n        (its tracker's rules are not written: nothing meets it).\n    minimum_seed_time_seconds: The seed time owed.\n    observed_ratio: The torrent's own ratio at the last sweep.\n    accumulated_seed_time_seconds: The torrent's own seed time at the last sweep.\n    hit_and_run_count: The tracker account's count.\n    added_at: When it began (epoch seconds).\n    satisfied_at: When it was met.\n    satisfied_by: Which arm met it.\n    breached_at: When it was broken.\n    released_at: When it ended early.\n    released_by: How it ended.\n    cross_seed_of: The origin, when a cross-seed created it.",
         "properties": {
           "accumulatedSeedTimeSeconds": {
             "anyOf": [
@@ -4579,8 +4579,15 @@
             ]
           },
           "requiredRatio": {
-            "title": "Requiredratio",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requiredratio"
           },
           "satisfiedAt": {
             "anyOf": [

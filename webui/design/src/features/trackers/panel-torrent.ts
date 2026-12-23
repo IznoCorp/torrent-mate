@@ -81,14 +81,40 @@ function hoursOf(seconds: number): string {
 }
 
 /**
+ * A ratio floor or margin in as few decimals as it holds, one at least: 1,0, 0,1, 0,75.
+ *
+ * @param value The figure.
+ * @returns The figure in words.
+ */
+function floorWritten(value: number): string {
+  return written(value, Number.isInteger(Math.round(value * 100) / 10) ? 1 : 2);
+}
+
+/**
+ * The ratio that frees an obligation, with what makes it: the tracker's minimum plus the margin, from the
+ * served figures (« 1,10 = minimum du tracker 1,0 + marge 0,1 »).
+ *
+ * @param obligation The obligation.
+ * @param required The ratio that frees it, served.
+ * @returns The line's value.
+ */
+function ratioFrees(obligation: Obligation, required: number): string {
+  // Rounded so that 1.1 - 1.0 reads 0.1, not a float's 0.10000000000000009.
+  const margin = Math.round((required - obligation.minimumRatio) * 1e9) / 1e9;
+  return say("ratioFreesValue", {
+    ratio: written(required, 2), floor: floorWritten(obligation.minimumRatio), margin: floorWritten(margin),
+  });
+}
+
+/**
  * What an obligation OWES and what the torrent has done towards it (row 836, L7): the seed time owed, the ratio
  * that frees it, and the torrent's own ratio and seed time as the sweep last read them.
  *
- * THE RATIO LINE IS ALWAYS DRAWN, with the ratio the obligation serves: the contract serves no rule saying an
- * obligation is freed by its seed time alone, so none is assumed here.
+ * THE RATIO LINE IS DRAWN ONLY WHERE A RATIO FREES IT (row 907): a time-only or unknown rule is served no
+ * `requiredRatio`, and a figure that frees nothing is never said. Where drawn, it says its margin.
  *
  * @param obligation The obligation the entry owes.
- * @returns The three lines.
+ * @returns The lines: the seed time owed, the ratio that frees it where one does, what the torrent has done.
  */
 function owedLines(obligation: Obligation): FactLine[] {
   const observed = [
@@ -98,7 +124,7 @@ function owedLines(obligation: Obligation): FactLine[] {
   ].filter((part): part is string => part !== null);
   return [
     { c: say("seedOwed"), v: hoursOf(obligation.minimumSeedTimeSeconds) },
-    { c: say("ratioFrees"), v: written(obligation.requiredRatio, 2) },
+    ...(obligation.requiredRatio === null ? [] : [{ c: say("ratioFrees"), v: ratioFrees(obligation, obligation.requiredRatio) }]),
     { c: say("observed"), v: observed.length === 0 ? say("notObserved") : observed.join(" · ") },
   ];
 }

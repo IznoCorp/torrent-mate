@@ -545,7 +545,8 @@ class TestReadObligations:
                     "title": None,
                     "dispatchedPath": None,
                     "minimumRatio": 1.0,
-                    "requiredRatio": 1.1,
+                    # Its rules are not written: no ratio frees it, none is served (row 907).
+                    "requiredRatio": None,
                     # A row recording no rule, whose tracker declares no economy here: its rules are not written.
                     "seedRule": "unknown",
                     "minimumSeedTimeSeconds": FLOOR_S,
