@@ -26,6 +26,7 @@ import { ownedBeforeUnverified } from "./completeness";
 import { followNextSearchAt, isSearchedNothing, servedNextFire } from "./posed-searched-nothing";
 import { noSuggestionSource } from "./posed-no-source";
 import { filteredCards, isSearchFiltered } from "./posed-search-filtered";
+import { askedFollows } from "./posed-asks";
 
 // How many suggestions one batch of the deck carries. The engine's own batch
 // size is `SUG_BATCH`, classified `interface` — the interface owns it.
@@ -243,7 +244,9 @@ export function acquisitionRoutes(): MockRoute[] {
         .map((follow) => {
           const owned = ownedBeforeUnverified(follow.title);
           return owned === undefined ? follow : { ...follow, owned };
-        });
+        })
+        // A FOLLOW WITH NO CATALOGUE WHOSE ROWS WERE SEARCHED says what its asks found, beside « Non vérifié » (row 633).
+        .concat(askedFollows());
     }),
     route("createFollow", POST, "/acquisition/followed", (request) => {
       const state = mockState();

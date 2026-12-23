@@ -4,6 +4,7 @@
 // follow panel — and features never import each other. Written once here, so
 // the key, the projection and the arithmetic are the same object on both
 // surfaces rather than two copies that part company on the first change (§13).
+import i18next from "i18next";
 import { mediaReadPath, type MediaKind } from "./held-identity";
 import { read } from "./query-client";
 import { followKeyOfTitle, followSegment } from "./follow-key";
@@ -24,6 +25,20 @@ export type SeasonsAnswer = {
    */
   aired: Record<string, number | null>;
 };
+
+/**
+ * What the library holds of a season, or of a medium, over its total — and only over a total that is known.
+ *
+ * A fraction asserts a denominator. A total nobody has (no catalogue: « 5/? »), or one that is zero (« 5/0 »: an
+ * unknown summed as nothing), is no denominator: the held count is printed alone, with words (row 628).
+ *
+ * @param held The episodes the library holds.
+ * @param total The episodes aired, or null / 0 when that is not known.
+ * @returns « held/total » for a known total, else the held count in words.
+ */
+export function heldOverTotal(held: number, total: number | null | undefined): string {
+  return total != null && total > 0 ? `${held}/${total}` : i18next.t("common.heldEpisodes", { count: held });
+}
 
 /**
  * The seasons read at one address, as a query the cache and a producer share.

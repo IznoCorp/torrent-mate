@@ -401,6 +401,20 @@ def test_a_follow_whose_search_concluded_nothing_serves_search_inconclusive(
     assert "allFiltered" not in served
 
 
+def test_a_follow_serves_how_many_of_its_asks_stand_at_each_outcome(
+    v1_client: ClientFactory, test_config: Config
+) -> None:
+    """Row 633: ``askCounts`` reaches the wire as camelCase integers, and is left out where no row waits."""
+    client = v1_client()
+    _follow(client)
+    assert "askCounts" not in client.get("/acquisition/followed").json()[0]
+    _wait_on_a_search(test_config, SILO["providerId"], searched_ago=3_600, outcome="no_candidates")
+
+    served = client.get("/acquisition/followed").json()[0]
+
+    assert served["askCounts"] == {"foundNothing": 1, "allFiltered": 0, "inconclusive": 0, "notSearched": 0}
+
+
 def test_the_follows_are_listed_with_the_contracts_shape(v1_client: ClientFactory) -> None:
     """``readFollows``: 200, an array of ``Follow``."""
     client = v1_client()

@@ -2208,6 +2208,8 @@ export interface components {
             allFiltered?: boolean;
             /** @description a row waiting on a search was searched and the search concluded nothing about what the trackers hold (an outage, a broken key, an API error): the card must not say « nothing found » (row 615). Left out otherwise */
             searchInconclusive?: boolean;
+            /** @description the follow's WAITING wanted rows counted per outcome of their last search: a fact about the asks, never about the catalogue — a follow with no catalogue ("Non vérifié") still says what its asks found (« 18 demandes · rien trouvé »), whatever the catalogue holds. Left out when no row waits on a search (row 633) */
+            askCounts?: components["schemas"]["AskCounts"];
             /** @description episodes held. Shows only */
             owned?: number;
             /** @description episodes aired. Shows only */
@@ -3326,6 +3328,17 @@ export interface components {
             rights: components["schemas"]["Right"][];
             /** @description WHO STARTS ON THIS ROLE (O-K1-4), applied at creation or link only, never recomputed: `plexHome` — a Plex Home user of the managed server at its first sign-in or link (Membre du foyer); `plexGuest` — any other user of the server (Invité Plex). A local account has no start kind: its role is chosen at its creation (the operator, 2026-10-04). Absent for a role nobody starts on. */
             defaultFor?: ("plexHome" | "plexGuest")[];
+        };
+        /** @description How many of a follow's waiting wanted rows stand at each outcome of their last search. The four counts partition the rows still waiting on a search, so they sum to the number of asks outstanding (row 633). */
+        AskCounts: {
+            /** @description rows whose last search concluded that no release is there */
+            foundNothing: number;
+            /** @description rows whose last search found releases and the quality profile rejected every one */
+            allFiltered: number;
+            /** @description rows searched whose last search concluded nothing about what the trackers hold (an outage, a broken key, an API error) */
+            inconclusive: number;
+            /** @description rows the search pass never took */
+            notSearched: number;
         };
         /** @description An account named by another answer — a requester, a chooser's row. */
         AccountRef: {

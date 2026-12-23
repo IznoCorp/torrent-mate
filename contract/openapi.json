@@ -9152,6 +9152,10 @@
             "type": "boolean",
             "description": "a row waiting on a search was searched and the search concluded nothing about what the trackers hold (an outage, a broken key, an API error): the card must not say « nothing found » (row 615). Left out otherwise"
           },
+          "askCounts": {
+            "$ref": "#/components/schemas/AskCounts",
+            "description": "the follow's WAITING wanted rows counted per outcome of their last search: a fact about the asks, never about the catalogue — a follow with no catalogue (\"Non vérifié\") still says what its asks found (« 18 demandes · rien trouvé »), whatever the catalogue holds. Left out when no row waits on a search (row 633)"
+          },
           "owned": {
             "type": "integer",
             "description": "episodes held. Shows only"
@@ -12820,6 +12824,34 @@
           "id",
           "kind",
           "rights"
+        ]
+      },
+      "AskCounts": {
+        "type": "object",
+        "description": "How many of a follow's waiting wanted rows stand at each outcome of their last search. The four counts partition the rows still waiting on a search, so they sum to the number of asks outstanding (row 633).",
+        "properties": {
+          "foundNothing": {
+            "type": "integer",
+            "description": "rows whose last search concluded that no release is there"
+          },
+          "allFiltered": {
+            "type": "integer",
+            "description": "rows whose last search found releases and the quality profile rejected every one"
+          },
+          "inconclusive": {
+            "type": "integer",
+            "description": "rows searched whose last search concluded nothing about what the trackers hold (an outage, a broken key, an API error)"
+          },
+          "notSearched": {
+            "type": "integer",
+            "description": "rows the search pass never took"
+          }
+        },
+        "required": [
+          "foundNothing",
+          "allFiltered",
+          "inconclusive",
+          "notSearched"
         ]
       },
       "AccountRef": {

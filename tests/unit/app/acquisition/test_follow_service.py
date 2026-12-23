@@ -31,7 +31,7 @@ from personalscraper.app.accounts.events import AccountRightsChanged, RightsChan
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acquisition.follow_repository import FollowRepository
-from personalscraper.app.acquisition.follows import FollowService
+from personalscraper.app.acquisition.follows import AskCounts, FollowService
 from personalscraper.app.acquisition.model import AcquisitionKey, QualityFloor
 from personalscraper.app.errors import AppForbidden, AppNotFound, AppRefusal, RefusalCode
 from personalscraper.app.supervisor.model import RunTrigger
@@ -521,6 +521,42 @@ class TestInconclusiveSearch:
         from personalscraper.app.tunnels.read_model import _FILTERED_OUTCOME, _NOT_FOUND_OUTCOMES
 
         assert _CONCLUDED_OUTCOMES == _NOT_FOUND_OUTCOMES | {_FILTERED_OUTCOME}
+
+
+class TestAskCounts:
+    """A follow's ``ask_counts``: its waiting wanted rows counted per outcome, a fact about the asks (row 633)."""
+
+    def test_eighteen_rows_that_found_nothing_are_eighteen_asks_that_found_nothing(self, world: FollowWorld) -> None:
+        """The « Unknown Serial Killers of America » shape: no catalogue, every season row searched, nothing found."""
+        row = _create(world, ALICE)
+        for season in range(1, 19):
+            world.searched_row(row, season, last_search_at=NOW - 3_600, outcome="no_candidates")
+
+        (view,) = world.follows.read_follows(actor(ALICE))
+
+        assert view.ask_counts == AskCounts(found_nothing=18, all_filtered=0, inconclusive=0, not_searched=0)
+
+    def test_each_row_is_counted_under_its_own_outcome(self, world: FollowWorld) -> None:
+        """Nothing found, rejected by the profile, an outage and never searched are four counts, never one."""
+        row = _create(world, ALICE)
+        world.searched_row(row, 1, last_search_at=NOW - 3_600, outcome="no_matching_season")
+        world.searched_row(row, 2, last_search_at=NOW - 3_600, outcome="all_filtered")
+        world.searched_row(row, 3, last_search_at=NOW - 3_600, outcome="all_filtered")
+        world.searched_row(row, 4, last_search_at=NOW - 3_600, outcome="trackers_unavailable")
+        world.searched_row(row, 5, last_search_at=None)
+
+        (view,) = world.follows.read_follows(actor(ALICE))
+
+        assert view.ask_counts == AskCounts(found_nothing=1, all_filtered=2, inconclusive=1, not_searched=1)
+
+    def test_a_row_no_longer_waiting_is_not_an_ask(self, world: FollowWorld) -> None:
+        """A grabbed row waits on its download: it is no ask on the trackers."""
+        row = _create(world, ALICE)
+        world.searched_row(row, 1, last_search_at=NOW - 3_600, status="grabbed", outcome="no_candidates")
+
+        (view,) = world.follows.read_follows(actor(ALICE))
+
+        assert view.ask_counts is None
 
 
 class TestCeiling:

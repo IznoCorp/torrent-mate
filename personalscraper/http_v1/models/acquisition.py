@@ -20,7 +20,7 @@ from personalscraper.app.acquisition.completeness import (
     EpisodeCompleteness,
     SeasonCompleteness,
 )
-from personalscraper.app.acquisition.follows import AccountRef, FollowView
+from personalscraper.app.acquisition.follows import AccountRef, AskCounts, FollowView
 from personalscraper.app.acquisition.model import QualityFloor
 from personalscraper.app.acquisition.states import EpisodeState, FollowStatus
 from personalscraper.core.identity import MediaRef
@@ -113,6 +113,39 @@ class AccountRefModel(ContractModel):
         return cls(id=ref.id, name=ref.name)
 
 
+class AskCountsModel(ContractModel):
+    """The contract's ``AskCounts``: a follow's waiting wanted rows counted per outcome of their last search.
+
+    Attributes:
+        found_nothing: Rows whose last search concluded that no release is there.
+        all_filtered: Rows whose last search found releases and the quality profile rejected every one.
+        inconclusive: Rows searched whose last search concluded nothing (an outage, a broken key, an API error).
+        not_searched: Rows the search pass never took.
+    """
+
+    found_nothing: int
+    all_filtered: int
+    inconclusive: int
+    not_searched: int
+
+    @classmethod
+    def from_counts(cls, counts: AskCounts) -> AskCountsModel:
+        """Map a follow's counts.
+
+        Args:
+            counts: The service's counts.
+
+        Returns:
+            The body.
+        """
+        return cls(
+            found_nothing=counts.found_nothing,
+            all_filtered=counts.all_filtered,
+            inconclusive=counts.inconclusive,
+            not_searched=counts.not_searched,
+        )
+
+
 class FollowModel(ContractModel):
     """The contract's ``Follow``: a medium followed, as the signed-in account reads it.
 
@@ -132,6 +165,7 @@ class FollowModel(ContractModel):
             out otherwise.
         search_inconclusive: A waiting row was searched and the search concluded nothing about what the trackers
             hold (an outage, a broken key, an API error); left out otherwise.
+        ask_counts: Its waiting wanted rows counted per outcome of their last search; left out when none waits.
         owned: A show's episodes held; unassigned on a film.
         aired: A show's episodes aired; unassigned on a film.
         fresh: Made recently enough to be marked as such.
@@ -155,6 +189,7 @@ class FollowModel(ContractModel):
     next_search_at: float | None = None
     all_filtered: bool | None = None
     search_inconclusive: bool | None = None
+    ask_counts: AskCountsModel | None = None
     owned: int | None = None
     aired: int | None = None
     fresh: bool | None = None
@@ -183,9 +218,13 @@ class FollowModel(ContractModel):
         # Left out, not null, where no search is due: the answer is read with ``exclude_unset``.
         due: dict[str, Any] = {} if view.next_search_at is None else {"next_search_at": view.next_search_at}
         # Left out, not false, where the profile rejected nothing: the same reading.
-        filtered = {"all_filtered": True} if view.all_filtered else {}
+        filtered: dict[str, Any] = {"all_filtered": True} if view.all_filtered else {}
         # Left out, not false, where the search concluded: the same reading.
-        inconclusive = {"search_inconclusive": True} if view.search_inconclusive else {}
+        inconclusive: dict[str, Any] = {"search_inconclusive": True} if view.search_inconclusive else {}
+        # Left out, not null, where no row waits on a search: the same reading.
+        asks: dict[str, Any] = (
+            {} if view.ask_counts is None else {"ask_counts": AskCountsModel.from_counts(view.ask_counts)}
+        )
         return cls(
             title=view.title,
             kind=view.kind,
@@ -206,6 +245,7 @@ class FollowModel(ContractModel):
             **due,
             **filtered,
             **inconclusive,
+            **asks,
             **shows_only,
         )
 

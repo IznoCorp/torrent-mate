@@ -54,6 +54,8 @@ const IDENTICAL_IN_BOTH_LANGUAGES: ReadonlySet<string> = new Set([
   "states.inactive_feminine",
   // A count of phases and a pull request's number read the same in both languages.
   "screens.devLots.phases_one", "screens.devLots.phases_other", "screens.devLots.pr",
+  // A count then the word of its outcome: the template is only two placeholders.
+  "screens.acquisition.askCount",
   // The date range's arrows and the estimate's mark are symbols, not words.
   "screens.devLots.dates", "screens.devLots.datesFrom", "screens.devLots.datesUntil",
   "screens.devLots.datesEstimated",

@@ -68487,5 +68487,33 @@
       ]
     },
     "title": "Lanterns"
+  },
+  "Unknown Serial Killers of America": {
+    "kind": "show",
+    "year": "2024",
+    "rating": 6.8,
+    "genres": [
+      "documentary",
+      "crime"
+    ],
+    "runtime": 45,
+    "overview": "Une série documentaire revient sur des affaires de tueurs en série américains restées sans nom pendant des décennies.",
+    "director": null,
+    "creator": null,
+    "cast": [
+      {
+        "name": "Jean Dupont",
+        "role": "Narrateur"
+      }
+    ],
+    "trailer": null,
+    "ids": {
+      "tvdb": 9900633
+    },
+    "status": "ended",
+    "owned": false,
+    "seasons": [],
+    "episodes": {},
+    "title": "Unknown Serial Killers of America"
   }
 }
