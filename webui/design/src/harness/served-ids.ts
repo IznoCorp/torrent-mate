@@ -15,6 +15,7 @@ import { heldCardWhere, servedCardWhere } from "../lib/queue";
 import type { QueueCard } from "../lib/engine-queue";
 import { followsQuery } from "../features/acquisition/queries";
 import { DECISIONS_QUERY, type Decisions } from "../features/acquisition/decision-queries";
+import { decisionJourneyOf } from "../features/acquisition/follow-facts";
 
 /**
  * The served card a seed names: by its acquisition's key (« Silo|S03E07 »), else the first of its title.
@@ -31,21 +32,25 @@ export async function servedCardOf(seed: string): Promise<QueueCard | undefined>
 }
 
 /**
- * The id the journey sheet of a seed is addressed by: its card's, else the journey its decision names.
+ * The id the journey sheet of a seed is addressed by: its card's, else the journey its decision names — by the
+ * product's own rule (`decisionJourneyOf`), never a second spelling of it.
  *
  * Args:
  *     seed: The seed's acquisition key, its title, or a decision's folder.
  *
  * Returns:
- *     The id, or an empty string where none is served.
+ *     The id.
+ *
+ * Raises:
+ *     Error: Where no card and no decision serves the seed — LOUDLY, so a state never produces `ladder:` of
+ *     nothing (the auditor's round 2 on torrent-mate#1416, point 2).
  */
 export async function ladderOf(seed: string): Promise<string> {
   const card = await servedCardOf(seed);
-  const id = card === undefined ? null : ladderIdOf(card);
-  if (id !== null) return id;
-  const decisions = await sharedQueryClient?.ensureQueryData(DECISIONS_QUERY) as Decisions | undefined;
-  const named = (one: { title?: string | null; folder?: string | null }) => one.title === seed || one.folder === seed;
-  return (decisions?.pending.find(named) ?? decisions?.settled.find(named))?.journeyId ?? "";
+  const id = (card === undefined ? null : ladderIdOf(card))
+    ?? decisionJourneyOf(await sharedQueryClient?.ensureQueryData(DECISIONS_QUERY) as Decisions | undefined, seed);
+  if (id === null) throw new Error(`no card and no decision serves the seed « ${seed} »: no journey sheet to open`);
+  return id;
 }
 
 /**
@@ -84,7 +89,10 @@ export async function cardPanelOf(seed: string): Promise<string> {
  *     seed: The seed's acquisition key, or its title.
  *
  * Returns:
- *     The ids, each an empty string where the card serves none.
+ *     The ids, each of the card's an empty string where it serves none.
+ *
+ * Raises:
+ *     Error: Where no card and no decision serves the seed a journey sheet (`ladderOf`).
  */
 export async function servedIdsOf(seed: string): Promise<{ journeyId: string; acquisitionId: string; mediaId: string; ladder: string }> {
   const card = await servedCardOf(seed);

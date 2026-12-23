@@ -28,7 +28,7 @@ import { followKeyOf } from "../../lib/follow-key";
 import type { QueueCard } from "../../lib/engine-queue";
 import { store } from "../../lib/store-access";
 import { registerProducer, type PanelCache, type PanelDescriptor, type PanelNeed } from "../../ui/panel/contract";
-import { followFacts, titleTarget, type Follow, type FollowFacts, type MediumTarget } from "./follow-facts";
+import { followFacts, followOf, identityOf, titleTarget, type Follow, type FollowFacts, type MediumTarget } from "./follow-facts";
 import { DECISIONS_QUERY } from "./decision-queries";
 import { primaryAction, secondaryActions } from "./follow-actions";
 import { offeredActs } from "./act-rights";
@@ -129,37 +129,6 @@ function redrawOnClosure(address: string, target: MediumTarget): void {
 }
 
 /**
- * The provider identity a panel's medium is read by: its card's own where the address names a card,
- * else what a held read says of its title (`media:<title>`, until P3).
- *
- * Args:
- *     target: What the panel is about.
- *
- * Returns:
- *     The identifiers and the kind, or null where none is known.
- */
-function identityOf(target: MediumTarget): { ids?: Record<string, string | number> | null; kind?: string | null } | null {
-  // A LIBRARY FOLDER HAS NO IDENTITY: its title names no other item's.
-  if (target.libraryFolder === true) return null;
-  if (target.card !== undefined) return target.card.ids == null ? null : target.card;
-  return heldIdentity(target.title);
-}
-
-/**
- * The follow a panel is about: the one its address names, else — a bare title — the follow of that title.
- *
- * Args:
- *     target: What the panel is about.
- *     followed: The follows held.
- *
- * Returns:
- *     The follow, or undefined where none is.
- */
-function followOf(target: MediumTarget, followed: readonly Follow[]): Follow | undefined {
-  return target.follow === undefined ? followed.find((one) => one.title === target.title) : target.follow ?? undefined;
-}
-
-/**
  * The seasons read of a medium, when its identity is known and the read is out.
  *
  * Args:
@@ -257,7 +226,7 @@ function followPanel(
   // says it is read-only rather than falling silent.
   const rights = heldRights();
   // NO PRIMARY ACT ON A LIBRARY FOLDER either: see its secondary acts below.
-  const primary = target.libraryFolder === true ? [] : offeredActs([primaryAction(facts)], follow, rights);
+  const primary = target.libraryFolder !== undefined ? [] : offeredActs([primaryAction(facts)], follow, rights);
   const readOnly = follow.requesters !== undefined && !isOwn(follow, rights);
   const pause = pauseOffer(follow, rights);
   return {
@@ -281,7 +250,8 @@ function followPanel(
     // A MEDIUM IN FLIGHT that nobody follows says the rung it stands on.
     // A CLOSED TUNNEL'S « CLOS » in the neutral tone its card's chip wears.
     // AND « INTROUVABLE » in the tone its card's chip wears: one chip, one variant.
-    puce: [facts.closure !== null ? CLOSED_TONE
+    // A LIBRARY FOLDER WEARS NO STATUS: its row serves none (the auditor's round 2 on torrent-mate#1416, point 5).
+    puce: target.libraryFolder !== undefined ? null : [facts.closure !== null ? CLOSED_TONE
       : facts.plexNotFound && facts.stage !== null ? AWAITING_ANSWER_TONE : STATUS_TONE[follow.status as string],
       facts.stage ?? followStatusLabel(follow)],
     blocs: [
@@ -308,7 +278,7 @@ function followPanel(
       // A LIBRARY FOLDER'S PANEL OFFERS NO ACT (auditor, 2026-12-23): each would be addressed by the title
       // alone — « Re-scraper » by whatever identity that title names elsewhere, « Supprimer » by no identity
       // at all — so none ships until the contract serves the folder an id (row 704).
-      target.libraryFolder === true ? null : {
+      target.libraryFolder !== undefined ? null : {
         type: "actions",
         secondary: true,
         actions: [
@@ -363,6 +333,10 @@ function resolvedNeed(key: readonly unknown[], resolve: () => Promise<string | u
       if (title !== undefined) await sharedQueryClient?.ensureQueryData(membershipQuery(title));
       return title ?? null;
     },
+    // AN ID NO SERVED ANSWER CARRIED YET IS ASKED AGAIN at the next open (the auditor's round 2 on
+    // torrent-mate#1416, answer b): a null kept for the session left the card served later unopenable, its title's
+    // membership never asked. A resolved title stands, as every read does until a mutation moves it.
+    staleTime: (query) => (query.state.data === null ? 0 : Infinity),
   };
 }
 
@@ -417,7 +391,9 @@ function cardTarget(which: (card: QueueCard) => boolean, cache: PanelCache): Med
   if (card === undefined) return null;
   const key = followKeyOf(card);
   const follow = key === null ? null : followOfKey(key, cache.held<Follow[]>(followsQuery().queryKey)) ?? null;
-  return { title: card.title, card, own: which, follow };
+  // A LIVE CARD'S PANEL IS ITS OWN: the closed tunnel sharing its acquisition's id is no card of it (`liveFirst`).
+  const own = card.closure == null ? (one: QueueCard) => which(one) && one.closure == null : which;
+  return { title: card.title, card, own, follow };
 }
 
 registerProducer("follow", {
@@ -443,7 +419,9 @@ registerProducer("follow", {
 const LIBRARY_LISTING = "/api/v1/library/items";
 
 /** A page of the library listing, as its infinite read holds it. */
-type LibraryListing = { pages?: { items?: { title: string; ids?: Record<string, unknown> | null }[] }[] };
+type LibraryListing = {
+  pages?: { items?: { title: string; ids?: Record<string, unknown> | null; kind?: string | null; year?: number | null }[] }[];
+};
 
 /**
  * The target of a library folder's `dossier:` panel, named by its title — the library serves a folder no id.
@@ -467,14 +445,17 @@ type LibraryListing = { pages?: { items?: { title: string; ids?: Record<string, 
  */
 function libraryFolderTarget(title: string): MediumTarget | "ambiguous" | null {
   const listings = sharedQueryClient?.getQueryCache().findAll({ queryKey: [LIBRARY_LISTING] }) ?? [];
-  const most = Math.max(0, ...listings.map((listing) =>
+  const folders = listings.map((listing) =>
     ((listing.state.data as LibraryListing | undefined)?.pages ?? [])
       .flatMap((page) => page.items ?? [])
-      .filter((row) => row.title === title && row.ids == null).length));
+      .filter((row) => row.title === title && row.ids == null));
+  const most = Math.max(0, ...folders.map((rows) => rows.length));
   if (most > 1) return "ambiguous";
-  if (most === 0) return null;
-  // NO CARD IS A LIBRARY FOLDER'S: none of a same-titled staged card's facts or acts are read for it.
-  return { title, own: () => false, follow: null, libraryFolder: true };
+  const row = folders.find((rows) => rows.length === 1)?.[0];
+  if (row === undefined) return null;
+  // NO CARD IS A LIBRARY FOLDER'S: none of a same-titled staged card's facts or acts are read for it. ITS WORDS
+  // ARE ITS ROW'S: its kind and its year, never a same-titled follow's or incomplete show's.
+  return { title, own: () => false, follow: null, libraryFolder: { kind: row.kind ?? null, year: row.year ?? null } };
 }
 
 /**

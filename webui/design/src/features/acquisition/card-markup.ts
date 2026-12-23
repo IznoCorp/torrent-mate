@@ -409,10 +409,6 @@ export function cardBodyAddress(medium: Pick<MediumCard, "title" | "journeyId" |
 export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | MediumCardFoot[]): string {
   const title = medium.title;
   const hasSheet = medium.ids != null;
-  const cardAddress = cardPanelAddress(medium);
-  // A FOLDER'S PANEL IS ADDRESSED BY ITS STAGED MEDIUM (served-state P2); one not staged yet, by its card.
-  // french-ok: a panel ADDRESS kind, a contract value the delegation and R46 read
-  const folderAddress = medium.mediaId != null ? `dossier:${medium.mediaId}` : cardAddress;
   const artworkMarkup = medium.withoutPoster
     ? `<span class="${posterFallback()}" data-part="card/poster-fallback"><b>${escapeMarkup(initials(title))}</b></span>`
     : posterArtworkMarkup(posterArtwork(icons, medium.poster, title, medium.k));
@@ -441,7 +437,8 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
           folderLabel: i18next.t("surfaces.card.folder"),
           attributes: {
             "aria-label": i18next.t("surfaces.card.folderActions", { title }),
-            "data-panel": medium.panel || folderAddress,
+            // A CARD WITH NO SHEET: its body's own address, its folder's (`cardBodyAddress`).
+            "data-panel": cardBodyAddress(medium),
           },
         },
     // THE CARD'S PANEL is addressed by the id the card serves, never its title: two cards of one

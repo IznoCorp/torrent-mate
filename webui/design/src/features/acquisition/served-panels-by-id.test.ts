@@ -305,3 +305,39 @@ describe("a follow whose one card stands in staging", () => {
     expect(journeys).toContain("tunnel-staged-flying");
   });
 });
+
+// THE AUDITOR'S ROUND 2 ON torrent-mate#1416, point 2: an id no card and no decision serves opens nothing — the
+// host then says so (`app/cold-id-address-said.test.ts`) — never a sheet with an empty title.
+describe("a journey sheet's id nobody serves", () => {
+  it("produces no sheet, its reads landed", () => {
+    const reads = cacheOf([
+      [queueKey(""), { takeable: [], inFlight: [], blocked: [], arrivals: [] }],
+      [stagingKey(""), { stuck: [], moving: [], settled: [] }],
+      [DECISIONS_QUERY.queryKey, NO_DECISIONS],
+      [["/api/v1/acquisition/journeys", "wanted-gone"], []],
+    ]);
+    expect(producerFor("ladder")?.("wanted-gone", reads)).toBeNull();
+  });
+});
+
+// THE AUDITOR'S ROUND 2 ON torrent-mate#1416, answer a: the server serves a closed tunnel's card (arrivals, until
+// seen) beside its acquisition's fresh card, ONE acquisitionId (read_model.py:1215-1239). The card panel and the
+// sheet read it by ONE rule, the live card first.
+describe("two cards of one acquisition, a closed tunnel served first", () => {
+  const closed = { ...waiting, journeyId: "tunnel-closed", release: "Closed.Release.1080p",
+    ladder: [{ rung: "verified", state: "done", reason: null, at: 1 }],
+    closure: { reason: "files_absent", at: 1, winner: null } } as unknown as QueueCard;
+  const reads = cacheOf([
+    [queueKey(""), { takeable: [waiting], inFlight: [], blocked: [], arrivals: [closed] }],
+    [stagingKey(""), { stuck: [], moving: [], settled: [] }],
+    [followsQuery().queryKey, [searchingFollow]],
+    [membershipQuery(SEARCHING).queryKey, { inLibrary: false, kind: "movie" }],
+    [incompleteShowsQuery.queryKey, []],
+  ]);
+
+  it("opens the live card's panel by the acquisition's id, never the closed one's", () => {
+    const panel = producerFor("acquisition")?.("wanted-searching", reads);
+    expect(panel).not.toBeNull();
+    expect(panel?.puce?.[1]).not.toBe(i18next.t("surfaces.ladder.closed"));
+  });
+});

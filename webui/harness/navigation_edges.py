@@ -83,6 +83,10 @@ GUARD = (HOME, HOME_PAGE, True)
 TAB_BAR = "app/tab-bar.tsx:page=row.id"
 DRAWER = "app/drawer.tsx:navgo=row.id"
 
+# THE SERVED IDS OF THE TWO SILO SEEDS the edge L5 taps in the loaded world, as the layer serves them (read off
+# `__servedIdsOf`, round 2): each tap selects its one element by the id its card serves.
+SILO_EPISODE_LADDER = "wanted-silo-s03e07"
+SILO_SEASON_ACQUISITION = "wanted-U2lsb3xTMDM"
 EDGES = [
     # ── N — Système's links, B-577 first ────────────────────────────────────
     {"edge": "N1", "walk": ["menu:sys", SETTINGS_ROW],
@@ -145,11 +149,11 @@ EDGES = [
     # « Voir la carte de la saison » (maquette-season-recovery, DECIDED 2): a link to ANOTHER DIAL of
     # the page it is tapped on stacks too (Q12) — from the covered episode's journey, Retour gives the
     # journey back over « Suivis »; from a covered release, the release screen.
-    # THE EPISODE AND THE SEASON BY THE ONE ACT EACH SHEET DRAWS (served-state P2): the season's journey names
-    # S03E07 alone, by the id its card serves, and the episode's journey the season's card's dial, by its id.
+    # THE EPISODE AND THE SEASON BY THE IDS THEIR CARDS SERVE (served-state P2): the season's journey names
+    # S03E07 by its acquisition's id, and the episode's journey the season's card's dial by the season's.
     {"edge": "L5", "walk": [LOADED_WORLD, "tap:[data-acqtab=follows]", "tap:#view [data-panel$=':Silo']",
-                            "tap:#sheet [data-journey]", "tap:#sheet [data-journey]",
-                            "tap:#sheet [data-dial^='now:']"],
+                            "tap:#sheet [data-journey]", f"tap:#sheet [data-journey='{SILO_EPISODE_LADDER}']",
+                            f"tap:#sheet [data-dial='now:{SILO_SEASON_ACQUISITION}']"],
      "stops": [(HOME, HOME_PAGE, False, True)], "emits": ["features/acquisition/panel-journey.ts:go=acq"]},
     {"edge": "L6", "walk": [LOADED_WORLD, SILO_PANEL, "tap:#sheet [data-releases]",
                             'tap:[data-part="screen"][data-open] [data-part="release"] [data-go="acq"]'],

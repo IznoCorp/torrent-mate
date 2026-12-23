@@ -28,7 +28,7 @@ import i18next from "i18next";
 import { registerProducer, type Action, type PanelCache, type PanelDescriptor, type PanelNeed } from "../../ui/panel/contract";
 import { askFor, read } from "../../lib/query-client";
 import { ladderIdOf, seasonCode, tabHolding } from "../../lib/arrival-slots";
-import { currentQueueQuery, currentStagingQuery, everyCard, heldCardWhere, heldRead, journeyAddress, servedCardWhere, type AcquisitionQueue, type Staging } from "../../lib/queue";
+import { currentQueueQuery, currentStagingQuery, everyCard, heldCardWhere, heldRead, journeyAddress, liveFirst, servedCardWhere, type AcquisitionQueue, type Staging } from "../../lib/queue";
 import type { Schemas } from "../../lib/contract-schemas";
 import type { QueueCard } from "../../lib/engine-queue";
 import { DECISIONS_QUERY, type Decisions } from "./decision-queries";
@@ -198,18 +198,6 @@ function ofLadder(ladderId: string): (card: { journeyId?: string | null; acquisi
 }
 
 /**
- * The live card of a journey sheet's id: two tunnels of one acquisition (a closed one beside the fresh
- * one a medium back opened) share its id, and the sheet is the running one's, the closed one's only alone.
- *
- * @param ladderId The id the sheet is addressed by.
- * @returns The predicate: the id's card, still open.
- */
-function ofLiveLadder(ladderId: string): (card: QueueCard) => boolean {
-  const named = ofLadder(ladderId);
-  return (card) => named(card) && card.closure == null;
-}
-
-/**
  * The card a journey sheet's id names, among the cards given: the live one first.
  *
  * @param cards The cards served.
@@ -217,15 +205,16 @@ function ofLiveLadder(ladderId: string): (card: QueueCard) => boolean {
  * @returns The card, or undefined where none serves the id.
  */
 function ladderCardOf(cards: readonly QueueCard[], ladderId: string): QueueCard | undefined {
-  return cards.find(ofLiveLadder(ladderId)) ?? cards.find(ofLadder(ladderId));
+  return liveFirst(cards, ofLadder(ladderId));
 }
 
 /**
  * The stages of one journey, as a query definition.
  *
- * CACHED AND ADDRESSED BY THE ID ITS CARD SERVES (served-state P2): the tunnel's, read by that key
- * (K4b-G1); a card no tunnel carries yet answers its own ladder — the same list the journey would. A
- * medium no card serves is read by the journey its decision names, and draws no rung where none does.
+ * CACHED AND ADDRESSED BY THE ID ITS CARD SERVES (served-state P2): its acquisition's, else its tunnel's
+ * (`ladderIdOf`, DESIGN § 3.2). The stages are READ by the card's tunnel key (K4b-G1); a card no tunnel
+ * carries yet answers its own ladder — the same list the journey would. A medium no card serves is read by
+ * the journey its decision names, and draws no rung where none does.
  *
  * @param ladderId The id the sheet is addressed by.
  * @returns The query.
@@ -234,7 +223,7 @@ function journeyQuery(ladderId: string): PanelNeed {
   return {
     queryKey: ["/api/v1/acquisition/journeys", ladderId],
     queryFn: async () => {
-      const card = (await servedCardWhere(ofLiveLadder(ladderId))) ?? (await servedCardWhere(ofLadder(ladderId)));
+      const card = await servedCardWhere(ofLadder(ladderId));
       if (card !== undefined) return card.journeyId != null ? read<Stage[]>(journeyAddress(card.journeyId)) : card.ladder ?? [];
       // NO CARD SERVES IT: the journey a decision names by that id (row 101).
       const decision = decisionOfJourney(await heldRead(DECISIONS_QUERY), ladderId);
@@ -297,15 +286,15 @@ function running(stages: Stage[]): boolean {
 /**
  * Builds one journey's descriptor.
  *
- * A JOURNEY PER ACQUISITION (Q14 = A): the subject is the id its card serves — its tunnel's, else
- * its wanted row's — or the journey a decision names (served-state P2).
+ * A JOURNEY PER ACQUISITION (Q14 = A): the subject is the id its card serves — its wanted row's, else
+ * its tunnel's (`ladderIdOf`, DESIGN § 3.2) — or the journey a decision names (served-state P2).
  *
  * Args:
  *     subject: The id the sheet is addressed by.
  *     cache: What the query cache holds.
  *
  * Returns:
- *     The descriptor, or null while the stages have not landed.
+ *     The descriptor, or null while the stages have not landed, and where no card and no decision serves the id.
  */
 function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | null {
   const stages = cache.held<Stage[]>(journeyQuery(subject).queryKey);
@@ -315,6 +304,9 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
   const { own, cover, coverKey, tab, covered } = coverOf(subject, cache.held<AcquisitionQueue>(currentQueueQuery().queryKey),
     cache.held<Staging>(currentStagingQuery().queryKey));
   const decision = own === undefined ? decisionOfJourney(decisions, subject) : undefined;
+  // NO CARD AND NO DECISION SERVES THE ID: nothing opens, and the host says so (the auditor's round 2 on
+  // torrent-mate#1416, point 2) — never a sheet with an empty title.
+  if (own === undefined && decision === undefined) return null;
   // THE WORDS ARE THE CARD'S, else its decision's: the id names it, the title only says it.
   const title = own?.title ?? decision?.title ?? decision?.folder ?? "";
   const item = own === undefined ? undefined : seasonCode(own);

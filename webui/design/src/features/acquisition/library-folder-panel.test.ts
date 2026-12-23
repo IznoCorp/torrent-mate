@@ -129,6 +129,27 @@ describe("a library folder's panel", () => {
     expect(targets(producerFor("dossier")?.(FOLDER, cacheWith([{ title: FOLDER, ids: null }])))).toEqual([]);
   });
 
+  // THE AUDITOR'S ROUND 2 ON torrent-mate#1416, point 5: the panel shows what its own row serves, never what a
+  // follow or an incomplete show of the same title says.
+  it("shows no follow status and no fraction where a followed, incomplete show shares the folder's title", () => {
+    const cache = cacheWith([{ title: FOLDER, ids: null, kind: "show", year: 2014 } as never]);
+    const held = client.value as QueryClient;
+    held.setQueryData(followsQuery().queryKey,
+      [{ title: FOLDER, kind: "show", status: "pending", year: 2020, ids: { tvdb: 9 }, poster: null }]);
+    held.setQueryData(incompleteShowsQuery.queryKey, [{ title: FOLDER, owned: 3, aired: 8 }]);
+    const panel = producerFor("dossier")?.(FOLDER, cache);
+    expect(panel?.title).toBe(FOLDER);
+    expect(panel?.puce ?? null).toBeNull();
+    // ITS ROW'S YEAR AND KIND, and nothing after them: no « 3/8 », no follow's year.
+    expect(panel?.meta).toBe(`2014 · ${i18next.t("panels.follow.series")}`);
+  });
+
+  it("opens with no membership read of its title: the row it was drawn from is what it says", () => {
+    const cache = cacheWith([{ title: FOLDER, ids: null, kind: "show", year: 2014 } as never]);
+    (client.value as QueryClient).removeQueries({ queryKey: membershipQuery(FOLDER).queryKey });
+    expect(producerFor("dossier")?.(FOLDER, cache)?.title).toBe(FOLDER);
+  });
+
   it("is not held for a cold reopen by its title", () => {
     expect(holderFor("dossier")?.(FOLDER, cacheWith([{ title: FOLDER, ids: null }]))).toBe(false);
   });

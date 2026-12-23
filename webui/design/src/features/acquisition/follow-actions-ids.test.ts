@@ -53,25 +53,28 @@ function cacheOf(cards: QueueCard[]): PanelCache {
   } as PanelCache;
 }
 
-/** The primary act the panel leads with over these cards — an act with no target where it leads with none. */
+/** The primary act the panel leads with over these cards, or null where it leads with none. */
 function leading(cards: QueueCard[]) {
   const facts = followFacts(TITLE, cacheOf(cards));
   if (facts === null) throw new Error("the panel read nothing");
-  // NO ACT AT ALL where the medium has no journey to show (served-state P2): nothing is offered, as no take is.
-  return primaryAction(facts) ?? { target: undefined };
+  return primaryAction(facts);
 }
 
 describe("« Récupérer maintenant » on the follow panel", () => {
   it("carries the follow's key and the card's own acquisition", () => {
-    const target = leading([takeable("wanted-1", "11")]).target;
-    expect(target).toMatchObject({ take: TITLE, "follow-key": "tmdb:11", "acquisition-id": "wanted-1" });
+    const act = leading([takeable("wanted-1", "11")]);
+    expect(act).not.toBeNull();
+    expect(act?.target).toMatchObject({ take: TITLE, "follow-key": "tmdb:11", "acquisition-id": "wanted-1" });
   });
 
   it("is not offered when two cards of the title serve two acquisitions", () => {
-    expect(leading([takeable("wanted-1", "11"), takeable("wanted-2", "11")]).target?.take).toBeUndefined();
+    const act = leading([takeable("wanted-1", "11"), takeable("wanted-2", "11")]);
+    expect(act).not.toBeNull();
+    expect(act?.target?.take).toBeUndefined();
   });
 
   it("is not offered for a card that serves no acquisition", () => {
-    expect(leading([takeable(null, "11")]).target?.take).toBeUndefined();
+    // NO ACT AT ALL (served-state P2): the medium has no journey to show, and no take is offered.
+    expect(leading([takeable(null, "11")])).toBeNull();
   });
 });

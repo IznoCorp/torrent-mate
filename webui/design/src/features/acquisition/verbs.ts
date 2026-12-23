@@ -126,7 +126,7 @@ registerVerb("complete", (title) => {
 });
 // The journey is a panel of its own, opened OVER the one it was asked from:
 // that panel keeps its entry, so a Back from the journey puts it back.
-// ITS SUBJECT IS THE ID THE ACT CARRIES, its card's tunnel's or wanted row's (`ladderIdOf`, served-state P2).
+// ITS SUBJECT IS THE ID THE ACT CARRIES, its card's wanted row's, else its tunnel's (`ladderIdOf`, DESIGN § 3.2).
 registerVerb("journey", (ladderId) => panel.produce("ladder", ladderId));
 registerVerb("more", () => panel.produce("more"));
 

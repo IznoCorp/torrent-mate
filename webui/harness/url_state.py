@@ -201,13 +201,14 @@ PANEL_SUBJECTS = {
     "follow": ("async()=>{const first=((window.__followActions?.all()||[])[0]||{});"
                " return first.title ? await window.__followKeyOf(first.title) : '';}"),
     # A JOURNEY SHEET IS ADDRESSED BY THE ID ITS CARD SERVES since served-state P2
-    # (`ladder:<id>`, the tunnel's, else the wanted row's): the first card of the
-    # lists the layer answers that serves one. The followed-medium fallback this
-    # read before went with the title it read: a title is no journey's id.
+    # (`ladder:<id>`, the wanted row's, else the tunnel's — the product's `ladderIdOf`,
+    # DESIGN § 3.2): the first card of the lists the layer answers that serves one.
+    # The followed-medium fallback this read before went with the title it read: a
+    # title is no journey's id.
     "ladder": ("()=>{const q=window.__queue?.()||{};"
                " const cards=[...(q.inFlight||[]),...(q.arrivals||[]),...(q.blocked||[]),...(q.takeable||[])];"
-               " const card=cards.find((one)=>one.journeyId||one.acquisitionId);"
-               " return card ? (card.journeyId||card.acquisitionId) : '';}"),
+               " const card=cards.find((one)=>one.acquisitionId||one.journeyId);"
+               " return card ? (card.acquisitionId||card.journeyId) : '';}"),
     "setting": ("async()=>{const topics=await (await fetch('/api/v1/config/schema')).json();"
                 " const s=((topics[0]||{}).settings||[])[0]; return s?s.file+':'+s.key:'';}"),
     "action": "async()=>((await (await fetch('/api/v1/maintenance/actions')).json())[0]||{}).id||''",
@@ -218,6 +219,10 @@ PANEL_SUBJECTS = {
 # beside it. The media sheet's two are DERIVED from the running application:
 # they are provider ids, and a constant nothing verifies against its source
 # rots the day the fixture moves.
+# THE SEED « Lucky » SERVES BOTH IDS: its tunnel's and its wanted row's, as the layer serves them — a literal, so
+# the order R1 names is pinned outside the product.
+LUCKY_JOURNEY = "tunnel-THVja3k"
+LUCKY_ACQUISITION = "wanted-lucky"
 SHEET_TITLE = "Silo (2023)"
 QUALITY_PROFILE = "Test Profile"
 RESOLUTION_FOLDER = "Backrooms.2026.MULTi.2160p.WEB-DL"
@@ -734,6 +739,25 @@ async def main():
                 f"{kind}:{subject} -> open={reopened['open']} "
                 f"title={reopened['title']!r} at {pg.url} · {errors}")
             await ctx.close()
+
+        # ── 12 b. the journey sheet of a card serving BOTH ids is its acquisition's ──
+        # DESIGN § 3.2 (R1, the auditor's round 2 on torrent-mate#1416, point 3): `ladder:<acquisitionId>`,
+        # else `ladder:<journeyId>`. The expected id is WRITTEN HERE, not read off a function the product
+        # shares with this rule: the seed « Lucky » carries a tunnel and a wanted row, and its card panel's
+        # « Voir le parcours » must carry the wanted row's id.
+        ctx, pg, errors = await open_page(b, PROTOTYPE + "acquisition?panel="
+                                          + urllib.parse.quote(f"journey:{LUCKY_JOURNEY}", safe=""))
+        await pg.wait_for_timeout(400)
+        lucky = await pg.evaluate(
+            """()=>({open: window.__panel.isOpen(),
+                     title: (window.__store.read().state.panelDescriptor||{}).title||'',
+                     ladder: document.querySelector('#sheet [data-journey]')?.getAttribute('data-journey') ?? null})""")
+        journal.check(
+            f"the card panel of « Lucky », which serves {LUCKY_JOURNEY} and {LUCKY_ACQUISITION}, leads to "
+            f"`ladder:{LUCKY_ACQUISITION}`",
+            lucky["open"] and lucky["title"] == "Lucky" and lucky["ladder"] == LUCKY_ACQUISITION and not errors,
+            f"{lucky} · {errors}")
+        await ctx.close()
 
         # ── 10. a back puts EVERY dial back, not most of them ──────────────
         # The history entry carries the state one arrived in, and a dial left

@@ -190,7 +190,22 @@ export function heldCardWhere(
 ): QueueCard | undefined {
   const queue = held<AcquisitionQueue>(currentQueueQuery().queryKey);
   const staging = held<Staging>(currentStagingQuery().queryKey);
-  return everyCard(queue, staging).find(which);
+  return liveFirst(everyCard(queue, staging), which);
+}
+
+/**
+ * The card an id names among the cards given: the LIVE one first, a closed one only alone.
+ *
+ * ONE RULE FOR EVERY ID (the auditor's round 2 on torrent-mate#1416, answer a): the server serves a closed
+ * tunnel's card, until it is seen, beside the fresh card its acquisition came back with — one acquisition id on
+ * two cards (`read_model.py` `queue`, arrivals then buckets). Section order would name the closed one first.
+ *
+ * @param cards The cards served.
+ * @param which The id, as a predicate on a card.
+ * @returns The card, or undefined where none serves the id.
+ */
+export function liveFirst<Card extends QueueCard>(cards: readonly Card[], which: (card: Card) => boolean): Card | undefined {
+  return cards.find((card) => which(card) && card.closure == null) ?? cards.find(which);
 }
 
 /**
@@ -206,12 +221,12 @@ export async function servedCardWhere(which: (card: QueueCard) => boolean): Prom
   const client = heldClient ?? sharedQueryClient ?? null;
   if (client === null) return undefined;
   const queue = await client.ensureQueryData(currentQueueQuery());
-  const queued = everyCard(queue).find(which);
-  if (queued !== undefined) return queued;
+  const queued = liveFirst(everyCard(queue), which);
+  if (queued !== undefined && queued.closure == null) return queued;
   // A FOLDER IN STAGING IS SERVED BY THE STAGING READ: its journey is opened from a decision or a
   // folder as much as from the queue, so a cold open reads that answer too.
   const staging = await client.ensureQueryData(currentStagingQuery());
-  return everyCard(queue, staging).find(which);
+  return liveFirst(everyCard(queue, staging), which);
 }
 
 /**
@@ -254,17 +269,8 @@ export function cardOfJourney<Card extends QueueCard>(cards: readonly Card[], jo
  * @returns Its card, or undefined when no answer serves one.
  */
 export async function servedCardOfJourney(journeyId: string): Promise<QueueCard | undefined> {
-  if (heldClient === null) return undefined;
-  const scenario = String(store?.read().state.scen ?? "") === "loaded" ? "loaded" : "";
-  const queue = await heldClient.ensureQueryData({
-    queryKey: queueKey(scenario),
-    queryFn: async () => read<AcquisitionQueue>("/api/v1/acquisition/to-handle",
-      new URLSearchParams(scenario ? { scenario } : {})),
-  });
-  const queued = cardOfJourney(everyCard(queue), journeyId);
-  if (queued !== undefined) return queued;
-  const staging = await heldClient.ensureQueryData({ queryKey: stagingKey(scenario), queryFn: stagingRead(scenario) });
-  return cardOfJourney(everyCard(queue, staging), journeyId);
+  // ONE READ OF THE SERVED CARDS, `servedCardWhere`'s: the queue, then the staging, under the world in force.
+  return servedCardWhere((card) => card.journeyId === journeyId);
 }
 
 /**

@@ -143,10 +143,18 @@ export type MediumTarget = {
   /** The card the address names, when it names one. */
   card?: QueueCard;
   /**
-   * A library folder named by its title (`dossier:<title>`, until row 704): the panel withholds every act
-   * addressed by the title alone.
+   * A library folder named by its title (`dossier:<title>`, until row 704), with what its own listing row
+   * serves: the panel withholds every act addressed by the title alone, and says only what that row says.
    */
-  libraryFolder?: boolean;
+  libraryFolder?: LibraryFolderRow;
+};
+
+/** What a library folder's own listing row serves, the one source of its panel's words (row 704). */
+export type LibraryFolderRow = {
+  /** The row's kind: `movie`, `show`, or null where nothing says it. */
+  kind: string | null;
+  /** The row's year, null where none is served. */
+  year: number | null;
 };
 
 /**
@@ -183,7 +191,7 @@ function stagingHeld(staging: Staging | undefined): Staging | undefined {
  * @param title The medium's title, or its folder.
  * @returns The journey's id, or null where no decision names one.
  */
-function decisionJourneyOf(decisions: Decisions | undefined, title: string): string | null {
+export function decisionJourneyOf(decisions: Decisions | undefined, title: string): string | null {
   // NOT YET READ — or read short of its two lists — names no journey.
   if (!Array.isArray(decisions?.pending) || !Array.isArray(decisions?.settled)) return null;
   const pending = decisions.pending.find((decision) => decision.title === title || decision.folder === title);
@@ -254,6 +262,37 @@ function oneKeyOf(cards: readonly QueueCard[], subject: MediumTarget): string | 
 }
 
 /**
+ * The provider identity a panel's medium is read by: its card's own where the address names a card,
+ * else what a held read says of its title (`media:<title>`, until P3).
+ *
+ * Args:
+ *     target: What the panel is about.
+ *
+ * Returns:
+ *     The identifiers and the kind, or null where none is known.
+ */
+export function identityOf(target: MediumTarget): { ids?: Record<string, string | number> | null; kind?: string | null } | null {
+  // A LIBRARY FOLDER HAS NO IDENTITY: its title names no other item's.
+  if (target.libraryFolder !== undefined) return null;
+  if (target.card !== undefined) return target.card.ids == null ? null : target.card;
+  return heldIdentity(target.title);
+}
+
+/**
+ * The follow a panel is about: the one its address names, else — a bare title — the follow of that title.
+ *
+ * Args:
+ *     target: What the panel is about.
+ *     followed: The follows held.
+ *
+ * Returns:
+ *     The follow, or undefined where none is.
+ */
+export function followOf(target: MediumTarget, followed: readonly Follow[]): Follow | undefined {
+  return target.follow === undefined ? followed.find((one) => one.title === target.title) : target.follow ?? undefined;
+}
+
+/**
  * Gathers what is true about one medium.
  *
  * THE FALLBACK CHAIN IS THE ENGINE'S, unchanged: a follow if one is watched, an
@@ -274,11 +313,16 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
   const subject = typeof addressed === "string" ? titleTarget(addressed) : addressed;
   const { title } = subject;
   const followed = cache.held<Follow[]>(followsQuery().queryKey);
+  // A LIBRARY FOLDER SAYS WHAT ITS OWN ROW SERVES (the auditor's round 2 on torrent-mate#1416, point 5): its
+  // membership is the row it was drawn from, and no incomplete show nor follow of its TITLE is its own.
+  const folder = subject.libraryFolder;
   // NOT BEFORE WHAT IT STATES HAS LANDED: a panel drawn without the membership
   // or the incomplete shows says « not in the library » and « complete » about
   // a medium it simply has not asked about yet.
-  const membership = cache.held<Membership>(membershipQuery(title).queryKey);
-  const incompleteAnswer = cache.held<{ title: string; owned: number; aired: number }[]>(
+  const membership: Membership | undefined = folder !== undefined
+    ? { inLibrary: true, kind: folder.kind } as Membership
+    : cache.held<Membership>(membershipQuery(title).queryKey);
+  const incompleteAnswer = folder !== undefined ? [] : cache.held<{ title: string; owned: number; aired: number }[]>(
     incompleteShowsQuery.queryKey);
   if (followed === undefined || membership === undefined || incompleteAnswer === undefined)
     return null;
@@ -314,7 +358,7 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
   const carried = (acquisition ?? arrival ?? subject.card)?.kind ?? membership.kind ?? null;
   // THE FOLLOW THE ADDRESS NAMES, served — a card's panel reads its own medium's follow, by key, never
   // another medium's of the same title (served-state P2); a bare title looks it up by title until P3.
-  const served = subject.follow === undefined ? followed.find((one) => one.title === title) : subject.follow ?? undefined;
+  const served = followOf(subject, followed);
   const known = carried !== null || served !== undefined
     || incompleteShows.some((show) => show.title === title);
   const follow: FollowSubject =
@@ -336,13 +380,12 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
     {
       title,
       kind: carried ?? "movie",
-      year: "",
+      year: folder?.year ?? "",
       status: inFlight ? "acquiring" : "up_to_date",
     };
   // A CARD'S OWN IDENTITY, where the address names a card: never what a cached read says of its title.
   // A LIBRARY FOLDER HAS NONE: its title names it in `libraryFolderTarget` alone, never another item's identity.
-  const identity = subject.libraryFolder === true ? null
-    : follow.ids ?? (subject.card !== undefined ? subject.card.ids : heldIdentity(title)?.ids);
+  const identity = folder !== undefined ? null : follow.ids ?? identityOf(subject)?.ids;
   const address = providerAddress(identity, follow.kind);
   const seasonsAnswer = address
     ? cache.held<SeasonsAnswer>(seasonsQuery(address.provider, address.id, address.kind).queryKey)

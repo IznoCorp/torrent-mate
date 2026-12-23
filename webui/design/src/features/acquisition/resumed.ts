@@ -10,7 +10,9 @@
 // abandoned, closed — is not « reparti ».
 import { useEffect, useRef } from "react";
 import i18next from "i18next";
-import { inFlightCards, todoCards } from "../../lib/arrival-slots";
+// THE ID A CARD IS FOLLOWED BY BETWEEN TWO ANSWERS is its sheet's, `ladderIdOf`: its wanted row's, which a tunnel
+// opening under it keeps, else its tunnel's (a direct add has no wanted row).
+import { inFlightCards, ladderIdOf, todoCards } from "../../lib/arrival-slots";
 import type { QueueCard } from "../../lib/engine-queue";
 import type { AcquisitionQueue } from "../../lib/queue";
 import { toast } from "../../lib/shell-doors";
@@ -23,17 +25,6 @@ import { toast } from "../../lib/shell-doors";
  */
 function liftsOnItsOwn(card: QueueCard): boolean {
   return (card.ladder ?? []).some((rung) => rung.resumes === "auto");
-}
-
-/**
- * The id a card is followed by between two answers: its wanted row's, which a tunnel opening under it
- * keeps, else its tunnel's (a direct add has no wanted row).
- *
- * @param card A card.
- * @returns The served id, or null where the card serves neither.
- */
-function servedId(card: QueueCard): string | null {
-  return card.acquisitionId ?? card.journeyId ?? null;
 }
 
 /**
@@ -53,14 +44,14 @@ export function useResumedMessage(queue: AcquisitionQueue | undefined): void {
       todoCards(queue)
         .filter(liftsOnItsOwn)
         .flatMap((card) => {
-          const id = servedId(card);
+          const id = ladderIdOf(card);
           return id === null ? [] : [[id, card.title] as const];
         }),
     );
     const before = held.current;
     held.current = blocked;
     if (before === null) return;
-    const onTheirWay = new Set(inFlightCards(queue).map(servedId));
+    const onTheirWay = new Set(inFlightCards(queue).map(ladderIdOf));
     const resumed = [...before].filter(
       ([key]) => !blocked.has(key) && onTheirWay.has(key),
     );

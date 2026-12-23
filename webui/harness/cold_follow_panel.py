@@ -58,6 +58,8 @@ SHEET_ACTION = "Voir la fiche"  # french-ok: the interface text this hold assert
 IDENTITY_DEADLINE = 4000
 # A medium the seeds follow, with a catalogue and a poster: its follow key reopens it cold by a typed address.
 FOLLOWED = "American Dad!"
+# A follow key no seed carries: its typed address names nothing served.
+GONE_KEY = "tvdb:999999999"
 # The words the interface says of a medium's address it cannot reopen.
 NOT_REOPENED = "Ce panneau ne se rouvre pas depuis l’adresse"  # french-ok: the interface text this hold asserts
 POLL_INTERVAL = 100
@@ -221,6 +223,22 @@ async def main():
             f"a typed `?panel=media:<title>` of « {TITLE} », followed by nobody, opens nothing and says so on the screen",
             not said["open"] and NOT_REOPENED in said["toast"],
             f"open={said['open']} toast={said['toast']!r}")
+        await context.close()
+
+        # TYPED, BY AN ID NOBODY SERVES: opens nothing, and SAYS so on the screen (the auditor's round 2 on
+        # torrent-mate#1416, point 1). The read answers first: until then the address is held, a beat later refused.
+        context = await browser.new_context(**PHONE)
+        page = await context.new_page()
+        await page.goto(urllib.parse.urljoin(PROTOTYPE, f"{TYPED_PATH}?panel=follow:{urllib.parse.quote(GONE_KEY)}"),
+                        wait_until="load")
+        await page.evaluate("()=>window.__loadingDone?.()")
+        await page.wait_for_timeout(SETTLED)
+        gone = await page.evaluate(
+            "()=>({open: window.__panel.isOpen(), toast: document.querySelector('#toastmsg')?.textContent ?? ''})")
+        journal.check(
+            f"a typed `?panel=follow:{GONE_KEY}`, a key no served follow carries, opens nothing and says so on the screen",
+            not gone["open"] and NOT_REOPENED in gone["toast"],
+            f"open={gone['open']} toast={gone['toast']!r}")
         await context.close()
 
         context, page = await open_page(browser)

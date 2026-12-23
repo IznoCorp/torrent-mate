@@ -19,7 +19,9 @@ import {
 import type { QueryClient } from "@tanstack/react-query";
 import { addressOf, isScreenPath, withPanel } from "../lib/addresses";
 import type { Store } from "./store";
-import { fillPanelDoor, bridge } from "../lib/shell-doors";
+import { fillPanelDoor, bridge, toast } from "../lib/shell-doors";
+import i18next from "i18next";
+import { failureWords } from "../lib/refusal";
 import { layerRecordOf, panelRecord } from "../lib/navigation-entry";
 import { store } from "../lib/store-access";
 import { registerLayer, unwindLayer } from "./layers";
@@ -240,6 +242,10 @@ function isPanelOpen(): boolean {
    it is what the engine's own producers already did by returning early. A KIND
    nobody registered is the other case entirely, and it RAISES — the two look
    the same from outside and only one of them is a defect. */
+/* SET FOR THE ONE SYNCHRONOUS CALL `redrawPanel` makes, and captured by the deferred open it may start: a redraw
+   whose subject left says nothing, where a tap or a typed address is told (`notOpenedWords`). */
+let redrawing = false;
+
 function producePanel(kind: string, subject = ""): void {
   const produce = producerFor(kind);
   if (produce === null) refuseProducer(kind);
@@ -280,6 +286,7 @@ function producePanel(kind: string, subject = ""): void {
      captured here and put back around the open, which is the only place that
      knows both that the open was deferred and that it was addressed. */
   const addressed = onCurrentEntry;
+  const silent = redrawing;
   void Promise.all(
     needsFor(kind, subject).map((required) => queryClient.prefetchQuery(required)),
   ).then(() => {
@@ -299,6 +306,10 @@ function producePanel(kind: string, subject = ""): void {
       console.warn(
         "the panel's subject is not in what the layer answered, and nothing opens:",
         kind, subject);
+      /* AND THE READER IS TOLD, on the screen (served-state P2, the auditor's round 2 on torrent-mate#1416):
+         an id address typed or reloaded cold, or a tap whose id is gone, opened nothing in silence. A REDRAW
+         stays silent: the panel it puts back was open, and the act that moved its subject says its own. */
+      if (!silent) toast?.show({ message: notOpenedWords(kind, subject) });
       return;
     }
     /* RECORDED HERE AS WELL AS ON THE SYNCHRONOUS PATH, and leaving it out
@@ -314,6 +325,24 @@ function producePanel(kind: string, subject = ""): void {
     if (addressed) openPanelOnCurrentEntry(() => openPanel(landed, { kind, subject }));
     else openPanel(landed, { kind, subject });
   });
+}
+
+/**
+ * Says why a panel whose reads answered opens nothing.
+ *
+ * A READ THAT FAILED is not a subject gone: it is said in the layer's own outage words — the refusal's, where a
+ * server answered, else the surfaces' « the server did not answer » — never « open it from its card ».
+ *
+ * @param kind The panel's kind.
+ * @param subject What it was asked about.
+ * @returns The sentence the toast shows.
+ */
+function notOpenedWords(kind: string, subject: string): string {
+  const failed = needsFor(kind, subject)
+    .map((required) => queryClient.getQueryState(required.queryKey))
+    .find((state) => state?.status === "error");
+  if (failed === undefined) return i18next.t("navigation.panelNotReopened");
+  return failureWords(failed.error) ?? i18next.t("surfaces.error.body").replace(/\s+/g, " ").trim();
 }
 
 /* WHAT A PRODUCER SEES OF THE CACHE, and all it sees. `getQueryData` answers
@@ -389,7 +418,12 @@ function redrawPanel(): void {
   if (openKind === null || !isPanelOpen()) return;
   const kind = openKind;
   const subject = openSubject;
-  openPanelOnCurrentEntry(() => producePanel(kind, subject));
+  redrawing = true;
+  try {
+    openPanelOnCurrentEntry(() => producePanel(kind, subject));
+  } finally {
+    redrawing = false;
+  }
 }
 
 fillPanelDoor({

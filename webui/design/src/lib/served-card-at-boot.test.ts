@@ -38,4 +38,19 @@ describe("the card a typed address names, at boot", () => {
     client.value = held;
     expect(await heldRead({ queryKey: ["/api/v1/decisions/"], queryFn: async () => null })).toEqual({ pending: [], settled: [] });
   });
+
+  // THE AUDITOR'S ROUND 2 ON torrent-mate#1416, answer a: one acquisition id on a closed tunnel's queued card and
+  // on a live staged card — the live one is the card the id names, wherever it is served.
+  it("names the live card of an id before a closed one, the staging read too", async () => {
+    const held = new QueryClient();
+    held.setQueryData(queueKey(""), {
+      takeable: [], inFlight: [], blocked: [],
+      arrivals: [{ title: "Closed", journeyId: "tunnel-closed", acquisitionId: "wanted-one", mediaId: null, ladder: [],
+        closure: { reason: "files_absent", at: 1, winner: null } }],
+    });
+    held.setQueryData(stagingKey(""), { stuck: [], moving: [],
+      settled: [{ title: "Live", journeyId: "tunnel-live", acquisitionId: "wanted-one", mediaId: "m", ladder: [], closure: null }] });
+    client.value = held;
+    expect((await servedCardWhere((card) => card.acquisitionId === "wanted-one"))?.title).toBe("Live");
+  });
 });
