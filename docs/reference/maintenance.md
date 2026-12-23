@@ -49,14 +49,20 @@ the per-item `details` and `errors`, and `unread` (the disks and folders the pas
 
 - consults the **delete permit** (the seed-obligation guard: a file a tracker still requires to be seeded is vetoed and
   counted in `skipped_by_obligation`; the consult also runs in a dry run, so a preview shows what would be kept);
+- refuses while the **destructive journal** (`destructive_op`, in `app.db`, through the `DestructionPort` the composition
+  root gives) does not answer: nothing is deleted and the entry counts as an error (a dry run needs no journal). The
+  `library-clean --apply` command brings `app.db` up before it cleans, as the application does at boot;
+- writes an **intent** row (`intent: …`) before the first unlink, with the actor `disk-clean` and the run's uid;
 - removes the tree with `_scandir_rmtree`, a bottom-up walk over `os.scandir` entries that unlinks symlinks without
   following them and tolerates **ghost dirents** (an entry the directory lists but the kernel cannot stat or unlink, the
   known NFC/NFD inconsistency of NTFS through macFUSE): a ghost is recorded and skipped so the rest is still freed, and
   when one blocks the final `rmdir` the item gets a precise error naming it, with the fix (unmount, then `ntfsfix`);
-- writes the deletion to the **destructive journal** (`destructive_op`, in `app.db`) through the `DestructionPort` the
-  composition root gives, with the actor `disk-clean` and the run's uid;
+- closes the intent: the act's row once the folder is gone; a `failed: …` row when the removal failed before anything
+  went; a `partial: …` row naming what was left when it failed after some entries went (the outcome is then `PARTIAL`,
+  never `DELETED`, and the web deletion keeps the medium);
 - publishes a best-effort outbox event (`op = "move"`, a source path and an empty destination, the drainer's convention for
-  "removed") so the index follows at its next drain;
+  "removed"), also after a partial removal: the drain retires, tombstoned, the folder's files the disk answers « no such
+  file » for, and leaves the others to the next scan;
 - refuses, through the sandbox guard, a path outside the environment's own marked roots when the environment is a sandbox;
   that counts as an error, not a deletion.
 

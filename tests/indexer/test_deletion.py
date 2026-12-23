@@ -48,8 +48,8 @@ def test_dry_run_measures_and_keeps_folder(tmp_path: Path) -> None:
     assert folder.exists()
 
 
-def test_delete_removes_folder_without_journal_db(tmp_path: Path) -> None:
-    """A missing journal DB never blocks the deletion."""
+def test_delete_refuses_without_journal_db(tmp_path: Path) -> None:
+    """A journal that does not answer deletes nothing: FAILED, the folder intact, nothing journaled."""
     folder = _folder(tmp_path)
     res = delete_media_folder(
         folder,
@@ -58,8 +58,10 @@ def test_delete_removes_folder_without_journal_db(tmp_path: Path) -> None:
         actor="t",
         label="l",
     )
-    assert res.outcome is DeleteOutcome.DELETED
-    assert not folder.exists()
+    assert res.outcome is DeleteOutcome.FAILED
+    assert res.error == deletion.JOURNAL_UNREACHABLE
+    assert (folder / "a.nfo").exists()
+    assert not (tmp_path / "missing.db").exists()
 
 
 def test_veto_keeps_folder(tmp_path: Path) -> None:
@@ -170,7 +172,12 @@ def test_deleted_writes_one_journal_row(tmp_path: Path, spies: _Spies) -> None:
     )
     assert res.outcome is DeleteOutcome.DELETED
     rows = list_recent(db_path)
-    assert len(rows) == 1
+    assert len(rows) == 2
+    from personalscraper.indexer.destructive_journal import INTENT_PREFIX
+
+    intent = rows[1]  # newest first: the intent was written before the act
+    assert str(intent["detail"]).startswith(INTENT_PREFIX)
+    assert (intent["op"], intent["path"], intent["actor"]) == (OP_DELETE, str(folder), "disk-clean")
     row = rows[0]
     assert row["op"] == OP_DELETE
     assert row["actor"] == "disk-clean"
@@ -320,3 +327,93 @@ def test_staging_without_a_config_refuses(tmp_path: Path, monkeypatch: pytest.Mo
             folder, db_path=tmp_path / "x.db", journal=AppDestructionJournal(tmp_path / "x.db"), actor="t", label="l"
         )
     assert folder.exists()
+
+
+def test_a_partial_removal_is_journaled_before_and_after_and_told_partial(
+    tmp_path: Path, spies: _Spies, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One entry the kernel cannot unlink, the rest deleted: intent row, then a row naming what was left, PARTIAL."""
+    folder = tmp_path / "Movie (2024)"
+    folder.mkdir()
+    (folder / "Movie.mkv").write_bytes(b"v" * 10)
+    (folder / "poster.jpg").write_bytes(b"p")
+    (folder / "ghost.nfo").write_bytes(b"n")
+    real_unlink = deletion.os.unlink
+
+    def ghost_unlink(path: str | Path) -> None:
+        if str(path).endswith("ghost.nfo"):
+            raise FileNotFoundError(2, "No such file or directory", str(path))
+        real_unlink(path)
+
+    monkeypatch.setattr(deletion.os, "unlink", ghost_unlink)
+    db_path = _journal_db(tmp_path)
+
+    res = delete_media_folder(folder, db_path=db_path, journal=spies.journal_for(db_path), actor="t", label="l")
+
+    assert not (folder / "Movie.mkv").exists() and (folder / "ghost.nfo").exists()
+    details = [str(row["detail"]) for row in spies.journal]
+    assert len(details) == 2
+    from personalscraper.indexer.destructive_journal import INTENT_PREFIX, PARTIAL_PREFIX
+
+    assert details[0].startswith(INTENT_PREFIX)
+    assert details[1].startswith(PARTIAL_PREFIX) and "ghost.nfo" in details[1]
+    assert res.outcome is DeleteOutcome.PARTIAL
+    assert spies.published == [(folder, "l", db_path)]
+    from personalscraper.indexer.destructive_journal import read_page
+
+    # The journal's page serves the partial row as the act (a deletion of the folder), its intent left out.
+    total, entries = read_page(db_path, limit=10, offset=0)
+    assert (total, [(entry.op, entry.path) for entry in entries]) == (1, [(OP_DELETE, str(folder))])
+
+
+def test_a_removal_that_fails_before_anything_went_closes_its_intent_failed(
+    tmp_path: Path, spies: _Spies, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every unlink refused: intent row, then a failed row, FAILED, nothing published."""
+    from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX
+
+    folder = _folder(tmp_path)
+
+    def refused(path: str | Path) -> None:
+        raise PermissionError(13, "Permission denied", str(path))
+
+    monkeypatch.setattr(deletion.os, "unlink", refused)
+    db_path = _journal_db(tmp_path)
+
+    res = delete_media_folder(folder, db_path=db_path, journal=spies.journal_for(db_path), actor="t", label="l")
+
+    assert (folder / "a.nfo").exists()
+    details = [str(row["detail"]) for row in spies.journal]
+    assert [details[0].startswith(INTENT_PREFIX), details[1].startswith(FAILED_PREFIX)] == [True, True]
+    assert res.outcome is DeleteOutcome.FAILED
+    assert spies.published == []
+
+
+def test_a_failed_removal_whose_remains_cannot_be_listed_is_told_partial(
+    tmp_path: Path, spies: _Spies, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The removal fails and the folder can no longer be listed: what went is unknown, so PARTIAL, never FAILED."""
+    from personalscraper.indexer.destructive_journal import PARTIAL_PREFIX
+
+    folder = _folder(tmp_path)
+    real_walk = deletion.os.walk
+    walks: list[str] = []
+
+    def walk_once(top: str | Path, onerror: Any = None) -> Any:
+        walks.append(str(top))
+        if len(walks) > 1:
+            onerror(PermissionError(13, "Permission denied", str(top)))
+            return iter(())
+        return real_walk(top, onerror=onerror)
+
+    def refused(path: str | Path) -> None:
+        raise PermissionError(13, "Permission denied", str(path))
+
+    monkeypatch.setattr(deletion.os, "walk", walk_once)
+    monkeypatch.setattr(deletion.os, "unlink", refused)
+    db_path = _journal_db(tmp_path)
+
+    res = delete_media_folder(folder, db_path=db_path, journal=spies.journal_for(db_path), actor="t", label="l")
+
+    assert res.outcome is DeleteOutcome.PARTIAL
+    assert str(spies.journal[-1]["detail"]).startswith(PARTIAL_PREFIX)
