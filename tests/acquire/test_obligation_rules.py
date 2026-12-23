@@ -628,6 +628,31 @@ def test_the_permit_refuses_a_pre_041_cross_seed_row_of_a_tracker_with_no_econom
     assert "seeding rules not written" in decision.reason  # type: ignore[union-attr]
 
 
+def test_the_permit_refuses_a_written_row_met_before_its_trackers_economy_was_removed(
+    store: ConcreteAcquireStore, tmp_path: Path
+) -> None:
+    """The permit's tracker arm: a row snapshotted ``time_or_ratio`` and met, its tracker's economy since removed.
+
+    Its rule reads ``time_or_ratio`` (the snapshot), but its tracker declares no economy now: unknown, VETO.
+    """
+    folder = tmp_path / "library" / "Film (2001)"
+    folder.mkdir(parents=True)
+    _oblige(
+        store,
+        "aaaa",
+        _UNWRITTEN,
+        rule="time_or_ratio",
+        added_at=int(time.time()) - 100 * _HOUR,
+        path=str(folder),
+        satisfied_at=int(time.time()) - 60,
+    )
+
+    decision = _authority(store).may_delete(folder)
+
+    assert decision is not ALLOW
+    assert decision.rules_unwritten_tracker == _UNWRITTEN  # type: ignore[union-attr]
+
+
 @pytest.mark.parametrize("met", [False, True], ids=["unmet-past-its-0s-floor", "stamped-satisfied"])
 def test_the_permit_reads_a_pre_041_row_of_a_tracker_with_an_economy_as_today(
     store: ConcreteAcquireStore, tmp_path: Path, met: bool
