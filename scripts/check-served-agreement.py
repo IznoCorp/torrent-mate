@@ -7,6 +7,10 @@ about it and prints ONE LINE PER DISAGREEMENT between two operations:
 
     [check] TITLE | kind:provider:id | operationA = valueA <> operationB = valueB
 
+WHAT IT CANNOT SEE: it compares served answers to each other, so a wrong number served alike everywhere
+passes. The last line gives the split by kind (``counter`` is a same-rule disagreement, the others are two
+rules or an approximation), never one bare total.
+
 Exit 0 only when nothing disagrees, nothing failed to read and the walk reached every medium,
 follow and acquisition the server says it holds. Exit 1 otherwise. Exit 2: a usage error.
 
@@ -16,6 +20,10 @@ The checks today's contract allows (PLAN P33 « What », DESIGN § 13):
   the listing walked to its last page, the listing's totals, a follow's « owned / aired » against
   the follow panel, the media's seasons and the incomplete list, a season's counters against its
   own episodes.
+- ``owned-approx`` — the same rule, but the walk read no catalogue to rebuild the server's exact set
+  intersection (owned held AND aired), so the derivation from the aired counts is approximate: a
+  difference it cannot tell from a gap in the catalogue. P7 settles it. A count served ABOVE what the
+  rule can ever give for those seasons stays a ``counter``.
 - ``owned-rule`` — two operations that count « owned » by two rules (among aired, or every held pair) and
   serve two numbers for one show: P7 settles which rule is right, the meter keeps the line.
 - ``one-tab`` — each acquisition sits in exactly ONE tab, the same on every list and on its
@@ -68,6 +76,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from typing import Any, TextIO
 from urllib.parse import quote, urlencode, urlparse
@@ -258,6 +267,7 @@ class Snapshot:
         failures: Every read that failed, one line each.
         calls: How many requests the walk sent.
         unidentified: Cards that carry no id a medium is known by.
+        today: The reference date of the aired episodes (the server's, by its local clock).
     """
 
     items: list[dict[str, Any]] = field(default_factory=list)
@@ -276,6 +286,7 @@ class Snapshot:
     failures: list[str] = field(default_factory=list)
     calls: int = 0
     unidentified: int = 0
+    today: date = field(default_factory=date.today)
 
 
 @dataclass
@@ -470,30 +481,139 @@ def check_counters(snap: Snapshot) -> list[Disagreement]:
     return found
 
 
-def owned_of_aired(sheet: Mapping[str, Any] | None) -> tuple[int, int] | None:
-    """What a seasons read holds of what aired: the SAME rule as the follows and the incomplete list.
+@dataclass(frozen=True)
+class Derived:
+    """What a show's seasons read holds of what aired, by the rule the follows and the incomplete list serve.
 
-    The server serves OWNED-OF-AIRED (``app/library/catalogue.py``, ``completeness``): the specials (season 0)
-    are left out, and an episode held but not aired is not counted. The client reads the seasons by the same
-    rule (``season-rows.ts``, ``seasonsHeld``): season 0 dropped, a held number above what aired not counted.
-    A season whose aired count is unknown has no aired episode to hold.
+    Attributes:
+        owned: Held episodes that aired.
+        aired: Episodes that aired, by the seasons read's counts.
+        exact: True when the SET intersection the server computes was rebuilt from the catalogue the media sheet
+            serves, False when only the seasons read's aired COUNTS were left to go by.
+        ceiling: The most the server's rule can serve for these seasons: ``owned`` when exact, else the held
+            episodes of each season capped at its aired count.
+    """
+
+    owned: int
+    aired: int
+    exact: bool
+    ceiling: int
+
+
+def aired_pairs_of(sheet: Mapping[str, Any] | None, today: date) -> set[tuple[int, int]] | None:
+    """The ``(season, episode)`` pairs that aired, from the catalogue a media sheet serves.
+
+    The server's rule (``aired_pairs``, ``app/library/catalogue.py``): season 1 or later, an air date, on or
+    before today.
 
     Args:
-        sheet: The ``readMediaSeasons`` answer of a show, or None when it was not read.
+        sheet: The ``readMediaSheet`` answer of a show, or None when it was not read.
+        today: The reference date.
 
     Returns:
-        ``(owned of aired, aired)``, or None when the answer names no aired count at all (no catalogue: the
-        quantity cannot be derived).
+        The aired pairs, or None when the sheet serves no catalogue (it was never fetched).
     """
-    if sheet is None or not sheet.get("aired"):
+    if sheet is None or not isinstance(sheet.get("episodes"), dict):
         return None
-    aired_by_season = {k: v for k, v in sheet["aired"].items() if k != SPECIALS and isinstance(v, int)}
-    held = 0
-    for season, numbers in (sheet.get("owned") or {}).items():
-        aired = aired_by_season.get(season)
-        if aired:
-            held += len({n for n in numbers if n <= aired})
-    return held, sum(aired_by_season.values())
+    pairs: set[tuple[int, int]] = set()
+    for season, episodes in sheet["episodes"].items():
+        for episode in episodes or []:
+            try:
+                aired_on = date.fromisoformat(str(episode.get("airDate")))
+            except ValueError:
+                continue
+            if int(season) >= 1 and aired_on <= today:
+                pairs.add((int(season), int(episode["number"])))
+    return pairs
+
+
+def derive_owned(snap: Snapshot, label: str) -> Derived | None:
+    """What the seasons read holds of what aired, exactly when the media sheet serves which episodes aired.
+
+    A COUNT of aired episodes does not say WHICH numbers aired: a catalogue with a gap (1, 2, 3, 5, 6) or an
+    absolute numbering differs from ``1..aired``. When the walk read a catalogue (the media sheet's
+    ``episodes``), the server's intersection ``owned_pairs & aired_pairs`` is rebuilt as it computes it.
+
+    Args:
+        snap: What the walk read.
+        label: The show's label.
+
+    Returns:
+        The derivation, or None when the seasons read names no aired count at all (no catalogue: nothing to derive).
+    """
+    seasons = snap.seasons.get(label)
+    if seasons is None or not seasons.get("aired"):
+        return None
+    aired_by_season = {k: v for k, v in seasons["aired"].items() if k != SPECIALS and isinstance(v, int)}
+    held = {k: set(v) for k, v in (seasons.get("owned") or {}).items() if k != SPECIALS}
+    aired = sum(aired_by_season.values())
+    pairs = aired_pairs_of(snap.sheets.get(label), snap.today)
+    if pairs is not None:
+        owned = sum(1 for season, numbers in held.items() for n in numbers if (int(season), n) in pairs)
+        return Derived(owned, aired, True, owned)
+    ceiling = sum(min(len(numbers), aired_by_season.get(season, 0)) for season, numbers in held.items())
+    owned = sum(len({n for n in numbers if n <= aired_by_season.get(season, 0)}) for season, numbers in held.items())
+    return Derived(owned, aired, False, ceiling)
+
+
+def _derived_owned_lines(title: str, label: str, op: str, served: int, derived: Derived | None) -> list[Disagreement]:
+    """An operation's owned-among-aired count against the one derived from the seasons read, by kind.
+
+    Same rule, same quantity: ``counter``. When the derivation is only an approximation (the walk read no
+    catalogue), a number served ABOVE what the rule can ever give for these seasons (``ceiling``) is still sure
+    to be wrong, a ``counter``. Any other difference may come from a gap in the catalogue or from the seasons
+    read counting held numbers above the aired count: ``owned-approx``.
+
+    Args:
+        title: The medium's title.
+        label: The medium's label.
+        op: The operation that serves the count.
+        served: What it serves.
+        derived: What the seasons read gives by the same rule, or None when it cannot be derived.
+
+    Returns:
+        At most one disagreement.
+    """
+    if derived is None or served == derived.owned:
+        return []
+    if derived.exact:
+        return [
+            Disagreement("counter", title, label, op, served, "readMediaSeasons (owned among aired)", derived.owned)
+        ]
+    if served > derived.ceiling:
+        return [
+            Disagreement(
+                "counter", title, label, op, served, "readMediaSeasons (at most owned among aired)", derived.ceiling
+            )
+        ]
+    return [
+        Disagreement(
+            "owned-approx",
+            title,
+            label,
+            op,
+            served,
+            "readMediaSeasons (owned among aired, derived from the aired counts: approximate)",
+            derived.owned,
+        )
+    ]
+
+
+KIND_ORDER = ("counter", "owned-rule", "owned-approx")
+
+
+def split_by_kind(disagreements: list[Disagreement]) -> str:
+    """The count of disagreements per kind, the established ones apart from the two-rules and approximate.
+
+    Args:
+        disagreements: Every disagreement found.
+
+    Returns:
+        ``counter: 5, owned-rule: 26, owned-approx: 0, other: 1``: every kind named, even at 0.
+    """
+    named = [(kind, sum(1 for d in disagreements if d.check == kind)) for kind in KIND_ORDER]
+    other = sum(1 for d in disagreements if d.check not in KIND_ORDER)
+    return ", ".join(f"{kind}: {count}" for kind, count in [*named, ("other", other)])
 
 
 def follows_without_counts(snap: Snapshot) -> list[str]:
@@ -600,21 +720,14 @@ def _follow_counters(snap: Snapshot) -> list[Disagreement]:
                         )
                     )
         found += _owned_rule_line(title, label, "readFollows.owned", owned, snap.seasons.get(label))
-        counted = owned_of_aired(snap.seasons.get(label))
-        if counted is not None:
-            for name, mine, theirs in (("owned", owned, counted[0]), ("aired", aired, counted[1])):
-                if mine != theirs:
-                    found.append(
-                        Disagreement(
-                            "counter",
-                            title,
-                            label,
-                            f"readFollows.{name}",
-                            mine,
-                            f"readMediaSeasons ({'owned among aired' if name == 'owned' else name})",
-                            theirs,
-                        )
-                    )
+        derived = derive_owned(snap, label)
+        found += _derived_owned_lines(title, label, "readFollows.owned", owned, derived)
+        if derived is not None and aired != derived.aired:
+            found.append(
+                Disagreement(
+                    "counter", title, label, "readFollows.aired", aired, "readMediaSeasons (aired)", derived.aired
+                )
+            )
     for show in snap.incomplete:
         label = registry.resolve("show", show.get("ids"))
         if label is None:
@@ -626,21 +739,13 @@ def _follow_counters(snap: Snapshot) -> list[Disagreement]:
             show.get("owned") or 0,
             snap.seasons.get(label),
         )
-        counted = owned_of_aired(snap.seasons.get(label))
-        if counted is None:
-            continue
-        if (show.get("owned") or 0) != counted[0]:
-            found.append(
-                Disagreement(
-                    "counter",
-                    registry.titles[label],
-                    label,
-                    "readLibraryIncomplete.owned",
-                    show.get("owned") or 0,
-                    "readMediaSeasons (owned among aired)",
-                    counted[0],
-                )
-            )
+        found += _derived_owned_lines(
+            registry.titles[label],
+            label,
+            "readLibraryIncomplete.owned",
+            show.get("owned") or 0,
+            derive_owned(snap, label),
+        )
     for label, panel in snap.completeness.items():
         for season in (panel or {}).get("seasons", []):
             episodes = season.get("episodes", [])
@@ -1375,7 +1480,7 @@ def main(
         say(f"walked fewer than served: {', '.join(short)}")
     failed = bool(disagreements or snap.failures or short or saw_nothing or commit == "unreadable")
     say(
-        f"{len(disagreements)} disagreement(s), {len(snap.failures)} read failure(s), {api.calls + 1} calls "
+        f"{len(disagreements)} disagreement(s) ({split_by_kind(disagreements)}), {len(snap.failures)} read failure(s), {api.calls + 1} calls "
         f"in {time.monotonic() - started:.0f} s: " + ("FAIL" if failed else "every served answer agrees")
     )
     return 1 if failed else 0

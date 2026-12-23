@@ -85,6 +85,24 @@ def _waiting_on(tracker: str | None) -> list[dict[str, Any]]:
     return [{"rung": "requested", "state": "done"}, rung, {"rung": "grabbed", "state": "pending"}]
 
 
+def catalogue(world: World, seasons: dict[int, list[tuple[int, str]]]) -> None:
+    """Make the media sheet of the show serve its catalogue: ``{season: [(episode, air date)]}``.
+
+    Args:
+        world: The fabricated server.
+        seasons: The catalogue by season, each episode with its air date (an ISO date, or a far future one).
+    """
+    sheet = dict(world.routes["/api/v1/media/tvdb/100"])
+    sheet["episodes"] = {
+        str(season): [{"number": number, "title": None, "airDate": day} for number, day in episodes]
+        for season, episodes in seasons.items()
+    }
+    world.put("/api/v1/media/tvdb/100", sheet)
+
+
+PAST, FUTURE = "2020-01-01", "2999-01-01"
+
+
 def card(title: str = "Silo", *, ladder: list[dict[str, Any]] | None = None, **fields: Any) -> dict[str, Any]:
     """One fabricated queue card of the show Silo (tvdb 100), episode 2 of season 1.
 
@@ -681,6 +699,7 @@ def test_counter_follow_against_the_media_seasons(capsys: pytest.CaptureFixture[
     """A follow's owned count against the seasons read of the same medium, the panel agreeing."""
     world = World()
     world.put("/api/v1/media/tvdb/100/seasons", {"seasons": [], "owned": {"1": [1]}, "aired": {"1": 2}})
+    catalogue(world, {1: [(1, PAST), (2, PAST)]})
     code, out = world.run(capsys)
     assert code == 1
     assert any(
@@ -692,6 +711,7 @@ def test_counter_follow_against_the_media_seasons(capsys: pytest.CaptureFixture[
 def test_counter_incomplete_against_the_media_seasons(capsys: pytest.CaptureFixture[str]) -> None:
     """The incomplete list's owned count against the same show's seasons read."""
     world = World()
+    catalogue(world, {1: [(1, PAST), (2, PAST)]})
     world.put(
         "/api/v1/library/incomplete",
         [
@@ -974,6 +994,7 @@ def test_counter_a_same_rule_disagreement_is_a_counter_line(capsys: pytest.Captu
     """Owned among aired against owned among aired, one episode apart: a counter line, the rule being the same."""
     world = World()
     world.put("/api/v1/media/tvdb/100/seasons", {"seasons": [], "owned": {"0": [1], "1": [1, 2, 3]}, "aired": {"1": 3}})
+    catalogue(world, {1: [(1, PAST), (2, PAST), (3, PAST)]})
     world.routes["/api/v1/acquisition/followed"][0]["aired"] = 3
     code, out = world.run(capsys)
     assert code == 1
@@ -1050,3 +1071,170 @@ def test_a_walk_that_saw_nothing_is_exit_1(capsys: pytest.CaptureFixture[str]) -
     code, out = world.run(capsys)
     assert code == 1
     assert "walked nothing" in out
+
+
+# ---------------------------------------------------------------------------
+# Correction round 2: the server's set intersection, not a count
+# ---------------------------------------------------------------------------
+
+#: A season whose catalogue lists 1, 2, 3, 5, 6 (no 4), all dated and past.
+GAP = [(1, PAST), (2, PAST), (3, PAST), (5, PAST), (6, PAST)]
+
+
+def incomplete_of(owned: int) -> list[dict[str, Any]]:
+    """The incomplete list holding the show with a count.
+
+    Args:
+        owned: What the list serves as owned.
+
+    Returns:
+        The list's answer.
+    """
+    return [
+        {
+            "title": "Silo",
+            "owned": owned,
+            "aired": 5,
+            "ids": {"tvdb": 100},
+            "kind": "show",
+            "category": "tv_shows",
+            "year": 2023,
+        }
+    ]
+
+
+def _incomplete_lines(out: str, *kinds: str) -> list[str]:
+    """The lines of the given kinds that name the incomplete list's owned count.
+
+    Args:
+        out: The script's output.
+        kinds: The kinds to keep.
+
+    Returns:
+        The matching lines.
+    """
+    return [line for kind in kinds for line in _lines(out, kind) if "readLibraryIncomplete.owned" in line]
+
+
+def test_the_exact_intersection_a_gap_in_the_catalogue_is_no_disagreement(capsys: pytest.CaptureFixture[str]) -> None:
+    """Catalogue 1, 2, 3, 5, 6 and held 1-5: the server serves 4 (the pairs 1, 2, 3, 5), not the 5 a count gives."""
+    world = World()
+    world.put("/api/v1/media/tvdb/100/seasons", {"seasons": [], "owned": {"1": [1, 2, 3, 4, 5]}, "aired": {"1": 5}})
+    catalogue(world, {1: GAP})
+    world.put("/api/v1/library/incomplete", incomplete_of(4))
+    _code, out = world.run(capsys)
+    assert not _incomplete_lines(out, "counter", "owned-approx"), out
+
+
+def test_the_exact_intersection_the_server_serving_the_count_is_a_counter(capsys: pytest.CaptureFixture[str]) -> None:
+    """The same catalogue and held 1-5: a list that serves 5 is wrong by the set intersection, a counter line."""
+    world = World()
+    world.put("/api/v1/media/tvdb/100/seasons", {"seasons": [], "owned": {"1": [1, 2, 3, 4, 5]}, "aired": {"1": 5}})
+    catalogue(world, {1: GAP})
+    world.put("/api/v1/library/incomplete", incomplete_of(5))
+    _code, out = world.run(capsys)
+    assert any(
+        "readLibraryIncomplete.owned = 5" in line and "readMediaSeasons (owned among aired) = 4" in line
+        for line in _lines(out, "counter")
+    )
+
+
+def test_the_exact_intersection_holds_for_the_mirror_case(capsys: pytest.CaptureFixture[str]) -> None:
+    """Catalogue 1, 2, 3, 5, 6 and held 1, 2, 3, 5, 6: the server serves 5, the count's ``<= 5`` gives 4."""
+    world = World()
+    world.put("/api/v1/media/tvdb/100/seasons", {"seasons": [], "owned": {"1": [1, 2, 3, 5, 6]}, "aired": {"1": 5}})
+    catalogue(world, {1: GAP})
+    world.put("/api/v1/library/incomplete", incomplete_of(5))
+    _code, out = world.run(capsys)
+    assert not _incomplete_lines(out, "counter", "owned-approx"), out
+
+
+def test_a_future_episode_has_not_aired(capsys: pytest.CaptureFixture[str]) -> None:
+    """An episode dated after today, and a special, are not in the aired pairs the intersection uses."""
+    world = World()
+    world.put("/api/v1/media/tvdb/100/seasons", {"seasons": [], "owned": {"1": [1, 2], "0": [1]}, "aired": {"1": 1}})
+    catalogue(world, {0: [(1, PAST)], 1: [(1, PAST), (2, FUTURE)]})
+    world.put("/api/v1/library/incomplete", incomplete_of(1))
+    _code, out = world.run(capsys)
+    assert not _incomplete_lines(out, "counter", "owned-approx"), out
+
+
+def test_owned_approx_without_a_catalogue_the_list_serving_less_is_approximate(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """No catalogue read: a list serving LESS than the derivation may come from a gap, an owned-approx line."""
+    world = World()
+    world.put("/api/v1/media/tvdb/100/seasons", {"seasons": [], "owned": {"1": [1, 2, 3, 4, 5]}, "aired": {"1": 5}})
+    world.put("/api/v1/library/incomplete", incomplete_of(4))
+    code, out = world.run(capsys)
+    assert code == 1
+    (line,) = _incomplete_lines(out, "owned-approx")
+    assert "readLibraryIncomplete.owned = 4" in line and "approximate) = 5" in line
+    assert not _incomplete_lines(out, "counter")
+
+
+def test_owned_approx_without_a_catalogue_the_mirror_case_is_approximate(capsys: pytest.CaptureFixture[str]) -> None:
+    """No catalogue read: held 1, 2, 3, 5, 6 with 5 aired. The server may serve 5 where the derivation gives 4."""
+    world = World()
+    world.put("/api/v1/media/tvdb/100/seasons", {"seasons": [], "owned": {"1": [1, 2, 3, 5, 6]}, "aired": {"1": 5}})
+    world.put("/api/v1/library/incomplete", incomplete_of(5))
+    _code, out = world.run(capsys)
+    assert _incomplete_lines(out, "owned-approx")
+    assert not _incomplete_lines(out, "counter")
+
+
+def test_counter_without_a_catalogue_a_list_above_what_the_rule_can_give_is_a_counter(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """No catalogue read: 5 held, 5 aired: at most 5 owned among aired. A list serving 6 is no gap."""
+    world = World()
+    world.put("/api/v1/media/tvdb/100/seasons", {"seasons": [], "owned": {"1": [1, 2, 3, 4, 5]}, "aired": {"1": 5}})
+    world.put("/api/v1/library/incomplete", incomplete_of(6))
+    _code, out = world.run(capsys)
+    assert any(
+        "readLibraryIncomplete.owned = 6" in line and "(at most owned among aired) = 5" in line
+        for line in _lines(out, "counter")
+    )
+    assert not _incomplete_lines(out, "owned-approx")
+
+
+def test_owned_approx_counts_toward_exit_1(capsys: pytest.CaptureFixture[str]) -> None:
+    """An owned-approx line alone is exit 1, and the last line splits the kinds."""
+    world = World()
+    world.put("/api/v1/media/tvdb/100/seasons", {"seasons": [], "owned": {"1": [1, 2, 3, 4, 5]}, "aired": {"1": 5}})
+    world.put("/api/v1/library/incomplete", incomplete_of(4))
+    code, out = world.run(capsys)
+    assert code == 1
+    last = out.strip().splitlines()[-1]
+    assert "counter: 1, owned-rule: 2, owned-approx: 2, other: 0" in last, last
+
+
+def test_aired_pairs_leave_out_the_specials_and_the_undated() -> None:
+    """The server's ``aired_pairs``: season 1 or later, dated, on or before today, nothing else."""
+    from datetime import date
+
+    sheet = {
+        "episodes": {
+            "0": [{"number": 1, "airDate": PAST}],
+            "1": [
+                {"number": 1, "airDate": PAST},
+                {"number": 2, "airDate": None},
+                {"number": 3, "airDate": FUTURE},
+                {"number": 4},
+                {"number": 5, "airDate": "2024-02-02"},
+            ],
+        }
+    }
+    assert _mod.aired_pairs_of(sheet, date(2024, 2, 2)) == {(1, 1), (1, 5)}
+    assert _mod.aired_pairs_of({"title": "no catalogue"}, date(2024, 2, 2)) is None
+
+
+def test_counter_without_a_catalogue_the_ceiling_is_capped_by_the_aired_count(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Five held and three aired give at most 3 owned among aired: a list serving 4 is above it, a counter."""
+    world = World()
+    world.put("/api/v1/media/tvdb/100/seasons", {"seasons": [], "owned": {"1": [1, 2, 3, 4, 5]}, "aired": {"1": 3}})
+    world.put("/api/v1/library/incomplete", incomplete_of(4))
+    _code, out = world.run(capsys)
+    assert any("(at most owned among aired) = 3" in line for line in _incomplete_lines(out, "counter")), out
