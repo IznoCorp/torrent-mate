@@ -148,7 +148,8 @@ async def main():
         after = await ask("GET", MEMBERSHIP.format(**FILM_REF))
         journal.check("and an identified medium held once is deleted",
                       gone["status"] == 200
-                      and gone["body"]["media"] == [{"ref": FILM_REF, "outcome": "deleted", "reason": None, "owedUntil": None}]
+                      and gone["body"]["media"] == [{"ref": FILM_REF, "outcome": "deleted", "reason": None, "owedUntil": None,
+                                                          "tracker": None}]
                       and not after["body"]["inLibrary"],
                       f"{gone} · {after}")
 

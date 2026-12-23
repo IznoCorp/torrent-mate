@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Final
 
 from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.events import CrossSeedRejected
+from personalscraper.acquire.obligations import written_rule
 from personalscraper.api._contracts import ApiError
 from personalscraper.api.torrent._base import (
     category_refusal,
@@ -588,8 +589,9 @@ class CrossSeedInjection:
         """Write the seed obligation of a cross-seed, unless one is already open for (hash, tracker).
 
         ``source_tracker`` is the *target* tracker, ``min_seed_time_s`` / ``min_ratio`` are read from its
-        :class:`TrackerEconomyConfig` (0 when absent, the delete authority's convention) and
-        ``cross_seed_of`` is the origin's hash.
+        :class:`TrackerEconomyConfig` (0 when absent, the delete authority's convention), ``seed_rule``
+        is the rule its economy says — ``unknown`` when it declares none, which nothing meets and the
+        delete permit keeps (migration 041) — and ``cross_seed_of`` is the origin's hash.
 
         Args:
             injected_hash: The cross-seed's entry.
@@ -614,6 +616,7 @@ class CrossSeedInjection:
                     added_at=int(_time_module.time()),
                     dispatched_path=dispatched_path,
                     cross_seed_of=source,
+                    seed_rule=written_rule(economy),
                 )
             )
         except Exception as exc:  # caller handles

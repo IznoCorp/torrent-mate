@@ -12,23 +12,21 @@ whose tunnel closes (DESIGN § 2.6, BK3) — or a :class:`RungOwned`, whose tunn
 library owns the medium.
 
 The helpers here map what the engine's steps report onto those blocks: an ingest deferral
-(:func:`deferral_block`), the ratio floor a torrent is deferred under (:func:`ratio_threshold`,
-ruling O-15 A), the volume a path lives on (:func:`volume_of`). The kernels
+(:func:`deferral_block`) and the volume a path lives on (:func:`volume_of`). The ratio floor a torrent is
+deferred under is the global ``ingest.min_ratio`` alone, as v0 reads it: a tracker's ``economy.min_ratio`` is
+its obligations' floor, never the ingest's (rows 826, 832). The kernels
 (:mod:`personalscraper.app.tunnels.kernels`) call them; the rung runner sees only the exceptions.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Mapping
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, Final
+from typing import Final
 
 from personalscraper.app.tunnels.model import BlockDetails, BlockReason, ClosureReason
 from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.ingest.outcome import DeferralReason
-
-if TYPE_CHECKING:
-    from personalscraper.conf.models.api_config import TrackerEconomyConfig
 
 __all__ = [
     "DETAIL_ERROR_CODE",
@@ -38,7 +36,6 @@ __all__ = [
     "RungRefused",
     "RungVanished",
     "deferral_block",
-    "ratio_threshold",
     "volume_of",
 ]
 
@@ -127,32 +124,6 @@ class RungOwned(RungRefused):
     """
 
 
-def ratio_threshold(
-    tags: Iterable[str], economies: Mapping[str, TrackerEconomyConfig], global_min: float
-) -> tuple[str | None, float]:
-    """The ratio floor a torrent's ingest waits on: its tracker's own, else the global one (O-15 A).
-
-    The tracker is the first of the torrent's tags that names a tracker declaring an ``economy``,
-    as the delete authority resolves it (``DeleteAuthority._resolve_tracker``).
-
-    Args:
-        tags: The torrent's tags.
-        economies: Each tracker's economy (``tracker_economies``), the trackers declaring none absent.
-        global_min: ``ingest.min_ratio``.
-
-    Returns:
-        ``(tracker, threshold)``: the tracker and its ``economy.min_ratio`` when its config sets one,
-        else the tracker and ``global_min`` — the schema's default is not the tracker's own;
-        ``(None, global_min)`` when no tag names a tracker with an economy.
-    """
-    for tag in tags:
-        economy = economies.get(tag)
-        if economy is not None:
-            own = "min_ratio" in economy.model_fields_set
-            return tag, economy.min_ratio if own else global_min
-    return None, global_min
-
-
 def volume_of(path: str | PurePosixPath) -> str | None:
     """The volume a path lives on, when it is not the system disk.
 
@@ -173,12 +144,13 @@ def deferral_block(
     reason: str | None,
     details: Mapping[str, object] | None,
     *,
-    tracker: str | None,
     mounted: Callable[[str], bool],
 ) -> RungBlocked | None:
     """Map an ingest deferral onto its block, with BK1's details.
 
-    - ``ratio_below_threshold`` → the same reason: the tracker, its threshold and the live ratio.
+    - ``ratio_below_threshold`` → the same reason: the threshold (the global ``ingest.min_ratio``) and
+      the live ratio. ``tracker`` stays in the details, always ``None``: no tracker's own floor
+      defers an ingest any more (rows 826, 832), and a block recorded before still reads.
     - ``content_missing`` with the content's volume ABSENT → ``content_missing``: the path and the
       volume. The volume present (or the system disk) with the files gone is a vanished medium,
       not a cause to wait on: no block here (the ingest kernel closes its tunnel, ``files_absent``).
@@ -188,7 +160,6 @@ def deferral_block(
     Args:
         reason: The deferral's :class:`~personalscraper.ingest.outcome.DeferralReason`.
         details: What the deferral named (``IngestOutcome.details``).
-        tracker: The torrent's tracker, when its threshold was that tracker's own.
         mounted: Whether a volume is mounted.
 
     Returns:
@@ -199,7 +170,7 @@ def deferral_block(
     if reason == DeferralReason.RATIO_BELOW_THRESHOLD:
         return RungBlocked(
             BlockReason.RATIO_BELOW_THRESHOLD,
-            {"tracker": tracker, "threshold": _number(named.get("min_ratio")), "ratio": _number(named.get("ratio"))},
+            {"tracker": None, "threshold": _number(named.get("min_ratio")), "ratio": _number(named.get("ratio"))},
             message,
         )
     if reason == DeferralReason.CONTENT_MISSING:

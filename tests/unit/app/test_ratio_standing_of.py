@@ -17,7 +17,7 @@ from personalscraper.app.composition import ratio_standing_of
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.api_config import TrackerEconomyConfig
 
-_ECONOMY = TrackerEconomyConfig(target_ratio=2.0, min_ratio=1.0, min_seed_time="72h")
+_ECONOMY = TrackerEconomyConfig(target_ratio=2.0, account_min_ratio=1.0, min_seed_time="72h")
 
 
 @pytest.fixture

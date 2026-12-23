@@ -7,21 +7,28 @@ reading, unknown when none was published.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import closing
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from personalscraper.acquire.obligations import DEFAULT_SEED_RULE
+from personalscraper.acquire.obligations import DEFAULT_SEED_RULE, rule_of
 from personalscraper.api.torrent import TORRENT_LISTING_ERRORS
 from personalscraper.app.trackers.media import composed_title, follow_title, wanted_by_hash
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
-    from personalscraper.acquire.domain import ObligationRecord, ReleasedBy, SatisfiedBy, SeedObligation, WantedItem
+    from personalscraper.acquire.domain import (
+        ObligationRecord,
+        ReleasedBy,
+        SatisfiedBy,
+        SeedObligation,
+        SeedRuleName,
+        WantedItem,
+    )
     from personalscraper.app.trackers.entries import ClientSession
-    from personalscraper.conf.models.api_config import TorrentConfig
+    from personalscraper.conf.models.api_config import TorrentConfig, TrackerEconomyConfig
     from personalscraper.core.identity import MediaRef
 
 log = get_logger("app.trackers.obligations")
@@ -54,7 +61,12 @@ class Obligation:
         title: The composed title, ``None`` when the engine resolves none.
         dispatched_path: Where the dispatch put the files.
         minimum_ratio: The ratio floor owed.
-        required_ratio: The ratio that meets it: the floor plus the sweep's margin.
+        required_ratio: The ratio that meets it: the floor plus the sweep's margin. For a row
+            whose ``seed_rule`` is not ``time_or_ratio`` no ratio meets it: the figure is served (the
+            contract requires a number) and frees nothing.
+        seed_rule: The rule that meets it (``acquire.obligations.rule_of``, the sweep's own
+            resolver): ``time_or_ratio``, ``time_only``, or ``unknown`` (its tracker's rules are not
+            written: neither its floors nor seed time meet it until they are).
         minimum_seed_time_seconds: The seed time owed.
         observed_ratio: The torrent's own ratio at the last sweep.
         accumulated_seed_time_s: The torrent's own seed time at the last sweep.
@@ -74,6 +86,7 @@ class Obligation:
     dispatched_path: str | None
     minimum_ratio: float
     required_ratio: float
+    seed_rule: SeedRuleName
     minimum_seed_time_seconds: int
     observed_ratio: float | None
     accumulated_seed_time_s: int | None
@@ -94,6 +107,7 @@ class ObligationsRead:
         self,
         open_store: Callable[[], AcquireStore],
         *,
+        economies: Mapping[str, TrackerEconomyConfig],
         torrent: TorrentConfig | None = None,
         session: ClientSession | None = None,
     ) -> None:
@@ -101,10 +115,13 @@ class ObligationsRead:
 
         Args:
             open_store: Opens ``acquire.db`` for one read; the store is closed after it.
+            economies: Each tracker's economy now (``acquire.standing.tracker_economies``), to read a
+                row's rule as the sweep reads it.
             torrent: The ``torrent`` section; with *session*, the client is read for an origin's name.
             session: Borrows the download client; ``None`` when no client is read.
         """
         self._open_store = open_store
+        self._economies = economies
         self._torrent = torrent
         self._session = session
 
@@ -129,7 +146,8 @@ class ObligationsRead:
                 if tracker not in counts:
                     latest = store.tracker_observations.latest(tracker)
                     counts[tracker] = None if latest is None else latest.hnr_count
-                rows.append(_obligation(store, record, wanted, by_hash, names, counts[tracker]))
+                seed_rule = rule_of(record.obligation, self._economies)
+                rows.append(_obligation(store, record, wanted, by_hash, names, counts[tracker], seed_rule))
         return tuple(rows)
 
     def _client_names(self, hashes: set[str]) -> dict[str, str]:
@@ -165,6 +183,7 @@ def _obligation(
     obligations: dict[str, SeedObligation],
     client_names: dict[str, str],
     hit_and_run_count: int | None,
+    seed_rule: SeedRuleName,
 ) -> Obligation:
     """Build one obligation's row.
 
@@ -175,6 +194,7 @@ def _obligation(
         obligations: The stored obligations by lower-case hash, for an origin's own name.
         client_names: The client's torrent name by lower-case hash, for an origin nothing else names.
         hit_and_run_count: The tracker account's count.
+        seed_rule: The rule that meets it (``acquire.obligations.rule_of``).
 
     Returns:
         The row.
@@ -205,6 +225,7 @@ def _obligation(
         minimum_ratio=stored.min_ratio,
         # Rounded so that 0.7 + 0.1 reads 0.8, not a float's 0.7999999999999999.
         required_ratio=round(stored.min_ratio + DEFAULT_SEED_RULE.ratio_margin, 9),
+        seed_rule=seed_rule,
         minimum_seed_time_seconds=stored.min_seed_time_s,
         observed_ratio=record.observed_ratio,
         accumulated_seed_time_s=record.observed_seed_time_s,

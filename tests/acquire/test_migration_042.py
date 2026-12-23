@@ -2,7 +2,7 @@
 
 The acquisition takes an untagged release only when the medium's original language is French, so the follow
 row holds that language; a search that found releases and kept none stores what refused them. 042 adds the two
-columns, empty. These tests pin what the runner does with it: a store at 040 takes it with its rows untouched,
+columns, empty. These tests pin what the runner does with it: a store at 041 takes it with its rows untouched,
 a store already at 042 is left alone, and a script failing after its ALTER leaves the store as it was.
 """
 
@@ -17,8 +17,8 @@ import pytest
 from personalscraper.acquire.store import _MIGRATIONS_DIR
 from personalscraper.core.sqlite import SqliteMigrationError, apply_migrations
 
-#: The last version before 042 the shipped chain holds on ``develop`` (041 belongs to another lane).
-_BEFORE = 40
+#: The last version before 042 the shipped chain holds.
+_BEFORE = 41
 
 
 def _shipped_upto(number: int, where: Path) -> Path:

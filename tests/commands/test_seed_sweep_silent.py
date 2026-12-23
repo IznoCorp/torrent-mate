@@ -36,7 +36,7 @@ from personalscraper.cli_state import AppCtx
 from personalscraper.conf.environment import StoreName, store_path
 from personalscraper.conf.models._ranking import RankingConfig
 from personalscraper.conf.models.acquire import AcquireConfig
-from personalscraper.conf.models.api_config import TrackerConfig, TrackerProviderConfig
+from personalscraper.conf.models.api_config import TrackerConfig, TrackerEconomyConfig, TrackerProviderConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
@@ -309,7 +309,19 @@ def world(tmp_path: Path, test_config: Config, monkeypatch: pytest.MonkeyPatch) 
         update={
             "acquire": test_config.acquire.model_copy(update={"db_path": db_path}),
             "torrent": PRODUCTION_TORRENT_CONFIG,
-            "tracker": TrackerConfig(providers={"v3x": TrackerProviderConfig(enabled=True)}, priority=["v3x"]),
+            # c411 declares its economy (disabled: no client is built for it): the rows it is owed
+            # record no rule (written before migration 041), so the job must hand the sweep the
+            # trackers' economies to meet them (round 1, finding 1).
+            "tracker": TrackerConfig(
+                providers={
+                    "v3x": TrackerProviderConfig(enabled=True),
+                    "c411": TrackerProviderConfig(
+                        enabled=False,
+                        economy=TrackerEconomyConfig(target_ratio=2.0, min_seed_time=_FLOOR_S, min_ratio=1.0),
+                    ),
+                },
+                priority=["v3x"],
+            ),
             "web": test_config.web.model_copy(update={"enabled": True}),
         }
     )

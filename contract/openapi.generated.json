@@ -3173,8 +3173,9 @@
         "type": "string"
       },
       "KeptReason": {
-        "description": "Why a medium was kept (operator ruling R2).\n\nThe first that holds, in the order :attr:`MediaDeletion.kept_reason` reads them: ``seed_owed``,\n``disk_unreachable``, ``failed`` for a folder whose removal failed, ``outside_sandbox``, then\n``failed`` for whatever else kept it.",
+        "description": "Why a medium was kept (operator ruling R2).\n\nThe first that holds, in the order :attr:`MediaDeletion.kept_reason` reads them:\n``seed_rules_unwritten`` / ``seed_owed`` (a vetoed folder, row 832), ``disk_unreachable``,\n``failed`` for a folder whose removal failed, ``outside_sandbox``, then ``failed`` for\nwhatever else kept it.",
         "enum": [
+          "seed_rules_unwritten",
           "seed_owed",
           "disk_unreachable",
           "failed",
@@ -3270,7 +3271,7 @@
       },
       "LibraryDeletion": {
         "additionalProperties": false,
-        "description": "The contract's ``LibraryDeletion``: what the deletion did to one medium (operator ruling R2).\n\nAttributes:\n    ref: The medium, as the request named it.\n    outcome: ``deleted`` when it went, ``kept`` when it is still in the library.\n    reason: Why a kept medium was kept, ``None`` when it went; ``outside_sandbox`` when, in a\n        sandbox, the guard refused one of its folders and none of them was removed (row 718).\n    owed_until: On ``seed_owed``, when the seeding is met, epoch seconds, ``None`` when\n        the authority does not know it; ``None`` for any other reason.",
+        "description": "The contract's ``LibraryDeletion``: what the deletion did to one medium (operator ruling R2).\n\nAttributes:\n    ref: The medium, as the request named it.\n    outcome: ``deleted`` when it went, ``kept`` when it is still in the library.\n    reason: Why a kept medium was kept, ``None`` when it went; ``outside_sandbox`` when, in a\n        sandbox, the guard refused one of its folders and none of them was removed (row 718).\n    owed_until: On ``seed_owed``, when the seeding is met, epoch seconds, ``None`` when\n        the authority does not know it; ``None`` for any other reason.\n    tracker: On ``seed_rules_unwritten``, the tracker whose seeding rules are not written\n        (row 832); ``None`` for any other reason.",
         "properties": {
           "outcome": {
             "enum": [
@@ -3293,6 +3294,7 @@
           },
           "reason": {
             "enum": [
+              "seed_rules_unwritten",
               "seed_owed",
               "disk_unreachable",
               "failed",
@@ -3306,13 +3308,25 @@
           },
           "ref": {
             "$ref": "#/components/schemas/MediaRefModel"
+          },
+          "tracker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tracker"
           }
         },
         "required": [
           "ref",
           "outcome",
           "reason",
-          "owedUntil"
+          "owedUntil",
+          "tracker"
         ],
         "title": "LibraryDeletion",
         "type": "object"
@@ -4441,7 +4455,7 @@
       },
       "ObligationModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Obligation``: one seeding obligation.\n\nAttributes:\n    info_hash: The torrent it is owed on.\n    source_tracker: Who it is owed to.\n    title: The composed title.\n    dispatched_path: Where the dispatch put the files.\n    minimum_ratio: The ratio floor owed.\n    required_ratio: The ratio that meets it.\n    minimum_seed_time_seconds: The seed time owed.\n    observed_ratio: The torrent's own ratio at the last sweep.\n    accumulated_seed_time_seconds: The torrent's own seed time at the last sweep.\n    hit_and_run_count: The tracker account's count.\n    added_at: When it began (epoch seconds).\n    satisfied_at: When it was met.\n    satisfied_by: Which arm met it.\n    breached_at: When it was broken.\n    released_at: When it ended early.\n    released_by: How it ended.\n    cross_seed_of: The origin, when a cross-seed created it.",
+        "description": "The contract's ``Obligation``: one seeding obligation.\n\nAttributes:\n    info_hash: The torrent it is owed on.\n    source_tracker: Who it is owed to.\n    title: The composed title.\n    dispatched_path: Where the dispatch put the files.\n    minimum_ratio: The ratio floor owed.\n    required_ratio: The ratio that meets it; meets nothing unless ``seed_rule`` is ``time_or_ratio``.\n    seed_rule: The rule that meets it: by seed time or ratio, by seed time only, or ``unknown``\n        (its tracker's rules are not written: nothing meets it).\n    minimum_seed_time_seconds: The seed time owed.\n    observed_ratio: The torrent's own ratio at the last sweep.\n    accumulated_seed_time_seconds: The torrent's own seed time at the last sweep.\n    hit_and_run_count: The tracker account's count.\n    added_at: When it began (epoch seconds).\n    satisfied_at: When it was met.\n    satisfied_by: Which arm met it.\n    breached_at: When it was broken.\n    released_at: When it ended early.\n    released_by: How it ended.\n    cross_seed_of: The origin, when a cross-seed created it.",
         "properties": {
           "accumulatedSeedTimeSeconds": {
             "anyOf": [
@@ -4574,6 +4588,15 @@
               "null"
             ]
           },
+          "seedRule": {
+            "enum": [
+              "time_or_ratio",
+              "time_only",
+              "unknown"
+            ],
+            "title": "Seedrule",
+            "type": "string"
+          },
           "sourceTracker": {
             "title": "Sourcetracker",
             "type": "string"
@@ -4597,6 +4620,7 @@
           "dispatchedPath",
           "minimumRatio",
           "requiredRatio",
+          "seedRule",
           "minimumSeedTimeSeconds",
           "observedRatio",
           "accumulatedSeedTimeSeconds",
@@ -8448,6 +8472,7 @@
           "step.ingest.client_removal_failed",
           "step.ingest.transfer_failed",
           "step.ingest.transfer_refused",
+          "step.ingest.symlink_refused",
           "step.ingest.dest_collision",
           "step.ingest.source_left",
           "step.ingest.item_failed",

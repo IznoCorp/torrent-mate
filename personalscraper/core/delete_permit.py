@@ -42,10 +42,14 @@ class _Veto:
         owed_until: When the seeding owed is met, epoch seconds — the latest over the
             unmet obligations — or ``None`` when the permit does not know it. A datum for
             the deletion's report (operator ruling R2); it takes no part in equality.
+        rules_unwritten_tracker: The tracker whose seeding rules are not written, when that is why
+            the deletion is refused (row 832: nothing is known of what it is owed, so no date
+            either); ``None`` otherwise. A datum for the report; it takes no part in equality.
     """
 
     reason: str
     owed_until: int | None = field(default=None, compare=False)
+    rules_unwritten_tracker: str | None = field(default=None, compare=False)
 
     def __repr__(self) -> str:
         return f"VETO({self.reason!r})"
@@ -60,17 +64,19 @@ ALLOW: _Allow = _Allow()
 PermitDecision = _Allow | _Veto
 
 
-def veto(reason: str, *, owed_until: int | None = None) -> _Veto:
+def veto(reason: str, *, owed_until: int | None = None, rules_unwritten_tracker: str | None = None) -> _Veto:
     """Construct a VETO decision with the given reason string.
 
     Args:
         reason: Human-readable explanation for the veto.
         owed_until: When the seeding owed is met, epoch seconds, when known.
+        rules_unwritten_tracker: The tracker whose seeding rules are not written, when that is
+            why the deletion is refused.
 
     Returns:
         A _Veto instance carrying the reason.
     """
-    return _Veto(reason=reason, owed_until=owed_until)
+    return _Veto(reason=reason, owed_until=owed_until, rules_unwritten_tracker=rules_unwritten_tracker)
 
 
 class ObligationsUnreadable(Exception):
