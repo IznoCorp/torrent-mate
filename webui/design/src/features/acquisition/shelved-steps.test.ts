@@ -25,7 +25,8 @@ vi.mock("../../lib/store-access", () => ({
 const { producerFor } = await import("../../ui/panel/contract");
 await import("./panel-journey");
 
-type State = "done" | "now" | "blocked" | "pending";
+// Every state the contract allows a part (`JourneyStage.state`).
+type State = "done" | "now" | "waiting" | "blocked" | "aside" | "skipped" | "pending";
 
 const ID = "acquisition-77";
 const KEYS = ["requested", "searched", "grabbed", "downloading", "arrived", "identified", "shelved", "verified"];
@@ -59,19 +60,52 @@ function stepsWith(metadata: State, posters: State) {
 const COMBINATIONS: [State, State, string, string[]][] = [
   ["done", "done", "done", []],
   ["done", "now", "now", []],
+  ["done", "waiting", "waiting", []],
   ["done", "blocked", "blocked", ["posters"]],
+  ["done", "aside", "aside", []],
+  ["done", "skipped", "skipped", []],
   ["done", "pending", "pending", []],
   ["now", "done", "now", []],
   ["now", "now", "now", []],
+  ["now", "waiting", "now", []],
   ["now", "blocked", "blocked", ["posters"]],
+  ["now", "aside", "now", []],
+  ["now", "skipped", "now", []],
   ["now", "pending", "now", []],
+  ["waiting", "done", "waiting", []],
+  ["waiting", "now", "now", []],
+  ["waiting", "waiting", "waiting", []],
+  ["waiting", "blocked", "blocked", ["posters"]],
+  ["waiting", "aside", "waiting", []],
+  ["waiting", "skipped", "waiting", []],
+  ["waiting", "pending", "waiting", []],
   ["blocked", "done", "blocked", ["metadata"]],
   ["blocked", "now", "blocked", ["metadata"]],
+  ["blocked", "waiting", "blocked", ["metadata"]],
   ["blocked", "blocked", "blocked", ["metadata", "posters"]],
+  ["blocked", "aside", "blocked", ["metadata"]],
+  ["blocked", "skipped", "blocked", ["metadata"]],
   ["blocked", "pending", "blocked", ["metadata"]],
+  ["aside", "done", "aside", []],
+  ["aside", "now", "now", []],
+  ["aside", "waiting", "waiting", []],
+  ["aside", "blocked", "blocked", ["posters"]],
+  ["aside", "aside", "aside", []],
+  ["aside", "skipped", "aside", []],
+  ["aside", "pending", "aside", []],
+  ["skipped", "done", "skipped", []],
+  ["skipped", "now", "now", []],
+  ["skipped", "waiting", "waiting", []],
+  ["skipped", "blocked", "blocked", ["posters"]],
+  ["skipped", "aside", "aside", []],
+  ["skipped", "skipped", "skipped", []],
+  ["skipped", "pending", "pending", []],
   ["pending", "done", "pending", []],
   ["pending", "now", "now", []],
+  ["pending", "waiting", "waiting", []],
   ["pending", "blocked", "blocked", ["posters"]],
+  ["pending", "aside", "aside", []],
+  ["pending", "skipped", "pending", []],
   ["pending", "pending", "pending", []],
 ];
 
@@ -88,6 +122,12 @@ describe("the metadata line merges the metadata and the posters", () => {
     const untimed = stepsWith("done", "done");
     untimed[1].steps![1].at = null;
     expect(shelvedSteps(untimed)[1].stage.at).toBeNull();
+  });
+
+  it("says the metadata alone when the posters are not served", () => {
+    const alone = stepsWith("waiting", "done");
+    alone[1].steps = alone[1].steps!.filter((part) => part.rung !== "posters");
+    expect(shelvedSteps(alone)[1]).toEqual({ stage: { rung: "metadata", state: "waiting", at: METADATA_AT }, failed: [] });
   });
 
   it("runs since the earlier of the two running", () => {
@@ -124,12 +164,15 @@ function cacheWith(stages: unknown[]): PanelCache {
  *
  * @param metadata The metadata's state.
  * @param posters The posters' state.
+ * @param withReason Whether a failed part carries its reason.
  * @returns Each line's name and its words.
  */
-function sheetLines(metadata: State, posters: State): { c: string; v: string }[] {
+function sheetLines(metadata: State, posters: State, withReason = true): { c: string; v: string }[] {
+  const steps = stepsWith(metadata, posters);
+  if (!withReason) for (const part of steps[1].steps!) delete (part as { reason?: string }).reason;
   const stages = KEYS.map((rung, index) => ({
     rung, state: index < 6 ? "done" : index === 6 ? "now" : "pending", at: index < 7 ? METADATA_AT : null,
-    ...(rung === "shelved" ? { steps: stepsWith(metadata, posters) } : {}),
+    ...(rung === "shelved" ? { steps } : {}),
   }));
   const descriptor = producerFor("ladder")!("" + ID, cacheWith(stages));
   const facts = (descriptor?.blocs ?? []).find((block) => block != null && block.type === "faits") as
@@ -154,6 +197,11 @@ describe("the journey sheet under « rangé dans la médiathèque »", () => {
   it("names a failed poster fetch, with its cause", () => {
     const line = sheetLines("done", "blocked").find((candidate) => candidate.c === "· métadonnées écrites"); // french-ok: the rendered words
     expect(line?.v).toBe("en échec — affiches : fournisseur injoignable"); // french-ok: the rendered words
+  });
+
+  it("names a failed part with no reason, and no cause after it", () => {
+    const line = sheetLines("done", "blocked", false).find((candidate) => candidate.c === "· métadonnées écrites"); // french-ok: the rendered words
+    expect(line?.v).toBe("en échec — affiches"); // french-ok: the rendered words
   });
 
   it("names both parts when both failed", () => {
