@@ -419,7 +419,7 @@
       "library.subtitles.required_languages": "Les sous-titres exigés, en code ISO ; leur absence est une erreur.",
       "library.encoding_rules": "Des règles d'encodage propres à certains médias, par exemple l'animation.",
       "acquire.db_path": "La base des acquisitions. Vide : elle est placée dans le dossier des données.",
-      "acquire.accepted_audio": "La bande son qu'une release doit porter pour être retenue, quand le profil de qualité n'en fixe aucune : VF (audio français), VOSTFR (sous-titres français), VO (version originale).",
+      "acquire.accepted_audio": "La bande son qu'une release doit porter pour être retenue, quand le profil de qualité n'en fixe aucune. Trois mots seulement sont acceptés : VF (audio français, MULTi, VFF, VFQ, TRUEFRENCH et FRENCH compris), VOSTFR (sous-titres français), VO (version originale).",
       "acquire.cadence.tiers": "Les paliers de relance d'une recherche, du plus fréquent au plus espacé.",
       "tracker.providers.*.enabled": "Ce tracker est interrogé par les recherches. Activé sans sa clé, il empêche le service de démarrer.",
       "tracker.providers.*.cross_seed": "Partager sur ce tracker les releases déjà téléchargées ailleurs.",
