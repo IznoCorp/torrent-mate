@@ -296,6 +296,31 @@ def _supersedes_payload(spec: DispatchSpec, source: Path, dest: Path) -> bool:
     return _classify_merge_impact(source, dest) == "overwrite"
 
 
+def _adds_media(spec: DispatchSpec, source: Path, dest: Path) -> bool:
+    """Tell whether filing ``source`` over ``dest`` puts in the library media it did not hold (row 820).
+
+    A replace (a movie) puts back the film already filed: nothing arrives. A merge adds an episode
+    when the staged show carries one its folder in the library does not; a merge of episodes already
+    there (a re-dispatch, an upgrade) or of sidecars alone adds nothing. Read before the transfer.
+
+    Args:
+        spec: The family being dispatched.
+        source: Staging directory (the new version).
+        dest: Existing on-disk directory.
+
+    Returns:
+        True when the filing brings at least one episode the library did not hold; True too when a
+        folder cannot be read: the reading never costs the filing, and an arrival is not silenced on a guess.
+    """
+    if spec.existing_action == "replaced":
+        return False
+    try:
+        return bool(set(_episodes_of(source)) - set(_episodes_of(dest)))
+    except OSError as exc:
+        log.warning("dispatch.adds_media_unread", item=source.name, error=str(exc))
+        return True
+
+
 def _is_library_content(rel: Path) -> bool:
     """Return True when ``rel`` is collected media, not a derived asset.
 
@@ -959,6 +984,8 @@ def _dispatch_item_holding(
     )
 
     result = DispatchResult(source=src)
+    # A medium moved new adds itself; a supersede says below what it adds (row 820).
+    adds_media = True
 
     if spec.media_type != "movie" and not dispatcher.dry_run:
         # Episodes set aside for a merge that never began go back first, whatever this dispatch then does.
@@ -1110,6 +1137,8 @@ def _dispatch_item_holding(
             journal.record(
                 op=spec.journal_op, path=dest, actor="dispatch", detail=f"{INTENT_PREFIX}{spec.journal_detail(src)}"
             )
+        # Row 820: what the filing adds, read before the transfer; the reading changes nothing the transfer does.
+        adds_media = _adds_media(spec, src, dest)
         if kept_newer:
             # The episodes a later choice holds wait beside the show while the rest is merged: gone with
             # the staged show once it is filed, back in it only if the merge returns a failure; a raise
@@ -1316,6 +1345,7 @@ def _dispatch_item_holding(
                 # Which medium, by provider id: the destination's NFO
                 # first (what the index will see), the staging source's second.
                 media_ref=media_ref_from_nfo(spec.media_type, result.destination, src),
+                adds_media=adds_media,
             ),
         )
 

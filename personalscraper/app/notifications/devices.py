@@ -15,8 +15,15 @@ from dataclasses import dataclass
 from personalscraper.app.accounts.actor import Actor, RoleKind
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.accounts.sessions import SessionService
-from personalscraper.app.errors import AppConflict, AppForbidden, AppNotFound, AppUnauthenticated, RefusalCode
-from personalscraper.app.notifications.types import NOTIFICATION_RIGHTS, NotificationType
+from personalscraper.app.errors import (
+    AppBadRequest,
+    AppConflict,
+    AppForbidden,
+    AppNotFound,
+    AppUnauthenticated,
+    RefusalCode,
+)
+from personalscraper.app.notifications.types import NOTIFICATION_RIGHTS, OFFERED_TYPES, NotificationType
 from personalscraper.app.store.store import AppStore
 from personalscraper.conf.models.api_config import FcmWebConfig
 from personalscraper.push.store import DeadTokenError, PushPlatform
@@ -151,18 +158,21 @@ class PushDevices:
 
     @requires("readNotificationPreferences")
     def read_preferences(self, actor: Actor) -> list[NotificationSwitch]:
-        """The switches of the types the account receives.
+        """The switches of the types the account receives and some code sends.
+
+        A type no code sends yet is left out: its switch would command nothing. A choice the account
+        stored for it stays in the store, read again once its sender exists.
 
         Args:
             actor: The signed-in actor.
 
         Returns:
-            One per received type, in the contract's order; a type with no stored choice is on.
+            One per received and sent type, in the contract's order; a type with no stored choice is on.
         """
         preferences = self._store.preferences
         return [
             NotificationSwitch(type=one, enabled=preferences.enabled(actor.account_id, one.value))
-            for one in NotificationType
+            for one in OFFERED_TYPES
             if _receives(actor, one)
         ]
 
@@ -181,7 +191,15 @@ class PushDevices:
         Raises:
             AppForbidden: ``instance.read_only`` (``@requires``), or ``right.missing`` for a type
                 whose right the account does not hold.
+            AppBadRequest: ``request.invalid`` naming ``type`` for a type no code sends yet: it is not
+                offered, and the choice stored for it is left as it is.
         """
+        if notification_type not in OFFERED_TYPES:
+            raise AppBadRequest(
+                "No code sends this notification type yet.",
+                code=RefusalCode.REQUEST_INVALID,
+                params={"fields": ["type"]},
+            )
         right = NOTIFICATION_RIGHTS[notification_type]
         if right is not None and not _receives(actor, notification_type):
             raise AppForbidden(

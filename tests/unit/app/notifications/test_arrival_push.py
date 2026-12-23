@@ -1,0 +1,375 @@
+"""``PushRelay``: a medium the dispatch files in the library pushes ``acquisition.arrived`` (row 820).
+
+The titles, paths and provider ids below are invented.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from personalscraper.api.notify.fcm import PushMessage
+from personalscraper.app.accounts.actor import RoleKind
+from personalscraper.app.accounts.ids import RoleId
+from personalscraper.app.accounts.model import Account, Role
+from personalscraper.app.accounts.rights import Right
+from personalscraper.app.notifications.push_events import AppStoreAccounts, AppStoreSwitches, PushRelay
+from personalscraper.app.notifications.push_memory import PushMemory
+from personalscraper.app.store.store import AppStore
+from personalscraper.core.event_bus import EventBus
+from personalscraper.core.identity import MediaRef
+from personalscraper.dispatch.events import ItemDispatched
+from personalscraper.i18n import Language
+from personalscraper.push.dispatch import DispatchReport
+from tests.conftest import LoggedEvents
+from tests.fixtures.event_samples import EVENT_SAMPLE_FACTORIES
+
+_FOLLOWER = "account-follower"
+_STRANGER = "account-stranger"
+_ARRIVED = "acquisition.arrived"
+_RUN = "run-one"
+
+_FILM = "Les Brumes de Varenne (2019)"
+_SHOW = "Le Phare des Oubliés (2021)"
+_DISK = Path("/Volumes/DiskA")
+
+
+class _Push:
+    """Records each fan-out; every send is taken by one device."""
+
+    def __init__(self) -> None:
+        """Start with nothing sent."""
+        self.sent: list[tuple[str, PushMessage]] = []
+
+    def notify_account(self, account_id: str, message: PushMessage) -> DispatchReport:
+        """Record the fan-out.
+
+        Args:
+            account_id: The account.
+            message: The message.
+
+        Returns:
+            One device took it.
+        """
+        self.sent.append((account_id, message))
+        return DispatchReport(delivered=1)
+
+
+def _account(account_id: str, role_id: str) -> Account:
+    """A French account on one role.
+
+    Args:
+        account_id: Its key.
+        role_id: Its role.
+
+    Returns:
+        The account.
+    """
+    return Account(
+        id=account_id,
+        name=account_id,
+        email=f"{account_id}@example.org",
+        avatar="",
+        role_id=role_id,
+        password_hash=None,
+        created_at=1.0,
+        updated_at=1.0,
+        language=Language.FR,
+    )
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> Iterator[AppStore]:
+    """An ``app.db`` with an account that follows acquisitions and one that only sees the trackers.
+
+    Args:
+        tmp_path: The test's temporary directory.
+
+    Yields:
+        The store.
+    """
+    app_store = AppStore(tmp_path / "app.db")
+    app_store.roles.insert_role(
+        Role(
+            id=RoleId("role-follower"),
+            name="follower",
+            kind=RoleKind.ORDINARY,
+            rights=frozenset({Right.ACQUISITION_FOLLOW}),
+        ),
+        now=1.0,
+    )
+    app_store.roles.insert_role(
+        Role(
+            id=RoleId("role-stranger"), name="stranger", kind=RoleKind.ORDINARY, rights=frozenset({Right.TRACKERS_VIEW})
+        ),
+        now=1.0,
+    )
+    app_store.accounts.insert_account(_account(_FOLLOWER, "role-follower"))
+    app_store.accounts.insert_account(_account(_STRANGER, "role-stranger"))
+    try:
+        yield app_store
+    finally:
+        app_store.close()
+
+
+@pytest.fixture
+def push() -> _Push:
+    """The push channel's fake.
+
+    Returns:
+        The fake.
+    """
+    return _Push()
+
+
+def _relay(store: AppStore, push: _Push, memory: PushMemory | None = None) -> PushRelay:
+    """A relay over the store, its sends run at once.
+
+    Args:
+        store: The store.
+        push: The fake channel.
+        memory: The shared push memory, if any.
+
+    Returns:
+        The relay, not yet subscribed.
+    """
+    return PushRelay(AppStoreAccounts(store), AppStoreSwitches(store), push, defer=lambda send: send(), memory=memory)
+
+
+@pytest.fixture
+def bus(store: AppStore, push: _Push) -> EventBus:
+    """A bus with the relay listening.
+
+    Args:
+        store: The store.
+        push: The fake channel.
+
+    Returns:
+        The bus.
+    """
+    event_bus = EventBus()
+    _relay(store, push).subscribe(event_bus)
+    return event_bus
+
+
+def _film(**changes: object) -> ItemDispatched:
+    """A film the dispatch filed new in the library, in run :data:`_RUN`.
+
+    Args:
+        **changes: Fields to change.
+
+    Returns:
+        The event.
+    """
+    event = ItemDispatched(
+        source="dispatch.movie",
+        item=_FILM,
+        target_disk=_DISK,
+        category_id="movies",
+        action="moved",
+        target_path=_DISK / "Films" / _FILM,
+        media_ref=MediaRef(tmdb_id=900001),
+        correlation_id=_RUN,
+    )
+    return replace(event, **changes)  # type: ignore[arg-type]
+
+
+def _show(**changes: object) -> ItemDispatched:
+    """A show the dispatch merged into its folder with new episodes, in run :data:`_RUN`.
+
+    Args:
+        **changes: Fields to change.
+
+    Returns:
+        The event.
+    """
+    event = ItemDispatched(
+        source="dispatch.tv",
+        item=_SHOW,
+        target_disk=_DISK,
+        category_id="tv_shows",
+        action="merged",
+        target_path=_DISK / "Series" / _SHOW,
+        media_ref=MediaRef(tvdb_id=800001),
+        correlation_id=_RUN,
+    )
+    return replace(event, **changes)  # type: ignore[arg-type]
+
+
+def _arrivals(push: _Push) -> list[tuple[str, PushMessage]]:
+    """The ``acquisition.arrived`` pushes sent.
+
+    Args:
+        push: The fake channel.
+
+    Returns:
+        Each ``(account, message)``.
+    """
+    return [(account, message) for account, message in push.sent if message.code == _ARRIVED]
+
+
+# --- a. a filed film pushes once, named ---------------------------------------------------------
+
+
+def test_a_film_filed_by_the_dispatch_pushes_its_arrival_to_the_follower(bus: EventBus, push: _Push) -> None:
+    """A film filed new: one ``acquisition.arrived`` push, its title the filed folder's, the tap on its sheet."""
+    bus.emit(_film())
+
+    assert len(_arrivals(push)) == 1
+    account, message = _arrivals(push)[0]
+    assert account == _FOLLOWER
+    assert message.params == {"title": _FILM}
+    assert message.link == "/media/tmdb/900001?kind=movie"
+    assert message.tag == f"{_ARRIVED}:movie:tmdb:900001"
+    assert message.language == "fr"
+
+
+def test_a_medium_with_no_reference_lands_on_the_library(bus: EventBus, push: _Push) -> None:
+    """With no NFO id the event names no sheet: the tap opens the library, the title is still the folder's."""
+    bus.emit(_film(media_ref=None))
+
+    [(_, message)] = _arrivals(push)
+    assert message.params == {"title": _FILM}
+    assert message.link == "/media"
+
+
+# --- b. a show pushes once per run --------------------------------------------------------------
+
+
+def test_a_show_filed_twice_in_one_run_pushes_once(bus: EventBus, push: _Push) -> None:
+    """Two filings of the same show in one run (two staged packs): ONE push naming the show."""
+    bus.emit(_show(action="moved"))
+    bus.emit(_show())
+
+    [(_, message)] = _arrivals(push)
+    assert message.params == {"title": _SHOW}
+    assert message.link == "/media/tvdb/800001?kind=show"
+
+
+def test_the_same_show_in_another_run_pushes_again(bus: EventBus, push: _Push) -> None:
+    """A later run that brings new episodes of the show is a new arrival."""
+    bus.emit(_show())
+    bus.emit(_show(correlation_id="run-two"))
+
+    assert len(_arrivals(push)) == 2
+
+
+def test_two_shows_in_one_run_push_once_each(bus: EventBus, push: _Push) -> None:
+    """The run bounds one show's pushes, never another's."""
+    bus.emit(_show())
+    bus.emit(_show(item="Les Veilleurs (2017)", target_path=None, media_ref=MediaRef(tvdb_id=800002)))
+
+    assert [message.params["title"] for _, message in _arrivals(push)] == [_SHOW, "Les Veilleurs (2017)"]
+
+
+# --- c. nothing new, nothing pushed -------------------------------------------------------------
+
+
+def test_a_film_replacing_its_own_filed_copy_pushes_nothing(bus: EventBus, push: _Push) -> None:
+    """An upgrade: the film was already available, « est disponible » says nothing new."""
+    bus.emit(_film(action="replaced", adds_media=False))
+
+    assert _arrivals(push) == []
+
+
+def test_a_merge_that_brings_no_new_episode_pushes_nothing(
+    bus: EventBus, push: _Push, logged_events: LoggedEvents
+) -> None:
+    """A show re-filed with only episodes already in place: no arrival, and the relay says why."""
+    with logged_events() as logs:
+        bus.emit(_show(adds_media=False))
+
+    assert _arrivals(push) == []
+    held = [entry for entry in logs if entry["event"] == "push_relay.arrival_held"]
+    assert [entry["reason"] for entry in held] == ["nothing_new"]
+
+
+def test_no_other_event_of_the_catalogue_pushes_an_arrival(store: AppStore, push: _Push) -> None:
+    """A scan, a re-scrape, a restore, a backfill, a detected or acquired film: only the filing is an arrival."""
+    store.roles.insert_role(
+        Role(id=RoleId("role-all"), name="all", kind=RoleKind.ORDINARY, rights=frozenset(Right)), now=1.0
+    )
+    store.accounts.insert_account(_account("account-all", "role-all"))
+    event_bus = EventBus()
+    _relay(store, push).subscribe(event_bus)
+
+    for event_type, factory in EVENT_SAMPLE_FACTORIES.items():
+        if event_type is not ItemDispatched:
+            event_bus.emit(factory())
+
+    assert _arrivals(push) == []
+
+
+# --- d. the switch and the right ----------------------------------------------------------------
+
+
+def test_the_switch_off_silences_the_arrival(
+    bus: EventBus, push: _Push, store: AppStore, logged_events: LoggedEvents
+) -> None:
+    """The follower switched ``acquisition.arrived`` off: nobody is pushed, and the relay says so."""
+    store.preferences.set_enabled(_FOLLOWER, _ARRIVED, enabled=False, now=1.0)
+
+    with logged_events() as logs:
+        bus.emit(_film())
+
+    assert push.sent == []
+    assert [entry["code"] for entry in logs if entry["event"] == "push_relay.no_recipient"] == [_ARRIVED]
+
+
+def test_an_account_without_the_right_hears_no_arrival(bus: EventBus, push: _Push) -> None:
+    """The account that only sees the trackers is never pushed an arrival."""
+    bus.emit(_film())
+
+    assert _STRANGER not in [account for account, _ in push.sent]
+
+
+# --- e. the shared memory -----------------------------------------------------------------------
+
+
+def test_two_processes_hearing_the_same_filing_push_once(
+    store: AppStore, push: _Push, tmp_path: Path, logged_events: LoggedEvents
+) -> None:
+    """Two relays on two buses sharing the environment's memory: the second holds the arrival back."""
+    memory_path = tmp_path / "app.pushed.json"
+    first, second = EventBus(), EventBus()
+    _relay(store, push, PushMemory(memory_path)).subscribe(first)
+    _relay(store, push, PushMemory(memory_path)).subscribe(second)
+
+    event = _show()
+    first.emit(event)
+    with logged_events() as logs:
+        second.emit(event)
+
+    assert len(_arrivals(push)) == 1
+    held = [entry for entry in logs if entry["event"] == "push_relay.arrival_held"]
+    assert [entry["reason"] for entry in held] == ["already_pushed"]
+
+
+def test_an_arrival_no_device_took_is_asked_again(store: AppStore, tmp_path: Path) -> None:
+    """Nobody's device took the push: the memory keeps nothing, the next filing of the run asks again."""
+
+    class _NoDevice(_Push):
+        def notify_account(self, account_id: str, message: PushMessage) -> DispatchReport:
+            """Record and deliver to no device.
+
+            Args:
+                account_id: The account.
+                message: The message.
+
+            Returns:
+                Nothing delivered.
+            """
+            self.sent.append((account_id, message))
+            return DispatchReport()
+
+    channel = _NoDevice()
+    event_bus = EventBus()
+    _relay(store, channel, PushMemory(tmp_path / "app.pushed.json")).subscribe(event_bus)
+
+    event_bus.emit(_show())
+    event_bus.emit(_show())
+
+    assert len(_arrivals(channel)) == 2

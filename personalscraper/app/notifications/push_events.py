@@ -1,6 +1,6 @@
 """The push relay: the engine's events pushed to the accounts that receive them (K5 DESIGN § 2.7).
 
-:class:`PushRelay` maps eleven events to their notification type, push code, parameters and link
+:class:`PushRelay` maps twelve events to their notification type, push code, parameters and link
 (``contract/openapi.json`` ``NotificationType`` / ``PushCode``; the device's worker words them):
 
 - ``SeedObligationSatisfied`` → ``obligation.met``;
@@ -15,6 +15,9 @@
 - ``DiskFullWarning`` → ``system.disk_full``, the disk's crossing remembered once a device took it;
 - ``CircuitBreakerOpened`` → ``system.service_down``, once per breaker until ``CircuitBreakerClosed``, and at
   most once every six hours across the processes that share a :class:`~.push_memory.PushMemory`;
+- ``ItemDispatched`` of a filing that added media to the library → ``acquisition.arrived``, once for each medium
+  per run (the event's correlation id: a pipeline run, a standalone step, a tunnel's rung) across the processes
+  that share a :class:`~.push_memory.PushMemory`;
 - ``ServiceStateChanged`` to ``offline`` → ``system.supervisor_down`` for the supervisor, else
   ``system.service_down``, once until the component answers again. A component and the breaker of its name are
   one outage: whichever is pushed first silences the other.
@@ -22,10 +25,13 @@
 The health check has no event: it hands what it found to :meth:`PushRelay.push_health_finding`, as
 ``system.service_down`` or one of its variants, pushed once until what is found changes or a healthy pass.
 
-A push goes to every account that holds the type's right (``trackers.view``, or ``system.view`` for the
-``system.*`` types), may sign in and has not switched the type off, in the account's language. The sends run
-on a worker of the relay's own, so an emitter (a dispatch, a sweep) never waits on FCM; ``close`` drains
-them. Nothing here raises into the emitter: a fault is logged.
+A push goes to every account that holds the type's right (``trackers.view``, ``acquisition.follow`` for an
+arrival, or ``system.view`` for the ``system.*`` types), may sign in and has not switched the type off, in the
+account's language. The sends run on a worker of the relay's own, so an emitter (a dispatch, a sweep) never waits
+on FCM; ``close`` drains them. Nothing here raises into the emitter: a fault is logged. What it holds back is
+logged too: ``push_relay.no_recipient`` (nobody holds the right with the switch on) and, for an arrival,
+``push_relay.arrival_held`` with its reason (``nothing_new``, ``already_pushed``); a send is the channel's
+``push.dispatched``.
 """
 
 from __future__ import annotations
@@ -45,11 +51,14 @@ from personalscraper.acquire.events import (
     TrackerDisabled,
 )
 from personalscraper.api.notify.fcm import PushMessage, tag_of, urgency_of
+from personalscraper.app.library.identity import ref_key
 from personalscraper.app.notifications.push_memory import HEALTH_FINDING, UNTIL_REARMED_S, component_entry
+from personalscraper.app.notifications.titles import path_title
 from personalscraper.app.notifications.types import NOTIFICATION_RIGHTS, NotificationType
 from personalscraper.app.system.events import ServiceState, ServiceStateChanged
 from personalscraper.core.circuit import CircuitBreakerClosed, CircuitBreakerOpened
 from personalscraper.core.sqlite import volume_name
+from personalscraper.dispatch.events import ItemDispatched
 from personalscraper.i18n import t
 from personalscraper.indexer.events import DiskFullWarning
 from personalscraper.logger import get_logger
@@ -78,6 +87,7 @@ _RUN_FAILED: Final = "system.run_failed"
 _DISK_FULL: Final = "system.disk_full"
 _SERVICE_DOWN: Final = "system.service_down"
 _SUPERVISOR_DOWN: Final = "system.supervisor_down"
+_ARRIVED: Final = "acquisition.arrived"
 
 #: The reasons of a rejection that are a publication's own failure; a search's candidate never bears one.
 _UPLOAD_FAILURES: Final = ("creation_failed", "publish_failed")
@@ -102,6 +112,17 @@ _TRACKERS_LINK: Final = "/trackers?list=trackers"
 
 #: Where a system push lands.
 _SYSTEM_LINK: Final = "/system"
+
+#: The kind a medium's sheet is addressed with (``?kind=``), by the family label its filing's event carries
+#: (``DispatchSpec.bus_source``).
+_KIND_OF_FAMILY: Final = {"dispatch.movie": "movie", "dispatch.tv": "show"}
+
+#: Where an arrival lands when its event names no sheet: the library.
+_LIBRARY_LINK: Final = "/media"
+
+#: How long an arrival stays remembered. The entry is keyed by its run, which bounds the repeats; the lifetime
+#: only lets the file forget runs long over (a run, a step, a tunnel's rung ends well within it).
+_ARRIVAL_KEPT_S: Final = 2 * 24 * 3600
 
 #: How long a service pushed as down is not pushed again, whatever the process.
 _REPEAT_AFTER_S: Final = 6 * 3600
@@ -245,6 +266,8 @@ class PushRelay:
         self._down: set[str] = set()
         #: The publications pushed as failed.
         self._failed_publications: set[str] = set()
+        #: The arrivals pushed, each a medium in a run.
+        self._arrived: set[str] = set()
 
     def subscribe(self, bus: EventBus) -> None:
         """Listen for the mapped events on a bus, and for the closing of a breaker.
@@ -269,6 +292,7 @@ class PushRelay:
             bus.subscribe(TrackerDisabled, self.on_tracker_disabled),
             bus.subscribe(CrossSeedSearched, self.on_cross_seed_searched),
             bus.subscribe(CrossSeedRejected, self.on_cross_seed_rejected),
+            bus.subscribe(ItemDispatched, self.on_item_dispatched),
             bus.subscribe(StepErrored, self.on_step_errored),
             bus.subscribe(DiskFullWarning, self.on_disk_full),
             bus.subscribe(CircuitBreakerOpened, self.on_breaker_opened),
@@ -382,6 +406,50 @@ class PushRelay:
                 memory.remember(key, True, UNTIL_REARMED_S)
 
         self._relay_cross_seed(event.reason, event.source_hash, event.tracker, event.origin_tracker, settled=settled)
+
+    def on_item_dispatched(self, event: ItemDispatched) -> None:
+        """Push ``acquisition.arrived`` for a filing that put media in the library, once per medium and run.
+
+        A film replacing its own filed copy, or a show merged with no episode it did not hold, adds nothing:
+        « est disponible » was already true. A run (the event's correlation id: ``Pipeline.run`` binds its run,
+        ``per_step_boundary`` a fresh one per standalone step and per tunnel rung) files a show's season once,
+        but may file the show twice (two packs staged): the second filing is held back, here and in every
+        process sharing the memory. A later run's new episodes are a new arrival.
+
+        Args:
+            event: The filing; one that added nothing is not pushed.
+        """
+        if not event.adds_media:
+            log.info("push_relay.arrival_held", item=event.item, action=event.action, reason="nothing_new")
+            return
+        kind = _KIND_OF_FAMILY.get(event.source)
+        if event.media_ref is not None:
+            provider, provider_id = ref_key(event.media_ref)
+            medium = f"{kind or ''}:{provider.value}:{provider_id}"
+            link = f"/media/{provider.value}/{provider_id}" + (f"?kind={kind}" if kind else "")
+        else:
+            medium = f"item:{event.item}"
+            link = _LIBRARY_LINK
+        memory = self._memory
+        key = f"arrived:{medium}:{event.correlation_id or event.event_id}"
+        if key in self._arrived or (memory is not None and memory.recall(key) is not None):
+            log.info("push_relay.arrival_held", item=event.item, action=event.action, reason="already_pushed")
+            return
+        self._arrived.add(key)
+
+        def settled(taken: bool) -> None:
+            """Remember the arrival, or let the run's next filing of the medium ask again.
+
+            Args:
+                taken: Whether a device took the push.
+            """
+            if not taken:
+                self._arrived.discard(key)
+            elif memory is not None:
+                memory.remember(key, True, _ARRIVAL_KEPT_S)
+
+        title = path_title(str(event.target_path) if event.target_path is not None else event.item) or event.item
+        self._relay(_ARRIVED, _ARRIVED, lambda: {"title": title}, link, object_key=medium, settled=settled)
 
     def _relay_cross_seed(
         self,
@@ -636,6 +704,8 @@ class PushRelay:
                 if self._preferences.enabled(account.id, notification_type)
             ]
             if not recipients:
+                # Nobody holds the right with the switch on: said, so a push expected and not sent can be read.
+                log.info("push_relay.no_recipient", code=code)
                 return
             params = params_of()
 
