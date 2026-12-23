@@ -341,6 +341,9 @@ def delete_media_folder(
         # PARTIAL, and the indexer is asked to retire the files that are gone.
         named = sorted(left)[:_LEFT_SAMPLE] if left is not None else []
         what_left = f"{len(left)} left: {', '.join(named)}" if left is not None else "what is left is unreadable"
+        if before is not None and left is not None:
+            # What went, as well as what was left: the row alone tells how much of the folder is gone.
+            what_left = f"{len(before - left)} gone, {what_left}"
         journal.record(
             op=OP_DELETE, path=path, actor=actor, detail=f"{PARTIAL_PREFIX}{detail} — {what_left}", run_uid=run_uid
         )

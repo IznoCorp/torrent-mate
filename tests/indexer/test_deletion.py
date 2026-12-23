@@ -382,6 +382,7 @@ def test_a_partial_removal_is_journaled_before_and_after_and_told_partial(
 
     assert details[0].startswith(INTENT_PREFIX)
     assert details[1].startswith(PARTIAL_PREFIX) and "ghost.nfo" in details[1]
+    assert "2 gone, 1 left" in details[1], "the row says what went as well as what was left"
     assert res.outcome is DeleteOutcome.PARTIAL
     assert spies.published == [(folder, "l", db_path)]
     from personalscraper.indexer.destructive_journal import read_page

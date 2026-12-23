@@ -67,7 +67,7 @@ the per-item `details` and `errors`, and `unread` (the disks and folders the pas
   known NFC/NFD inconsistency of NTFS through macFUSE): a ghost is recorded and skipped so the rest is still freed, and
   when one blocks the final `rmdir` the item gets a precise error naming it, with the fix (unmount, then `ntfsfix`);
 - closes the intent: the act's row once the folder is gone; a `failed: …` row when the removal failed before anything
-  went; a `partial: …` row naming what was left when it failed after some entries went (the outcome is then `PARTIAL`,
+  went; a `partial: …` row naming how many entries went and what was left when it failed after some entries went (the outcome is then `PARTIAL`,
   never `DELETED`, and the web deletion keeps the medium);
 - publishes a best-effort outbox event (`op = "move"`, a source path and an empty destination, the drainer's convention for
   "removed"), also after a partial removal: the drain retires, tombstoned, the folder's files the disk answers « no such
