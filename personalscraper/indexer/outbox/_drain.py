@@ -406,12 +406,17 @@ def _payload_disk_id(row: IndexOutboxRow) -> int | None:
     return int(disk_id) if disk_id is not None else None
 
 
+# The ops whose facts a full walk rewrites: the media_file rows of the disk (move),
+# and pass 1's re-read of the NFO and the artwork (nfo_write, artwork_write). A walk
+# never writes ``trailer_found`` (only the enrich pass does), so trailer_download is out.
+_WALK_REWRITTEN_OPS: frozenset[str] = frozenset({"move", "nfo_write", "artwork_write"})
+
+
 def retire_lost_rows(
     conn: sqlite3.Connection,
     completed_disk_ids: Collection[int],
     *,
     walk_started_at: int,
-    every_disk_completed: bool,
 ) -> int:
     """Mark ``done`` the lost rows a completed walk has made moot.
 
@@ -419,8 +424,8 @@ def retire_lost_rows(
     index. A walk of its disk that went to its end re-read that disk from the
     filesystem, so the index holds the truth the row was about: the row is retired.
     The walk must have STARTED after the row was written, or it may have read the
-    file before the change. A row whose payload names no disk is retired only when
-    every disk of the run completed its walk.
+    file before the change. Only the ops in :data:`_WALK_REWRITTEN_OPS` are retired;
+    a row of another op, or one whose payload names no disk, stays lost and counted.
 
     Without this exit a lost row stayed failed for ever: ``library-doctor`` warned
     after its own remedy had run, and every drain read every row since it.
@@ -429,7 +434,6 @@ def retire_lost_rows(
         conn: Open SQLite connection to ``library.db``.
         completed_disk_ids: Disks whose walk of this run went to its end.
         walk_started_at: Epoch seconds the run's walk started at.
-        every_disk_completed: True when no disk of the run left its walk unfinished.
 
     Returns:
         Number of rows retired.
@@ -439,7 +443,7 @@ def retire_lost_rows(
         if row.created_at >= walk_started_at:
             continue
         disk_id = _payload_disk_id(row)
-        if (disk_id is None and every_disk_completed) or (disk_id is not None and disk_id in completed_disk_ids):
+        if row.op in _WALK_REWRITTEN_OPS and disk_id is not None and disk_id in completed_disk_ids:
             retired.append(row)
     if not retired:
         return 0

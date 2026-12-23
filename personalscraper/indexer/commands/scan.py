@@ -408,7 +408,6 @@ def library_index_command(
                             conn,
                             completed,
                             walk_started_at=walk_started_at,
-                            every_disk_completed=len(completed) == len(filtered_disks),
                         )
                     except sqlite3.Error as retire_exc:
                         log.warning(

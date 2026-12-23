@@ -137,14 +137,14 @@ def _cli_config(tmp_path: Path, disks: list[DiskConfig]) -> Any:
     return cfg
 
 
-def _run_index(cfg: Any, scan_side_effect: Any) -> int:
-    """Run ``library-index --mode full`` on *cfg*, its scan routed through *scan_side_effect*."""
+def _run_index(cfg: Any, scan_side_effect: Any, *extra: str) -> int:
+    """Run ``library-index --mode full`` (plus *extra* args) on *cfg*, its scan routed through *scan_side_effect*."""
     with (
         patch("personalscraper.conf.loader.resolve_config_path", return_value=Path("/fake/config.json5")),
         patch("personalscraper.conf.loader.load_config", return_value=cfg),
         patch("personalscraper.indexer.scanner.scan_with", side_effect=scan_side_effect),
     ):
-        result = _RUNNER.invoke(app, ["library-index", "--mode", "full"])
+        result = _RUNNER.invoke(app, ["library-index", "--mode", "full", *extra])
     assert result.exception is None or isinstance(result.exception, SystemExit), result.output
     return result.exit_code
 
@@ -454,15 +454,17 @@ def test_a_drain_retires_an_old_failed_row_a_later_row_superseded(tmp_path: Path
     assert _status(conn, superseded) == "done"
 
 
-def _lost_row(conn: sqlite3.Connection, disk_id: int | None, filename: str) -> int:
-    """Queue a ``move`` row failed past its retry window that nothing supersedes; returns its id."""
+def _lost_row(conn: sqlite3.Connection, disk_id: int | None, filename: str, *, op: str = "move") -> int:
+    """Queue an *op* row failed past its retry window that nothing supersedes; returns its id."""
     from personalscraper.indexer.outbox._drain import FAILED_RETRY_WINDOW_S
     from personalscraper.indexer.repos import outbox_repo
 
     payload: dict[str, Any] = {"dst_rel_path": "films/Film (2020)", "filename": filename, "size_bytes": 512}
+    if op != "move":
+        payload = {"rel_path": "films/Film (2020)", "filename": filename}
     if disk_id is not None:
         payload["disk_id"] = disk_id
-    row_id = outbox_repo.insert(conn, source="dispatch", op="move", payload_json=json.dumps(payload))
+    row_id = outbox_repo.insert(conn, source="dispatch", op=op, payload_json=json.dumps(payload))
     conn.execute(
         "UPDATE index_outbox SET status = 'failed', created_at = ? WHERE id = ?",
         (int(time.time()) - FAILED_RETRY_WINDOW_S - 60, row_id),
@@ -483,7 +485,6 @@ def test_a_completed_walk_of_its_disk_retires_a_lost_outbox_row(tmp_path: Path) 
     conn = _conn(cfg.indexer.db_path)
     disk = _disk(conn, mount, label="disk1")
     lost = _lost_row(conn, disk.id, "Film (2020).mkv")
-    keyless = _lost_row(conn, None, "Other (2021).mkv")
     assert _check_index_outbox_failed(conn).status is CheckStatus.WARN
     conn.close()
 
@@ -498,9 +499,7 @@ def test_a_completed_walk_of_its_disk_retires_a_lost_outbox_row(tmp_path: Path) 
         assert _run_index(cfg, _scan) == 0  # the walk of disk1 goes to its end
 
     conn = _conn(cfg.indexer.db_path)
-    assert (_status(conn, lost), _status(conn, keyless)) == ("done", "done"), (
-        "a completed walk re-read the truth: the lost rows it covers are retired"
-    )
+    assert _status(conn, lost) == "done", "a completed walk re-read the truth: the lost row it covers is retired"
     assert _check_index_outbox_failed(conn).status is CheckStatus.OK
     with patch.object(outbox_repo, "rows_from_id", wraps=outbox_repo.rows_from_id) as tail:
         _drain_once(conn)
@@ -544,9 +543,9 @@ def test_a_walk_started_before_a_lost_row_was_written_does_not_retire_it(tmp_pat
     other = _lost_row(conn, disk.id + 1, "Film (2020).mkv")
     written = conn.execute("SELECT created_at FROM index_outbox WHERE id = ?", (lost,)).fetchone()[0]
 
-    assert retire_lost_rows(conn, {disk.id}, walk_started_at=written, every_disk_completed=True) == 0
+    assert retire_lost_rows(conn, {disk.id}, walk_started_at=written) == 0
     assert _status(conn, lost) == "failed"
-    assert retire_lost_rows(conn, {disk.id}, walk_started_at=written + 1, every_disk_completed=False) == 1
+    assert retire_lost_rows(conn, {disk.id}, walk_started_at=written + 1) == 1
     assert (_status(conn, lost), _status(conn, other)) == ("done", "failed"), "another disk's row stays lost"
 
 
@@ -565,3 +564,60 @@ def test_doctor_reads_a_locked_store_as_unread_not_as_a_missing_table(tmp_path: 
 
     bare = sqlite3.connect(":memory:")
     assert _check_index_outbox_failed(bare).status is CheckStatus.SKIP
+
+
+def _two_disk_config(tmp_path: Path) -> tuple[Any, DiskRow]:
+    """A store with two disks, each holding one film; returns the config and disk1."""
+    cfg = _cli_config(tmp_path, [])
+    conn = _conn(cfg.indexer.db_path)
+    disks = []
+    for label in ("disk1", "disk2"):
+        mount = tmp_path / label
+        _tree(mount)
+        disks.append(_disk(conn, mount, label=label))
+    conn.close()
+    return cfg, disks[0]
+
+
+def _index(cfg: Any, *extra: str) -> None:
+    def _scan(request: Any) -> Any:
+        return real_scan_with(dataclasses.replace(request, config=None))
+
+    with (
+        patch(_MERKLE_VERIFY_PATCH, return_value=_VERIFIED),
+        patch(_SCANNER_VERIFY_PATCH, return_value=_VERIFIED),
+        patch(_GUARD_PATCH, return_value=None),
+    ):
+        assert _run_index(cfg, _scan, *extra) == 0
+
+
+def test_a_disk_filtered_run_does_not_retire_a_lost_row_naming_no_disk(tmp_path: Path) -> None:
+    """A row naming no disk may concern a disk no walk read: no walk retires it."""
+    from personalscraper.commands.library.doctor import CheckStatus, _check_index_outbox_failed
+
+    cfg, _ = _two_disk_config(tmp_path)
+    conn = _conn(cfg.indexer.db_path)
+    keyless = _lost_row(conn, None, "Film (2020).mkv")
+    conn.close()
+
+    _index(cfg, "--disk", "disk1")
+
+    conn = _conn(cfg.indexer.db_path)
+    assert _status(conn, keyless) == "failed"
+    assert _check_index_outbox_failed(conn).status is CheckStatus.WARN
+
+
+def test_a_completed_walk_does_not_retire_a_lost_trailer_row(tmp_path: Path) -> None:
+    """A full walk never writes ``trailer_found``: retiring that row cleared the alert while the change was lost."""
+    from personalscraper.commands.library.doctor import CheckStatus, _check_index_outbox_failed
+
+    cfg, disk1 = _two_disk_config(tmp_path)
+    conn = _conn(cfg.indexer.db_path)
+    trailer = _lost_row(conn, disk1.id, "Film (2020)-trailer.mkv", op="trailer_download")
+    conn.close()
+
+    _index(cfg)
+
+    conn = _conn(cfg.indexer.db_path)
+    assert _status(conn, trailer) == "failed"
+    assert _check_index_outbox_failed(conn).status is CheckStatus.WARN
