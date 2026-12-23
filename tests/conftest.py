@@ -5,6 +5,24 @@ so that stdlib-bridged `caplog` assertions see the expected records irrespective
 subset of tests is collected (e.g. ``pytest tests/sorter/`` in isolation).
 """
 
+# ── The session tests THIS checkout, on its own environment, or does not start ──
+#
+# A workspace whose `.venv` lacks the dev extra runs `pytest` on a global interpreter, with other
+# dependency versions and another checkout's editable `personalscraper`: it printed « N passed » about
+# code it never imported (row 724). First, before any import of the package.
+import importlib.util as _importlib_util
+import sys as _sys
+from pathlib import Path as _Path
+
+import pytest as _pytest
+
+from tests._interpreter_guard import refusal as _refusal
+
+_spec = _importlib_util.find_spec("personalscraper")
+_refused = _refusal(_Path(__file__).resolve().parents[1], _spec.origin if _spec else None, _Path(_sys.prefix))
+if _refused is not None:
+    _pytest.exit(f"refused: {_refused}", returncode=4)
+
 # ── The terminal must not decide whether the suite passes ────────────────────
 #
 # Rich honours `FORCE_COLOR` and `CLICOLOR_FORCE`, and it honours them even when
