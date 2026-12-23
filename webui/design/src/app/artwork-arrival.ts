@@ -10,9 +10,11 @@
 //
 // A BACKGROUND IMAGE HAS NO LOAD EVENT, which is why this needs a module at
 // all: nothing in CSS can key on « the file is here ». The URL is read off the
-// element, decoded through an `Image`, and the element is marked when the decode
-// resolves — which is also where the lot's « images are decoded before they are
-// needed » contract finally has a subject. Decode, then fade. Never snap.
+// element — or, for a sheet with no backdrop, off the poster `<img>` it holds, which
+// has a load event but arrives over the network all the same — decoded through an
+// `Image`, and the element is marked when the decode resolves — which is also where
+// the lot's « images are decoded before they are needed » contract finally has a
+// subject. Decode, then fade. Never snap.
 //
 // WHY IT INSTALLS FROM `app/` AGAINST THE NODE AS IT STANDS: the hero is drawn
 // by `features/media/media-hero.tsx`, which the media screen composes, and this
@@ -46,21 +48,41 @@ function urlWithin(backgroundImage: string): string | null {
   return found ? found[1] : null;
 }
 
+/** The members of a hero background this module reads and marks (the suite has no DOM). */
+type HeroNode = {
+  dataset: DOMStringMap;
+  querySelector(selector: string): { getAttribute(name: string): string | null } | null;
+};
+
+/**
+ * The file a hero background is showing: its `background-image` (the wide backdrop) or, when it
+ * has none, the poster `<img>` it holds (a sheet with no backdrop draws the tiles' `PosterArtwork`
+ * there, row 641). A background has no load event and an `<img>` has one, but both arrive over the
+ * network after the transition, so both want the same entry: the decode below answers for each.
+ *
+ * @param node The hero background.
+ * @returns The file's address, or `null` when it shows none.
+ */
+function sourceOf(node: HeroNode): string | null {
+  const background = urlWithin(getComputedStyle(node as unknown as Element).backgroundImage);
+  return background ?? node.querySelector(":scope > img")?.getAttribute("src") ?? null;
+}
+
 // WHICH FILE EACH HERO IS CURRENTLY FOLLOWING.
 //
 // Kept beside the node rather than on it: a `data-*` attribute is a contract
 // with three ends, and nothing but this module has any business reading which
 // URL was last watched. A WeakMap also lets the entry go when the node does.
-const followed = new WeakMap<HTMLElement, string>();
+const followed = new WeakMap<HeroNode, string>();
 
 /**
  * Marks one hero background once its file has been decoded.
  *
  * Args:
- *     node: The element carrying the `background-image`.
+ *     node: The element carrying the `background-image`, or holding the poster `<img>`.
  */
-function follow(node: HTMLElement): void {
-  const source = urlWithin(getComputedStyle(node).backgroundImage);
+export function follow(node: HeroNode): void {
+  const source = sourceOf(node);
   if (!source) return;
   // THE SAME NODE, A DIFFERENT FILE — the case the first version could not see.
   // It returned early on `data-arrival` being set at all, so a hero whose
@@ -144,6 +166,9 @@ export function installArtworkArrival(): void {
         const target = record.target;
         if (target instanceof HTMLElement && target.matches(HERO_BACKGROUND)) {
           follow(target);
+        } else if (target instanceof HTMLImageElement && target.parentElement?.matches(HERO_BACKGROUND)) {
+          // THE POSTER `<img>` OF A SHEET WITH NO BACKDROP, given a new file in place.
+          follow(target.parentElement);
         }
         continue;
       }
@@ -153,6 +178,12 @@ export function installArtworkArrival(): void {
           follow(added as HTMLElement);
           continue;
         }
+        // THE POSTER ARRIVING INTO A HERO ALREADY THERE: the sheet's read lands after its
+        // placeholder, so the `<img>` is added under a background that was followed with nothing.
+        if (added.tagName === "IMG" && added.parentElement?.matches(HERO_BACKGROUND)) {
+          follow(added.parentElement);
+          continue;
+        }
         added.querySelectorAll<HTMLElement>(HERO_BACKGROUND).forEach(follow);
       }
     }
@@ -160,6 +191,6 @@ export function installArtworkArrival(): void {
     subtree: true,
     childList: true,
     attributes: true,
-    attributeFilter: ["style"],
+    attributeFilter: ["style", "src"],
   });
 }

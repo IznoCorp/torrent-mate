@@ -782,6 +782,9 @@ input[type="search"]::-webkit-search-decoration {
     position: absolute;
     inset: 0;
     background: var(--color-muted);
+    /* ABOVE A POSTER `<img>` (a sheet with no backdrop), which is a child painted after this
+       pseudo-element; below the melt (`after:z-[2]`), as it always was under the background. */
+    z-index: 1;
     animation: banner-cover var(--duration-4) var(--ease-standard) forwards;
   }
 }
