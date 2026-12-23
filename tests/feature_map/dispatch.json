@@ -6,7 +6,7 @@
       "tests": [
         "tests/dispatch/test_disk_scanner.py::TestGetDiskStatus::test_folder_on_root_filesystem_is_not_mounted",
         "tests/dispatch/test_disk_scanner.py::TestGetDiskStatus::test_tmp_folder_is_not_mounted_on_real_mount_table",
-        "tests/dispatch/test_dispatch_characterization.py::test_dispatch_movie_never_picks_a_disk_whose_volume_is_not_mounted",
+        "tests/dispatch/test_dispatch_characterization.py::test_dispatch_movie_waits_while_a_disk_volume_is_not_mounted",
         "tests/indexer/test_fs_probe.py::TestIsMounted::test_existing_folder_on_the_root_filesystem_is_not_mounted",
         "tests/indexer/test_fs_probe.py::TestIsMounted::test_folder_under_a_mounted_volume_is_mounted",
         "tests/indexer/test_fs_probe.py::TestIsMounted::test_missing_path_is_not_mounted",
