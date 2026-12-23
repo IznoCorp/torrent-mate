@@ -364,7 +364,7 @@ setDeparture(
   // table kept destroying writes, and sending one at a boot, days later, is the defect itself. The
   // queue drops it and says which gesture it was.
   (envelope) => holdingOf(envelope.method, envelope.path, envelope.body) === "never"
-    ? { gesture: gestureOf(envelope.method, envelope.path) }
+    ? { gesture: gestureOf(envelope.method, envelope.path, envelope.body) }
     : null,
 );
 

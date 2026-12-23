@@ -34,7 +34,7 @@ export type WriteOperation = {
    * said when a held one is found at boot and dropped. Required of a never-held operation `send()`
    * carries — which a door is not.
    */
-  gesture?: string;
+  gesture?: string | ((body: unknown) => string);
   /** A never-held operation `send()` does not carry: a door, a password or a read, kept by nothing. */
   door?: true;
   /** Why a DELETE — which destroys by default — may be held. Required of it. */
@@ -52,6 +52,17 @@ type Declared = Record<string, WriteOperation>;
  */
 function blankRunOnly(body: unknown): Holding {
   return (body as { dryRun?: unknown } | undefined)?.dryRun === true ? "held" : "never";
+}
+
+/**
+ * A secret's write names its gesture by what it carries: an empty value clears the key.
+ *
+ * @param body What the write carries, `{ [key]: value }`.
+ * @returns The key of the removal's name for an empty value, else of the replacement's.
+ */
+function secretGesture(body: unknown): string {
+  const values = Object.values((body ?? {}) as Record<string, unknown>);
+  return values.length > 0 && values.every((value) => value === "") ? "panels.secret.removeKey" : "panels.secret.replace";
 }
 
 /**
@@ -201,11 +212,16 @@ export const WRITE_HOLDING: Readonly<Declared> = {
   runPipeline: { method: "POST", template: "/pipeline/run", holding: "held" },
   pausePipeline: { method: "POST", template: "/pipeline/pause", holding: "held" },
   resumePipeline: { method: "POST", template: "/pipeline/resume", holding: "held" },
-  killPipeline: { method: "POST", template: "/pipeline/kill", holding: "held" },
+  // A KILL REPLAYED AT A LATER BOOT kills whatever run is THEN running, not the one the reader meant. No
+  // gesture of the interface sends it today, so no `fr.json` string names it: were one dropped at a boot,
+  // the notice would name it by its address.
+  killPipeline: { method: "POST", template: "/pipeline/kill", holding: "never" },
   resolveDecision: { method: "POST", template: "/decisions/{decisionId}/resolve", holding: "held" },
   dismissDecision: { method: "POST", template: "/decisions/{decisionId}/dismiss", holding: "held" },
   searchForDecision: { method: "POST", template: "/decisions/{decisionId}/search", holding: "held" },
-  updateSecrets: { method: "PUT", template: "/config/secrets", holding: "held" },
+  // A SECRET DOES NOT SIT IN BROWSER STORAGE: a held envelope keeps the values (API keys, tokens) in the
+  // outbox's IndexedDB until it departs, and a 401 keeps it there across sign-ins. Like the password doors.
+  updateSecrets: { method: "PUT", template: "/config/secrets", holding: "never", gesture: secretGesture },
   updateConfigurationFile: { method: "PUT", template: "/config/files/{name}", holding: "held" },
   restartWeb: { method: "POST", template: "/config/restart-web", holding: "held" },
   setWatcher: { method: "POST", template: "/pipeline/watcher", holding: "held" },
@@ -289,8 +305,10 @@ export function holdingOf(method: string, path: string, body?: unknown): Holding
  *
  * @param method The method.
  * @param path The address.
+ * @param body What the write carries, for the gesture that is named by it.
  * @returns The `fr.json` key of the gesture's name, or undefined for an address no operation names.
  */
-export function gestureOf(method: string, path: string): string | undefined {
-  return operationOf(method, path)?.operation.gesture;
+export function gestureOf(method: string, path: string, body?: unknown): string | undefined {
+  const gesture = operationOf(method, path)?.operation.gesture;
+  return typeof gesture === "function" ? gesture(body) : gesture;
 }

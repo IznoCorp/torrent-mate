@@ -162,3 +162,26 @@ describe("the notice's list of what a boot dropped", () => {
     expect(outbox.unsentDepartures()).toEqual([]);
   });
 });
+
+describe("a secret and a kill an earlier build held", () => {
+  it("drops both at boot, names the secret by its gesture and the kill by its address, and sends the other levers", async () => {
+    held.set("k-1", leftOnDisk(1, "PUT", "/api/v1/config/secrets", { TMDB_API_KEY: "abc" }));
+    held.set("k-2", leftOnDisk(2, "PUT", "/api/v1/config/secrets", { TMDB_API_KEY: "" }));
+    held.set("k-3", leftOnDisk(3, "POST", "/api/v1/pipeline/kill", {}));
+    held.set("k-4", leftOnDisk(4, "POST", "/api/v1/pipeline/pause", {}));
+    networkUp = true;
+    const outbox = await import("./outbox");
+    await import("../lib/query-client");
+
+    await outbox.departAll();
+
+    expect(sent.map((one) => `${one.method} ${one.path}`)).toEqual(["POST /api/v1/pipeline/pause"]);
+    expect(outbox.unsentDepartures().map((one) => one.gesture ?? one.address)).toEqual([
+      "panels.secret.replace",
+      "panels.secret.removeKey",
+      "POST /api/v1/pipeline/kill",
+    ]);
+    // THE SECRET'S VALUE LEAVES BROWSER STORAGE WITH THE ENVELOPE.
+    expect([...held.keys()]).toEqual([]);
+  });
+});

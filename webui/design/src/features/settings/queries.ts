@@ -98,7 +98,8 @@ export function useConfigurationStatus() {
  *     value: The new value, or the empty string to clear it.
  *
  * Returns:
- *     What the layer answered — or `HELD` when the outbox kept the write.
+ *     What the layer answered. NEVER HELD: with no answer from the network it throws, and the outbox
+ *     keeps nothing — a secret does not sit in browser storage.
  */
 export async function writeSecret(key: string, value: string) {
   return send<{ restartRequired: boolean }>(

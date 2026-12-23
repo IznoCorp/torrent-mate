@@ -74,12 +74,47 @@ describe("the table of held and never-held writes", () => {
     expect(unargued).toEqual([]);
   });
 
+  // THE ONE OPERATION WITH NO GESTURE STRING: no gesture of the interface sends a kill, so no `fr.json`
+  // string names it. A kill dropped at a boot would be named by its address, which the notice already does
+  // when no gesture is known. Adding a gesture that sends it removes it from this list.
+  const WITHOUT_GESTURE = ["killPipeline"];
+
   it("names the gesture of every never-held operation `send()` carries, in a string that exists", () => {
     const unnamed = Object.entries(WRITE_HOLDING)
       .filter(([, one]) => one.holding !== "held" && one.door !== true)
-      .filter(([, one]) => typeof said(one.gesture ?? "") !== "string")
+      .filter(([id]) => !WITHOUT_GESTURE.includes(id))
+      // A gesture named by what the write carries is read over each body it can carry.
+      .filter(([, one]) => [{}, { KEY: "" }, { KEY: "value" }].some((body) => {
+        const key = typeof one.gesture === "function" ? one.gesture(body) : one.gesture;
+        return typeof said(key ?? "") !== "string";
+      }))
       .map(([id]) => id);
     expect(unnamed).toEqual([]);
+  });
+
+  it("gives no gesture to the operations listed as without one, and only to them", () => {
+    const gestureless = Object.entries(WRITE_HOLDING)
+      .filter(([, one]) => one.holding !== "held" && one.door !== true && one.gesture === undefined)
+      .map(([id]) => id);
+    expect(gestureless).toEqual(WITHOUT_GESTURE);
+  });
+
+  it("names a secret's gesture by its value: replaced, or removed when empty", () => {
+    const secrets = "/api/v1/config/secrets";
+    expect(gestureOf("PUT", secrets, { TMDB_API_KEY: "abc" })).toBe("panels.secret.replace");
+    expect(gestureOf("PUT", secrets, { TMDB_API_KEY: "" })).toBe("panels.secret.removeKey");
+    expect(typeof said("panels.secret.replace")).toBe("string");
+    expect(typeof said("panels.secret.removeKey")).toBe("string");
+  });
+
+  it("holds a secret's write never, and a pipeline kill never", () => {
+    expect(holdingOf("PUT", "/api/v1/config/secrets", { TMDB_API_KEY: "abc" })).toBe("never");
+    expect(holdingOf("POST", "/api/v1/pipeline/kill")).toBe("never");
+    // The pipeline's other levers keep waiting for the network, as before.
+    for (const lever of ["pause", "resume", "run", "watcher"]) {
+      expect(holdingOf("POST", `/api/v1/pipeline/${lever}`, {})).toBe("held");
+    }
+    expect(holdingOf("POST", "/api/v1/config/restart-web", {})).toBe("held");
   });
 
   it.each([
@@ -114,6 +149,8 @@ describe("the table of held and never-held writes", () => {
     "uploadCrossSeed",
     "settleCrossSeedUpload",
     "discardCrossSeedDraft",
+    "updateSecrets",
+    "killPipeline",
   ])("declares %s never held", (operationId) => {
     expect(WRITE_HOLDING[operationId]?.holding).toBe("never");
   });
