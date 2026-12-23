@@ -47,8 +47,8 @@ from tests.dispatch.test_dispatch_item import (  # noqa: F401 — fixtures
     char_disks,
 )
 
-_FILM = "Les Brumes de Varenne (2019)"
-_SHOW = "Le Phare des Oubliés (2021)"
+_FILM = "The Varenne Mists (2019)"
+_SHOW = "The Forgotten Lighthouse (2021)"
 _FOLLOWER = "account-follower"
 
 
@@ -261,8 +261,8 @@ def test_a_season_of_ten_episodes_merged_pushes_once(
     _rsync_available: None,
 ) -> None:
     """A season pack of ten episodes merged into the show: ONE push, naming the show."""
-    _existing_show(char_config, char_db_path, char_disks[0], {"Saison 01/Le Phare S01E01.mkv": b"x" * 16})
-    pack = {f"Saison 02/Le Phare S02E{n:02d}.mkv": b"y" * 64 for n in range(1, 11)}
+    _existing_show(char_config, char_db_path, char_disks[0], {"Saison 01/Lighthouse S01E01.mkv": b"x" * 16})
+    pack = {f"Saison 02/Lighthouse S02E{n:02d}.mkv": b"y" * 64 for n in range(1, 11)}
     source = _make_media_dir(tmp_path / "staging_src", _SHOW, pack)
     transfer = _FakeTransfer(success=True, destroyed=False)
     filing = _Filing(char_config, char_db_path, app_store)
@@ -293,8 +293,8 @@ def test_a_merge_of_episodes_already_in_place_pushes_nothing(
     _rsync_available: None,
 ) -> None:
     """A show re-filed with the episode it already holds (a re-dispatch, an upgrade): no arrival."""
-    _existing_show(char_config, char_db_path, char_disks[0], {"Saison 01/Le Phare S01E01.mkv": b"x" * 16})
-    source = _make_media_dir(tmp_path / "staging_src", _SHOW, {"Saison 01/Le Phare S01E01 1080p.mkv": b"y" * 64})
+    _existing_show(char_config, char_db_path, char_disks[0], {"Saison 01/Lighthouse S01E01.mkv": b"x" * 16})
+    source = _make_media_dir(tmp_path / "staging_src", _SHOW, {"Saison 01/Lighthouse S01E01 1080p.mkv": b"y" * 64})
     filing = _Filing(char_config, char_db_path, app_store)
     try:
         result = _dispatch_item(

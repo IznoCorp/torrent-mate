@@ -32,8 +32,8 @@ _STRANGER = "account-stranger"
 _ARRIVED = "acquisition.arrived"
 _RUN = "run-one"
 
-_FILM = "Les Brumes de Varenne (2019)"
-_SHOW = "Le Phare des Oubliés (2021)"
+_FILM = "The Varenne Mists (2019)"
+_SHOW = "The Forgotten Lighthouse (2021)"
 _DISK = Path("/Volumes/DiskA")
 
 
@@ -260,16 +260,16 @@ def test_the_same_show_in_another_run_pushes_again(bus: EventBus, push: _Push) -
 def test_two_shows_in_one_run_push_once_each(bus: EventBus, push: _Push) -> None:
     """The run bounds one show's pushes, never another's."""
     bus.emit(_show())
-    bus.emit(_show(item="Les Veilleurs (2017)", target_path=None, media_ref=MediaRef(tvdb_id=800002)))
+    bus.emit(_show(item="The Night Watchers (2017)", target_path=None, media_ref=MediaRef(tvdb_id=800002)))
 
-    assert [message.params["title"] for _, message in _arrivals(push)] == [_SHOW, "Les Veilleurs (2017)"]
+    assert [message.params["title"] for _, message in _arrivals(push)] == [_SHOW, "The Night Watchers (2017)"]
 
 
 # --- c. nothing new, nothing pushed -------------------------------------------------------------
 
 
 def test_a_film_replacing_its_own_filed_copy_pushes_nothing(bus: EventBus, push: _Push) -> None:
-    """An upgrade: the film was already available, « est disponible » says nothing new."""
+    """An upgrade: the film was already available, its arrival says nothing new."""
     bus.emit(_film(action="replaced", adds_media=False))
 
     assert _arrivals(push) == []
