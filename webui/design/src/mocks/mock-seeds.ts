@@ -159,14 +159,16 @@ export type MockSeeds = {
 /** The seeds the harness reads, composed on each call so no caller holds a copy it could mutate. */
 export const mockSeeds: MockSeeds = {
   sheets: () =>
-    Object.fromEntries(
-      Object.entries(MEDIA_SHEETS as Record<string, Record<string, unknown>>).map(
+    Object.fromEntries([
+      ...Object.entries(MEDIA_SHEETS as Record<string, Record<string, unknown>>).map(
         ([title, sheet]) => [
           title,
           { ...sheet, poster: (POSTERS as Record<string, string>)[title] ?? null },
         ],
       ),
-    ),
+      // The sheets a state invented (`seedInventedFilm`): the handlers serve them, so the rules read them too.
+      ...Object.entries(mockState().inventedSheets).map(([title, sheet]) => [title, { ...sheet, poster: null }]),
+    ]),
   candidateSheet: (provider, identifier) =>
     candidateSheet(provider, identifier) as Record<string, unknown> | null,
   settings: () => structuredClone(SETTINGS) as ReturnType<MockSeeds["settings"]>,

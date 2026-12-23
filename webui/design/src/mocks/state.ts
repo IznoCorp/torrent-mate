@@ -515,16 +515,18 @@ export const mockDials: MockDials = {
   setRescrapeOutsideSandbox: (outside: boolean) => {
     mockState().rescrapeOutsideSandbox = outside;
   },
-  // A FILM THE LIBRARY HOLDS ONCE, INVENTED BY THE RULE (row 718): its row, and its sheet with no poster, synopsis or
-  // cast — nothing on screen is a real medium's. Seeded once per state; a second call changes nothing.
+  // A FILM THE LIBRARY HOLDS ONCE, INVENTED BY THE RULE (row 718): its row, and a filled-in sheet (audit R1) with no
+  // poster and a placeholder synopsis and cast — nothing on screen is a real medium's. Seeded once per state; a second
+  // call changes nothing.
   seedInventedFilm: (title: string, tmdb: number) => {
     const state = mockState();
     if (state.inventedSheets[title] !== undefined) return;
     const ids = { tmdb: String(tmdb) };
     state.library.unshift({ title, year: 2031, kind: "movie", category: "movies", ids, poster: null } as Schemas["LibraryItem"]);
     state.inventedSheets[title] = {
-      title, kind: "movie", year: "2031", rating: null, genres: [], runtime: null, overview: null, director: null,
-      creator: null, cast: [], trailer: null, ids, status: "released", owned: true,
+      title, kind: "movie", year: "2031", rating: null, genres: ["drama"], runtime: null, overview: "Lorem ipsum dolor sit amet.", director: null,
+      creator: null, cast: [{ name: "Invented Actor", role: "Invented Role" }], trailer: null, ids, status: "released",
+      owned: true,
     };
   },
   setDeletionKept: (ref, reason, owedUntil = null) => {
