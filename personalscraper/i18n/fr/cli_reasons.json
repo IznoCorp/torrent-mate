@@ -96,6 +96,7 @@
       "sanitize_failed": "{{name}} : nom non corrigé",
       "nfo_renamed": "{{name}} : fiche {{file}} renommée {{newName}}",
       "extra_nfo_removed": "{{name}} : fiche en trop retirée ({{file}})",
+      "nfo_unreadable": "{{name}} : la fiche {{file}} n'a pas pu être lue, conservée",
       "duplicate_artwork_removed": "{{name}} : visuel en double retiré ({{file}})",
       "orphan_episode_moved": "{{name}} : {{file}} rangé dans {{folder}}",
       "episode_move_failed": "{{name}} : {{file}} non déplacé ({{errorClass}})",

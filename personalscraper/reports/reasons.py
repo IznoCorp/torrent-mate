@@ -104,6 +104,7 @@ class StepReasonCode(StrEnum):
     ENFORCE_SANITIZE_FAILED = "step.enforce.sanitize_failed"  # name
     ENFORCE_NFO_RENAMED = "step.enforce.nfo_renamed"  # name, file, newName
     ENFORCE_EXTRA_NFO_REMOVED = "step.enforce.extra_nfo_removed"  # name, file
+    ENFORCE_NFO_UNREADABLE = "step.enforce.nfo_unreadable"  # name, file: kept, never judged residual
     ENFORCE_DUPLICATE_ARTWORK_REMOVED = "step.enforce.duplicate_artwork_removed"  # name, file
     ENFORCE_ORPHAN_EPISODE_MOVED = "step.enforce.orphan_episode_moved"  # name, file, folder
     ENFORCE_EPISODE_MOVE_FAILED = "step.enforce.episode_move_failed"  # name, file, errorClass
@@ -187,6 +188,7 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.ENFORCE_SANITIZE_FAILED,
         StepReasonCode.ENFORCE_NAME_COLLISION,
         StepReasonCode.ENFORCE_EPISODE_MOVE_FAILED,
+        StepReasonCode.ENFORCE_NFO_UNREADABLE,
         StepReasonCode.ENFORCE_TVSHOW_NFO_MISSING,
         StepReasonCode.ENFORCE_INCOHERENT,
         StepReasonCode.VERIFY_BLOCKED,

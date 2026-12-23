@@ -14532,6 +14532,7 @@
           "step.enforce.sanitize_failed",
           "step.enforce.nfo_renamed",
           "step.enforce.extra_nfo_removed",
+          "step.enforce.nfo_unreadable",
           "step.enforce.duplicate_artwork_removed",
           "step.enforce.orphan_episode_moved",
           "step.enforce.episode_move_failed",

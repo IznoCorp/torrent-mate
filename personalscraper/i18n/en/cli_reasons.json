@@ -96,6 +96,7 @@
       "sanitize_failed": "{{name}}: name not corrected",
       "nfo_renamed": "{{name}}: sheet {{file}} renamed {{newName}}",
       "extra_nfo_removed": "{{name}}: extra sheet removed ({{file}})",
+      "nfo_unreadable": "{{name}}: sheet {{file}} could not be read, kept",
       "duplicate_artwork_removed": "{{name}}: duplicate artwork removed ({{file}})",
       "orphan_episode_moved": "{{name}}: {{file}} moved into {{folder}}",
       "episode_move_failed": "{{name}}: {{file}} not moved ({{errorClass}})",
