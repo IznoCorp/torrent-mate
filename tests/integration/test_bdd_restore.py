@@ -584,16 +584,26 @@ class TestRestoreReadsLibraryNfo:
         assert isinstance(outcome, AmbiguousRow)
         assert outcome.basis == "staged_id"
 
-    def test_library_nfo_id_held_by_another_row_is_an_ambiguity(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize(("provider", "value"), [("tmdb", "930001"), ("imdb", "tt0930001"), ("tvdb", "930001")])
+    def test_library_nfo_id_held_by_another_row_is_an_ambiguity(
+        self, tmp_path: Path, provider: str, value: str
+    ) -> None:
         """The one matched row agrees with its NFO, but another filed film holds that id too: refused.
 
         Route A of row 818: the dispatch would find its target by that id and could pick the other film.
+        Each provider family alone (NFO and both rows carry only that provider).
         """
         db_path, conn = self._db(tmp_path)
-        folder = self._filed(tmp_path, "Mikado (2024)", _AGREEING_NFO)
-        other = self._filed(tmp_path, "Zulu (1999)", _AGREEING_NFO)
-        item_id = _seed_movie(conn, "Mikado", str(folder), tmdb_id=_AGREEING_ID)
-        other_id = _seed_movie(conn, "Zulu", str(other), year=1999, tmdb_id=_AGREEING_ID)
+        nfo = f'<movie><title>Mikado</title><uniqueid type="{provider}">{value}</uniqueid></movie>'
+        folder = self._filed(tmp_path, "Mikado (2024)", nfo)
+        other = self._filed(tmp_path, "Zulu (1999)", nfo)
+        item_id = _seed_movie(conn, "Mikado", str(folder))
+        other_id = _seed_movie(conn, "Zulu", str(other), year=1999)
+        conn.execute(
+            "UPDATE media_item SET external_ids_json = ? WHERE id IN (?, ?)",
+            (json.dumps({provider: {"series_id": value}}), item_id, other_id),
+        )
+        conn.commit()
         conn.close()
 
         outcome = self._refused(tmp_path, self._staged(tmp_path), db_path)
@@ -601,6 +611,23 @@ class TestRestoreReadsLibraryNfo:
         assert isinstance(outcome, AmbiguousRow)
         assert outcome.basis == "library_nfo_id"
         assert outcome.item_ids == (item_id, other_id)
+
+    def test_show_row_holding_the_same_number_does_not_block_a_film(self, tmp_path: Path) -> None:
+        """A show row of the same title, year and TMDB number is another namespace: the film still restores.
+
+        TMDB numbers movies and shows apart, so one number can name both; only movie rows count.
+        """
+        db_path, conn = self._db(tmp_path)
+        folder = self._filed(tmp_path, "Mikado (2024)", _AGREEING_NFO)
+        _seed_movie(conn, "Mikado", str(folder), tmdb_id=_AGREEING_ID)
+        show_id = _seed_movie(conn, "Mikado", str(tmp_path / "show"), tmdb_id=_AGREEING_ID)
+        conn.execute("UPDATE media_item SET kind = 'show', category_id = 'tv_shows' WHERE id = ?", (show_id,))
+        conn.commit()
+        conn.close()
+
+        outcome = _restore_from_db(_make_config(db_path), False, self._staged(tmp_path), "Mikado", 2024)
+
+        assert isinstance(outcome, Restored)
 
     @pytest.mark.parametrize("status", _NON_VALID_STATUSES)
     def test_library_nfo_id_held_by_a_non_valid_row_is_an_ambiguity(self, tmp_path: Path, status: str | None) -> None:

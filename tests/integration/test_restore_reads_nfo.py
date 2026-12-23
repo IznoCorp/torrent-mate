@@ -166,11 +166,17 @@ def _stage_release(config: Config, staging_tree: Path, name: str, title: str) ->
     return staged
 
 
-def _scrape_then_dispatch(config: Config) -> tuple[list[object], list[tuple[str, str]]]:
+def _scrape_then_dispatch(config: Config, *, mounted: bool = True) -> tuple[list[object], list[tuple[str, str]]]:
     """Run scrape (every provider below threshold) then dispatch (with its own verify).
+
+    The fake disks live under ``tmp_path``; where its nearest mount point is ``/`` (a Linux CI
+    runner) ``_fs_probe.is_mounted`` reads them unmounted, their free space as 0, and the dispatch
+    skips every replace (« disk full »). The mount probe is pinned so a replace really runs and the
+    « folder whole » assertions can fail.
 
     Args:
         config: The integration config.
+        mounted: What the disks' mount probe answers; ``False`` only for the control showing the pin matters.
 
     Returns:
         The dispatch results and the ``(staging_path, trigger)`` decision rows.
@@ -191,14 +197,15 @@ def _scrape_then_dispatch(config: Config) -> tuple[list[object], list[tuple[str,
             journal=RecordingJournal(),
             decisions=DecisionWriter(config.app_db_path),
         )
-    _, results = run_dispatch(
-        Settings(),
-        config,
-        dry_run=False,
-        verified=None,
-        event_bus=EventBus(),
-        destruction=AppDestructionJournal(config.app_db_path),
-    )
+    with patch("personalscraper.dispatch.disk_scanner._volume_is_mounted", return_value=mounted):
+        _, results = run_dispatch(
+            Settings(),
+            config,
+            dry_run=False,
+            verified=None,
+            event_bus=EventBus(),
+            destruction=AppDestructionJournal(config.app_db_path),
+        )
     conn = sqlite3.connect(str(config.app_db_path))
     try:
         decisions = conn.execute('SELECT staging_path, "trigger" FROM scrape_decision').fetchall()
@@ -283,17 +290,17 @@ def test_route_b_two_filed_films_of_one_title_and_year_lose_no_folder(
     assert refusals and "title_year" in refusals[0], "the restore must give the ambiguity outcome"
 
 
-def test_wrong_nfo_its_row_agrees_with_and_no_other_row_holds_replaces_nothing(
-    staging_tree: Path, fake_disks: list[Path], integration_config: Config, rsync_available: None
-) -> None:
-    """NOT closed by row 818: F's NFO names film X, its row agrees, and no other row holds X.
+def _agreeing_case(config: Config, fake_disks: list[Path], staging_tree: Path) -> tuple[Path, Path, Path]:
+    """Seed F (its NFO and row agree, no other row holds its id), an unrelated folder, and stage F's film.
 
-    The restore still copies F's NFO (nothing can tell it is wrong from the index alone). This
-    test pins what happens downstream: the dispatch finds F itself, the only folder holding X, and
-    replaces it with the staged release of the film F holds (the same medium) — no OTHER filed
-    folder is touched. The wrong ids travel with it.
+    Args:
+        config: The integration config.
+        fake_disks: The fake disk roots.
+        staging_tree: The staging root.
+
+    Returns:
+        ``(F, the unrelated folder, the staged folder)``.
     """
-    config = integration_config
     movies = fake_disks[0] / config.category(CID.MOVIES).folder_name
     folder_f = _filed_movie(movies / "Quillon Vale (2000)", "Quillon Vale", 2000, "910001", b"film-y")
     folder_other = _filed_movie(movies / "Brask Harbor (1999)", "Brask Harbor", 1999, "910009", b"other")
@@ -304,8 +311,40 @@ def test_wrong_nfo_its_row_agrees_with_and_no_other_row_holds_replaces_nothing(
     _seed_row(conn, "Brask Harbor", 1999, "910009", "disk1", folder_other, 1_700_000_100)
     conn.commit()
     conn.close()
+    return folder_f, folder_other, _stage_release(config, staging_tree, "Quillon Vale (2000)", "Quillon Vale")
+
+
+def test_control_unpinned_mount_probe_hides_the_replace(
+    staging_tree: Path, fake_disks: list[Path], integration_config: Config, rsync_available: None
+) -> None:
+    """Control: with the disks read unmounted the agreeing restore's replace does not run (« disk full »).
+
+    Shows why ``_scrape_then_dispatch`` pins the mount probe: unpinned, every « folder whole »
+    assertion would pass whatever identity the restore handed over.
+    """
+    folder_f, _, _ = _agreeing_case(integration_config, fake_disks, staging_tree)
+    before_f = _snapshot(folder_f)
+
+    results, _ = _scrape_then_dispatch(integration_config, mounted=False)
+
+    assert _snapshot(folder_f) == before_f
+    assert any("full" in str(getattr(r, "reason", "")) for r in results), f"expected a disk-full skip: {results}"
+
+
+def test_wrong_nfo_its_row_agrees_with_and_no_other_row_holds_replaces_nothing(
+    staging_tree: Path, fake_disks: list[Path], integration_config: Config, rsync_available: None
+) -> None:
+    """NOT closed by row 818: F's NFO names film X, its row agrees, and no other row holds X.
+
+    The restore still copies F's NFO (nothing can tell it is wrong from the index alone). This
+    test pins what happens downstream: the dispatch finds F itself, the only folder holding X, and
+    replaces it with the staged release of the film F holds (the same medium) — no OTHER filed
+    folder is touched. The wrong ids travel with it. It is also the AGREEING CONTROL of the route
+    tests: the restore is granted and the dispatch really replaces a filed folder.
+    """
+    config = integration_config
+    folder_f, folder_other, staged = _agreeing_case(config, fake_disks, staging_tree)
     before_other = _snapshot(folder_other)
-    staged = _stage_release(config, staging_tree, "Quillon Vale (2000)", "Quillon Vale")
     staged_video = hashlib.sha256((staged / "Quillon Vale.mkv").read_bytes()).hexdigest()
 
     results, decisions = _scrape_then_dispatch(config)
