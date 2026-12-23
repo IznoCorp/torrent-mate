@@ -404,6 +404,10 @@ _FILED_ACTIONS = frozenset({"moved", "replaced", "merged"})
 #: the staged show (every step skips a dot folder), so the merge never sees them.
 _KEPT_NEWER_PREFIX = ".kept-newer-"
 
+#: The proof, at the root of an aside folder, that the merge its episodes were set aside for has not begun: written
+#: before the first episode is set aside, removed before the merge. Only an aside carrying it is put back.
+_NOT_MERGED_MARK = ".not-merged"
+
 #: The journal's detail for the removal of an aside folder once its show is filed, followed by the show's name.
 _ASIDE_JOURNAL_DETAIL = "kept-newer aside removed after filing"
 
@@ -549,18 +553,26 @@ def _put_back(aside: Path, show: Path, journal: DestructionPort | None = None) -
 def _recover_aside(show: Path, journal: DestructionPort | None = None) -> None:
     """Put back an aside folder a stopped worker left, so the show is whole before anything reads it.
 
+    Only an aside proven unmerged (:data:`_NOT_MERGED_MARK`) goes back: one whose merge may have filed holds
+    copies a later choice superseded, and stays where it is (row 677).
+
     Args:
         show: The staged show's folder.
         journal: The destructive journal, or ``None``.
     """
     aside = _aside_of(show)
-    if aside.exists() and show.is_dir():
+    mark = aside / _NOT_MERGED_MARK
+    if mark.is_file() and show.is_dir():
         log.warning("dispatch.kept_newer_aside_recovered", item=show.name, aside=str(aside))
+        # Removed first: a stop during the put-back leaves an aside without proof, which holds its show.
+        mark.unlink()
         _put_back(aside, show, journal)
 
 
 def _set_aside(show: Path, held: frozenset[EpisodeKey]) -> Path:
     """Move the files covering an episode a later choice holds out of the staged show, before its merge.
+
+    The aside is created with its :data:`_NOT_MERGED_MARK` before any file moves into it.
 
     Args:
         show: The staged show's folder, whole (:func:`_recover_aside` ran).
@@ -570,6 +582,8 @@ def _set_aside(show: Path, held: frozenset[EpisodeKey]) -> Path:
         The aside folder, holding their files under their relative paths.
     """
     aside = _aside_of(show)
+    aside.mkdir()
+    (aside / _NOT_MERGED_MARK).touch()
     for covered, file in list(_episode_files(show)):
         if held.intersection(covered):
             target = aside / file.relative_to(show)
@@ -684,8 +698,9 @@ def _merge_beside(
     """Run the family's transfer while the held episodes wait aside, then settle the aside.
 
     Filed, the aside goes with the staged show; a removal that fails is logged with the folder,
-    never raised: the medium is filed. Not filed, the episodes go back into the show; a transfer
-    that raised keeps its own exception, a put-back failing on top of it noted on it. The aside holds
+    never raised: the medium is filed. Not filed (the transfer returned a failure, its restore done), the
+    episodes go back into the show. A transfer that raised may have filed first: the aside stays, without
+    its proof, so the next pass holds the show (row 677), and the exception is noted with it. The aside holds
     the only copy of the episodes a later choice holds: its removal is journaled, an intent row before
     and its closing row after (row 645).
 
@@ -701,17 +716,15 @@ def _merge_beside(
         The transfer's outcome.
 
     Raises:
-        BaseException: Whatever the transfer raised, once the episodes are put back.
-        OSError: A failed transfer's episodes could not be put back.
+        BaseException: Whatever the transfer raised, noted with the aside left in place.
+        OSError: The aside's proof could not be removed (the merge then never begins).
     """
+    # From here the merge may file: the aside is no longer proven unmerged.
+    (aside / _NOT_MERGED_MARK).unlink()
     try:
         outcome = spec.transfer_fn(src, dest, cap)
     except BaseException as transfer_error:
-        try:
-            _put_back(aside, src, journal)
-        except OSError as put_back_error:
-            log.error("dispatch.kept_newer_put_back_failed", item=src.name, aside=str(aside), exc_info=True)
-            transfer_error.add_note(f"the episodes set aside in {aside} were not put back: {put_back_error}")
+        transfer_error.add_note(f"the episodes set aside in {aside} were left there: the merge may have filed")
         raise
     if not outcome.success:
         _put_back(aside, src, journal)
@@ -899,9 +912,18 @@ def _dispatch_item_holding(
 
     result = DispatchResult(source=src)
 
-    if precedence is not None and spec.media_type != "movie" and not dispatcher.dry_run:
-        # Episodes a stopped worker left set aside go back first, whatever this dispatch then does.
+    if spec.media_type != "movie" and not dispatcher.dry_run:
+        # Episodes set aside for a merge that never began go back first, whatever this dispatch then does.
         _recover_aside(src, dispatcher._destruction)
+    aside = _aside_of(src)
+    if aside.exists():
+        # What a put-back left may be the only copy of an episode, and an aside not proven unmerged may hold
+        # copies a filed merge superseded: merging the show would set aside over it, put it back over a later
+        # choice, remove it with the aside or hide it for good once the show is gone (row 677).
+        result.action = "skipped"
+        result.reason = f"Not filed: the folder {aside.name} an earlier pass set aside is still there"
+        result.step_reason = StepReason(StepReasonCode.DISPATCH_ASIDE_LEFT, {"name": src.name, "aside": aside.name})
+        return result
 
     # Disk statuses keyed by disk ID for the resolver / free-space gate.
     disk_statuses = [get_disk_status(c) for c in dispatcher._disk_configs]
@@ -1042,7 +1064,8 @@ def _dispatch_item_holding(
             )
         if kept_newer:
             # The episodes a later choice holds wait beside the show while the rest is merged: gone with
-            # the staged show once it is filed, back in it if the merge fails or raises.
+            # the staged show once it is filed, back in it only if the merge returns a failure; a raise
+            # leaves them aside, and the next pass holds the show.
             aside = _set_aside(src, kept_newer)
             outcome = _merge_beside(spec, src, dest, cap, aside, journal)
             log.info("dispatch.kept_newer", item=src.name, episodes=sorted(kept_newer), filed=outcome.success)

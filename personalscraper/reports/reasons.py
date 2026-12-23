@@ -131,6 +131,7 @@ class StepReasonCode(StrEnum):
     DISPATCH_MERGE_IDENTITY_CONFLICT = "step.dispatch.merge_identity_conflict"  # name, provider, sourceId, targetId
     DISPATCH_IDENTITY_UNVERIFIED = "step.dispatch.identity_unverified"  # name
     DISPATCH_EXISTING_COPY_UNKNOWN = "step.dispatch.existing_copy_unknown"  # name, disk
+    DISPATCH_ASIDE_LEFT = "step.dispatch.aside_left"  # name, aside
     DISPATCH_SUPERSEDED = "step.dispatch.superseded"  # name, winner
     DISPATCH_DESTINATION_REFUSED = "step.dispatch.destination_refused"  # name
     DISPATCH_FAILED = "step.dispatch.failed"  # name
@@ -202,6 +203,7 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.DISPATCH_MERGE_IDENTITY_CONFLICT,
         StepReasonCode.DISPATCH_IDENTITY_UNVERIFIED,
         StepReasonCode.DISPATCH_EXISTING_COPY_UNKNOWN,
+        StepReasonCode.DISPATCH_ASIDE_LEFT,
         StepReasonCode.DISPATCH_DESTINATION_REFUSED,
         StepReasonCode.DISPATCH_FAILED,
     }

@@ -126,6 +126,7 @@
       "merge_identity_conflict": "{{name}}: not merged, the {{provider}} id differs ({{sourceId}} against {{targetId}})",
       "identity_unverified": "{{name}}: not filed, the identity of the folder in place could not be verified",
       "existing_copy_unknown": "{{name}}: not filed, disk {{disk}} could not be read and an existing copy may live there",
+      "aside_left": "{{name}}: not filed, the folder {{aside}} an earlier pass set aside is still there",
       "superseded": "{{name}}: set aside in favour of {{winner}}",
       "destination_refused": "{{name}}: destination refused",
       "failed": "{{name}}: filing failed",
