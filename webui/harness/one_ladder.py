@@ -2,16 +2,18 @@
 
 Three lists used to answer « where is this medium »: the card's five-position
 strip, the journey's five stages and the pipeline's nine steps. The ladder is
-ONE list of eight rungs — demandé, cherché, attrapé, téléchargement, arrivé,
-identifié, rangé, vérifié dans Plex — and the card's strip and the journey
-sheet are two READERS of it (§13: one derivation per question).
+ONE list of eight rungs — demandé, cherché sur les trackers, release choisie,
+téléchargé, copié dans la zone de tri, identifié, rangé dans la médiathèque,
+vérifié dans Plex (operator, 2026-12-23, answer A of row 867) — and the card's
+strip and the journey sheet are two READERS of it (§13: one derivation per
+question).
 
 What this holds, at the phone's real width:
 
 1. THE CARD. On `acq-card-rungs` (« En vol ») and `acq-todo-loaded` (« À
    traiter »), every card on the ladder draws eight cells,
    its strip does not overflow, and line 2 names the current rung WHOLE (§12:
-   nothing essential truncated) after its figure « n sur 8 », n being the
+   nothing essential truncated) after its figure « étape n sur 8 », n being the
    current cell's position.
 2. THE AGREEMENT. For every such card, the journey sheet opened on the same
    medium names the same current rung — the card and the sheet cannot disagree
@@ -25,8 +27,11 @@ What this holds, at the phone's real width:
    carries (`data-acquisition`, « Silo|S03 »). Opened by title, Silo's season
    card was read against the title's own journey, another acquisition.
 3. THE ORDER. The sheet draws the eight rungs in the ruled order, read from the
-   i18n resources by their keys, and opens « rangé » into its three steps —
-   trié, enrichi, rangé — from the same answer, right under it.
+   i18n resources by their keys, and opens « rangé dans la médiathèque » into its
+   four lines — trié par catégorie, métadonnées écrites, bande-annonce récupérée,
+   déplacé sur un disque — from the same answer, right under it. RE-AIMED OUT LOUD
+   (row 867, replacing L24 OPEN 5 = B): « enrichi » and its three parts were drawn
+   there; R411 holds the four lines' states.
 4. THE REASON. On `acq-card-blocked`, the card stopped on « identifié » is
    `blocked` there and carries its reason in full.
 
@@ -49,8 +54,9 @@ carrying no match to confirm joins neither list.
    are not passed.
 
 THE CHIP'S TENSE (operator, 2026-12-12, ruling A of row 415): the card's chip names the current
-rung in the PRESENT while it has not run yet or is running (« 5 sur 8 · arrive », « 7 sur 8 ·
-rangement ») and in the PAST once it is done (« arrivé », « rangé »). A rung waiting, stopped or
+rung in the PRESENT while it has not run yet or is running (« étape 5 sur 8 · copie dans la zone de
+tri », « étape 7 sur 8 · rangement dans la médiathèque ») and in the PAST once it is done (« copié dans
+la zone de tri », « rangé dans la médiathèque »). A rung waiting, stopped or
 set aside keeps its past-tense name. The journey sheet names every rung, whichever its state, so
 it keeps the past-tense list.
 
@@ -76,11 +82,10 @@ LADDER_STATES = ("acq-card-rungs", "acq-todo-loaded")
 # « vérifié dans Plex » left it — only a DISAGREEING Plex match waits there, and
 # no real row carries one; the eight are held whole on the journey sheet.
 REACHED = {"downloading", "arrived", "identified", "shelved"}
-# The three steps the sheet opens « rangé » into.
-STEPS = ["sorted", "enriched", "shelved"]
-# RE-AIMED OUT LOUD (L24, OPEN 5 = B): « enrichi » opens in turn into the three
-# things the enrichment fetched, right under it. R411 holds their states.
-PARTS = ["metadata", "posters", "trailer"]
+# The four lines the sheet opens « rangé dans la médiathèque » into (row 867).
+# RE-AIMED OUT LOUD: the three steps and « enrichi »'s three parts are four flat
+# lines now, the metadata merging the posters. R411 holds their states.
+STEPS = ["sorted", "metadata", "trailer", "shelved"]
 # The rows the seeds say were dropped in the staging area by hand.
 SEEDS = pathlib.Path(__file__).resolve().parents[1] / "design/src/mocks/seeds"
 DROPPED = {row["title"] for name in ("stuck.json", "stuck-loaded.json")
@@ -295,12 +300,9 @@ async def main():
         for key in RUNGS:
             wanted.append(rung_name(key))
             if key == "shelved":
-                for step in STEPS:
-                    wanted.append(step_name(step))
-                    if step == "enriched":
-                        wanted.extend(LADDER["subStep"].replace("{{name}}", LADDER["steps"][part]) for part in PARTS)
-        journal.check("the sheet draws the eight rungs in the ruled order, « rangé » "
-                      "opened into its three steps right under it",
+                wanted.extend(step_name(step) for step in STEPS)
+        journal.check("the sheet draws the eight rungs in the ruled order, « rangé dans la médiathèque » "
+                      "opened into its four lines right under it",
                       rows[:len(wanted)] == wanted, str(rows))
 
         # THE REASON, in full, under a blocked rung.

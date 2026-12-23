@@ -1277,7 +1277,7 @@
       "dryRun": "à blanc",
       "steps": "Étapes",
       "step": {
-        "ingest": "Arrivée des téléchargements",
+        "ingest": "Copie dans la zone de tri",
         "sort": "Tri par catégorie",
         "clean": "Nettoyage des noms",
         "scrape": "Identification",
@@ -1287,9 +1287,9 @@
         "trailers": "Bandes-annonces",
         "dispatch": "Rangement sur les disques",
         "follow-detect": "Détection des suivis",
-        "search": "Recherche des sorties",
+        "search": "Recherche sur les trackers",
         "grab": "Récupération",
-        "plex": "Vérification Plex"
+        "plex": "Vérification dans Plex"
       },
       "stepStatus": {
         "success": "faite",
@@ -2444,40 +2444,44 @@
       "retry": "Réessayer"
     },
     "ladder": {
-      "figure": "{{position}} sur {{count}}",
+      "figure": "étape {{position}} sur {{count}}",
       "setAside": "Mis de côté par vous, le {{day}}.",
       "rungs": {
         "requested": "demandé",
-        "searched": "cherché",
-        "grabbed": "attrapé",
-        "downloading": "téléchargement",
-        "arrived": "arrivé",
+        "searched": "cherché sur les trackers",
+        "grabbed": "release choisie",
+        "downloading": "téléchargé",
+        "arrived": "copié dans la zone de tri",
         "identified": "identifié",
-        "shelved": "rangé",
+        "shelved": "rangé dans la médiathèque",
         "verified": "vérifié dans Plex"
       },
       "foundNothing": "rien trouvé",
       "allFiltered": "hors profil",
       "rungsInProgress": {
         "requested": "demande",
-        "searched": "recherche",
-        "grabbed": "attrape",
+        "searched": "recherche sur les trackers",
+        "grabbed": "choix de la release",
         "downloading": "téléchargement",
-        "arrived": "arrive",
+        "arrived": "copie dans la zone de tri",
         "identified": "identification",
-        "shelved": "rangement",
+        "shelved": "rangement dans la médiathèque",
         "verified": "vérification dans Plex"
       },
       "steps": {
-        "sorted": "trié",
-        "enriched": "enrichi",
-        "shelved": "rangé",
-        "metadata": "métadonnées",
-        "posters": "posters récupérés",
-        "trailer": "bande-annonce"
+        "sorted": "trié par catégorie",
+        "metadata": "métadonnées écrites",
+        "trailer": "bande-annonce récupérée",
+        "shelved": "déplacé sur un disque"
       },
+      "parts": {
+        "metadata": "métadonnées",
+        "posters": "affiches"
+      },
+      "partsJoin": "{{first}} et {{second}}",
+      "partFailed": "en échec — {{parts}}",
+      "partFailedCause": "en échec — {{parts}} : {{cause}}",
       "step": "· {{name}}",
-      "subStep": "· · {{name}}",
       "doneUntimed": "fait",
       "nowUntimed": "en cours",
       "nowSince_one": "en cours depuis {{count}} min",
@@ -3623,7 +3627,7 @@
     },
     "acquisition": {
       "arrived": {
-        "title": "Arrivé dans la médiathèque",
+        "title": "Rangé dans la médiathèque",
         "body": "{{title}} est disponible."
       },
       "to_handle": {
@@ -3712,8 +3716,8 @@
       },
       "acquisition": {
         "arrived": {
-          "label": "Arrivées",
-          "description": "Un film ou un épisode suivi arrive dans la médiathèque."
+          "label": "Rangés dans la médiathèque",
+          "description": "Un film ou un épisode suivi est rangé dans la médiathèque."
         },
         "to_handle": {
           "label": "À traiter",

@@ -147,8 +147,8 @@ export type MockSeeds = {
   sameItem: typeof sameItem;
   /** Lays a medium's ladder one event away from « vérifié dans Plex » — a DERIVATION from its real row (RULINGS 14). */
   placeAtPlexCheck: (title: string) => void;
-  /** Lays a medium's ladder in the middle of its enrichment — « enrichi » unfolded, each part at its own state. */
-  placeInEnrichment: (title: string) => void;
+  /** Lays a medium's ladder in the middle of its enrichment — each part at its own state, the posters failed on demand. */
+  placeInEnrichment: (title: string, options?: { postersFailed?: boolean }) => void;
   /**
    * The medium confirmed in the library: its last rung done, carried on the
    * engine's per-step event, `ItemProgressed`. Answers true once emitted.
