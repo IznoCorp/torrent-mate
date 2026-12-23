@@ -15,10 +15,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from personalscraper.acquire._reswitch import ReswitchSummary, reswitch_stalled
+from personalscraper.acquire._reswitch import DEFAULT_DEAD_AFTER_S, ReswitchSummary, reswitch_stalled
 from personalscraper.acquire._stall import DEAD_SWARM_MIN_AGE_S
-from personalscraper.acquire.domain import WantedItem
-from personalscraper.acquire.events import GrabReswitched
+from personalscraper.acquire.domain import SeedObligation, WantedItem
+from personalscraper.acquire.events import GrabReswitched, SeedObligationReleased, TorrentRemoved
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.torrent._base import TorrentErrorCode, TorrentItem
 from personalscraper.api.torrent.qbittorrent import _torrent_item
@@ -90,6 +90,9 @@ class _FakeClient:
     def get_by_hashes(self, hashes: set[str]) -> list[TorrentItem]:
         return [t for t in self._items if t.hash.lower() in hashes]
 
+    def get_all_hashes(self) -> set[str]:
+        return {t.hash.lower() for t in self._items}
+
     def delete(self, hash: str, *, delete_files: bool = False) -> None:
         if self._delete_raises:
             raise RuntimeError("qbit hiccup")
@@ -120,7 +123,7 @@ def test_dead_swarm_reswitches_records_deletes_and_emits(store: ConcreteAcquireS
     assert len(seen) == 1 and seen[0].old_hash == "deadbeef" and seen[0].reason == "dead_swarm"
 
 
-def test_torrent_added_seconds_ago_is_not_reswitched(store: ConcreteAcquireStore) -> None:
+def test_torrent_added_seconds_ago_is_not_reswitched(store: ConcreteAcquireStore, tmp_path: Path) -> None:
     """A torrent seconds old, before its first announce, is never deleted (regression).
 
     qBittorrent reports ``num_complete`` 0 and an empty ``tracker`` until the
@@ -140,7 +143,7 @@ def test_torrent_added_seconds_ago_is_not_reswitched(store: ConcreteAcquireStore
         category="movies",
         tags="",
         added_on=int(_NOW) - 5,
-        save_path="/downloads",
+        save_path=str(tmp_path),  # an existing download root ([d95a32] point 2 withholds on an absent one)
         completion_on=0,
         tracker="",
         num_complete=0,
@@ -256,7 +259,13 @@ def test_delete_failure_still_requeues_and_emits(store: ConcreteAcquireStore) ->
 def test_broken_torrent_reason_is_broken(store: ConcreteAcquireStore) -> None:
     """An errored torrent switches with reason 'broken'."""
     _grab_row(store, "deadbeef")
-    client = _FakeClient([_torrent("deadbeef", state="error", error_code=TorrentErrorCode.CLIENT_ERROR, swarm_seeds=5)])
+    # Audits A2 and [d95a32] 1: a broken torrent switches once an earlier reading, longer than the deadline
+    # ago, saw it broken.
+    store.stall_watch.mark("deadbeef", int(_NOW - 3 * 3_600), 0.0)
+    broken = _torrent(
+        "deadbeef", state="error", error_code=TorrentErrorCode.CLIENT_ERROR, swarm_seeds=5, added_on_ts=_NOW - 6 * 3_600
+    )
+    client = _FakeClient([broken])
     bus, seen = _bus_capturing()
 
     reswitch_stalled(store, client, _NOW, event_bus=bus, scope=None)
@@ -312,3 +321,522 @@ def test_unscoped_reswitch_ignores_the_category(store: ConcreteAcquireStore) -> 
 
     assert summary == ReswitchSummary(checked=1, reswitched=1)
     assert client.deleted == ["deadbeef"]
+
+
+# --- audit A2: a switch needs a stall that LASTED with no progress, not an age since the grab ---------------------
+
+_HOUR = 3_600.0
+
+
+class _Journal:
+    """Records each destruction journaled, and the client's deletes, in one ordered trace."""
+
+    def __init__(self, trace: list[str]) -> None:
+        self._trace = trace
+        self.paths: list[Path] = []
+
+    def __call__(self, path: Path) -> None:
+        self.paths.append(path)
+        self._trace.append(f"journal:{path}")
+
+
+class _TracingClient(_FakeClient):
+    """A fake client whose deletes join the journal's trace."""
+
+    def __init__(self, items: list[TorrentItem], trace: list[str]) -> None:
+        super().__init__(items)
+        self._trace = trace
+
+    def delete(self, hash: str, *, delete_files: bool = False) -> None:
+        super().delete(hash, delete_files=delete_files)
+        self._trace.append(f"delete:{hash}")
+
+
+def _stalled(info_hash: str, *, progress: float, added_on_ts: float) -> TorrentItem:
+    """A stalled download with a live swarm (never the dead-swarm early switch)."""
+    item = _torrent(info_hash, progress=progress, swarm_seeds=5, added_on_ts=added_on_ts)
+    item.content_path = Path("/downloads") / f"{info_hash}.mkv"
+    return item
+
+
+def test_a_torrent_read_stalled_once_hours_after_its_grab_is_not_switched(store: ConcreteAcquireStore) -> None:
+    """(a) Added 3 h ago, downloading until this reading, read stalled ONCE: kept, its files kept."""
+    rowid = _grab_row(store, "pack0001")
+    client = _FakeClient([_stalled("pack0001", progress=0.8, added_on_ts=_NOW - 3 * _HOUR)])
+    bus, seen = _bus_capturing()
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=bus, scope=None, journal=_Journal([]))
+
+    assert summary == ReswitchSummary(checked=1, reswitched=0)
+    assert store.wanted.get(rowid).status == "grabbed"  # type: ignore[union-attr]
+    assert client.deleted == []
+    assert seen == []
+
+
+def test_a_torrent_that_progressed_between_two_stalled_readings_is_not_switched(store: ConcreteAcquireStore) -> None:
+    """(b) Stalled at two readings 3 h apart, progress gained between them: kept."""
+    rowid = _grab_row(store, "pack0002")
+    added = _NOW - 6 * _HOUR
+    bus, seen = _bus_capturing()
+
+    first = _FakeClient([_stalled("pack0002", progress=0.1, added_on_ts=added)])
+    reswitch_stalled(store, first, _NOW - 3 * _HOUR, event_bus=bus, scope=None, journal=_Journal([]))
+    second = _FakeClient([_stalled("pack0002", progress=0.95, added_on_ts=added)])
+    summary = reswitch_stalled(store, second, _NOW, event_bus=bus, scope=None, journal=_Journal([]))
+
+    assert summary == ReswitchSummary(checked=1, reswitched=0)
+    assert store.wanted.get(rowid).status == "grabbed"  # type: ignore[union-attr]
+    assert first.deleted == [] and second.deleted == []
+    assert seen == []
+
+
+def test_a_stall_that_lasted_past_the_deadline_with_no_progress_is_switched_journaled_first(
+    store: ConcreteAcquireStore,
+) -> None:
+    """(c) Stalled at two readings more than the deadline apart, no progress: switched, journaled BEFORE the delete."""
+    rowid = _grab_row(store, "pack0003")
+    added = _NOW - 6 * _HOUR
+    bus, seen = _bus_capturing()
+    trace: list[str] = []
+
+    first = _TracingClient([_stalled("pack0003", progress=0.4, added_on_ts=added)], trace)
+    assert reswitch_stalled(store, first, _NOW - 3 * _HOUR, event_bus=bus, scope=None, journal=_Journal(trace)) == (
+        ReswitchSummary(checked=1, reswitched=0)
+    )
+    second = _TracingClient([_stalled("pack0003", progress=0.4, added_on_ts=added)], trace)
+    journal = _Journal(trace)
+    summary = reswitch_stalled(store, second, _NOW, event_bus=bus, scope=None, journal=journal)
+
+    assert summary == ReswitchSummary(checked=1, reswitched=1)
+    assert store.wanted.get(rowid).status == "pending"  # type: ignore[union-attr]
+    assert trace == ["journal:/downloads/pack0003.mkv", "delete:pack0003"]
+    assert [e.reason for e in seen] == ["deadline"]
+    assert store.stall_watch.get("pack0003") is None
+
+
+def test_a_torrent_read_broken_once_is_not_switched(store: ConcreteAcquireStore) -> None:
+    """(d) One reading of an I/O state (error / missingFiles) on a partial download: kept, its files kept."""
+    rowid = _grab_row(store, "pack0004")
+    item = _torrent("pack0004", state="missingFiles", progress=0.6, error_code=TorrentErrorCode.MISSING_FILES)
+    client = _FakeClient([item])
+    bus, seen = _bus_capturing()
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=bus, scope=None, journal=_Journal([]))
+
+    assert summary == ReswitchSummary(checked=1, reswitched=0)
+    assert store.wanted.get(rowid).status == "grabbed"  # type: ignore[union-attr]
+    assert client.deleted == []
+    assert seen == []
+
+
+def test_a_mark_older_than_the_torrent_is_void(store: ConcreteAcquireStore) -> None:
+    """(e) A mark a previous torrent of the same hash left, older than this one's add time, counts for nothing."""
+    rowid = _grab_row(store, "pack0005")
+    store.stall_watch.mark("pack0005", int(_NOW - 10 * _HOUR), 0.4)
+    client = _FakeClient([_stalled("pack0005", progress=0.4, added_on_ts=_NOW - 3 * _HOUR)])
+    bus, seen = _bus_capturing()
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=bus, scope=None, journal=_Journal([]))
+
+    assert summary == ReswitchSummary(checked=1, reswitched=0)
+    assert store.wanted.get(rowid).status == "grabbed"  # type: ignore[union-attr]
+    assert client.deleted == []
+    mark = store.stall_watch.get("pack0005")
+    assert mark is not None and mark.stalled_since == int(_NOW)
+
+
+# --- audit A3: the switch's file deletion is journaled and releases the obligation at the gesture ------------------
+
+
+def test_a_switch_journals_the_destruction_and_releases_the_obligation_at_the_gesture(
+    store: ConcreteAcquireStore,
+) -> None:
+    """A dead-swarm switch deletes files: one journal line, the obligation released « removedHere », announced."""
+    _grab_row(store, "deadbeef")
+    store.seed.add(
+        SeedObligation(
+            info_hash="deadbeef",
+            source_tracker="c411",
+            min_seed_time_s=259_200,
+            min_ratio=1.0,
+            added_at=int(_NOW - 900),
+            dispatched_path=None,
+        )
+    )
+    item = _torrent("deadbeef", swarm_seeds=0)
+    item.content_path = Path("/downloads/deadbeef")
+    client = _FakeClient([item])
+    bus, _ = _bus_capturing()
+    released: list[SeedObligationReleased] = []
+    bus.subscribe(SeedObligationReleased, released.append)
+    journal = _Journal([])
+
+    reswitch_stalled(store, client, _NOW, event_bus=bus, scope=None, journal=journal)
+
+    assert client.deleted == ["deadbeef"]
+    assert journal.paths == [Path("/downloads/deadbeef")]
+    assert store.seed.find_active_by_hash("deadbeef") is None
+    [record] = [r for r in store.seed.list_records() if r.obligation.info_hash == "deadbeef"]
+    assert record.released_by == "removedHere"
+    assert [(e.info_hash, e.released_by) for e in released] == [("deadbeef", "removedHere")]
+
+
+# --- correction round 1 (auditor [d95a32] points 1, 2, 3, 9, 10; review finding 3) --------------------------------
+
+#: An add time long before every reading of these tests, so no mark is void for being older than its torrent.
+_OLD = _NOW - 6 * _HOUR
+
+
+class _ListingClient(_FakeClient):
+    """A fake client that lists every torrent it holds and removes files on a delete with files."""
+
+    def __init__(self, items: list[TorrentItem], *, lookup_raises: bool = False) -> None:
+        super().__init__(items)
+        self.deleted_with_files: list[tuple[str, bool]] = []
+        self._lookup_raises = lookup_raises
+
+    def get_by_hashes(self, hashes: set[str]) -> list[TorrentItem]:
+        if self._lookup_raises:
+            raise RuntimeError("client down")
+        return super().get_by_hashes({h.lower() for h in hashes})
+
+    def delete(self, hash: str, *, delete_files: bool = False) -> None:
+        super().delete(hash, delete_files=delete_files)
+        self.deleted_with_files.append((hash, delete_files))
+        if delete_files:
+            for item in self._items:
+                if item.hash == hash and item.content_path is not None and item.content_path.exists():
+                    item.content_path.unlink()
+
+
+def _downloading(info_hash: str) -> TorrentItem:
+    """A healthy download in progress (keeps a pass from reading every incomplete grab as broken)."""
+    return _torrent(info_hash, state="downloading", progress=0.3, swarm_seeds=5)
+
+
+def test_a_stall_mark_then_one_broken_reading_switches_nothing(store: ConcreteAcquireStore) -> None:
+    """Auditor 1: a stalled reading marked 5 min ago, then ONE broken reading: nothing switched, files kept."""
+    rowid = _grab_row(store, "pack0100")
+    _grab_row(store, "live0100", tvdb_id=43)
+    store.stall_watch.mark("pack0100", int(_NOW - 300), 0.6)
+    broken = _torrent("pack0100", state="missingFiles", progress=0.6, error_code=TorrentErrorCode.MISSING_FILES)
+    client = _FakeClient([broken, _downloading("live0100")])
+    bus, seen = _bus_capturing()
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=bus, scope=None, journal=_Journal([]))
+
+    assert summary.reswitched == 0
+    assert client.deleted == []
+    assert store.wanted.get(rowid).status == "grabbed"  # type: ignore[union-attr]
+    assert seen == []
+
+
+def test_a_broken_torrent_switches_at_a_second_broken_reading_past_the_deadline(store: ConcreteAcquireStore) -> None:
+    """Two passes 3 h apart, broken with no progress, another grab healthy: the first marks, the second switches."""
+    _grab_row(store, "pack0101")
+    _grab_row(store, "live0101", tvdb_id=43)
+    broken = _torrent(
+        "pack0101", state="missingFiles", progress=0.6, error_code=TorrentErrorCode.MISSING_FILES, added_on_ts=_OLD
+    )
+    bus, seen = _bus_capturing()
+
+    first = _FakeClient([broken, _downloading("live0101")])
+    assert (
+        reswitch_stalled(store, first, _NOW - 3 * _HOUR, event_bus=bus, scope=None, journal=_Journal([])).reswitched
+        == 0
+    )
+    second = _FakeClient([broken, _downloading("live0101")])
+    summary = reswitch_stalled(store, second, _NOW, event_bus=bus, scope=None, journal=_Journal([]))
+
+    assert summary.reswitched == 1
+    assert second.deleted == ["pack0101"]
+    assert [e.reason for e in seen] == ["broken"]
+
+
+def test_every_incomplete_grab_read_broken_switches_nothing_and_burns_no_hash(store: ConcreteAcquireStore) -> None:
+    """Auditor 2 (row 658): all N incomplete grabs broken at two readings 3 h apart: 0 switched, 0 hash tried."""
+    hashes = ["root0001", "root0002", "root0003"]
+    rows = [_grab_row(store, h, tvdb_id=50 + i) for i, h in enumerate(hashes)]
+    items = [
+        _torrent(h, state="missingFiles", progress=0.5, error_code=TorrentErrorCode.MISSING_FILES, added_on_ts=_OLD)
+        for h in hashes
+    ]
+    bus, seen = _bus_capturing()
+
+    reswitch_stalled(store, _FakeClient(items), _NOW - 3 * _HOUR, event_bus=bus, scope=None, journal=_Journal([]))
+    client = _FakeClient(items)
+    summary = reswitch_stalled(store, client, _NOW, event_bus=bus, scope=None, journal=_Journal([]))
+
+    assert summary.reswitched == 0
+    assert client.deleted == []
+    assert seen == []
+    assert [store.wanted.get(r).tried_hashes for r in rows] == [(), (), ()]  # type: ignore[union-attr]
+    assert summary.withheld == "all_broken"
+    assert all(store.stall_watch.get(h) is None for h in hashes)
+
+
+def test_a_download_root_absent_switches_nothing(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """Auditor 2: the folder the incomplete grabs are saved under is gone: no mark, no switch."""
+    rowid = _grab_row(store, "gone0001")
+    store.stall_watch.mark("gone0001", int(_NOW - 3 * _HOUR), 0.4)
+    item = _stalled("gone0001", progress=0.4, added_on_ts=_NOW - 6 * _HOUR)
+    item.save_path = str(tmp_path / "unmounted")
+    client = _FakeClient([item])
+    bus, seen = _bus_capturing()
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=bus, scope=None, journal=_Journal([]))
+
+    assert summary.reswitched == 0
+    assert client.deleted == []
+    assert store.wanted.get(rowid).tried_hashes == ()  # type: ignore[union-attr]
+    assert summary.withheld == "download_root_absent"
+
+
+def test_a_switch_keeps_the_files_another_torrent_seeds(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """Auditor 3: dead H2 shares its content path with complete, seeding H1: H2 leaves, H1's files stay."""
+    shared = tmp_path / "Show.S01E01.mkv"
+    shared.write_bytes(b"\x00")
+    _grab_row(store, "h2000001")
+    h1 = _torrent("h1000001", state="uploading", progress=1.0, swarm_seeds=10)
+    h1.content_path = shared
+    h2 = _torrent("h2000001", swarm_seeds=0)
+    h2.content_path = shared
+    client = _ListingClient([h1, h2])
+    journal = _Journal([])
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=journal)
+
+    assert summary.reswitched == 1
+    assert shared.exists()
+    assert client.deleted_with_files == [("h2000001", False)]
+    assert journal.paths == []
+
+
+def test_a_switch_keeps_the_files_of_a_running_cross_seed(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """Auditor 3: the dead torrent is the origin of a running cross-seed pair: removed without its files."""
+    payload = tmp_path / "Show.S01E02.mkv"
+    payload.write_bytes(b"\x00")
+    _grab_row(store, "orig0001")
+    store.cross_seed_pairs.write_outcome("orig0001", "v3x", state="active", at=1_800_000_000, entry_hash="entr0001")
+    item = _torrent("orig0001", swarm_seeds=0)
+    item.content_path = payload
+    client = _ListingClient([item])
+
+    reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert payload.exists()
+    assert client.deleted_with_files == [("orig0001", False)]
+
+
+def test_a_healthy_reading_clears_the_mark(store: ConcreteAcquireStore) -> None:
+    """Review 3 (M13): a torrent read downloading again loses its stall mark."""
+    _grab_row(store, "heal0001")
+    store.stall_watch.mark("heal0001", int(_NOW - 600), 0.2)
+
+    reswitch_stalled(
+        store, _FakeClient([_downloading("heal0001")]), _NOW, event_bus=EventBus(), scope=None, journal=None
+    )
+
+    assert store.stall_watch.get("heal0001") is None
+
+
+def test_a_hash_no_longer_grabbed_loses_its_mark(store: ConcreteAcquireStore) -> None:
+    """Review 3 (M14): a pass prunes the mark of a hash no grabbed row carries."""
+    _grab_row(store, "kept0001")
+    store.stall_watch.mark("left0001", int(_NOW - 600), 0.2)
+
+    reswitch_stalled(
+        store, _FakeClient([_downloading("kept0001")]), _NOW, event_bus=EventBus(), scope=None, journal=None
+    )
+
+    assert store.stall_watch.get("left0001") is None
+
+
+def test_an_unreadable_client_writes_and_deletes_no_mark(store: ConcreteAcquireStore) -> None:
+    """Review 3 (M10): the client lookup raises: every mark stays as it was, a grabbed one and a stale one."""
+    _grab_row(store, "mark0001")
+    store.stall_watch.mark("mark0001", int(_NOW - 600), 0.2)
+    store.stall_watch.mark("left0002", int(_NOW - 600), 0.2)
+
+    reswitch_stalled(
+        store, _ListingClient([], lookup_raises=True), _NOW, event_bus=EventBus(), scope=None, journal=None
+    )
+
+    assert store.stall_watch.get("mark0001") is not None
+    assert store.stall_watch.get("left0002") is not None
+
+
+def test_a_switch_settles_its_removal_as_the_operators_removal_does(store: ConcreteAcquireStore) -> None:
+    """Auditor 10, corrected: after a delete that did not raise, the one settlement of an application removal.
+
+    Obligation released « removedHere », the pair it was the cross-seed of stopped, its gone mark claimed
+    (the reconcile does not announce it again as « goneFromClient »), ``TorrentRemoved`` emitted.
+    """
+    _grab_row(store, "deadbeef")
+    store.seed.add(
+        SeedObligation(
+            info_hash="deadbeef",
+            source_tracker="c411",
+            min_seed_time_s=259_200,
+            min_ratio=1.0,
+            added_at=int(_NOW - 900),
+        )
+    )
+    store.cross_seed_pairs.write_outcome("srce0001", "v3x", state="active", at=1_800_000_000, entry_hash="deadbeef")
+    store.download_marks.upsert("deadbeef", started=True)
+    bus = EventBus()
+    removed: list[TorrentRemoved] = []
+    bus.subscribe(TorrentRemoved, removed.append)
+
+    reswitch_stalled(store, _FakeClient([_torrent("deadbeef", swarm_seeds=0)]), _NOW, event_bus=bus, scope=None)
+
+    [record] = [r for r in store.seed.list_records() if r.obligation.info_hash == "deadbeef"]
+    assert record.released_by == "removedHere"
+    pair = store.cross_seed_pairs.get("srce0001", "v3x")
+    assert pair is not None and pair.state == "stopped"
+    assert store.download_marks.try_mark_gone("deadbeef") is False
+    assert [(e.info_hash, e.tracker, e.by) for e in removed] == [("deadbeef", "c411", "removedHere")]
+
+
+def test_a_failed_delete_settles_nothing(store: ConcreteAcquireStore) -> None:
+    """Auditor 10, corrected, review 3 (M9): a delete that raised leaves the obligation active, announces nothing."""
+    _grab_row(store, "deadbeef")
+    store.seed.add(
+        SeedObligation(
+            info_hash="deadbeef",
+            source_tracker="c411",
+            min_seed_time_s=259_200,
+            min_ratio=1.0,
+            added_at=int(_NOW - 900),
+        )
+    )
+    bus = EventBus()
+    events: list[object] = []
+    bus.subscribe(SeedObligationReleased, events.append)
+    bus.subscribe(TorrentRemoved, events.append)
+    client = _FakeClient([_torrent("deadbeef", swarm_seeds=0)], delete_raises=True)
+
+    reswitch_stalled(store, client, _NOW, event_bus=bus, scope=None)
+
+    assert store.seed.find_active_by_hash("deadbeef") is not None
+    assert events == []
+
+
+def test_a_mark_older_than_the_grab_is_void_when_the_client_gives_no_add_time(store: ConcreteAcquireStore) -> None:
+    """Auditor 9: no added_on (Transmission): a mark older than the row's grab time counts for nothing."""
+    rowid = _grab_row(store, "trns0001")
+    store.stall_watch.mark("trns0001", 1_800_000_000, 0.4)
+    item = _stalled("trns0001", progress=0.4, added_on_ts=_NOW - 6 * _HOUR)
+    item.added_on = None
+    client = _FakeClient([item])
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=None)
+
+    assert summary.reswitched == 0
+    assert client.deleted == []
+    assert store.wanted.get(rowid).status == "grabbed"  # type: ignore[union-attr]
+
+
+def test_a_lone_broken_grab_is_switched_once_its_mark_passed_the_deadline(
+    store: ConcreteAcquireStore, tmp_path: Path
+) -> None:
+    """Auditor 2, precised: one incomplete grab read broken is no shared cause; root present, mark past the deadline."""
+    rowid = _grab_row(store, "lone0001")
+    store.stall_watch.mark("lone0001", int(_NOW - 3 * _HOUR), 0.5)
+    item = _torrent(
+        "lone0001", state="missingFiles", progress=0.5, error_code=TorrentErrorCode.MISSING_FILES, added_on_ts=_OLD
+    )
+    item.save_path = str(tmp_path)
+    client = _FakeClient([item])
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=None)
+
+    assert summary == ReswitchSummary(checked=1, reswitched=1)
+    assert client.deleted == ["lone0001"]
+    assert store.wanted.get(rowid).tried_hashes == ("lone0001",)  # type: ignore[union-attr]
+
+
+def test_a_client_that_cannot_list_its_entries_keeps_the_files(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """Auditor 3: unsure keeps — a client listing that fails removes the dead torrent without its files."""
+    payload = tmp_path / "Show.S01E03.mkv"
+    payload.write_bytes(b"\x00")
+    _grab_row(store, "nols0001")
+    item = _torrent("nols0001", swarm_seeds=0)
+    item.content_path = payload
+    client = _ListingClient([item])
+
+    def _refused() -> set[str]:
+        raise RuntimeError("listing refused")
+
+    client.get_all_hashes = _refused  # type: ignore[method-assign]
+    journal = _Journal([])
+
+    reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=journal)
+
+    assert payload.exists()
+    assert client.deleted_with_files == [("nols0001", False)]
+    assert journal.paths == []
+
+
+# --- bounded correction (auditor [9b3b65] point A; control review finding 1, mutant X12) ------------------------
+
+
+def test_a_withheld_pass_restarts_the_stall_clock(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """Auditor A: time a pass could not judge is not stall time — a withheld pass deletes every mark.
+
+    A mark older than the deadline; one pass withheld (save folder absent); the folder back, the lone incomplete
+    grab reads broken: nothing switched, and a fresh mark dated at that reading.
+    """
+    rowid = _grab_row(store, "volm0001")
+    store.stall_watch.mark("volm0001", int(_NOW - 24 * _HOUR), 0.5)
+    folder = tmp_path / "downloads"
+    item = _torrent(
+        "volm0001",
+        state="missingFiles",
+        progress=0.5,
+        error_code=TorrentErrorCode.MISSING_FILES,
+        added_on_ts=_NOW - 48 * _HOUR,
+    )
+    item.save_path = str(folder)
+    client = _FakeClient([item])
+
+    withheld = reswitch_stalled(store, client, _NOW - 12 * _HOUR, event_bus=EventBus(), scope=None, journal=None)
+    folder.mkdir()
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=None)
+
+    assert withheld.withheld == "download_root_absent"
+    assert summary.reswitched == 0
+    assert client.deleted == []
+    assert store.wanted.get(rowid).status == "grabbed"  # type: ignore[union-attr]
+    mark = store.stall_watch.get("volm0001")
+    assert mark is not None and mark.stalled_since == int(_NOW)
+
+
+@pytest.mark.parametrize("middle", ["stalled", "broken"])
+def test_an_intermediate_reading_keeps_the_first_mark(store: ConcreteAcquireStore, middle: str) -> None:
+    """Review finding 1 (X12): T0 marks, T0+1 h keeps the T0 mark and switches nothing, T0+deadline+1 switches."""
+    _grab_row(store, "slow0001")
+    _grab_row(store, "live0002", tvdb_id=43)
+    stalled = _stalled("slow0001", progress=0.4, added_on_ts=_OLD - 6 * _HOUR)
+    broken = _torrent(
+        "slow0001",
+        state="missingFiles",
+        progress=0.4,
+        error_code=TorrentErrorCode.MISSING_FILES,
+        added_on_ts=_OLD - 6 * _HOUR,
+    )
+    live = _downloading("live0002")
+    t0 = _NOW - DEFAULT_DEAD_AFTER_S - 1
+    bus, seen = _bus_capturing()
+
+    first = reswitch_stalled(store, _FakeClient([stalled, live]), t0, event_bus=bus, scope=None, journal=None)
+    second_client = _FakeClient([stalled if middle == "stalled" else broken, live])
+    second = reswitch_stalled(store, second_client, t0 + _HOUR, event_bus=bus, scope=None, journal=None)
+    mark = store.stall_watch.get("slow0001")
+    third_client = _FakeClient([stalled, live])
+    third = reswitch_stalled(store, third_client, _NOW, event_bus=bus, scope=None, journal=None)
+
+    assert (first.reswitched, second.reswitched) == (0, 0)
+    assert mark is not None and mark.stalled_since == int(t0)
+    assert third.reswitched == 1
+    assert third_client.deleted == ["slow0001"]

@@ -13,6 +13,7 @@ from __future__ import annotations
 import logging
 import sqlite3
 from collections.abc import Callable, Iterator
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -832,3 +833,35 @@ def test_the_files_of_an_unanswered_publication_are_kept(
     assert _verdicts(decisions) == {"aaaa": PurgeVerdict.KEPT_CROSS_SEED, "bbbb": PurgeVerdict.KEPT_CROSS_SEED}
     assert client.deleted == []
     assert (_released_at(store, origin), _released_at(store, entry)) == (None, None)
+
+
+# -- the released branch (correction round 1, auditor [d95a32] point 5) ---------------------------
+
+
+@pytest.mark.parametrize(
+    ("added_on", "verdict"),
+    [(_NOW - 100, PurgeVerdict.KEPT_UNKNOWN), (_NOW - 300_000, PurgeVerdict.PURGED)],
+    ids=["released_before_the_torrent_came_back", "released_in_this_life"],
+)
+def test_a_released_obligation_purges_only_the_life_it_was_released_in(
+    roots: Roots,
+    mounted: None,
+    staging: Callable[[], None],
+    store: ConcreteAcquireStore,
+    run: Run,
+    added_on: int,
+    verdict: PurgeVerdict,
+) -> None:
+    """A row released before the torrent was (re-)added says nothing of this torrent: kept as unknown."""
+    config = _config(roots)
+    oid = _oblige(store, "aaaa", met=True)
+    store.seed.release(oid, _NOW - 200, "removedHere")
+    item = _item(roots, "aaaa")
+    item.added_on = datetime.fromtimestamp(added_on)
+    client = FakeClient([item])
+    staging()
+
+    decisions = run(store, client, config)
+
+    assert decisions[0].verdict is verdict
+    assert client.deleted == ([("aaaa", True)] if verdict is PurgeVerdict.PURGED else [])

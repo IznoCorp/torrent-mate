@@ -465,6 +465,32 @@ def _scope_refusal(client: TorrentAdder, source: TorrentSource, scope: TorrentSc
     return None
 
 
+def _payload_tried(source: TorrentSource, exclude_hashes: frozenset[str]) -> bool:
+    """Say whether the payload in hand is a release already tried (audit 5 G-2).
+
+    The ranking excludes a tried release on its tracker-published hash, which a tracker
+    may not publish (digitalcore, a Torznab result without one): the fetched payload's
+    own hash is compared too, before the add.
+
+    Args:
+        source: The resolved torrent.
+        exclude_hashes: Lowercase info-hashes already tried for this row.
+
+    Returns:
+        ``True`` when the payload's hash is one of *exclude_hashes*.
+    """
+    if not exclude_hashes:
+        return False
+    try:
+        info_hash = source.info_hash.lower()
+    except ValueError:
+        return False  # No hash to compare: the scope guards that refuse on it still run.
+    if info_hash in exclude_hashes:
+        log.info("acquire.grab.tried_hash", info_hash=info_hash)
+        return True
+    return False
+
+
 def _sandbox_refusal(client: TorrentAdder, source: TorrentSource, sandbox_categories: tuple[str, ...]) -> str | None:
     """Say why prod must not add a torrent a sandbox already holds.
 
@@ -1350,7 +1376,9 @@ class GrabOrchestrator:
                 attempt = resolve_first_available(remaining, self._tracker_registry.transports(), top=top)
                 if attempt.source is None:
                     break
-                if isinstance(self._scope, TorrentScope):
+                if _payload_tried(attempt.source, exclude_hashes):
+                    refusal: str | None = "tried_hash"
+                elif isinstance(self._scope, TorrentScope):
                     refusal = _scope_refusal(self._torrent_client, attempt.source, self._scope)
                 elif self._sandbox_categories:
                     refusal = _sandbox_refusal(self._torrent_client, attempt.source, self._sandbox_categories)
@@ -1358,10 +1386,13 @@ class GrabOrchestrator:
                     break
                 if refusal is None:
                     break
-                if refusal not in ("shared_hash", "sandbox_hash"):
+                if refusal not in ("shared_hash", "sandbox_hash", "tried_hash"):
                     return self._retryable(media_ref, refusal, chosen=attempt.chosen)
                 remaining = [pair for pair in remaining if pair[0] is not attempt.chosen]
                 if not remaining:
+                    if refusal == "tried_hash":
+                        # Every payload in hand was tried: the verdict the ranking gives when it excludes them all.
+                        return self._not_found(media_ref, "all_filtered")
                     return self._retryable(media_ref, refusal, chosen=attempt.chosen)
                 top = remaining[0][0]
             if attempt.source is None:

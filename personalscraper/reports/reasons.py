@@ -28,6 +28,7 @@ class StepReasonCode(StrEnum):
 
     INGEST_COPIED = "step.ingest.copied"  # name
     INGEST_MOVED = "step.ingest.moved"  # name
+    INGEST_COPIED_OBLIGATION_UNKNOWN = "step.ingest.copied_obligation_unknown"  # name: copied, its seed unknown
     INGEST_ORPHAN_ENTRY = "step.ingest.orphan_entry"  # name, path
     INGEST_CONTENT_MISSING = "step.ingest.content_missing"  # name
     INGEST_ALL_CONTENT_MISSING = "step.ingest.all_content_missing"  # count

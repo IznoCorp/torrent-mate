@@ -7,6 +7,7 @@
     "ingest": {
       "copied": "{{name}}: copied",
       "moved": "{{name}}: moved",
+      "copied_obligation_unknown": "{{name}}: copied, not moved, because what is owed to its tracker is not known",
       "orphan_entry": "{{name}}: entry with no torrent ({{path}})",
       "content_missing": "{{name}}: files not found",
       "all_content_missing_one": "{{count}} download with no files: the volume may be unmounted",

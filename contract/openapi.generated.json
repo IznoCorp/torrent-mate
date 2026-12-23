@@ -8262,6 +8262,7 @@
           "step.skipped",
           "step.ingest.copied",
           "step.ingest.moved",
+          "step.ingest.copied_obligation_unknown",
           "step.ingest.orphan_entry",
           "step.ingest.content_missing",
           "step.ingest.all_content_missing",

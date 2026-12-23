@@ -19,6 +19,7 @@ from personalscraper.acquire.delete_authority import DeleteAuthority
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.api.torrent._errors import TorrentAuthError, TorrentUnreachableError
 from personalscraper.conf.models.acquire import AcquireConfig
+from personalscraper.core.delete_permit import ObligationState
 from personalscraper.core.event_bus import EventBus
 from personalscraper.ingest import ingest
 from personalscraper.ingest.ingest import (
@@ -472,13 +473,16 @@ class TestRunIngest:
 
     @patch("personalscraper.ingest.ingest.transfer_torrent", return_value=True)
     @patch("personalscraper.ingest.ingest.IngestTracker")
-    def test_move_done(
+    def test_done_without_a_seed_checker_is_copied(
         self,
         mock_tracker_cls: MagicMock,
         mock_transfer: MagicMock,
         tmp_path: Path,
     ) -> None:
-        """Completed (not seeding) torrent should be moved."""
+        """A completed torrent not seeding, with no checker wired, is copied: nothing is known of its seed.
+
+        Assertion reversed by the auditor's ruling A1, reading 2 (it asserted a move).
+        """
         settings = MagicMock()
         settings.ingest_dir = tmp_path / "097-TEMP"
 
@@ -504,7 +508,7 @@ class TestRunIngest:
         assert report.success_count == 1
         mock_transfer.assert_called_once()
         call_kwargs = mock_transfer.call_args
-        assert call_kwargs[1].get("copy") is False or call_kwargs[0][2] is False
+        assert call_kwargs[1].get("copy") is True or call_kwargs[0][2] is True
 
     @patch("personalscraper.ingest.ingest.transfer_torrent", return_value=True)
     @patch("personalscraper.ingest.ingest.IngestTracker")
@@ -543,7 +547,7 @@ class TestRunIngest:
 
         # The seed checker reports a live obligation for this hash.
         seed_checker = MagicMock()
-        seed_checker.has_active_obligation.return_value = True
+        seed_checker.obligation_state.return_value = ObligationState.OWED
 
         report = run_ingest(
             settings,
@@ -554,7 +558,7 @@ class TestRunIngest:
         )
 
         assert report.success_count == 1
-        seed_checker.has_active_obligation.assert_called_once_with("hashOwe")
+        seed_checker.obligation_state.assert_called_once_with(torrent)
         assert mock_transfer.call_args[1].get("copy") is True
         # A copy must NOT remove the torrent from the client (it keeps seeding).
         mock_client.delete.assert_not_called()
@@ -645,7 +649,7 @@ class TestRunIngest:
         mock_tracker_cls.return_value = mock_tracker
 
         seed_checker = MagicMock()
-        seed_checker.has_active_obligation.return_value = False
+        seed_checker.obligation_state.return_value = ObligationState.FREE
 
         report = run_ingest(
             settings,

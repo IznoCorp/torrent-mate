@@ -624,3 +624,36 @@ def test_production_keeps_the_global_caps() -> None:
 def test_production_runs_a_grab_pass_without_a_category_check() -> None:
     """There is no category of its own to check before a pass."""
     assert _orchestrator(_SharedClient(), scope=_PRODUCTION).scope_allows_grab() is True
+
+
+# --- audit 5 G-2: a tried hash is excluded on the payload in hand, not only on the tracker's published hash ---------
+
+_TRIED = "dead0001"
+
+
+def test_a_candidate_with_no_published_hash_whose_payload_was_tried_is_not_re_added() -> None:
+    """A digitalcore-shaped result publishes no hash: its payload is a reswitched hash, the next one is added."""
+    client = _SharedClient()
+    orch = _orchestrator(client, scope=None, candidates=[_candidate("t1", None, 50), _candidate("t2", None, 40)])
+
+    with patch(_RESOLVE) as mock_resolve:
+        mock_resolve.side_effect = [_source(_TRIED), _source(INFO_HASH)]
+        outcome = orch.grab(_wanted(), QualityProfile(), exclude_hashes=frozenset({_TRIED}))
+
+    assert outcome.disposition == "success"
+    assert mock_resolve.call_count == 2
+    assert len(client.add_calls) == 1
+
+
+def test_a_lone_candidate_whose_payload_was_tried_is_never_added() -> None:
+    """The only release resolves to a reswitched hash: nothing is added, as if the ranking had excluded it."""
+    client = _SharedClient()
+    orch = _orchestrator(client, scope=None, candidates=[_candidate("t1", None, 50)])
+
+    with patch(_RESOLVE) as mock_resolve:
+        mock_resolve.side_effect = [_source(_TRIED.upper())]
+        outcome = orch.grab(_wanted(), QualityProfile(), exclude_hashes=frozenset({_TRIED}))
+
+    assert client.add_calls == []
+    assert outcome.disposition == "not_found"
+    assert outcome.reason == "all_filtered"

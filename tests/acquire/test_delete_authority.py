@@ -23,6 +23,7 @@ from __future__ import annotations
 import sqlite3
 import time
 from collections.abc import Iterator
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -34,8 +35,9 @@ from personalscraper.acquire.delete_authority import StrictDeletePermit, build_d
 from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.events import SeedObligationBreached
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
+from personalscraper.api.torrent._base import TorrentItem
 from personalscraper.conf.models.acquire import AcquireConfig
-from personalscraper.core.delete_permit import ALLOW, ObligationsUnreadable
+from personalscraper.core.delete_permit import ALLOW, AllowAllPermit, ObligationState, ObligationsUnreadable
 from personalscraper.core.event_bus import EventBus
 from tests._doubles.idle_wal import leave_wal_database, refuse_idle_wal_read_only
 
@@ -114,26 +116,26 @@ def test_no_obligation_returns_allow(store: ConcreteAcquireStore, tmp_path: Path
     assert decision is ALLOW
 
 
-def test_has_active_obligation_true_when_present(store: ConcreteAcquireStore) -> None:
-    """§7 HnR — an active obligation for the hash → has_active_obligation True."""
+def test_an_active_obligation_is_owed(store: ConcreteAcquireStore) -> None:
+    """§7 HnR — an active, unmet obligation for the hash → OWED."""
     store.seed.add(_obligation(dispatched_path=None, info_hash="hashOwe"))
     auth = build_delete_authority(store=store, event_bus=EventBus())
-    assert auth.has_active_obligation("hashOwe") is True
+    assert auth.obligation_state(_completed("hashOwe", None)) is ObligationState.OWED
 
 
-def test_has_active_obligation_false_when_absent(store: ConcreteAcquireStore) -> None:
-    """No obligation for the hash → False (ingest then relies on its seeding probe)."""
+def test_no_obligation_is_not_owed(store: ConcreteAcquireStore) -> None:
+    """No obligation for the hash → not OWED (ingest then relies on its seeding probe)."""
     auth = build_delete_authority(store=store, event_bus=EventBus())
-    assert auth.has_active_obligation("unknownhash") is False
+    assert auth.obligation_state(_completed("unknownhash", None)) is not ObligationState.OWED
 
 
-def test_has_active_obligation_false_without_store() -> None:
-    """No store → False (fail-safe: no positive obligation asserted)."""
+def test_no_store_is_not_owed() -> None:
+    """No store → not OWED (fail-safe: no positive obligation asserted)."""
     auth = build_delete_authority(store=None, event_bus=EventBus())
-    assert auth.has_active_obligation("anything") is False
+    assert auth.obligation_state(_completed("anything", None)) is not ObligationState.OWED
 
 
-def test_has_active_obligation_survives_an_unreadable_pair_table(
+def test_an_owing_torrent_stays_owed_with_an_unreadable_pair_table(
     store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The obligation answers first: an owing torrent stays owing, another is « unknown », never an error."""
@@ -145,12 +147,12 @@ def test_has_active_obligation_survives_an_unreadable_pair_table(
     monkeypatch.setattr(store.cross_seed_pairs, "of_source", _locked)
     auth = build_delete_authority(store=store, event_bus=EventBus())
 
-    assert auth.has_active_obligation("hashOwe") is True
-    assert auth.has_active_obligation("hashFree") is False
+    assert auth.obligation_state(_completed("hashOwe", None)) is ObligationState.OWED
+    assert auth.obligation_state(_completed("hashFree", None)) is not ObligationState.OWED
 
 
 @pytest.mark.parametrize("state", ["stopped", "error", "noMatch"])
-def test_has_active_obligation_false_for_a_pair_that_does_not_run(store: ConcreteAcquireStore, state: str) -> None:
+def test_a_pair_that_does_not_run_is_not_owed(store: ConcreteAcquireStore, state: str) -> None:
     """Only an active pair seeds the origin's files."""
     pairs = store.cross_seed_pairs
     if state == "stopped":
@@ -162,7 +164,7 @@ def test_has_active_obligation_false_for_a_pair_that_does_not_run(store: Concret
     assert pair is not None and pair.state == state
     auth = build_delete_authority(store=store, event_bus=EventBus())
 
-    assert auth.has_active_obligation("hashorigin") is False
+    assert auth.obligation_state(_completed("hashorigin", None)) is not ObligationState.OWED
 
 
 def test_lookup_exception_fail_open_with_mutation_proof(
@@ -782,3 +784,56 @@ def test_mark_breach_with_no_subscriber_still_records_the_breach(store: Concrete
     found = store.seed.find_by_dispatched_path(folder / "S01E01.mkv")
     assert found is not None
     assert found.breached_at is not None
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# The one obligation reading (correction round 1: auditor [d95a32] points 4, 5, 8)
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+def _completed(info_hash: str, added_on: datetime | None) -> TorrentItem:
+    """A completed torrent as the client reports it, added at *added_on*."""
+    return TorrentItem(
+        hash=info_hash, name="Movie (2024)", size_bytes=1, progress=1.0, state="pausedUP", added_on=added_on
+    )
+
+
+@pytest.mark.parametrize("met_first", [True, False])
+def test_any_unmet_active_row_owes(store: ConcreteAcquireStore, met_first: bool) -> None:
+    """Auditor 8: two active rows for one hash, one met and one unmet, in either insertion order: OWED."""
+    met = _obligation(dispatched_path=None, info_hash="hashTwo", satisfied_at=1_800_000_000)
+    unmet = _obligation(dispatched_path=None, info_hash="hashTwo")
+    for row in (met, unmet) if met_first else (unmet, met):
+        store.seed.add(row)
+    auth = build_delete_authority(store=store, event_bus=EventBus())
+
+    assert auth.obligation_state(_completed("hashTwo", datetime.fromtimestamp(1_700_000_000))) is ObligationState.OWED
+
+
+@pytest.mark.parametrize(
+    ("added_on", "state"),
+    [
+        (1_800_000_200, ObligationState.UNKNOWN),
+        (1_800_000_000, ObligationState.FREE),
+        (None, ObligationState.UNKNOWN),
+    ],
+    ids=["released_in_an_earlier_life", "released_in_this_life", "no_add_time"],
+)
+def test_a_released_row_frees_only_the_life_it_was_released_in(
+    store: ConcreteAcquireStore, added_on: int | None, state: ObligationState
+) -> None:
+    """Auditor 5: a row released before the torrent was (re-)added says nothing of this torrent's seed.
+
+    With no add time (a client that gives none) the life cannot be told, so the reading is UNKNOWN.
+    """
+    row_id = store.seed.add(_obligation(dispatched_path=None, info_hash="hashBack", added_at=1_799_000_000))
+    store.seed.release(row_id, 1_800_000_100, "removedHere")
+    auth = build_delete_authority(store=store, event_bus=EventBus())
+    torrent = _completed("hashBack", datetime.fromtimestamp(added_on) if added_on is not None else None)
+
+    assert auth.obligation_state(torrent) is state
+
+
+def test_the_allow_all_permit_knows_no_obligation() -> None:
+    """Auditor 4: the no-op permit knows nothing of any seed: UNKNOWN, never « nothing owed »."""
+    assert AllowAllPermit().obligation_state(_completed("any", None)) is ObligationState.UNKNOWN
