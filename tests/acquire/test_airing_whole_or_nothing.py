@@ -1,0 +1,141 @@
+"""Row 712 — an airing poll replaces the aired cache whole, in the followed id's numbering, or not at all.
+
+Drives the REAL poll (:func:`~personalscraper.acquire.airing.poll_catalog`) and the REAL
+:class:`~personalscraper.acquire.detect.DetectService` against a real tmp store, with fake providers
+(no real TMDB/TVDB, no real store).
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Iterator
+from datetime import date
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+import pytest
+
+from personalscraper.acquire.detect import DetectService
+from personalscraper.acquire.domain import FollowedSeries
+from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
+from personalscraper.api._contracts import ApiError
+from personalscraper.api.metadata._contracts import EpisodeFetcher, TvDetailsProvider
+from personalscraper.conf.models.acquire import AcquireConfig, CadenceConfig
+from personalscraper.core.event_bus import EventBus
+from personalscraper.core.identity import MediaRef
+
+TODAY = date(2026, 12, 1)
+SEEDED = [(1, 1, "Seeded one", "2026-01-01"), (2, 1, "Seeded two", "2026-02-01")]
+
+
+class _Provider:
+    """A fake chain provider: details with the given seasons, episodes per season (or an error)."""
+
+    def __init__(self, name: str, seasons: dict[int, list[tuple[int, str]] | Exception]) -> None:
+        self.provider_name = name
+        self._seasons = seasons
+        self.calls: list[tuple[str, object]] = []
+
+    def get_tv(self, provider_id: object) -> SimpleNamespace:
+        self.calls.append(("get_tv", provider_id))
+        return SimpleNamespace(seasons=[SimpleNamespace(season_number=n) for n in self._seasons], series_status=None)
+
+    def get_episodes(self, provider_id: str, season: int) -> list[SimpleNamespace]:
+        self.calls.append(("get_episodes", (provider_id, season)))
+        result = self._seasons[season]
+        if isinstance(result, Exception):
+            raise result
+        return [
+            SimpleNamespace(episode_number=n, season_number=season, air_date=air, title="")
+            for n, air in result
+        ]
+
+
+def _registry(*providers: _Provider) -> MagicMock:
+    """A registry whose chains hold *providers* in order (an open circuit = absent from the list)."""
+    registry = MagicMock()
+    registry.chain.side_effect = lambda cap: (
+        list(providers) if cap in (TvDetailsProvider, EpisodeFetcher) else []
+    )
+    return registry
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> Iterator[ConcreteAcquireStore]:
+    """Yield a real acquire store on a temp acquire.db, closed afterwards."""
+    s = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
+    try:
+        yield s
+    finally:
+        s.close()
+
+
+def _follow_seeded(store: ConcreteAcquireStore, ref: MediaRef) -> int:
+    """Follow a show and seed its aired cache with :data:`SEEDED`."""
+    fid = store.follow.add(FollowedSeries(media_ref=ref, title="Show", added_at=1))
+    store.aired.replace_for_followed(fid, SEEDED, now=1)
+    return fid
+
+
+def _detect(store: ConcreteAcquireStore, registry: MagicMock) -> None:
+    """Run one real detect pass over the store with *registry*."""
+    config = SimpleNamespace(acquire=SimpleNamespace(cadence=CadenceConfig()))
+    ownership = SimpleNamespace(owns=lambda *a, **k: False)
+    DetectService(store=store, ownership=ownership, registry=registry, event_bus=EventBus(), config=config).run(
+        series=None, dry_run=False, today=TODAY, now=int(time.time())
+    )
+
+
+def _cache(store: ConcreteAcquireStore, fid: int) -> list[tuple[int, int, str | None, str]]:
+    return [(r.season, r.episode, r.title, r.air_date) for r in store.aired.list_for_followed(fid)]
+
+
+def test_tvdb_circuit_open_leaves_the_cache_of_a_tvdb_followed_show_alone(store: ConcreteAcquireStore) -> None:
+    """TVDB's circuit open (TMDB alone in the chains): no TMDB-numbered poll, the cache is unchanged."""
+    fid = _follow_seeded(store, MediaRef(tvdb_id=468000, tmdb_id=777))
+    tmdb = _Provider("tmdb", {1: [(1, "2026-03-01"), (2, "2026-03-08")]})
+
+    _detect(store, _registry(tmdb))
+
+    assert _cache(store, fid) == [(s, e, t, d) for s, e, t, d in SEEDED]
+    assert tmdb.calls == [], "a TVDB-followed show is never read in TMDB numbering"
+
+
+def test_a_tvdb_followed_show_is_not_completed_from_tmdb_when_tvdb_has_nothing_for_a_season() -> None:
+    """The per-season fall-through to TMDB is gone for a TVDB-followed show (a TMDB-numbered season)."""
+    from personalscraper.acquire.airing import poll_catalog
+
+    tvdb = _Provider("tvdb", {1: []})
+    tmdb = _Provider("tmdb", {1: [(1, "2026-03-01")]})
+    fs = SimpleNamespace(id=1, title="Show", media_ref=MediaRef(tvdb_id=468000, tmdb_id=777))
+
+    catalogs = poll_catalog([fs], _registry(tvdb, tmdb), today=TODAY)  # type: ignore[list-item]
+
+    assert [e for c in catalogs for e in c.episodes] == []
+    assert not any(call[0] == "get_episodes" for call in tmdb.calls)
+
+
+def test_a_season_that_fails_to_read_leaves_the_cache_unchanged(store: ConcreteAcquireStore) -> None:
+    """One season read fails: the cache is NOT replaced whole without that season."""
+    fid = _follow_seeded(store, MediaRef(tvdb_id=468000))
+    tvdb = _Provider(
+        "tvdb",
+        {1: [(1, "2026-03-01")], 2: ApiError(provider="tvdb", http_status=500, message="season 2 down")},
+    )
+
+    _detect(store, _registry(tvdb))
+
+    assert _cache(store, fid) == [(s, e, t, d) for s, e, t, d in SEEDED]
+
+
+def test_a_complete_poll_in_the_right_numbering_still_replaces_the_cache(store: ConcreteAcquireStore) -> None:
+    """Green guard: every season read, TVDB numbering: the cache is replaced by the poll."""
+    fid = _follow_seeded(store, MediaRef(tvdb_id=468000, tmdb_id=777))
+    tvdb = _Provider("tvdb", {1: [(1, "2026-03-01")], 2: [(1, "2026-04-01"), (2, "2026-04-08")]})
+    tmdb = _Provider("tmdb", {1: [(9, "2026-09-09")]})
+
+    _detect(store, _registry(tvdb, tmdb))
+
+    assert [(s, e) for s, e, _t, _d in _cache(store, fid)] == [(1, 1), (2, 1), (2, 2)]
+    assert tmdb.calls == []
