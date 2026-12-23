@@ -16,6 +16,10 @@ from personalscraper.core.destruction_port import DestructionPort
 from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX, PARTIAL_PREFIX
 
 
+class JournalUnreachable(OSError):
+    """The journal does not answer: the act it must trace is not done (R-5)."""
+
+
 def journaled[T](
     journal: DestructionPort,
     *,
@@ -42,8 +46,11 @@ def journaled[T](
         What ``act`` returns.
 
     Raises:
+        JournalUnreachable: The journal does not answer; nothing is recorded and ``act`` is not called.
         Exception: Whatever ``act`` raised, after its ``failed`` row.
     """
+    if not journal.reachable():
+        raise JournalUnreachable("the destructive journal does not answer")
     journal.record(op=op, path=path, actor=actor, detail=f"{INTENT_PREFIX}{detail}")
     try:
         outcome = act()
