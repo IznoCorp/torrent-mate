@@ -150,5 +150,6 @@ class TestFilmYear:
         assert row.id is not None
         whole = world.store.follow.get(row.id)
         assert whole is not None
-        assert whole.poster_url == "https://img.test/poster.jpg"
         assert whole.year is None
+        card = world.store.follow.card(row.id)
+        assert card is not None and card.poster_url == "https://img.test/poster.jpg"  # the card read did run
