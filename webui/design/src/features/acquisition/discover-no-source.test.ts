@@ -1,7 +1,7 @@
 // An empty Découvrir that cannot be refilled says so, and why (dev audit D25).
 //
 // « Aucune suggestion pour le moment » promises suggestions that no refresh could bring: no provider that
-// recommends (Trakt, OMDb) was able to run. The layer now says it on the deck's first page, and the empty mark
+// recommends (Trakt) was able to run. The layer now says it on the deck's first page, and the empty mark
 // names what each source lacks — in the interface's words, from the contract's codes — to every account that
 // reads Découvrir, whatever its rights.
 import { QueryClient } from "@tanstack/react-query";
@@ -27,10 +27,7 @@ const { nothingLeftHTML } = await import("./discover-feed");
 
 const UNAVAILABLE: Schemas["SuggestionsUnavailable"] = {
   reason: "no_source",
-  sources: [
-    { provider: "trakt", secret: "TRAKT_CLIENT_ID", cause: "key_missing" },
-    { provider: "omdb", secret: "OMDB_API_KEY", cause: "not_configured" },
-  ],
+  sources: [{ provider: "trakt", secret: "TRAKT_CLIENT_ID", cause: "not_configured" }],
 };
 
 let client: QueryClient;
@@ -64,11 +61,10 @@ describe("the empty reserve of a deck with no source", () => {
     // THE SECRET IS NAMED BY RÉGLAGES' LABEL, the one the operator finds under « Secrets et accès ». Every
     // sentence is read from the interface's strings, never retyped here.
     expect(html).toContain(i18next.t("settings.secrets.TRAKT_CLIENT_ID"));
-    expect(html).toContain(i18next.t("settings.secrets.OMDB_API_KEY"));
     expect(html).toContain(
       i18next.t("discover.noSourceCause.not_configured", {
-        provider: i18next.t("settings.labels.omdb"),
-        secret: i18next.t("settings.secrets.OMDB_API_KEY"),
+        provider: i18next.t("settings.labels.trakt"),
+        secret: i18next.t("settings.secrets.TRAKT_CLIENT_ID"),
         interpolation: { escapeValue: false },
       }),
     );

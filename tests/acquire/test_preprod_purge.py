@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+import unicodedata
 from collections.abc import Callable, Iterator
 from datetime import datetime
 from pathlib import Path
@@ -599,6 +600,24 @@ def test_content_path_that_is_a_root_itself_is_kept(
     config = _config(roots)
     _oblige(store, "aaaa", met=True)
     client = FakeClient([_item(roots, "aaaa", content_path=roots.download)])
+    staging()
+    assert run(store, client, config)[0].verdict is PurgeVerdict.KEPT_OUTSIDE_ROOT
+    assert client.deleted == []
+
+
+def test_content_path_that_is_an_accented_root_spelt_decomposed_is_kept(
+    roots: Roots, mounted: None, staging: Callable[[], None], store: ConcreteAcquireStore, run: Run
+) -> None:
+    """Row 879: a root configured composed, the client naming it decomposed, is still a root: kept.
+
+    The storage disk lies under the download root here, so the content path passes the download-root test
+    and only the "a root itself" comparison stands between the purge and the whole disk.
+    """
+    roots.disk = Roots._marked(roots.download / unicodedata.normalize("NFC", "Biblioth\u00e8que"))
+    config = _config(roots)
+    _oblige(store, "aaaa", met=True)
+    decomposed = Path(unicodedata.normalize("NFD", str(roots.disk)))
+    client = FakeClient([_item(roots, "aaaa", content_path=decomposed)])
     staging()
     assert run(store, client, config)[0].verdict is PurgeVerdict.KEPT_OUTSIDE_ROOT
     assert client.deleted == []

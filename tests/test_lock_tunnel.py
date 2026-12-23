@@ -21,6 +21,7 @@ import os
 import subprocess
 import sys
 import threading
+import unicodedata
 from collections.abc import Callable
 from contextlib import ExitStack
 from pathlib import Path
@@ -516,6 +517,17 @@ def test_two_spellings_of_one_folder_are_held_once(tmp_path: Path) -> None:
 
     with library_folders_lock([_FOLDER_A, respelled, _FOLDER_A], tmp_path, timeout=0):
         pass
+
+
+def test_a_writer_holding_a_folder_composed_excludes_a_deletion_asking_it_decomposed(tmp_path: Path) -> None:
+    """Row 879: the two Unicode spellings of an accented folder are one lock, the obligation lookups' key."""
+    composed = Path(unicodedata.normalize("NFC", "/Volumes/Disk1/medias/films/\u00c9t\u00e9 (2031)"))
+    decomposed = Path(unicodedata.normalize("NFD", str(composed)))
+    assert str(composed) != str(decomposed)
+
+    with library_folder_lock(composed, tmp_path, timeout=0), pytest.raises(SqliteLockError):
+        with library_folder_lock(decomposed, tmp_path, timeout=0):
+            pass
 
 
 def test_a_folder_held_for_a_while_is_waited_for_within_the_bound(tmp_path: Path) -> None:

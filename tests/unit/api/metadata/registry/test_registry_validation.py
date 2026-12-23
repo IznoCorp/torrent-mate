@@ -289,3 +289,51 @@ def test_boot_cleanup_on_validation_failure(build_registry: object) -> None:
     with pytest.raises(RegistryConfigError):
         build_registry(fakes=fakes, providers_config=config)  # type: ignore[operator]
     assert fake_a.closed is True, "fake_a should have been closed during boot cleanup"
+
+
+# ---------------------------------------------------------------------------
+# 5b — the orphan rule spares the locked capabilities never served per match (dev audit r874)
+# ---------------------------------------------------------------------------
+
+
+def _orphans(config: ProvidersConfig) -> set[tuple[str, str | None]]:
+    """Return the ``(section, provider)`` of each orphan issue *config* raises, chain providers keyed.
+
+    Args:
+        config: The providers section.
+
+    Returns:
+        One pair per ``locked_capability_orphan`` issue.
+    """
+    providers: dict[str, object] = {
+        "tmdb": FakeSearchable(provider_name="tmdb"),
+        "tvdb": FakeSearchable(provider_name="tvdb"),
+    }
+    issues = validate_config(config, providers, _settings_with_keys())
+    return {(i.section, i.provider) for i in issues if i.code == "locked_capability_orphan"}
+
+
+@pytest.mark.parametrize("section", ["ArtworkProvider", "KeywordProvider", "VideoProvider"])
+def test_a_match_bound_locked_section_still_orphans_an_absent_chain_provider(section: str) -> None:
+    """Artwork, keywords and videos are served per match: tvdb absent from the section stays an orphan."""
+    config = ProvidersConfig(Searchable={"tmdb": 1, "tvdb": 2}, **{section: {"tmdb": 1}})
+
+    assert _orphans(config) == {(section, "tvdb")}
+
+
+def test_a_listed_recommender_orphans_no_chain_provider(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Recommendations are read unfiltered, never per match: tmdb and tvdb absent from the section are no orphans."""
+    monkeypatch.setenv("TRAKT_CLIENT_ID", "dummy-for-tests")
+    config = ProvidersConfig(Searchable={"tmdb": 1, "tvdb": 2}, RecommendationProvider={"trakt": 1})
+
+    assert _orphans(config) == set()
+
+
+def test_a_recommender_listed_without_its_key_is_still_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Trakt listed with no ``TRAKT_CLIENT_ID``: ``missing_credentials``, as before the exemption."""
+    monkeypatch.delenv("TRAKT_CLIENT_ID", raising=False)
+    config = ProvidersConfig(Searchable={"tmdb": 1}, RecommendationProvider={"trakt": 1})
+
+    issues = validate_config(config, {"tmdb": FakeSearchable(provider_name="tmdb")}, _settings_with_keys())
+
+    assert {(i.code, i.provider) for i in issues} >= {("missing_credentials", "trakt")}
