@@ -157,6 +157,27 @@ def test_a_held_show(world: World) -> None:
     assert (sheet.trailer_key, sheet.trailer_name, sheet.trailer_language) == (None, None, None)
 
 
+def test_a_held_show_with_a_folder_poster_and_a_provider_poster_serves_its_folder(world: World) -> None:
+    """The folder's poster wins over the provider's poster, as the library's tile has it: one source for one image.
+
+    The sheet also names the ids of the row holding the medium, the ones the tile asks the folder's poster at.
+    """
+    show = world.index.item("Outer Range", kind="show", tmdb="113985", poster_url=None, poster_file=True)
+    world.index.episodes(show, 1, [1])
+    world.tmdb.shows["113985"] = replace(
+        _show_details(),
+        provider="tmdb",
+        provider_id="113985",
+        images=[ArtworkItem(type="poster", url="https://image.tmdb.org/poster.jpg")],
+    )
+
+    sheet = world.sheets.read_sheet(world.actor, MediaRef(tmdb_id=113985))
+
+    assert sheet.poster_url == "https://image.tmdb.org/poster.jpg"
+    assert sheet.local_poster is True
+    assert dict(sheet.held_ids) == {"tmdb": 113985}
+
+
 def test_a_person_listed_twice_keeps_both_roles_and_the_first_portrait(world: World) -> None:
     """One actor in two roles is two cast entries; the portraits map keeps the first one listed."""
     details = MediaDetails(

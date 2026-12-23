@@ -436,7 +436,7 @@ export interface paths {
         };
         /**
          * The poster file a medium's library folder holds
-         * @description The image the library folder of the medium the identity names holds, read at request time on its disk: what `MediaSheet.poster` points at when the provider names no poster and the folder has one. Refused 404 `media.not_found` when the library holds no such medium, its disk is not mounted, or its folder holds no poster. 503 `library.unavailable` when the library index (`library.db`) is absent or cannot be read: a typed refusal the interface words, never a 500 (B-697, B-698, B-699).
+         * @description The image the library folder of the medium the identity names holds, read at request time on its disk: what `MediaSheet.poster` and `LibraryRow.poster` point at when the folder has one. Answered with a weak `ETag` and a `Last-Modified` drawn from the file's modification time and size and `Cache-Control: private, max-age=300`; a request carrying `If-None-Match` or `If-Modified-Since` that still holds is answered 304 without the file being read. A held medium whose file cannot be read (disk not mounted, file gone) is answered a 302 to the provider poster URL its NFO names, when it names one (`Cache-Control: no-store`); the interface draws its fallback when that image fails too. Refused 404 `media.not_found` when the library holds no such medium, its disk is not mounted, or its folder holds no poster and its NFO names no https poster URL. 503 `library.unavailable` when the library index (`library.db`) is absent or cannot be read: a typed refusal the interface words, never a 500 (B-697, B-698, B-699).
          */
         get: operations["readMediaPoster"];
         put?: never;
@@ -2598,7 +2598,7 @@ export interface components {
             seasons?: components["schemas"]["SeasonSummary"][];
             /** @description the TMDB television identifier, on the eleven sheets that carry one — a string, as the fixture holds it */
             tmdbTelevisionId?: string;
-            /** @description the poster's address: the provider's image URL (TMDB or TVDB artwork); else, when the library folder holds the poster, the address of `readMediaPoster` for this medium (`/api/v1/media/{provider}/{providerId}/poster?kind={kind}`, the kind being the medium's own: a film and a show can share a number); else null. The maquette's mock layer answers its own build-local copies of the same pictures in their place. */
+            /** @description the poster's address: when the library folder holds the poster, the address of `readMediaPoster` for this medium (`/api/v1/media/{provider}/{providerId}/poster?kind={kind}`, the kind being the medium's own: a film and a show can share a number), asked at the id the library row names the medium by, so the library's tile and the sheet say one address; else the provider's image URL (TMDB or TVDB artwork); else null. The maquette's mock layer answers its own build-local copies of the same pictures in their place. */
             poster?: string | null;
             /** @description the poster at gallery definition: the provider's image URL, or null — the same as `poster` */
             posterHighDefinition?: string | null;
