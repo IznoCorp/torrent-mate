@@ -51,6 +51,7 @@ export function MediaLibraryFacts({
   owned,
   offCatalogue,
   undated,
+  uncounted,
   apart = 0,
   own,
   aired,
@@ -102,6 +103,8 @@ export function MediaLibraryFacts({
   offCatalogue: Record<string, number>;
   /** How many held episodes of each season carry no air date and are not past its catalogue — handed to the season list. */
   undated?: Record<string, number>;
+  /** How many held episodes of each season lie beyond its known aired count — handed to the season list. */
+  uncounted?: Record<string, number>;
   /** Every held episode the figures above do not count: past the catalogue, or with no air date (row 754). */
   apart?: number;
   own: number;
@@ -282,6 +285,7 @@ export function MediaLibraryFacts({
         owned={owned}
         offCatalogue={offCatalogue}
         undated={undated}
+        uncounted={uncounted}
         owns={owns}
         catalog={catalog}
         title={title}

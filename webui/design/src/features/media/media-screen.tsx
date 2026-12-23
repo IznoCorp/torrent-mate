@@ -319,7 +319,8 @@ export function MediaScreen({ readFollows, crossSeed, kind }: MediaScreenPropert
             seasons={sorted}
             owned={catalogue?.owned}
             offCatalogue={offCatalogueBySeason(catalogue)}
-            undated={apart.beyondAired}
+            undated={apart.undated}
+            uncounted={apart.uncounted}
             apart={apart.total}
             own={own}
             aired={aired}

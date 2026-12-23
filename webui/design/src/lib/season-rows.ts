@@ -159,29 +159,41 @@ export function seasonTally(rows: readonly [number, number | null, number][]): {
  * The held episodes a medium's figures do NOT count, and say apart (row 754, § 13).
  *
  * A held episode is outside the count when its season has no aired count (no dated episode, or a season the catalogue
- * does not list) or when it lies beyond what aired of its season (undated, announced, or past the catalogue). They are
- * counted here and drawn on their own line; they are never added to « Possédés ». A medium with no season dated
- * anywhere has no count to be outside of, so nothing is apart.
+ * does not list) or when it lies beyond what aired of its season. They are counted here and drawn on their own line;
+ * they are never added to « Possédés ». A medium with no season dated anywhere has no count to be outside of, so
+ * nothing is apart.
+ *
+ * A SEASON ROW NEVER CLAIMS A CAUSE IT CANNOT KNOW. Three cases, no more: a season the catalogue does not list says
+ * « hors catalogue » (the seasons read serves it, `offCatalogueBySeason`); a season with no aired count says « sans date
+ * de diffusion » — certain, none of its episodes is dated; a season with an aired count and held numbers beyond it says
+ * « non comptés », because the server serves a COUNT of the aired episodes and not which ones (P10 serves the tally per
+ * season and removes this case): such an episode may be undated, announced, or aired and simply not among the first.
  *
  * @param held What the seasons read answered.
- * @returns `total`: every held episode outside the count. `beyondAired`: how many of a season's held episodes are
- *     outside the count and NOT past the catalogue (those are « hors catalogue », which the seasons read already
- *     counts) — the ones « sans date de diffusion » — keyed by season number; a season with none is absent.
+ * @returns `total`: every held episode outside the count. `undated`: for a season with no aired count, how many of its
+ *     held episodes are catalogued (not « hors catalogue »). `uncounted`: for a season with an aired count, how many of
+ *     its held episodes lie beyond it and are not past the catalogue. Both keyed by season number; a season with none
+ *     is absent.
  */
-export function apartOf(held: SeasonsAnswer | undefined): { total: number; beyondAired: Record<string, number> } {
+export function apartOf(held: SeasonsAnswer | undefined): {
+  total: number;
+  undated: Record<string, number>;
+  uncounted: Record<string, number>;
+} {
   const seasons = (held?.seasons ?? []).filter((season) => season.number !== SPECIALS_SEASON);
-  const beyondAired: Record<string, number> = {};
-  if (!seasons.some((season) => held?.aired[String(season.number)] != null)) return { total: 0, beyondAired };
+  const undated: Record<string, number> = {};
+  const uncounted: Record<string, number> = {};
+  if (!seasons.some((season) => held?.aired[String(season.number)] != null)) return { total: 0, undated, uncounted };
   let total = 0;
   for (const season of seasons) {
     const numbers = heldNumbers(held?.owned?.[String(season.number)]);
     const aired = held?.aired[String(season.number)] ?? null;
     const apart = numbers.length - (aired === null ? 0 : countedAmong(numbers, aired));
     total += apart;
-    const undated = apart - (season.offCatalogue?.length ?? 0);
-    if (undated > 0) beyondAired[String(season.number)] = undated;
+    const catalogued = apart - (season.offCatalogue?.length ?? 0);
+    if (catalogued > 0) (aired === null ? undated : uncounted)[String(season.number)] = catalogued;
   }
-  return { total, beyondAired };
+  return { total, undated, uncounted };
 }
 
 /**

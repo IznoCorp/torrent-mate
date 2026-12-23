@@ -77,6 +77,8 @@ describe("the follow panel's fraction", () => {
   it("says what is held in words, never « 5/0 », where a season's total is unknown", () => {
     const facts = followFacts(TITLE, cacheOf([{ number: 1, aired: null, held: 5 }]));
     expect(facts?.fraction).toBe(i18next.t("common.heldEpisodes", { count: 5 }));
+    // No season dated, no count to be outside of: the files are not said twice, in words and apart.
+    expect(facts?.apart).toBe(0);
   });
 
   // ROW 754: a season with no total adds to NEITHER side of the fraction (the numerator counts only what the

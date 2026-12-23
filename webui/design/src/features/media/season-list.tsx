@@ -13,7 +13,7 @@ import { useQueuedSeasons } from "./queued-seasons";
 import { useAskedSeasons } from "./asked-seasons";
 import { SeasonRequested } from "./season-requested";
 import { useSettlingSeasons } from "./season-settling";
-import { SeasonOffCatalogue, SeasonUndated } from "./season-off-catalogue";
+import { SeasonOffCatalogue, SeasonUncounted, SeasonUndated } from "./season-off-catalogue";
 import { SeasonUnknown } from "./season-unknown";
 import { EpisodeRow } from "./episode-row";
 import { askForSeason, useAskedInFlight } from "./season-grab";
@@ -42,6 +42,7 @@ export function SeasonList({
   owned,
   offCatalogue,
   undated = {},
+  uncounted = {},
   owns,
   catalog,
   title,
@@ -85,8 +86,10 @@ export function SeasonList({
    * number (BK7) — the line under the row, never the fraction.
    */
   offCatalogue: Record<string, number>;
-  /** How many held episodes of each season carry no air date and are not past its catalogue — drawn apart, never in the fraction. */
+  /** How many held episodes of each season with no aired count are catalogued — « sans date de diffusion », never in the fraction. */
   undated?: Record<string, number>;
+  /** How many held episodes of each season lie beyond its known aired count — drawn apart, never in the fraction. */
+  uncounted?: Record<string, number>;
   owns: boolean;
   catalog: CatalogSeason[];
   title: string;
@@ -363,6 +366,7 @@ export function SeasonList({
                   ownership first: a count of what one holds waits for it. */}
               <SeasonOffCatalogue count={ownershipKnown && owns ? offCatalogue[String(row.n)] : 0} />
               <SeasonUndated count={ownershipKnown && owns ? undated[String(row.n)] : 0} />
+              <SeasonUncounted count={ownershipKnown && owns ? uncounted[String(row.n)] : 0} />
             </>}>
             {missingNums.length && !settling.has(row.n) ? (
               <p className={missingList()} data-part="season/missing-list">

@@ -53,8 +53,10 @@ describe("the sheet's figures of a show whose seasons are mostly undated (Père 
     const apart = apartOf(pereCastor());
     // 49 of S01 beyond its one dated episode, 128 of S02-S09 (undated), 1 of S10 (catalogued, undated).
     expect(apart.total).toBe(49 + 128 + 1);
-    // The season rows say theirs: « sans date de diffusion (n) », none of them past the catalogue.
-    expect(apart.beyondAired).toEqual({ "1": 49, "2": 53, "3": 53, "4": 3, "5": 3, "6": 3, "7": 3, "8": 3, "9": 7, "10": 1 });
+    // A season row says only the cause it knows: S02-S09 have no aired count, so « sans date de diffusion » is certain;
+    // S01 and S10 have one, so their held episodes beyond it are « non comptés », their cause unknown.
+    expect(apart.undated).toEqual({ "2": 53, "3": 53, "4": 3, "5": 3, "6": 3, "7": 3, "8": 3, "9": 7 });
+    expect(apart.uncounted).toEqual({ "1": 49, "10": 1 });
   });
 
   it("keeps the held episode of S10 out of its fraction: 0/1, with the held one apart", () => {
@@ -72,7 +74,61 @@ describe("the sheet's figures of a show whose only file is in a season the catal
   });
 
   it("says its one file apart, as « hors catalogue », which the seasons read already counts, not as « sans date »", () => {
-    expect(apartOf(clubDorothee())).toEqual({ total: 1, beyondAired: {} });
+    expect(apartOf(clubDorothee())).toEqual({ total: 1, undated: {}, uncounted: {} });
+  });
+});
+
+describe("a season row never claims a cause it cannot know", () => {
+  it("says « hors catalogue » for the held numbers past what the catalogue lists, and « non comptés » only for the rest", () => {
+    // Six episodes catalogued, five aired, E01-E08 held: E07 and E08 are past the catalogue (served), E06 is beyond the
+    // aired count and catalogued — its cause (undated, announced, aired late) is not known.
+    const answer = {
+      seasons: [{ number: 1, episodes: 6, airDate: null, offCatalogue: [7, 8] }],
+      owned: { "1": upTo(8) },
+      aired: { "1": 5 },
+    } as SeasonsAnswer;
+    expect(apartOf(answer)).toEqual({ total: 3, undated: {}, uncounted: { "1": 1 } });
+  });
+
+  it("says « sans date de diffusion » for a season with no aired count, apart from what is past the catalogue", () => {
+    const answer = {
+      seasons: [
+        { number: 1, episodes: 4, airDate: null, offCatalogue: [] },
+        { number: 2, episodes: 6, airDate: null, offCatalogue: [7] },
+      ],
+      owned: { "1": [1], "2": upTo(7) },
+      aired: { "1": 4, "2": null },
+    } as SeasonsAnswer;
+    expect(apartOf(answer)).toEqual({ total: 7, undated: { "2": 6 }, uncounted: {} });
+  });
+
+  // KNOWN LIMIT, removed by served-state P10 (« The state of an episode »: the server serves the tally per season).
+  // The seasons read serves a COUNT of the aired episodes, not which ones, so the client reads a dated season's held
+  // numbers against 1..aired. Père Castor S10 has only E17 dated (aired 1) and E17 is held: the server counts it owned
+  // (Incomplets 2/2), the client reads 0/1 — and, because it cannot tell, says the held episode « non compté », never
+  // « sans date de diffusion » over an episode that may be dated. When P10 lands this test is replaced by one that
+  // expects the server's tally.
+  it("KNOWN LIMIT (P10): a dated episode that is not among the first reads 0 held, and is said « non compté », not undated", () => {
+    const answer = {
+      seasons: [{ number: 10, episodes: 17, airDate: null, offCatalogue: [] }],
+      owned: { "10": [17] },
+      aired: { "10": 1 },
+    } as SeasonsAnswer;
+    expect(seasonsHeld(answer)).toEqual([[10, 1, 0]]);
+    expect(apartOf(answer)).toEqual({ total: 1, undated: {}, uncounted: { "10": 1 } });
+  });
+});
+
+describe("a medium with no season dated anywhere has no count to be outside of", () => {
+  // Without the early return of `apartOf`, every held file would be said apart from a count that does not exist, while
+  // the figure beside it already says them in words: the same files twice.
+  it("says nothing apart", () => {
+    const answer = {
+      seasons: [{ number: 1, episodes: null, airDate: null, offCatalogue: [] }, { number: 2, episodes: null, airDate: null, offCatalogue: [] }],
+      owned: { "1": upTo(5), "2": upTo(3) },
+      aired: { "1": null, "2": null },
+    } as SeasonsAnswer;
+    expect(apartOf(answer)).toEqual({ total: 0, undated: {}, uncounted: {} });
   });
 });
 
