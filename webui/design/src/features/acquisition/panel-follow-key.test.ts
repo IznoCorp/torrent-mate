@@ -66,3 +66,23 @@ describe("the follow panel's pause of one's own and its reassignment", () => {
     expect(all.find((target) => target.panel?.startsWith("reassign:"))).toBeUndefined();
   });
 });
+
+describe("a paused follow's own pause beside the generic one (row 836, L4)", () => {
+  /** The facts of a follow paused by the generic pause, its requesters as given. */
+  function paused(requesters: { id: string; name: string }[]): FollowFacts {
+    const base = followed("tmdb:1");
+    return { ...base, follow: { ...(base.follow as object), status: "disabled", ownPaused: true, paused: true, requesters } } as unknown as FollowFacts;
+  }
+
+  it("is not offered on a follow the account alone asked for: the generic « Reprendre » is that pause", () => {
+    facts.value = paused([{ id: "a", name: "A" }]);
+    const all = targets();
+    expect(all.find((target) => "pause" in target)).toBeDefined();
+    expect(all.find((target) => "pause-own" in target)).toBeUndefined();
+  });
+
+  it("stays offered on a follow another account asked for too", () => {
+    facts.value = paused([{ id: "a", name: "A" }, { id: "b", name: "B" }]);
+    expect(targets().find((target) => "pause-own" in target)).toBeDefined();
+  });
+});
