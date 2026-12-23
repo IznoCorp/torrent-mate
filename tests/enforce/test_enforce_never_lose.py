@@ -60,3 +60,21 @@ def test_a_root_episode_with_a_free_place_is_still_moved(tmp_path: Path, config:
 
     assert (show / "Saison 01" / "Show S01E01.mkv").read_bytes() == b"ROOT"
     assert not (show / "Show S01E01.mkv").exists()
+
+
+def test_a_legacy_name_never_deletes_the_file_of_the_sanitized_name(tmp_path: Path, config: MagicMock) -> None:
+    """``Avatar : x.jpg`` next to ``Avatar x.jpg`` with other bytes: neither is deleted, the collision is an error."""
+    from personalscraper.enforce.file_sanitizer import sanitize_files
+
+    movie = tmp_path / "001-MOVIES" / "Avatar (2025)"
+    movie.mkdir(parents=True)
+    (movie / "Avatar De feu-poster.jpg").write_bytes(b"good")
+    (movie / "Avatar : De feu-poster.jpg").write_bytes(b"legacy")
+
+    results = sanitize_files(MagicMock(), config, dry_run=False, bus=EventBus())
+
+    assert (movie / "Avatar De feu-poster.jpg").read_bytes() == b"good"
+    assert (movie / "Avatar : De feu-poster.jpg").read_bytes() == b"legacy"
+    collision = [r for r in results if r.old_name == "Avatar : De feu-poster.jpg"]
+    assert [r.action for r in collision] == ["error"]
+    assert collision[0].new_name == "Avatar De feu-poster.jpg"
