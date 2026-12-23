@@ -422,8 +422,8 @@ async def hold_a_deleted_row_leaves_the_screen(journal, browser):
 
     OPERATOR RULING R2 (2026-10-05) MOVED THE PREMISE. The row used to leave
     optimistically, in the same task; a medium the server may keep must not go
-    before its answer, so offline the row STAYS and the deletion is held, and
-    online it goes when the answer arrives. The regression below is still the
+    before its answer, so offline the row STAYS and the deletion is NOT SENT and not
+    held (row 764: a destroying write leaves now or not at all), and online it goes when the answer arrives. The regression below is still the
     window's — the row must redraw off a page other than the first — and is read
     online now.
 
@@ -590,18 +590,22 @@ async def hold_a_deleted_row_leaves_the_screen(journal, browser):
         return
     # OFFLINE, THE ROW STAYS (operator ruling R2): a medium the server may keep
     # must not leave the list before its answer. `setOffline` makes the delete
-    # HELD — the layer keeps it and answers `held` — so nothing may take the row
-    # off the screen: the old optimistic removal is exactly what this reads for.
+    # fail with no answer — NEVER HELD (row 764), so the outbox stays empty — and
+    # nothing may take the row off the screen: the old optimistic removal is
+    # exactly what this reads for.
     # The bounded wait gives a premature removal time to paint, so a build that
     # still removes optimistically fails here and does not slip past one task.
-    # (The « held » toast is the dialog's, drawn after this call returns; the
-    # hold calls the delete directly and reads its answer instead.)
+    # (The not-sent toast is the verb's; the hold calls the delete directly and
+    # reads its answer and the outbox's depth instead.)
     await page.evaluate("()=>window.__mocks.setOffline(true)")
     held = await page.evaluate(
         """async (title) => {
              const answer = await window.__deleteLibraryItems(
                [...window.__librarySelection([title]).values()]);
-             return typeof answer === 'symbol' && answer.description === 'held';
+             return {
+               held: typeof answer === 'symbol' && answer.description === 'held',
+               pending: window.__outbox.depth(),
+             };
            }""", drawn["title"])
     try:
         await page.wait_for_function(
@@ -625,9 +629,9 @@ async def hold_a_deleted_row_leaves_the_screen(journal, browser):
     }""", ROW)
     journal.check(
         "and a row deleted there while the network is down is kept and the "
-        "deletion is said held — it does not leave before the server answers",
-        held and drawn["title"] in after["titles"],
-        f"answer held: {held}; {drawn['title']!r} still drawn: "
+        "deletion is not held — it does not leave before the server answers",
+        not held["held"] and held["pending"] == 0 and drawn["title"] in after["titles"],
+        f"answer held: {held['held']}; outbox depth {held['pending']}; {drawn['title']!r} still drawn: "
         f"{drawn['title'] in after['titles']}; {after['count']} row(s) now, offline")
     # ONLINE, THE ROW GOES ONCE THE ANSWER IS IN — read, not slept for. A delete
     # that never reaches the window times out here and fails the check.

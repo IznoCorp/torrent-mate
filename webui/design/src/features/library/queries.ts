@@ -12,8 +12,8 @@
 // remembered whether the simulated failure had already fired. All four lived in
 // the interface's own store; the cache owns every one of them now.
 import { useInfiniteQuery, useQuery, type Query, type QueryClient } from "@tanstack/react-query";
-import { HELD, isRequestFailure, read, send } from "../../lib/query-client";
-import { refusalWords } from "../../lib/refusal";
+import { HELD, read, send } from "../../lib/query-client";
+import { neverHeldWords } from "../../lib/unsent-words";
 import { toast } from "../../lib/shell-doors";
 import type { MediaRef } from "../../lib/membership";
 import { holdFilesRead, releaseFilesRead } from "../../lib/media-files";
@@ -257,9 +257,9 @@ export function installLibraryDelete(queryClient: QueryClient): void {
     } catch (refusal) {
       // THE REFUSAL IS SAID, in the interface's words for its code: nothing
       // went, and nothing left the screen.
-      toast?.show({
-        message: refusalWords(isRequestFailure(refusal) ? refusal : null, "verbs.library.deleteRefused"),
-      });
+      // NO ANSWER AT ALL is not a refusal: the delete is never held (`lib/write-holding.ts`), so it
+      // was not sent, and the words say so.
+      toast?.show({ message: neverHeldWords(refusal, "verbs.library.deleteRefused") });
       void queryClient.invalidateQueries({ queryKey: ["/api/v1/library/items"] });
       letGo(held);
       return null;

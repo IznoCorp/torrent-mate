@@ -121,6 +121,8 @@ describe("abandoning a tunnel error", () => {
     await confirm("Lucky");
     expect(escaped).toEqual([]);
     expect(said).toEqual([i18next.t("verbs.acquisition.abandon.failed", { title: "Lucky" })]);
+    // NEVER HELD, AND NO ANSWER: the request may have been delivered, so the reads are asked again.
+    expect(invalidated).toHaveLength(3);
   });
 
   it("quarantines the tapped card's folder, whatever folder another card of its title names", async () => {

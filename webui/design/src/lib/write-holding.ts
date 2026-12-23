@@ -1,0 +1,296 @@
+// Which writes a network that does not answer may keep, and which must leave now or not at all.
+//
+// ONE TABLE, IN ONE MODULE (product-intent § 1; the operator's ruling on the held deletes). Every
+// write operation of the contract is declared here, by its operationId, as HELD or NEVER HELD.
+// `send()` reads it; no call site passes a flag by hand.
+//
+// WHY THE DEFAULT IS NOT « HELD ». The outbox keeps a write that got no answer and sends it again
+// at the next boot, on `online` and on every reconnection, with no age limit and no confirmation.
+// For a toggle that is the point of an outbox. For a write that DESTROYS — a file, a torrent, a
+// library entry, a staged media, an account, a role, a session, or a journey that discards something —
+// it is a delete tapped with no answer and carried out days later. Such a write leaves now or not
+// at all: with no answer the gesture says it was not sent, the screen rolls back, and the reader
+// does it again when the network is back.
+//
+// A NEW OPERATION CANNOT BE HELD BY OMISSION: `write-holding.test.ts` reads `contract/openapi.json`
+// and fails for a write operation this table does not declare, and for a DELETE declared held
+// without the reason it gives. An address no entry matches is NEVER HELD — what is not recognised is
+// not kept.
+import { SERVER_BASE } from "./server-base";
+
+/** Whether a network that does not answer may keep the write to send it later. */
+export type Holding = "held" | "never";
+
+/** One write operation of the contract. */
+export type WriteOperation = {
+  /** The method, upper case. */
+  method: "POST" | "PUT" | "PATCH" | "DELETE";
+  /** The contract's path template, under its base. */
+  template: string;
+  /** Held, never held, or decided by what the write carries. */
+  holding: Holding | ((body: unknown) => Holding);
+  /**
+   * What the gesture is called to the reader, as the key of a `fr.json` string that exists: what is
+   * said when a held one is found at boot and dropped. Required of a never-held operation `send()`
+   * carries — which a door is not.
+   */
+  gesture?: string;
+  /** A never-held operation `send()` does not carry: a door, a password or a read, kept by nothing. */
+  door?: true;
+  /** Why a DELETE — which destroys by default — may be held. Required of it. */
+  why?: string;
+};
+
+/** Every write operation of the contract, by its operationId. */
+type Declared = Record<string, WriteOperation>;
+
+/**
+ * The reader's own run of a command is a real one unless it says it is a trial.
+ *
+ * @param body What the write carries.
+ * @returns Held for the blank run, never held for any other.
+ */
+function blankRunOnly(body: unknown): Holding {
+  return (body as { dryRun?: unknown } | undefined)?.dryRun === true ? "held" : "never";
+}
+
+/**
+ * An exclusion of one tracker removes nothing; an exclusion of the whole title cuts every running pair.
+ *
+ * @param body What the write carries.
+ * @returns Held only for an exclusion that names a tracker.
+ */
+function titleExclusionNever(body: unknown): Holding {
+  return typeof (body as { tracker?: unknown } | undefined)?.tracker === "string" ? "held" : "never";
+}
+
+export const WRITE_HOLDING: Readonly<Declared> = {
+  // ── NEVER HELD: destroys something, or ends a journey that discards something ──────────────────
+  deleteLibraryItems: {
+    method: "DELETE", template: "/library/items", holding: "never", gesture: "screens.media.delete",
+  },
+  removeDownload: {
+    method: "DELETE", template: "/acquisition/downloads/{infoHash}", holding: "never",
+    gesture: "screens.torrents.remove",
+  },
+  deleteStagedMedia: {
+    method: "DELETE", template: "/staging/media/{mediaId}", holding: "never", gesture: "panels.follow.deleteStaged",
+  },
+  discardStagedMedia: {
+    method: "POST", template: "/staging/media/{mediaId}/discard", holding: "never", gesture: "panels.follow.abandon",
+  },
+  abandonJourney: {
+    method: "POST", template: "/acquisition/journeys/{journeyId}/abandon", holding: "never",
+    gesture: "panels.follow.abandon",
+  },
+  // A REPLAY DAYS LATER would remove the role from accounts re-assigned to it since.
+  deleteRole: {
+    method: "DELETE", template: "/roles/{roleId}", holding: "never", gesture: "screens.accounts.roleDelete.act",
+  },
+  // THE AUDITOR'S RULING (row 764): REMOVES THE PAIR'S OWN CLIENT ENTRY (a torrent, without its files),
+  // and excludes the pair in the same call.
+  cutCrossSeed: {
+    method: "POST", template: "/torrents/{infoHash}/cross-seed/{tracker}/cut", holding: "never",
+    gesture: "screens.crossSeed.panel.cut",
+  },
+  // THE EXCLUSION OF A WHOLE TITLE (`tracker: null`) cuts every running pair, as `cutCrossSeed` does: a
+  // torrent removed, so never held. An exclusion WITH a tracker removes nothing — it only keeps the
+  // engine's next pass away from the pair — and is held as before. Anything that does not name a
+  // tracker as a string is read as the title's.
+  writeCrossSeedExclusion: {
+    method: "PUT", template: "/torrents/{infoHash}/cross-seed/exclusions", holding: titleExclusionNever,
+    gesture: "verbs.crossSeed.titleConfirm",
+  },
+
+  // ── NEVER HELD: leaves now or not at all for its own reason (K7-G7, the maintenance run) ───────
+  // A REAL RUN deletes hours later, on a confirmation and a trial nobody looks at any more; only the
+  // blank run, which moves nothing, may wait for the network.
+  runMaintenanceAction: {
+    method: "POST", template: "/maintenance/actions/{actionId}/run", holding: blankRunOnly,
+    gesture: "panels.maintenance.runForReal",
+  },
+  // A PUBLICATION'S GESTURE: sent and left without an answer, its outcome is unknown, and said so.
+  uploadCrossSeed: {
+    method: "POST", template: "/torrents/{infoHash}/cross-seed/{tracker}/upload", holding: "never",
+    gesture: "screens.crossSeed.panel.upload",
+  },
+  settleCrossSeedUpload: {
+    method: "PUT", template: "/torrents/{infoHash}/cross-seed/{tracker}/upload/outcome", holding: "never",
+    gesture: "screens.crossSeed.panel.unansweredFamily",
+  },
+  discardCrossSeedDraft: {
+    method: "DELETE", template: "/torrents/{infoHash}/cross-seed/{tracker}/upload/draft", holding: "never",
+    gesture: "screens.crossSeed.panel.draftDiscard",
+  },
+
+  // ── NEVER HELD: not sent by `send()` at all — a door, a secret or a read, which keep nothing ───
+  // `postJson` (the doors), `sendNow` (a password, a language) and `readByPost` hold nothing back, and
+  // a password stored in the outbox would be a password at rest. Declared so that none is held by
+  // default if it ever passes through `send()`.
+  signIn: { method: "POST", template: "/auth/login", holding: "never", door: true },
+  signOut: { method: "POST", template: "/auth/logout", holding: "never", door: true },
+  signInWithPlex: { method: "POST", template: "/auth/plex", holding: "never", door: true },
+  startPlexSignIn: { method: "POST", template: "/auth/plex/start", holding: "never", door: true },
+  changeOwnPassword: { method: "PUT", template: "/auth/password", holding: "never", door: true },
+  setOwnLanguage: { method: "PUT", template: "/auth/language", holding: "never", door: true },
+  createAccount: { method: "POST", template: "/accounts", holding: "never", door: true },
+  resetAccountPassword: {
+    method: "POST", template: "/accounts/{accountId}/password", holding: "never", door: true,
+  },
+  previewRanking: {
+    method: "POST", template: "/acquisition/ranking/preview", holding: "never", door: true,
+  },
+  unregisterPushDevice: {
+    method: "DELETE", template: "/notifications/devices/{token}", holding: "never", door: true,
+  },
+
+  // ── HELD: a network that does not answer may keep it, and it is sent when the network is back ──
+  // THE UNFOLLOW, read on the server (`personalscraper/app/acquisition/follows.py`, `remove`, :419-459;
+  // the route `http_v1/routes/acquisition.py:211-239`): the caller leaves the follow, and the last
+  // requester leaving soft-removes it — `removed_at` is set; the row, its history and its open wanted
+  // rows are KEPT (:420-427), and `restoreFollow` brings it back as it was. No file, no torrent, no
+  // library entry, no staged media goes: held as before.
+  deleteFollow: {
+    method: "DELETE", template: "/acquisition/followed/{followedId}", holding: "held",
+    why: "Soft removal of a follow: the row and its history are kept, `restoreFollow` puts it back; no file, torrent or library entry goes.",
+  },
+  // « ANNULER » on a rejected suggestion removes the account's own rejection mark and nothing else.
+  undoSuggestionRejection: {
+    method: "DELETE", template: "/acquisition/suggestions/{suggestionId}/rejection", holding: "held",
+    why: "Removes the account's own rejection mark; the card is back in its deck, nothing is destroyed.",
+  },
+  // THE INVERSE OF A RECLASSIFICATION: the folder returns to where it stood.
+  restoreReclassifiedMedia: {
+    method: "DELETE", template: "/staging/media/{mediaId}/reclassify", holding: "held",
+    why: "An undo: the folder returns to the staging area where it stood; nothing is destroyed.",
+  },
+  // « never destructive, so never confirmed » (the contract's own words).
+  undoCrossSeedExclusion: {
+    method: "DELETE", template: "/torrents/{infoHash}/cross-seed/exclusions", holding: "held",
+    why: "Lifts an exclusion, which is never destructive: the pair or the title is searchable again.",
+  },
+
+  // THE OPERATOR'S MAQUETTE HOLDS THESE TWO, and they destroy nothing that cannot be restored: a session
+  // ended loses no file and no media (the account signs in again), and an account's access cut
+  // protects, and is given back by the same operation.
+  revokeOwnSession: {
+    method: "DELETE", template: "/auth/sessions/{sessionId}", holding: "held",
+    why: "Ends one session: no file and no media is lost and the owner signs in again; held, as the validated maquette draws it.",
+  },
+  setAccountAccess: {
+    method: "PUT", template: "/accounts/{accountId}/access", holding: "held",
+    why: "Cuts or restores an account's sign-in: it protects and destroys nothing that cannot be restored by the same operation.",
+  },
+  updateNotificationPreference: { method: "PUT", template: "/notifications/preferences/{type}", holding: "held" },
+  registerPushDevice: { method: "POST", template: "/notifications/devices", holding: "held" },
+  markNoticesRead: { method: "POST", template: "/notices/read", holding: "held" },
+  rescrapeMedia: { method: "POST", template: "/media/{provider}/{providerId}/rescrape", holding: "held" },
+  createFollow: { method: "POST", template: "/acquisition/followed", holding: "held" },
+  updateFollow: { method: "PATCH", template: "/acquisition/followed/{followedId}", holding: "held" },
+  restoreFollow: { method: "POST", template: "/acquisition/followed/{followedId}/restore", holding: "held" },
+  searchForFollow: { method: "POST", template: "/acquisition/followed/{followedId}/search", holding: "held" },
+  grabSeasonForFollow: {
+    method: "POST", template: "/acquisition/follows/{followedId}/seasons/{season}/grab", holding: "held",
+  },
+  grabForFollow: { method: "POST", template: "/acquisition/followed/{followedId}/grab", holding: "held" },
+  rejectSuggestion: { method: "POST", template: "/acquisition/suggestions/{suggestionId}/rejection", holding: "held" },
+  runDetection: { method: "POST", template: "/acquisition/detect", holding: "held" },
+  requeueJourney: { method: "POST", template: "/acquisition/journeys/{journeyId}/requeue", holding: "held" },
+  rescrapeJourney: { method: "POST", template: "/acquisition/journeys/{journeyId}/rescrape", holding: "held" },
+  continueStagedMedia: { method: "POST", template: "/staging/media/{mediaId}/continue", holding: "held" },
+  runPipeline: { method: "POST", template: "/pipeline/run", holding: "held" },
+  pausePipeline: { method: "POST", template: "/pipeline/pause", holding: "held" },
+  resumePipeline: { method: "POST", template: "/pipeline/resume", holding: "held" },
+  killPipeline: { method: "POST", template: "/pipeline/kill", holding: "held" },
+  resolveDecision: { method: "POST", template: "/decisions/{decisionId}/resolve", holding: "held" },
+  dismissDecision: { method: "POST", template: "/decisions/{decisionId}/dismiss", holding: "held" },
+  searchForDecision: { method: "POST", template: "/decisions/{decisionId}/search", holding: "held" },
+  updateSecrets: { method: "PUT", template: "/config/secrets", holding: "held" },
+  updateConfigurationFile: { method: "PUT", template: "/config/files/{name}", holding: "held" },
+  restartWeb: { method: "POST", template: "/config/restart-web", holding: "held" },
+  setWatcher: { method: "POST", template: "/pipeline/watcher", holding: "held" },
+  reclassifyStagedMedia: { method: "POST", template: "/staging/media/{mediaId}/reclassify", holding: "held" },
+  resolvePlexMatch: { method: "POST", template: "/acquisition/journeys/{journeyId}/plex-match", holding: "held" },
+  dismissClosure: { method: "POST", template: "/acquisition/journeys/{journeyId}/closure/seen", holding: "held" },
+  markBrokenObligationSeen: {
+    method: "POST", template: "/trackers/{tracker}/broken-obligations/{infoHash}/seen", holding: "held",
+  },
+  enqueueForResolution: { method: "POST", template: "/staging/media/{mediaId}/enqueue", holding: "held" },
+  reopenDecision: { method: "POST", template: "/decisions/{decisionId}/reopen", holding: "held" },
+  unresolveDecision: { method: "POST", template: "/decisions/{decisionId}/unresolve", holding: "held" },
+  reassignRequester: { method: "POST", template: "/acquisition/requesters/reassign", holding: "held" },
+  setAcquisitionQuality: { method: "PUT", template: "/acquisition/followed/{followedId}/quality", holding: "held" },
+  setAcquisitionPause: { method: "PUT", template: "/acquisition/followed/{followedId}/pause", holding: "held" },
+  updateAccount: { method: "PATCH", template: "/accounts/{accountId}", holding: "held" },
+  createRole: { method: "POST", template: "/roles", holding: "held" },
+  updateRole: { method: "PATCH", template: "/roles/{roleId}", holding: "held" },
+  searchCrossSeed: { method: "POST", template: "/torrents/{infoHash}/cross-seed/search", holding: "held" },
+};
+
+/**
+ * Tells whether a template names an address.
+ *
+ * @param template The contract's path template.
+ * @param path The address, without its base and its query.
+ * @returns How many of the template's segments are parameters, or undefined when it is another address.
+ */
+function parametersOf(template: string, path: string): number | undefined {
+  const wanted = template.split("/");
+  const asked = path.split("/");
+  if (wanted.length !== asked.length) return undefined;
+  let parameters = 0;
+  for (let index = 0; index < wanted.length; index += 1) {
+    if (wanted[index].startsWith("{") && wanted[index].endsWith("}")) parameters += 1;
+    else if (wanted[index] !== asked[index]) return undefined;
+  }
+  return parameters;
+}
+
+/**
+ * The write operation an address and a method are.
+ *
+ * A LITERAL SEGMENT WINS OVER A PARAMETER, as the mock layer's own matching does.
+ *
+ * @param method The method.
+ * @param path The address, its base and its query string included.
+ * @returns The operation's id and entry, or undefined for an address the contract does not declare.
+ */
+export function operationOf(method: string, path: string): { id: string; operation: WriteOperation } | undefined {
+  if (!path.startsWith(`${SERVER_BASE}/`)) return undefined;
+  const bare = path.slice(SERVER_BASE.length).split("?")[0];
+  let best: { id: string; operation: WriteOperation; parameters: number } | undefined;
+  for (const [id, operation] of Object.entries(WRITE_HOLDING)) {
+    if (operation.method !== method) continue;
+    const parameters = parametersOf(operation.template, bare);
+    if (parameters !== undefined && (best === undefined || parameters < best.parameters)) {
+      best = { id, operation, parameters };
+    }
+  }
+  return best;
+}
+
+/**
+ * Whether a write may be kept by a network that does not answer.
+ *
+ * @param method The method.
+ * @param path The address, its base and its query string included.
+ * @param body What the write carries, for the operation whose answer depends on it.
+ * @returns Held only for an operation the table declares held; never held for any other address.
+ */
+export function holdingOf(method: string, path: string, body?: unknown): Holding {
+  const found = operationOf(method, path);
+  if (found === undefined) return "never";
+  const { holding } = found.operation;
+  return typeof holding === "function" ? holding(body) : holding;
+}
+
+/**
+ * What the reader calls the gesture a write is, for saying one was not sent.
+ *
+ * @param method The method.
+ * @param path The address.
+ * @returns The `fr.json` key of the gesture's name, or undefined for an address no operation names.
+ */
+export function gestureOf(method: string, path: string): string | undefined {
+  return operationOf(method, path)?.operation.gesture;
+}

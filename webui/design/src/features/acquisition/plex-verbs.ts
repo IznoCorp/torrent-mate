@@ -138,7 +138,12 @@ async function abandonJourney(title: string, journeyId: string | null): Promise<
   if (sent.kind === "refused") {
     return void toast?.show({ message: refusalWords(sent.failure, "verbs.acquisition.plexAbandon.refused") });
   }
-  if (sent.kind === "failed") return void toast?.show({ message: say("failed") });
+  if (sent.kind === "failed") {
+    // NEVER HELD, AND NO ANSWER: the request may still have reached the server, so what the reader
+    // sees is read again and the next answer shows the truth.
+    for (const queryKey of LEFT_BY_ABANDON) await heldClient?.invalidateQueries({ queryKey, refetchType: "none" });
+    return void toast?.show({ message: say("failed") });
+  }
   // THE SCREEN IS LEFT BEFORE ITS CARD GOES: read again under it, it would say no medium is identified.
   if (onItsResolutionScreen(title)) bridge.back();
   for (const queryKey of LEFT_BY_ABANDON) await heldClient?.invalidateQueries({ queryKey });

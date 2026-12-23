@@ -1,5 +1,6 @@
 // « Retirer de qBittorrent » says what the server answered: the files it kept and
 // why, a removal it could not finish, and a refusal (review 1042 r1, findings 3, 4).
+import fr from "../../i18n/fr.json";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "i18next";
 import "../../i18n";
@@ -101,5 +102,16 @@ describe("the removal's answer, said", () => {
 
     expect(shown.toasts).toEqual([UNAVAILABLE]);
     expect(shown.invalidated).toHaveLength(2);
+  });
+
+  it("says it was not sent when the network gave no answer, and marks both reads stale (never held)", async () => {
+    shown.refusal = new TypeError("Failed to fetch");
+
+    await removeEntry(entry, true);
+
+    expect(shown.toasts).toEqual([fr.verbs.acquisition.failed]);
+    // MARKED STALE, NOT ASKED NOW: offline, asking would replace the tab with its failure.
+    expect(shown.invalidated).toHaveLength(2);
+    expect(shown.invalidated.every((filter) => (filter as { refetchType?: string }).refetchType === "none")).toBe(true);
   });
 });

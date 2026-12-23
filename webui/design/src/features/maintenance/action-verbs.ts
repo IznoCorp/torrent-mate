@@ -41,7 +41,8 @@ const inFlight = new Set<string>();
  *
  * ONLY A BLANK RUN MAY WAIT FOR THE NETWORK (`send` answers `HELD`). A real run
  * leaves on the press that asked it or not at all: kept, it would delete hours
- * later, on a confirmation and a trial nobody is looking at any more.
+ * later, on a confirmation and a trial nobody is looking at any more. The table
+ * says so (`lib/write-holding.ts`, `runMaintenanceAction`), not this call.
  *
  * Args:
  *     client: The cache the maintenance surfaces read.
@@ -67,7 +68,6 @@ export async function sendRun(
     "POST",
     `/api/v1/maintenance/actions/${encodeURIComponent(identifier)}/run`,
     { dryRun: dry },
-    { neverHeld: !dry },
   );
   if (answered === HELD) {
     toast?.show({ message: say("dryHeld") });

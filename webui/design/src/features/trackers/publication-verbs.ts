@@ -205,7 +205,7 @@ function upload(infoHash: string, tracker: string, sheet: string, act: UploadAct
   uploading.add(subject);
   const queued = act === "draft" ? "draftQueued" : "uploadQueued";
   void gesture("POST", publicationPath(infoHash, tracker), { sheet, act }, () => say(queued, { tracker }),
-    { neverHeld: true, refusals: "refusedUpload" }).finally(() => uploading.delete(subject));
+    { refusals: "refusedUpload" }).finally(() => uploading.delete(subject));
 }
 
 /**
@@ -222,7 +222,7 @@ function settle(
   done: "settleYesDone" | "settleNoDone" | "draftGoneDone",
 ): void {
   void gesture("PUT", `${publicationPath(infoHash, tracker)}/outcome`, { published },
-    () => say(done, { tracker }), { neverHeld: true, refusals: "refusedSettle" });
+    () => say(done, { tracker }), { refusals: "refusedSettle" });
 }
 
 /**
@@ -233,7 +233,7 @@ function settle(
  */
 function discard(infoHash: string, tracker: string): void {
   void gesture("DELETE", `${publicationPath(infoHash, tracker)}/draft`, undefined,
-    () => say("discardDone", { tracker }), { neverHeld: true, refusals: "refusedDiscard" });
+    () => say("discardDone", { tracker }), { refusals: "refusedDiscard" });
 }
 
 /**

@@ -4,7 +4,8 @@
 // what the oracle's reference names, the label says the state in words, and
 // `run` builds the state. The driver resets the interface before every state,
 // so an entry pins only what its state means to show.
-import { applyState, type NamedState } from "../drive";
+import { applyState, onLeave, type NamedState } from "../drive";
+import { forgetOwed, owed } from "../owed";
 import { redraw } from "../../lib/shell-doors";
 import { openDeleteDialog } from "../../features/library/delete-dialog";
 import { librarySelection } from "../library-selection";
@@ -214,6 +215,45 @@ export function libraryStates(): NamedState[] {
             else if (--framesLeft > 0) requestAnimationFrame(confirm);
           };
           confirm();
+        });
+      },
+    ],
+    /* A DESTROYING WRITE LEAVES NOW OR NOT AT ALL (row 764; product-intent § 1): the dialog is read
+       with the network up, the network goes, then the removal is confirmed. Nothing is kept for later
+       (no « une action attend » notice), the row is back, and the toast says it was not sent. */
+    [
+      "lib-delete-offline",
+      "Médiathèque — suppression confirmée hors connexion : rien n'est parti, la ligne reste",
+      () => {
+        applyState({ page: "lib", libLens: "cat", libMode: "list", q: "Les Animaniacs", phase: "ready" });
+        let timer = 0;
+        onLeave(() => {
+          forgetOwed(timer);
+          window.__mocks?.setOffline(false);
+        });
+        void openDeleteDialog([...librarySelection(["Les Animaniacs"]).values()]).then(() => {
+          let framesLeft = 60;
+          const confirm = () => {
+            const button = document.querySelector<HTMLElement>('[data-part="dialog/button"]');
+            if (button === null) {
+              if (--framesLeft > 0) timer = owed(confirm, 50);
+              return;
+            }
+            window.__mocks?.setOffline(true);
+            // WHAT THE TOAST SAID, KEPT: it fades before a reader of the page looks again.
+            const seen: string[] = [];
+            (window as unknown as { __seenToasts: string[] }).__seenToasts = seen;
+            const toast = document.getElementById("toast");
+            if (toast !== null) {
+              new MutationObserver(() => seen.push(toast.textContent?.trim() ?? "")).observe(toast, {
+                childList: true, subtree: true, characterData: true,
+              });
+            }
+            button.click();
+            // THE REFUSAL TOAST IS DRAWN ONCE THE FAILED SEND HAS COME BACK: a reader waits for it.
+            timer = owed(() => undefined, 600);
+          };
+          timer = owed(confirm, 50);
         });
       },
     ],

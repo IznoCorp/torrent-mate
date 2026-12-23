@@ -149,12 +149,14 @@ describe("abandoning a folder Plex shows no item for", () => {
     ["held by the outbox", () => (answer = Symbol.for("test-held")), "held"],
     ["unanswered", () => (refusal = new TypeError("network down")), "failed"],
   ] as const) {
-    it(`when ${end}, says it, reads nothing again and stays on the screen`, async () => {
+    it(`when ${end}, says it, ${words === "failed" ? "reads again (it may have arrived)" : "reads nothing again"} and stays on the screen`, async () => {
       standingOn(`/resolution/${encodeURIComponent(FOLDER)}`);
       arrange();
       await confirm();
       expect(said).toEqual([say(words)]);
-      expect(invalidated).toEqual([]);
+      // A NEVER-HELD WRITE WITH NO ANSWER may still have been delivered: what is read is read again.
+      if (words === "failed") expect(invalidated.length).toBeGreaterThan(0);
+      else expect(invalidated).toEqual([]);
       expect(left).toBe(0);
     });
   }

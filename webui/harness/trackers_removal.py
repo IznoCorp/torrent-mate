@@ -252,11 +252,13 @@ async def main():
         toasts = await page.evaluate(TOASTS)
         rows = await page.evaluate(ROWS)
         await page.evaluate("()=>window.__mocks.setOffline(false)")
-        journal.check(f"offline, « {HELD_SUBJECT['title']} »'s removal is held and never said « {DONE_WORDS} », "
+        journal.check(f"offline, « {HELD_SUBJECT['title']} »'s removal is never said « {DONE_WORDS} », "
                       "its row still there",
                       confirmed and DONE_WORDS not in toasts
                       and f"{HELD_SUBJECT['infoHash']}:{HELD_SUBJECT['tracker']}" in rows,
                       f"confirmed {confirmed} · toasts {toasts!r} · {len(rows)} row(s)")
+        journal.check("and it says it was not sent, in the words of a write the network did not answer",
+                      ALL_WORDS["verbs"]["acquisition"]["failed"] in toasts, f"toasts {toasts!r}")
 
         # ── shared files: the consequence, and the other tracker's obligation ─
         answer = await enter(page, "torrent-remove-confirm-shared")
