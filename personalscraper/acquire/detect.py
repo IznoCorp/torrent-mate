@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import TYPE_CHECKING
 
-from personalscraper.acquire.airing import poll_catalog
+from personalscraper.acquire.airing import REASON_SEASON_UNREAD, poll_catalog
 from personalscraper.acquire.domain import OPEN_WANTED_STATUSES, WantedItem, WantedKind
 from personalscraper.acquire.events import FilmAcquired, SeasonAbsorbedEpisodes, WantedEnqueued
 from personalscraper.acquire.reconcile import reconcile_wanted
@@ -226,8 +226,15 @@ class DetectService:
         if not dry_run:
             # The cache stores EVERY known episode — the future ones are what the
             # completeness matrix reads as ``announced``.
-            self._persist_aired_cache(known, by_ref, now=now)
-            self._persist_aired_cache(request_known, request_by_ref, now=now)
+            # A poll that lost a season replaces nothing (whole or not at all): the cache keeps what
+            # it held, the episodes read still feed the enqueue below.
+            partial_refs = {c.media_ref for c in catalogs if not c.complete}
+            for ref in partial_refs:
+                log.warning("acquire.detect.aired_cache_kept", reason=REASON_SEASON_UNREAD, tvdb_id=ref.tvdb_id)
+            self._persist_aired_cache([ep for ep in known if ep.media_ref not in partial_refs], by_ref, now=now)
+            self._persist_aired_cache(
+                [ep for ep in request_known if ep.media_ref not in partial_refs], request_by_ref, now=now
+            )
             self._persist_series_status(catalogs)
 
         closed_owned = 0

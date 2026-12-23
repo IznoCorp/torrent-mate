@@ -41,9 +41,26 @@ if TYPE_CHECKING:
 
 log = get_logger("acquire.airing")
 
+#: A TVDB-followed show is skipped: no provider of TVDB's numbering is eligible (its circuit is open).
+REASON_NUMBERING_UNAVAILABLE = "tvdb_numbering_unavailable"
+#: A season of the poll could not be read: its catalogue replaces nothing in the aired cache.
+REASON_SEASON_UNREAD = "season_unread"
+
 
 class TmdbTvPoller(TvDetailsProvider, EpisodeFetcher, Protocol):
     """The two capabilities the poll asks of the TMDB provider for a TMDB-only show."""
+
+
+def _is_tmdb(provider: object) -> bool:
+    """Return whether *provider* is the registry's TMDB provider (its own numbering, its own ids).
+
+    Args:
+        provider: A provider of a chain.
+
+    Returns:
+        ``True`` for the ``"tmdb"`` provider.
+    """
+    return getattr(provider, "provider_name", None) == "tmdb"
 
 
 def _id_for_provider(provider: object, media_ref: MediaRef) -> int | None:
@@ -209,20 +226,28 @@ def poll_catalog(
         fetch_season: Callable[[int], list[EpisodeInfo]]
         try:
             if tvdb_id is not None:
-                tv_providers = cast(
-                    list[TvDetailsProvider],
-                    list(registry.chain(TvDetailsProvider)),  # type: ignore[type-abstract]
-                )
-                # The first provider that knows the show by its own id: with TVDB's
-                # circuit open that is TMDB, and it takes the TMDB id.
-                details_source = next(
-                    ((p, pid) for p in tv_providers if (pid := _id_for_provider(p, media_ref)) is not None),
-                    None,
-                )
-                if details_source is None:
-                    log.debug("acquire.airing.no_tv_provider", tvdb_id=tvdb_id, tmdb_id=tmdb_id)
+                # A show followed by its TVDB id is read in TVDB's numbering or not at all: with
+                # TVDB's circuit open the chain holds TMDB alone, and TMDB numbers the seasons and
+                # episodes otherwise, so the poll would hand back another numbering for the cache
+                # to replace the TVDB one with.
+                tv_providers = [
+                    p
+                    for p in cast(
+                        list[TvDetailsProvider],
+                        list(registry.chain(TvDetailsProvider)),  # type: ignore[type-abstract]
+                    )
+                    if not _is_tmdb(p)
+                ]
+                if not tv_providers:
+                    log.warning(
+                        "acquire.airing.skipped",
+                        reason=REASON_NUMBERING_UNAVAILABLE,
+                        tvdb_id=tvdb_id,
+                        tmdb_id=tmdb_id,
+                        title=fs.title,
+                    )
                     continue
-                details = details_source[0].get_tv(details_source[1])
+                details = tv_providers[0].get_tv(tvdb_id)
                 fetch_season = partial(_fetch_season_with_fallback, media_ref, registry=registry)
             else:
                 try:
@@ -257,6 +282,7 @@ def poll_catalog(
             continue
 
         seen_pairs: set[tuple[int, int]] = set()
+        complete = True
         for season_info in seasons:
             season_num = season_info.season_number
             try:
@@ -269,6 +295,7 @@ def poll_catalog(
                     season=season_num,
                     error=str(exc),
                 )
+                complete = False
                 continue
 
             for ep in episodes:
@@ -300,8 +327,17 @@ def poll_catalog(
                 media_ref=media_ref,
                 series_status=details.series_status,
                 episodes=result,
+                complete=complete,
             )
         )
+        if not complete:
+            log.warning(
+                "acquire.airing.partial_poll",
+                reason=REASON_SEASON_UNREAD,
+                tvdb_id=tvdb_id,
+                tmdb_id=tmdb_id,
+                title=fs.title,
+            )
 
     return catalogs
 
@@ -355,37 +391,47 @@ def _fetch_season_with_fallback(
     season: int,
     registry: ProviderRegistry,
 ) -> list[EpisodeInfo]:
-    """Fetch episode list for one season, falling back through the provider chain.
+    """Read one season of a TVDB-followed show, falling back through the TVDB-numbered chain.
 
-    Tries each ``EpisodeFetcher`` in the chain in order, each with the show's id
-    in ITS OWN namespace; a provider that has no id for the show is skipped.  A
-    provider is considered successful only when it returns a non-empty list — an
-    empty response falls through to the next provider (mirrors
+    Tries each ``EpisodeFetcher`` of the chain in order with the show's TVDB id. The TMDB
+    provider is never asked: it numbers seasons and episodes its own way, and its answer would
+    sit in the cache under TVDB's numbers. A provider is considered successful only when it
+    returns a non-empty list — an empty response falls through to the next provider (mirrors
     ``scraper.tv_service_episodes.fetch_season_with_fallback``).
 
     Args:
         media_ref: The followed show's identifiers.
-        season: Season number to fetch (>= 1; specials excluded upstream).
+        season: Season number to read (>= 1; specials excluded upstream).
         registry: The live ``ProviderRegistry``.
 
     Returns:
-        List of :class:`~personalscraper.api.metadata._base.EpisodeInfo` objects,
-        or an empty list when no provider returned data.
+        List of :class:`~personalscraper.api.metadata._base.EpisodeInfo` objects; empty when
+        every provider answered and none held an episode.
+
+    Raises:
+        Exception: The last provider error when no provider returned episodes and one failed,
+            or ``RuntimeError`` when no provider of TVDB's numbering is eligible: the season
+            is UNREAD, which an empty season is not.
     """
-    fetchers = cast(
-        list[EpisodeFetcher],
-        list(registry.chain(EpisodeFetcher)),  # type: ignore[type-abstract]
-    )
+    fetchers = [
+        f
+        for f in cast(
+            list[EpisodeFetcher],
+            list(registry.chain(EpisodeFetcher)),  # type: ignore[type-abstract]
+        )
+        if not _is_tmdb(f)
+    ]
+    if not fetchers:
+        raise RuntimeError("no episode provider of TVDB's numbering is eligible")
     tvdb_id = media_ref.tvdb_id
+    last_error: Exception | None = None
     for fetcher in fetchers:
-        provider_id = _id_for_provider(fetcher, media_ref)
-        if provider_id is None:
-            continue
         try:
-            episodes = fetcher.get_episodes(str(provider_id), season)
+            episodes = fetcher.get_episodes(str(tvdb_id), season)
             if episodes:
                 return episodes
         except (ApiError, CircuitOpenError) as exc:
+            last_error = exc
             log.warning(
                 "acquire.airing.season_provider_error",
                 tvdb_id=tvdb_id,
@@ -393,6 +439,7 @@ def _fetch_season_with_fallback(
                 error=str(exc),
             )
         except Exception as exc:
+            last_error = exc
             log.warning(
                 "acquire.airing.season_provider_error",
                 tvdb_id=tvdb_id,
@@ -400,6 +447,8 @@ def _fetch_season_with_fallback(
                 error=str(exc),
                 exc_info=True,
             )
+    if last_error is not None:
+        raise last_error
     return []
 
 
