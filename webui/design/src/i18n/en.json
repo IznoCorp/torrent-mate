@@ -2605,6 +2605,7 @@
     "railExpand": "Expand the menu",
     "appearanceGroup": "Appearance",
     "appearanceLabel": "Theme",
+    "panelNotReopened": "This panel does not reopen from the address: open it from its card.",
     "appearance": {
       "system": "System",
       "light": "Light",
@@ -2794,7 +2795,8 @@
       "pauseOwn": "Pause for me",
       "resumeOwn": "Resume for me",
       "pausedForAll": "Paused: every requester who can pause it has asked for it.",
-      "pauseWaitsForOthers": "Your pause is noted; the acquisition continues until the other requesters have paused it."
+      "pauseWaitsForOthers": "Your pause is noted; the acquisition continues until the other requesters have paused it.",
+      "folderAmbiguous": "Several library folders carry this title: this panel cannot tell which one to open."
     },
     "reassign": {
       "act": "Reassign…",
