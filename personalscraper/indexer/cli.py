@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from personalscraper.indexer.commands._bootstrap import (
     _bootstrap_disks_from_config,
+    _restore_disk_mounts,
     build_fs_type_overrides,
 )
 from personalscraper.indexer.commands.diagnose import config_migrate_category_command
@@ -22,6 +23,7 @@ from personalscraper.indexer.commands.scan import library_index_command, library
 
 __all__ = [
     "_bootstrap_disks_from_config",
+    "_restore_disk_mounts",
     "build_fs_type_overrides",
     "config_migrate_category_command",
     "library_index_command",

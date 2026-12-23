@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import time
+from collections.abc import Collection
 from typing import Any, cast
 
 from personalscraper.indexer.config import IndexerConfig
@@ -26,6 +27,10 @@ _RETRY_DELAYS: tuple[float, ...] = (0.05, 0.20, 1.0)
 
 #: Maximum number of retries on ``OperationalError: database is locked``.
 _MAX_RETRIES: int = len(_RETRY_DELAYS)
+
+#: How long after it was written a ``failed`` outbox row is retried, by every drain
+#: (seconds). Past it the row stays failed and ``library-doctor`` counts it.
+FAILED_RETRY_WINDOW_S: int = 24 * 3600
 
 
 # ---------------------------------------------------------------------------
@@ -333,6 +338,169 @@ def _apply_row_with_retry(
 
 
 # ---------------------------------------------------------------------------
+# Failed-row retry
+# ---------------------------------------------------------------------------
+
+
+def _split_failed_rows(conn: sqlite3.Connection) -> tuple[list[IndexOutboxRow], list[IndexOutboxRow]]:
+    """Split every failed row into the superseded ones and the others.
+
+    A failed row is superseded when a later row (any status) carries the same
+    ``(disk_id, rel_path, filename)`` key: its change was replaced, so replaying it
+    would undo the newer one, and counting it as lost would be false.
+
+    Args:
+        conn: Open SQLite connection to ``library.db``.
+
+    Returns:
+        ``(superseded, live)``, both ordered by ``id``.
+    """
+    failed = outbox_repo.failed_rows(conn)
+    if not failed:
+        return [], []
+    # The newest row id seen for each file key, across every row written after the
+    # oldest failed one, whatever its status.
+    newest: dict[tuple[int, str, str], int] = {}
+    for later in outbox_repo.rows_from_id(conn, failed[0].id):
+        key = _dedup_key(later)
+        if key is not None and later.id > newest.get(key, 0):
+            newest[key] = later.id
+    superseded: list[IndexOutboxRow] = []
+    live: list[IndexOutboxRow] = []
+    for row in failed:
+        key = _dedup_key(row)
+        (superseded if key is not None and newest.get(key, row.id) > row.id else live).append(row)
+    return superseded, live
+
+
+def lost_failed_rows(conn: sqlite3.Connection, now: int) -> list[IndexOutboxRow]:
+    """Return the failed rows whose change is lost: past their retry window and not superseded.
+
+    No drain retries them any more and no later row replaced them; ``library-doctor``
+    counts them.
+
+    Args:
+        conn: Open SQLite connection to ``library.db``.
+        now: Epoch seconds the window is measured from.
+
+    Returns:
+        The lost rows, ordered by ``id``.
+    """
+    _, live = _split_failed_rows(conn)
+    return [row for row in live if row.created_at < now - FAILED_RETRY_WINDOW_S]
+
+
+def _payload_disk_id(row: IndexOutboxRow) -> int | None:
+    """Return the ``disk_id`` an outbox row's payload names, or ``None`` when it names none.
+
+    Args:
+        row: Outbox row to inspect.
+
+    Returns:
+        The disk id, or ``None`` for an unreadable payload or one without ``disk_id``.
+    """
+    try:
+        disk_id = json.loads(row.payload_json).get("disk_id")
+    except (json.JSONDecodeError, ValueError, AttributeError):
+        return None
+    return int(disk_id) if disk_id is not None else None
+
+
+# The ops whose facts a full walk rewrites: the media_file rows of the disk (move),
+# and pass 1's re-read of the NFO and the artwork (nfo_write, artwork_write). A walk
+# never writes ``trailer_found`` (only the enrich pass does), so trailer_download is out.
+_WALK_REWRITTEN_OPS: frozenset[str] = frozenset({"move", "nfo_write", "artwork_write"})
+
+
+def retire_lost_rows(
+    conn: sqlite3.Connection,
+    completed_disk_ids: Collection[int],
+    *,
+    walk_started_at: int,
+) -> int:
+    """Mark ``done`` the lost rows a completed walk has made moot.
+
+    A lost row (see :func:`lost_failed_rows`) is a change that never reached the
+    index. A walk of its disk that went to its end re-read that disk from the
+    filesystem, so the index holds the truth the row was about: the row is retired.
+    The walk must have STARTED after the row was written, or it may have read the
+    file before the change. Only the ops in :data:`_WALK_REWRITTEN_OPS` are retired;
+    a row of another op, or one whose payload names no disk, stays lost and counted.
+
+    Without this exit a lost row stayed failed for ever: ``library-doctor`` warned
+    after its own remedy had run, and every drain read every row since it.
+
+    Args:
+        conn: Open SQLite connection to ``library.db``.
+        completed_disk_ids: Disks whose walk of this run went to its end.
+        walk_started_at: Epoch seconds the run's walk started at.
+
+    Returns:
+        Number of rows retired.
+    """
+    retired = []
+    for row in lost_failed_rows(conn, int(time.time())):
+        if row.created_at >= walk_started_at:
+            continue
+        disk_id = _payload_disk_id(row)
+        if row.op in _WALK_REWRITTEN_OPS and disk_id is not None and disk_id in completed_disk_ids:
+            retired.append(row)
+    if not retired:
+        return 0
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        for row in retired:
+            outbox_repo.mark_done(conn, row.id)
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    log.info(
+        "indexer.outbox.lost_rows_retired",
+        count=len(retired),
+        row_ids=[row.id for row in retired],
+        disk_ids=sorted(completed_disk_ids),
+    )
+    return len(retired)
+
+
+def _requeue_failed_rows(conn: sqlite3.Connection, now: int) -> int:
+    """Put back to ``pending`` every failed row still inside its retry window.
+
+    A row fails on a passing cause as easily as on a lasting one (1.25 s of lock
+    contention is enough), so failing once is not terminal: each drain retries the
+    failed rows written less than :data:`FAILED_RETRY_WINDOW_S` ago. A failed row
+    that a later row for the same file supersedes, whatever its age, is never
+    replayed — applying it after the newer one would undo it — and is marked
+    ``done`` like the drain's own deduplication does.
+
+    Args:
+        conn: Open SQLite connection to ``library.db``.
+        now: Epoch seconds the window is measured from.
+
+    Returns:
+        Number of rows put back to ``pending``.
+    """
+    superseded, live = _split_failed_rows(conn)
+    retry = [row for row in live if row.created_at >= now - FAILED_RETRY_WINDOW_S]
+    if not superseded and not retry:
+        return 0
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        for row in superseded:
+            outbox_repo.mark_done(conn, row.id)
+        for row in retry:
+            outbox_repo.mark_pending(conn, row.id)
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    if retry or superseded:
+        log.info("indexer.outbox.failed_requeued", count=len(retry), superseded=len(superseded))
+    return len(retry)
+
+
+# ---------------------------------------------------------------------------
 # Pending-op replay
 # ---------------------------------------------------------------------------
 
@@ -441,7 +609,8 @@ def drain(conn: sqlite3.Connection, config: IndexerConfig) -> DrainStats:
     - Each row is processed in its own short ``BEGIN IMMEDIATE`` transaction.
     - On ``OperationalError: database is locked``, retries up to 3× with
       backoff (50 ms, 200 ms, 1 s).  After exhaustion the row is marked
-      ``'failed'`` and ``indexer.outbox.row_failed`` is logged.
+      ``'failed'`` and ``indexer.outbox.row_failed`` is logged; later drains
+      retry it for :data:`FAILED_RETRY_WINDOW_S` (``_requeue_failed_rows``).
     - When the target disk is unreachable (``is_mounted=0``), the row is moved
       to ``pending_op`` with ``status='deferred'`` and
       ``indexer.outbox.deferred`` is logged.
@@ -478,6 +647,14 @@ def drain(conn: sqlite3.Connection, config: IndexerConfig) -> DrainStats:
     for disk_id in mounted_disk_ids:
         if _disk_is_mounted(conn, disk_id):
             _replay_pending_ops(conn, disk_id, stats)
+
+    # --- Retry the failed rows still inside their window ---
+    # Best-effort: a store busy right now leaves them failed for the next drain,
+    # and must not stop this one from draining what is pending.
+    try:
+        _requeue_failed_rows(conn, int(time.time()))
+    except sqlite3.Error as exc:
+        log.warning("indexer.outbox.requeue_failed", error=str(exc), error_type=type(exc).__name__)
 
     # --- Fetch pending outbox rows (in batches of 100 to bound memory) ---
     while True:
