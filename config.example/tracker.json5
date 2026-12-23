@@ -27,7 +27,11 @@
         accepts_uploads: false, // opt-in: the operator uploads to this tracker
         // economy: {
         //   target_ratio: 2.0,        // Ratio-C1 loops toward this
-        //   min_ratio: 1.0,           // deletion floor (O2)
+        //   min_ratio: 1.0,           // each torrent's floor: its obligation is met at this ratio + 0.1 (O2),
+        //                             // or at min_seed_time; nothing else reads it
+        //   account_min_ratio: null,  // the ACCOUNT's floor: its standing reads `under_floor` below it
+        //                             // (absent = no account floor, never `under_floor`)
+        //   seed_time_only: false,    // true: an obligation is met by min_seed_time alone, no ratio meets it
         //   min_seed_time: "72h",     // humanized: s/m/h/d/w → stored as seconds
         //   hit_and_run_grace: "24h", // grace after download before H&R counting (C411 wiki)
         //   alert_threshold: 1.2,     // ratio alert under this; null switches it off
@@ -40,7 +44,8 @@
         accepts_uploads: false, // opt-in: the operator uploads to this tracker
         // economy: {                 // fill from the site's rules, signed in
         //   target_ratio: 2.0,
-        //   min_ratio: 0.4,          // wiki: floor 0.4 beyond 5 GB downloaded, while enforcement is on
+        //   account_min_ratio: 0.4,  // wiki: ACCOUNT floor 0.4 beyond 5 GB downloaded, while enforcement is on
+        //   seed_time_only: true,    // an item is owed its seed time; no ratio releases it
         //   min_seed_time: "48h",    // wiki + `minimumseedtime` 172800 s per item in the captures
         //   hit_and_run_grace: "48h",
         // },
@@ -51,7 +56,8 @@
         accepts_uploads: false, // opt-in: the operator uploads to this tracker
         // economy: {                 // fill from the site's rules, signed in
         //   target_ratio: 1.0,       // wiki: aim for a ratio of at least 1
-        //   min_ratio: 0.5,          // wiki: new downloads refused below 0.5 beyond 50 GiB (warning at 0.7)
+        //   account_min_ratio: 0.5,  // wiki: ACCOUNT floor: new downloads refused below 0.5 beyond 50 GiB (warning at 0.7)
+        //   seed_time_only: true,    // wiki: every completed download is seeded 48 h, whatever its ratio
         //   min_seed_time: "48h",    // wiki: every completed download is seeded 48 h cumulated
         //   hit_and_run_grace: "14d", // ... within 14 days of its completion
         // },
@@ -62,7 +68,7 @@
         accepts_uploads: false, // opt-in: the operator uploads to this tracker
         // economy: {                  // fill from the site's rules, signed in
         //   target_ratio: 1.0,        // the ratio target stays yours
-        //   min_ratio: 0.5,           // rules: required ratio 0.5, then a 5-day watch before leeching is revoked
+        //   account_min_ratio: 0.5,   // rules: ACCOUNT ratio 0.5 required, then a 5-day watch before leeching is revoked
         //   min_seed_time: "5d",      // rules: HIT AND RUN = under 5 days AND under 1:1 after >= 10 % downloaded
         //   hit_and_run_grace: "10d", // rules: 10 days to seed it back; freeleech is not exempt
         // },

@@ -369,10 +369,13 @@ def test_a_pack_of_several_seasons_is_a_season_pack_numbering_none(
     assert [(row.kind, row.season, row.episode) for row in rows] == [("season", None, None)] * 3
 
 
-def test_a_ratio_deferral_carries_its_tracker_and_that_trackers_own_floor(
+def test_a_trackers_min_ratio_defers_nothing(
     config: Config, stores: Stores, tunnels: TunnelRepository, tmp_path: Path
 ) -> None:
-    """The floor is the tracker's ``economy.min_ratio``, not ``ingest.min_ratio`` (0: off by default)."""
+    """c411's ``economy.min_ratio`` 1.0 is its obligations' floor: under ``ingest.min_ratio`` 0 nothing is deferred.
+
+    Assertion changed by rows 826/832: it asserted a ratio deferral on the tracker's 1.0, tracker named.
+    """
     path = _content(tmp_path, "a.mkv")
     client = FakeClient(
         [
@@ -383,8 +386,7 @@ def test_a_ratio_deferral_carries_its_tracker_and_that_trackers_own_floor(
 
     rows = _read(config, stores, tunnels, client).downloads
 
-    assert rows[0].deferral == DownloadDeferral(reason="ratio_below_threshold", tracker="c411", minimum_ratio=1.0)
-    assert rows[1].deferral is None
+    assert [row.deferral for row in rows] == [None, None]
 
 
 def test_the_global_floor_is_never_served_as_a_trackers_minimum(
@@ -407,8 +409,9 @@ def test_the_global_floor_is_never_served_as_a_trackers_minimum(
 
     rows = _read(config, stores, tunnels, client).downloads
 
+    # Rows 826/832: the global floor defers both; no tracker is named, a tracker's own floor no longer existing.
     assert [row.deferral for row in rows] == [
-        DownloadDeferral(reason="ratio_below_threshold", tracker="v3x", minimum_ratio=None),
+        DownloadDeferral(reason="ratio_below_threshold", tracker=None, minimum_ratio=None),
         DownloadDeferral(reason="ratio_below_threshold", tracker=None, minimum_ratio=None),
     ]
 

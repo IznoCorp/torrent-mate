@@ -97,6 +97,8 @@ SWITCHED_OFF = "v3x.club"
 # the invented ones a cross-seed created (`mocks/seeds/cross-seed.json`).
 OBLIGATIONS = (json.loads((SOURCE / "mocks/seeds/obligations.json").read_text(encoding="utf-8"))
                + json.loads((SOURCE / "mocks/seeds/cross-seed.json").read_text(encoding="utf-8"))["obligations"])
+# The entries an obligation row binds, as the client binds them: its hash, on its own tracker.
+OWED = {(obligation["infoHash"], obligation["sourceTracker"]) for obligation in OBLIGATIONS}
 SCREENS = json.loads((SOURCE / "i18n/fr.json").read_text(encoding="utf-8"))["screens"]
 WORDS = SCREENS["trackers"]
 TORRENT_WORDS = SCREENS.get("torrents", {})
@@ -203,8 +205,10 @@ async def torrents(page, journal):
                       own in ratio and (on_volume == own or on_volume not in ratio), repr(ratio))
         deadline = row.get("deadline") or ""
         if entry["deadline"] is None:
-            journal.check(f"{name}: it owes no deadline, and says so",
-                          TORRENT_WORDS.get("noDeadline", "<no copy>") in deadline, repr(deadline))
+            # NO OBLIGATION ROW IS NOT « NONE » (row 833): with no row the deadline is not known, never « aucune ».
+            word = "noDeadline" if (entry["infoHash"], entry["tracker"]) in OWED else "deadlineNotKnown"
+            journal.check(f"{name}: it has no deadline, and says whether it is none or not known",
+                          TORRENT_WORDS.get(word, "<no copy>") in deadline, repr(deadline))
         else:
             moment = datetime.datetime.fromtimestamp(entry["deadline"])
             day = f"{moment.day} {MONTHS[moment.month - 1]}"

@@ -5,7 +5,7 @@ supervisor's own torrent client and provider registry, the mount table and the d
 
 - the client answers when it lists its hashes; the torrents it still holds, whatever their category,
   are one ``get_by_hashes`` call; the ratios are one ``get_by_hashes`` call, the floor
-  each is held against is read from the config (the tracker's own, else ``ingest.min_ratio``);
+  each is held against is the global ``ingest.min_ratio`` the config holds now;
 - a metadata provider answers when one search of it returns — a provider whose circuit is open in
   this process refuses at once, so a dead provider costs one timeout per circuit cooldown;
 - Plex answers when a fresh client lists its sections — a client kept would answer from its cache;
@@ -28,7 +28,6 @@ import shutil
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Final
 
-from personalscraper.app.tunnels.blocks import ratio_threshold
 from personalscraper.app.tunnels.lifts import SpaceReading
 from personalscraper.app.tunnels.model import BlockReason
 from personalscraper.core.sqlite import is_mounted
@@ -181,21 +180,17 @@ class EngineLiftProbes:
     def ratio_floor(self, tracker: str | None) -> float:
         """Read the ratio floor the config holds now for a torrent of a tracker.
 
+        Every torrent waits on the global ``ingest.min_ratio``, as v0 reads it: a tracker's
+        ``economy.min_ratio`` is its obligations' floor, never the ingest's (rows 826, 832).
+
         Args:
-            tracker: The tracker the block named; ``None`` (or one no longer configured with an economy)
-                reads the global floor.
+            tracker: The tracker a block recorded before that rule named; it no longer changes the floor.
 
         Returns:
-            The tracker's own ``economy.min_ratio`` when it sets one, else ``ingest.min_ratio``.
+            ``ingest.min_ratio``.
         """
-        from personalscraper.acquire.standing import tracker_economies  # noqa: PLC0415
-
-        _, floor = ratio_threshold(
-            (tracker,) if tracker is not None else (),
-            tracker_economies(self._config.tracker.providers),
-            self._config.ingest.min_ratio,
-        )
-        return floor
+        del tracker  # the lift watch's port names it; no tracker has a floor of its own here
+        return self._config.ingest.min_ratio
 
     def ratios(self, hashes: frozenset[str]) -> Mapping[str, float]:
         """Read the live ratio of some torrents in one client call.

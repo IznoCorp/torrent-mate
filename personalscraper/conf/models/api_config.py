@@ -544,9 +544,19 @@ DEFAULT_ALERT_THRESHOLD = 1.2
 class TrackerEconomyConfig(_StrictModel):
     """Per-tracker seeding economy. Data-carrier for Ratio C1 + Seed-Safety O2 (Vague 5).
 
+    Each key serves ONE rule (rows 826, 832): ``min_ratio`` is the per-torrent ratio an obligation is
+    met by, nothing else (the ingest deferral reads the global ``ingest.min_ratio``); the account's
+    standing floor is ``account_min_ratio``.
+
     Attributes:
-        target_ratio: Ratio Ratio-C1 loops toward. Must be >= min_ratio.
-        min_ratio: Deletion floor for O2. Default 1.0.
+        target_ratio: The account ratio Ratio-C1 loops toward. Must be >= min_ratio and >= account_min_ratio.
+        min_ratio: The seed obligation's per-torrent ratio floor, snapshotted on each obligation
+            row (met at this floor plus the 0.1 margin). Default 1.0.
+        account_min_ratio: The ACCOUNT ratio under which the tracker's standing reads
+            ``under_floor`` (ranking and dedup only). ``None`` (absent) = no floor written: no
+            ``under_floor`` verdict. Finite and >= 0 when set.
+        seed_time_only: An obligation of this tracker is met by seed time alone, never by ratio
+            (snapshotted on each obligation row). Default ``False``: seed time OR ratio.
         min_seed_time: Minimum seed obligation, stored as integer seconds.
             Accepts a humanized string (e.g. "72h") or a bare int at config load.
         hit_and_run_grace: Grace seconds after download before H&R counting. Default 0.
@@ -558,6 +568,8 @@ class TrackerEconomyConfig(_StrictModel):
 
     target_ratio: float
     min_ratio: float = 1.0
+    account_min_ratio: float | None = None
+    seed_time_only: bool = False
     # Marked ``duration``, the setting type Réglages reads: the file writes them with a unit.
     min_seed_time: int = Field(json_schema_extra={"duration": True})
     hit_and_run_grace: int = Field(default=0, json_schema_extra={"duration": True})
@@ -583,13 +595,14 @@ class TrackerEconomyConfig(_StrictModel):
 
     @model_validator(mode="after")
     def _validate_ratio_ordering(self) -> "TrackerEconomyConfig":
-        """Enforce target_ratio >= min_ratio and all values >= 0.
+        """Enforce target_ratio >= min_ratio and >= account_min_ratio, and all values >= 0.
 
         Returns:
             Self after validation.
 
         Raises:
-            ValueError: If target_ratio < min_ratio or any field is negative.
+            ValueError: If target_ratio < min_ratio or < account_min_ratio, or any field is
+                negative or not finite.
         """
         # Guard non-finite float ratios first: NaN comparisons are always False,
         # so NaN/inf would otherwise defeat both the ordering check below and the
@@ -605,6 +618,13 @@ class TrackerEconomyConfig(_StrictModel):
                 raise ValueError(f"alert_threshold must be finite, got {self.alert_threshold}")
             if self.alert_threshold < 0:
                 raise ValueError(f"alert_threshold must be >= 0, got {self.alert_threshold}")
+        if self.account_min_ratio is not None:
+            if not math.isfinite(self.account_min_ratio) or self.account_min_ratio < 0:
+                raise ValueError(f"account_min_ratio must be finite and >= 0, got {self.account_min_ratio}")
+            if self.target_ratio < self.account_min_ratio:
+                raise ValueError(
+                    f"target_ratio ({self.target_ratio}) must be >= account_min_ratio ({self.account_min_ratio})"
+                )
         if self.target_ratio < self.min_ratio:
             raise ValueError(f"target_ratio ({self.target_ratio}) must be >= min_ratio ({self.min_ratio})")
         for name in ("target_ratio", "min_ratio", "min_seed_time", "hit_and_run_grace"):

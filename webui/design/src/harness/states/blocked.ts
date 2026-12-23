@@ -259,6 +259,15 @@ export function blockedStates(): NamedState[] {
         window.__mocks?.liftBlock(SUBJECT);
         void ladderOf(SUBJECT).then((id) => window.__panel.produce("ladder", id)).catch(quietWhenCancelled);
       } }),
+    // A CAUSE NOBODY LIFTS, IN THE TRACE (row 836, L2): a rung that waited for its media folder while a sibling filed
+    // the same medium climbs on once that filing ends, and its journey says the cause in words, never a key.
+    posed("acq-block-lifted-journey-held",
+      "Le parcours de This City Is Ours après l'attente du dossier tenu par une autre saison : « bloqué — <cause> » puis « repris »",
+      [[SUBJECT, "medium_held", { minutesAgo: 25 }]],
+      { after: () => {
+        window.__mocks?.liftBlock(SUBJECT);
+        void ladderOf(SUBJECT).then((id) => window.__panel.produce("ladder", id)).catch(quietWhenCancelled);
+      } }),
     // THE CLOSURES (Q8) — a vanished medium, said once, « Marquer comme vu » in its panel.
     posed("acq-closure-torrent-removed",
       "À traiter — le torrent de This City Is Ours retiré de qBittorrent : le parcours est clos, dit une fois (le back-end le fermera — BK3)",

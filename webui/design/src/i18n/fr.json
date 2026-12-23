@@ -578,6 +578,7 @@
       "draft": "Brouillon",
       "deadline": "Échéance le {{date}}",
       "noDeadline": "Aucune échéance",
+      "deadlineNotKnown": "Échéance non connue",
       "obligationOpen": "Obligation en cours",
       "obligationBreached": "En infraction depuis le {{date}}",
       "obligationDone": "Obligation terminée",
@@ -646,9 +647,20 @@
         "obligation": "Obligation",
         "deadline": "Échéance",
         "unknown": "inconnu",
-        "none": "aucune",
+        "notKnown": "non connue",
         "obligationRunning": "en cours",
         "obligationMet": "terminée le {{date}}",
+        "obligationMetBy": {
+          "seedTime": "terminée le {{date}}, par le temps de partage",
+          "ratio": "terminée le {{date}}, par le ratio"
+        },
+        "seedOwed": "Partage dû",
+        "ratioFrees": "Ratio qui libère",
+        "observed": "Relevé du torrent",
+        "hours": "{{hours}} h",
+        "observedRatio": "ratio {{ratio}}",
+        "observedSeedTime": "{{hours}} h partagées",
+        "notObserved": "pas encore relevé",
         "obligationBroken": "rompue le {{date}}",
         "obligationReleased": "libérée le {{date}}",
         "seeSheet": "Voir la fiche",
@@ -696,6 +708,7 @@
       "sampleSearchAge": "· dernière recherche il y a 12 min",
       "allCovered_one": "candidat — couvert par la saison {{season}}",
       "allCovered_other": "candidats — tous couverts par la saison {{season}}",
+      "seasonHeading": "Saison {{season}}",
       "coveredBySeason": "Couvert par la saison {{season}}",
       "qhint": "Retenue : meilleure résolution admise par le profil, langue MULTi préférée, et le plus de sources à qualité égale.",
       "pickCurrent": "Reprendre celle-ci",
@@ -1337,7 +1350,6 @@
         "dispatch_refused": "Rangement sur les disques refusé ({{action}}) : {{reason}}",
         "no_medium": "Ce passage n'a pas encore de média dans la zone de tri : impossible d'aller plus loin."
       },
-      "options": "Options",
       "rawLog": "Journal brut",
       "noLog": "Sortie non conservée pour ce passage.",
       "notFound": "Ce passage n'existe pas ou n'est plus enregistré.",
@@ -2383,7 +2395,7 @@
       "byOperator": "vous — {{via}}",
       "byOperatorAlone": "vous",
       "byEngine": "le moteur, seul",
-      "when": "Le",
+      "when": "Quand",
       "state": "Décision",
       "correct": "Corriger"
     },
@@ -2486,12 +2498,12 @@
       "toConfirm": "{{rung}} — à confirmer",
       "notFound": "{{rung}} — introuvable",
       "closed": "clos",
-      "ratioWithoutThreshold": "Différé : le ratio sur {{tracker}} est trop bas, et ce tracker n'a aucun seuil réglé.",
+      "ratioWithoutThreshold": "Différé : le ratio de ce torrent est sous le seuil de rangement.",
       "reasons": {
         "queued": "En file — ce passage attend que la maintenance en cours se termine.",
         "medium_held": "En file — attend qu'un autre téléchargement du même média soit rangé, puis repart seul.",
         "plex_match": "Le match Plex attend votre confirmation.",
-        "ratio_below_threshold": "Différé : le ratio sur {{tracker}} est sous son seuil de {{minimum}}.",
+        "ratio_below_threshold": "Différé : le ratio de ce torrent sur {{tracker}} est sous {{minimum}}.",
         "insufficient_space": "Différé : pas assez d'espace sur le disque de staging pour le recevoir.",
         "content_missing": "Différé : le disque où qBittorrent l'a téléchargé n'est pas lisible.",
         "library_full": "Aucun disque de la médiathèque n'a la place de le recevoir ({{size}}).",
@@ -2503,7 +2515,7 @@
         "step_error": "Une étape a échoué : seule une relance ou un abandon la débloque."
       },
       "lifts": {
-        "ratio_below_threshold": "Il repart seul dès que ce ratio dépasse {{minimum}}.",
+        "ratio_below_threshold": "Il repart seul dès que ce ratio atteint {{minimum}}.",
         "insufficient_space": "Il repart seul dès que la place est faite.",
         "content_missing": "Il repart seul dès que ce disque est de retour.",
         "library_full": "Il est rangé seul dès qu'un disque a la place.",
@@ -2525,9 +2537,14 @@
         "tracker_unreachable": "tracker injoignable",
         "provider_unreachable": "fournisseur injoignable",
         "plex_unreachable": "Plex injoignable",
-        "client_unreachable": "qBittorrent injoignable"
+        "client_unreachable": "qBittorrent injoignable",
+        "identity_pending": "identification à trancher",
+        "plex_match": "match Plex à confirmer",
+        "step_error": "étape en échec",
+        "queued": "en attente de son tour",
+        "medium_held": "dossier du média occupé par une autre saison"
       },
-      "liftWithoutThreshold": "Il repart seul dès que ce ratio remonte."
+      "liftWithoutThreshold": "Il repart seul dès que ce ratio l'atteint."
     },
     "clock": {
       "timeOfDay": "{{hour}} h {{minute}}",
@@ -2580,7 +2597,19 @@
       "5": "vendredi",
       "6": "samedi"
     },
-    "clockTime": "{{hour}} h {{minute}}"
+    "clockTime": "{{hour}} h {{minute}}",
+    "duration": {
+      "s_one": "{{count}} seconde",
+      "s_other": "{{count}} secondes",
+      "m_one": "{{count}} minute",
+      "m_other": "{{count}} minutes",
+      "h_one": "{{count}} heure",
+      "h_other": "{{count}} heures",
+      "d_one": "{{count}} jour",
+      "d_other": "{{count}} jours",
+      "w_one": "{{count}} semaine",
+      "w_other": "{{count}} semaines"
+    }
   },
   "connection": {
     "since": "Les informations affichées datent de {{time}}.",
@@ -2917,7 +2946,8 @@
     "acquisition": {
       "taken": "« {{title}} » récupéré — suivez-le dans « En vol ».",
       "searchQueued": "« {{title}} » : recherche en file — le résultat arrivera sur la fiche et dans le choix des sorties.",
-      "completionStarted": "« {{title}} » : recherche des épisodes manquants lancée.",
+      "completionNotOffered": "« {{title}} » : la recherche de cette série n'est pas lancée depuis votre compte, rien n'est cherché.",
+      "completionUnfollowed": "« {{title}} » : personne ne suit cette série, rien n'est cherché — « {{follow}} » sur son panneau lance la recherche de ses épisodes manquants.",
       "tmdbConnected": "Compte TMDB connecté — la réserve se remplit, vos notes sont lues.",
       "identified": "« {{target}} » identifié comme « {{title}} » — le scrape reprend, aucun suivi créé.",
       "identifyRefused": "« {{target}} » n'a pas pu être identifié : le serveur a refusé, le dossier reste à traiter.",

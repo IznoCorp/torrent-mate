@@ -396,7 +396,9 @@ class ObligationModel(ContractModel):
         title: The composed title.
         dispatched_path: Where the dispatch put the files.
         minimum_ratio: The ratio floor owed.
-        required_ratio: The ratio that meets it.
+        required_ratio: The ratio that meets it; meets nothing unless ``seed_rule`` is ``time_or_ratio``.
+        seed_rule: The rule that meets it: by seed time or ratio, by seed time only, or ``unknown``
+            (its tracker's rules are not written: nothing meets it).
         minimum_seed_time_seconds: The seed time owed.
         observed_ratio: The torrent's own ratio at the last sweep.
         accumulated_seed_time_seconds: The torrent's own seed time at the last sweep.
@@ -416,6 +418,7 @@ class ObligationModel(ContractModel):
     dispatched_path: str | None
     minimum_ratio: float
     required_ratio: float
+    seed_rule: Literal["time_or_ratio", "time_only", "unknown"]
     minimum_seed_time_seconds: int
     observed_ratio: float | None
     accumulated_seed_time_seconds: int | None
@@ -446,6 +449,7 @@ class ObligationModel(ContractModel):
             dispatched_path=obligation.dispatched_path,
             minimum_ratio=obligation.minimum_ratio,
             required_ratio=obligation.required_ratio,
+            seed_rule=obligation.seed_rule,
             minimum_seed_time_seconds=obligation.minimum_seed_time_seconds,
             observed_ratio=obligation.observed_ratio,
             accumulated_seed_time_seconds=obligation.accumulated_seed_time_s,

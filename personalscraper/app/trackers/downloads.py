@@ -3,7 +3,7 @@
 The client is listed once. Each entry's medium comes from the acquisition that grabbed it, else its
 tunnel, else its name; its tracker from its tag, else its announce host. A finished torrent the
 ingest leaves says why, by the ingest's own predicate (``classify_deferrals``) and the floor the
-tunnel applies (``ratio_threshold``). An origin carries its cross-seed tracker by tracker
+tunnel applies (the global ``ingest.min_ratio``). An origin carries its cross-seed tracker by tracker
 (:class:`~personalscraper.app.trackers.pairs.PairsRead`); a cross-seed's own entry carries none, and
 takes its medium from its pair's origin, whose files it shares. An entry built here to be published
 says so from its publication, not its pair (K7 DESIGN § 2.10). The quota is served from the
@@ -23,7 +23,6 @@ from personalscraper.api.torrent import TorrentErrorCode
 from personalscraper.app.trackers.entries import ClientSession, read_client
 from personalscraper.app.trackers.entry_tracker import EntryTracker
 from personalscraper.app.trackers.media import follow_title, ids_of, wanted_by_hash
-from personalscraper.app.tunnels.blocks import ratio_threshold
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -101,9 +100,10 @@ class DownloadDeferral:
 
     Attributes:
         reason: ``ratio_below_threshold``, ``content_missing`` or ``insufficient_space``.
-        tracker: For the ratio, the tracker whose floor it is under; ``None`` otherwise.
-        minimum_ratio: For the ratio, that tracker's own ``economy.min_ratio``; ``None`` otherwise,
-            and when the floor applied is the global one.
+        tracker: For the ratio, the tracker whose own floor it is under. Always ``None`` since no
+            tracker's floor defers the ingest (rows 826, 832); kept because the contract serves it.
+        minimum_ratio: For the ratio, that tracker's own floor; always ``None`` for the same reason
+            (the contract serves a tracker's own floor here, never the global one).
     """
 
     reason: str
@@ -446,9 +446,10 @@ class DownloadsRead:
         """Classify the finished entries the ingest leaves for later.
 
         The ingest never takes an entry already ingested or one its triage skips (a cross-seed),
-        so neither waits on anything. The ratio floor is each torrent's tracker's own, else the
-        global one (``ratio_threshold``, K4b O-15 A). A staging layout that cannot be resolved
-        defers nothing, as the watcher's poll does.
+        so neither waits on anything. The ratio floor is the global ``ingest.min_ratio`` alone (rows
+        826, 832): no tracker has a floor of its own, so a ratio deferral names neither a tracker nor
+        a tracker's minimum (the contract serves only a tracker's own floor there). A staging layout
+        that cannot be resolved defers nothing, as the watcher's poll does.
 
         Args:
             entries: This instance's entries.
@@ -456,7 +457,6 @@ class DownloadsRead:
         Returns:
             Lower-case hash → its deferral.
         """
-        from personalscraper.acquire.standing import tracker_economies  # noqa: PLC0415 — the acquisition tree
         from personalscraper.api.torrent import triage_skip_reason  # noqa: PLC0415
         from personalscraper.ingest.deferral import classify_deferrals, deferral_probe_dirs  # noqa: PLC0415
         from personalscraper.ingest.tracker import TRACKER_FILE_NAME, IngestTracker  # noqa: PLC0415
@@ -472,13 +472,11 @@ class DownloadsRead:
         ingested = frozenset(IngestTracker(tracker_path=self._config.paths.data_dir / TRACKER_FILE_NAME).load())
         scope = self._config.torrent.active_scope()
         skipped = frozenset(item.hash for item in completed if triage_skip_reason(item, scope) is not None)
-        economies = tracker_economies(self._config.tracker.providers)
         found: dict[str, DownloadDeferral] = {}
         for item in completed:
-            tracker, threshold = ratio_threshold(item.tags, economies, self._config.ingest.min_ratio)
             reason = classify_deferrals(
                 [item],
-                min_ratio=threshold,
+                min_ratio=self._config.ingest.min_ratio,
                 ingest_dir=dirs[-1],
                 min_free_gb=self._config.thresholds.min_free_space_staging_gb,
                 staging_probe_dirs=dirs,
@@ -486,13 +484,7 @@ class DownloadsRead:
             ).get(item.hash)
             if reason is None:
                 continue
-            ratio = reason == "ratio_below_threshold"
-            own = tracker is not None and "min_ratio" in economies[tracker].model_fields_set
-            found[item.hash.lower()] = DownloadDeferral(
-                reason=reason,
-                tracker=tracker if ratio else None,
-                minimum_ratio=threshold if ratio and own else None,
-            )
+            found[item.hash.lower()] = DownloadDeferral(reason=reason, tracker=None, minimum_ratio=None)
         return found
 
 

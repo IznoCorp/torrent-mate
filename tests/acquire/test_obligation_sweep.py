@@ -21,7 +21,7 @@ from personalscraper.acquire.events import SeedObligationReleased, SeedObligatio
 from personalscraper.acquire.obligations import DEFAULT_SEED_RULE, SeedRule, is_met, met_by, sweep_obligations
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.conf.models.acquire import AcquireConfig
-from personalscraper.conf.models.api_config import ProductionScope, TorrentScope
+from personalscraper.conf.models.api_config import ProductionScope, TorrentScope, TrackerEconomyConfig
 from personalscraper.core.delete_permit import ALLOW
 from personalscraper.core.event_bus import Event, EventBus
 
@@ -29,6 +29,8 @@ _FLOOR_S = 259_200  # 72 h, C411's seed-time floor
 _NOW = 1_800_000_000
 _CONFIRM_S = 1800
 _RULE = DEFAULT_SEED_RULE
+#: The economy of the tracker every row here is owed to: met by seed time OR ratio, as before migration 041.
+_ECONOMIES = {"c411": TrackerEconomyConfig(target_ratio=1.0, min_seed_time=_FLOOR_S)}
 
 
 @pytest.fixture
@@ -108,6 +110,7 @@ def _sweep(
         event_bus=bus or EventBus(),
         confirm_absent_after_s=_CONFIRM_S,
         scope=None,
+        economies=_ECONOMIES,
     )
 
 
@@ -275,6 +278,7 @@ def test_a_write_that_changed_nothing_emits_and_counts_nothing(store: ConcreteAc
         event_bus=bus,
         confirm_absent_after_s=_CONFIRM_S,  # type: ignore[arg-type]
         scope=None,
+        economies=_ECONOMIES,
     )
     last = sweep_obligations(
         fake_store,
@@ -284,6 +288,7 @@ def test_a_write_that_changed_nothing_emits_and_counts_nothing(store: ConcreteAc
         event_bus=bus,
         confirm_absent_after_s=_CONFIRM_S,  # type: ignore[arg-type]
         scope=None,
+        economies=_ECONOMIES,
     )
     assert (first.satisfied, last.released) == (0, 0)
     assert seen == []
@@ -407,6 +412,7 @@ def _scoped_sweep(store: ConcreteAcquireStore, client: FakeClient, now: int = _N
         event_bus=EventBus(),
         confirm_absent_after_s=_CONFIRM_S,
         scope=_SCOPE,
+        economies=_ECONOMIES,
     )
 
 
@@ -729,6 +735,7 @@ def test_production_sweep_never_judges_a_sandbox_torrent(store: ConcreteAcquireS
             event_bus=EventBus(),
             confirm_absent_after_s=_CONFIRM_S,
             scope=production,
+            economies=_ECONOMIES,
         )
 
     row = _row(store, oid)
@@ -746,6 +753,7 @@ def test_production_sweep_settles_a_torrent_outside_the_sandboxes(store: Concret
         rule=_RULE,
         event_bus=EventBus(),
         scope=ProductionScope(sandbox_categories=("tm-preprod", "tm-dev")),
+        economies=_ECONOMIES,
     )
 
     assert _row(store, oid)["satisfied_at"] == _NOW

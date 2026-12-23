@@ -38,6 +38,7 @@ from personalscraper.app.trackers.downloads import (
 )
 from personalscraper.app.trackers.obligations import CrossSeedOrigin, Obligation
 from personalscraper.app.trackers.service import DownloadService
+from personalscraper.conf.models.api_config import TrackerEconomyConfig, TrackerProviderConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.app_store import ensure_app_schema
@@ -504,6 +505,27 @@ class TestReadDownloads:
 class TestReadObligations:
     """``GET /acquisition/obligations`` — ``readObligations``."""
 
+    def test_a_row_recording_no_rule_is_read_against_its_trackers_economy_now(
+        self,
+        v1_client: Callable[..., TestClient],
+        store: ConcreteAcquireStore,
+        test_config: Config,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The composition wires the trackers' economies into the read: a NULL row reads its tracker's rule.
+
+        A row written before migration 041 records no rule; its tracker's economy, written seed time
+        only, names it. Built with no economies, the read would serve ``unknown`` (round 1, finding 1).
+        """
+        economy = TrackerEconomyConfig(target_ratio=2.0, min_seed_time=FLOOR_S, seed_time_only=True)
+        monkeypatch.setitem(test_config.tracker.providers, "c411", TrackerProviderConfig(enabled=True, economy=economy))
+        _owe(store, HASH_B, "c411")
+
+        response = v1_client(rights=VIEW).get("/acquisition/obligations")
+
+        assert response.status_code == 200, response.text
+        assert [row["seedRule"] for row in response.json()["items"]] == ["time_only"]
+
     def test_an_obligation_is_served_whole(
         self, v1_client: Callable[..., TestClient], store: ConcreteAcquireStore
     ) -> None:
@@ -522,6 +544,8 @@ class TestReadObligations:
                     "dispatchedPath": None,
                     "minimumRatio": 1.0,
                     "requiredRatio": 1.1,
+                    # A row recording no rule, whose tracker declares no economy here: its rules are not written.
+                    "seedRule": "unknown",
                     "minimumSeedTimeSeconds": FLOOR_S,
                     "observedRatio": None,
                     "accumulatedSeedTimeSeconds": None,
@@ -820,6 +844,7 @@ class TestServedWhole:
             dispatched_path="/library/Show (2008)",
             minimum_ratio=1.0,
             required_ratio=1.1,
+            seed_rule="time_only",
             minimum_seed_time_seconds=FLOOR_S,
             observed_ratio=1.3,
             accumulated_seed_time_s=FLOOR_S + 5,
@@ -846,6 +871,7 @@ class TestServedWhole:
                     "dispatchedPath": "/library/Show (2008)",
                     "minimumRatio": 1.0,
                     "requiredRatio": 1.1,
+                    "seedRule": "time_only",
                     "minimumSeedTimeSeconds": FLOOR_S,
                     "observedRatio": 1.3,
                     "accumulatedSeedTimeSeconds": FLOOR_S + 5,

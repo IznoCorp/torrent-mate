@@ -229,15 +229,16 @@ export function blockDoor(medium: Pick<MediumCard, "ladder" | "foundNothing">, r
  */
 function causeSentence(rung: Rung): string {
   const reason = rung.reason ?? "";
-  const unset = reason === RATIO_DEFERRAL && rung.minimumRatio == null;
+  // A RATIO DEFERRAL NAMING NO FLOOR OR NO TRACKER says the torrent's own ratio is under the filing floor, with no
+  // name and no figure (row 821): the ingest may read a floor no tracker carries, and an empty placeholder is no word.
+  const unset = reason === RATIO_DEFERRAL && (rung.minimumRatio == null || rung.tracker == null);
   const values = {
     tracker: rung.tracker ?? "",
     provider: rung.provider ?? "",
     size: rung.size == null ? "" : sizeOf(rung.size),
     minimum: new Intl.NumberFormat(i18next.language).format(rung.minimumRatio ?? 0),
   };
-  // A TRACKER WITH NO THRESHOLD OF ITS OWN is said to have none — never an
-  // invented « 0 ».
+  // NO FLOOR SERVED is never an invented « 0 ».
   // A SEARCH A TRACKER'S OUTAGE HOLDS says the search waits, not a torrent (ruling A of 2026-12-10).
   const searched = rung.rung === SEARCHED_RUNG && i18next.exists(`surfaces.ladder.searchReasons.${reason}`);
   const cause = unset

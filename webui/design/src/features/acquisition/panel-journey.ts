@@ -348,10 +348,10 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
   const reassignKey = own === undefined ? null : followKeyOf(own);
   const standing = stages.length === 0 ? 0 : currentRung(stages);
   const season = own?.season ?? null;
-  // THE RELEASE OF ITS OWN JOURNEY'S DECISION, read by that journey's id.
-  const ownDecision = own?.journeyId == null ? decision : decisionOfJourney(decisions, own.journeyId);
-  // THE RELEASE IS THE CARD'S, else its own decision's, by id: never a same-titled medium's decision.
-  const release = own?.release || ownDecision?.folder || null;
+  // THE RELEASE IS THE CARD'S ALONE, the name its torrent carries (SR4). A decision's `folder` is the staging
+  // folder's PATH, renamed to the medium's own name once identified: printed as « release » it showed a server
+  // path (row 836, L3). Where the card names none, the journey says « Parcours de l'acquisition » alone.
+  const release = own?.release || null;
   const toSheet = sheetTarget(title, own?.ids, decisions, own?.kind);
   // COVERED BY A WHOLE SEASON'S RECOVERY (Q6): the pointer, FOLLOWED (§ 13) —
   // the tab holding the season's card now, that card named — or, once the

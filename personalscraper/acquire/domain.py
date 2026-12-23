@@ -437,6 +437,11 @@ class WantedItem:
             raise ValueError(f'Invalid WantedItem.trigger={self.trigger!r}; must be "manual", "automatic" or None')
 
 
+#: The rule that meets a seed obligation (migration 041): seed time or ratio, seed time alone, or not known —
+#: a tracker whose rules are not written (operator ruling O-3 B), which nothing meets.
+SeedRuleName = Literal["time_or_ratio", "time_only", "unknown"]
+
+
 @dataclass(frozen=True)
 class SeedObligation:
     """A seed obligation created when a torrent payload is dispatched.
@@ -460,6 +465,9 @@ class SeedObligation:
             torrent in the client (nullable); cleared when the torrent is seen again.
         cross_seed_of: For a cross-seed copy, the hash of the torrent it was cross-seeded from; ``None``
             for every other obligation. Written at insert; the store's reads do not carry it yet.
+        seed_rule: The rule that meets it, snapshotted at its writing like the floors
+            (:data:`SeedRuleName`); ``None`` when it was not recorded (a row written before the rule was),
+            read through ``acquire.obligations.rule_of``.
     """
 
     info_hash: str
@@ -474,6 +482,7 @@ class SeedObligation:
     id: int | None = None
     absent_since: int | None = None
     cross_seed_of: str | None = None
+    seed_rule: SeedRuleName | None = None
 
     def __post_init__(self) -> None:
         """Enforce the non-negativity invariant on the seed-obligation floors.

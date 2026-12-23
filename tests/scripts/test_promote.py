@@ -20,6 +20,21 @@ _SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "promote.sh"
 
 _REQUIRED = ["lint", "test"]
 
+
+def _runs_at(sha: str) -> str:
+    """The API path promote.sh reads develop's CI push runs at a commit from.
+
+    Args:
+        sha: The commit.
+
+    Returns:
+        The path, as the GH stub is asked it.
+    """
+    return (
+        "repos/{owner}/{repo}/actions/workflows/ci.yml/runs?event=push&branch=develop&head_sha=" + sha + "&per_page=100"
+    )
+
+
 _GH_STUB = """#!/usr/bin/env python3
 import json, os, sys
 args = sys.argv[1:]
@@ -28,6 +43,9 @@ with open(os.environ["TM_TEST_GH_LOG"], "a", encoding="utf-8") as log:
 answers = json.load(open(os.environ["TM_TEST_GH"], encoding="utf-8"))
 if args[:1] == ["api"]:
     path = args[1]
+    if path in answers.get("fail_paths", []):
+        print("HTTP 502: Bad Gateway", file=sys.stderr)
+        sys.exit(1)
     if "--slurp" in args:
         pages = answers.get(path, {"check_runs": []})
         print(json.dumps(pages if isinstance(pages, list) else [pages]))
@@ -94,6 +112,8 @@ class Flow:
         )
         self.origin = tmp_path / "origin.git"
         subprocess.run(["git", "init", "-q", "--bare", str(self.origin)], check=True, env=_git_env(tmp_path))
+        # Filled before the seed commit: every commit answers a green develop run (`suite`).
+        self.answers: dict[str, object] = {}
         self.seed = tmp_path / "seed"
         subprocess.run(
             ["git", "clone", "-q", str(self.origin), str(self.seed)],
@@ -111,15 +131,13 @@ class Flow:
             capture_output=True,
             env=_git_env(tmp_path),
         )
-        self.answers: dict[str, object] = {
-            "repos/{owner}/{repo}/rules/branches/develop": [
-                {"type": "deletion"},
-                {
-                    "type": "required_status_checks",
-                    "parameters": {"required_status_checks": [{"context": c} for c in _REQUIRED]},
-                },
-            ]
-        }
+        self.answers["repos/{owner}/{repo}/rules/branches/develop"] = [
+            {"type": "deletion"},
+            {
+                "type": "required_status_checks",
+                "parameters": {"required_status_checks": [{"context": c} for c in _REQUIRED]},
+            },
+        ]
         self._next_pr = 100
         self.env: dict[str, str] = {}
 
@@ -149,7 +167,68 @@ class Flow:
         _git(self.seed, "add", "-A")
         _git(self.seed, "commit", "-q", "-m", message)
         _git(self.seed, "push", "-q", "origin", f"HEAD:refs/heads/{branch}")
-        return _git(self.seed, "rev-parse", "HEAD")
+        sha = _git(self.seed, "rev-parse", "HEAD")
+        self.suite(sha)
+        return sha
+
+    def suite(
+        self,
+        sha: str,
+        *shards: str,
+        test: str = "success",
+        status: str = "completed",
+        present: bool = True,
+        conclusion: str = "success",
+        mode: str = "whole",
+    ) -> int:
+        """Answers develop's CI push run at `sha`: the whole suite's shards and `test`.
+
+        Every commit gets a green one by default; a test of the deployment gate overrides it.
+
+        Args:
+            sha: The commit the run tested.
+            *shards: Each shard's conclusion (four green ones when none is given).
+            test: The `test` job's conclusion.
+            status: The run's status (`completed`, `in_progress`…).
+            present: False answers no run at all.
+            conclusion: The run's own conclusion, once completed.
+            mode: The plan mode its `test-plan` recorded.
+
+        Returns:
+            The run's id.
+        """
+        self._next_run = getattr(self, "_next_run", 5000) + 1
+        run = self._next_run
+        runs = _runs_at(sha)
+        self.answers[runs] = {
+            "workflow_runs": (
+                [
+                    {
+                        "id": run,
+                        "run_number": run,
+                        "status": status,
+                        "conclusion": conclusion if status == "completed" else None,
+                        "html_url": f"https://github.test/actions/runs/{run}",
+                    }
+                ]
+                if present
+                else []
+            )
+        }
+        jobs = [{"name": f"test-shard ({n})", "conclusion": c} for n, c in enumerate(shards or ("success",) * 4, 1)]
+        self.answers[f"repos/{{owner}}/{{repo}}/actions/runs/{run}/jobs?filter=latest&per_page=100"] = {
+            "jobs": [
+                {"name": "changes", "conclusion": "success"},
+                {
+                    "name": "test-plan",
+                    "conclusion": "success",
+                    "steps": [{"name": f"Plan mode {mode}", "conclusion": "success"}],
+                },
+                *jobs,
+                {"name": "test", "conclusion": test},
+            ]
+        }
+        return run
 
     def _has_head(self) -> bool:
         """Whether the seed clone has a first commit yet."""
@@ -794,3 +873,169 @@ def test_release_dry_run_pushes_nothing(flow: Flow) -> None:
     assert done.returncode == 0, _out(done)
     assert "0.1.1 → 0.1.2" in done.stdout
     assert _git(flow.origin, "for-each-ref", "--format=%(refname) %(objectname)") == before
+
+
+# ── the deployment gate: the whole suite green at the promoted commit ────────
+# A pull request runs only the tests in relation with it (scripts/choose-tests.py), so its own
+# green checks prove nothing whole. What every promotion reads is develop's CI push run at the
+# promoted commit, where the whole suite ran in shards: every shard and `test` concluded success.
+
+
+def test_a_narrowed_green_pr_with_a_red_develop_run_is_refused(flow: Flow) -> None:
+    """The PR's own checks are green; the whole suite at its merge is not: main does not move."""
+    sha = flow.merged_pr("0.1.1")
+    run = flow.suite(sha, "success", "failure", "success", "success", test="failure")
+    done = flow.promote("main")
+    assert done.returncode == 1, _out(done)
+    assert f"CI run {run}" in done.stderr
+    assert "test-shard (2): failure" in done.stderr
+    assert flow.tip("main") == flow.base
+
+
+def test_a_commit_with_no_develop_run_is_refused(flow: Flow) -> None:
+    """No whole run at the commit: nothing says the whole suite passed there."""
+    sha = flow.merged_pr("0.1.1")
+    flow.suite(sha, present=False)
+    done = flow.promote("main")
+    assert done.returncode == 1, _out(done)
+    assert f"no CI push run of develop at {sha[:7]}" in done.stderr
+    assert flow.tip("main") == flow.base
+
+
+def test_a_develop_run_still_running_is_refused_and_named(flow: Flow) -> None:
+    """The whole suite has not finished: the refusal names the run to wait for."""
+    sha = flow.merged_pr("0.1.1")
+    run = flow.suite(sha, status="in_progress")
+    done = flow.promote("main")
+    assert done.returncode == 1, _out(done)
+    assert f"CI run {run}" in done.stderr and "in_progress" in done.stderr
+
+
+@pytest.mark.parametrize(
+    ("shards", "test", "named"),
+    [
+        pytest.param((), "success", "no test-shard job", id="no-shard"),
+        pytest.param(("success", "skipped"), "success", "test-shard (2): skipped", id="a-shard-skipped"),
+        pytest.param(("success", "cancelled"), "success", "test-shard (2): cancelled", id="a-shard-cancelled"),
+        pytest.param(("success",) * 4, "skipped", "test: skipped", id="test-skipped"),
+    ],
+)
+def test_anything_short_of_every_shard_green_is_refused(
+    flow: Flow, shards: tuple[str, ...], test: str, named: str
+) -> None:
+    """A skipped or cancelled shard proves nothing, nor a run with no shard at all."""
+    sha = flow.merged_pr("0.1.1")
+    run = flow.suite(sha, *shards, test=test)
+    if not shards:
+        path = f"repos/{{owner}}/{{repo}}/actions/runs/{run}/jobs?filter=latest&per_page=100"
+        flow.answers[path] = {"jobs": [{"name": "test", "conclusion": test}]}
+    done = flow.promote("main")
+    assert done.returncode == 1, _out(done)
+    assert named in done.stderr
+
+
+@pytest.mark.parametrize(
+    ("override", "named"),
+    [
+        pytest.param({"mode": "related"}, "its test-plan did not plan the whole suite", id="plan-not-whole"),
+        pytest.param({"mode": "relied"}, "its test-plan did not plan the whole suite", id="plan-relied"),
+        pytest.param({"conclusion": "failure"}, "the run concluded failure", id="coverage-merge-red"),
+    ],
+)
+def test_a_green_test_is_not_enough(flow: Flow, override: dict, named: str) -> None:
+    """The plan must be whole, and the run itself green: the coverage threshold is judged there alone."""
+    sha = flow.merged_pr("0.1.1")
+    run = flow.suite(sha, **override)
+    done = flow.promote("main")
+    assert done.returncode == 1, _out(done)
+    assert f"CI run {run}" in done.stderr and named in done.stderr
+
+
+def test_the_stand_down_leg_is_no_shard(flow: Flow) -> None:
+    """`test-shard (none)` is the leg of a plan that ran nothing: a run holding only it has no shard."""
+    sha = flow.merged_pr("0.1.1")
+    run = flow.suite(sha)
+    path = f"repos/{{owner}}/{{repo}}/actions/runs/{run}/jobs?filter=latest&per_page=100"
+    jobs = flow.answers[path]["jobs"]
+    flow.answers[path] = {
+        "jobs": [job for job in jobs if not job["name"].startswith("test-shard")]
+        + [{"name": "test-shard (none)", "conclusion": "success"}]
+    }
+    done = flow.promote("main")
+    assert done.returncode == 1, _out(done)
+    assert "no test-shard job" in done.stderr
+
+
+@pytest.mark.parametrize("which", ["runs", "jobs"])
+def test_an_unreadable_api_refuses_the_deployment(flow: Flow, which: str) -> None:
+    """A failing gh call is a refusal naming what could not be read, never a pass."""
+    sha = flow.merged_pr("0.1.1")
+    run = flow.suite(sha)
+    path = (
+        _runs_at(sha)
+        if which == "runs"
+        else f"repos/{{owner}}/{{repo}}/actions/runs/{run}/jobs?filter=latest&per_page=100"
+    )
+    flow.answers["fail_paths"] = [path]
+    done = flow.promote("main")
+    assert done.returncode == 1, _out(done)
+    said = "cannot read develop's CI runs" if which == "runs" else f"cannot read the jobs of CI run {run}"
+    assert said in done.stderr
+    assert flow.tip("main") != sha
+
+
+def test_a_green_develop_run_passes_and_is_named(flow: Flow) -> None:
+    """Every shard and `test` green at the commit: the promotion says which run it read."""
+    sha = flow.merged_pr("0.1.1")
+    run = flow.suite(sha)
+    done = flow.promote("main")
+    assert done.returncode == 0, _out(done)
+    assert f"whole suite green at {sha[:7]}: CI run {run} (https://github.test/actions/runs/{run})" in done.stdout
+    assert flow.tip("main") == sha
+
+
+def test_the_latest_develop_run_at_the_commit_is_the_one_read(flow: Flow) -> None:
+    """A re-run lists a newer run at the same commit: its verdict is the one that counts."""
+    sha = flow.merged_pr("0.1.1")
+    path = _runs_at(sha)
+    green = flow.suite(sha)
+    green_run = flow.answers[path]["workflow_runs"][0]  # type: ignore[index]
+    red = flow.suite(sha, "failure")
+    flow.answers[path]["workflow_runs"].append(green_run)  # type: ignore[index]
+    done = flow.promote("main")
+    assert done.returncode == 1, _out(done)
+    assert f"CI run {red}" in done.stderr and str(green) not in done.stderr
+
+
+def test_the_dry_run_shows_the_gate(flow: Flow) -> None:
+    """--dry-run reads the gate as a promotion would, and refuses alike."""
+    sha = flow.merged_pr("0.1.1")
+    run = flow.suite(sha)
+    done = flow.promote("main", "--dry-run")
+    assert done.returncode == 0, _out(done)
+    assert f"CI run {run}" in done.stdout
+    flow.suite(sha, "failure")
+    assert flow.promote("main", "--dry-run").returncode == 1
+
+
+@pytest.mark.parametrize("target", ["staging", "prod"])
+def test_staging_and_prod_read_the_whole_run_at_the_commit_too(flow: Flow, target: str) -> None:
+    """Staging and prod move to a develop commit: its whole run is read again at their move."""
+    sha = flow.merged_pr("0.1.1")
+    assert flow.promote("main").returncode == 0
+    if target == "prod":
+        assert flow.promote("staging").returncode == 0
+    run = flow.suite(sha, "failure")
+    done = flow.promote(target)
+    assert done.returncode == 1, _out(done)
+    assert f"CI run {run}" in done.stderr
+    assert flow.tip(target) == flow.base
+
+
+def test_tag_and_backport_read_no_run(flow: Flow) -> None:
+    """A hotfix's gate is its own PR into prod, run whole at its head: tag and backport read nothing new."""
+    flow.merged_pr("0.1.1")
+    flow.commit("prod", "0.1.0.1", "fix: urgent (#7)")
+    assert flow.promote("tag").returncode == 0
+    assert flow.promote("backport", "urgent").returncode == 0
+    assert not any("actions/" in arg for call in flow.gh_calls() for arg in call)

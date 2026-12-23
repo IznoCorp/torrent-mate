@@ -7,14 +7,16 @@ reason in place of removing the row. Constitution § 8, « Rien en silence ».
 
 1. THE WIRE: a kept medium answers `kept`, its reason and, for a seeding owed, its date; it is
    still held. In a request of several, the others go and answer `deleted`, reason and date null.
-2. THE THREE KEPT STATES (`lib-delete-kept-seed`, `-disk`, `-failed`): once the removal is
-   confirmed, the dialog drawn after it names the medium with its reason in `fr.json`'s words
-   (the date included for the seeding), no toast says it was deleted, and its row is still drawn.
+2. THE FOUR KEPT STATES (`lib-delete-kept-seed`, `-rules-unwritten`, `-disk`, `-failed`): once
+   the removal is confirmed, the dialog drawn after it names the medium with its reason in
+   `fr.json`'s words (the date included for the seeding), no toast says it was deleted, and its
+   row is still drawn. A tracker whose seeding rules are not written (row 832) reads as a seeding
+   owed with no date until its own sentence exists: a refusal, never « a folder failed ».
 3. THE PARTLY DELETED STATE (`lib-delete-partly`): the dialog counts what went against what was
    asked and names only the medium kept; the two that went are no longer drawn, the kept one is.
 4. THE YEAR-LESS INCOMPLETE SHOW (`lib-incomplete-yearless`, N1): a show served `year: null`
    reads what it is missing and nothing else — never « null · ».
-5. AT 369 PX, EVERY KEPT LINE FITS: in the four deletion states, each line of the dialog naming a
+5. AT 369 PX, EVERY KEPT LINE FITS: in the five deletion states, each line of the dialog naming a
    kept medium holds its title and its reason inside its own box (`scrollWidth <= clientWidth`).
    A reason is a sentence, and a line built for a short figure (`whitespace-nowrap`) ran it past
    the dialog's edge at a phone's width.
@@ -98,7 +100,8 @@ async def main():
         journal.check("a medium still owed its seeding answers kept, its reason and its date",
                       answered["status"] == 200
                       and answered["body"] == {"media": [{"ref": ANIMANIACS, "outcome": "kept",
-                                                          "reason": "seed_owed", "owedUntil": OWED_UNTIL}]},
+                                                          "reason": "seed_owed", "owedUntil": OWED_UNTIL,
+                                                          "tracker": None}]},
                       str(answered))
         journal.check("and it is still held", await held(ANIMANIACS) is True)
         await page.evaluate("()=>window.__mocks.reset()")
@@ -110,8 +113,9 @@ async def main():
                       both["status"] == 200 and outcomes == [("deleted", None, None), ("kept", "disk_unreachable", None)],
                       str(both))
 
-        # ── 2. the three kept states ────────────────────────────────────────
+        # ── 2. the four kept states ─────────────────────────────────────────
         for state, reason_key in (("lib-delete-kept-seed", None),
+                                  ("lib-delete-kept-rules-unwritten", "verbs.library.delete.keptSeedOwedUndated"),
                                   ("lib-delete-kept-disk", "verbs.library.delete.keptDiskUnreachable"),
                                   ("lib-delete-kept-failed", "verbs.library.delete.keptFailed")):
             await page.evaluate("(id)=>window.__go(id)", state)
@@ -166,6 +170,7 @@ async def main():
         # ── 5. at 369 px, every kept line fits ──────────────────────────────
         narrow, page = await open_page(browser, viewport=NARROW)
         for state, title in (("lib-delete-kept-seed", ANIMANIACS_TITLE),
+                             ("lib-delete-kept-rules-unwritten", ANIMANIACS_TITLE),
                              ("lib-delete-kept-disk", ANIMANIACS_TITLE),
                              ("lib-delete-kept-failed", ANIMANIACS_TITLE),
                              ("lib-delete-partly", PARTLY_KEPT)):

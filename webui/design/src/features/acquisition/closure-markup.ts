@@ -63,8 +63,8 @@ export function closureWords(closure: NonNullable<MediumCard["closure"]>, winner
 /**
  * The foot of a closed tunnel's card: « Voir la fiche », where a sheet stands
  * behind it — addressed by the medium's identity, never its title alone
- * (B-616). « Marquer comme vu » is not a foot: it is in the card's panel
- * (DECIDED 2).
+ * (B-616). Drawn where the card serves no journey to mark seen: elsewhere its
+ * one foot is « Marquer comme vu » (row 836, L8), and the sheet is in its panel.
  *
  * @param medium The card's row.
  * @returns The foot, or undefined for a closure with no sheet behind it.

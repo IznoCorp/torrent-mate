@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 from personalscraper.acquire._pass_gates import PassGatesMixin
 from personalscraper.acquire.domain import CHOSEN_RELEASE_FAILED, CHOSEN_RELEASE_GONE, SeedObligation
 from personalscraper.acquire.events import GrabSucceeded, SeedObligationRecorded
+from personalscraper.acquire.obligations import written_rule
 from personalscraper.acquire.season import SeasonRecovery
 from personalscraper.logger import get_logger
 
@@ -395,10 +396,11 @@ class GrabPassMixin(PassGatesMixin):
     def _record_seed_obligation(self, info_hash: str, source_tracker: str) -> None:
         """Record the seeding obligation for a freshly grabbed torrent.
 
-        Skips silently when the tracker declares no ``economy`` block
-        (activation-only trackers carry no seeding floors — same rule as the
-        dispatch-time writer) or when an active obligation for this hash
-        already exists (stale-recovery re-grabs are idempotent).
+        Records none when the tracker declares no ``economy`` block (its rules are not
+        written: no floors are invented, operator ruling O-3 B) and says so in one info
+        line; nor when an active obligation for this hash already exists (stale-recovery
+        re-grabs are idempotent). The row snapshots the floors AND the rule that meets
+        them (``seed_rule``, migration 041).
 
         Args:
             info_hash: The grabbed torrent's info-hash.
@@ -407,6 +409,7 @@ class GrabPassMixin(PassGatesMixin):
         provider = self._config.tracker.providers.get(source_tracker)
         economy = getattr(provider, "economy", None) if provider is not None else None
         if economy is None:
+            log.info("acquire.grab.obligation_rules_not_written", info_hash=info_hash, tracker=source_tracker)
             return
         if self._store.seed.find_active_by_hash(info_hash) is not None:
             return
@@ -418,6 +421,7 @@ class GrabPassMixin(PassGatesMixin):
                 min_ratio=economy.min_ratio,
                 added_at=int(time.time()),
                 dispatched_path=None,
+                seed_rule=written_rule(economy),
             )
         )
         self._event_bus.emit(
