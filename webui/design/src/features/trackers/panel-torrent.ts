@@ -42,18 +42,23 @@ function say(key: string, values: Record<string, string> = {}): string {
 // Seconds in an hour: the seed time is served in seconds and said in hours.
 const SECONDS_PER_HOUR = 3600;
 
-// With no obligation row bound, what the « Obligation » line says from the served deadline state, so it
-// never reads « aucune » beside a deadline line saying seeding is owed (row 880), nor where nothing tells
-// that nothing is owed (rows 833, 836 L7).
-const UNBOUND_OBLIGATION: Partial<Record<Download["deadlineState"], string>> = {
+// With no obligation row bound, what the « Obligation » line says from the served deadline state, word for
+// word with the card (row 913): never « aucune » beside a deadline saying seeding is owed (row 880), nor
+// where nothing tells that nothing is owed (rows 833, 836 L7); a closed one without the date no row gives.
+const UNBOUND_OBLIGATION: Record<Download["deadlineState"], string> = {
   dated: "obligationRunning",
+  seedTimeUnknown: "obligationRunning",
   owedUndated: "obligationUnrecorded",
   rulesUnwritten: "obligationRulesUnwritten",
+  rulesUnknown: "obligationUnknown",
+  met: "obligationMetUndated",
+  breached: "obligationBrokenUndated",
+  released: "obligationReleasedUndated",
 };
 
 /**
  * What an obligation says on the panel: running, met (and by which arm), broken, released, or — with no
- * row bound — what the served deadline state says is owed, unknown where it says nothing more.
+ * row bound — what the served deadline state says of it.
  *
  * @param obligation The obligation the entry owes, when it owes one.
  * @param state The entry's served deadline state, read when no obligation is bound.

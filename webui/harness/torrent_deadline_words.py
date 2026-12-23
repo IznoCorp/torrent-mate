@@ -12,7 +12,9 @@ tracker nor figure):
    tracker named where the rules are missing, and carries the served state;
 2. `torrent-panel-deadline-<state>` — the panel's « Échéance » line says the same words, and its
    « Obligation » line follows the same state, never « aucune » beside it;
-3. no card nor panel reads the old « none » words, whose key is gone.
+3. its « Échéance » value, wrapped or not, ends at the row's right edge with its neighbours: every line of
+   its text ends there, none starts beside the caption (review 1457 c1, at 390 the rules sentence wraps);
+4. no card nor panel reads the old « none » words, whose key is gone.
 
 A capture of each state is written for the pull request (`torrent-deadline-<width>-<state>`).
 """
@@ -61,7 +63,17 @@ PANEL = """([label, owed]) => {
   if (!sheet || !sheet.hasAttribute('data-open')) return null;
   const facts = Object.fromEntries([...sheet.querySelectorAll('[data-part="key-value"]')]
     .map(row => [...row.children].map(cell => cell.textContent.trim())));
-  return {line: facts[label] ?? null, obligation: facts[owed] ?? null};
+  // EVERY LINE OF THE DEADLINE VALUE ENDS AT THE ROW'S RIGHT EDGE: a wrapped value read line by line.
+  const row = [...sheet.querySelectorAll('[data-part="key-value"]')]
+    .find(r => r.firstElementChild?.textContent.trim() === label);
+  let edges = null;
+  if (row) {
+    const range = document.createRange();
+    range.selectNodeContents(row.lastElementChild);
+    const right = row.getBoundingClientRect().right;
+    edges = [...range.getClientRects()].filter(rect => rect.width > 0).map(rect => Math.round(right - rect.right));
+  }
+  return {line: facts[label] ?? null, obligation: facts[owed] ?? null, edges};
 }"""
 
 
@@ -103,6 +115,12 @@ async def main():
                     f"{width} · panel {part}: its « {DEADLINE_LABEL} » line says « {said} »",
                     panel is not None and panel["line"] == said,
                     repr(panel and panel["line"]),
+                )
+                edges = panel and panel["edges"]
+                journal.check(
+                    f"{width} · panel {part}: every line of its « {DEADLINE_LABEL} » value ends at the right edge",
+                    bool(edges) and all(gap <= 2 for gap in edges),
+                    f"gaps to the right edge, line by line: {edges!r}",
                 )
                 owed = TORRENT_WORDS["panel"].get(owed_key, "<no copy>")
                 journal.check(

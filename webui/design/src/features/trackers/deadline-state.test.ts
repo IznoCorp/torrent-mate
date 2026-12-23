@@ -91,18 +91,22 @@ describe("an entry's deadline, as the server states it", () => {
   });
 
   // THE PANEL'S TWO LINES NEVER CONTRADICT: with no obligation row bound, « Obligation » follows the
-  // same served state as « Échéance », never « aucune » beside a deadline saying seeding is owed.
+  // served state word for word with the card, never « aucune » beside a deadline saying seeding is owed.
   it.each([
-    ["owedUndated", null, "non enregistrée"], // french-ok: rendered output the card and panel draw
-    ["rulesUnwritten", TRACKER, "règles non renseignées"], // french-ok: rendered output the card and panel draw
+    ["owedUndated", null, "non enregistrée"], // french-ok: rendered output the panel draws
+    ["rulesUnwritten", TRACKER, "règles non renseignées"], // french-ok: rendered output the panel draws
     ["rulesUnknown", null, "inconnue"],
-    ["seedTimeUnknown", null, "inconnue"],
-  ] as const)("%s: the « Obligation » line follows the deadline's state", (state, rulesTracker, words) => {
-    const entry: Download = { ...invented, deadlineState: state, rulesTracker };
+    ["seedTimeUnknown", null, "en cours"],
+    ["dated", null, "en cours"],
+    ["met", null, "terminée"], // french-ok: rendered output the panel draws
+    ["breached", null, "rompue"],
+    ["released", null, "libérée"], // french-ok: rendered output the panel draws
+  ] as const)("%s: the « Obligation » line follows the card's state word for word", (state, rulesTracker, words) => {
+    const deadline = state === "dated" ? 1790860805 : null;
+    const entry: Download = { ...invented, deadlineState: state, rulesTracker, deadline };
     const obligation = factsOf(entry, undefined).find((line) => line.c === OBLIGATION_LABEL())?.v;
 
     expect(obligation).toBe(words);
-    expect(panelDeadline(entry)).not.toBeNull();
   });
 
   it("never says « Aucune échéance » again: the key is gone", () => {
