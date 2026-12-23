@@ -18,17 +18,23 @@ maps the variant onto the result.
 
 from __future__ import annotations
 
+import json
 import sqlite3
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from personalscraper.indexer.repos.item_repo import _PLACEHOLDER_PROVIDER_IDS
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
 
 log = get_logger("scraper")
+
+#: Provider families read from the filed NFO and compared with ``media_item.external_ids_json``.
+_ID_PROVIDERS = ("tmdb", "imdb", "tvdb")
 
 
 @dataclass(frozen=True)
@@ -84,6 +90,15 @@ class AmbiguousNfo(RestoreOutcome):
 
 
 @dataclass(frozen=True)
+class LibraryNfoRefused(RestoreOutcome):
+    """The filed NFO does not prove it names the staged film: nothing is copied."""
+
+    item_id: int
+    nfo_path: str
+    reason: str  # "unreadable" | "no_id" | "nfo_year" | "id_mismatch" | "no_shared_provider" | "id_held_by_another_row"
+
+
+@dataclass(frozen=True)
 class CopyFailed(RestoreOutcome):
     """Filesystem copy failed mid-way; rollback executed."""
 
@@ -113,6 +128,87 @@ def _open_readonly_conn(db_file: Path) -> sqlite3.Connection:
     return conn
 
 
+def _usable_ids(values: dict[str, object]) -> dict[str, str]:
+    """Keep the provider ids that name a film: blank and leaked placeholder values (``0``, ``None``) dropped.
+
+    Args:
+        values: Provider name to raw id, any value possibly ``None``.
+
+    Returns:
+        Provider name to stripped id, only those holding a real id.
+    """
+    usable: dict[str, str] = {}
+    for provider, value in values.items():
+        text = str(value or "").strip()
+        if text and text.lower() not in _PLACEHOLDER_PROVIDER_IDS:
+            usable[provider] = text
+    return usable
+
+
+def _row_ids(external_ids_json: str | None) -> dict[str, str]:
+    """Read a row's ``external_ids_json`` (``{"tmdb": {"series_id": "12345"}, ...}``) into provider → id.
+
+    Args:
+        external_ids_json: The column value, may be empty.
+
+    Returns:
+        The row's usable ids keyed by provider; empty when it names none.
+    """
+    # The column is JSON-checked by the schema (a malformed value is refused on write).
+    raw = json.loads(external_ids_json or "{}")
+    if not isinstance(raw, dict):
+        return {}
+    return _usable_ids({p: raw[p].get("series_id") if isinstance(raw.get(p), dict) else None for p in _ID_PROVIDERS})
+
+
+def _library_nfo_refusal(conn: sqlite3.Connection, row: sqlite3.Row, nfo_path: Path) -> str | None:
+    """Read the filed NFO before it is copied and say why it does not prove the staged film, if it does not.
+
+    The restore hands the staged film whatever ids this NFO holds, and the dispatch then finds and
+    REPLACES the folder those ids name. So the NFO must be read, carry an id, name the staged year,
+    agree with its row on every provider they share (and share one), and name ids no other movie
+    row holds, whatever that row's ``nfo_status`` (the dispatch's id lookup reads every status).
+
+    Args:
+        conn: Read-only ``library.db`` connection.
+        row: The matched row (``id``, ``media_year`` — the staged year it was matched on —,
+            ``external_ids_json``).
+        nfo_path: The single NFO of the row's dispatch folder.
+
+    Returns:
+        ``None`` when the NFO proves the film, else the refusal reason.
+    """
+    from personalscraper.nfo_utils import extract_nfo_metadata  # noqa: PLC0415
+
+    try:
+        # ``extract_nfo_metadata`` reads an I/O error as « no id »: read first, so it is its own refusal.
+        raw = nfo_path.read_bytes()
+    except OSError:
+        return "unreadable"
+    meta = extract_nfo_metadata(nfo_path)
+    nfo_ids = _usable_ids({p: meta.get(f"{p}_id") for p in _ID_PROVIDERS})
+    if not nfo_ids:
+        return "no_id"
+    # The NFO parsed above (it carries an id), so the same bytes parse here.
+    nfo_year = (ET.fromstring(raw).findtext("year") or "").strip()  # noqa: S314 — an NFO the pipeline wrote
+    if nfo_year != str(row["media_year"]):
+        return "nfo_year"
+    row_ids = _row_ids(row["external_ids_json"])
+    if any(p in row_ids and row_ids[p] != value for p, value in nfo_ids.items()):
+        return "id_mismatch"
+    if not set(nfo_ids) & set(row_ids):
+        return "no_shared_provider"
+    # Provider names come from the fixed ``_ID_PROVIDERS`` tuple, never from input.
+    clauses = [f"CAST(json_extract(external_ids_json, '$.{p}.series_id') AS TEXT) = ?" for p in nfo_ids]
+    other = conn.execute(
+        "SELECT id FROM media_item WHERE kind = 'movie' AND id != ? AND (" + " OR ".join(clauses) + ") LIMIT 1",
+        (row["id"], *nfo_ids.values()),
+    ).fetchone()
+    if other is not None:
+        return "id_held_by_another_row"
+    return None
+
+
 def _restore_from_db(
     config: "Config | None",
     dry_run: bool,
@@ -135,7 +231,8 @@ def _restore_from_db(
         dry_run: If True, log what would be copied without copying.
         movie_dir: Path to the staging movie directory.
         title: Parsed movie title for the DB lookup.
-        year: Optional release year (informational for logging).
+        year: Release year parsed from the staging folder name; the lookup needs it (title AND
+            year), with none nothing is restored.
 
     Returns:
         A ``RestoreOutcome`` variant (``Restored`` on success, or a
@@ -172,14 +269,16 @@ def _restore_from_db(
 
     copied_files: list[Path] = []
     try:
-        # 3. Look up a valid BDD entry by title
+        # 3. Look up a valid BDD entry by title AND year, never by the title alone: a namesake of
+        # another year would hand its filed NFO — and so its provider ids — to this staged film,
+        # and the dispatch would then REPLACE the namesake's folder. ``UNIQUE(title, kind, year)``
+        # leaves at most one row; a staged name with no year (``NULL``) matches none.
         row = conn.execute(
-            "SELECT mi.id, mi.year AS media_year, ia.value AS dispatch_path "
+            "SELECT mi.id, mi.year AS media_year, mi.external_ids_json, ia.value AS dispatch_path "
             "FROM media_item mi "
             "LEFT JOIN item_attribute ia ON ia.item_id = mi.id AND ia.key = 'dispatch_path' "
-            "WHERE mi.kind = 'movie' AND mi.title = ? AND mi.nfo_status = 'valid' "
-            "ORDER BY mi.date_modified DESC LIMIT 1",
-            (title,),
+            "WHERE mi.kind = 'movie' AND mi.title = ? AND mi.year = ? AND mi.nfo_status = 'valid'",
+            (title, year),
         ).fetchone()
 
         if row is None:
@@ -226,6 +325,10 @@ def _restore_from_db(
             )
 
         dispatch_nfo = nfo_files[0]
+        refusal = _library_nfo_refusal(conn, row, dispatch_nfo)
+        if refusal is not None:
+            log.warning("movie_db_restore_refused_library_nfo", title=title, nfo=str(dispatch_nfo), reason=refusal)
+            return LibraryNfoRefused(item_id=item_id, nfo_path=str(dispatch_nfo), reason=refusal)
         dest_nfo = movie_dir / dispatch_nfo.name
 
         # 5. Locate artwork files (any image at the dispatch root)
