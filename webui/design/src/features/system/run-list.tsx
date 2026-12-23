@@ -227,7 +227,8 @@ export function RunList(): ReactElement {
       {/* WHAT THE LIST HOLDS, SAID ONCE (row 786 g, the auditor's addition): the server leaves some schedulers'
           passes out of it, so a scheduler whose last pass is not listed here read as a hole in the history. It
           names no job: no served fact says which passes are left out, only that each scheduler's last one is read
-          from its own row. Row 810 drops this line if the list ever holds every pass. */}
+          from its own row. Row 810 drops this line if the list ever holds every pass.
+      */}
       <div className={guidance()} data-part="runs/scope">
         {t("screens.system.runsScope", { section: t("screens.system.schedulers") })}
       </div>

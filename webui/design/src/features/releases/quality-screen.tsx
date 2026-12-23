@@ -281,7 +281,8 @@ export function QualityScreen() {
               <span>{t("screens.profile.candidatesKept")}</span>
               {/* NO FRACTION OVER AN EMPTY LIST (row 786 g): « 0 sur 0 » read as « the search found nothing » beside
                   a card saying releases exist and none passes the profile — the list holds the candidates kept on
-                  record, and an empty one counts nothing. A read still out prints no figure at all (§ 13). */}
+                  record, and an empty one counts nothing. A read still out prints no figure at all (§ 13).
+              */}
               <span data-part="profile/kept">
                 {listed === undefined ? "" : RELEASES.length === 0 ? t("screens.profile.noCandidates") : (
                   <>
