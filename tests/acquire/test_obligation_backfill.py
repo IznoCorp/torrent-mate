@@ -698,3 +698,208 @@ def test_the_supersede_breaches_only_a_row_whose_torrent_no_longer_seeds_its_own
     auth.mark_breach(folder)
 
     assert (_rows(store)[0]["breached_at"] is not None) is breached
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# A cross-seed entry the back-fill records before its own writer
+# ═══════════════════════════════════════════════════════════════════════════
+
+_ORIGIN = "0a0a8888"
+_ENTRY = "e1e19999"
+
+
+def _cross_seed_writer(store: ConcreteAcquireStore) -> SimpleNamespace:
+    """The slice of :class:`CrossSeedInjection` its obligation writer and its adoption read."""
+    from personalscraper.acquire._cross_seed_injection import CrossSeedInjection  # noqa: PLC0415
+
+    providers = {_OWED: TrackerProviderConfig(enabled=True, economy=_ECONOMY)}
+    writer = SimpleNamespace(
+        _config=SimpleNamespace(
+            tracker=TrackerConfig(providers=providers), torrent=SimpleNamespace(active_scope=lambda: None)
+        ),
+        _store=store,
+        _entry_tracker=_resolver(),
+        _same_files=lambda item, entry: True,
+    )
+    writer._open_obligations = lambda *args: CrossSeedInjection._open_obligations(writer, *args)  # type: ignore[arg-type]
+    writer.owe = lambda *args: CrossSeedInjection.owe(writer, *args)  # type: ignore[arg-type]
+    writer.held = lambda *args: CrossSeedInjection._held(writer, *args)  # type: ignore[arg-type]
+    return writer
+
+
+def _paused_entry() -> TorrentItem:
+    """The injected entry once verified: complete, paused, in scope, its tracker resolvable."""
+    item = _held(_ENTRY)
+    item.state = "pausedUP"
+    return item
+
+
+def _origin(payload: Path) -> TorrentItem:
+    """The origin torrent whose files the entry shares."""
+    item = _held(_ORIGIN, name="Invented.Film.2031.MULTi.1080p.ORIGIN")
+    item.save_path = str(payload.parent)
+    item.content_path = payload
+    return item
+
+
+def _active(store: ConcreteAcquireStore, info_hash: str) -> list[sqlite3.Row]:
+    """The unreleased rows of *info_hash*."""
+    return [r for r in _rows(store) if r["info_hash"].lower() == info_hash and r["released_at"] is None]
+
+
+def test_the_cross_seed_writer_completes_the_row_the_back_fill_wrote_between_verify_and_owe(
+    store: ConcreteAcquireStore, tmp_path: Path
+) -> None:
+    """The pair holds only its attempt: the back-fill records the paused entry bare, ``owe`` completes that one row."""
+    payload = _library_folder(tmp_path)
+    assert store.cross_seed_pairs.begin_attempt(_ORIGIN, _OWED, _ENTRY, at=1.0)
+    _sweep(store, FakeClient([_paused_entry()]))
+    assert [(r["dispatched_path"], r["cross_seed_of"]) for r in _active(store, _ENTRY)] == [(None, None)]
+
+    assert _cross_seed_writer(store).owe(_ENTRY, _OWED, _ORIGIN, str(payload)) is True
+
+    assert [
+        (r["source_tracker"], r["dispatched_path"], r["cross_seed_of"], r["added_at"]) for r in _active(store, _ENTRY)
+    ] == [(_OWED, str(payload), _ORIGIN, int(_ADDED.timestamp()))]
+    decision = build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus()).may_delete(payload)
+    assert decision is not ALLOW
+
+
+def test_the_back_fill_after_the_cross_seed_writer_writes_nothing(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """``owe`` first: the back-fill finds the entry's row and leaves it as written."""
+    payload = _library_folder(tmp_path)
+    assert _cross_seed_writer(store).owe(_ENTRY, _OWED, _ORIGIN, str(payload)) is True
+    before = [tuple(r) for r in _rows(store)]
+
+    report = _sweep(store, FakeClient([_paused_entry()]))
+
+    assert report.backfilled == 0
+    assert [tuple(r) for r in _rows(store)] == before
+
+
+def test_two_connections_owing_one_cross_seed_leave_one_row(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """The first writer held between its read and its insert: the second, on its own connection, waits, writes none."""
+    other = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
+    try:
+        assert other.seed.find_active_by_hash(_ENTRY) is None  # opens and migrates before the race
+        checked, release = threading.Event(), threading.Event()
+        real_add = store.seed.add
+
+        def add_after_the_other_tried(obligation: SeedObligation) -> int:
+            """Insert once the main thread has let the second writer try."""
+            checked.set()
+            assert release.wait(10)
+            return real_add(obligation)
+
+        row = SeedObligation(
+            info_hash=_ENTRY,
+            source_tracker=_OWED,
+            min_seed_time_s=1,
+            min_ratio=0.0,
+            added_at=1,
+            dispatched_path="/srv/invented/shared",
+            cross_seed_of=_ORIGIN,
+        )
+        results: dict[str, str] = {}
+        with patch.object(store.seed, "add", side_effect=add_after_the_other_tried):
+            first = threading.Thread(target=lambda: results.update(first=store.seed.add_or_complete_cross_seed(row)))
+            first.start()
+            assert checked.wait(10)
+            second = threading.Thread(target=lambda: results.update(second=other.seed.add_or_complete_cross_seed(row)))
+            second.start()
+            second.join(0.5)
+            waited = second.is_alive()
+            release.set()
+            first.join(10)
+            second.join(10)
+    finally:
+        other.close()
+
+    assert waited, "the second writer went through while the first held its read"
+    assert results == {"first": "inserted", "second": "held"}
+    assert len(_rows(store)) == 1
+
+
+def test_an_adopted_entry_the_back_fill_recorded_gets_its_row_completed(
+    store: ConcreteAcquireStore, tmp_path: Path
+) -> None:
+    """The client already holds the entry and the back-fill wrote its row: the adoption completes it."""
+    payload = _library_folder(tmp_path)
+    _sweep(store, FakeClient([_paused_entry()]))
+
+    placement = _cross_seed_writer(store).held(_origin(payload), _OWED, [_paused_entry()])
+
+    assert placement.entry_hash == _ENTRY
+    assert [(r["dispatched_path"], r["cross_seed_of"]) for r in _active(store, _ENTRY)] == [(str(payload), _ORIGIN)]
+
+
+@pytest.mark.parametrize(
+    ("path", "origin"), [("/srv/invented/filed", None), (None, "0b0b7777")], ids=["own-path", "own-origin"]
+)
+def test_a_row_naming_its_path_or_its_origin_is_not_rewritten(
+    store: ConcreteAcquireStore, tmp_path: Path, path: str | None, origin: str | None
+) -> None:
+    """Only a bare row is completed: one that names its path or its origin stays as written."""
+    store.seed.add(
+        SeedObligation(
+            info_hash=_ENTRY,
+            source_tracker=_OWED,
+            min_seed_time_s=7,
+            min_ratio=0.5,
+            added_at=3,
+            dispatched_path=path,
+            cross_seed_of=origin,
+        )
+    )
+    before = [tuple(r) for r in _rows(store)]
+
+    assert _cross_seed_writer(store).owe(_ENTRY, _OWED, _ORIGIN, str(tmp_path / "shared")) is True
+
+    assert [tuple(r) for r in _rows(store)] == before
+
+
+def test_the_absent_row_naming_no_tracker_is_left_as_written(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """The back-fill's unknown row names no tracker: never matched, the cross-seed gets its own row beside it."""
+    store.seed.add(
+        SeedObligation(
+            info_hash=_ENTRY,
+            source_tracker=UNRESOLVED_TRACKER,
+            min_seed_time_s=0,
+            min_ratio=0.0,
+            added_at=3,
+            absent_since=5,
+            seed_rule="unknown",
+        )
+    )
+    before = tuple(_rows(store)[0])
+
+    assert _cross_seed_writer(store).owe(_ENTRY, _OWED, _ORIGIN, str(tmp_path / "shared")) is True
+
+    rows = _rows(store)
+    assert tuple(rows[0]) == before
+    assert [(r["source_tracker"], r["cross_seed_of"]) for r in rows[1:]] == [(_OWED, _ORIGIN)]
+
+
+def test_a_row_filed_elsewhere_is_kept_and_said(
+    store: ConcreteAcquireStore, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A row of (hash, tracker) filed under another path stays as written, and one warning names both paths."""
+    caplog.set_level(logging.WARNING)
+    store.seed.add(
+        SeedObligation(
+            info_hash=_ENTRY,
+            source_tracker=_OWED,
+            min_seed_time_s=7,
+            min_ratio=0.5,
+            added_at=3,
+            dispatched_path="/srv/invented/filed",
+        )
+    )
+    before = [tuple(r) for r in _rows(store)]
+
+    assert _cross_seed_writer(store).owe(_ENTRY, _OWED, _ORIGIN, "/srv/invented/shared") is True
+
+    assert [tuple(r) for r in _rows(store)] == before
+    assert caplog.text.count("acquire.store.cross_seed_row_filed_elsewhere") == 1
+    assert "/srv/invented/filed" in caplog.text
+    assert "/srv/invented/shared" in caplog.text

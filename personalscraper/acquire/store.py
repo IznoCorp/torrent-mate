@@ -60,6 +60,7 @@ import time
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Literal
 
 from personalscraper.acquire._aired_store import _AiredSubStore
 from personalscraper.acquire._candidate_store import _CandidateSubStore
@@ -996,6 +997,49 @@ class _SeedSubStore:
             if standing is not None:
                 return None
             return self.add(obligation)
+
+    def add_or_complete_cross_seed(self, obligation: SeedObligation) -> Literal["inserted", "completed", "held"]:
+        """Write a cross-seed's obligation, or complete the bare row another writer left, in one write transaction.
+
+        The sweep's back-fill may record a cross-seed entry between its verify and this write (row 873): its
+        row (or a grab-time row not yet filed) names neither the shared files nor the origin. Under the
+        writer lock (``BEGIN IMMEDIATE``) the unreleased rows of (hash, tracker) are read: none, the row is
+        inserted; one with neither ``dispatched_path`` nor ``cross_seed_of``, those two alone are set from
+        *obligation* (its start, floors and rule stay); any other, nothing is written, and a row filed under
+        another path than *obligation*'s is warned about. A row naming no tracker (the back-fill's absent
+        row) is never matched: the cross-seed gets its own row beside it.
+
+        Args:
+            obligation: The cross-seed's :class:`SeedObligation`, its ``cross_seed_of`` and path set.
+
+        Returns:
+            ``"inserted"``, ``"completed"`` or ``"held"`` (an open row already names its path or origin).
+        """
+        with _write_tx(self._conn):
+            rows = self._conn.execute(
+                "SELECT id, dispatched_path, cross_seed_of FROM seed_obligation "
+                "WHERE lower(info_hash) = lower(?) AND source_tracker = ? AND released_at IS NULL ORDER BY id",
+                (obligation.info_hash, obligation.source_tracker),
+            ).fetchall()
+            if not rows:
+                self.add(obligation)
+                return "inserted"
+            bare = next((r[0] for r in rows if r[1] is None and r[2] is None), None)
+            if bare is None:
+                filed = next((r[1] for r in rows if r[1] is not None and r[1] != obligation.dispatched_path), None)
+                if filed is not None:
+                    log.warning(
+                        "acquire.store.cross_seed_row_filed_elsewhere",
+                        info_hash=obligation.info_hash,
+                        row_path=filed,
+                        cross_seed_path=obligation.dispatched_path,
+                    )
+                return "held"
+            self._conn.execute(
+                "UPDATE seed_obligation SET dispatched_path = ?, cross_seed_of = ? WHERE id = ?",
+                (obligation.dispatched_path, obligation.cross_seed_of, bare),
+            )
+            return "completed"
 
     def find_active_by_hash(self, info_hash: str) -> SeedObligation | None:
         """Return the first active obligation carrying *info_hash*, or ``None``.

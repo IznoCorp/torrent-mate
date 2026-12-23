@@ -29,7 +29,7 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
     from personalscraper.acquire._download_marks import DownloadMark
@@ -434,6 +434,10 @@ class SeedSubStore(Protocol):
 
     def add_if_absent(self, obligation: SeedObligation) -> int | None:
         """Insert *obligation* unless an active row carries its hash; the new row id, or ``None``."""
+        ...
+
+    def add_or_complete_cross_seed(self, obligation: SeedObligation) -> Literal["inserted", "completed", "held"]:
+        """Insert a cross-seed's row, or set path and origin on the bare open row of (hash, tracker)."""
         ...
 
     def find_by_dispatched_path(self, path: Path) -> SeedObligation | None:
