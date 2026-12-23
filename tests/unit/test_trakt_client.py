@@ -4,9 +4,14 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
+import responses
+
+from personalscraper import __version__
 from personalscraper.api._contracts import MediaType
 from personalscraper.api.metadata._base import MediaDetails, Recommendation, SearchResult
 from personalscraper.api.metadata.trakt import TraktClient
+from personalscraper.api.transport._http import HttpTransport
+from personalscraper.core.event_bus import EventBus
 
 
 def _make_client() -> TraktClient:
@@ -203,7 +208,20 @@ class TestTraktClientPolicy:
         assert policy.provider_name == "trakt"
         assert policy.base_url == "https://api.trakt.tv"
         assert policy.auth.auth_params() == {}  # header mode, no query params
-        assert policy.extra_headers == {"trakt-api-version": "2"}
+        assert policy.extra_headers["trakt-api-version"] == "2"
+
+    @responses.activate
+    def test_the_request_trakt_receives_carries_a_versioned_user_agent(self) -> None:
+        """Every request names the client and its version, never the HTTP library's default."""
+        responses.get("https://api.trakt.tv/movies/tt0000001/related", json=[])
+        transport = HttpTransport(TraktClient.policy("test_client_id"), event_bus=EventBus())
+
+        TraktClient(transport).get_recommendations("tt0000001", media_type=MediaType.MOVIE)
+
+        sent = responses.calls[0].request.headers
+        assert sent["User-Agent"] == f"personalscraper/{__version__}"
+        assert sent["trakt-api-version"] == "2"
+        assert sent["trakt-api-key"] == "test_client_id"
 
 
 class TestSearchParsingEdgeCases:

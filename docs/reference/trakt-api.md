@@ -61,6 +61,7 @@ App-only auth via **two headers** on every request:
 | ------------------- | --------------------------------------- |
 | `trakt-api-key`     | Client ID (from Trakt app registration) |
 | `trakt-api-version` | `2`                                     |
+| `User-Agent`        | `personalscraper/<package version>` (Trakt answers 403 to a library default) |
 
 No query-param auth. No Bearer token. OAuth user tokens are out of scope (only needed
 for user-specific endpoints: watchlist, history, check-in).
