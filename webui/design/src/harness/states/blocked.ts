@@ -8,6 +8,7 @@
 // DERIVATION, SHOWN AS ONE: no real card is stopped by an external cause, so
 // the cause is posed (`poseBlock`) on a real acquisition, and the backend
 // serves it (BK1).
+import { quietWhenCancelled } from "../../lib/query-client";
 import { applyState, type NamedState } from "../drive";
 import { as } from "./rights";
 import type { BlockDetails } from "../../mocks/handlers/posed-block";
@@ -256,7 +257,7 @@ export function blockedStates(): NamedState[] {
       [[SUBJECT, "insufficient_space", { minutesAgo: 40 }]],
       { after: () => {
         window.__mocks?.liftBlock(SUBJECT);
-        void ladderOf(SUBJECT).then((id) => window.__panel.produce("ladder", id));
+        void ladderOf(SUBJECT).then((id) => window.__panel.produce("ladder", id)).catch(quietWhenCancelled);
       } }),
     // THE CLOSURES (Q8) — a vanished medium, said once, « Marquer comme vu » in its panel.
     posed("acq-closure-torrent-removed",
@@ -303,7 +304,7 @@ export function blockedStates(): NamedState[] {
     posed("acq-superseded-pack-keeps-newer",
       "Le parcours du pack Silo · S03 rangé, S03E07 gardé car choisi plus récemment : aucune carte",
       [], { before: () => window.__mocks?.poseKeptNewer(SEASON_IN_FLIGHT, ["S03E07"]),
-        after: () => void ladderOf(SEASON_IN_FLIGHT).then((id) => window.__panel.produce("ladder", id)) }),
+        after: () => void ladderOf(SEASON_IN_FLIGHT).then((id) => window.__panel.produce("ladder", id)).catch(quietWhenCancelled) }),
     // THE LIST WHOLE — one card per cause, flat, in the urgency order.
     posed("acq-todo-every-cause",
       "À traiter — une carte par cause, à plat, par urgence : jugement, puis ce qui repart seul, puis ce qui est clos",

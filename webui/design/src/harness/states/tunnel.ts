@@ -5,6 +5,7 @@
 // what the oracle's reference names, the label says the state in words, and
 // `run` builds the state. The driver resets the interface before every state,
 // so an entry pins only what its state means to show.
+import { quietWhenCancelled } from "../../lib/query-client";
 import { applyState, onLeave, type NamedState } from "../drive";
 import { openAbandonConfirm } from "../../features/acquisition/abandon-verb";
 import { openNotMediaChoice } from "../../features/acquisition/not-media-verb";
@@ -20,7 +21,7 @@ import { ladderOf, servedCardOf } from "../served-ids";
  * @param open The confirmation, given the card's `mediaId`.
  */
 function confirmOnCard(title: string, open: (title: string, mediaId: string | null) => void): void {
-  void servedCardOf(title).then((card) => open(title, card?.mediaId ?? null));
+  void servedCardOf(title).then((card) => open(title, card?.mediaId ?? null)).catch(quietWhenCancelled);
 }
 
 // How long after « À traiter » is asked for its fold is opened: the read has to
@@ -37,7 +38,7 @@ function correctFromJourney(subject: string): void {
   window.__mocks?.placeAtPlexCheck(subject);
   // THE WORLD WHOSE STAGING SERVES ITS FOLDER: the journey is read by the key its card serves (K4b-G1).
   applyState({ page: "acq", scen: "loaded", phase: "ready" });
-  void ladderOf(subject).then((id) => window.__panel.produce("ladder", id));
+  void ladderOf(subject).then((id) => window.__panel.produce("ladder", id)).catch(quietWhenCancelled);
   // STOPPED WHEN THE NEXT STATE IS DRIVEN: a tap that fires after it lands on
   // the next state's own « Corriger », which is an act on a decision it never asked for.
   const tap = owed(() => {

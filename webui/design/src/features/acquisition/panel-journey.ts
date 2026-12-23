@@ -26,10 +26,11 @@ import { accountQuery, heldRights } from "../../lib/account";
 import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
 import { registerProducer, type Action, type PanelCache, type PanelDescriptor, type PanelNeed } from "../../ui/panel/contract";
-import { read } from "../../lib/query-client";
+import { askFor, read } from "../../lib/query-client";
 import { ladderIdOf, seasonCode, tabHolding } from "../../lib/arrival-slots";
-import { currentQueueQuery, everyCard, heldRead, journeyAddress, servedCardWhere, type AcquisitionQueue } from "../../lib/queue";
+import { currentQueueQuery, currentStagingQuery, everyCard, heldCardWhere, heldRead, journeyAddress, servedCardWhere, type AcquisitionQueue, type Staging } from "../../lib/queue";
 import type { Schemas } from "../../lib/contract-schemas";
+import type { QueueCard } from "../../lib/engine-queue";
 import { DECISIONS_QUERY, type Decisions } from "./decision-queries";
 import { settledDecisionOf } from "./decision-block";
 import { heldIdentity, providerAddress } from "../../lib/held-identity";
@@ -186,14 +187,37 @@ function identifiedDone(stages: Stage[]): boolean {
 }
 
 /**
- * Whether a card is the one a journey sheet's id names: its tunnel's id, or — no tunnel carrying it
- * yet — its wanted row's (`ladderIdOf`).
+ * Whether a card is one a journey sheet's id names: its acquisition's id, or — no acquisition carrying
+ * it, a direct add — its tunnel's (`ladderIdOf`, DESIGN § 3.2).
  *
  * @param ladderId The id the sheet is addressed by.
  * @returns The predicate.
  */
 function ofLadder(ladderId: string): (card: { journeyId?: string | null; acquisitionId?: string | null }) => boolean {
-  return (card) => card.journeyId === ladderId || (card.journeyId == null && card.acquisitionId === ladderId);
+  return (card) => card.acquisitionId === ladderId || (card.acquisitionId == null && card.journeyId === ladderId);
+}
+
+/**
+ * The live card of a journey sheet's id: two tunnels of one acquisition (a closed one beside the fresh
+ * one a medium back opened) share its id, and the sheet is the running one's, the closed one's only alone.
+ *
+ * @param ladderId The id the sheet is addressed by.
+ * @returns The predicate: the id's card, still open.
+ */
+function ofLiveLadder(ladderId: string): (card: QueueCard) => boolean {
+  const named = ofLadder(ladderId);
+  return (card) => named(card) && card.closure == null;
+}
+
+/**
+ * The card a journey sheet's id names, among the cards given: the live one first.
+ *
+ * @param cards The cards served.
+ * @param ladderId The id the sheet is addressed by.
+ * @returns The card, or undefined where none serves the id.
+ */
+function ladderCardOf(cards: readonly QueueCard[], ladderId: string): QueueCard | undefined {
+  return cards.find(ofLiveLadder(ladderId)) ?? cards.find(ofLadder(ladderId));
 }
 
 /**
@@ -210,7 +234,7 @@ function journeyQuery(ladderId: string): PanelNeed {
   return {
     queryKey: ["/api/v1/acquisition/journeys", ladderId],
     queryFn: async () => {
-      const card = await servedCardWhere(ofLadder(ladderId));
+      const card = (await servedCardWhere(ofLiveLadder(ladderId))) ?? (await servedCardWhere(ofLadder(ladderId)));
       if (card !== undefined) return card.journeyId != null ? read<Stage[]>(journeyAddress(card.journeyId)) : card.ladder ?? [];
       // NO CARD SERVES IT: the journey a decision names by that id (row 101).
       const decision = decisionOfJourney(await heldRead(DECISIONS_QUERY), ladderId);
@@ -225,11 +249,12 @@ function journeyQuery(ladderId: string): PanelNeed {
  *
  * @param ladderId The id the sheet is addressed by.
  * @param queue The queue's answer, when held.
+ * @param staging The staging's answer, when held: a staged card's sheet is its own too.
  * @returns Its own card, the tab holding its cover now, and the cards it covers.
  */
-function coverOf(ladderId: string, queue: AcquisitionQueue | undefined) {
-  const cards = everyCard(queue);
-  const own = cards.find(ofLadder(ladderId));
+function coverOf(ladderId: string, queue: AcquisitionQueue | undefined, staging: Staging | undefined) {
+  const cards = everyCard(queue, staging);
+  const own = ladderCardOf(cards, ladderId);
   // THE POINTER NAMES THE COVERING ACQUISITION (K4b-G4), not its journey: a season pack still
   // downloading has none yet. The id a landing is dialled to is that acquisition's.
   const cover = own?.absorbedBy ?? undefined;
@@ -287,7 +312,8 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
   if (stages === undefined) return null;
   const translate = i18next.t.bind(i18next);
   const decisions = cache.held<Decisions>(DECISIONS_QUERY.queryKey);
-  const { own, cover, coverKey, tab, covered } = coverOf(subject, cache.held<AcquisitionQueue>(currentQueueQuery().queryKey));
+  const { own, cover, coverKey, tab, covered } = coverOf(subject, cache.held<AcquisitionQueue>(currentQueueQuery().queryKey),
+    cache.held<Staging>(currentStagingQuery().queryKey));
   const decision = own === undefined ? decisionOfJourney(decisions, subject) : undefined;
   // THE WORDS ARE THE CARD'S, else its decision's: the id names it, the title only says it.
   const title = own?.title ?? decision?.title ?? decision?.folder ?? "";
@@ -300,8 +326,8 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
   const season = own?.season ?? null;
   // THE RELEASE OF ITS OWN JOURNEY'S DECISION, read by that journey's id.
   const ownDecision = own?.journeyId == null ? decision : decisionOfJourney(decisions, own.journeyId);
-  // A JOURNEY NO DECISION NAMES BY ID keeps the settled decision of its title, as it read before P2 (P3 keys it).
-  const release = own?.release || ownDecision?.folder || settledDecisionOf(decisions, { title })?.folder || null;
+  // THE RELEASE IS THE CARD'S, else its own decision's, by id: never a same-titled medium's decision.
+  const release = own?.release || ownDecision?.folder || null;
   const toSheet = sheetTarget(title, own?.ids, decisions, own?.kind);
   // COVERED BY A WHOLE SEASON'S RECOVERY (Q6): the pointer, FOLLOWED (§ 13) —
   // the tab holding the season's card now, that card named — or, once the
@@ -423,8 +449,13 @@ registerProducer("ladder", {
   // THE QUEUE FIRST: it lays the acquisition's ladder where its card stands,
   // and the stages are then read off that one ladder; the decisions name the
   // release when the card carries none.
-  needs: (subject) => [currentQueueQuery(), journeyQuery(subject), DECISIONS_QUERY, accountQuery],
-  // HELD WHEN A CARD OR A DECISION SERVES THE ID: never decoded, never a title (served-state P2).
-  holds: (subject, cache) => everyCard(cache.held<AcquisitionQueue>(currentQueueQuery().queryKey)).some(ofLadder(subject))
-    || decisionOfJourney(cache.held<Decisions>(DECISIONS_QUERY.queryKey), subject) !== undefined,
+  needs: (subject) => [currentQueueQuery(), currentStagingQuery(), journeyQuery(subject), DECISIONS_QUERY, accountQuery],
+  // HELD WHEN A CARD — queued or staged — OR A DECISION SERVES THE ID: never decoded, never a title
+  // (served-state P2). A cold load starts the three reads and waits for them.
+  holds: (subject, cache) => {
+    const decisions = cache.held<Decisions>(DECISIONS_QUERY.queryKey);
+    if (cache.held(currentQueueQuery().queryKey) === undefined || cache.held(currentStagingQuery().queryKey) === undefined
+      || decisions === undefined) askFor([currentQueueQuery(), currentStagingQuery(), DECISIONS_QUERY]);
+    return heldCardWhere(cache.held, ofLadder(subject)) !== undefined || decisionOfJourney(decisions, subject) !== undefined;
+  },
 });

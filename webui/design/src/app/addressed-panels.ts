@@ -15,7 +15,8 @@
 // Split on the FIRST colon only, because a subject carries its own: a setting is
 // addressed `<file>:<key>`, and a follow by the contract's `<provider>:<providerId>`.
 import { addressSeam } from "../lib/addresses";
-import { panel } from "../lib/shell-doors";
+import i18next from "i18next";
+import { panel, toast } from "../lib/shell-doors";
 import { walk } from "./page-switch";
 
 type Opener = {
@@ -38,6 +39,13 @@ function servedId(kind: string): Opener {
     resolves: (subject) => panel.holds(kind, subject),
   };
 }
+
+/**
+ * The kinds that name a medium's panel — by a served id, or by a title (`media:`) no address reopens until P3.
+ * One of them refused by a typed address is SAID on the screen (auditor, 2026-12-23): the reader typed or
+ * reloaded a medium, and a silent nothing would read as a medium the interface lost.
+ */
+const MEDIUM_KINDS: ReadonlySet<string> = new Set(["follow", "journey", "acquisition", "dossier", "ladder", "media"]);
 
 const REOPEN: Readonly<Record<string, Opener | undefined>> = {
   /* BY THE ID A SERVED ANSWER CARRIES, never a title (served-state P2, DESIGN § 3.2): a follow by the
@@ -133,6 +141,7 @@ export function reopenAddressedPanel(
         : "the addressed panel names nothing this interface holds, and is ignored:",
       asked.panel,
     );
+    if (!asked.notFound && subject && MEDIUM_KINDS.has(kind)) toast?.show({ message: i18next.t("navigation.panelNotReopened") });
     return false;
   }
   /* DRIVEN because nothing here records a path of its own. The layer entry the

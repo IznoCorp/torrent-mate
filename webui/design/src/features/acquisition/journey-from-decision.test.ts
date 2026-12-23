@@ -45,8 +45,9 @@ vi.mock("../../lib/store-access", () => ({
 }));
 
 const { installQueueActions, servedCardWhere } = await import("../../lib/queue");
-const { needsFor } = await import("../../ui/panel/contract");
+const { needsFor, producerFor } = await import("../../ui/panel/contract");
 await import("./panel-journey");
+await import("./panel-follow");
 
 type Decision = { folder: string; title: string; journeyId: string | null; choice?: { title: string } };
 
@@ -135,5 +136,58 @@ describe("the journey sheet opened from a decision", () => {
     expect(decisionOn(UNCARRIED).journeyId).toBeNull();
     // NO ID TO ADDRESS: an id no card and no decision serves draws no rung.
     expect(await sheetStages("no-such-journey")).toEqual([]);
+  });
+});
+
+/**
+ * The journeys the medium panel of a title offers to open, its reads answered by its own registered needs.
+ *
+ * @param subject The title the medium panel is addressed by.
+ * @returns The journey ids its acts target.
+ */
+async function journeysOffered(subject: string): Promise<string[]> {
+  const held = new QueryClient();
+  for (const need of needsFor("media", subject)) {
+    try {
+      held.setQueryData(need.queryKey as unknown[], await need.queryFn());
+    } catch {
+      // A READ THE MOCK LAYER REFUSES is a read the panel draws without.
+    }
+  }
+  const panel = producerFor("media")?.(subject, { held: (key) => held.getQueryData(key as unknown[]) });
+  const found: string[] = [];
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) node.forEach(walk);
+    else if (node !== null && typeof node === "object") {
+      const journey = (node as { target?: { journey?: string } }).target?.journey;
+      if (journey !== undefined) found.push(journey);
+      Object.values(node).forEach(walk);
+    }
+  };
+  walk(panel);
+  return found;
+}
+
+// THE DECISION → JOURNEY RESOLUTION ITSELF (rows 101/141, review of torrent-mate#1416, finding 7): a medium
+// no card serves, opened by its title, leads to the journey its decision names — by the pending decision's
+// folder, or, none pending, the settled decision of that title. A retitled pending decision's title names no
+// medium the panel knows (no card, no follow, no library row): it draws no panel, so it has no case here.
+describe("the medium panel of a decision's medium, no card serving it", () => {
+  it.each([
+    ["its pending decision's folder", BACKROOMS_FOLDER, (one: Decision) => one.folder],
+    ["its settled decision's title", TOP_CHEF_FOLDER, (one: Decision) => one.title],
+    ["its settled decision's choice", PAN_AM_FOLDER, (one: Decision) => one.choice!.title],
+  ])("leads to the decision's journey, opened by %s", async (_by, folder, subjectOf) => {
+    const pending = mockState().pendingDecisions.find((one) => one.folder === folder);
+    if (pending !== undefined) pending.title = "Backrooms (2026)";
+    const decision = decisionOn(folder);
+    const subject = subjectOf(decision);
+    expect(await servedCardWhere((card) => card.title === subject)).toBeUndefined();
+
+    expect(await journeysOffered(subject)).toEqual([decision.journeyId]);
+  });
+
+  it("leads to no journey where no tunnel carries the decision's folder", async () => {
+    expect(await journeysOffered(UNCARRIED)).toEqual([]);
   });
 });

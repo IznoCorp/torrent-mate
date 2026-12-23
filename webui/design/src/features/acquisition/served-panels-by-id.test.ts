@@ -12,12 +12,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../lib/unit-words";
 import type { QueueCard } from "../../lib/engine-queue";
-import { holderFor, producerFor, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
+import { holderFor, needsFor, producerFor, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
 import { queueKey, stagingKey } from "../../lib/queue";
 import { membershipQuery } from "../../lib/membership";
 import { followsQuery, incompleteShowsQuery } from "./queries";
 import { mediumCardMarkup } from "./card-markup";
+import { followFacts } from "./follow-facts";
+import { DECISIONS_QUERY } from "./decision-queries";
 import "./panel-follow";
+import "./panel-journey";
 
 vi.mock("../../lib/shell-doors", () => ({
   icons: new Proxy({}, { get: (_, name) => String(name) }),
@@ -144,5 +147,161 @@ describe("a follow whose one card waits to be taken", () => {
     const journeys = targets(producerFor("follow")?.("tmdb:3", cache) ?? null)
       .map((target) => target.journey).filter((journey) => journey !== undefined);
     expect(journeys).toContain("wanted-searching");
+  });
+});
+
+describe("a takeable card no tunnel carries yet", () => {
+  it("addresses its panel by its acquisition's id", () => {
+    expect(tapped(waiting).address).toBe("acquisition:wanted-searching");
+  });
+});
+
+/**
+ * A cache answering from the given reads alone.
+ *
+ * @param reads The answers, by key.
+ * @returns The cache.
+ */
+function cacheOf(reads: [readonly unknown[], unknown][]): PanelCache {
+  const held = new Map(reads.map(([key, answer]) => [JSON.stringify(key), answer]));
+  return { held: (key: readonly unknown[]) => held.get(JSON.stringify(key)) } as unknown as PanelCache;
+}
+
+const NO_DECISIONS = { pending: [], settled: [] };
+
+// DESIGN § 3.2 (review of torrent-mate#1416, finding 1): `ladder:<acquisitionId>`, else `ladder:<journeyId>`.
+describe("the journey sheet's id", () => {
+  it("is the card's acquisition's, where the card serves one", () => {
+    const journeys = targets(producerFor("follow")?.("tvdb:2", cache) ?? null)
+      .map((target) => target.journey).filter((journey) => journey !== undefined);
+    expect(journeys).toContain("wanted-flying");
+    expect(journeys).not.toContain("tunnel-flying");
+  });
+
+  it("draws the live tunnel's sheet where a closed one shares its acquisition", () => {
+    const closed = { ...flying, journeyId: "tunnel-closed", release: "Closed.Release.1080p",
+      ladder: [{ rung: "verified", state: "done", reason: null, at: 1 }],
+      closure: { reason: "files_absent", at: 1, winner: null } } as unknown as QueueCard;
+    const reads = cacheOf([
+      // THE CLOSED ONE SERVED FIRST: arrivals are read before the cards in flight.
+      [queueKey(""), { takeable: [], inFlight: [flying], blocked: [], arrivals: [closed] }],
+      [stagingKey(""), { stuck: [], moving: [], settled: [] }],
+      [DECISIONS_QUERY.queryKey, NO_DECISIONS],
+      [["/api/v1/acquisition/journeys", "wanted-flying"], [{ rung: "downloading", state: "current", reason: null, at: 1 }]],
+    ]);
+    const live = producerFor("ladder")?.("wanted-flying", cacheOf([
+      [queueKey(""), { takeable: [], inFlight: [flying], blocked: [], arrivals: [] }],
+      [stagingKey(""), { stuck: [], moving: [], settled: [] }],
+      [DECISIONS_QUERY.queryKey, NO_DECISIONS],
+      [["/api/v1/acquisition/journeys", "wanted-flying"], [{ rung: "downloading", state: "current", reason: null, at: 1 }]],
+    ]));
+    expect(live).not.toBeNull();
+    expect(JSON.stringify(producerFor("ladder")?.("wanted-flying", reads))).not.toContain("Closed.Release.1080p");
+    expect(producerFor("ladder")?.("wanted-flying", reads)).toEqual(live);
+  });
+});
+
+// REVIEW OF torrent-mate#1416, finding 4: a staged card's sheet reopens cold by its id.
+describe("the journey sheet of a staged card", () => {
+  const staged = {
+    title: "Staged", kind: "movie", ids: { tmdb: 5 }, poster: null, season: null, episode: null,
+    journeyId: "tunnel-staged", acquisitionId: null, mediaId: "0123456789abcdef",
+    ladder: [{ rung: "sorted", state: "current", reason: null, at: 1 }],
+  } as unknown as QueueCard;
+  const reads = cacheOf([
+    [queueKey(""), { takeable: [], inFlight: [], blocked: [], arrivals: [] }],
+    [stagingKey(""), { stuck: [], moving: [], settled: [staged] }],
+    [DECISIONS_QUERY.queryKey, NO_DECISIONS],
+    [["/api/v1/acquisition/journeys", "tunnel-staged"], [{ rung: "downloading", state: "current", reason: null, at: 1 }]],
+  ]);
+
+  it("is held by its tunnel's id", () => {
+    expect(holderFor("ladder")?.("tunnel-staged", reads)).toBe(true);
+  });
+
+  it("names the staged card's title", () => {
+    expect(producerFor("ladder")?.("tunnel-staged", reads)?.title).toBe("Staged");
+  });
+});
+
+// REVIEW OF torrent-mate#1416, finding 3: the release line is the card's or its own decision's, never a
+// settled decision of the same title.
+describe("the journey sheet's release", () => {
+  it("is never a same-titled medium's settled decision's folder", () => {
+    const FOREIGN = "Chernobyl.S01.FOREIGN.1080p";
+    const reads = cacheOf([
+      [queueKey(""), { takeable: [], inFlight: [flying], blocked: [], arrivals: [] }],
+      [stagingKey(""), { stuck: [], moving: [], settled: [] }],
+      [DECISIONS_QUERY.queryKey, { pending: [], settled: [{ folder: FOREIGN, title: TITLE, journeyId: "tunnel-other",
+        choice: { title: TITLE }, at: 1 }] }],
+      [["/api/v1/acquisition/journeys", "wanted-flying"], [{ rung: "downloading", state: "current", reason: null, at: 1 }]],
+    ]);
+    const sheet = producerFor("ladder")?.("wanted-flying", reads);
+    expect(sheet).not.toBeNull();
+    expect(JSON.stringify(sheet)).not.toContain(FOREIGN);
+  });
+});
+
+// REVIEW OF torrent-mate#1416, finding 5 (dev audit 2, E5): the facts a card's panel redraws on read the closure
+// off the queue held now, not off the card the panel opened on.
+describe("a card's tunnel closing under its open panel", () => {
+  it("is a closure the facts read off the queue's new answer", () => {
+    const target = { title: TITLE, own: (one: QueueCard) => one.journeyId === "tunnel-flying", card: flying };
+    const closedNow = { ...flying, closure: { reason: "files_absent", at: 2, winner: null } } as unknown as QueueCard;
+    const after = cacheOf([
+      [queueKey(""), { takeable: [], inFlight: [], blocked: [closedNow], arrivals: [] }],
+      [stagingKey(""), { stuck: [], moving: [], settled: [] }],
+      [followsQuery().queryKey, [follow]],
+      [membershipQuery(TITLE).queryKey, { inLibrary: false, kind: "show" }],
+      [incompleteShowsQuery.queryKey, []],
+    ]);
+    expect(followFacts(target, after)?.closure).toBe(TITLE);
+  });
+});
+
+// REVIEW OF torrent-mate#1416, finding 6: an acquiring follow whose journey nothing held names leads to
+// nothing, never to « Rechercher maintenant » — its grab runs already.
+describe("an acquiring follow with no journey held", () => {
+  it("offers no search act", () => {
+    const acquiring = { ...follow, status: "acquiring" };
+    const reads = cacheOf([
+      [followsQuery().queryKey, [acquiring]],
+      [membershipQuery(TITLE).queryKey, { inLibrary: false, kind: "show" }],
+      [incompleteShowsQuery.queryKey, []],
+    ]);
+    const acts = targets(producerFor("follow")?.("tvdb:2", reads) ?? null);
+    expect(acts.some((target) => target.sheetprim !== undefined)).toBe(false);
+  });
+});
+
+// REVIEW OF torrent-mate#1416, findings 4 and 6: a panel opened cold reads the queue AND the staging its cards
+// are served in, before it draws « Voir le parcours » or a staged card's sheet.
+describe("the reads a panel opened cold waits for", () => {
+  it.each([
+    ["follow", "tvdb:2"],
+    ["media", TITLE],
+    ["ladder", "wanted-flying"],
+  ])("include the queue and the staging, for `%s:`", (kind, subject) => {
+    const keys = needsFor(kind, subject).map((need) => JSON.stringify(need.queryKey));
+    expect(keys).toContain(JSON.stringify(queueKey("")));
+    expect(keys).toContain(JSON.stringify(stagingKey("")));
+  });
+});
+
+// REVIEW OF torrent-mate#1416, finding 6: a follow whose only card is staged leads to that card's journey.
+describe("a follow whose one card stands in staging", () => {
+  it("leads to that card's journey, read off the staging", () => {
+    const stagedCard = { ...flying, acquisitionId: null, journeyId: "tunnel-staged-flying", mediaId: "fedcba9876543210",
+      ladder: [{ rung: "sorted", state: "current", reason: null, at: 1 }] } as unknown as QueueCard;
+    const reads = cacheOf([
+      [queueKey(""), { takeable: [], inFlight: [], blocked: [], arrivals: [] }],
+      [stagingKey(""), { stuck: [], moving: [], settled: [stagedCard] }],
+      [followsQuery().queryKey, [{ ...follow, status: "acquiring" }]],
+      [membershipQuery(TITLE).queryKey, { inLibrary: false, kind: "show" }],
+      [incompleteShowsQuery.queryKey, []],
+    ]);
+    const journeys = targets(producerFor("follow")?.("tvdb:2", reads) ?? null)
+      .map((target) => target.journey).filter((journey) => journey !== undefined);
+    expect(journeys).toContain("tunnel-staged-flying");
   });
 });

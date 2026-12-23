@@ -17,7 +17,7 @@
 import { heldIdentity, providerAddress } from "../../lib/held-identity";
 import { membershipQuery, type Membership } from "../../lib/membership";
 import { completenessHeld, completenessQuery, heldOverTotal, seasonsQuery, seasonsHeld, type FollowCompleteness, type SeasonsAnswer } from "../../lib/season-rows";
-import { everyCard, queueKey, queueNow, type AcquisitionQueue } from "../../lib/queue";
+import { currentStagingQuery, everyCard, queueKey, queueNow, type AcquisitionQueue, type Staging } from "../../lib/queue";
 import { store } from "../../lib/store-access";
 import { currentRung, rungName } from "../../lib/current-rung";
 import i18next from "i18next";
@@ -160,6 +160,18 @@ export function titleTarget(title: string): MediumTarget {
 }
 
 /**
+ * The staging's answer, once read whole.
+ *
+ * @param staging What the cache holds under the staging's key.
+ * @returns The answer, or undefined while it is not read in its three lists.
+ */
+function stagingHeld(staging: Staging | undefined): Staging | undefined {
+  // NOT YET READ — or read short of its lists — serves no card.
+  return staging !== undefined && Array.isArray(staging.stuck) && Array.isArray(staging.moving)
+    && Array.isArray(staging.settled) ? staging : undefined;
+}
+
+/**
  * The journey a medium's decision names, for a medium no card serves (row 101, row 141).
  *
  * A MEDIUM OPENED FROM A DECISION — its folder, or a shelved medium the Médiathèque names — has no
@@ -282,8 +294,11 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
   const arrival = answer?.arrivals.find(subject.own);
   // THE CLOSED TUNNEL THE TOUCHED CARD STANDS FOR, not yet seen — beside a new
   // one, when the medium came back (Q8). BY ITS JOURNEY'S ID, never its title: a pack
-  // and an episode of it closed together are two closures of one title (M1).
-  const closed = subject.card?.closure != null ? subject.card : undefined;
+  // and an episode of it closed together are two closures of one title (M1). READ OFF
+  // THE ANSWER HELD NOW, not the card the panel opened on: a tunnel that closes under an
+  // open panel redraws it (dev audit 2, E5).
+  const closed = (answer ? todoCards(answer).find((one) => subject.own(one) && one.closure != null) : undefined)
+    ?? (subject.card?.closure != null ? subject.card : undefined);
   const acquisition = todo ?? (answer ? inFlightCards(answer).find(subject.own) : undefined);
   // A MEDIUM IN FLIGHT IS NOT « À JOUR » NOR « ACQUIS »: until its ladder's last
   // rung is passed it is being acquired, at the rung its card stands on.
@@ -325,7 +340,9 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
       status: inFlight ? "acquiring" : "up_to_date",
     };
   // A CARD'S OWN IDENTITY, where the address names a card: never what a cached read says of its title.
-  const identity = follow.ids ?? (subject.card !== undefined ? subject.card.ids : heldIdentity(title)?.ids);
+  // A LIBRARY FOLDER HAS NONE: its title names it in `libraryFolderTarget` alone, never another item's identity.
+  const identity = subject.libraryFolder === true ? null
+    : follow.ids ?? (subject.card !== undefined ? subject.card.ids : heldIdentity(title)?.ids);
   const address = providerAddress(identity, follow.kind);
   const seasonsAnswer = address
     ? cache.held<SeasonsAnswer>(seasonsQuery(address.provider, address.id, address.kind).queryKey)
@@ -353,7 +370,7 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
   // THE CARD WHOSE JOURNEY « Voir le parcours » OPENS: the season's recovery first (Q14 = A), else any card
   // the queue serves the medium — one still waiting to be taken has its own ladder, its journey.
   const ladderCard = recovery ?? acquisition ?? arrival ?? subject.card
-    ?? (answer ? everyCard(answer).find(subject.own) : undefined);
+    ?? everyCard(answer, stagingHeld(cache.held<Staging>(currentStagingQuery().queryKey))).find(subject.own);
   const offered = arrival ?? (ASKED_ONCE.has(acquisition?.requester?.via ?? "") ? acquisition : undefined);
   const resolvable = queue.blocked.concat(queue.stuck ?? []);
   const resolving = resolvable.filter(subject.own);

@@ -7,6 +7,7 @@
 //
 // THE DENSE WORLD HOLDS THE RECOVERY RUNNING (Silo S03, its episode S03E07
 // covered). Every other moment is POSED on it, never seeded (RULINGS 7).
+import { quietWhenCancelled } from "../../lib/query-client";
 import { applyState, type NamedState } from "../drive";
 import { owed } from "../owed";
 import { followKeyOf, followKeyOfTitle, followSegment } from "../../lib/follow-key";
@@ -35,7 +36,7 @@ function forgetSeasons(): void {
 /** One acquisition's journey, over « Suivis », in the dense world. */
 function journey(subject: string): void {
   applyState({ page: "acq", acqTab: "follows", scen: "loaded", phase: "ready" });
-  void ladderOf(subject).then((id) => window.__panel.produce("ladder", id));
+  void ladderOf(subject).then((id) => window.__panel.produce("ladder", id)).catch(quietWhenCancelled);
 }
 
 /** The release picker of the subject, over « Suivis », in the dense world. */

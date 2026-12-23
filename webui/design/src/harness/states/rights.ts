@@ -6,6 +6,7 @@
 // Each entry is `[id, label, run]`: the id is what `window.__go(id)` takes and
 // what the oracle's reference names, the label says the state in words, and
 // `run` builds the state.
+import { quietWhenCancelled } from "../../lib/query-client";
 import { applyState, onLeave, type NamedState } from "../drive";
 import { openDrawer } from "../../app/frame-verbs";
 import { WRITE_RIGHTS, type Right } from "../../lib/rights";
@@ -183,7 +184,7 @@ export function rightsStates(): NamedState[] {
       () => {
         as("household-member-sees-all");
         applyState({ page: "acq", acqTab: "todo", phase: "ready" });
-        void ladderOf("Lucky").then((id) => window.__panel.produce("ladder", id));
+        void ladderOf("Lucky").then((id) => window.__panel.produce("ladder", id)).catch(quietWhenCancelled);
       },
     ],
     [

@@ -3,7 +3,7 @@
 // WHAT MAKES THIS NON-VACUOUS. The `dossier` producer is run over a real query cache holding the library listing
 // the card was drawn from, the queue and the staging. Four conditions the auditor set (2026-12-23), each its test:
 //   1. a staged card resolves by its `mediaId`, though a library folder carries its title;
-//   2. two library folders of one title open nothing — the title cannot say which was tapped;
+//   2. two library folders of one title open no folder's panel — the panel says why, and offers nothing;
 //   3. the panel offers no act: each would be addressed by the title alone;
 //   4. it is not held for a cold reopen: only a staged card's id is.
 // Without the title fallback the first folder opens nothing; with a first-match fallback the second opens one;
@@ -97,9 +97,32 @@ describe("a library folder's panel", () => {
     expect(targets(panel).length).toBeGreaterThan(0);
   });
 
-  it("opens nothing where two library folders share the title", () => {
+  it("says the ambiguity and offers nothing where two library folders share the title", () => {
     const cache = cacheWith([{ title: FOLDER, ids: null }, { title: FOLDER, ids: null }]);
-    expect(producerFor("dossier")?.(FOLDER, cache)).toBeNull();
+    const panel = producerFor("dossier")?.(FOLDER, cache);
+    // SAID ON THE SCREEN, never a silent nothing (auditor, 2026-12-23): transient, no address, no act.
+    expect(panel?.address).toBeUndefined();
+    expect(targets(panel)).toEqual([]);
+    expect(panel?.blocs).toEqual([{ type: "note", text: i18next.t("panels.follow.folderAmbiguous") }]);
+  });
+
+  it("offers no primary act where the folder's title is an incomplete show's", () => {
+    const cache = cacheWith([{ title: FOLDER, ids: null }]);
+    (client.value as QueryClient).setQueryData(incompleteShowsQuery.queryKey, [{ title: FOLDER, owned: 3, aired: 8 }]);
+    expect(targets(producerFor("dossier")?.(FOLDER, cache))).toEqual([]);
+  });
+
+  it("reads no identity of the folder's title off an identified item that shares it", () => {
+    const cache = cacheWith([
+      { title: FOLDER, ids: null },
+      { title: FOLDER, ids: { tvdb: "9" }, kind: "show", poster: "identified.jpg" } as never,
+    ]);
+    const panel = producerFor("dossier")?.(FOLDER, cache);
+    expect(panel?.title).toBe(FOLDER);
+    // NO SHEET STATE: the folder wears its folder, never the identified item's poster, and offers no act.
+    expect(panel?.poster?.source ?? null).toBeNull();
+    expect(panel?.poster?.folder).toBe(i18next.t("surfaces.card.folder"));
+    expect(targets(panel)).toEqual([]);
   });
 
   it("offers no act, each being addressed by the title alone", () => {

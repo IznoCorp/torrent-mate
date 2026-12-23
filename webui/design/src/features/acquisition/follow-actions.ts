@@ -92,8 +92,9 @@ export function primaryAction(facts: FollowFacts): Action | null {
     };
   // A GRAB ALREADY RUNNING IS NOT SEARCHED AGAIN: the follow leads to the
   // journey of what runs — a whole season's recovery first (Q14 = A).
-  if (facts.isFollowed && follow.status === BEING_ACQUIRED && facts.journey !== null)
-    return {
+  // AND WITH NO JOURNEY HELD, it leads to nothing rather than to a search: the grab runs anyway.
+  if (facts.isFollowed && follow.status === BEING_ACQUIRED)
+    return facts.journey === null ? null : {
       text: say("seeJourney"), icone: icons.list, ton: "primary",
       target: { journey: facts.journey },
     };

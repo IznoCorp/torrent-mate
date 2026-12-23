@@ -20,7 +20,7 @@
 import i18next from "i18next";
 import { heldIdentity, providerAddress } from "../../lib/held-identity";
 import { membershipQuery } from "../../lib/membership";
-import { sharedQueryClient } from "../../lib/query-client";
+import { askFor, sharedQueryClient } from "../../lib/query-client";
 import { currentQueueQuery, currentStagingQuery, heldCardWhere, queueKey, servedCardWhere } from "../../lib/queue";
 import { panel } from "../../lib/shell-doors";
 import { completenessQuery, seasonsQuery } from "../../lib/season-rows";
@@ -139,6 +139,8 @@ function redrawOnClosure(address: string, target: MediumTarget): void {
  *     The identifiers and the kind, or null where none is known.
  */
 function identityOf(target: MediumTarget): { ids?: Record<string, string | number> | null; kind?: string | null } | null {
+  // A LIBRARY FOLDER HAS NO IDENTITY: its title names no other item's.
+  if (target.libraryFolder === true) return null;
   if (target.card !== undefined) return target.card.ids == null ? null : target.card;
   return heldIdentity(target.title);
 }
@@ -268,7 +270,7 @@ function followPanel(
     poster: {
       t: follow.title,
       k: follow.kind,
-      source: follow.poster ?? (target.card !== undefined ? target.card.poster : heldIdentity(title)?.poster),
+      source: follow.poster ?? (target.card !== undefined ? target.card.poster : identityOf(target) === null ? null : heldIdentity(title)?.poster),
       ...(facts.hasSheet ? {} : { folder: translate("surfaces.card.folder") }),
     },
     // AN EPISODE COUNT NOBODY HAS is not printed: « Série · — épisodes » said a figure was missing
@@ -418,16 +420,6 @@ function cardTarget(which: (card: QueueCard) => boolean, cache: PanelCache): Med
   return { title: card.title, card, own: which, follow };
 }
 
-/**
- * Starts the reads a typed address resolves against, once: a door anyone can type waits for them.
- *
- * Args:
- *     needs: The reads.
- */
-function askFor(needs: readonly PanelNeed[]): void {
-  for (const need of needs) void sharedQueryClient?.prefetchQuery(need);
-}
-
 registerProducer("follow", {
   produce: (key, cache) => {
     const target = followTarget(key, cache);
@@ -436,7 +428,8 @@ registerProducer("follow", {
   // THE FOLLOWS, AND THE MEMBERSHIP OF THE TITLE THE KEY NAMES — exact and per title, so the kind's needs
   // are a function of the subject, which takes the panel out of the boot's prefill by construction.
   // AND THE SCHEDULER'S NEXT SEARCH, which names the hour a found release is taken at anyway.
-  needs: (key) => [followsQuery(), ...sharedNeeds(), resolvedNeed(["follow", key], async () =>
+  // AND THE QUEUE AND THE STAGING its cards are served in: the journey « Voir le parcours » opens is a card's.
+  needs: (key) => [followsQuery(), currentQueueQuery(), currentStagingQuery(), ...sharedNeeds(), resolvedNeed(["follow", key], async () =>
     followOfKey(key, await sharedQueryClient?.ensureQueryData(followsQuery()))?.title)],
   // HELD WHEN A SERVED FOLLOW CARRIES THE KEY: never a title, which no longer opens a follow (ruling).
   holds: (key, cache) => {
@@ -460,26 +453,46 @@ type LibraryListing = { pages?: { items?: { title: string; ids?: Record<string, 
  * never resolved here, its `mediaId` resolves it first. IT ENDS THE DAY THE CONTRACT SERVES A LIBRARY FOLDER
  * ID (row 704): the card addresses that id and this function is deleted.
  *
- * TWO FOLDERS OF ONE TITLE OPEN NOTHING: the title cannot say which one was tapped, and opening the first
- * would act on a folder the operator did not touch. Counted within each listing held — a listing holds a row
- * once, and the same row stands in every listing that matches it.
+ * TWO FOLDERS OF ONE TITLE OPEN NO FOLDER'S PANEL: the title cannot say which one was tapped, and opening the
+ * first would act on a folder the operator did not touch. The panel SAYS so instead (auditor, 2026-12-23),
+ * never a silent nothing. Counted within each listing held — a listing holds a row once, and the same row
+ * stands in every listing that matches it.
  *
  * Args:
  *     title: The folder's title, as its card addresses it.
  *
  * Returns:
- *     The target — the title, no card, no follow, its acts by the title withheld — or null where no listing
- *     held names exactly one folder of that title.
+ *     The target — the title, no card, no follow, its acts by the title withheld — « ambiguous » where a
+ *     listing holds two folders of that title, or null where none holds one.
  */
-function libraryFolderTarget(title: string): MediumTarget | null {
+function libraryFolderTarget(title: string): MediumTarget | "ambiguous" | null {
   const listings = sharedQueryClient?.getQueryCache().findAll({ queryKey: [LIBRARY_LISTING] }) ?? [];
   const most = Math.max(0, ...listings.map((listing) =>
     ((listing.state.data as LibraryListing | undefined)?.pages ?? [])
       .flatMap((page) => page.items ?? [])
       .filter((row) => row.title === title && row.ids == null).length));
-  if (most !== 1) return null;
+  if (most > 1) return "ambiguous";
+  if (most === 0) return null;
   // NO CARD IS A LIBRARY FOLDER'S: none of a same-titled staged card's facts or acts are read for it.
   return { title, own: () => false, follow: null, libraryFolder: true };
+}
+
+/**
+ * The panel two library folders of one title open: it says which question the title cannot answer, and offers
+ * nothing — no act can be addressed by a title two folders share. TRANSIENT: no address, nothing to reopen.
+ *
+ * Args:
+ *     title: The title the two folders share.
+ *
+ * Returns:
+ *     The descriptor.
+ */
+function ambiguousFolderPanel(title: string): PanelDescriptor {
+  return {
+    title,
+    poster: { t: title, folder: i18next.t("surfaces.card.folder") },
+    blocs: [{ type: "note", text: i18next.t("panels.follow.folderAmbiguous") }],
+  };
 }
 
 for (const [kind, which] of Object.entries(CARD_KINDS)) {
@@ -489,6 +502,7 @@ for (const [kind, which] of Object.entries(CARD_KINDS)) {
       if (target !== null) return followPanel(`${kind}:${id}`, target, cache);
       // A STAGED CARD ALWAYS RESOLVES BY ITS `mediaId`, above: the title is read only where none serves it.
       const folder = kind === "dossier" ? libraryFolderTarget(id) : null;
+      if (folder === "ambiguous") return ambiguousFolderPanel(id);
       return folder === null ? null : followPanel(`${kind}:${id}`, folder, cache);
     },
     // THE QUEUE AND THE STAGING the card is served in, and the membership of the title it names.
@@ -525,5 +539,5 @@ registerProducer("media", {
   // exact and per subject, so the kind's needs are a function of it — which
   // takes the follow panel out of the boot's prefill by construction, and its
   // first open about any title goes down the deferred path.
-  needs: (title) => [followsQuery(), membershipQuery(title), ...sharedNeeds()],
+  needs: (title) => [followsQuery(), membershipQuery(title), currentQueueQuery(), currentStagingQuery(), ...sharedNeeds()],
 });

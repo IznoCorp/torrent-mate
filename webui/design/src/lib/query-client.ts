@@ -84,6 +84,15 @@ export function createQueryClient(): QueryClient {
 export let sharedQueryClient: QueryClient | undefined;
 
 /**
+ * Starts the reads a typed address resolves against, once: a door anyone can type waits for them.
+ *
+ * @param needs The reads, as query definitions.
+ */
+export function askFor(needs: readonly { queryKey: readonly unknown[]; queryFn: () => Promise<unknown> }[]): void {
+  for (const need of needs) void sharedQueryClient?.prefetchQuery(need);
+}
+
+/**
  * Hands the boot's cache to every caller that is not a component.
  *
  * @param client The cache the boot created.

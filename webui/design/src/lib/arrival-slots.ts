@@ -158,17 +158,17 @@ export function seasonCode(card: Pick<QueueCard, "season" | "episode">): string 
 }
 
 /**
- * The id a card's journey sheet is addressed by (`ladder:<id>`, served-state P2): its tunnel's, else
- * its wanted row's — a card no tunnel carries yet draws its own ladder.
+ * The id a card's journey sheet is addressed by (`ladder:<id>`, served-state P2, DESIGN § 3.2): its
+ * acquisition's, else its tunnel's — a direct add no acquisition carries is read by its tunnel.
  *
- * SERVED, NEVER COMPOSED: two tunnels of one acquisition (a closed one, the fresh one a medium back
- * opened) share the wanted row and not the tunnel, so the tunnel's id is read first.
+ * SERVED, NEVER COMPOSED. Two tunnels of one acquisition (a closed one, the fresh one a medium back
+ * opened) share the acquisition: the sheet resolves that id to the live one first (`panel-journey.ts`).
  *
  * @param card The card.
- * @returns The id, or null for a card that serves neither (a direct add no tunnel carries yet).
+ * @returns The id, or null for a card that serves neither.
  */
 export function ladderIdOf(card: Pick<QueueCard, "journeyId" | "acquisitionId">): string | null {
-  return card.journeyId ?? card.acquisitionId ?? null;
+  return card.acquisitionId ?? card.journeyId ?? null;
 }
 
 /**

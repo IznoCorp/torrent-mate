@@ -29,7 +29,7 @@ import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { createHeldActions } from "./held-actions";
 import { followSegment } from "./follow-key";
 import i18next from "i18next";
-import { HELD, isRequestFailure, read, send } from "./query-client";
+import { HELD, isRequestFailure, read, send, sharedQueryClient } from "./query-client";
 import { refusalWords } from "./refusal";
 import { toast } from "./shell-doors";
 import type { QueueCard } from "./engine-queue";
@@ -201,13 +201,16 @@ export function heldCardWhere(
  * @returns The card, or undefined when no answer serves one.
  */
 export async function servedCardWhere(which: (card: QueueCard) => boolean): Promise<QueueCard | undefined> {
-  if (heldClient === null) return undefined;
-  const queue = await heldClient.ensureQueryData(currentQueueQuery());
+  // THE BOOT'S CACHE, before the queue's actions are installed: a panel reopened cold by its address asks
+  // this before the shell installs them, and an answer of « no card » then left its panel unopened.
+  const client = heldClient ?? sharedQueryClient ?? null;
+  if (client === null) return undefined;
+  const queue = await client.ensureQueryData(currentQueueQuery());
   const queued = everyCard(queue).find(which);
   if (queued !== undefined) return queued;
   // A FOLDER IN STAGING IS SERVED BY THE STAGING READ: its journey is opened from a decision or a
   // folder as much as from the queue, so a cold open reads that answer too.
-  const staging = await heldClient.ensureQueryData(currentStagingQuery());
+  const staging = await client.ensureQueryData(currentStagingQuery());
   return everyCard(queue, staging).find(which);
 }
 
@@ -221,7 +224,9 @@ export async function heldRead<Result>(query: {
   queryKey: readonly unknown[];
   queryFn: () => Promise<Result>;
 }): Promise<Result | undefined> {
-  return heldClient === null ? undefined : heldClient.ensureQueryData(query);
+  // THE BOOT'S CACHE TOO, before the queue's actions are installed (`servedCardWhere`).
+  const client = heldClient ?? sharedQueryClient ?? null;
+  return client === null ? undefined : client.ensureQueryData(query);
 }
 
 /**

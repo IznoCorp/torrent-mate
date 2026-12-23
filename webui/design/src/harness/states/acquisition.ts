@@ -4,6 +4,7 @@
 // what the oracle's reference names, the label says the state in words, and
 // `run` builds the state. The driver resets the interface before every state,
 // so an entry pins only what its state means to show.
+import { quietWhenCancelled } from "../../lib/query-client";
 import { applyState, type NamedState } from "../drive";
 import { redraw } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
@@ -85,7 +86,7 @@ function decisionStates(): NamedState[] {
       // THE WORLD WHOSE STAGING SERVES ITS FOLDER: the journey is read by the key its card serves
       // (K4b-G1), and these folders are moving in the loaded world alone.
       applyState({ page: "acq", scen: "loaded", phase: "ready" });
-      void ladderOf(subject).then((id) => window.__panel.produce("ladder", id));
+      void ladderOf(subject).then((id) => window.__panel.produce("ladder", id)).catch(quietWhenCancelled);
     },
   ]);
 }
@@ -468,7 +469,7 @@ export function acquisitionStates(): NamedState[] {
       "Feuille de parcours",
       () => {
         applyState({ page: "acq", scen: "loaded", phase: "ready" });
-        void ladderOf("Furious").then((id) => window.__panel.produce("ladder", id));
+        void ladderOf("Furious").then((id) => window.__panel.produce("ladder", id)).catch(quietWhenCancelled);
       },
     ],
     ...decisionStates(),
@@ -479,7 +480,7 @@ export function acquisitionStates(): NamedState[] {
         window.__mocks?.reset();
         window.__mocks?.placeInEnrichment("President Curtis");
         applyState({ page: "acq", scen: "loaded", phase: "ready" });
-        void ladderOf("President Curtis").then((id) => window.__panel.produce("ladder", id));
+        void ladderOf("President Curtis").then((id) => window.__panel.produce("ladder", id)).catch(quietWhenCancelled);
       },
     ],
     [

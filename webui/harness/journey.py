@@ -963,6 +963,20 @@ async def main():
         # needs is a function of its SUBJECT, so it is excluded from the boot's
         # prefill by construction and the first ask for any title is cold.
         reopen_context, reopen_page, errors = await open_page(b)
+        # A FOLLOWED MEDIUM WITH NO JOURNEY OFFERS NONE (auditor, 2026-12-23, ruling on finding 11 b of
+        # torrent-mate#1416): American Dad! is followed and carried by no card, no decision and no journey. A
+        # sheet drawn by its title with every rung « à venir » was a state the server does not hold, so its follow
+        # panel draws no « Voir le parcours » at all — absent, never present and dead.
+        await reopen_page.evaluate("()=>window.__go('followsheet-complete')")
+        await reopen_page.wait_for_timeout(500)
+        unjourneyed = await reopen_page.evaluate(
+            """()=>({open: window.__panel.isOpen(),
+                     title: document.querySelector('#sheet h2, #sheet [data-title]')?.textContent ?? '',
+                     journeys: document.querySelectorAll('#sheet [data-journey]').length})""")
+        journal.check(
+            "a followed medium no card, decision or journey carries offers no journey",
+            unjourneyed["open"] and unjourneyed["journeys"] == 0,
+            f"open={unjourneyed['open']} title={unjourneyed['title']!r} journeys={unjourneyed['journeys']}")
         # A FOLLOWED MEDIUM WITH A JOURNEY TO SHOW (served-state P2): the journey sheet is addressed by the id
         # its card serves, so the follow sheet offers « Voir le parcours » only over a medium a card carries —
         # Silo, followed and in flight. American Dad! (`followsheet-complete`) has no card: its sheet offers
