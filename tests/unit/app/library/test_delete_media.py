@@ -1463,7 +1463,7 @@ def _outbox(shelf: Shelf, status: str = "pending") -> int:
 def test_a_web_deletion_drains_the_event_it_published(shelf: Shelf, caplog: pytest.LogCaptureFixture) -> None:
     """Row 885: the folder's deletion event is applied by the deletion itself, on the real ``library.db`` file.
 
-    Système counted it « 1 écriture à propager » until the next pass that drains, up to a week.
+    The System page counted it one index write waiting until the next pass that drains, up to a week.
     """
     caplog.set_level(logging.INFO)
     shelf.movie("Drained (2031)", "71")

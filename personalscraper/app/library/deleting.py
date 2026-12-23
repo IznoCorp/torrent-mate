@@ -1005,7 +1005,7 @@ class LibraryDeletion:
         """Apply the index events the folders' deletions published, under the folder locks still held (row 885).
 
         Each folder's deletion publishes the event that retires its files gone from the disk, and nothing
-        else on the web path drains it: Système counted it pending until the next dispatch, rescrape or scan.
+        else on the web path drains it: the System page counted it pending until the next dispatch, rescrape or scan.
         Every pending event is applied, as the dispatch's drain does. On its own connection, opened once the
         deletion's index writes are committed and closed (``remove_items``, ``forget_copy_files``), so no
         transaction of the deletion is open on ``library.db``. A drain that fails is logged and changes nothing
