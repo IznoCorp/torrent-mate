@@ -8,6 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Envelope } from "./outbox-store";
 
 const held = vi.hoisted(() => new Map<string, Envelope>());
+// WHAT THE NOTICE'S LIST HOLDS AT THE MOMENT THE STORE IS ASKED TO FORGET: it fixes the order of the two.
+const probe = vi.hoisted(() => ({ listed: (): number => -1, atForget: [] as number[] }));
 
 // THE STORAGE IS NOT WHAT IS READ HERE: the stand-in document holds no IndexedDB.
 vi.mock("./outbox-store", () => ({
@@ -17,6 +19,7 @@ vi.mock("./outbox-store", () => ({
   },
   waiting: async () => [...held.values()].sort((left, right) => left.order - right.order),
   forget: async (key: string) => {
+    probe.atForget.push(probe.listed());
     held.delete(key);
   },
   forgetEverything: async () => {
@@ -31,6 +34,8 @@ let networkUp: boolean;
 
 beforeEach(() => {
   held.clear();
+  probe.atForget = [];
+  probe.listed = () => -1;
   sent = [];
   networkUp = false;
   vi.stubGlobal("window", { addEventListener: () => {} });
@@ -116,5 +121,44 @@ describe("what a boot says of a write it dropped", () => {
 
     expect(sent.map((one) => `${one.method} ${one.path}`)).toEqual(["PUT /api/v1/torrents/abc/cross-seed/exclusions"]);
     expect(outbox.unsentDepartures()).toHaveLength(2);
+  });
+});
+
+describe("the notice's list of what a boot dropped", () => {
+  it("is filled only once the envelope is gone from the store", async () => {
+    held.set("k-1", leftOnDisk(1, "DELETE", "/api/v1/library/items", { media: [] }));
+    const outbox = await import("./outbox");
+    await import("../lib/query-client");
+    probe.listed = () => outbox.unsentDepartures().length;
+
+    await outbox.departAll();
+
+    // The store was asked to forget while the list was still empty, so a crash between the two says nothing.
+    expect(probe.atForget).toEqual([0]);
+    expect(outbox.unsentDepartures()).toHaveLength(1);
+  });
+
+  it("is cleared by « J'ai compris » (clearRefusedDepartures)", async () => {
+    held.set("k-1", leftOnDisk(1, "DELETE", "/api/v1/library/items", { media: [] }));
+    const outbox = await import("./outbox");
+    await import("../lib/query-client");
+    await outbox.departAll();
+    expect(outbox.unsentDepartures()).toHaveLength(1);
+
+    outbox.clearRefusedDepartures();
+
+    expect(outbox.unsentDepartures()).toEqual([]);
+  });
+
+  it("is cleared by forgetOutbox, which a sign-out calls", async () => {
+    held.set("k-1", leftOnDisk(1, "DELETE", "/api/v1/library/items", { media: [] }));
+    const outbox = await import("./outbox");
+    await import("../lib/query-client");
+    await outbox.departAll();
+    expect(outbox.unsentDepartures()).toHaveLength(1);
+
+    await outbox.forgetOutbox();
+
+    expect(outbox.unsentDepartures()).toEqual([]);
   });
 });

@@ -24,6 +24,9 @@ describe("the notice of the writes a boot did not send", () => {
     const one = renderToStaticMarkup(createElement(ConnectionNotice));
     expect(one).toContain(i18next.t("connection.unsent_one", { count: 1, gesture: fr.screens.media.delete }));
     expect(one).toContain('data-unsent="1"');
+    // NOTHING WAITS AND THE LINK IS UP: the one thing to offer is the acknowledgement, which clears the notice.
+    expect(one).toContain('data-connection-action="acknowledge"');
+    expect(one.replaceAll("&#x27;", "'")).toContain(i18next.t("connection.acknowledge"));
 
     dropped.push({ key: "k-2", address: "DELETE /api/v1/roles/x", gesture: "screens.accounts.roleDelete.act" });
     const two = renderToStaticMarkup(createElement(ConnectionNotice));

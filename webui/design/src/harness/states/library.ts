@@ -11,6 +11,8 @@ import { openDeleteDialog } from "../../features/library/delete-dialog";
 import { librarySelection } from "../library-selection";
 import type { Schemas } from "../../lib/contract-schemas";
 import { libraryIncompleteQuery } from "../../features/library/queries";
+import { clearRefusedDepartures, departAll, forgetOutbox } from "../../app/outbox";
+import { keep } from "../../app/outbox-store";
 
 /** When the kept states' seeding is owed until: 12 October 2026, 20:00 UTC, epoch seconds. */
 const OWED_UNTIL = Date.UTC(2026, 9, 12, 20, 0) / 1000;
@@ -255,6 +257,33 @@ export function libraryStates(): NamedState[] {
           };
           timer = owed(confirm, 50);
         });
+      },
+    ],
+    /* A DELETE LEFT IN THE STORE BY AN EARLIER BUILD, found at boot (row 764; product-intent § 1): it is
+       forgotten, never sent, and the notice names the gesture once. The state writes the envelope the
+       way the earlier build left it, then runs the departure the boot runs. */
+    [
+      "outbox-unsent-at-boot",
+      "Médiathèque — une suppression restée en attente d'un ancien build n'est pas envoyée au démarrage : la notice nomme le geste",
+      () => {
+        applyState({ page: "lib", libLens: "cat", libMode: "list", q: "Les Animaniacs", phase: "ready" });
+        onLeave(() => {
+          void forgetOutbox();
+        });
+        void (async () => {
+          await forgetOutbox();
+          const accepted = Date.now() - 3 * 24 * 3600 * 1000;
+          await keep({
+            key: "left-by-an-earlier-build",
+            method: "DELETE",
+            path: "/api/v1/library/items",
+            body: { media: [{ provider: "tmdb", providerId: "1" }] },
+            accepted,
+            order: accepted,
+          });
+          clearRefusedDepartures();
+          await departAll();
+        })();
       },
     ],
     /* R2 (« Raison par médias », 2026-10-05): the deletion answers medium by
