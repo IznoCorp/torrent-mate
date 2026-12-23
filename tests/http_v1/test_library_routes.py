@@ -544,12 +544,14 @@ class TestDeleteLibraryItems:
                     "outcome": "deleted",
                     "reason": None,
                     "owedUntil": None,
+                    "tracker": None,
                 },
                 {
                     "ref": {"provider": "tvdb", "providerId": "79168"},
                     "outcome": "deleted",
                     "reason": None,
                     "owedUntil": None,
+                    "tracker": None,
                 },
             ]
         }
@@ -854,9 +856,49 @@ class TestDeleteLibraryItemsEndToEnd:
                     "outcome": "kept",
                     "reason": "seed_owed",
                     "owedUntil": added_at + 86_400,
+                    "tracker": None,
                 }
             ]
         }
+        assert (folder / "movie.mkv").is_file()
+        assert self._rows(test_config) == 1
+
+    def test_a_medium_seeded_for_a_tracker_whose_rules_are_not_written_is_kept_naming_it(
+        self, v1_client: Callable[..., TestClient], test_config: Config, folder: Path
+    ) -> None:
+        """Row 832: its tracker declares no economy, so the permit refuses; the answer names the tracker, undated.
+
+        Its obligation (written before migration 041, already met) frees nothing: its rules are not
+        written. The folder and the index row survive.
+        """
+        store = build_acquire_store(test_config.acquire)
+        try:
+            store.seed.add(
+                SeedObligation(
+                    info_hash="obligation-two",
+                    source_tracker="tracker-bare",
+                    min_seed_time_s=0,
+                    min_ratio=0.0,
+                    added_at=int(time.time()) - 3_600,
+                    dispatched_path=str(folder / "movie.mkv"),
+                    satisfied_at=int(time.time()) - 60,
+                )
+            )
+        finally:
+            store.close()
+
+        response = _delete(v1_client(role="admin"), [{"provider": "tmdb", "providerId": "949"}])
+
+        assert response.status_code == 200
+        assert response.json()["media"] == [
+            {
+                "ref": {"provider": "tmdb", "providerId": "949"},
+                "outcome": "kept",
+                "reason": "seed_rules_unwritten",
+                "owedUntil": None,
+                "tracker": "tracker-bare",
+            }
+        ]
         assert (folder / "movie.mkv").is_file()
         assert self._rows(test_config) == 1
 
