@@ -1,4 +1,4 @@
-"""The scraper never loses a file (row 661, group H): its merges, renames and removals on real trees.
+"""The scraper never loses a file: its merges, renames and removals on real trees.
 
 Each test builds a real folder under ``tmp_path`` and runs the scraper's own write over it; only the
 provider (``get_movie``), the stream probe and the artwork download are stubbed, never the filesystem

@@ -121,7 +121,7 @@ def _kernels(
         torrent_client=client,  # type: ignore[arg-type]  # a fake listing completed torrents
         acquire=None,
         mounted=lambda volume: mounted,
-        destruction=RecordingJournal(),  # row 661: the scrape requires a journal
+        destruction=RecordingJournal(),  # the scrape requires a destructive journal (R-5)
     )
 
 

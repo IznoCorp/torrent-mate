@@ -1774,7 +1774,7 @@ def test_an_engine_grab_climbing_to_its_dispatch_files_by_the_last_chosen(
         torrent_client=None,
         acquire=None,
         filings=store.tunnels,
-        destruction=RecordingJournal(),  # row 661: the scrape requires a journal
+        destruction=RecordingJournal(),  # the scrape requires a destructive journal (R-5)
     )
     dispatched: list[DispatchResult] = []
     real_dispatch_one = dispatch_run.dispatch_one
@@ -2082,7 +2082,7 @@ def test_tunnels_sharing_a_show_folder_file_and_record_each_episode_with_the_gra
         torrent_client=None,
         acquire=None,
         filings=store.tunnels,
-        destruction=RecordingJournal(),  # row 661: the scrape requires a journal
+        destruction=RecordingJournal(),  # the scrape requires a destructive journal (R-5)
     )
     kernels = {
         Rung.INGEST: lambda tunnel, medium: show,

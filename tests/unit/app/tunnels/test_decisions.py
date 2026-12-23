@@ -752,7 +752,7 @@ def _kernels(config: Config) -> EngineKernels:
         torrent_client=None,
         acquire=None,
         decisions=DecisionWriter(config.app_db_path),
-        destruction=RecordingJournal(),  # row 661: the scrape requires a journal
+        destruction=RecordingJournal(),  # the scrape requires a destructive journal (R-5)
     )
 
 
