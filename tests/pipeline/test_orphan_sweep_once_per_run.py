@@ -110,6 +110,33 @@ class TestSweepOncePerRun:
         assert len(calls) == 1
 
 
+class TestMergeBackupLeftIsSaid:
+    """v0 never-lose, wave 3 (row 645): a merge backup the boot sweep leaves is said in the run's report."""
+
+    def test_a_backup_left_at_boot_is_a_dispatch_warning_of_the_run(self, tmp_path: Path, monkeypatch) -> None:
+        """The boot sweep hands back the backup it kept; the run's dispatch report names it."""
+        backup = tmp_path / "Disk" / "tv" / "Show (2024)" / ".merge_backup"
+
+        def _sweep_finding_a_backup(roots, *, dry_run, left=None, **_kw):
+            if left is not None:
+                left.append(backup)
+            return 0
+
+        monkeypatch.setattr("personalscraper.dispatch.crash_recovery.sweep_orphans", _sweep_finding_a_backup)
+
+        pipeline = Pipeline(_noop_app(tmp_path))
+        registry = {name: _NoOpStep(name) for name in _NINE_STEP_NAMES}
+
+        with (
+            patch("personalscraper.pipeline.ensure_staging_tree"),
+            patch.object(Pipeline, "_check_temp_empty_gate"),
+            patch("personalscraper.pipeline.apply_step_overrides", return_value=registry),
+        ):
+            report = pipeline.run(dry_run=False)
+
+        assert f"Merge backup left in place, to check then clean by hand: {backup}" in report.steps["dispatch"].warnings
+
+
 class TestStepsDeferToBoot:
     """The ingest and dispatch steps pass ``recover_orphans=False`` in a run."""
 

@@ -72,28 +72,6 @@ def test_conflict_on_any_shared_provider(tmp_path: Path) -> None:
     assert replace_identity_conflict(staging, target) is not None
 
 
-def test_missing_target_nfo_fails_open(tmp_path: Path) -> None:
-    """A legacy target with no NFO cannot be verified → allow (fail-open).
-
-    Blocking here would break every legitimate replace of a legacy no-NFO
-    folder (the documented judgment call).
-    """
-    staging = tmp_path / "staging" / "Obsession (1976)"
-    target = tmp_path / "disk" / "Obsession (1976)"
-    _write_movie_nfo(staging, tmdb="12345")
-    target.mkdir(parents=True, exist_ok=True)  # no NFO
-    assert replace_identity_conflict(staging, target) is None
-
-
-def test_disjoint_providers_allow(tmp_path: Path) -> None:
-    """No shared provider between the two NFOs → cannot conflict (allow)."""
-    staging = tmp_path / "staging" / "Y (2024)"
-    target = tmp_path / "disk" / "Y (2024)"
-    _write_movie_nfo(staging, tmdb="555")
-    _write_movie_nfo(target, imdb="tt0000555")
-    assert replace_identity_conflict(staging, target) is None
-
-
 def _write_tvshow_nfo(
     show_dir: Path, *, tvdb: str | None = None, tmdb: str | None = None, imdb: str | None = None
 ) -> None:
@@ -155,23 +133,89 @@ def test_merge_conflict_on_any_shared_provider(tmp_path: Path) -> None:
     assert merge_identity_conflict(staging, target) is not None
 
 
-def test_merge_missing_target_nfo_fails_open(tmp_path: Path) -> None:
-    """A legacy target show with no ``tvshow.nfo`` cannot be verified → allow.
+# ---------------------------------------------------------------------------
+# v0 never-lose, wave 3 (row 645): only a PROVEN identity allows a replace or a merge. These replace the
+# four fail-open tests (missing target NFO, disjoint providers, for a replace and a merge), reversed.
+# ---------------------------------------------------------------------------
 
-    Blocking here would break every legitimate merge into a legacy no-NFO show
-    folder (the documented judgment call, §8).
+
+def test_replace_is_blocked_when_the_library_folder_has_no_id(tmp_path: Path) -> None:
+    """A library folder with no NFO is not proven the same film: the replace is blocked, with a reason.
+
+    On origin/prod the guard was fail-open: it allowed the replace, which destroys the folder in place.
     """
-    staging = tmp_path / "staging" / "Columbo (1971)"
-    target = tmp_path / "disk" / "Columbo (1971)"
-    _write_tvshow_nfo(staging, tvdb="12345")
-    target.mkdir(parents=True, exist_ok=True)  # no tvshow.nfo
-    assert merge_identity_conflict(staging, target) is None
+    staging = tmp_path / "staging" / "Film (1976)"
+    target = tmp_path / "disk" / "Film (1976)"
+    _write_movie_nfo(staging, tmdb="12345")
+    target.mkdir(parents=True, exist_ok=True)
+
+    reason = replace_identity_conflict(staging, target)
+
+    assert reason is not None and "library folder" in reason and "identity unverified" in reason
 
 
-def test_merge_disjoint_providers_allow(tmp_path: Path) -> None:
-    """No shared provider between the two show NFOs → cannot conflict (allow)."""
-    staging = tmp_path / "staging" / "Y (2024)"
-    target = tmp_path / "disk" / "Y (2024)"
-    _write_tvshow_nfo(staging, tvdb="555")
-    _write_tvshow_nfo(target, imdb="tt0000555")
-    assert merge_identity_conflict(staging, target) is None
+def test_replace_is_blocked_when_the_staged_film_has_no_id(tmp_path: Path) -> None:
+    """A staged film with no NFO is not proven the film in place: the replace is blocked."""
+    staging = tmp_path / "staging" / "Film (1976)"
+    target = tmp_path / "disk" / "Film (1976)"
+    staging.mkdir(parents=True, exist_ok=True)
+    _write_movie_nfo(target, tmdb="12345")
+
+    reason = replace_identity_conflict(staging, target)
+
+    assert reason is not None and "staged medium" in reason
+
+
+def test_replace_is_blocked_when_the_two_nfos_share_no_provider(tmp_path: Path) -> None:
+    """Two NFOs with no provider in common prove nothing: the replace is blocked."""
+    staging = tmp_path / "staging" / "Film (2024)"
+    target = tmp_path / "disk" / "Film (2024)"
+    _write_movie_nfo(staging, tmdb="555")
+    _write_movie_nfo(target, imdb="tt0000555")
+
+    reason = replace_identity_conflict(staging, target)
+
+    assert reason is not None and "no provider in common" in reason
+
+
+def test_replace_is_blocked_when_the_library_nfo_cannot_be_read(tmp_path: Path) -> None:
+    """A library NFO that cannot be read is never taken for an allowed replace."""
+    staging = tmp_path / "staging" / "Film (2024)"
+    target = tmp_path / "disk" / "Film (2024)"
+    _write_movie_nfo(staging, tmdb="555")
+    _write_movie_nfo(target, tmdb="555")
+    nfo = target / f"{target.name}.nfo"
+    nfo.chmod(0)
+    try:
+        reason = replace_identity_conflict(staging, target)
+    finally:
+        nfo.chmod(0o644)
+
+    assert reason is not None and "identity unverified" in reason
+
+
+def test_merge_is_blocked_when_the_library_show_has_no_id(tmp_path: Path) -> None:
+    """A library show with no ``tvshow.nfo`` is not proven the same series: the merge is blocked.
+
+    On origin/prod the guard was fail-open and the merge wrote over its episodes.
+    """
+    staging = tmp_path / "staging" / "Show (2024)"
+    target = tmp_path / "disk" / "Show (2024)"
+    _write_tvshow_nfo(staging, tvdb="81189")
+    target.mkdir(parents=True, exist_ok=True)
+
+    reason = merge_identity_conflict(staging, target)
+
+    assert reason is not None and reason.startswith("Merge blocked") and "library folder" in reason
+
+
+def test_merge_is_blocked_when_the_two_nfos_share_no_provider(tmp_path: Path) -> None:
+    """Two ``tvshow.nfo`` with no provider in common prove nothing: the merge is blocked."""
+    staging = tmp_path / "staging" / "Show (2024)"
+    target = tmp_path / "disk" / "Show (2024)"
+    _write_tvshow_nfo(staging, tvdb="81189")
+    _write_tvshow_nfo(target, imdb="tt0903747")
+
+    reason = merge_identity_conflict(staging, target)
+
+    assert reason is not None and "no provider in common" in reason

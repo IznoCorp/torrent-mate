@@ -99,8 +99,8 @@ class TestDispatchOrphanCleanup:
         assert cleaned >= 1
         assert not orphan.exists()
 
-    def test_merge_backup_orphan_cleaned(self, staging, resilience_settings, resilience_config):
-        """merge_backup/ inside a media dir is cleaned."""
+    def test_merge_backup_orphan_left(self, staging, resilience_settings, resilience_config):
+        """A merge_backup/ inside a media dir is left in place: it may hold the only copy (row 645)."""
         movies = staging / "001-MOVIES"
         movie = movies / "Some Movie (2024)"
         movie.mkdir()
@@ -110,6 +110,6 @@ class TestDispatchOrphanCleanup:
 
         cleaned = self._sweep_staging(staging)
 
-        assert cleaned >= 1
-        assert not backup.exists()
+        assert cleaned == 0
+        assert (backup / "old_file.mkv").exists()
         assert movie.exists()  # Movie dir itself preserved

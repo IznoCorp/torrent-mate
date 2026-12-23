@@ -7,6 +7,7 @@ on disk: existing episodes are preserved, new episodes are added, the staging
 folder is removed, and no _tmp_dispatch_* or .merge_backup residue remains.
 """
 
+import shutil
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -168,12 +169,14 @@ def test_dispatch_merges_tvshow_new_episodes(
 
     # Build a fully-verified staging TV show folder containing only episode2.
     tvshows_staging = staging_tree / folder_name(find_by_file_type(config, FileType.TVSHOW))
-    _build_verified_tvshow_dir(
+    staged_show_dir = _build_verified_tvshow_dir(
         tvshows_staging,
         title=title,
         year=year,
         episodes=["S01E02 - The Target.mkv"],
     )
+    # The show in place carries the same tvshow.nfo id: the identity guard proves it the same show (row 645).
+    shutil.copy2(staged_show_dir / "tvshow.nfo", existing_show_dir / "tvshow.nfo")
 
     report, _ = run_dispatch(_make_settings(), config, dry_run=False, verified=None, event_bus=EventBus())
 

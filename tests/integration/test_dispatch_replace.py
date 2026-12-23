@@ -7,6 +7,7 @@ old files are removed, new files are present, no _tmp_dispatch_* residue
 remains, and the DB-backed MediaIndex entry is updated.
 """
 
+import shutil
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -146,6 +147,8 @@ def test_dispatch_replaces_existing_movie(
     # video is {title}.mkv; a second root video would trip the no_duplicate_videos
     # verify check, so the marker uses a .txt extension).
     (new_movie_dir / "new_big_file.txt").write_bytes(b"y" * 50)
+    # The folder in place carries the same NFO id: the identity guard proves it the same movie (row 645).
+    shutil.copy2(new_movie_dir / f"{title}.nfo", existing_movie_dir / f"{title}.nfo")
 
     report, _ = run_dispatch(_make_settings(), config, dry_run=False, verified=None, event_bus=EventBus())
 

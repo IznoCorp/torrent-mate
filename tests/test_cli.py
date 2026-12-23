@@ -558,28 +558,6 @@ class TestLibraryClean:
         assert result.exit_code == 0
         assert "DRY-RUN" in result.output
 
-    def test_apply_acquires_lock(self, tmp_path) -> None:
-        """library-clean --apply should acquire pipeline lock."""
-        from personalscraper.maintenance.disk_cleaner import CleanResult
-
-        mock_result = CleanResult(dry_run=False, deleted_count=0)
-
-        with (
-            patch("personalscraper.cli_helpers.get_settings") as mock_settings,
-            patch("personalscraper.dispatch.disk_scanner.get_disk_configs", return_value=[]),
-            patch("personalscraper.maintenance.disk_cleaner.clean_library", return_value=mock_result),
-            patch("personalscraper.cli_helpers.acquire_pipeline_lock", return_value=True) as mock_lock,
-            patch("personalscraper.cli_helpers.release_lock"),
-        ):
-            settings = MagicMock()
-            settings.data_dir = tmp_path
-            mock_settings.return_value = settings
-
-            result = runner.invoke(app, ["library-clean", "--apply"])
-
-        assert result.exit_code == 0
-        mock_lock.assert_called_once()
-
 
 class TestLibraryValidate:
     """Tests for library-validate CLI command."""

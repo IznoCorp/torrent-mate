@@ -28,6 +28,7 @@ from personalscraper.dispatch import _item, _movie, _tv
 from personalscraper.dispatch.disk_scanner import DiskStatus
 from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
+from tests._provider_ids import same_identity
 
 
 @pytest.fixture(autouse=True)
@@ -133,6 +134,7 @@ def _seed_existing_movie(dispatcher: Dispatcher, tmp_path: Path) -> tuple[Path, 
     existing_dir = tmp_path / "drive_a" / "cat_movies" / folder
     existing_dir.mkdir(parents=True)
     (existing_dir / "old.mkv").write_bytes(b"\x00" * 16)
+    same_identity("movie", staging_dir, existing_dir)
 
     dispatcher.index.add(
         IndexEntry(
@@ -164,6 +166,7 @@ def _seed_existing_show(dispatcher: Dispatcher, tmp_path: Path) -> tuple[Path, P
     existing_dir = tmp_path / "drive_a" / "cat_tv_shows" / folder
     (existing_dir / "Season 01").mkdir(parents=True)
     (existing_dir / "Season 01" / "Fallout S01E01.mkv").write_bytes(b"\x00" * 16)
+    same_identity("show", staging_dir, existing_dir)
 
     dispatcher.index.add(
         IndexEntry(
@@ -376,6 +379,7 @@ class TestMovieThreeState:
         recorder.record_dispatch.assert_not_called()
         recorder.mark_breach.assert_not_called()
 
+    @pytest.mark.usefixtures("config_disks_present")
     def test_new_media_records_but_no_consult(
         self,
         test_config: object,

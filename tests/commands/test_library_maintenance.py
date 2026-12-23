@@ -177,48 +177,13 @@ class TestLibraryClean:
         assert result.exit_code == 1
         assert "Invalid --only" in result.output
 
-    def test_apply_lock_blocked_exits_3(self) -> None:
-        """--apply with held lock exits 3 (lock-busy contract, runner re-queues).
-
-        Red-on-old: this used to exit 1, indistinguishable from a real error —
-        the web maintenance runner could not re-queue it (§6).
-        """
-        with patch("personalscraper.cli_helpers.acquire_pipeline_lock", return_value=False):
+    def test_apply_refuses_before_any_lock(self) -> None:
+        """--apply is disabled until v1 (rows 697, 662): it refuses with exit 1 before it takes or waits on a lock."""
+        with patch("personalscraper.cli_helpers.acquire_pipeline_lock", return_value=False) as lock:
             result = runner.invoke(app, ["library-clean", "--apply"])
-        assert result.exit_code == 3
-        assert "Another instance" in result.output
-
-    def test_apply_reports_deleted_count(self) -> None:
-        """--apply prints the deleted count and freed bytes summary."""
-        cresult = CleanResult(dry_run=False, deleted_count=4, freed_bytes=2 * 1024 * 1024)
-        with (
-            patch("personalscraper.maintenance.disk_cleaner.clean_library", return_value=cresult),
-            patch("personalscraper.cli_helpers.acquire_pipeline_lock", return_value=True),
-            patch("personalscraper.cli_helpers.release_lock"),
-        ):
-            result = runner.invoke(app, ["library-clean", "--apply"])
-        assert result.exit_code == 0
-        assert "Deleted" in result.output
-        assert "4" in result.output
-
-    def test_apply_with_errors_lists_failures(self) -> None:
-        """--apply with errors prints the per-error lines."""
-        cresult = CleanResult(
-            dry_run=False,
-            deleted_count=0,
-            freed_bytes=0,
-            error_count=1,
-            errors=["NTFS-fail: /foo/bar"],
-        )
-        with (
-            patch("personalscraper.maintenance.disk_cleaner.clean_library", return_value=cresult),
-            patch("personalscraper.cli_helpers.acquire_pipeline_lock", return_value=True),
-            patch("personalscraper.cli_helpers.release_lock"),
-        ):
-            result = runner.invoke(app, ["library-clean", "--apply"])
-        assert result.exit_code == 0
-        assert "Errors" in result.output
-        assert "NTFS-fail" in result.output
+        assert result.exit_code == 1
+        assert "disabled until v1" in result.output
+        lock.assert_not_called()
 
     def test_orphan_dry_run_preview(self) -> None:
         """--only orphans dry-run shows the preview block."""

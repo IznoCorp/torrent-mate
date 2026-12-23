@@ -166,6 +166,61 @@ class TestMergeDirs:
         assert "merge_source_rmdir_failed" in caplog.text
 
 
+class TestMergeDirsLandingV0:
+    """v0 never-lose, wave 3 (W3): a merge's hidden landing is told, never overwritten, never left in silence."""
+
+    def test_a_landing_left_by_an_interrupted_merge_is_told_and_never_overwritten(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A ``.merging-<name>`` found at start is named in a warning; a later item of that name leaves it whole.
+
+        On origin/prod the later item was moved over the landing (``rename`` replaces a file), losing the only
+        copy the interrupted merge had put aside, and nothing named the landing.
+        """
+        source = tmp_path / "src"
+        target = tmp_path / "dst"
+        source.mkdir()
+        target.mkdir()
+        (target / "ep.mkv").write_bytes(b"old")
+        (target / ".merging-ep.mkv").write_bytes(b"put aside by an interrupted merge")
+        (source / "ep.mkv").write_bytes(b"new")
+
+        with caplog.at_level("WARNING"):
+            moved, failed = _merge_dirs(source, target)
+
+        assert (target / ".merging-ep.mkv").read_bytes() == b"put aside by an interrupted merge"
+        assert (target / "ep.mkv").read_bytes() == b"old"
+        assert (source / "ep.mkv").read_bytes() == b"new"
+        assert (moved, failed) == (0, 1)
+        assert "merge_landing_found" in caplog.text and ".merging-ep.mkv" in caplog.text
+
+    def test_a_failed_final_rename_is_told_with_the_landing_path(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A landing that cannot take its final name is counted failed and told with the landing's path."""
+        source = tmp_path / "src"
+        target = tmp_path / "dst"
+        source.mkdir()
+        target.mkdir()
+        (target / "ep.mkv").write_bytes(b"old")
+        (source / "ep.mkv").write_bytes(b"new")
+        landing = target / ".merging-ep.mkv"
+        original_rename = Path.rename
+
+        def refusing_rename(self: Path, dest: Path) -> Path:
+            if self == landing:
+                raise OSError(errno.EACCES, "rename denied")
+            return original_rename(self, dest)
+
+        with patch.object(Path, "rename", refusing_rename):
+            with caplog.at_level("WARNING"):
+                moved, failed = _merge_dirs(source, target)
+
+        assert landing.read_bytes() == b"new"
+        assert (moved, failed) == (0, 1)
+        assert "merge_landing_left" in caplog.text and str(landing) in caplog.text
+
+
 # ── _rename_dir_case_safe ────────────────────────────────────────────────────
 
 

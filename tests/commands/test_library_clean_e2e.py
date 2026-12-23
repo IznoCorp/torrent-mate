@@ -1,20 +1,20 @@
 """E2E tests for ``personalscraper library-clean`` — CLI-level harness.
 
 Validates dry-run-by-default invariant: the default invocation must NEVER
-delete anything from the filesystem.  Covers .actors/ removal, empty dirs,
-junk files, --only / --disk filters, and mutual-exclusion of --apply/--dry-run.
+delete anything from the filesystem.  ``--apply`` is disabled until v1 (rows 697,
+662): it refuses whatever its scope.  Covers the dry-run listing, the refusal and
+the mutual exclusion of --apply/--dry-run.
 """
 
 from __future__ import annotations
 
 import re
-import time
-from pathlib import Path
 from unittest.mock import patch
+
+import pytest
 
 from tests.commands._e2e_helpers import (
     assert_no_python_traceback,
-    capture_event_bus,
     make_synthetic_db,
     make_test_config_with_db,
     run_cli,
@@ -94,104 +94,6 @@ def test_clean_dry_run_no_writes_actors_dir(tmp_path, test_config) -> None:
     assert (actors_dir / "dummy.txt").exists(), "DRY-RUN leaked deletion of file inside .actors/"
 
 
-# ── 4. Apply mode ───────────────────────────────────────────────────────────────
-
-
-def test_clean_apply_removes_actors_dir(tmp_path, test_config, monkeypatch) -> None:
-    """``--apply`` deletes the .actors/ directory."""
-    cfg, actors_dir, _ = _setup_movie_with_actors(tmp_path, test_config)
-
-    # Pin contract: clean is a filesystem-only operation that does NOT emit
-    # its own domain events.  However, the command now uses per_step_boundary
-    # to build the fail-open delete authority (DESIGN §7.4), which constructs
-    # the ProviderRegistry and emits exactly one RegistryBootValidated event.
-    # This is a boundary event — not a cleanup event.
-    captured = capture_event_bus(monkeypatch)
-
-    with patch(_PATCH_LOAD_CONFIG, return_value=cfg):
-        result = run_cli(["library-clean", "--apply"])
-
-    assert result.exit_code == 0, result.output
-    clean = _ansi_clean(result.output)
-    assert "Deleted:" in clean, result.output
-
-    # The .actors/ dir MUST be gone.
-    assert not actors_dir.exists(), f"--apply did not delete .actors/: still exists at {actors_dir}"
-
-    assert len(captured) == 1, f"Expected 1 boundary event, got {len(captured)}: {[type(e).__name__ for e in captured]}"
-    assert captured[0].__class__.__name__ == "RegistryBootValidated", (
-        f"Expected RegistryBootValidated, got {captured[0].__class__.__name__}"
-    )
-
-
-# ── 5. --only filter ────────────────────────────────────────────────────────────
-
-
-def test_clean_only_filter_restricts_scope(tmp_path, test_config) -> None:
-    """``--only actors`` removes .actors/ but NOT empty dirs or junk files."""
-    db_path = make_synthetic_db(tmp_path)
-    cfg = make_test_config_with_db(test_config, db_path)
-
-    drive_a = tmp_path / "drive_a"
-    movie_dir = drive_a / "cat_movies" / "TestMovie (2020)"
-    actors_dir = movie_dir / ".actors"
-    actors_dir.mkdir(parents=True)
-    (actors_dir / "thumb.jpg").write_text("thumb")
-    (movie_dir / "test.mkv").write_bytes(b"fake video")
-
-    # Also create an empty dir and a junk file in the same movie dir.
-    empty_subdir = movie_dir / "empty_subdir"
-    empty_subdir.mkdir()
-    junk_file = movie_dir / ".DS_Store"
-    junk_file.write_text("junk")
-
-    with patch(_PATCH_LOAD_CONFIG, return_value=cfg):
-        result = run_cli(["library-clean", "--apply", "--only", "actors"])
-
-    assert result.exit_code == 0, result.output
-
-    # .actors/ removed.
-    assert not actors_dir.exists(), f".actors/ should be removed, but exists at {actors_dir}"
-
-    # Empty dir NOT removed.
-    assert empty_subdir.exists(), f"--only actors leaked to empty dirs: {empty_subdir} was removed"
-
-    # Junk file NOT removed.
-    assert junk_file.exists(), f"--only actors leaked to junk files: {junk_file} was removed"
-
-
-# ── 6. --disk filter ────────────────────────────────────────────────────────────
-
-
-def test_clean_disk_filter_restricts_scope(tmp_path, test_config) -> None:
-    """``--disk drive_a`` only cleans drive_a, NOT drive_b."""
-    db_path = make_synthetic_db(tmp_path)
-    cfg = make_test_config_with_db(test_config, db_path)
-
-    # drive_a: .actors/ dir
-    drive_a = tmp_path / "drive_a"
-    actors_a = drive_a / "cat_movies" / "MovieA (2020)" / ".actors"
-    actors_a.mkdir(parents=True)
-    (actors_a / "dummy.txt").write_text("actor")
-
-    # drive_b: .actors/ dir
-    drive_b = tmp_path / "drive_b"
-    actors_b = drive_b / "cat_movies_animation" / "MovieB (2020)" / ".actors"
-    actors_b.mkdir(parents=True)
-    (actors_b / "dummy.txt").write_text("actor")
-
-    with patch(_PATCH_LOAD_CONFIG, return_value=cfg):
-        result = run_cli(["library-clean", "--apply", "--disk", "drive_a"])
-
-    assert result.exit_code == 0, result.output
-
-    # drive_a actors removed.
-    assert not actors_a.exists(), f"drive_a .actors/ should be removed, but exists at {actors_a}"
-
-    # drive_b actors NOT removed.
-    assert actors_b.exists(), f"--disk drive_a leaked to drive_b: {actors_b} was removed"
-
-
 # ── 7. Mutual exclusion ─────────────────────────────────────────────────────────
 
 
@@ -268,30 +170,8 @@ def test_clean_error_exits_nonzero() -> None:
 
 # N/A: ``library-clean`` does not publish domain events — it operates
 # exclusively on the filesystem (pathlib / shutil) and never opens the
-# indexer DB with an EventBus.  The contract is verified in
-# ``test_clean_apply_removes_actors_dir`` via ``capture_event_bus``
-# + ``assert len(captured) == 0``.  If an event is wired later, the
-# assertion will flag it.
-
-
-# ── 8. Idempotence ──
-
-
-def test_clean_idempotent_second_run_noop(tmp_path, test_config) -> None:
-    """Running ``--apply`` twice: second run finds nothing to clean."""
-    cfg, actors_dir, _ = _setup_movie_with_actors(tmp_path, test_config)
-
-    with patch(_PATCH_LOAD_CONFIG, return_value=cfg):
-        r1 = run_cli(["library-clean", "--apply"])
-    assert r1.exit_code == 0, r1.output
-    assert not actors_dir.exists(), f".actors/ should be deleted after first run: {actors_dir}"
-
-    # Second run: nothing left to clean.
-    with patch(_PATCH_LOAD_CONFIG, return_value=cfg):
-        r2 = run_cli(["library-clean", "--apply"])
-    assert r2.exit_code == 0, r2.output
-    clean = _ansi_clean(r2.output)
-    assert "0 items" in clean.lower(), f"Second run should find 0 items, got: {clean}"
+# indexer DB with an EventBus.  Since ``--apply`` is disabled until v1
+# (rows 697, 662) no run of the command reaches a deletion at all.
 
 
 # ── 9. Closure-of-loop ──
@@ -303,73 +183,7 @@ def test_clean_idempotent_second_run_noop(tmp_path, test_config) -> None:
 # proves the command observes and respects the filesystem state.
 
 
-# ── 10. C2 regression — acquire store stays OPEN across clean_library ──
-
-
-def _seed_unmet_obligation(acquire_db_path: Path, dispatched_path: Path) -> None:
-    """Insert one active, unmet seed obligation for *dispatched_path*.
-
-    Uses the REAL acquire store on *acquire_db_path* (the same DB the live
-    ``DeleteAuthority`` reads through ``per_step_boundary``). The obligation has
-    a huge ``min_seed_time_s`` and ``added_at == now`` so its seed time is never
-    met → ``may_delete`` returns VETO → the deleter must hard-skip it.
-
-    Args:
-        acquire_db_path: Resolved ``config.acquire.db_path``.
-        dispatched_path: Absolute path the obligation protects (the dir whose
-            descendants library-clean would otherwise delete).
-    """
-    from personalscraper.acquire.domain import SeedObligation
-    from personalscraper.acquire.store import build_acquire_store
-    from personalscraper.conf.models.acquire import AcquireConfig
-
-    store = build_acquire_store(AcquireConfig(db_path=acquire_db_path))
-    try:
-        store.seed.add(
-            SeedObligation(
-                info_hash="c2deadbeef0001",
-                source_tracker="c411",
-                min_seed_time_s=999_999_999,  # never elapses → obligation unmet
-                min_ratio=1.0,
-                added_at=int(time.time()),
-                dispatched_path=str(dispatched_path),
-            )
-        )
-    finally:
-        store.close()
-
-
-def test_clean_apply_respects_live_obligation_store_stays_open(tmp_path, test_config) -> None:
-    """C2: a live seed obligation under a cleaned dir → deletion HARD-SKIPPED.
-
-    Reproduces the C2 bug: ``library_clean`` derived the permit inside a
-    ``with per_step_boundary(...)`` block, then ran ``clean_library`` AFTER the
-    block had already closed ``app_context.acquire`` → ``may_delete`` hit
-    "AcquireStore is closed" → fail-open swallowed it to ALLOW → the hard-skip
-    never fired and the VETOed ``.actors/`` dir was deleted.
-
-    The fix runs ``clean_library`` INSIDE the boundary so the store is alive for
-    every ``may_delete`` consult.  Asserting ``skipped_by_obligation >= 1`` (via
-    the CLI's "Skipped by seed obligation" line) + the dir still on disk proves
-    the store stayed open. This test FAILS on the pre-fix code.
-    """
-    cfg, actors_dir, _ = _setup_movie_with_actors(tmp_path, test_config)
-
-    # The live DeleteAuthority reads config.acquire.db_path; the .actors/ dir is
-    # what --only actors would delete, so protect it with an unmet obligation.
-    assert cfg.acquire.db_path is not None
-    _seed_unmet_obligation(cfg.acquire.db_path, actors_dir)
-
-    with patch(_PATCH_LOAD_CONFIG, return_value=cfg):
-        result = run_cli(["library-clean", "--apply", "--only", "actors"])
-
-    assert result.exit_code == 0, result.output
-    clean = _ansi_clean(result.output)
-    # The hard-skip line must appear (store was open → may_delete saw the VETO).
-    assert "Skipped by seed obligation" in clean, f"Expected obligation skip, got: {clean}"
-    # And the protected dir + its content must survive.
-    assert actors_dir.exists(), f"VETOed .actors/ MUST NOT be deleted (store closed too early?): {actors_dir}"
-    assert (actors_dir / "dummy.txt").exists(), "VETOed .actors/ content was deleted"
+# ── 10. C2 regression — clean_library errors propagate ──
 
 
 def test_clean_library_error_propagates_not_swallowed_by_fail_open(tmp_path, test_config) -> None:
@@ -398,3 +212,45 @@ def test_clean_library_error_propagates_not_swallowed_by_fail_open(tmp_path, tes
         f"Expected RuntimeError in result.exception, got {type(result.exception).__name__}: {result.exception}"
     )
     assert "boom" in str(result.exception), f"Expected 'boom' in exception message, got: {result.exception}"
+
+
+# ── v0 never-lose, wave 3 (rows 697, 662) ──────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "scope",
+    [[], ["--only", "actors"], ["--only", "orphans"], ["--disk", "drive_a"], ["--only", "junk", "--disk", "drive_a"]],
+    ids=["apply-alone", "only-actors", "only-orphans", "disk", "only-and-disk"],
+)
+def test_clean_apply_refuses_and_deletes_nothing(tmp_path, test_config, scope: list[str]) -> None:
+    """``library-clean --apply`` is disabled until v1, whatever its scope: one plain message, exit 1, nothing deleted.
+
+    On origin/prod it deleted the .actors/ folder (and, with ``--only orphans``, whole release folders it
+    could not recognise). The deletion rules themselves stay pinned at ``clean_library`` level
+    (``tests/maintenance/test_disk_cleaner.py``).
+    """
+    cfg, actors_dir, _ = _setup_movie_with_actors(tmp_path, test_config)
+
+    with (
+        patch(_PATCH_LOAD_CONFIG, return_value=cfg),
+        patch("personalscraper.maintenance.disk_cleaner.clean_library") as clean_library,
+    ):
+        result = run_cli(["library-clean", "--apply", *scope])
+
+    assert result.exit_code == 1, result.output
+    assert "disabled until v1" in _ansi_clean(result.output), result.output
+    clean_library.assert_not_called()
+    assert (actors_dir / "dummy.txt").is_file()
+    assert (actors_dir.parent / "test.mkv").is_file()
+
+
+def test_clean_dry_run_still_lists_once_apply_is_disabled(tmp_path, test_config) -> None:
+    """``--dry-run`` stays: it lists what it would remove and deletes nothing."""
+    cfg, actors_dir, _ = _setup_movie_with_actors(tmp_path, test_config)
+
+    with patch(_PATCH_LOAD_CONFIG, return_value=cfg):
+        result = run_cli(["library-clean", "--dry-run"])
+
+    assert result.exit_code == 0, result.output
+    assert "Would delete 1 items" in _ansi_clean(result.output), result.output
+    assert actors_dir.is_dir()

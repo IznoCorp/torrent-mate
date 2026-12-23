@@ -81,18 +81,22 @@ class TestMediaTreeSweep:
         assert cleaned == 1
         assert orphan.exists()
 
-    def test_cleans_merge_backup(self, tmp_path: Path) -> None:
-        """``.merge_backup/`` subdirs inside media dirs are removed."""
+    def test_keeps_merge_backup_and_hands_it_back(self, tmp_path: Path) -> None:
+        """A ``.merge_backup/`` may hold the only copy of an episode: kept, never counted cleaned, handed back.
+
+        Row 645: the sweep removed it on origin/prod; now it stays, and the caller receives its path to say it.
+        """
         media = tmp_path / "tv_shows" / "Show (2024)"
         backup = media / MERGE_BACKUP_NAME
         backup.mkdir(parents=True)
         (backup / "old.mkv").write_bytes(b"\x00" * 32)
+        left: list[Path] = []
 
-        cleaned = sweep_orphans([_media_tree_root(tmp_path)], dry_run=False)
+        cleaned = sweep_orphans([_media_tree_root(tmp_path)], dry_run=False, left=left)
 
-        assert cleaned == 1
-        assert not backup.exists()
-        assert media.exists()  # the media dir itself is preserved
+        assert cleaned == 0
+        assert (backup / "old.mkv").exists()
+        assert left == [backup]
 
     def test_safety_never_touches_non_marker_dirs(self, tmp_path: Path) -> None:
         """A normal media dir with no marker is left completely untouched."""
@@ -148,7 +152,7 @@ class TestMediaTreeSweep:
             dry_run=True,
         )
 
-        assert cleaned == 2  # both reported
+        assert cleaned == 1  # the stage only: a merge backup is never cleanable (row 645)
         assert orphan.exists()
         assert (backup_media / MERGE_BACKUP_NAME).exists()
 

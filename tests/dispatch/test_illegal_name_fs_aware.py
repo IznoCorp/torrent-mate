@@ -52,6 +52,7 @@ def _disk_status(disk_id: str, root: Path, categories: list[str]) -> DiskStatus:
 class TestMovieIllegalNameFsAware:
     """AC-05 for ``dispatch_movie`` (new-media branch)."""
 
+    @pytest.mark.usefixtures("config_disks_present")
     def test_colon_movie_not_skipped_on_apfs_dest(self, test_config, mock_settings: MagicMock, tmp_path: Path) -> None:
         """APFS dest (regex None) → colon name proceeds to the move (not skipped)."""
         idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
@@ -75,6 +76,7 @@ class TestMovieIllegalNameFsAware:
         assert result.action == "moved"
         mock_move.assert_called_once()
 
+    @pytest.mark.usefixtures("config_disks_present")
     def test_colon_movie_skipped_on_ntfs_dest(self, test_config, mock_settings: MagicMock, tmp_path: Path) -> None:
         """NTFS dest (regex present) → colon name is skipped, no move attempted."""
         idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
@@ -102,6 +104,7 @@ class TestMovieIllegalNameFsAware:
 class TestTvIllegalNameFsAware:
     """AC-05 for ``dispatch_tvshow`` (new-media branch)."""
 
+    @pytest.mark.usefixtures("config_disks_present")
     def test_colon_show_not_skipped_on_apfs_dest(self, test_config, mock_settings: MagicMock, tmp_path: Path) -> None:
         """APFS dest (regex None) → colon name proceeds to the move (not skipped)."""
         idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
@@ -123,6 +126,7 @@ class TestTvIllegalNameFsAware:
         assert result.action == "moved"
         mock_move.assert_called_once()
 
+    @pytest.mark.usefixtures("config_disks_present")
     def test_colon_show_skipped_on_ntfs_dest(self, test_config, mock_settings: MagicMock, tmp_path: Path) -> None:
         """NTFS dest (regex present) → colon name is skipped, no move attempted."""
         idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())

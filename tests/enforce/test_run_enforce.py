@@ -112,3 +112,38 @@ def test_name_collision_is_warned_and_counted_skipped(
     assert report.skip_count == baseline.skip_count + 1
     assert (movie / "Film : De feu.fr.srt").read_bytes() == b"legacy"
     assert (movie / "Film De feu.fr.srt").read_bytes() == b"good"
+
+
+def test_no_later_step_removes_a_file_a_name_collision_kept(
+    tmp_path: Path, settings: MagicMock, enforce_config: MagicMock
+) -> None:
+    """Two posters a sanitized-name collision kept both stay through the structure step of the same pass.
+
+    On origin/prod the collision kept both files and told it, then the duplicate-artwork removal of the same
+    pass unlinked the non-canonical one: a file the pass had just promised to keep (wave 3).
+    """
+    movie = tmp_path / "001-MOVIES" / "Film (2025)"
+    movie.mkdir(parents=True)
+    (movie / "Film-poster.jpg").write_bytes(b"canonical")
+    (movie / "Film?-poster.jpg").write_bytes(b"the other release's poster")
+
+    report = run_enforce(settings, enforce_config, dry_run=False, event_bus=EventBus())
+
+    assert (movie / "Film-poster.jpg").read_bytes() == b"canonical"
+    assert (movie / "Film?-poster.jpg").read_bytes() == b"the other release's poster"
+    assert any(w.startswith("[sanitize:name_collision] Film?-poster.jpg") for w in report.warnings)
+
+
+def test_a_duplicate_artwork_removal_says_what_it_removes_and_keeps(
+    tmp_path: Path, settings: MagicMock, enforce_config: MagicMock
+) -> None:
+    """A duplicate poster no collision kept is still removed, and the fix names both the removed and the kept."""
+    movie = tmp_path / "001-MOVIES" / "Film (2025)"
+    movie.mkdir(parents=True)
+    (movie / "Film-poster.jpg").write_bytes(b"canonical")
+    (movie / "Film-poster (1).jpg").write_bytes(b"copy")
+
+    report = run_enforce(settings, enforce_config, dry_run=False, event_bus=EventBus())
+
+    assert not (movie / "Film-poster (1).jpg").exists()
+    assert any("Removed duplicate artwork: Film-poster (1).jpg (kept Film-poster.jpg)" in d for d in report.details)
