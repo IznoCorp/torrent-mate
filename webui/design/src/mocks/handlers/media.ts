@@ -280,7 +280,7 @@ function withoutCatalogue(found: Record<string, unknown>) {
 }
 
 /**
- * What a sheet says of a posed show whose every season after the first has no dated episode (Père Castor's S02-S09), and
+ * What a sheet says of a posed show whose every season after the first has no dated episode (the S02-S09 of a show with undated seasons), and
  * whose first season dates only its first ten: no air date on the rest, whose numbers and titles stay.
  *
  * @param found The sheet's seed.
@@ -430,7 +430,7 @@ const FIRST_SEASON_AIRED = 10;
 /* The held episode of the first season that lies beyond FIRST_SEASON_AIRED: « non compté ». */
 const HELD_BEYOND_AIRED = 12;
 
-/* The season a held file sits in that no catalogue lists (« Club Dorothée »'s S1988). */
+/* The season a held file sits in that no catalogue lists (a show's unlisted S1988). */
 const UNLISTED_SEASON = 1988;
 
 /**

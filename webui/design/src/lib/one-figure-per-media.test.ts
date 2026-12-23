@@ -1,7 +1,7 @@
 // Row 754 (auditor [c753c4], preprod screen reading): ONE MEDIUM, ONE FIGURE (§ 13).
 //
-// « Les Histoires du Père Castor » read 1/2 in Incomplets, « 129 épisodes » on its panel and « Possédés 129 ·
-// Complétude 6450 % » on its sheet; « Club Dorothée » read 0/26, « 1 épisode » and 4 %. The server's count
+// A show with undated seasons read 1/2 in Incomplets, « 129 épisodes » on its panel and « Possédés 129 ·
+// Complétude 6450 % » on its sheet; a show with an unlisted season read 0/26, « 1 épisode » and 4 %. The server's count
 // (held ∩ aired, `catalogue.py`) is the right one; the client summed every held number of a season whose aired
 // count is null (no dated episode, or a season the catalogue does not list) into « Possédés ».
 //
@@ -14,11 +14,11 @@ import { apartOf, completenessHeld, seasonTally, seasonsHeld, type SeasonsAnswer
 const upTo = (count: number): number[] => Array.from({ length: count }, (_, index) => index + 1);
 
 /**
- * « Les Histoires du Père Castor » as the seasons read serves it: seasons 1 to 10 are catalogued, and only S01E01 and
+ * a show with undated seasons as the seasons read serves it: seasons 1 to 10 are catalogued, and only S01E01 and
  * S10E17 carry an air date, so the aired counts are 1, null × 8, 1. The library holds S01 1-50, 128 numbers in all of
  * the undated S02 to S09, and S10 E02.
  */
-function pereCastor(): SeasonsAnswer {
+function showUndatedSeasons(): SeasonsAnswer {
   const held: Record<string, number[]> = { "1": upTo(50), "10": [2] };
   const sizes = [53, 53, 3, 3, 3, 3, 3, 7]; // S02..S09: 128 held in all
   sizes.forEach((size, index) => { held[String(index + 2)] = upTo(size); });
@@ -29,8 +29,8 @@ function pereCastor(): SeasonsAnswer {
   } as SeasonsAnswer;
 }
 
-/** « Club Dorothée »: 26 episodes aired in S01, and the only file held is S1988E01, a season the catalogue lists with none. */
-function clubDorothee(): SeasonsAnswer {
+/** a show with an unlisted season: 26 episodes aired in S01, and the only file held is S1988E01, a season the catalogue lists with none. */
+function showUnlistedSeason(): SeasonsAnswer {
   return {
     seasons: [
       { number: 1, episodes: 26, airDate: null, offCatalogue: [] },
@@ -41,16 +41,16 @@ function clubDorothee(): SeasonsAnswer {
   } as SeasonsAnswer;
 }
 
-describe("the sheet's figures of a show whose seasons are mostly undated (Père Castor)", () => {
+describe("the sheet's figures of a show whose seasons are mostly undated (Show Undated Seasons)", () => {
   it("holds 1 of the 2 aired episodes, as Incomplets does, not 129", () => {
-    const tally = seasonTally(seasonsHeld(pereCastor()));
+    const tally = seasonTally(seasonsHeld(showUndatedSeasons()));
     expect(tally.owned).toBe(1);
     expect(tally.aired).toBe(2);
     expect(tally.percent).toBe(50);
   });
 
   it("says apart, and counts, every held episode its figure does not", () => {
-    const apart = apartOf(pereCastor());
+    const apart = apartOf(showUndatedSeasons());
     // 49 of S01 beyond its one dated episode, 128 of S02-S09 (undated), 1 of S10 (catalogued, undated).
     expect(apart.total).toBe(49 + 128 + 1);
     // A season row says only the cause it knows: S02-S09 have no aired count, so « sans date de diffusion » is certain;
@@ -60,21 +60,21 @@ describe("the sheet's figures of a show whose seasons are mostly undated (Père 
   });
 
   it("keeps the held episode of S10 out of its fraction: 0/1, with the held one apart", () => {
-    const season10 = seasonsHeld(pereCastor()).find(([number]) => number === 10);
+    const season10 = seasonsHeld(showUndatedSeasons()).find(([number]) => number === 10);
     expect(season10).toEqual([10, 1, 0]);
   });
 });
 
-describe("the sheet's figures of a show whose only file is in a season the catalogue does not list (Club Dorothée)", () => {
+describe("the sheet's figures of a show whose only file is in a season the catalogue does not list (Show Unlisted Season)", () => {
   it("holds 0 of the 26 aired episodes, not 1 (4 %)", () => {
-    const tally = seasonTally(seasonsHeld(clubDorothee()));
+    const tally = seasonTally(seasonsHeld(showUnlistedSeason()));
     expect(tally.owned).toBe(0);
     expect(tally.aired).toBe(26);
     expect(tally.percent).toBe(0);
   });
 
   it("says its one file apart, as « hors catalogue », which the seasons read already counts, not as « sans date »", () => {
-    expect(apartOf(clubDorothee())).toEqual({ total: 1, undated: {}, uncounted: {} });
+    expect(apartOf(showUnlistedSeason())).toEqual({ total: 1, undated: {}, uncounted: {} });
   });
 });
 
@@ -104,7 +104,7 @@ describe("a season row never claims a cause it cannot know", () => {
 
   // KNOWN LIMIT, removed by served-state P10 (« The state of an episode »: the server serves the tally per season).
   // The seasons read serves a COUNT of the aired episodes, not which ones, so the client reads a dated season's held
-  // numbers against 1..aired. Père Castor S10 has only E17 dated (aired 1) and E17 is held: the server counts it owned
+  // numbers against 1..aired. S10 of a show with undated seasons has only E17 dated (aired 1) and E17 is held: the server counts it owned
   // (Incomplets 2/2), the client reads 0/1 — and, because it cannot tell, says the held episode « non compté », never
   // « sans date de diffusion » over an episode that may be dated. When P10 lands this test is replaced by one that
   // expects the server's tally.

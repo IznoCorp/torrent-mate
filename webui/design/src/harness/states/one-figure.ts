@@ -1,6 +1,6 @@
 // The named states of a medium whose files lie outside its count (row 754, auditor [c753c4]; § 13).
 //
-// « Les Histoires du Père Castor » read 1/2 in Incomplets, « 129 épisodes » on its panel and « Possédés 129 · Complétude
+// A show with undated seasons read 1/2 in Incomplets, « 129 épisodes » on its panel and « Possédés 129 · Complétude
 // 6450 % » on its sheet: the client added every held file of a season with no aired count to « Possédés ». One medium,
 // one figure: what is held among what aired is the figure, and the files outside that count are said apart.
 //

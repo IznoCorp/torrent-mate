@@ -80,7 +80,7 @@ describe("a season row says only the cause it knows", () => {
     expect(await linesOf({ aired: 1, held: [17], uncounted: 1 })).toEqual({
       off: [],
       undated: [],
-      uncounted: ["non comptés (1)"],
+      uncounted: ["non comptés (1)"], // french-ok: the rendered string a test asserts
     });
   });
 

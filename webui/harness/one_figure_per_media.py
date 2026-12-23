@@ -1,6 +1,6 @@
 """R754 — one medium, one figure: files outside the count are said apart, never added to « Possédés » (§ 13).
 
-The auditor's screen reading of the preprod (2026-12-23): « Les Histoires du Père Castor » read 1/2 in Incomplets,
+The auditor's screen reading of the preprod (2026-12-23): a show with undated seasons read 1/2 in Incomplets,
 « 129 épisodes en médiathèque » on its panel and « Possédés 129 · Complétude 6450 % » on its sheet. The client had
 added every held file of a season with no aired count — no dated episode, or a season the catalogue does not list — to
 the numerator of a fraction whose denominator does not count them.

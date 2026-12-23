@@ -44,7 +44,7 @@ function cacheOf(answer: SeasonsAnswer): PanelCache {
 const upTo = (count: number): number[] => Array.from({ length: count }, (_, index) => index + 1);
 
 /** Seasons 1-10 catalogued, S01E01 and S10E17 the only dated episodes; 50 held of S01, 128 of S02-S09, E02 of S10. */
-function pereCastor(): SeasonsAnswer {
+function showUndatedSeasons(): SeasonsAnswer {
   const held: Record<string, number[]> = { "1": upTo(50), "10": [2] };
   [53, 53, 3, 3, 3, 3, 3, 7].forEach((size, index) => { held[String(index + 2)] = upTo(size); });
   return {
@@ -55,7 +55,7 @@ function pereCastor(): SeasonsAnswer {
 }
 
 /** 26 aired in S01, and the only file held is S1988E01, a season the catalogue lists with no episode. */
-function clubDorothee(): SeasonsAnswer {
+function showUnlistedSeason(): SeasonsAnswer {
   return {
     seasons: [
       { number: 1, episodes: 26, airDate: null, offCatalogue: [] },
@@ -70,25 +70,25 @@ beforeEach(async () => {
   await i18next.changeLanguage("fr");
 });
 
-describe("the follow panel's figure of a show whose seasons are mostly undated (Père Castor)", () => {
+describe("the follow panel's figure of a show whose seasons are mostly undated (Show Undated Seasons)", () => {
   it("reads 1/2, the figure Incomplets reads, not « 129 épisodes en médiathèque »", () => {
-    const facts = followFacts("Les Histoires du Père Castor", cacheOf(pereCastor()));
+    const facts = followFacts("Show Undated Seasons", cacheOf(showUndatedSeasons()));
     expect(facts?.fraction).toBe("1/2");
   });
 
   it("counts apart what its fraction leaves out", () => {
-    const facts = followFacts("Les Histoires du Père Castor", cacheOf(pereCastor()));
+    const facts = followFacts("Show Undated Seasons", cacheOf(showUndatedSeasons()));
     expect(facts?.apart).toBe(49 + 128 + 1);
   });
 });
 
-describe("the follow panel's figure of a show whose only file is in an unlisted season (Club Dorothée)", () => {
+describe("the follow panel's figure of a show whose only file is in an unlisted season (Show Unlisted Season)", () => {
   it("reads 0/26, not « 1 épisode en médiathèque »", () => {
-    const facts = followFacts("Club Dorothée", cacheOf(clubDorothee()));
+    const facts = followFacts("Show Unlisted Season", cacheOf(showUnlistedSeason()));
     expect(facts?.fraction).toBe("0/26");
   });
 
   it("counts its one file apart", () => {
-    expect(followFacts("Club Dorothée", cacheOf(clubDorothee()))?.apart).toBe(1);
+    expect(followFacts("Show Unlisted Season", cacheOf(showUnlistedSeason()))?.apart).toBe(1);
   });
 });
