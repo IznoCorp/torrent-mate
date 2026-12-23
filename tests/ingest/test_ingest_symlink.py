@@ -1,9 +1,9 @@
-"""A download holding a symbolic link is never moved into staging (row 841).
+"""A download holding a symbolic link is never moved nor copied into staging (row 841).
 
 The move path renames the whole tree as it is: a link in it, dangling or not, would travel to staging
-and then to the library, where its target may lie outside every root. The copy path already refuses
-such a tree (its listing follows no link, so the copy does not verify). Every tree here is real, under
-``tmp_path``; the client is a mock and is asserted never to drop the torrent.
+and then to the library, where its target may lie outside every root; the copy path follows a link to a
+directory. One gate refuses both, before anything is copied or renamed, and says the link's kind. Every
+tree here is real, under ``tmp_path``; the client is a mock and is asserted never to drop the torrent.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import errno
 import os
+import shutil
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
@@ -89,88 +90,116 @@ def _reason_codes(ctx: IngestContext) -> list[StepReasonCode]:
     return [reason.code for reason in ctx.tally.report.reasons]
 
 
-def _link_to_file(source: Path) -> Path:
-    """Add a link to a file of the tree.
+def _link_to_file(tmp_path: Path) -> tuple[Path, Path]:
+    """Build a release holding a link to one of its files.
 
     Args:
-        source: The release folder.
+        tmp_path: Root of the test tree.
 
     Returns:
-        The link.
+        The release and its link.
     """
+    source = _release(tmp_path)
     link = source / "sample.mkv"
     link.symlink_to(source / "movie.mkv")
-    return link
+    return source, link
 
 
-def _dangling_link(source: Path) -> Path:
-    """Add a link to nothing, one directory down.
+def _dangling_link(tmp_path: Path) -> tuple[Path, Path]:
+    """Build a release holding a link to nothing, one directory down.
 
     Args:
-        source: The release folder.
+        tmp_path: Root of the test tree.
 
     Returns:
-        The link.
+        The release and its link.
     """
+    source = _release(tmp_path)
     (source / "extras").mkdir()
     link = source / "extras" / "gone.nfo"
     link.symlink_to(source / "nowhere.nfo")
-    return link
+    return source, link
 
 
-def _link_to_directory(source: Path) -> Path:
-    """Add a link to a directory outside the tree.
+def _link_to_directory(tmp_path: Path) -> tuple[Path, Path]:
+    """Build a release holding a link to a directory outside it.
 
     Args:
-        source: The release folder.
+        tmp_path: Root of the test tree.
 
     Returns:
-        The link.
+        The release and its link.
     """
-    outside = source.parent.parent / "outside"
+    source = _release(tmp_path)
+    outside = tmp_path / "outside"
     outside.mkdir()
     (outside / "secret.txt").write_bytes(b"x")
     link = source / "subs"
     link.symlink_to(outside, target_is_directory=True)
-    return link
+    return source, link
 
 
-@pytest.mark.parametrize("make_link", [_link_to_file, _dangling_link, _link_to_directory])
-def test_a_tree_holding_a_link_is_refused_by_the_move(tmp_path: Path, make_link: Callable[[Path], Path]) -> None:
-    """A FREE torrent moves, but not a tree with a link in it: refused, its own reason, nothing touched."""
-    source = _release(tmp_path)
-    link = make_link(source)
-    ctx, client = _ctx(tmp_path, source, ObligationState.FREE)
+def _root_link(tmp_path: Path) -> tuple[Path, Path]:
+    """Build a download that is itself a link to a real release kept elsewhere.
 
-    outcome = ingest_one(_torrent(_NAME, "hash_link"), ctx)
+    Args:
+        tmp_path: Root of the test tree.
+
+    Returns:
+        The download and its link, the same path.
+    """
+    target = tmp_path / "elsewhere" / _NAME
+    target.mkdir(parents=True)
+    (target / "movie.mkv").write_bytes(b"\x00" * 64)
+    source = tmp_path / "complete" / _NAME
+    source.parent.mkdir(parents=True)
+    source.symlink_to(target, target_is_directory=True)
+    return source, source
+
+
+#: Each kind of link, with what the refusal says of it.
+_LINKS = [
+    pytest.param(_link_to_file, "file", id="file"),
+    pytest.param(_link_to_directory, "directory", id="directory"),
+    pytest.param(_dangling_link, "dangling", id="dangling"),
+    pytest.param(_root_link, "root", id="root"),
+]
+
+
+@pytest.mark.parametrize(
+    "state", [pytest.param(ObligationState.FREE, id="move"), pytest.param(ObligationState.OWED, id="copy")]
+)
+@pytest.mark.parametrize(("make_link", "kind"), _LINKS)
+def test_a_download_holding_a_link_is_refused_before_any_copy_or_rename(
+    tmp_path: Path, make_link: Callable[[Path], tuple[Path, Path]], kind: str, state: ObligationState
+) -> None:
+    """A FREE torrent moves and an owed one copies, but neither with a link: one refusal, nothing started.
+
+    Before row 841 the move took every kind of link to staging; the copy failed, each kind its own way: a
+    link to a file refused on the link, a link to a directory followed (files outside the download read)
+    and refused on a file under it, a dangling link failed with no path.
+    """
+    source, link = make_link(tmp_path)
+    ctx, client = _ctx(tmp_path, source, state)
+
+    with (
+        patch("personalscraper.ingest.ingest.shutil.copytree", wraps=shutil.copytree) as copytree,
+        patch("personalscraper.ingest.ingest.os.rename", wraps=os.rename) as rename,
+    ):
+        outcome = ingest_one(_torrent(_NAME, "hash_link"), ctx)
 
     assert outcome.kind is OutcomeKind.FAILED
     assert _reason_codes(ctx) == [StepReasonCode.INGEST_SYMLINK_REFUSED]
-    assert ctx.tally.report.reasons[0].params == {"name": _NAME, "path": str(link)}
+    assert ctx.tally.report.reasons[0].params == {"name": _NAME, "path": str(link), "kind": kind}
+    assert not copytree.called
+    assert not rename.called
     assert not ctx.tracker.is_ingested("hash_link")
     _assert_untouched(tmp_path, source, link, client)
 
 
-def test_a_download_that_is_itself_a_link_is_refused_by_the_move(tmp_path: Path) -> None:
-    """The item the client names is a link to a real release: refused, the link is the path named."""
-    target = _release(tmp_path)
-    source = tmp_path / "complete" / "Linked (2024)"
-    source.symlink_to(target, target_is_directory=True)
-    ctx, client = _ctx(tmp_path, source, ObligationState.FREE, name="Linked (2024)")
-
-    outcome = ingest_one(_torrent("Linked (2024)", "hash_item"), ctx)
-
-    assert outcome.kind is OutcomeKind.FAILED
-    assert _reason_codes(ctx) == [StepReasonCode.INGEST_SYMLINK_REFUSED]
-    assert ctx.tally.report.reasons[0].params == {"name": "Linked (2024)", "path": str(source)}
-    assert (target / "movie.mkv").exists()
-    _assert_untouched(tmp_path, source, source, client)
-
-
 def test_a_tree_holding_a_link_is_refused_by_the_cross_volume_move(tmp_path: Path) -> None:
     """A rename refused across volumes copies instead: the same tree is refused before that copy too."""
-    source = _release(tmp_path)
-    link = _link_to_file(source)
+    source, link = _link_to_file(tmp_path)
     ctx, client = _ctx(tmp_path, source, ObligationState.FREE)
     real_rename = os.rename
 
@@ -184,39 +213,6 @@ def test_a_tree_holding_a_link_is_refused_by_the_cross_volume_move(tmp_path: Pat
 
     assert outcome.kind is OutcomeKind.FAILED
     assert _reason_codes(ctx) == [StepReasonCode.INGEST_SYMLINK_REFUSED]
-    _assert_untouched(tmp_path, source, link, client)
-
-
-@pytest.mark.parametrize(
-    ("make_link", "code", "named"),
-    [
-        # The copy keeps the link as a link, which its listing does not read as a file: not verified.
-        (_link_to_file, StepReasonCode.INGEST_TRANSFER_REFUSED, "sample.mkv"),
-        # The copy follows the link: the folder's files are not in the source's listing, not verified.
-        (_link_to_directory, StepReasonCode.INGEST_TRANSFER_REFUSED, "subs/secret.txt"),
-        # The copy cannot read what the link points to: it fails, its temporary folder discarded.
-        (_dangling_link, StepReasonCode.INGEST_TRANSFER_FAILED, None),
-    ],
-)
-def test_a_tree_holding_a_link_is_refused_by_the_copy(
-    tmp_path: Path, make_link: Callable[[Path], Path], code: StepReasonCode, named: str | None
-) -> None:
-    """An obligation still owed copies: the copy fails on a tree with a link, as before row 841.
-
-    Its reason is the copy's own (refused on the path it did not verify, or failed), and nothing of the
-    copy is left in staging.
-    """
-    source = _release(tmp_path)
-    link = make_link(source)
-    ctx, client = _ctx(tmp_path, source, ObligationState.OWED)
-
-    outcome = ingest_one(_torrent(_NAME, "hash_copy"), ctx)
-
-    assert outcome.kind is OutcomeKind.FAILED
-    assert _reason_codes(ctx) == [code]
-    expected = {"name": _NAME} if named is None else {"name": _NAME, "path": str(source / named)}
-    assert ctx.tally.report.reasons[0].params == expected
-    assert not ctx.tracker.is_ingested("hash_copy")
     _assert_untouched(tmp_path, source, link, client)
 
 

@@ -16,6 +16,7 @@ import sys
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
+from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -163,25 +164,41 @@ def _tree_listing(path: Path) -> tuple[dict[str, int], list[str]]:
     return sizes, unread
 
 
-def _first_link(path: Path) -> Path | None:
+class LinkKind(StrEnum):
+    """What a symbolic link found in a download points at, as a refused transfer reports it (row 841).
+
+    Attributes:
+        ROOT: The download itself is the link.
+        FILE: A link under it to a file.
+        DIRECTORY: A link under it to a directory.
+        DANGLING: A link under it to nothing that can be reached.
+    """
+
+    ROOT = "root"
+    FILE = "file"
+    DIRECTORY = "directory"
+    DANGLING = "dangling"
+
+
+def _first_link(path: Path) -> tuple[Path, LinkKind] | None:
     """Find a symbolic link in a download, judged without following any link (row 841).
 
-    A move renames the whole tree as it is: a link in it would travel to staging and then to the
-    library, where its target may lie outside every root. The item itself or a link anywhere under it
-    (a dangling one too) stops the move.
+    A move renames the whole tree as it is and a copy follows a link to a directory: either way a link
+    would bring into staging, then the library, what may lie outside every root. The item itself or a
+    link anywhere under it (a dangling one too) stops the transfer.
 
     Args:
         path: The download's file or directory.
 
     Returns:
-        The first link met, else ``None``.
+        The first link met and its kind, else ``None``.
 
     Raises:
-        OSError: A directory of the tree cannot be listed: what it holds cannot be judged, so the move
-            fails with nothing touched.
+        OSError: A directory of the tree cannot be listed: what it holds cannot be judged, so the
+            transfer fails with nothing touched.
     """
     if path.is_symlink():
-        return path
+        return path, LinkKind.ROOT
     if not path.is_dir():
         return None
     pending: list[str] = [str(path)]
@@ -189,7 +206,10 @@ def _first_link(path: Path) -> Path | None:
         with os.scandir(pending.pop()) as it:
             for entry in it:
                 if entry.is_symlink():
-                    return Path(entry.path)
+                    # Only the kind follows the link, to say what it points at; the walk never does.
+                    if not os.path.exists(entry.path):
+                        return Path(entry.path), LinkKind.DANGLING
+                    return Path(entry.path), LinkKind.DIRECTORY if os.path.isdir(entry.path) else LinkKind.FILE
                 if entry.is_dir(follow_symlinks=False):
                     pending.append(entry.path)
     return None
@@ -515,7 +535,7 @@ def transfer_torrent(
     dry_run: bool = False,
     sources_left: list[Path] | None = None,
     refused: list[Path] | None = None,
-    links: list[Path] | None = None,
+    links: list[tuple[Path, LinkKind]] | None = None,
 ) -> bool:
     """Transfer a torrent's content to staging via atomic copy or move.
 
@@ -527,8 +547,8 @@ def transfer_torrent(
     then renames atomically. On the same APFS volume each file is cloned rather than copied, falling
     back to a real copy when the clone fails. For move (stopped torrents): renames the source, atomic
     on one filesystem; a rename that crosses volumes (``EXDEV``) copies, verifies, renames, and only
-    then removes the source; any other refusal of the rename fails with nothing touched. A move whose
-    tree holds a symbolic link (:func:`_first_link`) is refused before either, with nothing touched.
+    then removes the source; any other refusal of the rename fails with nothing touched. A tree that
+    holds a symbolic link (:func:`_first_link`) is refused before any copy or rename, with nothing touched.
 
     Args:
         source: Source path in torrents/complete/.
@@ -539,7 +559,7 @@ def transfer_torrent(
             the destination was verified whole but the source could not be removed.
         refused: When given, receives the path a refusal names: the destination already taken, or the
             source path the copy did not verify.
-        links: When given, receives the symbolic link a move was refused for.
+        links: When given, receives the symbolic link a transfer was refused for, with its kind.
 
     Returns:
         True if transfer succeeded (or dry_run), False on failure; on False the source is whole and
@@ -559,18 +579,18 @@ def transfer_torrent(
         return False
 
     try:
+        # Judged before any copy or rename: the rename moves links unchecked, the copy follows them.
+        link = _first_link(source)
+        if link is not None:
+            log.error("transfer_symlink_refused", source=str(source), dest=str(dest), link=str(link[0]), kind=link[1])
+            if links is not None:
+                links.append(link)
+            return False
         dest.parent.mkdir(parents=True, exist_ok=True)
         if copy:
             if not copy_verified(source, dest, clone=True, refused=refused):
                 return False
         else:
-            # Judged before the rename and before the cross-volume copy: the rename moves links unchecked.
-            link = _first_link(source)
-            if link is not None:
-                log.error("transfer_symlink_refused", source=str(source), dest=str(dest), link=str(link))
-                if links is not None:
-                    links.append(link)
-                return False
             try:
                 os.rename(source, dest)
             except OSError as exc:
@@ -1063,7 +1083,7 @@ def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
     assert_all_within_sandbox(config, source, dest)
     sources_left: list[Path] = []
     refused: list[Path] = []
-    links: list[Path] = []
+    links: list[tuple[Path, LinkKind]] = []
     success = transfer_torrent(
         source, dest, copy=is_copy, dry_run=ctx.dry_run, sources_left=sources_left, refused=refused, links=links
     )
@@ -1117,7 +1137,10 @@ def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
         tally.failed.append((name, "transfer_failed"))
         if links:
             report.reasons.append(
-                StepReason(StepReasonCode.INGEST_SYMLINK_REFUSED, {"name": name, "path": str(links[0])})
+                StepReason(
+                    StepReasonCode.INGEST_SYMLINK_REFUSED,
+                    {"name": name, "path": str(links[0][0]), "kind": str(links[0][1])},
+                )
             )
         elif refused:
             report.reasons.append(
