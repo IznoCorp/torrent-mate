@@ -5,7 +5,8 @@ operator's principles and rulings are `docs/reference/operator-method.md`; defec
 backend lots' vocabulary (K0–K9) is `docs/reference/backend-brief.md` § 6. The orchestrator rewrites
 this page at each promotion to `main`, not at each PR. History: `git log -- IMPLEMENTATION.md`.
 Read at `develop` `ba0aa8abd`, 2026-12-23, by the audit: it says what was read on the screens, and
-names what was only proved on a test set.
+names what was only proved on a test set. Amended by the audit at `dcba0af0f` the same day (§§ 1, 3, 5
+and 6) with the rows the later readings opened, 659 to 668.
 
 ## 1. Environments and what each runs
 
@@ -26,8 +27,9 @@ Production specifics until the switchover:
   is installed.
 - Three file-loss paths found on 2026-12-22 (`product-intent.md` § 7) are fixed on `develop`
   (`torrent-mate#1362`, `torrent-mate#1363`, `torrent-mate#1366`) and still present in production's v0
-  code, as are the ones the readings of 2026-12-23 found (R-645 to R-648 of `BUGS.md`). Whether v0 gets a
-  hotfix or the fixes ride the switchover is the operator's decision, not taken.
+  code, as are the ones the readings of 2026-12-23 found (R-645 to R-648, R-660, R-661, R-662 and R-664
+  of `BUGS.md`). Whether v0 gets a hotfix or the fixes ride the switchover is the operator's decision,
+  not taken.
 
 ## 2. What `develop` holds beyond production
 
@@ -57,7 +59,7 @@ the rehearsal on the operator's real data showed is in § 4.
 | K7 publication (`torrent-mate#1328`) | everything but P19 and P15 merged, inert by default | **P19** (C411's drafts, read then written), then **P15** (one real publication, on his day) |
 | K8 Système and Maintenance (`torrent-mate#1114`) | merged, proved on the test set; read on the rehearsal | — |
 | K9 reprise and switchover (`torrent-mate#1246`) | P1–P20 done, v0 deleted from `develop`; the rehearsal is up | **P21** the day, **P22** the way back given up, **P23** dev on the shared client |
-| `served-state` (dispatch row 643) | DESIGN and PLAN being written, no code | the whole lot (below) |
+| `served-state` (dispatch row 643) | DESIGN and PLAN accepted by the audit, an amendment in flight, no code | the whole lot (below): P1 to P13, P15 to P21 and P25 before the switchover; P14, P22 to P24, P26 and P27 after it |
 
 The frontend lots L01–L24 and `maquette-blocked` are all landed; the freeze was reached at L24's close.
 
@@ -77,6 +79,18 @@ trailers and the library service, the interface outside Acquisition and Media, t
 `.claude/orchestration/briefs/report-audit3-*.md`) opened nine rows, R-645 to R-653 of `BUGS.md`. Four are
 file loss or a tracker fault and go before everything else: dispatch (645), sorter and enforce (646), ingest
 and the reswitch (647), the index losing a disk (648).
+
+**The later readings of the same night** (the zones the first left unread: the staging clean-up, the scraper's
+renames, the library clean-up and deletion, the index repair, the library rescrape, the locks and the
+admission, the acquisition engine's remainder, the interface's shell and settings:
+`report-audit4-*.md`, `report-audit5-*.md`, `report-audit6-*.md`) opened ten more rows, R-659 to R-668 of
+`BUGS.md`. The queue, one row at a time, file loss first: rows 645 to 648, then 659 (a disk that cannot be read
+is not an empty disk), the `served-state` amendment, the staging clean-up (660), the scraper (661), the
+library clean-up and deletion (662), the index repair (663), the library rescrape (664), the writer exclusion
+(665); then the interface (666), the acquisition engine (667) and a configuration row (668). One standing rule
+for every destroying row: the intent line is written before the act. The auditor reads the pull request of
+each of rows 645 to 648 and 659 to 665 before it is armed. The readings' reports, the audit's report and its
+orders are kept in the review archive under `audits/2026-12-22-torrentmate/`.
 
 Deferrals, in his words:
 
@@ -127,24 +141,30 @@ Carried, not started:
 
 ## 5. Known defects
 
-`BUGS.md` holds each open defect with its reporter's words and its dispatch row, in four tables: 16 with
+`BUGS.md` holds each open defect with its reporter's words and its dispatch row, in four tables: 26 with
 no fix merged, 23 whose fix is merged or in flight and whose reading is owed, 15 that wait for a case
 production has not produced or for a date, 5 awaiting their reporter's confirmation. What a reader of this
 page needs:
 
-- File loss first: R-645 to R-648 (§ 3) are open on `develop` and in production's v0.
+- File loss first: R-645 to R-648 and R-659 to R-664 (§ 3) are open on `develop`; R-645 to R-648, R-660,
+  R-661, R-662 and R-664 were verified present in production's v0 too. R-645, R-647 and R-648 have a pull
+  request in review.
+- Two writers can hold the same lock, and a live worker's lane can be freed under it (R-665).
 - Episode 100 and above of a season, and a year-numbered season, cannot be filed (R-649).
 
 - A merged fix is not a proof: 23 rows wait for the corrected screen to be read, five of them (R-615,
   R-616, R-632, R-633, R-628) on the rehearsal once `staging` moves.
 - The defects the operator reported on 2026-12-22 (« Comment un truc "En vol" peut-être non suivi ? »,
   the five captures of Acquisition and Trackers) are read corrected and wait for his confirmation.
-- Open with no fix, besides R-645 to R-653: R-582 and R-583 (`served-state`), R-370, R-212, R-575b,
-  B-154, B-319.
+- Open with no fix, besides R-645 to R-653 and R-659 to R-668: R-582 and R-583 (`served-state`), R-370,
+  R-212, R-575b, B-154, B-319.
 
 ## 6. Before the switchover
 
-1. R-645 to R-648 merged: the switchover does not carry a known file-loss path.
+1. R-645 to R-648 and R-659 to R-665 merged: the switchover does not carry a known file-loss path nor two
+   writers on one folder.
+1. The `served-state` phases the audit placed before the switchover (§ 3): his answer of 2026-12-22 makes
+   the switchover wait until he sees nothing incoherent, and this lot is the remedy of that incoherence.
 1. His word moves `staging`; the rehearsal is read a third time, every page at 390 and 1440.
 1. `library-relink --dry-run` on the rehearsal, its per-show list read, then the apply (step D7 of the day).
 1. His trial of the rehearsal; what he finds enters the lot in flight.
