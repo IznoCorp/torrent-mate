@@ -9,7 +9,9 @@ What this holds, on « À traiter » holding every kind of card — the list who
 qBittorrent down, a vanished medium, a superseded episode and film:
 
 1. every card of the list is a `card` part of the ONE markup — the class the
-   cards of « En cours » wear, its body, its title, its strip, its reason line;
+   cards of « En cours » wear, its body, its title, its reason line; an open
+   card draws its strip, a closed one draws none (RE-AIMED OUT LOUD, row 869:
+   a closed tunnel draws no ladder position, the ladder stays in its journey);
 2. a card draws no button but its poster or folder, its body and its feet: no
    « × », no close of its own;
 3. every door is a `card/foot` carrying `data-go`, and every card of an external
@@ -66,7 +68,8 @@ CARDS = """() => {
         key: window.__seedKeyOf(card),
         nonmedia: card.dataset.nonmedia ?? null,
         markup: card.className.split(/\\s+/).filter(name => name && name !== 'fresh').sort().join(' '),
-        parts: ['card/body', 'card/title', 'card/strip', 'card/reason'].every(part => card.querySelector(`[data-part="${part}"]`)),
+        parts: ['card/body', 'card/title', 'card/reason'].every(part => card.querySelector(`[data-part="${part}"]`)),
+        strip: card.querySelector('[data-part="card/strip"]') !== null,
         buttons: [...card.querySelectorAll('button')].map(button => button.dataset.part),
         doors: [...card.querySelectorAll('[data-go]')].map(door => door.dataset.part),
         stopped: served.some(one => one.closure == null && (one.ladder || []).some(rung => rung.resumes === 'auto')),
@@ -102,8 +105,9 @@ async def main():
             await page.wait_for_timeout(ACTED)
             cards = await page.evaluate(CARDS)
             odd = [card["key"] for card in cards if card["nonmedia"] != NON_MEDIUM_TRACKER
-                   and (card["markup"] != reference or not card["parts"])]
-            journal.check(f"{state}: every card is the one acquisition card — its class, body, title, strip, reason",
+                   and (card["markup"] != reference or not card["parts"] or card["strip"] == card["closed"])]
+            journal.check(f"{state}: every card is the one acquisition card — its class, body, title, reason; "
+                          "a strip on an open card, none on a closed one",
                           cards and not odd, f"{len(cards)} cards · not the one markup: {odd}")
             extra = [(card["key"], sorted(set(card["buttons"]) - CARD_BUTTONS)) for card in cards
                      if not set(card["buttons"]) <= CARD_BUTTONS]
