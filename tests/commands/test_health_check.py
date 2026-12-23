@@ -248,7 +248,7 @@ class TestDiskFull:
         monkeypatch.setattr("shutil.disk_usage", disk_usage)
         monkeypatch.setattr("personalscraper.core.sqlite._fs_probe._is_mount_root", lambda path: path in mounted)
         monkeypatch.setattr(EventBus, "emit", spy_emit)
-        for check in ("_check_daemons", "_check_recent_errors", "_check_stuck_lock"):
+        for check in ("_check_daemons", "_check_recent_errors", "_check_stuck_lock", "_check_unmounted_disks"):
             monkeypatch.setattr(hc, check, lambda *_args: [])
         ctx = SimpleNamespace(obj=SimpleNamespace(config=test_config))
 
