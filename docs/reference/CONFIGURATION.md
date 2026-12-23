@@ -224,6 +224,7 @@ The scan modes, the drift policy and the budgets are in [`indexer.md`](indexer.m
 | `acquire.cadence.cutoff_days` | int | 30 | The age at which a wanted item is abandoned; it must exceed the last tier's age in days. |
 | `acquire.bandwidth.per_torrent_down`, `.per_torrent_up` | bytes/s, or a string such as `"5MB"` | none | Per-torrent caps. Zero is refused: it is not the "unlimited" sentinel. |
 | `acquire.bandwidth.global_down`, `.global_up` | bytes/s | none | Caps applied to the client as a whole; none leaves the client's own setting alone. |
+| `acquire.accepted_audio` | list of `"VF"`, `"VOSTFR"`, `"VO"`, at least one | `["VF"]` | The audio a release must carry to be taken, for a follow whose quality profile lists none. `VF` is French audio: a French mark in the name (MULTI, VFF, VFQ, VFI, VF2, VOF, TRUEFRENCH, FRENCH, a bare VF), a tracker label proven French, or, for an untagged release, a medium whose original language is French. `VOSTFR` is French subtitles only (VOSTFR, SUBFRENCH), `VO` the original version (VO, a bare VOST). Anything else is refused by the hard filter, and a search that refuses every release on it says so. |
 
 ### `metadata.json5` and `providers.json5`
 

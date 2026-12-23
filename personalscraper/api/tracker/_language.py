@@ -1,0 +1,180 @@
+"""The one reading of a release's language: its name's audio mark, and its tracker's label (row 857).
+
+The ranking (``TrackerResult.language``) and the acquisition's hard filter read the
+language through this module alone: one token list, one priority, one tier per token.
+
+**Where the marks are read.** A release's name is ``<the medium's title>.<tags>-GROUP``,
+and a title word may collide with a mark (« The French Orchard »). The title ends at the
+first ANCHOR: a year, a season, a resolution, a source or a codec token. The marks are
+read from that anchor on, plus the run of marks just before it, where a name with no
+year nor season puts its language (``Invented.Title.FRENCH.720p``, the C411 naming,
+``c411_naming.py``). A name with no anchor at all is read whole.
+
+**The tiers.** ``VF``: French audio (MULTI, VFF, VFQ, VFI, VF2, VOF, TRUEFRENCH, FRENCH, a
+bare VF). ``VOSTFR``: French subtitles only (VOSTFR, SUBFRENCH). ``VO``: the original
+version (VO, a bare VOST). A bare FR and DUAL are no mark (auditor rulings, 2026-12-23).
+A name holding several marks reads the highest-priority one, so a French audio mark
+beats VOSTFR.
+
+**A tracker's label.** Some trackers state a language beside the name. It is POSITIVE
+evidence only, for the values the captured samples prove
+(``docs/reference/_samples/{v3x,digitalcore}/search-*.json``), by an exact match keyed by
+tracker. Every other value states nothing and leaves the decision to the name; an unseen
+value is logged once per value.
+"""
+
+from __future__ import annotations
+
+import re
+from enum import StrEnum
+from typing import Final
+
+from personalscraper.logger import get_logger
+
+log = get_logger(__name__)
+
+
+class AudioTier(StrEnum):
+    """What a language mark says of the audio, valued as ``QualityProfile.required_audio`` names it."""
+
+    FRENCH = "VF"
+    SUBTITLES = "VOSTFR"
+    ORIGINAL = "VO"
+
+
+#: Every token the parser answers, best first, with its tier. The order is the ranking's
+#: priority: MULTI (several tracks, French among them) before the French variants, French
+#: audio before subtitles, subtitles before the original version.
+_TOKEN_TIERS: Final[dict[str, AudioTier]] = {
+    "MULTI": AudioTier.FRENCH,
+    "VFF": AudioTier.FRENCH,
+    "VFQ": AudioTier.FRENCH,
+    "VFI": AudioTier.FRENCH,
+    "VF2": AudioTier.FRENCH,
+    "VOF": AudioTier.FRENCH,
+    "TRUEFRENCH": AudioTier.FRENCH,
+    "FRENCH": AudioTier.FRENCH,
+    "VF": AudioTier.FRENCH,
+    "VOSTFR": AudioTier.SUBTITLES,
+    "SUBFRENCH": AudioTier.SUBTITLES,
+    "VOST": AudioTier.ORIGINAL,
+    "VO": AudioTier.ORIGINAL,
+}
+
+#: The tokens, best first.
+LANGUAGE_PRIORITY: Final[tuple[str, ...]] = tuple(_TOKEN_TIERS)
+
+#: A name splits into tokens on dots, spaces, dashes, underscores, brackets and parentheses.
+_SEPARATORS: Final = re.compile(r"[.\s\-_()\[\]{}]+")
+
+#: A token that ends the medium's title: a year, a season (or an episode), a resolution,
+#: a source or a codec.
+_ANCHOR: Final = re.compile(
+    r"(?:19|20)\d\d|S\d{1,2}(?:E\d{1,3})*|\d{3,4}p|4k|uhd"
+    r"|bluray|blu|bdrip|brrip|remux|web|webrip|webdl|dl|hdtv|dvdrip|dvd|hdrip|tvrip"
+    r"|x26[45]|h26[45]|hevc|avc|av1|xvid|divx",
+    re.IGNORECASE,
+)
+
+#: A tracker's label value proven by a captured sample, by (tracker, exact value).
+TRACKER_LABELS: Final[dict[tuple[str, str], AudioTier]] = {
+    # docs/reference/_samples/v3x/search-movie.json and search-tv.json: 27 rows, each a MULTi name.
+    ("v3x", "Multi (FR inclus)"): AudioTier.FRENCH,
+    # docs/reference/_samples/digitalcore/search-tv.json: 12 rows.
+    ("digitalcore", "french"): AudioTier.FRENCH,
+    # docs/reference/_samples/v3x/search-movie.json and search-tv.json: one row each.
+    ("v3x", "VOSTFR"): AudioTier.SUBTITLES,
+}
+
+#: The (tracker, value) pairs already logged as unseen, so each is logged once per process.
+_UNSEEN_LABELS_LOGGED: set[tuple[str, str]] = set()
+
+#: Label values the samples show and which state nothing, not worth a log line.
+_KNOWN_SILENT_LABELS: Final[frozenset[tuple[str, str]]] = frozenset(
+    {("digitalcore", "english"), ("digitalcore", "polish"), ("digitalcore", "mexican spanish")}
+)
+
+
+def _tags(name: str) -> list[str]:
+    """Return the tokens of a release's name that follow its medium's title.
+
+    Args:
+        name: The release's name.
+
+    Returns:
+        The tokens from the first anchor on, preceded by the run of language marks just
+        before it; every token when the name holds no anchor.
+    """
+    tokens = [token for token in _SEPARATORS.split(name) if token]
+    # The first token is always the title's, even when it looks like an anchor (« 1917 »).
+    first = next((i for i, token in enumerate(tokens) if i > 0 and _ANCHOR.fullmatch(token)), None)
+    if first is None:
+        return tokens
+    start = first
+    while start > 1 and tokens[start - 1].upper() in _TOKEN_TIERS:
+        start -= 1
+    return tokens[start:]
+
+
+def parse_language(name: str) -> str | None:
+    """Read a release's language mark from its name.
+
+    Args:
+        name: The release's name.
+
+    Returns:
+        The highest-priority mark found after the medium's title, as an UPPERCASE token of
+        :data:`LANGUAGE_PRIORITY`; ``None`` when the name carries none.
+    """
+    found = {token.upper() for token in _tags(name)}
+    return next((token for token in LANGUAGE_PRIORITY if token in found), None)
+
+
+def tier_of(token: str | None) -> AudioTier | None:
+    """Return what a language token says of the audio.
+
+    Args:
+        token: A token of :data:`LANGUAGE_PRIORITY`, or ``None``.
+
+    Returns:
+        Its tier; ``None`` for no token or one the list does not hold.
+    """
+    if token is None:
+        return None
+    return _TOKEN_TIERS.get(token.upper())
+
+
+def label_text(value: object) -> str | None:
+    """Return a tracker row's language label as the client keeps it.
+
+    Args:
+        value: The row's ``language`` value, whatever its type.
+
+    Returns:
+        The label verbatim when it is a non-empty string, else ``None``.
+    """
+    return value if isinstance(value, str) and value else None
+
+
+def label_tier(provider: str, label: str | None) -> AudioTier | None:
+    """Return what a tracker's own language label proves, if anything.
+
+    Args:
+        provider: The tracker's name, as ``TrackerResult.provider`` holds it.
+        label: The label the tracker's row carries, or ``None``.
+
+    Returns:
+        The tier a sampled value proves; ``None`` for any other value, which states
+        nothing. An unseen value is logged once.
+    """
+    if label is None:
+        return None
+    tier = TRACKER_LABELS.get((provider, label))
+    key = (provider, label)
+    if tier is None and key not in _KNOWN_SILENT_LABELS and key not in _UNSEEN_LABELS_LOGGED:
+        _UNSEEN_LABELS_LOGGED.add(key)
+        log.info("tracker.language_label_unseen", provider=provider, label=label)
+    return tier
+
+
+__all__ = ["LANGUAGE_PRIORITY", "TRACKER_LABELS", "AudioTier", "label_text", "label_tier", "parse_language", "tier_of"]
