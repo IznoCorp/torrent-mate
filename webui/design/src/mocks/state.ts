@@ -261,6 +261,11 @@ export type MockState = {
   /** The shows whose episode list is not known, POSED by the harness: a one-off season of one is refused. */
   uncataloguedShows: string[];
   /**
+   * The shows whose seasons read is POSED with held files outside its count, by the harness (row 754): every season
+   * after the first has no dated episode, and one held file sits in a season the catalogue does not list.
+   */
+  heldBeyondCountShows: string[];
+  /**
    * When each medium's metadata was last re-read, keyed by TITLE.
    *
    * WHAT THE RE-SCRAPE MOVES (B-383). The verb « Re-scraper les métadonnées »
@@ -371,6 +376,7 @@ const seeded = (): MockState => ({
   stagedCopies: {},
   triedReleases: {},
   uncataloguedShows: [],
+  heldBeyondCountShows: [],
   metadataRefreshedAt: {},
   restartRequired: false,
   changedFiles: [],

@@ -745,6 +745,7 @@
       "seasons": "Seasons",
       "airedEpisodes": "Aired episodes",
       "ownedPlural": "Owned",
+      "apart": "Off-catalogue or undated",
       "completeness": "Completeness",
       "information": "Information",
       "metadataRefreshed": "Metadata refreshed",
@@ -2507,7 +2508,9 @@
       "yesterday": "yesterday, {{time}}"
     },
     "season": {
-      "offCatalogue": "off-catalogue ({{count}})"
+      "offCatalogue": "off-catalogue ({{count}})",
+      "undated": "no air date ({{count}})",
+      "uncounted": "not counted ({{count}})"
     }
   },
   "states": {
@@ -2795,6 +2798,8 @@
       "deleteStaged": "Delete from disk",
       "foundNextPassAt": "Found, will be grabbed on the next pass, at {{at}}.",
       "foundNoNextPass": "Found, with no automatic search scheduled.",
+      "apart_one": "{{count}} episode in the library off the catalogue or with no air date, counted apart.",
+      "apart_other": "{{count}} episodes in the library off the catalogue or with no air date, counted apart.",
       "filmLeavesNote": "Once acquired, this movie will leave your list automatically.",
       "grabSeason": "Grab season {{season}}",
       "readOnly": "This acquisition belongs to another account: it can be read here, not driven.",

@@ -229,6 +229,9 @@ function sheet(request: MockRequest): unknown {
     ...found,
     // A SHOW NEVER CATALOGUED HAS NO EPISODE LIST, and its seasons no date.
     ...(uncatalogued(titles) ? withoutCatalogue(found) : {}),
+    // A SEASON THE SEASONS READ SERVES WITH NO AIRED COUNT HAS NO DATED EPISODE IN THE SHEET EITHER (row 754): the server
+    // serves `aired: null` only for a season none of whose episodes carries a date, so the posed shape drops them here too.
+    ...(titles.some((title) => mockState().heldBeyondCountShows.includes(title)) ? withLaterSeasonsUndated(found) : {}),
     year: yearOf(found.year),
     ...(deleted ? { owned: false } : {}),
     // AND THE CONTRACT'S OWN « UNKNOWN ». `MediaSheetResponse.ownership` is
@@ -274,6 +277,30 @@ function uncatalogued(titles: string[]): boolean {
 function withoutCatalogue(found: Record<string, unknown>) {
   const seasons = found.seasons as { airDate?: string | null }[] | undefined;
   return { episodes: null, seasons: seasons?.map((season) => ({ ...season, airDate: null })) };
+}
+
+/**
+ * What a sheet says of a posed show whose every season after the first has no dated episode (the S02-S09 of a show with undated seasons), and
+ * whose first season dates only its first ten: no air date on the rest, whose numbers and titles stay.
+ *
+ * @param found The sheet's seed.
+ * @returns The two fields that differ.
+ */
+function withLaterSeasonsUndated(found: Record<string, unknown>) {
+  const seasons = (found.seasons ?? []) as { number: number; airDate?: string | null }[];
+  const first = seasons[0]?.number;
+  const episodes = (found.episodes ?? {}) as Record<string, { number: number; airDate?: string | null }[]>;
+  return {
+    seasons: seasons.map((season) => (season.number === first ? season : { ...season, airDate: null })),
+    episodes: Object.fromEntries(
+      Object.entries(episodes).map(([season, list]) => [
+        season,
+        // The first season keeps the dates of what aired; the episodes after them carry none, as the later seasons'.
+        list.map((episode) =>
+          Number(season) === first && episode.number <= FIRST_SEASON_AIRED ? episode : { ...episode, airDate: null }),
+      ]),
+    ),
+  };
 }
 
 /**
@@ -360,13 +387,51 @@ export function seasonsAnswer(titles: string[]) {
   const owned = { ...(underAnyTitle(OWNED_EPISODES as ByTitle, titles) ?? {}), ...shelvedEpisodes(titles) } as Record<string, number[]>;
   // A SHOW NEVER CATALOGUED lists the seasons held, with nothing known of them.
   if (uncatalogued(titles)) return heldSeasonsOnly(owned);
-  return {
+  const answer = {
     // Each season says the held numbers its catalogue does not list (BK7).
     seasons: catalogue.map((season) => ({ ...season, offCatalogue: offCatalogue(season, owned) })),
     owned,
     aired: airedBySeason(found, counted),
   };
+  return titles.some((title) => mockState().heldBeyondCountShows.includes(title)) ? heldBeyondCount(answer) : answer;
 }
+
+/**
+ * The seasons read with held files outside its count, as the server answers one (row 754): every season after the
+ * first has no dated episode (its aired count is null), and a held file sits in a season the catalogue lists with no
+ * episode — `offCatalogue` names it.
+ *
+ * @param answer The seasons read as the seeds give it.
+ * @returns The same read with the later seasons undated and an unlisted season held.
+ */
+function heldBeyondCount<Answer extends { seasons: { number: number }[]; owned: Record<string, number[]>; aired: Record<string, number | null> }>(
+  answer: Answer,
+): Answer {
+  const [first] = answer.seasons;
+  const aired = Object.fromEntries(Object.entries(answer.aired).map(([season, count]) =>
+    [season, Number(season) === first?.number ? FIRST_SEASON_AIRED : null]));
+  const firstKey = String(first?.number);
+  return {
+    ...answer,
+    seasons: [...answer.seasons, { number: UNLISTED_SEASON, episodes: 0, airDate: null, offCatalogue: [1] }],
+    // The first season also holds one episode beyond what aired of it (the catalogue lists it, no date counts it).
+    owned: {
+      ...answer.owned,
+      [firstKey]: [...new Set([...(answer.owned[firstKey] ?? []), HELD_BEYOND_AIRED])],
+      [String(UNLISTED_SEASON)]: [1],
+    },
+    aired: { ...aired, [String(UNLISTED_SEASON)]: null },
+  };
+}
+
+/* How many episodes of the posed show's first season have aired: the others of its catalogue carry no date. */
+const FIRST_SEASON_AIRED = 10;
+
+/* The held episode of the first season that lies beyond FIRST_SEASON_AIRED: « non compté ». */
+const HELD_BEYOND_AIRED = 12;
+
+/* The season a held file sits in that no catalogue lists (a show's unlisted S1988). */
+const UNLISTED_SEASON = 1988;
 
 /**
  * The seasons read of a show never catalogued, as the server answers it.

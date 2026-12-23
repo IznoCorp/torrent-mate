@@ -745,6 +745,7 @@
       "seasons": "Saisons",
       "airedEpisodes": "Épisodes diffusés",
       "ownedPlural": "Possédés",
+      "apart": "Hors catalogue ou sans date",
       "completeness": "Complétude",
       "information": "Informations",
       "metadataRefreshed": "Métadonnées rafraîchies",
@@ -2507,7 +2508,9 @@
       "yesterday": "hier, {{time}}"
     },
     "season": {
-      "offCatalogue": "hors catalogue ({{count}})"
+      "offCatalogue": "hors catalogue ({{count}})",
+      "undated": "sans date de diffusion ({{count}})",
+      "uncounted": "non comptés ({{count}})"
     }
   },
   "states": {
@@ -2795,6 +2798,8 @@
       "deleteStaged": "Supprimer du disque",
       "foundNextPassAt": "Trouvé, récupéré à la prochaine passe, à {{at}}.",
       "foundNoNextPass": "Trouvé, sans recherche automatique programmée.",
+      "apart_one": "{{count}} épisode en médiathèque hors catalogue ou sans date, compté à part.",
+      "apart_other": "{{count}} épisodes en médiathèque hors catalogue ou sans date, comptés à part.",
       "filmLeavesNote": "Une fois acquis, ce film quittera automatiquement votre liste.",
       "grabSeason": "Récupérer la saison {{season}}",
       "readOnly": "Cette acquisition est celle d'un autre compte : elle se lit ici, elle ne se pilote pas.",
