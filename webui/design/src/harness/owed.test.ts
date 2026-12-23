@@ -1,0 +1,48 @@
+// An owed act is its state's: leaving the state drops it (row 768). An act that outlived its state ran over
+// whichever state the walk had reached, and a journey it asked for read a world that served no such seed.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const leaving = vi.hoisted(() => ({ stops: [] as (() => void)[] }));
+vi.mock("./drive", () => ({ onLeave: (stop: () => void) => void leaving.stops.push(stop) }));
+// The page's `window` is the global here: its timers are the ones the fake clock drives.
+vi.stubGlobal("window", globalThis);
+
+const { owed } = await import("./owed");
+
+/** Leaves the state, the way `__go` does before it drives the next one. */
+function leave(): void {
+  const stops = leaving.stops;
+  leaving.stops = [];
+  for (const stop of stops) stop();
+}
+
+/** The count the readers wait on. */
+function owedActs(): number {
+  return (window as unknown as { __owedActs: number }).__owedActs;
+}
+
+describe("an act a named state owes", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => {
+    leaving.stops = [];
+    vi.useRealTimers();
+  });
+
+  it("runs after its delay while its state stands", () => {
+    const act = vi.fn();
+    owed(act, 400);
+    expect(owedActs()).toBe(1);
+    vi.advanceTimersByTime(400);
+    expect(act).toHaveBeenCalledOnce();
+    expect(owedActs()).toBe(0);
+  });
+
+  it("never runs once its state is left, and is no longer counted", () => {
+    const act = vi.fn();
+    owed(act, 400);
+    leave();
+    expect(owedActs()).toBe(0);
+    vi.advanceTimersByTime(400);
+    expect(act).not.toHaveBeenCalled();
+  });
+});
