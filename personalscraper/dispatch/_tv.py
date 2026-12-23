@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -22,6 +23,33 @@ if TYPE_CHECKING:
     from personalscraper.dispatch.dispatcher import Dispatcher
 
 log = get_logger("dispatcher.tv")
+
+#: An ``SxxEyy`` marker with its chained episodes (``S01E01E02``) and an optional ``-Ezz`` span (the
+#: scraper's ``S02E01-E10`` season-pack name).
+_COVERED_RE = re.compile(r"[Ss](\d{1,2})((?:[Ee]\d{1,3})+)(?:-[Ee](\d{1,4}))?")
+_EPISODE_NUMBER_RE = re.compile(r"[Ee](\d{1,3})")
+
+
+def _covered_episodes(name: str) -> set[tuple[int, int]]:
+    """Every episode one file covers, read from its name.
+
+    Args:
+        name: The file's name.
+
+    Returns:
+        The ``(season, episode)`` pairs: one for ``S01E04`` or ``1x04``, both for ``S01E01E02``, each of a
+        ``S02E01-E10`` span; empty when the name carries no episode.
+    """
+    from personalscraper.scraper.episode_manager import _extract_season_episode  # noqa: PLC0415 — as the purge
+
+    match = _COVERED_RE.search(name)
+    if match is None:
+        season, episode = _extract_season_episode(name)
+        return set() if season is None or episode is None else {(season, episode)}
+    numbers = {int(number) for number in _EPISODE_NUMBER_RE.findall(match.group(2))}
+    if match.group(3) is not None:
+        numbers.update(range(max(numbers) + 1, int(match.group(3)) + 1))
+    return {(int(match.group(1)), episode) for episode in numbers}
 
 
 def _tv_journal_detail(source_dir: Path) -> str:
@@ -135,10 +163,17 @@ def merge(
             Defaults to ``NTFS_MACFUSE`` (NTFS-safe) so existing callers are
             byte-identical to the legacy behaviour.
 
+    A ``.merge_backup`` already in ``dest`` is an earlier merge's, stopped mid-way: it may hold the
+    only copy of a library episode, which this merge's cleanup would delete with its own backup, so
+    the merge refuses to start (row 645).
+
     Returns:
         True if successful.
     """
     backup_dir = dest / ".merge_backup"
+    if backup_dir.exists() or backup_dir.is_symlink():
+        log.error("merge_refused_backup_present", show=dest.name, backup=str(backup_dir))
+        return False
 
     try:
         # Resolve filename conflicts on (season, episode) key BEFORE
@@ -188,6 +223,10 @@ def purge_episode_conflicts(
     immediately after sees a clean destination for these episodes
     and writes exactly one file per (season, episode) — the source
     version — so duplicates cannot survive.
+
+    A destination file is moved only when the source files of its season cover EVERY episode it
+    covers (row 645): a double episode ``S01E01E02`` or a season pack ``S02E01-E10`` met by a
+    single ``S01E01`` stays, or its other episodes would be in no copy once the backup is cleared.
 
     On rsync failure ``restore_merge_backup`` puts the moved files
     back, restoring the previous state.
@@ -240,9 +279,11 @@ def purge_episode_conflicts(
         # "same key, different filename" (must purge).
         src_filenames_for_keys: dict[tuple[int, int], set[str]] = {}
         src_season = source / season_dir_name
+        src_covered: set[tuple[int, int]] = set()
         for f in src_season.iterdir():
             if not f.is_file():
                 continue
+            src_covered |= _covered_episodes(f.name)
             s, e = _extract_season_episode(f.name)
             if s is None or e is None:
                 continue
@@ -259,6 +300,10 @@ def purge_episode_conflicts(
                 continue
             if f.name in src_filenames_for_keys.get((s, e), set()):
                 # Same filename → rsync will overwrite normally.
+                continue
+            if not _covered_episodes(f.name) <= src_covered:
+                # The file also holds episodes the staged show does not bring: it stays.
+                log.info("merge_episode_conflict_kept", show=dest.name, season=season_dir_name, kept=f.name)
                 continue
             # Same (season, episode) under a different filename:
             # move it to backup_dir mirroring its relative path so

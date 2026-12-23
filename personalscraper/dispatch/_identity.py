@@ -11,14 +11,13 @@ its NFO) against the target on-disk folder's own NFO IDs. It BLOCKS on a
 *positive* mismatch — a provider present on BOTH sides whose IDs differ. The
 movie side reads the ``<title>.nfo`` (:func:`replace_identity_conflict`); the TV
 side reads the show-root ``tvshow.nfo`` (:func:`merge_identity_conflict`, TVDB
-primary). Both share the same comparison and fail-open doctrine.
+primary). Both share the same comparison.
 
-Judgment call (surfaced to the operator): when either side has no verifiable
-provider ID (a legacy folder scraped before NFOs, an unscraped staging item),
-the check is **fail-open** — it cannot prove the folders are different media,
-and failing closed would break every legitimate replace/merge of a legacy
-no-NFO folder (e.g. the Obsession / Ferrari legacy items). The absence is logged
-so it is visible, not silent (§8). Only a proven ID conflict blocks.
+The guard allows only a PROVEN identity: at least one provider on both sides,
+equal on every provider the two share. It also BLOCKS, with a reason, when the
+identity cannot be proven (row 645, closing the former fail-open): a side with no
+provider ID, an NFO or a folder that cannot be read, or no provider in common.
+The blocked medium stays staged; nothing is overwritten.
 """
 
 from __future__ import annotations
@@ -119,7 +118,7 @@ def _first_provider_conflict(staging_ids: dict[str, Any], target_ids: dict[str, 
 def identity_proven(media_type: str, first: Path, second: Path) -> bool:
     """Say whether two folders are PROVEN one medium, for a step that would replace or merge one into the other.
 
-    Strict, unlike the dispatch guards' fail-open doctrine: a staging step that destroys a folder on a name
+    Strict, as the dispatch guards: a staging step that destroys a folder on a name
     alone has nothing else to go by, so an identity it cannot read is not proven. Both NFOs must be read, share
     at least one provider, and agree on every shared one.
 
@@ -140,14 +139,37 @@ def identity_proven(media_type: str, first: Path, second: Path) -> bool:
     return bool(shared) and _first_provider_conflict(first_ids, second_ids) is None
 
 
+def _unproven(verb: str, staging_ids: dict[str, Any] | None, target_ids: dict[str, Any] | None) -> str | None:
+    """Say why two sides' identity cannot be proven, or ``None`` when they share a provider.
+
+    Args:
+        verb: ``"Replace"`` or ``"Merge"``, for the reason.
+        staging_ids: The staged medium's provider IDs, ``None`` when none was read.
+        target_ids: The library folder's provider IDs, ``None`` when none was read.
+
+    Returns:
+        A block reason, or ``None`` when both sides carry IDs and share at least one provider.
+    """
+    if target_ids is None:
+        why = "the library folder carries no readable provider id"
+    elif staging_ids is None:
+        why = "the staged medium carries no readable provider id"
+    elif not any(staging_ids.get(p) and target_ids.get(p) for p in _PROVIDERS):
+        why = "the two NFOs have no provider in common"
+    else:
+        return None
+    return f"{verb} blocked: {why} - identity unverified (§7)."
+
+
 def replace_identity_conflict(staging_dir: Path, target_dir: Path) -> str | None:
     """Return a French reason when a REPLACE would overwrite a DIFFERENT media.
 
     Compares the staging item's provider IDs against the on-disk target's NFO
     IDs. Returns a reason string ONLY on a positive mismatch (a provider on
-    both sides with differing IDs); returns ``None`` (allow) when the folders
-    agree on every shared provider, or when either side has no verifiable ID
-    (fail-open, logged — see module docstring).
+    both sides with differing IDs) and when the identity cannot be proven (a
+    side with no readable ID, no provider in common — see module docstring);
+    returns ``None`` (allow) only when the folders share a provider and agree
+    on every shared one.
 
     Args:
         staging_dir: The incoming staging movie folder (source of truth for the
@@ -159,17 +181,13 @@ def replace_identity_conflict(staging_dir: Path, target_dir: Path) -> str | None
     """
     staging_ids = _movie_nfo_ids(staging_dir)
     target_ids = _movie_nfo_ids(target_dir)
-    if staging_ids is None or target_ids is None:
-        # Cannot verify by ID — do not block a legacy no-NFO replace, but make
-        # the unverifiability VISIBLE (§8) rather than silently trusting names.
-        log.info(
-            "dispatch.replace_identity_unverifiable",
-            staging=str(staging_dir),
-            target=str(target_dir),
-            staging_has_ids=staging_ids is not None,
-            target_has_ids=target_ids is not None,
+    unproven = _unproven("Replace", staging_ids, target_ids)
+    if unproven is not None or staging_ids is None or target_ids is None:
+        # An identity that cannot be proven is no permission to destroy the folder in place (row 645).
+        log.warning(
+            "dispatch.replace_identity_unverifiable", staging=str(staging_dir), target=str(target_dir), reason=unproven
         )
-        return None
+        return unproven
 
     conflict = _first_provider_conflict(staging_ids, target_ids)
     if conflict is not None:
@@ -200,9 +218,9 @@ def merge_identity_conflict(staging_dir: Path, target_dir: Path) -> str | None:
     same-named but DIFFERENT series and overwrite its episodes (§7). Compares
     the two shows' ``tvshow.nfo`` provider IDs (TVDB primary, then TMDB, IMDB)
     and returns a reason ONLY on a positive mismatch (a provider on both sides
-    with differing IDs); returns ``None`` (allow) when the shows agree on every
-    shared provider, or when either side has no verifiable ID (fail-open,
-    logged — same doctrine as the movie guard, see module docstring).
+    with differing IDs) and when the identity cannot be proven (same doctrine
+    as the movie guard, see module docstring); returns ``None`` (allow) only
+    when the shows share a provider and agree on every shared one.
 
     Args:
         staging_dir: The incoming staging show folder (source of truth for the
@@ -214,17 +232,13 @@ def merge_identity_conflict(staging_dir: Path, target_dir: Path) -> str | None:
     """
     staging_ids = _tvshow_nfo_ids(staging_dir)
     target_ids = _tvshow_nfo_ids(target_dir)
-    if staging_ids is None or target_ids is None:
-        # Cannot verify by ID — do not block a legacy no-NFO merge, but make the
-        # unverifiability VISIBLE (§8) rather than silently trusting names.
-        log.info(
-            "dispatch.merge_identity_unverifiable",
-            staging=str(staging_dir),
-            target=str(target_dir),
-            staging_has_ids=staging_ids is not None,
-            target_has_ids=target_ids is not None,
+    unproven = _unproven("Merge", staging_ids, target_ids)
+    if unproven is not None or staging_ids is None or target_ids is None:
+        # An identity that cannot be proven is no permission to write into the folder in place (row 645).
+        log.warning(
+            "dispatch.merge_identity_unverifiable", staging=str(staging_dir), target=str(target_dir), reason=unproven
         )
-        return None
+        return unproven
 
     conflict = _first_provider_conflict(staging_ids, target_ids)
     if conflict is not None:

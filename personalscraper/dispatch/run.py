@@ -16,7 +16,13 @@ from personalscraper.config import Settings
 from personalscraper.core.delete_permit import AllowAllPermit, DeletePermit, SeedObligationRecorder
 from personalscraper.core.event_bus import EventBus
 from personalscraper.dispatch._types import DispatchResult
-from personalscraper.dispatch.crash_recovery import DryRunPolicy, RootKind, SweepRoot, sweep_orphans
+from personalscraper.dispatch.crash_recovery import (
+    DryRunPolicy,
+    RootKind,
+    SweepRoot,
+    merge_backup_left_warnings,
+    sweep_orphans,
+)
 from personalscraper.dispatch.disk_scanner import get_disk_configs
 from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.media_index import MediaIndex
@@ -36,6 +42,7 @@ def _sweep_dispatch_orphans(
     *,
     dry_run: bool,
     recover_orphans: bool,
+    left: list[Path] | None = None,
 ) -> int:
     """Sweep dispatch orphans via the single-owner crash-recovery sweep.
 
@@ -56,6 +63,7 @@ def _sweep_dispatch_orphans(
         staging_dir: Absolute path to the staging area (from ``Config.paths``).
         dry_run: Whether the dispatch step is a preview.
         recover_orphans: When False, boot already swept — do nothing.
+        left: When given, receives every ``.merge_backup/`` the sweep found and left in place.
 
     Returns:
         Number of orphan directories removed (or counted in dry-run REPORT).
@@ -64,7 +72,7 @@ def _sweep_dispatch_orphans(
         return 0
     roots = [SweepRoot(staging_dir, RootKind.MEDIA_TREE, DryRunPolicy.SKIP)]
     roots.extend(SweepRoot(disk.path, RootKind.MEDIA_TREE, DryRunPolicy.REPORT) for disk in get_disk_configs(config))
-    return sweep_orphans(roots, dry_run=dry_run)
+    return sweep_orphans(roots, dry_run=dry_run, left=left)
 
 
 def run_dispatch(
@@ -114,9 +122,13 @@ def run_dispatch(
     # Crash-recovery orphan sweep (single owner). Standalone dispatch owns its
     # own sweep; inside a full pipeline run boot already swept
     # (``recover_orphans=False`` ⇒ no double-execution).
-    cleaned = _sweep_dispatch_orphans(config, staging_dir, dry_run=dry_run, recover_orphans=recover_orphans)
+    backups_left: list[Path] = []
+    cleaned = _sweep_dispatch_orphans(
+        config, staging_dir, dry_run=dry_run, recover_orphans=recover_orphans, left=backups_left
+    )
 
     report = StepReport(name="dispatch")
+    report.warnings.extend(merge_backup_left_warnings(backups_left))
 
     with MediaIndex(index_path, config=config, auto_rebuild=not dry_run, event_bus=event_bus) as index:
         preview_index = False

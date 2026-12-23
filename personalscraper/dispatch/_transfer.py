@@ -231,10 +231,16 @@ def restore_merge_backup(dest: Path, backup_dir: Path) -> int:
         return 0
 
     restored = 0
-    failed = 0
-    for backup_file in backup_dir.rglob("*"):
-        if not backup_file.is_file():
-            continue
+    # A folder of the backup that cannot be listed may hold originals: it counts as a failure, so the backup
+    # stays (``rglob`` would skip it in silence and the backup would then be removed with it, row 645).
+    unlisted: list[OSError] = []
+    backup_files = [
+        Path(root, name) for root, _dirs, names in os.walk(backup_dir, onerror=unlisted.append) for name in names
+    ]
+    for error in unlisted:
+        log.error("backup_dir_unreadable", path=str(error.filename), error=str(error))
+    failed = len(unlisted)
+    for backup_file in backup_files:
         rel = backup_file.relative_to(backup_dir)
         original = dest / rel
         try:

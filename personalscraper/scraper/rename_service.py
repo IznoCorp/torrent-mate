@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import unicodedata
 from pathlib import Path
@@ -15,6 +16,9 @@ if TYPE_CHECKING:
     from personalscraper.scraper._shared import ScrapeResult
 
 log = get_logger("scraper")
+
+#: The hidden name a merge lands a replacing item under, beside what it replaces, before the final rename.
+_LANDING_PREFIX = ".merging-"
 
 _FOLDER_PATTERN = re.compile(r"^(.+?)\s*\((\d{4})\)\s*$")
 _SXXEXX_RE = re.compile(r"S(\d+)E(\d+)", re.IGNORECASE)
@@ -56,6 +60,12 @@ def _merge_dirs(source: Path, target: Path) -> tuple[int, int]:
 
     moved = 0
     failed = 0
+    # A landing an interrupted merge left holds a file put aside: said by name, never overwritten (wave 3, W3).
+    try:
+        for left in target.glob(f"{_LANDING_PREFIX}*"):
+            log.warning("merge_landing_found", landing=str(left))
+    except OSError as exc:
+        log.warning("merge_landing_scan_failed", target=str(target), error=str(exc))
     for item in source.iterdir():
         dest = target / item.name
         try:
@@ -68,13 +78,23 @@ def _merge_dirs(source: Path, target: Path) -> tuple[int, int]:
                 # Move first, beside what it replaces, then remove the old and put the new in its place: a
                 # refused move destroys nothing (row 660). The landing name never starts with « ._ », which
                 # every listing reads as an AppleDouble sidecar.
-                landing = dest.with_name(f".merging-{dest.name}")
+                landing = dest.with_name(f"{_LANDING_PREFIX}{dest.name}")
+                if os.path.lexists(landing):
+                    # An earlier merge's landing is in the way: it may hold the only copy, so nothing moves.
+                    failed += 1
+                    log.warning("merge_landing_in_the_way", item=item.name, landing=str(landing))
+                    continue
                 _shutil.move(str(item), str(landing))
                 if dest.is_dir():
                     _shutil.rmtree(dest)
                 else:
                     dest.unlink()
-                landing.rename(dest)
+                try:
+                    landing.rename(dest)
+                except OSError as exc:
+                    failed += 1
+                    log.warning("merge_landing_left", landing=str(landing), dest=str(dest), error=str(exc))
+                    continue
                 moved += 1
             else:
                 _shutil.move(str(item), str(dest))

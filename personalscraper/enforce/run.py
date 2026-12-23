@@ -59,7 +59,10 @@ def run_enforce(
     # lifecycle) as it works; the terminal transitions + counters are recorded
     # below from the returned results.
     sanitize_results = sanitize_files(settings, config, dry_run, bus=event_bus)
-    structure_results = validate_structure(settings, config, dry_run, bus=event_bus)
+    # Both sides of a sanitized-name collision were kept on purpose: no later step of this pass removes one.
+    collided = [r for r in sanitize_results if r.action == "name_collision"]
+    kept = frozenset([r.path for r in collided] + [r.path.parent / r.new_name for r in collided if r.new_name])
+    structure_results = validate_structure(settings, config, dry_run, bus=event_bus, kept=kept)
     coherence_results = check_coherence(settings, config, dry_run, only, bus=event_bus)
 
     success = 0

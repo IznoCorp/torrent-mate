@@ -27,7 +27,7 @@ from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.config import Settings
 from personalscraper.core.delete_permit import AllowAllPermit, DeletePermit, SeedObligationRecorder
 from personalscraper.dispatch import _movie, _transfer, _tv
-from personalscraper.dispatch._types import DispatchError, DispatchResult
+from personalscraper.dispatch._types import DispatchError, DispatchResult, ExistingCopyUnknown
 from personalscraper.dispatch.crash_recovery import dispatch_tmp_dir
 from personalscraper.dispatch.disk_scanner import get_disk_configs
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
@@ -193,7 +193,9 @@ class Dispatcher:
            IndexEntry pointing at the real location (disk_id + path resolved
            from filesystem). Index maintenance is handled by the write-through
            and indexer scan paths.
-        4. If nowhere on any disk -> return ``None`` (truly new).
+        4. If nowhere on any disk -> return ``None`` (truly new), but only when every
+           configured disk was read: a disk that is not mounted or whose root cannot be
+           listed may hold the medium, so the answer is then unknown.
 
         Args:
             name: Directory name (source folder basename).
@@ -206,6 +208,10 @@ class Dispatcher:
         Returns:
             IndexEntry with a validated (existing) path, or ``None`` if the
             item is not present on any disk.
+
+        Raises:
+            ExistingCopyUnknown: The medium was found on no disk read and at least one
+                configured disk could not be read.
         """
         entry = self.index.find(
             name,
@@ -226,8 +232,10 @@ class Dispatcher:
             if entry_name and entry_name != name:
                 candidate_names.append(entry_name)
 
+        unreadable: list[str] = []
         for disk_cfg in self._disk_configs:
             if not disk_cfg.path.exists():
+                unreadable.append(disk_cfg.id)
                 continue
             try:
                 category_dirs = [p for p in disk_cfg.path.iterdir() if p.is_dir()]
@@ -240,6 +248,7 @@ class Dispatcher:
                     error=exc.strerror or str(exc),
                     exc_info=True,
                 )
+                unreadable.append(disk_cfg.id)
                 continue
             for category_dir in category_dirs:
                 for candidate_name in candidate_names:
@@ -268,6 +277,9 @@ class Dispatcher:
                 name=name,
                 stale_path=entry.path,
             )
+        if unreadable:
+            log.warning("dispatcher_existing_copy_unknown", name=name, disks=unreadable)
+            raise ExistingCopyUnknown(unreadable)
         return None
 
     # ------------------------------------------------------------------
