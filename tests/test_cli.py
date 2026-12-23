@@ -621,14 +621,16 @@ class TestLibraryClean:
             The runner's result.
         """
         from personalscraper.config import Settings
+        from tests.fixtures import settings_stub
 
-        stub = make_typed_settings_stub()
+        # Built from the stub's dummy values, never by calling it: make_typed_settings_stub() builds a
+        # default Settings, which reads the machine's .env.
         settings = Settings(
             _env_file=None,
-            qbit_password=stub.qbit_password,
-            tmdb_api_key=stub.tmdb_api_key,
-            tvdb_api_key=stub.tvdb_api_key,
-            healthcheck_url=stub.healthcheck_url,
+            qbit_password=settings_stub._DUMMY_QBIT_PASSWORD,
+            tmdb_api_key=settings_stub._DUMMY_TMDB_API_KEY,
+            tvdb_api_key=settings_stub._DUMMY_TVDB_API_KEY,
+            healthcheck_url=settings_stub._DUMMY_HEALTHCHECK_URL,
         )
         with (
             patch(_PATCH_LOAD_CONFIG, return_value=config),
