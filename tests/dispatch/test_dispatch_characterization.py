@@ -55,8 +55,9 @@ from personalscraper.dispatch._tv import dispatch_tvshow
 from personalscraper.dispatch._types import DispatchResult
 from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
-from personalscraper.indexer.destructive_journal import AppDestructionJournal, list_recent
-from tests._provider_ids import seed_entry
+from personalscraper.indexer.destructive_journal import INTENT_PREFIX, AppDestructionJournal, list_recent
+from personalscraper.reports.reasons import StepReasonCode
+from tests._provider_ids import same_identity, seed_entry
 
 _GB = 1024**3
 
@@ -437,6 +438,7 @@ def test_dispatch_movie_replace_pins_destination_action_and_journal(
     )
 
     source = _make_media_dir(tmp_path / "staging_src", name, {"new_version.mkv": b"y" * 4096})
+    same_identity("movie", source, existing)
 
     index = MediaIndex(char_db_path, event_bus=EventBus())
     dispatcher = Dispatcher(
@@ -462,7 +464,12 @@ def test_dispatch_movie_replace_pins_destination_action_and_journal(
 
     # Journal side-effect: a movie replace records ONE destructive overwrite row.
     rows = list_recent(char_config.app_db_path)
-    overwrite_rows = [r for r in rows if r["op"] == "overwrite" and str(r["path"]) == str(existing)]
+    # Row 645 (1b): the intent row written before the transfer is not an act; the act's row closes it.
+    overwrite_rows = [
+        r
+        for r in rows
+        if r["op"] == "overwrite" and str(r["path"]) == str(existing) and not str(r["detail"]).startswith(INTENT_PREFIX)
+    ]
     assert len(overwrite_rows) == 1, f"movie replace must journal exactly one overwrite; got {rows}"
     assert overwrite_rows[0]["actor"] == "dispatch"
 
@@ -522,6 +529,7 @@ def test_dispatch_tvshow_merge_overwrite_pins_destination_action_and_journal(
     # Same episode filename with new bytes → the rsync merge overwrites the
     # on-disk copy, destroying the previous version (which F1 must journal).
     source = _make_media_dir(tmp_path / "staging_src", name, {"Saison 01/episode1.mkv": b"y" * 4096})
+    same_identity("show", source, existing)
 
     index = MediaIndex(char_db_path, event_bus=EventBus())
     dispatcher = Dispatcher(
@@ -550,7 +558,12 @@ def test_dispatch_tvshow_merge_overwrite_pins_destination_action_and_journal(
     # (DESIGN §6/§7 F1). Passes since P2.3 routed dispatch_tvshow through the
     # shared _dispatch_item template that journals a genuine episode supersede.
     rows = list_recent(char_config.app_db_path)
-    overwrite_rows = [r for r in rows if r["op"] == "overwrite" and str(r["path"]) == str(existing)]
+    # Row 645 (1b): the intent row written before the transfer is not an act; the act's row closes it.
+    overwrite_rows = [
+        r
+        for r in rows
+        if r["op"] == "overwrite" and str(r["path"]) == str(existing) and not str(r["detail"]).startswith(INTENT_PREFIX)
+    ]
     assert len(overwrite_rows) == 1, f"F1: TV merge-overwrite must journal exactly one overwrite; got {rows}"
     assert overwrite_rows[0]["actor"] == "dispatch"
 
@@ -592,6 +605,7 @@ def test_dispatch_tvshow_merge_overwrite_rescrape_rename_journals(
     )
 
     source = _make_media_dir(tmp_path / "staging_src", name, {new_ep: b"y" * 4096})
+    same_identity("show", source, existing)
 
     index = MediaIndex(char_db_path, event_bus=EventBus())
     dispatcher = Dispatcher(
@@ -619,7 +633,12 @@ def test_dispatch_tvshow_merge_overwrite_rescrape_rename_journals(
     # row by actor ``dispatch`` for the show folder. Passes since P2.3 landed the
     # journal call in the shared _dispatch_item template (DESIGN §6/§7 F1).
     rows = list_recent(char_config.app_db_path)
-    overwrite_rows = [r for r in rows if r["op"] == "overwrite" and str(r["path"]) == str(existing)]
+    # Row 645 (1b): the intent row written before the transfer is not an act; the act's row closes it.
+    overwrite_rows = [
+        r
+        for r in rows
+        if r["op"] == "overwrite" and str(r["path"]) == str(existing) and not str(r["detail"]).startswith(INTENT_PREFIX)
+    ]
     assert len(overwrite_rows) == 1, f"F1: re-scrape rename overwrite must journal exactly one overwrite; got {rows}"
     assert overwrite_rows[0]["actor"] == "dispatch"
 
@@ -632,13 +651,13 @@ def test_dispatch_tvshow_merge_overwrite_rescrape_rename_journals(
 # DIFFERENT show must NEVER have its episodes overwritten (§7). These pins
 # encode the behaviour delivered by wiring ``merge_identity_conflict`` as
 # ``_TV_SPEC.identity_guard``: a POSITIVE ``tvshow.nfo`` provider-ID mismatch
-# BLOCKS the merge (no transfer, no episode overwritten, no journal row), while
-# an unverifiable target (no ``tvshow.nfo`` IDs) FAILS OPEN (merge proceeds,
-# logged §8 — same doctrine as the movie replace guard).
+# BLOCKS the merge (no transfer, no episode overwritten, no journal row), and so
+# does an unverifiable target (no ``tvshow.nfo`` IDs): row 645 (1c) closed the
+# fail-open, an overwrite happens only after an identity check (§7).
 #
 # The block test FAILS on the pre-guard code (``_TV_SPEC.identity_guard is
-# None`` → the merge proceeds and journals); the fail-open test PASSES before
-# and after the guard is wired.
+# None`` → the merge proceeds and journals); the unverifiable test FAILS on the
+# fail-open guard.
 # ---------------------------------------------------------------------------
 
 
@@ -738,25 +757,24 @@ def test_dispatch_tvshow_merge_wrong_tvdb_id_is_blocked_identity(
     assert _residue(char_disks[0]) == []
 
 
-def test_dispatch_tvshow_merge_absent_target_ids_fails_open_identity(
+def test_dispatch_tvshow_merge_absent_target_ids_is_blocked_identity(
     char_config: Config,
     char_db_path: Path,
     char_disks: list[Path],
     tmp_path: Path,
     _rsync_available: None,
 ) -> None:
-    """A target with no verifiable ``tvshow.nfo`` IDs FAILS OPEN — the merge proceeds (§8).
+    """A target with no verifiable ``tvshow.nfo`` IDs BLOCKS the merge (row 645, 1c; §7).
 
     The on-disk ``Fallout (2024)`` is a legacy folder with an episode but NO
     ``tvshow.nfo`` (nothing to verify by ID). The staging copy carries a
-    ``tvshow.nfo`` with ``tvdb 200`` and the same episode path. Because the guard
-    cannot prove the folders are DIFFERENT media, it fails open (logged, not
-    silent) and the merge proceeds exactly as before the guard existed: action
-    ``merged`` and the on-disk episode overwritten with the staging bytes.
+    ``tvshow.nfo`` with ``tvdb 200`` and the same episode path. The guard cannot
+    prove the two are the same show, so the merge is refused with the
+    ``identity_unverified`` code: the medium stays staged and asks, the on-disk
+    episode keeps its bytes.
 
-    PASSES both before the guard is wired (``identity_guard is None``) and after
-    (the guard fails open on a missing target NFO), guarding against over-blocking
-    legitimate legacy-folder merges.
+    Reversed by the row: this pinned the fail-open (« merged », the episode
+    overwritten).
 
     Args:
         char_config: Dispatch-wired Config fixture.
@@ -788,7 +806,9 @@ def test_dispatch_tvshow_merge_absent_target_ids_fails_open_identity(
     finally:
         index.close()
 
-    # Fail-open: the merge proceeds and supersedes the on-disk episode.
-    assert result.action == "merged"
-    assert (existing / "Saison 01" / "episode1.mkv").read_bytes() == b"y" * 4096
-    assert not source.exists()
+    assert result.action == "skipped"
+    assert result.step_reason is not None
+    assert result.step_reason.code is StepReasonCode.DISPATCH_IDENTITY_UNVERIFIED
+    assert result.reason is not None and "no provider id" in result.reason
+    assert (existing / "Saison 01" / "episode1.mkv").read_bytes() == b"x" * 16
+    assert source.exists()

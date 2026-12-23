@@ -19,6 +19,12 @@ NTFS/macOS-safe primitive) for directory artifacts — strictly the safest of th
 former implementations' semantics: it never deletes more than plain
 ``shutil.rmtree`` would, but succeeds on read-only NTFS entries the plain call
 would leave behind.
+
+A ``.merge_backup/`` is never removed with what it holds: after a stop mid-merge it
+may hold the only copy of a library episode (row 645). Each file it holds goes back
+to its place in the library when that place is free; a file whose place is taken
+stays in the backup, which is then left and reported. Every removal is journaled
+when a destruction port is given: an intent row before, a closing row after.
 """
 
 from __future__ import annotations
@@ -32,7 +38,9 @@ from pathlib import Path
 from personalscraper.conf.environment import is_sandboxed
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_within_sandbox
+from personalscraper.core.destruction_port import DestructionPort
 from personalscraper.dispatch._transfer import force_rmtree
+from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX, OP_DELETE, OP_MOVE
 from personalscraper.logger import get_logger
 
 log = get_logger("crash_recovery")
@@ -63,6 +71,8 @@ INGEST_TMP_PREFIX = ".ingest_tmp_"
 MERGE_BACKUP_NAME = ".merge_backup"
 #: A qBittorrent auth-lockout file is considered stale after this age (seconds).
 LOCKOUT_STALE_AGE_S = 3600
+#: The actor of the sweep's journal rows.
+JOURNAL_ACTOR = "crash-recovery"
 
 
 class RootKind(Enum):
@@ -216,6 +226,7 @@ def sweep_orphans(
     dry_run: bool,
     config: Config | None = None,
     resumable_from: Path | None = None,
+    destruction: DestructionPort | None = None,
 ) -> int:
     """Sweep crash-recovery orphans across *roots* (the single-owner sweep).
 
@@ -240,6 +251,8 @@ def sweep_orphans(
             is kept: it is the half of a copy a requeued tunnel (or the run's own dispatch step)
             resumes (:meth:`Dispatcher._move_new`), and sweeping it restarted the copy from zero
             (row 408). ``None`` keeps nothing.
+        destruction: The destructive journal: each directory removal is journaled before and after,
+            each file a ``.merge_backup`` gives back as a move. ``None`` records nothing.
 
     Returns:
         Number of orphan artifacts cleaned (or, for ``REPORT`` roots in dry-run,
@@ -261,9 +274,9 @@ def sweep_orphans(
                 continue
         rules = tuple(a for a in artifacts if a.root_kind == root.kind)
         if root.kind is RootKind.MEDIA_TREE:
-            total += _sweep_media_tree(root, rules, dry_run=dry_run, staged=staged)
+            total += _sweep_media_tree(root, rules, dry_run=dry_run, staged=staged, destruction=destruction)
         elif root.kind is RootKind.INGEST_DIR:
-            total += _sweep_ingest_dir(root, rules, dry_run=dry_run)
+            total += _sweep_ingest_dir(root, rules, dry_run=dry_run, destruction=destruction)
         elif root.kind is RootKind.LOCKOUT_FILE:
             total += _sweep_lockout_file(root, dry_run=dry_run)
     if total:
@@ -271,14 +284,17 @@ def sweep_orphans(
     return total
 
 
-def _remove_dir(target: Path, root: SweepRoot, *, dry_run: bool, kind: str) -> int:
-    """Remove *target* (or report it in dry-run per the root's policy).
+def _remove_dir(
+    target: Path, root: SweepRoot, *, dry_run: bool, kind: str, destruction: DestructionPort | None = None
+) -> int:
+    """Remove *target* (or report it in dry-run per the root's policy), journaled before and after.
 
     Args:
         target: Directory to remove.
         root: The owning sweep root (supplies the dry-run policy).
         dry_run: Whether the sweep is in dry-run mode.
         kind: Short marker kind for structured logging.
+        destruction: The destructive journal, or ``None``.
 
     Returns:
         1 when the artifact was cleaned or counted; 0 otherwise.
@@ -288,13 +304,74 @@ def _remove_dir(target: Path, root: SweepRoot, *, dry_run: bool, kind: str) -> i
             return 0
         log.info("orphan_would_clean", path=str(target), kind=kind)
         return 1
+    detail = f"orphan {kind} swept"
+    if destruction is not None:
+        destruction.record(op=OP_DELETE, path=target, actor=JOURNAL_ACTOR, detail=f"{INTENT_PREFIX}{detail}")
     try:
         force_rmtree(target)
     except OSError as exc:
         log.warning("orphan_sweep_failed", path=str(target), kind=kind, error=str(exc))
+        if destruction is not None:
+            destruction.record(op=OP_DELETE, path=target, actor=JOURNAL_ACTOR, detail=f"{FAILED_PREFIX}{detail}")
         return 0
     log.info("orphan_swept", path=str(target), kind=kind)
+    if destruction is not None:
+        destruction.record(op=OP_DELETE, path=target, actor=JOURNAL_ACTOR, detail=detail)
     return 1
+
+
+def _recover_merge_backup(
+    media: Path, backup: Path, root: SweepRoot, *, dry_run: bool, destruction: DestructionPort | None = None
+) -> int:
+    """Give a ``.merge_backup`` back to its library folder; never delete what it holds.
+
+    Each file goes back to its place under *media* when that place is free. A file whose place holds
+    another file stays where it is, and the backup is left and reported (``merge_backup_left``): the
+    merge that wrote it refuses to start over it, so its show waits for a hand to settle it. The
+    backup's emptied folders are removed once it holds no file.
+
+    Args:
+        media: The library folder the backup belongs to.
+        backup: Its ``.merge_backup`` folder.
+        root: The owning sweep root (supplies the dry-run policy).
+        dry_run: Whether the sweep is in dry-run mode.
+        destruction: The destructive journal (one move row per file given back), or ``None``.
+
+    Returns:
+        1 when the backup was emptied and removed (or counted in dry-run REPORT mode); 0 otherwise.
+    """
+    if dry_run:
+        if root.dry_run is DryRunPolicy.SKIP:
+            return 0
+        log.info("orphan_would_restore", path=str(backup), kind="merge_backup")
+        return 1
+    left = 0
+    try:
+        files = [f for f in backup.rglob("*") if f.is_file() or f.is_symlink()]
+    except OSError as exc:
+        log.error("merge_backup_left", path=str(backup), error=str(exc))
+        return 0
+    for parked in files:
+        original = media / parked.relative_to(backup)
+        try:
+            if original.exists() or original.is_symlink():
+                left += 1
+                continue
+            original.parent.mkdir(parents=True, exist_ok=True)
+            parked.rename(original)
+        except OSError as exc:
+            left += 1
+            log.error("merge_backup_restore_failed", path=str(parked), error=str(exc))
+            continue
+        log.warning("merge_backup_restored", path=str(original))
+        if destruction is not None:
+            destruction.record(op=OP_MOVE, path=parked, actor=JOURNAL_ACTOR, detail=f"{parked} -> {original}")
+    if left:
+        # Reported, never removed: the files left may be the only copies of library episodes.
+        log.error("merge_backup_left", path=str(backup), files_left=left)
+        return 0
+    # Only empty folders remain.
+    return _remove_dir(backup, root, dry_run=False, kind="merge_backup", destruction=destruction)
 
 
 def _staged_media_names(staging: Path) -> frozenset[str]:
@@ -322,6 +399,7 @@ def _sweep_media_tree(
     *,
     dry_run: bool,
     staged: frozenset[str] = frozenset(),
+    destruction: DestructionPort | None = None,
 ) -> int:
     """Sweep a ``<root>/<category>/<media>`` tree for its media-level artifacts.
 
@@ -330,6 +408,7 @@ def _sweep_media_tree(
         rules: Artifact rows applicable to :attr:`RootKind.MEDIA_TREE`.
         dry_run: Whether the sweep is in dry-run mode.
         staged: Names of the media still in staging: a ``.tmp_dispatch_*`` stage named after one is kept.
+        destruction: The destructive journal, or ``None``.
 
     Returns:
         Number of artifacts cleaned (or counted in dry-run REPORT mode).
@@ -354,7 +433,7 @@ def _sweep_media_tree(
             if stage_medium_name(category.name, stage_rule.marker) in staged:
                 log.info("orphan_kept", path=str(category), kind="tmp_dispatch")
                 continue
-            count += _remove_dir(category, root, dry_run=dry_run, kind="tmp_dispatch")
+            count += _remove_dir(category, root, dry_run=dry_run, kind="tmp_dispatch", destruction=destruction)
             continue
         try:
             media_dirs = list(category.iterdir())
@@ -367,21 +446,24 @@ def _sweep_media_tree(
             for rule in rules:
                 if rule.shape is Shape.MEDIA_DIR:
                     if media.name.startswith(rule.marker):
-                        count += _remove_dir(media, root, dry_run=dry_run, kind="tmp_dispatch")
+                        count += _remove_dir(media, root, dry_run=dry_run, kind="tmp_dispatch", destruction=destruction)
                 elif rule.shape is Shape.MEDIA_SUBDIR:
                     subdir = media / rule.marker
                     if subdir.exists():
-                        count += _remove_dir(subdir, root, dry_run=dry_run, kind="merge_backup")
+                        count += _recover_merge_backup(media, subdir, root, dry_run=dry_run, destruction=destruction)
     return count
 
 
-def _sweep_ingest_dir(root: SweepRoot, rules: Sequence[OrphanArtifact], *, dry_run: bool) -> int:
+def _sweep_ingest_dir(
+    root: SweepRoot, rules: Sequence[OrphanArtifact], *, dry_run: bool, destruction: DestructionPort | None = None
+) -> int:
     """Sweep an ingest directory for top-level ``.ingest_tmp_*`` artifacts.
 
     Args:
         root: The ingest-directory root.
         rules: Artifact rows applicable to :attr:`RootKind.INGEST_DIR`.
         dry_run: Whether the sweep is in dry-run mode.
+        destruction: The destructive journal, or ``None``.
 
     Returns:
         Number of artifacts cleaned (or counted in dry-run REPORT mode).
@@ -398,7 +480,7 @@ def _sweep_ingest_dir(root: SweepRoot, rules: Sequence[OrphanArtifact], *, dry_r
     for item in items:
         for rule in rules:
             if rule.shape is Shape.TOP_LEVEL_DIR and item.name.startswith(rule.marker) and item.is_dir():
-                count += _remove_dir(item, root, dry_run=dry_run, kind="ingest_tmp")
+                count += _remove_dir(item, root, dry_run=dry_run, kind="ingest_tmp", destruction=destruction)
     return count
 
 

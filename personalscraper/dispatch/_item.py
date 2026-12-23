@@ -57,7 +57,12 @@ from personalscraper.dispatch.events import ItemDispatched
 from personalscraper.dispatch.filing_signal import announce_filing_complete
 from personalscraper.dispatch.media_index import IndexEntry
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability
-from personalscraper.indexer.destructive_journal import OP_METADATA_REFRESH
+from personalscraper.indexer.destructive_journal import (
+    FAILED_PREFIX,
+    INTENT_PREFIX,
+    NOTHING_DESTROYED_PREFIX,
+    OP_METADATA_REFRESH,
+)
 from personalscraper.indexer.outbox._disk import disk_id_for_path
 from personalscraper.indexer.outbox._publish import publish_event
 from personalscraper.lock import dispatch_disk_lock, library_folder_lock
@@ -580,7 +585,8 @@ def _identity_conflict_reason(src: Path, dest: Path, spec: DispatchSpec) -> Step
         spec: Its family: a replace or a merge.
 
     Returns:
-        The reason, naming the ids that differ when the two NFOs show them.
+        The reason naming the ids that differ when the two NFOs show them; when they show none, the
+        identity was unproven (an NFO unreadable or without id, no provider in common).
     """
     replacing = spec.existing_action == "replaced"
     code = (
@@ -589,8 +595,10 @@ def _identity_conflict_reason(src: Path, dest: Path, spec: DispatchSpec) -> Step
         else StepReasonCode.DISPATCH_MERGE_IDENTITY_CONFLICT
     )
     params: dict[str, ReasonParam] = {"name": src.name}
-    if ids := conflicting_ids("movie" if replacing else "tvshow", src, dest):
-        params["provider"], params["sourceId"], params["targetId"] = ids
+    ids = conflicting_ids("movie" if replacing else "tvshow", src, dest)
+    if ids is None:
+        return StepReason(StepReasonCode.DISPATCH_IDENTITY_UNVERIFIED, params)
+    params["provider"], params["sourceId"], params["targetId"] = ids
     return StepReason(code, params)
 
 
@@ -954,7 +962,8 @@ def _dispatch_item_holding(
         # replaces nothing a seed owes: the seasons already in the folder are untouched, so their
         # obligations are neither consulted nor breached (row 528).
         decision: PermitDecision = ALLOW
-        if _supersedes_payload(spec, src, dest):
+        supersedes = _supersedes_payload(spec, src, dest)
+        if supersedes:
             try:
                 decision = dispatcher._permit.may_delete(dest)
             except Exception as exc:
@@ -967,6 +976,13 @@ def _dispatch_item_holding(
         # dispatched media BEFORE the FS move, so a crash mid-move never loses
         # the safety constraint. Fail-soft (never raises).
         acquired_events = dispatcher._recorder.record_dispatch(staging_source=src, dispatched_dest=dest)
+        # §7 / row 645 — the intent row BEFORE the destructive call: a stop mid-transfer leaves it open,
+        # the trace of an act begun. The act's own row (below), or a row saying it destroyed nothing, closes it.
+        journal = dispatcher._destruction
+        if journal is not None and supersedes:
+            journal.record(
+                op=spec.journal_op, path=dest, actor="dispatch", detail=f"{INTENT_PREFIX}{spec.journal_detail(src)}"
+            )
         if kept_newer:
             # The episodes a later choice holds wait beside the show while the rest is merged: gone with
             # the staged show once it is filed, back in it if the merge fails or raises.
@@ -989,7 +1005,6 @@ def _dispatch_item_holding(
             # keeps meaning "library content was lost". An add-only merge
             # touched nothing pre-existing and journals nothing. Best-effort
             # (never breaks the dispatch); the journal is the environment's ``app.db``.
-            journal = dispatcher._destruction
             if journal is not None and outcome.destroyed:
                 journal.record(
                     op=spec.journal_op,
@@ -1004,6 +1019,12 @@ def _dispatch_item_holding(
                     actor="dispatch",
                     detail=spec.metadata_journal_detail(src),
                 )
+        # Close an intent no destruction closed: the act failed, or overwrote nothing once done.
+        if journal is not None and supersedes and not outcome.destroyed:
+            closing = NOTHING_DESTROYED_PREFIX if outcome.success else FAILED_PREFIX
+            journal.record(
+                op=spec.journal_op, path=dest, actor="dispatch", detail=f"{closing}{spec.journal_detail(src)}"
+            )
     else:
         if precedence is not None and spec.media_type != "movie":
             # No copy in place: nothing a later choice holds is here, every episode files.

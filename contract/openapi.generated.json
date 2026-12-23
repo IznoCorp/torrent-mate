@@ -8353,6 +8353,7 @@
           "step.dispatch.no_disk_with_room",
           "step.dispatch.replace_identity_conflict",
           "step.dispatch.merge_identity_conflict",
+          "step.dispatch.identity_unverified",
           "step.dispatch.superseded",
           "step.dispatch.destination_refused",
           "step.dispatch.failed",

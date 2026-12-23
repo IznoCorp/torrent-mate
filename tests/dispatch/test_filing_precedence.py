@@ -33,7 +33,7 @@ from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.events import ItemDispatched
 from personalscraper.dispatch.filing_signal import listening_for_complete_filing
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
-from tests._provider_ids import seed_entry
+from tests._provider_ids import seed_entry, write_id_nfo
 
 _FILM = "movie:tmdb:438631"
 _SHOW = "show:tvdb:403245"
@@ -190,6 +190,8 @@ def _on_disk(config: Config, disk: Path, category: str, name: str, files: dict[s
         )
     finally:
         index.close()
+    # The id the staged medium of the same name carries (``_dispatch``): the identity guard proves them one.
+    write_id_nfo(folder, "movie" if media_type == "movie" else "show")
     return folder
 
 
@@ -220,6 +222,9 @@ def _dispatch(
     bus = EventBus()
     if events is not None:
         bus.subscribe(Event, events.append)
+    if source.is_dir():
+        # The id the medium in place of the same name carries (``_on_disk``): the identity guard proves them one.
+        write_id_nfo(source, "movie" if category == CID.MOVIES else "show")
     db_path = config.indexer.db_path
     assert db_path is not None
     index = MediaIndex(db_path, event_bus=EventBus())

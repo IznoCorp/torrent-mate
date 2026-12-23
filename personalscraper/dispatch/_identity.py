@@ -7,22 +7,22 @@ same-named different movie on disk must NEVER be overwritten.
 Before a destructive dispatch overwrites existing library content — a movie
 REPLACE that destroys a folder in place, or a TV MERGE that supersedes existing
 episodes — this module compares the incoming staging item's provider IDs (from
-its NFO) against the target on-disk folder's own NFO IDs. It BLOCKS on a
-*positive* mismatch — a provider present on BOTH sides whose IDs differ. The
-movie side reads the ``<title>.nfo`` (:func:`replace_identity_conflict`); the TV
-side reads the show-root ``tvshow.nfo`` (:func:`merge_identity_conflict`, TVDB
-primary). Both share the same comparison and fail-open doctrine.
+its NFO) against the target on-disk folder's own NFO IDs. The movie side reads
+the ``<title>.nfo`` (:func:`replace_identity_conflict`); the TV side reads the
+show-root ``tvshow.nfo`` (:func:`merge_identity_conflict`, TVDB primary). Both
+share the same comparison.
 
-Judgment call (surfaced to the operator): when either side has no verifiable
-provider ID (a legacy folder scraped before NFOs, an unscraped staging item),
-the check is **fail-open** — it cannot prove the folders are different media,
-and failing closed would break every legitimate replace/merge of a legacy
-no-NFO folder (e.g. the Obsession / Ferrari legacy items). The absence is logged
-so it is visible, not silent (§8). Only a proven ID conflict blocks.
+The guard allows only a PROVEN identity: at least one provider on both sides,
+equal on every provider the two share. It BLOCKS, with a reason, when a shared
+provider's IDs differ, and also when the identity cannot be proven (row 645,
+closing the former fail-open): a side with no provider ID, an NFO that cannot be
+read (a read error is never taken for « no id »), or no provider in common. The
+blocked medium stays staged and asks; nothing is overwritten.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -52,12 +52,13 @@ def _movie_nfo_ids(movie_dir: Path) -> dict[str, Any] | None:
     Returns:
         A dict with ``tmdb_id`` / ``imdb_id`` / ``tvdb_id`` (any may be
         ``None``) when a valid NFO with at least one ID exists, else ``None``.
+
+    Raises:
+        OSError: The folder or one of its NFOs cannot be read.
     """
-    try:
-        candidates = sorted(p for p in movie_dir.glob("*.nfo") if p.name.lower() != "tvshow.nfo")
-    except OSError:
-        return None
+    candidates = sorted(p for p in movie_dir.glob("*.nfo") if p.name.lower() != "tvshow.nfo")
     for nfo_path in candidates:
+        nfo_path.read_bytes()  # a read error raises here, never read as an NFO with no id
         if not is_nfo_complete(nfo_path):
             continue
         meta = extract_nfo_metadata(nfo_path)
@@ -82,8 +83,13 @@ def _tvshow_nfo_ids(show_dir: Path) -> dict[str, Any] | None:
         ``None``) when ``tvshow.nfo`` is valid and carries at least one ID, else
         ``None`` (a legacy show scraped before NFOs, or an unscraped staging
         show).
+
+    Raises:
+        OSError: ``tvshow.nfo`` exists but cannot be read.
     """
     nfo_path = show_dir / "tvshow.nfo"
+    if nfo_path.exists() or nfo_path.is_symlink():
+        nfo_path.read_bytes()  # a read error raises here, never read as an NFO with no id
     if not is_nfo_complete(nfo_path):
         return None
     meta = extract_nfo_metadata(nfo_path)
@@ -117,14 +123,49 @@ def _first_provider_conflict(staging_ids: dict[str, Any], target_ids: dict[str, 
     return None
 
 
+def _unproven_identity(
+    read: Callable[[Path], dict[str, Any] | None], verb: str, staging_dir: Path, target_dir: Path
+) -> tuple[str | None, dict[str, Any] | None, dict[str, Any] | None]:
+    """Read both sides' provider IDs and say why their identity cannot be proven, if it cannot.
+
+    Args:
+        read: The family's NFO reader.
+        verb: ``"Replace"`` or ``"Merge"``, for the reason.
+        staging_dir: The incoming staging folder.
+        target_dir: The library folder.
+
+    Returns:
+        ``(reason, staging ids, target ids)``: a block reason when a side's NFO cannot be read, a side
+        has no provider ID or the two share no provider, else ``None`` with both sides' IDs.
+    """
+    sides: list[dict[str, Any] | None] = []
+    for side, folder in (("staged medium", staging_dir), ("library folder", target_dir)):
+        try:
+            sides.append(read(folder))
+        except OSError as exc:
+            return f"{verb} blocked: the {side}'s NFO cannot be read ({exc}) - identity unverified (§7).", None, None
+    staging_ids, target_ids = sides
+    why = None
+    if target_ids is None:
+        why = "the library folder carries no provider id"
+    elif staging_ids is None:
+        why = "the staged medium carries no provider id"
+    elif not any(staging_ids.get(p) and target_ids.get(p) for p in _PROVIDERS):
+        why = "the two NFOs have no provider in common"
+    if why is not None:
+        return f"{verb} blocked: {why} - identity unverified (§7).", None, None
+    return None, staging_ids, target_ids
+
+
 def replace_identity_conflict(staging_dir: Path, target_dir: Path) -> str | None:
-    """Return a reason when a REPLACE would overwrite a DIFFERENT media.
+    """Return a reason when a REPLACE would overwrite a DIFFERENT media, or one not proven the same.
 
     Compares the staging item's provider IDs against the on-disk target's NFO
-    IDs. Returns a reason string ONLY on a positive mismatch (a provider on
-    both sides with differing IDs); returns ``None`` (allow) when the folders
-    agree on every shared provider, or when either side has no verifiable ID
-    (fail-open, logged — see module docstring).
+    IDs. Returns a reason string on a positive mismatch (a provider on both
+    sides with differing IDs) and when the identity cannot be proven (an NFO
+    that cannot be read, a side with no ID, no provider in common — see module
+    docstring); returns ``None`` (allow) only when the folders share at least
+    one provider and agree on every shared one.
 
     Args:
         staging_dir: The incoming staging movie folder (source of truth for the
@@ -133,21 +174,15 @@ def replace_identity_conflict(staging_dir: Path, target_dir: Path) -> str | None
 
     Returns:
         A block reason for the log and the event payload (the report carries its
-        code, ``DISPATCH_REPLACE_IDENTITY_CONFLICT``), or ``None`` to allow the replace.
+        code, ``DISPATCH_REPLACE_IDENTITY_CONFLICT``, or ``DISPATCH_IDENTITY_UNVERIFIED``
+        when the identity was unproven), or ``None`` to allow the replace.
     """
-    staging_ids = _movie_nfo_ids(staging_dir)
-    target_ids = _movie_nfo_ids(target_dir)
+    unproven, staging_ids, target_ids = _unproven_identity(_movie_nfo_ids, "Replace", staging_dir, target_dir)
     if staging_ids is None or target_ids is None:
-        # Cannot verify by ID — do not block a legacy no-NFO replace, but make
-        # the unverifiability VISIBLE (§8) rather than silently trusting names.
-        log.info(
-            "dispatch.replace_identity_unverifiable",
-            staging=str(staging_dir),
-            target=str(target_dir),
-            staging_has_ids=staging_ids is not None,
-            target_has_ids=target_ids is not None,
+        log.warning(
+            "dispatch.replace_identity_unverifiable", staging=str(staging_dir), target=str(target_dir), reason=unproven
         )
-        return None
+        return unproven
 
     conflict = _first_provider_conflict(staging_ids, target_ids)
     if conflict is not None:
@@ -170,17 +205,17 @@ def replace_identity_conflict(staging_dir: Path, target_dir: Path) -> str | None
 
 
 def merge_identity_conflict(staging_dir: Path, target_dir: Path) -> str | None:
-    """Return a reason when a MERGE would write into a DIFFERENT show.
+    """Return a reason when a MERGE would write into a DIFFERENT show, or one not proven the same.
 
     TV counterpart of :func:`replace_identity_conflict`. A merge writes the
     staging show's episodes into an existing on-disk folder resolved by NAME
     (an exact-name hit or a name-based disk-scan fallback), which can match a
     same-named but DIFFERENT series and overwrite its episodes (§7). Compares
     the two shows' ``tvshow.nfo`` provider IDs (TVDB primary, then TMDB, IMDB)
-    and returns a reason ONLY on a positive mismatch (a provider on both sides
-    with differing IDs); returns ``None`` (allow) when the shows agree on every
-    shared provider, or when either side has no verifiable ID (fail-open,
-    logged — same doctrine as the movie guard, see module docstring).
+    and returns a reason on a positive mismatch and when the identity cannot be
+    proven (same doctrine as the movie guard, see module docstring); returns
+    ``None`` (allow) only when the shows share at least one provider and agree
+    on every shared one.
 
     Args:
         staging_dir: The incoming staging show folder (source of truth for the
@@ -189,21 +224,15 @@ def merge_identity_conflict(staging_dir: Path, target_dir: Path) -> str | None:
 
     Returns:
         A block reason for the log and the event payload (the report carries its
-        code, ``DISPATCH_MERGE_IDENTITY_CONFLICT``), or ``None`` to allow the merge.
+        code, ``DISPATCH_MERGE_IDENTITY_CONFLICT``, or ``DISPATCH_IDENTITY_UNVERIFIED``
+        when the identity was unproven), or ``None`` to allow the merge.
     """
-    staging_ids = _tvshow_nfo_ids(staging_dir)
-    target_ids = _tvshow_nfo_ids(target_dir)
+    unproven, staging_ids, target_ids = _unproven_identity(_tvshow_nfo_ids, "Merge", staging_dir, target_dir)
     if staging_ids is None or target_ids is None:
-        # Cannot verify by ID — do not block a legacy no-NFO merge, but make the
-        # unverifiability VISIBLE (§8) rather than silently trusting names.
-        log.info(
-            "dispatch.merge_identity_unverifiable",
-            staging=str(staging_dir),
-            target=str(target_dir),
-            staging_has_ids=staging_ids is not None,
-            target_has_ids=target_ids is not None,
+        log.warning(
+            "dispatch.merge_identity_unverifiable", staging=str(staging_dir), target=str(target_dir), reason=unproven
         )
-        return None
+        return unproven
 
     conflict = _first_provider_conflict(staging_ids, target_ids)
     if conflict is not None:
@@ -237,10 +266,13 @@ def conflicting_ids(media_type: str, staging_dir: Path, target_dir: Path) -> tup
 
     Returns:
         ``(provider, source id, target id)``, the provider ``tvdb``, ``tmdb`` or ``imdb``;
-        ``None`` when the NFOs show no mismatch.
+        ``None`` when the NFOs show no mismatch, or one cannot be read (the identity was unproven).
     """
     read = _tvshow_nfo_ids if media_type == "tvshow" else _movie_nfo_ids
-    staging_ids, target_ids = read(staging_dir), read(target_dir)
+    try:
+        staging_ids, target_ids = read(staging_dir), read(target_dir)
+    except OSError:
+        return None
     if staging_ids is None or target_ids is None:
         return None
     conflict = _first_provider_conflict(staging_ids, target_ids)

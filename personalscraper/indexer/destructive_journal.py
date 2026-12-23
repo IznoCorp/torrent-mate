@@ -53,6 +53,17 @@ OP_METADATA_REFRESH = "metadata-refresh"
 #: A file or folder renamed or moved. ``path`` is where it was, ``detail`` ends ``old -> new``.
 OP_MOVE = "move"
 
+#: Detail prefix of the row written BEFORE a destructive call: what is about to be done. A later row on
+#: the same op, path and actor closes it: the act's own row once done, else a :data:`FAILED_PREFIX` or a
+#: :data:`NOTHING_DESTROYED_PREFIX` row.
+#: An intent no row closes is an act the process stopped in the middle of.
+INTENT_PREFIX = "intent: "
+#: Detail prefix of the row that closes an intent whose act failed: nothing was destroyed.
+FAILED_PREFIX = "failed: "
+#: Detail prefix of the row that closes an intent whose act succeeded without destroying anything (a
+#: merge that, once done, overwrote no episode).
+NOTHING_DESTROYED_PREFIX = "nothing destroyed: "
+
 
 def record_destruction(
     db_path: Path,
@@ -193,10 +204,30 @@ class JournalEntry:
     run_uid: str | None
 
 
+#: The rows :func:`read_page` serves: neither the closing row of an act that destroyed nothing (failed,
+#: or found nothing to destroy), nor an intent a later row on the same op, path and actor closed
+#: (another intent closes none). A detail is matched by its prefix with ``substr``, never ``LIKE``,
+#: whose ``_`` and ``%`` would read the prefixes as patterns.
+_SERVED = (
+    "(d.detail IS NULL OR (substr(d.detail, 1, ?) != ? AND substr(d.detail, 1, ?) != ?))"
+    " AND NOT (d.detail IS NOT NULL AND substr(d.detail, 1, ?) = ? AND EXISTS ("
+    "SELECT 1 FROM destructive_op c WHERE c.op = d.op AND c.path = d.path AND c.actor = d.actor AND c.id > d.id"
+    " AND (c.detail IS NULL OR substr(c.detail, 1, ?) != ?)))"
+)
+_SERVED_ARGS = (
+    *(len(FAILED_PREFIX), FAILED_PREFIX),
+    *(len(NOTHING_DESTROYED_PREFIX), NOTHING_DESTROYED_PREFIX),
+    *(len(INTENT_PREFIX), INTENT_PREFIX) * 2,
+)
+
+
 def read_page(db_path: Path, *, limit: int, offset: int) -> tuple[int, tuple[JournalEntry, ...]]:
     """Read one page of the whole journal, newest first, and its total, read-only.
 
-    Not fail-soft: a reader must tell an unreadable journal from an empty one.
+    Not fail-soft: a reader must tell an unreadable journal from an empty one. The page shows acts: an
+    intent a later row closed is left out (the closing row is the act), and so is a failed act, its
+    intent with it (nothing was destroyed; the failure is in the logs). An intent no row closed is
+    served, as the act the process stopped in the middle of.
 
     Args:
         db_path: Absolute path to ``app.db`` (``Config.app_db_path``).
@@ -213,10 +244,11 @@ def read_page(db_path: Path, *, limit: int, offset: int) -> tuple[int, tuple[Jou
     try:
         # One read transaction: the total and the page see the same journal.
         conn.execute("BEGIN")
-        total = int(conn.execute("SELECT COUNT(*) FROM destructive_op").fetchone()[0])
+        total = int(conn.execute(f"SELECT COUNT(*) FROM destructive_op d WHERE {_SERVED}", _SERVED_ARGS).fetchone()[0])
         rows = conn.execute(
-            "SELECT ts, op, path, actor, run_uid FROM destructive_op ORDER BY ts DESC, id DESC LIMIT ? OFFSET ?",
-            (limit, offset),
+            f"SELECT ts, op, path, actor, run_uid FROM destructive_op d WHERE {_SERVED}"
+            " ORDER BY ts DESC, id DESC LIMIT ? OFFSET ?",
+            (*_SERVED_ARGS, limit, offset),
         ).fetchall()
     finally:
         conn.close()
@@ -301,6 +333,9 @@ __all__ = [
     "OP_DELETE",
     "OP_METADATA_REFRESH",
     "OP_MOVE",
+    "FAILED_PREFIX",
+    "INTENT_PREFIX",
+    "NOTHING_DESTROYED_PREFIX",
     "JournalEntry",
     "carry_destruction_row",
     "journal_reachable",

@@ -63,6 +63,9 @@ from personalscraper.dispatch.events import ItemDispatched
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
 from personalscraper.dispatch.run import dispatch_one
 from personalscraper.indexer.destructive_journal import (
+    FAILED_PREFIX,
+    INTENT_PREFIX,
+    NOTHING_DESTROYED_PREFIX,
     OP_METADATA_REFRESH,
     OP_OVERWRITE,
     AppDestructionJournal,
@@ -276,8 +279,13 @@ def _journal_rows(db_path: Path, dest: Path, op: str) -> list[dict[str, object]]
 
 
 def _overwrite_rows(db_path: Path, dest: Path) -> list[dict[str, object]]:
-    """Return destructive ``overwrite`` rows journaled for ``dest``."""
-    return _journal_rows(db_path, dest, OP_OVERWRITE)
+    """Return the destructive ``overwrite`` acts journaled for ``dest``: its closing rows.
+
+    The intent row written before the transfer, and the row closing an act that destroyed nothing,
+    are not acts (row 645, 1b): the served journal leaves them out the same way.
+    """
+    not_acts = (INTENT_PREFIX, FAILED_PREFIX, NOTHING_DESTROYED_PREFIX)
+    return [r for r in _journal_rows(db_path, dest, OP_OVERWRITE) if not str(r["detail"]).startswith(not_acts)]
 
 
 def _seed_existing_movie(char_config: Config, char_db_path: Path, char_disks: list[Path], name: str) -> Path:
@@ -352,6 +360,9 @@ def test_supersede_destroyed_journals_exactly_one_row(
     assert rows[0]["actor"] == "dispatch"
     assert rows[0]["op"] == OP_OVERWRITE
     assert name in str(rows[0]["detail"])  # spec.journal_detail(src) was used
+    # Row 645 (1b): the act's row closes the intent written before the transfer.
+    all_rows = _journal_rows(char_config.app_db_path, existing, OP_OVERWRITE)
+    assert [str(r["detail"]).startswith(INTENT_PREFIX) for r in all_rows] == [False, True]  # newest first
 
     dispatched = [e for e in events if isinstance(e, ItemDispatched)]
     assert len(dispatched) == 1
@@ -730,7 +741,74 @@ def test_failed_transfer_reports_error_and_never_journals(
     assert result.action == "error"
     assert len(transfer.calls) == 1
     assert _overwrite_rows(char_config.app_db_path, existing) == []
+    # Row 645 (1b): the intent written before the transfer is closed as failed.
+    all_rows = _journal_rows(char_config.app_db_path, existing, OP_OVERWRITE)
+    assert [str(r["detail"]).split(": ", 1)[0] for r in all_rows] == ["failed", "intent"]  # newest first
     assert [e for e in events if isinstance(e, ItemDispatched)] == []
+
+
+def test_supersede_writes_its_intent_row_before_the_transfer(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    _rsync_available: None,
+) -> None:
+    """The journal holds an intent row BEFORE the destructive transfer runs, closed after (row 645, 1b).
+
+    The row was written only after the destruction: a stop mid-transfer left no trace at all.
+    """
+    name = "Dune (2021)"
+    existing = _seed_existing_movie(char_config, char_db_path, char_disks, name)
+    source = _make_media_dir(tmp_path / "staging_src", name, {"new.mkv": b"y" * 4096})
+    seen_during_transfer: list[list[dict[str, object]]] = []
+
+    def transfer(src: Path, dest: Path, capability: object) -> TransferOutcome:
+        seen_during_transfer.append(_journal_rows(char_config.app_db_path, existing, OP_OVERWRITE))
+        return TransferOutcome(success=True, destroyed=True)
+
+    spec = _spec(existing_action="replaced", transfer_fn=transfer)
+    index = MediaIndex(char_db_path, event_bus=EventBus())
+    dispatcher = Dispatcher(
+        char_config, Settings(), index, event_bus=EventBus(), destruction=AppDestructionJournal(char_config.app_db_path)
+    )
+    try:
+        result = _dispatch_item(dispatcher, source, CID.MOVIES, spec)
+    finally:
+        index.close()
+
+    assert result.action == "replaced"
+    assert len(seen_during_transfer) == 1
+    intents = seen_during_transfer[0]
+    assert len(intents) == 1
+    assert str(intents[0]["detail"]).startswith("intent: ")
+    assert len(_overwrite_rows(char_config.app_db_path, existing)) == 1  # the closing row
+
+
+def test_failed_supersede_closes_its_intent_row_as_failed(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    _rsync_available: None,
+) -> None:
+    """A failed transfer closes the intent row with a ``failed:`` row, so no intent is left open (row 645, 1b)."""
+    name = "Dune (2021)"
+    existing = _seed_existing_movie(char_config, char_db_path, char_disks, name)
+    source = _make_media_dir(tmp_path / "staging_src", name, {"new.mkv": b"y" * 4096})
+    spec = _spec(existing_action="replaced", transfer_fn=_FakeTransfer(success=False, destroyed=False))
+    index = MediaIndex(char_db_path, event_bus=EventBus())
+    dispatcher = Dispatcher(
+        char_config, Settings(), index, event_bus=EventBus(), destruction=AppDestructionJournal(char_config.app_db_path)
+    )
+    try:
+        result = _dispatch_item(dispatcher, source, CID.MOVIES, spec)
+    finally:
+        index.close()
+
+    assert result.action == "error"
+    details = [str(r["detail"]) for r in reversed(_journal_rows(char_config.app_db_path, existing, OP_OVERWRITE))]
+    assert [d.split(": ", 1)[0] for d in details] == ["intent", "failed"]
 
 
 # ---------------------------------------------------------------------------

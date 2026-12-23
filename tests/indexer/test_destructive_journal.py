@@ -7,10 +7,14 @@ from pathlib import Path
 
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.indexer.destructive_journal import (
+    FAILED_PREFIX,
+    INTENT_PREFIX,
+    NOTHING_DESTROYED_PREFIX,
     OP_DELETE,
     OP_OVERWRITE,
     journal_reachable,
     list_recent,
+    read_page,
     record_destruction,
 )
 
@@ -82,3 +86,56 @@ def test_journal_unreachable_without_the_table(tmp_path: Path) -> None:
     conn.close()
 
     assert not journal_reachable(db_path)
+
+
+def test_served_journal_shows_one_line_for_one_overwrite(tmp_path: Path) -> None:
+    """An overwrite journaled as an intent then its closing row is served as ONE line (row 645, 1b)."""
+    db_path = _db(tmp_path)
+    record_destruction(db_path, op=OP_OVERWRITE, path="/disk/Dune", actor="dispatch", detail=f"{INTENT_PREFIX}x")
+    record_destruction(db_path, op=OP_OVERWRITE, path="/disk/Dune", actor="dispatch", detail="x")
+
+    total, rows = read_page(db_path, limit=10, offset=0)
+
+    assert total == 1
+    assert [(r.op, r.path) for r in rows] == [(OP_OVERWRITE, "/disk/Dune")]
+
+
+def test_served_journal_shows_no_line_for_a_failed_overwrite(tmp_path: Path) -> None:
+    """An intent closed by a ``failed:`` row destroyed nothing: neither row is served."""
+    db_path = _db(tmp_path)
+    record_destruction(db_path, op=OP_OVERWRITE, path="/disk/Dune", actor="dispatch", detail=f"{INTENT_PREFIX}x")
+    record_destruction(db_path, op=OP_OVERWRITE, path="/disk/Dune", actor="dispatch", detail=f"{FAILED_PREFIX}x")
+
+    assert read_page(db_path, limit=10, offset=0) == (0, ())
+
+
+def test_served_journal_shows_an_open_intent(tmp_path: Path) -> None:
+    """An intent no row closed (the process stopped mid-act) is served."""
+    db_path = _db(tmp_path)
+    record_destruction(db_path, op=OP_OVERWRITE, path="/disk/Dune", actor="dispatch", detail=f"{INTENT_PREFIX}x")
+    record_destruction(db_path, op=OP_DELETE, path="/disk/Other", actor="dispatch", detail="y")
+
+    total, rows = read_page(db_path, limit=10, offset=0)
+
+    assert total == 2
+    assert {(r.op, r.path) for r in rows} == {(OP_OVERWRITE, "/disk/Dune"), (OP_DELETE, "/disk/Other")}
+
+
+def test_a_later_intent_does_not_close_an_open_one(tmp_path: Path) -> None:
+    """Two intents on one path with no closing row: both acts stopped mid-way, both are served."""
+    db_path = _db(tmp_path)
+    for _ in range(2):
+        record_destruction(db_path, op=OP_OVERWRITE, path="/disk/Dune", actor="dispatch", detail=f"{INTENT_PREFIX}x")
+
+    assert read_page(db_path, limit=10, offset=0)[0] == 2
+
+
+def test_served_journal_shows_no_line_for_an_act_that_destroyed_nothing(tmp_path: Path) -> None:
+    """An intent closed by a ``nothing destroyed:`` row is served as no line."""
+    db_path = _db(tmp_path)
+    record_destruction(db_path, op=OP_OVERWRITE, path="/disk/Show", actor="dispatch", detail=f"{INTENT_PREFIX}x")
+    record_destruction(
+        db_path, op=OP_OVERWRITE, path="/disk/Show", actor="dispatch", detail=f"{NOTHING_DESTROYED_PREFIX}x"
+    )
+
+    assert read_page(db_path, limit=10, offset=0) == (0, ())

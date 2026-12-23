@@ -72,26 +72,44 @@ def test_conflict_on_any_shared_provider(tmp_path: Path) -> None:
     assert replace_identity_conflict(staging, target) is not None
 
 
-def test_missing_target_nfo_fails_open(tmp_path: Path) -> None:
-    """A legacy target with no NFO cannot be verified → allow (fail-open).
+def test_missing_target_nfo_blocks(tmp_path: Path) -> None:
+    """A library folder with no NFO cannot be verified → block with a reason (row 645, 1c).
 
-    Blocking here would break every legitimate replace of a legacy no-NFO
-    folder (the documented judgment call).
+    Reversed by the row: this pinned « allow » (fail-open), which let a same-named different film be
+    overwritten when the library side carried no id, against constitution § 7.
     """
     staging = tmp_path / "staging" / "Obsession (1976)"
     target = tmp_path / "disk" / "Obsession (1976)"
     _write_movie_nfo(staging, tmdb="12345")
     target.mkdir(parents=True, exist_ok=True)  # no NFO
-    assert replace_identity_conflict(staging, target) is None
+    reason = replace_identity_conflict(staging, target)
+    assert reason is not None
+    assert "no provider id" in reason
 
 
-def test_disjoint_providers_allow(tmp_path: Path) -> None:
-    """No shared provider between the two NFOs → cannot conflict (allow)."""
+def test_disjoint_providers_block(tmp_path: Path) -> None:
+    """No shared provider between the two NFOs → identity unproven → block (row 645, 1c).
+
+    Reversed by the row: this pinned « allow ».
+    """
     staging = tmp_path / "staging" / "Y (2024)"
     target = tmp_path / "disk" / "Y (2024)"
     _write_movie_nfo(staging, tmdb="555")
     _write_movie_nfo(target, imdb="tt0000555")
-    assert replace_identity_conflict(staging, target) is None
+    reason = replace_identity_conflict(staging, target)
+    assert reason is not None
+    assert "no provider in common" in reason
+
+
+def test_unreadable_target_nfo_blocks_as_unreadable(tmp_path: Path) -> None:
+    """A library NFO that cannot be read blocks, and says so: a read error is never « no id » (row 645, 1c)."""
+    staging = tmp_path / "staging" / "Z (2024)"
+    target = tmp_path / "disk" / "Z (2024)"
+    _write_movie_nfo(staging, tmdb="777")
+    (target / "Z (2024).nfo").mkdir(parents=True)  # reading it raises IsADirectoryError
+    reason = replace_identity_conflict(staging, target)
+    assert reason is not None
+    assert "cannot be read" in reason
 
 
 def _write_tvshow_nfo(
@@ -155,23 +173,51 @@ def test_merge_conflict_on_any_shared_provider(tmp_path: Path) -> None:
     assert merge_identity_conflict(staging, target) is not None
 
 
-def test_merge_missing_target_nfo_fails_open(tmp_path: Path) -> None:
-    """A legacy target show with no ``tvshow.nfo`` cannot be verified → allow.
+def test_merge_missing_target_nfo_blocks(tmp_path: Path) -> None:
+    """A library show with no ``tvshow.nfo`` cannot be verified → block with a reason (row 645, 1c).
 
-    Blocking here would break every legitimate merge into a legacy no-NFO show
-    folder (the documented judgment call, §8).
+    Reversed by the row: this pinned « allow » (fail-open).
     """
     staging = tmp_path / "staging" / "Columbo (1971)"
     target = tmp_path / "disk" / "Columbo (1971)"
     _write_tvshow_nfo(staging, tvdb="12345")
     target.mkdir(parents=True, exist_ok=True)  # no tvshow.nfo
-    assert merge_identity_conflict(staging, target) is None
+    reason = merge_identity_conflict(staging, target)
+    assert reason is not None
+    assert "no provider id" in reason
 
 
-def test_merge_disjoint_providers_allow(tmp_path: Path) -> None:
-    """No shared provider between the two show NFOs → cannot conflict (allow)."""
+def test_merge_disjoint_providers_block(tmp_path: Path) -> None:
+    """No shared provider between the two show NFOs → identity unproven → block (row 645, 1c).
+
+    Reversed by the row: this pinned « allow ».
+    """
     staging = tmp_path / "staging" / "Y (2024)"
     target = tmp_path / "disk" / "Y (2024)"
     _write_tvshow_nfo(staging, tvdb="555")
     _write_tvshow_nfo(target, imdb="tt0000555")
-    assert merge_identity_conflict(staging, target) is None
+    reason = merge_identity_conflict(staging, target)
+    assert reason is not None
+    assert "no provider in common" in reason
+
+
+def test_merge_unreadable_target_nfo_blocks_as_unreadable(tmp_path: Path) -> None:
+    """A library ``tvshow.nfo`` that cannot be read blocks, and says so (row 645, 1c)."""
+    staging = tmp_path / "staging" / "Z (2024)"
+    target = tmp_path / "disk" / "Z (2024)"
+    _write_tvshow_nfo(staging, tvdb="777")
+    (target / "tvshow.nfo").mkdir(parents=True)  # reading it raises IsADirectoryError
+    reason = merge_identity_conflict(staging, target)
+    assert reason is not None
+    assert "cannot be read" in reason
+
+
+def test_idless_staged_medium_blocks(tmp_path: Path) -> None:
+    """Either side: a staged medium with no id is no more proven than a library folder with none (row 645)."""
+    staging = tmp_path / "staging" / "W (2024)"
+    target = tmp_path / "disk" / "W (2024)"
+    staging.mkdir(parents=True)  # no NFO
+    _write_movie_nfo(target, tmdb="888")
+    reason = replace_identity_conflict(staging, target)
+    assert reason is not None
+    assert "staged medium carries no provider id" in reason

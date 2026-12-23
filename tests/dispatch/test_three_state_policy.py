@@ -35,7 +35,7 @@ from personalscraper.dispatch import _item, _movie, _tv
 from personalscraper.dispatch.disk_scanner import DiskStatus
 from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
-from tests._provider_ids import seed_entry
+from tests._provider_ids import same_identity, seed_entry
 
 
 @pytest.fixture(autouse=True)
@@ -141,6 +141,7 @@ def _seed_existing_movie(dispatcher: Dispatcher, tmp_path: Path) -> tuple[Path, 
     existing_dir = tmp_path / "drive_a" / "cat_movies" / folder
     existing_dir.mkdir(parents=True)
     (existing_dir / "old.mkv").write_bytes(b"\x00" * 16)
+    same_identity("movie", staging_dir, existing_dir)
 
     seed_entry(
         dispatcher.index,
@@ -173,6 +174,7 @@ def _seed_existing_show(dispatcher: Dispatcher, tmp_path: Path) -> tuple[Path, P
     existing_dir = tmp_path / "drive_a" / "cat_tv_shows" / folder
     (existing_dir / "Season 01").mkdir(parents=True)
     (existing_dir / "Season 01" / "Fallout S01E01.mkv").write_bytes(b"\x00" * 16)
+    same_identity("show", staging_dir, existing_dir)
 
     seed_entry(
         dispatcher.index,
@@ -613,6 +615,7 @@ class TestTvMergeBreachScope:
         for rel, content in staged.items():
             (staging_dir / rel).parent.mkdir(parents=True, exist_ok=True)
             (staging_dir / rel).write_text(content)
+        same_identity("show", staging_dir, existing_dir)
 
         bus = EventBus()
         breaches: list[SeedObligationBreached] = []
