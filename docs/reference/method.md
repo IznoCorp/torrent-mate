@@ -30,10 +30,10 @@ chercher l'efficacité. »
 - Push at every commit: tm-design shows him the work in flight (`develop` plus the lot), and he
   accepts its false bugs.
 - A lot's PRs target `develop` and merge as soon as their CI is green — that is what puts them on
-  tm-design. A lot is done when its gates are green and ONE independent reader has looked at the
-  lot's screens at 390 px on tm-design, in one round, every major fixed; the orchestrator then
-  deploys its last merged commit to `main`. One lot at a time stands on `develop` beyond `main` (a
-  deployment to `main` is a fast-forward: an unvalidated commit holds back all that follows it). His own trial
+  tm-design. `main` and `staging` then follow each green `develop` (« The flow's scripts ») and wait
+  for no lot. A lot is done when its gates are green and ONE independent reader has looked at the
+  lot's screens at 390 px on tm-design, in one round, every major fixed: that reading closes the
+  lot's rows, it moves no branch. His own trial
   may come long after; what it finds is noted and fixed in whichever lot is in flight.
 
 ## The flow's scripts
@@ -46,7 +46,7 @@ forces.
 
 | Step | Invocation | Who, when |
 | --- | --- | --- |
-| Deploy a validated lot to `main` | `scripts/promote.sh main [<sha>]` — `develop` → `main`; refused unless every commit is a merged PR into `develop` whose required checks were green (a PR listed with its reason in `scripts/promote-exemptions.txt` skips that test and is printed at each deployment; an entry is added by a PR) | the orchestrator, when the lot's reading passed, and any session at each green `develop`, before deploying the preprod |
+| Deploy `develop` to `main` | `scripts/promote.sh main [<sha>]` — `develop` → `main`; refused unless every commit is a merged PR into `develop` whose required checks were green (a PR listed with its reason in `scripts/promote-exemptions.txt` skips that test and is printed at each deployment; an entry is added by a PR) | any session, at each green `develop`, before deploying the preprod |
 | Deploy the preprod | `scripts/promote.sh staging [<sha>]` — `main` → `staging`; the poller deploys it within 60 s (`tm-staging`'s `/api/v1/health` → `buildCommit` `staging @ <sha>`) | any session, at each green `develop`, right after `promote.sh main` at the same sha, without his word |
 | Deploy production | `scripts/promote.sh prod [<sha>]` — `staging` → `prod`, then the tag `v<__version__>`; refused if that tag exists | any session, on his word only (« mets en prod ») |
 | Raise the version | `scripts/promote.sh release` — when `develop`'s version is already tagged, opens the one PR into `develop` that raises it a patch (armed); otherwise says there is nothing to raise | before `promote.sh prod`, when it refuses a version already released |
