@@ -3582,6 +3582,14 @@
         "log_unreadable": {
           "title": "Journal illisible",
           "body": "La vérification de santé n'a pas pu lire le journal. Voir Système."
+        },
+        "disk_unmounted": {
+          "title": "Disque non monté",
+          "body": "{{disk}} n'est pas monté. Voir Système."
+        },
+        "disks_unmounted": {
+          "title": "Disques non montés",
+          "body": "{{disk}} ne sont pas montés. Voir Système."
         }
       },
       "supervisor_down": {
