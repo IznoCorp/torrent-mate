@@ -77,7 +77,7 @@ from typing import TYPE_CHECKING, Protocol
 from personalscraper.acquire._provenance_store import LANDED_JOURNEY_STATUSES
 from personalscraper.acquire._season_fallback import fall_back_to_episodes
 from personalscraper.acquire.events import DownloadCompleted, DownloadProgressed, DownloadStarted, TorrentRemoved
-from personalscraper.core.ownership import OWNERSHIP_UNKNOWN
+from personalscraper.core.ownership import OWNERSHIP_UNKNOWN, reason_of
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -200,10 +200,9 @@ def _season_ownership(
 
     The COUNT of aired episodes travels with the answer because the caller needs
     to tell « the pack was one episode short » from « the library answered
-    nothing for the whole season ». It cannot get that from the ownership port:
-    the production adapter catches every error and answers ``False``, so a
-    locked ``library.db`` is indistinguishable from a season nobody owns unless
-    you can see that ALL of them came back missing.
+    nothing for the whole season ». An index that cannot answer raises
+    ``OwnershipUnknown`` (the sweep then leaves the row alone); a readable one
+    that holds none of the season is the case this count tells apart.
 
     Args:
         store: The acquire store (``aired`` catalog-cache sub-store).
@@ -482,13 +481,13 @@ def row_owned(store: AcquireStore, ownership: OwnershipChecker, row: WantedItem)
         row: The wanted row.
 
     Returns:
-        Whether the work is owned; ``False`` on a blind spot.
+        Whether the work is owned.
+
+    Raises:
+        Exception: Whatever the port raises (``OwnershipUnknown``): the caller must leave the tunnel as it
+            is, a medium the library could not read is neither owned nor gone.
     """
-    try:
-        return _ownership_of(store, ownership, row)[0]
-    except Exception as exc:  # noqa: BLE001 — a blind spot is no ownership: the tunnel closes as it did
-        log.warning("acquire.reconcile.ownership_unknown", wanted_id=row.id, reason=OWNERSHIP_UNKNOWN, error=str(exc))
-        return False
+    return _ownership_of(store, ownership, row)[0]
 
 
 class VanishedReleases(Protocol):
@@ -548,6 +547,7 @@ class ReconcileSummary:
             bus, no follow mutation): the caller owns the retirement + emission.
         unknown: Open rows left exactly as they were because the library could not say whether it owns
             their medium (``OwnershipUnknown``): none closed, none requeued, none confirmed.
+        unknown_reason: Why the library could not answer (``OwnershipUnknown.reason``), the first met.
         failed: The sweep itself raised (set by the caller that caught it): it reconciled nothing.
     """
 
@@ -560,12 +560,18 @@ class ReconcileSummary:
     closed_movie_followed_ids: tuple[int, ...] = ()
     ended_requests: int = 0
     unknown: int = 0
+    unknown_reason: str = ""
     failed: bool = False
 
     @property
     def blind(self) -> bool:
         """Whether the sweep could not read the library: the pass that follows must open and grab nothing."""
         return self.failed or self.unknown > 0
+
+    @property
+    def blind_reason(self) -> str:
+        """Why the sweep was blind: the library's own reason, else ``reconcile_failed``; empty when it was not."""
+        return self.unknown_reason or ("reconcile_failed" if self.failed else "")
 
 
 def _vanished_from(row_hash: str, client_hashes: set[str] | None, foreign: frozenset[str] | set[str]) -> bool:
@@ -684,6 +690,7 @@ def reconcile_wanted(
     client_hashes = set(client_items) if client_items is not None else None
 
     checked = closed = requeued = confirmed = in_flight = fell_back = unknown = 0
+    unknown_detail = ""
     # ONE clock for the whole sweep: every episode re-queued by this pass shares
     # an ``enqueued_at``, so their cadence stays comparable row to row.
     now = int(time.time())
@@ -710,8 +717,13 @@ def reconcile_wanted(
             owned, season_ownership = _ownership_of(store, ownership, row)
         except Exception as exc:  # noqa: BLE001 — the library answered nothing: this row stays exactly as it is
             unknown += 1
+            unknown_detail = unknown_detail or reason_of(exc)
             log.warning(
-                "acquire.reconcile.ownership_unknown", wanted_id=row.id, reason=OWNERSHIP_UNKNOWN, error=str(exc)
+                "acquire.reconcile.ownership_unknown",
+                wanted_id=row.id,
+                reason=OWNERSHIP_UNKNOWN,
+                detail=reason_of(exc),
+                error=str(exc),
             )
             continue
 
@@ -908,6 +920,7 @@ def reconcile_wanted(
         closed_movie_followed_ids=tuple(closed_movie_followed_ids),
         ended_requests=ended_requests,
         unknown=unknown,
+        unknown_reason=unknown_detail,
     )
     log.info(
         "acquire.reconcile.complete",

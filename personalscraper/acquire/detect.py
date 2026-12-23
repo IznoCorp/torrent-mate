@@ -31,7 +31,7 @@ from personalscraper.acquire.domain import OPEN_WANTED_STATUSES, WantedItem, Wan
 from personalscraper.acquire.events import FilmAcquired, SeasonAbsorbedEpisodes, WantedEnqueued
 from personalscraper.acquire.reconcile import reconcile_wanted
 from personalscraper.acquire.season import SeasonRecovery
-from personalscraper.core.ownership import OWNERSHIP_UNKNOWN
+from personalscraper.core.ownership import OWNERSHIP_UNKNOWN, reason_of
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -118,6 +118,8 @@ class DetectSummary:
         closed_owned: Grabbed rows closed ``done`` by the pre-pass reconcile.
         ownership_unknown: Items left untouched because the library could not say whether it owns
             them (its index cannot be read): nothing enqueued, resurrected, closed or absorbed.
+        ownership_unknown_reason: Why the library could not answer (``OwnershipUnknown.reason``), the first
+            met; empty when it always answered.
     """
 
     enqueued: int = 0
@@ -127,6 +129,7 @@ class DetectSummary:
     resurrected: int = 0
     closed_owned: int = 0
     ownership_unknown: int = 0
+    ownership_unknown_reason: str = ""
 
     @property
     def detected(self) -> int:
@@ -156,9 +159,10 @@ class DetectService:
     Mirrors :class:`~personalscraper.acquire.service.AcquisitionService`: the
     store, ownership port, metadata registry, event bus, and config are injected
     once; :meth:`run` performs one detection pass and returns a structured
-    result the CLI renders. All provider polls and ownership checks are
-    fail-soft (a failure is logged and treated as "no episodes" / "not owned")
-    so one bad series or a missing library never aborts the run.
+    result the CLI renders. A provider poll is fail-soft (a failure is logged and
+    treated as "no episodes"). An ownership check that cannot answer raises
+    ``OwnershipUnknown``: that medium is left untouched and reported, never read as
+    "not owned", and the run goes on with the next one.
     """
 
     def __init__(
@@ -296,6 +300,7 @@ class DetectService:
             resurrected=counts.resurrected,
             closed_owned=closed_owned,
             ownership_unknown=counts.ownership_unknown,
+            ownership_unknown_reason=counts.ownership_unknown_reason,
         )
         return DetectResult(DetectStatus.OK, actions, summary)
 
@@ -536,10 +541,11 @@ class DetectService:
             action: The item's action, outcome ``OWNERSHIP_UNKNOWN``.
             actions: Output list (mutated).
             counts: Running counters (mutated).
-            exc: What the ownership port raised (only its class is logged).
+            exc: What the ownership port raised (its reason is logged).
         """
         actions.append(action)
         counts.ownership_unknown += 1
+        counts.ownership_unknown_reason = counts.ownership_unknown_reason or reason_of(exc)
         log.warning(
             "acquire.detect.ownership_unknown",
             reason=OWNERSHIP_UNKNOWN,
@@ -547,7 +553,8 @@ class DetectService:
             title=action.title,
             season=action.season,
             episode=action.episode,
-            error=type(exc).__name__,
+            detail=reason_of(exc),
+            error=str(exc),
         )
 
     def _detect_movie(
@@ -1032,6 +1039,7 @@ class _MutableCounts:
     skipped_covered: int = 0
     resurrected: int = 0
     ownership_unknown: int = 0
+    ownership_unknown_reason: str = ""
 
 
 __all__ = [

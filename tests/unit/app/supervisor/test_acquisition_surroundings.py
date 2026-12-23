@@ -13,13 +13,17 @@ import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
-from personalscraper.acquire.detect import DetectResult, DetectStatus, DetectSummary
+from personalscraper.acquire.detect import DetectResult, DetectService, DetectStatus, DetectSummary
+from personalscraper.acquire.domain import FollowedSeries
 from personalscraper.acquire.reconcile import ReconcileSummary
+from personalscraper.acquire.store import build_acquire_store
+from personalscraper.app.composition import build_ownership_checker
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor import worker
 from personalscraper.app.supervisor.acquisition_execution import AcquisitionEngine
@@ -33,8 +37,10 @@ from personalscraper.app.supervisor.model import (
 from personalscraper.app.supervisor.service import RunService
 from personalscraper.app.supervisor.supervisor import Supervisor
 from personalscraper.app.tunnels.closures import VanishedTunnels
+from personalscraper.conf.models.acquire import AcquireConfig, CadenceConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.identity import MediaRef
 from tests.fixtures.torrent_scope import SCOPE, SCOPED_TORRENT_CONFIG
 from tests.unit.app.supervisor import test_acquisition_kind as kind
 from tests.unit.app.supervisor.fakes import FakeWorkerLauncher
@@ -218,6 +224,7 @@ class TestTheRow:
             "skipped_covered": 0,
             "resurrected": 0,
             "closed_owned": 0,
+            "ownership_unknown": 0,
         }
         assert search == {
             "available": 1,
@@ -240,6 +247,47 @@ class TestTheRow:
             "confirmed_grabbed": 5,
             "fell_back_to_episodes": 6,
         }
+
+    def test_a_detect_on_a_blind_index_records_what_it_left_untouched(
+        self, store: AppStore, test_config: Config, tmp_path: Path
+    ) -> None:
+        """A supervised detect over an index nobody can read says so on its row: not a bare success."""
+        library = tmp_path / "library.db"
+        library.write_bytes(b"this is not a sqlite database" * 64)
+        acquire = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
+        acquire.follow.add(FollowedSeries(media_ref=MediaRef(tmdb_id=1184918), title="Film", added_at=1, kind="movie"))
+
+        class _RealDetect:
+            """The production detect service over the production checker, its poll faked."""
+
+            def run(self, **kwargs: Any) -> DetectResult:
+                """Run the real service.
+
+                Args:
+                    **kwargs: The pass's keywords.
+
+                Returns:
+                    The real result.
+                """
+                service = DetectService(
+                    store=acquire,
+                    ownership=build_ownership_checker(SimpleNamespace(indexer=SimpleNamespace(db_path=library))),  # type: ignore[arg-type]
+                    registry=MagicMock(),
+                    event_bus=EventBus(),
+                    config=SimpleNamespace(acquire=SimpleNamespace(cadence=CadenceConfig())),  # type: ignore[arg-type]
+                )
+                with patch("personalscraper.acquire.detect.poll_catalog", return_value=[]):
+                    return service.run(**kwargs)
+
+        request = _running(store, AcquisitionJob(JobKind.DETECT))
+        try:
+            _run_worker(store, test_config, request.uid, _hooked([], _Fake([]), detect=_RealDetect()))
+        finally:
+            acquire.close()
+
+        (detect,) = (step["counts"] for step in _row(test_config, request.uid)["steps"])
+        assert detect["ownership_unknown"] == 1
+        assert detect["enqueued"] == 0
 
     def test_a_detect_that_polled_nothing_records_no_counts(self, store: AppStore, test_config: Config) -> None:
         """``no_active`` / ``no_match`` is a success row with no numbers, as the command's was."""

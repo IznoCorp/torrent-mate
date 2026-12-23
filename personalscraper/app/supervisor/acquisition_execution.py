@@ -63,6 +63,7 @@ def detect_counts(summary: DetectSummary) -> dict[str, int]:
         "skipped_covered": summary.skipped_covered,
         "resurrected": summary.resurrected,
         "closed_owned": summary.closed_owned,
+        "ownership_unknown": summary.ownership_unknown,
     }
 
 
@@ -307,8 +308,16 @@ def _reconciled_or_blind(before: Callable[[], ReconcileSummary], pass_name: str,
     """
     reconciled = before()
     if reconciled.blind:
-        log.error("worker.acquisition_pass_blind", uid=run_uid, pass_name=pass_name, reason=OWNERSHIP_UNKNOWN)
-        raise AcquisitionUnavailable(f"{OWNERSHIP_UNKNOWN}: the {pass_name} pass opens and grabs nothing")
+        log.error(
+            "worker.acquisition_pass_blind",
+            uid=run_uid,
+            pass_name=pass_name,
+            reason=OWNERSHIP_UNKNOWN,
+            detail=reconciled.blind_reason,
+        )
+        raise AcquisitionUnavailable(
+            f"{OWNERSHIP_UNKNOWN} ({reconciled.blind_reason}): the {pass_name} pass opens and grabs nothing"
+        )
     return reconciled
 
 

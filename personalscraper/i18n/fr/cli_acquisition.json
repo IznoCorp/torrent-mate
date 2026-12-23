@@ -143,7 +143,7 @@
     "reconcile_label": "Réconciliation :",
     "reconcile_closed": "{{closed}} clos (déjà en médiathèque).",
     "reconcile_fell_back": "{{seasons}} saison(s) repassée(s) en épisodes (pack incomplet).",
-    "reconcile_blind": "ownership_unknown : l'index de la médiathèque est illisible — cette passe de recherche n'ouvre ni ne cherche rien.",
+    "reconcile_blind": "ownership_unknown ({{reason}}) : cette passe de recherche n'ouvre ni ne cherche rien.",
     "dry_run_no_store": "Aucun magasin d'acquisition — rien à simuler.",
     "dry_run_empty": "Aucun élément wanted en attente.",
     "dry_run_title": "Recherche en dry-run :",
@@ -165,7 +165,7 @@
     "reconcile_label": "Réconciliation :",
     "reconcile_summary": "{{closed}} clos (en médiathèque), {{requeued}} remis en file (torrent disparu), {{confirmed}} confirmé(s) (récupérés après interruption).",
     "reconcile_fell_back": "{{seasons}} saison(s) repassée(s) en épisodes (pack incomplet).",
-    "reconcile_blind": "ownership_unknown : l'index de la médiathèque est illisible — cette passe de capture ne capture rien.",
+    "reconcile_blind": "ownership_unknown ({{reason}}) : cette passe de capture ne capture rien.",
     "reswitch_label": "Bascule :",
     "reswitch_summary": "{{reswitched}} release(s) bloquée(s) remplacée(s) (sur {{checked}} en cours).",
     "reswitch_withheld_all_broken": "tous les téléchargements en cours ont perdu leurs fichiers, le disque de téléchargement est sans doute absent ou plein. {{downloads}} téléchargement(s) laissé(s) intact(s), aucune release remplacée.",
@@ -244,7 +244,7 @@
       "cell_dry_run": "dry-run",
       "cell_enqueued": "mis en file",
       "cell_ownership_unknown": "propriété inconnue (médiathèque illisible)",
-      "ownership_unknown": "{{items}} élément(s) laissé(s) intact(s) (ownership_unknown) : l'index de la médiathèque est illisible, rien n'a été mis en file, ressuscité ni absorbé."
+      "ownership_unknown": "{{items}} élément(s) laissé(s) intact(s) (ownership_unknown : {{reason}}) : rien n'a été mis en file, ressuscité ni absorbé."
     },
     "backfill_metadata": {
       "help": "Complète ``poster_url`` + ``overview`` + ``year`` des suivis ajoutés avant ce correctif.\n\nRépare les lignes que le serveur n'a pas pu enrichir à la création (acq-states\n§7.3). Partage l'UNIQUE autorité d'enrichissement avec la route de création de suivi\n(``acquire.metadata_enrich``) : chaque champ manquant est récupéré auprès du\nfournisseur PAR IDENTIFIANT — jamais par recherche de titre — si bien qu'une mauvaise\naffiche est impossible par construction, et que la séparation stricte TVDB/TMDB est\nrespectée d'office. Idempotent (une ligne complète n'est pas touchée) et additif\n(``COALESCE`` n'écrase jamais une valeur existante). En lecture seule sous ``--dry-run``.\n\nForme de la transaction (revue de la PR #320, m10) : la connexion de balayage est EN\nLECTURE SEULE et chaque écriture passe par ``store.follow.merge_metadata`` — un court\n``BEGIN IMMEDIATE`` par ligne, pris APRÈS le retour des appels au fournisseur de cette\nligne. L'ancienne forme émettait des ``UPDATE`` bruts sur la connexion de balayage et ne\nvalidait qu'une fois à la fin, si bien que la transaction implicite de Python s'ouvrait\nà la première mise à jour et gardait le verrou d'écriture unique pendant tous les\naller-retours HTTP restants : sur une grande médiathèque, cela bloquait le watcher,\nl'application web et les crons pendant des minutes, et un seul fournisseur lent pouvait\ntous les paralyser. Elle contournait aussi la jonction du magasin qui détient les\nécritures de la base d'acquisition (ACQUIRE-09).",
@@ -288,5 +288,14 @@
     "force_help": "Interroger les fournisseurs même si le paquet a été rafraîchi il y a moins de six jours.",
     "db_paths_not_configured": "acquire.db_path et indexer.db_path doivent être tous deux configurés.",
     "no_provider": "Aucun fournisseur de recommandations n'est configuré (providers.RecommendationProvider) : rien n'a été demandé."
+  },
+  "ownership_reason": {
+    "index_missing": "le fichier d'index de la médiathèque est absent",
+    "never_scanned": "aucun scan complet de la médiathèque n'est encore terminé",
+    "scan_running": "un scan complet de la médiathèque est en cours et aucun n'est terminé",
+    "unreadable": "l'index de la médiathèque est illisible",
+    "reconcile_failed": "le rapprochement lui-même a échoué",
+    "no_index_configured": "aucun index de médiathèque n'est configuré",
+    "disks_skipped": "chaque scan complet de la médiathèque a sauté un disque"
   }
 }

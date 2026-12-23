@@ -64,6 +64,7 @@ class CliRunRecorder:
         self._command = command
         self._owns_row = owns_row
         self._started_at = time.time()
+        self._finalized = False
 
     def record_counts(self, counts: dict[str, int]) -> None:
         """Persist the run's structured numeric result (§5 « résultat chiffré »).
@@ -93,8 +94,9 @@ class CliRunRecorder:
             outcome: Force the outcome (``'killed'`` for an interrupt); default ``error`` when
                 ``error`` is given, else ``success``.
         """
-        if self._writer is None or not self._owns_row:
+        if self._writer is None or not self._owns_row or self._finalized:
             return
+        self._finalized = True
         try:
             self._writer.finalize(self.run_uid, outcome or ("error" if error else "success"), error=error)
         except Exception as exc:  # noqa: BLE001 — observability must never crash the CLI

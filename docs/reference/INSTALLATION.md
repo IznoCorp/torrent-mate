@@ -97,6 +97,13 @@ On its first run the pipeline creates the staging tree under `paths.staging_dir`
 `staging_tree_created`, which is expected. No manual `mkdir` is needed. The layout is described in
 [`MANUAL.md`](MANUAL.md#the-staging-layout).
 
+## The first full scan
+
+Run `personalscraper library-scan` (a full scan of every disk, to its end) before the first follow is served. The
+acquisition engine answers « the library owns it » or « it does not » only from an index that holds a completed full
+scan, so on a new install it enqueues, grabs and closes nothing until that first scan completes, and says
+`ownership_unknown` with its reason (`index_missing`, `never_scanned`, `scan_running`, `disks_skipped`).
+
 ## Check the installation
 
 ```bash

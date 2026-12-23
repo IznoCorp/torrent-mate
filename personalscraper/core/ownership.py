@@ -21,11 +21,41 @@ OWNERSHIP_UNKNOWN = "ownership_unknown"
 
 
 class OwnershipUnknown(Exception):
-    """The library could not say whether it owns a work (its index cannot be opened or read).
+    """The library could not say whether it owns a work.
 
     The third answer, beside owned (``True``) and not owned (``False``). An engine that meets it
     opens, closes, absorbs and requeues nothing for that medium in that pass, and says so.
+
+    Attributes:
+        reason: Why it could not answer: ``no_index_configured`` (no index path is configured),
+            ``index_missing`` (no ``library.db``), ``never_scanned`` (no completed full scan in it),
+            ``scan_running`` (a full scan is under way and none completed), ``disks_skipped`` (every full
+            scan skipped a disk), or ``unreadable`` (it cannot be opened or read).
+        detail: What the reason adds (the count of skipped disks), empty when it adds nothing.
     """
+
+    def __init__(self, reason: str = "unreadable", detail: str = "") -> None:
+        """Say why the library could not answer.
+
+        Args:
+            reason: One of the reasons the class lists.
+            detail: What the reason adds.
+        """
+        super().__init__(f"{reason}: {detail}" if detail else reason)
+        self.reason = reason
+        self.detail = detail
+
+
+def reason_of(exc: BaseException) -> str:
+    """Name why a lookup gave no answer.
+
+    Args:
+        exc: What the ownership port raised.
+
+    Returns:
+        The reason of an :class:`OwnershipUnknown`, ``unreadable`` for any other error.
+    """
+    return exc.reason if isinstance(exc, OwnershipUnknown) else "unreadable"
 
 
 @runtime_checkable
@@ -94,9 +124,51 @@ class NullOwnershipChecker:
         return False
 
 
+class UnconfiguredOwnershipChecker:
+    """The engine's checker when no library index is configured: every question is unknown.
+
+    A library nobody pointed an index at is no proof that it owns nothing, so it never answers « not
+    owned » (that is :class:`NullOwnershipChecker`'s, for tests and screens).
+    """
+
+    def owns(
+        self,
+        media_ref: MediaRef,
+        *,
+        kind: Literal["movie", "episode"],
+        season: int | None = None,
+        episode: int | None = None,
+    ) -> bool:
+        """Say that the library cannot answer.
+
+        Args:
+            media_ref: Ignored.
+            kind: Ignored.
+            season: Ignored.
+            episode: Ignored.
+
+        Raises:
+            OwnershipUnknown: Always, ``no_index_configured``.
+        """
+        raise OwnershipUnknown("no_index_configured")
+
+    def owned_pairs(self, media_ref: MediaRef) -> set[tuple[int, int]]:
+        """Say that the library cannot answer.
+
+        Args:
+            media_ref: Ignored.
+
+        Raises:
+            OwnershipUnknown: Always, ``no_index_configured``.
+        """
+        raise OwnershipUnknown("no_index_configured")
+
+
 __all__ = [
     "OWNERSHIP_UNKNOWN",
     "NullOwnershipChecker",
+    "UnconfiguredOwnershipChecker",
     "OwnershipChecker",
     "OwnershipUnknown",
+    "reason_of",
 ]

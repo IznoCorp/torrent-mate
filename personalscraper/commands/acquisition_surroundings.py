@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 from rich.console import Console
 
 from personalscraper.api.torrent._base import lookup_scoped
+from personalscraper.core.ownership import OWNERSHIP_UNKNOWN
 from personalscraper.i18n import t
 from personalscraper.logger import get_logger
 
@@ -32,6 +33,56 @@ search_log = get_logger("cli.search")
 
 #: The destruction journal's actor for the files a reswitch deletes.
 _RESWITCH_ACTOR = "reswitch"
+
+
+#: Each reason an ownership answer can be unknown for, with the call that words it (literal keys, so the catalogue
+#: test sees each one read).
+_REASON_WORDS: dict[str, Callable[[], str]] = {
+    "no_index_configured": lambda: t("cli_acquisition.ownership_reason.no_index_configured"),
+    "index_missing": lambda: t("cli_acquisition.ownership_reason.index_missing"),
+    "never_scanned": lambda: t("cli_acquisition.ownership_reason.never_scanned"),
+    "scan_running": lambda: t("cli_acquisition.ownership_reason.scan_running"),
+    "disks_skipped": lambda: t("cli_acquisition.ownership_reason.disks_skipped"),
+    "unreadable": lambda: t("cli_acquisition.ownership_reason.unreadable"),
+    "reconcile_failed": lambda: t("cli_acquisition.ownership_reason.reconcile_failed"),
+}
+
+
+def reason_words(reason: str) -> str:
+    """Word why the library could not answer, in the operator's language.
+
+    Args:
+        reason: An ``OwnershipUnknown`` reason, or ``reconcile_failed``.
+
+    Returns:
+        The reason's sentence from the ``cli_acquisition.ownership_reason`` catalogue (``unreadable`` for a
+        reason the catalogue does not know).
+    """
+    return _REASON_WORDS.get(reason, _REASON_WORDS["unreadable"])()
+
+
+def _reason_words(summary: ReconcileSummary) -> str:
+    """Word why a sweep was blind.
+
+    Args:
+        summary: A blind sweep.
+
+    Returns:
+        The sentence of its reason.
+    """
+    return reason_words(summary.blind_reason)
+
+
+def blind_error(summary: ReconcileSummary) -> str:
+    """The error a run row carries when its pass was refused for a blind sweep.
+
+    Args:
+        summary: A blind sweep.
+
+    Returns:
+        ``ownership_unknown (<reason>)``: the code and its detail, never a bare exit code.
+    """
+    return f"{OWNERSHIP_UNKNOWN} ({summary.blind_reason})"
 
 
 def reconcile_before_run(
@@ -112,7 +163,7 @@ def reconcile_before_run(
         summary = ReconcileSummary(failed=True)
     if summary.blind:
         # A sweep that read nothing says nothing: the grab that follows would act on a library it could not read.
-        console.print("[red]" + t("cli_acquisition.grab.reconcile_blind") + "[/red]")
+        console.print("[red]" + t("cli_acquisition.grab.reconcile_blind", reason=_reason_words(summary)) + "[/red]")
         return summary
     if summary.closed_owned or summary.requeued_missing or summary.confirmed_grabbed:
         reconciled = t(
@@ -251,7 +302,7 @@ def reconcile_before_search(acquire: AcquireContext, event_bus: EventBus, consol
         search_log.warning("cli.search.reconcile_failed", error=str(exc))
         summary = ReconcileSummary(failed=True)
     if summary.blind:
-        console.print("[red]" + t("cli_acquisition.search.reconcile_blind") + "[/red]")
+        console.print("[red]" + t("cli_acquisition.search.reconcile_blind", reason=_reason_words(summary)) + "[/red]")
         return summary
     if summary.closed_owned:
         closed = t("cli_acquisition.search.reconcile_closed", closed=summary.closed_owned)

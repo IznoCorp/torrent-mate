@@ -1285,6 +1285,7 @@
         "skipped_dup": "doublons",
         "resurrected": "repris",
         "closed_owned": "clos, déjà possédés",
+        "ownership_unknown": "laissés intacts, médiathèque illisible",
         "available": "disponibles",
         "waiting": "en attente",
         "grabbed": "récupérés",

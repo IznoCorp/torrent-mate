@@ -26,6 +26,20 @@ from personalscraper.logger import get_logger
 
 log = get_logger("indexer.ownership")
 
+#: A full scan of every disk that ran to its end and skipped none. A budget-exhausted run is also written
+#: ``ok`` but without ``disks_skipped`` in its stats (the clean path writes the count), so it is partial and
+#: never counts. Any one such scan since the index was created counts, not only the latest: the rows of a disk
+#: unmounted later stay true.
+_COMPLETED_FULL_SCAN_SQL = (
+    "SELECT 1 FROM scan_run WHERE mode = 'full' AND status = 'ok' AND disk_filter IS NULL"
+    " AND finished_at IS NOT NULL AND json_extract(stats_json, '$.disks_skipped') = 0 LIMIT 1"
+)
+#: The fewest disks any otherwise complete full scan skipped (the scanner stores a count, not the labels).
+_SKIPPING_FULL_SCAN_SQL = (
+    "SELECT MIN(json_extract(stats_json, '$.disks_skipped')) FROM scan_run WHERE mode = 'full' AND status = 'ok'"
+    " AND disk_filter IS NULL AND finished_at IS NOT NULL AND json_extract(stats_json, '$.disks_skipped') > 0"
+)
+
 
 def is_owned(
     conn: sqlite3.Connection,
@@ -307,8 +321,10 @@ class IndexerOwnershipChecker:
         _conn: Lazily-opened read-only SQLite connection, or ``None`` until the
             first :meth:`owns` call (and after :meth:`close`).
         _closed: ``True`` once :meth:`close` has run (prevents reopen).
-        _strict: ``True`` for the engine's checker: an index that cannot be read raises
-            :class:`OwnershipUnknown` instead of answering ``False`` / the empty set.
+        _strict: ``True`` for the engine's checker: an index that cannot be read, is missing, or holds no
+            completed full scan raises :class:`OwnershipUnknown` instead of answering ``False`` / the
+            empty set.
+        _known: ``True`` once a strict checker has seen a completed full scan in the index.
     """
 
     def __init__(self, db_path: Path, *, strict: bool = False) -> None:
@@ -327,6 +343,7 @@ class IndexerOwnershipChecker:
         """
         self._db_path = db_path
         self._strict = strict
+        self._known = False
         self._conn: sqlite3.Connection | None = None
         self._closed = False
 
@@ -351,6 +368,9 @@ class IndexerOwnershipChecker:
             raise RuntimeError("IndexerOwnershipChecker is closed")
         if self._conn is not None:
             return self._conn
+        if self._strict and not self._db_path.exists():
+            # Never let sqlite create an empty index where none is: that file would read as « owns nothing ».
+            raise OwnershipUnknown("index_missing")
         conn = sqlite3.connect(str(self._db_path), isolation_level=None, check_same_thread=False)
         try:
             conn.execute("PRAGMA query_only=ON")
@@ -360,6 +380,34 @@ class IndexerOwnershipChecker:
         self._conn = conn
         log.info("indexer.ownership.opened", db_path=str(self._db_path))
         return conn
+
+    def _require_known(self, conn: sqlite3.Connection) -> None:
+        """Raise unless the index holds a completed full scan (strict mode only).
+
+        An index answers « owned / not owned » only after a full scan of every disk ran to its end in it. A
+        file missing, a fresh schema (new install, or a quarantine's replacement), a scan still running and
+        a scan that never completed all leave it unknown. A quick scan and an outbox drain never count.
+
+        Args:
+            conn: The open connection.
+
+        Raises:
+            OwnershipUnknown: ``index_missing``, ``scan_running``, ``disks_skipped`` or ``never_scanned``.
+        """
+        if not self._db_path.exists():
+            raise OwnershipUnknown("index_missing")
+        if self._known:
+            return
+        if conn.execute(_COMPLETED_FULL_SCAN_SQL).fetchone() is not None:
+            self._known = True
+            return
+        running = conn.execute("SELECT 1 FROM scan_run WHERE mode = 'full' AND status = 'running' LIMIT 1")
+        if running.fetchone() is not None:
+            raise OwnershipUnknown("scan_running")
+        skipped = conn.execute(_SKIPPING_FULL_SCAN_SQL).fetchone()[0]
+        if skipped is not None:
+            raise OwnershipUnknown("disks_skipped", f"{skipped} disk(s) skipped by the best full scan")
+        raise OwnershipUnknown("never_scanned")
 
     def owns(
         self,
@@ -387,10 +435,13 @@ class IndexerOwnershipChecker:
             files are soft-deleted, and — lenient mode only — on any error.
 
         Raises:
-            OwnershipUnknown: In strict mode, when the index cannot be opened or read.
+            OwnershipUnknown: In strict mode, when the index is missing, cannot be opened or read, or holds
+                no completed full scan.
         """
         try:
             conn = self._ensure_open()
+            if self._strict:
+                self._require_known(conn)
             return is_owned(
                 conn,
                 kind=kind,
@@ -400,6 +451,8 @@ class IndexerOwnershipChecker:
                 season=season,
                 episode=episode,
             )
+        except OwnershipUnknown:
+            raise
         except Exception as exc:  # noqa: BLE001 — fail-soft: never raise into the caller
             log.warning(
                 "indexer.ownership.lookup_failed",
@@ -411,7 +464,7 @@ class IndexerOwnershipChecker:
                 error=str(exc),
             )
             if self._strict:
-                raise OwnershipUnknown(type(exc).__name__) from exc
+                raise OwnershipUnknown("unreadable") from exc
             return False
 
     def owned_pairs(self, media_ref: MediaRef) -> set[tuple[int, int]]:
@@ -431,16 +484,21 @@ class IndexerOwnershipChecker:
             also answers empty on an error).
 
         Raises:
-            OwnershipUnknown: In strict mode, when the index cannot be opened or read.
+            OwnershipUnknown: In strict mode, when the index is missing, cannot be opened or read, or holds
+                no completed full scan.
         """
         try:
             conn = self._ensure_open()
+            if self._strict:
+                self._require_known(conn)
             return owned_episode_pairs(
                 conn,
                 tvdb_id=media_ref.tvdb_id,
                 tmdb_id=media_ref.tmdb_id,
                 imdb_id=media_ref.imdb_id,
             )
+        except OwnershipUnknown:
+            raise
         except Exception as exc:  # noqa: BLE001 — fail-soft: never raise into the caller
             log.warning(
                 "indexer.ownership.owned_pairs_failed",
@@ -448,7 +506,7 @@ class IndexerOwnershipChecker:
                 error=str(exc),
             )
             if self._strict:
-                raise OwnershipUnknown(type(exc).__name__) from exc
+                raise OwnershipUnknown("unreadable") from exc
             return set()
 
     def close(self) -> None:

@@ -60,7 +60,8 @@ from personalscraper.app.tunnels.model import (
     TunnelKind,
     TunnelState,
 )
-from personalscraper.app.tunnels.steps import RungSuperseded
+from personalscraper.app.tunnels.steps import RungSuperseded, RungWaiting
+from personalscraper.core.ownership import OWNERSHIP_UNKNOWN
 from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.core.sqlite import is_mounted
 from personalscraper.ingest.outcome import DeferralReason
@@ -413,6 +414,8 @@ class EngineKernels:
             RungOwned: The torrent is gone and the library owns the medium.
             RungVanished: ``torrent_removed``.
             RungBlocked: The client does not answer (``client_unreachable``).
+            RungWaiting: The torrent is gone and the library could not say whether it owns the medium
+                (``ownership_unknown``): the tunnel stays as it is.
         """
         from personalscraper.api.torrent import TorrentUnreachableError  # noqa: PLC0415
 
@@ -423,20 +426,25 @@ class EngineKernels:
             raise self._client_unreachable(exc) from exc
         if any(item.hash == info_hash for item in held):
             return
-        if self._owned(tunnel):
+        owned = self._owned(tunnel)
+        if owned is None:
+            # The library could not say whether it owns the medium: the tunnel waits as it is.
+            raise RungWaiting(f"{OWNERSHIP_UNKNOWN}: torrent {info_hash} is gone and ownership is unknown")
+        if owned:
             raise RungOwned(f"torrent {info_hash} is gone and the library owns its medium")
         raise RungVanished(
             ClosureReason.TORRENT_REMOVED, f"torrent {info_hash} is not completed in the client: it was removed"
         )
 
-    def _owned(self, tunnel: Tunnel) -> bool:
+    def _owned(self, tunnel: Tunnel) -> bool | None:
         """Whether the library owns the medium of the tunnel's acquisition, by its provider ids.
 
         Args:
             tunnel: The tunnel.
 
         Returns:
-            :func:`~personalscraper.app.tunnels.closures.library_owns` over the acquire lobe.
+            :func:`~personalscraper.app.tunnels.closures.library_owns` over the acquire lobe: ``None``
+            when the library could not say.
         """
         from personalscraper.app.tunnels.closures import library_owns  # noqa: PLC0415
 

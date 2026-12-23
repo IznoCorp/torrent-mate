@@ -232,7 +232,12 @@ marker. `conf/` never imports `api/`.
 `indexer`. The adapter (`IndexerOwnershipChecker`) lives in `indexer/` and is wired at the composition root, the way
 the deletion authority (`core.delete_permit`) is.
 Ownership has three answers: owned, not owned, and unknown. The engine's checker
-(`build_ownership_checker`, strict) raises `core.ownership.OwnershipUnknown` when the index cannot be opened or read;
+(`build_ownership_checker`, strict) answers owned or not owned only from an index that holds a completed full scan (a
+`scan_run` row of mode `full`, status `ok`, no disk filter, finished, with `disks_skipped` at 0). Otherwise it raises
+`core.ownership.OwnershipUnknown`, with a reason: `no_index_configured`, `index_missing` (no file, never created by a
+lookup), `never_scanned` (a fresh schema, or no full scan completed, a quick scan or an outbox drain never counts),
+`scan_running`, `disks_skipped`, or `unreadable`. A healthy `scan --rebuild` rewrites the index in place and keeps its
+earlier completed scan; a corrupt file is quarantined and its fresh replacement is unknown until a full scan completes;
 detect and reconcile then leave that medium exactly as it is (no want enqueued, resurrected, closed, absorbed or
 requeued) and say `ownership_unknown`, and a search or grab whose reconcile could not read opens and grabs nothing.
 The default (lenient) checker still answers `False` for the screens, until the served-state lot gives them the third answer.

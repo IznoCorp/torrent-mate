@@ -25,6 +25,7 @@ from personalscraper.cli_helpers import (
 from personalscraper.cli_state import state
 from personalscraper.commands import acquisition_queue
 from personalscraper.commands._cli_run_row import cli_run_row
+from personalscraper.commands.acquisition_surroundings import blind_error
 from personalscraper.commands.acquisition_surroundings import reconcile_before_run as _reconcile_before_run
 from personalscraper.commands.acquisition_surroundings import reswitch_before_run as _reswitch_before_run
 from personalscraper.i18n import t
@@ -113,7 +114,9 @@ def grab(
                         vanished=vanished,
                     )
                 if reconcile.blind:
-                    # The sweep could not read the library (it said so): no grab on a blind library.
+                    # The sweep could not read the library (it said so): no grab on a blind library. The row
+                    # carries the code, not the bare « 1 » of the exit.
+                    run_rec.finalize(error=blind_error(reconcile))
                     raise typer.Exit(1)
 
                 # reswitch #342 — AFTER reconcile (review ordering note): reconcile

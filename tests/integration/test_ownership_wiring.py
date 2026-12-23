@@ -9,8 +9,8 @@ Three load-bearing cases:
 - a seeded ``library.db`` on disk → ``ctx.ownership`` is an
   ``IndexerOwnershipChecker`` that returns the real booleans (owned → True,
   unknown → False);
-- NO ``library.db`` → ``ctx.ownership`` is a ``NullOwnershipChecker`` (always
-  False), so a command with no library wired is safe;
+- NO ``library.db`` → the engine's checker answers ``OwnershipUnknown`` (``index_missing``): an
+  index nobody built is no proof that the library owns nothing;
 - a broken/unopenable ``library.db`` path → ``owns`` is fail-soft (False, no
   raise), so building the app context never crashes a command.
 
@@ -34,7 +34,7 @@ import pytest
 
 from personalscraper.app.composition import build_ownership_checker
 from personalscraper.core.identity import MediaRef
-from personalscraper.core.ownership import NullOwnershipChecker, OwnershipChecker, OwnershipUnknown
+from personalscraper.core.ownership import OwnershipChecker, OwnershipUnknown, UnconfiguredOwnershipChecker
 from personalscraper.indexer.db import apply_migrations
 from personalscraper.indexer.ownership import IndexerOwnershipChecker
 
@@ -48,6 +48,12 @@ def _seed_library_db(db_path: Path, *, tvdb_id: int = 1001) -> None:
     conn.execute("PRAGMA foreign_keys=ON")
     apply_migrations(conn, MIGRATIONS_DIR)
     # disk CHECK: mount_path must be NOT NULL when is_mounted=1.
+    # A completed full scan: the engine's checker answers only from an index that holds one.
+    conn.execute(
+        "INSERT INTO scan_run(generation,mode,disk_filter,started_at,finished_at,status,stats_json)"
+        " VALUES (1,'full',NULL,?,?,'ok',?)",
+        (NOW - 10, NOW, json.dumps({"files_visited": 1, "dirs_visited": 1, "disks_skipped": 0})),
+    )
     conn.execute("INSERT INTO disk(uuid,label,mount_path,is_mounted) VALUES ('u1','D1','/Volumes/D1',1)")
     conn.execute("INSERT INTO path(disk_id,rel_path) VALUES (1,'001-MOVIES/Owned')")
     external_ids = json.dumps({"tvdb": {"series_id": str(tvdb_id), "episode_id": None}})
@@ -116,24 +122,29 @@ def test_ownership_wired_with_library_db(tmp_path: Path) -> None:
     ctx.close()
 
 
-def test_ownership_null_when_no_library_db(tmp_path: Path) -> None:
-    """With no library.db on disk, the checker is a NullOwnershipChecker (always False)."""
+def test_ownership_unknown_when_no_library_db(tmp_path: Path) -> None:
+    """With no library.db on disk, the engine's checker says « unknown », never « not owned »."""
     db_path = tmp_path / "nonexistent_library.db"  # not created
 
     checker = build_ownership_checker(_config_with_db_path(db_path))
-    assert isinstance(checker, NullOwnershipChecker)
+    assert isinstance(checker, IndexerOwnershipChecker)
 
     ctx = _build_ctx_with_ownership(checker)
-    assert isinstance(ctx.ownership, NullOwnershipChecker)
-    assert ctx.ownership.owns(MediaRef(tvdb_id=1001), kind="movie") is False
+    with pytest.raises(OwnershipUnknown) as raised:
+        ctx.ownership.owns(MediaRef(tvdb_id=1001), kind="movie")
+    assert raised.value.reason == "index_missing"
+    assert not db_path.exists()  # asking never creates the index
 
     ctx.close()
 
 
-def test_ownership_null_when_db_path_unconfigured() -> None:
-    """When indexer.db_path is None, the checker is a NullOwnershipChecker."""
+def test_ownership_unknown_when_db_path_unconfigured() -> None:
+    """When indexer.db_path is None, the engine's checker says « unknown » (no index configured)."""
     checker = build_ownership_checker(_config_with_db_path(None))
-    assert isinstance(checker, NullOwnershipChecker)
+    assert isinstance(checker, UnconfiguredOwnershipChecker)
+    with pytest.raises(OwnershipUnknown) as raised:
+        checker.owns(MediaRef(tvdb_id=1001), kind="movie")
+    assert raised.value.reason == "no_index_configured"
 
 
 def test_ownership_unknown_on_broken_db(tmp_path: Path) -> None:

@@ -143,7 +143,7 @@
     "reconcile_label": "Reconciliation:",
     "reconcile_closed": "{{closed}} closed (already in the library).",
     "reconcile_fell_back": "{{seasons}} season(s) fell back to episodes (incomplete pack).",
-    "reconcile_blind": "ownership_unknown: the library index could not be read — this search pass opens and searches nothing.",
+    "reconcile_blind": "ownership_unknown ({{reason}}): this search pass opens and searches nothing.",
     "dry_run_no_store": "No acquire store — nothing to dry-run.",
     "dry_run_empty": "No pending wanted items.",
     "dry_run_title": "Search dry-run:",
@@ -165,7 +165,7 @@
     "reconcile_label": "Reconciliation:",
     "reconcile_summary": "{{closed}} closed (in the library), {{requeued}} requeued (torrent gone), {{confirmed}} confirmed (recovered after an interruption).",
     "reconcile_fell_back": "{{seasons}} season(s) fell back to episodes (incomplete pack).",
-    "reconcile_blind": "ownership_unknown: the library index could not be read — this grab pass grabs nothing.",
+    "reconcile_blind": "ownership_unknown ({{reason}}): this grab pass grabs nothing.",
     "reswitch_label": "Switch:",
     "reswitch_summary": "{{reswitched}} stalled release(s) replaced (out of {{checked}} in progress).",
     "reswitch_withheld_all_broken": "every download in progress has lost its files, the download disk is likely absent or full. {{downloads}} download(s) left untouched, no release replaced.",
@@ -244,7 +244,7 @@
       "cell_dry_run": "dry-run",
       "cell_enqueued": "enqueued",
       "cell_ownership_unknown": "ownership-unknown (library unreadable)",
-      "ownership_unknown": "{{items}} item(s) left untouched (ownership_unknown): the library index could not be read, nothing was enqueued, resurrected or absorbed."
+      "ownership_unknown": "{{items}} item(s) left untouched (ownership_unknown: {{reason}}): nothing was enqueued, resurrected or absorbed."
     },
     "backfill_metadata": {
       "help": "Backfill ``poster_url`` + ``overview`` + ``year`` for follows added before this fix.\n\nRepairs the rows the server could not enrich at creation time (acq-states\n§7.3). Shares the SINGLE enrichment authority with the create-follow route\n(``acquire.metadata_enrich``): each missing field is fetched from the\nprovider BY ID — never by a title search — so a wrong poster is impossible\nby construction, and the strict TVDB/TMDB separation is honoured for free.\nIdempotent (a complete row is untouched) and additive (``COALESCE`` never\noverwrites an existing value). Read-only under ``--dry-run``.\n\nTransaction shape (PR #320 review, m10): the scan connection is READ-ONLY\nand every write goes through ``store.follow.merge_metadata`` — one short\n``BEGIN IMMEDIATE`` per row, taken AFTER that row's provider calls have\nreturned. The previous form issued raw ``UPDATE``s on the scan connection\nand committed once at the end, so Python's implicit transaction opened on\nthe first update and held the single-writer lock across every remaining\nHTTP round-trip: on a large library that blocked the watcher, the web app\nand the crons for minutes, and one slow provider could stall them all. It\nalso bypassed the store seam that owns acquire-DB writes (ACQUIRE-09).",
@@ -288,5 +288,14 @@
     "force_help": "Ask the providers even when the deck was refreshed less than six days ago.",
     "db_paths_not_configured": "acquire.db_path and indexer.db_path must both be configured.",
     "no_provider": "No recommendation provider is configured (providers.RecommendationProvider): nothing was asked."
+  },
+  "ownership_reason": {
+    "index_missing": "the library index file is missing",
+    "never_scanned": "no full library scan has completed yet",
+    "scan_running": "a full library scan is running and none has completed yet",
+    "unreadable": "the library index could not be read",
+    "reconcile_failed": "the reconcile itself failed",
+    "no_index_configured": "no library index is configured",
+    "disks_skipped": "every full library scan skipped a disk"
   }
 }

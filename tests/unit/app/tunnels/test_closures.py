@@ -31,11 +31,12 @@ from personalscraper.app.accounts.actor import Actor, RoleKind
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId, RoleId
 from personalscraper.app.accounts.model import Account
+from personalscraper.app.composition import build_ownership_checker
 from personalscraper.app.errors import AppForbidden
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import RunKind, RunOptions, RunRequest, RunTrigger
 from personalscraper.app.tunnels.blocks import RungBlocked, RungRefused, RungVanished
-from personalscraper.app.tunnels.closures import VanishedTunnels
+from personalscraper.app.tunnels.closures import VanishedTunnels, library_owns
 from personalscraper.app.tunnels.events import TunnelClosed, TunnelDone
 from personalscraper.app.tunnels.kernels import EngineKernels
 from personalscraper.app.tunnels.model import (
@@ -795,6 +796,56 @@ def test_a_medium_owned_while_its_torrent_seeds_leaves_its_tunnel_on_its_way(
 # ---------------------------------------------------------------------------
 # the environment's tunnels
 # ---------------------------------------------------------------------------
+
+
+def _blind_lobe(acquire: ConcreteAcquireStore, tmp_path: Path) -> SimpleNamespace:
+    """The acquire lobe over the engine's production checker and a ``library.db`` that is not a database.
+
+    Args:
+        acquire: The acquire store.
+        tmp_path: The test's directory.
+
+    Returns:
+        The lobe: its ownership answers « unknown » to every lookup.
+    """
+    library = tmp_path / "library.db"
+    library.write_bytes(b"this is not a sqlite database" * 64)
+    ownership = build_ownership_checker(SimpleNamespace(indexer=SimpleNamespace(db_path=library)))  # type: ignore[arg-type]
+    return SimpleNamespace(store=acquire, ownership=ownership)
+
+
+def test_a_vanished_torrent_with_a_blind_index_leaves_its_tunnel_open(
+    store: AppStore, acquire: ConcreteAcquireStore, config: Config, bus: EventBus, tmp_path: Path
+) -> None:
+    """The library cannot say whether it owns the medium: the vanish path closes nothing, ends nothing."""
+    wanted_id = _grabbed(acquire)
+    store.tunnels.save(_tunnel(wanted_id=wanted_id))
+    seen = _Seen(bus, store)
+    tunnel = _stored(store)
+
+    carried = _vanished(store, config, bus).torrent_removed(
+        _HASH,
+        owned=library_owns(_blind_lobe(acquire, tmp_path), tunnel),  # type: ignore[arg-type]
+    )
+
+    assert carried is True  # a tunnel still carries the release: the wanted row is left to it
+    after = _stored(store)
+    assert (after.state, after.closure_reason) == (TunnelState.QUEUED, None)
+    assert seen.events == []
+
+
+def test_an_ingest_of_a_vanished_torrent_with_a_blind_index_waits_instead_of_closing(
+    store: AppStore, acquire: ConcreteAcquireStore, config: Config, bus: EventBus, tmp_path: Path
+) -> None:
+    """The ingest kernel meets a torrent gone from the client and an index it cannot read: no closure."""
+    store.tunnels.save(_tunnel(wanted_id=_grabbed(acquire)))
+    kernels = _kernels(config, _client(completed=False, present=False), acquire=_blind_lobe(acquire, tmp_path))
+
+    _run_ingest(store, config, bus, kernels)
+
+    tunnel = _stored(store)
+    assert tunnel.state is not TunnelState.CLOSED
+    assert tunnel.closure_reason is None
 
 
 def test_the_grab_s_reconcile_hands_the_tunnels_on_to_the_sweep(
