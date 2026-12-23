@@ -50,6 +50,12 @@ from personalscraper.logger import get_logger
 log = get_logger("indexer.scan")
 
 
+#: ``mtime_ns`` of a bulk-change sample whose file is gone (its stat raised ENOENT).
+SAMPLE_GONE_MTIME = -1
+#: ``mtime_ns`` of a bulk-change sample whose file could not be read (any other OSError).
+SAMPLE_UNREADABLE_MTIME = -2
+
+
 def _log_stat_failed(path: str, exc: OSError) -> None:
     """Log a stat() failure at the appropriate severity.
 
@@ -198,10 +204,17 @@ def _sample_fresh_fingerprints(
     the current filesystem state against the stored fingerprints without walking
     the entire directory tree.
 
-    Files that are no longer readable (``OSError``) are silently skipped so
-    that a few missing files do not inflate the delta artificially.  Deletions
-    are handled by regular drift reconciliation; the delta guard is only
-    concerned with mass-change events (restores, disk swaps).
+    A file whose stat fails is NOT unchanged: it is sampled with an impossible size,
+    so it counts as differing. That holds for a file gone (``FileNotFoundError``)
+    as for one unreadable (EIO, EACCES, a timeout): a mass disappearance is the very
+    bulk change the guard exists for. Skipped, a disk whose sampled files had all
+    vanished, or on which every stat failed, gave an empty sample, a delta of 0, and
+    was never frozen (IX-12). There is no bound: the delta is (changed + unreadable +
+    gone) over every indexed file asked, so on a small disk one rename alone can
+    freeze it (the only file of a disk renamed is a 100% change); the freeze message
+    names the gone, changed and unreadable counts and how many were asked, and
+    ``--confirm-bulk-change`` walks it. The mtime of an impossible-size sample marks
+    which failure it was (:data:`SAMPLE_GONE_MTIME`, :data:`SAMPLE_UNREADABLE_MTIME`).
 
     The freshly-sampled ``st_mtime_ns`` is floored to *capability*'s
     granularity bucket via :func:`round_mtime_ns` so it is comparable with the
@@ -222,8 +235,8 @@ def _sample_fresh_fingerprints(
             so an un-threaded caller is byte-identical to the legacy behaviour.
 
     Returns:
-        List of :class:`~personalscraper.indexer.merkle.FileFingerprint` objects
-        reflecting the current filesystem state for each readable file.
+        List of :class:`~personalscraper.indexer.merkle.FileFingerprint` objects, one
+        per sampled row: its current state, or an impossible size when its stat failed.
     """
     conn.row_factory = sqlite3.Row
     rows = conn.execute(
@@ -243,8 +256,11 @@ def _sample_fresh_fingerprints(
         abs_path = os.path.join(mount, row["rel_path"], row["filename"])
         try:
             st = os.stat(abs_path, follow_symlinks=False)
-        except OSError:
-            # File unreadable or deleted — skip; delta stays conservative.
+        except OSError as exc:
+            # Gone or unreadable is not unchanged: a size no file has makes it differ, and
+            # the mtime marker tells the freeze message which of the two it was.
+            marker = SAMPLE_GONE_MTIME if isinstance(exc, FileNotFoundError) else SAMPLE_UNREADABLE_MTIME
+            result.append(FileFingerprint(path_id=row["path_id"], size=-1, mtime_ns=marker, oshash=row["oshash"]))
             continue
         result.append(
             FileFingerprint(

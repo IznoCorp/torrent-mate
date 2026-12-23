@@ -608,7 +608,8 @@ class TestLibraryRepair:
         cfg = _make_config(tmp_path)
         conn = _make_conn(cfg.indexer.db_path)
         # Seed one pending repair row.
-        enqueue_repair(conn, scope="file", scope_id=99, reason="test_dry_run_seed")
+        # A treated kind: the queue's gate keeps out any kind no handler treats.
+        enqueue_repair(conn, scope="file", scope_id=99, reason="content_drift")
         conn.commit()
 
         before_count = conn.execute("SELECT COUNT(*) FROM repair_queue WHERE status = 'pending'").fetchone()[0]

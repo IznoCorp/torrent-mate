@@ -1162,10 +1162,10 @@ def _a_minute_later(store: AppStore) -> None:
         "personalscraper.dispatch.post_maintenance.maybe_run_post_dispatch_maintenance",
         # Between the staged folder's removal and the signal that the filing is complete.
         "personalscraper.dispatch.media_index.MediaIndex.add",
-        "personalscraper.dispatch._item.disk_id_for_path",
         "personalscraper.dispatch._item.media_ref_from_nfo",
     ],
-    ids=["outbox_drain", "enrich", "maintenance", "index_write", "outbox_publish", "dispatched_emit"],
+    # No « outbox_publish » point: the dispatch publishes no outbox row any more.
+    ids=["outbox_drain", "enrich", "maintenance", "index_write", "dispatched_emit"],
 )
 def test_a_system_sigterm_after_filing_resumes_after_the_filing(
     store: AppStore, test_config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, where: str

@@ -184,7 +184,8 @@ def test_a_configured_disk_whose_volume_does_not_verify_stays_unmounted(tmp_path
     conn.close()
 
     with patch(_MERKLE_VERIFY_PATCH, return_value=DiskMountStatus.UNMOUNTED):
-        assert _run_index(cfg, lambda request: real_scan_with(dataclasses.replace(request, config=None))) == 0
+        # The listed disk was not read: the run says so in its exit (J-7).
+        assert _run_index(cfg, lambda request: real_scan_with(dataclasses.replace(request, config=None))) == 4
 
     conn = _conn(cfg.indexer.db_path)
     assert _mount_row(conn, disk.id) == (0, None)
@@ -215,7 +216,7 @@ def test_a_disk_whose_walk_aborted_takes_no_strike(tmp_path: Path, err: int) -> 
     ):
         assert _run_index(cfg, _scan) == 0  # generation 1 indexes the film
         with patch(_SCANDIR_PATCH, side_effect=_scandir_failing_at(folder, err)):
-            assert _run_index(cfg, _scan) == 0  # generation 2 aborts on the film's folder
+            assert _run_index(cfg, _scan) == 4  # generation 2 aborts on the film's folder: incomplete (J-7)
 
     conn = _conn(cfg.indexer.db_path)
     strikes = conn.execute(
@@ -321,7 +322,14 @@ def _outbox_move(conn: sqlite3.Connection, disk_id: int, filename: str, *, creat
         source="dispatch",
         op="move",
         payload_json=json.dumps(
-            {"disk_id": disk_id, "dst_rel_path": "films/Film (2020)", "filename": filename, "size_bytes": 512}
+            {
+                "disk_id": disk_id,
+                "dst_rel_path": "films/Film (2020)",
+                "filename": filename,
+                "size_bytes": 512,
+                # A move its apply can write: one without its sizes fails (X-7 family).
+                "mtime_ns": 1_700_000_000_000_000_000,
+            }
         ),
     )
     if created_at is not None:
@@ -527,7 +535,8 @@ def test_an_aborted_walk_retires_no_lost_outbox_row(tmp_path: Path) -> None:
         patch(_GUARD_PATCH, return_value=None),
         patch(_SCANDIR_PATCH, side_effect=_scandir_failing_at(folder, errno.EIO)),
     ):
-        assert _run_index(cfg, _scan) == 0
+        # An aborted walk recorded success with exit 0; it is an incomplete run (J-7).
+        assert _run_index(cfg, _scan) == 4
 
     conn = _conn(cfg.indexer.db_path)
     assert (_status(conn, lost), _status(conn, keyless)) == ("failed", "failed")
@@ -621,3 +630,208 @@ def test_a_completed_walk_does_not_retire_a_lost_trailer_row(tmp_path: Path) -> 
     conn = _conn(cfg.indexer.db_path)
     assert _status(conn, trailer) == "failed"
     assert _check_index_outbox_failed(conn).status is CheckStatus.WARN
+
+
+# ---------------------------------------------------------------------------
+# The exits of a lost row the doctor names (row 663, group C)
+# ---------------------------------------------------------------------------
+
+
+def _configured_disk(tmp_path: Path) -> tuple[Any, DiskRow]:
+    """A store whose one disk is both configured and in the index, holding one film."""
+    mount = tmp_path / "disk1"
+    _tree(mount)
+    cfg = _cli_config(tmp_path, [DiskConfig(id="disk1", path=mount, categories=["movies"])])
+    conn = _conn(cfg.indexer.db_path)
+    disk = _disk(conn, mount, label="disk1")
+    conn.close()
+    return cfg, disk
+
+
+def _lost_trailer_row(conn: sqlite3.Connection, disk: DiskRow, rel_path: str) -> int:
+    """Queue a ``trailer_download`` row, as the trailer orchestrator publishes it, failed past its window."""
+    from personalscraper.indexer.outbox._drain import FAILED_RETRY_WINDOW_S
+    from personalscraper.indexer.repos import outbox_repo
+
+    assert disk.mount_path is not None
+    payload = {"disk_id": disk.id, "rel_path": rel_path, "trailer_path": str(Path(disk.mount_path) / rel_path)}
+    row_id = outbox_repo.insert(conn, source="trailers", op="trailer_download", payload_json=json.dumps(payload))
+    conn.execute(
+        "UPDATE index_outbox SET status = 'failed', created_at = ? WHERE id = ?",
+        (int(time.time()) - FAILED_RETRY_WINDOW_S - 60, row_id),
+    )
+    conn.commit()
+    return row_id
+
+
+def test_the_doctor_remedy_retires_every_kind_of_lost_row_it_counts(tmp_path: Path) -> None:
+    """The doctor named a full library-index as the remedy; a disk-less row and a trailer row outlived it.
+
+    The sentence is read, then followed: one full run whose walk of the only configured
+    disk completes. Every row the doctor counted must leave, or its remedy is false.
+    """
+    from personalscraper.commands.library.doctor import CheckStatus, _check_index_outbox_failed
+
+    cfg, disk = _configured_disk(tmp_path)
+    conn = _conn(cfg.indexer.db_path)
+    rows = {
+        "disk": _lost_row(conn, disk.id, "Film (2020).mkv"),
+        "disk-less": _lost_row(conn, None, "Film (2020).mkv"),
+        "trailer": _lost_trailer_row(conn, disk, "films/Film (2020)/Film (2020)-trailer.mkv"),
+    }
+    check = _check_index_outbox_failed(conn)
+    conn.close()
+    assert check.status is CheckStatus.WARN
+    assert check.detail is not None and "library-index" in check.detail, check.detail
+
+    _index(cfg)
+
+    conn = _conn(cfg.indexer.db_path)
+    assert {kind: _status(conn, row) for kind, row in rows.items()} == dict.fromkeys(rows, "done")
+    assert _check_index_outbox_failed(conn).status is CheckStatus.OK
+
+
+def test_a_completed_walk_records_a_lost_trailer_whose_file_is_there(tmp_path: Path) -> None:
+    """A trailer on the disk: its fact is written before its row leaves, never dropped unrecorded."""
+    cfg, disk = _configured_disk(tmp_path)
+    assert disk.mount_path is not None
+    trailer_rel = "films/Film (2020)/Film (2020)-trailer.mkv"
+    (Path(disk.mount_path) / trailer_rel).write_bytes(b"t" * 1024)
+    conn = _conn(cfg.indexer.db_path)
+    item_id = conn.execute(
+        "INSERT INTO media_item (kind, title, title_sort, category_id, date_created, date_modified)"
+        " VALUES ('movie', 'Film', 'Film', 'movies', 1, 1)"
+    ).lastrowid
+    conn.execute(
+        "INSERT INTO item_attribute (item_id, key, value) VALUES (?, 'dispatch_path', ?)",
+        (item_id, str(Path(disk.mount_path) / "films" / "Film (2020)")),
+    )
+    row = _lost_trailer_row(conn, disk, trailer_rel)
+    conn.close()
+
+    _index(cfg)
+
+    conn = _conn(cfg.indexer.db_path)
+    facts = conn.execute("SELECT value FROM item_attribute WHERE key = 'trailer_found'").fetchall()
+    assert facts == [(str(Path(disk.mount_path) / trailer_rel),)]
+    assert _status(conn, row) == "done"
+
+
+@pytest.mark.parametrize("unknown", ["folder_unreadable", "ghost_entry"])
+def test_a_lost_trailer_row_whose_file_cannot_be_read_as_gone_stays_counted(tmp_path: Path, unknown: str) -> None:
+    """Unknown is not gone: a trailer whose folder refuses its listing, or a ghost entry its folder lists.
+
+    A dangling symlink is a ghost: listed by its folder, resolved by no stat.
+    """
+    from personalscraper.indexer.outbox._drain import retire_lost_rows
+
+    cfg, disk = _configured_disk(tmp_path)
+    assert disk.mount_path is not None
+    trailer_rel = "films/Film (2020)/Film (2020)-trailer.mkv"
+    conn = _conn(cfg.indexer.db_path)
+    row = _lost_trailer_row(conn, disk, trailer_rel)
+    folder = Path(disk.mount_path) / "films" / "Film (2020)"
+    if unknown == "ghost_entry":
+        (Path(disk.mount_path) / trailer_rel).symlink_to(tmp_path / "nowhere")
+    else:
+        folder.chmod(0)
+    try:
+        retired = retire_lost_rows(conn, {disk.id}, walk_started_at=int(time.time()))
+    finally:
+        folder.chmod(0o755)
+    assert (retired, _status(conn, row)) == (0, "failed")
+
+
+def test_a_budget_exhausted_run_retires_no_lost_row(tmp_path: Path) -> None:
+    """A walk the budget stopped did not re-read its disk: no lost row of any kind leaves."""
+    cfg, disk = _configured_disk(tmp_path)
+    # The budget is read at each checkpoint: one per file, so a zero budget stops the walk at once.
+    scan_cfg = cfg.indexer.scan.model_copy(update={"checkpoint_every_n_files": 1})
+    cfg.indexer = cfg.indexer.model_copy(update={"scan": scan_cfg})
+    assert disk.mount_path is not None
+    (Path(disk.mount_path) / "films" / "Film (2020)" / "Other.mkv").write_bytes(b"o" * 2048)
+    conn = _conn(cfg.indexer.db_path)
+    rows = (
+        _lost_row(conn, disk.id, "Film (2020).mkv"),
+        _lost_row(conn, None, "Film (2020).mkv"),
+        _lost_trailer_row(conn, disk, "films/Film (2020)/Film (2020)-trailer.mkv"),
+    )
+    conn.close()
+
+    _index(cfg, "--budget", "0")
+
+    conn = _conn(cfg.indexer.db_path)
+    assert [_status(conn, row) for row in rows] == ["failed", "failed", "failed"]
+
+
+def _two_configured_disks(tmp_path: Path) -> Any:
+    """A store whose two disks are both configured and in the index, each holding one film."""
+    disks = []
+    for label in ("disk1", "disk2"):
+        mount = tmp_path / label
+        _tree(mount)
+        disks.append(DiskConfig(id=label, path=mount, categories=["movies"]))
+    cfg = _cli_config(tmp_path, disks)
+    conn = _conn(cfg.indexer.db_path)
+    for dc in disks:
+        _disk(conn, dc.path, label=dc.id)
+    conn.close()
+    return cfg
+
+
+def test_a_run_filtered_to_one_of_two_configured_disks_keeps_a_lost_row_naming_no_disk(tmp_path: Path) -> None:
+    """The disk-less exit needs every configured disk walked to its end: disk2 was not."""
+    cfg = _two_configured_disks(tmp_path)
+    conn = _conn(cfg.indexer.db_path)
+    keyless = _lost_row(conn, None, "Film (2020).mkv")
+    conn.close()
+
+    _index(cfg, "--disk", "disk1")
+
+    conn = _conn(cfg.indexer.db_path)
+    assert _status(conn, keyless) == "failed"
+
+
+def test_a_run_with_no_configured_disk_keeps_a_lost_row_naming_no_disk(tmp_path: Path) -> None:
+    """No disk listed: « every configured disk completed » is vacuous and retires nothing."""
+    cfg, _ = _two_disk_config(tmp_path)
+    conn = _conn(cfg.indexer.db_path)
+    keyless = _lost_row(conn, None, "Film (2020).mkv")
+    conn.close()
+
+    _index(cfg)
+
+    conn = _conn(cfg.indexer.db_path)
+    assert _status(conn, keyless) == "failed"
+
+
+def test_a_signal_that_cuts_the_walk_exits_incomplete(tmp_path: Path) -> None:
+    """J-7: a walk a SIGTERM cut recorded success with exit 0, like a run that read everything."""
+    from personalscraper.indexer.scanner._shutdown import request_shutdown, reset_shutdown
+
+    mount = tmp_path / "Disk1"
+    folder = _tree(mount)
+    cfg = _cli_config(tmp_path, [])
+    conn = _conn(cfg.indexer.db_path)
+    _disk(conn, mount, label="disk1")
+    conn.close()
+    real_scandir = os.scandir
+
+    def _scandir_then_signal(path: object) -> Any:
+        if str(path) == str(folder):
+            request_shutdown()  # what the SIGTERM handler does
+        return real_scandir(path)
+
+    def _scan(request: Any) -> Any:
+        return real_scan_with(dataclasses.replace(request, config=None))
+
+    try:
+        with (
+            patch(_MERKLE_VERIFY_PATCH, return_value=_VERIFIED),
+            patch(_SCANNER_VERIFY_PATCH, return_value=_VERIFIED),
+            patch(_GUARD_PATCH, return_value=None),
+            patch(_SCANDIR_PATCH, side_effect=_scandir_then_signal),
+        ):
+            assert _run_index(cfg, _scan) == 4
+    finally:
+        reset_shutdown()
