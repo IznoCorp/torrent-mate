@@ -11,8 +11,8 @@ import i18next from "i18next";
 import { registerVerb } from "../../lib/verbs";
 import { panel, toast } from "../../lib/shell-doors";
 import { HELD, send, sharedQueryClient } from "../../lib/query-client";
-import { acquisitionKey } from "../../lib/arrival-slots";
-import { journeyAddress, journeyIdOf } from "../../lib/queue";
+import { journeyAddress } from "../../lib/queue";
+import { idOn } from "../../lib/act-ids";
 import type { Schemas } from "../../lib/contract-schemas";
 
 /** The queue's reads, in every world the cache holds one for. */
@@ -28,16 +28,16 @@ type Queue = Partial<Record<string, Schemas["QueueCard"][]>>;
  * ONLY THE CLOSED ONE: a medium that came back has a new card under the same
  * key, and that card stays (Q8).
  *
- * @param subject The acquisition's key.
+ * @param journeyId The closed tunnel's own journey key — the key its act carried.
  * @returns What the cache held before, to put back on a refusal.
  */
-function takeOut(subject: string): [readonly unknown[], Queue | undefined][] {
+function takeOut(journeyId: string): [readonly unknown[], Queue | undefined][] {
   const held = sharedQueryClient?.getQueriesData<Queue>({ queryKey: QUEUE }) ?? [];
   for (const [key, queue] of held) {
     if (queue === undefined) continue;
     sharedQueryClient?.setQueryData<Queue>(key, Object.fromEntries(Object.entries(queue).map(([name, cards]) => [
       name,
-      Array.isArray(cards) ? cards.filter((card) => card.closure == null || acquisitionKey(card) !== subject) : cards,
+      Array.isArray(cards) ? cards.filter((card) => card.closure == null || card.journeyId !== journeyId) : cards,
     ])));
   }
   return held;
@@ -46,15 +46,15 @@ function takeOut(subject: string): [readonly unknown[], Queue | undefined][] {
 /**
  * Marks one closed tunnel seen, for the account.
  *
- * @param subject The acquisition's key.
+ * @param subject The acquisition's key, for the words said of it.
+ * @param journeyId The closed tunnel's journey key, as the act carried it (K4b-G1): the card's own, so a
+ *   fresh tunnel of the same acquisition is never the one marked.
  */
-async function markSeen(subject: string): Promise<void> {
-  // ADDRESSED BY THE JOURNEY'S KEY its card serves (K4b-G1), read before the card leaves the cache.
-  const journeyId = await journeyIdOf(subject, (card) => card.closure != null);
-  const before = takeOut(subject);
+async function markSeen(subject: string, journeyId: string | null): Promise<void> {
+  const before = journeyId === null ? [] : takeOut(journeyId);
   panel?.close();
   try {
-    if (journeyId === null) throw new Error("no journey answers to that acquisition");
+    if (journeyId === null) throw new Error("no journey answers to that act");
     const outcome = await send("POST", journeyAddress(journeyId, "closure/seen"));
     if (outcome !== HELD) await sharedQueryClient?.invalidateQueries({ queryKey: QUEUE });
   } catch {
@@ -65,6 +65,6 @@ async function markSeen(subject: string): Promise<void> {
   }
 }
 
-registerVerb("closure-seen", (subject) => {
-  void markSeen(subject);
+registerVerb("closure-seen", (subject, element) => {
+  void markSeen(subject, idOn(element, "journeyId"));
 });

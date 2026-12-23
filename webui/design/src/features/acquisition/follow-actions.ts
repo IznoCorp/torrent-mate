@@ -12,8 +12,15 @@ import i18next from "i18next";
 import type { Action } from "../../ui/panel/contract";
 import type { FollowFacts } from "./follow-facts";
 import { STAGED_MEDIUM, carriedMedium } from "../../lib/queue";
+import { ACQUISITION_ID, FOLLOW_KEY, JOURNEY_ID, carriedId, idOffered } from "../../lib/act-ids";
 
 const say = (key: string) => i18next.t(`panels.follow.${key}`);
+
+// THE IDS THE PANEL'S ACTS CARRY BESIDE THEIR VERB (served-state P1): the tunnel's journey key, the
+// follow's key, the acquisition's id. An act whose id the facts do not hold is NOT OFFERED — it is never
+// found again by the title, which two media share.
+const onJourney = (facts: FollowFacts, journeyId: string | null = facts.journeyId) => ({ [JOURNEY_ID]: carriedId(journeyId) });
+const onFollow = (facts: FollowFacts) => ({ [FOLLOW_KEY]: carriedId(facts.followKey) });
 
 // The status of a follow whose grab is running.
 const BEING_ACQUIRED = "acquiring";
@@ -37,29 +44,29 @@ const BEING_ACQUIRED = "acquiring";
 export function primaryAction(facts: FollowFacts): Action {
   const { follow } = facts;
   // PLEX FOUND NOTHING: the card's first foot, never a confirmation.
-  if (facts.plexNotFound)
+  if (facts.plexNotFound && idOffered(facts.journeyId))
     return {
       text: say("plexCorrect"), icone: icons.search, ton: "primary",
-      target: { "plex-correct": follow.title },
+      target: { "plex-correct": follow.title, ...onJourney(facts) },
     };
   // WHAT « À TRAITER » ASKS OF THIS CARD comes first, and never an identity
   // pick: a match is confirmed, a step that cannot finish is relaunched.
-  if (facts.plexMatch)
+  if (facts.plexMatch && !facts.plexNotFound && idOffered(facts.journeyId))
     return {
       text: say("plexConfirm"), icone: icons.check, ton: "primary",
-      target: { "plex-confirm": follow.title },
+      target: { "plex-confirm": follow.title, ...onJourney(facts) },
     };
   // A CLOSED TUNNEL ASKS TO BE READ, once (Q8, Q9): « Marquer comme vu » is the
   // card's own act, in its panel and never as a « × » on it (DECIDED 2).
-  if (facts.closure !== null)
+  if (facts.closure !== null && idOffered(facts.closureJourneyId))
     return {
       text: i18next.t("panels.journey.markSeen"), icone: icons.check, ton: "primary",
-      target: { "closure-seen": facts.closure },
+      target: { "closure-seen": facts.closure, ...onJourney(facts, facts.closureJourneyId) },
     };
-  if (facts.tunnelError)
+  if (facts.tunnelError && idOffered(facts.journeyId))
     return {
       text: say("requeue"), icone: icons.refresh, ton: "primary",
-      target: { "journey-requeue": follow.title },
+      target: { "journey-requeue": follow.title, ...onJourney(facts) },
     };
   // BLOCKED WITH NO FOLDER (the profile rejected every release found): the identification has nothing to
   // answer and the releases screen lists none, so the primary act opens the quality profile (row 615).
@@ -73,10 +80,10 @@ export function primaryAction(facts: FollowFacts): Action {
       text: say("resolve"), icone: icons.play, ton: "primary",
       target: { resolution: follow.title, [STAGED_MEDIUM]: carriedMedium(facts.resolveMedium) },
     };
-  if (facts.toTake)
+  if (facts.toTake && idOffered(facts.followKey) && idOffered(facts.takeAcquisitionId))
     return {
       text: say("takeNow"), icone: icons.play, ton: "primary",
-      target: { take: follow.title },
+      target: { take: follow.title, ...onFollow(facts), [ACQUISITION_ID]: facts.takeAcquisitionId },
     };
   if (facts.incomplete)
     return {
@@ -90,11 +97,14 @@ export function primaryAction(facts: FollowFacts): Action {
       text: say("seeJourney"), icone: icons.list, ton: "primary",
       target: { journey: facts.journey },
     };
-  if (facts.isFollowed)
+  if (facts.isFollowed && idOffered(facts.followKey))
     return {
       text: say(follow.status === "to_grab" ? "takeNow" : "searchNow"),
       icone: icons.play, ton: "primary",
-      target: { sheetprim: `${follow.title}|${follow.status}` },
+      target: {
+        sheetprim: `${follow.title}|${follow.status}`, ...onFollow(facts),
+        [ACQUISITION_ID]: carriedId(facts.takeAcquisitionId),
+      },
     };
   if (facts.hasSheet)
     return {
@@ -135,14 +145,14 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
         }
       : null,
     // The second answer « À traiter » offers at the card's foot.
-    facts.plexNotFound
-      ? { text: say("plexRecheck"), icone: icons.refresh, target: { "journey-requeue": follow.title } }
-      : facts.plexMatch
-      ? { text: say("plexCorrect"), icone: icons.search, target: { "plex-correct": follow.title } }
+    facts.plexNotFound && idOffered(facts.journeyId)
+      ? { text: say("plexRecheck"), icone: icons.refresh, target: { "journey-requeue": follow.title, ...onJourney(facts) } }
+      : facts.plexMatch && !facts.plexNotFound && idOffered(facts.journeyId)
+      ? { text: say("plexCorrect"), icone: icons.search, target: { "plex-correct": follow.title, ...onJourney(facts) } }
       : null,
     // A filed medium is abandoned by its journey, a staged one in error by its folder.
-    facts.plexNotFound
-      ? { text: say("abandon"), icone: icons.trash, ton: "danger", target: { "plex-abandon": follow.title } }
+    facts.plexNotFound && idOffered(facts.journeyId)
+      ? { text: say("abandon"), icone: icons.trash, ton: "danger", target: { "plex-abandon": follow.title, ...onJourney(facts) } }
       : facts.tunnelError
       ? { text: say("abandon"), icone: icons.trash, ton: "danger", target: { "journey-abandon": follow.title, [STAGED_MEDIUM]: carriedMedium(facts.errorMedium) } }
       : null,
@@ -181,16 +191,16 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
     // Pausing or dropping a follow requires a follow. An incomplete series in
     // the library is not one: nothing is watching it, so there is nothing to
     // stop.
-    facts.isFollowed
+    facts.isFollowed && idOffered(facts.followKey)
       ? {
           text: say(isFilm ? "stopSearchingFilm" : "pauseSeries"),
-          icone: icons.x, target: { pause: follow.title },
+          icone: icons.x, target: { pause: follow.title, ...onFollow(facts) },
         }
       : null,
-    facts.isFollowed
+    facts.isFollowed && idOffered(facts.followKey)
       ? {
           text: say(isFilm ? "removeFilm" : "removeSeries"),
-          icone: icons.trash, ton: "danger", target: { remove: follow.title },
+          icone: icons.trash, ton: "danger", target: { remove: follow.title, ...onFollow(facts) },
         }
       : null,
     facts.inLibrary

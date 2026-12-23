@@ -17,7 +17,8 @@ import { landingTab, rememberTab } from "./tab-memory";
 import { dialParts, landOnCard } from "./landing";
 import i18next from "i18next";
 import { registerVerb } from "../../lib/verbs";
-import { followKeyOfTitle, followSegment } from "../../lib/follow-key";
+import { followSegment } from "../../lib/follow-key";
+import { idOn } from "../../lib/act-ids";
 import { refusalWords } from "../../lib/refusal";
 import { sendVerb } from "./verb-outcome";
 import { runSettled } from "./run-settled";
@@ -55,19 +56,22 @@ registerVerb("tmdb", () => {
 
 /* THE PANELS' ACTS. The primary act closes the panel and acts in the same
    tap. Its value is `<title>|<status>`: a medium waiting to be taken is taken,
-   any other is searched for. */
-registerVerb("sheetprim", (value) => {
+   any other is searched for. IT ACTS ON THE FOLLOW'S KEY it carries beside the
+   title (served-state P1), and is refused, said, where it carries none. */
+registerVerb("sheetprim", (value, element) => {
   const [title, status] = value.split("|");
   panel.close();
+  const key = idOn(element, "followKey");
+  if (key === null) return void toast?.show({ message: i18next.t("verbs.acquisition.refused") });
   if (status === "to_grab") {
-    queueActions?.take(title);
+    queueActions?.take({ followKey: key, acquisitionId: idOn(element, "acquisitionId") });
     redraw();
     toast?.show({
       message: i18next.t("verbs.acquisition.taken", { title: baseTitle(title) }),
     });
     return;
   }
-  void searchNow(title);
+  void searchNow(title, key);
 });
 
 /** What a search leaves behind, read afterwards: the follow's card and the release picker. */
@@ -81,12 +85,10 @@ const SEARCH_RESULTS_READ_FROM = [["/api/v1/acquisition/followed"], ["/api/v1/ac
  * run has settled — not at the answer, when the search has not run. A search the outbox holds, the layer refuses or the network loses is said in its own words, never
  * thrown. Announcing a search nothing sent was the promise of a result no surface drew.
  *
- * @param title The follow's title, crossed to its key at the door.
+ * @param title The follow's title, for the words said of it.
+ * @param key The follow's key (K3-G1), as its act carried it.
  */
-async function searchNow(title: string): Promise<void> {
-  // THE FOLLOW IS ADDRESSED BY ITS MEDIUM'S KEY (K3-G1), crossed from the title at the door.
-  const key = await followKeyOfTitle(title);
-  if (key === null) return void toast?.show({ message: i18next.t("verbs.acquisition.refused") });
+async function searchNow(title: string, key: string): Promise<void> {
   const sent = await sendVerb<{ queued: boolean; runUid: string }>(
     "POST", `/api/v1/acquisition/followed/${followSegment(key)}/search`);
   // HELD: the outbox keeps the search, nothing was queued, and nothing is announced as queued.

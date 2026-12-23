@@ -16,7 +16,8 @@ import type { QueryClient } from "@tanstack/react-query";
 import { refusalWords } from "../../lib/refusal";
 import { sendVerb } from "./verb-outcome";
 import { registerVerb } from "../../lib/verbs";
-import { journeyAddress, journeyIdOf, queueNow } from "../../lib/queue";
+import { journeyAddress, queueNow, servedCardOfJourney } from "../../lib/queue";
+import { idOn } from "../../lib/act-ids";
 import { bridge, dialog, toast } from "../../lib/shell-doors";
 import { plexFoundNothing } from "./card-markup";
 import type { Schemas } from "../../lib/contract-schemas";
@@ -53,17 +54,36 @@ export function heldMatch(title: string): Identity | null {
 }
 
 /**
+ * The journey of the folder a resolution screen is about — the one door still opened from a title.
+ *
+ * @param title The folder's title, as the screen's address names it.
+ * @returns Its card's journey key, or null where the queue serves none.
+ */
+function journeyOfFolder(title: string): string | null {
+  return queueNow().settled.find((card) => card.title === title)?.journeyId ?? null;
+}
+
+/**
  * Answers one medium's Plex match, and says it — or says it is held, refused, or failed.
  *
  * @param outcome Whether the match is the medium.
- * @param title The medium.
+ * @param title The medium, for the words said of it.
  * @param identity The identity picked, which a correction carries.
+ * @param carried The journey's key the tapped act carried (K4b-G1), null where it carried none, and
+ *   undefined where the door was opened from no card — the resolution screen, addressed by its folder's
+ *   title until its route is by id.
  */
-export async function answerMatch(outcome: "confirm" | "correct", title: string, identity?: Identity): Promise<void> {
+export async function answerMatch(
+  outcome: "confirm" | "correct",
+  title: string,
+  identity?: Identity,
+  carried?: string | null,
+): Promise<void> {
+  const journeyId = carried === undefined ? journeyOfFolder(title) : carried;
   // READ BEFORE THE SEND: what the refusal is worded against is the match the operator tapped on.
-  const nothingFound = plexFoundNothing(heldMatch(title));
-  // ADDRESSED BY THE JOURNEY'S KEY its card serves (K4b-G1); a medium no card carries is not sent.
-  const journeyId = await journeyIdOf(title);
+  const nothingFound = plexFoundNothing(
+    journeyId === null ? heldMatch(title) : queueNow().settled.find((card) => card.journeyId === journeyId)?.plexMatch ?? null);
+  // ADDRESSED BY THE JOURNEY'S KEY its card served; an act that carried none is not sent.
   if (journeyId === null) return void toast?.show({ message: i18next.t("verbs.acquisition.failed") });
   const sent = await sendVerb("POST", journeyAddress(journeyId, "plex-match"),
     identity === undefined ? { outcome } : { outcome, identity });
@@ -101,14 +121,17 @@ function onItsResolutionScreen(title: string): boolean {
  * Abandons the journey of a medium Plex shows nothing for, then says it — or says it is held,
  * refused, or failed.
  *
- * @param title The medium.
+ * @param title The medium, for the words said of it.
+ * @param journeyId The journey's key the tapped act carried.
  */
-async function abandonJourney(title: string): Promise<void> {
+async function abandonJourney(title: string, journeyId: string | null): Promise<void> {
   const say = (key: string) => i18next.t(`verbs.acquisition.plexAbandon.${key}`, { title });
-  // THE CARD TAPPED, among those of its title: the one whose Plex check found nothing.
-  const journeyId = await journeyIdOf(title, (card) => plexFoundNothing(card.plexMatch ?? null));
+  // THE CARD TAPPED, by its own key: it must still be one whose Plex check found nothing.
+  const card = journeyId === null ? undefined : await servedCardOfJourney(journeyId);
   // NO CARD OF IT WAITS ON PLEX ANY MORE: nothing is asked, and no network is blamed for it.
-  if (journeyId === null) return void toast?.show({ message: say("gone") });
+  if (journeyId === null || card === undefined || !plexFoundNothing(card.plexMatch ?? null)) {
+    return void toast?.show({ message: say("gone") });
+  }
   const sent = await sendVerb("POST", journeyAddress(journeyId, "abandon"));
   // HELD: the outbox keeps the abandon, the journey has not ended, and the reads are not asked again.
   if (sent.kind === "held") return void toast?.show({ message: say("held") });
@@ -126,8 +149,9 @@ async function abandonJourney(title: string): Promise<void> {
  * Opens the confirmation that names the medium; nothing is sent before it is confirmed.
  *
  * @param title The medium.
+ * @param journeyId The journey's key the tapped act carried, kept for the confirmation.
  */
-function openPlexAbandonConfirm(title: string): void {
+function openPlexAbandonConfirm(title: string, journeyId: string | null): void {
   dialog?.open({
     heading: i18next.t("verbs.acquisition.abandon.heading", { title }),
     body: [{
@@ -139,7 +163,7 @@ function openPlexAbandonConfirm(title: string): void {
       ],
     }],
     actions: [
-      { text: i18next.t("verbs.acquisition.plexAbandon.confirm"), tone: "danger", run: () => void abandonJourney(title) },
+      { text: i18next.t("verbs.acquisition.plexAbandon.confirm"), tone: "danger", run: () => void abandonJourney(title, journeyId) },
       { text: i18next.t("verbs.acquisition.abandon.cancel"), tone: "ghost", dismiss: true },
     ],
   });
@@ -152,15 +176,16 @@ function openPlexAbandonConfirm(title: string): void {
  */
 export function installPlexVerbs(client: QueryClient): void {
   heldClient = client;
-  registerVerb("plex-confirm", (title) => {
-    void answerMatch("confirm", title);
+  registerVerb("plex-confirm", (title, element) => {
+    void answerMatch("confirm", title, undefined, idOn(element, "journeyId"));
   });
   // The screen opens on the identity held; nothing is sent until a pick.
   // « CORRIGER » MATCHES IT TO WHAT WE HOLD (RULINGS 24): the identity held is
   // the correction, so no candidates screen is asked for.
-  registerVerb("plex-correct", (title) => {
-    const card = queueNow().settled.find((one) => one.title === title);
-    void answerMatch("correct", title, { title, ids: card?.ids ?? {} } as Identity);
+  registerVerb("plex-correct", (title, element) => {
+    const journeyId = idOn(element, "journeyId");
+    const card = journeyId === null ? undefined : queueNow().settled.find((one) => one.journeyId === journeyId);
+    void answerMatch("correct", title, { title, ids: card?.ids ?? {} } as Identity, journeyId);
   });
-  registerVerb("plex-abandon", (title) => openPlexAbandonConfirm(title));
+  registerVerb("plex-abandon", (title, element) => openPlexAbandonConfirm(title, idOn(element, "journeyId")));
 }

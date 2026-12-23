@@ -27,7 +27,7 @@
 // first, remembers what it wrote over, and puts it back if the layer refuses.
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { createHeldActions } from "./held-actions";
-import { followKeyOfTitle, followSegment } from "./follow-key";
+import { followSegment } from "./follow-key";
 import i18next from "i18next";
 import { HELD, isRequestFailure, read, send } from "./query-client";
 import { refusalWords } from "./refusal";
@@ -103,6 +103,23 @@ export function queueNow() {
 type Which = (card: QueueCard) => boolean;
 
 const ANY_CARD: Which = () => true;
+
+/**
+ * The card of one staged folder: the id its act carries, never the title two cards share.
+ *
+ * @param mediaId The staged medium's id, null where the act names none.
+ * @returns The predicate; it matches no card for a null id.
+ */
+const ofMedium = (mediaId: string | null): Which => (card) => mediaId !== null && card.mediaId === mediaId;
+
+/**
+ * The card of one wanted row: the id its act carries, never the title two cards share.
+ *
+ * @param acquisitionId The acquisition's id, null for a direct add.
+ * @returns The predicate; it matches no card for a null id.
+ */
+const ofAcquisition = (acquisitionId: string | null): Which => (card) =>
+  acquisitionId !== null && card.acquisitionId === acquisitionId;
 
 /**
  * The card an acquisition the interface names is served as.
@@ -194,21 +211,41 @@ export async function heldRead<Result>(query: {
 }
 
 /**
- * The journey's key an acquisition's card serves — what `readJourney` and the journey verbs are
- * addressed by (K4b-G1).
+ * The card a journey's key names, among the cards given.
  *
- * READ OFF THE CARD, NEVER COMPOSED: the key is the tunnel's, opaque, and no title or acquisition
- * key names it.
+ * BY THE KEY, NEVER BY THE TITLE: two cards share a title — two episodes of one show, a closed tunnel
+ * beside the fresh one a medium back opened — and only the tunnel's own key tells them apart.
  *
- * @param subject The acquisition's key, or a title.
- * @param which Which of its cards, where two tunnels of it stand.
- * @returns The key, or null when no card of it is served or none carries a tunnel yet.
+ * @param cards The cards the answers hold.
+ * @param journeyId The journey's key, as the card served it.
+ * @returns Its card, or undefined when none carries it.
  */
-export async function journeyIdOf(
-  subject: string,
-  which: Which = ANY_CARD,
-): Promise<string | null> {
-  return (await servedCard(subject, which))?.journeyId ?? null;
+export function cardOfJourney<Card extends QueueCard>(cards: readonly Card[], journeyId: string): Card | undefined {
+  return cards.find((card) => card.journeyId === journeyId);
+}
+
+/**
+ * The card a journey's key names, read when the cache holds none yet.
+ *
+ * READ OFF THE CARD, NEVER COMPOSED: the key is the tunnel's, opaque (K4b-G1). An act carries it from
+ * the card it was drawn on, and this finds that card again for what the act says of it — its title, the
+ * date it stopped.
+ *
+ * @param journeyId The journey's key.
+ * @returns Its card, or undefined when no answer serves one.
+ */
+export async function servedCardOfJourney(journeyId: string): Promise<QueueCard | undefined> {
+  if (heldClient === null) return undefined;
+  const scenario = String(store?.read().state.scen ?? "") === "loaded" ? "loaded" : "";
+  const queue = await heldClient.ensureQueryData({
+    queryKey: queueKey(scenario),
+    queryFn: async () => read<AcquisitionQueue>("/api/v1/acquisition/to-handle",
+      new URLSearchParams(scenario ? { scenario } : {})),
+  });
+  const queued = cardOfJourney(everyCard(queue), journeyId);
+  if (queued !== undefined) return queued;
+  const staging = await heldClient.ensureQueryData({ queryKey: stagingKey(scenario), queryFn: stagingRead(scenario) });
+  return cardOfJourney(everyCard(queue, staging), journeyId);
 }
 
 /**
@@ -371,18 +408,18 @@ export function useAcquisitionQueue(scenario: string) {
  *
  * @param queryClient The cache.
  * @param scenario Which world the action happened in.
- * @param title The card's own title, which is how the queue keys one.
+ * @param card Which card: `ofMedium` for a staged folder's, `ofAcquisition` for a wanted row's — never its
+ *   title, which two cards share.
  * @returns What was in both caches before, so a refusal can put it back.
  */
 function takeOutOfQueue(
   queryClient: QueryClient,
   scenario: string,
-  title: string,
+  card: Which,
 ): { staging?: Staging; queue?: AcquisitionQueue } {
   const staging = queryClient.getQueryData<Staging>(stagingKey(scenario));
   const queue = queryClient.getQueryData<AcquisitionQueue>(queueKey(scenario));
-  const without = (cards: QueueCard[]) =>
-    cards.filter((card) => card.title !== title);
+  const without = (cards: QueueCard[]) => cards.filter((one) => !card(one));
   if (staging) {
     queryClient.setQueryData<Staging>(stagingKey(scenario), {
       ...staging,
@@ -426,18 +463,18 @@ function putBack(
  * @param queryClient The cache.
  * @param scenario Which world the act happened in.
  * @param held What both caches held before the act.
- * @param title The card's own title.
+ * @param which Which card, as `takeOutOfQueue` was asked.
  */
 function putOneBack(
   queryClient: QueryClient,
   scenario: string,
   held: ReturnType<typeof takeOutOfQueue>,
-  title: string,
+  which: Which,
 ): void {
   const restored = (now: QueueCard[], before: QueueCard[] | undefined) => {
-    const index = before?.findIndex((card) => card.title === title) ?? -1;
+    const index = before?.findIndex(which) ?? -1;
     const card = before?.[index];
-    if (card === undefined || now.some((one) => one.title === title))
+    if (card === undefined || now.some(which))
       return now;
     return [...now.slice(0, index), card, ...now.slice(index)];
   };
@@ -487,6 +524,13 @@ type Resolution = { address: string; body: Identity };
 
 /** What the decisions read answers with, as the interface's own query shapes it. */
 type DecisionsRead = { pending: Schemas["PendingDecision"][]; settled: Schemas["SettledDecision"][] };
+
+/**
+ * What a take names: the follow it grabs for and the card it takes out of the queue, each by the id its
+ * act carried. The follow's key is empty where the act carried none, which refuses it; an acquisition id
+ * is null for a direct add, which takes no card out.
+ */
+export type TakeTarget = { followKey: string; acquisitionId: string | null };
 
 /** What a resolve act came to: identified, only continued (no decision waited), or refused. */
 export type ResolveOutcome = "identified" | "continued" | "refused";
@@ -707,7 +751,7 @@ export function installQueueActions(queryClient: QueryClient): void {
   ) => {
     const scenario = scenarioNow();
     const mediaId = mediumOf(scenario, title, carried);
-    const held = takeOutOfQueue(queryClient, scenario, title);
+    const held = takeOutOfQueue(queryClient, scenario, ofMedium(mediaId));
     return deliver(
       scenario,
       mediaId,
@@ -753,17 +797,19 @@ export function installQueueActions(queryClient: QueryClient): void {
     pick: (title, choice, carried, identity) => {
       const scenario = scenarioNow();
       const mediaId = mediumOf(scenario, title, carried);
-      const held = takeOutOfQueue(queryClient, scenario, title);
-      const restore = () => putOneBack(queryClient, scenario, held, title);
+      const card = ofMedium(mediaId);
+      const held = takeOutOfQueue(queryClient, scenario, card);
+      const restore = () => putOneBack(queryClient, scenario, held, card);
       return heldActions.hold({
-        key: title,
+        // THE FOLDER'S OWN ID, which two cards of one title do not share; a card naming none is refused at the send.
+        key: mediaId ?? "",
         scope: scenario,
         send: () => void deliver(scenario, mediaId, "resolved", restore, choice, identity),
         putBack: () => {
           restore();
           store.touch();
         },
-        drawAgain: () => void takeOutOfQueue(queryClient, scenario, title),
+        drawAgain: () => void takeOutOfQueue(queryClient, scenario, card),
       });
     },
     // IT ANSWERS WHETHER THE FOLDER WAS THERE, synchronously, because the
@@ -777,14 +823,14 @@ export function installQueueActions(queryClient: QueryClient): void {
       const queue = queryClient.getQueryData<AcquisitionQueue>(
         queueKey(scenario),
       );
+      const mediaId = mediumOf(scenario, title, carried);
       const queued = [
         ...(staging?.stuck ?? []),
         ...(queue?.blocked ?? []),
-      ].some((card) => card.title === title);
+      ].some(ofMedium(mediaId));
       if (!queued) return false;
-      const mediaId = mediumOf(scenario, title, carried);
       const held: Parameters<typeof putBack>[2] = {
-        queue: setAsideInQueue(queryClient, queueKey(scenario), title),
+        queue: setAsideInQueue(queryClient, queueKey(scenario), ofMedium(mediaId)),
       };
       void deliver(scenario, mediaId, "left", () =>
         putBack(queryClient, scenario, held),
@@ -795,22 +841,19 @@ export function installQueueActions(queryClient: QueryClient): void {
     // waits to be taken is a follow's found release. The picker names the
     // release it chose, by its id; the sheet's act names none and the grab takes
     // what the last search marked takeable.
-    take: (title, releaseId) => {
+    //
+    // BY THE IDS THE ACT CARRIED, never a title: the follow's key addresses the grab and the card's
+    // acquisition id takes that one card out of the queue — a title would take every card of its name.
+    take: (target, releaseId) => {
       const scenario = scenarioNow();
-      // THE FOLLOW'S KEY IS ASKED BEFORE THE CARD LEAVES: the card is one of the
-      // answers the title is crossed to its identity from (K3-G1).
-      const asked = followKeyOfTitle(title);
-      const held = takeOutOfQueue(queryClient, scenario, title);
-      void asked
-        .then((key) => {
-          if (key === null)
-            throw new Error(`no provider identity names ${title}`);
-          return send(
+      const held = takeOutOfQueue(queryClient, scenario, ofAcquisition(target.acquisitionId));
+      void (target.followKey === ""
+        ? Promise.reject(new Error("no follow key names that card"))
+        : send(
             "POST",
-            `/api/v1/acquisition/followed/${followSegment(key)}/grab`,
+            `/api/v1/acquisition/followed/${followSegment(target.followKey)}/grab`,
             releaseId === undefined ? undefined : { releaseId },
-          );
-        })
+          ))
         .catch((refusal) => {
           putBack(queryClient, scenario, held);
           // SAID, in the refusal's own words: the tap announced the take, and a card
@@ -874,7 +917,7 @@ declare global {
       /** Picks a candidate at once and sends it when the undo window closes. */
       pick: (title: string, choice?: string, carried?: string | null, identity?: Identity) => () => void;
       leave: (title: string, carried?: string | null) => boolean;
-      take: (title: string, releaseId?: string) => void;
+      take: (target: TakeTarget, releaseId?: string) => void;
     };
   }
 }

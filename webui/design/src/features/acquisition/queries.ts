@@ -329,7 +329,13 @@ export function installFollowActions(queryClient: QueryClient): void {
   // THE LIBRARY'S « SUPPRIMER ET ARRÊTER LE SUIVI » STOPS IT HERE (B-689), through
   // the same removal the follows offer — the cache first, then the layer — so the
   // sheet, the follow panel and Suivis all read it gone.
-  fillStopFollowDoor((title) => void followActions?.remove(title));
+  // THE LIBRARY'S DOOR NAMES THE MEDIUM BY ITS TITLE (its rows are by title until the library is by id):
+  // the follow's key is read off the follow that title names, and the removal is by that key.
+  fillStopFollowDoor((title) => {
+    const found = held().find((follow) => follow.title === title);
+    const key = found === undefined ? null : followKeyOf(found);
+    if (key !== null) void followActions?.remove(key);
+  });
   // AND THE FOLLOWS ARE ASKED FOR HERE, because two readers of that door have
   // no component to ask: an addressed follow panel resolving on a cold load,
   // and the Médiathèque's delete dialog. Published, as `refillSuggestions` is,
@@ -338,13 +344,9 @@ export function installFollowActions(queryClient: QueryClient): void {
   // next state names is not known yet.
   refillFollows = () => followWorlds().forEach((world) => void queryClient.prefetchQuery(followsQuery(world)));
   refillFollows();
-  // A FOLLOW IS ADDRESSED BY ITS MEDIUM'S KEY (K3-G1), read off the follow the
-  // list holds under the title the act was given: a list's own rows are the
-  // follows, and every one carries its identity.
-  const keyOfHeld = (follows: Follow[], title: string) => {
-    const found = follows.find((follow) => follow.title === title);
-    return found === undefined ? null : followKeyOf(found);
-  };
+  // A FOLLOW IS ADDRESSED BY ITS MEDIUM'S KEY (K3-G1), the one its act carried (served-state P1): the
+  // row it names is the one whose own key it is, never the first of a title two media share.
+  const isFollowOf = (key: string) => (follow: Follow) => followKeyOf(follow) === key;
   // ONE ANSWER FOR THE PAUSE AND THE REMOVAL: a refusal puts back what was
   // there and says which refusal it was, and every answer but a held one
   // re-reads the list against the server.
@@ -366,20 +368,18 @@ export function installFollowActions(queryClient: QueryClient): void {
     // task, and what is SAID waits for the layer — a pause or a removal the
     // layer refused was announced as done, and the row came back with nothing
     // said (the reader's L18 round, a 403 behind « retiré »).
-    setStatus: (title, status) => {
+    setStatus: (key, status) => {
       const before = held();
-      const key = keyOfHeld(before, title);
-      if (key === null) return Promise.resolve("refused" as const);
+      if (!before.some(isFollowOf(key))) return Promise.resolve("refused" as const);
       write(before.map((follow) =>
-        follow.title === title ? { ...follow, st: status } : follow));
+        isFollowOf(key)(follow) ? { ...follow, st: status } : follow));
       return settle(send("PATCH", `/api/v1/acquisition/followed/${followSegment(key)}`,
                          { status }), before);
     },
-    remove: (title) => {
+    remove: (key) => {
       const before = held();
-      const key = keyOfHeld(before, title);
-      if (key === null) return Promise.resolve("refused" as const);
-      write(before.filter((follow) => follow.title !== title));
+      if (!before.some(isFollowOf(key))) return Promise.resolve("refused" as const);
+      write(before.filter((follow) => !isFollowOf(key)(follow)));
       return settle(send("DELETE", `/api/v1/acquisition/followed/${followSegment(key)}`), before);
     },
     // PUTTING A REMOVED FOLLOW BACK IS NOT ADDING ONE. `add` posts a title and
@@ -443,8 +443,9 @@ declare global {
   interface Window {
     /** The follows' verbs, called by the dying engine's delegation. */
     __followActions?: {
-      setStatus: (title: string, status: string) => Promise<ActOutcome>;
-      remove: (title: string) => Promise<ActOutcome>;
+      /** Both are addressed by the follow's key (`<provider>:<providerId>`), the one its act carried. */
+      setStatus: (key: string, status: string) => Promise<ActOutcome>;
+      remove: (key: string) => Promise<ActOutcome>;
       /**
        * Adds a follow, or puts a removed one back.
        *

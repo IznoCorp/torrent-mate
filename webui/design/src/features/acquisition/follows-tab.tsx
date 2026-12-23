@@ -20,6 +20,8 @@ import { escapeHtml, svgIcon } from "../../lib/markup-text";
 import { dayOf } from "../../lib/clock";
 import { useRights } from "../../lib/account";
 import { actOffered } from "./act-rights";
+import { FOLLOW_KEY, carriedId } from "../../lib/act-ids";
+import { followKeyOf } from "../../lib/follow-key";
 import {
   STATUS_TONE,
   cadenceSentence,
@@ -167,10 +169,14 @@ export function FollowsTab(): ReactElement {
   const rowOf = (follow: Follow, showStatus: boolean) => {
     const offered = (verb: string, markup: string) => (actOffered(verb, follow, rights) ? markup : "");
     const title = escapeHtml(follow.title);
+    // THE ROW'S PAUSE AND REMOVAL ACT ON THE FOLLOW'S OWN KEY (served-state P1), carried beside the verb and
+    // never found again by the title two follows may share; a follow serving no identity is offered neither.
+    const key = escapeHtml(carriedId(followKeyOf(follow)));
+    const keyed = (verb: string, markup: string) => (key === "" ? "" : offered(verb, markup));
     return swipeRowMarkup(
       mediumCardMarkup(descriptorOf(follow, showStatus)),
-      offered("pause", `<button class="${swipeAction({ tone: "pause" })}" data-part="swipe/action" data-action="pause" data-swipeact="pause" data-pause="${title}">${svgIcon(icons.x)}${t(follow.kind === "movie" ? "screens.acquisition.swipeStopSearching" : "screens.acquisition.swipePause")}</button>`)
-        + offered("remove", `<button class="${swipeAction({ tone: "remove" })}" data-part="swipe/action" data-action="remove" data-swipeact="remove" data-remove="${title}">${svgIcon(icons.trash)}${t("screens.acquisition.swipeRemove")}</button>`),
+      keyed("pause", `<button class="${swipeAction({ tone: "pause" })}" data-part="swipe/action" data-action="pause" data-swipeact="pause" data-pause="${title}" data-${FOLLOW_KEY}="${key}">${svgIcon(icons.x)}${t(follow.kind === "movie" ? "screens.acquisition.swipeStopSearching" : "screens.acquisition.swipePause")}</button>`)
+        + keyed("remove", `<button class="${swipeAction({ tone: "remove" })}" data-part="swipe/action" data-action="remove" data-swipeact="remove" data-remove="${title}" data-${FOLLOW_KEY}="${key}">${svgIcon(icons.trash)}${t("screens.acquisition.swipeRemove")}</button>`),
       follow.status === "pending" || follow.status === "to_grab"
         ? offered("search-again", `<button class="${swipeAction({ tone: "resume" })}" data-part="swipe/action" data-action="resume" data-swipeact="${SEARCH_AGAIN}" data-search-again="${title}">${svgIcon(icons.refresh)}${t("screens.acquisition.swipeSearch")}</button>`)
         : "",

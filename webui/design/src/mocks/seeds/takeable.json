@@ -1,6 +1,7 @@
 [
   {
     "title": "The Hawk",
+    "acquisitionId": "wanted-the-hawk",
     "secondaryLine": "S01E04 · 1080p · 12 sources",
     "kind": "show",
     "chip": {
@@ -16,6 +17,7 @@
   },
   {
     "title": "Backrooms",
+    "acquisitionId": "wanted-backrooms",
     "secondaryLine": "2026 · 2160p · 5 sources",
     "kind": "movie",
     "chip": {
@@ -30,6 +32,7 @@
   },
   {
     "title": "Wicker",
+    "acquisitionId": "wanted-wicker",
     "secondaryLine": "2026 · 1080p · 8 sources",
     "kind": "movie",
     "chip": {

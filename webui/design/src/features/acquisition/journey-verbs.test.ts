@@ -9,13 +9,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 
 const world = vi.hoisted(() => ({
-  verbs: new Map<string, (subject: string) => void>(),
+  verbs: new Map<string, (subject: string, element?: HTMLElement) => void>(),
   toasts: [] as string[],
   card: null as { title: string; closure: null; blockedSince: number | null } | null,
   sendFails: false,
 }));
 
-vi.mock("../../lib/verbs", () => ({ registerVerb: (name: string, run: (subject: string) => void) => world.verbs.set(name, run) }));
+vi.mock("../../lib/verbs", () => ({ registerVerb: (name: string, run: (subject: string, element?: HTMLElement) => void) => world.verbs.set(name, run) }));
 vi.mock("../../lib/shell-doors", () => ({
   toast: { show: ({ message }: { message: string }) => world.toasts.push(message) },
   panel: { redraw: () => undefined },
@@ -28,9 +28,8 @@ vi.mock("../../lib/query-client", () => ({
   },
 }));
 vi.mock("../../lib/queue", () => ({
-  journeyIdOf: async () => "j-1",
   journeyAddress: (id: string, verb: string) => `/journeys/${id}/${verb}`,
-  servedCard: async () => (world.card === null ? undefined : { ...world.card, ladder: [{ rung: "identified", state: "blocked", reason: "step_error", blockedSince: world.card.blockedSince }] }),
+  servedCardOfJourney: async () => (world.card === null ? undefined : { ...world.card, ladder: [{ rung: "identified", state: "blocked", reason: "step_error", blockedSince: world.card.blockedSince }] }),
 }));
 vi.mock("./todo-order", () => ({ stoppedAt: (card: { ladder: { blockedSince: number | null }[] }) => card.ladder[0].blockedSince }));
 
@@ -59,7 +58,8 @@ afterEach(async () => {
 
 /** Runs « Relancer l'étape » and lets the ask settle. */
 async function requeue(): Promise<void> {
-  world.verbs.get("journey-requeue")?.("Env100.Proof.S04");
+  // THE ACT CARRIES ITS CARD'S OWN JOURNEY beside the verb (served-state P1): the tap's element holds it.
+  world.verbs.get("journey-requeue")?.("Env100.Proof.S04", { dataset: { journeyId: "j-1" } } as unknown as HTMLElement);
   await settle();
 }
 
