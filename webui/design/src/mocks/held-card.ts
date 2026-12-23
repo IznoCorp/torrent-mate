@@ -63,6 +63,22 @@ const BASE64_PADDING = /=+$/;
 // What tells a closed tunnel's journey from the fresh one of the same acquisition.
 const CLOSED_MARK = "#closed";
 
+// Between a title and its season or episode in the layer's acquisition key (`acquisitionKey`).
+const KEY_SEPARATOR = "|";
+
+/**
+ * The title an acquisition key names — « Silo » for « Silo|S03E07 », a bare title for itself.
+ *
+ * THE LAYER'S OWN: its routes decode the keys they issued. The interface addresses by the ids the
+ * cards serve and never reads a title out of a key (served-state P2).
+ *
+ * @param key An acquisition's key, or a title.
+ * @returns The title before the separator.
+ */
+export function keyTitle(key: string): string {
+  return key.split(KEY_SEPARATOR)[0];
+}
+
 /**
  * The acquisition key of a closed tunnel's journey, as `journeyIdOf` encodes it.
  *

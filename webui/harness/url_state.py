@@ -184,7 +184,7 @@ PAGE_WALKS = {
     "accounts": ['[data-drawer]', '#drawer [data-navgo="accounts"]'],
 }
 
-# The four kinds the boot's REOPEN table carries, and where the SUBJECT of
+# Four kinds the boot's REOPEN table carries, and where the SUBJECT of
 # each is read from — the engine's own republished surface, never a value
 # typed in here: a subject nobody holds is refused, so an invented one would
 # measure the refusal instead of the reopening.
@@ -196,17 +196,18 @@ PANEL_SUBJECTS = {
     # THE FOLLOWS ARE THE LAYER'S SINCE L09. A blind replacement over the old
     # `world.follows` left a syntax error here — `read().(…)` — which the rule
     # reported as an unexpected token rather than as a moved seam.
-    "follow": "()=>((window.__followActions?.all()||[])[0]||{}).title||''",
-    # A JOURNEY ANSWERS FOR TWO KINDS OF SUBJECT, and the engine's own `REOPEN`
-    # says so: an acquisition in flight, or any medium the interface holds. The
-    # idle world holds no acquisition in flight — the dense one does — and the
-    # `INFLIGHT` fixture this used to read answered the dense world's list
-    # whatever world was in force, which is exactly the blindness this lot
-    # removes. So the in-flight list is asked first and a followed medium
-    # answers when it is empty; both are subjects a cold load can resolve.
-    "journey": ("()=>{const flying=(window.__queue?.().inFlight||[])[0];"
-                " if (flying && flying.title) return flying.title;"
-                " return ((window.__followActions?.all()||[])[0]||{}).title||'';}"),
+    # BY ITS KEY SINCE SERVED-STATE P2: a follow is addressed by the contract's
+    # `<provider>:<providerId>`, read off the served follow — a title opens nothing.
+    "follow": ("async()=>{const first=((window.__followActions?.all()||[])[0]||{});"
+               " return first.title ? await window.__followKeyOf(first.title) : '';}"),
+    # A JOURNEY SHEET IS ADDRESSED BY THE ID ITS CARD SERVES since served-state P2
+    # (`ladder:<id>`, the tunnel's, else the wanted row's): the first card of the
+    # lists the layer answers that serves one. The followed-medium fallback this
+    # read before went with the title it read: a title is no journey's id.
+    "ladder": ("()=>{const q=window.__queue?.()||{};"
+               " const cards=[...(q.inFlight||[]),...(q.arrivals||[]),...(q.blocked||[]),...(q.takeable||[])];"
+               " const card=cards.find((one)=>one.journeyId||one.acquisitionId);"
+               " return card ? (card.journeyId||card.acquisitionId) : '';}"),
     "setting": ("async()=>{const topics=await (await fetch('/api/v1/config/schema')).json();"
                 " const s=((topics[0]||{}).settings||[])[0]; return s?s.file+':'+s.key:'';}"),
     "action": "async()=>((await (await fetch('/api/v1/maintenance/actions')).json())[0]||{}).id||''",

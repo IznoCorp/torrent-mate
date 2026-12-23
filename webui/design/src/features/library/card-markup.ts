@@ -32,6 +32,8 @@ export type LibraryCard = {
 export function libraryCardMarkup(medium: LibraryCard): string {
   const title = medium.title;
   const hasSheet = medium.ids != null;
+  // A LIBRARY FOLDER SERVES NO STAGED FOLDER'S ID (`mediaId`, served-state P2): its `dossier:` panel is named
+  // by its title, which the dossier producer resolves as the title interim until an id is served.
   // french-ok: a panel ADDRESS and the non-medium marker, contract values the delegation and R46 read
   const folderAddress = `dossier:${title}`;
   return cardMarkup({

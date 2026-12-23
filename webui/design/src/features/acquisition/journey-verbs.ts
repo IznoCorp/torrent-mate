@@ -101,8 +101,9 @@ async function resumeJourney(
     // was already looking at and the sheet never moved. Measured: the rule read
     // the same five stages before and after a call that had demonstrably
     // happened.
+    // BY THE JOURNEY'S ID, the subject its sheet is addressed and cached by (`ladder:<id>`, served-state P2).
     await client.refetchQueries({
-      queryKey: ["/api/v1/acquisition/journeys", subject],
+      queryKey: ["/api/v1/acquisition/journeys", journeyId],
     });
     // AND THE SHEET IS PUT BACK FROM WHAT THE REFETCH BROUGHT. The refetch
     // above moves the CACHE, and the paragraph above says why nothing

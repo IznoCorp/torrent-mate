@@ -42,8 +42,11 @@ from playwright.async_api import async_playwright
 TITLE = "Les aventures de Tintin"  # french-ok: a media title the seeds hold
 # The named state that opens the same panel on the Médiathèque.
 WARM_STATE = "followsheet-gaps"
-# A page that does not ask the incomplete shows for itself.
-TYPED_PATH = "acquisition?panel=" + urllib.parse.quote("follow:" + TITLE)
+# A page that does not ask the incomplete shows for itself. THE PANEL IS OPENED ON IT BY ITS PRODUCER,
+# no longer by a typed address (served-state P2): a medium nobody follows has no follow key, and a typed
+# `follow:<title>` opens nothing by ruling — its `media:<title>` reopens cold again with P3's kind and
+# provider id. The defect held is the same: the panel opened away from the Médiathèque, its reads cold.
+TYPED_PATH = "acquisition"
 SHEET_ACTION = "Voir la fiche"  # french-ok: the interface text this hold asserts
 IDENTITY_DEADLINE = 4000
 POLL_INTERVAL = 100
@@ -144,11 +147,12 @@ async def main():
             warm["open"] and warm["sheetAction"] and bool(holes),
             f"{len(warm['cells'])} cell(s), holes {holes[:4]}")
 
-        # COLD: typed onto a page that does not ask the identity read itself.
+        # COLD: opened on a page that does not ask the identity read itself.
         context = await browser.new_context(**PHONE)
         page = await context.new_page()
         await page.goto(urllib.parse.urljoin(PROTOTYPE, TYPED_PATH), wait_until="load")
         await page.evaluate("()=>window.__loadingDone?.()")
+        await page.evaluate("(title)=>window.__panel.produce('media', title)", TITLE)
         typed, waited = await read_until(
             page,
             lambda reading: reading["sheetAction"] and reading["cells"] == warm["cells"]
@@ -174,7 +178,7 @@ async def main():
         # built, and left in the cache after the panel closed.
         await page.evaluate("()=>{window.__reset?.(); window.__go('acq-follows-list');}")
         await page.wait_for_timeout(SETTLED)
-        await page.evaluate("(title)=>window.__panel.produce('follow', title)", UNIDENTIFIED)
+        await page.evaluate("(title)=>window.__panel.produce('media', title)", UNIDENTIFIED)
         await page.wait_for_timeout(SETTLED)
         opened = await page.evaluate("()=>!!document.querySelector('#sheet[data-open]')")
         empty = await page.evaluate(EMPTY_ADDRESS_READS)

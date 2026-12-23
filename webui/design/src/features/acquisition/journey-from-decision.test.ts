@@ -1,5 +1,5 @@
 // The journey sheet opened on a medium no card serves reads its ladder by the journey its decision
-// names (row 101, row 141).
+// names (row 101, row 141) — addressed by that journey's id since served-state P2 (`ladder:<id>`).
 //
 // WHAT MAKES THIS NON-VACUOUS. Every read goes to the mock layer's own routes — the queue, the staging,
 // the decisions and `readJourney` — over the seeded world, never a cache filled by hand; the sheet's
@@ -44,7 +44,7 @@ vi.mock("../../lib/store-access", () => ({
   store: { read: () => ({ state: { scen: "" } }), touch: () => undefined },
 }));
 
-const { installQueueActions, servedCard } = await import("../../lib/queue");
+const { installQueueActions, servedCardWhere } = await import("../../lib/queue");
 const { needsFor } = await import("../../ui/panel/contract");
 await import("./panel-journey");
 
@@ -62,11 +62,11 @@ const PAN_AM_FOLDER = "The Bombing of Pan Am 103";
 /**
  * The stages the journey sheet reads for a subject, by its own registered need.
  *
- * @param subject What the sheet was opened on.
+ * @param subject The id the sheet is addressed by.
  * @returns The stages.
  */
 async function sheetStages(subject: string): Promise<unknown[]> {
-  const need = needsFor("journey", subject).find((one) => one.queryKey[0] === "/api/v1/acquisition/journeys");
+  const need = needsFor("ladder", subject).find((one) => one.queryKey[0] === "/api/v1/acquisition/journeys");
   if (need === undefined) throw new Error("the journey sheet declares no stages read");
   return (await need.queryFn()) as unknown[];
 }
@@ -90,7 +90,7 @@ describe("the journey sheet opened from a decision", () => {
     expect(journeyId).toEqual(expect.any(String));
     const expected = answered(`/api/v1/acquisition/journeys/${encodeURIComponent(journeyId!)}`) as unknown[];
 
-    const stages = await sheetStages(folder);
+    const stages = await sheetStages(journeyId!);
 
     expect(stages.length).toBeGreaterThan(0);
     expect(stages).toEqual(expected);
@@ -106,10 +106,10 @@ describe("the journey sheet opened from a decision", () => {
     mockState().pendingDecisions.find((one) => one.folder === folder)!.title = "Backrooms (2026)";
     const decision = decisionOn(folder);
     const subject = subjectOf(decision);
-    expect(await servedCard(subject)).toBeUndefined();
+    expect(await servedCardWhere((card) => card.title === subject)).toBeUndefined();
     const expected = answered(`/api/v1/acquisition/journeys/${encodeURIComponent(decision.journeyId!)}`) as unknown[];
 
-    const stages = await sheetStages(subject);
+    const stages = await sheetStages(decision.journeyId!);
 
     expect(stages.length).toBeGreaterThan(0);
     expect(stages).toEqual(expected);
@@ -122,10 +122,10 @@ describe("the journey sheet opened from a decision", () => {
     const decision = decisionOn(folder);
     const subject = subjectOf(decision);
     expect(subject).not.toBe(folder);
-    expect(await servedCard(subject)).toBeUndefined();
+    expect(await servedCardWhere((card) => card.title === subject)).toBeUndefined();
     const expected = answered(`/api/v1/acquisition/journeys/${encodeURIComponent(decision.journeyId!)}`) as unknown[];
 
-    const stages = await sheetStages(subject);
+    const stages = await sheetStages(decision.journeyId!);
 
     expect(stages.length).toBeGreaterThan(0);
     expect(stages).toEqual(expected);
@@ -133,6 +133,7 @@ describe("the journey sheet opened from a decision", () => {
 
   it("draws no rung where no tunnel carries the decision's folder", async () => {
     expect(decisionOn(UNCARRIED).journeyId).toBeNull();
-    expect(await sheetStages(UNCARRIED)).toEqual([]);
+    // NO ID TO ADDRESS: an id no card and no decision serves draws no rung.
+    expect(await sheetStages("no-such-journey")).toEqual([]);
   });
 });

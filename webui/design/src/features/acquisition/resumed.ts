@@ -10,7 +10,7 @@
 // abandoned, closed — is not « reparti ».
 import { useEffect, useRef } from "react";
 import i18next from "i18next";
-import { acquisitionKey, inFlightCards, todoCards } from "../../lib/arrival-slots";
+import { inFlightCards, todoCards } from "../../lib/arrival-slots";
 import type { QueueCard } from "../../lib/engine-queue";
 import type { AcquisitionQueue } from "../../lib/queue";
 import { toast } from "../../lib/shell-doors";
@@ -26,6 +26,17 @@ function liftsOnItsOwn(card: QueueCard): boolean {
 }
 
 /**
+ * The id a card is followed by between two answers: its wanted row's, which a tunnel opening under it
+ * keeps, else its tunnel's (a direct add has no wanted row).
+ *
+ * @param card A card.
+ * @returns The served id, or null where the card serves neither.
+ */
+function servedId(card: QueueCard): string | null {
+  return card.acquisitionId ?? card.journeyId ?? null;
+}
+
+/**
  * Says, on « À traiter », the cards the engine resumed since the last answer.
  *
  * The first answer drawn only sets what is held: arriving on the tab after a
@@ -37,17 +48,32 @@ export function useResumedMessage(queue: AcquisitionQueue | undefined): void {
   const held = useRef<Map<string, string> | null>(null);
   useEffect(() => {
     if (queue === undefined) return;
-    const blocked = new Map(todoCards(queue).filter(liftsOnItsOwn).map((card) => [acquisitionKey(card), card.title]));
+    // EACH CARD BY THE ID IT SERVES (served-state P2): two cards of one title are two acquisitions.
+    const blocked = new Map(
+      todoCards(queue)
+        .filter(liftsOnItsOwn)
+        .flatMap((card) => {
+          const id = servedId(card);
+          return id === null ? [] : [[id, card.title] as const];
+        }),
+    );
     const before = held.current;
     held.current = blocked;
     if (before === null) return;
-    const onTheirWay = new Set(inFlightCards(queue).map(acquisitionKey));
-    const resumed = [...before].filter(([key]) => !blocked.has(key) && onTheirWay.has(key));
+    const onTheirWay = new Set(inFlightCards(queue).map(servedId));
+    const resumed = [...before].filter(
+      ([key]) => !blocked.has(key) && onTheirWay.has(key),
+    );
     if (resumed.length === 0) return;
     toast?.show({
-      message: resumed.length === 1
-        ? i18next.t("screens.acquisition.resumedOne", { title: resumed[0][1] })
-        : i18next.t("screens.acquisition.resumedMany", { count: resumed.length }),
+      message:
+        resumed.length === 1
+          ? i18next.t("screens.acquisition.resumedOne", {
+              title: resumed[0][1],
+            })
+          : i18next.t("screens.acquisition.resumedMany", {
+              count: resumed.length,
+            }),
     });
   }, [queue]);
 }

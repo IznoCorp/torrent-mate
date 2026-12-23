@@ -76,7 +76,7 @@ async def open_follow(page, title):
         page: The Playwright page.
         title: The follow.
     """
-    await page.evaluate("(title) => { window.__mocks.reset(); window.__panel.produce('follow', title); }", title)
+    await page.evaluate("(title) => { window.__mocks.reset(); window.__panel.produce('media', title); }", title)
     await page.wait_for_timeout(PANEL_IN + SETTLED + SETTLED)
 
 

@@ -72,7 +72,7 @@ async def open_follow(page, title):
     """Raises the follow's sheet about a title, and reads it."""
     await page.evaluate("()=>window.__panel?.close?.()")
     await page.wait_for_timeout(SETTLED)
-    await page.evaluate("(title)=>window.__panel.produce('follow', title)", title)
+    await page.evaluate("(title)=>window.__panel.produce('media', title)", title)
     await page.wait_for_timeout(PANEL_IN + SETTLED)
     return await page.evaluate(SHEET)
 

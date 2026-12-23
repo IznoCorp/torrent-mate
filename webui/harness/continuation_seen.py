@@ -120,7 +120,7 @@ async def main():
                       card is not None and BLOCKED_REASON not in card["text"], str(card and card["text"][:160]))
         pending = await page.evaluate(PENDING)
         journal.check("the decision « Lucky » waited on is no longer pending", "Lucky" not in pending, str(pending))
-        await page.evaluate("(title) => window.__panel.produce('journey', title)", choice)
+        await page.evaluate("(title) => window.__ladderOf(title).then((id)=>window.__panel.produce('ladder', id))", choice)
         await page.wait_for_timeout(PANEL_IN + SETTLED)
         identified = await page.evaluate("""(name) => {
           const row = [...document.querySelectorAll('#sheet[data-open] [data-part="key-value"]')]
@@ -141,7 +141,7 @@ async def main():
         pending = await page.evaluate(PENDING)
         journal.check("« Corriger »: the decision it created is no longer pending",
                       folder is not None and folder not in pending, str({"folder": folder, "pending": pending}))
-        await page.evaluate("() => window.__panel.produce('journey', 'Furious')")
+        await page.evaluate("() => window.__ladderOf('Furious').then((id)=>window.__panel.produce('ladder', id))")
         await page.wait_for_timeout(PANEL_IN + SETTLED)
         block = await page.evaluate(BLOCK)
         journal.check("« Corriger »: the journey sheet reads the operator's new choice",

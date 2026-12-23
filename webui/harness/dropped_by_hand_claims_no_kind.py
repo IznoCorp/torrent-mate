@@ -16,7 +16,7 @@ import asyncio
 import json
 import pathlib
 
-from common import PANEL_IN, SETTLED, Journal, open_page, open_desktop, ready, browser_channel, chrome_launch_args
+from common import PANEL_IN, SETTLED, Journal, open_page, open_desktop, ready, browser_channel, chrome_launch_args, card_body_of
 from playwright.async_api import async_playwright
 
 SOURCE = pathlib.Path(__file__).resolve().parents[1] / "design/src"
@@ -41,7 +41,7 @@ async def main():
             page.on("pageerror", lambda error: errors.append(str(error)))
             await page.evaluate("()=>window.__go('acq-card-dropped-by-hand')")
             await page.wait_for_timeout(SETTLED)
-            await page.locator(f'[data-part="card"][data-acquisition="{FOLDER}"] [data-part="card/body"]').click()
+            await page.locator(await card_body_of(page, FOLDER)).click()
             await page.wait_for_timeout(PANEL_IN)
             await ready(page)
             read = await page.evaluate(READ)

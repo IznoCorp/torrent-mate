@@ -28,7 +28,7 @@ import { baseTitle } from "../../lib/titles";
 import { readsTheMocksSample } from "../../lib/mock-sample";
 import { useAcquisitionQueue } from "../../lib/queue";
 import { useStoreContent } from "../../lib/store-access";
-import { acquisitionKey, liveCards, tabHolding } from "../../lib/arrival-slots";
+import { liveCards, tabHolding } from "../../lib/arrival-slots";
 
 /**
  * The whole-season recoveries live for one title — a series' alone: a film has
@@ -43,9 +43,9 @@ function useSeasonsRecovered(title: string): Map<number, string> {
   const recovered = new Map<number, string>();
   if (queue === undefined) return recovered;
   for (const card of liveCards(queue)) {
-    if (card.title !== title || card.season == null || card.episode != null) continue;
-    const key = acquisitionKey(card);
-    recovered.set(card.season, `${tabHolding(queue, key) ?? "now"}:${key}`);
+    if (card.title !== title || card.season == null || card.episode != null || card.acquisitionId == null) continue;
+    // THE DIAL NAMES THE CARD BY THE ID IT SERVES (served-state P2), as `data-acquisition` carries it.
+    recovered.set(card.season, `${tabHolding(queue, card.acquisitionId) ?? "now"}:${card.acquisitionId}`);
   }
   return recovered;
 }

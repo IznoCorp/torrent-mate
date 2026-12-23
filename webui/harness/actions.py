@@ -42,7 +42,7 @@ async def main():
     # RE-AIMED OUT LOUD: « À récupérer » leaves « En cours », so the grab is the
     # follow's sheet's « Récupérer maintenant », raised on the first release the
     # queue holds to be taken.
-    await pg.evaluate("""()=>window.__panel.produce('follow', window.__queue().takeable[0].title)""")
+    await pg.evaluate("""()=>window.__panel.produce('media', window.__queue().takeable[0].title)""")
     await pg.wait_for_timeout(600)
     await pg.evaluate("""()=>[...document.querySelectorAll('#sheetin [data-part="sheet/action"]')].find(x=>'take' in x.dataset).click()""")
     await pg.wait_for_timeout(400)

@@ -63,7 +63,7 @@ async def main():
         # card serves (K4b-G1), and this folder is settled in the loaded world alone.
         await page.evaluate("""(subject) => { window.__mocks.reset(); window.__mocks.placeAtPlexCheck(subject);
                                              window.__store.write({scen: 'loaded'}); window.__store.touch();
-                                             window.__panel.produce('journey', subject); }""", SUBJECT)
+                                             window.__ladderOf(subject).then((id)=>window.__panel.produce('ladder', id)); }""", SUBJECT)
         await page.wait_for_timeout(PANEL_IN + SETTLED)
         journey = await page.evaluate(READ, "sheet")
         journal.check("the journey sheet of the same medium says the same rows, word for word",

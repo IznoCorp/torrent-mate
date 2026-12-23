@@ -43,7 +43,7 @@ OPEN_FOLLOW_PANEL = """async (title)=>{
   window.__reset?.();
   window.__go('acq-follows-list');
   await new Promise((done) => setTimeout(done, 400));
-  window.__panel.produce('follow', title);
+  window.__panel.produce('media', title);
   await new Promise((done) => setTimeout(done, 700));
   const sheet = document.querySelector('#sheet');
   return {open: !!sheet?.hasAttribute('data-open'),
@@ -97,7 +97,7 @@ async def main():
         # NOT reset: a named state resets the layer, which would put the title back.
         reading = await page.evaluate(
             """async (title)=>{
-              window.__panel.produce('follow', title);
+              window.__panel.produce('media', title);
               await new Promise((done) => setTimeout(done, 700));
               const sheet = document.querySelector('#sheet');
               return {open: !!sheet?.hasAttribute('data-open'),

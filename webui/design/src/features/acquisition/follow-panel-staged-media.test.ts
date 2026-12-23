@@ -11,7 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 import type { QueueCard } from "../../lib/engine-queue";
 import { primaryAction, secondaryActions } from "./follow-actions";
-import { followFacts, type FollowFacts } from "./follow-facts";
+import { followFacts, type FollowFacts, type MediumTarget } from "./follow-facts";
 
 // What `queueNow` answers: the blocked and stuck cards « Résoudre » reads.
 const held = vi.hoisted(() => ({ blocked: [] as unknown[], stuck: [] as unknown[] }));
@@ -79,8 +79,19 @@ function cacheOf(blocked: QueueCard[], arrivals: QueueCard[] = []) {
   };
 }
 
+/**
+ * The target a card's own panel names (`journey:<journeyId>`): that card alone, by the id it serves, and no
+ * follow — the cache holds none.
+ *
+ * @param card The card tapped.
+ * @returns The target, as the card kinds' producers resolve it.
+ */
+function cardPanel(card: QueueCard): MediumTarget {
+  return { title: card.title, card, own: (one) => one.journeyId === card.journeyId, follow: null };
+}
+
 /** The panel's facts over a subject, as they are really read. */
-function factsOf(subject: string, blocked: QueueCard[], arrivals: QueueCard[] = []): FollowFacts {
+function factsOf(subject: string | MediumTarget, blocked: QueueCard[], arrivals: QueueCard[] = []): FollowFacts {
   const facts = followFacts(subject, cacheOf(blocked, arrivals));
   if (facts === null) throw new Error("the panel has no facts");
   return facts;
@@ -130,7 +141,7 @@ describe("the follow panel of a title whose cards in « À traiter » are not al
   });
 
   it("states no tunnel error from the key of the Plex match, which names that card alone", () => {
-    const facts = factsOf(`${TITLE}|S02E06`, [failed(5, FIRST), plexMatched(6, SECOND)]);
+    const facts = factsOf(cardPanel(plexMatched(6, SECOND)), [failed(5, FIRST), plexMatched(6, SECOND)]);
     expect(facts.tunnelError).toBe(false);
     expect(targetOf(facts, "journey-abandon")).toBeUndefined();
   });
@@ -173,6 +184,6 @@ describe("the follow panel of a card to resolve", () => {
 describe("the follow panel of a closed card", () => {
   it("takes the medium of the card its key names, not of the first card of its title", () => {
     const closed = { ...failed(6, SECOND), closure: { reason: "files_absent", at: 1, winner: null } } as QueueCard;
-    expect(factsOf(`${TITLE}|S02E06`, [failed(5, FIRST), closed]).errorMedium).toBe(SECOND);
+    expect(factsOf(cardPanel(closed), [failed(5, FIRST), closed]).errorMedium).toBe(SECOND);
   });
 });

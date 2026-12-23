@@ -10,6 +10,7 @@
 import { applyState, type NamedState } from "../drive";
 import { owed } from "../owed";
 import { followKeyOf, followKeyOfTitle, followSegment } from "../../lib/follow-key";
+import { ladderOf } from "../served-ids";
 
 // The subject the dense world holds, and the one-off R158 draws.
 const SERIES = "Silo";
@@ -34,7 +35,7 @@ function forgetSeasons(): void {
 /** One acquisition's journey, over « Suivis », in the dense world. */
 function journey(subject: string): void {
   applyState({ page: "acq", acqTab: "follows", scen: "loaded", phase: "ready" });
-  window.__panel.produce("journey", subject);
+  void ladderOf(subject).then((id) => window.__panel.produce("ladder", id));
 }
 
 /** The release picker of the subject, over « Suivis », in the dense world. */
@@ -76,7 +77,7 @@ function sheet(title: string): void {
 /** The follow panel of the subject, over « Suivis », in the dense world. */
 function followPanel(title: string): void {
   applyState({ page: "acq", acqTab: "follows", scen: "loaded", phase: "ready" });
-  window.__panel.produce("follow", title);
+  window.__panel.produce("media", title);
 }
 
 // How long the act is looked for once the surface is asked for, and how often.

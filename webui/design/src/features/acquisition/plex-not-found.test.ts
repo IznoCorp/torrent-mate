@@ -175,7 +175,7 @@ describe("the card of a folder Plex shows no item for", () => {
   it("wears one chip on its card and in its panel: the same words in the same tone", async () => {
     await i18next.changeLanguage("fr");
     const [, tone, words] = /data-part="chip" data-tone="([^"]*)">([^<]*)</.exec(mediumCardMarkup(card)) ?? [];
-    const panel = producerFor("follow")?.(FOLDER, cacheOf(card));
+    const panel = producerFor("media")?.(FOLDER, cacheOf(card));
     expect(panel?.puce).toEqual([tone, words]);
   });
 

@@ -67,7 +67,7 @@ async def open_the_panel(page, title):
         page: The Playwright page.
         title: The medium the panel is produced for.
     """
-    await page.evaluate("(t)=>window.__panel.produce('follow', t)", title)
+    await page.evaluate("(t)=>window.__panel.produce('media', t)", title)
     await page.wait_for_timeout(420)
 
 

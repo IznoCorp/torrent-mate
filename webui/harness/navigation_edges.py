@@ -145,9 +145,11 @@ EDGES = [
     # « Voir la carte de la saison » (maquette-season-recovery, DECIDED 2): a link to ANOTHER DIAL of
     # the page it is tapped on stacks too (Q12) — from the covered episode's journey, Retour gives the
     # journey back over « Suivis »; from a covered release, the release screen.
+    # THE EPISODE AND THE SEASON BY THE ONE ACT EACH SHEET DRAWS (served-state P2): the season's journey names
+    # S03E07 alone, by the id its card serves, and the episode's journey the season's card's dial, by its id.
     {"edge": "L5", "walk": [LOADED_WORLD, "tap:[data-acqtab=follows]", "tap:#view [data-panel$=':Silo']",
-                            "tap:#sheet [data-journey]", "tap:#sheet [data-journey='Silo|S03E07']",
-                            "tap:#sheet [data-dial='now:Silo|S03']"],
+                            "tap:#sheet [data-journey]", "tap:#sheet [data-journey]",
+                            "tap:#sheet [data-dial^='now:']"],
      "stops": [(HOME, HOME_PAGE, False, True)], "emits": ["features/acquisition/panel-journey.ts:go=acq"]},
     {"edge": "L6", "walk": [LOADED_WORLD, SILO_PANEL, "tap:#sheet [data-releases]",
                             'tap:[data-part="screen"][data-open] [data-part="release"] [data-go="acq"]'],

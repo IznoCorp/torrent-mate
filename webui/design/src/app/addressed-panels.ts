@@ -13,65 +13,44 @@
 // door anyone can type.
 //
 // Split on the FIRST colon only, because a subject carries its own: a setting is
-// addressed `<file>:<key>`, and a title like « Dexter: Resurrection » would
-// otherwise name a medium that does not exist.
-import { acquisitionKey, keyTitle } from "../lib/arrival-slots";
+// addressed `<file>:<key>`, and a follow by the contract's `<provider>:<providerId>`.
 import { addressSeam } from "../lib/addresses";
-import { membershipQuery, type Membership } from "../lib/membership";
-import { sharedQueryClient } from "../lib/query-client";
-import { queueLists } from "../lib/queue";
-import { followedTitles, panel } from "../lib/shell-doors";
+import { panel } from "../lib/shell-doors";
 import { walk } from "./page-switch";
-
-/* WHETHER THIS INTERFACE HOLDS A MEDIUM: followed, or held. The membership is
-   EXACT and SERVED — asked about this very title, never read off a page of the
-   listing a surface happened to load, which would refuse every title on the
-   pages nobody opened.
-
-   NOT YET IS NOT NO. The first time a title is asked about, its membership has
-   not landed: the read is started here and the answer is « no » for now, which
-   the arrival's frame-by-frame wait reads as « not yet » and asks again. */
-function heldMedium(title: string): boolean {
-  if (followedTitles?.().includes(title)) return true;
-  const query = membershipQuery(title);
-  const answer = sharedQueryClient?.getQueryData<Membership>(query.queryKey);
-  if (answer === undefined) {
-    void sharedQueryClient?.prefetchQuery(query);
-    return false;
-  }
-  return answer.inLibrary;
-}
 
 type Opener = {
   open: (subject: string) => void;
   resolves: (subject: string) => boolean;
 };
 
+/**
+ * The opener of a kind whose subject is an id its feature resolves against the served data.
+ *
+ * Args:
+ *     kind: The panel kind, which is also the address's.
+ *
+ * Returns:
+ *     The opener: the feature produces the panel and answers whether a served answer carries the id.
+ */
+function servedId(kind: string): Opener {
+  return {
+    open: (subject) => panel.produce(kind, subject),
+    resolves: (subject) => panel.holds(kind, subject),
+  };
+}
+
 const REOPEN: Readonly<Record<string, Opener | undefined>> = {
-  /* The producer is the feature's. `resolves` asks whether this interface holds
-     the medium at all, which is a question about the library and the queue
-     rather than about the follow read — and the panel answers for ANY title by
-     construction, which is the shape a typed address must be refused by. */
-  follow: {
-    open: (subject) => panel.produce("follow", subject),
-    // A CLOSED TUNNEL'S PANEL names its acquisition's key, « Silo|S03E07 ».
-    resolves: (subject) => heldMedium(keyTitle(subject)),
-  },
-  journey: {
-    open: (subject) => panel.produce("journey", subject),
-    /* A journey is reached from the follow panel's own action, which carries
-       the medium's title, and from nowhere else. So it answers for a medium
-       this interface holds, plus the acquisitions in flight — which are what a
-       journey describes. The layer answers the same stages for any info hash,
-       so a `holds` built on that read would say yes to everything. */
-    /* A JOURNEY PER ACQUISITION (Q14 = A): its subject is the acquisition's
-       key, « Silo|S03E07 », whose title is before the separator. */
-    resolves: (subject) =>
-      heldMedium(subject.split("|")[0]) ||
-      (queueLists?.().inFlight ?? []).some(
-        (entry) => acquisitionKey(entry) === subject,
-      ),
-  },
+  /* BY THE ID A SERVED ANSWER CARRIES, never a title (served-state P2, DESIGN § 3.2): a follow by the
+     contract's key, a card by its tunnel's, its wanted row's or its staged folder's id, a journey sheet
+     by its card's or its decision's. Each feature answers whether it holds that id — and starts the
+     read it answers from, so a cold load waits rather than refuses. A title is NOT an id: `follow:Silo`
+     opens nothing, with no compatibility (ruling). A medium named by its title alone (`media:`) is not
+     carried until P3 gives it its kind and provider id. */
+  follow: servedId("follow"),
+  journey: servedId("journey"),
+  acquisition: servedId("acquisition"),
+  dossier: servedId("dossier"),
+  ladder: servedId("ladder"),
   setting: {
     /* The feature produces the panel and answers whether it holds the subject. */
     open: (subject) => panel.produce("setting", subject),
@@ -127,7 +106,7 @@ export function reopenAddressedPanel(
      entry of `REOPEN` answers « does this interface HOLD the subject », and
      those answers come from the query cache — the follows, the acquisitions in
      flight, the maintenance actions. On a cold load none of them has landed
-     when the boot runs, so a perfectly good `?panel=follow:Silo` looks like a
+     when the boot runs, so a perfectly good `?panel=follow:tvdb:1` looks like a
      subject nobody holds. A caller that can wait asks for `waiting`, and gets
      « not yet » instead of a refusal that warns and cleans the address it was
      about to retry from. */

@@ -123,7 +123,7 @@ async def main():
                 journal.check(f"« {card['title']} », a direct add, lived no rung before « arrivé »",
                               len(card["cells"]) == 8 and all(state == "skipped" for state in before),
                               str(card["cells"]))
-                await page.evaluate(f"()=>window.__panel.produce('journey', {json.dumps(card['title'])})")
+                await page.evaluate(f"()=>window.__ladderOf({json.dumps(card['title'])}).then((id)=>window.__panel.produce('ladder', id))")
                 await page.wait_for_timeout(ACTED)
                 rows = {row["name"]: row for row in await page.evaluate(SHEET)}
                 unlived = [rows.get(RUNG_WORDS[key]) for key in BEFORE_ARRIVAL]

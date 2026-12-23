@@ -9,7 +9,7 @@
 // NO HANDLER IS ATTACHED HERE. The document-level delegation answers
 // `data-mediasheet` and `data-panel` on the button tapped, which is
 // why every attribute below is one the delegation reads.
-import { acquisitionKey, seasonCode, type TrackerOutage } from "../../lib/arrival-slots";
+import { seasonCode, type TrackerOutage } from "../../lib/arrival-slots";
 import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
 import { initials } from "../../lib/titles";
@@ -366,6 +366,35 @@ export function originLine(
 }
 
 /**
+ * The address of a card's panel, by the id the card serves (served-state P2, DESIGN § 3.2).
+ *
+ * Its tunnel's when one carries it, else its wanted row's. A card serving neither (a direct add no
+ * tunnel carries yet) is named by its title until the medium's own address (P3).
+ *
+ * @param medium The card.
+ * @returns `journey:<journeyId>`, `acquisition:<acquisitionId>`, or `media:<title>`.
+ */
+export function cardPanelAddress(medium: Pick<MediumCard, "title" | "journeyId" | "acquisitionId">): string {
+  if (medium.journeyId != null) return `journey:${medium.journeyId}`;
+  if (medium.acquisitionId != null) return `acquisition:${medium.acquisitionId}`;
+  return `media:${medium.title}`;
+}
+
+/**
+ * The address a card's body opens: its own panel for a medium, its folder's for a folder with no sheet.
+ *
+ * @param medium The medium, as the list holds it.
+ * @returns The body's `data-panel`.
+ */
+export function cardBodyAddress(medium: Pick<MediumCard, "title" | "journeyId" | "acquisitionId" | "mediaId" | "ids" | "panel">): string {
+  const cardAddress = cardPanelAddress(medium);
+  // A FOLDER'S PANEL IS ADDRESSED BY ITS STAGED MEDIUM (served-state P2); one not staged yet, by its card.
+  // french-ok: a panel ADDRESS kind, a contract value the delegation and R46 read
+  const folderAddress = medium.mediaId != null ? `dossier:${medium.mediaId}` : cardAddress;
+  return medium.panel || (medium.ids != null ? cardAddress : folderAddress);
+}
+
+/**
  * One medium's card.
  *
  * TWO DIFFERENT ABSENCES, never merged: `withoutPoster` says there is no artwork, a
@@ -380,8 +409,10 @@ export function originLine(
 export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | MediumCardFoot[]): string {
   const title = medium.title;
   const hasSheet = medium.ids != null;
-  // french-ok: a panel ADDRESS and the non-medium marker, contract values the delegation and R46 read
-  const folderAddress = `dossier:${title}`;
+  const cardAddress = cardPanelAddress(medium);
+  // A FOLDER'S PANEL IS ADDRESSED BY ITS STAGED MEDIUM (served-state P2); one not staged yet, by its card.
+  // french-ok: a panel ADDRESS kind, a contract value the delegation and R46 read
+  const folderAddress = medium.mediaId != null ? `dossier:${medium.mediaId}` : cardAddress;
   const artworkMarkup = medium.withoutPoster
     ? `<span class="${posterFallback()}" data-part="card/poster-fallback"><b>${escapeMarkup(initials(title))}</b></span>`
     : posterArtworkMarkup(posterArtwork(icons, medium.poster, title, medium.k));
@@ -394,9 +425,12 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
   return cardMarkup({
     title,
     // french-ok: the non-medium marker R46 reads, a contract value
-    // THE ACQUISITION IT STANDS FOR, the key a landing names it by (DESIGN
+    // THE ACQUISITION IT STANDS FOR, the id a landing names it by (DESIGN
     // maquette-season-recovery § 1.4: « Voir la carte de la saison »).
-    attributes: { "data-acquisition": acquisitionKey(medium), ...(hasSheet ? {} : { "data-nonmedia": "dossier" }) },
+    attributes: {
+      ...(medium.acquisitionId == null ? {} : { "data-acquisition": medium.acquisitionId }),
+      ...(hasSheet ? {} : { "data-nonmedia": "dossier" }),
+    },
     side: hasSheet
       ? {
           poster: artworkMarkup,
@@ -410,11 +444,10 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
             "data-panel": medium.panel || folderAddress,
           },
         },
-    // A CLOSED TUNNEL'S PANEL is addressed by its ACQUISITION'S KEY, never its
-    // title: two closures of one title (a pack and an episode of it) each mark
-    // their own seen (M1 of the lot's reading).
-    body: { "data-panel": medium.panel || (hasSheet ? `media:${medium.closure != null ? acquisitionKey(medium) : title}`
-      : folderAddress) },
+    // THE CARD'S PANEL is addressed by the id the card serves, never its title: two cards of one
+    // title (two episodes, two shows of one name, a closed tunnel beside a fresh one) each open
+    // their own (served-state P2).
+    body: { "data-panel": cardBodyAddress(medium) },
     // AN AUTOMATIC RECOVERY SAYS SO in its subtitle, « S03 · auto » (Q19,
     // DECIDED 8 = A): a word, never a second chip beside the rung's. A manual
     // one reads nothing more; an unknown trigger draws nothing, never a guess.

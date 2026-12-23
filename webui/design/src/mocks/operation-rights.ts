@@ -22,8 +22,7 @@
 // one.
 import type { Right } from "../lib/rights";
 import { mediumOfKey } from "./follow-key.ts";
-import { closedAcquisition, keyOfJourney } from "./held-card.ts";
-import { keyTitle } from "../lib/arrival-slots.ts";
+import { closedAcquisition, keyOfJourney, keyTitle } from "./held-card.ts";
 
 /** What one operation asks for: a right, any of several, or nothing. */
 export type Asked = Right | readonly Right[] | null;

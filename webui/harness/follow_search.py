@@ -134,7 +134,7 @@ READ_AFTER_SETTLEMENT = """(before) => {
 async def search(page, title):
     """Taps the follow sheet's primary act; returns the calls it made and what it said."""
     before = len(await page.evaluate("()=>window.__mocks.answered()"))
-    await page.evaluate("(t)=>window.__panel.produce('follow', t)", title)
+    await page.evaluate("(t)=>window.__panel.produce('media', t)", title)
     await page.wait_for_timeout(ACTED)
     await page.click("#sheet [data-sheetprim]")
     await page.wait_for_timeout(ACTED)
@@ -207,11 +207,11 @@ async def main():
             await page.evaluate("()=>window.__go('lib-list')")
             await page.wait_for_timeout(SETTLED)
             await page.evaluate(FOUND_AT_SETTLEMENT, searched)
-            await page.evaluate("(t)=>window.__panel.produce('follow', t)", searched)
+            await page.evaluate("(t)=>window.__panel.produce('media', t)", searched)
             await page.wait_for_timeout(ACTED)
             await page.click("#sheet [data-sheetprim]")
             await page.wait_for_timeout(ACTED)
-            await page.evaluate("(t)=>window.__panel.produce('follow', t)", searched)
+            await page.evaluate("(t)=>window.__panel.produce('media', t)", searched)
             await page.wait_for_timeout(ACTED)
             waiting = await page.evaluate(SHEET_ACT)
             journal.check("a sheet reopened while the search waits still says the follow waits",

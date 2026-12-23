@@ -278,17 +278,37 @@ registerVerb("toast", (message) => {
    a gallery reaches the same panel by a long press, timed where the press is.
    One entry point either way, so a surface states WHICH panel it wants and
    never how to build it. */
+/* ONE PRODUCER PER KIND (served-state P2, DESIGN § 3.2): an address names its
+   kind and the producer that answers it, and a kind this table does not carry
+   opens nothing — it never falls to the follow panel with whatever follows the
+   colon. The follow, card, folder and journey-sheet kinds are addressed by the
+   id their card or follow serves; `media:` by a title until P3. */
+const ADDRESSED_PRODUCERS: Readonly<Record<string, string | undefined>> = {
+  sug: "suggestion",
+  add: "add",
+  torrent: "torrent",
+  reassign: "reassign",
+  roster: "roster",
+  role: "role",
+  follow: "follow",
+  journey: "journey",
+  acquisition: "acquisition",
+  dossier: "dossier",
+  ladder: "ladder",
+  media: "media",
+};
+
 function openAddressedPanel(address: string): void {
   const separator = address.indexOf(":");
-  const kind = address.slice(0, separator);
+  const kind = separator > 0 ? address.slice(0, separator) : "";
   const reference = address.slice(separator + 1);
-  if (kind === "sug") panel?.produce("suggestion", reference);
-  else if (kind === "add") panel?.produce("add", reference);
-  else if (kind === "torrent") panel?.produce("torrent", reference);
-  else if (kind === "reassign") panel?.produce("reassign", reference);
-  else if (kind === "roster") panel?.produce("roster", reference);
-  else if (kind === "role") panel?.produce("role", reference);
-  else panel?.produce("follow", reference);
+  const producer = Object.hasOwn(ADDRESSED_PRODUCERS, kind) ? ADDRESSED_PRODUCERS[kind] : undefined;
+  if (producer === undefined) {
+    // ENGLISH, and not in `fr.json`: a console message is a tool message.
+    console.warn("data-panel: no producer answers this kind, and nothing opens:", address);
+    return;
+  }
+  panel?.produce(producer, reference);
 }
 
 registerVerb("panel", (address) => {

@@ -103,9 +103,9 @@ QUEUE_SUBJECTS = """()=>{const now = window.__queue?.() || {};
     .map((one) => one.title);}"""
 
 # THE STAGES THE LAYER HOLDS for one journey, as the cache has them.
-STAGES_HELD = """(title)=>{
+STAGES_HELD = """async (title)=>{
   const held = window.__queries.getQueryData(
-    ["/api/v1/acquisition/journeys", title]);
+    ["/api/v1/acquisition/journeys", await window.__ladderOf(title)]);
   return Array.isArray(held) ? held.map((one) => one.state) : null;}"""
 
 # WHICH SUBJECT CAN MOVE AT ALL. `restart` sets every stage from the first
@@ -234,7 +234,7 @@ async def hold_the_place(page, journal):
     subject = ""
     place = None
     for title in followed:
-        await page.evaluate("(t)=>window.__panel.produce('follow', t)", title)
+        await page.evaluate("(t)=>window.__panel.produce('media', t)", title)
         await page.wait_for_timeout(PANEL_IN)
         place = await page.evaluate(PLACE)
         if place and place["room"] >= SCROLL_ROOM:
@@ -357,7 +357,7 @@ async def hold_the_taken_act(page, journal):
             .filter((title) => (family[title] || []).some(([, aired, owned]) => owned < aired));}""")
     asked = ""
     for title in followed:
-        await page.evaluate("(t)=>window.__panel.produce('follow', t)", title)
+        await page.evaluate("(t)=>window.__panel.produce('media', t)", title)
         await page.wait_for_timeout(PANEL_IN)
         asked = await page.evaluate(A_HOLE)
         if asked:
@@ -546,7 +546,7 @@ async def hold_the_named_answer(page, journal):
             """()=>(window.__followActions?.all?.() || []).map((one) => one.title)""")
         asked = ""
         for title in followed:
-            await page.evaluate("(t)=>window.__panel.produce('follow', t)", title)
+            await page.evaluate("(t)=>window.__panel.produce('media', t)", title)
             await page.wait_for_timeout(PANEL_IN)
             asked = await page.evaluate(A_HOLE)
             if asked:
@@ -571,7 +571,7 @@ async def hold_the_named_answer(page, journal):
         await page.wait_for_timeout(ACTED // 4)
         await page.evaluate("()=>window.__panel.close()")
         await page.wait_for_timeout(PANEL_IN)
-        await page.evaluate("(t)=>window.__panel.produce('follow', t)", other)
+        await page.evaluate("(t)=>window.__panel.produce('media', t)", other)
         await page.wait_for_timeout(PANEL_IN)
         opened = await page.evaluate(OPEN_PANEL_TITLE)
         await page.wait_for_timeout(HELD_BACK_MS + ACTED)
@@ -631,7 +631,7 @@ async def main():
         carried = await page.evaluate(QUEUE_SUBJECTS)
         for candidate in carried:
             await page.evaluate(
-                "(t)=>window.__panel.produce('journey', t)", candidate)
+                "(t)=>window.__ladderOf(t).then((id)=>window.__panel.produce('ladder', id))", candidate)
             await page.wait_for_timeout(PANEL_IN)
             stages = await page.evaluate(STAGES_HELD, candidate)
             if stages and any(state not in UNMOVED for state in stages) and await page.evaluate(OFFERS_REQUEUE):
@@ -674,7 +674,7 @@ async def main():
 
         await agrees_with_the_cache(
             page, journal,
-            f"()=>window.__panel.produce('journey', {subject!r})",
+            f"()=>window.__ladderOf({subject!r}).then((id)=>window.__panel.produce('ladder', id))",
             "the journey")
 
         # ── THE SEASON, AND ITS COUNT AND ITS MARK ─────────────────────────
@@ -690,7 +690,7 @@ async def main():
                 .filter((title) => (family[title] || []).some(([, aired, owned]) => owned < aired));}""")
         holed = ""
         for title in followed:
-            await page.evaluate("(t)=>window.__panel.produce('follow', t)", title)
+            await page.evaluate("(t)=>window.__panel.produce('media', t)", title)
             await page.wait_for_timeout(PANEL_IN)
             await ready(page)
             # A STATE WAIT: the grab is drawn when the panel's seasons arrive.
@@ -760,7 +760,7 @@ async def main():
 
             await agrees_with_the_cache(
                 page, journal,
-                f"()=>window.__panel.produce('follow', {holed!r})",
+                f"()=>window.__panel.produce('media', {holed!r})",
                 "the season panel")
 
         await hold_the_place(page, journal)

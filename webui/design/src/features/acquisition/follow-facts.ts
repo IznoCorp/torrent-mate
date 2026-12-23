@@ -17,7 +17,7 @@
 import { heldIdentity, providerAddress } from "../../lib/held-identity";
 import { membershipQuery, type Membership } from "../../lib/membership";
 import { completenessHeld, completenessQuery, heldOverTotal, seasonsQuery, seasonsHeld, type FollowCompleteness, type SeasonsAnswer } from "../../lib/season-rows";
-import { queueKey, queueNow, type AcquisitionQueue } from "../../lib/queue";
+import { everyCard, queueKey, queueNow, type AcquisitionQueue } from "../../lib/queue";
 import { store } from "../../lib/store-access";
 import { currentRung, rungName } from "../../lib/current-rung";
 import i18next from "i18next";
@@ -33,10 +33,12 @@ import { followsQuery, incompleteShowsQuery } from "./queries";
 import type { Follow, FollowSubject } from "./types";
 import { followFraction, UNKNOWN_FRACTION } from "./follow-vocabulary";
 import { followKeyOf } from "../../lib/follow-key";
-import { acquisitionKey, inFlightCards, keyTitle, liveCards, setAsideCards, todoCards } from "../../lib/arrival-slots";
+import { inFlightCards, ladderIdOf, liveCards, setAsideCards, todoCards } from "../../lib/arrival-slots";
 import { originLine, plexFoundNothing } from "./card-markup";
 import { followOffered } from "./follow-offer";
 import { opensProfile } from "./todo-order";
+import { DECISIONS_QUERY, type Decisions } from "./decision-queries";
+import { settledDecisionOf } from "./decision-block";
 
 // The contract's tokens for a season asked once, in the application: standing, or its request removed (row 627).
 const ASKED_ONCE = new Set(["request", "requestRemoved"]);
@@ -93,7 +95,7 @@ export type FollowFacts = {
   errorMedium: string | null;
   setAsideMedium: string | null;
   resolveMedium: string | null;
-  /** In « À traiter », a tunnel closed and not yet seen (Q8, Q9): its acquisition's key, else null. */
+  /** In « À traiter », a tunnel closed and not yet seen (Q8, Q9): its card's title, for the words said of it, else null. */
   closure: string | null;
   /**
    * The ids the panel's acts address by (served-state P1): the journey's key of the card a tunnel's act
@@ -117,27 +119,77 @@ export type FollowFacts = {
   /** Where its acquisition came from, whole — the line its card may truncate. */
   origin: string | null;
   /**
-   * The journey « Voir le parcours » opens (Q14 = A): the running recovery of a
-   * whole season if there is one, else its acquisition, else the title.
+   * The id of the journey sheet « Voir le parcours » opens (Q14 = A, served-state P2): the running
+   * recovery of a whole season if there is one, else its acquisition — each read off the card
+   * (`ladderIdOf`) — or null where no card serves one: the act is then not offered.
    */
-  journey: string;
+  journey: string | null;
 };
 
 /**
- * The cards a panel's subject names: those its acquisition's key names, else every card of its title.
+ * What a panel is about, resolved from its address against the served data (served-state P2).
+ *
+ * A follow's panel (`follow:<followKey>`) names the served follow; a card's (`journey:`,
+ * `acquisition:`, `dossier:`) names the one card its id serves. A medium named by its title alone
+ * (`media:<title>`, until P3 gives it its kind and provider id) is the title, as every panel was.
+ */
+export type MediumTarget = {
+  /** The medium's title, as its follow or its card serves it: the panel's words. */
+  title: string;
+  /** The cards the panel's acts and card facts read: the addressed card alone, or every card of the follow. */
+  own: (card: QueueCard) => boolean;
+  /** The served follow, null where the card's medium is followed by none; absent to look it up by title. */
+  follow?: Follow | null;
+  /** The card the address names, when it names one. */
+  card?: QueueCard;
+  /**
+   * A library folder named by its title (`dossier:<title>`, until row 704): the panel withholds every act
+   * addressed by the title alone.
+   */
+  libraryFolder?: boolean;
+};
+
+/**
+ * The target a title names: every card and follow of that title (`media:<title>`, until P3).
+ *
+ * @param title The medium's title.
+ * @returns The target.
+ */
+export function titleTarget(title: string): MediumTarget {
+  return { title, own: (card) => card.title === title };
+}
+
+/**
+ * The journey a medium's decision names, for a medium no card serves (row 101, row 141).
+ *
+ * A MEDIUM OPENED FROM A DECISION — its folder, or a shelved medium the Médiathèque names — has no
+ * card in the queue or the staging, and so no id of a card. Its decision names the journey its
+ * folder's tunnel is: the one waiting on that folder, else its latest settled decision. Read by the
+ * title the panel is named by, as a `media:<title>` panel is until P3.
+ *
+ * @param decisions The decisions read, both lists.
+ * @param title The medium's title, or its folder.
+ * @returns The journey's id, or null where no decision names one.
+ */
+function decisionJourneyOf(decisions: Decisions | undefined, title: string): string | null {
+  // NOT YET READ — or read short of its two lists — names no journey.
+  if (!Array.isArray(decisions?.pending) || !Array.isArray(decisions?.settled)) return null;
+  const pending = decisions.pending.find((decision) => decision.title === title || decision.folder === title);
+  return (pending ?? settledDecisionOf(decisions, { title }))?.journeyId ?? null;
+}
+
+/**
+ * The cards a panel's target names, among one section's.
  *
  * Args:
  *     cards: The cards of one section the act reads.
- *     subject: The panel's subject, a title or an acquisition's key.
+ *     target: What the panel is about.
  *
  * Returns:
- *     The answering cards, none when no card answers to the subject.
+ *     The answering cards, none when no card answers to the target.
  */
-function answeringCards(cards: readonly QueueCard[], subject: string): readonly QueueCard[] {
-  const keyed = cards.filter((one) => acquisitionKey(one) === subject);
-  if (keyed.length > 0) return keyed;
-  const title = keyTitle(subject);
-  return cards.filter((one) => one.title === title);
+function answeringCards(cards: readonly QueueCard[], target: MediumTarget): readonly QueueCard[] {
+  return cards.filter(target.own);
 }
 
 /**
@@ -151,12 +203,12 @@ function answeringCards(cards: readonly QueueCard[], subject: string): readonly 
  *
  * Args:
  *     cards: The cards of one section the act reads.
- *     subject: The panel's subject, a title or an acquisition's key.
+ *     subject: What the panel is about.
  *
  * Returns:
  *     Their one `mediaId`, or null when none or several are served.
  */
-function oneMediumOf(cards: readonly QueueCard[], subject: string): string | null {
+function oneMediumOf(cards: readonly QueueCard[], subject: MediumTarget): string | null {
   const served = new Set(answeringCards(cards, subject).map((one) => one.mediaId ?? null));
   const [only] = served;
   return served.size === 1 ? only ?? null : null;
@@ -166,11 +218,11 @@ function oneMediumOf(cards: readonly QueueCard[], subject: string): string | nul
  * The one id a field of the cards answering to a panel's subject serves.
  *
  * @param cards The cards of one section the act reads.
- * @param subject The panel's subject, a title or an acquisition's key.
+ * @param subject What the panel is about.
  * @param field Which id.
  * @returns The id every answering card serves; null when none answers, none serves one, or they differ.
  */
-function oneIdOf(cards: readonly QueueCard[], subject: string, field: "journeyId" | "acquisitionId"): string | null {
+function oneIdOf(cards: readonly QueueCard[], subject: MediumTarget, field: "journeyId" | "acquisitionId"): string | null {
   const served = new Set(answeringCards(cards, subject).map((one) => one[field] ?? null));
   const [only] = served;
   return served.size === 1 ? only ?? null : null;
@@ -180,10 +232,10 @@ function oneIdOf(cards: readonly QueueCard[], subject: string, field: "journeyId
  * The one medium key the cards answering to a panel's subject serve.
  *
  * @param cards The cards of one section the act reads.
- * @param subject The panel's subject, a title or an acquisition's key.
+ * @param subject What the panel is about.
  * @returns Their `<provider>:<providerId>`; null when none answers, none names a provider, or they differ.
  */
-function oneKeyOf(cards: readonly QueueCard[], subject: string): string | null {
+function oneKeyOf(cards: readonly QueueCard[], subject: MediumTarget): string | null {
   const served = new Set(answeringCards(cards, subject).map((one) => followKeyOf(one)));
   const [only] = served;
   return served.size === 1 ? only ?? null : null;
@@ -198,16 +250,17 @@ function oneKeyOf(cards: readonly QueueCard[], subject: string): string | null {
  * medium nobody follows still has facts to state.
  *
  * Args:
- *     subject: The medium's title — or, from a closed tunnel's card, the
- *         acquisition's key (« Silo|S03E07 »), which names the closure.
+ *     addressed: What the panel is about, resolved from its address — a bare title names every card
+ *         and follow of that title (`media:<title>`, until P3).
  *     cache: What the query cache holds.
  *
  * Returns:
  *     The facts, or null while the follows have not landed — the one read this
  *     panel cannot draw without.
  */
-export function followFacts(subject: string, cache: PanelCache): FollowFacts | null {
-  const title = keyTitle(subject);
+export function followFacts(addressed: string | MediumTarget, cache: PanelCache): FollowFacts | null {
+  const subject = typeof addressed === "string" ? titleTarget(addressed) : addressed;
+  const { title } = subject;
   const followed = cache.held<Follow[]>(followsQuery().queryKey);
   // NOT BEFORE WHAT IT STATES HAS LANDED: a panel drawn without the membership
   // or the incomplete shows says « not in the library » and « complete » about
@@ -223,15 +276,15 @@ export function followFacts(subject: string, cache: PanelCache): FollowFacts | n
   const incompleteShows = incompleteAnswer;
   const scenario = String(store.read().state.scen) === "loaded" ? "loaded" : "";
   const answer = cache.held<AcquisitionQueue>(queueKey(scenario));
-  const todo = answer ? todoCards(answer).find((one) => one.title === title) : undefined;
-  const arrival = answer?.arrivals.find((one) => one.title === title);
+  // THE CARDS THE ADDRESS NAMES, by the id it carries (served-state P2): a card's panel reads its
+  // own card, never the first card of its title.
+  const todo = answer ? todoCards(answer).find(subject.own) : undefined;
+  const arrival = answer?.arrivals.find(subject.own);
   // THE CLOSED TUNNEL THE TOUCHED CARD STANDS FOR, not yet seen — beside a new
-  // one, when the medium came back (Q8). BY ITS KEY, never its title: a pack
+  // one, when the medium came back (Q8). BY ITS JOURNEY'S ID, never its title: a pack
   // and an episode of it closed together are two closures of one title (M1).
-  const closed = answer
-    ? todoCards(answer).find((one) => acquisitionKey(one) === subject && one.closure != null)
-    : undefined;
-  const acquisition = todo ?? (answer ? inFlightCards(answer).find((one) => one.title === title) : undefined);
+  const closed = subject.card?.closure != null ? subject.card : undefined;
+  const acquisition = todo ?? (answer ? inFlightCards(answer).find(subject.own) : undefined);
   // A MEDIUM IN FLIGHT IS NOT « À JOUR » NOR « ACQUIS »: until its ladder's last
   // rung is passed it is being acquired, at the rung its card stands on.
   const ladder = (acquisition ?? arrival)?.ladder;
@@ -243,11 +296,14 @@ export function followFacts(subject: string, cache: PanelCache): FollowFacts | n
     : null;
   const nothingFound = plexFoundNothing(todo?.plexMatch);
   const inFlight = ladder !== undefined && ladder.length > 0 && ladder[ladder.length - 1].state !== "done";
-  const carried = (acquisition ?? arrival)?.kind ?? membership.kind ?? null;
-  const known = carried !== null || followed.some((one) => one.title === title)
+  const carried = (acquisition ?? arrival ?? subject.card)?.kind ?? membership.kind ?? null;
+  // THE FOLLOW THE ADDRESS NAMES, served — a card's panel reads its own medium's follow, by key, never
+  // another medium's of the same title (served-state P2); a bare title looks it up by title until P3.
+  const served = subject.follow === undefined ? followed.find((one) => one.title === title) : subject.follow ?? undefined;
+  const known = carried !== null || served !== undefined
     || incompleteShows.some((show) => show.title === title);
   const follow: FollowSubject =
-    followed.find((one) => one.title === title) ??
+    served ??
     incompleteShows
       .map((show) => ({
         title: show.title, kind: "show", year: "", status: "to_grab", owned: show.owned, aired: show.aired,
@@ -268,11 +324,13 @@ export function followFacts(subject: string, cache: PanelCache): FollowFacts | n
       year: "",
       status: inFlight ? "acquiring" : "up_to_date",
     };
-  const address = providerAddress(follow.ids ?? heldIdentity(title)?.ids, follow.kind);
+  // A CARD'S OWN IDENTITY, where the address names a card: never what a cached read says of its title.
+  const identity = follow.ids ?? (subject.card !== undefined ? subject.card.ids : heldIdentity(title)?.ids);
+  const address = providerAddress(identity, follow.kind);
   const seasonsAnswer = address
     ? cache.held<SeasonsAnswer>(seasonsQuery(address.provider, address.id, address.kind).queryKey)
     : undefined;
-  const isFollowed = followed.some((one) => one.title === title);
+  const isFollowed = served !== undefined;
   // A FOLLOWED SERIES READS THE ENGINE'S OWN COMPLETENESS (NE-DOIT-PAS-1): the
   // Médiathèque sheet reads the same answer, so the two cannot disagree. A
   // medium nobody follows keeps the figures its seasons read crosses.
@@ -286,18 +344,22 @@ export function followFacts(subject: string, cache: PanelCache): FollowFacts | n
   const incomplete = incompleteShows.some((show) => show.title === title);
   const inLibrary = incomplete || membership.inLibrary;
   const queue = queueNow();
-  const toTake = queue.takeable.some((one) => one.title === title);
+  const toTake = queue.takeable.some(subject.own);
   // A WHOLE SEASON'S RECOVERY OF IT, running — the journey « Voir le parcours » opens first.
-  const recovery = answer ? liveCards(answer).find((one) => one.title === title && one.season != null
+  const recovery = answer ? liveCards(answer).find((one) => subject.own(one) && one.season != null
     && one.episode == null) : undefined;
   // WHAT MAY BE OFFERED « Suivre »: an arrival, or a season asked once — a
   // one-off acquisition of a series nobody follows (round 10 Q2).
+  // THE CARD WHOSE JOURNEY « Voir le parcours » OPENS: the season's recovery first (Q14 = A), else any card
+  // the queue serves the medium — one still waiting to be taken has its own ladder, its journey.
+  const ladderCard = recovery ?? acquisition ?? arrival ?? subject.card
+    ?? (answer ? everyCard(answer).find(subject.own) : undefined);
   const offered = arrival ?? (ASKED_ONCE.has(acquisition?.requester?.via ?? "") ? acquisition : undefined);
   const resolvable = queue.blocked.concat(queue.stuck ?? []);
-  const resolving = resolvable.filter((one) => one.title === title);
+  const resolving = resolvable.filter(subject.own);
   const toResolve = resolving.length > 0;
   const toProfile = toResolve && resolving.every(opensProfile);
-  const setAsideCard = answer ? setAsideCards(answer).find((one) => one.title === title) : undefined;
+  const setAsideCard = answer ? setAsideCards(answer).find(subject.own) : undefined;
   const held = seasons.reduce((total, season) => total + season[2], 0);
   // A TOTAL IS KNOWN ONLY WHEN EVERY SEASON'S IS: an unknown summed as zero printed « 5/0 » (row 628), and a
   // partial sum is no total either — the held count is then said alone.
@@ -337,7 +399,7 @@ export function followFacts(subject: string, cache: PanelCache): FollowFacts | n
     errorMedium: answer ? oneMediumOf(todoCards(answer), subject) : null,
     setAsideMedium: answer ? oneMediumOf(setAsideCards(answer), subject) : null,
     resolveMedium: oneMediumOf(resolvable, subject),
-    closure: closed === undefined ? null : acquisitionKey(closed),
+    closure: closed === undefined ? null : closed.title,
     journeyId: answer ? oneIdOf(todoCards(answer), subject, "journeyId") : null,
     closureJourneyId: closed?.journeyId ?? null,
     // THE FOLLOW'S OWN KEY, read off the follow the panel is about — a served follow carries its identity — or,
@@ -345,7 +407,7 @@ export function followFacts(subject: string, cache: PanelCache): FollowFacts | n
     followKey: followKeyOf(follow) ?? oneKeyOf(queue.takeable, subject),
     takeAcquisitionId: oneIdOf(queue.takeable, subject, "acquisitionId"),
     setAside: setAsideCard !== undefined,
-    hasSheet: (follow.ids ?? heldIdentity(title)?.ids) != null,
+    hasSheet: identity != null,
     // THE SAME OFFER THE CARD'S FOOT MAKES, from the same derivation (R43).
     followOffer: offered !== undefined && followOffered(offered, followed) ? offered.ids ?? null : null,
     // AND A FOLLOW SEVERAL ACCOUNTS ASKED FOR says who (round 9 Q16), where no
@@ -353,7 +415,9 @@ export function followFacts(subject: string, cache: PanelCache): FollowFacts | n
     origin: acquisition
       ? originLine(acquisition) ?? null
       : (follow.requesters?.length ?? 0) > 1 ? originLine({ requesters: follow.requesters }) ?? null : null,
-    journey: acquisitionKey(recovery ?? acquisition ?? { title }),
+    // NO CARD: the journey its decision names, read by the medium's title until P3 keys decisions by id.
+    journey: ladderCard !== undefined ? ladderIdOf(ladderCard)
+      : subject.card === undefined ? decisionJourneyOf(cache.held<Decisions>(DECISIONS_QUERY.queryKey), title) : null,
     // ONE DERIVATION: the card's fraction, the header's, and the sum of the
     // season headers all read this computation.
     fraction: isFilm

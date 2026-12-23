@@ -54,7 +54,7 @@ OUTAGE = WORDS["screens"]["acquisition"]["outage"]
 TRACKER_STATE, TRACKER, HELD = "acq-block-tracker-unreachable", "c411", "Silo|S03"
 CARDS = """() => [...document.querySelectorAll('#view [data-region="acquisition/body"] [data-part="card"]')]
   .map(card => ({
-    key: card.dataset.acquisition ?? card.dataset.outage ?? '',
+    key: window.__seedKeyOf(card) ?? '',
     title: card.querySelector('[data-part="card/title"]')?.textContent.trim() ?? '',
     reason: card.querySelector('[data-part="card/reason"]')?.textContent.trim() ?? '',
   }))"""

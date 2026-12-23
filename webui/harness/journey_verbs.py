@@ -76,8 +76,8 @@ SAID = """()=>{
 # THE STAGES THE LAYER HOLDS for one journey, which is where the move has to be
 # real. The producer reads them from the query cache, so this is the same answer
 # the panel was drawn from rather than a second opinion.
-STAGES_HELD = """(title)=>{
-  const held = window.__queries.getQueryData(["/api/v1/acquisition/journeys", title]);
+STAGES_HELD = """async (title)=>{
+  const held = window.__queries.getQueryData(["/api/v1/acquisition/journeys", await window.__ladderOf(title)]);
   return Array.isArray(held) ? held.map((one) => ({label: one.label, state: one.state}))
                              : null;}"""
 
@@ -158,7 +158,7 @@ async def main():
             "the queue really carries a medium whose tunnel can be looked at",
             bool(subject), subject or "the queue is empty")
 
-        await page.evaluate("(t)=>window.__panel.produce('journey', t)", subject)
+        await page.evaluate("(t)=>window.__ladderOf(t).then((id)=>window.__panel.produce('ladder', id))", subject)
         await page.wait_for_timeout(PANEL_IN)
         offered = await page.evaluate(ACTIONS)
         journal.check(
@@ -198,7 +198,7 @@ async def main():
             not errors, str(errors))
 
         # ── RE-SCRAPER ─────────────────────────────────────────────────────
-        await page.evaluate("(t)=>window.__panel.produce('journey', t)", subject)
+        await page.evaluate("(t)=>window.__ladderOf(t).then((id)=>window.__panel.produce('ladder', id))", subject)
         await page.wait_for_timeout(PANEL_IN)
         errors.clear()
         rescrape_mark = await mark()
@@ -235,7 +235,7 @@ async def main():
             "the LAYER really has the pipeline busy at the moment of the act",
             started in ("running", "queued"), str(started))
 
-        await page.evaluate("(t)=>window.__panel.produce('journey', t)", subject)
+        await page.evaluate("(t)=>window.__ladderOf(t).then((id)=>window.__panel.produce('ladder', id))", subject)
         await page.wait_for_timeout(PANEL_IN)
         busy_mark = await mark()
         busy_aim = await tap_action(page, "file")

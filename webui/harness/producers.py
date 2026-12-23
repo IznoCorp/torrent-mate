@@ -78,7 +78,10 @@ MOVED = ("account", "action", "journey", "more", "secret", "setting", "sort",
          # maquette-blocked's: « À traiter »'s filter pill and sort pill, then the
          # Médiathèque's filter pill, Suivis' two and « En cours »'s two (§ 1.9; the library's sort
          # pill raises « sort », above).
-         "todo-filter", "todo-sort", "library-filter", "follows-filter", "follows-sort", "now-filter", "now-sort")
+         "todo-filter", "todo-sort", "library-filter", "follows-filter", "follows-sort", "now-filter", "now-sort",
+         # served-state P2's: a card's panel by the id it serves (`journey` above, `acquisition`), a staged
+         # folder's (`dossier`), the journey sheet (`ladder`), and a medium named by its title alone (`media`).
+         "acquisition", "dossier", "ladder", "media")
 
 # What each kind is driven with, and what the panel must then say about it. The
 # expected title is read from the PROTOTYPE's own data at run time — the third
@@ -96,7 +99,10 @@ DRIVEN = (
     ("secret", "TMDB_API_KEY", "window.__i18n.t('settings.secrets.TMDB_API_KEY')"),
     ("sort", "", "window.__i18n.t('panels.sort.title')"),
     ("more", "", "window.__i18n.t('panels.standby.title')"),
-    ("journey", "Furious", "'Furious'"),
+    # THE JOURNEY SHEET is `ladder` since served-state P2, addressed by the id its card or decision serves;
+    # `journey` is a card's own panel, driven with a card the default world serves.
+    ("ladder", "Furious", "'Furious'"),
+    ("journey", "Lucky", "'Lucky'"),
     ("suggestion", "0", "window.__suggestions()[0].title"),
     ("follow", "Silo", "'Silo'"),
     # `add` WAS THE ONE REGISTERED KIND NOTHING DROVE — ten moved, nine walked,
@@ -106,6 +112,15 @@ DRIVEN = (
     # than opening the panel over an empty answer.
     ("add", "0", "window.__searchResults().results[0].title"),
 )
+
+# THE SUBJECTS THAT ARE SERVED IDS (served-state P2): a card's panel is addressed by the id its card serves,
+# a follow's by its key — read off the served data at run time, never composed here. The title the DRIVEN
+# row names is the medium the id is read for.
+SERVED_SUBJECT = {
+    "ladder": "(title)=>window.__ladderOf(title)",
+    "journey": "(title)=>window.__servedIdsOf(title).then((ids)=>ids.journeyId)",
+    "follow": "(title)=>window.__followKeyOf(title)",
+}
 
 # WHAT A PANEL SAYS ABOUT RISK, read on the DRAWN chip. It is here because the
 # mutation that turned `destructive` from `danger` to `success` fell NO rule:
@@ -203,6 +218,8 @@ async def main():
                 await page.evaluate("()=>window.__panel.close()")
                 await page.wait_for_timeout(PANEL_OUT)
             expected = await page.evaluate(f"()=>{expected_from}")
+            if kind in SERVED_SUBJECT:
+                subject = await page.evaluate(SERVED_SUBJECT[kind], subject)
             await page.evaluate(
                 "([kind, subject])=>window.__panel.produce(kind, subject)",
                 [kind, subject])
@@ -349,7 +366,7 @@ async def main():
             else:
                 await page.evaluate("()=>window.__panel.close()")
                 await page.wait_for_timeout(PANEL_OUT)
-                await page.evaluate("(t)=>window.__panel.produce('follow', t)", title)
+                await page.evaluate("(t)=>window.__panel.produce('media', t)", title)
                 await page.wait_for_timeout(PANEL_IN)
             return await page.evaluate("""()=>({
               title: (document.querySelector('#sheetin [data-part="sheet/title"]') || {}).textContent,

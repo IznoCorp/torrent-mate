@@ -152,7 +152,7 @@ async def main():
                       running["open"] and not running["block"], str(running["block"]))
 
         await page.evaluate("""() => { window.__mocks.reset(); window.__mocks.placeAtPlexCheck('Lucky');
-                                      window.__panel.produce('journey', 'Lucky'); }""")
+                                      window.__ladderOf('Lucky').then((id)=>window.__panel.produce('ladder', id)); }""")
         await page.wait_for_timeout(PANEL_IN + SETTLED)
         pending = await page.evaluate(READ, "Lucky")
         journal.check("a medium whose decision is pending draws no block",
@@ -165,7 +165,7 @@ async def main():
           await fetch(`/api/v1/decisions/${encodeURIComponent(pending.id)}/resolve`, {method: 'POST', headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({provider: kept.provider, providerId: kept.id})});
           await window.__queries.refetchQueries({queryKey: ['/api/v1/decisions/']});
-          window.__panel.close(); window.__panel.produce('journey', 'Lucky');
+          window.__panel.close(); window.__ladderOf('Lucky').then((id)=>window.__panel.produce('ladder', id));
           return {when: dayStamp(pending.at, %s), seeded: seededAts.map((at) => dayStamp(at, %s))};
         }""" % (DAY_STAMP_JS, json.dumps(FROZEN_DAY), json.dumps(FROZEN_DAY)), [decision["at"] for decision in json.loads(
             (SOURCE / "mocks/seeds/settled-decisions.json").read_text(encoding="utf-8"))])

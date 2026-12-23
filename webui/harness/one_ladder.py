@@ -146,7 +146,7 @@ CARDS = """() => [...document.querySelectorAll('#view [data-part="card"]')]
     const figure = card.querySelector('[data-part="card/meta"] > span:first-child');
     return {
       title: card.querySelector('[data-part="card/title"]').textContent,
-      acquisition: card.dataset.acquisition || card.querySelector('[data-part="card/title"]').textContent,
+      acquisition: window.__seedKeyOf(card) || card.querySelector('[data-part="card/title"]').textContent,
       cells: cells.length,
       states: cells.map(cell => cell.dataset.state),
       overflow: strip.scrollWidth > strip.clientWidth + 1,
@@ -240,7 +240,7 @@ async def main():
                 drawn_in = card["state"]
                 await go(page, journal, drawn_in)
                 await page.wait_for_timeout(SETTLED)
-            await page.evaluate(f"()=>window.__panel.produce('journey', {json.dumps(card['acquisition'])})")
+            await page.evaluate(f"()=>window.__ladderOf({json.dumps(card['acquisition'])}).then((id)=>window.__panel.produce('ladder', id))")
             await page.wait_for_timeout(PANEL_IN)
             rows = await page.evaluate(SHEET)
             ladder_rows = [row for row in rows if row["name"] in

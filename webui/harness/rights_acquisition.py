@@ -27,9 +27,11 @@ from playwright.async_api import async_playwright
 OWN_CARD = "Star Trek: Strange New Worlds (2022)"
 FOREIGN_CARD = "Lucky"
 
+# EACH CARD BY ITS TITLE, read off the card: its address carries the id it serves (served-state P2), no title.
 CARDS = """() => [...document.querySelectorAll('#view [data-region="acquisition/body"] [data-panel]')]
   .filter((one) => !one.hasAttribute('aria-label'))
-  .map((one) => one.dataset.panel.slice(one.dataset.panel.indexOf(':') + 1))"""
+  .map((one) => one.closest('[data-part="card"]')?.querySelector('[data-part="card/title"]')?.textContent.trim()
+    ?? one.dataset.panel.slice(one.dataset.panel.indexOf(':') + 1))"""
 ANSWER = """async (who) => {
   const queue = await (await fetch('/api/v1/acquisition/to-handle')).json();
   const follows = await (await fetch('/api/v1/acquisition/followed')).json();
@@ -122,7 +124,7 @@ async def main():
         journal.check("R-L18-k: forcing « Remettre en file » on another's card answers 403", refused == 403,
                       str(refused))
         await go("acq-household")
-        await page.evaluate("(title)=>window.__panel.produce('journey', title)", OWN_CARD)
+        await page.evaluate("(title)=>window.__ladderOf(title).then((id)=>window.__panel.produce('ladder', id))", OWN_CARD)
         await page.wait_for_timeout(PANEL_IN + SETTLED)
         mine = await page.evaluate(PANEL_VERBS)
         journal.check("R-L18-k: the account's own card offers the tunnel's verbs", "requeue" in mine, str(mine))

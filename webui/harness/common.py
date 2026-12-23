@@ -594,6 +594,37 @@ def journey_id(key):
     return "tunnel-" + encoded
 
 
+async def card_body_of(page, key):
+    """The selector of a seed card's body, by the address the served card gives it (served-state P2).
+
+    A card carries the ids it serves — its body's `data-panel` is `journey:<journeyId>`,
+    `acquisition:<acquisitionId>` or `media:<title>` — and the harness names its seeds by key
+    (« Silo|S03 »): the address is read off the served card that key names, never composed here.
+
+    Args:
+        page: The page, the prototype loaded.
+        key: The seed's acquisition key, or its title.
+
+    Returns:
+        The CSS selector of the card's body; one that matches nothing where no served card has that key.
+    """
+    address = await page.evaluate("(k)=>window.__cardPanelOf(k)", key)
+    return f'[data-part="card/body"][data-panel="{address or "none:" + key}"]'
+
+
+async def card_of(page, key):
+    """The selector of a seed card, by its body's served address — see `card_body_of`.
+
+    Args:
+        page: The page, the prototype loaded.
+        key: The seed's acquisition key, or its title.
+
+    Returns:
+        The CSS selector of the card.
+    """
+    return f'[data-part="card"]:has({await card_body_of(page, key)})'
+
+
 def running_lead(words):
     """The words every running rung's line begins with, whatever its duration.
 
@@ -870,8 +901,9 @@ async def read_at(page, state, script, argument=None, wait=SETTLED):
 # lifts (`resumes` set on a rung) or closed it (`closure`). A rule that judged
 # a block by the strip's colour or by a reason line would pass a block the
 # interface drew as moving (maquette-blocked's reading, r4: R209 read
-# « waiting + any reason »). The world is the dial's; the key is the card's
-# `data-acquisition`, composed as `acquisitionKey` composes it.
+# « waiting + any reason »). The world is the dial's; the key is the card's seed
+# key, read off the served card its body names (served-state P2: the card carries
+# the ids it serves, never a key), composed as `acquisitionKey` composes it.
 SERVED_CARDS = """() => {
   const world = String(window.__store?.read?.().state.scen ?? '') === 'loaded' ? 'loaded' : '';
   const queue = window.__queries?.getQueryData(['/api/v1/acquisition/to-handle', world]) || {};
@@ -882,10 +914,11 @@ SERVED_CARDS = """() => {
   return [...document.querySelectorAll('#view [data-region="acquisition/body"] [data-part="card"]')]
     .filter(card => !card.closest('[data-part="section/set-aside"]'))
     .map(card => {
-      const served = rows.filter(row => keyOf(row) === card.dataset.acquisition);
+      const key = card.dataset.outage === undefined ? window.__seedKeyOf(card) : undefined;
+      const served = rows.filter(row => keyOf(row) === key);
       const rungs = served.flatMap(row => row.ladder || []);
       return {
-        key: card.dataset.acquisition,
+        key,
         // A TRACKER'S OUTAGE is ONE card, named by its tracker, and the media it
         // holds wait in « En cours » (ruling A of 2026-12-10).
         outage: card.dataset.outage ?? null,

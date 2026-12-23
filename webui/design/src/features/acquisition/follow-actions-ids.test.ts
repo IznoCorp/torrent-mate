@@ -53,11 +53,12 @@ function cacheOf(cards: QueueCard[]): PanelCache {
   } as PanelCache;
 }
 
-/** The primary act the panel leads with over these cards. */
+/** The primary act the panel leads with over these cards — an act with no target where it leads with none. */
 function leading(cards: QueueCard[]) {
   const facts = followFacts(TITLE, cacheOf(cards));
   if (facts === null) throw new Error("the panel read nothing");
-  return primaryAction(facts);
+  // NO ACT AT ALL where the medium has no journey to show (served-state P2): nothing is offered, as no take is.
+  return primaryAction(facts) ?? { target: undefined };
 }
 
 describe("« Récupérer maintenant » on the follow panel", () => {

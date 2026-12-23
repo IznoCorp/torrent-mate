@@ -102,8 +102,6 @@ export function queueNow() {
 /** Which card of an acquisition, where two tunnels of it stand (a closed one, a fresh one). */
 type Which = (card: QueueCard) => boolean;
 
-const ANY_CARD: Which = () => true;
-
 /**
  * The card of one staged folder: the id its act carries, never the title two cards share.
  *
@@ -120,29 +118,6 @@ const ofMedium = (mediaId: string | null): Which => (card) => mediaId !== null &
  */
 const ofAcquisition = (acquisitionId: string | null): Which => (card) =>
   acquisitionId !== null && card.acquisitionId === acquisitionId;
-
-/**
- * The card an acquisition the interface names is served as.
- *
- * BY ITS KEY, and a key naming a title alone is the title (Q14 = A): a door naming a medium by its
- * title alone lands on the first card of that title.
- *
- * @param cards The cards the answers hold.
- * @param subject The acquisition's key, « Silo|S03E07 », or a title.
- * @param which Which of its cards, where two tunnels of it stand.
- * @returns Its card, or undefined when no answer holds one.
- */
-export function cardOfSubject<Card extends QueueCard>(
-  cards: readonly Card[],
-  subject: string,
-  which: Which = ANY_CARD,
-): Card | undefined {
-  const kept = cards.filter(which);
-  return (
-    kept.find((card) => acquisitionKey(card) === subject) ??
-    kept.find((card) => card.title === subject)
-  );
-}
 
 /**
  * Every card the queue and the staging answers hold, in one world.
@@ -170,31 +145,70 @@ export function everyCard(
   ];
 }
 
+/** The world the harness's dial names — the key the queue and the staging are cached under carry it. */
+function currentWorld(): string {
+  return String(store?.read().state.scen ?? "") === "loaded" ? "loaded" : "";
+}
+
 /**
- * The card an acquisition the interface names is served as, the queue read when the cache holds
- * none yet — a journey opened cold.
+ * The acquisition queue of the world in force, as a query definition.
  *
- * @param subject The acquisition's key, or a title.
- * @param which Which of its cards, where two tunnels of it stand.
- * @returns Its card, or undefined when no answer serves one.
+ * @returns The query.
  */
-export async function servedCard(
-  subject: string,
-  which: Which = ANY_CARD,
-): Promise<QueueCard | undefined> {
-  if (heldClient === null) return undefined;
-  const scenario = String(store?.read().state.scen ?? "") === "loaded" ? "loaded" : "";
-  const queue = await heldClient.ensureQueryData({
+export function currentQueueQuery(): { queryKey: unknown[]; queryFn: () => Promise<AcquisitionQueue> } {
+  const scenario = currentWorld();
+  return {
     queryKey: queueKey(scenario),
     queryFn: async () => read<AcquisitionQueue>("/api/v1/acquisition/to-handle",
       new URLSearchParams(scenario ? { scenario } : {})),
-  });
-  const queued = cardOfSubject(everyCard(queue), subject, which);
+  };
+}
+
+/**
+ * The staging of the world in force, as a query definition.
+ *
+ * @returns The query.
+ */
+export function currentStagingQuery(): { queryKey: unknown[]; queryFn: () => Promise<Staging> } {
+  const scenario = currentWorld();
+  return { queryKey: stagingKey(scenario), queryFn: stagingRead(scenario) };
+}
+
+/**
+ * The card an addressed id names, among what the cache holds of the queue and the staging.
+ *
+ * BY THE ID, NEVER BY THE TITLE (served-state P2): a panel is addressed by the id its card serves —
+ * the tunnel's, the wanted row's, the staged folder's — and two cards share a title.
+ *
+ * @param held What the cache holds, by key.
+ * @param which The id the address carries, as a predicate on a card.
+ * @returns The card, or undefined when no held answer serves one.
+ */
+export function heldCardWhere(
+  held: <Result>(key: readonly unknown[]) => Result | undefined,
+  which: (card: QueueCard) => boolean,
+): QueueCard | undefined {
+  const queue = held<AcquisitionQueue>(currentQueueQuery().queryKey);
+  const staging = held<Staging>(currentStagingQuery().queryKey);
+  return everyCard(queue, staging).find(which);
+}
+
+/**
+ * The card an addressed id names, the queue and the staging read when the cache holds none yet — a
+ * panel opened cold.
+ *
+ * @param which The id the address carries, as a predicate on a card.
+ * @returns The card, or undefined when no answer serves one.
+ */
+export async function servedCardWhere(which: (card: QueueCard) => boolean): Promise<QueueCard | undefined> {
+  if (heldClient === null) return undefined;
+  const queue = await heldClient.ensureQueryData(currentQueueQuery());
+  const queued = everyCard(queue).find(which);
   if (queued !== undefined) return queued;
   // A FOLDER IN STAGING IS SERVED BY THE STAGING READ: its journey is opened from a decision or a
   // folder as much as from the queue, so a cold open reads that answer too.
-  const staging = await heldClient.ensureQueryData({ queryKey: stagingKey(scenario), queryFn: stagingRead(scenario) });
-  return cardOfSubject(everyCard(queue, staging), subject, which);
+  const staging = await heldClient.ensureQueryData(currentStagingQuery());
+  return everyCard(queue, staging).find(which);
 }
 
 /**

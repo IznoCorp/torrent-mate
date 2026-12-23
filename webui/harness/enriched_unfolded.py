@@ -52,12 +52,13 @@ def part_word(token):
 VOCABULARY = ({*LADDER["rungs"].values()} | {step_word(token) for token in LADDER["steps"]}
               | {part_word(token) for token in LADDER["steps"]})
 
-SHEET = """(subject) => ({
+# THE JOURNEY READ IS CACHED BY THE ID THE SHEET IS ADDRESSED BY (served-state P2), read off the served card.
+SHEET = """async (subject) => ({
   rows: [...document.querySelectorAll('#sheet[data-open] [data-part="key-value"]')].map((row) => ({
     name: row.querySelector(':scope > span')?.textContent.trim(),
     tone: row.querySelector('[data-part="status-dot"]')?.dataset.tone ?? null,
     value: row.querySelectorAll(':scope > span')[1]?.textContent.trim()})),
-  stages: window.__queries.getQueryData(['/api/v1/acquisition/journeys', subject]) ?? []})"""
+  stages: window.__queries.getQueryData(['/api/v1/acquisition/journeys', await window.__ladderOf(subject)]) ?? []})"""
 
 CARDS = """() => [...document.querySelectorAll('#view [data-part="card"]')].map((card) => ({
   text: card.textContent.replace(/\\s+/g, ' '),
