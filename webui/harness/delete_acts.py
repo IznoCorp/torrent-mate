@@ -84,6 +84,28 @@ async def main():
         heading = await say("verbs.library.delete.headingOne", title=title)
         exactly = await say("verbs.library.delete.exactly")
 
+        # ── 2. the deletion refused, read first: no earlier toast in the page ─────────────────────────────────────────
+        await go("lib-delete-kept-outside-sandbox")
+        drawn = await page.evaluate(DRAWN)
+        separator = await say("verbs.library.delete.keptSeparator")
+        refused = await say("verbs.library.delete.keptOutsideSandbox")
+        failed = await say("verbs.library.delete.keptFailed")
+        journal.check(
+            "the dialog after the confirmation names the medium refused, in its own words",
+            f"{title}{separator}{refused}" in drawn["text"] and failed not in drawn["text"],
+            str(drawn)[:400],
+        )
+        journal.check(
+            "no toast says it was deleted",
+            await say("verbs.library.delete.done", title=title) not in drawn["toast"],
+            repr(drawn["toast"]),
+        )
+        journal.check(
+            "it is still held, and its row still drawn",
+            await page.evaluate(HELD, ref) is True and title in drawn["rows"],
+            str(drawn["rows"][:6]),
+        )
+
         # ── 1. one confirmation, three controls ─────────────────────────────
         await go("lib-delete-panel-confirm")
         drawn = await page.evaluate(DRAWN)
@@ -128,28 +150,6 @@ async def main():
             "the row's swipe, carrying the served reference, opens the same confirmation",
             tapped and drawn["heading"] == heading and exactly in drawn["text"],
             str(drawn)[:300],
-        )
-
-        # ── 2. the deletion refused ─────────────────────────────────────────
-        await go("lib-delete-kept-outside-sandbox")
-        drawn = await page.evaluate(DRAWN)
-        separator = await say("verbs.library.delete.keptSeparator")
-        refused = await say("verbs.library.delete.keptOutsideSandbox")
-        failed = await say("verbs.library.delete.keptFailed")
-        journal.check(
-            "the dialog after the confirmation names the medium refused, in its own words",
-            f"{title}{separator}{refused}" in drawn["text"] and failed not in drawn["text"],
-            str(drawn)[:400],
-        )
-        journal.check(
-            "no toast says it was deleted",
-            await say("verbs.library.delete.done", title=title) not in drawn["toast"],
-            repr(drawn["toast"]),
-        )
-        journal.check(
-            "it is still held, and its row still drawn",
-            await page.evaluate(HELD, ref) is True and title in drawn["rows"],
-            str(drawn["rows"][:6]),
         )
 
         # ── 3. the rescrape refused ─────────────────────────────────────────
