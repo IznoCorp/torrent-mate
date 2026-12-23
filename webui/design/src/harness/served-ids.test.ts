@@ -13,11 +13,14 @@ vi.mock("../lib/query-client", async (importOriginal) => ({
 }));
 vi.mock("../lib/store-access", () => ({ store: { read: () => ({ state: { scen: "" } }) } }));
 vi.mock("../lib/shell-doors", () => ({ icons: new Proxy({}, { get: (_, name) => String(name) }) }));
+const leaving = vi.hoisted(() => ({ stops: [] as (() => void)[] }));
+vi.mock("./drive", () => ({ onLeave: (stop: () => void) => void leaving.stops.push(stop) }));
 
 const { createQueryClient } = await import("../lib/query-client");
 const { queueKey, stagingKey } = await import("../lib/queue");
 const { DECISIONS_QUERY } = await import("../features/acquisition/decision-queries");
 const { ladderOf } = await import("./served-ids");
+const { CancelledError } = await import("@tanstack/react-query");
 
 describe("the journey sheet's id of a seed", () => {
   it("is refused where no card and no decision serves the seed", async () => {
@@ -27,5 +30,19 @@ describe("the journey sheet's id of a seed", () => {
     cache.setQueryData(DECISIONS_QUERY.queryKey, { pending: [], settled: [] });
     client.value = cache;
     await expect(ladderOf("Nobody")).rejects.toThrow("Nobody");
+  });
+
+  // persistence.py DRIVES THE STATES BACK TO BACK: a state left while its door reads is no seed missing — the next
+  // state's reset cleared the world under it. Said as the cancellation its catch already absorbs (hold (j)).
+  it("is a cancellation where the state that asked was left while it read", async () => {
+    const cache = createQueryClient();
+    cache.setQueryData(queueKey(""), { takeable: [], inFlight: [], blocked: [], arrivals: [] });
+    cache.setQueryData(stagingKey(""), { stuck: [], moving: [], settled: [] });
+    cache.setQueryData(DECISIONS_QUERY.queryKey, { pending: [], settled: [] });
+    client.value = cache;
+    leaving.stops = [];
+    const asked = ladderOf("Silo|S03");
+    for (const stop of leaving.stops) stop();
+    await expect(asked).rejects.toBeInstanceOf(CancelledError);
   });
 });

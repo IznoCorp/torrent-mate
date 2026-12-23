@@ -7,7 +7,9 @@
 // never builds an id and never decodes one.
 //
 // THE HARNESS'S OWN, and no part of the interface: the product resolves no title to an id.
+import { CancelledError } from "@tanstack/react-query";
 import { acquisitionKey, ladderIdOf } from "../lib/arrival-slots";
+import { onLeave } from "./drive";
 import { cardBodyAddress } from "../features/acquisition/card-markup";
 import { followKeyOf } from "../lib/follow-key";
 import { sharedQueryClient } from "../lib/query-client";
@@ -44,11 +46,19 @@ export async function servedCardOf(seed: string): Promise<QueueCard | undefined>
  * Raises:
  *     Error: Where no card and no decision serves the seed — LOUDLY, so a state never produces `ladder:` of
  *     nothing (the auditor's round 2 on torrent-mate#1416, point 2).
+ *     CancelledError: Where none serves it because the state that asked was left while it read.
  */
 export async function ladderOf(seed: string): Promise<string> {
+  // A STATE LEFT WHILE THIS READS is no seed missing: the next state's reset cleared the world under it (persistence.py
+  // drives them back to back). Its refusal is then the cancellation the states' catch absorbs (`quietWhenCancelled`).
+  let left = false;
+  onLeave(() => {
+    left = true;
+  });
   const card = await servedCardOf(seed);
   const id = (card === undefined ? null : ladderIdOf(card))
     ?? decisionJourneyOf(await sharedQueryClient?.ensureQueryData(DECISIONS_QUERY) as Decisions | undefined, seed);
+  if (id === null && left) throw new CancelledError();
   if (id === null) throw new Error(`no card and no decision serves the seed « ${seed} »: no journey sheet to open`);
   return id;
 }
