@@ -65,8 +65,13 @@ _TRAILER_MARKERS: frozenset[str] = frozenset({"trailer", "teaser", "sample", "ex
 # What separates the final token of a stem from the rest: ``-``, ``.``, ``_`` or a space.
 _STEM_TOKEN_SEPARATORS = re.compile(r"[-._ ]")
 
-# TV-show season folder names — canonical SSOT from naming_patterns.
-from personalscraper.naming_patterns import SEASON_DIR_RE as _TV_SEASON_DIR_RE  # noqa: E402
+# The kinds a lost medium leaves behind, by extension (without the dot): its NFO, its artwork,
+# its subtitles, text. A folder is an orphan only when every file of its subtree is one of these,
+# a junk file, or a trailer / sample video (:func:`_looks_like_main_video`); any other kind keeps
+# it (row 697): a disc image, a DVD or Blu-ray structure, a film split in ``CD1/``.
+_RESIDUE_EXTENSIONS: frozenset[str] = frozenset(
+    {"nfo", "jpg", "jpeg", "png", "gif", "webp", "bmp", "tbn", "srt", "sub", "idx", "ass", "ssa", "vtt", "sup", "txt"}
+)
 
 # Categories whose "main content" is not a video file. ``orphans`` mode
 # always skips these because its definition of orphan ("no main video") is
@@ -351,23 +356,24 @@ def _is_effectively_empty(directory: Path, unread: list[Unread] | None = None) -
 
 
 def _has_main_video(directory: Path) -> bool:
-    """Return True if *directory* contains at least one main video file.
+    """Return True unless the whole subtree of *directory* is read as residue.
 
-    A "main" video is any file whose extension is in :data:`_VIDEO_EXTENSIONS` and whose
-    stem is not a trailer / extra marker, nor ends on one (:func:`_looks_like_main_video`);
-    its size is never read. For TV shows, ``Saison NN/`` and ``Season NN/`` sub-folders are
-    descended into one level — the orphan check must consider episodes, not just files at
-    the show root.
+    Every entry is read, at every depth: a file is residue when it is a junk file, its
+    extension is one of :data:`_RESIDUE_EXTENSIONS`, or it is a video named as a trailer /
+    sample / extra (:func:`_looks_like_main_video`; its size is never read). Any other file
+    (a film, an episode in a release-named folder, a disc image, a ``VIDEO_TS`` or ``BDMV``
+    structure) keeps the folder (row 697).
 
-    The function returns on the first match (short-circuit). It conservatively returns
-    True on any OSError listing the directory or reading the type of an entry (a macFUSE
-    ghost dirent): a folder holding something it cannot read is never an orphan.
+    It returns True on the first entry that is not residue, and on any OSError listing a
+    folder or reading the type of an entry (a macFUSE ghost dirent): a folder holding
+    something it cannot read is never an orphan. A symbolic link is judged by its name and
+    never followed: removing it removes nothing it points to.
 
     Args:
         directory: Absolute path to the release / show root to inspect.
 
     Returns:
-        True if a main video is present (or something could not be read), False otherwise.
+        False only when every entry of the subtree was read as residue.
     """
     try:
         entries = list(directory.iterdir())
@@ -376,19 +382,29 @@ def _has_main_video(directory: Path) -> bool:
 
     for entry in entries:
         try:
-            mode = entry.stat().st_mode
+            mode = entry.stat(follow_symlinks=False).st_mode
         except OSError:
             return True
-        if stat.S_ISREG(mode) and _looks_like_main_video(entry):
-            return True
-        if stat.S_ISDIR(mode) and _TV_SEASON_DIR_RE.match(entry.name):
-            try:
-                for sub in entry.iterdir():
-                    if stat.S_ISREG(sub.stat().st_mode) and _looks_like_main_video(sub):
-                        return True
-            except OSError:
+        if stat.S_ISDIR(mode):
+            if _has_main_video(entry):
                 return True
+        elif not _is_residue(entry):
+            return True
     return False
+
+
+def _is_residue(path: Path) -> bool:
+    """Return True if *path* is named as what a lost medium leaves behind.
+
+    Args:
+        path: A file's path; nothing is read from the disk.
+
+    Returns:
+        True for a junk file, a :data:`_RESIDUE_EXTENSIONS` file, or a trailer / sample video.
+    """
+    if path.name in _JUNK_FILES or path.suffix.lower().lstrip(".") in _RESIDUE_EXTENSIONS:
+        return True
+    return path.suffix.lower().lstrip(".") in _VIDEO_EXTENSIONS and not _looks_like_main_video(path)
 
 
 def _looks_like_main_video(path: Path) -> bool:
@@ -407,10 +423,10 @@ def _looks_like_main_video(path: Path) -> bool:
 
 
 def _is_orphan_release_dir(media_dir: Path, unread: list[Unread]) -> bool:
-    """Return True if *media_dir* looks like a stale release with no main video.
+    """Return True if *media_dir* is read as a stale release holding only residue.
 
-    A release directory is considered an orphan when it has no main video
-    file at the root and no episode in any season sub-folder. Such directories
+    A release directory is an orphan only when every file of its subtree is read
+    as residue (:func:`_has_main_video`). Such directories
     typically result from a manual delete of the video file that left behind
     the ``.actors/`` thumbnails, the ``-trailer.mp4`` extra, the ``.nfo``,
     and the artwork — a real-world residue pattern observed across this
@@ -424,7 +440,7 @@ def _is_orphan_release_dir(media_dir: Path, unread: list[Unread]) -> bool:
         unread: Receives the folder when it cannot be listed, so a dry run names it.
 
     Returns:
-        True if the directory is non-empty AND contains no main video.
+        True if the directory is non-empty AND holds nothing but residue.
     """
     if _is_effectively_empty(media_dir, unread):
         return False
@@ -457,7 +473,7 @@ def clean_library(
         apply: If True, actually delete files. If False, only report.
         only: Filter cleanup type: "actors", "empty", "junk", "release",
             "orphans", or None (all). ``orphans`` removes release dirs that
-            have no main video file (typical residue: ``.actors/`` + trailer
+            hold nothing but residue (typical residue: ``.actors/`` + trailer
             + NFO left behind after a manual video delete) and is opt-in:
             it is NEVER part of the default "all" run because deletion is
             irreversible at the release-dir granularity.

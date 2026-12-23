@@ -59,13 +59,13 @@ def build_acquire_context(
     inert at build time — it opens no connection, takes no lock and runs no
     migration until the first sub-store access. Open/migration errors
     (``AcquireLockError`` / ``AcquireCorruptError`` / ``AcquireMigrationError``)
-    therefore surface at **first access**, not at boot — fail-open-friendly for
-    the deletion path. Tracker errors still fail loud at boot. Borrows
+    therefore surface at **first access**, not at boot, where the deletion
+    authority refuses on them. Tracker errors still fail loud at boot. Borrows
     ``torrent_client`` from the caller; does NOT build or validate it (that is
     the torrent-client boundary's responsibility).
 
     Also builds a stateless :class:`DeleteAuthority` over the same lazy store:
-    it is fail-open (returns ALLOW) when the store is ``None``, and costs
+    it refuses every deletion consult when the store is ``None``, and costs
     nothing at boot.
 
     ``TrackerConfigError`` raised by ``build_tracker_registry`` propagates
@@ -132,7 +132,7 @@ def build_acquire_context(
     # (economy is None) are intentionally absent, so record_dispatch records an
     # honest tracker-unresolved MISS for their torrents.
     economy = tracker_economies(config.tracker.providers)
-    # Stateless — fail-open when store is None, costs nothing at boot. The
+    # Costs nothing at boot; refuses every deletion consult when store is None. The
     # torrent_client (read-only here) and economy feed record_dispatch's
     # basename+size correlation + tracker resolution.
     delete_authority = build_delete_authority(

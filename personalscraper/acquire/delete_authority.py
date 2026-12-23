@@ -5,10 +5,11 @@ match + descendants via :meth:`_SeedSubStore.find_active_under`).  Does NOT
 use torrent-client content_path — those two trees never overlap after ingest
 (DESIGN §7.2).
 
-Contract: no store / no obligation → ALLOW; VETO only on a positively-known
-unmet obligation; any lookup error (store unreadable, lock-timeout, a check that
-raises) RAISES :class:`ObligationsUnreadable`, which every deleter refuses on
-(row 662, auditor ruling Q1). :class:`StrictDeletePermit` makes the same decision
+Contract: no obligation → ALLOW; VETO only on a positively-known unmet
+obligation; no store, or any lookup error (store unreadable, lock-timeout, a
+check that raises) RAISES :class:`ObligationsUnreadable`, which every deleter
+refuses on (row 662, auditor ruling Q1). A store that could not be opened is
+refused for the rest of the authority's run (row 698). :class:`StrictDeletePermit` makes the same decision
 for the library's deletion from the interface over its own read-only connection,
 and raises as well when ``acquire.db`` is absent (operator ruling R1).
 
@@ -163,6 +164,7 @@ class DeleteAuthority:
             resolve the source tracker from the torrent's tags and snapshot
             the min_seed_time / min_ratio into the obligation, or None.
         _event_bus: The bus an obligation created, or breached, is announced on.
+        _unreadable: Why the store could not be opened, once a consult met that, or None.
     """
 
     def __init__(
@@ -177,7 +179,8 @@ class DeleteAuthority:
         """Initialise with the acquire store, torrent client, and economy map.
 
         Args:
-            store: The ConcreteAcquireStore, or None to use fail-open fallback.
+            store: The ConcreteAcquireStore, or None when there is none: every
+                deletion consult then raises :class:`ObligationsUnreadable`.
             torrent_client: A read-only torrent client (TorrentLister +
                 TorrentStateInspector) for dispatch-time correlation, or None.
             economy: Tracker-name → TrackerEconomyConfig map for resolving the
@@ -192,6 +195,10 @@ class DeleteAuthority:
         self._economy = economy
         self._scope = scope
         self._event_bus = event_bus
+        # Why the store could not be opened, once a consult met that: every later consult of the
+        # run refuses on it, since a second open finds the corrupt file quarantined and creates
+        # an empty database that holds no obligation (row 698).
+        self._unreadable: str | None = None
 
     def obligation_state(self, torrent: TorrentItem) -> ObligationState:
         """Return what is known of the seed *torrent*'s files owe (:func:`obligation_state`).
@@ -224,6 +231,8 @@ class DeleteAuthority:
         exists AND the dispatched_path still exists on disk (path-exists guard
         makes stale obligations inert).  A row the sweep marked met (``satisfied_at``) is met; an
         unjudged one falls back to the wall-clock seed-time floor (K5 O-13).
+        No store refuses, and once the store could not be opened every later consult
+        of this authority refuses as well (row 698).
 
         Args:
             path: Absolute path about to be deleted.
@@ -232,11 +241,20 @@ class DeleteAuthority:
             ALLOW if permitted, veto(reason) if a live unmet obligation exists.
 
         Raises:
-            ObligationsUnreadable: The lookup failed; what the path's seeding owes is unknown.
+            ObligationsUnreadable: There is no store, or the lookup failed, or the store
+                could not be opened earlier in the run; what the path's seeding owes is unknown.
         """
         if self._store is None:
-            log.debug("acquire.delete_authority.no_store", path=str(path))
-            return ALLOW
+            log.warning("acquire.delete_authority.no_store", path=str(path))
+            raise ObligationsUnreadable("seed obligations unreadable: no acquisition store")
+        if self._unreadable is not None:
+            raise ObligationsUnreadable(self._unreadable)
+        try:
+            self._store.seed  # noqa: B018 — opens the store, the one step a retry could get wrong
+        except Exception as exc:
+            self._unreadable = f"seed obligations unreadable: {type(exc).__name__}: {exc}"
+            log.warning("acquire.delete_authority.lookup_failed", path=str(path), error=str(exc))
+            raise ObligationsUnreadable(self._unreadable) from exc
 
         # The guard spans the ENTIRE lookup: find_active_under AND the per-obligation
         # seed-time / path-exists checks (F1). Path.exists() re-raises an OSError whose
@@ -856,7 +874,7 @@ def build_delete_authority(
     """Build a DeleteAuthority over the given store, torrent client, and economy map.
 
     Args:
-        store: The ConcreteAcquireStore, or None for fail-open no-op.
+        store: The ConcreteAcquireStore, or None: every deletion consult then raises.
         torrent_client: A read-only torrent client (TorrentLister +
             TorrentStateInspector) for dispatch-time correlation, or None.
         economy: Tracker-name → TrackerEconomyConfig map, or None.

@@ -103,11 +103,37 @@ def _obligation(
 # ═══════════════════════════════════════════════════════════════════════════
 
 
-def test_store_absent_returns_allow(tmp_path: Path) -> None:
-    """No store → always ALLOW (fail-open, DESIGN §7.2)."""
+def test_store_absent_refuses(tmp_path: Path) -> None:
+    """No store → the consult raises: nothing can be told of the path's seeding.
+
+    Reversed by row 698 (auditor [9c0c6c] ruling on #1409 finding 2): this pinned « no store ⇒
+    ALLOW ». An absent store is an unknown, and every deleter refuses on it.
+    """
     auth = build_delete_authority(store=None, event_bus=EventBus())
-    decision = auth.may_delete(tmp_path / "movie.mkv")
-    assert decision is ALLOW
+    with pytest.raises(ObligationsUnreadable):
+        auth.may_delete(tmp_path / "movie.mkv")
+
+
+def test_a_store_that_could_not_be_opened_refuses_every_later_consult_of_the_run(tmp_path: Path) -> None:
+    """A corrupt acquire.db: the first consult refuses, and so does every later one of the same authority.
+
+    The first open quarantines the corrupt file; a second open would create an empty database and
+    read no obligation from it. The authority keeps the first failure for the rest of its run
+    (row 698, the review's probe).
+    """
+    db = tmp_path / "acquire.db"
+    db.write_bytes(b"this is not a sqlite database" * 100)
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    acquire = ConcreteAcquireStore(db)
+    try:
+        auth = build_delete_authority(store=acquire, event_bus=EventBus())
+        with pytest.raises(ObligationsUnreadable):
+            auth.may_delete(tmp_path / "a")
+        with pytest.raises(ObligationsUnreadable):
+            auth.may_delete(tmp_path / "b")
+    finally:
+        acquire.close()
 
 
 def test_no_obligation_returns_allow(store: ConcreteAcquireStore, tmp_path: Path) -> None:

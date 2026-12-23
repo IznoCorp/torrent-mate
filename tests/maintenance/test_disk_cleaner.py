@@ -492,6 +492,74 @@ class TestCleanOrphans:
         assert not movie.exists()
         assert result.deleted_count == 1
 
+    @pytest.mark.parametrize(
+        ("category", "folder", "content"),
+        [
+            ("films", "Movie (2010)", "CD1/movie.avi"),
+            ("films", "Disc (2012)", "BDMV/STREAM/00001.m2ts"),
+            ("films", "Dvd (2005)", "VIDEO_TS/VTS_01_1.VOB"),
+            ("films", "Image (2008)", "Image (2008).iso"),
+            ("series", "Game Of Thrones (2011)", "Game Of Thrones S01 MULTi [1080p] BluRay x264-PopHD/S01E01.mkv"),
+        ],
+    )
+    def test_a_folder_holding_anything_but_known_residue_is_kept(
+        self, tmp_path: Path, category: str, folder: str, content: str
+    ) -> None:
+        """An orphan only when the whole subtree is read as residue: any other kind, at any depth, keeps it.
+
+        A film split in ``CD1/``, a Blu-ray or DVD structure, a disc image, a show whose episodes sit in a
+        release-named folder: each holds the medium, beside its NFO (row 697).
+        """
+        disk_path = tmp_path / "medias"
+        media = disk_path / category / folder
+        kept = media / content
+        kept.parent.mkdir(parents=True)
+        kept.write_bytes(b"\x00" * 1024)
+        (media / "movie.nfo").write_text("<movie/>")
+
+        kind = "movies" if category == "films" else "tv_shows"
+        config = _make_v15_config(disk_path, "disk1", category, kind, tmp_path)
+        result = clean_library(config, apply=True, only="orphans")
+
+        assert kept.is_file()
+        assert result.deleted_count == 0
+
+    def test_a_folder_holding_a_subfolder_that_cannot_be_listed_is_kept(self, tmp_path: Path) -> None:
+        """A subfolder that cannot be listed may hold the medium: unknown is never orphan (row 697)."""
+        disk_path = tmp_path / "medias"
+        movie = disk_path / "films" / "Locked (2020)"
+        locked = movie / "extras"
+        locked.mkdir(parents=True)
+        (movie / "movie.nfo").write_text("<movie/>")
+        locked.chmod(0)
+        try:
+            config = _make_v15_config(disk_path, "disk1", "films", "movies", tmp_path)
+            result = clean_library(config, apply=True, only="orphans")
+        finally:
+            locked.chmod(0o755)
+
+        assert (movie / "movie.nfo").is_file()
+        assert result.deleted_count == 0
+
+    def test_a_folder_of_residue_at_every_depth_is_an_orphan(self, tmp_path: Path) -> None:
+        """NFO, artwork, subtitles, text and a trailer, at the root and in subfolders: what a lost film leaves."""
+        disk_path = tmp_path / "medias"
+        movie = disk_path / "films" / "Gone (2019)"
+        (movie / ".actors").mkdir(parents=True)
+        (movie / "Subs").mkdir()
+        (movie / "movie.nfo").write_text("<movie/>")
+        (movie / "poster.jpg").write_bytes(b"\xff\xd8")
+        (movie / ".actors" / "Some_Actor.jpg").write_bytes(b"\xff\xd8")
+        (movie / "Subs" / "Gone.fr.srt").write_text("1")
+        (movie / "readme.txt").write_text("x")
+        (movie / "Gone (2019)-trailer.mp4").write_bytes(b"\x00" * 1024)
+
+        config = _make_v15_config(disk_path, "disk1", "films", "movies", tmp_path)
+        result = clean_library(config, apply=True, only="orphans")
+
+        assert not movie.exists()
+        assert result.deleted_count == 1
+
     @pytest.mark.parametrize("where", ["root", "season"])
     def test_a_video_whose_type_cannot_be_read_keeps_its_folder(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, where: str

@@ -7,11 +7,14 @@ junk files, --only / --disk filters, and mutual-exclusion of --apply/--dry-run.
 
 from __future__ import annotations
 
+import dataclasses
 import re
 import sqlite3
 import time
 from pathlib import Path
 from unittest.mock import patch
+
+import pytest
 
 from tests.commands._e2e_helpers import (
     assert_no_python_traceback,
@@ -493,6 +496,35 @@ def test_clean_apply_whose_authority_cannot_be_built_deletes_nothing(tmp_path, t
 
     assert result.exit_code == 1, result.output
     assert "acquire.db migration" in _ansi_clean(result.output)
+    assert (actors_dir / "dummy.txt").is_file(), "nothing that needs the permit is deleted"
+
+
+@pytest.mark.parametrize("lobe", ["no_acquire", "no_authority"])
+def test_clean_apply_with_no_deletion_authority_wired_deletes_nothing(tmp_path, test_config, lobe: str) -> None:
+    """A context built with no acquisition lobe, or a lobe with no authority: ``--apply`` exits 1 and deletes nothing.
+
+    Without the refusal the clean would run with no permit at all, refuse each entry one by one and
+    exit 0, with no line naming the cause (row 698, #1409 finding 3).
+    """
+    from personalscraper.app import composition  # noqa: PLC0415 — the real builder, wrapped
+
+    cfg, actors_dir, _ = _setup_movie_with_actors(tmp_path, test_config)
+    real_build = composition.build_app_context
+
+    def _built_without_authority(*args: object, **kwargs: object) -> object:
+        context = real_build(*args, **kwargs)  # type: ignore[arg-type]
+        if lobe == "no_acquire":
+            return dataclasses.replace(context, acquire=None)
+        return dataclasses.replace(context, acquire=dataclasses.replace(context.acquire, delete_authority=None))
+
+    with (
+        patch(_PATCH_LOAD_CONFIG, return_value=cfg),
+        patch("personalscraper.app.composition.build_app_context", side_effect=_built_without_authority),
+    ):
+        result = run_cli(["library-clean", "--apply"])
+
+    assert result.exit_code == 1, result.output
+    assert "no deletion authority is wired" in _ansi_clean(result.output)
     assert (actors_dir / "dummy.txt").is_file(), "nothing that needs the permit is deleted"
 
 

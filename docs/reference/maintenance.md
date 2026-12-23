@@ -39,13 +39,16 @@ the per-item `details` and `errors`, and `unread` (the disks and folders the pas
 
 **Orphan detection is conservative.**
 
-- A *main video* is a file whose extension is in `core.media_types.VIDEO_EXTENSIONS` and whose stem is not `trailer`,
-  `teaser`, `sample` or `extra`, nor ends on one of them after `-`, `.`, `_` or a space (`Film-trailer.mp4`,
-  `sample.mkv`); a marker inside a word counts for nothing (`Extraction.mkv` is a film). Its size is never read: a short
-  film is still a film. The `Season NN/` sub-folders of a show are descended one level so that episodes count.
+- A folder is an orphan only when every file of its whole subtree, at every depth, is read as *residue*: an NFO,
+  artwork (`jpg`, `png`, `tbn`, …), subtitles (`srt`, `sub`, `idx`, …), text, a junk file, or a video named as a trailer.
+  A video is named as a trailer when its stem is `trailer`, `teaser`, `sample` or `extra`, or ends on one of them after
+  `-`, `.`, `_` or a space (`Film-trailer.mp4`, `sample.mkv`); a marker inside a word counts for nothing
+  (`Extraction.mkv` is a film). No size is read: a short film is still a film.
+- Any other file keeps the folder: a film split in `CD1/`, a `BDMV/` or `VIDEO_TS/` structure, a disc image (`.iso`),
+  episodes in a release-named sub-folder.
 - A category whose content is not video (`audiobooks`) is never scanned in this mode.
-- A folder that cannot be listed, or holding an entry whose type cannot be read (a ghost dirent), counts as having a main
-  video, so an unreadable folder is never deleted.
+- A folder or sub-folder that cannot be listed, or an entry whose type cannot be read (a ghost dirent), keeps the
+  folder, so an unreadable folder is never deleted.
 
 **Every deletion goes through `delete_media_folder`** (`indexer/deletion.py`), which:
 
@@ -53,7 +56,8 @@ the per-item `details` and `errors`, and `unread` (the disks and folders the pas
   counted in `skipped_by_obligation`; the consult also runs in a dry run, so a preview shows what would be kept). A
   consult that raises (the seed obligations cannot be read) refuses the entry: an error naming it and the cause, never a
   skip, and the clean goes on. The `library-clean` command builds the permit from the acquisition store; when it cannot,
-  `--apply` names the cause and deletes nothing, and a dry run still lists;
+  `--apply` names the cause and deletes nothing, and a dry run still lists. An authority with no store refuses
+  every consult, and one whose store could not be opened refuses every later consult of its run;
 - removes the tree with `_scandir_rmtree`, a bottom-up walk over `os.scandir` entries that unlinks symlinks without
   following them and tolerates **ghost dirents** (an entry the directory lists but the kernel cannot stat or unlink, the
   known NFC/NFD inconsistency of NTFS through macFUSE): a ghost is recorded and skipped so the rest is still freed, and

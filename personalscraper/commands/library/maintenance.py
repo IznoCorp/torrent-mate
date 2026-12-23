@@ -165,7 +165,7 @@ def library_clean(
         personalscraper library-clean --only orphans --apply        # delete
         personalscraper library-clean --disk Disk1
     """
-    # Local imports for fail-open delete authority building.
+    # Local imports for building the delete authority.
     # Kept inside the function to stay off the module's hot path and avoid
     # pulling per_step_boundary (+ its transitive AppContext build) for every
     # library-* command.
@@ -200,14 +200,14 @@ def library_clean(
 
         Extracted so the body can run BOTH inside the per_step_boundary scope
         (when the authority builds — the acquire store must stay OPEN while
-        ``clean_library`` consults ``permit.may_delete``) AND on the fail-open
-        fallback path (build failed → ``AllowAllPermit``). Exceptions raised
-        here propagate to the caller — only an authority-BUILD failure is
-        fail-open; ``clean_library``'s own errors must NOT be swallowed.
+        ``clean_library`` consults ``permit.may_delete``) AND in a dry run whose
+        authority could not be built (``AllowAllPermit``: a dry run deletes
+        nothing; ``--apply`` exits 1 instead). Exceptions raised here propagate
+        to the caller — ``clean_library``'s own errors must NOT be swallowed.
 
         Args:
-            permit: The deletion authority (live ``DeleteAuthority`` or the
-                fail-open ``AllowAllPermit`` fallback).
+            permit: The deletion authority (live ``DeleteAuthority``, or
+                ``AllowAllPermit`` for that dry run).
         """
         mode = (
             "[bold red]" + t("cli_library.maintenance.mode_apply") + "[/bold red]"
