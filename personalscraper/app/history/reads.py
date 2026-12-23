@@ -315,7 +315,9 @@ def _duration(row: RunRow) -> float | None:
     """How long a run lasted: a tunnel's passage, the time spent on its rungs.
 
     Between two rungs a tunnel waits, on its sibling's medium lock or in the queue: that wait is not
-    its work, so a passage whose every step holds its times lasts their sum (row 414 D21).
+    its work, so a passage whose every step holds its times lasts their sum (row 414 D21). A step read
+    as it ended after the passage (row 882) counts up to the passage's recorded end: what happened after
+    the run never rewrites it (row 904).
 
     Args:
         row: The run.
@@ -327,7 +329,7 @@ def _duration(row: RunRow) -> float | None:
         return None
     stays = [(step.started_at, step.ended_at) for step in row.steps]
     if row.command == TUNNEL_COMMAND and stays and all(start is not None and end is not None for start, end in stays):
-        return sum(end - start for start, end in stays if start is not None and end is not None)
+        return sum(min(end, row.ended_at) - start for start, end in stays if start is not None and end is not None)
     return row.ended_at - row.started_at
 
 
@@ -381,6 +383,18 @@ def _no_running() -> tuple[RunRow, ...]:
     return ()
 
 
+def _as_stored(row: RunRow) -> RunRow:
+    """A row as ``pipeline_run`` holds it: the source of a history read with no ``app.db``.
+
+    Args:
+        row: The run.
+
+    Returns:
+        *row*.
+    """
+    return row
+
+
 class RunHistory:
     """The history of one environment's runs, read-only."""
 
@@ -390,6 +404,7 @@ class RunHistory:
         library_db: Path | None = None,
         running: Callable[[], tuple[RunRow, ...]] = _no_running,
         waiting: Callable[[str], RunRow | None] = _nothing_waiting,
+        completed: Callable[[RunRow], RunRow] = _as_stored,
     ) -> None:
         """Name the stores; nothing is opened yet.
 
@@ -399,11 +414,14 @@ class RunHistory:
             running: The runs climbing that ``pipeline_run`` holds no row of yet: the tunnel requests.
             waiting: The line of one request that no row names yet (queued, or admitted and not yet recorded),
                 by its uid; read for one run only, never listed.
+            completed: A row with the steps it recorded unfinished read from how they ended since (row 882):
+                the list and one run read through it alike.
         """
         self._runs = RunHistoryIndex(app_db)
         self._index = None if library_db is None else LibraryIndex(library_db)
         self._running = running
         self._waiting = waiting
+        self._completed = completed
 
     def page(
         self,
@@ -452,11 +470,26 @@ class RunHistory:
         if ascending:
             start = max(0, offset - total)
             tail = running[start : start + limit - len(rows)]
-        listed = (*head, *rows, *tail)
+        listed = (*head, *(self._complete(row) for row in rows), *tail)
         titles = self._display_titles({_subject(row.options_json) for row in listed})
         return HistoryPage(
             runs=tuple(_summary(row, titles) for row in listed), total=total + len(running), degraded=degraded
         )
+
+    def _complete(self, row: RunRow) -> RunRow:
+        """A recorded row with its unfinished steps read from how they ended; as recorded when that cannot be read.
+
+        Args:
+            row: The run as ``pipeline_run`` holds it.
+
+        Returns:
+            The row to answer.
+        """
+        try:
+            return self._completed(row)
+        except Exception:  # ``app.db`` unread: the run is answered as it was recorded, never refused for it
+            log.warning("app.history.steps_uncompleted", run_uid=row.run_uid, exc_info=True)
+            return row
 
     def _display_titles(self, subjects: set[str | None]) -> dict[str, str]:
         """Read the display title of the media whose folder a run recorded as its subject.
@@ -502,6 +535,8 @@ class RunHistory:
             raise library_unavailable(exc) from exc
         except sqlite3.Error as exc:
             raise library_unavailable(RunHistoryUnavailable(str(exc))) from exc
+        if row is not None:
+            row = self._complete(row)
         if row is None:
             try:
                 climbing = self._running()

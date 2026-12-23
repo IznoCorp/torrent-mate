@@ -8228,7 +8228,7 @@
       },
       "StepCounts": {
         "additionalProperties": false,
-        "description": "One step of a run, as a list row needs it (the contract's ``StepCounts``).\n\nAttributes:\n    name: The step's code.\n    status: How it ended, as the run recorded it; empty when its entry names none.\n    success_count: What it did.\n    skip_count: What it skipped.\n    error_count: What failed.\n    unmatched_count: What the scraper could not match.\n    counts: Its own tally, keyed by what it counted.",
+        "description": "One step of a run, as a list row needs it (the contract's ``StepCounts``).\n\nAttributes:\n    name: The step's code.\n    status: How it ended, as the run recorded it; empty when its entry names none.\n    success_count: What it did.\n    skip_count: What it skipped.\n    error_count: What failed.\n    unmatched_count: What the scraper could not match.\n    counts: Its own tally, keyed by what it counted.\n    ended_after_run: It ended after the run was recorded as ended: one medium's Plex check that\n        settled after its passage, its status and end read from its tunnel.",
         "properties": {
           "counts": {
             "anyOf": [
@@ -8254,6 +8254,11 @@
               }
             ],
             "title": "Counts"
+          },
+          "endedAfterRun": {
+            "default": false,
+            "title": "Endedafterrun",
+            "type": "boolean"
           },
           "errorCount": {
             "anyOf": [
@@ -8511,6 +8516,11 @@
               }
             ],
             "title": "Elapseds"
+          },
+          "endedAfterRun": {
+            "default": false,
+            "title": "Endedafterrun",
+            "type": "boolean"
           },
           "endedAt": {
             "anyOf": [

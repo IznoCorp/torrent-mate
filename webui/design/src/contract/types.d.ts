@@ -2296,7 +2296,7 @@ export interface components {
         /** @description why a suggestions deck cannot be refilled */
         SuggestionsUnavailable: {
             /**
-             * @description `no_source`: no provider that recommends (Trakt, OMDb) is listed under `RecommendationProvider`
+             * @description `no_source`: no provider that recommends (Trakt) is listed under `RecommendationProvider`
              * @enum {string}
              */
             reason: "no_source";
@@ -2750,6 +2750,8 @@ export interface components {
             name: string;
             /** @description how it ended, as the run recorded it. One medium's passage also says `blocked` (the rung it stayed blocked at) and `unfinished` (a rung it left without ending it) */
             status: string;
+            /** @description it ended after the run was recorded as ended: one medium's Plex check that settled after its passage, its status and end read from its tunnel. Absent or false for every other step */
+            endedAfterRun?: boolean;
             successCount?: number | null;
             skipCount?: number | null;
             errorCount?: number | null;
@@ -2768,6 +2770,8 @@ export interface components {
             name: string;
             /** @description how it ended, as the run recorded it. One medium's passage also says `blocked` (the rung it stayed blocked at) and `unfinished` (a rung it left without ending it) */
             status: string;
+            /** @description it ended after the run was recorded as ended: one medium's Plex check that settled after its passage, its status and end read from its tunnel. Absent or false for every other step */
+            endedAfterRun?: boolean;
             startedAt?: string | null;
             endedAt?: string | null;
             elapsedS?: number | null;

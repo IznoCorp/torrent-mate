@@ -44,6 +44,7 @@ from personalscraper.conf.environment import current_environment, is_sandboxed
 from personalscraper.conf.models.api_config import ProductionScope
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_within_sandbox, sandbox_roots
 from personalscraper.core.delete_permit import ObligationState
+from personalscraper.core.path_forms import path_key
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -178,7 +179,8 @@ def _guard_content_path(config: Config, item: TorrentItem, scope: TorrentScope) 
         real = Path(os.path.realpath(content_path))
         if not real.is_relative_to(Path(os.path.realpath(scope.download_root))):
             raise SandboxGuardError(f"{content_path} is not under the download root {scope.download_root}")
-        if any(real == Path(os.path.realpath(root)) for root in sandbox_roots(config)):
+        # A root spelt in another Unicode form or case is still a root (row 879): one spelling compares.
+        if any(path_key(real) == path_key(os.path.realpath(root)) for root in sandbox_roots(config)):
             raise SandboxGuardError(f"{content_path} is a sandbox root itself")
     except (SandboxGuardError, OSError) as exc:
         log.warning("acquire.preprod_purge.guard_refused", info_hash=item.hash, path=str(content_path), reason=str(exc))

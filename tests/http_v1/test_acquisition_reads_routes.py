@@ -751,14 +751,14 @@ class TestReadSuggestions:
         acquire: ConcreteAcquireStore,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """D25: no provider lists under ``RecommendationProvider``; the first page names what each lacks.
+        """D25: no provider lists under ``RecommendationProvider``; the first page names what the recommender lacks.
 
-        The OMDb key is in the environment and Trakt's is not: OMDb is « not configured » (it is not listed),
-        Trakt is « key missing ». The text is the interface's: only codes come out. A page that continues
-        the deck says nothing of it.
+        Trakt's id is in the environment and Trakt is not listed: « not configured ». The OMDb key is there too
+        and OMDb is never named: it answers no recommendation (dev audit r874). The text is the interface's:
+        only codes come out. A page that continues the deck says nothing of it.
         """
         monkeypatch.setenv("OMDB_API_KEY", "present")
-        monkeypatch.delenv("TRAKT_CLIENT_ID", raising=False)
+        monkeypatch.setenv("TRAKT_CLIENT_ID", "present")
         _deck(acquire, 25)
         client = v1_client(rights=_REQUEST)
 
@@ -768,8 +768,7 @@ class TestReadSuggestions:
         assert first["unavailable"] == {
             "reason": "no_source",
             "sources": [
-                {"provider": "trakt", "secret": "TRAKT_CLIENT_ID", "cause": "key_missing"},
-                {"provider": "omdb", "secret": "OMDB_API_KEY", "cause": "not_configured"},
+                {"provider": "trakt", "secret": "TRAKT_CLIENT_ID", "cause": "not_configured"},
             ],
         }
         assert "unavailable" not in second

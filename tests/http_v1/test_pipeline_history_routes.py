@@ -160,6 +160,7 @@ class TestReadTheHistory:
             "errorCount": None,
             "unmatchedCount": None,
             "counts": None,
+            "endedAfterRun": False,
         }
 
     def test_a_run_still_going_has_no_end(self, v1_client: Callable[..., TestClient], library: Path) -> None:
