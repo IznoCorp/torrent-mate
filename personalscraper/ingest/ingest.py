@@ -601,8 +601,9 @@ class IngestContext:
         provenance: Optional advisory provenance writer.
         tally: The report and accumulators the outcome is recorded in.
         min_ratio: The ratio floor the torrent is deferred under; ``None`` reads
-            ``config.ingest.min_ratio``, the batch's. A tunnel passes its tracker's
-            own floor (K4b ruling O-15 A).
+            ``config.ingest.min_ratio``, the one floor every ingest defers under (row 826:
+            a tracker's ``economy.min_ratio`` is its obligation floor only, so no caller
+            passes it here).
     """
 
     config: Config

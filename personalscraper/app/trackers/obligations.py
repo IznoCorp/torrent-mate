@@ -19,7 +19,14 @@ from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
-    from personalscraper.acquire.domain import ObligationRecord, ReleasedBy, SatisfiedBy, SeedObligation, WantedItem
+    from personalscraper.acquire.domain import (
+        ObligationRecord,
+        ReleasedBy,
+        SatisfiedBy,
+        SeedObligation,
+        SeedRuleName,
+        WantedItem,
+    )
     from personalscraper.app.trackers.entries import ClientSession
     from personalscraper.conf.models.api_config import TorrentConfig, TrackerEconomyConfig
     from personalscraper.core.identity import MediaRef
@@ -55,11 +62,11 @@ class Obligation:
         dispatched_path: Where the dispatch put the files.
         minimum_ratio: The ratio floor owed.
         required_ratio: The ratio that meets it: the floor plus the sweep's margin. For a row
-            whose ``seed_time_only`` is true no ratio meets it: the figure is served (the contract
-            requires a number) and frees nothing.
-        seed_time_only: ``True`` when no ratio meets it: its rule (``acquire.obligations.rule_of``,
-            the sweep's own resolver) is ``time_only``, or ``unknown`` (its tracker's rules are not
-            written, and seed time does not meet it either until they are).
+            whose ``seed_rule`` is not ``time_or_ratio`` no ratio meets it: the figure is served (the
+            contract requires a number) and frees nothing.
+        seed_rule: The rule that meets it (``acquire.obligations.rule_of``, the sweep's own
+            resolver): ``time_or_ratio``, ``time_only``, or ``unknown`` (its tracker's rules are not
+            written: neither its floors nor seed time meet it until they are).
         minimum_seed_time_seconds: The seed time owed.
         observed_ratio: The torrent's own ratio at the last sweep.
         accumulated_seed_time_s: The torrent's own seed time at the last sweep.
@@ -79,7 +86,7 @@ class Obligation:
     dispatched_path: str | None
     minimum_ratio: float
     required_ratio: float
-    seed_time_only: bool
+    seed_rule: SeedRuleName
     minimum_seed_time_seconds: int
     observed_ratio: float | None
     accumulated_seed_time_s: int | None
@@ -139,8 +146,8 @@ class ObligationsRead:
                 if tracker not in counts:
                     latest = store.tracker_observations.latest(tracker)
                     counts[tracker] = None if latest is None else latest.hnr_count
-                seed_time_only = rule_of(record.obligation, self._economies) != "time_or_ratio"
-                rows.append(_obligation(store, record, wanted, by_hash, names, counts[tracker], seed_time_only))
+                seed_rule = rule_of(record.obligation, self._economies)
+                rows.append(_obligation(store, record, wanted, by_hash, names, counts[tracker], seed_rule))
         return tuple(rows)
 
     def _client_names(self, hashes: set[str]) -> dict[str, str]:
@@ -176,7 +183,7 @@ def _obligation(
     obligations: dict[str, SeedObligation],
     client_names: dict[str, str],
     hit_and_run_count: int | None,
-    seed_time_only: bool,
+    seed_rule: SeedRuleName,
 ) -> Obligation:
     """Build one obligation's row.
 
@@ -187,7 +194,7 @@ def _obligation(
         obligations: The stored obligations by lower-case hash, for an origin's own name.
         client_names: The client's torrent name by lower-case hash, for an origin nothing else names.
         hit_and_run_count: The tracker account's count.
-        seed_time_only: Whether no ratio meets it (its rule is not ``time_or_ratio``).
+        seed_rule: The rule that meets it (``acquire.obligations.rule_of``).
 
     Returns:
         The row.
@@ -218,7 +225,7 @@ def _obligation(
         minimum_ratio=stored.min_ratio,
         # Rounded so that 0.7 + 0.1 reads 0.8, not a float's 0.7999999999999999.
         required_ratio=round(stored.min_ratio + DEFAULT_SEED_RULE.ratio_margin, 9),
-        seed_time_only=seed_time_only,
+        seed_rule=seed_rule,
         minimum_seed_time_seconds=stored.min_seed_time_s,
         observed_ratio=record.observed_ratio,
         accumulated_seed_time_s=record.observed_seed_time_s,

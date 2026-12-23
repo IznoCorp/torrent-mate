@@ -45,6 +45,9 @@ from personalscraper.core.delete_permit import ALLOW, AllowAllPermit, Obligation
 from personalscraper.core.event_bus import EventBus
 from tests._doubles.idle_wal import leave_wal_database, refuse_idle_wal_read_only
 
+#: c411 declares its economy: the permit and the shared predicate read a row through it (row 832).
+_ECONOMIES = {"c411": TrackerEconomyConfig(target_ratio=2.0, min_seed_time=259_200)}
+
 
 @pytest.fixture
 def store(tmp_path: Path) -> Iterator[ConcreteAcquireStore]:
@@ -130,7 +133,7 @@ def test_a_store_that_could_not_be_opened_refuses_every_later_consult_of_the_run
     (tmp_path / "b").mkdir()
     acquire = ConcreteAcquireStore(db)
     try:
-        auth = build_delete_authority(store=acquire, event_bus=EventBus())
+        auth = build_delete_authority(store=acquire, economy=_ECONOMIES, event_bus=EventBus())
         with pytest.raises(ObligationsUnreadable):
             auth.may_delete(tmp_path / "a")
         with pytest.raises(ObligationsUnreadable):
@@ -141,7 +144,7 @@ def test_a_store_that_could_not_be_opened_refuses_every_later_consult_of_the_run
 
 def test_no_obligation_returns_allow(store: ConcreteAcquireStore, tmp_path: Path) -> None:
     """No matching obligation → ALLOW."""
-    auth = build_delete_authority(store=store, event_bus=EventBus())
+    auth = build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus())
     decision = auth.may_delete(tmp_path / "movie.mkv")
     assert decision is ALLOW
 
@@ -149,13 +152,13 @@ def test_no_obligation_returns_allow(store: ConcreteAcquireStore, tmp_path: Path
 def test_an_active_obligation_is_owed(store: ConcreteAcquireStore) -> None:
     """§7 HnR — an active, unmet obligation for the hash → OWED."""
     store.seed.add(_obligation(dispatched_path=None, info_hash="hashOwe"))
-    auth = build_delete_authority(store=store, event_bus=EventBus())
+    auth = build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus())
     assert auth.obligation_state(_completed("hashOwe", None)) is ObligationState.OWED
 
 
 def test_no_obligation_is_not_owed(store: ConcreteAcquireStore) -> None:
     """No obligation for the hash → not OWED (ingest then relies on its seeding probe)."""
-    auth = build_delete_authority(store=store, event_bus=EventBus())
+    auth = build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus())
     assert auth.obligation_state(_completed("unknownhash", None)) is not ObligationState.OWED
 
 
@@ -175,7 +178,7 @@ def test_an_owing_torrent_stays_owed_with_an_unreadable_pair_table(
 
     store.seed.add(_obligation(dispatched_path=None, info_hash="hashOwe"))
     monkeypatch.setattr(store.cross_seed_pairs, "of_source", _locked)
-    auth = build_delete_authority(store=store, event_bus=EventBus())
+    auth = build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus())
 
     assert auth.obligation_state(_completed("hashOwe", None)) is ObligationState.OWED
     assert auth.obligation_state(_completed("hashFree", None)) is not ObligationState.OWED
@@ -192,7 +195,7 @@ def test_a_pair_that_does_not_run_is_not_owed(store: ConcreteAcquireStore, state
         pairs.write_outcome("hashorigin", "v3x", state=state, at=1_800_000_000)  # type: ignore[arg-type]
     pair = pairs.get("hashorigin", "v3x")
     assert pair is not None and pair.state == state
-    auth = build_delete_authority(store=store, event_bus=EventBus())
+    auth = build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus())
 
     assert auth.obligation_state(_completed("hashorigin", None)) is not ObligationState.OWED
 
@@ -212,7 +215,7 @@ def test_lookup_exception_refuses_with_mutation_proof(
     ob = _obligation(dispatched_path=str(path), min_seed_time_s=999999)
     store.seed.add(ob)
 
-    auth = build_delete_authority(store=store, event_bus=EventBus())
+    auth = build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus())
 
     with (
         patch.object(store.seed, "find_active_under", side_effect=RuntimeError("DB locked")),
@@ -247,7 +250,7 @@ def test_path_exists_oserror_refuses_with_mutation_proof(
     ob = _obligation(dispatched_path=str(path), min_seed_time_s=999999)
     store.seed.add(ob)
 
-    auth = build_delete_authority(store=store, event_bus=EventBus())
+    auth = build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus())
 
     real_exists = Path.exists
 
@@ -284,7 +287,7 @@ def test_stale_obligation_mutation_proof(store: ConcreteAcquireStore, tmp_path: 
     ob = _obligation(dispatched_path=str(path), min_seed_time_s=999999)
     store.seed.add(ob)
 
-    auth = build_delete_authority(store=store, event_bus=EventBus())
+    auth = build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus())
 
     # Stale (no file) → ALLOW.
     decision = auth.may_delete(path)
@@ -314,7 +317,7 @@ def test_seedtime_not_met_veto(store: ConcreteAcquireStore, tmp_path: Path) -> N
     )
     store.seed.add(ob)
 
-    auth = build_delete_authority(store=store, event_bus=EventBus())
+    auth = build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus())
     decision = auth.may_delete(path)
 
     assert decision is not ALLOW
@@ -336,7 +339,7 @@ def test_seedtime_met_allow(store: ConcreteAcquireStore, tmp_path: Path) -> None
     )
     store.seed.add(ob)
 
-    auth = build_delete_authority(store=store, event_bus=EventBus())
+    auth = build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus())
     decision = auth.may_delete(path)
     assert decision is ALLOW
 
@@ -363,7 +366,7 @@ def test_released_obligation_excluded_at_sql_level(store: ConcreteAcquireStore, 
     active = store.seed.find_active_under(path)
     assert len(active) == 0, "Released obligation should be excluded by released_at IS NULL"
 
-    auth = build_delete_authority(store=store, event_bus=EventBus())
+    auth = build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus())
     decision = auth.may_delete(path)
     assert decision is ALLOW
 
@@ -387,7 +390,7 @@ def test_descendant_match_vetoes_directory_deletion(store: ConcreteAcquireStore,
     ob = _obligation(dispatched_path=str(child_path), min_seed_time_s=999999)
     store.seed.add(ob)
 
-    auth = build_delete_authority(store=store, event_bus=EventBus())
+    auth = build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus())
     decision = auth.may_delete(parent_dir)
     assert decision is not ALLOW
 
@@ -406,7 +409,7 @@ def test_sibling_prefix_boundary_safe_allow(store: ConcreteAcquireStore, tmp_pat
     ob = _obligation(dispatched_path=str(child_path), min_seed_time_s=999999)
     store.seed.add(ob)
 
-    auth = build_delete_authority(store=store, event_bus=EventBus())
+    auth = build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus())
 
     # may_delete a sibling-path that shares a prefix → ALLOW.
     sibling = tmp_path / "D-other"
@@ -431,7 +434,7 @@ def test_exact_path_match_veto(store: ConcreteAcquireStore, tmp_path: Path) -> N
     ob = _obligation(dispatched_path=str(child_path), min_seed_time_s=999999)
     store.seed.add(ob)
 
-    auth = build_delete_authority(store=store, event_bus=EventBus())
+    auth = build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus())
     decision = auth.may_delete(child_path)
     assert decision is not ALLOW
 
@@ -468,7 +471,7 @@ def test_mixed_obligations_one_unmet_vetoes_directory(store: ConcreteAcquireStor
     )
     store.seed.add(unmet_ob)
 
-    auth = build_delete_authority(store=store, event_bus=EventBus())
+    auth = build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus())
     decision = auth.may_delete(parent_dir)
     assert decision is not ALLOW
 
@@ -558,7 +561,7 @@ def test_owed_until_is_the_latest_due_moment(store: ConcreteAcquireStore, tmp_pa
     folder.mkdir()
     expected = _owed_store(store, folder)
 
-    decision = build_delete_authority(store=store, event_bus=EventBus()).may_delete(folder)
+    decision = build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus()).may_delete(folder)
 
     assert decision is not ALLOW
     assert decision.owed_until == expected  # type: ignore[union-attr]
@@ -570,7 +573,7 @@ def test_strict_permit_vetoes_with_owed_until(store: ConcreteAcquireStore, tmp_p
     folder.mkdir()
     expected = _owed_store(store, folder)
 
-    decision = StrictDeletePermit(tmp_path / "acquire.db").may_delete(folder)
+    decision = StrictDeletePermit(tmp_path / "acquire.db", economies=_ECONOMIES).may_delete(folder)
 
     assert decision is not ALLOW
     assert decision.owed_until == expected  # type: ignore[union-attr]
@@ -580,7 +583,7 @@ def test_strict_permit_allows_without_obligation(store: ConcreteAcquireStore, tm
     """A readable store with nothing owed under the path → ALLOW."""
     store.seed.add(_obligation(str(tmp_path / "elsewhere.mkv")))
 
-    decision = StrictDeletePermit(tmp_path / "acquire.db").may_delete(tmp_path / "movie.mkv")
+    decision = StrictDeletePermit(tmp_path / "acquire.db", economies=_ECONOMIES).may_delete(tmp_path / "movie.mkv")
 
     assert decision is ALLOW
 
@@ -596,7 +599,7 @@ def test_strict_permit_reads_an_idle_wal_store(
     leave_wal_database(tmp_path / "acquire.db")
     refuse_idle_wal_read_only(monkeypatch)
 
-    decision = StrictDeletePermit(tmp_path / "acquire.db").may_delete(folder)
+    decision = StrictDeletePermit(tmp_path / "acquire.db", economies=_ECONOMIES).may_delete(folder)
 
     assert decision is not ALLOW
 
@@ -607,9 +610,9 @@ def test_strict_permit_refuses_absent_store_and_creates_nothing(tmp_path: Path) 
     data_dir.mkdir()
 
     with pytest.raises(ObligationsUnreadable):
-        StrictDeletePermit(data_dir / "acquire.db").may_delete(tmp_path / "movie.mkv")
+        StrictDeletePermit(data_dir / "acquire.db", economies=_ECONOMIES).may_delete(tmp_path / "movie.mkv")
     with pytest.raises(ObligationsUnreadable):
-        StrictDeletePermit(tmp_path / "missing" / "acquire.db").may_delete(tmp_path / "movie.mkv")
+        StrictDeletePermit(tmp_path / "missing" / "acquire.db", economies=_ECONOMIES).may_delete(tmp_path / "movie.mkv")
 
     assert list(data_dir.iterdir()) == []
     assert not (tmp_path / "missing").exists()
@@ -622,7 +625,7 @@ def test_strict_permit_refuses_corrupt_store_and_leaves_it(tmp_path: Path) -> No
     db_path.write_bytes(garbage)
 
     with pytest.raises(ObligationsUnreadable):
-        StrictDeletePermit(db_path).may_delete(tmp_path / "movie.mkv")
+        StrictDeletePermit(db_path, economies=_ECONOMIES).may_delete(tmp_path / "movie.mkv")
 
     assert db_path.read_bytes() == garbage
     assert sorted(p.name for p in tmp_path.iterdir()) == ["acquire.db"]
@@ -642,7 +645,7 @@ def test_strict_permit_refuses_locked_store(
         holder.commit()
 
         with pytest.raises(ObligationsUnreadable):
-            StrictDeletePermit(tmp_path / "acquire.db").may_delete(tmp_path / "movie.mkv")
+            StrictDeletePermit(tmp_path / "acquire.db", economies=_ECONOMIES).may_delete(tmp_path / "movie.mkv")
     finally:
         holder.close()
 
@@ -655,7 +658,7 @@ def test_strict_permit_closes_its_connection_after_each_decision(
     folder.mkdir()
     _owed_store(store, folder)
     spy_connect = _spy_connect(monkeypatch)
-    permit = StrictDeletePermit(tmp_path / "acquire.db")
+    permit = StrictDeletePermit(tmp_path / "acquire.db", economies=_ECONOMIES)
 
     assert permit.may_delete(tmp_path / "other.mkv") is ALLOW
     assert permit.may_delete(folder) is not ALLOW
@@ -692,7 +695,7 @@ def test_sweep_met_by_ratio_allows_before_the_wall_clock_floor(store: ConcreteAc
     path.write_text("fake content")
     _judged_by_the_sweep(store, path)
 
-    assert build_delete_authority(store=store, event_bus=EventBus()).may_delete(path) is ALLOW
+    assert build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus()).may_delete(path) is ALLOW
 
 
 def test_unjudged_obligation_still_vetoes_until_its_floor(store: ConcreteAcquireStore, tmp_path: Path) -> None:
@@ -705,7 +708,7 @@ def test_unjudged_obligation_still_vetoes_until_its_floor(store: ConcreteAcquire
     store.seed.add(
         _obligation(str(late), min_seed_time_s=3_600, added_at=int(time.time()) - 100_000, info_hash="0b0b0b0b0b0b")
     )
-    authority = build_delete_authority(store=store, event_bus=EventBus())
+    authority = build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus())
 
     assert authority.may_delete(early) is not ALLOW
     assert authority.may_delete(late) is ALLOW
@@ -722,7 +725,7 @@ def test_one_judged_one_unjudged_still_vetoes(store: ConcreteAcquireStore, tmp_p
     _judged_by_the_sweep(store, met, info_hash="aaaa0000aaaa")
     store.seed.add(_obligation(str(owed), min_seed_time_s=999_999, info_hash="bbbb1111bbbb"))
 
-    decision = build_delete_authority(store=store, event_bus=EventBus()).may_delete(folder)
+    decision = build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus()).may_delete(folder)
 
     assert decision is not ALLOW
     assert "bbbb1111" in str(decision)
@@ -737,7 +740,7 @@ def test_strict_permit_follows_the_sweep_judgement(store: ConcreteAcquireStore, 
     owed.write_text("fake content")
     _judged_by_the_sweep(store, met)
     store.seed.add(_obligation(str(owed), min_seed_time_s=999_999, info_hash="cccc2222cccc"))
-    permit = StrictDeletePermit(tmp_path / "acquire.db")
+    permit = StrictDeletePermit(tmp_path / "acquire.db", economies=_ECONOMIES)
 
     assert permit.may_delete(met) is ALLOW
     assert permit.may_delete(owed) is not ALLOW
@@ -771,7 +774,7 @@ def test_mark_breach_emits_one_event_per_obligation_marked(store: ConcreteAcquir
     store.seed.add(_obligation(str(tmp_path / "Other" / "x.mkv"), info_hash="hashE"))
     bus, seen = _bus_and_events()
 
-    build_delete_authority(store=store, event_bus=bus).mark_breach(folder)
+    build_delete_authority(store=store, economy=_ECONOMIES, event_bus=bus).mark_breach(folder)
 
     assert sorted((e.info_hash, e.source_tracker, e.dispatched_path) for e in seen) == [
         ("hashA", "c411", str(folder / "S01E01.mkv")),
@@ -784,7 +787,7 @@ def test_mark_breach_announces_nothing_the_second_time(store: ConcreteAcquireSto
     folder = tmp_path / "Show"
     store.seed.add(_obligation(str(folder / "S01E01.mkv"), info_hash="hashA"))
     bus, seen = _bus_and_events()
-    auth = build_delete_authority(store=store, event_bus=bus)
+    auth = build_delete_authority(store=store, economy=_ECONOMIES, event_bus=bus)
 
     auth.mark_breach(folder)
     auth.mark_breach(folder)
@@ -799,7 +802,7 @@ def test_mark_breach_store_error_emits_none(store: ConcreteAcquireStore, tmp_pat
     bus, seen = _bus_and_events()
 
     with patch.object(store.seed, "mark_breached_rows_under", side_effect=RuntimeError("db locked")):
-        build_delete_authority(store=store, event_bus=bus).mark_breach(folder)
+        build_delete_authority(store=store, economy=_ECONOMIES, event_bus=bus).mark_breach(folder)
 
     assert seen == []
 
@@ -809,7 +812,7 @@ def test_mark_breach_with_no_subscriber_still_records_the_breach(store: Concrete
     folder = tmp_path / "Show"
     store.seed.add(_obligation(str(folder / "S01E01.mkv"), info_hash="hashA"))
 
-    build_delete_authority(store=store, event_bus=EventBus()).mark_breach(folder)
+    build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus()).mark_breach(folder)
 
     found = store.seed.find_by_dispatched_path(folder / "S01E01.mkv")
     assert found is not None
@@ -842,7 +845,7 @@ def test_any_unmet_active_row_owes(store: ConcreteAcquireStore, met_first: bool)
     unmet = _obligation(dispatched_path=None, info_hash="hashTwo")
     for row in (met, unmet) if met_first else (unmet, met):
         store.seed.add(row)
-    auth = build_delete_authority(store=store, event_bus=EventBus())
+    auth = build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus())
 
     assert auth.obligation_state(_completed("hashTwo", datetime.fromtimestamp(1_700_000_000))) is ObligationState.OWED
 
@@ -866,7 +869,7 @@ def test_a_released_row_frees_only_the_life_it_was_released_in(
     row_id = store.seed.add(_obligation(dispatched_path=None, info_hash="hashBack", added_at=1_799_000_000))
     store.seed.release(row_id, 1_800_000_100, "removedHere")
     # Wired as the composition wires it: with no tracker resolver nothing reads FREE (rows 832, 647).
-    auth = build_delete_authority(store=store, event_bus=EventBus(), entry_tracker=_c411_resolver())
+    auth = build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus(), entry_tracker=_c411_resolver())
     torrent = _completed("hashBack", datetime.fromtimestamp(added_on) if added_on is not None else None)
 
     assert auth.obligation_state(torrent) is state
@@ -882,7 +885,7 @@ def test_an_unmet_obligation_reads_the_cross_seed_that_shares_its_files(store: C
     store.seed.add(_obligation(dispatched_path=None, info_hash="hashOwe"))
     store.cross_seed_pairs.write_outcome("hashOwe", "v3x", state="active", at=1_800_000_000, entry_hash="entry001")
 
-    reading = obligation_state(store, "hashOwe", added_on=None)
+    reading = obligation_state(store, "hashOwe", added_on=None, rule_unknown=False, economies=_ECONOMIES)
 
     assert reading.state is ObligationState.OWED
     assert reading.shared is True
@@ -899,7 +902,7 @@ def test_an_unmet_obligation_whose_sharing_cannot_be_read_says_so(
     store.seed.add(_obligation(dispatched_path=None, info_hash="hashOwe"))
     monkeypatch.setattr(store.cross_seed_pairs, "of_source", _locked)
 
-    reading = obligation_state(store, "hashOwe", added_on=None)
+    reading = obligation_state(store, "hashOwe", added_on=None, rule_unknown=False, economies=_ECONOMIES)
 
     assert reading.state is ObligationState.OWED
     assert reading.unreadable is True

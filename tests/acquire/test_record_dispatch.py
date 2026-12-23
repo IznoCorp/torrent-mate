@@ -950,3 +950,23 @@ def test_record_dispatch_snapshots_the_trackers_rule(store: ConcreteAcquireStore
     auth.record_dispatch(staging_source=staging, dispatched_dest=tmp_path / "library" / "MyShow.S01E02.mkv")
 
     assert [row.seed_rule for row in store.seed.list_unreleased()] == ["time_only"]
+
+
+@pytest.mark.parametrize("min_ratio", [0.0, 0.7])
+def test_record_dispatch_snapshots_the_trackers_own_min_ratio(
+    store: ConcreteAcquireStore, tmp_path: Path, min_ratio: float
+) -> None:
+    """Red a, the snapshot half (round 1, finding 3): the dispatch-time row carries ``economy.min_ratio``.
+
+    The model's default is 1.0: a writer reading it, or a constant, would store 1.0.
+    """
+    staging = tmp_path / "staging" / "MyShow.S01E03.mkv"
+    staging.parent.mkdir()
+    staging.write_bytes(b"x" * 2048)
+    item = _torrent_item(name="MyShow.S01E03.mkv", size_bytes=2048, tags=["c411"], info_hash="abc123def458")
+    economy = TrackerEconomyConfig(target_ratio=2.0, min_seed_time=259200, min_ratio=min_ratio)
+    auth = DeleteAuthority(store=store, torrent_client=_client([item]), economy={"c411": economy}, event_bus=EventBus())
+
+    auth.record_dispatch(staging_source=staging, dispatched_dest=tmp_path / "library" / "MyShow.S01E03.mkv")
+
+    assert [row.min_ratio for row in store.seed.list_unreleased()] == [min_ratio]

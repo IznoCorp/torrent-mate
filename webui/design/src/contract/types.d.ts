@@ -2950,10 +2950,13 @@ export interface components {
             dispatchedPath: string | null;
             /** @description the ratio floor owed, read from the tracker's economy when the grab happened */
             minimumRatio: number;
-            /** @description the ratio that MEETS the obligation: `minimumRatio` plus the 0.1 margin the operator set on 2026-10-03 (« On peut monter le ratio nécessaire à 1.1 pour prendre une marge »), applied by the rule, never written into the tracker's configuration. Served on every row; on a row where `seedTimeOnly` is true no ratio meets it */
+            /** @description the ratio that MEETS the obligation: `minimumRatio` plus the 0.1 margin the operator set on 2026-10-03 (« On peut monter le ratio nécessaire à 1.1 pour prendre une marge »), applied by the rule, never written into the tracker's configuration. Served on every row; on a row whose `seedRule` is not `time_or_ratio` no ratio meets it */
             requiredRatio: number;
-            /** @description true when no ratio meets the obligation, only `minimumSeedTimeSeconds`: its tracker's rule is « met by seed time only » (`economy.seed_time_only`), or its tracker's rules were not written when it was recorded (a cross-seed to a tracker with no economy). Read from the rule the row recorded, else from its tracker's economy now — the resolver the obligation sweep reads (rows 826, 832) */
-            seedTimeOnly: boolean;
+            /**
+             * @description the rule that meets the obligation. `time_or_ratio`: `minimumSeedTimeSeconds` or `requiredRatio`, whichever comes first. `time_only`: `minimumSeedTimeSeconds` alone, no ratio meets it (its tracker's `economy.seed_time_only`). `unknown`: its tracker's seeding rules are not written (a cross-seed to a tracker with no economy, or a tracker whose economy is gone): nothing meets it until they are, and its `minimumRatio`, `requiredRatio` and `minimumSeedTimeSeconds` mean nothing. Read from the rule the row recorded, else from its tracker's economy now — the resolver the obligation sweep reads (rows 826, 832)
+             * @enum {string}
+             */
+            seedRule: "time_or_ratio" | "time_only" | "unknown";
             /** @description the seed time owed, in seconds */
             minimumSeedTimeSeconds: number;
             /** @description THE TORRENT'S OWN ratio in the download client, as the obligation sweep last judged it — the figure that decides « met » (O4: the torrent's ratio reached `requiredRatio`) — or null when the sweep never saw it (K5-G3, O-12). Never the tracker account's ratio: that is `Tracker.figures` */

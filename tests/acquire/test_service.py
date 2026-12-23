@@ -1058,6 +1058,33 @@ def test_grab_obligation_snapshots_its_trackers_rule(
     assert [row.seed_rule for row in store.seed.list_unreleased()] == [rule]
 
 
+@pytest.mark.parametrize("min_ratio", [0.0, 0.7])
+def test_grab_obligation_snapshots_its_trackers_own_min_ratio(store: ConcreteAcquireStore, min_ratio: float) -> None:
+    """Red a, the snapshot half (round 1, finding 3): the row carries ``economy.min_ratio``, never another floor.
+
+    The global ``ingest.min_ratio`` is 1.0 and the model's default is 1.0: a writer reading either, or a
+    constant, would store 1.0.
+    """
+    from types import SimpleNamespace
+
+    from personalscraper.conf.models.api_config import TrackerEconomyConfig
+
+    store.wanted.add(_available_item())
+    orch = MagicMock()
+    orch.grab.return_value = GrabOutcome(
+        disposition="success", info_hash="floorhash", chosen=_make_tracker_result(provider="c411"), category="tv"
+    )
+    config = _config()
+    config.ingest.min_ratio = 1.0
+    economy = TrackerEconomyConfig(target_ratio=2.0, min_seed_time=259200, min_ratio=min_ratio)
+    config.tracker.providers = {"c411": SimpleNamespace(economy=economy)}
+    service = AcquisitionService(store=store, orchestrator=orch, event_bus=MagicMock(), config=config)
+
+    service.run(limit=10)
+
+    assert [row.min_ratio for row in store.seed.list_unreleased()] == [min_ratio]
+
+
 def test_grab_without_economy_says_its_rules_are_not_written(
     store: ConcreteAcquireStore, caplog: pytest.LogCaptureFixture
 ) -> None:

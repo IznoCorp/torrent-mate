@@ -124,6 +124,24 @@ def rule_of(obligation: SeedObligation, economies: Mapping[str, TrackerEconomyCo
     return written_rule(economies.get(obligation.source_tracker))
 
 
+def rules_unwritten(obligation: SeedObligation, economies: Mapping[str, TrackerEconomyConfig]) -> bool:
+    """Say whether *obligation*'s seeding rules are not written: the row's arm of « unknown » (row 832).
+
+    The deciders that free files read it (``acquire.delete_authority``: the shared predicate and the
+    delete permit), with the row's own tracker: a row of a tracker that declares no economy now (a
+    cross-seed's, one whose economy was removed, one written before migration 041), or whose rule
+    reads ``unknown`` (:func:`rule_of`): nothing is known of what it owes, so it frees nothing.
+
+    Args:
+        obligation: The obligation row.
+        economies: Each tracker's economy now (``acquire.standing.tracker_economies``).
+
+    Returns:
+        ``True`` when the row's tracker declares no economy or its rule reads ``unknown``.
+    """
+    return obligation.source_tracker not in economies or rule_of(obligation, economies) == "unknown"
+
+
 def met_under(
     obligation: SeedObligation, item: TorrentItem, rule: SeedRule, economies: Mapping[str, TrackerEconomyConfig]
 ) -> SatisfiedBy | None:

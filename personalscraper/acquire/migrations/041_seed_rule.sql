@@ -7,8 +7,8 @@
 --   'unknown'       — the tracker's rules are not written (a cross-seed to a tracker with no economy block): nothing
 --                     meets it, and the delete permit keeps the files it points at (operator ruling O-3 B).
 -- NULL is « the rule was not recorded »: every row written before this migration. It is left untouched and read
--- through ONE resolver (``acquire.obligations.rule_of``): 'time_only' when its tracker's economy says so now, else
--- 'time_or_ratio' — the stricter reading of a row that holds no rule of its own, which can free nothing wrongly.
+-- through ONE resolver (``acquire.obligations.rule_of``) from its tracker's economy now: 'time_only' when it says
+-- so, 'time_or_ratio' when it does not, and 'unknown' when its tracker declares no economy (nothing meets it).
 -- Additive, no backfill.
 
 BEGIN TRANSACTION;

@@ -21,7 +21,10 @@ for an unknown tracker name:
   verbatim — no enum coercion anywhere, so a removed member cannot raise
   ``ValueError``;
 - :class:`DeleteAuthority` still VETOes an unmet historical obligation (the
-  floors live ON the row, not in config) and still ALLOWs a served one;
+  floors live ON the row, not in config), and VETOes a served one too since
+  row 832: a removed tracker declares no economy, so its seeding rules are not
+  written and nothing frees its rows (operator ruling O-3 B) until the sweep
+  releases them, once their torrent has left the client;
 - the dispatch-time writer degrades to a logged ``tracker-unresolved`` MISS
   instead of crashing when a live torrent still carries the removed tracker's
   tag;
@@ -238,10 +241,14 @@ def test_unmet_historical_obligation_still_vetoes_deletion(
     assert removed in decision.reason
 
 
-def test_served_historical_obligation_allows_deletion(
+def test_served_historical_obligation_still_vetoes_its_rules_unwritten(
     store: ConcreteAcquireStore, tmp_path: Path, removed: str
 ) -> None:
-    """Once the stored seed time is served, the historical obligation stops vetoing."""
+    """Its stored seed time served, the row of a removed tracker still vetoes: no economy, rules unwritten (row 832).
+
+    It ALLOWED until row 832; the permit now reads every row through the one resolver, and a tracker
+    no configuration declares an economy for is ``unknown``, never free.
+    """
     guarded = tmp_path / "library" / "Old.Film.mkv"
     guarded.parent.mkdir(parents=True)
     guarded.write_bytes(b"x")
@@ -251,7 +258,9 @@ def test_served_historical_obligation_allows_deletion(
 
     authority = build_delete_authority(store=store, torrent_client=None, economy={}, event_bus=EventBus())
 
-    assert authority.may_delete(guarded) is ALLOW
+    decision = authority.may_delete(guarded)
+    assert decision is not ALLOW
+    assert "seeding rules not written" in decision.reason  # type: ignore[union-attr]
 
 
 def test_record_dispatch_degrades_to_a_logged_miss(

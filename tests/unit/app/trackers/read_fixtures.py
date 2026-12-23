@@ -41,6 +41,7 @@ HASH_A = "a" * 40
 HASH_B = "b" * 40
 HASH_C = "c" * 40
 HASH_D = "d" * 40
+HASH_E = "e" * 40
 
 
 class FakeClient:

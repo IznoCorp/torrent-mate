@@ -18,6 +18,7 @@ from tests.unit.app.trackers.read_fixtures import (
     HASH_B,
     HASH_C,
     HASH_D,
+    HASH_E,
     NOW,
     FakeClient,
     Session,
@@ -181,23 +182,25 @@ def test_a_cross_seed_origin_nothing_holds_is_named_by_the_client(stores: Stores
 
 
 def test_a_row_no_ratio_meets_says_so_through_the_sweeps_own_resolver(stores: Stores) -> None:
-    """``seedTimeOnly`` is read through the sweep's own resolver, ``rule_of``.
+    """``seedRule`` is read through the sweep's own resolver, ``rule_of``, and tells time-only from unknown.
 
-    False for a time-or-ratio row; true for a time-only, an unknown, and a NULL row of a tracker whose
-    economy now says seed time only. ``requiredRatio`` is still served (a required number) and
-    frees nothing on those rows.
+    The recorded rule for a written row; for a NULL row, its tracker's economy now (time-only here)
+    or ``unknown`` when its tracker declares none. ``requiredRatio`` is still served (a required
+    number) and frees nothing on the rows that are not time-or-ratio.
     """
     stores.obligation(HASH_A, seed_rule="time_or_ratio")
     stores.obligation(HASH_B, "tracker-time")
     stores.obligation(HASH_C, "tracker-bare", seed_rule="unknown")
     stores.obligation(HASH_D, "tracker-time", seed_rule="time_only")
+    stores.obligation(HASH_E, "tracker-bare")
 
     rows = _read(stores)
 
-    assert {h: rows[h].seed_time_only for h in (HASH_A, HASH_B, HASH_C, HASH_D)} == {
-        HASH_A: False,
-        HASH_B: True,
-        HASH_C: True,
-        HASH_D: True,
+    assert {h: rows[h].seed_rule for h in (HASH_A, HASH_B, HASH_C, HASH_D, HASH_E)} == {
+        HASH_A: "time_or_ratio",
+        HASH_B: "time_only",
+        HASH_C: "unknown",
+        HASH_D: "time_only",
+        HASH_E: "unknown",
     }
     assert rows[HASH_B].required_ratio == 1.1

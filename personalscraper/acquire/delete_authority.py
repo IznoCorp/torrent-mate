@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Final, Protocol
 
 from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.events import SeedObligationBreached, SeedObligationRecorded
-from personalscraper.acquire.obligations import written_rule
+from personalscraper.acquire.obligations import rules_unwritten, written_rule
 from personalscraper.acquire.store import _SeedSubStore
 from personalscraper.api.torrent._base import lookup_scoped, scoped
 from personalscraper.core.delete_permit import (
@@ -41,6 +41,7 @@ from personalscraper.core.sqlite import connect_read_only
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from datetime import datetime
 
     from personalscraper.acquire._ports import AcquireStore
@@ -84,7 +85,12 @@ class FilesReading:
 
 
 def obligation_state(
-    store: AcquireStore | None, info_hash: str, *, added_on: datetime | None, rule_unknown: bool = False
+    store: AcquireStore | None,
+    info_hash: str,
+    *,
+    added_on: datetime | None,
+    rule_unknown: bool,
+    economies: Mapping[str, TrackerEconomyConfig] | None,
 ) -> FilesReading:
     """Read what is known of the seed *info_hash*'s files owe: THE one predicate (audit A1).
 
@@ -100,14 +106,19 @@ def obligation_state(
     configuration never frees a torrent with no row. The tracker arm (rows 832, 647): a torrent whose
     tracker declares no economy block is UNKNOWN where its row alone would read FREE (a cross-seed's
     row met on its 0/0.0 floors, a row met before its tracker's economy was removed) — its rules are
-    not written, so nothing is known to be owed or not.
+    not written, so nothing is known to be owed or not. The row's own tracker is read too
+    (:func:`~personalscraper.acquire.obligations.rules_unwritten`): a torrent whose tag was lost and
+    whose announce host names no configured tracker still has a row naming its tracker.
 
     Args:
         store: The acquire store, or ``None`` when there is none.
         info_hash: The torrent's info hash, as the caller's store rows carry it.
         added_on: When the client added the torrent, ``None`` when it does not say.
         rule_unknown: Whether the torrent's tracker declares no economy
-            (:meth:`~personalscraper.acquire.entry_tracker.EntryTracker.rule_unknown`).
+            (:meth:`~personalscraper.acquire.entry_tracker.EntryTracker.rule_unknown`). Required: no
+            reader decides on a default.
+        economies: Each tracker's economy now, for the row's arm; ``None`` reads no row arm (the
+            reswitch only, untouched here: its reading stays today's, A2/A3 open).
 
     Returns:
         The reading; its ``obligation`` is the row it was read from.
@@ -142,7 +153,7 @@ def obligation_state(
         return FilesReading(ObligationState.UNKNOWN)
     if active is None and not _released_in_this_life(obligation, added_on):
         return FilesReading(ObligationState.UNKNOWN, obligation=obligation)
-    if rule_unknown:
+    if rule_unknown or (economies is not None and rules_unwritten(obligation, economies)):
         return FilesReading(ObligationState.UNKNOWN, obligation=obligation)
     return FilesReading(ObligationState.FREE, obligation=obligation)
 
@@ -236,7 +247,21 @@ class DeleteAuthority:
         # Built with no resolver, the tracker arm cannot be read: what the row alone would free is
         # UNKNOWN (copied), never FREE.
         rule_unknown = self._entry_tracker is None or self._entry_tracker.rule_unknown(torrent)
-        return obligation_state(self._store, torrent.hash, added_on=torrent.added_on, rule_unknown=rule_unknown).state
+        return obligation_state(
+            self._store,
+            torrent.hash,
+            added_on=torrent.added_on,
+            rule_unknown=rule_unknown,
+            economies=self._economies_now(),
+        ).state
+
+    def _economies_now(self) -> Mapping[str, TrackerEconomyConfig]:
+        """The economy map the row's arm of « unknown » reads; none held reads every row unknown.
+
+        Returns:
+            The map this authority was built with, or an empty one (no tracker's rules are known).
+        """
+        return self._economy if self._economy is not None else {}
 
     def may_delete(self, path: Path) -> PermitDecision:
         """Consult persisted seed obligations before permitting a deletion.
@@ -308,7 +333,7 @@ class DeleteAuthority:
             ALLOW if permitted, veto(reason) if a live unmet obligation exists.
         """
         assert self._store is not None  # guarded by the caller
-        return _decide(self._store.seed, path)
+        return _decide(self._store.seed, path, self._economies_now())
 
     def record_dispatch(
         self,
@@ -768,21 +793,25 @@ class DeleteAuthority:
             )
 
 
-def _decide(seed: _SeedSubStore, path: Path) -> PermitDecision:
+def _decide(seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEconomyConfig]) -> PermitDecision:
     """Decide whether *path* may go, from the active obligations under it (raises on any lookup error).
 
     VETO only when a positively-known unmet obligation exists AND its
     dispatched_path still exists on disk (the path-exists guard makes stale
     obligations inert). An obligation the sweep marked met (``satisfied_at`` set, by seed time or
     by ratio) is met; one it has not judged yet falls back to the wall-clock seed-time floor,
-    ``added_at + min_seed_time_s`` (K5 O-13). A row whose rule is ``unknown`` (its tracker's rules
-    not written, migration 041) is unmet whatever its floors: it vetoes with no ``owed_until``. The veto names
+    ``added_at + min_seed_time_s`` (K5 O-13). A row whose rules are not written
+    (:func:`~personalscraper.acquire.obligations.rules_unwritten`: its rule reads ``unknown``
+    through the one resolver, a NULL row of a tracker with no economy included, or its tracker
+    declares no economy now) is unmet whatever its floors and ``satisfied_at``: it vetoes with no
+    ``owed_until``. The veto names
     the first unmet obligation and carries, as ``owed_until``, the latest moment
     any of them is met (``added_at + min_seed_time_s``).
 
     Args:
         seed: The ``seed_obligation`` sub-store to read.
         path: Absolute path about to be deleted.
+        economies: Each tracker's economy now (``acquire.standing.tracker_economies``).
 
     Returns:
         ALLOW if permitted, veto(reason) if a live unmet obligation exists.
@@ -806,9 +835,10 @@ def _decide(seed: _SeedSubStore, path: Path) -> PermitDecision:
             )
             continue
 
-        # A row whose tracker's rules are not written (``seed_rule`` 'unknown': a cross-seed's, whose
-        # dispatched_path is the seeded payload itself) is met by nothing: it keeps its files.
-        if obligation.seed_rule == "unknown":
+        # A row whose tracker's rules are not written (a cross-seed's, whose dispatched_path is the
+        # seeded payload itself; one written before 041 or met before its economy was removed) is met
+        # by nothing: it keeps its files, whatever the sweep or the wall clock say.
+        if rules_unwritten(obligation, economies):
             unmet.append(obligation)
             continue
         # The sweep's judgement first (K5 O-13): it reads the torrent's own seed time AND ratio, so a
@@ -824,7 +854,7 @@ def _decide(seed: _SeedSubStore, path: Path) -> PermitDecision:
         return ALLOW
 
     # Positively-known unmet obligation → VETO.
-    unknown = [one for one in unmet if one.seed_rule == "unknown"]
+    unknown = [one for one in unmet if rules_unwritten(one, economies)]
     if unknown:
         first = unknown[0]
         log.warning(
@@ -871,13 +901,16 @@ class StrictDeletePermit:
     never quarantines it, and holds no connection between two decisions.
     """
 
-    def __init__(self, db_path: Path) -> None:
-        """Hold the path of ``acquire.db``; nothing is opened yet.
+    def __init__(self, db_path: Path, *, economies: Mapping[str, TrackerEconomyConfig]) -> None:
+        """Hold the path of ``acquire.db`` and the trackers' economies; nothing is opened yet.
 
         Args:
             db_path: Path of ``acquire.db`` (resolved by the config layer).
+            economies: Each tracker's economy now (``acquire.standing.tracker_economies``): a row of
+                a tracker absent from it vetoes (:func:`_decide`).
         """
         self._db_path = db_path
+        self._economies = economies
 
     def may_delete(self, path: Path) -> PermitDecision:
         """Consult the persisted seed obligations, refusing to answer when they cannot be read.
@@ -898,7 +931,7 @@ class StrictDeletePermit:
             raise ObligationsUnreadable("acquire.db is absent")
         try:
             with closing(connect_read_only(self._db_path, timeout=_READ_TIMEOUT_S)) as conn:
-                return _decide(_SeedSubStore(conn), path)
+                return _decide(_SeedSubStore(conn), path, self._economies)
         except Exception as exc:
             log.warning(
                 "acquire.delete_authority.store_unreadable",

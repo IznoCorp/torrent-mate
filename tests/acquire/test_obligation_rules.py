@@ -25,7 +25,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from personalscraper.acquire import store as store_module
-from personalscraper.acquire.delete_authority import DeleteAuthority, obligation_state
+from personalscraper.acquire.delete_authority import DeleteAuthority, StrictDeletePermit, obligation_state
 from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.entry_tracker import EntryTracker
 from personalscraper.acquire.errors import AcquireMigrationError
@@ -37,6 +37,7 @@ from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.api_config import TrackerConfig, TrackerEconomyConfig, TrackerProviderConfig
 from personalscraper.core.delete_permit import ALLOW, ObligationState
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.sqlite import _migrate as migrate_module
 from personalscraper.core.sqlite import apply_migrations
 from personalscraper.ingest.ingest import IngestContext, ingest_one
 from personalscraper.ingest.outcome import OutcomeKind
@@ -71,6 +72,22 @@ def _providers(**overrides: TrackerProviderConfig) -> dict[str, TrackerProviderC
 def _entry_tracker(providers: dict[str, TrackerProviderConfig]) -> EntryTracker:
     """The resolver of a torrent's tracker over *providers* (it reads ``tracker.providers`` only)."""
     return EntryTracker(SimpleNamespace(tracker=TrackerConfig(providers=providers)))  # type: ignore[arg-type]
+
+
+def _authority(
+    store: ConcreteAcquireStore,
+    providers: dict[str, TrackerProviderConfig] | None = None,
+    *,
+    resolver: bool = True,
+) -> DeleteAuthority:
+    """The delete authority as the composition builds it: the trackers' economies and their resolver."""
+    providers = _providers() if providers is None else providers
+    return DeleteAuthority(
+        store=store,
+        economy=tracker_economies(providers),
+        event_bus=EventBus(),
+        entry_tracker=_entry_tracker(providers) if resolver else None,
+    )
 
 
 @pytest.fixture
@@ -244,7 +261,7 @@ def test_a_seed_time_only_row_is_vetoed_by_the_permit_before_its_seed_time(
     _oblige(store, "aaaa", _TIME_ONLY, rule="time_only", added_at=int(time.time()) - 10 * _HOUR, path=str(folder))
     _sweep(store, _Client(_seeded("aaaa", hours=10, ratio=3.0)), _providers())
 
-    decision = DeleteAuthority(store=store, event_bus=EventBus()).may_delete(folder)
+    decision = _authority(store).may_delete(folder)
 
     assert decision is not ALLOW
 
@@ -388,27 +405,47 @@ def test_a_met_row_of_a_tracker_with_no_economy_is_unknown_never_free(
     item = _client_torrent("aaaa", tags=tags, tracker_url=url)
     resolver = _entry_tracker(providers)
 
-    assert obligation_state(store, "aaaa", added_on=item.added_on).state is ObligationState.FREE
+    no_arm = obligation_state(store, "aaaa", added_on=item.added_on, rule_unknown=False, economies=None)
+    assert no_arm.state is ObligationState.FREE
     assert resolver.rule_unknown(item) is True
-    reading = obligation_state(store, "aaaa", added_on=item.added_on, rule_unknown=resolver.rule_unknown(item))
+    reading = obligation_state(
+        store, "aaaa", added_on=item.added_on, rule_unknown=resolver.rule_unknown(item), economies=None
+    )
     assert reading.state is ObligationState.UNKNOWN
-    authority = DeleteAuthority(store=store, event_bus=EventBus(), entry_tracker=resolver)
-    assert authority.obligation_state(item) is ObligationState.UNKNOWN
+    assert _authority(store, providers).obligation_state(item) is ObligationState.UNKNOWN
+
+
+def test_a_met_row_of_a_tracker_with_no_economy_is_unknown_when_its_torrent_names_no_tracker(
+    store: ConcreteAcquireStore,
+) -> None:
+    """Red A3: a torrent its resolver cannot name, whose row's tracker has no economy, reads UNKNOWN.
+
+    Its tag is lost and its announce host is no configured tracker's, so the resolver names nothing;
+    the row still names its tracker, which declares no economy. At e0195b9e7 the row alone decided: FREE.
+    """
+    _oblige(store, "aaaa", _UNWRITTEN, rule=None, satisfied_at=_NOW - 5)
+    item = _client_torrent("aaaa", tags=[], tracker_url="https://tracker.invalid/announce/x")
+    assert _entry_tracker(_providers()).rule_unknown(item) is False
+
+    assert _authority(store).obligation_state(item) is ObligationState.UNKNOWN
+    rows = obligation_state(
+        store, "aaaa", added_on=item.added_on, rule_unknown=False, economies=tracker_economies(_providers())
+    )
+    assert rows.state is ObligationState.UNKNOWN
 
 
 def test_a_met_row_of_a_tracker_with_an_economy_is_free(store: ConcreteAcquireStore) -> None:
     """The control: a met row of a tracker whose economy is written reads FREE through the authority."""
     _oblige(store, "aaaa", _TIME_OR_RATIO, rule="time_or_ratio", satisfied_at=_NOW - 5)
-    authority = DeleteAuthority(store=store, event_bus=EventBus(), entry_tracker=_entry_tracker(_providers()))
 
-    assert authority.obligation_state(_client_torrent("aaaa", tags=[_TIME_OR_RATIO])) is ObligationState.FREE
+    assert _authority(store).obligation_state(_client_torrent("aaaa", tags=[_TIME_OR_RATIO])) is ObligationState.FREE
 
 
 def test_an_authority_built_with_no_tracker_resolver_never_reads_free(store: ConcreteAcquireStore) -> None:
     """Wired with no ``EntryTracker`` the tracker arm cannot be read: a met row reads UNKNOWN, never FREE."""
     _oblige(store, "aaaa", _TIME_OR_RATIO, rule="time_or_ratio", satisfied_at=_NOW - 5)
 
-    authority = DeleteAuthority(store=store, event_bus=EventBus())
+    authority = _authority(store, resolver=False)
 
     assert authority.obligation_state(_client_torrent("aaaa", tags=[_TIME_OR_RATIO])) is ObligationState.UNKNOWN
 
@@ -461,7 +498,7 @@ def _ingest(
     client.is_seeding.return_value = False
     ingest_dir = tmp_path / "097-TEMP"
     ingest_dir.mkdir()
-    authority = DeleteAuthority(store=store, event_bus=EventBus(), entry_tracker=_entry_tracker(providers))
+    authority = _authority(store, providers)
     ctx = IngestContext(
         config=_ingest_config(tmp_path),
         client=client,
@@ -534,7 +571,7 @@ def test_the_permit_keeps_the_seeded_payload_of_an_unknown_cross_seed_row(
         cross_seed_of="ffff",
     )
 
-    decision = DeleteAuthority(store=store, event_bus=EventBus()).may_delete(payload)
+    decision = _authority(store).may_delete(payload)
 
     assert decision is not ALLOW
     assert decision.owed_until is None  # type: ignore[union-attr]
@@ -549,32 +586,67 @@ def test_the_permit_is_unchanged_for_a_library_copy(store: ConcreteAcquireStore,
         store, "aaaa", _TIME_OR_RATIO, rule="time_or_ratio", added_at=int(time.time()) - 100 * _HOUR, path=str(folder)
     )
 
-    assert DeleteAuthority(store=store, event_bus=EventBus()).may_delete(folder) is ALLOW
+    assert _authority(store).may_delete(folder) is ALLOW
 
 
-def test_a_cross_seed_row_written_before_the_rule_was_recorded_keeps_todays_permit(
-    store: ConcreteAcquireStore, tmp_path: Path
-) -> None:
-    """A stated case: the permit reads no configuration, so a NULL-rule cross-seed row at 0 / 0.0 is still ALLOWED.
-
-    Its torrent is UNKNOWN for the ingest and the purge (the tracker arm), which are the deleters of a
-    download-root payload; the permit is asked library folders.
-    """
+def _pre_041_cross_seed(store: ConcreteAcquireStore, tmp_path: Path, tracker: str, *, met: bool) -> Path:
+    """A cross-seed row written before migration 041 (rule NULL, floors 0 / 0.0) on its seeded payload."""
     payload = tmp_path / "downloads" / "Release.2001"
     payload.mkdir(parents=True)
     _oblige(
         store,
         "aaaa",
-        _UNWRITTEN,
+        tracker,
         rule=None,
         min_seed_time_s=0,
         min_ratio=0.0,
-        added_at=int(time.time()) - _HOUR,
+        added_at=int(time.time()) - _HOUR,  # past its floor of 0 s: the wall clock alone would free it
         path=str(payload),
+        satisfied_at=int(time.time()) - 60 if met else None,  # the sweep at develop met every 0 / 0.0 row
         cross_seed_of="ffff",
     )
+    return payload
 
-    assert DeleteAuthority(store=store, event_bus=EventBus()).may_delete(payload) is ALLOW
+
+@pytest.mark.parametrize("met", [False, True], ids=["unmet-past-its-0s-floor", "stamped-satisfied"])
+def test_the_permit_refuses_a_pre_041_cross_seed_row_of_a_tracker_with_no_economy(
+    store: ConcreteAcquireStore, tmp_path: Path, met: bool
+) -> None:
+    """Red (round 1, finding 2 / A1): the permit VETOES a pre-041 row of a tracker with no economy, met or not.
+
+    Read through the one resolver, the NULL row is ``unknown``: no ``owed_until``. ALLOWED at
+    e0195b9e7 in both states.
+
+    This test REVERSES the one that pinned the gap (``…keeps_todays_permit``).
+    """
+    payload = _pre_041_cross_seed(store, tmp_path, _UNWRITTEN, met=met)
+
+    decision = _authority(store).may_delete(payload)
+
+    assert decision is not ALLOW
+    assert decision.owed_until is None  # type: ignore[union-attr]
+    assert "seeding rules not written" in decision.reason  # type: ignore[union-attr]
+
+
+@pytest.mark.parametrize("met", [False, True], ids=["unmet-past-its-0s-floor", "stamped-satisfied"])
+def test_the_permit_reads_a_pre_041_row_of_a_tracker_with_an_economy_as_today(
+    store: ConcreteAcquireStore, tmp_path: Path, met: bool
+) -> None:
+    """The control: the same row, its tracker's economy written, reads as before — ALLOW once met or past its floor."""
+    payload = _pre_041_cross_seed(store, tmp_path, _TIME_OR_RATIO, met=met)
+
+    assert _authority(store).may_delete(payload) is ALLOW
+
+
+def test_the_library_permit_refuses_a_pre_041_cross_seed_row_of_a_tracker_with_no_economy(
+    store: ConcreteAcquireStore, tmp_path: Path
+) -> None:
+    """The web's read-only permit decides the same, through the economies it is built with."""
+    payload = _pre_041_cross_seed(store, tmp_path, _UNWRITTEN, met=True)
+    permit = StrictDeletePermit(store._db_path, economies=tracker_economies(_providers()))
+
+    assert permit.may_delete(payload) is not ALLOW
+    assert _authority(store).may_delete(payload) is not ALLOW
 
 
 # -- migration 041 --------------------------------------------------------------------------------
@@ -643,22 +715,38 @@ def test_a_store_already_migrated_is_left_alone(tmp_path: Path) -> None:
         conn.close()
 
 
-def test_a_migration_failing_midway_leaves_the_store_at_40(tmp_path: Path) -> None:
-    """041 failing (its column already there) is refused: the store is restored at 40, its row intact."""
+@pytest.mark.parametrize("snapshot", [True, False], ids=["restored-from-snapshot", "rolled-back-alone"])
+def test_a_migration_failing_after_its_alter_leaves_the_store_at_40(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, snapshot: bool
+) -> None:
+    """041 failing on its version insert, AFTER its ALTER ran: no column, version 40, the row intact.
+
+    A trigger refuses the insert of version 41, so the ALTER has already added the column when the
+    script raises. Both guards of the runner are shown: the snapshot restored, and with no snapshot
+    the script's own ``BEGIN … COMMIT`` rolled back (SQLite's DDL is transactional).
+    """
     db = _store_at_40(tmp_path)
     conn = sqlite3.connect(db)
-    conn.execute("ALTER TABLE seed_obligation ADD COLUMN seed_rule TEXT")
+    conn.execute(
+        "CREATE TRIGGER refuse_41 BEFORE INSERT ON schema_version WHEN NEW.version = 41 "
+        "BEGIN SELECT RAISE(ABORT, 'refused'); END"
+    )
     conn.commit()
     conn.close()
+    if not snapshot:
+        monkeypatch.setattr(migrate_module, "_snapshot", lambda conn, path: None)
 
     store = build_acquire_store(AcquireConfig(db_path=db))
-    with pytest.raises(AcquireMigrationError):
+    with pytest.raises(AcquireMigrationError) as raised:
         store.seed.list_unreleased()
     store.close()
 
+    assert "refused" in str(raised.value.__cause__)
     conn = sqlite3.connect(db)
     try:
         assert conn.execute("PRAGMA user_version").fetchone()[0] == 40
+        assert 41 not in {row[0] for row in conn.execute("SELECT version FROM schema_version")}
+        assert "seed_rule" not in [c[1] for c in conn.execute("PRAGMA table_info(seed_obligation)")]
         assert conn.execute("SELECT info_hash, min_ratio, satisfied_at FROM seed_obligation").fetchall() == [
             ("aaaa", 0.0, 2)
         ]
@@ -697,16 +785,23 @@ def test_the_cross_seed_writer_records_unknown_floors_untouched(store: ConcreteA
     )
 
 
-def test_the_crash_window_writer_records_its_trackers_rule(store: ConcreteAcquireStore) -> None:
-    """``record_grab_obligation`` (a grab recovered from the crash window) snapshots ``time_only``."""
+@pytest.mark.parametrize("min_ratio", [0.0, 0.7])
+def test_the_crash_window_writer_records_its_trackers_rule(store: ConcreteAcquireStore, min_ratio: float) -> None:
+    """``record_grab_obligation`` (a grab recovered from the crash window) snapshots ``time_only``.
+
+    And its tracker's own ``economy.min_ratio`` (round 1, finding 3), never the model's default 1.0.
+    """
     client = MagicMock()
     client.get_by_hashes.return_value = [_client_torrent("aaaa", tags=[_TIME_ONLY])]
+    providers = _providers(
+        **{_TIME_ONLY: TrackerProviderConfig(enabled=True, economy=_economy(min_ratio=min_ratio, seed_time_only=True))}
+    )
     authority = DeleteAuthority(
-        store=store, torrent_client=client, economy=tracker_economies(_providers()), event_bus=EventBus()
+        store=store, torrent_client=client, economy=tracker_economies(providers), event_bus=EventBus()
     )
 
     assert authority.record_grab_obligation("aaaa") is True
-    assert [row.seed_rule for row in store.seed.list_unreleased()] == ["time_only"]
+    assert [(row.seed_rule, row.min_ratio) for row in store.seed.list_unreleased()] == [("time_only", min_ratio)]
 
 
 def test_the_store_refuses_a_rule_it_does_not_know(store: ConcreteAcquireStore) -> None:

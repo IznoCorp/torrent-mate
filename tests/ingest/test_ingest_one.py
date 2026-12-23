@@ -417,11 +417,9 @@ def test_a_paused_torrent_is_moved_only_when_its_files_are_known_to_owe_nothing(
     source = _source(tmp_path, "Movie (2024)")
     client = _client({"Movie (2024)": source})
     client.is_seeding.return_value = False
-    economy = (
-        {"c411": TrackerEconomyConfig(target_ratio=1.0, min_seed_time=259_200)}
-        if reading == "rule_declared_no_row"
-        else {}
-    )
+    # c411 declares its economy in every case: its rows are read through it (row 832), and a declared
+    # economy with no row is still UNKNOWN.
+    economy = {"c411": TrackerEconomyConfig(target_ratio=1.0, min_seed_time=259_200)}
     # Wired as the composition wires it (rows 832, 647): without its tracker resolver nothing reads FREE.
     authority = DeleteAuthority(
         store=None if reading == "no_store" else acquire_store,
@@ -536,7 +534,12 @@ def test_a_released_row_moves_only_the_torrent_of_the_life_it_was_released_in(
     client.is_seeding.return_value = False
     ctx = replace(
         _context(tmp_path, _config(tmp_path), client),
-        seed_checker=DeleteAuthority(store=acquire_store, event_bus=EventBus(), entry_tracker=_c411_resolver()),
+        seed_checker=DeleteAuthority(
+            store=acquire_store,
+            economy={"c411": TrackerEconomyConfig(target_ratio=1.0, min_seed_time=259_200)},
+            event_bus=EventBus(),
+            entry_tracker=_c411_resolver(),
+        ),
     )
     torrent = _torrent("Movie (2024)", "hash_back")
     torrent.tracker_url = None
