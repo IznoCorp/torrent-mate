@@ -76,7 +76,7 @@ describe("the follow panel's figure of a show whose seasons are mostly undated (
     expect(facts?.fraction).toBe("1/2");
   });
 
-  it("counts apart what its fraction does not", () => {
+  it("counts apart what its fraction leaves out", () => {
     const facts = followFacts("Les Histoires du Père Castor", cacheOf(pereCastor()));
     expect(facts?.apart).toBe(49 + 128 + 1);
   });
