@@ -121,16 +121,15 @@ export function TodoTab(): ReactElement {
         ...ofJourney(card, { label: t("screens.acquisition.plexConfirmFoot"), solid: true, attributes: { "data-plex-confirm": card.title, ...onJourney(card) } }),
         ...ofJourney(card, { label: t("screens.acquisition.plexCorrectFoot"), attributes: { "data-plex-correct": card.title, ...onJourney(card) } }),
       ], card, rights);
-    // A CLOSED TUNNEL IS READ ON ITS CARD (row 836, L8): « Marquer comme vu » is a labelled foot — never a « × »
-    // (DECIDED 2) — addressed by the card's own journey, then « Voir la fiche » where a sheet stands. The tab counts
-    // the card, so the card carries the act that takes it out of the count.
-    if (cause === "closed") {
-      const sheet = closureFoot(card);
-      return [
-        ...ofJourney(card, { label: t("panels.journey.markSeen"), solid: true, attributes: { "data-closure-seen": card.title, ...onJourney(card) } }),
-        ...(sheet === undefined ? [] : [sheet]),
-      ];
-    }
+    // A CLOSED TUNNEL IS READ ON ITS CARD (row 836, L8): the tab counts the card, so its ONE foot is the act that
+    // takes it out of the count — « Marquer comme vu », labelled, never a « × » (DECIDED 2), addressed by the
+    // card's own journey. ONE FOOT, as every answer of this tab (DECIDED 6): a second stacked under the reason
+    // made the card taller than its poster can follow (R47); « Voir la fiche » stays in its panel. A card no
+    // journey serves cannot be marked: it keeps « Voir la fiche ».
+    if (cause === "closed")
+      return idOffered(card.journeyId)
+        ? { label: t("panels.journey.markSeen"), attributes: { "data-closure-seen": card.title, ...onJourney(card) } }
+        : closureFoot(card);
     // NO FOLDER TO RESOLVE, EVERY RELEASE REJECTED: his profile is the way out, the releases screen lists none (row 615).
     if (opensProfile(card))
       return offeredFeet({ label: t("screens.releases.openProfile"), attributes: { "data-profile": card.title } },

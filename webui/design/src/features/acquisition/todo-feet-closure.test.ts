@@ -2,8 +2,8 @@
 //
 // WHAT MAKES THIS NON-VACUOUS. The tab counts every closed card while the act that takes one out of the count
 // stood in its panel alone. The tab is rendered over two closed cards, one with a sheet behind it and one with
-// none: each must carry « Marquer comme vu » addressed by its own journey, before « Voir la fiche » where a
-// sheet stands, and no « × ».
+// none: each must carry « Marquer comme vu » alone, addressed by its own journey, and no « × »; a card no journey
+// serves keeps « Voir la fiche ».
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeAll, describe, expect, it, vi } from "vitest";
@@ -55,7 +55,7 @@ vi.mock("./todo-pills", () => ({
 }));
 
 /** A closed tunnel's card, with an identity behind it or none. */
-function closed(title: string, journeyId: string, ids: Record<string, number> | null): QueueCard {
+function closed(title: string, journeyId: string | null, ids: Record<string, number> | null): QueueCard {
   return {
     title, kind: "movie", ids, poster: null, season: null, episode: null, journeyId, acquisitionId: `a-${journeyId}`,
     closure: { reason: "returned", winner: null }, ladder: [{ rung: "verified", state: "done", reason: null, at: null }],
@@ -78,19 +78,18 @@ describe("a closed tunnel's card in « À traiter »", () => {
   let markup = "";
 
   beforeAll(async () => {
-    held.blocked = [closed("An Invented Film", "tunnel-1", { tmdb: 11 }), closed("Another Invented Film", "tunnel-2", null)];
+    held.blocked = [closed("An Invented Film", "tunnel-1", { tmdb: 11 }), closed("Another Invented Film", "tunnel-2", null), closed("A Third Invented Film", null, { tmdb: 13 })];
     const { TodoTab } = await import("./todo-tab");
     await i18next.changeLanguage("fr");
     markup = renderToStaticMarkup(createElement(TodoTab));
   });
 
-  it("carries « Marquer comme vu » by its own journey, then « Voir la fiche » where a sheet stands", () => {
-    expect(feetOf(markup, "An Invented Film")).toEqual({
-      labels: [i18next.t("panels.journey.markSeen"), i18next.t("panels.journey.seeSheet")], seenJourney: "tunnel-1",
-    });
+  it("carries « Marquer comme vu » alone, by its own journey", () => {
+    expect(feetOf(markup, "An Invented Film")).toEqual({ labels: [i18next.t("panels.journey.markSeen")], seenJourney: "tunnel-1" });
+    expect(feetOf(markup, "Another Invented Film")).toEqual({ labels: [i18next.t("panels.journey.markSeen")], seenJourney: "tunnel-2" });
   });
 
-  it("carries « Marquer comme vu » alone where no sheet stands", () => {
-    expect(feetOf(markup, "Another Invented Film")).toEqual({ labels: [i18next.t("panels.journey.markSeen")], seenJourney: "tunnel-2" });
+  it("keeps « Voir la fiche » on a closed card no journey serves", () => {
+    expect(feetOf(markup, "A Third Invented Film")).toEqual({ labels: [i18next.t("panels.journey.seeSheet")], seenJourney: null });
   });
 });

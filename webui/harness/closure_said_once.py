@@ -12,9 +12,9 @@ What this holds:
 1. `acq-closure-torrent-removed` and `acq-closure-files-absent`: the closure
    card stands in « À traiter », its chip « clos » in the neutral tone, its
    reason line saying why it closed and that a return opens a new tunnel, its
-   feet « Marquer comme vu » then « Voir la fiche » — no « × », no other button
-   (RE-AIMED OUT LOUD, row 836 L8: the tab counts the card, so the card carries
-   the act that takes it out; it was « Voir la fiche » alone);
+   foot « Marquer comme vu » alone — no « × », no other button (RE-AIMED OUT
+   LOUD, row 836 L8: the tab counts the card, so the card carries the act that
+   takes it out; it was « Voir la fiche » alone, which stays in the panel);
 2. BY FINGER: a tap on the card opens its panel, « Marquer comme vu » among
    its actions; a tap on it removes the card, the tab's count and the
    Acquisition badge −1;
@@ -133,10 +133,10 @@ async def tap_action(page, label):
 
 
 def said(card, reason):
-    """Whether a closure card says its reason, the reopening, « clos » neutral, « Marquer comme vu » and « Voir la fiche »."""
+    """Whether a closure card says its reason, the reopening, « clos » neutral, « Marquer comme vu » alone."""
     return (card is not None and opening(CLOSURE.get(reason, "<no copy>")) in card["reason"]
             and CLOSURE.get("reopens", "<no copy>") in card["reason"]
-            and card["chip"] == CLOSED and card["tone"] == "neutral" and card["feet"] == [MARK_SEEN, SEE_SHEET]
+            and card["chip"] == CLOSED and card["tone"] == "neutral" and card["feet"] == [MARK_SEEN]
             and set(card["buttons"]) <= CARD_BUTTONS)
 
 
@@ -153,7 +153,7 @@ async def main():
             await go(page, journal, state)
             card = await page.evaluate(CARD, key)
             journal.check(f"{state}: « {key} » says « {opening(CLOSURE.get(reason, '<no copy>'))} … » and the "
-                          f"reopening, chip « {CLOSED} » neutral, feet « {MARK_SEEN} » then « {SEE_SHEET} », no « × »",
+                          f"reopening, chip « {CLOSED} » neutral, foot « {MARK_SEEN} » alone, no « × »",
                           said(card, reason), str(card))
 
         # ── 2–3. dismissed by finger, for good ─────────────────────────────
