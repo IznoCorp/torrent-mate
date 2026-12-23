@@ -98,6 +98,7 @@ def _client(*items: TorrentItem) -> MagicMock:
     """A client answering ``get_by_hashes`` over *items*, recording ``delete``."""
     client = MagicMock()
     client.get_by_hashes.side_effect = lambda hashes: [i for i in items if i.hash in hashes]
+    client.get_all_hashes.return_value = {i.hash for i in items}  # the whole listing holds them (row 717, R2)
     client.connection_status.return_value = "connected"
     client.transfer_rate.return_value = 1  # the client transfers: its network works (row 717)
     return client

@@ -434,7 +434,8 @@ def _keeps_files(torrent_client: _StallClient, item: TorrentItem, reading: Files
     They stay when a running cross-seed or an open publication keeps them, when the obligation is
     unknown or unreadable (O-3 B: the files leave only on a known fact; an unmet one on an incomplete
     download is known, and goes), or when another entry of the WHOLE client holds any of them (the
-    operator's removal's rule). Unsure keeps.
+    operator's removal's rule). Unsure keeps: a listing that raises, or one that does not hold the torrent
+    itself (R2), is a failed listing.
 
     Args:
         torrent_client: The torrent client, listed whole (every instance's entries, not a sandbox's own).
@@ -453,6 +454,10 @@ def _keeps_files(torrent_client: _StallClient, item: TorrentItem, reading: Files
         listed = list_whole(torrent_client)
     except Exception as exc:  # noqa: BLE001 — fail-safe: a client that cannot list keeps the files
         log.warning("acquire.reswitch.listing_failed", info_hash=info_hash, error=type(exc).__name__)
+        return "listing_failed"
+    if info_hash not in {entry.hash.lower() for entry in listed}:
+        # The torrent the pass has just read is missing from it (R2): an empty or partial answer, not a whole one.
+        log.warning("acquire.reswitch.listing_failed", info_hash=info_hash, error="torrent_not_listed")
         return "listing_failed"
     return "held_elsewhere" if FileFootprints(torrent_client).held_elsewhere(item, (info_hash,), listed) else None
 
@@ -630,15 +635,18 @@ def reswitch_stalled(
                 store.stall_watch.mark(info_hash, int(now), item.progress)
             continue
 
-        # Atomic append-hash + requeue FIRST — a delete failure afterwards can
+        # The obligation and the listing are read BEFORE anything is written (R4): one that raises leaves the
+        # row grabbed, its hash unburnt, the torrent in the client.
+        reading = obligation_state(store, info_hash, added_on=item.added_on)
+        kept_because = _keeps_files(torrent_client, item, reading)
+        # Atomic append-hash + requeue before the delete — a delete failure afterwards can
         # never leave the hash unrecorded (which would loop back onto it). The
         # clock is reset (enqueued_at = now) so the cutoff does not abandon the
         # reswitched item before it can be re-grabbed (review L1).
         if not store.wanted.requeue_for_reswitch(read.wanted_id, read.grabbed_hash, int(now)):
             continue
-        reading = obligation_state(store, info_hash, added_on=item.added_on)
         # The intent is written BEFORE the act; what could not be traced keeps the files.
-        kept_because = _keeps_files(torrent_client, item, reading) or _trace_intent(journal, item)
+        kept_because = kept_because or _trace_intent(journal, item)
         if kept_because is not None:
             log.info("acquire.reswitch.files_kept", info_hash=read.grabbed_hash, reason=kept_because)
             kept.append(kept_because)

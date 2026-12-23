@@ -1525,3 +1525,67 @@ def test_the_gap_bound_exceeds_the_grab_schedules_largest_interval(environment: 
 
     assert largest < MAX_PASS_GAP_S
     assert MAX_PASS_GAP_S - largest <= _HOUR  # never a free literal far above the cadence
+
+
+def test_a_whole_listing_without_the_torrent_keeps_the_files(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """R2: the whole listing does not hold the torrent the pass just read: it is a failed listing, the files stay."""
+    payload = tmp_path / "Show.S01E12.mkv"
+    payload.write_bytes(b"\x00")
+    _grab_row(store, "part0001")
+    _owe(store, "part0001")
+    item = _torrent("part0001", swarm_seeds=0)
+    item.content_path = payload
+    client = _ListingClient([item])
+    client.get_all_hashes = lambda: set()  # type: ignore[method-assign]
+    journal = _Journal([])
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=journal)
+
+    assert summary.kept == ("listing_failed",)
+    assert client.deleted_with_files == [("part0001", False)]
+    assert payload.exists() and journal.paths == []
+
+
+def test_a_footprint_reading_that_raises_requeues_and_burns_nothing(
+    store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R4: the reading of who else holds the files raised: the row stays grabbed, the hash unburnt, the torrent kept."""
+    rowid = _grab_row(store, "rais0001")
+    _owe(store, "rais0001")
+    item = _torrent("rais0001", swarm_seeds=0)
+    item.content_path = Path("/downloads/rais0001.mkv")
+    client = _ListingClient([item])
+
+    def _raises(*_args: object, **_kwargs: object) -> bool:
+        raise OSError("file listing refused")
+
+    monkeypatch.setattr("personalscraper.acquire.file_footprint.FileFootprints.held_elsewhere", _raises)
+
+    with pytest.raises(OSError, match="file listing refused"):
+        reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    row = store.wanted.get(rowid)
+    assert row is not None and row.status == "grabbed" and row.tried_hashes == ()
+    assert client.deleted == []
+
+
+def test_an_owed_obligation_whose_sharing_cannot_be_read_keeps_the_files(
+    store: ConcreteAcquireStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R5: unmet obligation, but whether a cross-seed shares the files could not be read: the files stay."""
+    payload = tmp_path / "Show.S01E13.mkv"
+    payload.write_bytes(b"\x00")
+    _grab_row(store, "owun0001")
+    _owe(store, "owun0001")
+    monkeypatch.setattr(
+        store.cross_seed_pairs, "of_source", lambda _hash: (_ for _ in ()).throw(RuntimeError("locked"))
+    )
+    item = _torrent("owun0001", swarm_seeds=0)
+    item.content_path = payload
+    client = _ListingClient([item])
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary.kept == ("obligation_unknown",)
+    assert client.deleted_with_files == [("owun0001", False)]
+    assert payload.exists()
