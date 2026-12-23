@@ -71,6 +71,32 @@ def test_a_source_entry_that_cannot_be_read_does_not_hide_a_missing_file(tmp_pat
     assert _verify_transfer(src, dst) is False
 
 
+def test_a_source_file_whose_size_cannot_be_read_does_not_hide_a_missing_file(
+    tmp_path: Path, locked: list[Path]
+) -> None:
+    """``names/`` lists its file but cannot stat it (read, no search): the copy lacks it, the sums still agree."""
+    src = _tree(tmp_path / "src", readable={"a.mkv": 150}, unreadable={}, locked=locked)
+    names = src / "names"
+    names.mkdir()
+    (names / "b.mkv").write_bytes(b"\x00" * 50)
+    names.chmod(0o600)
+    locked.append(names)
+    dst = _tree(tmp_path / "dst", readable={"a.mkv": 150}, unreadable={}, locked=locked)
+    (dst / "names").mkdir()
+
+    assert _verify_transfer(src, dst) is False
+
+
+def test_a_copy_with_an_unreadable_folder_does_not_verify_against_a_read_source(
+    tmp_path: Path, locked: list[Path]
+) -> None:
+    """Every source entry is read; the copy's ``hidden/`` cannot be listed: its sum is unknown, not equal."""
+    src = _tree(tmp_path / "src", readable={"a.mkv": 150}, unreadable={}, locked=locked)
+    dst = _tree(tmp_path / "dst", readable={"a.mkv": 150}, unreadable={"b.mkv": 50}, locked=locked)
+
+    assert _verify_transfer(src, dst) is False
+
+
 def test_readable_trees_still_verify(tmp_path: Path, locked: list[Path]) -> None:
     """Nothing unread, equal sizes: verified, as before."""
     src = _tree(tmp_path / "src", readable={"a.mkv": 150}, unreadable={}, locked=locked)
