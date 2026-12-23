@@ -14,12 +14,16 @@ from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.media_types import FileType
 from personalscraper.logger import get_logger
-from personalscraper.naming_patterns import SEASON_DIR_RE
+from personalscraper.naming_patterns import SEASON_DIR_RE, season_number_from_dir
 from personalscraper.nfo_utils import is_nfo_complete
 from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.text_utils import sanitize_filename
 
 log = get_logger("enforce.structure")
+#: Artwork is an image: a file of another kind is never grouped, nor unlinked, for what its name holds (row 682).
+_IMAGE_SUFFIXES = frozenset({".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tbn"})
+#: The counter a file manager appends to a copy (``Film-poster (1).jpg``); a year (four digits) is not one.
+_COPY_COUNTER_RE = re.compile(r" \(\d{1,3}\)$")
 _ARTWORK_SUFFIXES = (
     "-poster",
     "-fanart",
@@ -146,7 +150,14 @@ def _validate_movie(movie_dir: Path, dry_run: bool) -> StructureResult:
             # else: a canonical NFO already exists — keep this valid one untouched
             # (never destroy an identification; a duplicate is harmless).
             continue
-        # Genuine residual NFO (no identification): safe to remove.
+        # Genuine residual NFO (read, and no identification): safe to remove. A sheet that cannot be read says
+        # nothing about what it holds: never judged residual, kept (row 682, E-1).
+        try:
+            nfo.read_bytes()
+        except OSError as exc:
+            log.warning("enforce_structure_nfo_unreadable", name=nfo.name, error=str(exc))
+            result.warnings.append(f"Extra NFO {nfo.name} could not be read, kept")
+            continue
         if not dry_run:
             try:
                 nfo.unlink()
@@ -159,10 +170,11 @@ def _validate_movie(movie_dir: Path, dry_run: bool) -> StructureResult:
     # Group files by artwork type suffix so we can detect duplicates.
     artwork_by_type: dict[str, list[Path]] = {}
     for f in movie_dir.iterdir():
-        if not f.is_file():
+        if not f.is_file() or f.suffix.lower() not in _IMAGE_SUFFIXES:
             continue
         for suffix in _ARTWORK_SUFFIXES:
-            if suffix in f.stem:
+            # The marker ends the stem (a copy counter aside): a name merely holding it is no artwork (E-2).
+            if _COPY_COUNTER_RE.sub("", f.stem).endswith(suffix):
                 artwork_by_type.setdefault(suffix, []).append(f)
                 break
 
@@ -195,6 +207,25 @@ _EPISODE_SEASON_RE = re.compile(r"S(\d{1,2})E\d+", re.IGNORECASE)
 _VIDEO_SUFFIXES = {".mkv", ".mp4", ".avi", ".mov", ".wmv", ".m4v", ".ts"}
 
 
+def _place_taken(path: Path) -> bool:
+    """Tell whether *path* is not known to be a free place to move a file to.
+
+    Args:
+        path: The place.
+
+    Returns:
+        ``False`` only when the place is known to be absent; something there (a dangling symlink included) or a
+        stat that fails for another reason counts as taken: what cannot be seen is never overwritten.
+    """
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
 def _move_orphan_episodes_to_seasons(show_dir: Path, result: StructureResult, dry_run: bool) -> None:
     """Move root-level episode video files into the matching ``Saison NN/`` subdir.
 
@@ -223,6 +254,12 @@ def _move_orphan_episodes_to_seasons(show_dir: Path, result: StructureResult, dr
         season_num = int(match.group(1))
         season_dir = show_dir / f"Saison {season_num:02d}"
         dst = season_dir / f.name
+        if _place_taken(dst):
+            # ``rename`` replaces a file in place on POSIX: a name already taken in the season folder (or a place
+            # that cannot be read) is a collision to report, never a file to overwrite (row 646, R6).
+            log.warning("enforce.orphan_episode_name_collision", src=str(f), dst=str(dst))
+            result.warnings.append(f"Orphan episode {f.name} not moved: {season_dir.name}/{f.name} is taken")
+            continue
         if not dry_run:
             season_dir.mkdir(exist_ok=True)
             try:
@@ -288,17 +325,17 @@ def _validate_tvshow(show_dir: Path, dry_run: bool) -> StructureResult:
         result.warnings.append("Missing tvshow.nfo")
 
     # Remove season posters for non-present seasons
-    present_seasons = {d.name for d in show_dir.iterdir() if d.is_dir() and SEASON_DIR_RE.match(d.name)}
+    # The season is read by its number, whatever the folder's language or padding (row 682, E-3).
+    present_seasons = {season_number_from_dir(d.name) for d in show_dir.iterdir() if d.is_dir()} - {None}
     for f in list(show_dir.iterdir()):
-        if not f.is_file() or not f.name.startswith("season"):
+        if not f.is_file() or not f.name.startswith("season") or f.suffix.lower() not in _IMAGE_SUFFIXES:
             continue
         # Extract season number from "seasonNN-poster.jpg"
         match = re.match(r"^season(\d+)-", f.name)
         if not match:
             continue
         season_num = int(match.group(1))
-        season_dir_name = f"Saison {season_num:02d}"
-        if season_dir_name not in present_seasons:
+        if season_num not in present_seasons:
             if not dry_run:
                 try:
                     f.unlink()

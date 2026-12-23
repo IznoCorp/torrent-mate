@@ -25,6 +25,7 @@ Both are idempotent and ``--dry-run`` aware.
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 from pathlib import Path
@@ -39,6 +40,10 @@ from personalscraper.logger import get_logger
 from personalscraper.models import StepReport
 
 log = get_logger("process.extract")
+
+#: A file named like a sample clip is one only below this size: scene preview clips weigh 30-50 MB. A full-size
+#: video whose title ends in « Sample » is an episode or a film, never stripped on its name (row 660, N-7).
+_SAMPLE_MAX_BYTES = 100 * 1024 * 1024
 
 # New-style multi-volume RAR entry/continuation: ``name.partNN.rar``.
 _PART_RAR_RE = re.compile(r"\.part(\d+)\.rar$", re.IGNORECASE)
@@ -229,6 +234,54 @@ def extract_release_archives(
     return report
 
 
+def _is_sample_clip(path: Path) -> bool:
+    """Say whether a file is a sample clip: a sample's name AND a clip's size.
+
+    Args:
+        path: The file.
+
+    Returns:
+        True when its name marks a sample and it weighs under :data:`_SAMPLE_MAX_BYTES`; False when its size
+        cannot be read (an unknown is kept).
+    """
+    if not is_sample_filename(path.name):
+        return False
+    try:
+        return path.stat().st_size < _SAMPLE_MAX_BYTES
+    except OSError:
+        return False
+
+
+def _holds_full_size_video(directory: Path) -> bool:
+    """Say whether a directory holds a video at or above the clip size, or cannot be read whole.
+
+    Not ``rglob``: it skips a folder it cannot list without an error, so a full video behind it would read as
+    absent and the directory would go.
+
+    Args:
+        directory: The directory, searched whole (symbolic links not followed).
+
+    Returns:
+        True when a video in it weighs :data:`_SAMPLE_MAX_BYTES` or more, or when any listing, entry type or size
+        in it cannot be read (an unknown is kept).
+    """
+    try:
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                if entry.is_dir(follow_symlinks=False):
+                    if _holds_full_size_video(Path(entry.path)):
+                        return True
+                elif (
+                    entry.is_file(follow_symlinks=False)
+                    and Path(entry.name).suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
+                    and entry.stat(follow_symlinks=False).st_size >= _SAMPLE_MAX_BYTES
+                ):
+                    return True
+    except OSError:
+        return True
+    return False
+
+
 def strip_sample_artifacts(
     category_dir: Path,
     dry_run: bool = False,
@@ -254,7 +307,13 @@ def strip_sample_artifacts(
 
     # Remove sample directories first (deepest-first so nested cases are safe).
     sample_dirs = sorted(
-        (d for d in category_dir.rglob("*") if d.is_dir() and d.name.casefold() in SAMPLE_DIR_NAMES),
+        # A direct child of the category is a medium, never a release's preview folder: a film or show named
+        # « Sample » or « Proof » is not stripped on its name (row 660, N-2).
+        (
+            d
+            for d in category_dir.rglob("*")
+            if d.is_dir() and d.name.casefold() in SAMPLE_DIR_NAMES and d.parent != category_dir
+        ),
         key=lambda d: len(d.parts),
         reverse=True,
     )
@@ -262,6 +321,10 @@ def strip_sample_artifacts(
         if not sample_dir.exists():
             continue
         rel = sample_dir.relative_to(category_dir)
+        if _holds_full_size_video(sample_dir):
+            # A name is no proof of a preview: a directory holding a real video, or one that cannot be read, stays.
+            log.info("process_sample_dir_kept", path=str(rel))
+            continue
         if dry_run:
             log.info("process_sample_would_strip", path=str(rel))
             report.success_count += 1
@@ -280,7 +343,7 @@ def strip_sample_artifacts(
     # already handled by the directory removal above — skip them so dry-run does
     # not double-count and real runs do not chase deleted paths).
     for f in sorted(category_dir.rglob("*")):
-        if not f.is_file() or not is_sample_filename(f.name):
+        if not f.is_file() or not _is_sample_clip(f):
             continue
         if any(part.casefold() in SAMPLE_DIR_NAMES for part in f.parent.parts):
             continue
