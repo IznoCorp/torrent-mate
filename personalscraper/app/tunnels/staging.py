@@ -767,7 +767,6 @@ class StagedMedia:
             LibraryUnavailable: The journal or the decisions (``app.db``) do not answer (nothing moved),
                 or the decision could not be written (a reclassed item is moved back first).
             PlaceTaken: The reclassed item's place is taken: nothing moved.
-            WriterRunning: A writer of the staging is alive (``library.locked``): nothing moved.
             WriterRunning: A writer of the staging is alive, or the item is held: nothing moved.
             IllegalMove: The tunnel carrying an ``other`` item runs: nothing moved.
             OutsideSandbox: In a sandbox, the item or its new place is outside its roots: nothing moved.
