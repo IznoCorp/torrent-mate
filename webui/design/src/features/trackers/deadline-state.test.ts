@@ -76,6 +76,12 @@ describe("an entry's deadline, as the server states it", () => {
     expect(panelDeadline(entry)).toBe(day);
   });
 
+  it("reads a « dated » state served with no day as unknown, never as a blank day", () => {
+    const entry: Download = { ...invented, deadlineState: "dated", deadline: null };
+
+    expect(cardDeadline(entry)).toBe("Échéance inconnue");
+  });
+
   it.each(["met", "breached", "released"] as const)("%s draws no deadline mark and no « Échéance » line", (state) => {
     const entry: Download = { ...invented, deadlineState: state };
 
