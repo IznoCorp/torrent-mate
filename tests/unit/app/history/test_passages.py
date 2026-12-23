@@ -11,6 +11,7 @@ import json
 import sqlite3
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
@@ -23,7 +24,7 @@ from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.composition import _build_system_services
-from personalscraper.app.history.passages import running_passages
+from personalscraper.app.history.passages import passage_journey, running_passages
 from personalscraper.app.history.reads import RunHistory, RunOutcome
 from personalscraper.app.history.run_reader import PipelineStepRecord, RunHistoryIndex, RunRow
 from personalscraper.app.store.store import AppStore
@@ -51,7 +52,7 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.dispatch.filing_signal import announce_filing_complete
-from personalscraper.http_v1.models.pipeline import StepTiming
+from personalscraper.http_v1.models.pipeline import RunDetail, StepCounts, StepTiming
 from personalscraper.indexer.db import ensure_library_schema
 from personalscraper.pipeline_history import PipelineRunWriter
 from tests.unit.app.supervisor.fakes import FakeWorkerLauncher
@@ -892,6 +893,42 @@ def test_a_plex_check_settled_after_its_passage_reads_done_when_it_ended(world: 
     assert run.ended_at is not None and run.ended_at < ended
     # The headline stays the recorded passage's: its dispatch's ten seconds, never the Plex wait after it.
     assert (run.duration_s, listed_run.duration_s) == (10.0, 10.0)
+
+
+def test_the_list_serves_the_hour_a_step_ended_after_its_passage(world: _World) -> None:
+    """Row 906: the list's step carries its end, so the list line says the hour of a late end, as the page does."""
+    world.tunnel(release_name="Hour on the list")
+    first = world.run({**_passes(world, Rung.DISPATCH), Rung.PLEX: _plex_waiting})
+    world.clock.now += 300
+    world.run({Rung.PLEX: _plex_failing}, TunnelAction.RESUME)
+
+    page, listed = _plex_step(_served(world), first)
+
+    assert page.ended_at is not None
+    assert StepCounts.of(listed).ended_at == StepTiming.of(page).ended_at
+    assert StepCounts.of(listed).ended_at == datetime.fromtimestamp(page.ended_at, tz=UTC).isoformat()
+
+
+def test_a_passage_serves_the_journey_its_card_is_found_by(world: _World) -> None:
+    """Row 906: the run page names the tunnel the passage climbed, the id its card serves in ``journeyId``."""
+    world.tunnel(release_name="Card to point at")
+    first = world.run({**_passes(world, Rung.DISPATCH), Rung.PLEX: _plex_failing})
+
+    run = _served(world).run(first)
+
+    assert run is not None
+    assert (run.journey_id, RunDetail.of(run).journey_id) == (str(_TUNNEL), str(_TUNNEL))
+
+
+def test_a_run_that_is_no_passage_or_whose_request_is_gone_names_no_journey(world: _World) -> None:
+    """Row 906: no journey for a pipeline run, nor for a passage whose request ``app.db`` no longer holds."""
+
+    def row(command: str | None) -> RunRow:
+        """A recorded run of that command."""
+        return RunRow("gone-uid", "web", False, 1.0, 2.0, "success", "pipeline", command, None, ())
+
+    assert passage_journey(world.store, row(None)) is None
+    assert passage_journey(world.store, row("tunnel")) is None
 
 
 @pytest.mark.parametrize(

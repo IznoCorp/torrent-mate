@@ -2752,6 +2752,8 @@ export interface components {
             status: string;
             /** @description it ended after the run was recorded as ended: one medium's Plex check that settled after its passage, its status and end read from its tunnel. Absent or false for every other step */
             endedAfterRun?: boolean;
+            /** @description ISO 8601, UTC: when the step ended; null when it recorded no end. Served on the list too, so its line says the hour of a step that ended after the run (row 906) */
+            endedAt?: string | null;
             successCount?: number | null;
             skipCount?: number | null;
             errorCount?: number | null;
@@ -2852,6 +2854,8 @@ export interface components {
             outputTail?: string | null;
             /** @description for one medium's passage, its title; null otherwise */
             subject?: string | null;
+            /** @description for one medium's passage, the journey it climbed: the id its card serves in `journeyId`, by which the page points at that card in « À traiter » (row 906); null for any other run, and for a passage whose request is gone */
+            journeyId?: string | null;
         };
         /** @description A page of the history. */
         RunHistory: {
@@ -3779,6 +3783,8 @@ export interface components {
             freeBytes: number | null;
             /** @description null when the disk cannot be read */
             totalBytes: number | null;
+            /** @description the free space under which the engine files nothing on this disk: the staging's floor for `staging`, the library disks' floor for the others, the value its `state` was decided against (row 905) */
+            floorBytes: number;
         };
         /** @description One figure of the index's health (K8-G1, DESIGN § 2.6). */
         IndexFact: {
