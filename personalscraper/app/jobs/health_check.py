@@ -22,7 +22,7 @@ from personalscraper.app.notifications.wiring import attach_push_relay, push_hea
 from personalscraper.app.system.components import service_apps
 from personalscraper.conf.environment import Environment, current_environment
 from personalscraper.core.event_bus import EventBus
-from personalscraper.core.sqlite._fs_probe import is_mounted
+from personalscraper.core.sqlite import is_mounted
 from personalscraper.dispatch.disk_full import signal_full_disks
 from personalscraper.logger import LOGS_DIR, get_logger
 
@@ -205,7 +205,7 @@ def check_stuck_lock(config: Config, max_run_minutes: int) -> list[str]:
 def check_unmounted_disks(config: Config) -> list[str]:
     """Report the configured library disks whose volume is not mounted.
 
-    The mount rule is the one every reader of a disk shares (:func:`~personalscraper.core.sqlite._fs_probe.is_mounted`):
+    The mount rule is the one every reader of a disk shares (:func:`~personalscraper.core.sqlite.is_mounted`):
     a folder left on the system disk under the disk's path does not make it mounted. A full-disk check
     reads such a disk as nothing (:mod:`personalscraper.dispatch.disk_full`), so it is told here.
 
