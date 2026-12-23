@@ -43,6 +43,9 @@ LOCKS_LINK = 'tap:[data-region="system/locks"] [data-page="maint"]'
 RUNS_LINK = 'tap:[data-region="system/runs"] [data-go="acq"]'
 RUN_LINK = 'tap:[data-region="run/body"] [data-go="acq"]'
 A_RUN = "tap:[data-run]"
+# A PASSAGE THAT LEFT SOMETHING: the run page draws its link to « À traiter » only on a served fact (row 882), and
+# the newest row is a maintenance command that left nothing. The seeded newest pipeline passage counts a medium blocked.
+A_RUN_THAT_LEFT = 'tap:[data-run="2b598104071b470fb27ea0dd2c357a0f"]'
 A_RUBRIC = 'tap:[data-part="topic"][data-topic="rangement"]'
 SILO_PANEL = "tap:#view [data-panel='media:Silo']"
 ADD_ACTION = 'tap:[data-part="shell/add-action"]'
@@ -97,7 +100,7 @@ EDGES = [
      "stops": [(SYSTEM, "sys", False)], "emits": ["features/system/locks.tsx:page=maint"]},
     {"edge": "N4", "walk": ["menu:sys", RUNS_LINK],
      "stops": [(SYSTEM, "sys", False)], "emits": ["features/system/run-list.tsx:go=acq"]},
-    {"edge": "N5", "walk": ["menu:sys", A_RUN, RUN_LINK],
+    {"edge": "N5", "walk": ["menu:sys", A_RUN_THAT_LEFT, RUN_LINK],
      "stops": [("/run/*", "sys", False)], "emits": ["features/system/run-screen.tsx:go=acq"]},
     {"edge": "N6", "start": "run/a-run-nobody-knows", "walk": ['tap:[data-part="run/not-found"] button'],
      "landing": (SYSTEM, "sys", False), "stops": [HOME_STOP],
