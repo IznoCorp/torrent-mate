@@ -3774,6 +3774,7 @@
         "client_removal_failed": "{{name}} : le client n'a pas pu le retirer ({{errorClass}})",
         "transfer_failed": "{{name}} : transfert échoué",
         "transfer_refused": "{{name}} : transfert refusé sur {{path}}, rien n'a été modifié et la source est conservée",
+        "symlink_refused": "{{name}} : non déplacé, {{path}} est un lien symbolique : rien n'a été modifié et la source est conservée",
         "dest_collision": "{{name}} : une copie différente est déjà dans {{dest}} (première différence : {{path}}), rien n'a été modifié et les fichiers de {{source}} sont conservés",
         "source_left": "{{name}} : déplacé, mais ses fichiers n'ont pas pu être retirés de {{path}} : le torrent reste dans le client",
         "item_failed": "{{name}} : arrivée échouée ({{errorClass}})",
