@@ -898,6 +898,16 @@ export function trackersStates(): NamedState[] {
       },
     ],
     [
+      "trackers-no-client",
+      "Trackers — un bloc de la configuration pour un tracker sans client : il est listé, désactivé, et dit pourquoi (POSÉ sur lacale)",
+      () => {
+        window.__mocks?.reset();
+        dropReads();
+        window.__mocks?.poseNoClient("lacale");
+        applyState({ page: "trackers", trackersTab: "trackers", phase: "ready" });
+      },
+    ],
+    [
       "torrents-client-off",
       "Torrents — le client de torrents est désactivé ou non configuré (clientOff vrai, POSÉ)",
       () => {

@@ -17,6 +17,11 @@ The readings of the second rehearsal on the preprod (rows 786 and 817), each hel
 10. `acq-follows-paused` (row 817): the act that pauses a follow says « Reprendre » on a follow already paused, on
     its row and in its panel — it toggles, and « Pause » there named the opposite of what a tap does.
 
+13. `system-client-off`, `media-cross-seed-client-off` and `trackers-no-client` (row 806 and its fellows): a service the
+    configuration keeps off is drawn as itself — Système says « désactivé » and never « jamais vérifié », the media sheet says
+    its client is off, the Trackers tab says why a tracker with no client is off and its legend says the word — at 390
+    and at 1440 px.
+
 And two at 1440 px, out of the phone frame:
 
 11. `mediasheet-long-cast`: the cast wraps — a pointer has no swipe, and the row was cut at the column's edge;
@@ -219,6 +224,49 @@ async def read_system(page, journal):
     await shoot(page, "system-passes-390")
 
 
+async def read_off(page, journal, width, shoot_as):
+    """Holds the three screens that draw a switched-off service as itself: Système, the media sheet, the Trackers tab.
+
+    Args:
+        page: The page, at `width` CSS pixels.
+        journal: The rule's journal.
+        width: The viewport width, named in each check.
+        shoot_as: Writes a capture of the page under a name.
+    """
+    system, torrents, trackers = SCREENS["system"], SCREENS["torrents"], SCREENS["trackers"]
+
+    async def frame(words):
+        """Brings the words the capture is about to the middle of the window, the design note's toast away."""
+        if await page.locator("#toastx").count():
+            await page.evaluate("()=>document.querySelector('#toastx')?.click()")
+        await page.get_by_text(words, exact=False).first.evaluate("(node)=>node.scrollIntoView({block:'center'})")
+        await page.wait_for_timeout(SETTLED)
+
+    await go(page, journal, "system-client-off")
+    text = await said(page, VIEW_TEXT, system["disabled"])
+    journal.check(f"{width}: Système says « {system['disabled']} » of the client that is off", system["disabled"] in text, text[:300])
+    journal.check(f"{width}: and never « {system['unknownNever']} » for it", system["unknownNever"] not in text, text[:300])
+    await frame(system["dependencies"])
+    await shoot_as(page, f"system-client-off-{width}")
+    await go(page, journal, "media-cross-seed-client-off")
+    text = await said(page, SCREEN_TEXT, torrents["clientOff"])
+    journal.check(f"{width}: the media sheet says « {torrents['clientOff']} »", torrents["clientOff"] in text, text[:300])
+    await frame(torrents["clientOff"])
+    await shoot_as(page, f"sheet-client-off-{width}")
+    await go(page, journal, "trackers-no-client")
+    text = await said(page, VIEW_TEXT, trackers["noClient"])
+    journal.check(f"{width}: the Trackers tab says why a tracker with no client is off", trackers["noClient"] in text, text[:400])
+    journal.check(f"{width}: and its legend says « {trackers['legendNoClient']} »", trackers["legendNoClient"] in text, text[:400])
+    await frame(trackers["noClient"])
+    await shoot_as(page, f"trackers-no-client-{width}")
+
+
+async def window_shot(window, name):
+    """Writes the window as it stands, when a folder is named: the capture is of what the reading framed."""
+    if SHOTS_ASKED:
+        await window.screenshot(path=str(pathlib.Path(SHOTS_ASKED) / f"{name}.png"))
+
+
 async def read_role(page, journal):
     """Holds the new role's page: a right says the roles that hold it by default, never « tous les rôles »."""
     await go(page, journal, "accounts-role-create")
@@ -277,6 +325,7 @@ async def read_desktop(browser, journal, errors):
                   box is not None and abs(box["left"]) <= SAME_EDGE and abs(box["right"]) <= SAME_EDGE, str(box))
     if SHOTS_ASKED:
         await page.screenshot(path=str(pathlib.Path(SHOTS_ASKED) / "desktop-add-by-identifier-1440.png"))
+    await read_off(page, journal, 1440, window_shot)
     await context.close()
     # THE PHONE KEEPS ITS SWIPE: at 390 the cast is one row that scrolls, as it was.
     context, page = await open_page(browser)
@@ -298,6 +347,7 @@ async def main():
         for reading in (read_catalogue, read_quality, read_incomplete, read_detection, read_no_source, read_client,
                         read_system, read_role, read_paused):
             await reading(page, journal)
+        await read_off(page, journal, 390, window_shot)
         await context.close()
         await read_desktop(browser, journal, errors)
         journal.check("no JS error", not errors, str(errors))

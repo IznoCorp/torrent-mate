@@ -91,6 +91,7 @@ export type TrackerDials = {
   poseIdentifierRefused: (tracker: string) => void;
   poseSwitchedOffByEngine: (tracker: string) => void;
   poseRecovered: (tracker: string) => void;
+  poseNoClient: (tracker: string) => void;
   poseSwitchedOff: (tracker: string) => void;
   poseOneTracker: (tracker: string) => void;
   setObligationBreached: (infoHash: string) => void;
@@ -281,6 +282,13 @@ export const trackerDials: TrackerDials = {
     // stays off until the operator turns it on.
     for (const held of trackersState().trackers) {
       if (held.name === tracker) held.disabled = null;
+    }
+  },
+  poseNoClient: (tracker: string) => {
+    // A DERIVATION, SHOWN AS ONE: a block the configuration holds for a tracker the engine has no client for
+    // (a decommissioned tracker's): the switch is on, the roster serves it off and says why (`by: noClient`).
+    for (const held of trackersState().trackers) {
+      if (held.name === tracker) Object.assign(held, { enabled: true, disabled: { by: "noClient", reason: null, since: null } });
     }
   },
   setObligationBreached: (infoHash: string) => {

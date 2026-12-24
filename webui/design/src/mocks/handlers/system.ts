@@ -8,6 +8,7 @@ import SCHEDULERS from "../seeds/schedulers.json";
 import SERVICES from "../seeds/services.json";
 import { GET, route } from "./shared";
 import { mockState } from "../state";
+import { trackersState } from "../trackers-state";
 import { heldCauses, serviceDownSince } from "./posed-block";
 import type { Schemas } from "../../lib/contract-schemas";
 import type { MockRoute } from "../router";
@@ -48,6 +49,10 @@ function indexAsPosed(): Schemas["IndexFact"][] {
  * @returns The fact, down with its `since` when a block posed it so.
  */
 function downWhenPosed(fact: Schemas["DependencyFact"]): Schemas["DependencyFact"] {
+  // A CLIENT THAT IS OFF (switched off or never configured) is served as the server serves it: no state, said disabled.
+  if (fact.id === "qbittorrent" && trackersState().clientOff) {
+    return { id: fact.id, state: "unknown", since: null, checkedAt: null, restriction: "disabled" };
+  }
   const since = serviceDownSince(fact.id);
   return since === undefined ? fact : { ...fact, state: "offline", since };
 }
