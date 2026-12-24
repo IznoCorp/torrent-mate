@@ -48,6 +48,37 @@ export const refusingSource = (sources: readonly RecommendationSource[]): Recomm
   sources.find((source) => source.outcome === "refused");
 
 /**
+ * The other sources whose last refresh answered: while one does, the deck still fills (row 924's second source).
+ *
+ * @param sources The sources the server served.
+ * @param failed The source that refused or did not answer.
+ * @returns Every other source whose last outcome is `answered`.
+ */
+export const answeringOthers = (
+  sources: readonly RecommendationSource[],
+  failed: RecommendationSource,
+): RecommendationSource[] => sources.filter((source) => source !== failed && source.outcome === "answered");
+
+/**
+ * Whether a source refused or did not answer and no other answered: only then is an empty deck the sources' doing.
+ *
+ * @param sources The sources the server served.
+ * @returns True when a source failed and none answered.
+ */
+export const sourcesFailedAlone = (sources: readonly RecommendationSource[]): boolean =>
+  sources.some((source) => source.outcome === "refused" || source.outcome === "unreachable") &&
+  !sources.some((source) => source.outcome === "answered");
+
+/**
+ * Several sources' names as one phrase, in the reader's language (« TMDB », « TMDB and X »).
+ *
+ * @param sources The sources.
+ * @returns Their names, joined.
+ */
+export const sourceNames = (sources: readonly RecommendationSource[]): string =>
+  new Intl.ListFormat(i18next.language, { type: "conjunction" }).format(sources.map(sourceName));
+
+/**
  * The instant a source was last asked, in the reader's own local time.
  *
  * @param source The source.

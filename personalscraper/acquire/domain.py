@@ -738,7 +738,7 @@ class SuggestionRow:
 
 @dataclass(frozen=True)
 class SourceOutcomeRow:
-    """How the last refresh's ask of one recommendation source ended (``suggestion_source``, migration 043).
+    """How the last refresh's ask of one recommendation source ended (``suggestion_source``, migration 044).
 
     Attributes:
         provider: The recommendation source (``"trakt"``).

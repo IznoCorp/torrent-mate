@@ -29,7 +29,7 @@ import { store } from "../../lib/store-access";
 import { icons } from "../../lib/shell-doors";
 import { deckPile } from "./variants";
 import { escapeHtml, svgIcon } from "../../lib/markup-text";
-import { heldRecommendationSources } from "../../lib/recommendation-sources";
+import { heldRecommendationSources, sourcesFailedAlone } from "../../lib/recommendation-sources";
 
 /** How many more the footer asks for at a time. */
 const BATCH = 30;
@@ -177,12 +177,14 @@ function noSourceHTML(): string | null {
  *     The deck's markup.
  */
 /**
- * Whether the last refresh's ask of a recommendation source was refused or went unanswered, as the server serves it.
+ * Whether the last refresh's ask of a recommendation source was refused or went unanswered and no other source answered,
+ * as the server serves it. While another answered, an empty reserve is that source having nothing: the deck's own
+ * empty sentence is true, and the note above it no longer speaks for it.
  *
  * @returns True when the note above the deck speaks for an empty reserve (row 916).
  */
 function aSourceFailed(): boolean {
-  return heldRecommendationSources().some((source) => source.outcome === "refused" || source.outcome === "unreachable");
+  return sourcesFailedAlone(heldRecommendationSources());
 }
 
 export function nothingLeftHTML(inList = false): string {

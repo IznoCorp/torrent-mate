@@ -490,6 +490,15 @@ class TestSourceOutcomes:
 
         assert store.suggestions.outcomes()["trakt"] == SourceOutcomeRow("trakt", "unreachable", status, _NOW)
 
+    def test_an_answer_that_came_with_no_status_stores_none(self, store: ConcreteAcquireStore) -> None:
+        """Trakt's « Expected JSON » ApiError carries status 0: no status came, so none is stored, never a 0."""
+        no_status = ApiError(provider="trakt", http_status=0, message="Expected JSON")
+        provider = _Raising({"tt1": no_status, "tt2": no_status})
+
+        refresh_suggestions(store, _two_seeds(), [provider], now=_NOW, max_seeds=10)
+
+        assert store.suggestions.outcomes()["trakt"] == SourceOutcomeRow("trakt", "unreachable", None, _NOW)
+
     def test_a_source_no_seed_could_be_asked_of_is_not_written(self, store: ConcreteAcquireStore) -> None:
         """No call, no outcome: the source stays never asked."""
         provider = _Raising({})

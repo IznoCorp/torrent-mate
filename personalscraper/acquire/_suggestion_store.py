@@ -1,4 +1,4 @@
-"""``suggestion`` sub-store (K3 P11c, migration 028; each source's last outcome, migration 043).
+"""``suggestion`` sub-store (K3 P11c, migration 028; each source's last outcome, migration 044).
 
 The deck of titles worth following that ``acquisition-suggestions-refresh`` builds from the
 providers' recommendations. A refresh replaces the whole deck in one transaction; a read pages
@@ -137,7 +137,7 @@ class _SuggestionSubStore:
         return row is not None
 
     def record_outcomes(self, rows: Sequence[SourceOutcomeRow]) -> None:
-        """Write how the refresh's ask of each source ended, over what the table held for them (migration 043).
+        """Write how the refresh's ask of each source ended, over what the table held for them (migration 044).
 
         Args:
             rows: One row per source the refresh asked; a source not named keeps its row.

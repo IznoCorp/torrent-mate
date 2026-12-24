@@ -932,7 +932,7 @@ class SuggestionSubStore(Protocol):
         ...
 
     def record_outcomes(self, rows: Sequence[SourceOutcomeRow]) -> None:
-        """Write how the refresh's ask of each source ended (migration 043); a source not named keeps its row."""
+        """Write how the refresh's ask of each source ended (migration 044); a source not named keeps its row."""
         ...
 
     def outcomes(self) -> dict[str, SourceOutcomeRow]:

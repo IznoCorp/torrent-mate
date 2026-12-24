@@ -3288,6 +3288,7 @@
     },
     "sourceRefusedLead": "{{provider}} refuse notre clé.",
     "sourceRefusedRest": "Les suggestions viennent de {{provider}} seul. Il a refusé la clé enregistrée au dernier rafraîchissement ({{time}}) : aucune suggestion n'arrivera tant qu'une clé valide n'est pas enregistrée dans Réglages › Secrets et accès.",
+    "sourceRefusedOthers": "{{provider}} a refusé la clé enregistrée au dernier rafraîchissement ({{time}}) : en attendant, les suggestions viennent de {{others}}. Les siennes reviendront quand une clé valide sera enregistrée dans Réglages › Secrets et accès.",
     "sourceUnreachable": "{{provider}} n'a pas répondu lors du dernier rafraîchissement ({{time}}) : les suggestions reviendront quand il répondra.",
     "allSeenLead": "Vous avez tout parcouru.",
     "allSeenRest": "Les {{count}} suggestions du lot ont été vues. La réserve en garde d'autres.",

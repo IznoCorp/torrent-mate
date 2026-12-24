@@ -149,7 +149,9 @@ class _Tally:
         """
         self.asked = True
         if isinstance(exc, ApiError):
-            self.status = exc.http_status
+            # STATUS 0 IS NO STATUS: an ApiError raised on a body that was no JSON (``trakt.py``) carries 0, and
+            # « HTTP 0 » is no answer the server gave; it is stored as none came.
+            self.status = exc.http_status or None
             if exc.http_status in _REFUSAL_STATUSES:
                 self.refused = exc.http_status
 

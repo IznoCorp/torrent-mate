@@ -110,4 +110,17 @@ describe("the empty reserve of a deck whose source failed", () => {
 
     expect(nothingLeftHTML()).toContain(i18next.t("discover.emptyReserve"));
   });
+
+  it.each(["refused", "unreachable"] as const)(
+    "keeps the plain sentence when Trakt %s and a second source answered (row 924)",
+    (outcome) => {
+      answered(outcome);
+      client.setQueryData(recommendationSourcesQuery.queryKey, [
+        { provider: "trakt", outcome, httpStatus: outcome === "refused" ? 403 : null, at: 1_786_347_600 },
+        { provider: "tmdb", outcome: "answered", httpStatus: null, at: 1_786_347_600 },
+      ]);
+
+      expect(nothingLeftHTML()).toContain(i18next.t("discover.emptyReserve"));
+    },
+  );
 });

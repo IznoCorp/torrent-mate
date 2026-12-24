@@ -6,7 +6,15 @@
 // the first refresh that answers, never at an empty list.
 import type { ReactElement } from "react";
 import { useTranslation } from "react-i18next";
-import { askedAt, refusingSource, sourceName, type RecommendationSource } from "../../lib/recommendation-sources";
+import {
+  answeringOthers,
+  askedAt,
+  refusingSource,
+  sourceName,
+  sourceNames,
+  sourcesFailedAlone,
+  type RecommendationSource,
+} from "../../lib/recommendation-sources";
 import { SurfaceError } from "../../ui/state-surfaces";
 import { sourceNoteBox } from "./variants";
 
@@ -27,17 +35,23 @@ export function SourceNote({
   const { t } = useTranslation();
   const refused = refusingSource(sources);
   if (refused !== undefined) {
-    const values = { provider: sourceName(refused), time: askedAt(refused) };
+    // ANOTHER SOURCE ANSWERED (row 924's TMDB beside Trakt): the deck still fills, so « alone » and « no
+    // suggestion will come » would be false; the refusal is a warning that says where the deck comes from meanwhile.
+    const others = answeringOthers(sources, refused);
+    const values = { provider: sourceName(refused), time: askedAt(refused), others: sourceNames(others) };
     return (
       <div className={sourceNoteBox()} data-part="discover/source-refused">
-        <SurfaceError tone="danger" part="notice">
-          <b>{t("discover.sourceRefusedLead", values)}</b> {t("discover.sourceRefusedRest", values)}
+        <SurfaceError tone={others.length > 0 ? "warning" : "danger"} part="notice">
+          <b>{t("discover.sourceRefusedLead", values)}</b>{" "}
+          {t(others.length > 0 ? "discover.sourceRefusedOthers" : "discover.sourceRefusedRest", values)}
         </SurfaceError>
       </div>
     );
   }
   const silent = sources.find((source) => source.outcome === "unreachable");
-  if (silent === undefined || !deckEmpty) return null;
+  // An outage is said over an empty deck only, and only when no other source answered: then the deck is empty
+  // because the other source has nothing, and the deck's own empty sentence says so.
+  if (silent === undefined || !deckEmpty || !sourcesFailedAlone(sources)) return null;
   return (
     <div className={sourceNoteBox()} data-part="discover/source-unreachable">
       <SurfaceError tone="warning" part="notice">

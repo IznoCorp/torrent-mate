@@ -51,4 +51,49 @@ describe("the note over the discover deck", () => {
   it("says nothing of a source never asked", async () => {
     expect(await noteOver("never_asked", true)).toBe("");
   });
+
+  describe("with a second source that answered (row 924's TMDB beside Trakt)", () => {
+    /**
+     * The note's markup over Trakt and TMDB.
+     *
+     * @param trakt Trakt's last outcome.
+     * @param tmdb TMDB's last outcome.
+     * @param deckEmpty Whether the deck holds no card.
+     * @returns The markup, its apostrophes unescaped.
+     */
+    async function noteOverTwo(
+      trakt: RecommendationSource["outcome"],
+      tmdb: RecommendationSource["outcome"],
+      deckEmpty: boolean,
+    ): Promise<string> {
+      const sources: RecommendationSource[] = [
+        { provider: "trakt", outcome: trakt, httpStatus: trakt === "refused" ? 403 : null, at: AT },
+        { provider: "tmdb", outcome: tmdb, httpStatus: null, at: AT },
+      ];
+      await i18next.changeLanguage("fr");
+      return renderToStaticMarkup(createElement(SourceNote, { sources, deckEmpty })).replaceAll("&#x27;", "'");
+    }
+
+    it.each([true, false])("says the refusal as a warning, and that the other source fills the deck (deck empty: %s)", async (empty) => {
+      const html = await noteOverTwo("refused", "answered", empty);
+      const values = { provider: "Trakt", time: momentOf(AT), others: i18next.t("settings.labels.tmdb", { defaultValue: "tmdb" }) };
+
+      expect(html).toContain('data-part="discover/source-refused"');
+      expect(html).toContain(i18next.t("discover.sourceRefusedLead", values));
+      expect(html).toContain(i18next.t("discover.sourceRefusedOthers", values));
+      expect(html).not.toContain(i18next.t("discover.sourceRefusedRest", values));
+      expect(html).not.toContain('role="alert"');
+    });
+
+    it("keeps the sentence of a source alone when the other did not answer either", async () => {
+      const html = await noteOverTwo("refused", "unreachable", true);
+
+      expect(html).toContain(i18next.t("discover.sourceRefusedRest", { provider: "Trakt", time: momentOf(AT) }));
+      expect(html).toContain('role="alert"');
+    });
+
+    it("says no outage of one source while another answered", async () => {
+      expect(await noteOverTwo("unreachable", "answered", true)).toBe("");
+    });
+  });
 });
