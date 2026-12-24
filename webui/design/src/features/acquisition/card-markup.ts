@@ -28,6 +28,7 @@ import { sizeOf } from "../../lib/byte-size";
 import type { Right, Rights } from "../../lib/rights";
 import { CLOSED_TONE, closureMarkup } from "./closure-markup";
 import type { TriggerHold } from "./trigger-wait";
+import { searchHoldSentence } from "../../lib/search-hold";
 
 
 /** One rung of a card's ladder, as the card reads it. */
@@ -235,11 +236,12 @@ export function causeSentence(rung: Rung): string {
     minimum: new Intl.NumberFormat(i18next.language).format(rung.minimumRatio ?? 0),
   };
   // NO FLOOR SERVED is never an invented « 0 ».
-  // A SEARCH A TRACKER'S OUTAGE HOLDS says the search waits, not a torrent (ruling A of 2026-12-10).
-  const searched = rung.rung === SEARCHED_RUNG && i18next.exists(`surfaces.ladder.searchReasons.${reason}`);
+  // A SEARCH A TRACKER HOLDS — its outage, or its refusal of the key — says the search waits, not a torrent (ruling A
+  // of 2026-12-10), in the follow's own words (row 948).
+  const held = rung.rung === SEARCHED_RUNG ? searchHoldSentence(reason, rung.tracker, i18next.t) : null;
   const cause = unset
     ? i18next.t("surfaces.ladder.ratioWithoutThreshold", values)
-    : i18next.t(searched ? `surfaces.ladder.searchReasons.${reason}` : `surfaces.ladder.reasons.${reason}`, values);
+    : held ?? i18next.t(`surfaces.ladder.reasons.${reason}`, values);
   if (rung.resumes !== "auto") return cause;
   const resume = unset ? "surfaces.ladder.liftWithoutThreshold" : `surfaces.ladder.lifts.${reason}`;
   return i18next.exists(resume) ? `${cause} ${i18next.t(resume, values)}` : cause;

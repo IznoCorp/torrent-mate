@@ -7,6 +7,7 @@
 import type { TFunction } from "i18next";
 import type { components } from "../contract/types";
 import { momentOf } from "./clock";
+import { searchHoldSentence } from "./search-hold";
 
 type Follow = components["schemas"]["Follow"];
 
@@ -101,6 +102,9 @@ export function outcomeSentence(follow: Follow, t: TFunction): string {
   const verdict = refusalSentence(follow, t);
   const refused = verdict === null ? null : t("screens.acquisition.verdictSentence", { verdict });
   if (follow.allFiltered === true) return refused ?? t("screens.acquisition.noConformRelease");
+  // WHAT HOLDS THE SEARCH, when a tracker does (row 948): the card's « cherché » sentence, word for word.
+  const held = follow.searchHold == null ? null : searchHoldSentence(follow.searchHold.reason, follow.searchHold.tracker, t);
+  if (held !== null) return held;
   if (follow.searchInconclusive === true) return t("screens.acquisition.searchInconclusive");
   if (follow.searches > 0) return refused ?? t("surfaces.card.searchVerdictBare");
   return t("screens.acquisition.notSearchedYet");

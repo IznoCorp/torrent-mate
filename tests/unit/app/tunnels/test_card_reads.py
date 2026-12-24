@@ -2481,7 +2481,10 @@ def test_a_search_a_refused_key_holds_is_blocked_with_the_refusal_and_the_tracke
 
 @pytest.mark.parametrize(
     ("outcome", "trackers"),
-    [("tracker_auth", FakeTrackers(refusing=["c411"])), ("trackers_unavailable", FakeTrackers([TrackerDown("c411", since=5)]))],
+    [
+        ("tracker_auth", FakeTrackers(refusing=["c411"])),
+        ("trackers_unavailable", FakeTrackers([TrackerDown("c411", since=5)])),
+    ],
 )
 def test_the_card_holds_the_search_by_the_reading_the_follow_serves(
     repository: TunnelRepository, acquisitions: FakeAcquisitions, outcome: str, trackers: FakeTrackers

@@ -31,6 +31,7 @@ import { liftBlock, liftCause, poseBlock, poseServiceDown } from "./handlers/pos
 import { poseTrackerOutage } from "./handlers/posed-outage";
 import { poseSearchedNothing } from "./handlers/posed-searched-nothing";
 import { poseSearchFiltered } from "./handlers/posed-search-filtered";
+import { poseTrackerKeyRefused } from "./handlers/posed-key-refused";
 import { poseStepError } from "./handlers/posed-step-error";
 import { poseAskCounts } from "./handlers/posed-asks";
 import { poseSearchRefusals } from "./handlers/posed-refusals";
@@ -106,6 +107,8 @@ export type MockSeeds = {
   poseSearchedNothing: typeof poseSearchedNothing;
   /** Poses a follow's last search as concluded with releases that all fail the profile — a DERIVATION, never read: the backend serves the verdict, a blocked card and the follow's flag (rows 615, 616). */
   poseSearchFiltered: typeof poseSearchFiltered;
+  /** Poses a follow's last search as refused the key by a tracker — a DERIVATION, never read: the backend serves the blocked card's reason and the follow's `searchHold` (row 948). */
+  poseTrackerKeyRefused: typeof poseTrackerKeyRefused;
   /** Poses a film whose tunnel a crashed step stopped on a rung no pipeline step names — a DERIVATION, never read: the backend serves the block and its token (row 597). */
   poseStepError: typeof poseStepError;
   /** Poses a show with no catalogue whose wanted rows are counted per outcome of their last search — a DERIVATION, never read: the backend serves the counts of the rows (row 633). */
@@ -232,6 +235,7 @@ export const mockSeeds: MockSeeds = {
   poseTrackerOutage,
   poseSearchedNothing,
   poseSearchFiltered,
+  poseTrackerKeyRefused,
   poseStepError,
   poseAskCounts,
   poseSearchRefusals,

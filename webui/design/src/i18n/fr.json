@@ -2560,6 +2560,7 @@
         "content_missing": "Différé : le disque où qBittorrent l'a téléchargé n'est pas lisible.",
         "library_full": "Aucun disque de la médiathèque n'a la place de le recevoir ({{size}}).",
         "tracker_unreachable": "{{tracker}} ne répond pas : le torrent ne peut pas être récupéré.",
+        "tracker_key_refused": "Le tracker refuse la clé API : remplacez-la, la recherche reprendra.",
         "provider_unreachable": "{{provider}} ne répond pas : l'identification attend.",
         "plex_unreachable": "Plex ne répond pas : le match ne peut pas être vérifié.",
         "client_unreachable": "qBittorrent ne répond pas : le téléchargement n'est plus suivi.",
@@ -2577,7 +2578,9 @@
         "client_unreachable": "Le suivi reprend seul dès que qBittorrent répond."
       },
       "searchReasons": {
-        "tracker_unreachable": "{{tracker}} ne répond pas : la recherche attend."
+        "tracker_unreachable": "{{tracker}} ne répond pas : la recherche attend.",
+        "tracker_key_refused": "{{tracker}} refuse la clé API : remplacez-la, la recherche reprendra.",
+        "tracker_key_refused_unnamed": "Le tracker refuse la clé API : remplacez-la, la recherche reprendra."
       },
       "blockedLine": "bloqué — {{cause}}",
       "resumedLine": "repris",
@@ -2587,6 +2590,7 @@
         "content_missing": "disque de qBittorrent illisible",
         "library_full": "médiathèque pleine",
         "tracker_unreachable": "tracker injoignable",
+        "tracker_key_refused": "clé API refusée",
         "provider_unreachable": "fournisseur injoignable",
         "plex_unreachable": "Plex injoignable",
         "client_unreachable": "qBittorrent injoignable",

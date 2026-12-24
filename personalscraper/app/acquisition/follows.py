@@ -71,8 +71,8 @@ from personalscraper.app.acquisition.refusals import (
 )
 from personalscraper.app.acquisition.states import derive_follow_status, derive_movie_status, select_wanted_facts
 from personalscraper.app.errors import AppNotFound, RefusalCode
-from personalscraper.app.tunnels.read_model import SearchHold, TrackerFacts, search_hold
 from personalscraper.app.supervisor.model import AcquisitionJob, JobKind, RequestState, RunTrigger
+from personalscraper.app.tunnels.read_model import SearchHold, TrackerFacts, search_hold
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:

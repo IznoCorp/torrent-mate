@@ -26,6 +26,7 @@ import { crossSeedStates } from "./states/cross-seed";
 import { tunnelStates } from "./states/tunnel";
 import { blockedStates } from "./states/blocked";
 import { outageStates } from "./states/outage";
+import { keyRefusedStates } from "./states/key-refused";
 import { searchedNothingStates } from "./states/searched-nothing";
 import { searchFilteredStates } from "./states/search-filtered";
 import { secondReadingStates } from "./states/second-reading";
@@ -56,6 +57,7 @@ function namedStates(): NamedState[] {
     ...tunnelStates(),
     ...blockedStates(),
     ...outageStates(),
+    ...keyRefusedStates(),
     ...searchedNothingStates(),
     ...searchFilteredStates(),
     ...secondReadingStates(),

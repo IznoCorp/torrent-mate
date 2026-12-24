@@ -240,7 +240,7 @@ class SearchHoldModel(ContractModel):
         Returns:
             The body.
         """
-        return cls(reason=hold.reason.value, tracker=hold.tracker)  # type: ignore[arg-type]  # the enum's tokens
+        return cls(reason=hold.reason.value, tracker=hold.tracker)
 
 
 class FollowModel(ContractModel):
@@ -324,7 +324,9 @@ class FollowModel(ContractModel):
         # Left out, not false, where the search concluded: the same reading.
         inconclusive: dict[str, Any] = {"search_inconclusive": True} if view.search_inconclusive else {}
         # Left out, not null, where no tracker holds the search: the same reading.
-        held: dict[str, Any] = {} if view.search_hold is None else {"search_hold": SearchHoldModel.from_hold(view.search_hold)}
+        held: dict[str, Any] = (
+            {} if view.search_hold is None else {"search_hold": SearchHoldModel.from_hold(view.search_hold)}
+        )
         # Left out, not null, where no row waits on a search: the same reading.
         asks: dict[str, Any] = (
             {} if view.ask_counts is None else {"ask_counts": AskCountsModel.from_counts(view.ask_counts)}

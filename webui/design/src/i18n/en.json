@@ -2560,6 +2560,7 @@
         "content_missing": "Deferred: the disk where qBittorrent downloaded it is not readable.",
         "library_full": "No library disk has room to receive it ({{size}}).",
         "tracker_unreachable": "{{tracker}} is not answering: the torrent cannot be retrieved.",
+        "tracker_key_refused": "The tracker refuses the API key: replace it and the search resumes.",
         "provider_unreachable": "{{provider}} is not answering: identification is waiting.",
         "plex_unreachable": "Plex is not answering: the match cannot be verified.",
         "client_unreachable": "qBittorrent is not answering: the download is no longer tracked.",
@@ -2577,7 +2578,9 @@
         "client_unreachable": "Tracking resumes on its own once qBittorrent answers."
       },
       "searchReasons": {
-        "tracker_unreachable": "{{tracker}} is not answering: the search waits."
+        "tracker_unreachable": "{{tracker}} is not answering: the search waits.",
+        "tracker_key_refused": "{{tracker}} refuses the API key: replace it and the search resumes.",
+        "tracker_key_refused_unnamed": "The tracker refuses the API key: replace it and the search resumes."
       },
       "blockedLine": "blocked — {{cause}}",
       "resumedLine": "resumed",
@@ -2587,6 +2590,7 @@
         "content_missing": "qBittorrent disk unreadable",
         "library_full": "library full",
         "tracker_unreachable": "tracker unreachable",
+        "tracker_key_refused": "API key refused",
         "provider_unreachable": "provider unreachable",
         "plex_unreachable": "Plex unreachable",
         "client_unreachable": "qBittorrent unreachable",

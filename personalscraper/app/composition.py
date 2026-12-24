@@ -729,7 +729,6 @@ def _build_system_services(
     from personalscraper.app.history.reads import RunHistory  # noqa: PLC0415 — idem
     from personalscraper.app.maintenance.runs import MaintenanceRuns  # noqa: PLC0415 — idem
     from personalscraper.app.schedulers.scheduler import LiveSchedules  # noqa: PLC0415 — idem
-    from personalscraper.app.tunnels.facts import AcquireTrackers  # noqa: PLC0415 — idem
     from personalscraper.app.system.reads import SystemReads  # noqa: PLC0415 — idem
     from personalscraper.app.system.service import SystemService  # noqa: PLC0415 — idem
     from personalscraper.conf.environment import current_environment  # noqa: PLC0415 — patched at source by tests

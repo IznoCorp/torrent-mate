@@ -330,7 +330,11 @@ class AcquireTrackers:
         """
         with closing(self._open_store()) as store:
             rows = [store.tracker_health.get(name) for name in self._names()]
-        return [row.tracker for row in rows if row is not None and row.failure_kind == TRACKER_FAILURE_AUTH and row.auth_failures > 0]
+        return [
+            row.tracker
+            for row in rows
+            if row is not None and row.failure_kind == TRACKER_FAILURE_AUTH and row.auth_failures > 0
+        ]
 
 
 class ProvenanceGrabDates:

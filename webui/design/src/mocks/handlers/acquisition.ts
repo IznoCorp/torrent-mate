@@ -27,6 +27,7 @@ import { followNextSearchAt, isSearchedNothing, servedNextFire } from "./posed-s
 import { noSuggestionSource } from "./posed-no-source";
 import { deckPosedEmpty, sourceOutcomes } from "./posed-source-outcome";
 import { filteredCards, isSearchFiltered } from "./posed-search-filtered";
+import { keyRefusedCards, withKeyRefusal } from "./posed-key-refused";
 import { stepErrorCards } from "./posed-step-error";
 import { askedFollows } from "./posed-asks";
 import { refusedFollows } from "./posed-refusals";
@@ -249,6 +250,8 @@ export function acquisitionRoutes(): MockRoute[] {
         })
         // A FOLLOW WHOSE RELEASES ALL FAIL HIS PROFILE says so, apart from one whose search found nothing.
         .map((follow) => (isSearchFiltered(follow.title) ? { ...follow, allFiltered: true } : follow))
+        // A FOLLOW WHOSE SEARCH A TRACKER REFUSED THE KEY TO says so, as its card does (row 948).
+        .map(withKeyRefusal)
         // A SHOW WHOSE LATER SEASONS ARE POSED UNCHECKED HOLDS WHAT ITS EARLIER ONES DO: the count and the panel say one figure.
         .map((follow) => {
           const owned = ownedBeforeUnverified(follow.title);
@@ -559,7 +562,7 @@ export function acquisitionRoutes(): MockRoute[] {
         takeable: withRequesters(onTheLadder(state.takeable, TAKEABLE_AT)).map((card) => onTheWire(card)),
         // A SEARCH WHOSE RELEASES ALL FAIL HIS PROFILE STAYS BLOCKED: it waits for him, whatever the next search finds.
         // A STEP THAT CRASHED ON A RUNG NO PIPELINE STEP NAMES is blocked too, lifted by hand alone (row 597).
-        blocked: withRequesters([...onTheLadder(state.blocked), ...filteredCards(), ...stepErrorCards()])
+        blocked: withRequesters([...onTheLadder(state.blocked), ...filteredCards(), ...keyRefusedCards(), ...stepErrorCards()])
           .map((card) => onTheWire(card)),
         inFlight: withRequesters(onTheLadder(inFlight)).map((card) => onTheWire(card)),
         arrivals: withRequesters(arrivals).map((card) => onTheWire(card, directAdd(card))),
