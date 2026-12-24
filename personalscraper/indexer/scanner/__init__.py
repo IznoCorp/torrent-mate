@@ -509,7 +509,7 @@ def scan_with(request: ScanRequest) -> ScanRunResult:
     if mode == ScanMode.full and config is not None:
         from personalscraper.indexer.scanner._modes.full import stage_items_pass1  # noqa: PLC0415
 
-        stage_items_pass1(conn, config)
+        stage_items_pass1(conn, config, skipped=state.folders_without_identity)
 
     # Non-video category roots (audiobooks, …) are structurally unlinkable —
     # the item stage never creates a media_item for them, so indexing their

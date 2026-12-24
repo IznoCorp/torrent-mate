@@ -124,6 +124,20 @@ class TestSweepDispatchOrphans:
         assert not backup.exists()
         assert media.exists()
 
+    def test_merge_backup_orphan_left_and_handed_back(self, tmp_path: Path) -> None:
+        """A .merge_backup/ whose file cannot go back is left in place and handed back to be said (row 645)."""
+        media = tmp_path / "001-MOVIES" / "Some Movie (2024)"
+        backup = media / ".merge_backup"
+        backup.mkdir(parents=True)
+        (backup / "old.mkv").write_bytes(b"old")
+        (media / "old.mkv").write_bytes(b"its place is taken")
+        left: list[Path] = []
+
+        cleaned = _sweep_dispatch_orphans(self._config(), tmp_path, dry_run=False, recover_orphans=True, left=left)
+        assert cleaned == 0
+        assert backup.exists()
+        assert left == [backup]
+
     def test_recover_orphans_false_is_noop(self, tmp_path: Path) -> None:
         """The full-run path (recover_orphans=False) never sweeps — boot owns it."""
         orphan = tmp_path / "001-MOVIES" / "_tmp_dispatch_Movie (2024)"
@@ -206,6 +220,40 @@ class TestRunDispatch:
 
         assert media_items == 0
         assert dispatch_attrs == 0
+
+    def test_a_merge_backup_left_is_said_in_the_report(self, tmp_path: Path) -> None:
+        """Each merge backup the sweep leaves is a report reason naming its path (row 645, never in silence)."""
+        backup = tmp_path / "002-TVSHOWS" / "Show (2024)" / ".merge_backup"
+        backup.mkdir(parents=True)
+        (backup / "old.mkv").write_bytes(b"old")
+        (backup.parent / "old.mkv").write_bytes(b"its place is taken")
+
+        settings = MagicMock()
+        config = MagicMock()
+        config.paths.staging_dir = tmp_path
+        config.paths.data_dir = tmp_path / ".data"
+        config.indexer.db_path = tmp_path / ".data" / "library.db"
+        config.disks = []
+        config.staging_dirs = CANONICAL_STAGING_DIRS
+
+        with (
+            patch("personalscraper.dispatch.run.Dispatcher") as MockDisp,
+            patch("personalscraper.dispatch.run.MediaIndex") as MockIdx,
+            patch("personalscraper.dispatch.run._drain_dispatch_outbox"),
+            patch("personalscraper.dispatch.run._enrich_after_dispatch"),
+        ):
+            mock_idx = MockIdx.return_value
+            mock_idx.__enter__ = MagicMock(return_value=mock_idx)
+            mock_idx.__exit__ = MagicMock(return_value=False)
+            mock_idx.count = 5
+            MockDisp.return_value.process.return_value = []
+
+            report, _ = run_dispatch(settings, config=config, dry_run=False, verified=[], event_bus=EventBus())
+
+        assert backup.exists()
+        assert [(r.code, r.params) for r in report.reasons] == [
+            (StepReasonCode.DISPATCH_MERGE_BACKUP_LEFT, {"path": str(backup)})
+        ]
 
     def test_cleaned_orphans_appended_to_details(self, tmp_path: Path) -> None:
         """When orphans are cleaned, an info detail is added to the report."""

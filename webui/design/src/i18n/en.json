@@ -3971,12 +3971,14 @@
         "nfo_renamed": "{{name}}: sheet {{file}} renamed {{newName}}",
         "extra_nfo_removed": "{{name}}: extra sheet removed ({{file}})",
         "nfo_unreadable": "{{name}}: sheet {{file}} could not be read, kept",
-        "duplicate_artwork_removed": "{{name}}: duplicate artwork removed ({{file}})",
+        "duplicate_artwork_removed": "{{name}}: duplicate artwork removed ({{file}}), {{kept}} kept",
         "orphan_episode_moved": "{{name}}: {{file}} moved into {{folder}}",
         "episode_move_failed": "{{name}}: {{file}} not moved ({{errorClass}})",
         "empty_dir_removed": "{{name}}: empty folder removed ({{folder}})",
         "orphan_poster_removed": "{{name}}: orphan poster removed ({{file}})",
         "tvshow_nfo_missing": "{{name}}: the show's sheet is missing",
+        "merge_landing_kept": "{{name}}: {{file}} kept — left by an interrupted merge, possibly the only copy: to check by hand",
+        "collision_kept": "{{name}}: {{file}} kept — two files claim the same name: neither is renamed nor removed",
         "incoherent": "{{name}}: inconsistent — {{checkSaid}}"
       },
       "verify": {
@@ -4007,7 +4009,8 @@
         "orphans_cleaned_one": "{{count}} temporary leftover removed",
         "orphans_cleaned_other": "{{count}} temporary leftovers removed",
         "would_clean_orphans_one": "{{count}} temporary leftover would be removed",
-        "would_clean_orphans_other": "{{count}} temporary leftovers would be removed"
+        "would_clean_orphans_other": "{{count}} temporary leftovers would be removed",
+        "merge_backup_left": "Merge backup left in place, to check then clean by hand: {{path}}"
       }
     },
     "category": {

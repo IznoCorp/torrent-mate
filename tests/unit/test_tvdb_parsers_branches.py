@@ -19,6 +19,35 @@ from personalscraper.api.metadata._tvdb_parsers import (
 class TestParseSearchResultBranches:
     """parse_search_result year fallbacks and translations short-circuit."""
 
+    def test_blank_language_overview_falls_back_to_default(self) -> None:
+        """An empty or whitespace-only ``overviews[fra]`` is no synopsis: the default is kept."""
+        for blank in ("", "   \n"):
+            r = parse_search_result(
+                {"tvdb_id": "1", "name": "X", "type": "movie", "overview": "default", "overviews": {"fra": blank}},
+                "tvdb",
+                language="fra",
+            )
+            assert r.overview == "default"
+
+    def test_malformed_overviews_falls_back_to_default(self) -> None:
+        """``overviews`` that is not a dict, or a non-string entry, never raises: the default is kept."""
+        for bad in (None, [], "fra", {"fra": None}, {"fra": 3}):
+            r = parse_search_result(
+                {"tvdb_id": "1", "name": "X", "type": "series", "overview": "default", "overviews": bad},
+                "tvdb",
+                language="fra",
+            )
+            assert r.overview == "default"
+
+    def test_language_overview_without_default_overview(self) -> None:
+        """An item with no default ``overview`` still gets the language's one."""
+        r = parse_search_result(
+            {"tvdb_id": "1", "name": "X", "type": "movie", "overviews": {"fra": "localized"}},
+            "tvdb",
+            language="fra",
+        )
+        assert r.overview == "localized"
+
     def test_malformed_year_string(self) -> None:
         """Non-numeric ``year`` value yields year=None (covers exception path)."""
         r = parse_search_result(

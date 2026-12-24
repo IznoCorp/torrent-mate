@@ -1,4 +1,4 @@
--- 043: what the last suggestions refresh came to with each recommendation source (row 916).
+-- 044: what the last suggestions refresh came to with each recommendation source (row 916).
 --
 -- Trakt refused the key at every call of the refresh (403) and Découvrir only showed an empty deck: the refusal
 -- reached the log and nothing else. ``suggestion_source`` keeps, per source the last refresh asked, how that ask
@@ -16,7 +16,7 @@ CREATE TABLE suggestion_source (
     asked_at    INTEGER NOT NULL
 );
 
-INSERT OR IGNORE INTO schema_version(version) VALUES (43);
-PRAGMA user_version = 43;
+INSERT OR IGNORE INTO schema_version(version) VALUES (44);
+PRAGMA user_version = 44;
 
 COMMIT;

@@ -46,7 +46,7 @@ from personalscraper.reports.reasons import StepReasonCode
 from personalscraper.scraper.run import _needs_repair
 from personalscraper.sorter.cleaner import NameCleaner
 from personalscraper.sorter.run import run_sort, sort_one
-from personalscraper.sorter.sorter import REPLACE_UNPROVEN, Sorter
+from personalscraper.sorter.sorter import REPLACE_MERGE_LANDING, REPLACE_UNLISTED, REPLACE_UNPROVEN, Sorter
 from personalscraper.verify.verifier import Verifier
 from tests._provider_ids import write_id_nfo
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
@@ -636,3 +636,43 @@ class TestTheJournalReachesTheSorter:
         SortStep()(ctx)
 
         assert captured["destruction"] is app.destruction
+
+
+def test_a_proven_replace_keeps_a_staged_film_holding_a_merge_landing(staging: Path, config: Config) -> None:
+    """A staged film holding a ``.merging-`` landing is never replaced whole, even on a proven identity.
+
+    The landing an interrupted merge left may hold the only copy (wave 3, correction 1). On the round-1 head the
+    replace removed the old folder with it.
+    """
+    staged = _staged(staging, tmdb=7)
+    release = _incoming(staging, tmdb=7)
+    (staged / ".merging-Movie Title.mkv").write_bytes(b"landing")
+
+    result = Sorter(config=config).sort_item(release, staging)
+
+    assert result.status == "skipped"
+    assert result.message == REPLACE_MERGE_LANDING
+    assert (staged / ".merging-Movie Title.mkv").read_bytes() == b"landing"
+    assert (release / "new.mkv").exists()
+
+
+@needs_non_root
+def test_a_proven_replace_keeps_a_staged_film_with_a_folder_it_cannot_list(staging: Path, config: Config) -> None:
+    """A staged film holding a subfolder at ``chmod 000`` is never replaced whole: what it hides is unknown.
+
+    On c36a9d0 ``rglob`` skipped the locked subfolder and the replace went on (correction 2, finding A).
+    """
+    staged = _staged(staging, tmdb=7)
+    release = _incoming(staging, tmdb=7)
+    locked = staged / "sub"
+    locked.mkdir()
+    (locked / ".merging-Movie Title.mkv").write_bytes(b"landing")
+    locked.chmod(0)
+    try:
+        result = Sorter(config=config).sort_item(release, staging)
+    finally:
+        locked.chmod(0o755)
+
+    assert result.status == "skipped"
+    assert result.message == REPLACE_UNLISTED
+    assert (locked / ".merging-Movie Title.mkv").read_bytes() == b"landing"
