@@ -1936,6 +1936,8 @@
         "disk-clean": "by the disk cleanup",
         "maintenance": "by maintenance",
         "preprod-purge": "by the preprod purge",
+        "scrape": "by identification",
+        "reswitch": "by the release switch",
         "web": "from the interface",
         "cli": "from the command line"
       },
@@ -2953,14 +2955,16 @@
         "cancel": "Cancel",
         "blockedHeadingOne": "“{{title}}” cannot be deleted",
         "blockedHeadingMany": "{{count}} titles cannot be deleted",
-        "heldByRows": "{{count}} rows, one identifier",
-        "ambiguousText": "One identifier is carried by several lines of the library: this is a duplicate. Settle it first — nothing is deleted until we know which of the two would go.",
+        "heldByRows": "present {{count}} times, one identifier",
+        "ambiguousText": "This medium is present several times in the library under one identifier. This screen cannot delete just one of them: nothing is deleted.",
         "close": "Close",
         "keptHeadingOne": "“{{title}}” is kept",
         "keptHeadingMany": "{{count}} media are kept",
         "partlyHeading": "Deleted: {{deleted}} of {{asked}}",
         "keptSeedOwed": "Seeding owed to the tracker until {{day}} at {{time}}",
         "keptSeedOwedUndated": "Seeding still owed to the tracker",
+        "keptRulesUnwritten": "The seeding rules of {{tracker}} are not set: its files are kept until they are.",
+        "keptRulesTrackerUnnamed": "its tracker",
         "keptSeedStateUnrecorded": "Its seeding state is not recorded: it is read again at every seed-obligation pass.",
         "keptDiskUnreachable": "Its disk is not plugged in",
         "keptFailed": "Removing one of its folders failed",
@@ -3474,7 +3478,7 @@
     },
     "media": {
       "not_found": "This title is unknown: the library no longer holds it, or its provider does not know it.",
-      "ambiguous": "One identifier designates several lines of the library: settle the duplicate before deleting.",
+      "ambiguous": "This medium is present several times in the library under one identifier: nothing is deleted.",
       "outside_sandbox": "Rescrape refused: this title is outside this environment's folders."
     },
     "provider": {
