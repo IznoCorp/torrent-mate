@@ -94,6 +94,19 @@ def test_the_sample_dir_strip_keeps_a_folder_holding_a_landing(tmp_path: Path) -
     assert landing.exists()
 
 
+def test_the_sample_dir_strip_keeps_a_sample_dir_inside_a_landing(tmp_path: Path) -> None:
+    """Process: a ``Sample/`` lying INSIDE a landing folder is part of that landing, never removed with its clip.
+
+    ``merge_landings_in`` reads below ``Sample/`` only: the parent landing is seen by ``is_merge_landing`` on the
+    folder itself (review c1 of torrent-mate#1475, finding 2).
+    """
+    clip = _write(tmp_path / "Film (2025)" / ".merging-Film (2025)" / "Sample" / "Film-sample.mkv")
+
+    strip_sample_artifacts(tmp_path, dry_run=False, journal=RecordingJournal())
+
+    assert clip.read_bytes() == b"landing"
+
+
 def test_the_dispatch_replace_refuses_a_disk_folder_holding_a_landing(tmp_path: Path) -> None:
     """Dispatch: a movie replace never removes a disk folder holding a landing, whatever the identity says."""
     staged = _write(tmp_path / "staging" / "Film (2025)" / "Film.mkv", b"new").parent

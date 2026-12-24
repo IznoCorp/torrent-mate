@@ -173,6 +173,31 @@ class TestMediaTreeSweep:
         assert events[0]["count"] == 2
         assert sorted(events[0]["paths"]) == sorted(str(b) for b in backups)
 
+    @pytest.mark.skipif(os.geteuid() == 0, reason="root removes a folder from a read-only parent")
+    def test_a_backup_whose_folder_rmdir_refuses_is_handed_back(self, tmp_path: Path) -> None:
+        """Every file given back, but a folder ``rmdir`` refuses: the backup is left AND handed back to be said.
+
+        The second leaving exit of ``_recover_merge_backup`` (review c1 of torrent-mate#1475, finding 3): ``sub`` is
+        listable but read-only, so ``inner`` cannot be removed from it.
+        """
+        media = tmp_path / "tv_shows" / "Show (2024)"
+        backup = media / MERGE_BACKUP_NAME
+        (backup / "Saison 01").mkdir(parents=True)
+        (backup / "Saison 01" / "S01E01.mkv").write_bytes(b"old")
+        sub = backup / "sub"
+        (sub / "inner").mkdir(parents=True)
+        sub.chmod(0o500)
+        left: list[Path] = []
+        try:
+            cleaned = sweep_orphans([_media_tree_root(tmp_path)], dry_run=False, left=left)
+        finally:
+            sub.chmod(0o700)
+
+        assert cleaned == 0
+        assert (media / "Saison 01" / "S01E01.mkv").read_bytes() == b"old"
+        assert (sub / "inner").is_dir()
+        assert left == [backup]
+
     def test_safety_never_touches_non_marker_dirs(self, tmp_path: Path) -> None:
         """A normal media dir with no marker is left completely untouched."""
         keeper = tmp_path / "movies" / "Real Movie (2024)"
