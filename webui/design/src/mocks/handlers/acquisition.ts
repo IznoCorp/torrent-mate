@@ -78,10 +78,14 @@ function deckPage(start: number) {
     if (!rejected.has(SUGGESTIONS[next].id)) cards.push(SUGGESTIONS[next]);
     next += 1;
   }
-  if (next >= SUGGESTIONS.length) return { suggestions: cards, nextCursor: null };
+  // THE FIRST PAGE CARRIES THE DECK'S TOTALS BY KIND, the rejected left out; a later one none (row 939).
+  const left = SUGGESTIONS.filter((one) => !rejected.has(one.id));
+  const movies = left.filter((one) => one.kind === "movie").length;
+  const totals = start === 0 ? { totals: { movies, shows: left.length - movies } } : {};
+  if (next >= SUGGESTIONS.length) return { suggestions: cards, nextCursor: null, ...totals };
   const cursor = `${CURSOR_PREFIX}${next}`;
   ISSUED_CURSORS.set(cursor, next);
-  return { suggestions: cards, nextCursor: cursor };
+  return { suggestions: cards, nextCursor: cursor, ...totals };
 }
 
 // A search page's bounds (K3-G14), the contract's own.

@@ -292,7 +292,7 @@ def refresh_suggestions(
         log.warning("acquire.suggestions_refresh.no_provider")
         return SuggestionsRefreshReport()
 
-    deck: dict[tuple[str, str, str], SuggestionRow] = {}
+    answers: list[tuple[_Seed, list[SuggestionRow]]] = []
     tallies = {p.provider_name: _Tally() for p in providers}
     asked = failed = remaining = seeds_asked = 0
     asked_seeds: dict[str, int] = {}
@@ -306,7 +306,8 @@ def refresh_suggestions(
             remaining += 1
             continue
         seeds_asked += 1
-        answered, unanswered = _ask_seed(usable, seed, now, deck, tallies)
+        answered, unanswered, rows = _ask_seed(usable, seed, now, tallies)
+        answers.append((seed, rows))
         asked += answered
         failed += unanswered
         if answered:
@@ -315,7 +316,8 @@ def refresh_suggestions(
     _record_outcomes(store, tallies, now)
     if asked == 0:
         return SuggestionsRefreshReport(failed=failed, remaining=remaining)
-    store.suggestions.replace_deck(list(deck.values()), asked_seeds=asked_seeds)
+    deck = _interleaved(answers)
+    store.suggestions.replace_deck(deck, asked_seeds=asked_seeds)
     return SuggestionsRefreshReport(asked=asked, failed=failed, stored=len(deck), remaining=remaining)
 
 
@@ -340,25 +342,23 @@ def _ask_seed(
     usable: list[tuple[Recommender, str]],
     seed: _Seed,
     now: int,
-    deck: dict[tuple[str, str, str], SuggestionRow],
     tallies: dict[str, _Tally],
-) -> tuple[int, int]:
-    """Ask every provider that can be asked about one seed and add what they recommend to the deck.
-
-    A title already in the deck stays for the seed that recommended it first.
+) -> tuple[int, int, list[SuggestionRow]]:
+    """Ask every provider that can be asked about one seed and gather what they recommend.
 
     Args:
         usable: Each provider with the seed's id in its numbering.
         seed: The seed.
         now: The refresh's unix time.
-        deck: The deck being built, by ``(provider, provider_id, kind)``.
         tallies: Each provider's calls of the run, told how this one went.
 
     Returns:
-        ``(answered, failed)`` provider calls.
+        ``(answered, failed, rows)``: the provider calls, and the seed's rows in the order the providers gave
+        them (a title already gathered for another seed is kept here too: :func:`_interleaved` keeps one).
     """
     media_type = MediaType.MOVIE if seed.kind == "movie" else MediaType.TV
     answered = failed = 0
+    rows: list[SuggestionRow] = []
     for provider, media_id in usable:
         recommendations = _ask(provider, media_id, media_type, seed)
         tally = tallies[provider.provider_name]
@@ -371,8 +371,42 @@ def _ask_seed(
         for rec in recommendations:
             row = _row_of(rec, seed, now)
             if row is not None:
-                deck.setdefault((row.provider, row.provider_id, row.kind), row)
-    return answered, failed
+                rows.append(row)
+    return answered, failed, rows
+
+
+def _interleaved(answers: list[tuple[_Seed, list[SuggestionRow]]]) -> list[SuggestionRow]:
+    """Lay the seeds' rows out in the order the deck shows them: round by round, never one seed's block (row 939).
+
+    The seeds are walked in the order they were asked, a film seed and a show seed alternating while both kinds
+    have seeds left, then the rest of the kind that has more. Each round takes from each seed, in that walk, its
+    next row not already laid out: a title two seeds answer is kept once, under the first seed that reaches it.
+    The same answers give the same order.
+
+    Args:
+        answers: Each seed asked, in the order it was asked, with the rows it gathered.
+
+    Returns:
+        The deck, one row per ``(provider, provider_id, kind)``.
+    """
+    films = [rows for seed, rows in answers if seed.kind == "movie"]
+    shows = [rows for seed, rows in answers if seed.kind != "movie"]
+    first, second = (films, shows) if answers and answers[0][0].kind == "movie" else (shows, films)
+    walk = [rows for pair in zip(first, second, strict=False) for rows in pair]
+    walk += first[len(second) :] + second[len(first) :]
+    queues = [iter(rows) for rows in walk]
+    deck: dict[tuple[str, str, str], SuggestionRow] = {}
+    while queues:
+        standing = []
+        for queue in queues:
+            for row in queue:
+                key = (row.provider, row.provider_id, row.kind)
+                if key not in deck:
+                    deck[key] = row
+                    standing.append(queue)
+                    break
+        queues = standing
+    return list(deck.values())
 
 
 def _ask(provider: Recommender, media_id: str, media_type: MediaType, seed: _Seed) -> list[Recommendation] | Exception:

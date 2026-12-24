@@ -270,6 +270,39 @@ class TestDeck:
 
         assert [(r.provider_id, r.seed_key) for r in _deck(store)] == [("x", "imdb:tt1"), ("y", "imdb:tt2")]
 
+    def test_the_deck_interleaves_the_seeds_one_card_each_per_round_film_and_show_alternating(
+        self, store: ConcreteAcquireStore
+    ) -> None:
+        """Rows 939: no page is one seed's block. Seeds of uneven sizes, asked A (film), B (film), C (show).
+
+        The rounds walk A, C, B (film, show, film): a card from each seed per round, while it has one.
+        A card two seeds answer is kept once, under the first seed that reaches it in that order: ``a2`` is
+        B's (its first card, round one), not A's (its second, round two); A's turn then takes ``a3``.
+        """
+        index = _FakeIndex(
+            [_item("movie", "A", imdb="tt1"), _item("movie", "BB", imdb="tt2"), _item("show", "CCC", imdb="tt3")]
+        )
+        film = MediaType.MOVIE
+        provider = _Provider(
+            answers={
+                "tt1": [_rec("a1", "A1", film), _rec("a2", "A2", film), _rec("a3", "A3", film)],
+                "tt2": [_rec("a2", "A2", film), _rec("b1", "B1", film)],
+                "tt3": [_rec("c1", "C1"), _rec("c2", "C2")],
+            }
+        )
+
+        refresh_suggestions(store, index, [provider], now=_NOW, max_seeds=10)
+
+        assert [(r.provider_id, r.seed_key) for r in _deck(store)] == [
+            ("a1", "imdb:tt1"),
+            ("c1", "imdb:tt3"),
+            ("a2", "imdb:tt2"),
+            ("a3", "imdb:tt1"),
+            ("c2", "imdb:tt3"),
+            ("b1", "imdb:tt2"),
+        ]
+        assert [call[0] for call in provider.calls] == ["tt1", "tt2", "tt3"], "the seeds are asked in their order"
+
     def test_a_refresh_replaces_the_previous_deck(self, store: ConcreteAcquireStore) -> None:
         """The deck is the last refresh's, whole."""
         index = _FakeIndex([_item("show", "A", imdb="tt1")])

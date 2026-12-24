@@ -9454,7 +9454,11 @@
             ]
           },
           "rating": {
-            "type": "number"
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "the provider's rating; null when none came with the title, which the card draws no badge for (row 940)"
           },
           "why": {
             "$ref": "#/components/schemas/SuggestionReason"
@@ -9525,6 +9529,17 @@
               }
             ],
             "description": "why the deck cannot be refilled, told on the deck's first page only and absent otherwise: no provider that recommends is able to run, so no refresh will ever add a card. The interface says so instead of promising suggestions"
+          },
+          "totals": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SuggestionTotals"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what there is to discover, by kind, counted over the whole deck the reader neither owns, follows nor rejected — not over the page; told on the deck's first page only and absent otherwise (row 939)"
           }
         },
         "required": [
@@ -11780,7 +11795,11 @@
           },
           "seedRule": {
             "type": "string",
-            "enum": ["time_or_ratio", "time_only", "unknown"],
+            "enum": [
+              "time_or_ratio",
+              "time_only",
+              "unknown"
+            ],
             "description": "the rule that meets the obligation. `time_or_ratio`: `minimumSeedTimeSeconds` or `requiredRatio`, whichever comes first. `time_only`: `minimumSeedTimeSeconds` alone, no ratio meets it (its tracker's `economy.seed_time_only`). `unknown`: its tracker's seeding rules are not written (a cross-seed to a tracker with no economy, or a tracker whose economy is gone): nothing meets it until they are, and its `minimumRatio`, `requiredRatio` and `minimumSeedTimeSeconds` mean nothing. Read from the rule the row recorded, else from its tracker's economy now — the resolver the obligation sweep reads (rows 826, 832)"
           },
           "minimumSeedTimeSeconds": {
@@ -14883,6 +14902,24 @@
         "required": [
           "code",
           "params"
+        ]
+      },
+      "SuggestionTotals": {
+        "type": "object",
+        "description": "what there is to discover in the suggestions deck, by kind (row 939)",
+        "properties": {
+          "movies": {
+            "type": "integer",
+            "description": "the films"
+          },
+          "shows": {
+            "type": "integer",
+            "description": "the shows"
+          }
+        },
+        "required": [
+          "movies",
+          "shows"
         ]
       }
     },

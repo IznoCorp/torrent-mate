@@ -678,15 +678,28 @@ class TestReadSuggestions:
             "posterHighDefinition": None,
         }
 
-    def test_a_year_the_deck_lacks_is_null_and_a_rating_a_zero(
+    def test_a_year_and_a_rating_the_deck_lacks_are_null(
         self, v1_client: Callable[..., TestClient], acquire: ConcreteAcquireStore
     ) -> None:
-        """K3-G7 types ``year`` as an integer or ``null``; ``rating`` stays a number, an unknown one ``0``."""
+        """K3-G7 types ``year`` as an integer or ``null``; an unknown ``rating`` is ``null``, never ``0`` (row 940)."""
         _deck(acquire, 3)
 
         cards = v1_client(rights=_REQUEST).get("/acquisition/suggestions").json()["suggestions"]
 
-        assert (cards[1]["year"], cards[2]["rating"]) == (None, 0)
+        assert (cards[1]["year"], cards[2]["rating"]) == (None, None)
+
+    def test_the_first_page_carries_the_totals_by_kind_and_a_later_one_none(
+        self, v1_client: Callable[..., TestClient], acquire: ConcreteAcquireStore
+    ) -> None:
+        """Row 939: what there is to discover, by kind, counted over the deck, not over the page."""
+        _deck(acquire, 25)
+        client = v1_client(rights=_REQUEST)
+
+        first = client.get("/acquisition/suggestions").json()
+        second = client.get("/acquisition/suggestions", params={"cursor": first["nextCursor"]}).json()
+
+        assert first["totals"] == {"movies": 12, "shows": 13}
+        assert "totals" not in second
 
     def test_the_next_cursor_continues_the_deck_to_its_end(
         self, v1_client: Callable[..., TestClient], acquire: ConcreteAcquireStore
