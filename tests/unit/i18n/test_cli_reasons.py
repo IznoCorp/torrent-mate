@@ -188,3 +188,21 @@ def test_the_composed_parameters_are_worded_as_the_interface_words_them(reason: 
     """A list, a count, a category and what a scrape found read as the interface reads them."""
     with use_language(Language.EN):
         assert reason_in_words(reason) == english
+
+
+_CAUSES = ["old_style_nfo", "no_id", "unreadable", "staged_no_id", "no_common_provider"]
+
+
+@pytest.mark.parametrize("cause", _CAUSES)
+@pytest.mark.parametrize("language", [Language.EN, Language.FR])
+def test_an_unproven_identity_words_its_cause_in_the_sentence(language: Language, cause: str) -> None:
+    """Row 949: ``identity_unverified`` says its ``cause`` in its own words, never the bare key."""
+    reason = StepReason(StepReasonCode.DISPATCH_IDENTITY_UNVERIFIED, {"name": "Dune (2021)", "cause": cause})
+
+    with use_language(language):
+        said = reason_in_words(reason)
+
+    wording = i18n.t(f"cli_reasons.identityCause.{cause}", language=language)
+    assert said.startswith("Dune (2021)")
+    assert said.endswith(wording)
+    assert "{{" not in said and cause not in said

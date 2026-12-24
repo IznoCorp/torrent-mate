@@ -224,6 +224,54 @@ def test_another_medium_in_place_names_both_ids(
     ]
 
 
+@pytest.mark.parametrize(
+    ("staged", "in_place", "cause"),
+    [
+        ('<movie><uniqueid type="tmdb">11</uniqueid></movie>', "<movie><id>tt0000001</id></movie>", "old_style_nfo"),
+        ('<movie><uniqueid type="tmdb">11</uniqueid></movie>', None, "no_id"),
+        ("<movie><title>Dune</title></movie>", '<movie><uniqueid type="tmdb">11</uniqueid></movie>', "staged_no_id"),
+        (
+            '<movie><uniqueid type="tmdb">11</uniqueid></movie>',
+            '<movie><uniqueid type="imdb">tt0000001</uniqueid></movie>',
+            "no_common_provider",
+        ),
+    ],
+)
+def test_an_unproven_identity_names_its_cause(
+    dispatcher: Dispatcher, source: Path, existing: Path, staged: str, in_place: str | None, cause: str
+) -> None:
+    """The real guard vetoes for want of proof: the reason carries what lacked (row 949)."""
+    (source / "Dune.nfo").write_text(staged)
+    for old in existing.glob("*.nfo"):
+        old.unlink()
+    if in_place is not None:
+        (existing / "Dune.nfo").write_text(in_place)
+    spec = _spec(existing_action="replaced", transfer_fn=MagicMock(), identity_guard=replace_identity_conflict)
+
+    assert _filed(dispatcher, source, spec) == [
+        StepReason(StepReasonCode.DISPATCH_IDENTITY_UNVERIFIED, {"name": _NAME, "cause": cause})
+    ]
+
+
+def test_a_failure_telling_the_cause_never_turns_the_veto_into_a_filing(
+    dispatcher: Dispatcher, source: Path, existing: Path
+) -> None:
+    """Telling the cause breaks: the medium is still not filed, and the reason says ``no_id`` (row 949)."""
+    (source / "Dune.nfo").write_text('<movie><uniqueid type="tmdb">11</uniqueid></movie>')
+    for old in existing.glob("*.nfo"):
+        old.unlink()
+    spec = _spec(existing_action="replaced", transfer_fn=MagicMock(), identity_guard=replace_identity_conflict)
+
+    with patch("personalscraper.dispatch._identity._unverified_cause", side_effect=RuntimeError("broken")):
+        result = _dispatch_item(dispatcher, source, CID.MOVIES, spec)
+
+    assert result.action == "skipped"
+    assert result.step_reason == StepReason(
+        StepReasonCode.DISPATCH_IDENTITY_UNVERIFIED, {"name": _NAME, "cause": "no_id"}
+    )
+    assert source.exists()
+
+
 def test_a_superseded_medium_names_the_winner(dispatcher: Dispatcher, source: Path, existing: Path) -> None:
     """A later choice holds the place."""
     precedence = MagicMock()

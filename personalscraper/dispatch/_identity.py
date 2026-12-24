@@ -24,12 +24,13 @@ from __future__ import annotations
 
 import os
 from collections.abc import Callable
+from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
 from personalscraper.core.identity import MediaRef
 from personalscraper.logger import get_logger
-from personalscraper.nfo_utils import extract_nfo_metadata, is_nfo_complete
+from personalscraper.nfo_utils import extract_nfo_metadata, is_nfo_complete, parse_title_year
 
 log = get_logger(__name__)
 
@@ -38,6 +39,24 @@ _PROVIDERS: tuple[str, ...] = ("tvdb_id", "tmdb_id", "imdb_id")
 
 #: Human labels for the reason string.
 _PROVIDER_LABELS: dict[str, str] = {"tvdb_id": "TVDB", "tmdb_id": "TMDB", "imdb_id": "IMDB"}
+
+
+class UnverifiedCause(StrEnum):
+    """Why a guard could not prove the identity, as the reason's parameter ``cause`` says it.
+
+    The values are the keys of the interface's ``reasons.identityCause`` words.
+    """
+
+    #: An NFO, the staged one or the one in place, cannot be read.
+    UNREADABLE = "unreadable"
+    #: The folder in place holds an old-style NFO the scanner reads an id from: its sheet can be rescraped.
+    OLD_STYLE_NFO = "old_style_nfo"
+    #: The folder in place holds no NFO with an id (missing, malformed, no ``uniqueid``).
+    NO_ID = "no_id"
+    #: The staged medium holds no NFO with an id.
+    STAGED_NO_ID = "staged_no_id"
+    #: Both sides hold ids, of no provider in common.
+    NO_COMMON_PROVIDER = "no_common_provider"
 
 
 def _movie_nfo_ids(movie_dir: Path) -> dict[str, Any] | None:
@@ -159,6 +178,75 @@ def _unproven_identity(
     if why is not None:
         return f"{verb} blocked: {why} - identity unverified (§7).", None, None
     return None, staging_ids, target_ids
+
+
+def _old_style_ids_in(movie_dir: Path) -> bool:
+    """Tell whether the scanner reads a provider id from a movie folder's old-style NFO.
+
+    The scanner's own rule (:func:`~personalscraper.indexer.scanner._modes._item_stage._nfo_metadata_for_dir`):
+    the folder gets an item from those ids, so its sheet exists and can be rescraped.
+
+    Args:
+        movie_dir: The movie folder in place.
+
+    Returns:
+        True when the scanner finds a TMDB or IMDB id in its old-style NFOs.
+    """
+    from personalscraper.indexer.scanner._modes._item_stage import _nfo_metadata_for_dir  # noqa: PLC0415
+
+    meta, _status = _nfo_metadata_for_dir(movie_dir, parse_title_year(movie_dir.name)[0], False)
+    return bool(meta.get("tmdb_id") or meta.get("imdb_id"))
+
+
+def _unverified_cause(media_type: str, staging_dir: Path, target_dir: Path) -> UnverifiedCause:
+    """Tell why the identity of two folders is unproven, in the order the guards decide it.
+
+    Args:
+        media_type: ``"movie"`` or ``"tvshow"``.
+        staging_dir: The incoming staging folder.
+        target_dir: The folder in place.
+
+    Returns:
+        The cause; ``NO_ID`` when the two sides turn out provable after all (the guards vetoed on a reading this
+        one does not repeat).
+
+    Raises:
+        OSError: An NFO or a folder cannot be read.
+    """
+    read = _tvshow_nfo_ids if media_type == "tvshow" else _movie_nfo_ids
+    staging_ids, target_ids = read(staging_dir), read(target_dir)
+    if target_ids is None:
+        if media_type == "movie" and _old_style_ids_in(target_dir):
+            return UnverifiedCause.OLD_STYLE_NFO
+        return UnverifiedCause.NO_ID
+    if staging_ids is None:
+        return UnverifiedCause.STAGED_NO_ID
+    if not any(staging_ids.get(p) and target_ids.get(p) for p in _PROVIDERS):
+        return UnverifiedCause.NO_COMMON_PROVIDER
+    return UnverifiedCause.NO_ID
+
+
+def unverified_cause(media_type: str, staging_dir: Path, target_dir: Path) -> UnverifiedCause:
+    """Tell why a guard vetoed for want of proof, for the reason's words; it never raises.
+
+    Called only AFTER a guard vetoed: it decides nothing, so a failure here never turns a veto into a pass. A read
+    error says ``UNREADABLE``, any other failure ``NO_ID``.
+
+    Args:
+        media_type: ``"movie"`` or ``"tvshow"``.
+        staging_dir: The incoming staging folder.
+        target_dir: The folder in place.
+
+    Returns:
+        The cause.
+    """
+    try:
+        return _unverified_cause(media_type, staging_dir, target_dir)
+    except OSError:
+        return UnverifiedCause.UNREADABLE
+    except Exception:  # the cause only words a veto already given: any failure here says the least
+        log.warning("dispatch.unverified_cause_failed", staging=str(staging_dir), target=str(target_dir), exc_info=True)
+        return UnverifiedCause.NO_ID
 
 
 def replace_identity_conflict(staging_dir: Path, target_dir: Path) -> str | None:
@@ -338,4 +426,11 @@ def media_ref_from_nfo(media_type: str, *folders: Path) -> MediaRef | None:
     return None
 
 
-__all__ = ["conflicting_ids", "media_ref_from_nfo", "merge_identity_conflict", "replace_identity_conflict"]
+__all__ = [
+    "UnverifiedCause",
+    "conflicting_ids",
+    "media_ref_from_nfo",
+    "merge_identity_conflict",
+    "replace_identity_conflict",
+    "unverified_cause",
+]

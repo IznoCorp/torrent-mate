@@ -20,6 +20,9 @@ NAMESPACE = "cli_reasons"
 #: The parameters whose value is a category id, worded when the catalogue knows it.
 _CATEGORY_PARAMS = frozenset({"category"})
 
+#: The parameter whose value names why an identity was unproven, worded under ``identityCause``.
+_CAUSE_PARAMS = frozenset({"cause"})
+
 #: Check names are the ids ``--check`` takes, so the command line says them as they come.
 _CHECK_PARAMS = frozenset({"check", "checks"})
 
@@ -75,6 +78,9 @@ def reason_in_words(reason: StepReason) -> str:
             values[f"{name}Said"] = _category_in_words(str(value))
         elif name in _CHECK_PARAMS:
             values[f"{name}Said"] = str(value)
+        elif name in _CAUSE_PARAMS:
+            key = f"{NAMESPACE}.identityCause.{value}"
+            values[f"{name}Said"] = t(key) if has_text(key) else str(value)
     if reason.code is StepReasonCode.SCRAPE_SCRAPED:
         values["found"] = _found_in_words(reason.params)
     return t_code(NAMESPACE, reason.code, **values)

@@ -15,7 +15,7 @@ from xml.etree import ElementTree as ET
 
 import pytest
 
-from personalscraper.dispatch._identity import merge_identity_conflict, replace_identity_conflict
+from personalscraper.dispatch._identity import merge_identity_conflict, replace_identity_conflict, unverified_cause
 
 
 def _write_movie_nfo(
@@ -289,3 +289,134 @@ def test_merge_idless_staged_show_blocks(tmp_path: Path) -> None:
     reason = merge_identity_conflict(staging, target)
     assert reason is not None
     assert "staged medium carries no provider id" in reason
+
+
+# --- The cause of an unproven identity (row 949) ------------------------------------------------
+
+
+def _old_style_nfo(folder: Path) -> None:
+    """Write an old-style NFO (root-level ``<id>`` / ``<tmdbid>``, no ``<uniqueid>``) named after its folder.
+
+    Args:
+        folder: The movie folder (created if absent).
+    """
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{folder.name}.nfo").write_text("<movie><id>tt0000001</id><tmdbid>12345</tmdbid></movie>")
+
+
+def _movie_pair(tmp_path: Path) -> tuple[Path, Path]:
+    """Name a staged movie folder and the folder in place.
+
+    Args:
+        tmp_path: Pytest temporary directory.
+
+    Returns:
+        The staged folder, the folder in place (neither created).
+    """
+    return tmp_path / "staging" / "Sample Film (1995)", tmp_path / "disk" / "Sample Film (1995)"
+
+
+def test_an_old_style_nfo_in_place_is_the_cause_old_style_nfo(tmp_path: Path) -> None:
+    """The folder in place holds an old-style NFO the scanner reads an id from: its sheet can be rescraped."""
+    staging, target = _movie_pair(tmp_path)
+    _write_movie_nfo(staging, tmdb="12345")
+    _old_style_nfo(target)
+
+    assert replace_identity_conflict(staging, target) is not None
+    assert unverified_cause("movie", staging, target) == "old_style_nfo"
+
+
+def test_no_nfo_or_a_malformed_one_in_place_is_the_cause_no_id(tmp_path: Path) -> None:
+    """Missing NFO, then an NFO that is no XML, both in place: no id to read, no old style to promise."""
+    staging, target = _movie_pair(tmp_path)
+    _write_movie_nfo(staging, tmdb="12345")
+    target.mkdir(parents=True)
+    assert unverified_cause("movie", staging, target) == "no_id"
+
+    (target / "Sample Film (1995).nfo").write_text("<movie><title>broken")
+    assert unverified_cause("movie", staging, target) == "no_id"
+
+
+def test_a_show_in_place_with_no_tvshow_nfo_is_the_cause_no_id(tmp_path: Path) -> None:
+    """A show has no old style: its folder in place without ``tvshow.nfo`` is ``no_id``."""
+    staging, target = tmp_path / "staging" / "S (2024)", tmp_path / "disk" / "S (2024)"
+    _write_tvshow_nfo(staging, tvdb="1")
+    target.mkdir(parents=True)
+
+    assert unverified_cause("tvshow", staging, target) == "no_id"
+
+
+@pytest.mark.parametrize("side", ["staging", "target"])
+def test_an_unreadable_nfo_on_either_side_is_the_cause_unreadable(tmp_path: Path, side: str) -> None:
+    """An NFO that cannot be read, the staged one or the one in place, is ``unreadable``, never « no id »."""
+    staging, target = _movie_pair(tmp_path)
+    for folder in (staging, target):
+        _write_movie_nfo(folder, tmdb="12345")
+    unreadable = staging if side == "staging" else target
+    (unreadable / "Sample Film (1995).nfo").unlink()
+    (unreadable / "Sample Film (1995).nfo").mkdir()  # reading it raises IsADirectoryError
+
+    assert unverified_cause("movie", staging, target) == "unreadable"
+
+
+def test_a_staged_medium_with_no_id_is_the_cause_staged_no_id(tmp_path: Path) -> None:
+    """The folder in place is proven; the staged one carries no id."""
+    staging, target = _movie_pair(tmp_path)
+    staging.mkdir(parents=True)
+    _write_movie_nfo(target, tmdb="12345")
+
+    assert unverified_cause("movie", staging, target) == "staged_no_id"
+
+
+def test_two_sides_with_no_provider_in_common_are_the_cause_no_common_provider(tmp_path: Path) -> None:
+    """Each side holds an id, of a different provider."""
+    staging, target = _movie_pair(tmp_path)
+    _write_movie_nfo(staging, tmdb="12345")
+    _write_movie_nfo(target, imdb="tt0000001")
+
+    assert unverified_cause("movie", staging, target) == "no_common_provider"
+
+
+def test_a_failure_computing_the_cause_falls_back_to_no_id(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Any error but a read error while telling the cause says ``no_id``: the reason is still given, never a pass."""
+    staging, target = _movie_pair(tmp_path)
+    _write_movie_nfo(staging, tmdb="12345")
+    target.mkdir(parents=True)
+
+    def broken(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("the scanner's reading broke")
+
+    monkeypatch.setattr("personalscraper.indexer.scanner._modes._item_stage._nfo_metadata_for_dir", broken)
+
+    assert unverified_cause("movie", staging, target) == "no_id"
+
+
+def test_a_read_error_computing_the_cause_falls_back_to_unreadable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A read error while telling the cause says ``unreadable``."""
+    staging, target = _movie_pair(tmp_path)
+    _write_movie_nfo(staging, tmdb="12345")
+    target.mkdir(parents=True)
+
+    def denied(*args: object, **kwargs: object) -> None:
+        raise PermissionError("denied")
+
+    monkeypatch.setattr("personalscraper.dispatch._identity._movie_nfo_ids", denied)
+
+    assert unverified_cause("movie", staging, target) == "unreadable"
+
+
+def test_the_guards_decision_does_not_depend_on_the_cause(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The guards never call the cause: the veto stands whatever telling the cause does (row 949)."""
+    staging, target = _movie_pair(tmp_path)
+    _write_movie_nfo(staging, tmdb="12345")
+    _old_style_nfo(target)
+
+    def broken(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("the cause broke")
+
+    monkeypatch.setattr("personalscraper.dispatch._identity.unverified_cause", broken)
+
+    assert replace_identity_conflict(staging, target) is not None
+    assert merge_identity_conflict(staging, target) is not None

@@ -20,6 +20,7 @@ const NAMED: Record<string, string> = {
   check: "checks",
   checks: "checks",
   category: "reasons.category",
+  cause: "reasons.identityCause",
 };
 
 /**
@@ -84,6 +85,12 @@ export function runErrorInWords(run: Pick<RunDetail, "error" | "errorCode" | "er
   // A DESTINATION A SANDBOX'S GUARD REFUSED (row 718) is said plainly: the `reason` beside it is the guard's raw line.
   if (run.errorCode === "dispatch_refused" && run.errorParams?.refusal === "outside_sandbox")
     return i18next.t("screens.run.dispatchOutsideSandbox");
+  // A DISPATCH THAT SAID WHY (row 949) carries its step reason's code and facts beside the raw line: said as the
+  // batch passage says it, never as « refusé (skipped) : Replace blocked… ».
+  if (run.errorCode === "dispatch_refused" && typeof run.errorParams?.reasonCode === "string") {
+    const { reasonCode, action: _action, reason: _reason, refusal: _refusal, ...facts } = run.errorParams;
+    return reasonInWords({ code: String(reasonCode), params: facts } as StepReason);
+  }
   if (run.errorCode) return i18next.t(`screens.run.errors.${run.errorCode}`, { ...run.errorParams });
   return run.error ?? null;
 }
