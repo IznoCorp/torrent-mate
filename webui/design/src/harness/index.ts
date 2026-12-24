@@ -34,6 +34,7 @@ import { stepErrorStates } from "./states/step-error";
 import { triggerWaitStates } from "./states/trigger-wait";
 import { devLotsStates } from "./states/dev-lots";
 import { followAsksStates } from "./states/follow-asks";
+import { searchRefusalsStates } from "./states/search-refusals";
 import { oneFigureStates } from "./states/one-figure";
 
 /**
@@ -78,6 +79,7 @@ function namedStates(): NamedState[] {
     ...creationStates(),
     ...devLotsStates(),
     ...followAsksStates(),
+    ...searchRefusalsStates(),
     ...oneFigureStates(),
   ];
 }

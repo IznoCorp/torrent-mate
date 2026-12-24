@@ -162,6 +162,22 @@ def test_what_is_left_behind_is_counted(filled: World) -> None:
     assert plan.left_behind[LeftBehind.TRAILERS] == 0
 
 
+def test_the_deleted_titles_count_only_the_titles_tombstones(ready: World) -> None:
+    """A file's tombstone is no title: one title and two files deleted count one deleted title."""
+    conn = sqlite3.connect(ready.v0.library, isolation_level=None)
+    try:
+        conn.executemany(
+            "INSERT INTO deleted_item (kind, original_id, deleted_at) VALUES (?, ?, ?)",
+            [("item", 1, V0_TIME), ("file", 2, V0_TIME), ("file", 3, V0_TIME)],
+        )
+    finally:
+        conn.close()
+
+    plan = plan_reprise(ready.config, ready.v0.root)
+
+    assert plan.left_behind[LeftBehind.DELETED_TITLES] == 1
+
+
 def test_two_follows_of_one_medium_in_v0(ready: World) -> None:
     """The second finds the first, as a second write would: already there, listed."""
     ready.v0.follow("First", media_ref(tvdb=700))

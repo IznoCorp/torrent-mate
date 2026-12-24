@@ -19,10 +19,12 @@ from _repo_paths import DESIGN_SRC
 from pydantic import BaseModel
 
 import personalscraper.verify.checks  # noqa: F401 — registers the checks
+from personalscraper.api.tracker._language import FRENCH_MARKS, AudioTier
 from personalscraper.app.accounts.actor import Actor, RoleKind
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId, RoleId
 from personalscraper.app.accounts.rights import Right
+from personalscraper.app.acquisition.follows import RefusalCause
 from personalscraper.app.configuration.catalogue import Setting, SettingsCatalogue, TopicId
 from personalscraper.app.configuration.secrets import NOT_OFFERED
 from personalscraper.app.maintenance.actions import CATALOGUE
@@ -165,6 +167,37 @@ def test_every_journal_operation_has_a_word(language: str) -> None:
 def test_every_run_trigger_has_a_word(language: str, trigger: RunTrigger) -> None:
     """A passage says in words who asked for it."""
     assert _said(language, f"screens.system.trigger.{trigger.value}"), f"{trigger.value} has no word in {language}"
+
+
+#: The sentences each cause says, by the key it is worded under: the language is said once per accepted set
+#: (row 857); a release of another film is said alone (row 970).
+_REFUSAL_SENTENCES = {
+    RefusalCause.LANGUAGE: ("vf", "vfVostfr", "profile"),
+    RefusalCause.TITLE: ("anotherFilm",),
+}
+
+
+@pytest.mark.parametrize("language", _LANGUAGES)
+@pytest.mark.parametrize("cause", list(RefusalCause), ids=str)
+def test_every_search_refusal_cause_has_its_count_sentences(language: str, cause: RefusalCause) -> None:
+    """A cause a search names (row 857, 970) has its count sentences, in both plural forms."""
+    for accepted in _REFUSAL_SENTENCES[cause]:
+        for form in ("one", "other"):
+            key = f"screens.acquisition.refused.{cause.value}.{accepted}_{form}"
+            assert _said(language, key), f"{key} has no word in {language}"
+
+
+@pytest.mark.parametrize("language", _LANGUAGES)
+def test_the_accepted_audio_note_names_exactly_the_french_marks(language: str) -> None:
+    """The note under ``acquire.accepted_audio`` lists the marks the language parser reads as French audio, no other.
+
+    The operator types the words he knows (MULTI, VFF…) in a free list that accepts VF, VOSTFR and VO alone: the
+    note tells him which marks VF stands for, and it must be the parser's own list (row 857).
+    """
+    note = _words(language)["settings"]["notes"]["acquire.accepted_audio"]
+    french = FRENCH_MARKS - {AudioTier.FRENCH.value}
+    named = set(re.findall(r"\b[A-Z0-9]{2,}\b", note)) - {"VF", "VOSTFR", "VO"}
+    assert named == french
 
 
 @pytest.mark.parametrize("language", _LANGUAGES)

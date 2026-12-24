@@ -112,10 +112,15 @@ class TestSequelIdentity:
         release = _result("Invented.Saga.Part.5.1080p.WEB-DL.x264-GRP")
         assert filter_to_movie([release], ["Invented Saga: Part Five"], None) == [release]
 
-    def test_an_article_or_a_year_may_be_left_out_without_year(self) -> None:
-        """Articles and years tell no title apart: « The Invented Saga (2031) » accepts ``Invented.Saga``."""
-        release = _result("Invented.Saga.1080p.WEB-DL.x264-GRP")
-        assert filter_to_movie([release], ["The Invented Saga (2031)"], None) == [release]
+    def test_an_article_may_be_left_out_and_a_year_only_when_stated_without_year(self) -> None:
+        """« The Invented Saga (2031) » accepts ``Invented.Saga.2031`` but not ``Invented.Saga`` (row 861).
+
+        An article tells no title apart; a year-like word does, and may be left out only when the release
+        states that year apart from its title.
+        """
+        stated = _result("Invented.Saga.2031.1080p.WEB-DL.x264-GRP")
+        unstated = _result("Invented.Saga.1080p.WEB-DL.x264-GRP")
+        assert filter_to_movie([stated, unstated], ["The Invented Saga (2031)"], None) == [stated]
 
     def test_glued_word_still_matches_without_year(self) -> None:
         """Word for word reads a glued elision as the two words it spells (``DAller`` for « d'aller »)."""

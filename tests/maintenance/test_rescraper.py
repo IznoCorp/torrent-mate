@@ -3,6 +3,8 @@
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from personalscraper.api.metadata.registry import ProviderRegistry
 from personalscraper.conf.models.categories import CategoryConfig
 from personalscraper.conf.models.config import Config
@@ -246,6 +248,8 @@ class TestRescrapeItem:
         (movie / "Movie.mkv").write_bytes(b"\x00" * 1000)
         (movie / "Movie.nfo").write_text('<movie><uniqueid type="tmdb">123</uniqueid></movie>')
         # Has NFO (valid) but no poster — needs artwork
+        tmdb = MagicMock()
+        tmdb.get_movie.return_value = {"id": 123, "title": "Movie", "release_date": "2024-01-01"}
 
         mock_artwork = MagicMock()
         result = _rescrape_item(
@@ -255,7 +259,7 @@ class TestRescrapeItem:
             category="films",
             title="Movie",
             year=2024,
-            registry=_mock_registry(tmdb=MagicMock(), tvdb=MagicMock()),
+            registry=_mock_registry(tmdb=tmdb, tvdb=MagicMock()),
             nfo_gen=MagicMock(),
             artwork_dl=mock_artwork,
             patterns=NamingPatterns(),
@@ -690,7 +694,7 @@ class TestRescrapeItemErrors:
         (movie / "Movie.mkv").write_bytes(b"\x00" * 1000)
 
         tmdb = MagicMock()
-        tmdb.get_movie.return_value = {"id": 42, "title": "Movie"}
+        tmdb.get_movie.return_value = {"id": 42, "title": "Movie", "release_date": "2024-01-01"}
         nfo_gen = MagicMock()
         nfo_gen.generate_movie_nfo.side_effect = ValueError("bad nfo")
 
@@ -731,7 +735,7 @@ class TestRescrapeItemErrors:
         movie = self._movie_dir(tmp_path)  # has valid NFO, no poster
 
         tmdb = MagicMock()
-        tmdb.get_movie.return_value = {"id": 42, "title": "Movie"}
+        tmdb.get_movie.return_value = {"id": 42, "title": "Movie", "release_date": "2024-01-01"}
         artwork_dl = MagicMock()
         artwork_dl.download_movie_artwork.side_effect = OSError("disk full")
 
@@ -761,7 +765,7 @@ class TestRescrapeItemErrors:
 
         movie = self._movie_dir(tmp_path)
         tmdb = MagicMock()
-        tmdb.get_movie.return_value = {"id": 42, "title": "Movie"}
+        tmdb.get_movie.return_value = {"id": 42, "title": "Movie", "release_date": "2024-01-01"}
         artwork_dl = MagicMock()
 
         from personalscraper.maintenance.rescraper import ACTION_ARTWORK_DOWNLOADED
@@ -801,7 +805,7 @@ class TestRescrapeItemErrors:
         (season / "Show S01E01 - Pilot.mkv").write_bytes(b"\x00" * 100)
 
         tmdb = MagicMock()
-        tmdb.get_tv.return_value = {"id": 42, "name": "Show"}
+        tmdb.get_tv.return_value = {"id": 42, "name": "Show", "first_air_date": "2024-01-01"}
         artwork_dl = MagicMock()
 
         result = _rescrape_item(
@@ -1910,7 +1914,7 @@ class TestRescrapeLibraryItemIdThreading:
         from personalscraper.maintenance.rescraper import rescrape_library
 
         tmdb = MagicMock()
-        tmdb.get_movie.return_value = {"id": 42, "title": "Movie"}
+        tmdb.get_movie.return_value = {"id": 42, "title": "Movie", "release_date": "2024-01-01"}
         with (
             patch(
                 "personalscraper.maintenance.rescraper._collect_rescrape_candidates",
@@ -1998,7 +2002,7 @@ class TestArtworkTruthfulness:
 
         with patch(
             "personalscraper.scraper._movie_convert._coerce_to_movie_data",
-            return_value={"title": "Movie"},
+            return_value={"title": "Movie", "release_date": "2024-01-01"},
         ):
             return _rescrape_item(
                 media_dir=movie,
@@ -2210,7 +2214,7 @@ class TestRescrapeKeepsTheEpisodeNfoItWrites:
             ),
             patch(
                 "personalscraper.scraper._tvdb_convert.fetch_show_data",
-                return_value=({"name": "Show", "networks": []}, None),
+                return_value=({"name": "Show", "first_air_date": "2024-01-01", "networks": []}, None),
             ),
             patch(
                 "personalscraper.maintenance.rescraper._fetch_episodes",
@@ -2381,3 +2385,217 @@ class TestRescrapeRequestsOnlySeasonsTheProviderLists:
 
         requested = {call.args[1] for call in tvdb.get_series_episodes.call_args_list}
         assert requested == {1, 2}
+
+
+class TestStoredIdMustNameTheFolder:
+    """Row 929: an id taken from the index or the folder's NFO writes nothing for another film or show.
+
+    The rescrape trusted a stored id blindly, wrote the NFO of whatever film it fetched, and the
+    dispatch's identity guard then agreed with that NFO. What the id fetched must carry the
+    folder's title (sequel rule, both ways, title or original title) and its year (±1).
+    """
+
+    _DB_IDS = '{"tmdb": {"series_id": "910001"}}'
+
+    def _rescrape_movie(
+        self, tmp_path: Path, fetched: dict[str, object], *, folder: str = "Mikado (2024)", nfo_id: bool = False
+    ) -> tuple[object, MagicMock, MagicMock]:
+        """Rescrape a movie folder with no poster whose stored id fetches *fetched*, for real (no dry run).
+
+        Args:
+            tmp_path: pytest tmp_path fixture.
+            fetched: What ``tmdb.get_movie`` answers.
+            folder: The folder name; its title and year are parsed from it.
+            nfo_id: ``True`` to carry the id in the folder's NFO, ``False`` to take it from the index.
+
+        Returns:
+            ``(result, nfo_gen, artwork_dl)``.
+        """
+        from personalscraper.maintenance.rescraper import _rescrape_item
+        from personalscraper.naming_patterns import NamingPatterns
+        from personalscraper.nfo_utils import parse_title_year
+
+        title, year = parse_title_year(folder)
+        movie = tmp_path / folder
+        movie.mkdir(parents=True)
+        (movie / f"{title}.mkv").write_bytes(b"\x00" * 1000)
+        if nfo_id:
+            (movie / f"{title}.nfo").write_text('<movie><uniqueid type="tmdb">910001</uniqueid></movie>')
+        tmdb = MagicMock()
+        tmdb.get_movie.return_value = fetched
+        nfo_gen = MagicMock()
+        nfo_gen.generate_movie_nfo.return_value = "<movie/>"
+        artwork_dl = MagicMock()
+        artwork_dl.download_movie_artwork.return_value = [movie / "poster.jpg"]
+        with (
+            patch("personalscraper.scraper.mediainfo.extract_stream_info", return_value=None),
+            patch("personalscraper.maintenance.rescraper.match_movie") as match_movie,
+        ):
+            result = _rescrape_item(
+                media_dir=movie,
+                media_type="movie",
+                disk="Disk1",
+                category="films",
+                title=title,
+                year=year,
+                registry=_mock_registry(tmdb=tmdb, tvdb=MagicMock()),
+                nfo_gen=nfo_gen,
+                artwork_dl=artwork_dl,
+                patterns=NamingPatterns(),
+                only=None,
+                interactive=False,
+                dry_run=False,
+                external_ids_json=None if nfo_id else self._DB_IDS,
+                force=True,
+            )
+        match_movie.assert_not_called()  # the stored id is used, no re-match
+        return result, nfo_gen, artwork_dl
+
+    def _assert_nothing_written(self, result: object, nfo_gen: MagicMock, artwork_dl: MagicMock) -> None:
+        """Assert nothing was written and the item was skipped as ``id_mismatch``."""
+        nfo_gen.write_nfo.assert_not_called()
+        artwork_dl.download_movie_artwork.assert_not_called()
+        assert result is not None
+        assert result.actions_taken == []  # type: ignore[attr-defined]
+        assert result.actions_skipped == ["id_mismatch"]  # type: ignore[attr-defined]
+
+    @pytest.mark.parametrize(
+        ("fetched_title", "folder"),
+        [
+            pytest.param("Mikado (2024)", "Mikado (2024)", id="fetched-title-holds-the-year"),
+            pytest.param("Mikado", "Mikado (2024) (2024)", id="folder-title-holds-the-year"),
+        ],
+    )
+    def test_the_compared_year_inside_a_title_is_left_out(
+        self, tmp_path: Path, fetched_title: str, folder: str
+    ) -> None:
+        """The year compared apart, written inside either title, does not make another film: written."""
+        fetched = {"id": 910001, "title": fetched_title, "release_date": "2024-05-01"}
+
+        result, nfo_gen, _ = self._rescrape_movie(tmp_path, fetched, folder=folder)
+
+        nfo_gen.write_nfo.assert_called_once()
+        assert result is not None
+        assert "id_mismatch" not in result.actions_skipped  # type: ignore[attr-defined]
+
+    @pytest.mark.parametrize(
+        "fetched_title",
+        [
+            pytest.param("Mikado (2025)", id="fetched-year-inside-the-fetched-title"),
+            pytest.param("Mikado (2024)", id="folder-year-inside-the-fetched-title"),
+        ],
+    )
+    def test_each_of_two_compared_years_inside_a_title_is_left_out(self, tmp_path: Path, fetched_title: str) -> None:
+        """Folder of 2024, film of 2025 (within ±1): either compared year inside the fetched title is left out.
+
+        Both years are compared apart, so both are droppable: the fetched one (« Mikado (2025) ») and the
+        folder's one (« Mikado (2024) »). Each case falls when its year alone is left out of the set.
+        """
+        fetched = {"id": 910001, "title": fetched_title, "release_date": "2025-01-10"}
+
+        result, nfo_gen, _ = self._rescrape_movie(tmp_path, fetched, folder="Mikado (2024)")
+
+        nfo_gen.write_nfo.assert_called_once()
+        assert result is not None
+        assert "id_mismatch" not in result.actions_skipped  # type: ignore[attr-defined]
+
+    def test_a_year_like_word_that_is_not_the_compared_year_writes_nothing(self, tmp_path: Path) -> None:
+        """« Mikado 2049 » of 2024 is not « Mikado » of 2024: only the compared years may be left out (row 861)."""
+        fetched = {"id": 910001, "title": "Mikado 2049", "release_date": "2024-05-01"}
+
+        self._assert_nothing_written(*self._rescrape_movie(tmp_path, fetched))
+
+    def test_db_id_of_another_film_writes_nothing(self, tmp_path: Path) -> None:
+        """The index's id fetches another film (other title, other year): no NFO, no artwork."""
+        fetched = {"id": 910001, "title": "Brask Harbor", "original_title": "Brask", "release_date": "2011-03-02"}
+
+        self._assert_nothing_written(*self._rescrape_movie(tmp_path, fetched))
+
+    def test_nfo_id_of_another_film_writes_nothing(self, tmp_path: Path) -> None:
+        """The folder's own NFO carries the stale id: refused the same way."""
+        fetched = {"id": 910001, "title": "Brask Harbor", "release_date": "2024-03-02"}
+
+        self._assert_nothing_written(*self._rescrape_movie(tmp_path, fetched, nfo_id=True))
+
+    def test_sequel_one_year_apart_writes_nothing(self, tmp_path: Path) -> None:
+        """« Mikado 2 » a year after « Mikado » is another film: the year tolerance does not let it pass."""
+        fetched = {"id": 910001, "title": "Mikado 2", "release_date": "2025-01-10"}
+
+        self._assert_nothing_written(*self._rescrape_movie(tmp_path, fetched))
+
+    def test_year_two_apart_writes_nothing(self, tmp_path: Path) -> None:
+        """The right title two years away is not the folder's film (a remake)."""
+        fetched = {"id": 910001, "title": "Mikado", "release_date": "2026-01-10"}
+
+        self._assert_nothing_written(*self._rescrape_movie(tmp_path, fetched))
+
+    def test_fetched_film_with_no_year_writes_nothing(self, tmp_path: Path) -> None:
+        """The folder has a year and the provider gives none: the year cannot be checked, nothing written."""
+        fetched = {"id": 910001, "title": "Mikado", "release_date": ""}
+
+        self._assert_nothing_written(*self._rescrape_movie(tmp_path, fetched))
+
+    def test_right_id_is_written_as_before(self, tmp_path: Path) -> None:
+        """Control: the id fetches the folder's film (original title, a year off): NFO and artwork written."""
+        from personalscraper.maintenance.rescraper import ACTION_ARTWORK_DOWNLOADED, ACTION_NFO_REGENERATED
+
+        fetched = {"id": 910001, "title": "Le Mikado", "original_title": "Mikado", "release_date": "2023-12-30"}
+        result, nfo_gen, _ = self._rescrape_movie(tmp_path, fetched)
+
+        assert result is not None
+        assert ACTION_NFO_REGENERATED in result.actions_taken  # type: ignore[attr-defined]
+        assert ACTION_ARTWORK_DOWNLOADED in result.actions_taken  # type: ignore[attr-defined]
+        nfo_gen.write_nfo.assert_called_once()
+
+    def test_folder_with_no_year_is_judged_by_its_title(self, tmp_path: Path) -> None:
+        """A folder named with no year: the title alone decides, whatever year the provider gives."""
+        from personalscraper.maintenance.rescraper import ACTION_NFO_REGENERATED
+
+        same = {"id": 910001, "title": "Mikado", "release_date": "1999-01-01"}
+        result, nfo_gen, _ = self._rescrape_movie(tmp_path / "same", same, folder="Mikado")
+        assert ACTION_NFO_REGENERATED in result.actions_taken  # type: ignore[attr-defined]
+        nfo_gen.write_nfo.assert_called_once()
+
+        other = {"id": 910001, "title": "Brask Harbor", "release_date": "1999-01-01"}
+        self._assert_nothing_written(*self._rescrape_movie(tmp_path / "other", other, folder="Mikado"))
+
+    def test_db_id_of_another_show_renames_no_episode(self, tmp_path: Path) -> None:
+        """A show's stored TVDB id fetching another show: no tvshow.nfo, no episode renamed, no artwork."""
+        from personalscraper.maintenance.rescraper import _rescrape_item
+        from personalscraper.naming_patterns import NamingPatterns
+
+        show = tmp_path / "Brask Harbor (2010)"
+        (show / "Saison 01").mkdir(parents=True)
+        (show / "Saison 01" / "Brask.Harbor.S01E01.mkv").write_bytes(b"\x00" * 1000)
+        nfo_gen = MagicMock()
+        artwork_dl = MagicMock()
+        other_show = {"name": "Kelto Ridge", "original_name": "Kelto Ridge", "first_air_date": "2015-04-01"}
+        with (
+            patch("personalscraper.scraper._tvdb_convert.fetch_show_data", return_value=(other_show, None)),
+            patch("personalscraper.maintenance.rescraper._rescrape_episodes") as rescrape_episodes,
+            patch("personalscraper.maintenance.rescraper._rescrape_episode_nfos") as episode_nfos,
+        ):
+            result = _rescrape_item(
+                media_dir=show,
+                media_type="tvshow",
+                disk="Disk1",
+                category="tv_shows",
+                title="Brask Harbor",
+                year=2010,
+                registry=_mock_registry(tmdb=MagicMock(), tvdb=MagicMock()),
+                nfo_gen=nfo_gen,
+                artwork_dl=artwork_dl,
+                patterns=NamingPatterns(),
+                only=None,
+                interactive=False,
+                dry_run=False,
+                external_ids_json='{"tvdb": {"series_id": "777001"}}',
+                force=True,
+            )
+
+        nfo_gen.write_nfo.assert_not_called()
+        rescrape_episodes.assert_not_called()
+        episode_nfos.assert_not_called()
+        artwork_dl.download_tvshow_artwork.assert_not_called()
+        assert result is not None
+        assert result.actions_skipped == ["id_mismatch"]

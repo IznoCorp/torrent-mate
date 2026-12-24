@@ -149,7 +149,7 @@ class Deploy:
 
         suffix = "prod" if environment == "prod" else environment
         overlay = self.home / ".torrentmate" / f"config-{suffix}"
-        data = tmp_path / "data"
+        data = self.data = tmp_path / "data"
         overlay.mkdir()
         data.mkdir()
         (data / ".tm-environment").write_text(f"{environment}\n", encoding="utf-8")
@@ -329,6 +329,30 @@ def test_the_prod_deploy_fails_when_the_web_serves_another_commit(prod: Deploy) 
     assert "0" * 40 in done.stderr, done.stderr
 
 
+def test_the_prod_deploy_says_the_web_did_not_answer_when_no_commit_is_served(prod: Deploy) -> None:
+    """A web that serves no commit within the tries is said down, never « another commit »."""
+    done = prod.run("deploy.sh", serves="")
+    assert done.returncode != 0, done.stdout
+    assert "the web did not answer within 4 s" in done.stderr
+    assert "answers buildCommit" not in done.stderr
+
+
+def test_the_prod_deploy_names_the_other_commit_the_web_serves(prod: Deploy) -> None:
+    """Another commit served keeps its own sentence, with the commit read."""
+    done = prod.run("deploy.sh", serves="0" * 40)
+    assert done.returncode != 0, done.stdout
+    assert f'answers buildCommit="{"0" * 40}"' in done.stderr
+    assert "did not answer" not in done.stderr
+
+
+def test_the_staging_deploy_says_the_web_did_not_answer_when_no_commit_is_served(preprod: Deploy) -> None:
+    """The preprod's deploy tells a silent web from another build the same way."""
+    done = preprod.run("deploy-staging.sh", serves="")
+    assert done.returncode != 0, done.stdout
+    assert "the web did not answer within 4 s" in done.stderr
+    assert "answers buildCommit" not in done.stderr
+
+
 def test_the_web_restarts_at_once_and_the_supervisor_waits_for_the_work(prod: Deploy) -> None:
     """The web reads the published files at every request: its restart waits for no work.
 
@@ -445,10 +469,104 @@ def test_the_staging_deploy_ends_red_when_the_preprod_jobs_are_not_started(prepr
     (preprod.clone / "scripts" / "preprod_preconditions.py").write_text("raise SystemExit('a root is missing')\n")
     preprod._git(preprod.clone, "commit", "-q", "-am", "a root is missing")
     preprod._git(preprod.clone, "push", "-q", "origin", "staging")
-    done = preprod.run("deploy-staging.sh", serves=f"staging @ {preprod.sha}", TM_NOT_HELD="1")
+    # The health route serves the commit this deploy builds (the one just committed), so the only
+    # thing that can end the deploy red is the check that every app is online: the exit status alone
+    # falls when that check does.
+    new_sha = preprod._git(preprod.clone, "rev-parse", "HEAD")
+    done = preprod.run("deploy-staging.sh", serves=f"staging @ {new_sha}", TM_NOT_HELD="1")
     assert done.returncode != 0, done.stdout + done.stderr
     assert "personalscraper-preprod-watch:" in done.stderr, done.stderr
     assert "✅" not in done.stdout
+
+
+_JOBS = "personalscraper-preprod-watch"
+
+
+def _hold(preprod: Deploy) -> Path:
+    """Put the supervisor-held marker in the preprod's data dir, as the operator does by hand.
+
+    Args:
+        preprod: The preprod's layout.
+
+    Returns:
+        The marker's path.
+    """
+    marker = preprod.data / ".supervisor-held"
+    marker.write_text("", encoding="utf-8")
+    return marker
+
+
+def test_the_supervisor_held_marker_holds_the_supervisor_and_the_deploy_ends_green_saying_so(preprod: Deploy) -> None:
+    """With the marker: the web alone is restarted, no call names the jobs app, the hold is said loudly.
+
+    The supervisor is `stopped` under the stand-in PM2: the deploy ends green only because its last
+    word excuses it, for this run.
+    """
+    marker = _hold(preprod)
+    preprod.work_in_progress()  # a held deploy does not even wait for it: no `idle`
+    done = preprod.run("deploy-staging.sh", serves=f"staging @ {preprod.sha}", TM_SUPERVISOR_STATUS="stopped")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert preprod.started() == ["torrentmate-web-staging"]
+    assert not any(_JOBS in call for call in preprod.called()), preprod.called()
+    assert "still running" not in done.stderr, done.stderr
+    assert "PREPROD SUPERVISOR HELD" in done.stderr, done.stderr
+    assert str(marker) in done.stderr, done.stderr
+    assert f"rm {marker}" in done.stderr, done.stderr
+    assert f"pm2 startOrRestart ecosystem.config.js --only {_JOBS} --update-env" in done.stderr, done.stderr
+    assert "did not come back" not in done.stderr
+    assert "EXCUSED" in done.stdout and "for this run only" in done.stdout, done.stdout
+    assert "✅" in done.stdout
+    assert marker.exists(), "the deploy never removes the marker: ending the hold is a hand's"
+
+
+def test_a_marker_that_is_a_dangling_link_holds_the_deploy_too(preprod: Deploy) -> None:
+    """A link to nothing is still a marker: the supervisor is not started and the deploy ends green, saying it."""
+    (preprod.data / ".supervisor-held").symlink_to(preprod.data / "nowhere")
+    done = preprod.run("deploy-staging.sh", serves=f"staging @ {preprod.sha}", TM_SUPERVISOR_STATUS="stopped")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert preprod.started() == ["torrentmate-web-staging"]
+    assert "PREPROD SUPERVISOR HELD" in done.stderr, done.stderr
+    assert "EXCUSED" in done.stdout, done.stdout
+
+
+def test_the_supervisor_held_marker_excuses_the_supervisor_and_nothing_else(preprod: Deploy) -> None:
+    """The web is still held to the last word: an errored web ends the held deploy red."""
+    _hold(preprod)
+    done = preprod.run(
+        "deploy-staging.sh", serves=f"staging @ {preprod.sha}", TM_SUPERVISOR_STATUS="stopped", TM_WEB_STATUS="errored"
+    )
+    assert done.returncode != 0, done.stdout + done.stderr
+    assert "torrentmate-web-staging:" in done.stderr, done.stderr
+    assert "✅" not in done.stdout
+
+
+def test_a_held_deploy_still_checks_the_web_answers_this_build(preprod: Deploy) -> None:
+    """The hold is of the supervisor alone: a web that serves another commit is red as today."""
+    _hold(preprod)
+    done = preprod.run("deploy-staging.sh", serves="staging @ " + "0" * 40, TM_SUPERVISOR_STATUS="stopped")
+    assert done.returncode != 0, done.stdout + done.stderr
+    assert "0" * 40 in done.stderr, done.stderr
+    assert "✅" not in done.stdout
+
+
+def test_a_data_dir_that_does_not_resolve_leaves_the_supervisor_alone(preprod: Deploy) -> None:
+    """Without the data dir the marker cannot be read: the supervisor is not touched, the deploy is red."""
+    (preprod.home / ".torrentmate" / "config-staging" / "config.json5").write_text("{", encoding="utf-8")
+    done = preprod.run("deploy-staging.sh", serves=f"staging @ {preprod.sha}")
+    assert done.returncode != 0, done.stdout + done.stderr
+    assert "data dir cannot be read" in done.stderr, done.stderr
+    assert preprod.started() == ["torrentmate-web-staging"]
+    assert "✅" not in done.stdout
+
+
+def test_with_no_marker_the_staging_deploy_starts_a_supervisor_that_was_stopped(preprod: Deploy) -> None:
+    """The marker is the one declared way to hold the supervisor: a stop by hand alone does not survive."""
+    preprod.root.joinpath("pm2.stopped").touch()  # the stand-in PM2 holds it stopped until a start
+    done = preprod.run("deploy-staging.sh", serves=f"staging @ {preprod.sha}")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert preprod.started() == ["torrentmate-web-staging", _JOBS]
+    assert "HELD" not in done.stderr
+    assert "EXCUSED" not in done.stdout
 
 
 def test_a_pm2_that_cannot_be_read_fails_the_deploy(prod: Deploy) -> None:

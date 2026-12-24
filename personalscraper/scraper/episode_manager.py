@@ -35,8 +35,8 @@ _SPELLED_SE_RE = re.compile(
 # Regex patterns for extracting season/episode from filenames
 # Ordered by specificity: most specific patterns first
 _SE_PATTERNS = [
-    # S01E04, s01e04, S01E01E02 (captures first episode of double)
-    re.compile(r"[Ss](\d{1,2})[Ee](\d{1,3})"),
+    # S01E04, s01e04, S01E01E02 (captures first episode of double), S1946E14 (a year-numbered season)
+    re.compile(r"[Ss](\d{1,2}|\d{4})[Ee](\d{1,3})"),
     # 1x04 format
     re.compile(r"(\d{1,2})x(\d{1,3})"),
     _SPELLED_SE_RE,

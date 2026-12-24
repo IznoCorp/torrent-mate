@@ -968,20 +968,27 @@ def _series_status_of(store: ConcreteAcquireStore, followed_id: int) -> str | No
 class _FakeMovieDetails:
     """Minimal movie-details payload carrying only what the backfill reads."""
 
-    def __init__(self, original_title: str, year: int | None = None) -> None:
+    def __init__(self, original_title: str, year: int | None = None, original_language: str | None = None) -> None:
         self.original_title = original_title
         self.year = year
+        self.original_language = original_language
 
 
 class _FakeTmdb:
     """TMDB stand-in recording get_movie / get_tv calls."""
 
     def __init__(
-        self, original_title: str = "Before I Go to Sleep", *, boom: Exception | None = None, year: int | None = None
+        self,
+        original_title: str = "Before I Go to Sleep",
+        *,
+        boom: Exception | None = None,
+        year: int | None = None,
+        original_language: str | None = None,
     ) -> None:
         self._original_title = original_title
         self._boom = boom
         self._year = year
+        self._original_language = original_language
         self.calls: list[int] = []
         self.tv_calls: list[int] = []
 
@@ -989,13 +996,13 @@ class _FakeTmdb:
         self.calls.append(movie_id)
         if self._boom is not None:
             raise self._boom
-        return _FakeMovieDetails(self._original_title, self._year)
+        return _FakeMovieDetails(self._original_title, self._year, self._original_language)
 
     def get_tv(self, tv_id: int) -> _FakeMovieDetails:
         self.tv_calls.append(tv_id)
         if self._boom is not None:
             raise self._boom
-        return _FakeMovieDetails(self._original_title, self._year)
+        return _FakeMovieDetails(self._original_title, self._year, self._original_language)
 
 
 def _registry_with(tmdb: _FakeTmdb) -> MagicMock:
@@ -1005,7 +1012,9 @@ def _registry_with(tmdb: _FakeTmdb) -> MagicMock:
     return registry
 
 
-def _movie_follow(store: ConcreteAcquireStore, *, original_title: str | None = None) -> int:
+def _movie_follow(
+    store: ConcreteAcquireStore, *, original_title: str | None = None, original_language: str | None = None
+) -> int:
     """Persist an active movie follow (the prod #435 row shape) and return its id."""
     return store.follow.add(
         FollowedSeries(
@@ -1015,6 +1024,7 @@ def _movie_follow(store: ConcreteAcquireStore, *, original_title: str | None = N
             kind="movie",
             year=2014,
             original_title=original_title,
+            original_language=original_language,
         )
     )
 
@@ -1090,8 +1100,8 @@ def test_detect_writes_no_year_on_a_show(store: ConcreteAcquireStore) -> None:
 
 
 def test_detect_backfill_skips_healed_rows(store: ConcreteAcquireStore) -> None:
-    """#435: a non-NULL original_title means healed — no provider call, ever."""
-    _movie_follow(store, original_title="Before I Go to Sleep")
+    """#435, row 857: a non-NULL original_title and original_language mean healed — no provider call, ever."""
+    _movie_follow(store, original_title="Before I Go to Sleep", original_language="en")
     tmdb = _FakeTmdb()
     service = DetectService(
         store=store,
@@ -1104,6 +1114,46 @@ def test_detect_backfill_skips_healed_rows(store: ConcreteAcquireStore) -> None:
     service.run(series=None, dry_run=False, today=date(2024, 1, 1), now=100)
 
     assert tmdb.calls == [], "a healed row must never be refetched"
+
+
+def test_detect_backfill_heals_the_original_language_of_a_titled_row(store: ConcreteAcquireStore) -> None:
+    """Row 857: a row whose title is healed but not its language is asked once; the title stays."""
+    fid = _movie_follow(store, original_title="Kept Original")
+    tmdb = _FakeTmdb(original_title="Provider Original", original_language="en")
+    service = DetectService(
+        store=store,
+        ownership=_StubOwnership(set()),
+        registry=_registry_with(tmdb),
+        event_bus=EventBus(),
+        config=_config(),
+    )
+
+    service.run(series=None, dry_run=False, today=date(2024, 1, 1), now=100)
+    service.run(series=None, dry_run=False, today=date(2024, 1, 1), now=200)
+
+    row = store.follow.get(fid)
+    assert row is not None
+    assert row.original_language == "en"
+    assert row.original_title == "Kept Original"
+    assert tmdb.calls == [204922], "healed by the first run, never asked again"
+
+
+def test_detect_backfill_stores_und_when_the_provider_names_no_language(store: ConcreteAcquireStore) -> None:
+    """Row 857: an answer with no original language heals the row as ``und`` (unknown, not French)."""
+    fid = _movie_follow(store)
+    service = DetectService(
+        store=store,
+        ownership=_StubOwnership(set()),
+        registry=_registry_with(_FakeTmdb()),
+        event_bus=EventBus(),
+        config=_config(),
+    )
+
+    service.run(series=None, dry_run=False, today=date(2024, 1, 1), now=100)
+
+    row = store.follow.get(fid)
+    assert row is not None
+    assert row.original_language == "und"
 
 
 def test_detect_backfill_provider_failure_is_fail_soft(store: ConcreteAcquireStore) -> None:
@@ -1236,15 +1286,20 @@ _REAL_SEASON_ONE_PACK = "One.Punch.Man.2015.S01.OAV.MULTI.VFF.1080p.BluRay.EAC3.
 
 
 class _FakeTvdb:
-    """TVDB stand-in answering ``get_tv`` with a localized title."""
+    """TVDB stand-in answering ``get_tv`` with a localized title, and the original language when given."""
 
-    def __init__(self, title: str) -> None:
+    def __init__(self, title: str, original_language: str | None = None, default_title: str | None = None) -> None:
         self._title = title
+        self._original_language = original_language
+        self._default_title = default_title
         self.tv_calls: list[int] = []
 
     def get_tv(self, tv_id: int) -> SimpleNamespace:
         self.tv_calls.append(tv_id)
-        return SimpleNamespace(title=self._title, original_title="")
+        answer = SimpleNamespace(title=self._title, original_title="", original_language=self._original_language)
+        if self._default_title is not None:
+            answer.default_title = self._default_title
+        return answer
 
 
 def _registry_with_tvdb(tvdb: _FakeTvdb) -> MagicMock:
@@ -1338,3 +1393,208 @@ def test_detect_heal_of_tvdb_only_show_with_same_name_keeps_title(store: Concret
     assert healed.title == "The Rookie"
     assert healed.original_title == "The Rookie"
     assert tvdb.tv_calls == [350665], "a healed row is never refetched"
+
+
+def _detect_once(store: ConcreteAcquireStore, tvdb: object) -> None:
+    """Run one detect pass over the store with TVDB as the only provider."""
+    service = DetectService(
+        store=store,
+        ownership=_StubOwnership(set()),
+        registry=_registry_with_tvdb(tvdb),  # type: ignore[arg-type]  # a duck-typed fake
+        event_bus=EventBus(),
+        config=_config(),
+    )
+    with patch("personalscraper.acquire.detect.poll_catalog", return_value=[]):
+        service.run(series=None, dry_run=False, today=date(2024, 1, 1), now=100)
+
+
+def test_detect_heal_keeps_the_default_name_when_the_stored_title_is_already_translated(
+    store: ConcreteAcquireStore,
+) -> None:
+    """The add screen posts the translated title: the heal then keeps TVDB's default name as the original."""
+    fid = store.follow.add(
+        FollowedSeries(media_ref=MediaRef(tvdb_id=900001), title="Kadrin Lowlands", added_at=1, kind="show")
+    )
+    _detect_once(store, _FakeTvdb("Kadrin Lowlands", default_title="Kadrin Vale"))
+    healed = store.follow.get(fid)
+    assert healed is not None
+    assert healed.title == "Kadrin Lowlands"
+    assert healed.original_title == "Kadrin Vale"
+
+
+def test_detect_heal_keeps_the_default_name_when_the_translation_differs_from_the_posted_title(
+    store: ConcreteAcquireStore,
+) -> None:
+    """A posted translated title that TVDB's by-id name differs from: the default name, not the posted one, is kept."""
+    fid = store.follow.add(
+        FollowedSeries(media_ref=MediaRef(tvdb_id=900001), title="Kadrin Lowlands", added_at=1, kind="show")
+    )
+    _detect_once(store, _FakeTvdb("Kadrin Lowland Chronicles", default_title="Kadrin Vale"))
+    healed = store.follow.get(fid)
+    assert healed is not None
+    assert healed.title == "Kadrin Lowland Chronicles"
+    assert healed.original_title == "Kadrin Vale"
+
+
+def test_detect_heal_with_the_default_name_posted_is_unchanged(store: ConcreteAcquireStore) -> None:
+    """A follow stored under the default name (the old card) heals as before: it becomes the original title."""
+    fid = store.follow.add(
+        FollowedSeries(media_ref=MediaRef(tvdb_id=900001), title="Kadrin Vale", added_at=1, kind="show")
+    )
+    _detect_once(store, _FakeTvdb("Kadrin Lowlands", default_title="Kadrin Vale"))
+    healed = store.follow.get(fid)
+    assert healed is not None
+    assert (healed.title, healed.original_title) == ("Kadrin Lowlands", "Kadrin Vale")
+
+
+def test_a_failed_heal_is_retried_by_the_next_detect_and_ends_with_the_default_name(
+    store: ConcreteAcquireStore,
+) -> None:
+    """A heal TVDB could not answer leaves ``original_title`` NULL, and the next detect pass heals it.
+
+    The window is a delay, not a wrong grab: the row is never marked healed by a failure.
+    """
+
+    class _DownThenUp(_FakeTvdb):
+        """TVDB failing on its first by-id call, answering from the second."""
+
+        def get_tv(self, tv_id: int) -> SimpleNamespace:
+            if not self.tv_calls:
+                self.tv_calls.append(tv_id)
+                raise RuntimeError("TVDB is down")
+            return super().get_tv(tv_id)
+
+    fid = store.follow.add(
+        FollowedSeries(media_ref=MediaRef(tvdb_id=900001), title="Kadrin Lowlands", added_at=1, kind="show")
+    )
+    tvdb = _DownThenUp("Kadrin Lowlands", default_title="Kadrin Vale")
+
+    _detect_once(store, tvdb)
+    first = store.follow.get(fid)
+    assert first is not None
+    assert (first.title, first.original_title) == ("Kadrin Lowlands", None), "a failed heal writes nothing"
+
+    _detect_once(store, tvdb)
+    second = store.follow.get(fid)
+    assert second is not None
+    assert (second.title, second.original_title) == ("Kadrin Lowlands", "Kadrin Vale")
+    assert len(tvdb.tv_calls) == 2, "asked again by the next pass, then never again once healed"
+
+
+def test_a_show_added_in_its_translated_title_is_still_found_by_its_default_name(
+    store: ConcreteAcquireStore,
+) -> None:
+    """The whole chain, invented names: search card → posted title → heal → the season guard of the search pass.
+
+    A TVDB search card with a ``fra`` translation shows the translated title on the add screen, the
+    follow is stored under it, the heal reads TVDB's by-id answer and the search pass's season guard
+    then accepts a release named by the default name and refuses one of another show.
+    """
+    from personalscraper.acquire._filters import filter_to_season
+    from personalscraper.api.metadata.tvdb import TVDBClient
+    from personalscraper.api.tracker._base import TrackerResult
+    from personalscraper.app.acquisition.search import _medium_of
+    from personalscraper.core.units import ByteSize
+    from personalscraper.scraper.search_ranking import rank_search_results
+
+    transport = MagicMock()
+    client = TVDBClient.__new__(TVDBClient)
+    client._api_key = "fake"  # type: ignore[attr-defined]
+    client._tvdb_lang = "fra"  # type: ignore[attr-defined]
+    client._language = "fr-FR"  # type: ignore[attr-defined]
+    client._transport = transport  # type: ignore[attr-defined]
+
+    # The add screen: the search card, ranked and shown.
+    card = {
+        "tvdb_id": "900001",
+        "name": "Kadrin Vale",
+        "type": "series",
+        "year": "2021",
+        "translations": {"eng": "Kadrin Vale", "fra": "Kadrin Lowlands"},
+    }
+    transport.get.return_value = {"status": "success", "data": [card]}
+    ranked = rank_search_results("kadrin", client.search_series("kadrin"), kind="tv", now_year=2026)
+    posted_title = _medium_of(ranked[0]).title
+    assert posted_title == "Kadrin Lowlands"
+
+    # createFollow stores the posted title verbatim (TVDB id only, no original title yet).
+    fid = store.follow.add(
+        FollowedSeries(media_ref=MediaRef(tvdb_id=900001), title=posted_title, added_at=1, kind="show")
+    )
+
+    # The prime's detect heals it through the real client: extended (default name) then the fra translation.
+    transport.get.side_effect = [
+        {"status": "success", "data": {"id": 900001, "name": "Kadrin Vale", "overview": ""}},
+        {"status": "success", "data": {"name": "Kadrin Lowlands", "language": "fra"}},
+    ]
+    _detect_once(store, client)
+    healed = store.follow.get(fid)
+    assert healed is not None
+    assert (healed.title, healed.original_title) == ("Kadrin Lowlands", "Kadrin Vale")
+
+    def release(name: str, info_hash: str) -> TrackerResult:
+        return TrackerResult(
+            provider="tracker-a",
+            tracker_id=name,
+            title=name,
+            size=ByteSize(10_000_000_000),
+            seeders=10,
+            leechers=0,
+            resolution="1080p",
+            info_hash=info_hash,
+            download_url="https://tracker.test/torrent/1",
+        )
+
+    by_default_name = release("Kadrin.Vale.2021.S01.MULTI.1080p.WEB.x264-GRP", "a" * 40)
+    other_show = release("Zorvak.Reach.2021.S01.MULTI.1080p.WEB.x264-GRP", "b" * 40)
+    kept = filter_to_season(
+        [by_default_name, other_show], 1, expected_count=10, titles=[healed.title, healed.original_title]
+    )
+    assert kept == [by_default_name]
+
+
+def test_detect_heals_the_original_language_of_a_tvdb_only_show(store: ConcreteAcquireStore) -> None:
+    """Row 857: a show keyed on TVDB alone stores the language TVDB's answer carries, so its untagged releases count."""
+    fid = _tvdb_only_show(store)
+    service = DetectService(
+        store=store,
+        ownership=_StubOwnership(set()),
+        registry=_registry_with_tvdb(_FakeTvdb(_LOCALIZED_TITLE, original_language="fr")),
+        event_bus=EventBus(),
+        config=_config(),
+    )
+
+    with patch("personalscraper.acquire.detect.poll_catalog", return_value=[]):
+        service.run(series=None, dry_run=False, today=date(2024, 1, 1), now=100)
+
+    healed = store.follow.get(fid)
+    assert healed is not None
+    assert healed.original_language == "fr"
+
+
+def test_detect_heals_the_original_language_of_a_one_off_request(store: ConcreteAcquireStore) -> None:
+    """Row 857: a one-off request's season row is searched, so the request is healed like a follow."""
+    fid = store.follow.add(
+        FollowedSeries(media_ref=MediaRef(tmdb_id=990857), title="Invented Request", added_at=1, kind="show")
+    )
+    store._ensure_open().execute(  # noqa: SLF001 — no public writer of the request scope exists
+        "UPDATE followed_series SET scope = 'request' WHERE id = ?", (fid,)
+    )
+    assert [r.id for r in store.follow.list_requests()] == [fid] and store.follow.list_active() == []
+    tmdb = _FakeTmdb(original_title="Invented Request", original_language="fr")
+    service = DetectService(
+        store=store,
+        ownership=_StubOwnership(set()),
+        registry=_registry_with(tmdb),
+        event_bus=EventBus(),
+        config=_config(),
+    )
+
+    with patch("personalscraper.acquire.detect.poll_catalog", return_value=[]):
+        service.run(series=None, dry_run=False, today=date(2024, 1, 1), now=100)
+
+    healed = store.follow.get(fid)
+    assert healed is not None
+    assert healed.scope == "request"
+    assert healed.original_language == "fr"
+    assert tmdb.tv_calls == [990857]

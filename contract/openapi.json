@@ -9198,6 +9198,10 @@
             "$ref": "#/components/schemas/AskCounts",
             "description": "the follow's WAITING wanted rows counted per outcome of their last search: a fact about the asks, never about the catalogue — a follow with no catalogue (\"Non vérifié\") still says what its asks found (« 18 demandes · rien trouvé »), whatever the catalogue holds. Left out when no row waits on a search (row 633)"
           },
+          "searchRefusals": {
+            "$ref": "#/components/schemas/SearchRefusals",
+            "description": "what the latest concluded search of a row waiting on a search found and which demand of the quality profile refused it: the card names the cause apart from « nothing found ». Left out when no waiting row's search concluded (row 857)"
+          },
           "owned": {
             "type": "integer",
             "description": "episodes held. Shows only"
@@ -12957,6 +12961,77 @@
           "notSearched"
         ]
       },
+      "RefusalCause": {
+        "type": "string",
+        "enum": [
+          "language",
+          "title"
+        ],
+        "description": "why a release was refused: `language`, no audio the profile accepts (French unless the profile lists another) (row 857); `title`, the release names another film than the one followed, a film only (row 970)"
+      },
+      "RefusalCount": {
+        "type": "object",
+        "description": "how many releases one demand of the quality profile refused",
+        "properties": {
+          "cause": {
+            "$ref": "#/components/schemas/RefusalCause"
+          },
+          "count": {
+            "type": "integer",
+            "description": "how many it refused"
+          }
+        },
+        "required": [
+          "cause",
+          "count"
+        ]
+      },
+      "SearchRefusals": {
+        "type": "object",
+        "description": "what a concluded search found and why it kept none: the raw count the trackers returned, the count per refusing demand, and the audio the search accepted, as the search ran with it — the sentence names what the profile accepts, never guessed by the client; on a show, the row it searched (season, episode) and its hour, so the screen never lets it pass for the search of the row it shows (row 857)",
+        "properties": {
+          "rawCount": {
+            "type": "integer",
+            "description": "how many releases the trackers returned for the query that stood, before any filter"
+          },
+          "causes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RefusalCount"
+            },
+            "description": "how many each demand refused; a release refused by a filter that names no cause yet is in rawCount alone"
+          },
+          "acceptedAudio": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "VF",
+                "VOSTFR",
+                "VO"
+              ]
+            },
+            "description": "the audio the search accepted: VF (French audio), VOSTFR (French subtitles), VO (original version)"
+          },
+          "season": {
+            "type": "integer",
+            "description": "the season of the row searched; left out for a film"
+          },
+          "episode": {
+            "type": "integer",
+            "description": "the episode of the row searched; left out for a film or a season row"
+          },
+          "searchedAt": {
+            "type": "integer",
+            "description": "when the search ran, epoch seconds; left out when the row holds no date"
+          }
+        },
+        "required": [
+          "rawCount",
+          "causes",
+          "acceptedAudio"
+        ]
+      },
       "AccountRef": {
         "type": "object",
         "description": "An account named by another answer — a requester, a chooser's row.",
@@ -14672,6 +14747,8 @@
           "step.enforce.empty_dir_removed",
           "step.enforce.orphan_poster_removed",
           "step.enforce.tvshow_nfo_missing",
+          "step.enforce.merge_landing_kept",
+          "step.enforce.collision_kept",
           "step.enforce.incoherent",
           "step.verify.valid",
           "step.verify.fixed",
@@ -14694,7 +14771,8 @@
           "step.dispatch.destination_refused",
           "step.dispatch.failed",
           "step.dispatch.orphans_cleaned",
-          "step.dispatch.would_clean_orphans"
+          "step.dispatch.would_clean_orphans",
+          "step.dispatch.merge_backup_left"
         ],
         "description": "why a step did what it did (K8-G8); the interface words each, with its parameters"
       },

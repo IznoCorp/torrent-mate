@@ -4,5 +4,6 @@
   "port_help": "The bind port.",
   "interface_help": "A published build of the interface, served behind the session; without it, /api/v1 alone is served.",
   "setting_missing": "{{key}} is not set: the {{environment}} environment needs the interface's public address there. Nothing was started.",
+  "port_reserved": "Nothing was started: port {{port}} is {{owner}}'s, and this is the {{environment}} environment.",
   "unscoped_client": "Nothing was started: {{error}}"
 }

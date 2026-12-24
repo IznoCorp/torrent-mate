@@ -166,7 +166,9 @@ its venv (`TM_VENV`, `TM_STAGING_VENV` override the path):
    request.
 4. **Check the health route.** `GET /api/v1/health` is public and answers the commit the process read **at boot**; the deploy
    retries it (`TM_HEALTH_TRIES`, 15 times 2 s apart) until it answers the commit just deployed, which catches a process that
-   did not restart. `GET /api/v1/version` answers the package version and the same commit.
+   did not restart. Past the tries, a web that served no commit is said « did not answer within N s » (down, or still
+   booting: a boot that applies a store migration listens later) and another commit served is named. `GET /api/v1/version`
+   answers the package version and the same commit.
 5. **Restart the supervisor between two works** (`scripts/supervisor_watch.py`): `idle` waits for the work in progress
    (`TM_SUPERVISOR_IDLE_WAIT`, 1800 s), `standing` checks that PM2 keeps the app running from this clone, `back` waits until a
    new process holds the lease (`TM_SUPERVISOR_BACK_WAIT`, 120 s). If work is still running at the limit the restart goes on
@@ -175,11 +177,25 @@ its venv (`TM_VENV`, `TM_STAGING_VENV` override the path):
    stays stopped, with a line saying how to start it. The preprod's script, through `scripts/start-preprod.sh`, starts the
    supervisor only when `scripts/preprod_preconditions.py` finds the preprod set up: overlay and secrets file present, the
    overlay loads in `staging`, and every root is marked and mounted. Anything missing is printed and the jobs stay off.
+   **The preprod's supervisor held on purpose.** With no marker, a preprod deployment starts (or restarts) the supervisor even
+   if a hand stopped it: standing order, a hand that stops the preprod's supervisor on purpose writes the marker
+   `<the preprod's data dir>/.supervisor-held` (the data dir its overlay names: `supervisor_watch.py data-dir`; a link counts as the
+   marker even when its target is gone, its age is then said `unknown`), else the next
+   deployment starts it. While the marker exists `scripts/start-preprod.sh` neither starts nor restarts the supervisor (no
+   `idle`, no `startOrRestart`, no `back`), restarts and health-checks the web as always, and says on stderr, at every
+   deployment, that the supervisor is held, the marker's path and its **age** (from its mtime: a forgotten hold is seen), and the
+   two hand commands that end the hold: `rm <marker>` and, from the clone,
+   `pm2 startOrRestart ecosystem.config.js --only personalscraper-preprod-watch --update-env`. It then ends with status 3,
+   which `scripts/deploy-staging.sh` reads as « held », not a failure: its last word (step 7) excuses the supervisor, and only
+   it, for that run, and says so; the web is still checked. If the data dir cannot be read the supervisor is not touched and
+   the step fails. The marker is the way to do a **first boot on a new store migration with the web alone** (the runner's
+   restore of a failed migration overwrites the store file, which a live supervisor writes): stop the supervisor at rest, write
+   the marker, stop the web, deploy, read the figures, then end the hold by hand.
 
 7. **The last check: every app is online from this clone.** `scripts/supervisor_watch.py online <environment> <clone>` reads
    the clone's `ecosystem.config.js` for the apps that name the environment (`PERSONALSCRAPER_ENV`), the supervisor first and
    then the web, and asks PM2 (`pm2 jlist`) that each is `online` with this clone as its `pm_cwd`. One that is not (stopped,
-   errored, not held, running from another folder) ends the deploy **red**, naming it. So a supervisor left stopped, or the
+   errored, not held, running from another folder) ends the deploy **red**, naming it (the preprod's supervisor held by its marker, step 6, is excused for that run). So a supervisor left stopped, or the
    preprod's jobs left off by an unmet precondition, is a failed deploy, not a warning. The switchover's first deploy, before
    step D12 has started the supervisor, is the only exception: `scripts/deploy.sh --first-run` (and
    `scripts/deploy-staging.sh --first-run`) skips the check and prints that it did. The poller never passes the flag.

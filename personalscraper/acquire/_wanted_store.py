@@ -25,6 +25,7 @@ from personalscraper.acquire.domain import (
     WantedKind,
     WantedStatus,
 )
+from personalscraper.acquire.refusals import SearchRefusals
 from personalscraper.logger import get_logger
 
 log = get_logger("acquire.wanted_store")
@@ -106,7 +107,7 @@ class _WantedSubStore:
             """
             SELECT id, followed_id, media_ref_json, kind, season, episode,
                    status, criteria_json, enqueued_at, last_search_at, attempts,
-                   grabbed_hash, last_search_outcome, last_search_found,
+                   grabbed_hash, last_search_outcome, last_search_found, last_search_refusals_json,
                    tried_hashes_json, absorbed_by, trigger
             FROM wanted WHERE id = ?
             """,
@@ -141,7 +142,8 @@ class _WantedSubStore:
         rows = self._conn.execute(
             "SELECT id, followed_id, media_ref_json, kind, season, episode, "
             "status, criteria_json, enqueued_at, last_search_at, attempts, grabbed_hash, "
-            "last_search_outcome, last_search_found, tried_hashes_json, absorbed_by, trigger "
+            "last_search_outcome, last_search_found, last_search_refusals_json, tried_hashes_json, absorbed_by, "
+            "trigger "
             "FROM wanted WHERE status = ? ORDER BY " + order_by,  # order_by is an internal literal
             (status,),
         ).fetchall()
@@ -486,7 +488,8 @@ class _WantedSubStore:
             f"""
             SELECT id, followed_id, media_ref_json, kind, season, episode,
                    status, criteria_json, enqueued_at, last_search_at, attempts,
-                   grabbed_hash, last_search_outcome, last_search_found, absorbed_by, trigger
+                   grabbed_hash, last_search_outcome, last_search_found, last_search_refusals_json,
+                   absorbed_by, trigger
             FROM wanted
             WHERE lower(grabbed_hash) IN ({placeholders})
             ORDER BY id
@@ -578,7 +581,8 @@ class _WantedSubStore:
                 f"""
                 SELECT id, followed_id, media_ref_json, kind, season, episode,
                        status, criteria_json, enqueued_at, last_search_at, attempts,
-                       grabbed_hash, last_search_outcome, last_search_found, absorbed_by, trigger
+                       grabbed_hash, last_search_outcome, last_search_found, last_search_refusals_json,
+                   absorbed_by, trigger
                 FROM wanted
                 WHERE status IN ({placeholders}) AND lower(grabbed_hash) = lower(?)
                 """,  # noqa: S608 — placeholders are generated from an internal frozenset
@@ -775,7 +779,7 @@ class _WantedSubStore:
             cur = self._conn.execute(
                 f"UPDATE wanted SET status = 'pending', grabbed_hash = NULL, tried_hashes_json = ?, "  # noqa: S608
                 f"enqueued_at = ?, attempts = 0, last_search_at = NULL, "
-                f"last_search_outcome = NULL, last_search_found = NULL "
+                f"last_search_outcome = NULL, last_search_found = NULL, last_search_refusals_json = NULL "
                 f"WHERE id = ? AND status IN ({placeholders}) AND grabbed_hash IS NOT NULL",
                 (json.dumps(list(merged)), now, wanted_id, *open_statuses),
             )
@@ -877,6 +881,7 @@ class _WantedSubStore:
         outcome: str,
         found: int | None,
         best: dict[str, object] | None = None,
+        refusals: SearchRefusals | None = None,
     ) -> None:
         """Persist the verdict of the search that just ran for this item.
 
@@ -902,13 +907,17 @@ class _WantedSubStore:
                 source/codec/language/seeders), or ``None``. ALWAYS written:
                 a later search that chose nothing clears the column, so it
                 describes the LAST pass, never a stale one.
+            refusals: What a concluded search found and which profile demand refused it
+                (row 857), or ``None``. ALWAYS written, like *best*: a search that did not
+                conclude clears it, so a screen never names the cause of an older pass.
         """
         best_json = None if best is None else json.dumps(best)
+        refusals_json = None if refusals is None else refusals.to_json()
         with self._write_tx(self._conn):
             self._conn.execute(
                 "UPDATE wanted SET last_search_outcome = ?, last_search_found = ?, "
-                "last_search_best_json = ? WHERE id = ?",
-                (outcome, found, best_json, wanted_id),
+                "last_search_best_json = ?, last_search_refusals_json = ? WHERE id = ?",
+                (outcome, found, best_json, refusals_json, wanted_id),
             )
 
     def record_grab_failure(self, wanted_id: int, reason: str, at: int) -> None:
@@ -992,7 +1001,8 @@ class _WantedSubStore:
             """
             SELECT id, followed_id, media_ref_json, kind, season, episode,
                    status, criteria_json, enqueued_at, last_search_at, attempts,
-                   grabbed_hash, last_search_outcome, last_search_found, absorbed_by, trigger
+                   grabbed_hash, last_search_outcome, last_search_found, last_search_refusals_json,
+                   absorbed_by, trigger
             FROM wanted
             WHERE status = 'searching' AND last_search_at < ?
             ORDER BY id
@@ -1023,7 +1033,8 @@ class _WantedSubStore:
             """
             SELECT id, followed_id, media_ref_json, kind, season, episode,
                    status, criteria_json, enqueued_at, last_search_at, attempts,
-                   grabbed_hash, last_search_outcome, last_search_found, absorbed_by, trigger
+                   grabbed_hash, last_search_outcome, last_search_found, last_search_refusals_json,
+                   absorbed_by, trigger
             FROM wanted
             WHERE followed_id = ? AND kind = ?
             ORDER BY id
@@ -1069,7 +1080,8 @@ class _WantedSubStore:
         query = """
             SELECT id, followed_id, media_ref_json, kind, season, episode,
                    status, criteria_json, enqueued_at, last_search_at, attempts,
-                   grabbed_hash, last_search_outcome, last_search_found, absorbed_by, trigger
+                   grabbed_hash, last_search_outcome, last_search_found, last_search_refusals_json,
+                   absorbed_by, trigger
             FROM wanted
             WHERE followed_id = ?
               AND kind = ?

@@ -6,9 +6,10 @@ audio regex anchoring (\b guard), and profile no-op when defaults are permissive
 
 from __future__ import annotations
 
-from personalscraper.acquire._filters import apply_hard_filters
+from personalscraper.acquire._filters import apply_hard_filters, audio_tier_of
 from personalscraper.acquire.desired import QualityProfile, Resolution
 from personalscraper.api.tracker._base import TrackerResult
+from personalscraper.api.tracker._language import AudioTier
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.units import ByteSize
 
@@ -33,6 +34,17 @@ def _result(
     )
 
 
+def _other_filters(
+    results: list[TrackerResult], profile: QualityProfile, media_ref: MediaRef | None = None
+) -> list[TrackerResult]:
+    """Run the hard filters with the language filter neutral to an untagged name: a French-original medium.
+
+    The tests of the other filters hold untagged names; the language filter is on for every follow
+    (row 857), and an untagged release is French for a French-original medium, so it lets them through.
+    """
+    return apply_hard_filters(results, profile, media_ref, original_language="fr")
+
+
 # ---------------------------------------------------------------------------
 # Resolution filter
 # ---------------------------------------------------------------------------
@@ -46,7 +58,7 @@ def test_resolution_floor_drops_below_minimum() -> None:
         _result("Movie 1080p", resolution="1080p"),
         _result("Movie 2160p", resolution="2160p"),
     ]
-    survivors = apply_hard_filters(results, profile)
+    survivors = _other_filters(results, profile)
     resolutions = [r.resolution for r in survivors]
     assert "720p" not in resolutions
     assert "1080p" in resolutions
@@ -61,7 +73,7 @@ def test_resolution_none_fails_open() -> None:
         _result("Movie.REMUX.DTS-GRP", resolution=None),
         _result("Movie.720p", resolution="720p"),
     ]
-    survivors = apply_hard_filters(results, profile)
+    survivors = _other_filters(results, profile)
     # None-resolution passes, 720p is dropped
     assert all(r.resolution is None for r in survivors)
     assert len(survivors) == 2
@@ -74,7 +86,7 @@ def test_resolution_unrecognised_fails_open_by_default() -> None:
         _result("Movie.2010.WEB-DL.GRP", resolution="web-dl"),
         _result("Movie.2010.x264-GRP", resolution="x264"),
     ]
-    survivors = apply_hard_filters(results, profile)
+    survivors = _other_filters(results, profile)
     # UNKNOWN resolution tokens pass (fail-open)
     assert len(survivors) == 2
 
@@ -89,7 +101,7 @@ def test_resolution_unrecognised_fails_when_require_known_resolution() -> None:
         _result("Movie.2010.REMUX.DTS-GRP", resolution="remux"),
         _result("Movie.2010.1080p.BluRay", resolution="1080p"),
     ]
-    survivors = apply_hard_filters(results, profile)
+    survivors = _other_filters(results, profile)
     assert len(survivors) == 1
     assert survivors[0].resolution == "1080p"
 
@@ -108,12 +120,12 @@ def test_require_known_resolution_drops_absent_field() -> None:
     known_result = _result("Movie.1080p.BluRay", resolution="1080p")
 
     # require_known_resolution=True: None-resolution is dropped (fail-closed).
-    survivors_strict = apply_hard_filters([none_result, known_result], profile_strict)
+    survivors_strict = _other_filters([none_result, known_result], profile_strict)
     assert len(survivors_strict) == 1
     assert survivors_strict[0].resolution == "1080p"
 
     # require_known_resolution=False (default): None-resolution passes (fail-open).
-    survivors_default = apply_hard_filters([none_result], profile_default)
+    survivors_default = _other_filters([none_result], profile_default)
     assert len(survivors_default) == 1, "None-resolution must pass when require_known_resolution=False"
 
 
@@ -125,7 +137,7 @@ def test_resolution_filter_noop_when_profile_min_is_none() -> None:
         _result("Movie 720p", resolution="720p"),
         _result("Movie REMUX", resolution=None),
     ]
-    survivors = apply_hard_filters(results, profile)
+    survivors = _other_filters(results, profile)
     assert len(survivors) == 3
 
 
@@ -138,7 +150,7 @@ def test_resolution_4k_uhd_aliases_pass_2160_floor() -> None:
         _result("Movie 2160p", resolution="2160p"),
         _result("Movie 1080p", resolution="1080p"),
     ]
-    survivors = apply_hard_filters(results, profile)
+    survivors = _other_filters(results, profile)
     assert len(survivors) == 3  # 4k, uhd, 2160p pass; 1080p dropped
 
 
@@ -147,16 +159,16 @@ def test_resolution_4k_uhd_aliases_pass_2160_floor() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_audio_filter_noop_when_required_audio_empty() -> None:
-    """Permissive default: required_audio=frozenset() → no-op."""
+def test_audio_filter_falls_back_to_the_french_overlay_when_required_audio_empty() -> None:
+    """An empty profile is not a no-op: the overlay's accepted audio, French alone, is in force (row 857)."""
     profile = QualityProfile()  # required_audio=frozenset()
     results = [
         _result("Movie 2020 VO 1080p"),
-        _result("Movie 2020 1080p"),  # no language marker
+        _result("Movie 2020 1080p"),  # no language marker, original language unknown
         _result("Movie 2020 VOSTFR 1080p"),
     ]
     survivors = apply_hard_filters(results, profile)
-    assert len(survivors) == 3
+    assert survivors == []
 
 
 def test_audio_filter_drops_no_marker_title_when_vf_required() -> None:
@@ -189,7 +201,7 @@ def test_3d_sbs_dropped_by_default_flat_kept() -> None:
     profile = QualityProfile()  # exclude_3d defaults True
     flat = _result("The.Wild.Robot.2024.MULTI.VF2.1080p.WEBRip.x265-NS243")
     threed = _result("The.Wild.Robot.2024.3D.Full-SBS.MULTI.VF2.1080p.10bit.WEBRip.EAC3.x265-NS243")
-    survivors = apply_hard_filters([flat, threed], profile)
+    survivors = _other_filters([flat, threed], profile)
     titles = [r.title for r in survivors]
     assert flat.title in titles
     assert threed.title not in titles
@@ -205,7 +217,7 @@ def test_3d_variants_all_dropped() -> None:
         _result("Film.2024.HSBS.1080p.x265"),
         _result("Film.2024.Over-Under.1080p.x265"),
     ]
-    survivors = apply_hard_filters(threed, profile)
+    survivors = _other_filters(threed, profile)
     assert survivors == []
 
 
@@ -213,7 +225,7 @@ def test_3d_kept_when_exclude_disabled() -> None:
     """A 3D-capable rig opts back in: exclude_3d=False lets SBS releases through."""
     profile = QualityProfile(exclude_3d=False)
     threed = _result("Film.2024.3D.Full-SBS.1080p.x265")
-    survivors = apply_hard_filters([threed], profile)
+    survivors = _other_filters([threed], profile)
     assert survivors == [threed]
 
 
@@ -225,7 +237,7 @@ def test_non_3d_titles_never_false_matched() -> None:
         _result("Film.2024.1080p.HEVC.HDR-GRP"),
         _result("Show.S01E01.1080p.SBS.WEB-DL"),  # bare SBS (broadcaster) is intentionally allowed
     ]
-    survivors = apply_hard_filters(flat, profile)
+    survivors = _other_filters(flat, profile)
     assert len(survivors) == 3
 
 
@@ -273,42 +285,30 @@ def test_audio_filter_vf_required_drops_vo_only_title() -> None:
 
 def test_audio_regex_boundary_multilingual_does_not_match() -> None:
     """LOAD-BEARING (DESIGN §11-i): MULTILINGUAL must NOT match the MULTI pattern."""
-    from personalscraper.acquire._filters import _parse_audio_languages
-
-    langs = _parse_audio_languages("Movie 2020 MULTILINGUAL 1080p BluRay")
-    assert "VF" not in langs, "MULTILINGUAL must not trigger the MULTI→VF match"
+    tier = audio_tier_of(_result("Movie 2020 MULTILINGUAL 1080p BluRay"), None)
+    assert tier is not AudioTier.FRENCH, "MULTILINGUAL must not trigger the MULTI→VF match"
 
 
 def test_audio_regex_boundary_convostfr_does_not_match() -> None:
     """LOAD-BEARING (DESIGN §11-i): ConVOSTed must NOT match the VOSTFR pattern."""
-    from personalscraper.acquire._filters import _parse_audio_languages
-
-    langs = _parse_audio_languages("Movie 2020 ConVOSTed 1080p BluRay")
-    assert "VOSTFR" not in langs, "ConVOSTed must not trigger the VOSTFR match"
+    tier = audio_tier_of(_result("Movie 2020 ConVOSTed 1080p BluRay"), None)
+    assert tier is not AudioTier.SUBTITLES, "ConVOSTed must not trigger the VOSTFR match"
 
 
 def test_audio_regex_boundary_convost_does_not_match() -> None:
     """ConVOSTed must NOT match the VOST pattern."""
-    from personalscraper.acquire._filters import _parse_audio_languages
-
-    langs = _parse_audio_languages("Movie 2020 ConVOSTed 1080p BluRay")
-    assert "VOSTFR" not in langs, "ConVOSTed must not trigger the VOST match"
+    tier = audio_tier_of(_result("Movie 2020 ConVOSTed 1080p BluRay"), None)
+    assert tier is None, "ConVOSTed must not trigger the VOST match"
 
 
 def test_audio_regex_vostfr_exact_match_works() -> None:
-    r"""VOSTFR (standalone word) still matches correctly after \b guard."""
-    from personalscraper.acquire._filters import _parse_audio_languages
-
-    langs = _parse_audio_languages("Inception.2010.VOSTFR.1080p.BluRay.x265")
-    assert "VOSTFR" in langs
+    """VOSTFR (standalone word) still matches correctly."""
+    assert audio_tier_of(_result("Inception.2010.VOSTFR.1080p.BluRay.x265"), None) is AudioTier.SUBTITLES
 
 
 def test_audio_regex_multi_exact_match_works() -> None:
-    r"""MULTI (standalone word) matches correctly after \b guard."""
-    from personalscraper.acquire._filters import _parse_audio_languages
-
-    langs = _parse_audio_languages("Inception.2010.MULTi.1080p.BluRay.x265")
-    assert "VF" in langs
+    """MULTI (standalone word) matches correctly."""
+    assert audio_tier_of(_result("Inception.2010.MULTi.1080p.BluRay.x265"), None) is AudioTier.FRENCH
 
 
 # ---------------------------------------------------------------------------
@@ -330,7 +330,7 @@ class TestTmdbIdentityFilter:
         profile = QualityProfile()  # permissive: isolates the identity filter
         wanted = MediaRef(tmdb_id=2021)
         results = [_result("Dune 1984", tmdb_id=1984)]
-        survivors = apply_hard_filters(results, profile, wanted)
+        survivors = _other_filters(results, profile, wanted)
         assert survivors == []
 
     def test_matching_tmdb_is_kept(self) -> None:
@@ -338,7 +338,7 @@ class TestTmdbIdentityFilter:
         profile = QualityProfile()
         wanted = MediaRef(tmdb_id=2021)
         results = [_result("Dune 2021", tmdb_id=2021)]
-        survivors = apply_hard_filters(results, profile, wanted)
+        survivors = _other_filters(results, profile, wanted)
         assert len(survivors) == 1
         assert survivors[0].tmdb_id == 2021
 
@@ -347,7 +347,7 @@ class TestTmdbIdentityFilter:
         profile = QualityProfile()
         wanted = MediaRef(tmdb_id=2021)
         results = [_result("Dune 2021", tmdb_id=None)]
-        survivors = apply_hard_filters(results, profile, wanted)
+        survivors = _other_filters(results, profile, wanted)
         assert len(survivors) == 1
 
     def test_wanted_tmdb_none_is_kept(self) -> None:
@@ -355,14 +355,14 @@ class TestTmdbIdentityFilter:
         profile = QualityProfile()
         wanted = MediaRef(tvdb_id=12345)  # tmdb_id defaults to None
         results = [_result("Dune 2021", tmdb_id=2021)]
-        survivors = apply_hard_filters(results, profile, wanted)
+        survivors = _other_filters(results, profile, wanted)
         assert len(survivors) == 1
 
     def test_media_ref_none_is_kept(self) -> None:
         """media_ref None (default, e.g. manual grab) → KEPT (existing behaviour unchanged)."""
         profile = QualityProfile()
         results = [_result("Dune 2021", tmdb_id=2021)]
-        survivors = apply_hard_filters(results, profile)
+        survivors = _other_filters(results, profile)
         assert len(survivors) == 1
 
     def test_mismatch_drops_only_the_wrong_version(self) -> None:
@@ -374,7 +374,7 @@ class TestTmdbIdentityFilter:
             _result("Dune 2021", tmdb_id=2021),
             _result("Dune (no tmdb)", tmdb_id=None),
         ]
-        survivors = apply_hard_filters(results, profile, wanted)
+        survivors = _other_filters(results, profile, wanted)
         survivor_titles = [r.title for r in survivors]
         assert "Dune 1984" not in survivor_titles
         assert "Dune 2021" in survivor_titles
@@ -427,13 +427,13 @@ class TestTmdbIdentityFilterEndToEndFromATracker:
         results = self._tracker_results("1984")
         assert results[0].tmdb_id == 1984  # the parse actually produced the id
 
-        survivors = apply_hard_filters(results, QualityProfile(), MediaRef(tmdb_id=2021))
+        survivors = _other_filters(results, QualityProfile(), MediaRef(tmdb_id=2021))
 
         assert survivors == []
 
     def test_tracker_parsed_match_survives(self) -> None:
         """A tracker result whose parsed tmdb_id matches the wanted item SURVIVES."""
-        survivors = apply_hard_filters(self._tracker_results("2021"), QualityProfile(), MediaRef(tmdb_id=2021))
+        survivors = _other_filters(self._tracker_results("2021"), QualityProfile(), MediaRef(tmdb_id=2021))
 
         assert len(survivors) == 1
 
@@ -442,7 +442,7 @@ class TestTmdbIdentityFilterEndToEndFromATracker:
         results = self._tracker_results(None)
         assert results[0].tmdb_id is None
 
-        survivors = apply_hard_filters(results, QualityProfile(), MediaRef(tmdb_id=2021))
+        survivors = _other_filters(results, QualityProfile(), MediaRef(tmdb_id=2021))
 
         assert len(survivors) == 1
 
@@ -450,7 +450,7 @@ class TestTmdbIdentityFilterEndToEndFromATracker:
         """Wrong remake dropped, right one and id-less one kept — all from one parse."""
         results = self._tracker_results("1984", "2021", None)
 
-        survivors = apply_hard_filters(results, QualityProfile(), MediaRef(tmdb_id=2021))
+        survivors = _other_filters(results, QualityProfile(), MediaRef(tmdb_id=2021))
 
         assert [r.tmdb_id for r in survivors] == [2021, None]
 
@@ -505,7 +505,7 @@ class TestVideoCategoryFilter:
         """Both real Audio-category results are dropped, whichever tracker sent them."""
         results = [self._categorised(*row) for row in self.SOUNDTRACKS]
 
-        survivors = apply_hard_filters(results, QualityProfile())
+        survivors = _other_filters(results, QualityProfile())
 
         assert survivors == []
 
@@ -523,7 +523,7 @@ class TestVideoCategoryFilter:
             self._categorised("c411", "5070", "Some Anime S01E01 1080p"),
         ]
 
-        survivors = apply_hard_filters(results, QualityProfile())
+        survivors = _other_filters(results, QualityProfile())
 
         assert [r.category for r in survivors] == ["2030", "2060", "5000", "5070"]
 
@@ -539,7 +539,7 @@ class TestVideoCategoryFilter:
             self._categorised("c411", "7000", "Some.Ebook.epub"),
         ]
 
-        survivors = apply_hard_filters(results, QualityProfile())
+        survivors = _other_filters(results, QualityProfile())
 
         assert survivors == []
 
@@ -551,7 +551,7 @@ class TestVideoCategoryFilter:
         """
         results = [self._categorised("other", None, "Spider-Man Brand New Day 2026 1080p")]
 
-        survivors = apply_hard_filters(results, QualityProfile())
+        survivors = _other_filters(results, QualityProfile())
 
         assert len(survivors) == 1
 
@@ -559,7 +559,7 @@ class TestVideoCategoryFilter:
         """A slug-based dialect ('films') is not a Newznab class — keep, never guess."""
         results = [self._categorised("other", "films", "Spider-Man Brand New Day 2026 1080p")]
 
-        survivors = apply_hard_filters(results, QualityProfile())
+        survivors = _other_filters(results, QualityProfile())
 
         assert len(survivors) == 1
 
@@ -605,7 +605,7 @@ class TestAdultFilter:
         provider, category, title = self.LIVE_ADULT
         results = [self._categorised(provider, category, title)]
 
-        survivors = apply_hard_filters(results, QualityProfile())
+        survivors = _other_filters(results, QualityProfile())
 
         assert survivors == []
 
@@ -617,7 +617,7 @@ class TestAdultFilter:
             self._categorised("c411", "6070", "Third.Adult.Release.2026.1080p"),
         ]
 
-        survivors = apply_hard_filters(results, QualityProfile())
+        survivors = _other_filters(results, QualityProfile())
 
         assert survivors == []
 
@@ -625,7 +625,7 @@ class TestAdultFilter:
         """The guard must not touch legitimate video classes."""
         results = [self._categorised("c411", "2000", "The.Odyssey.2026.MULTi.1080p.WEB-BYOR")]
 
-        survivors = apply_hard_filters(results, QualityProfile())
+        survivors = _other_filters(results, QualityProfile())
 
         assert len(survivors) == 1
 
@@ -641,7 +641,7 @@ class TestAdultFilter:
             self._categorised("c411", None, "Some.Movie.2026.HENTAI.1080p"),
         ]
 
-        survivors = apply_hard_filters(results, QualityProfile())
+        survivors = _other_filters(results, QualityProfile())
 
         assert survivors == []
 
@@ -656,6 +656,6 @@ class TestAdultFilter:
             self._categorised("c411", "2000", "xXx.Return.of.Xander.Cage.2017.MULTi.1080p-GRP"),
         ]
 
-        survivors = apply_hard_filters(results, QualityProfile())
+        survivors = _other_filters(results, QualityProfile())
 
         assert len(survivors) == 2

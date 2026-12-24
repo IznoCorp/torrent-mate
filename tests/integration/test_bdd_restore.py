@@ -40,7 +40,7 @@ MIGRATIONS_DIR = Path(__file__).parent.parent.parent / "personalscraper" / "inde
 _AGREEING_ID = "930001"
 #: Every ``nfo_status`` the schema allows but ``valid`` (``NULL`` passes its CHECK).
 _NON_VALID_STATUSES: tuple[str | None, ...] = ("missing", "invalid", None)
-_AGREEING_NFO = f'<movie><title>Mikado</title><uniqueid type="tmdb">{_AGREEING_ID}</uniqueid></movie>'
+_AGREEING_NFO = f'<movie><title>Mikado</title><year>2024</year><uniqueid type="tmdb">{_AGREEING_ID}</uniqueid></movie>'
 
 
 def _make_config(db_path: Path | None | str) -> SimpleNamespace:
@@ -374,7 +374,7 @@ class TestRestoreIdentity:
         dispatch_dir = tmp_path / "dispatched" / f"Mikado ({year})"
         dispatch_dir.mkdir(parents=True)
         (dispatch_dir / f"Mikado ({year}).nfo").write_text(
-            f'<movie><title>Mikado</title><uniqueid type="tmdb">{tmdb_id}</uniqueid></movie>'
+            f'<movie><title>Mikado</title><year>{year}</year><uniqueid type="tmdb">{tmdb_id}</uniqueid></movie>'
         )
         (dispatch_dir / "poster.jpg").write_bytes(b"\xff\xd8\xff\xe0")
         db_path = tmp_path / "library.db"
@@ -516,12 +516,11 @@ class TestRestoreReadsLibraryNfo:
         [
             "<movie><title>Mikado</title></movie>",
             '<movie><uniqueid type="tmdb">0</uniqueid></movie>',
-            "<movie><title>Mikado</title",
         ],
-        ids=["no-id", "placeholder-id", "unparsable"],
+        ids=["no-id", "placeholder-id"],
     )
     def test_library_nfo_with_no_id_is_refused(self, tmp_path: Path, nfo_text: str) -> None:
-        """A filed NFO carrying no usable id (none, a placeholder, or no parse) proves nothing: refused."""
+        """A filed NFO carrying no usable id (none, a placeholder) proves nothing: refused."""
         db_path, conn = self._db(tmp_path)
         folder = self._filed(tmp_path, "Mikado (2024)", nfo_text)
         _seed_movie(conn, "Mikado", str(folder), tmdb_id=_AGREEING_ID)
@@ -553,6 +552,41 @@ class TestRestoreReadsLibraryNfo:
         assert isinstance(outcome, LibraryNfoUnreadable)
         assert "Permission denied" in outcome.error
         assert {p.name: real_read_bytes(p) for p in staging_dir.iterdir()} == before
+
+    def test_unparsable_library_nfo_is_unreadable(self, tmp_path: Path) -> None:
+        """A filed NFO that does not parse is unreadable, not « no id »: its parse error is the outcome."""
+        db_path, conn = self._db(tmp_path)
+        folder = self._filed(tmp_path, "Mikado (2024)", "<movie><title>Mikado</title")
+        _seed_movie(conn, "Mikado", str(folder), tmdb_id=_AGREEING_ID)
+        conn.close()
+
+        outcome = self._refused(tmp_path, self._staged(tmp_path), db_path)
+
+        assert isinstance(outcome, LibraryNfoUnreadable)
+        assert outcome.nfo_path == str(folder / "Mikado.nfo")
+
+    def test_ids_title_and_year_are_judged_on_one_read(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The filed NFO is read once: its ids are not taken from a second read of a file that changed.
+
+        The read returns an NFO naming the row's film by title and year but with no id; the file on
+        disk now holds the agreeing NFO. Judged on the bytes it read, the restore finds no id.
+        """
+        db_path, conn = self._db(tmp_path)
+        folder = self._filed(tmp_path, "Mikado (2024)", _AGREEING_NFO)
+        _seed_movie(conn, "Mikado", str(folder), tmdb_id=_AGREEING_ID)
+        conn.close()
+        real_read_bytes = Path.read_bytes
+
+        def first_read(path: Path) -> bytes:
+            if path.parent == folder and path.suffix == ".nfo":
+                return b"<movie><title>Mikado</title><year>2024</year></movie>"
+            return real_read_bytes(path)
+
+        monkeypatch.setattr(Path, "read_bytes", first_read)
+
+        outcome = self._refused(tmp_path, self._staged(tmp_path), db_path)
+
+        assert isinstance(outcome, LibraryNfoNoId)
 
     def test_two_rows_of_one_title_and_year_are_an_ambiguity(self, tmp_path: Path) -> None:
         """Two filed films of the staged title and year, the staged folder with no id: neither is restored."""
@@ -725,6 +759,134 @@ class TestRestoreReadsLibraryNfo:
 
         assert isinstance(outcome, AmbiguousRow)
         assert other_id in outcome.item_ids
+
+    @pytest.mark.parametrize(
+        "nfo_year",
+        [
+            pytest.param(2023, id="other-year"),
+            pytest.param(None, id="no-year"),
+            pytest.param("2024-05-01", id="a-date"),
+        ],
+    )
+    def test_library_nfo_year_not_the_staged_year_is_refused(self, tmp_path: Path, nfo_year: int | str | None) -> None:
+        """The NFO's year is not its row's (or is absent): it does not name the staged film (v0 wave 4)."""
+        year_tag = f"<year>{nfo_year}</year>" if nfo_year is not None else ""
+        db_path, conn = self._db(tmp_path)
+        nfo = f'<movie><title>Mikado</title>{year_tag}<uniqueid type="tmdb">{_AGREEING_ID}</uniqueid></movie>'
+        folder = self._filed(tmp_path, "Mikado (2024)", nfo)
+        _seed_movie(conn, "Mikado", str(folder), tmdb_id=_AGREEING_ID)
+        conn.close()
+
+        outcome = self._refused(tmp_path, self._staged(tmp_path), db_path)
+
+        assert isinstance(outcome, LibraryNfoMismatch)
+        assert outcome.reason.startswith("nfo_year")
+
+    def test_library_nfo_year_not_the_row_year_is_refused_on_the_staged_id_basis(self, tmp_path: Path) -> None:
+        """Found by the staged NFO's id, under a folder with no year: the filed NFO must name the ROW's year."""
+        db_path, conn = self._db(tmp_path)
+        nfo = f'<movie><title>Mikado</title><year>2018</year><uniqueid type="tmdb">{_AGREEING_ID}</uniqueid></movie>'
+        folder = self._filed(tmp_path, "Mikado (2019)", nfo)
+        _seed_movie(conn, "Mikado", str(folder), year=2019, tmdb_id=_AGREEING_ID)
+        conn.close()
+        staging_dir = tmp_path / "staging" / "Mikado Remux"
+        staging_dir.mkdir(parents=True)
+        (staging_dir / "partial.nfo").write_text(f'<movie><uniqueid type="tmdb">{_AGREEING_ID}</uniqueid></movie>')
+        before = _tree(staging_dir)
+
+        outcome = _restore_from_db(_make_config(db_path), False, staging_dir, "Mikado Remux", None)
+
+        assert isinstance(outcome, LibraryNfoMismatch)
+        assert outcome.reason == "nfo_year 2018 != row 2019"
+        assert _tree(staging_dir) == before
+
+    def test_row_with_no_year_is_refused(self, tmp_path: Path) -> None:
+        """A row with no year proves no year: the filed NFO is refused whatever year it names."""
+        db_path, conn = self._db(tmp_path)
+        folder = self._filed(tmp_path, "Mikado", _AGREEING_NFO)
+        _seed_movie(conn, "Mikado", str(folder), year=None, tmdb_id=_AGREEING_ID)
+        conn.close()
+        staging_dir = self._staged(tmp_path, nfo_text=f'<movie><uniqueid type="tmdb">{_AGREEING_ID}</uniqueid></movie>')
+
+        outcome = self._refused(tmp_path, staging_dir, db_path)
+
+        assert isinstance(outcome, LibraryNfoMismatch)
+        assert outcome.reason == "nfo_year 2024 != row none"
+
+    @pytest.mark.parametrize(
+        ("nfo_titles", "reason"),
+        [
+            pytest.param("<title>Mikado 2</title>", "nfo_title Mikado 2 != row Mikado", id="sequel-same-year"),
+            pytest.param("<title>Brask Harbor</title>", "nfo_title Brask Harbor != row Mikado", id="other-film"),
+            pytest.param("", "nfo_title none != row Mikado", id="no-title"),
+        ],
+    )
+    def test_library_nfo_title_not_the_row_title_is_refused(self, tmp_path: Path, nfo_titles: str, reason: str) -> None:
+        """Row 929: the filed NFO must name its row's title by the sequel rule, the year alone is not enough."""
+        db_path, conn = self._db(tmp_path)
+        nfo = f'<movie>{nfo_titles}<year>2024</year><uniqueid type="tmdb">{_AGREEING_ID}</uniqueid></movie>'
+        folder = self._filed(tmp_path, "Mikado (2024)", nfo)
+        _seed_movie(conn, "Mikado", str(folder), tmdb_id=_AGREEING_ID)
+        conn.close()
+
+        outcome = self._refused(tmp_path, self._staged(tmp_path), db_path)
+
+        assert isinstance(outcome, LibraryNfoMismatch)
+        assert outcome.reason == reason
+
+    @pytest.mark.parametrize(
+        ("nfo_title", "row_title"),
+        [
+            pytest.param("Mikado (2024)", "Mikado", id="nfo-title-holds-the-year"),
+            pytest.param("Mikado", "Mikado (2024)", id="row-title-holds-the-year"),
+        ],
+    )
+    def test_the_compared_year_inside_a_title_is_left_out(self, tmp_path: Path, nfo_title: str, row_title: str) -> None:
+        """The year compared apart, written inside either title, does not make another film."""
+        db_path, conn = self._db(tmp_path)
+        nfo = (
+            f'<movie><title>{nfo_title}</title><year>2024</year><uniqueid type="tmdb">{_AGREEING_ID}</uniqueid></movie>'
+        )
+        folder = self._filed(tmp_path, "Mikado (2024)", nfo)
+        _seed_movie(conn, row_title, str(folder), tmdb_id=_AGREEING_ID)
+        conn.close()
+
+        # The staged NFO carries the row's id, so the row is found whatever its title.
+        staging_dir = self._staged(tmp_path, nfo_text=f'<movie><uniqueid type="tmdb">{_AGREEING_ID}</uniqueid></movie>')
+
+        outcome = _restore_from_db(_make_config(db_path), False, staging_dir, "Mikado", 2024)
+
+        assert isinstance(outcome, Restored)
+
+    def test_a_year_like_word_that_is_not_the_compared_year_is_refused(self, tmp_path: Path) -> None:
+        """« Mikado 2049 » of 2024 is not « Mikado » of 2024: only the compared year may be left out (row 861)."""
+        db_path, conn = self._db(tmp_path)
+        nfo = (
+            f'<movie><title>Mikado 2049</title><year>2024</year><uniqueid type="tmdb">{_AGREEING_ID}</uniqueid></movie>'
+        )
+        folder = self._filed(tmp_path, "Mikado (2024)", nfo)
+        _seed_movie(conn, "Mikado", str(folder), tmdb_id=_AGREEING_ID)
+        conn.close()
+
+        outcome = self._refused(tmp_path, self._staged(tmp_path), db_path)
+
+        assert isinstance(outcome, LibraryNfoMismatch)
+        assert outcome.reason == "nfo_title Mikado 2049 != row Mikado"
+
+    def test_library_nfo_naming_its_row_by_the_original_title_is_restored(self, tmp_path: Path) -> None:
+        """Control: a localised title whose original title is the row's, articles aside, still restores."""
+        db_path, conn = self._db(tmp_path)
+        nfo = (
+            "<movie><title>Kelto Ridge</title><originaltitle>The Mikado</originaltitle><year>2024</year>"
+            f'<uniqueid type="tmdb">{_AGREEING_ID}</uniqueid></movie>'
+        )
+        folder = self._filed(tmp_path, "Mikado (2024)", nfo)
+        _seed_movie(conn, "Mikado", str(folder), tmdb_id=_AGREEING_ID)
+        conn.close()
+
+        outcome = _restore_from_db(_make_config(db_path), False, self._staged(tmp_path), "Mikado", 2024)
+
+        assert isinstance(outcome, Restored)
 
     def test_refusal_holds_in_dry_run(self, tmp_path: Path) -> None:
         """A dry run reports the refusal, not a would-copy."""

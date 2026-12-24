@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Final, Protocol, cast, get_args
 from guessit import guessit
 
 from personalscraper.acquire.domain import CrossSeedUploadIssue
+from personalscraper.api.tracker._language import parse_language
 from personalscraper.api.tracker._publish import AudioTrack, Publication, ReleaseNamer
 from personalscraper.api.tracker._quality import after_title, parse_title_quality
 from personalscraper.conf import ids
@@ -356,12 +357,9 @@ def _language_tag(title: str) -> str | None:
     Returns:
         The tag, ``None`` when the name has none.
     """
-    tail = after_title(title)
-    tag = parse_title_quality(tail)["language"]
-    # A resolution does not end the title: with no year nor season, the tag may stand before it.
-    if tag is None and _LINE_COUNT.match(tail):
-        return parse_title_quality(title)["language"]
-    return tag
+    # The one language parser reads the marks after the title itself (row 857), the run of
+    # marks standing just before a resolution included.
+    return parse_language(title)
 
 
 def _languages(tracks: Sequence[StreamTrack], kind: str) -> list[str | None]:

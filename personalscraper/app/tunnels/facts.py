@@ -23,6 +23,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, Collection, Sequence
 from contextlib import closing
+from dataclasses import replace
 from typing import TYPE_CHECKING, Final
 
 from personalscraper.acquire.cadence import Cadence, next_search_at
@@ -41,6 +42,7 @@ from personalscraper.logger import get_logger
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.domain import FollowedSeries
+    from personalscraper.app.acquisition.completeness import OwnershipReader
     from personalscraper.conf.models.api_config import TorrentConfig
 
 __all__ = ["AcquireFacts", "AcquireTrackers", "ProvenanceGrabDates", "SharedTorrentClient"]
@@ -49,6 +51,23 @@ log = get_logger("app.tunnels.facts")
 
 #: The provider a refusal of the download client names when none is configured.
 _NO_CLIENT: Final = "torrent"
+
+
+def _owns(ownership: OwnershipReader, item: WantedItem) -> bool:
+    """Whether the library holds a wanted row's film or episode, as « Suivis » reads it.
+
+    Args:
+        ownership: The library's ownership reader.
+        item: The wanted row.
+
+    Returns:
+        True on a live file; False for a season, whose « à jour » needs its catalogue.
+    """
+    if item.kind == "movie":
+        return ownership.owns(item.media_ref, kind="movie")
+    if item.kind == "episode" and item.season is not None and item.episode is not None:
+        return ownership.owns(item.media_ref, kind="episode", season=item.season, episode=item.episode)
+    return False
 
 
 class AcquireFacts:
@@ -62,6 +81,7 @@ class AcquireFacts:
         owner: Callable[[], AccountId],
         cadence: Cadence | None = None,
         clock: Callable[[], float] = time.time,
+        open_ownership: Callable[[], OwnershipReader] | None = None,
     ) -> None:
         """Bind the facts to the stores they read.
 
@@ -72,8 +92,12 @@ class AcquireFacts:
             cadence: The global cadence policy the search pass gates rows by; without it no row says when
                 its next search is due.
             clock: The current unix time, for the tier a row's age puts it in.
+            open_ownership: Opens the library's ownership reader for one read (closed after it): an open row's
+                film or episode the library holds reads owned, as « Suivis » reads it (row 891). Without it no
+                row reads owned.
         """
         self._open_store = open_store
+        self._open_ownership = open_ownership
         self._name_of = name_of
         self._owner = owner
         self._cadence = cadence
@@ -95,8 +119,10 @@ class AcquireFacts:
     def open_acquisitions(self) -> Sequence[Acquisition]:
         """Read the acquisitions a pass is still working on: pending, searching, available or grabbed.
 
-        A removed follow's row holding no torrent is left out: the pause gate never takes it again
-        (``restoreFollow`` brings it back). One holding a torrent is still on its way. A season fallen
+        A removed or paused follow's row holding no torrent is left out: the pause gate never takes it again
+        (``restoreFollow`` or a resume brings it back), and « Suivis » folds a paused follow under « En pause »
+        (row 893). One holding a torrent is still on its way. Each row says whether the library holds its film or
+        episode (row 891). A season fallen
         back to its episodes is at its end, save the torrent it holds: the card reads whether the
         client still has it (row 588).
 
@@ -115,12 +141,37 @@ class AcquireFacts:
             rows.update(
                 {item.id: item for item in store.wanted.list_fallback_episodes() if item.id and item.grabbed_hash}
             )
-            removed = {follow.id for follow in store.follow.list_all() if follow.removed_at is not None}
-            return [
-                self._of(store, item)
+            stopped = {
+                follow.id for follow in store.follow.list_all() if follow.removed_at is not None or not follow.active
+            }
+            kept = [
+                item
                 for _, item in sorted(rows.items())
-                if item.grabbed_hash is not None or item.followed_id not in removed
+                if item.grabbed_hash is not None or item.followed_id not in stopped
             ]
+            owned = self._owned(kept)
+            return [replace(self._of(store, item), owned=item.id in owned) for item in kept]
+
+    def _owned(self, items: Sequence[WantedItem]) -> set[int]:
+        """The wanted rows whose film or episode the library holds a live file of (row 891).
+
+        An unreadable library reads nothing owned, logged: never an empty queue nor a failed read (the
+        auditor's condition, row 891).
+
+        Args:
+            items: The wanted rows, read from the store.
+
+        Returns:
+            Their ids the library holds; none for a season, nor without an ownership reader.
+        """
+        if self._open_ownership is None:
+            return set()
+        try:
+            with closing(self._open_ownership()) as ownership:
+                return {item.id for item in items if item.id is not None and _owns(ownership, item)}
+        except Exception:  # an unreadable library is no reason to lose the queue: it reads not owned
+            log.warning("app.tunnels.facts.ownership_unreadable", exc_info=True)
+            return set()
 
     def acquisitions_in(self, folder: str) -> Sequence[Acquisition]:
         """Read the acquisitions whose grabbed torrents ``staging_provenance`` places in a folder (row 410).

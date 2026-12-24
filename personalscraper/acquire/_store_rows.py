@@ -26,6 +26,7 @@ from personalscraper.acquire.domain import (
     WantedStatus,
     WantedTrigger,
 )
+from personalscraper.acquire.refusals import SearchRefusals
 from personalscraper.core.identity import MediaRef
 
 
@@ -74,6 +75,9 @@ def _row_to_followed(row: sqlite3.Row) -> FollowedSeries:
     keys = row.keys()
     replace_owned = bool(row["replace_owned"]) if "replace_owned" in keys else False
     original_title = row["original_title"] if "original_title" in keys else None
+    original_language = row["original_language"] if "original_language" in keys else None
+    # The back-fill's attempt stamp (migration 043) is fetched by the two lists detect reads only.
+    backfill_attempted_at = row["original_backfill_attempted_at"] if "original_backfill_attempted_at" in keys else None
     # scope / removed_at (migration 027) are decoded defensively like the optional columns above.
     scope = cast(FollowScope, row["scope"]) if "scope" in keys else "follow"
     removed_at = row["removed_at"] if "removed_at" in keys else None
@@ -89,6 +93,8 @@ def _row_to_followed(row: sqlite3.Row) -> FollowedSeries:
         year=year,
         replace_owned=replace_owned,
         original_title=original_title,
+        original_language=original_language,
+        original_backfill_attempted_at=backfill_attempted_at,
         scope=scope,
         removed_at=removed_at,
     )
@@ -141,6 +147,8 @@ def _row_to_wanted(row: sqlite3.Row) -> WantedItem:
     absorbed_by = int(row["absorbed_by"]) if ("absorbed_by" in row.keys() and row["absorbed_by"] is not None) else None
     # trigger is optional the same way (migration 027); NULL is "unknown".
     trigger = cast(WantedTrigger | None, row["trigger"]) if "trigger" in row.keys() else None
+    # The refusals of the last search (migration 042), optional the same way.
+    refusals_blob = row["last_search_refusals_json"] if "last_search_refusals_json" in row.keys() else None
     return WantedItem(
         media_ref=_media_ref_from_json(row["media_ref_json"]),
         # kind/status are CHECK-constrained columns; cast the raw string to the
@@ -161,6 +169,7 @@ def _row_to_wanted(row: sqlite3.Row) -> WantedItem:
         tried_hashes=decode_tried_hashes(tried_blob),
         absorbed_by=absorbed_by,
         trigger=trigger,
+        last_search_refusals=SearchRefusals.from_json(refusals_blob),
     )
 
 

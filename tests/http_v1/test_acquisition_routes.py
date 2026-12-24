@@ -31,6 +31,7 @@ from personalscraper.acquire.store import build_acquire_store
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
 from personalscraper.app.acquisition import search as search_module
+from personalscraper.app.acquisition.follows import RefusalCause, SearchRefusals
 from personalscraper.app.supervisor.model import JobKind, RunTrigger, Settlement
 from personalscraper.conf.models.config import Config
 from personalscraper.core.identity import MediaRef
@@ -442,6 +443,89 @@ def test_a_follow_serves_how_many_of_its_asks_stand_at_each_outcome(
     served = client.get("/acquisition/followed").json()[0]
 
     assert served["askCounts"] == {"foundNothing": 1, "allFiltered": 0, "inconclusive": 0, "notSearched": 0}
+
+
+def test_a_follow_whose_trackers_returned_nothing_serves_a_raw_count_of_zero(
+    v1_client: ClientFactory, test_config: Config
+) -> None:
+    """Row 857: a search the trackers answered with nothing serves ``rawCount`` 0 and no cause."""
+    client = v1_client()
+    _follow(client)
+    _, searched_at = _wait_on_a_search(test_config, SILO["providerId"], searched_ago=3_600, outcome="no_candidates")
+    store = build_acquire_store(test_config.acquire)
+    try:
+        (followed,) = store.follow.find_all_by_ref(MediaRef(tvdb_id=SILO["providerId"]), kind="show")
+        assert followed.id is not None
+        (row,) = store.wanted.list_for_followed(followed.id, kind="season")
+        assert row.id is not None
+        nothing = SearchRefusals(raw=0, causes={}, accepted_audio=("VF",))
+        store.wanted.record_search_outcome(row.id, "no_candidates", 0, refusals=nothing)
+    finally:
+        store.close()
+
+    served = client.get("/acquisition/followed").json()[0]
+
+    assert served["searchRefusals"] == {
+        "rawCount": 0,
+        "causes": [],
+        "acceptedAudio": ["VF"],
+        "season": 1,
+        "searchedAt": searched_at,
+    }
+
+
+def test_a_follow_serves_what_refused_its_last_search(v1_client: ClientFactory, test_config: Config) -> None:
+    """Row 857: ``searchRefusals`` reaches the wire with the accepted set, its row and hour; left out without one."""
+    client = v1_client()
+    _follow(client)
+    assert "searchRefusals" not in client.get("/acquisition/followed").json()[0]
+    _, searched_at = _wait_on_a_search(test_config, SILO["providerId"], searched_ago=3_600, outcome="all_filtered")
+    store = build_acquire_store(test_config.acquire)
+    try:
+        (followed,) = store.follow.find_all_by_ref(MediaRef(tvdb_id=SILO["providerId"]), kind="show")
+        assert followed.id is not None
+        (row,) = store.wanted.list_for_followed(followed.id, kind="season")
+        assert row.id is not None
+        refused = SearchRefusals(raw=4, causes={RefusalCause.LANGUAGE: 4}, accepted_audio=("VF",))
+        store.wanted.record_search_outcome(row.id, "all_filtered", 0, refusals=refused)
+    finally:
+        store.close()
+
+    served = client.get("/acquisition/followed").json()[0]
+
+    assert served["searchRefusals"] == {
+        "rawCount": 4,
+        "causes": [{"cause": "language", "count": 4}],
+        "acceptedAudio": ["VF"],
+        "season": 1,
+        "searchedAt": searched_at,
+    }
+
+
+def test_a_follow_serves_the_title_cause_beside_the_language_one(v1_client: ClientFactory, test_config: Config) -> None:
+    """Row 970: a release dropped for naming another film reaches the wire as the cause ``title``."""
+    client = v1_client()
+    _follow(client)
+    _, searched_at = _wait_on_a_search(test_config, SILO["providerId"], searched_ago=3_600, outcome="all_filtered")
+    store = build_acquire_store(test_config.acquire)
+    try:
+        (followed,) = store.follow.find_all_by_ref(MediaRef(tvdb_id=SILO["providerId"]), kind="show")
+        assert followed.id is not None
+        (row,) = store.wanted.list_for_followed(followed.id, kind="season")
+        assert row.id is not None
+        refused = SearchRefusals(
+            raw=5, causes={RefusalCause.TITLE: 3, RefusalCause.LANGUAGE: 2}, accepted_audio=("VF",)
+        )
+        store.wanted.record_search_outcome(row.id, "all_filtered", 0, refusals=refused)
+    finally:
+        store.close()
+
+    served = client.get("/acquisition/followed").json()[0]
+
+    assert served["searchRefusals"]["causes"] == [
+        {"cause": "title", "count": 3},
+        {"cause": "language", "count": 2},
+    ]
 
 
 def test_the_follows_are_listed_with_the_contracts_shape(v1_client: ClientFactory) -> None:

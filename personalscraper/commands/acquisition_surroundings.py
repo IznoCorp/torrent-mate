@@ -258,6 +258,10 @@ def _withheld_words(reason: WithheldBecause, downloads: int) -> str:
     match reason:
         case "all_broken":
             return t("cli_acquisition.grab.reswitch_withheld_all_broken", downloads=downloads)
+        case "all_stalled":
+            return t("cli_acquisition.grab.reswitch_withheld_all_stalled", downloads=downloads)
+        case "marks_unreadable":
+            return t("cli_acquisition.grab.reswitch_withheld_marks_unreadable", downloads=downloads)
         case "download_root_absent":
             return t("cli_acquisition.grab.reswitch_withheld_download_root_absent", downloads=downloads)
         case "download_root_unknown":
@@ -361,6 +365,15 @@ def reswitch_before_run(
         because = _kept_words(reason)
         kept = t("cli_acquisition.grab.reswitch_files_kept", switched=summary.kept.count(reason), because=because)
         console.print("[yellow]" + t("cli_acquisition.grab.reswitch_label") + "[/yellow] " + kept)
+    if summary.stopped is not None:
+        # A switch that raised stopped the pass: the operator reads on which grab, why, whether that grab was
+        # replaced before the error, and that the rest waits.
+        name, error, where = summary.stopped
+        if where == "before_switch":
+            stopped = t("cli_acquisition.grab.reswitch_stopped", name=name, error=error)
+        else:
+            stopped = t("cli_acquisition.grab.reswitch_stopped_after_switch", name=name, error=error)
+        console.print("[red]" + t("cli_acquisition.grab.reswitch_label") + "[/red] " + stopped)
     for name, error in summary.delete_raised:
         # A delete that raised has an outcome no one knows (R3): the operator reads which torrent, and why.
         raised = t("cli_acquisition.grab.reswitch_delete_unknown", name=name, error=error)

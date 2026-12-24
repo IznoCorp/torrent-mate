@@ -148,6 +148,8 @@ class ScanRunResult:
             handler treats them, so the queue keeps them out and the summary counts them.
         oshash_collisions: Rename candidates an incremental walk could not settle (same
             content hash, the old file not read as gone). Untreated, counted the same way.
+        folders_without_identity: Full mode: the media folders the item stage could not give an
+            item (no provider id readable), counted per reason code. Empty on any other mode.
     """
 
     scan_run_id: int
@@ -161,6 +163,7 @@ class ScanRunResult:
     interrupted: bool = False
     files_missing: int = 0
     oshash_collisions: int = 0
+    folders_without_identity: dict[str, int] = field(default_factory=dict)
 
 
 # ---------------------------------------------------------------------------
