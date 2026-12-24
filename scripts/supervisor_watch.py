@@ -8,9 +8,10 @@ Usage, with the deployed venv's interpreter:
                                                 clone, else why not
     supervisor_watch.py back <app> --timeout <s> [--old-pid <pid>]
                                                 until a new process of the app holds the lease
-    supervisor_watch.py online <environment> <clone>
+    supervisor_watch.py online <environment> <clone> [--without-supervisor]
                                                 every app the clone's ecosystem.config.js declares for
                                                 the environment is online from the clone, else which is not
+    supervisor_watch.py data-dir                the environment's data directory, from its overlay
 
 ``idle`` and ``back`` read the environment's ``app.db``, read-only, through ``PERSONALSCRAPER_ENV``
 and ``PERSONALSCRAPER_CONFIG``. A deploy restarts the supervisor between two works: ``idle`` waits
@@ -21,6 +22,11 @@ is kept the same way.
 ``online`` is the deploy's last word: the supervisor first, then every other long-lived app the
 ecosystem file declares for the environment (``PERSONALSCRAPER_ENV``) must be ``online`` in PM2 with
 the clone as its working folder. It prints one line per app that is not, on stderr.
+``--without-supervisor`` leaves the supervisor out of that check (held on purpose, e.g. the preprod's first boot
+with the web alone, scripts/start-preprod.sh): the other apps are still held to it.
+
+``data-dir`` prints ``paths.data_dir`` of the overlay ``PERSONALSCRAPER_CONFIG`` names, the one folder
+the scripts resolve the same way as the processes do (the preprod's supervisor-held marker lives in it).
 
 Exit status: 0 when what was waited for holds, 1 when it does not in time.
 """
@@ -189,12 +195,14 @@ def standing(listing: str, app: str, clone: Path) -> str | None:
     return "not held"
 
 
-def declared_apps(ecosystem: str, environment: str) -> list[str]:
+def declared_apps(ecosystem: str, environment: str, *, without_supervisor: bool = False) -> list[str]:
     """List the apps an ecosystem file declares for an environment, the supervisor first.
 
     Args:
         ecosystem: The file's ``module.exports`` as JSON.
         environment: The ``PERSONALSCRAPER_ENV`` the apps name.
+        without_supervisor: Leave out the apps that run ``supervise`` (a run that holds the supervisor
+            on purpose is excused its presence, nothing else).
 
     Returns:
         The app names: the ones that run ``supervise`` first, the others in the file's order.
@@ -204,6 +212,8 @@ def declared_apps(ecosystem: str, environment: str) -> list[str]:
     """
     apps = json.loads(ecosystem)["apps"]
     mine = [app for app in apps if (app.get("env") or {}).get("PERSONALSCRAPER_ENV") == environment]
+    if without_supervisor:
+        mine = [app for app in mine if app.get("args") != "supervise"]
     mine.sort(key=lambda app: app.get("args") != "supervise")
     return [str(app["name"]) for app in mine]
 
@@ -256,18 +266,19 @@ def _ecosystem(clone: Path) -> str:
     return done.stdout
 
 
-def _online(environment: str, clone: Path) -> int:
+def _online(environment: str, clone: Path, *, without_supervisor: bool = False) -> int:
     """Check that every app declared for an environment is online from a clone.
 
     Args:
         environment: The ``PERSONALSCRAPER_ENV``.
         clone: The deployed clone.
+        without_supervisor: Do not require the supervisor (it is held on purpose for this run).
 
     Returns:
         0 when every app is online from the clone, 1 otherwise, the reason printed on stderr.
     """
     try:
-        apps = declared_apps(_ecosystem(clone), environment)
+        apps = declared_apps(_ecosystem(clone), environment, without_supervisor=without_supervisor)
         late = not_online(_pm2_listing(), apps, clone)
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
         print(f"the apps of {environment} cannot be checked: {type(exc).__name__}: {exc}", file=sys.stderr)
@@ -308,14 +319,22 @@ def _pm2_pid(app: str) -> int | None:
     return pid_in(_pm2_listing(), app)
 
 
+def _data_dir() -> Path:
+    """The environment's data directory, from its overlay.
+
+    Returns:
+        ``paths.data_dir`` of the overlay ``PERSONALSCRAPER_CONFIG`` names.
+    """
+    return load_config_dir(Path(os.environ["PERSONALSCRAPER_CONFIG"])).paths.data_dir
+
+
 def _app_db() -> Path:
     """The environment's ``app.db``, from its overlay.
 
     Returns:
         The path.
     """
-    config = load_config_dir(Path(os.environ["PERSONALSCRAPER_CONFIG"]))
-    return store_path(config.paths.data_dir, StoreName.APP)
+    return store_path(_data_dir(), StoreName.APP)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -339,6 +358,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     online = commands.add_parser("online")
     online.add_argument("environment")
     online.add_argument("clone", type=Path)
+    online.add_argument("--without-supervisor", action="store_true")
+    commands.add_parser("data-dir")
     back = commands.add_parser("back")
     back.add_argument("app")
     back.add_argument("--timeout", type=float, required=True)
@@ -358,7 +379,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(state)
         return 0
     if args.command == "online":
-        return _online(args.environment, args.clone)
+        return _online(args.environment, args.clone, without_supervisor=args.without_supervisor)
+    if args.command == "data-dir":
+        print(_data_dir())
+        return 0
     if args.command == "idle":
         return 0 if wait_idle(_app_db(), args.timeout) else 1
     old = int(args.old_pid) if args.old_pid else None

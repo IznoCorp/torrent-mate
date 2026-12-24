@@ -57,3 +57,5 @@ def library_catalogue_refresh(
         refresh=refresh_catalogue,
     )
     typer.echo(json.dumps(result.counts))
+    if result.code:
+        raise typer.Exit(code=result.code)

@@ -14,6 +14,15 @@
 #     `staging` (its data dir's .tm-environment reads `staging`), every root is marked
 #     .tm-preprod-root and mounted. Any missing one is printed and the jobs stay off.
 #
+# A supervisor stopped on purpose is declared by a marker file, `<the preprod's data dir>/.supervisor-held`,
+# put there by the hand that stops it (else the next deploy starts it). The case it was written for: a first
+# boot on a new store migration is done with the web ALONE (the runner's restore of a failed migration
+# overwrites the store file, which a live supervisor writes). While the marker exists the supervisor is
+# neither started nor restarted, the step says so on stderr with the marker's age (a forgotten hold is seen
+# at every deploy), and it ends with status 3 (« held »: the web is up, the deploy goes on and excuses the
+# supervisor for that run only, deploy-staging.sh). The data dir is the overlay's own
+# (`supervisor_watch.py data-dir`). With no marker nothing changes.
+#
 # PM2 merges an app's file env into its stored env on `--update-env`: a key the file no
 # longer sets survives every restart. The staging web once ran with
 # PERSONALSCRAPER_WEB_ROLE (read-only); while its stored env still carries it, the web
@@ -28,6 +37,8 @@
 #   TM_SUPERVISOR_IDLE_WAIT  seconds waited for the work in progress (default 1800).
 #   TM_SUPERVISOR_BACK_WAIT  seconds waited for the new supervisor (default 120).
 #
+# Exit status: 0 done; 1 a step failed; 3 done, the supervisor held by the supervisor-held marker.
+#
 set -euo pipefail
 
 PYTHON="${1:?usage: start-preprod.sh <python>}"
@@ -40,6 +51,8 @@ PREPROD_ENV_FILE="${TM_PREPROD_ENV_FILE:-$HOME/.torrentmate/.env-staging}"
 # PERSONALSCRAPER_ENV=staging (tests/indexer/test_ecosystem.py holds them equal).
 PREPROD_WEB="torrentmate-web-staging"
 PREPROD_JOBS="personalscraper-preprod-watch"
+# Its presence in the preprod's data dir holds the supervisor (see the header).
+HELD_MARKER=".supervisor-held"
 
 # ── The retired read-only role: delete the web while its stored env carries it ──
 stored_role="$(pm2 jlist 2>/dev/null | "$PYTHON" -c '
@@ -82,19 +95,43 @@ fi
 supervisor() {
   PERSONALSCRAPER_ENV=staging PERSONALSCRAPER_CONFIG="$PREPROD_CONFIG" "$PYTHON" scripts/supervisor_watch.py "$@"
 }
+held=false
 if $jobs; then
-  supervisor idle --timeout "${TM_SUPERVISOR_IDLE_WAIT:-1800}" \
-    || printf '⚠ a work is still running — restarting anyway: it goes on, and the new supervisor adopts it.\n' >&2
-  old_pid="$(supervisor pid "$PREPROD_JOBS" || true)"
-  if ! out="$(pm2 startOrRestart ecosystem.config.js --only "$PREPROD_JOBS" --update-env 2>&1)"; then
-    printf '⚠ pm2 startOrRestart --only %s failed:\n%s\n' "$PREPROD_JOBS" "$out" >&2
+  # Fail closed: a data dir that does not resolve leaves the marker unreadable, and a supervisor
+  # restarted without knowing whether it is held is the very thing the marker prevents.
+  # The overlay's loader logs on stdout: the path is the last line `data-dir` prints.
+  if ! data_dir="$(supervisor data-dir | tail -n 1)" || [ -z "$data_dir" ]; then
+    printf '❌ %s NOT touched — the preprod'\''s data dir cannot be read, so the supervisor-held marker %s cannot be looked for.\n' \
+      "$PREPROD_JOBS" "$HELD_MARKER" >&2
     failed=true
-  fi
-  if ! supervisor back "$PREPROD_JOBS" --old-pid "$old_pid" --timeout "${TM_SUPERVISOR_BACK_WAIT:-120}"; then
-    printf '❌ %s did not come back — check: pm2 logs %s\n' "$PREPROD_JOBS" "$PREPROD_JOBS" >&2
-    failed=true
+  elif [ -e "$data_dir/$HELD_MARKER" ] || [ -L "$data_dir/$HELD_MARKER" ]; then
+    # `-L` too: a link to nothing is still a marker someone wrote (`-e` follows the link and says no).
+    held=true
+    marker="$data_dir/$HELD_MARKER"
+    age="$("$PYTHON" -c '
+import os, sys, time
+seconds = max(0, int(time.time() - os.stat(sys.argv[1]).st_mtime))
+days, rest = divmod(seconds, 86400)
+hours, rest = divmod(rest, 3600)
+print(f"{days} d {hours} h {rest // 60} min")
+' "$marker" 2>/dev/null || echo unknown)"
+    printf '\n⚠ PREPROD SUPERVISOR HELD: %s is neither started nor restarted.\n   The marker: %s — held for %s (its age, from its mtime)\n   To end the hold (once the web alone is checked):\n     rm %s\n     pm2 startOrRestart ecosystem.config.js --only %s --update-env     (from %s)\n\n' \
+      "$PREPROD_JOBS" "$marker" "$age" "$marker" "$PREPROD_JOBS" "$REPO" >&2
+  else
+    supervisor idle --timeout "${TM_SUPERVISOR_IDLE_WAIT:-1800}" \
+      || printf '⚠ a work is still running — restarting anyway: it goes on, and the new supervisor adopts it.\n' >&2
+    old_pid="$(supervisor pid "$PREPROD_JOBS" || true)"
+    if ! out="$(pm2 startOrRestart ecosystem.config.js --only "$PREPROD_JOBS" --update-env 2>&1)"; then
+      printf '⚠ pm2 startOrRestart --only %s failed:\n%s\n' "$PREPROD_JOBS" "$out" >&2
+      failed=true
+    fi
+    if ! supervisor back "$PREPROD_JOBS" --old-pid "$old_pid" --timeout "${TM_SUPERVISOR_BACK_WAIT:-120}"; then
+      printf '❌ %s did not come back — check: pm2 logs %s\n' "$PREPROD_JOBS" "$PREPROD_JOBS" >&2
+      failed=true
+    fi
   fi
 fi
 
 $failed && exit 1
+$held && exit 3
 exit 0

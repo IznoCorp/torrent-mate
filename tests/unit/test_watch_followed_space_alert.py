@@ -75,6 +75,14 @@ class _Provenance:
         return _row(info_hash) if info_hash in (FOLLOWED_HASH, SECOND_FOLLOWED_HASH) else None
 
 
+class _Follows:
+    """``followed_series`` stub: follow 74 is the followed show."""
+
+    def get(self, followed_id: int) -> SimpleNamespace | None:
+        """Return the follow, as the store reads it."""
+        return SimpleNamespace(title="Followed Show") if followed_id == 74 else None
+
+
 class _Bus:
     """Records every event the watcher puts on the bus; raises when told to."""
 
@@ -103,16 +111,19 @@ def staging_31_gib_free(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(watch_module.shutil, "disk_usage", lambda _path: _DiskUsage(931 * _GIB, 900 * _GIB, 31 * _GIB))
 
 
-def _alert(deferred: dict[str, str], bus: _Bus | EventBus, alerted: set[str]) -> None:
+def _alert(
+    deferred: dict[str, str], bus: _Bus | EventBus, alerted: set[str], told_unreadable: set[str] | None = None
+) -> None:
     """Run one cycle's alert pass with the prod figures (31 GiB free, 20 GiB minimum)."""
     _alert_followed_space_deferrals(
         deferred,
-        store=SimpleNamespace(provenance=_Provenance()),  # type: ignore[arg-type]
+        store=SimpleNamespace(provenance=_Provenance(), follow=_Follows()),  # type: ignore[arg-type]
         event_bus=bus,  # type: ignore[arg-type]
         torrent_client=_Client(),  # type: ignore[arg-type]
         ingest_dir=_STAGING,
         config=SimpleNamespace(thresholds=SimpleNamespace(min_free_space_staging_gb=20)),  # type: ignore[arg-type]
         alerted=alerted,
+        told_unreadable=set() if told_unreadable is None else told_unreadable,
     )
 
 
@@ -132,6 +143,7 @@ class TestFollowedSpaceAlert:
         [warning] = bus.emitted
         assert isinstance(warning, DiskFullWarning)
         assert (warning.disk_path, warning.free_bytes, warning.threshold_bytes) == (_STAGING, 31 * _GIB, 35 * _GIB)
+        assert warning.item == "Followed Show S03E04"
 
     def test_the_followed_item_and_the_figures_are_in_the_log_line(self, logged_events: LoggedEvents) -> None:
         """The push names the disk only: the release, the item, the size and the space are logged."""
@@ -184,7 +196,7 @@ class TestFollowedSpaceAlert:
 def test_an_unreadable_staging_space_is_logged_and_the_next_row_is_still_read(
     monkeypatch: pytest.MonkeyPatch, logged_events: LoggedEvents
 ) -> None:
-    """The first read of the disk fails: its line says so, nothing is emitted for it, the next row goes on."""
+    """The first read of the disk fails: its line says so, it is told with no figure, the next row goes on."""
     reads: list[Path] = []
 
     def disk_usage(path: Path) -> _DiskUsage:
@@ -203,11 +215,91 @@ def test_an_unreadable_staging_space_is_logged_and_the_next_row_is_still_read(
     lines = [e for e in logs if e["event"] == "watcher_followed_deferred_space"]
     assert [e["free_gib"] for e in lines] == [None, 31.0]
     assert [e["info_hash"] for e in lines] == [FOLLOWED_HASH[:12], SECOND_FOLLOWED_HASH[:12]]
-    # Only the readable row reaches the bus; the unreadable one is not retried on the next pass.
+    # The unreadable row is told with no figure, and the memo does not hold it: the next poll reads it again.
     assert [(w.free_bytes, w.threshold_bytes) for w in bus.emitted if isinstance(w, DiskFullWarning)] == [
-        (31 * _GIB, 35 * _GIB)
+        (None, 35 * _GIB),
+        (31 * _GIB, 35 * _GIB),
     ]
-    assert alerted == {FOLLOWED_HASH, SECOND_FOLLOWED_HASH}
+    assert alerted == {SECOND_FOLLOWED_HASH}
+
+
+def _staging_reads(monkeypatch: pytest.MonkeyPatch, answers: list[bool]) -> None:
+    """Make each reading of the staging disk fail or answer 31 GiB free, in turn.
+
+    Args:
+        monkeypatch: The patcher.
+        answers: ``True`` for a reading that answers, ``False`` for one that fails, in order.
+    """
+    left = list(answers)
+
+    def disk_usage(_path: Path) -> _DiskUsage:
+        if not left.pop(0):
+            raise OSError("staging unreachable")
+        return _DiskUsage(931 * _GIB, 900 * _GIB, 31 * _GIB)
+
+    monkeypatch.setattr(watch_module.shutil, "disk_usage", disk_usage)
+
+
+def _told(bus: _Bus) -> list[tuple[int | None, str | None]]:
+    """The free space and the item of each warning put on the bus.
+
+    Args:
+        bus: The bus.
+
+    Returns:
+        ``(free_bytes, item)`` per warning, in order.
+    """
+    return [(w.free_bytes, w.item) for w in bus.emitted if isinstance(w, DiskFullWarning)]
+
+
+_DEFERRED = {FOLLOWED_HASH: "insufficient_space"}
+
+
+def test_a_failed_reading_is_retried_at_the_next_poll(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The memo never holds a hash for a reading that failed: the next poll reads the disk and tells the figure."""
+    _staging_reads(monkeypatch, [False, True])
+    bus, alerted, told = _Bus(), set[str](), set[str]()
+
+    _alert(_DEFERRED, bus, alerted, told)
+    assert alerted == set()
+    _alert(_DEFERRED, bus, alerted, told)
+
+    assert _told(bus) == [(None, "Followed Show S03E04"), (31 * _GIB, "Followed Show S03E04")]
+    assert alerted == {FOLLOWED_HASH}
+
+
+def test_one_push_per_followed_download_while_the_failure_lasts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Three polls of the same failure tell it once; the disk is still read at each poll."""
+    _staging_reads(monkeypatch, [False, False, False])
+    bus, alerted, told = _Bus(), set[str](), set[str]()
+
+    for _poll in range(3):
+        _alert(_DEFERRED, bus, alerted, told)
+
+    assert _told(bus) == [(None, "Followed Show S03E04")]
+
+
+def test_a_reading_that_succeeds_lets_a_later_failure_be_told_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A failure told, a reading of the disk that answers, then a new failure: the new failure is told."""
+    _staging_reads(monkeypatch, [False, True, False])
+    bus, alerted, told = _Bus(), set[str](), set[str]()
+
+    _alert(_DEFERRED, bus, alerted, told)
+    _alert({SECOND_FOLLOWED_HASH: "insufficient_space"}, bus, alerted, told)
+    _alert(_DEFERRED, bus, alerted, told)
+
+    assert [free for free, _item in _told(bus)] == [None, 31 * _GIB, None]
+
+
+def test_a_second_followed_download_on_the_same_disk_gets_its_own_push(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two followed downloads waiting on one unreadable disk are told one each."""
+    _staging_reads(monkeypatch, [False, False])
+    bus, alerted, told = _Bus(), set[str](), set[str]()
+
+    _alert({FOLLOWED_HASH: "insufficient_space", SECOND_FOLLOWED_HASH: "insufficient_space"}, bus, alerted, told)
+
+    assert len(_told(bus)) == 2
+    assert told == {FOLLOWED_HASH, SECOND_FOLLOWED_HASH}
 
 
 class _Push:
@@ -260,8 +352,8 @@ def test_the_alert_reaches_the_operators_push_with_the_default_preferences(tmp_p
         _alert({FOLLOWED_HASH: "insufficient_space"}, bus, set())
 
         assert [(account, m.code, m.link) for account, m in push.sent] == [
-            ("account-operator", "system.disk_full", "/system")
+            ("account-operator", "system.disk_full.followed", "/system")
         ]
-        assert dict(push.sent[0][1].params) == {"disk": volume_name(_STAGING)}
+        assert dict(push.sent[0][1].params) == {"disk": volume_name(_STAGING), "item": "Followed Show S03E04"}
     finally:
         store.close()

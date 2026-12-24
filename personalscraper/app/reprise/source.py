@@ -64,7 +64,6 @@ _LEFT_IN_LIBRARY: Final = {
     LeftBehind.DECISIONS: "scrape_decision",
     LeftBehind.INDEX_FILES: "media_file",
     LeftBehind.REPAIR_QUEUE: "repair_queue",
-    LeftBehind.DELETED_TITLES: "deleted_item",
 }
 
 
@@ -292,6 +291,10 @@ def read_source(data_dir: Path) -> V0Data:
         read["ingested_torrents"] = len(ingested)
         left_behind = {item: _count(acquire, table) for item, table in _LEFT_IN_ACQUIRE.items()}
         left_behind |= {item: _count(library, table) for item, table in _LEFT_IN_LIBRARY.items()}
+        # A title's tombstone only: a file's or a release's is no deleted title (as library_view reads them).
+        left_behind[LeftBehind.DELETED_TITLES] = int(
+            library.execute("SELECT COUNT(*) FROM deleted_item WHERE kind = 'item'").fetchone()[0]
+        )
         left_behind[LeftBehind.TRAILERS] = _trailer_entries(data_dir / _TRAILERS_FILE)
         return V0Data(
             follows=_rows(acquire, "SELECT * FROM followed_series ORDER BY id"),

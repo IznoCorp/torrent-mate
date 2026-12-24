@@ -272,10 +272,16 @@ def build_tracker_registry(
     for issue in issues:
         log.warning("tracker_boot_warning", code=issue.code, provider=issue.provider, message=issue.message)
 
+    # An enabled tracker the list leaves out is searched after the listed ones, in the file's order: the
+    # list orders trackers, it never switches one off (``enabled: false`` does). Said once at boot.
+    unlisted = [name for name in built if name not in tracker_config.priority]
+    if unlisted:
+        log.warning("tracker_unlisted_in_priority", trackers=unlisted, message=f"searched last: {', '.join(unlisted)}")
+
     log.info("tracker_registry_built", active_trackers=list(built), total=len(built))
     return TrackerRegistry(
         trackers=built,
-        priority=tracker_config.priority,
+        priority=[*tracker_config.priority, *unlisted],
         ranking=ranking,
         priority_by_media_type=tracker_config.priority_by_media_type or None,
         on_outcome=on_outcome,
