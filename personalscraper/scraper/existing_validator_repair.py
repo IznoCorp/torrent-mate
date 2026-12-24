@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 from personalscraper.indexer.destructive_journal import OP_DELETE
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import NamingPatterns
-from personalscraper.scraper.episode_manager import _provider_id_fields
+from personalscraper.scraper.episode_manager import _provider_id_fields, episode_file_stem, episode_name_span
 
 if TYPE_CHECKING:
     from personalscraper.api.metadata._base import EpisodeInfo
@@ -122,6 +122,23 @@ def _fetch_season_episodes_tvdb(
             if failed is not None:
                 failed.append(s_num)
     return api_episodes
+
+
+def _root_keeper(candidates: list[Path]) -> tuple[Path, list[Path]] | None:
+    """The root copy of one episode the repair files, and the older ones, newest first by mtime.
+
+    Args:
+        candidates: The root copies of one ``(season, episode)``.
+
+    Returns:
+        ``(keeper, older)``, or ``None`` when a modification time cannot be read: no order is proven.
+    """
+    try:
+        ordered = sorted(candidates, key=lambda f: f.stat().st_mtime, reverse=True)
+    except OSError as exc:
+        log.warning("repair_duplicate_order_unknown", filenames=[f.name for f in candidates], error=str(exc))
+        return None
+    return ordered[0], ordered[1:]
 
 
 def _dedup_and_move_root_episode(
@@ -246,7 +263,12 @@ def _build_root_moved_map(
     """Build a map of destination paths to episode info for NFO generation.
 
     Constructs a dict compatible with ``_generate_episode_nfos()`` from the
-    root-new dictionary and API episode data.
+    root-new dictionary and API episode data. Each entry is the copy the repair
+    files (the newest), under the name :func:`_dedup_and_move_root_episode` gives
+    it: a double carries its range (``episode_end``), so its NFO is the
+    multi-episode one under the same name; a copy whose coverage is unknown is
+    left at the root, and gets no entry. Called before the moves, while the
+    root copies' times can still be read.
 
     Args:
         root_new: Dict mapping ``(season, episode)`` to candidate file list.
@@ -263,16 +285,22 @@ def _build_root_moved_map(
         ep_info = root_api_episodes.get((s_num, e_num))
         if ep_info is None:
             continue
+        ordered = _root_keeper(candidates)
+        span = episode_name_span(ordered[0].name) if ordered is not None else None
+        if span is None or span[:2] != (s_num, e_num):
+            continue
         ep_title = ep_info["title"]
         season_dir_name = patterns.format("season_dir", Season=s_num)
-        new_stem = patterns.format("episode_video", Season=s_num, Episode=e_num, EpisodeTitle=ep_title)
+        new_stem = episode_file_stem(patterns, s_num, e_num, ep_title, span[2])
         suffix = candidates[0].suffix
         dest = show_dir / season_dir_name / f"{new_stem}{suffix}"
+        episode_range: dict[str, Any] = {"episode_end": span[2]} if span[2] != e_num else {}
         root_moved[dest] = {
             "season": s_num,
             "episode": e_num,
             "api_title": ep_title,
             "still_path": ep_info.get("still_path", ""),
+            **episode_range,
             # Carry the per-episode provider IDs through to _generate_episode_nfos
             # so the root-moved repair path also emits <uniqueid> (the artwork-repair
             # path gets these via match_episode_files / _provider_id_fields; this path
