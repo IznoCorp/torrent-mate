@@ -331,21 +331,53 @@ class TestRefresh:
         assert store.episodes("tvdb", "good") is not None
         assert store.episodes("tvdb", "bad") is None
 
+    @pytest.mark.parametrize(
+        "error",
+        [sqlite3.OperationalError("database is locked"), sqlite3.DatabaseError("database disk image is malformed")],
+        ids=["locked", "malformed"],
+    )
     def test_a_store_write_error_ends_the_run_and_is_not_a_provider_failure(
-        self, store: CatalogueStore, monkeypatch: pytest.MonkeyPatch
+        self, store: CatalogueStore, monkeypatch: pytest.MonkeyPatch, error: sqlite3.Error
     ) -> None:
-        """A locked store is the store's fault: the run raises it and the show does not wait its period."""
+        """A store error the show data does not cause is the store fault: the run raises it, the show stays due."""
         tvdb = FakeClient({"1": ("Continuing", {1: [(1, "a", "2020-01-01")]})})
 
-        def locked(*_args: object, **_kwargs: object) -> None:
-            raise sqlite3.OperationalError("database is locked")
+        def broken(*_args: object, **_kwargs: object) -> None:
+            raise error
 
-        monkeypatch.setattr(store, "replace_show", locked)
-        with pytest.raises(sqlite3.OperationalError):
+        monkeypatch.setattr(store, "replace_show", broken)
+        with pytest.raises(type(error)):
             refresh_catalogue(
                 store, _index([("tvdb", {"tvdb": "1"})]), ProviderClients(tvdb=tvdb, tmdb=None), now=NOW, max_shows=10
             )
         assert store.due(NOW + 60, known=[("tvdb", "1")]) == [("tvdb", "1")]
+
+    def test_a_show_whose_own_data_breaks_a_store_constraint_is_that_shows_failure(
+        self, store: CatalogueStore, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """An IntegrityError comes from one show's data: it is recorded as that show's failure and the run goes on.
+
+        Were it to end the run, the show (never stored, so first in ``due``) would end every later run on itself
+        and starve the catalogue of every other show.
+        """
+        ok = ("Continuing", {1: [(1, "a", "2020-01-01")]})
+        tvdb = FakeClient({"bad": ok, "good1": ok, "good2": ok})
+        real = store.replace_show
+
+        def replace(provider: str, provider_id: str, *args: object, **kwargs: object) -> None:
+            if provider_id == "bad":
+                raise sqlite3.IntegrityError("UNIQUE constraint failed: catalogue_episode")
+            real(provider, provider_id, *args, **kwargs)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(store, "replace_show", replace)
+        index = _index([("tvdb", {"tvdb": "bad"}), ("tvdb", {"tvdb": "good1"}), ("tvdb", {"tvdb": "good2"})])
+
+        report = refresh_catalogue(store, index, ProviderClients(tvdb=tvdb, tmdb=None), now=NOW, max_shows=10)
+
+        assert (report.failed, report.refreshed) == (1, 2)
+        assert store.episodes("tvdb", "bad") is None
+        assert ("tvdb", "bad") not in store.due(NOW + 60, known=[("tvdb", "bad")])  # it waits its period
+        assert ("tvdb", "bad") in store.due(NOW + 8 * DAY, known=[("tvdb", "bad")])  # and is retried after it
 
 
 class TestOpen:

@@ -490,8 +490,10 @@ def refresh_catalogue(
 
     A provider failure on one show keeps its previous rows, is recorded so the
     show waits its period instead of holding a slot on every run, and the run
-    goes on. A store error is not a provider failure: it is raised, nothing is
-    recorded, and the shows not yet refreshed stay due for the next run.
+    goes on, as does a show whose own data breaks a store constraint
+    (``sqlite3.IntegrityError``). Any other store error is not the show's: it is
+    raised, nothing is recorded, and the shows not yet refreshed stay due for the
+    next run.
 
     Args:
         store: The catalogue store.
@@ -505,7 +507,8 @@ def refresh_catalogue(
         The run's report.
 
     Raises:
-        sqlite3.Error: The store could not take a show's rows (the shows done before keep theirs).
+        sqlite3.Error: The store failed for a reason the show's data does not cause, an
+            ``IntegrityError`` apart (the shows done before keep their rows).
     """
     due = store.due(now, known=library_shows(index_conn))
     refreshed = failed = skipped = remaining = 0
@@ -520,15 +523,20 @@ def refresh_catalogue(
             continue
         try:
             status, episodes = _fetch_show(client, provider_id)
+            store.replace_show(provider, provider_id, status, episodes, now)
         except Exception as exc:  # noqa: BLE001 — fail-soft: one bad show must not stop the run
+            # A store error the show's data does not cause (locked, I/O, full, malformed) is the store's fault,
+            # not the show's: stamping the show as failed would make it wait its period for nothing, and the
+            # next shows would only spend their provider calls to meet the same store. The run ends on it.
+            # An IntegrityError IS the show's own data (a constraint its rows break): its failure, like a
+            # provider's. Were it to end the run, a never-stored show, first in ``due``, would end every later
+            # run on itself and starve the others.
+            if isinstance(exc, sqlite3.Error) and not isinstance(exc, sqlite3.IntegrityError):
+                raise
             failed += 1
             store.record_failure(provider, provider_id, now)
             log.warning("acquire.catalogue.refresh_failed", provider=provider, provider_id=provider_id, error=str(exc))
             continue
-        # Outside the try: a store error (a locked ``acquire.db``) is not the provider's failure. It must not
-        # stamp the show as failed, which would make it wait its period for nothing, and the next shows
-        # would only spend their provider calls to meet the same store: the run ends on it.
-        store.replace_show(provider, provider_id, status, episodes, now)
         refreshed += 1
     return CatalogueRefreshReport(refreshed=refreshed, failed=failed, skipped=skipped, remaining=remaining)
 
