@@ -1375,6 +1375,34 @@ def test_a_path_less_row_whose_rules_are_not_written_vetoes_met_or_not(
         assert decision.state_unrecorded is True
 
 
+@pytest.mark.parametrize(("stored", "asked"), [("NFC", "NFD"), ("NFD", "NFC")])
+def test_a_path_less_unmet_row_vetoes_its_filed_folder_asked_in_either_form(
+    store: ConcreteAcquireStore, tmp_path: Path, stored: Literal["NFC", "NFD"], asked: Literal["NFC", "NFD"]
+) -> None:
+    """The path-less arm matches the filing as every other arm does (row 879): either Unicode form."""
+    folder = _accented_folder(tmp_path)
+    store.seed.add(_obligation(None, min_seed_time_s=3_600, info_hash="feed0945"))
+    _filed_unrecorded(store, _spelt(folder, stored), info_hash="feed0945")
+
+    for decision in _both_permits(store, tmp_path, _spelt(folder, asked)):
+        assert decision is not ALLOW
+        assert decision.state_unrecorded is True
+
+
+@pytest.mark.parametrize("filed", ["Season 01", "."], ids=["below", "itself"])
+def test_a_path_less_unmet_row_filed_below_or_at_the_folder_vetoes_it(
+    store: ConcreteAcquireStore, tmp_path: Path, filed: str
+) -> None:
+    """Whole components: a filing at the folder or under it vetoes it; the sibling test is the other side."""
+    folder = tmp_path / "Invented Show (2030)"
+    (folder / "Season 01").mkdir(parents=True)
+    store.seed.add(_obligation(None, min_seed_time_s=3_600, info_hash="feed0946"))
+    _filed_unrecorded(store, folder / filed, info_hash="feed0946")
+
+    for decision in _both_permits(store, tmp_path, folder):
+        assert decision is not ALLOW
+
+
 @pytest.mark.parametrize("case", ["met", "released", "floor_elapsed"])
 def test_a_met_released_or_elapsed_path_less_row_keeps_its_folder_free(
     store: ConcreteAcquireStore, tmp_path: Path, case: str
@@ -1389,6 +1417,20 @@ def test_a_met_released_or_elapsed_path_less_row_keeps_its_folder_free(
     }[case]
     store.seed.add(_obligation(None, **{"info_hash": "feed0936", **fields}))
     _filed_unrecorded(store, folder, info_hash="feed0936")
+
+    for decision in _both_permits(store, tmp_path, folder):
+        assert decision is ALLOW
+
+
+def test_a_released_row_beside_a_met_one_of_the_same_torrent_is_not_judged(
+    store: ConcreteAcquireStore, tmp_path: Path
+) -> None:
+    """A torrent's earlier life released unmet, its row now met, both path-less: the released row owes nothing."""
+    folder = tmp_path / "Invented Film (2031)"
+    folder.mkdir()
+    store.seed.add(_obligation(None, info_hash="feed0944", released_at=1_700_000_000))
+    store.seed.add(_obligation(None, info_hash="feed0944", satisfied_at=1_700_000_000))
+    _filed_unrecorded(store, folder, info_hash="feed0944")
 
     for decision in _both_permits(store, tmp_path, folder):
         assert decision is ALLOW

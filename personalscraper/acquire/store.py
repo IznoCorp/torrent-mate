@@ -1244,7 +1244,8 @@ class _SeedSubStore:
         Such a row names its torrent, so :meth:`unrecorded_dispatches` does not list it, and it names no
         path, so :meth:`find_active_under` does not either (row 934, DA-4). Two uncorrelated reads, each
         built once, matched by the lower-cased hash (a row stored in another letter case, row 922); the
-        filing matched as :meth:`unrecorded_under` does, nothing asked of the disk.
+        filing matched by :func:`~personalscraper.core.path_forms.is_same_or_under`'s rule (row 879), nothing
+        asked of the disk.
 
         Args:
             path: Absolute path about to be deleted.
@@ -1263,7 +1264,14 @@ class _SeedSubStore:
               )
             """
         ).fetchall()
-        filed_here = {info_hash for info_hash, filed in filings if is_same_or_under(filed, path)}
+        # is_same_or_under's rule with the asked side spelt once: a normalised key has no trailing nor doubled
+        # separator, so whole components reduce to the key itself or its prefix plus one separator. Asked of
+        # every filing of a path-less row, it keeps the worst case (2 000 x 2 000) in a few milliseconds.
+        root = path_key(path)
+        below = root.rstrip("/") + "/"
+        filed_here = {
+            info_hash for info_hash, filed in filings if (key := path_key(filed)) == root or key.startswith(below)
+        }
         if not filed_here:
             return []
         self._conn.row_factory = sqlite3.Row
