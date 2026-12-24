@@ -216,6 +216,7 @@ def test_a_verified_merge_keeps_the_backup_it_cannot_read(tmp_path: Path) -> Non
 
     def unreadable_after_verify(path: Path, *args: object, **kwargs: object) -> bool:
         if verified and path == backup:
+            verified.clear()  # once: the read after the verify fails, any later one answers
             raise OSError(5, "Input/output error", str(path))
         return real_exists(path, *args, **kwargs)
 
