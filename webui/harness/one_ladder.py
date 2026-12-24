@@ -53,6 +53,14 @@ carrying no match to confirm joins neither list.
    it, took it or downloaded it: on its card the four rungs before « arrivé »
    are not passed.
 
+7. THE FIGURE STANDS AT THE STRIP'S END (row 867, option A, the auditor's condition (i); control
+   round c4, finding 1). On every card on the ladder the DRAWN figure — the `.frac` of the strip's
+   row, never the visually hidden copy the state line keeps for a screen reader — exists, says the
+   expected « étape n sur 8 », starts at or after the strip's right edge, shares the strip's line,
+   and its row does not overflow. Read at 390 px and at 320 px, the narrowest phone, on the two
+   lists, then on a desktop window on the two lists and behind the dim of the journey sheet's two
+   states (finding 3: the cards behind it are the same cards, drawn the same way).
+
 THE CHIP'S TENSE (operator, 2026-12-12, ruling A of row 415): the card's chip names the current
 rung in the PRESENT while it has not run yet or is running (« étape 5 sur 8 · copie dans la zone de
 tri », « étape 7 sur 8 · rangement dans la médiathèque ») and in the PAST once it is done (« copié dans
@@ -69,9 +77,15 @@ import asyncio
 import json
 import pathlib
 
-from common import ACTED, PANEL_IN, SETTLED, Journal, open_page, browser_channel, chrome_launch_args
+from common import ACTED, PANEL_IN, SETTLED, Journal, open_desktop, open_page, browser_channel, chrome_launch_args
 from playwright.async_api import async_playwright
 
+# The narrowest phone the harness measures (`responsive.py`'s PHONES), where the strip's dots give way
+# to the figure that never shrinks.
+NARROW = {"viewport": {"width": 320, "height": 844}}
+# The journey sheet's two named states whose cards stand behind its dim on a desktop window: the ones the
+# pull request's captures show (control round c4, finding 3).
+SHEET_STATES = ("sheet-journey", "sheet-journey-posters-failed")
 # The ruled order of the ladder, by the keys its names are written under.
 RUNGS = ["requested", "searched", "grabbed", "downloading", "arrived",
          "identified", "shelved", "verified"]
@@ -148,7 +162,15 @@ CARDS = """() => [...document.querySelectorAll('#view [data-part="card"]')]
     const strip = card.querySelector('[data-part="card/strip"]');
     const cells = [...strip.querySelectorAll('[data-part="card/step"]')];
     const rung = card.querySelector('[data-part="card/meta"] [data-part="chip"]');
-    const figure = card.querySelector('[data-part="card/meta"] > span:first-child');
+    // THE DRAWN FIGURE, never the copy the state line keeps for a screen reader: that copy is
+    // visually hidden (`sr-only`) and says the figure whether or not it is drawn anywhere.
+    const row = card.querySelector('[data-part="card/strip-row"]');
+    const figure = row ? row.querySelector(':scope > .frac') : null;
+    const said = card.querySelector('[data-part="card/meta"] > span:first-child');
+    const box = (node) => { const r = node.getBoundingClientRect(); return {left: r.left, right: r.right, top: r.top, bottom: r.bottom}; };
+    const stripBox = box(strip);
+    const figureBox = figure ? box(figure) : null;
+    const rowBox = row ? box(row) : null;
     return {
       title: card.querySelector('[data-part="card/title"]').textContent,
       acquisition: window.__seedKeyOf(card) || card.querySelector('[data-part="card/title"]').textContent,
@@ -158,6 +180,15 @@ CARDS = """() => [...document.querySelectorAll('#view [data-part="card"]')]
       rung: rung ? rung.textContent : null,
       rungWhole: rung ? rung.scrollWidth <= rung.clientWidth + 1 : false,
       figure: figure ? figure.textContent : null,
+      said: said && said.dataset.part === 'card/figure-said' ? said.textContent : null,
+      // THE LAYOUT: where the drawn figure stands against the strip it counts, and whether its row
+      // holds it. `onLine` is one row: the two boxes share some height (a wrapped figure sits below).
+      atEnd: figureBox ? figureBox.left >= stripBox.right - 0.5 : false,
+      onLine: figureBox ? figureBox.top < stripBox.bottom && stripBox.top < figureBox.bottom : false,
+      inRow: figureBox && rowBox ? figureBox.right <= rowBox.right + 0.5 && figureBox.left >= rowBox.left - 0.5 : false,
+      rowOverflow: row ? row.scrollWidth > row.clientWidth + 1 : true,
+      drawn: figure ? Math.round(figureBox.left) + '→' + Math.round(figureBox.right) + ' beside the strip ' +
+        Math.round(stripBox.left) + '→' + Math.round(stripBox.right) : 'no drawn figure',
       reason: (card.querySelector('[data-part="card/reason"]') || {}).textContent || null,
     };
   })"""
@@ -205,6 +236,56 @@ def step_name(key):
     return LADDER["step"].replace("{{name}}", LADDER["steps"].get(key, key))
 
 
+def expected_figure(card):
+    """The figure a ladder card must say: « étape n sur 8 », n its current cell's position.
+
+    Args:
+        card: A card as `CARDS` read it, its `states` filled.
+
+    Returns:
+        The figure's words, from the one template the i18n resources hold.
+    """
+    return LADDER["figure"].replace(
+        "{{position}}", str(current_of(card["states"]) + 1)).replace("{{count}}", str(len(RUNGS)))
+
+
+def check_figure_drawn(journal, card, where):
+    """Holds the figure DRAWN at the strip's end, on its line, in a row that does not overflow.
+
+    The visually hidden copy the state line keeps for a screen reader says the figure whether or not
+    it is drawn anywhere, so this reads the drawn one (`.frac` of the strip's row) and then the other.
+
+    Args:
+        journal: The rule's journal.
+        card: A card as `CARDS` read it.
+        where: What was read — the width and the state — for the verdict's words.
+    """
+    wanted = expected_figure(card)
+    journal.check(
+        f"{where}: « {card['title']} » draws « {wanted} » at the strip's end, on its line, in a row that holds it",
+        card["figure"] == wanted and card["said"] == wanted and card["atEnd"] and card["onLine"]
+        and card["inRow"] and not card["rowOverflow"] and card["cells"] == len(RUNGS) and not card["overflow"],
+        f"drawn={card['figure']!r} said={card['said']!r} {card['drawn']} atEnd={card['atEnd']} "
+        f"onLine={card['onLine']} inRow={card['inRow']} rowOverflow={card['rowOverflow']}")
+
+
+async def read_cards(page, journal, state, wait=SETTLED):
+    """Asks for a state and reads the ladder cards it draws.
+
+    Args:
+        page: The page.
+        journal: The rule's journal.
+        state: The named state.
+        wait: What to wait after asking.
+
+    Returns:
+        The cards `CARDS` reads, in the state's order.
+    """
+    await go(page, journal, state)
+    await page.wait_for_timeout(wait)
+    return await page.evaluate(CARDS)
+
+
 async def main():
     journal = Journal("R207 — one ladder, read by the card and the journey sheet")
     async with async_playwright() as playwright:
@@ -226,16 +307,43 @@ async def main():
                 f"{card['cells']} cells, overflow={card['overflow']}")
             card["current"] = current_of(card["states"])
             position = card["current"]
-            expected_figure = LADDER["figure"].replace(
-                "{{position}}", str(position + 1)).replace("{{count}}", str(len(RUNGS)))
             journal.check(
                 f"« {card['title']} » names its current rung whole, after its figure",
                 named(card["rung"]) == chip_name(RUNGS[position], card["states"][position]) and card["rungWhole"]
-                and card["figure"] == expected_figure,
+                and card["figure"] == expected_figure(card),
                 f"figure={card['figure']!r} rung={card['rung']!r} whole={card['rungWhole']}")
+            check_figure_drawn(journal, card, f"at 390 px, {card['state']}")
         reached = {RUNGS[card["current"]] for card in cards}
         journal.check("the real rows reach the rungs they stand on across « En vol » and « À traiter » (RULINGS 2)",
                       REACHED <= reached, f"{sorted(reached, key=RUNGS.index)} — wanted at least {sorted(REACHED, key=RUNGS.index)}")
+
+        # THE FIGURE AT THE NARROWEST PHONE: the dots give way, the figure stays whole beside them.
+        narrow, narrow_page = await open_page(browser, **NARROW)
+        narrow_page.on("pageerror", lambda error: errors.append(str(error)))
+        narrow_cards = 0
+        for state in LADDER_STATES:
+            for card in await read_cards(narrow_page, journal, state):
+                check_figure_drawn(journal, card, f"at 320 px, {state}")
+                narrow_cards += 1
+        journal.check("cards on the ladder are drawn at 320 px", narrow_cards >= 6, str(narrow_cards))
+        await narrow.close()
+
+        # THE SAME ON A DESKTOP WINDOW, and BEHIND THE JOURNEY SHEET'S DIM (control round c4, finding 3):
+        # the cards the sheet's captures show behind it are drawn by the same `cardMarkup`, so their figure
+        # stands at the strip's end there too, not beside the chip.
+        desktop, desk = await open_desktop(browser)
+        desk.on("pageerror", lambda error: errors.append(str(error)))
+        for state in LADDER_STATES:
+            for card in await read_cards(desk, journal, state):
+                check_figure_drawn(journal, card, f"at 1440 px, {state}")
+        for state in SHEET_STATES:
+            behind = await read_cards(desk, journal, state, wait=PANEL_IN + SETTLED)
+            open_sheet = await desk.evaluate("()=>!!document.querySelector('#sheet[data-open]')")
+            journal.check(f"at 1440 px, {state}: the sheet is open and cards stand behind its dim",
+                          open_sheet and len(behind) >= 1, f"open={open_sheet} cards={len(behind)}")
+            for card in behind:
+                check_figure_drawn(journal, card, f"at 1440 px behind the sheet, {state}")
+        await desktop.close()
 
         # THE AGREEMENT: the sheet opened on each card's medium names its rung,
         # in the state that drew the card.
