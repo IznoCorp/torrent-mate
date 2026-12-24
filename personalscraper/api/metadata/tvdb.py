@@ -17,6 +17,7 @@ API method incur the bootstrap.
 from __future__ import annotations
 
 import unicodedata
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from rapidfuzz import fuzz
@@ -457,8 +458,13 @@ class TVDBClient(
         if include_episodes:
             params = {"meta": "episodes"}
         raw = self._get_dict(f"/series/{series_id}/extended", params=params)
+        # The default-language name, before the translation overlays ``name`` in place.
+        default_name = raw.get("name")
         raw = self._apply_translation(raw, f"/series/{series_id}/translations/{self._tvdb_lang}")
-        return parse_media_details(raw, "tvdb")
+        details = parse_media_details(raw, "tvdb")
+        if isinstance(default_name, str) and default_name.strip():
+            details = replace(details, default_title=default_name)
+        return details
 
     def get_tv(self, provider_id: str | int) -> MediaDetails:
         """TvDetailsProvider Protocol alias for :meth:`get_series`.

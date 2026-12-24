@@ -39,6 +39,24 @@ class TestParseSearchResultBranches:
             )
             assert r.overview == "default"
 
+    def test_malformed_translations_leave_display_title_empty(self) -> None:
+        """A blank or non-string translation, or a non-dict ``translations``, never raises: no display title."""
+        for bad in ({"fra": ""}, {"fra": "  "}, {"fra": None}, {"fra": 3}, [], None, "fra"):
+            r = parse_search_result(
+                {"tvdb_id": "1", "name": "Original", "type": "movie", "translations": bad},
+                "tvdb",
+                language="fra",
+            )
+            assert r.display_title == ""
+            assert r.title == "Original"
+
+    def test_display_title_without_language_is_empty(self) -> None:
+        """``language`` omitted keeps the display title empty, as before."""
+        r = parse_search_result(
+            {"tvdb_id": "1", "name": "Original", "type": "movie", "translations": {"fra": "Shown"}}, "tvdb"
+        )
+        assert r.display_title == ""
+
     def test_language_overview_without_default_overview(self) -> None:
         """An item with no default ``overview`` still gets the language's one."""
         r = parse_search_result(

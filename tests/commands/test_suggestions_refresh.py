@@ -203,14 +203,15 @@ class TestSeeds:
 
         assert provider.calls == [("tt0000001", MediaType.TV)]
 
-    def test_an_absent_index_leaves_the_follows_to_seed(self, store: ConcreteAcquireStore) -> None:
-        """No ``library.db`` yet: the run seeds from the follows alone, it does not fail."""
+    def test_an_unreadable_index_fails_the_run_before_any_seed_is_asked(self, store: ConcreteAcquireStore) -> None:
+        """The library cannot be read: the run raises, it does not seed from the follows alone (audit J-12)."""
         store.follow.add(FollowedSeries(media_ref=MediaRef(imdb_id="tt0000001"), title="Active", added_at=1))
         provider = _Provider()
 
-        refresh_suggestions(store, _FakeIndex(IndexUnavailable("absent")), [provider], now=_NOW, max_seeds=10)
+        with pytest.raises(IndexUnavailable):
+            refresh_suggestions(store, _FakeIndex(IndexUnavailable("absent")), [provider], now=_NOW, max_seeds=10)
 
-        assert provider.calls == [("tt0000001", MediaType.TV)]
+        assert provider.calls == []
 
 
 class TestDeck:

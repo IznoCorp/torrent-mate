@@ -597,6 +597,46 @@ class TestDisabledByFailure:
         assert self._build()._on_outcome is None
 
 
+class TestEnabledTrackerAbsentFromPriority:
+    """An enabled tracker missing from ``priority`` is searched after the listed ones, and the boot says so."""
+
+    def _build(self, caplog: pytest.LogCaptureFixture) -> TrackerRegistry:
+        """Build a registry whose file order is c411, draupnirr, ygg with only ``draupnirr`` listed."""
+        classes = {**_STUB_CLASSES, "ygg": "tests.unit.test_tracker_factory:_StubSearchable"}
+        cfg = _cfg({"c411": True, "draupnirr": True, "ygg": True}, priority=["draupnirr"])
+        with (
+            patch("personalscraper.api.tracker._factory._TRACKER_CLASSES", classes),
+            patch("personalscraper.api.transport._http.HttpTransport"),
+            caplog.at_level("WARNING"),
+        ):
+            return build_tracker_registry(
+                cfg,
+                _ranking(),
+                settings=_settings(),
+                event_bus=EventBus(),
+                cb_policy=_policy(),
+                env=_env("DRAUPNIRR_API_KEY", "C411_API_KEY", "YGG_API_KEY"),
+            )
+
+    def test_unlisted_trackers_are_searched_after_the_listed_ones_in_file_order(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """The listed tracker comes first; the unlisted ones follow in the order of ``providers``."""
+        registry = self._build(caplog)
+
+        assert registry._priority_for(None) == ["draupnirr", "c411", "ygg"]
+        assert registry.queryable_for("movie") == {"draupnirr", "c411", "ygg"}
+
+    def test_the_boot_names_the_unlisted_trackers_on_one_line(self, caplog: pytest.LogCaptureFixture) -> None:
+        """One log line carries the names of the trackers the priority list left out."""
+        self._build(caplog)
+
+        lines = [r.getMessage() for r in caplog.records if "tracker_unlisted_in_priority" in r.getMessage()]
+        assert len(lines) == 1
+        assert "c411" in lines[0]
+        assert "ygg" in lines[0]
+
+
 class TestBuildTrackerClient:
     """``build_tracker_client`` builds one fresh client, whatever the config's ``enabled`` says."""
 

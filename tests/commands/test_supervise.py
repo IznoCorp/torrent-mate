@@ -740,6 +740,9 @@ class TestWatchHelpers:
         # One memo for the watcher's whole life: a fresh set per poll would announce the torrent on every pass.
         first, second = (call.kwargs["alerted"] for call in alert.call_args_list)
         assert first is second is helpers._space_alerted
+        # And one mark of the unreadable failures told: a fresh set per poll would tell the same failure every pass.
+        told_first, told_second = (call.kwargs["told_unreadable"] for call in alert.call_args_list)
+        assert told_first is told_second is helpers._space_unread_told
 
     def test_a_skipped_cycle_alerts_nothing(self, test_config: Config) -> None:
         """A cycle the poll gave up (no input) does not announce a deferral it did not read."""

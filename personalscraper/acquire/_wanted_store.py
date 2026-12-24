@@ -128,6 +128,27 @@ class _WantedSubStore:
                 (status, wanted_id),
             )
 
+    def set_status_from(self, wanted_id: int, status: WantedStatus, *, expected: WantedStatus) -> bool:
+        """Transition a ``wanted`` row's ``status`` only while it still holds *expected*.
+
+        For a writer that claimed the row and wrote nothing for a while (the search pass over its
+        tracker I/O): another writer may have closed it meanwhile, and its status stands.
+
+        Args:
+            wanted_id: Rowid of the ``wanted`` row.
+            status: Target status (one of the CHECK-constrained enum values).
+            expected: The status the caller claimed the row in.
+
+        Returns:
+            Whether the row was written; ``False`` when it no longer holds *expected* (or is gone).
+        """
+        with self._write_tx(self._conn):
+            cur = self._conn.execute(
+                "UPDATE wanted SET status = ? WHERE id = ? AND status = ?",
+                (status, wanted_id, expected),
+            )
+            return cur.rowcount == 1
+
     def _list_wanted_by_status(self, status: str, order_by: str) -> list[WantedItem]:
         """Return ``wanted`` rows with *status*, ordered by *order_by*.
 

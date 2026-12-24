@@ -377,6 +377,31 @@ def _torrent_size_gib(torrent_client: TorrentLister | None, info_hash: str) -> f
     return items[0].size_bytes / _GIB if items else None
 
 
+def _followed_title(store: AcquireStore, row: ProvenanceRow, fallback: str) -> str:
+    """Name a followed download as the operator follows it: ``Show S03E04``, fail-soft.
+
+    Args:
+        store: The acquisition store (its ``follow`` sub-store names the follow).
+        row: The journey's ``staging_provenance`` row.
+        fallback: The name used when the follow cannot be read (the release's name).
+
+    Returns:
+        The follow's title with what the grab holds of it, or *fallback*.
+    """
+    if row.followed_id is None:
+        return fallback
+    try:
+        followed = store.follow.get(row.followed_id)
+    except Exception:  # advisory: a lookup error only costs the push its title
+        log.warning("watcher_followed_space_title_failed", info_hash=row.info_hash[:12], exc_info=True)
+        return fallback
+    if followed is None:
+        return fallback
+    label = _followed_item_label(row)
+    # ``S03E04`` / ``S03`` name a part of the show; a bare kind (``movie``) adds nothing to the title.
+    return f"{followed.title} {label}" if label.startswith("S") else followed.title
+
+
 def _alert_followed_space_deferrals(
     deferred: dict[str, str],
     *,
@@ -386,6 +411,7 @@ def _alert_followed_space_deferrals(
     ingest_dir: Path | None,
     config: Config,
     alerted: set[str],
+    told_unreadable: set[str],
 ) -> None:
     """Tell the operator, once per torrent, that a FOLLOWED download waits for staging space.
 
@@ -398,13 +424,19 @@ def _alert_followed_space_deferrals(
     here — the alert only reports the figures.
 
     The operator is told by the push relay on *event_bus*: a
-    :class:`~personalscraper.indexer.events.DiskFullWarning` of the staging disk is pushed as
-    ``system.disk_full`` to the accounts that hold ``system.view``. Its threshold is what ingest
-    needs free (the torrent's size plus the minimum). The followed item, the torrent's size and
-    the free space are in the ``watcher_followed_deferred_space`` log line: the push names only
-    the disk.
+    :class:`~personalscraper.indexer.events.DiskFullWarning` of the staging disk naming the
+    followed download is pushed as ``system.disk_full.followed`` to the accounts that hold
+    ``system.view``. Its threshold is what ingest needs free (the torrent's size plus the
+    minimum). The torrent's size and the free space are in the ``watcher_followed_deferred_space``
+    log line.
 
-    Fail-soft and at most ONE attempt per torrent (*alerted* is the caller's memo): a
+    A free space that cannot be read is no answer: the warning goes out with ``free_bytes=None``
+    (pushed as ``system.disk_full.unreadable``), the torrent stays out of *alerted* so the next poll
+    reads the disk again, and *told_unreadable* keeps that push to one per torrent while the
+    failure lasts. The first reading of the disk that succeeds clears *told_unreadable*, so a
+    later failure is told again.
+
+    Fail-soft and at most ONE attempt per torrent and reading (*alerted* is the caller's memo): a
     refusing channel must neither spam nor hold the poll loop cycle after cycle.
 
     Args:
@@ -415,7 +447,8 @@ def _alert_followed_space_deferrals(
             ``free - size < minimum``, so the size is half of the cause), or ``None``.
         ingest_dir: The staging ingest dir whose free space is reported, or ``None``.
         config: The typed configuration (``thresholds.min_free_space_staging_gb`` is reported).
-        alerted: Hashes already announced; mutated in place.
+        alerted: Hashes announced after a reading of the disk; mutated in place.
+        told_unreadable: Hashes announced while the disk could not be read; mutated in place.
     """
     if store is None or ingest_dir is None:
         return
@@ -429,12 +462,18 @@ def _alert_followed_space_deferrals(
             continue
         if row is None:
             continue
-        alerted.add(info_hash)
-        min_free_gb = config.thresholds.min_free_space_staging_gb
         try:
             free_bytes: int | None = shutil.disk_usage(ingest_dir).free
         except OSError:
             free_bytes = None
+        if free_bytes is None:
+            if info_hash in told_unreadable:
+                continue  # read again at the next poll; already told while this failure lasts
+            told_unreadable.add(info_hash)
+        else:
+            told_unreadable.clear()
+            alerted.add(info_hash)
+        min_free_gb = config.thresholds.min_free_space_staging_gb
         size_gib = _torrent_size_gib(torrent_client, info_hash)
         # Ingest defers on ``free - size < minimum``: the floor the free space must reach is the size plus the minimum.
         needed_gib = min_free_gb + (size_gib or 0.0)
@@ -450,11 +489,14 @@ def _alert_followed_space_deferrals(
             min_free_gib=min_free_gb,
             needed_gib=round(needed_gib, 1),
         )
-        if free_bytes is None:
-            continue
         try:
             event_bus.emit(
-                DiskFullWarning(disk_path=ingest_dir, free_bytes=free_bytes, threshold_bytes=int(needed_gib * _GIB))
+                DiskFullWarning(
+                    disk_path=ingest_dir,
+                    free_bytes=free_bytes,
+                    threshold_bytes=int(needed_gib * _GIB),
+                    item=_followed_title(store, row, name),
+                )
             )
         except Exception:  # advisory: a subscriber's fault never breaks the watch
             log.warning("watcher_followed_space_alert_failed", info_hash=info_hash[:12], exc_info=True)

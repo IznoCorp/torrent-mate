@@ -38,6 +38,10 @@ log = get_logger(__name__)
 #: The setting ``web`` refuses to start without under ``prod`` and ``staging``.
 _FORWARD_URL_KEY = "web.plex_forward_url"
 
+#: The ports Caddy routes to one environment's server (``tm.`` to prod, ``tm-staging.`` to preprod): no other
+#: environment's ``web`` may bind them, or its server would answer under that environment's address.
+_RESERVED_PORTS = {8710: Environment.PROD, 8711: Environment.STAGING}
+
 
 @command_with_telemetry("web", help=t("cli_web.help"))
 @handle_cli_errors
@@ -61,7 +65,8 @@ def web(
             ``/api/v1`` alone.
 
     Raises:
-        typer.Exit: Code 1 under ``prod`` or ``staging`` without ``web.plex_forward_url``, and
+        typer.Exit: Code 1 on the port Caddy routes to another environment (8710 is prod's, 8711 staging's),
+            under ``prod`` or ``staging`` without ``web.plex_forward_url``, and
             under ``prod`` with a torrent client that has no ``production_scope``.
         SqliteSchemaNewerError: The index's schema is newer than the code's.
         FileNotFoundError: ``--interface`` is no published build.
@@ -70,6 +75,11 @@ def web(
     assert config is not None
 
     environment = current_environment()
+    owner = _RESERVED_PORTS.get(port)
+    if owner is not None and owner is not environment:
+        typer.echo(t("cli_web.port_reserved", port=port, owner=owner.value, environment=environment.value), err=True)
+        log.error("web_serve_v1_refused", reason="port_reserved", port=port, owner=owner.value)
+        raise typer.Exit(code=1)
     # Without it plex.tv leaves the sign-in window on Plex, never back on the public interface.
     if environment is not Environment.DEV and config.web.plex_forward_url is None:
         refusal = t("cli_web.setting_missing", key=_FORWARD_URL_KEY, environment=environment.value)

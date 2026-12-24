@@ -8576,6 +8576,7 @@
           "step.scrape.episode_exists",
           "step.scrape.episodes_not_renamed",
           "step.scrape.episodes_unmatched",
+          "step.scrape.episode_coverage_unknown",
           "step.cleanup.removed",
           "step.cleanup.would_remove",
           "step.cleanup.remove_failed",

@@ -297,6 +297,27 @@ class TestSearchMovieTvdb:
         results = client.search_movie("Fight Club")
         assert results[0].overview == payload["data"][0]["overviews"]["fra"]
 
+    def test_display_title_in_the_client_language(self, client: TVDBClient, transport: MagicMock) -> None:
+        """The client's language picks the display title; the matching title stays the provider's name."""
+        payload = _load("search_movie.json")
+        transport.get.return_value = payload
+        results = client.search_movie("Judgment Night")
+        night = next(r for r in results if r.provider_id == "4704")
+        raw = next(item for item in payload["data"] if item["tvdb_id"] == "4704")
+        assert night.display_title == raw["translations"]["fra"]
+        assert night.title == "Judgment Night"
+
+    def test_display_title_follows_the_client_language_not_a_fixed_one(
+        self, client: TVDBClient, transport: MagicMock
+    ) -> None:
+        """A client configured for ``hun`` gets the Hungarian title: the language is not hard-coded."""
+        client._tvdb_lang = "hun"  # type: ignore[attr-defined]
+        payload = _load("search_movie.json")
+        transport.get.return_value = payload
+        results = client.search_movie("Female Fight Club")
+        female = next(r for r in results if r.provider_id == "17909")
+        assert female.display_title == payload["data"][1]["translations"]["hun"]
+
     def test_overview_follows_the_client_language_not_a_fixed_one(
         self, client: TVDBClient, transport: MagicMock
     ) -> None:
@@ -398,6 +419,30 @@ class TestGetSeriesAndMovie:
         md = client.get_series(459609)
         assert md.title == "Disparues : Le tueur de Long Island"
         assert md.overview == "Résumé en français."
+
+    def test_get_series_keeps_the_default_name_apart(self, client: TVDBClient, transport: MagicMock) -> None:
+        """``default_title`` is the name TVDB holds before the translation; ``original_title`` is untouched."""
+        extended = _load("series_extended.json")
+        default_name = extended["data"]["name"]
+        translation = {"status": "success", "data": {"name": "Translated Invented Name", "language": "fra"}}
+        transport.get.side_effect = [extended, translation]
+        md = client.get_series(81189)
+        assert md.title == "Translated Invented Name"
+        assert md.default_title == default_name
+        assert md.original_title == "", "the NFO's originaltitle path is not fed"
+
+    def test_get_series_default_title_without_translation_is_the_name(
+        self, client: TVDBClient, transport: MagicMock
+    ) -> None:
+        """No translation: ``title`` and ``default_title`` are both the default-language name."""
+        from personalscraper.api._contracts import ApiError
+
+        transport.get.side_effect = [
+            _load("series_extended.json"),
+            ApiError(provider="tvdb", http_status=404, message="no translation"),
+        ]
+        md = client.get_series(81189)
+        assert md.default_title == md.title != ""
 
     def test_get_series_keeps_default_when_translation_missing(self, client: TVDBClient, transport: MagicMock) -> None:
         """A 404 on /translations/{lang} keeps the default-language payload (fail-soft)."""

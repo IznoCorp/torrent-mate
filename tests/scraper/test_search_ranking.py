@@ -24,8 +24,10 @@ from personalscraper.api.metadata._base import SearchResult
 from personalscraper.api.metadata._tmdb_parsers import parse_search_result as parse_tmdb
 from personalscraper.api.metadata._tvdb_parsers import parse_search_result as parse_tvdb
 from personalscraper.api.metadata._tvdb_parsers import unwrap
+from personalscraper.scraper._match_score import _score_result
 from personalscraper.scraper.search_ranking import (
     TvProvidersFailed,
+    _correlation_keys,
     gather_tv_candidates,
     merge_tv_results,
     rank_search_results,
@@ -461,3 +463,43 @@ class TestCrossKindComparability:
         city = next(r for r in ranked if r.result.provider_id == "1469143")
         show = next(r for r in ranked if r.result.provider_id == "422598")
         assert show.score > city.score
+
+
+class TestDisplayTitleLeavesMatchingAlone:
+    """``display_title`` is for the add screen only: scoring, ranking and correlation never read it."""
+
+    @staticmethod
+    def _pair() -> tuple[SearchResult, SearchResult]:
+        """The same TVDB row without and with a display title (invented names)."""
+        plain = SearchResult(
+            provider="tvdb",
+            provider_id="7",
+            title="Quillon Reach",
+            year=2020,
+            media_type="tv",
+            aliases=("Quillon Landing",),
+        )
+        return plain, SearchResult(**{**plain.__dict__, "display_title": "Quillon Landing"})
+
+    @pytest.mark.parametrize("query", ["Quillon Reach", "Quillon Landing"])
+    def test_scoring_matches_the_original_and_the_displayed_name_alike(self, query: str) -> None:
+        """A query in either name scores the same with and without the display title, and matches."""
+        plain, shown = self._pair()
+        assert _score_result(query, 2020, shown) == _score_result(query, 2020, plain)
+        assert _score_result(query, 2020, shown) > 0.9
+
+    @pytest.mark.parametrize("query", ["Quillon Reach", "Quillon Landing"])
+    def test_ranking_is_the_same_with_and_without_the_display_title(self, query: str) -> None:
+        """The interactive ranking scores identically: the display title is not a ranking input."""
+        plain, shown = self._pair()
+        ranked_plain = rank_search_results(query, [plain], kind="tv", now_year=NOW_YEAR)
+        ranked_shown = rank_search_results(query, [shown], kind="tv", now_year=NOW_YEAR)
+        assert [r.score for r in ranked_shown] == [r.score for r in ranked_plain]
+        unrelated = rank_search_results("Zorvak Plains", [shown], kind="tv", now_year=NOW_YEAR)
+        assert ranked_shown[0].score > unrelated[0].score, "the row still ranks on the name that was typed"
+
+    def test_correlation_keys_ignore_the_display_title(self) -> None:
+        """The TVDB↔TMDB dedup key is built from ``title``: swapping it would correlate rows that do not today."""
+        plain, shown = self._pair()
+        assert _correlation_keys(shown) == _correlation_keys(plain)
+        assert "title:quillon reach:2020" in _correlation_keys(shown)

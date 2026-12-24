@@ -3702,7 +3702,15 @@
       },
       "disk_full": {
         "title": "Disk almost full",
-        "body": "{{disk}} is below its free-space threshold."
+        "body": "{{disk}} is below its free-space threshold.",
+        "followed": {
+          "title": "Disk almost full",
+          "body": "{{disk}} is below its free-space threshold: {{item}} is waiting for room."
+        },
+        "unreadable": {
+          "title": "Free space unreadable",
+          "body": "The free space of {{disk}} could not be read: {{item}} is waiting."
+        }
       },
       "service_down": {
         "title": "Service unreachable",
@@ -3946,7 +3954,8 @@
         "episode_exists": "{{name}}: {{file}} already exists in {{destination}}",
         "episodes_not_renamed_one": "{{name}}: {{count}} episode not renamed",
         "episodes_not_renamed_other": "{{name}}: {{count}} episodes not renamed",
-        "episodes_unmatched": "{{name}}: episodes not recognised — {{filesSaid}}"
+        "episodes_unmatched": "{{name}}: episodes not recognised — {{filesSaid}}",
+        "episode_coverage_unknown": "{{name}}: file(s) kept under their name — the episodes they hold could not be read from that name: {{filesSaid}}"
       },
       "cleanup": {
         "removed": "Removed: {{path}}",
