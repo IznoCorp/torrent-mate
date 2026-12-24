@@ -203,6 +203,11 @@ class TestProfileException:
         profile = QualityProfile(required_audio=frozenset({"VF", "VOSTFR"}))
         assert not _kept(_result("Quiet.Harbour.2021.VO.1080p.WEB-NOGRP"), original_language="en", profile=profile)
 
+    def test_profile_listing_vostfr_refuses_a_bare_vost(self) -> None:
+        """A bare VOST names no subtitles' language: unknown is not VOSTFR, refused (auditor, 2026-12-24)."""
+        profile = QualityProfile(required_audio=frozenset({"VF", "VOSTFR"}))
+        assert not _kept(_result("Quiet.Harbour.2021.VOST.1080p.WEB-NOGRP"), original_language="en", profile=profile)
+
     def test_profile_listing_vo_takes_an_untagged_release_of_a_known_foreign_original(self) -> None:
         """Untagged, a known foreign original: the original version, taken when the profile lists VO."""
         profile = QualityProfile(required_audio=frozenset({"VO"}))
