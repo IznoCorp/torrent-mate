@@ -75,7 +75,12 @@ def identity_mismatch(
     held_words = _title_words(held_title)
     for title in readable:
         words = _title_words(title)
-        if words and _covers_distinct(held_words, words) and _covers_distinct(words, held_words):
+        # No year-like word may be dropped (row 861): the years are compared apart, above.
+        if (
+            words
+            and _covers_distinct(held_words, words, frozenset())
+            and _covers_distinct(words, held_words, frozenset())
+        ):
             return None
     return IdentityMismatch("title", readable[0] if readable else "none", held_title)
 
