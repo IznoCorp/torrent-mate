@@ -552,6 +552,10 @@ class SeedSubStore(Protocol):
         """Return the hashes of :meth:`unrecorded_dispatches` filed at *path* or below it."""
         ...
 
+    def pathless_filed_under(self, path: Path) -> list[SeedObligation]:
+        """Return the unreleased rows with no path whose torrent the provenance files at *path* or below it."""
+        ...
+
 
 @runtime_checkable
 class RatioSubStore(Protocol):

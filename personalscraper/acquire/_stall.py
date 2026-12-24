@@ -138,6 +138,11 @@ def classify_stall_reason(
         The :class:`StallVerdict`, and for ``STALLED_DEAD`` the rule that decided it (one derivation: the
         reason is never re-read from the torrent afterwards), else ``None``.
     """
+    # A torrent the client reads complete has nothing left to download: it is HEALTHY whatever its state. A
+    # stalledDL or metaDL reading of a complete torrent is no stall, and the reswitch deletes files (F1).
+    if item.progress >= 1.0:
+        return StallVerdict.HEALTHY, None
+
     # A broken torrent (data vanished, tracker error) takes the stalled torrent's
     # guard: it is switched only once an earlier reading saw it stalled or broken
     # with no progress since, longer than the deadline ago. One reading, or two

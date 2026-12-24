@@ -876,11 +876,12 @@ class DeleteAuthority:
 def _decide(seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEconomyConfig]) -> PermitDecision:
     """Decide whether *path* may go, from the active obligations under it (raises on any lookup error).
 
-    VETO only when a positively-known unmet obligation exists AND its
-    dispatched_path still exists on disk (the path-exists guard makes stale
-    obligations inert). An obligation the sweep marked met (``satisfied_at`` set, by seed time or
-    by ratio) is met; one it has not judged yet falls back to the wall-clock seed-time floor,
-    ``added_at + min_seed_time_s`` (K5 O-13). A row whose rules are not written
+    The rows judged are the active ones under *path* and the unreleased path-less ones whose torrent the
+    provenance files under *path* (row 934): a path-less unmet row speaks as any unmet row. VETO only when
+    a positively-known unmet obligation exists AND its dispatched_path, when it names one, still exists on
+    disk (the path-exists guard makes stale obligations inert). An obligation the sweep marked met
+    (``satisfied_at`` set, by seed time or by ratio) is met; one it has not judged yet falls back to the
+    wall-clock seed-time floor, ``added_at + min_seed_time_s`` (K5 O-13). A row whose rules are not written
     (:func:`~personalscraper.acquire.obligations.rules_unwritten`: its rule reads ``unknown``
     through the one resolver, a NULL row of a tracker with no economy included, or its tracker
     declares no economy now) is unmet whatever its floors and ``satisfied_at``: it vetoes with no
@@ -899,7 +900,9 @@ def _decide(seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEcon
         ALLOW if permitted, veto(reason) if a live unmet obligation exists or a filed torrent's
         seeding state is not recorded.
     """
-    obligations = seed.find_active_under(path)
+    # A row with no path names no folder, but the provenance files its torrent here: it is judged as any
+    # row (row 934, DA-4). The two lists are disjoint, one needs a path and the other has none.
+    obligations = [*seed.find_active_under(path), *seed.pathless_filed_under(path)]
     now = int(time.time())
     unmet: list[SeedObligation] = []
 

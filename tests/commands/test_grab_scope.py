@@ -20,6 +20,7 @@ from rich.console import Console
 from personalscraper.acquire import reconcile as reconcile_module
 from personalscraper.acquire.context import AcquireContext
 from personalscraper.acquire.domain import SeedObligation, WantedItem
+from personalscraper.acquire.events import GrabReswitched
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.torrent._base import TorrentItem
 from personalscraper.commands.grab import _reconcile_before_run, _reswitch_before_run
@@ -292,6 +293,13 @@ def test_grabs_of_unknown_size_are_counted_and_named_on_the_operator_line(
         unsized.name = name
         unsized.size_bytes = 0
         items.append(unsized)
+    # A third incomplete grab that progresses: the two unsized ones count as judged dead (row 932), so without it
+    # the pass would read « every grab stalled » and name neither.
+    live = "e" * 40
+    _grab_row(store, live, 20)
+    progressing = _dead(live, "tm-dev")
+    progressing.state, progressing.progress, progressing.swarm_seeds = "downloading", 0.4, 5
+    items.append(progressing)
     client = _client(*items)
     console = Console(record=True, width=400)
 
@@ -321,3 +329,97 @@ def test_a_grab_whose_download_path_is_not_stated_is_counted_and_named(
     client.delete.assert_not_called()
     assert t("cli_acquisition.grab.reswitch_download_path_unknown_count", releases=1) in said
     assert t("cli_acquisition.grab.reswitch_download_path_unknown", name="Show.S01E01.mkv") in said
+
+
+def _two_dead_beside_a_live_one(store: ConcreteAcquireStore, tmp_path: Path) -> MagicMock:
+    """Two dead, owed grabs (``c…``, ``d…``) and one that progresses (``e…``), as the shared client reports them."""
+    items = []
+    for tvdb_id, info_hash in enumerate(("c" * 40, "d" * 40), start=10):
+        _grab_row(store, info_hash, tvdb_id)
+        _owed(store, tmp_path, info_hash)
+        items.append(_dead(info_hash, "tm-dev"))
+    _grab_row(store, "e" * 40, 20)
+    progressing = _dead("e" * 40, "tm-dev")
+    progressing.state, progressing.progress, progressing.swarm_seeds = "downloading", 0.4, 5
+    items.append(progressing)
+    return _client(*items)
+
+
+def test_every_grab_stalled_together_is_said_on_the_operator_line(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """Row 932: two dead grabs and nothing that progresses switch nothing, and the operator reads why."""
+    for tvdb_id, info_hash in enumerate(("c" * 40, "d" * 40), start=10):
+        _grab_row(store, info_hash, tvdb_id)
+        _owed(store, tmp_path, info_hash)
+    client = _client(_dead("c" * 40, "tm-dev"), _dead("d" * 40, "tm-dev"))
+    console = Console(record=True, width=400)
+
+    _reswitch_before_run(_acquire(store, client), EventBus(), console, tmp_path / "app.db", scope=_SCOPE)
+
+    client.delete.assert_not_called()
+    assert t("cli_acquisition.grab.reswitch_withheld_all_stalled", downloads=2) in console.export_text()
+
+
+def test_unreadable_stall_marks_are_said_on_the_operator_line(
+    store: ConcreteAcquireStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Row 932: a stall mark that cannot be read switches nothing, and the operator reads why."""
+    _grab_row(store, _OWN_HASH, 2)
+    _owed(store, tmp_path, _OWN_HASH)
+    client = _client(_dead(_OWN_HASH, "tm-dev"))
+
+    def _locked(_info_hash: str) -> None:
+        raise OSError("database is locked")
+
+    monkeypatch.setattr(store.stall_watch, "get", _locked)
+    console = Console(record=True, width=400)
+
+    _reswitch_before_run(_acquire(store, client), EventBus(), console, tmp_path / "app.db", scope=_SCOPE)
+
+    client.delete.assert_not_called()
+    assert t("cli_acquisition.grab.reswitch_withheld_marks_unreadable", downloads=1) in console.export_text()
+
+
+def test_a_second_switch_that_raises_leaves_the_first_on_the_operator_line(
+    store: ConcreteAcquireStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Row 932, the auditor's condition: the second switch raises; the first one's event and summary line stay."""
+    client = _two_dead_beside_a_live_one(store, tmp_path)
+    requeue = store.wanted.requeue_for_reswitch
+
+    def _second_raises(wanted_id: int, info_hash: str, now: int) -> bool:
+        if info_hash == "d" * 40:
+            raise OSError("database is locked")
+        return requeue(wanted_id, info_hash, now)
+
+    monkeypatch.setattr(store.wanted, "requeue_for_reswitch", _second_raises)
+    bus = EventBus()
+    seen: list[GrabReswitched] = []
+    bus.subscribe(GrabReswitched, seen.append)
+    console = Console(record=True, width=400)
+
+    _reswitch_before_run(_acquire(store, client), bus, console, tmp_path / "app.db", scope=_SCOPE)
+
+    said = console.export_text()
+    assert [event.old_hash for event in seen] == ["c" * 40]
+    assert t("cli_acquisition.grab.reswitch_summary", reswitched=1, checked=3) in said
+    assert t("cli_acquisition.grab.reswitch_stopped", name="Show.S01E01.mkv", error="OSError") in said
+
+
+def test_a_switch_whose_settlement_raises_is_said_replaced_on_the_operator_line(
+    store: ConcreteAcquireStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Row 932, correction (a): the first switch is replaced, then its settlement raises: the line says it was."""
+    client = _two_dead_beside_a_live_one(store, tmp_path)
+
+    def _raises(*_args: object, **_kwargs: object) -> None:
+        raise OSError("database is locked")
+
+    monkeypatch.setattr("personalscraper.acquire._reswitch.release_entry", _raises)
+    console = Console(record=True, width=400)
+
+    _reswitch_before_run(_acquire(store, client), EventBus(), console, tmp_path / "app.db", scope=_SCOPE)
+
+    said = console.export_text()
+    after = t("cli_acquisition.grab.reswitch_stopped_after_switch", name="Show.S01E01.mkv", error="OSError")
+    assert after in said
+    assert t("cli_acquisition.grab.reswitch_stopped", name="Show.S01E01.mkv", error="OSError") not in said

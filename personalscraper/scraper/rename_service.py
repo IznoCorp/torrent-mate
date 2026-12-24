@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_archive_filename, is_sample_path
 from personalscraper.indexer.destructive_journal import OP_DELETE, OP_OVERWRITE
 from personalscraper.logger import get_logger
-from personalscraper.naming_patterns import SEASON_DIR_RE
+from personalscraper.naming_patterns import MERGE_LANDING_PREFIX, SEASON_DIR_RE, is_merge_landing
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper.episode_manager import SUBTITLE_EXTENSIONS
 
@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 log = get_logger("scraper")
 
 #: The name a merged item lands under beside what it replaces, before it takes its place.
-_LANDING_PREFIX = ".merging-"
+_LANDING_PREFIX = MERGE_LANDING_PREFIX
 #: What the destructive journal says of a merge, by the name of the folder merged away.
 _MERGE_DETAIL = "scrape merge of {}"
 #: What the destructive journal says of a residual release folder removed.
@@ -395,6 +395,11 @@ def _cleanup_empty_release_dirs(show_dir: Path, *, staging_dir: Path | None, jou
             files = _listed_files(subdir)
         except OSError as exc:
             log.warning("release_dir_unlistable_kept", directory=subdir.name, error=str(exc))
+            continue
+        landings = [f for f in files if is_merge_landing(f)]
+        if landings:
+            # An interrupted merge's landing may hold the only copy: said, its folder never removed (wave 3, W3).
+            log.warning("release_dir_merge_landing_kept", directory=subdir.name, landings=[str(f) for f in landings])
             continue
         # Keep the subdir if it still holds a REAL (non-sample) video — sample
         # clips no longer count as content (DEV #1) so a sample-only leftover
