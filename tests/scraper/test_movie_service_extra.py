@@ -874,3 +874,34 @@ class TestMergeLandingNeverRemoved:
             and r.msg.get("filename") == landing.name
             for r in caplog.records
         )
+
+    def test_a_landing_in_a_folder_whose_entries_cannot_be_read_is_said_and_raises_nothing(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A film folder at mode 444 lists its names but reads no entry: the landing is said unlisted, nothing raises.
+
+        On b7174329c of torrent-mate#1492 ``entry.is_file()`` raised ``PermissionError`` out of ``settle_root_videos``,
+        so the scrape of that film failed where it passed before (review c4).
+        """
+        from personalscraper.scraper._root_videos import settle_root_videos
+        from personalscraper.scraper._shared import ScrapeResult
+
+        movie_dir = tmp_path / "Invented Film (1999)"
+        movie_dir.mkdir()
+        (movie_dir / ".merging-x.mkv").write_text("may be the only copy")
+        result = ScrapeResult(media_path=movie_dir, media_type="movie", action="scraped")
+        movie_dir.chmod(0o444)
+        try:
+            with caplog.at_level(logging.WARNING):
+                settle_root_videos(movie_dir, result, staged=True, journal=RecordingJournal(), dry_run=False)
+        finally:
+            movie_dir.chmod(0o755)
+
+        assert (movie_dir / ".merging-x.mkv").read_text() == "may be the only copy"
+        assert any(
+            isinstance(r.msg, dict)
+            and r.msg.get("event") == "movie_merge_landing_kept"
+            and r.msg.get("filename") == ".merging-x.mkv"
+            and r.msg.get("landing") == "unlisted"
+            for r in caplog.records
+        )

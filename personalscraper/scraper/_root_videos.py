@@ -64,7 +64,7 @@ def _say_root_landings(movie_dir: Path) -> None:
 
     An interrupted merge's ``.merging-`` landing may hold the only copy; :func:`_root_feature_videos` already
     leaves it out, this names it in the log. A listing that fails here says nothing more: the caller's own
-    listing has just been read.
+    listing has just been read. A landing whose kind cannot be read is said as unlisted. Nothing here raises.
 
     Args:
         movie_dir: The film's folder.
@@ -75,11 +75,18 @@ def _say_root_landings(movie_dir: Path) -> None:
         return
     for entry in entries:
         if (
-            entry.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
-            and not is_trailer_filename(entry.name)
-            and is_merge_landing(entry)
-            and entry.is_file()
+            entry.suffix.lstrip(".").lower() not in VIDEO_EXTENSIONS
+            or is_trailer_filename(entry.name)
+            or not is_merge_landing(entry)
         ):
+            continue
+        try:
+            is_file = entry.is_file()
+        except OSError:
+            # An entry whose kind cannot be read is said as unlisted: never removed, nothing raised.
+            log.warning("movie_merge_landing_kept", filename=entry.name, parent=movie_dir.name, landing="unlisted")
+            continue
+        if is_file:
             log.warning("movie_merge_landing_kept", filename=entry.name, parent=movie_dir.name)
 
 
