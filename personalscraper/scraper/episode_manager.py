@@ -412,8 +412,7 @@ def match_episode_files(
         downstream NFO generation should skip these entries. Files
         unmatched while ``allow_synthetic_rename=False`` are absent. A file
         covering several episodes (``S01E01E02``, ``S01E01-02``) carries
-        ``episode_end`` and ``covered_episodes``; a file whose coverage is
-        unknown is absent.
+        ``episode_end``; a file whose coverage is unknown is absent.
     """
     matched: dict[Path, dict[str, Any]] = {}
     available_seasons = {s for s, _ in api_episodes.keys()}
@@ -468,11 +467,7 @@ def match_episode_files(
             if coverage_unknown is not None:
                 coverage_unknown.append(video_path)
             continue
-        episode_range: dict[str, Any] = (
-            {"episode_end": span[2], "covered_episodes": list(range(episode, span[2] + 1))}
-            if span[2] != episode
-            else {}
-        )
+        episode_range: dict[str, Any] = {"episode_end": span[2]} if span[2] != episode else {}
 
         # Pass 1: direct API match.
         key = (season, episode)
