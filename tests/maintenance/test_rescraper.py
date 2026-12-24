@@ -3,6 +3,8 @@
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from personalscraper.api.metadata.registry import ProviderRegistry
 from personalscraper.conf.models.categories import CategoryConfig
 from personalscraper.conf.models.config import Config
@@ -2411,9 +2413,9 @@ class TestStoredIdMustNameTheFolder:
         """
         from personalscraper.maintenance.rescraper import _rescrape_item
         from personalscraper.naming_patterns import NamingPatterns
+        from personalscraper.nfo_utils import parse_title_year
 
-        title, _, rest = folder.partition(" (")
-        year = int(rest[:4]) if rest else None
+        title, year = parse_title_year(folder)
         movie = tmp_path / folder
         movie.mkdir(parents=True)
         (movie / f"{title}.mkv").write_bytes(b"\x00" * 1000)
@@ -2456,6 +2458,31 @@ class TestStoredIdMustNameTheFolder:
         assert result is not None
         assert result.actions_taken == []  # type: ignore[attr-defined]
         assert result.actions_skipped == ["id_mismatch"]  # type: ignore[attr-defined]
+
+    @pytest.mark.parametrize(
+        ("fetched_title", "folder"),
+        [
+            pytest.param("Mikado (2024)", "Mikado (2024)", id="fetched-title-holds-the-year"),
+            pytest.param("Mikado", "Mikado (2024) (2024)", id="folder-title-holds-the-year"),
+        ],
+    )
+    def test_the_compared_year_inside_a_title_is_left_out(
+        self, tmp_path: Path, fetched_title: str, folder: str
+    ) -> None:
+        """The year compared apart, written inside either title, does not make another film: written."""
+        fetched = {"id": 910001, "title": fetched_title, "release_date": "2024-05-01"}
+
+        result, nfo_gen, _ = self._rescrape_movie(tmp_path, fetched, folder=folder)
+
+        nfo_gen.write_nfo.assert_called_once()
+        assert result is not None
+        assert "id_mismatch" not in result.actions_skipped  # type: ignore[attr-defined]
+
+    def test_a_year_like_word_that_is_not_the_compared_year_writes_nothing(self, tmp_path: Path) -> None:
+        """« Mikado 2049 » of 2024 is not « Mikado » of 2024: only the compared years may be left out (row 861)."""
+        fetched = {"id": 910001, "title": "Mikado 2049", "release_date": "2024-05-01"}
+
+        self._assert_nothing_written(*self._rescrape_movie(tmp_path, fetched))
 
     def test_db_id_of_another_film_writes_nothing(self, tmp_path: Path) -> None:
         """The index's id fetches another film (other title, other year): no NFO, no artwork."""

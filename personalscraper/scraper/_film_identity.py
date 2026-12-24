@@ -73,14 +73,12 @@ def identity_mismatch(
         return IdentityMismatch("year", _text(year), str(held_year))
     readable = [title.strip() for title in titles if title and title.strip()]
     held_words = _title_words(held_title)
+    # The two years compared above may be left out of a title (« Title (2019) » with year 2019);
+    # any other year-like word stays distinct (row 861: « Title 2049 » is never « Title »).
+    compared = frozenset(str(known) for known in (held_year, year) if known is not None)
     for title in readable:
         words = _title_words(title)
-        # No year-like word may be dropped (row 861): the years are compared apart, above.
-        if (
-            words
-            and _covers_distinct(held_words, words, frozenset())
-            and _covers_distinct(words, held_words, frozenset())
-        ):
+        if words and _covers_distinct(held_words, words, compared) and _covers_distinct(words, held_words, compared):
             return None
     return IdentityMismatch("title", readable[0] if readable else "none", held_title)
 

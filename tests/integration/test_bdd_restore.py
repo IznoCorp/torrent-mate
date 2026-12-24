@@ -834,6 +834,45 @@ class TestRestoreReadsLibraryNfo:
         assert isinstance(outcome, LibraryNfoMismatch)
         assert outcome.reason == reason
 
+    @pytest.mark.parametrize(
+        ("nfo_title", "row_title"),
+        [
+            pytest.param("Mikado (2024)", "Mikado", id="nfo-title-holds-the-year"),
+            pytest.param("Mikado", "Mikado (2024)", id="row-title-holds-the-year"),
+        ],
+    )
+    def test_the_compared_year_inside_a_title_is_left_out(self, tmp_path: Path, nfo_title: str, row_title: str) -> None:
+        """The year compared apart, written inside either title, does not make another film."""
+        db_path, conn = self._db(tmp_path)
+        nfo = (
+            f'<movie><title>{nfo_title}</title><year>2024</year><uniqueid type="tmdb">{_AGREEING_ID}</uniqueid></movie>'
+        )
+        folder = self._filed(tmp_path, "Mikado (2024)", nfo)
+        _seed_movie(conn, row_title, str(folder), tmdb_id=_AGREEING_ID)
+        conn.close()
+
+        # The staged NFO carries the row's id, so the row is found whatever its title.
+        staging_dir = self._staged(tmp_path, nfo_text=f'<movie><uniqueid type="tmdb">{_AGREEING_ID}</uniqueid></movie>')
+
+        outcome = _restore_from_db(_make_config(db_path), False, staging_dir, "Mikado", 2024)
+
+        assert isinstance(outcome, Restored)
+
+    def test_a_year_like_word_that_is_not_the_compared_year_is_refused(self, tmp_path: Path) -> None:
+        """« Mikado 2049 » of 2024 is not « Mikado » of 2024: only the compared year may be left out (row 861)."""
+        db_path, conn = self._db(tmp_path)
+        nfo = (
+            f'<movie><title>Mikado 2049</title><year>2024</year><uniqueid type="tmdb">{_AGREEING_ID}</uniqueid></movie>'
+        )
+        folder = self._filed(tmp_path, "Mikado (2024)", nfo)
+        _seed_movie(conn, "Mikado", str(folder), tmdb_id=_AGREEING_ID)
+        conn.close()
+
+        outcome = self._refused(tmp_path, self._staged(tmp_path), db_path)
+
+        assert isinstance(outcome, LibraryNfoMismatch)
+        assert outcome.reason == "nfo_title Mikado 2049 != row Mikado"
+
     def test_library_nfo_naming_its_row_by_the_original_title_is_restored(self, tmp_path: Path) -> None:
         """Control: a localised title whose original title is the row's, articles aside, still restores."""
         db_path, conn = self._db(tmp_path)
