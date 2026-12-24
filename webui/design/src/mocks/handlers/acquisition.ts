@@ -77,10 +77,12 @@ function deckPage(start: number) {
     if (!rejected.has(SUGGESTIONS[next].id)) cards.push(SUGGESTIONS[next]);
     next += 1;
   }
-  if (next >= SUGGESTIONS.length) return { suggestions: cards, nextCursor: null };
+  // THE SOURCE THAT FED THE DECK, as the server serves it (row 924): the provider its cards bear, null when empty.
+  const source = SUGGESTIONS.length === 0 ? null : SUGGESTIONS[0].id.split(":")[1];
+  if (next >= SUGGESTIONS.length) return { suggestions: cards, nextCursor: null, source };
   const cursor = `${CURSOR_PREFIX}${next}`;
   ISSUED_CURSORS.set(cursor, next);
-  return { suggestions: cards, nextCursor: cursor };
+  return { suggestions: cards, nextCursor: cursor, source };
 }
 
 // A search page's bounds (K3-G14), the contract's own.
@@ -485,7 +487,9 @@ export function acquisitionRoutes(): MockRoute[] {
       if (from === undefined) return refused(400, "the deck gave no such cursor", "request.invalid");
       // A DECK POSED WITHOUT A SOURCE holds no card, and says why on its first page only.
       const unavailable = noSuggestionSource();
-      if (unavailable !== undefined) return { suggestions: [], nextCursor: null, ...(cursor === null ? { unavailable } : {}) };
+      if (unavailable !== undefined) {
+        return { suggestions: [], nextCursor: null, source: null, ...(cursor === null ? { unavailable } : {}) };
+      }
       return deckPage(from);
     }),
     // « REJETER », THE SIGNED-IN ACCOUNT'S ALONE (O-9 A): one already rejected stays so.

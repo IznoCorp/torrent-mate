@@ -8858,7 +8858,7 @@
       },
       "SuggestionPageModel": {
         "additionalProperties": false,
-        "description": "The contract's ``SuggestionPage``: one page of the suggestions deck.\n\nAttributes:\n    suggestions: The page's cards, in deck order.\n    next_cursor: The ``cursor`` the next page is asked with, ``None`` once the deck has no more.\n    unavailable: Why the deck cannot be refilled, on the deck's first page; absent otherwise.",
+        "description": "The contract's ``SuggestionPage``: one page of the suggestions deck.\n\nAttributes:\n    suggestions: The page's cards, in deck order.\n    next_cursor: The ``cursor`` the next page is asked with, ``None`` once the deck has no more.\n    unavailable: Why the deck cannot be refilled, on the deck's first page; absent otherwise.\n    source: The provider the deck was fed by (row 924), ``None`` when the deck holds no card.",
         "properties": {
           "nextCursor": {
             "anyOf": [
@@ -8870,6 +8870,17 @@
               }
             ],
             "title": "Nextcursor"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
           },
           "suggestions": {
             "items": {
@@ -8891,7 +8902,8 @@
         },
         "required": [
           "suggestions",
-          "nextCursor"
+          "nextCursor",
+          "source"
         ],
         "title": "SuggestionPageModel",
         "type": "object"

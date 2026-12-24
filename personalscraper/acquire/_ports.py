@@ -904,10 +904,14 @@ class CandidateSubStore(Protocol):
 
 @runtime_checkable
 class SuggestionSubStore(Protocol):
-    """Writer + reader for the ``suggestion`` deck (migration 028)."""
+    """Writer + reader for the ``suggestion`` deck (migration 028; ``details_at``, 043)."""
 
     def replace_deck(self, rows: Sequence[SuggestionRow], *, asked_seeds: Mapping[str, int] | None = None) -> None:
         """Replace the whole deck with *rows* and record *asked_seeds*' times, in one transaction."""
+        ...
+
+    def remember_seeds(self, asked_seeds: Mapping[str, int]) -> None:
+        """Record when seeds were answered for (``seed_key`` → unix time), the deck left as it is (row 924)."""
         ...
 
     def seeds_asked_at(self) -> dict[str, int]:
@@ -924,6 +928,20 @@ class SuggestionSubStore(Protocol):
 
     def holds(self, provider: str, provider_id: str, kind: str) -> bool:
         """Whether a row of the deck bears this title's identity."""
+        ...
+
+    def undetailed(self) -> list[SuggestionRow]:
+        """Return the rows TMDB has not answered for yet (``details_at`` NULL, migration 043), in deck order."""
+        ...
+
+    def set_details(
+        self, row_id: int, *, title: str, poster: str | None, external_ids: Mapping[str, str], details_at: int
+    ) -> None:
+        """Write one card's title, poster and ids as TMDB answered them, and when."""
+        ...
+
+    def source(self) -> str | None:
+        """Return the provider that fed the deck, ``None`` when it is empty."""
         ...
 
 

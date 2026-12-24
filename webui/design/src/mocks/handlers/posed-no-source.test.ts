@@ -9,7 +9,10 @@ describe("a deck posed without a recommendation source", () => {
     expect(noSuggestionSource()).toBeUndefined();
 
     poseNoSuggestionSource();
-    expect(noSuggestionSource()?.sources.map((source) => source.cause)).toEqual(["not_configured"]);
+    expect(noSuggestionSource()?.sources.map((source) => [source.provider, source.cause])).toEqual([
+      ["trakt", "not_configured"],
+      ["tmdb", "not_configured"],
+    ]);
 
     resetMockState();
     expect(noSuggestionSource()).toBeUndefined();

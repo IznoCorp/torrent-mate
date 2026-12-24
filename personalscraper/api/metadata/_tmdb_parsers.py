@@ -22,6 +22,7 @@ from personalscraper.api.metadata._base import (
     SearchResult,
     SeasonDetails,
     SeasonInfo,
+    TitleCard,
     Video,
 )
 from personalscraper.api.metadata._base import original_language_of as _original_language
@@ -29,6 +30,8 @@ from personalscraper.api.metadata._base import original_language_of as _original
 IMAGE_BASE = "https://image.tmdb.org/t/p/"
 # TMDB serves profiles only at w45 / w185 / h632 / original (not the posters' w780).
 PROFILE_SIZE = "w185"
+# The poster size a search result and a suggestion card take.
+POSTER_SIZE = "w500"
 
 
 def _optional_float(value: Any) -> float | None:
@@ -438,9 +441,51 @@ def parse_recommendations(raw: dict[str, Any], provider: str, media_type: MediaT
                 title=item.get("name" if is_tv else "title") or "",
                 year=_optional_int(date_str[:4]) if isinstance(date_str, str) and date_str else None,
                 media_type=MediaType.TV if is_tv else MediaType.MOVIE,
+                poster=_build_image_url(item.get("poster_path"), POSTER_SIZE) or None,
             )
         )
     return results
+
+
+def parse_external_ids(raw: dict[str, Any]) -> dict[str, str]:
+    """Map a TMDB ``external_ids`` object → the ids the library and the follows number titles by.
+
+    Args:
+        raw: The ``/tv/{id}/external_ids`` body, or the ``external_ids`` appended to a details body.
+
+    Returns:
+        ``"tvdb"`` → the TVDB id as text (TMDB serves an integer), ``"imdb"`` → the IMDb id (``tt…``), for those
+        TMDB knows; an absent, null, zero or malformed id is left out.
+    """
+    ids: dict[str, str] = {}
+    tvdb_id = raw.get("tvdb_id")
+    if isinstance(tvdb_id, int) and not isinstance(tvdb_id, bool) and tvdb_id > 0:
+        ids["tvdb"] = str(tvdb_id)
+    imdb_id = raw.get("imdb_id")
+    if isinstance(imdb_id, str) and imdb_id.startswith("tt"):
+        ids["imdb"] = imdb_id
+    return ids
+
+
+def parse_title_card(raw: dict[str, Any], media_type: MediaType) -> TitleCard:
+    """Map a TMDB details body → what a suggestion card shows (rows 941, 942).
+
+    Args:
+        raw: The ``/movie/{id}`` or ``/tv/{id}`` body, asked in the configured language (a show's with
+            ``external_ids`` appended).
+        media_type: The title's type: a film's title is ``title``, a show's ``name``.
+
+    Returns:
+        The card's title (empty when TMDB gives none), poster and, for a show, its ids.
+    """
+    is_tv = media_type == MediaType.TV
+    title = raw.get("name" if is_tv else "title")
+    appended = raw.get("external_ids")
+    return TitleCard(
+        title=title if isinstance(title, str) else "",
+        poster=_build_image_url(raw.get("poster_path"), POSTER_SIZE) or None,
+        external_ids=parse_external_ids(appended) if isinstance(appended, dict) else {},
+    )
 
 
 def parse_video(raw: dict[str, Any]) -> Video:

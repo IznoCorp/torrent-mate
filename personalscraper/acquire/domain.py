@@ -691,7 +691,7 @@ class WantedCandidate:
 
 @dataclass(frozen=True)
 class SuggestionRow:
-    """One title of the suggestions deck (``suggestion``, migration 028).
+    """One title of the suggestions deck (``suggestion``, migration 028; ``details_at``, 043).
 
     The deck is replaced wholesale by each refresh; a title is in it once, by
     ``(provider, provider_id, kind)``.
@@ -711,6 +711,8 @@ class SuggestionRow:
         external_ids: The other ids the provider gave the title beside ``provider_id``
             (``"imdb"`` / ``"tmdb"`` / ``"tvdb"`` → the id as text): a provider that names its titles
             by a slug is matched to the library and the follows by these. Empty when it gave none.
+        details_at: Unix epoch seconds TMDB answered for the card's title (in the configured metadata
+            language) and poster (migration 043); ``None`` while not done, for the next refresh to take.
     """
 
     provider: str
@@ -725,6 +727,7 @@ class SuggestionRow:
     refreshed_at: int
     id: int | None = None
     external_ids: dict[str, str] = field(default_factory=dict)
+    details_at: int | None = None
 
 
 @dataclass(frozen=True)

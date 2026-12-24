@@ -1,6 +1,7 @@
-"""Unit tests for ``TMDBClient.get_recommendations`` and ``parse_recommendations`` (row 924).
+"""Unit tests for TMDB's suggestion reads: recommendations (row 924), a show's ids, a title's card (rows 941, 942).
 
-TMDB is the suggestions deck's second source. The transport is a fake (no HTTP); the titles are invented.
+TMDB is the suggestions deck's second source, and gives each card its localized title and poster. The transport is
+a fake (no HTTP); the titles are invented.
 """
 
 from __future__ import annotations
@@ -11,17 +12,23 @@ from unittest.mock import MagicMock
 import pytest
 
 from personalscraper.api._contracts import ApiError, MediaType
-from personalscraper.api.metadata._base import Recommendation
+from personalscraper.api.metadata._base import Recommendation, TitleCard
 from personalscraper.api.metadata._contracts import RecommendationProvider
-from personalscraper.api.metadata._tmdb_parsers import parse_recommendations
+from personalscraper.api.metadata._tmdb_parsers import parse_recommendations, parse_title_card
 from personalscraper.api.metadata.tmdb import TMDBClient
 
 _MOVIE_PAGE: dict[str, Any] = {
     "page": 1,
     "total_pages": 2,
     "results": [
-        {"id": 101, "title": "Harbor of Quiet Lamps", "release_date": "2019-03-14", "media_type": "movie"},
-        {"id": 102, "title": "Slow Orbit Ninety", "release_date": "", "media_type": "movie"},
+        {
+            "id": 101,
+            "title": "Harbor of Quiet Lamps",
+            "release_date": "2019-03-14",
+            "media_type": "movie",
+            "poster_path": "/harbor.jpg",
+        },
+        {"id": 102, "title": "Slow Orbit Ninety", "release_date": "", "media_type": "movie", "poster_path": None},
     ],
 }
 
@@ -72,7 +79,13 @@ class TestGetRecommendations:
         """Each result becomes a TMDB recommendation numbered by its TMDB id; a missing date gives no year."""
         client, _ = _client(_MOVIE_PAGE)
         assert client.get_recommendations("603", MediaType.MOVIE) == [
-            Recommendation(provider="tmdb", provider_id="101", title="Harbor of Quiet Lamps", year=2019),
+            Recommendation(
+                provider="tmdb",
+                provider_id="101",
+                title="Harbor of Quiet Lamps",
+                year=2019,
+                poster="https://image.tmdb.org/t/p/w500/harbor.jpg",
+            ),
             Recommendation(provider="tmdb", provider_id="102", title="Slow Orbit Ninety", year=None),
         ]
 
@@ -187,3 +200,70 @@ class TestGetExternalIds:
         client, _ = _client("<html>maintenance</html>")
         with pytest.raises(ApiError):
             client.get_external_ids(201)
+
+
+_TV_CARD: dict[str, Any] = {
+    "id": 201,
+    "name": "Wardens of the Canal",
+    "poster_path": "/canal.jpg",
+    "external_ids": {"tvdb_id": 70001, "imdb_id": "tt7000001"},
+}
+
+
+class TestGetTitleCard:
+    """``TMDBClient.get_title_card``: one call per card, in the configured language; failures raised."""
+
+    def test_asks_a_movie_in_the_client_language(self) -> None:
+        """A film: ``/movie/{id}`` in the client's language, nothing appended."""
+        client, transport = _client({"id": 101, "title": "Lamps of the Harbor"})
+        client.get_title_card("101", MediaType.MOVIE)
+        transport.get.assert_called_once_with("/movie/101", params={"language": "fr-FR"})
+
+    def test_asks_a_show_with_its_external_ids_in_the_same_call(self) -> None:
+        """A show: ``/tv/{id}`` with ``external_ids`` appended — its TVDB id comes in the same call."""
+        client, transport = _client(_TV_CARD)
+        client.get_title_card("201", MediaType.TV)
+        transport.get.assert_called_once_with(
+            "/tv/201", params={"language": "fr-FR", "append_to_response": "external_ids"}
+        )
+
+    def test_maps_a_show_card(self) -> None:
+        """The localized name, the poster at the deck's size, the appended ids."""
+        client, _ = _client(_TV_CARD)
+        assert client.get_title_card("201", MediaType.TV) == TitleCard(
+            title="Wardens of the Canal",
+            poster="https://image.tmdb.org/t/p/w500/canal.jpg",
+            external_ids={"tvdb": "70001", "imdb": "tt7000001"},
+        )
+
+    @pytest.mark.parametrize("status", [404, 429, 503])
+    def test_a_failure_is_raised_404_included(self, status: int) -> None:
+        """The refresh tells « TMDB knows no such id » (404) from an outage by the status this raises."""
+        client, _ = _client(ApiError(provider="tmdb", http_status=status, message="x"))
+        with pytest.raises(ApiError) as caught:
+            client.get_title_card("201", MediaType.TV)
+        assert caught.value.http_status == status
+
+    def test_a_body_that_is_no_object_is_a_failure(self) -> None:
+        """A body that is no JSON object is a failure (status 0), never an empty card."""
+        client, _ = _client("<html>maintenance</html>")
+        with pytest.raises(ApiError) as caught:
+            client.get_title_card("101", MediaType.MOVIE)
+        assert caught.value.http_status == 0
+
+
+class TestParseTitleCard:
+    """``parse_title_card``: the details body's shapes."""
+
+    def test_a_film_title_is_its_title_and_carries_no_ids(self) -> None:
+        """A film's title is ``title``; with nothing appended, no ids."""
+        card = parse_title_card({"title": "Lamps of the Harbor", "name": "ignored"}, MediaType.MOVIE)
+        assert card == TitleCard(title="Lamps of the Harbor")
+
+    def test_no_title_and_no_poster_give_empty_ones(self) -> None:
+        """A null title is empty (the refresh then keeps the provider's), a missing poster is None."""
+        assert parse_title_card({"name": None, "poster_path": None}, MediaType.TV) == TitleCard(title="")
+
+    def test_a_malformed_appended_block_gives_no_ids(self) -> None:
+        """An ``external_ids`` that is no object gives no id, never an error."""
+        assert parse_title_card({"name": "N", "external_ids": "junk"}, MediaType.TV).external_ids == {}

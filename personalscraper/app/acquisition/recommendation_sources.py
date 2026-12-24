@@ -20,8 +20,9 @@ __all__ = ["RECOMMENDER_SECRETS", "MissingSource", "SourceCause", "missing_sourc
 
 #: The secret each provider that recommends needs (the engine's ``PROVIDER_CREDS``), in the order they are shown.
 #: OMDb is not one: it implements the capability but answers no recommendation (``OMDbAdapter.get_recommendations``
-#: returns none), so naming its key as a remedy would ask for a key that brings nothing (dev audit r874).
-RECOMMENDER_SECRETS: Final[dict[str, str]] = {"trakt": "TRAKT_CLIENT_ID"}
+#: returns none), so naming its key as a remedy would ask for a key that brings nothing (dev audit r874). TMDB is
+#: the second source (row 924).
+RECOMMENDER_SECRETS: Final[dict[str, str]] = {"trakt": "TRAKT_CLIENT_ID", "tmdb": "TMDB_API_KEY"}
 
 #: Why a recommender is no source: its secret is absent, or it is simply not listed under ``RecommendationProvider``.
 SourceCause = Literal["key_missing", "not_configured"]

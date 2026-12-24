@@ -23,8 +23,9 @@ from personalscraper.acquire.domain import FollowedSeries, SuggestionRow
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.acquire.suggestions_refresh import DEFAULT_MIN_INTERVAL_S
 from personalscraper.acquire.suggestions_refresh import refresh_suggestions as _refresh
-from personalscraper.api._contracts import MediaType
-from personalscraper.api.metadata._base import Recommendation
+from personalscraper.api._contracts import ApiError, MediaType
+from personalscraper.api.metadata._base import Recommendation, TitleCard
+from personalscraper.api.metadata.registry import UnknownProviderError
 from personalscraper.app.acquisition.held_titles import held_titles
 from personalscraper.cli import app
 from personalscraper.conf.models.acquire import AcquireConfig
@@ -56,6 +57,61 @@ class _Provider:
         if media_id in self.failing:
             raise RuntimeError("provider down")
         return self.answers.get(media_id, [])
+
+
+class _TmdbProvider(_Provider):
+    """A fake TMDB source: recommends by TMDB id and gives a show's ids, recording every ids ask."""
+
+    def __init__(
+        self,
+        answers: dict[str, list[Recommendation]] | None = None,
+        ids: dict[str, dict[str, str]] | None = None,
+        ids_failing: set[str] | None = None,
+    ) -> None:
+        super().__init__("tmdb", answers)
+        self.ids = ids or {}
+        self.ids_failing = ids_failing or set()
+        self.ids_calls: list[str] = []
+
+    def get_external_ids(self, tv_id: int | str) -> dict[str, str]:
+        """Record the ask, then fail or answer the show's ids."""
+        self.ids_calls.append(str(tv_id))
+        if str(tv_id) in self.ids_failing:
+            raise ApiError(provider="tmdb", http_status=503, message="unavailable")
+        return self.ids.get(str(tv_id), {})
+
+
+class _Refusing(_Provider):
+    """A source that refuses our key on every ask."""
+
+    def get_recommendations(self, media_id: str, media_type: MediaType = MediaType.MOVIE) -> list[Recommendation]:
+        """Record the ask, then refuse it."""
+        self.calls.append((media_id, media_type))
+        raise ApiError(provider=self.provider_name, http_status=403, message="refused")
+
+
+class _Cards:
+    """A fake TMDB card reader: answers canned cards, fails or knows no id, recording every ask."""
+
+    def __init__(
+        self,
+        cards: dict[str, TitleCard] | None = None,
+        failing: set[str] | None = None,
+        unknown: set[str] | None = None,
+    ) -> None:
+        self.cards = cards or {}
+        self.failing = failing or set()
+        self.unknown = unknown or set()
+        self.calls: list[tuple[str, MediaType]] = []
+
+    def get_title_card(self, tmdb_id: str, media_type: MediaType) -> TitleCard:
+        """Record the ask, then fail, refuse as unknown (404), or answer the card."""
+        self.calls.append((tmdb_id, media_type))
+        if tmdb_id in self.failing:
+            raise ApiError(provider="tmdb", http_status=503, message="unavailable")
+        if tmdb_id in self.unknown:
+            raise ApiError(provider="tmdb", http_status=404, message="not found")
+        return self.cards.get(tmdb_id, TitleCard(title=f"Localized {tmdb_id}"))
 
 
 class _FakeIndex:
@@ -409,6 +465,296 @@ class TestFailures:
         assert (report.asked, report.failed, report.stored) == (0, 0, 0)
 
 
+def _tmdb_rec(provider_id: str, title: str, media_type: MediaType = MediaType.TV) -> Recommendation:
+    """A recommendation as TMDB answers it: its own id, its poster, in the configured language."""
+    return Recommendation(
+        provider="tmdb",
+        provider_id=provider_id,
+        title=title,
+        year=2019,
+        media_type=media_type,
+        poster=f"https://img/{provider_id}.jpg",
+    )
+
+
+class TestSources:
+    """The deck is fed by the FIRST source that answers with a title it can show (row 924)."""
+
+    def test_the_first_source_that_answers_feeds_the_deck_and_the_next_is_not_asked(
+        self, store: ConcreteAcquireStore
+    ) -> None:
+        """Trakt answers: the deck is Trakt's, TMDB costs no call."""
+        index = _FakeIndex([_item("show", "Held", tvdb=3, tmdb=30, imdb="tt3")])
+        trakt = _Provider(answers={"tt3": [_rec("x", "X")]})
+        tmdb = _TmdbProvider(answers={"30": [_tmdb_rec("9", "Nine")]})
+
+        report = refresh_suggestions(store, index, [trakt, tmdb], now=_NOW, max_seeds=10)
+
+        assert [(r.provider, r.provider_id) for r in _deck(store)] == [("trakt", "x")]
+        assert tmdb.calls == []
+        assert report.stored == 1
+
+    def test_a_refused_source_is_asked_once_and_the_next_feeds_the_deck(self, store: ConcreteAcquireStore) -> None:
+        """Trakt refuses the key (403) on its first seed: it is not asked the others, TMDB feeds the deck."""
+        index = _FakeIndex([_item("movie", f"F{i}", tmdb=i, imdb=f"tt{i}") for i in (1, 2, 3)])
+        trakt = _Refusing()
+        tmdb = _TmdbProvider(answers={"1": [_tmdb_rec("9", "Nine", MediaType.MOVIE)]})
+
+        report = refresh_suggestions(store, index, [trakt, tmdb], now=_NOW, max_seeds=10)
+
+        assert len(trakt.calls) == 1
+        assert [c[0] for c in tmdb.calls] == ["1", "2", "3"]
+        assert [(r.provider, r.provider_id) for r in _deck(store)] == [("tmdb", "9")]
+        assert (report.failed, report.asked, report.stored) == (1, 3, 1)
+
+    def test_a_source_answering_nothing_lets_the_next_one_feed_the_deck(self, store: ConcreteAcquireStore) -> None:
+        """Trakt answers with no title: TMDB is asked and feeds the deck."""
+        index = _FakeIndex([_item("movie", "F", tmdb=1, imdb="tt1")])
+        trakt = _Provider()
+        tmdb = _TmdbProvider(answers={"1": [_tmdb_rec("9", "Nine", MediaType.MOVIE)]})
+
+        refresh_suggestions(store, index, [trakt, tmdb], now=_NOW, max_seeds=10)
+
+        assert [r.provider for r in _deck(store)] == ["tmdb"]
+
+    def test_no_source_with_a_title_leaves_the_previous_deck_and_its_date(self, store: ConcreteAcquireStore) -> None:
+        """Every source answers empty: the previous deck stands, never emptied."""
+        index = _FakeIndex([_item("show", "A", imdb="tt1")])
+        provider = _Provider(answers={"tt1": [_rec("x", "X")]})
+        refresh_suggestions(store, index, [provider], now=_NOW, max_seeds=10)
+        provider.answers = {}
+
+        report = refresh_suggestions(store, index, [provider], now=_NOW + DEFAULT_MIN_INTERVAL_S + 1, max_seeds=10)
+
+        assert [r.provider_id for r in _deck(store)] == ["x"]
+        assert store.suggestions.refreshed_at() == _NOW
+        assert (report.asked, report.stored) == (1, 0)
+
+    def test_seeds_answered_with_nothing_still_move_to_the_back_of_the_line(self, store: ConcreteAcquireStore) -> None:
+        """The deck stands, but the seeds answered for are remembered: the next run asks the others first."""
+        index = _FakeIndex([_item("show", f"S{i}", imdb=f"tt{i}") for i in (1, 2, 3)])
+        provider = _Provider()
+        refresh_suggestions(store, index, [provider], now=_NOW, max_seeds=2)
+        provider.calls.clear()
+
+        refresh_suggestions(store, index, [provider], now=_NOW + 10, max_seeds=2, force=True)
+
+        assert [c[0] for c in provider.calls] == ["tt3", "tt1"]
+
+
+class TestShowIds:
+    """A TMDB show card's ids are completed before the owned check; a card whose completion fails is not stored."""
+
+    def test_a_tmdb_show_card_takes_its_tvdb_id(self, store: ConcreteAcquireStore) -> None:
+        """TMDB recommends by its id alone: the show's TVDB id is asked once and stored."""
+        index = _FakeIndex([_item("show", "Held", tmdb=30)])
+        tmdb = _TmdbProvider(answers={"30": [_tmdb_rec("9", "Nine")]}, ids={"9": {"tvdb": "70009"}})
+
+        refresh_suggestions(store, index, [tmdb], now=_NOW, max_seeds=10)
+
+        assert tmdb.ids_calls == ["9"]
+        (row,) = _deck(store)
+        assert row.external_ids == {"tvdb": "70009"}
+
+    def test_a_card_whose_ids_cannot_be_read_is_dropped_alone(self, store: ConcreteAcquireStore) -> None:
+        """One failed completion leaves that card out; the others stand and feed the deck."""
+        index = _FakeIndex([_item("show", "Held", tmdb=30)])
+        tmdb = _TmdbProvider(
+            answers={"30": [_tmdb_rec("8", "Eight"), _tmdb_rec("9", "Nine")]},
+            ids={"9": {"tvdb": "70009"}},
+            ids_failing={"8"},
+        )
+
+        report = refresh_suggestions(store, index, [tmdb], now=_NOW, max_seeds=10)
+
+        assert [r.provider_id for r in _deck(store)] == ["9"]
+        assert report.stored == 1
+
+    def test_every_completion_failing_leaves_the_previous_deck(self, store: ConcreteAcquireStore) -> None:
+        """A source whose every card fails its completion feeds nothing: the previous deck stands."""
+        index = _FakeIndex([_item("show", "Held", tmdb=30)])
+        tmdb = _TmdbProvider(answers={"30": [_tmdb_rec("9", "Nine")]}, ids={"9": {"tvdb": "70009"}})
+        refresh_suggestions(store, index, [tmdb], now=_NOW, max_seeds=10)
+        tmdb.answers = {"30": [_tmdb_rec("8", "Eight")]}
+        tmdb.ids_failing = {"8"}
+
+        refresh_suggestions(store, index, [tmdb], now=_NOW + DEFAULT_MIN_INTERVAL_S + 1, max_seeds=10)
+
+        assert [r.provider_id for r in _deck(store)] == ["9"]
+
+    def test_a_card_the_previous_deck_completed_costs_no_call(self, store: ConcreteAcquireStore) -> None:
+        """The previous deck's ids are reused: a weekly refresh pays only for the new cards."""
+        index = _FakeIndex([_item("show", "Held", tmdb=30)])
+        tmdb = _TmdbProvider(answers={"30": [_tmdb_rec("9", "Nine")]}, ids={"9": {"tvdb": "70009"}})
+        refresh_suggestions(store, index, [tmdb], now=_NOW, max_seeds=10)
+        tmdb.ids_calls.clear()
+
+        refresh_suggestions(store, index, [tmdb], now=_NOW + DEFAULT_MIN_INTERVAL_S + 1, max_seeds=10)
+
+        assert tmdb.ids_calls == []
+        assert _deck(store)[0].external_ids == {"tvdb": "70009"}
+
+    def test_a_film_card_and_a_trakt_card_ask_no_ids(self, store: ConcreteAcquireStore) -> None:
+        """A TMDB film is owned by its TMDB id; Trakt gives the ids with its titles."""
+        index = _FakeIndex([_item("movie", "Held", tmdb=1, imdb="tt1")])
+        tmdb = _TmdbProvider(answers={"1": [_tmdb_rec("9", "Nine", MediaType.MOVIE)]})
+
+        refresh_suggestions(store, index, [tmdb], now=_NOW, max_seeds=10)
+
+        assert tmdb.ids_calls == []
+        assert [r.provider_id for r in _deck(store)] == ["9"]
+
+    def test_the_bound_left_out_cards_are_not_stored(self, store: ConcreteAcquireStore) -> None:
+        """With no TMDB call left, a show card nobody could check is left out, never stored as « not owned »."""
+        index = _FakeIndex([_item("show", "Held", tmdb=30)])
+        tmdb = _TmdbProvider(
+            answers={"30": [_tmdb_rec("8", "Eight"), _tmdb_rec("9", "Nine")]},
+            ids={"8": {"tvdb": "70008"}, "9": {"tvdb": "70009"}},
+        )
+
+        refresh_suggestions(store, index, [tmdb], now=_NOW, max_seeds=10, max_details=1)
+
+        assert tmdb.ids_calls == ["8"]
+        assert [r.provider_id for r in _deck(store)] == ["8"]
+
+
+class TestDetails:
+    """Each card's localized title and poster come from TMDB by its id, at refresh time (rows 941, 942)."""
+
+    def _trakt_deck(self, store: ConcreteAcquireStore, count: int, **kwargs: object) -> _Provider:
+        """Store a Trakt deck of ``count`` shows bearing TMDB ids 1..count, completing them as ``kwargs`` say."""
+        index = _FakeIndex([_item("show", "Held", imdb="tt1")])
+        recs = [
+            Recommendation(
+                provider="trakt",
+                provider_id=f"slug-{i}",
+                title=f"Original {i}",
+                year=2019,
+                media_type=MediaType.TV,
+                external_ids={"tmdb": str(i), "tvdb": str(70000 + i)},
+            )
+            for i in range(1, count + 1)
+        ]
+        provider = _Provider(answers={"tt1": recs})
+        refresh_suggestions(store, index, [provider], now=_NOW, max_seeds=10, **kwargs)  # type: ignore[arg-type]
+        return provider
+
+    def test_a_trakt_card_takes_tmdb_title_and_poster(self, store: ConcreteAcquireStore) -> None:
+        """The card is asked by its TMDB id as a show; title, poster, the instant are stored."""
+        cards = _Cards(cards={"1": TitleCard(title="Localized One", poster="https://img/1.jpg")})
+
+        self._trakt_deck(store, 1, cards=cards)
+
+        (row,) = _deck(store)
+        assert cards.calls == [("1", MediaType.TV)]
+        assert (row.title, row.poster, row.details_at) == ("Localized One", "https://img/1.jpg", _NOW)
+
+    def test_the_bound_takes_the_first_cards_and_the_next_run_resumes(self, store: ConcreteAcquireStore) -> None:
+        """Bound 2 over 3 cards: 2 calls, 1 left and said; the next run (even on a fresh deck) takes it."""
+        cards = _Cards()
+        index = _FakeIndex([_item("show", "Held", imdb="tt1")])
+        provider = self._trakt_deck(store, 3, cards=cards, max_details=2)
+        assert [c[0] for c in cards.calls] == ["1", "2"]
+        assert [r.details_at for r in _deck(store)] == [_NOW, _NOW, None]
+
+        report = refresh_suggestions(store, index, [provider], now=_NOW + 60, max_seeds=10, cards=cards)
+
+        assert report.fresh
+        assert [c[0] for c in cards.calls] == ["1", "2", "3"]
+        assert report.details_remaining == 0
+        assert _deck(store)[2].title == "Localized 3"
+
+    def test_the_report_says_how_many_cards_wait(self, store: ConcreteAcquireStore) -> None:
+        """``details_remaining`` counts the cards holding a TMDB id not answered for."""
+        index = _FakeIndex([_item("show", "Held", imdb="tt1")])
+        provider = self._trakt_deck(store, 3)
+
+        report = refresh_suggestions(
+            store, index, [provider], now=_NOW + 60, max_seeds=10, cards=_Cards(), max_details=1
+        )
+
+        assert report.details_remaining == 2
+
+    def test_a_failure_leaves_the_card_to_the_next_run(self, store: ConcreteAcquireStore) -> None:
+        """An outage: the provider's title, no poster, no instant; asked again next run."""
+        cards = _Cards(failing={"1"})
+        index = _FakeIndex([_item("show", "Held", imdb="tt1")])
+        provider = self._trakt_deck(store, 1, cards=cards)
+        (row,) = _deck(store)
+        assert (row.title, row.poster, row.details_at) == ("Original 1", None, None)
+        cards.failing = set()
+
+        refresh_suggestions(store, index, [provider], now=_NOW + 60, max_seeds=10, cards=cards)
+
+        assert len(cards.calls) == 2
+        assert _deck(store)[0].title == "Localized 1"
+
+    def test_a_404_is_an_answer_the_provider_title_stays_and_is_not_asked_again(
+        self, store: ConcreteAcquireStore
+    ) -> None:
+        """TMDB knows no such id: ``details_at`` is set, the provider's title kept, no second call."""
+        cards = _Cards(unknown={"1"})
+        index = _FakeIndex([_item("show", "Held", imdb="tt1")])
+        provider = self._trakt_deck(store, 1, cards=cards)
+
+        refresh_suggestions(store, index, [provider], now=_NOW + 60, max_seeds=10, cards=cards)
+
+        (row,) = _deck(store)
+        assert (row.title, row.details_at) == ("Original 1", _NOW)
+        assert len(cards.calls) == 1
+
+    def test_answered_without_a_poster_is_not_asked_again(self, store: ConcreteAcquireStore) -> None:
+        """A card TMDB has no poster for is answered: the mark, not the poster, says « done »."""
+        cards = _Cards(cards={"1": TitleCard(title="Localized One")})
+        index = _FakeIndex([_item("show", "Held", imdb="tt1")])
+        provider = self._trakt_deck(store, 1, cards=cards)
+
+        refresh_suggestions(store, index, [provider], now=_NOW + 60, max_seeds=10, cards=cards)
+
+        assert len(cards.calls) == 1
+        assert _deck(store)[0].poster is None
+
+    def test_a_tmdb_fed_deck_costs_no_details_call(self, store: ConcreteAcquireStore) -> None:
+        """TMDB's recommendations come localized with their poster: marked at insert, never asked."""
+        index = _FakeIndex([_item("movie", "F", tmdb=1)])
+        tmdb = _TmdbProvider(answers={"1": [_tmdb_rec("9", "Nine", MediaType.MOVIE)]})
+        cards = _Cards()
+
+        refresh_suggestions(store, index, [tmdb], now=_NOW, max_seeds=10, cards=cards)
+
+        (row,) = _deck(store)
+        assert cards.calls == []
+        assert (row.poster, row.details_at) == ("https://img/9.jpg", _NOW)
+
+    def test_a_card_with_no_tmdb_id_is_not_asked_nor_counted(self, store: ConcreteAcquireStore) -> None:
+        """A Trakt card with no TMDB id cannot be read: no call, not counted as waiting."""
+        index = _FakeIndex([_item("show", "Held", imdb="tt1")])
+        provider = _Provider(answers={"tt1": [_rec("x", "X")]})
+        cards = _Cards()
+
+        report = refresh_suggestions(store, index, [provider], now=_NOW, max_seeds=10, cards=cards)
+
+        assert cards.calls == []
+        assert report.details_remaining == 0
+
+    def test_a_replaced_deck_carries_what_tmdb_answered(self, store: ConcreteAcquireStore) -> None:
+        """A title the previous deck held completed keeps its title, poster and instant, at no call."""
+        cards = _Cards(cards={"1": TitleCard(title="Localized One", poster="https://img/1.jpg")})
+        index = _FakeIndex([_item("show", "Held", imdb="tt1")])
+        provider = self._trakt_deck(store, 1, cards=cards)
+
+        refresh_suggestions(store, index, [provider], now=_NOW + DEFAULT_MIN_INTERVAL_S + 1, max_seeds=10, cards=cards)
+
+        (row,) = _deck(store)
+        assert len(cards.calls) == 1
+        assert (row.title, row.poster, row.details_at, row.refreshed_at) == (
+            "Localized One",
+            "https://img/1.jpg",
+            _NOW,
+            _NOW + DEFAULT_MIN_INTERVAL_S + 1,
+        )
+
+
 @pytest.fixture
 def configured(tmp_path: Path, test_config) -> Path:
     """The test config pointed at tmp paths; returns the acquire db's path."""
@@ -426,6 +772,8 @@ def _invoke(
     """
     registry = MagicMock()
     registry.providers_for.return_value = [provider]
+    # NO TMDB TO READ THE CARDS: the command's figures, not TMDB's, are under test here.
+    registry.get.side_effect = UnknownProviderError("tmdb")
 
     @contextmanager
     def fake_boundary(*_a, **_k):
@@ -454,7 +802,7 @@ class TestCommand:
         """The command is registered, documents its two options, and its help comes through ``t()``."""
         result = runner.invoke(app, ["acquisition-suggestions-refresh", "--help"])
         assert result.exit_code == 0, result.output
-        assert "--max" in result.output and "--force" in result.output
+        assert "--max" in result.output and "--force" in result.output and "--max-details" in result.output
         assert "cli_acquisition." not in result.output  # a missing catalogue key would print as itself
 
     def test_a_run_stores_the_deck_and_prints_the_report(self, configured: Path, test_config) -> None:
@@ -466,7 +814,14 @@ class TestCommand:
 
         assert result.exit_code == 0, result.output  # type: ignore[attr-defined]
         line = next(ln for ln in result.output.splitlines() if ln.startswith("{"))  # type: ignore[attr-defined]
-        assert json.loads(line) == {"asked": 1, "failed": 0, "stored": 1, "remaining": 0, "fresh": False}
+        assert json.loads(line) == {
+            "asked": 1,
+            "failed": 0,
+            "stored": 1,
+            "remaining": 0,
+            "fresh": False,
+            "details_remaining": 0,
+        }
         assert not test_config.indexer.db_path.exists()  # the library went through the index, never opened by SQL
         store = build_acquire_store(AcquireConfig(db_path=configured))
         try:
@@ -506,3 +861,27 @@ class TestCommand:
         test_config.acquire.db_path = None
         result = _invoke(_Provider(), _FakeIndex([]), test_config=test_config)
         assert result.exit_code == 1  # type: ignore[attr-defined]
+
+
+def test_max_details_reaches_the_engine(configured: Path, test_config) -> None:
+    """``--max-details 0`` spends no TMDB call: the option is passed through, its waiting cards said."""
+    recommendation = Recommendation(
+        provider="trakt",
+        provider_id="slug",
+        title="Original",
+        year=2019,
+        media_type=MediaType.TV,
+        external_ids={"tmdb": "1", "tvdb": "70001"},
+    )
+    provider = _Provider(answers={"tt1": [recommendation]})
+    index = _FakeIndex([_item("show", "A", imdb="tt1")])
+    cards = _Cards()
+    registry_get = patch("personalscraper.app.jobs.suggestions._card_reader", return_value=cards)
+
+    with registry_get:
+        result = _invoke(provider, index, "--max-details", "0", test_config=test_config)
+
+    assert result.exit_code == 0, result.output  # type: ignore[attr-defined]
+    line = next(ln for ln in result.output.splitlines() if ln.startswith("{"))  # type: ignore[attr-defined]
+    assert json.loads(line)["details_remaining"] == 1
+    assert cards.calls == []

@@ -26,6 +26,7 @@ import { deckHTML, fillSug, mountDeck, sugFoot } from "./discover-feed";
 import { deckBody } from "./variants";
 import { headerSentence } from "./panel-discover-header";
 import { suggestionsQuery } from "./queries";
+import { DeckSource } from "./deck-source";
 
 // « Découvrir » — what one might want, which is the only surface here that
 // asks nothing of the operator: the bar's badge never counts it.
@@ -44,6 +45,8 @@ export function DiscoverTab(): ReactElement {
   const read = useQuery(suggestionsQuery);
   // REFUSED AND HOLDING NOTHING: a refused REFETCH keeps the cache's data, which stays drawn.
   const refused = read.isError && read.data === undefined;
+  // THE SOURCE THE DECK CAME FROM IS NAMED OVER IT, in both modes (row 924): the server says which one fed it.
+  const deckSource = <DeckSource source={read.data?.source} />;
 
   // THE FRAGMENT FILLS WHAT THIS DRAWS, and it has to be asked AFTER the
   // drawing: `render()` calls the same verbs, but it calls them before React
@@ -154,6 +157,7 @@ export function DiscoverTab(): ReactElement {
     return (
       <>
         {selector}
+        {deckSource}
         <div className={`${body()} ${deckBody()}`} data-part="surface/body" data-region="discover/body"></div>
       </>
     );
@@ -162,6 +166,7 @@ export function DiscoverTab(): ReactElement {
   return (
     <>
       {selector}
+      {deckSource}
       <div
         className={`${body()}${state.sugMode === "deck" ? ` ${deckBody()}` : ""}`}
         data-part="surface/body"

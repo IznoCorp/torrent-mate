@@ -657,6 +657,19 @@ def _deck(store: ConcreteAcquireStore, count: int) -> None:
 class TestReadSuggestions:
     """``GET /acquisition/suggestions``."""
 
+    def test_every_page_says_the_source_that_fed_the_deck(
+        self, v1_client: Callable[..., TestClient], acquire: ConcreteAcquireStore
+    ) -> None:
+        """Row 924: the deck's source on each page, ``null`` over an empty deck."""
+        client = v1_client(rights=_REQUEST)
+        assert client.get("/acquisition/suggestions").json()["source"] is None
+        _deck(acquire, 25)
+
+        first = client.get("/acquisition/suggestions").json()
+        second = client.get("/acquisition/suggestions", params={"cursor": first["nextCursor"]}).json()
+
+        assert (first["source"], second["source"]) == ("tmdb", "tmdb")
+
     def test_a_card_carries_the_contracts_fields(
         self, v1_client: Callable[..., TestClient], acquire: ConcreteAcquireStore
     ) -> None:
@@ -743,7 +756,7 @@ class TestReadSuggestions:
         past = client.get("/acquisition/suggestions", params={"cursor": first["nextCursor"]})
 
         assert first["nextCursor"] is not None
-        assert (past.status_code, past.json()) == (200, {"suggestions": [], "nextCursor": None})
+        assert (past.status_code, past.json()) == (200, {"suggestions": [], "nextCursor": None, "source": "tmdb"})
 
     def test_a_deck_with_no_source_to_be_refilled_from_says_so_and_why(
         self,
@@ -759,6 +772,7 @@ class TestReadSuggestions:
         """
         monkeypatch.setenv("OMDB_API_KEY", "present")
         monkeypatch.setenv("TRAKT_CLIENT_ID", "present")
+        monkeypatch.setenv("TMDB_API_KEY", "present")
         _deck(acquire, 25)
         client = v1_client(rights=_REQUEST)
 
@@ -769,6 +783,7 @@ class TestReadSuggestions:
             "reason": "no_source",
             "sources": [
                 {"provider": "trakt", "secret": "TRAKT_CLIENT_ID", "cause": "not_configured"},
+                {"provider": "tmdb", "secret": "TMDB_API_KEY", "cause": "not_configured"},
             ],
         }
         assert "unavailable" not in second

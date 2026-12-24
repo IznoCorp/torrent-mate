@@ -3276,6 +3276,7 @@
       "key_missing": "{{provider}}: \"{{secret}}\" is missing (see Secrets and access).",
       "not_configured": "{{provider}}: \"{{secret}}\" is set, but the provider is not listed for recommendations (providers.RecommendationProvider)."
     },
+    "deckSource": "Suggestions from {{provider}}.",
     "allSeenLead": "You have been through everything.",
     "allSeenRest": "The {{count}} suggestions of the batch have been seen. The reserve holds more.",
     "allSeenRestList": "The {{count}} loaded suggestions have been seen — more are waiting to be loaded.",

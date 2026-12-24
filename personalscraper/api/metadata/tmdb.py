@@ -21,6 +21,7 @@ from personalscraper.api.metadata._base import (
     Recommendation,
     SearchResult,
     SeasonDetails,
+    TitleCard,
     Video,
 )
 from personalscraper.api.metadata._contracts import (
@@ -36,11 +37,13 @@ from personalscraper.api.metadata._contracts import (
 from personalscraper.api.metadata._tmdb_parsers import (
     _build_image_url,
     parse_artwork,
+    parse_external_ids,
     parse_keywords,
     parse_media_details,
     parse_recommendations,
     parse_search_result,
     parse_season_details,
+    parse_title_card,
     parse_video,
 )
 from personalscraper.api.transport._auth import BearerAuth
@@ -465,14 +468,35 @@ class TMDBClient(
         if not isinstance(raw, dict):
             snippet = raw if isinstance(raw, str) else type(raw).__name__
             raise ApiError(provider="tmdb", http_status=0, message=f"Expected JSON object, got: {snippet!s:.200}")
-        ids: dict[str, str] = {}
-        tvdb_id = raw.get("tvdb_id")
-        if isinstance(tvdb_id, int) and not isinstance(tvdb_id, bool) and tvdb_id > 0:
-            ids["tvdb"] = str(tvdb_id)
-        imdb_id = raw.get("imdb_id")
-        if isinstance(imdb_id, str) and imdb_id.startswith("tt"):
-            ids["imdb"] = imdb_id
-        return ids
+        return parse_external_ids(raw)
+
+    def get_title_card(self, tmdb_id: str, media_type: MediaType) -> TitleCard:
+        """Read what a suggestion card shows of a title by its TMDB id: title, poster, a show's ids (rows 941, 942).
+
+        One call, in the client's language (the configured metadata language): ``/movie/{id}``, or ``/tv/{id}``
+        with ``external_ids`` appended, so a show card's TVDB id comes in the same call. NOT fail-soft: the
+        suggestions refresh tells « TMDB knows no such id » (a 404, an answer) from an outage (the card is taken
+        again by the next refresh) by what this raises.
+
+        Args:
+            tmdb_id: The title's TMDB id.
+            media_type: "movie" or "tv".
+
+        Returns:
+            The card's title, poster and, for a show, its ids.
+
+        Raises:
+            ApiError: The call failed (from the transport, 404 included), or TMDB answered something else than
+                a JSON object.
+        """
+        params: dict[str, object] = {"language": self._language}
+        if media_type == MediaType.TV:
+            params["append_to_response"] = "external_ids"
+        raw = self._transport.get(f"/{media_type}/{tmdb_id}", params=params)
+        if not isinstance(raw, dict):
+            snippet = raw if isinstance(raw, str) else type(raw).__name__
+            raise ApiError(provider="tmdb", http_status=0, message=f"Expected JSON object, got: {snippet!s:.200}")
+        return parse_title_card(raw, media_type)
 
     def get_tv_season(self, tv_id: int, season: int) -> SeasonDetails:
         """Fetch season details with episodes and artwork.

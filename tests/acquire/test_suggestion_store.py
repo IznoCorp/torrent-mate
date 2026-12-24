@@ -212,3 +212,44 @@ class TestDeck:
         """TMDB numbers films and shows apart: the kind is part of the identity."""
         store.suggestions.replace_deck([_row("1", provider="tmdb", kind="movie"), _row("1", provider="tmdb")])
         assert len(store.suggestions.after(None, 10)) == 2
+
+
+class TestDetails:
+    """Migration 043: when a card was completed from TMDB, and the reads the refresh's details pass makes."""
+
+    def test_details_at_round_trips_and_defaults_to_none(self, store: ConcreteAcquireStore) -> None:
+        """A row written with ``details_at`` reads it back; one written without reads « not completed »."""
+        store.suggestions.replace_deck([_row("a", details_at=1_800_000_100), _row("b")])
+        assert [r.details_at for r in store.suggestions.after(None, 10)] == [1_800_000_100, None]
+
+    def test_undetailed_lists_the_cards_not_completed_in_deck_order(self, store: ConcreteAcquireStore) -> None:
+        """Only the rows with no ``details_at``, the first written first."""
+        store.suggestions.replace_deck([_row("c"), _row("a", details_at=1), _row("b")])
+        assert [r.provider_id for r in store.suggestions.undetailed()] == ["c", "b"]
+
+    def test_set_details_writes_title_poster_ids_and_when(self, store: ConcreteAcquireStore) -> None:
+        """The card takes TMDB's title, poster and ids, and leaves the undetailed list."""
+        store.suggestions.replace_deck([_row("a"), _row("b")])
+        first = store.suggestions.after(None, 10)[0]
+        assert first.id is not None
+
+        store.suggestions.set_details(
+            first.id, title="Localized A", poster="https://img/a.jpg", external_ids={"tvdb": "7"}, details_at=42
+        )
+
+        written = store.suggestions.after(None, 10)[0]
+        assert (written.title, written.poster, dict(written.external_ids), written.details_at) == (
+            "Localized A",
+            "https://img/a.jpg",
+            {"tvdb": "7"},
+            42,
+        )
+        assert [r.provider_id for r in store.suggestions.undetailed()] == ["b"]
+
+    def test_source_is_the_provider_that_fed_the_deck(self, store: ConcreteAcquireStore) -> None:
+        """The deck's first row's provider; none over an empty deck."""
+        assert store.suggestions.source() is None
+        store.suggestions.replace_deck([_row("1", provider="tmdb"), _row("2", provider="tmdb")])
+        assert store.suggestions.source() == "tmdb"
+        store.suggestions.replace_deck([_row("1")])
+        assert store.suggestions.source() == "trakt"

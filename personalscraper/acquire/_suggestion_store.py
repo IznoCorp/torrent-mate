@@ -1,4 +1,4 @@
-"""``suggestion`` sub-store (K3 P11c, migration 028).
+"""``suggestion`` sub-store (K3 P11c, migration 028; ``details_at``, migration 043).
 
 The deck of titles worth following that ``acquisition-suggestions-refresh`` builds from the
 providers' recommendations. A refresh replaces the whole deck in one transaction; a read pages
@@ -19,7 +19,10 @@ from typing import cast
 
 from personalscraper.acquire.domain import FollowKind, SuggestionReason, SuggestionRow
 
-_COLUMNS = "id, provider, provider_id, kind, title, year, rating, poster, reason, seed_key, refreshed_at, external_ids"
+_COLUMNS = (
+    "id, provider, provider_id, kind, title, year, rating, poster, reason, seed_key, refreshed_at, external_ids,"
+    " details_at"
+)
 
 
 class _SuggestionSubStore:
@@ -66,8 +69,8 @@ class _SuggestionSubStore:
                 """
                 INSERT INTO suggestion
                   (provider, provider_id, kind, title, year, rating, poster, reason, seed_key, refreshed_at,
-                   external_ids)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   external_ids, details_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -82,6 +85,7 @@ class _SuggestionSubStore:
                         r.seed_key,
                         r.refreshed_at,
                         json.dumps(r.external_ids, sort_keys=True),
+                        r.details_at,
                     )
                     for r in rows
                 ],
@@ -91,6 +95,23 @@ class _SuggestionSubStore:
                     "INSERT OR REPLACE INTO suggestion_seed (seed_key, asked_at) VALUES (?, ?)",
                     list(asked_seeds.items()),
                 )
+
+    def remember_seeds(self, asked_seeds: Mapping[str, int]) -> None:
+        """Record when seeds were answered for, the deck left as it is (row 924).
+
+        A refresh whose sources answered with nothing the deck can show keeps the previous deck, yet the seeds it
+        asked go to the back of the line: the next run asks the others instead of the same head again.
+
+        Args:
+            asked_seeds: ``seed_key`` → the unix time a source answered for it.
+        """
+        if not asked_seeds:
+            return
+        with self._write_tx(self._conn):
+            self._conn.executemany(
+                "INSERT OR REPLACE INTO suggestion_seed (seed_key, asked_at) VALUES (?, ?)",
+                list(asked_seeds.items()),
+            )
 
     def seeds_asked_at(self) -> dict[str, int]:
         """Return when each seed was last asked.
@@ -136,6 +157,46 @@ class _SuggestionSubStore:
         ).fetchone()
         return row is not None
 
+    def undetailed(self) -> list[SuggestionRow]:
+        """Return the deck's rows whose title and poster TMDB has not answered for yet (migration 043).
+
+        Returns:
+            The rows with no ``details_at``, in deck order (``id`` populated).
+        """
+        rows = self._conn.execute(
+            f"SELECT {_COLUMNS} FROM suggestion WHERE details_at IS NULL ORDER BY id"  # noqa: S608 — constant columns
+        ).fetchall()
+        return [_to_row(r) for r in rows]
+
+    def set_details(
+        self, row_id: int, *, title: str, poster: str | None, external_ids: Mapping[str, str], details_at: int
+    ) -> None:
+        """Write what TMDB answered for one card: its title, poster and ids, and when (migration 043).
+
+        Args:
+            row_id: The card's key.
+            title: The title to show (TMDB's, or the provider's when TMDB knows the id not).
+            poster: The poster's address, ``None`` when none is known.
+            external_ids: The card's ids beside ``provider_id``.
+            details_at: The unix time TMDB answered.
+        """
+        with self._write_tx(self._conn):
+            self._conn.execute(
+                "UPDATE suggestion SET title = ?, poster = ?, external_ids = ?, details_at = ? WHERE id = ?",
+                (title, poster, json.dumps(dict(external_ids), sort_keys=True), details_at, row_id),
+            )
+
+    def source(self) -> str | None:
+        """Return the source that fed the deck: the provider of its first row.
+
+        A refresh fills the deck from one source alone (the first that answers), so every row bears the same.
+
+        Returns:
+            The provider's name; ``None`` when the deck is empty.
+        """
+        row = self._conn.execute("SELECT provider FROM suggestion ORDER BY id LIMIT 1").fetchone()
+        return None if row is None else str(row[0])
+
     def refreshed_at(self) -> int | None:
         """Return when the deck was last refreshed.
 
@@ -169,6 +230,7 @@ def _to_row(row: tuple[object, ...]) -> SuggestionRow:
         seed_key,
         refreshed_at,
         external_ids,
+        details_at,
     ) = row
     return SuggestionRow(
         id=cast(int, row_id),
@@ -183,4 +245,5 @@ def _to_row(row: tuple[object, ...]) -> SuggestionRow:
         seed_key=cast(str, seed_key),
         refreshed_at=cast(int, refreshed_at),
         external_ids=cast("dict[str, str]", json.loads(cast(str, external_ids))),
+        details_at=cast("int | None", details_at),
     )
