@@ -298,9 +298,9 @@ function ladderMarkup(ladder: Rung[], nothingFound: boolean, searchNothing: bool
   const reason = ladder[current].reason;
   const setAside = ladder[current].state === "aside";
   // THE RUNG'S TENSE FOLLOWS ITS STATE (operator, 2026-12-12, ruling A, both parts): a rung that is not
-  // done — to run, running, waiting, blocked or set aside — is named in the present (« arrive »,
-  // « identification »), a finished one in the past (« arrivé »). The journey sheet keeps the past-tense
-  // list: it names every rung, whichever its state.
+  // done — to run, running, waiting, blocked or set aside — is named in its in-progress form (« copie dans
+  // la zone de tri », « identification »), a finished one in its done form (« copié dans la zone de tri »).
+  // The journey sheet keeps the done-form list: it names every rung, whichever its state.
   const name = rungName(ladder[current].rung, ladder[current].state);
   return {
     strip,

@@ -43,7 +43,7 @@ export function searchedNothingStates(): NamedState[] {
         applyState({ page: "acq", acqTab: "now", scen: "loaded", phase: "ready" });
       }],
     ["acq-closed-never-lived",
-      "À traiter — S.W.A.T., clos avant d'avoir vécu ses quatre premiers échelons : « 5 sur 8 · clos », jamais « 1 sur 8 »",
+      "À traiter — S.W.A.T., clos avant d'avoir vécu ses quatre premiers échelons : « clos » seul, sans position sur l'échelle",
       () => {
         window.__mocks?.reset();
         window.__mocks?.poseClosedNeverLived(NEVER_LIVED, "files_absent");

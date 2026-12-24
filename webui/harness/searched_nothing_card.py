@@ -41,7 +41,6 @@ EMPTY = SCREENS["nowEmpty"]
 FIRE = SCREENS["nextSearch"].replace("{{at}}", "3 h 40")
 NEVER_LIVED = "S.W.A.T."
 CLOSED = WORDS["ladder"]["closed"]
-CLOSED = WORDS["ladder"]["closed"]
 # The posed rows and in how many days each one's own cadence searches it again (`states/searched-nothing.ts`).
 POSED = {"This City Is Ours": 3, "Silo|S03": 7}
 # The panel of the follow whose seasons Plex has not checked (`acq-panel-unverified-seasons`, Silo from S02).
@@ -237,7 +236,6 @@ async def main():
             journal.check(f"{width}: the closed card that never lived reads « {CLOSED} » alone, no figure, no strip",
                           card is not None and card["chip"] == CLOSED and card["figure"] == "" and not card["strip"],
                           str(card))
-            journal.check(f"{width}: it says « {CLOSED} »", card["chip"] == CLOSED, str(card))
             await shoot(page, f"closed-never-lived-{width}", NEVER_LIVED)
             await context.close()
         journal.check("no JS error", not errors, str(errors))
