@@ -706,7 +706,9 @@ def _replace_organised_episode(
     from personalscraper.process._journal import journaled  # noqa: PLC0415 — process imports the scraper
 
     old_covered, root_covered = _covered_episodes(old_file.name), _covered_episodes(root_file.name)
-    if old_covered is None or root_covered is None or set(old_covered) != set(root_covered):
+    # An empty coverage of the organised episode is a name no reader parses: what it holds is unknown, so
+    # it is kept, never replaced because the root copy reads empty too.
+    if not old_covered or root_covered is None or set(old_covered) != set(root_covered):
         log.warning("repair_root_duplicate_kept_coverage", new=root_file.name, kept=str(old_file.relative_to(show_dir)))
         return False
     if dry_run:

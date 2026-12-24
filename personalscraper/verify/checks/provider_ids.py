@@ -26,6 +26,7 @@ from personalscraper.i18n import t
 from personalscraper.logger import get_logger
 from personalscraper.verify.checks.base import CheckResult, CheckStage, Severity
 from personalscraper.verify.checks.registry import register_check
+from personalscraper.verify.episode_names import episode_nfo_paths
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -59,7 +60,7 @@ class EpisodeNfo:
         Returns:
             Single-element list with the ``episode_nfo`` result.
         """
-        episode_nfos = sorted(ctx.media_dir.rglob("S??E??*.nfo"))
+        episode_nfos = episode_nfo_paths(ctx.media_dir)
         return [
             CheckResult(
                 name="episode_nfo",
@@ -317,7 +318,7 @@ def _episode_nfo_paths(show_dir: Path) -> list[Path]:
     Returns:
         List of episode NFO paths, sorted by path for deterministic order.
     """
-    return sorted(show_dir.rglob("S??E??*.nfo"))
+    return episode_nfo_paths(show_dir)
 
 
 def _parse_nfo(nfo_path: Path) -> ET.Element | None:

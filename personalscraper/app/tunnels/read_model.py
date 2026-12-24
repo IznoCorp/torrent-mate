@@ -192,6 +192,8 @@ class Acquisition:
         absorbed_by: The wanted row of the season that carries it, if any.
         poster: Its follow's poster, ``None`` when none is known.
         dispatched: Whether the provenance of its grabbed torrent says the release was filed (row 627).
+        owned: Whether the library holds a live file of the film or episode it asks for, as « Suivis » reads it
+            (row 891); ``False`` for a season, or when the library could not be read.
     """
 
     wanted_id: int
@@ -214,6 +216,7 @@ class Acquisition:
     absorbed_by: int | None = None
     poster: str | None = None
     dispatched: bool = False
+    owned: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -1118,36 +1121,40 @@ def _waits_on_an_outage(ladder: Sequence[Stage]) -> bool:
     )
 
 
-def _bucket_of(acquisition: Acquisition) -> _Bucket | None:
-    """The K3 bucket of an acquisition no tunnel carries, read as K3 reads its state.
+def _bucket_of(acquisition: Acquisition, down: Sequence[TrackerDown] = ()) -> _Bucket | None:
+    """The K3 bucket of an acquisition no tunnel carries, read as « Suivis » reads its state (rows 891-893).
 
-    A row ``searching`` is in flight. Any other open row takes K3's own derivation
-    (:func:`derive_episode_state`, never a copy): ``to_grab`` is takeable; ``unverified`` (never
-    searched, or an outage: panne ≠ absence), ``acquiring`` and ``absorbed`` are in flight. A
-    ``pending`` row whose search found no release (:data:`_NOT_FOUND_OUTCOMES`) is in none: nothing is in
-    flight for it (« En vol » holds what moves, the auditor's ruling on row 611), and the next search lifts it,
-    no intervention does. Any other ``pending`` row is blocked: its verdict waits
-    on an intervention (a broken key waits on the tracker's settings), and « À traiter » carries every
-    block that asks for one (the operator's amended ruling, operator-method.md « Environnements et
-    back-end »).
+    Every open row takes K3's own derivation (:func:`derive_episode_state`, never a copy), fed the library's
+    ownership as the follow reads it: a row ``searching`` reads its last verdict, as the follow does (row 891).
+    ``to_grab`` is takeable; ``unverified`` (never searched), ``acquiring`` and ``absorbed`` are in flight; an
+    owned film or episode (``in_library``) is in none: its follow says « À jour ». A ``pending`` row whose search
+    found no release (:data:`_NOT_FOUND_OUTCOMES`) is in none: nothing is in flight for it (« En vol » holds what
+    moves, the auditor's ruling on row 611), and the next search lifts it, no intervention does. Nor is a row
+    whose search did not conclude (``no_seeders``, ``search_api_error``, an outage over) while no search runs
+    and no tracker that does not answer holds it (row 892); a current outage's row stays in flight, its reason
+    on its card (ruling A). Any other ``pending`` row is blocked: its verdict waits on an intervention (a broken
+    key waits on the tracker's settings), and « À traiter » carries every block that asks for one (the
+    operator's amended ruling, operator-method.md « Environnements et back-end »).
 
     Args:
         acquisition: The acquisition.
+        down: The trackers that do not answer.
 
     Returns:
-        Its bucket; ``None`` for a row at its end, or whose last search found no release.
+        Its bucket; ``None`` for a row at its end, owned, or on which nothing moves.
     """
     if acquisition.status in _ENDED_STATUSES:
         return None
-    if acquisition.status == _SEARCHING:
-        return _Bucket.IN_FLIGHT
     state = derive_episode_state(
-        owned=False,
+        owned=acquisition.owned,
         wanted_status=acquisition.status,
         last_search_outcome=acquisition.last_search_outcome,
         last_search_found=acquisition.last_search_found,
     )
     if state == "pending" and acquisition.last_search_outcome in _NOT_FOUND_OUTCOMES:
+        return None
+    inconclusive = state == "unverified" and acquisition.last_search_outcome is not None
+    if inconclusive and acquisition.status != _SEARCHING and not _held_by(acquisition, down):
         return None
     return _BUCKET_OF_STATE.get(state)
 
@@ -1233,7 +1240,7 @@ class CardReads:
         held: Counter[str] = Counter()
         ordered = sorted(self._acquisitions.open_acquisitions(), key=lambda one: (one.enqueued_at, one.wanted_id))
         for acquisition in ordered:
-            bucket = _bucket_of(acquisition)
+            bucket = _bucket_of(acquisition, down)
             if bucket is None and self._holds_a_live_fallback(acquisition, tunneled):
                 bucket = _Bucket.IN_FLIGHT
             if acquisition.wanted_id in carried or bucket is None:

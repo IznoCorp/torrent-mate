@@ -127,9 +127,12 @@ function leaveTheSheetOf(gone: Doomed[]): void {
  */
 function keptReason(medium: LibraryDeletion): string {
   if (medium.reason === "disk_unreachable") return say("keptDiskUnreachable");
-  // Its tracker's seeding rules are not written (row 832): kept for its seeding, with no date to
-  // name. Its own sentence, naming the tracker, is row 862's; until then it reads as an undated seed owed.
-  if (medium.reason === "seed_rules_unwritten") return say("keptSeedOwedUndated");
+  // Its tracker's seeding rules are not written (rows 832, 862): kept for its seeding, with no date to
+  // name, so its own sentence — naming the tracker the server serves, « its tracker » when it serves none —
+  // and never the undated « seed owed » of a tracker whose rules are known.
+  if (medium.reason === "seed_rules_unwritten") {
+    return say("keptRulesUnwritten", { tracker: medium.tracker ?? say("keptRulesTrackerUnnamed") });
+  }
   // A torrent filed in it has no recorded seeding state (row 873): what it owes is unknown, and the
   // seed-obligation pass reads it again; never « owed » nor « deleted ».
   if (medium.reason === "seed_state_unrecorded") return say("keptSeedStateUnrecorded");
