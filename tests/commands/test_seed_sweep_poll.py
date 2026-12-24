@@ -31,7 +31,17 @@ from tests.commands._e2e_helpers import make_synthetic_db, make_test_config_with
 
 runner = CliRunner()
 
-_SWEEP_REPORT = {"open": 0, "satisfied": 0, "marked_absent": 0, "released": 0, "client_error": False}
+_SWEEP_REPORT = {
+    "open": 0,
+    "satisfied": 0,
+    "marked_absent": 0,
+    "released": 0,
+    "client_error": False,
+    "backfilled": 0,
+    "written_absent": 0,
+    "backfill_skipped": 0,
+    "backfill_error": False,
+}
 
 
 class _AccountClient:

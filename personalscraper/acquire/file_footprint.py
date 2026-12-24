@@ -13,11 +13,11 @@ macOS and NTFS reach one accented folder under a composed (NFC) or a decomposed 
 
 from __future__ import annotations
 
-import unicodedata
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
+from personalscraper.core.path_forms import fold_text
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -34,7 +34,9 @@ def folded(path: Path) -> str:
 
     The filesystem is case-insensitive, macOS and NTFS reach one accented folder under a composed (NFC)
     or a decomposed (NFD) name, and a guard errs towards keeping files: two paths that differ only by
-    letter case or by Unicode form are the same path here.
+    letter case or by Unicode form are the same path here. The text is folded by the guards' one rule
+    (:func:`~personalscraper.core.path_forms.fold_text`); unlike the seed-obligation lookups, the path is
+    resolved first, as a client's path may reach the library through a link.
 
     Args:
         path: A path, existing or not.
@@ -42,8 +44,7 @@ def folded(path: Path) -> str:
     Returns:
         Its resolved text, composed and case-folded.
     """
-    composed = unicodedata.normalize("NFC", str(path.resolve()))
-    return unicodedata.normalize("NFC", composed.casefold())
+    return fold_text(str(path.resolve()))
 
 
 def is_inside(inner: str, outer: str) -> bool:

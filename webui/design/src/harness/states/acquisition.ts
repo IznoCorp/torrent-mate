@@ -21,6 +21,9 @@ const THROW = 170;
 const HOLD = 70;
 // How long the list's row takes to leave before the next gesture is read.
 const SETTLE = 500;
+// How long the release list's answer is held back to show the screen still searching (row 903): long enough to look
+// at, and a latency rather than a failure.
+const RELEASES_HELD_BACK = 60000;
 
 /**
  * Lands on Découvrir in one view mode.
@@ -464,6 +467,18 @@ export function acquisitionStates(): NamedState[] {
       "screen-releases",
       "Écran — choisir une autre release",
       () => {
+        applyState({ page: "acq", acqTab: "follows", phase: "ready" });
+        window.__screens.releases("Silo");
+      },
+    ],
+    [
+      "screen-releases-searching",
+      "Écran — choisir une autre release, la recherche encore en cours : rien n'est dit du profil avant la réponse",
+      () => {
+        window.__mocks?.reset();
+        // THE ANSWER HELD BACK, a latency rather than a failure: what is drawn is « not yet » (row 903).
+        window.__mocks?.setOperationOutcome("readReleases", { latencyMilliseconds: RELEASES_HELD_BACK });
+        window.__queries?.removeQueries({ queryKey: ["/api/v1/acquisition/releases"] });
         applyState({ page: "acq", acqTab: "follows", phase: "ready" });
         window.__screens.releases("Silo");
       },

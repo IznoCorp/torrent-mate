@@ -130,6 +130,9 @@ function keptReason(medium: LibraryDeletion): string {
   // Its tracker's seeding rules are not written (row 832): kept for its seeding, with no date to
   // name. Its own sentence, naming the tracker, is row 862's; until then it reads as an undated seed owed.
   if (medium.reason === "seed_rules_unwritten") return say("keptSeedOwedUndated");
+  // A torrent filed in it has no recorded seeding state (row 873): what it owes is unknown, and the
+  // seed-obligation pass reads it again; never « owed » nor « deleted ».
+  if (medium.reason === "seed_state_unrecorded") return say("keptSeedStateUnrecorded");
   // A SANDBOX'S GUARD REFUSED IT (row 718): its own words, never « a folder failed » — nothing was tried.
   if (medium.reason === "outside_sandbox") return say("keptOutsideSandbox");
   if (medium.reason === "seed_owed") {

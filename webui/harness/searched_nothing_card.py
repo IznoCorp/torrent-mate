@@ -15,12 +15,14 @@ What this holds, on `acq-searched-nothing-now` and `acq-searched-nothing-follows
    slot of the scheduler's next fire;
 4. on `acq-panel-unverified-seasons`, the follow panel paints the seasons Plex has not checked « non vérifié » and its
    legend says so, as the media sheet does (§ 13), never « en attente de torrent »;
-5. on `acq-closed-never-lived`, a closed card that lived none of its first four rungs stands on « arrivé » —
-   « 5 sur 8 · clos » — never on the first rung it skipped (« 1 sur 8 »).
+5. on `acq-closed-never-lived`, a closed card that lived none of its first four rungs reads « clos » alone: no
+   ladder figure and no strip (RE-AIMED OUT LOUD, row 869: a closed card draws no ladder position at all, so
+   neither the first rung it skipped, « 1 sur 8 », nor « 5 sur 8 »; the ladder stays in its journey).
 
 `TM_SHOTS` names a folder the captures are written to, one per state and width.
 
-Red before the fix: « En cours » draws both rows, the follow's card says the fire's slot, the closed card « 1 sur 8 ».
+Red before the fix: « En cours » draws both rows, the follow's card says the fire's slot, the closed card « 1 sur 8 »
+(and, before row 869, « 5 sur 8 » with its strip).
 """
 import asyncio
 import datetime
@@ -38,7 +40,7 @@ OWN_DAY = SCREENS["nextSearchOn"]
 EMPTY = SCREENS["nowEmpty"]
 FIRE = SCREENS["nextSearch"].replace("{{at}}", "3 h 40")
 NEVER_LIVED = "S.W.A.T."
-CLOSED_FIGURE = WORDS["ladder"]["figure"].replace("{{position}}", "5").replace("{{count}}", "8")
+CLOSED = WORDS["ladder"]["closed"]
 CLOSED = WORDS["ladder"]["closed"]
 # The posed rows and in how many days each one's own cadence searches it again (`states/searched-nothing.ts`).
 POSED = {"This City Is Ours": 3, "Silo|S03": 7}
@@ -56,6 +58,7 @@ CARDS = """() => [...document.querySelectorAll('#view [data-part="card"]:not([da
     key: window.__seedKeyOf(card),
     chip: card.querySelector('[data-part="chip"]')?.textContent.trim() ?? '',
     figure: card.querySelector('.frac')?.textContent.trim() ?? '',
+    strip: card.querySelector('[data-part="card/strip"]') !== null,
     reason: card.querySelector('[data-part="card/reason"]')?.textContent.trim() ?? '',
   }))"""
 # The « En cours » tab: whether it is on the bar, and its count — null where the count node is missing, never 0
@@ -230,9 +233,10 @@ async def main():
             await read_panel(page, journal, width)
             await shoot(page, f"panel-unverified-{width}")
             await go(page, journal, "acq-closed-never-lived")
-            card = {one["key"]: one for one in await page.evaluate(CARDS)}.get(NEVER_LIVED, {"chip": "", "figure": ""})
-            journal.check(f"{width}: the closed card that never lived stands on « arrivé », « {CLOSED_FIGURE} »",
-                          card["figure"] == CLOSED_FIGURE, str(card))
+            card = {one["key"]: one for one in await page.evaluate(CARDS)}.get(NEVER_LIVED)
+            journal.check(f"{width}: the closed card that never lived reads « {CLOSED} » alone, no figure, no strip",
+                          card is not None and card["chip"] == CLOSED and card["figure"] == "" and not card["strip"],
+                          str(card))
             journal.check(f"{width}: it says « {CLOSED} »", card["chip"] == CLOSED, str(card))
             await shoot(page, f"closed-never-lived-{width}", NEVER_LIVED)
             await context.close()

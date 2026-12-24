@@ -29,7 +29,7 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
     from personalscraper.acquire._download_marks import DownloadMark
@@ -436,6 +436,14 @@ class SeedSubStore(Protocol):
         """Insert a new :class:`SeedObligation`; returns the row id."""
         ...
 
+    def add_if_absent(self, obligation: SeedObligation) -> int | None:
+        """Insert *obligation* unless an active row carries its hash; the new row id, or ``None``."""
+        ...
+
+    def add_or_complete_cross_seed(self, obligation: SeedObligation) -> Literal["inserted", "completed", "held"]:
+        """Insert a cross-seed's row, or set path and origin on the bare open row of (hash, tracker)."""
+        ...
+
     def find_by_dispatched_path(self, path: Path) -> SeedObligation | None:
         """Return the active obligation for *dispatched_path*, or ``None``."""
         ...
@@ -526,12 +534,22 @@ class SeedSubStore(Protocol):
         """
         ...
 
-    def mark_breached_rows_under(self, path: Path, breached_at: int) -> list[SeedObligation]:
+    def mark_breached_rows_under(
+        self, path: Path, breached_at: int, *, spare: frozenset[str] = frozenset()
+    ) -> list[SeedObligation]:
         """Breach every active obligation under *path*; return the rows this call marked.
 
         Same match and guards as :meth:`mark_breached_under`; a row already
-        breached is not marked, so not returned.
+        breached is not marked, so not returned, nor is a row of a hash in *spare*.
         """
+        ...
+
+    def unrecorded_dispatches(self) -> list[tuple[str, str, int | None]]:
+        """Return ``(info_hash, dispatch_path, grabbed_at)`` of each filed torrent no obligation row names."""
+        ...
+
+    def unrecorded_under(self, path: Path) -> list[str]:
+        """Return the hashes of :meth:`unrecorded_dispatches` filed at *path* or below it."""
         ...
 
 
