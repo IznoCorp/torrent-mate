@@ -506,6 +506,45 @@ def test_a_system_type_switched_off_is_not_sent(
     assert push.sent == []
 
 
+@pytest.mark.parametrize(
+    ("free_bytes", "code"),
+    [(None, "system.disk_full.unreadable"), (0, "system.disk_full.followed")],
+)
+def test_a_followed_downloads_warning_is_pushed_as_its_variant(
+    bus: EventBus, push: _Push, store: AppStore, operator: str, free_bytes: int | None, code: str
+) -> None:
+    """A warning naming a followed download: ``.unreadable`` when nothing was read, ``.followed`` under the floor.
+
+    The item is a parameter, each followed download keeps its own push, and ``system.disk_full``'s switch rules both.
+    """
+    warning = DiskFullWarning(
+        disk_path=Path("/Volumes/Disk 2"), free_bytes=free_bytes, threshold_bytes=0, item="Followed Show S03E04"
+    )
+    bus.emit(warning)
+    store.preferences.set_enabled(operator, "system.disk_full", enabled=False, now=2.0)
+    bus.emit(warning)
+
+    assert [(account, m.code, dict(m.params), m.link) for account, m in push.sent] == [
+        (operator, code, {"disk": "Disk 2", "item": "Followed Show S03E04"}, "/system")
+    ]
+    assert push.sent[0][1].tag.endswith("Disk 2:Followed Show S03E04")
+
+
+@pytest.mark.parametrize(("free_bytes", "signalled"), [(None, False), (0, True)])
+def test_only_a_disk_read_under_its_floor_is_remembered_as_signalled(
+    store: AppStore, push: _Push, operator: str, tmp_path: Path, free_bytes: int | None, signalled: bool
+) -> None:
+    """A free space that could not be read says nothing of the disk: the health check may still signal it full."""
+    memory = PushMemory(tmp_path / "pushed.json")
+    disk = Path("/Volumes/Disk 2")
+
+    _remembering_bus(store, push, memory).emit(
+        DiskFullWarning(disk_path=disk, free_bytes=free_bytes, threshold_bytes=0, item="Followed Show S03E04")
+    )
+
+    assert memory.disk_signalled(disk) is signalled
+
+
 def test_a_breaker_that_stays_open_is_pushed_once_until_it_closes(bus: EventBus, push: _Push, operator: str) -> None:
     """A failed half-open probe re-opens the breaker every cooldown: one outage is one push, per service."""
     bus.emit(_breaker_opened())

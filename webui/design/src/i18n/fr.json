@@ -3702,7 +3702,15 @@
       },
       "disk_full": {
         "title": "Disque presque plein",
-        "body": "{{disk}} est sous son seuil d'espace libre."
+        "body": "{{disk}} est sous son seuil d'espace libre.",
+        "followed": {
+          "title": "Disque presque plein",
+          "body": "{{disk}} est sous son seuil d'espace libre : {{item}} attend de la place."
+        },
+        "unreadable": {
+          "title": "Espace libre illisible",
+          "body": "L'espace libre de {{disk}} n'a pas pu être lu : {{item}} attend."
+        }
       },
       "service_down": {
         "title": "Service injoignable",
