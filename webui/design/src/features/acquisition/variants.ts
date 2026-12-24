@@ -123,6 +123,12 @@ export const cadence = cva("cadence text-2 text-muted-foreground pt-4 px-7 pb-0"
 export const deckBody = cva("deckbody [&.deckbody]:pb-5 [overflow-x:clip]");
 
 /**
+ * The note over the deck saying its source refused our key or did not answer (row 916): set in by the body's own
+ * side margins, so its edges stand where the cards' do, never flush to the screen's.
+ */
+export const sourceNoteBox = cva("px-7 pt-5");
+
+/**
  * The pile. No `flex: 1`: in a column flex container that sets a 0 basis on the
  * vertical axis, which silently overrides the height the deck measures.
  */

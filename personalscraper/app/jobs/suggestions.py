@@ -45,7 +45,9 @@ def run(
     """Rebuild the suggestions deck, asking at most *max_seeds* seeds.
 
     A provider failure on one seed is counted and the run goes on; a run in which no provider
-    answered leaves the previous deck as it was.
+    answered leaves the previous deck as it was. A run in which every call failed (refused or
+    unreachable) is a failed run; a run with no provider listed is a state of the configuration and
+    succeeds (row 916).
 
     Args:
         config: Loaded configuration.
@@ -61,8 +63,8 @@ def run(
         on_report: Told the run's summary (asked, failed, stored, remaining, fresh, details_remaining).
 
     Returns:
-        Code 0 with the summary's figures; 1 when ``acquire.db_path`` or ``indexer.db_path``
-        is not configured.
+        Code 0 with the summary's figures; 1 with them when calls were made and none answered; 1
+        with no figure when ``acquire.db_path`` or ``indexer.db_path`` is not configured.
     """
     if config.acquire.db_path is None or config.indexer.db_path is None:
         return JobResult(1)
@@ -102,7 +104,8 @@ def run(
         counts = {k: int(v) for k, v in summary.items()}
         if row is not None:
             row.record_counts(counts)
-    return JobResult(0, counts)
+    # Every call refused or unreachable: the run settles "error" with its counts (row 916).
+    return JobResult(1 if report.asked == 0 and report.failed > 0 else 0, counts)
 
 
 def _card_reader(registry: ProviderRegistry) -> CardReader | None:

@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 from personalscraper.acquire.domain import (
     FollowedSeries,
     FollowRequester,
+    SourceOutcomeRow,
     SuggestionRow,
     WantedCandidate,
     WantedItem,
@@ -852,6 +853,65 @@ def _ranking(**overrides: object) -> dict[str, object]:
     }
     body.update(overrides)
     return body
+
+
+class TestReadRecommendationSources:
+    """``GET /acquisition/recommendation-sources``: each source's last refresh outcome (row 916)."""
+
+    @pytest.fixture
+    def trakt_listed(self, test_config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Trakt listed under ``RecommendationProvider`` and keyed: the source the refresh asks.
+
+        Args:
+            test_config: The synthetic configuration.
+            monkeypatch: Pytest's monkeypatch fixture.
+        """
+        monkeypatch.setenv("TRAKT_CLIENT_ID", "present")
+        monkeypatch.setattr(test_config.providers, "RecommendationProvider", {"trakt": 1})
+
+    @pytest.mark.usefixtures("trakt_listed")
+    @pytest.mark.parametrize(
+        "rights", [_REQUEST, frozenset({Right.SYSTEM_VIEW}), frozenset({Right.CONFIGURATION_VIEW})]
+    )
+    def test_a_refused_refresh_is_served_refused_with_its_status_and_hour(
+        self, v1_client: Callable[..., TestClient], acquire: ConcreteAcquireStore, rights: frozenset[Right]
+    ) -> None:
+        """The discover, system and settings screens' readers each read it; the key's value never leaves."""
+        acquire.suggestions.record_outcomes([SourceOutcomeRow("trakt", "refused", 403, 1_800_000_000)])
+
+        response = v1_client(rights=rights).get("/acquisition/recommendation-sources")
+
+        assert (response.status_code, response.json()) == (
+            200,
+            [{"provider": "trakt", "outcome": "refused", "httpStatus": 403, "at": 1_800_000_000}],
+        )
+        assert "present" not in response.text
+
+    @pytest.mark.usefixtures("trakt_listed")
+    def test_a_source_no_refresh_asked_is_never_asked(
+        self, v1_client: Callable[..., TestClient], acquire: ConcreteAcquireStore
+    ) -> None:
+        """No row stored: the source is served, never asked, with no hour."""
+        response = v1_client(rights=_REQUEST).get("/acquisition/recommendation-sources")
+
+        assert response.json() == [{"provider": "trakt", "outcome": "never_asked", "httpStatus": None, "at": None}]
+
+    def test_a_source_no_longer_listed_is_not_served_whatever_was_stored(
+        self, v1_client: Callable[..., TestClient], acquire: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A stale refusal of a provider taken off the list says nothing: the deck's ``no_source`` says what lacks."""
+        monkeypatch.setenv("TRAKT_CLIENT_ID", "present")
+        acquire.suggestions.record_outcomes([SourceOutcomeRow("trakt", "refused", 403, 1_800_000_000)])
+
+        response = v1_client(rights=_REQUEST).get("/acquisition/recommendation-sources")
+
+        assert (response.status_code, response.json()) == (200, [])
+
+    def test_a_reader_without_any_of_the_three_rights_is_refused(self, v1_client: Callable[..., TestClient]) -> None:
+        """The perimeter asks one of the three screens' rights."""
+        response = v1_client(rights=_LIBRARY).get("/acquisition/recommendation-sources")
+
+        assert (response.status_code, response.json()["code"]) == (403, "right.missing")
 
 
 class TestPreviewRanking:

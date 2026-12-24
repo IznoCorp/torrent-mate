@@ -61,6 +61,7 @@ from personalscraper.acquire.domain import (
     SearchClaim,
     SeedObligation,
     SeedRuleName,
+    SourceOutcomeRow,
     SuggestionRow,
     TrackerDisabledReason,
     TrackerHealthRow,
@@ -912,7 +913,7 @@ class CandidateSubStore(Protocol):
 
 @runtime_checkable
 class SuggestionSubStore(Protocol):
-    """Writer + reader for the ``suggestion`` deck (migration 028; ``details_at``, 044)."""
+    """Writer + reader for the ``suggestion`` deck (migration 028; ``details_at``, 045)."""
 
     def replace_deck(self, rows: Sequence[SuggestionRow], *, asked_seeds: Mapping[str, int] | None = None) -> None:
         """Replace the whole deck with *rows* and record *asked_seeds*' times, in one transaction."""
@@ -934,12 +935,20 @@ class SuggestionSubStore(Protocol):
         """Return when the deck was last refreshed, ``None`` when it is empty."""
         ...
 
+    def record_outcomes(self, rows: Sequence[SourceOutcomeRow]) -> None:
+        """Write how the refresh's ask of each source ended (migration 044); a source not named keeps its row."""
+        ...
+
+    def outcomes(self) -> dict[str, SourceOutcomeRow]:
+        """Return how the last refresh that asked each source ended; a source never asked is absent."""
+        ...
+
     def holds(self, provider: str, provider_id: str, kind: str) -> bool:
         """Whether a row of the deck bears this title's identity."""
         ...
 
     def undetailed(self) -> list[SuggestionRow]:
-        """Return the rows TMDB has not answered for yet (``details_at`` NULL, migration 044), in deck order."""
+        """Return the rows TMDB has not answered for yet (``details_at`` NULL, migration 045), in deck order."""
         ...
 
     def set_details(

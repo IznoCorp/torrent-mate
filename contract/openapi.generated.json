@@ -6233,6 +6233,56 @@
         "title": "ReclassifyAsk",
         "type": "object"
       },
+      "RecommendationSourceModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``RecommendationSource``: how the last suggestions refresh's ask of one source ended (row 916).\n\nAttributes:\n    provider: The source's name.\n    outcome: ``answered``, ``refused`` (it refuses our key: 401, 403), ``unreachable`` (a timeout, a 5xx, a 429)\n        or ``never_asked``.\n    http_status: The refusal's status, or the outage's last one; ``None`` when none came or none applies.\n    at: When the refresh asked it, epoch seconds; ``None`` when never asked.",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "httpStatus": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Httpstatus"
+          },
+          "outcome": {
+            "enum": [
+              "answered",
+              "refused",
+              "unreachable",
+              "never_asked"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "outcome",
+          "httpStatus",
+          "at"
+        ],
+        "title": "RecommendationSourceModel",
+        "type": "object"
+      },
       "RefusalCause": {
         "description": "A demand of the quality profile that refused a release.",
         "enum": [
@@ -12731,6 +12781,89 @@
           }
         },
         "summary": "Preview Ranking"
+      }
+    },
+    "/acquisition/recommendation-sources": {
+      "get": {
+        "description": "How the last suggestions refresh's ask of each recommendation source ended (row 916).\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    One entry per source the refresh asks today.",
+        "operationId": "readRecommendationSources",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RecommendationSourceModel"
+                  },
+                  "title": "Response Readrecommendationsources",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Recommendation Sources"
       }
     },
     "/acquisition/releases": {

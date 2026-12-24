@@ -8,7 +8,9 @@ WHAT IS READ, at 390 px and on a 1440 px desktop:
 
 1. `discover-full` (the list) and `discover-deck` (the pile): the line says « Suggestions proposées par TMDB. »,
    once, above the surface's body, and stays inside the window's width;
-2. `discover-no-source`: a deck no source fed carries no such line.
+2. `discover-no-source`: a deck no source fed carries no such line;
+3. `discover-source-refused-old-deck` (row 916's note over an older deck): the line names the source the note says
+   refuses our key, the one whose earlier refresh filled that deck, never another source.
 
 `TM_SHOTS` names a folder the captures are written to, one per reading.
 
@@ -30,6 +32,9 @@ LINE = WORDS["discover"]["deckSource"].replace("{{provider}}", WORDS["settings"]
 # The deck's states that hold cards, and the one no source fed.
 FED = ("discover-full", "discover-deck")
 UNFED = "discover-no-source"
+# An older deck kept under a refusal, the note naming the refusing source, and the line that must name it too.
+KEPT = "discover-source-refused-old-deck"
+KEPT_LINE = WORDS["discover"]["deckSource"].replace("{{provider}}", WORDS["settings"]["labels"]["trakt"])
 # How long a surface is given to say what a read it asked for brought back.
 ARRIVES = 6000
 # Every source line on the page, with where it stands against the window and the surface's body.
@@ -66,6 +71,11 @@ async def read(page, journal, frame):
     lines = await page.evaluate(LINES)
     journal.check(f"{frame}, {UNFED}: no source line over a deck no source fed", lines == [], str(lines))
     await shoot(page, f"{UNFED}-source-{frame}")
+    await go(page, journal, KEPT)
+    lines = await read_lines(page, KEPT)
+    journal.check(f"{frame}, {KEPT}: the line names the refusing source, « {KEPT_LINE} »",
+                  [one["text"] for one in lines] == [KEPT_LINE], str(lines))
+    await shoot(page, f"{KEPT}-source-{frame}")
 
 
 async def main():

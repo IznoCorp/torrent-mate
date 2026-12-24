@@ -6,7 +6,7 @@
 import { heldRights, useRights } from "../../lib/account";
 import { followKeyOf, followSegment } from "../../lib/follow-key";
 import { isOwn } from "../../lib/rights";
-import { useQuery, type QueryClient } from "@tanstack/react-query";
+import { hashKey, useQuery, type QueryClient } from "@tanstack/react-query";
 import { HELD, isRequestFailure, read, send, sharedQueryClient } from "../../lib/query-client";
 import type { Schemas } from "../../lib/contract-schemas";
 import type { ActOutcome, Follow, FollowOutcome } from "./types";
@@ -16,6 +16,7 @@ import { outageCards, todoCards } from "../../lib/arrival-slots";
 import { fillFollowedTitlesDoor, fillSearchScheduledDoor, fillStopFollowDoor } from "../../lib/shell-doors";
 import { sentIdentity } from "./sent-identity";
 import { followReserve } from "./reserve-positions";
+import { recommendationSourcesQuery } from "../../lib/recommendation-sources";
 import { PIPELINE_STATUS_KEY, triggerHolds, triggerOff, type PipelineStatus, type TriggerOff } from "./trigger-wait";
 
 /**
@@ -124,6 +125,18 @@ export async function loadMoreSuggestions(): Promise<number> {
   return page.suggestions.length;
 }
 
+/** What the feed draws again when the sources' outcome lands (row 916): `discover-feed` hands it over. */
+let sourcesLanded: (() => void) | undefined;
+
+/**
+ * Names what draws the feed again once the recommendation sources' outcome lands.
+ *
+ * @param draw The feed's redraw.
+ */
+export function onSourcesLanded(draw: () => void): void {
+  sourcesLanded = draw;
+}
+
 /**
  * Publishes the suggestions for the dying engine's deck to read synchronously.
  *
@@ -137,6 +150,15 @@ export async function loadMoreSuggestions(): Promise<number> {
 export function installSuggestionsLookup(queryClient: QueryClient): void {
   suggestionsCache = queryClient;
   followReserve(queryClient, suggestionsQuery.queryKey);
+  // THE FEED'S EMPTY MARK AND FOOT READ THE SOURCES' OUTCOME FROM THE CACHE (row 916), and the feed is the engine's,
+  // not a component's: nothing re-renders it when that outcome lands after the deck did. Measured on the harness, the
+  // empty deck kept « Aucune suggestion pour le moment » under the refusal note. It is drawn again when it lands.
+  const sourcesHash = hashKey(recommendationSourcesQuery.queryKey);
+  queryClient.getQueryCache().subscribe((event) => {
+    if (event.type === "updated" && event.action.type === "success" && event.query.queryHash === sourcesHash) {
+      sourcesLanded?.();
+    }
+  });
   suggestions = () =>
     queryClient.getQueryData<Schemas["SuggestionPage"]>(suggestionsQuery.queryKey)?.suggestions ?? [];
   // AND IT IS ASKED FOR, because nothing else will. Every other read in this

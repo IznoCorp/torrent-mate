@@ -1218,6 +1218,7 @@ def _build_acquisition_services(
     from personalscraper.app.acquisition.follows import FollowService  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.ranking import RankingPreview  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.recommendation_sources import (  # noqa: PLC0415 — idem
+        RecommendationSources,
         recommendation_sources_missing,
     )
     from personalscraper.app.acquisition.rejection_repository import AccountRejections  # noqa: PLC0415 — idem
@@ -1305,6 +1306,7 @@ def _build_acquisition_services(
             bus=event_bus,
             sources_missing=partial(recommendation_sources_missing, config),
         ),
+        sources=RecommendationSources(config=config, open_store=open_store),
         triggers=AcquisitionRuns(
             open_store=open_store,
             runs=runs,

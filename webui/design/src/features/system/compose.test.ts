@@ -21,6 +21,7 @@ import {
   orphanKind,
   schedulerRow,
   serviceRow,
+  sourceRow,
 } from "./compose";
 import { reasonInWords } from "./reasons";
 import { runLabel, whatItDid, whatRan } from "./run-list";
@@ -356,5 +357,34 @@ describe("one case for command names", () => {
       const name = commandName(id);
       expect(name.charAt(0)).toBe(name.charAt(0).toUpperCase());
     }
+  });
+});
+
+describe("a recommendation source's row (row 916)", () => {
+  const AT = 1_786_347_600;
+
+  it("says the source refuses our key, in alert, and when it was last tried", () => {
+    expect(sourceRow({ provider: "trakt", outcome: "refused", httpStatus: 403, at: AT })).toEqual({
+      label: "Trakt (suggestions)",
+      value: "refuse notre clé", // french-ok: the rendered words
+      tone: "alert",
+      secondaryLine: `dernier essai ${momentOf(AT)}`,
+    });
+  });
+
+  it.each([
+    ["answered", "répond", "success"], // french-ok: the rendered words
+    ["unreachable", "ne répond pas", "alert"], // french-ok: the rendered words
+  ] as const)("words %s from the served code", (outcome, value, tone) => {
+    expect(sourceRow({ provider: "trakt", outcome, httpStatus: null, at: AT })).toMatchObject({ value, tone });
+  });
+
+  it("carries no last try for a source never asked", () => {
+    expect(sourceRow({ provider: "trakt", outcome: "never_asked", httpStatus: null, at: null })).toEqual({
+      label: "Trakt (suggestions)",
+      value: "jamais interrogé", // french-ok: the rendered words
+      tone: "neutral",
+      secondaryLine: undefined,
+    });
   });
 });

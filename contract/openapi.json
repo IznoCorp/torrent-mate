@@ -2848,6 +2848,54 @@
         "description": "The deck, minus what the library owns, what is followed, and what the SIGNED-IN ACCOUNT rejected (`rejectSuggestion`): another account's rejection hides nothing from it."
       }
     },
+    "/acquisition/recommendation-sources": {
+      "get": {
+        "operationId": "readRecommendationSources",
+        "x-rights": [
+          "acquisition.request",
+          "system.view",
+          "configuration.view"
+        ],
+        "summary": "How the last suggestions refresh's ask of each recommendation source ended",
+        "tags": [
+          "acquisition"
+        ],
+        "responses": {
+          "200": {
+            "description": "one entry per source the refresh asks today (listed under `RecommendationProvider` with its key set); a source not listed, or listed without its key, is absent (the deck's `unavailable` says what it lacks)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RecommendationSource"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "description": "The ONE fact Découvrir, Système and Réglages read to say that a source refuses our key, does not answer, or was never asked (row 916). Derived once, by the refresh; no screen derives it from an empty deck."
+      }
+    },
     "/acquisition/suggestions/{suggestionId}/rejection": {
       "post": {
         "operationId": "rejectSuggestion",
@@ -9542,6 +9590,46 @@
           "provider",
           "secret"
         ]
+      },
+      "RecommendationSource": {
+        "type": "object",
+        "description": "how the last suggestions refresh's ask of one recommendation source ended",
+        "required": [
+          "provider",
+          "outcome",
+          "httpStatus",
+          "at"
+        ],
+        "properties": {
+          "provider": {
+            "type": "string",
+            "description": "the source's name"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "answered",
+              "refused",
+              "unreachable",
+              "never_asked"
+            ],
+            "description": "`answered`: a call answered; `refused`: none did and one was refused (401, 403) — the source refuses our key; `unreachable`: none did and none was refused (a timeout, a lost connection, a 5xx, a 429); `never_asked`: no refresh asked it"
+          },
+          "httpStatus": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "the refusal's status, or the outage's last one; null when none came or none applies"
+          },
+          "at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "when the refresh asked it, epoch seconds; null when never asked"
+          }
+        }
       },
       "Release": {
         "type": "object",
