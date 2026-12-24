@@ -306,6 +306,23 @@ def test_a_persons_season_ask_absorbs_a_held_episode(world: FollowWorld) -> None
     assert [one.absorbed_ids for one in absorbed] == [(held,)]
 
 
+def test_an_asked_season_names_only_the_rows_the_store_absorbed(world: FollowWorld) -> None:
+    """A live episode holding a torrent (the D2 crash window) is pointed, not absorbed: the event leaves it out."""
+    row = _followed(world)
+    plain = world.episode(row, 1, 1, "pending")
+    in_flight = world.episode(row, 1, 2, "pending")
+    assert world.store.wanted.claim_for_search(in_flight, 1)
+    assert world.store.wanted.record_grab_intent(in_flight, "deadbeef")
+    absorbed: list[SeasonAbsorbedEpisodes] = []
+    world.bus.subscribe(SeasonAbsorbedEpisodes, absorbed.append)
+
+    world.seasons.ask(actor(ALICE), SHOW, 1)
+
+    kept = world.store.wanted.get(in_flight)
+    assert kept is not None and (kept.status, kept.grabbed_hash) == ("searching", "deadbeef")
+    assert [one.absorbed_ids for one in absorbed] == [(plain,)]
+
+
 def test_a_revived_request_announces_the_rows_it_gives_up(world: FollowWorld) -> None:
     """Each row abandoned outside the asked season leaves the queue: ``WantedAbandoned``."""
     _hold_show(world)
