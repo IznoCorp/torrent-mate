@@ -12,6 +12,8 @@ import os
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from tests.commands._e2e_helpers import fs_snapshot, run_cli
 
 _PATCH_LOAD_CONFIG = "personalscraper.conf.loader.load_config"
@@ -390,3 +392,74 @@ def test_rescrape_partial_payload_nfo_renderer_handles_none_fields(tmp_path: Pat
     title_el = root.find("title")
     assert title_el is not None, f"NFO missing <title>; xml head: {nfo_path.read_text()[:200]}"
     assert title_el.text == "Incomplete Movie"
+
+
+# ── 7. A stored id naming another film is worded (row 929) ──────────────────────
+
+
+_NOTHING_REWRITTEN = "Test Movie (2024): nothing was rewritten — the stored id names"
+
+
+def _rescrape_stale_id(tmp_path, test_config, monkeypatch, fetched, *, dry_run: bool):
+    """Rescrape « Test Movie (2024) », whose NFO id now fetches *fetched*, and return (result, disk, data dir).
+
+    The folder has no poster, so it needs a rescrape; its id comes from its NFO (``id_source`` nfo).
+    """
+    from tests.commands._e2e_helpers import mock_tmdb_client, mock_tvdb_client
+
+    mock_tmdb_client(monkeypatch).get_movie.return_value = fetched
+    mock_tvdb_client(monkeypatch)
+    data_dir = tmp_path / ".data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    disk_base = tmp_path / "drive_a"
+    cat_dir = disk_base / "cat_movies"
+    cat_dir.mkdir(parents=True, exist_ok=True)
+    _make_rescrape_item_dir(cat_dir, "Test Movie (2024)", nfo=True, poster=False)
+    before = fs_snapshot(disk_base)
+    with patch(_PATCH_LOAD_CONFIG, return_value=test_config):
+        result = run_cli(["library-rescrape", *(["--dry-run"] if dry_run else [])])
+    assert result.exit_code == 0, result.output
+    assert fs_snapshot(disk_base) == before, "a stored id naming another film writes nothing"
+    return result, data_dir
+
+
+def _fetched(title: str, year: int | None):
+    """The provider's answer for the stored id: the minimal movie, renamed and redated."""
+    import dataclasses
+
+    from tests.commands._e2e_helpers import _make_minimal_movie_details
+
+    return dataclasses.replace(_make_minimal_movie_details(), title=title, original_title=title, year=year)
+
+
+@pytest.mark.parametrize(
+    ("fetched", "line"),
+    [
+        (("Brask Harbor", 2011), f"{_NOTHING_REWRITTEN} “Brask Harbor” (2011), not this folder."),
+        # A year refusal whose two titles are word for word the same: the two years tell them apart.
+        (("Test Movie", 2019), f"{_NOTHING_REWRITTEN} “Test Movie” (2019), not this folder."),
+        (("Brask Harbor", None), f"{_NOTHING_REWRITTEN} “Brask Harbor” (year unknown), not this folder."),
+        (("", 2024), f"{_NOTHING_REWRITTEN} a record with no readable title, not this folder."),
+    ],
+    ids=["other-film", "same-title-other-year", "no-fetched-year", "no-fetched-title"],
+)
+@pytest.mark.parametrize("dry_run", [True, False], ids=["dry-run", "real-run"])
+def test_rescrape_words_each_stored_id_naming_another_film(
+    tmp_path, test_config, monkeypatch, fetched, line, dry_run
+) -> None:
+    """One worded line per refused item, on the dry run and the real run; the counts stay the same."""
+    result, data_dir = _rescrape_stale_id(tmp_path, test_config, monkeypatch, _fetched(*fetched), dry_run=dry_run)
+
+    worded = [text for text in result.output.splitlines() if _NOTHING_REWRITTEN in text]
+    assert worded == [f"{line} Fix its identification from its page."], result.output
+    assert "Skipped: 1" in result.output, result.output
+    report = data_dir / "library_rescrape.json"
+    if dry_run:
+        assert not report.exists(), "a dry run writes no report: the printed line is its account"
+    else:
+        data = json.loads(report.read_text())
+        assert (data["fixed_count"], data["skipped_count"], data["error_count"]) == (0, 1, 0)
+        assert [item["actions_skipped"] for item in data["items"]] == [["id_mismatch"]]
+        assert [(item["fetched_title"], item["fetched_year"]) for item in data["items"]] == [
+            (fetched[0] or None, fetched[1])
+        ]
