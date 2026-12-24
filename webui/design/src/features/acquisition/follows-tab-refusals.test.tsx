@@ -96,4 +96,56 @@ describe("a follow's card whose last search kept nothing", () => {
     expect(text).not.toContain("trouvées"); // french-ok: the language sentence it must not say
     expect(await markupOf(partly)).not.toContain("data-profile=");
   });
+
+  it("acq-refused-other-film: says every release found is of another film, and offers no profile (row 970)", async () => {
+    // french-ok: the ruled sentence, refused.title.anotherFilm_other, ended as a sentence before the next one
+    expect(await textOf("otherFilm")).toContain("3 trouvées, toutes d'un autre film.");
+    expect(await markupOf("otherFilm")).not.toContain("data-profile=");
+  });
+
+  it("says the singular where one release found is of another film", async () => {
+    const one = {
+      ...refusedFollow("otherFilm"),
+      searchRefusals: { rawCount: 1, causes: [{ cause: "title" as const, count: 1 }], acceptedAudio: ["VF" as const] },
+    } satisfies Follow;
+    // french-ok: the ruled sentence, refused.title.anotherFilm_one
+    expect(await textOf(one)).toContain("1 trouvée, d'un autre film.");
+  });
+
+  it("acq-refused-other-film-and-language: counts what remains once the other films are set aside (row 970)", async () => {
+    // Five found, three of another film: of the two left, none is in French. The profile is the way out of those two.
+    const text = await textOf("otherFilmAndLanguage");
+    expect(text).toContain("2 trouvées, aucune en français."); // french-ok: the ruled sentence, refused.language.vf_other
+    expect(text).not.toContain("5 trouvées"); // french-ok: the count it must not say
+    expect(await markupOf("otherFilmAndLanguage")).toContain('data-profile="Amber Quay"');
+  });
+
+  it("keeps today's sentence where the title and the language together leave a release unexplained (row 970)", async () => {
+    // Five found: one of another film, two without French, two refused by a filter that names no cause yet.
+    const unexplained = {
+      ...refusedFollow("otherFilmAndLanguage"),
+      searchRefusals: {
+        rawCount: 5,
+        causes: [{ cause: "title" as const, count: 1 }, { cause: "language" as const, count: 2 }],
+        acceptedAudio: ["VF" as const],
+      },
+    } satisfies Follow;
+    const text = await textOf(unexplained);
+    expect(text).toContain("Aucune release conforme au profil."); // french-ok: today's sentence, noConformRelease
+    expect(text).not.toContain("trouvées"); // french-ok: the sentences it must not say
+    expect(await markupOf(unexplained)).not.toContain("data-profile=");
+  });
+
+  it("says today's sentence where the server names a cause this client does not know (row 970)", async () => {
+    // A later server may name another cause: the client counts nothing it cannot word, and the card keeps its sentence.
+    const unknown = {
+      ...refusedFollow("otherFilm"),
+      searchRefusals: { rawCount: 3, causes: [{ cause: "mystery" as never, count: 3 }], acceptedAudio: ["VF" as const] },
+    } satisfies Follow;
+    const text = await textOf(unknown);
+    expect(text).toContain("Aucune release conforme au profil."); // french-ok: today's sentence, noConformRelease
+    expect(text).not.toContain("trouvées"); // french-ok: the sentences it must not say
+    expect(await markupOf(unknown)).not.toContain("data-profile=");
+  });
 });
+

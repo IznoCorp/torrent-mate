@@ -221,6 +221,8 @@ def test_index_counts_an_oshash_collision_in_its_summary_and_enqueues_nothing(tm
 
     assert result.exit_code == 0, result.output
     assert json_from_result(result)["oshash_collisions"] == 1
+    # The summary always carries the folders the item stage left without an item (none on this mode).
+    assert json_from_result(result)["folders_without_identity"] == {}
     conn = sqlite3.connect(str(db_path))
     assert conn.execute("SELECT COUNT(*) FROM repair_queue").fetchone()[0] == 0
     conn.close()

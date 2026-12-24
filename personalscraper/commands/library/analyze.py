@@ -525,8 +525,48 @@ def _rescrape(
         write_json(result, output_path)
         summary += f" → {output_path}"
     console.print(summary)
+    for line in _id_mismatch_lines(result.items):
+        console.print(line, markup=False, highlight=False, soft_wrap=True)
     if dry_run:
         echo_trial([would_delete(sidecar) for sidecar in doomed], unread)
+
+
+def _id_mismatch_lines(items: list[Any]) -> list[str]:
+    """Word each item whose stored id returned another film or show, one line each.
+
+    The summary only counts it among the skipped: the operator must read which folder was left
+    alone and what its id names instead, to correct its identification (row 929).
+
+    Args:
+        items: The run's ``RescrapeAction`` items.
+
+    Returns:
+        One worded line per ``id_mismatch`` item, in the run's order, the folder named with its
+        year when it has one.
+    """
+    from personalscraper.maintenance.rescraper import SKIP_ID_MISMATCH  # noqa: PLC0415
+    from personalscraper.nfo_utils import parse_title_year  # noqa: PLC0415
+
+    lines: list[str] = []
+    for action in items:
+        if SKIP_ID_MISMATCH not in action.actions_skipped:
+            continue
+        # The folder's year beside its title: on a year refusal the two titles may be word for word the same.
+        folder_year = parse_title_year(Path(action.path).name)[1]
+        title = action.title if folder_year is None else f"{action.title} ({folder_year})"
+        if not action.fetched_title:
+            line = t("cli_library.analyze.rescrape_id_mismatch_no_title", title=title)
+        elif action.fetched_year is None:
+            line = t("cli_library.analyze.rescrape_id_mismatch_no_year", title=title, fetched=action.fetched_title)
+        else:
+            line = t(
+                "cli_library.analyze.rescrape_id_mismatch",
+                title=title,
+                fetched=action.fetched_title,
+                fetchedYear=action.fetched_year,
+            )
+        lines.append(line)
+    return lines
 
 
 @app.command(help=t("cli_library.analyze.report_help"))

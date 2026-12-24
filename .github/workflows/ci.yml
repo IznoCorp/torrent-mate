@@ -57,6 +57,27 @@ concurrency:
 env:
   PERSONALSCRAPER_ENV: prod
 
+# ── The label gate ───────────────────────────────────
+# A Ready/Not Ready label whose head already passed must not queue thirteen jobs to say it
+# again: a swap is two label events, two runs, and the jobs spent their time waiting for a
+# runner (torrent-mate#1478: 28 queued jobs for one minute of work). The proof is looked up
+# ONCE, by the `changes` job (scripts/ci-label-proof.py), which writes `relied`: the attempt
+# number when an earlier run at this head passed in full and nothing since contradicts it,
+# the empty string otherwise. Every other job carries, at JOB level,
+#     needs.changes.outputs.relied != github.run_attempt
+# and so is skipped, with no runner, only when `relied` is the number of THIS attempt.
+# A job output is a string and `run_attempt` a number, so the comparison is « 1 != 1 » on the
+# first attempt of a run that found a proof: false, the job stands down. Everything else makes
+# it true, so the job runs: no proof (a head that never ran, a red or cancelled run, a run
+# still going, an API answer that could not be read, a push, any other label, a `changes` job
+# that died) leaves `relied` empty; and a re-run is attempt 2 while `relied` keeps the old '1',
+# so the job runs and its first step refuses (« re-run all jobs ») instead of keeping a decision
+# that was taken on another attempt. A doubt never stands a job down: a red head never turns
+# green by a label.
+# The required checks (the ruleset's list) are all among the jobs below, so each reports
+# `skipped`, which a branch ruleset counts as passing, never « expected ».
+# `tests/scripts/test_ci_label_job_standdown.py` refuses a job added without the condition.
+
 # ── The draft gate ────────────────────────────────────
 # A draft pull request costs no runner minute: EVERY job carries the same
 # condition, so a draft dispatches a run whose jobs all report `skipped` and
@@ -114,7 +135,8 @@ jobs:
       read: ${{ steps.read.outputs.read }}
     steps:
       # A Ready/Not Ready label on a head that already passed does not replay the CI:
-      # with a proof, nothing is filtered, so every job is out of scope and goes green.
+      # with a proof, `relied` is set and every other job is skipped at job level (« The label
+      # gate »); a job that still starts (a re-run) finds nothing filtered, so it is out of scope.
       # Neither step may fail the job: with no proof output, the CI runs.
       - uses: actions/checkout@v7
         if: (github.event.label.name == 'Ready' || github.event.label.name == 'Not Ready')
@@ -206,9 +228,11 @@ jobs:
     name: lint
     runs-on: ubuntu-latest
     needs: [changes]
+    # Stands down, with no runner, on a status label's run whose head already passed: « The label gate ».
     if: >-
-      (github.event_name == 'push' || github.event.pull_request.draft == false ||
-      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) && !cancelled()
+      ((github.event_name == 'push' || github.event.pull_request.draft == false ||
+      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) &&
+      needs.changes.outputs.relied != github.run_attempt) && !cancelled()
     steps:
       - name: A job re-run alone keeps an old decision
         if: needs.changes.outputs.relied != '' && needs.changes.outputs.relied != github.run_attempt
@@ -249,9 +273,11 @@ jobs:
     # Waits for `changes` only to know whether this head already passed; one that
     # died does not skip it.
     needs: [changes]
+    # Stands down, with no runner, on a status label's run whose head already passed: « The label gate ».
     if: >-
-      (github.event_name == 'push' || github.event.pull_request.draft == false ||
-      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) && !cancelled()
+      ((github.event_name == 'push' || github.event.pull_request.draft == false ||
+      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) &&
+      needs.changes.outputs.relied != github.run_attempt) && !cancelled()
     steps:
       - uses: actions/checkout@v7
         if: needs.changes.outputs.relied != github.run_attempt
@@ -293,9 +319,11 @@ jobs:
     name: typecheck
     runs-on: ubuntu-latest
     needs: [changes]
+    # Stands down, with no runner, on a status label's run whose head already passed: « The label gate ».
     if: >-
-      (github.event_name == 'push' || github.event.pull_request.draft == false ||
-      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) && !cancelled()
+      ((github.event_name == 'push' || github.event.pull_request.draft == false ||
+      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) &&
+      needs.changes.outputs.relied != github.run_attempt) && !cancelled()
     steps:
       - name: A job re-run alone keeps an old decision
         if: needs.changes.outputs.relied != '' && needs.changes.outputs.relied != github.run_attempt
@@ -326,9 +354,11 @@ jobs:
     # Waits for `changes` only to know whether this head already passed; one that
     # died does not skip it.
     needs: [changes]
+    # Stands down, with no runner, on a status label's run whose head already passed: « The label gate ».
     if: >-
-      (github.event_name == 'push' || github.event.pull_request.draft == false ||
-      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) && !cancelled()
+      ((github.event_name == 'push' || github.event.pull_request.draft == false ||
+      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) &&
+      needs.changes.outputs.relied != github.run_attempt) && !cancelled()
     steps:
       - uses: actions/checkout@v7
         if: needs.changes.outputs.relied != github.run_attempt
@@ -361,9 +391,11 @@ jobs:
     name: licenses
     runs-on: ubuntu-latest
     needs: [changes]
+    # Stands down, with no runner, on a status label's run whose head already passed: « The label gate ».
     if: >-
-      (github.event_name == 'push' || github.event.pull_request.draft == false ||
-      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) && !cancelled()
+      ((github.event_name == 'push' || github.event.pull_request.draft == false ||
+      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) &&
+      needs.changes.outputs.relied != github.run_attempt) && !cancelled()
     steps:
       - name: A job re-run alone keeps an old decision
         if: needs.changes.outputs.relied != '' && needs.changes.outputs.relied != github.run_attempt
@@ -401,9 +433,11 @@ jobs:
     name: test-plan
     runs-on: ubuntu-latest
     needs: [changes]
+    # Stands down, with no runner, on a status label's run whose head already passed: « The label gate ».
     if: >-
-      (github.event_name == 'push' || github.event.pull_request.draft == false ||
-      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) && !cancelled()
+      ((github.event_name == 'push' || github.event.pull_request.draft == false ||
+      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) &&
+      needs.changes.outputs.relied != github.run_attempt) && !cancelled()
     outputs:
       mode: ${{ steps.plan.outputs.mode }}
       line: ${{ steps.plan.outputs.line }}
@@ -458,9 +492,11 @@ jobs:
     name: test-shard
     runs-on: ubuntu-latest
     needs: [changes, test-plan, lint, typecheck]
+    # Stands down, with no runner, on a status label's run whose head already passed: « The label gate ».
     if: >-
-      (github.event_name == 'push' || github.event.pull_request.draft == false ||
-      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) && !cancelled() &&
+      ((github.event_name == 'push' || github.event.pull_request.draft == false ||
+      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) &&
+      needs.changes.outputs.relied != github.run_attempt) && !cancelled() &&
       (needs.changes.outputs.read != 'true' ||
       needs.test-plan.result == 'success' && needs.lint.result == 'success' && needs.typecheck.result == 'success')
     strategy:
@@ -569,9 +605,11 @@ jobs:
     name: test
     runs-on: ubuntu-latest
     needs: [changes, test-plan, test-shard]
+    # Stands down, with no runner, on a status label's run whose head already passed: « The label gate ».
     if: >-
-      (github.event_name == 'push' || github.event.pull_request.draft == false ||
+      ((github.event_name == 'push' || github.event.pull_request.draft == false ||
       contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) &&
+      needs.changes.outputs.relied != github.run_attempt) &&
       always() && !cancelled()
     outputs:
       mode: ${{ needs.test-plan.outputs.mode }}
@@ -631,9 +669,11 @@ jobs:
     name: security
     runs-on: ubuntu-latest
     needs: [changes, lint, typecheck]
+    # Stands down, with no runner, on a status label's run whose head already passed: « The label gate ».
     if: >-
-      (github.event_name == 'push' || github.event.pull_request.draft == false ||
-      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) && !cancelled() &&
+      ((github.event_name == 'push' || github.event.pull_request.draft == false ||
+      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) &&
+      needs.changes.outputs.relied != github.run_attempt) && !cancelled() &&
       (needs.changes.outputs.read != 'true' ||
       needs.lint.result == 'success' && needs.typecheck.result == 'success')
     steps:
@@ -669,9 +709,11 @@ jobs:
     name: frontend
     runs-on: ubuntu-latest
     needs: [changes, lint, typecheck]
+    # Stands down, with no runner, on a status label's run whose head already passed: « The label gate ».
     if: >-
-      (github.event_name == 'push' || github.event.pull_request.draft == false ||
-      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) && !cancelled() &&
+      ((github.event_name == 'push' || github.event.pull_request.draft == false ||
+      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) &&
+      needs.changes.outputs.relied != github.run_attempt) && !cancelled() &&
       (needs.changes.outputs.read != 'true' ||
       needs.lint.result == 'success' && needs.typecheck.result == 'success')
     steps:
@@ -770,9 +812,11 @@ jobs:
     name: app-e2e
     runs-on: ubuntu-latest
     needs: [changes, lint, typecheck]
+    # Stands down, with no runner, on a status label's run whose head already passed: « The label gate ».
     if: >-
-      (github.event_name == 'push' || github.event.pull_request.draft == false ||
-      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) && !cancelled() &&
+      ((github.event_name == 'push' || github.event.pull_request.draft == false ||
+      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) &&
+      needs.changes.outputs.relied != github.run_attempt) && !cancelled() &&
       (needs.changes.outputs.read != 'true' ||
       needs.lint.result == 'success' && needs.typecheck.result == 'success')
     steps:
@@ -825,9 +869,11 @@ jobs:
     name: coverage-merge
     runs-on: ubuntu-latest
     needs: [changes, test]
+    # Stands down, with no runner, on a status label's run whose head already passed: « The label gate ».
     if: >-
-      (github.event_name == 'push' || github.event.pull_request.draft == false ||
+      ((github.event_name == 'push' || github.event.pull_request.draft == false ||
       contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) &&
+      needs.changes.outputs.relied != github.run_attempt) &&
       always() && !cancelled()
     # EVERY STEP ASKS « DID THE JOB THAT PRODUCES THE ARTEFACT RUN? », not only
     # « did Python change? ». That second question was the only one asked, and
@@ -920,9 +966,11 @@ jobs:
     name: design-gaps
     runs-on: ubuntu-latest
     needs: [changes]
+    # Stands down, with no runner, on a status label's run whose head already passed: « The label gate ».
     if: >-
-      (github.event_name == 'push' || github.event.pull_request.draft == false ||
-      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) && !cancelled()
+      ((github.event_name == 'push' || github.event.pull_request.draft == false ||
+      contains(github.event.pull_request.labels.*.name, 'run-ci-on-draft')) &&
+      needs.changes.outputs.relied != github.run_attempt) && !cancelled()
     steps:
       - name: A job re-run alone keeps an old decision
         if: needs.changes.outputs.relied != '' && needs.changes.outputs.relied != github.run_attempt

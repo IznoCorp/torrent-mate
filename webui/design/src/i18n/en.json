@@ -1557,6 +1557,10 @@
           "vfVostfr_other": "{{count}} found, none in French nor with French subtitles",
           "profile_one": "{{count}} found, none in the languages the profile accepts",
           "profile_other": "{{count}} found, none in the languages the profile accepts"
+        },
+        "title": {
+          "anotherFilm_one": "{{count}} found, of another film",
+          "anotherFilm_other": "{{count}} found, all of another film"
         }
       },
       "notSearchedYet": "Not searched yet.",

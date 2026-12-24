@@ -3364,10 +3364,10 @@ export interface components {
             notSearched: number;
         };
         /**
-         * @description a demand of the quality profile that refused a release: `language`, no audio the profile accepts (French unless the profile lists another) (row 857)
+         * @description why a release was refused: `language`, no audio the profile accepts (French unless the profile lists another) (row 857); `title`, the release names another film than the one followed, a film only (row 970)
          * @enum {string}
          */
-        RefusalCause: "language";
+        RefusalCause: "language" | "title";
         /** @description how many releases one demand of the quality profile refused */
         RefusalCount: {
             cause: components["schemas"]["RefusalCause"];

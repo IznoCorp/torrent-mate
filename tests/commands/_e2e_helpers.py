@@ -321,19 +321,24 @@ def _make_minimal_movie_details() -> Any:
     )
 
 
-def _make_minimal_show_details() -> Any:
+def _make_minimal_show_details(title: str = "Breaking Bad") -> Any:
     """Return a minimal :class:`MediaDetails` for a TV show.
 
     Includes one season summary so season-aware callers can verify
     season_number → episode_count linkage.
+
+    Args:
+        title: The show's title and original title. A rescrape writes for a stored id only
+            when the show its provider returns is the folder's (row 929): a test whose folder
+            is not « Breaking Bad » names its own show here.
     """
     from personalscraper.api.metadata._base import MediaDetails, SeasonInfo  # noqa: PLC0415
 
     return MediaDetails(
         provider="tvdb",
         provider_id="121361",
-        title="Breaking Bad",
-        original_title="Breaking Bad",
+        title=title,
+        original_title=title,
         year=2008,
         overview="A chemistry teacher diagnosed with cancer turns to manufacturing methamphetamine.",
         genres=["Drama", "Crime"],
