@@ -931,6 +931,7 @@ def _build_tunnel_services(
     from personalscraper.app.tunnels.staging import LibraryJournal, StagedMedia  # noqa: PLC0415 — idem
     from personalscraper.conf.staging import folder_names_of  # noqa: PLC0415 — idem
     from personalscraper.core.media_types import FileType  # noqa: PLC0415 — idem
+    from personalscraper.indexer.ownership import IndexerOwnershipChecker  # noqa: PLC0415 — idem
     from personalscraper.ingest.tracker import tracker_file  # noqa: PLC0415 — idem
     from personalscraper.lock import tunnel_locks_dir_for, tunnel_waits_on_held  # noqa: PLC0415 — idem
 
@@ -978,6 +979,7 @@ def _build_tunnel_services(
                 name_of=name_of,
                 owner=owner,
                 cadence=cadence_from_config(config.acquire.cadence),
+                open_ownership=lambda: IndexerOwnershipChecker(index_db),
             ),
             client if client is not None else _NoDownloads(),
             StagingTree(config),

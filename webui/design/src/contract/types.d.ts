@@ -2210,6 +2210,8 @@ export interface components {
             searchInconclusive?: boolean;
             /** @description the follow's WAITING wanted rows counted per outcome of their last search: a fact about the asks, never about the catalogue — a follow with no catalogue ("Non vérifié") still says what its asks found (« 18 demandes · rien trouvé »), whatever the catalogue holds. Left out when no row waits on a search (row 633) */
             askCounts?: components["schemas"]["AskCounts"];
+            /** @description what the latest concluded search of a row waiting on a search found and which demand of the quality profile refused it: the card names the cause apart from « nothing found ». Left out when no waiting row's search concluded (row 857) */
+            searchRefusals?: components["schemas"]["SearchRefusals"];
             /** @description episodes held. Shows only */
             owned?: number;
             /** @description episodes aired. Shows only */
@@ -3360,6 +3362,32 @@ export interface components {
             inconclusive: number;
             /** @description rows the search pass never took */
             notSearched: number;
+        };
+        /**
+         * @description a demand of the quality profile that refused a release: `language`, no audio the profile accepts (French unless the profile lists another) (row 857)
+         * @enum {string}
+         */
+        RefusalCause: "language";
+        /** @description how many releases one demand of the quality profile refused */
+        RefusalCount: {
+            cause: components["schemas"]["RefusalCause"];
+            /** @description how many it refused */
+            count: number;
+        };
+        /** @description what a concluded search found and why it kept none: the raw count the trackers returned, the count per refusing demand, and the audio the search accepted, as the search ran with it — the sentence names what the profile accepts, never guessed by the client; on a show, the row it searched (season, episode) and its hour, so the screen never lets it pass for the search of the row it shows (row 857) */
+        SearchRefusals: {
+            /** @description how many releases the trackers returned for the query that stood, before any filter */
+            rawCount: number;
+            /** @description how many each demand refused; a release refused by a filter that names no cause yet is in rawCount alone */
+            causes: components["schemas"]["RefusalCount"][];
+            /** @description the audio the search accepted: VF (French audio), VOSTFR (French subtitles), VO (original version) */
+            acceptedAudio: ("VF" | "VOSTFR" | "VO")[];
+            /** @description the season of the row searched; left out for a film */
+            season?: number;
+            /** @description the episode of the row searched; left out for a film or a season row */
+            episode?: number;
+            /** @description when the search ran, epoch seconds; left out when the row holds no date */
+            searchedAt?: number;
         };
         /** @description An account named by another answer — a requester, a chooser's row. */
         AccountRef: {

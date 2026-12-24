@@ -31,7 +31,13 @@ from personalscraper.app.accounts.events import AccountRightsChanged, RightsChan
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acquisition.follow_repository import FollowRepository
-from personalscraper.app.acquisition.follows import AskCounts, FollowService
+from personalscraper.app.acquisition.follows import (
+    AskCounts,
+    FollowService,
+    RefusalCause,
+    RefusedSearch,
+    SearchRefusals,
+)
 from personalscraper.app.acquisition.model import AcquisitionKey, QualityFloor
 from personalscraper.app.errors import AppForbidden, AppNotFound, AppRefusal, RefusalCode
 from personalscraper.app.supervisor.model import RunTrigger
@@ -557,6 +563,35 @@ class TestAskCounts:
         (view,) = world.follows.read_follows(actor(ALICE))
 
         assert view.ask_counts is None
+
+
+class TestSearchRefusals:
+    """A follow's ``search_refusals``: what its latest concluded search found and why it kept none (row 857)."""
+
+    def test_the_row_searched_last_speaks(self, world: FollowWorld) -> None:
+        """Of two refused rows, the one searched last names the counts the card shows."""
+        row = _create(world, ALICE)
+        older = world.searched_row(row, 1, last_search_at=NOW - 7_200, outcome="all_filtered")
+        newer = world.searched_row(row, 2, last_search_at=NOW - 3_600, outcome="all_filtered")
+        stale = SearchRefusals(raw=5, causes={RefusalCause.LANGUAGE: 2}, accepted_audio=("VF",))
+        latest = SearchRefusals(raw=3, causes={RefusalCause.LANGUAGE: 3}, accepted_audio=("VF", "VOSTFR"))
+        world.store.wanted.record_search_outcome(older, "all_filtered", 0, refusals=stale)
+        world.store.wanted.record_search_outcome(newer, "all_filtered", 0, refusals=latest)
+
+        (view,) = world.follows.read_follows(actor(ALICE))
+
+        assert view.search_refusals == RefusedSearch(refusals=latest, season=2, episode=None, searched_at=NOW - 3_600)
+
+    def test_a_row_no_longer_waiting_does_not_speak(self, world: FollowWorld) -> None:
+        """A grabbed row keeps its old refusal, but the follow waits on its download: no cause served."""
+        row = _create(world, ALICE)
+        wid = world.searched_row(row, 1, last_search_at=NOW - 3_600, status="grabbed", outcome="all_filtered")
+        refused = SearchRefusals(raw=1, causes={RefusalCause.LANGUAGE: 1}, accepted_audio=("VF",))
+        world.store.wanted.record_search_outcome(wid, "all_filtered", 0, refusals=refused)
+
+        (view,) = world.follows.read_follows(actor(ALICE))
+
+        assert view.search_refusals is None
 
 
 class TestCeiling:

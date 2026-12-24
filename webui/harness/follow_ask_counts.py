@@ -13,11 +13,13 @@ desktop window:
 1. the follow's card says « 18 demandes · rien trouvé » and its next search, AND still says « Non vérifié » and its
    187 searches;
 2. the follow's panel says the same line and the next search;
-3. no season of the held, uncatalogued show prints a fraction over « ? » or « 0 ».
+3. no season of the held, uncatalogued show prints a fraction over « ? » or « 0 »;
+4. row 895, on `acq-follow-asks-badge`: a series with ten episodes aired and none held, ONE ask outstanding, wears the
+   badge « 1 » on its tile in the grid, the number the card's « 1 demande » says, never the « 10 » the catalogue lacks.
 
 `TM_SHOTS` names a folder the captures are written to, one per state and width.
 
-Red before the fix: the card says no ask, and the season rows say « n/? ».
+Red before the fix: the card says no ask, and the season rows say « n/? »; the tile's badge reads « 10 ».
 """
 import asyncio
 import json
@@ -39,6 +41,14 @@ NEXT_ON = re.compile(re.escape(SCREEN["nextSearchOn"]).replace(re.escape("{{day}
 UNCATALOGUED = "Les aventures de Tintin"
 HELD_WORDS = re.compile(r"\d+ épisodes? en médiathèque")
 SHOTS = os.environ.get("TM_SHOTS")
+# Row 895: the tile of the follow in the grid, and the badge it wears.
+TILE_BADGE = """(title) => {
+  const tile = [...document.querySelectorAll('#view [data-part="tile"]')]
+    .find(one => one.querySelector('[data-part="tile/title"]')?.textContent.trim() === title);
+  return tile ? (tile.querySelector('[data-part="tile/badge"]')?.textContent.trim() ?? '') : null;
+}"""
+TILE_OF = """() => [...document.querySelectorAll('#view [data-part="tile"]')]
+  .find(one => one.querySelector('[data-part="tile/title"]')?.textContent.trim() === '%s')""" % "Unknown Serial Killers of America"
 
 FOLLOW_CARD = """(title) => {
   const heading = [...document.querySelectorAll('#view [data-part="card/title"]')]
@@ -144,6 +154,12 @@ async def main():
             journal.check(f"{width}: a held season says its count in words",
                           any(HELD_WORDS.search(one) for one in seasons), str(seasons))
             await shoot(page, f"season-unknown-total-{width}", SEASONS_OF)
+            await go(page, journal, "acq-follow-asks-badge")
+            badge = await page.evaluate(TILE_BADGE, FOLLOW)
+            journal.check(f"{width}: the follow's tile is drawn in the grid", badge is not None, str(badge))
+            journal.check(f"{width}: the tile's badge says the one ask, « 1 », not the ten episodes unheld",
+                          badge == "1", str(badge))
+            await shoot(page, f"follow-asks-badge-{width}", TILE_OF)
             await context.close()
         journal.check("no JS error", not errors, str(errors))
         await browser.close()

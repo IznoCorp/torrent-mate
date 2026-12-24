@@ -229,6 +229,69 @@ class TestCheckTvshow:
         renamed = next(r for r in results if r.name == "episode_renamed")
         assert renamed.passed, renamed.message
 
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "S01E148 - Invented Title.mkv",
+            "S01E101-102 - Invented Title.avi",
+            "S01E024.mkv",
+        ],
+    )
+    def test_three_digit_episode_shapes_accepted(self, checker: MediaChecker, tmp_path: Path, name: str) -> None:
+        """An episode numbered 100 or more, its bare range and the zero-padded form pass the episode checks.
+
+        Regression (row 649): the pattern read two episode digits only, so the show was blocked and
+        dispatch never filed it.
+        """
+        d = _make_tvshow_dir(tmp_path)
+        (d / "Saison 01" / name).write_bytes(b"\x00" * 1024)
+
+        results = checker.check_tvshow(d)
+
+        renamed = next(r for r in results if r.name == "episode_renamed")
+        assert renamed.passed, renamed.message
+
+    def test_year_numbered_season_accepted(self, checker: MediaChecker, tmp_path: Path) -> None:
+        """A show whose only season is numbered by year passes season_structure and episode_renamed.
+
+        Regression (row 649): ``S1946E14`` was refused, so the show was blocked.
+        """
+        import shutil
+
+        d = _make_tvshow_dir(tmp_path)
+        shutil.rmtree(d / "Saison 01")
+        (d / "Saison 1946").mkdir()
+        (d / "Saison 1946" / "S1946E14 - Invented Title.mkv").write_bytes(b"\x00" * 1024)
+
+        results = checker.check_tvshow(d)
+
+        season_struct = next(r for r in results if r.name == "season_structure")
+        assert season_struct.passed, season_struct.message
+        renamed = next(r for r in results if r.name == "episode_renamed")
+        assert renamed.passed, renamed.message
+
+    def test_the_checker_helpers_read_the_shared_pattern(self, checker: MediaChecker, tmp_path: Path) -> None:
+        """``MediaChecker``'s own helpers read the one pattern: a year-season episode and its NFO are read."""
+        season = tmp_path / "Invented Show (1929)" / "Saison 1946"
+        season.mkdir(parents=True)
+        (season / "S1946E14 - Invented Title.mkv").write_bytes(b"\x00")
+        nfo = season / "S1946E14 - Invented Title.nfo"
+        nfo.write_text("<episodedetails/>")
+
+        assert MediaChecker._find_unrenamed_episodes([season]) == []
+        assert checker._episode_nfo_paths(season.parent) == [nfo]
+
+    @pytest.mark.parametrize("name", ["S01E1000 - Invented Title.mkv", "S01E10-99 - Invented Title.mkv"])
+    def test_a_name_dispatch_misreads_stays_refused(self, checker: MediaChecker, tmp_path: Path, name: str) -> None:
+        """A four-digit episode, or a bare range past dispatch's bound, still blocks the show."""
+        d = _make_tvshow_dir(tmp_path)
+        (d / "Saison 01" / name).write_bytes(b"\x00" * 1024)
+
+        results = checker.check_tvshow(d)
+
+        renamed = next(r for r in results if r.name == "episode_renamed")
+        assert not renamed.passed
+
 
 # ---------------------------------------------------------------------------
 # NTFS-safe filename checks

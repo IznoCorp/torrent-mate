@@ -81,14 +81,20 @@ class TrackerResult:
         audio: Audio codec info (DTS, AAC, TrueHD, AC3, ...).
             NOTE: this field is codec-only — it never contains language
             markers (VF/VOSTFR/VO). Those live in ``language`` (below).
-        language: Language / audio-track marker parsed from the title, as an
-            UPPERCASE canonical token: ``MULTI`` (several audio tracks), the
-            French VF variants (``VFF`` / ``VFQ`` / ``VFI`` / ``VOF`` /
-            ``TRUEFRENCH`` / ``FRENCH``), or the VO variants (``VOSTFR`` /
-            ``SUBFRENCH`` / ``VO``). ``None`` when the title carries no marker.
+        language: Language / audio-track marker parsed from the title by the one
+            language parser (:func:`personalscraper.api.tracker._language.parse_language`),
+            as an UPPERCASE token of its list: ``MULTI`` (several audio tracks), the
+            French VF variants (``VFF`` / ``VFQ`` / ``VFI`` / ``VF2`` / ``VOF`` /
+            ``TRUEFRENCH`` / ``FRENCH`` / ``VF``), the subtitle marks (``VOSTFR`` /
+            ``SUBFRENCH``) or the original version (``VOST`` / ``VO``). ``None`` when
+            the title carries no marker.
             A SEPARATE axis from ``audio`` (the codec): a ranking criterion can
             score ``field: "language"`` to prefer ``MULTI`` releases — a
             preference the codec-only ``audio`` field could never serve.
+        tracker_language: The language label the tracker's own row states beside the
+            name, verbatim (v3x ``Multi (FR inclus)``, digitalcore ``french``), or
+            ``None`` when the tracker states none. Positive evidence only, read by
+            :func:`personalscraper.api.tracker._language.label_tier` (row 857).
         tmdb_id: TMDB id when the tracker exposes it, else None. The generic
             Torznab client maps the ``tmdbid`` attr (2026-07-28), so every Torznab
             client populates this whenever its indexer publishes it —
@@ -129,6 +135,7 @@ class TrackerResult:
     resolution: str | None = None
     audio: str | None = None
     language: str | None = None
+    tracker_language: str | None = None
     tmdb_id: int | None = None
     tracker_ratio_state: str | None = None
 

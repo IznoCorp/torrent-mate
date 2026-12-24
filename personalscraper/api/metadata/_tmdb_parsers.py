@@ -23,6 +23,7 @@ from personalscraper.api.metadata._base import (
     SeasonInfo,
     Video,
 )
+from personalscraper.api.metadata._base import original_language_of as _original_language
 
 IMAGE_BASE = "https://image.tmdb.org/t/p/"
 # TMDB serves profiles only at w45 / w185 / h632 / original (not the posters' w780).
@@ -384,6 +385,7 @@ def parse_media_details(raw: dict[str, Any], provider: str) -> MediaDetails:
         provider_id=str(raw["id"]),
         title=raw.get("name" if is_tv else "title", "") or "",
         original_title=raw.get("original_name" if is_tv else "original_title", "") or "",
+        original_language=_original_language(raw.get("original_language")),
         year=year,
         overview=raw.get("overview", "") or "",
         genres=genres,
