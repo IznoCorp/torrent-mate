@@ -719,7 +719,7 @@ class TestReplacementWithheld:
             )
         )
         store.wanted.mark_grabbed(wanted_id, _HASH)
-        store.stall_watch.replace_withheld({_HASH: "disk_full"}, 500)
+        store.stall_watch.settle_withheld("disk_full", {_HASH: 0.2}, {_HASH}, 500)
         return wanted_id
 
     def test_a_grabbed_row_carries_the_record_of_its_hash(self, test_config: Config) -> None:

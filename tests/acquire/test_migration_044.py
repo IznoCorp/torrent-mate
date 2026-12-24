@@ -59,6 +59,7 @@ def test_a_store_before_044_takes_it_and_keeps_its_rows(tmp_path: Path) -> None:
         "reason",
         "since",
         "read_at",
+        "progress",
     ]
     assert conn.execute("SELECT * FROM reswitch_withheld").fetchall() == []
     assert conn.execute("SELECT * FROM stall_watch").fetchall() == marks
@@ -70,7 +71,8 @@ def test_a_store_already_at_044_is_left_alone(tmp_path: Path) -> None:
     shipped = _shipped_upto(44, tmp_path / "at44")
     apply_migrations(conn, shipped)
     conn.execute(
-        "INSERT INTO reswitch_withheld (info_hash, reason, since, read_at) VALUES ('dead0001', 'disk_full', 1, 2)"
+        "INSERT INTO reswitch_withheld (info_hash, reason, since, read_at, progress) "
+        "VALUES ('dead0001', 'disk_full', 1, 2, 0.5)"
     )
     snapshot = tmp_path / "acquire.db.pre-migration-44.bak"
     snapshot.unlink()
@@ -78,7 +80,7 @@ def test_a_store_already_at_044_is_left_alone(tmp_path: Path) -> None:
     apply_migrations(conn, shipped)
 
     assert conn.execute("PRAGMA user_version").fetchone()[0] == 44
-    assert conn.execute("SELECT * FROM reswitch_withheld").fetchall() == [("dead0001", "disk_full", 1, 2)]
+    assert conn.execute("SELECT * FROM reswitch_withheld").fetchall() == [("dead0001", "disk_full", 1, 2, 0.5)]
     assert not snapshot.exists(), "a skipped script takes no snapshot"
 
 
@@ -88,7 +90,7 @@ def test_a_failure_after_the_create_leaves_the_store_as_it_was(tmp_path: Path) -
     broken = _shipped_upto(_BEFORE, tmp_path / "broken")
     script = next(Path(_MIGRATIONS_DIR).glob("044_*.sql"))
     body = script.read_text(encoding="utf-8")
-    after_create = "    read_at   INTEGER NOT NULL\n);\n"
+    after_create = "    progress  REAL NOT NULL\n);\n"
     assert after_create in body, "the script's CREATE moved: the failure would not sit after it"
     (broken / script.name).write_text(
         body.replace(after_create, after_create + "INSERT INTO no_such_table VALUES (1);\n"), encoding="utf-8"

@@ -641,12 +641,14 @@ class StallWatchSubStore(Protocol):
         """Record that a reswitch pass read the client connected at *at*."""
         ...
 
-    def replace_withheld(self, reasons: Mapping[str, str], now: int) -> None:
-        """Replace the downloads held back by the pass with *reasons* in one transaction (row 954)."""
+    def settle_withheld(
+        self, reason: str | None, standing: Mapping[str, float], dead: Collection[str], now: int
+    ) -> None:
+        """Settle the downloads whose replacement is held back after a pass, in one transaction (row 954)."""
         ...
 
     def withheld(self, info_hashes: Collection[str]) -> dict[str, ReplacementWithheld]:
-        """Read which of *info_hashes* the last pass held the replacement of back (row 954)."""
+        """Read which of *info_hashes* the reswitch holds the replacement of back (row 954)."""
         ...
 
 

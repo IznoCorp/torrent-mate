@@ -875,7 +875,7 @@ def _held_back_read(
     followed = stores.follow("Invented Harbour")
     stores.grabbed(HASH_A, followed)
     if record:
-        stores.seeding.stall_watch.replace_withheld({HASH_A: "all_stalled"}, NOW - 600)
+        stores.seeding.stall_watch.settle_withheld("all_stalled", {HASH_A: 0.2}, {HASH_A}, NOW - 600)
     client = FakeClient([entry(HASH_A, progress=progress, state="stalledDL")])
     return _read(config, stores, tunnels, client)
 
@@ -884,7 +884,7 @@ def test_a_download_the_last_pass_held_back_serves_its_cause_and_since(
     config: Config, stores: Stores, tunnels: TunnelRepository
 ) -> None:
     """The cause, the start of the run and the last reading are served on the download itself."""
-    stores.seeding.stall_watch.replace_withheld({HASH_A: "client_idle"}, NOW - 7_200)
+    stores.seeding.stall_watch.settle_withheld("client_idle", {HASH_A: 0.2}, {HASH_A}, NOW - 7_200)
     row = _held_back_read(config, stores, tunnels).downloads[0]
 
     held = row.replacement_withheld
@@ -914,7 +914,7 @@ def test_a_download_whose_grab_is_gone_is_never_served_as_held_back(
     """The record outlives a requeue that dropped the grab: the client still holds the torrent, no row grabbed it."""
     followed = stores.follow("Invented Harbour")
     wanted_id = stores.grabbed(HASH_A, followed)
-    stores.seeding.stall_watch.replace_withheld({HASH_A: "all_stalled"}, NOW - 600)
+    stores.seeding.stall_watch.settle_withheld("all_stalled", {HASH_A: 0.2}, {HASH_A}, NOW - 600)
     assert stores.seeding.wanted.requeue_for_reswitch(wanted_id, HASH_A, NOW)
 
     row = _read(config, stores, tunnels, FakeClient([entry(HASH_A, progress=0.3, state="stalledDL")])).downloads[0]

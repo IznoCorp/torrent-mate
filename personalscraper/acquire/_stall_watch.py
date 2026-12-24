@@ -8,8 +8,10 @@ grabbed row holds any more.
 Beside the marks, the instant of the last pass that read the client connected (row 717, R1), one key of
 the ``watch_state`` key-value table: a mark counts only time such passes covered.
 
-Beside them, the downloads whose replacement the last pass held back (row 954, migration 043): one row per
-hash with the pass's cause, when the unbroken run of such passes began and when the cause was last read.
+Beside them, the downloads whose replacement the reswitch holds back (row 954, migration 044): one row per
+hash with the cause, when the run began and when the cause was last read. A row stays until the download is
+switched, moves, completes or leaves the client's list: a withholding dates the marks again, so the next pass
+reads the same download merely stalled.
 
 Reads are lock-free (WAL). Writes use ``BEGIN IMMEDIATE`` via the shared ``_write_tx`` context
 manager from :mod:`personalscraper.acquire.store`.
@@ -48,9 +50,8 @@ class ReplacementWithheld:
     Attributes:
         info_hash: The torrent's info hash, lower-case.
         reason: The ``WithheldBecause`` code of the latest pass that held it back.
-        since: Unix epoch seconds of the first pass of the unbroken run of passes that held it back, whatever
-            their cause.
-        read_at: Unix epoch seconds of the latest such pass: when ``reason`` was last read.
+        since: Unix epoch seconds of the first pass that held it back, whatever the cause since.
+        read_at: Unix epoch seconds of the latest pass that held it back: when ``reason`` was last read.
     """
 
     info_hash: str
@@ -148,28 +149,42 @@ class _StallWatchSubStore:
                 (_READ_PASS_KEY, float(at)),
             )
 
-    def replace_withheld(self, reasons: Mapping[str, str], now: int) -> None:
-        """Replace the set of downloads held back with *reasons*, in ONE transaction (row 954).
+    def settle_withheld(
+        self, reason: str | None, standing: Mapping[str, float], dead: Collection[str], now: int
+    ) -> None:
+        """Settle the downloads held back after a pass, in ONE transaction (row 954).
 
-        A hash already held back keeps its ``since`` whatever its new cause: the run of passes that held it back
-        is unbroken. A hash the set does not name leaves the table, and the run ends with it. The delete and the
-        writes touch this table alone, and a reader never sees it emptied between them.
+        A row stays while its download is still read stalled or broken, with no progress beyond what it had when
+        first held back: a pass that judges and reads it so changes nothing of it. A row whose download is not
+        among *standing* leaves (switched, moving, complete, gone from the client). A pass that holds back
+        (*reason*) dates every row left with its cause and writes a row for each of *dead* that has none, since
+        now. The delete and the writes touch this table alone, and a reader never sees it emptied between them.
 
         Args:
-            reasons: Lower-case hash → the ``WithheldBecause`` code of this pass.
+            reason: The ``WithheldBecause`` code of the pass, ``None`` when it held nothing back.
+            standing: Lower-case hash → progress, of every download this pass read incomplete and not healthy.
+            dead: Lower-case hashes this pass judged dead (read before a withholding dates the marks again).
             now: Unix epoch seconds of the pass.
         """
-        named = {info_hash.lower(): reason for info_hash, reason in reasons.items()}
         with self._write_tx(self._conn):
-            held = {row[0] for row in self._conn.execute("SELECT info_hash FROM reswitch_withheld")}
-            for info_hash in held - named.keys():
-                self._conn.execute("DELETE FROM reswitch_withheld WHERE info_hash = ?", (info_hash,))
-            for info_hash, reason in named.items():
-                self._conn.execute(
-                    "INSERT INTO reswitch_withheld (info_hash, reason, since, read_at) VALUES (?, ?, ?, ?) "
-                    "ON CONFLICT(info_hash) DO UPDATE SET reason = excluded.reason, read_at = excluded.read_at",
-                    (info_hash, reason, now, now),
-                )
+            rows = {row[0]: row[1] for row in self._conn.execute("SELECT info_hash, progress FROM reswitch_withheld")}
+            for info_hash, held_at in rows.items():
+                if info_hash not in standing or standing[info_hash] > held_at:
+                    self._conn.execute("DELETE FROM reswitch_withheld WHERE info_hash = ?", (info_hash,))
+            if reason is None:
+                return
+            for info_hash in standing:
+                if info_hash in rows and standing[info_hash] <= rows[info_hash]:
+                    self._conn.execute(
+                        "UPDATE reswitch_withheld SET reason = ?, read_at = ? WHERE info_hash = ?",
+                        (reason, now, info_hash),
+                    )
+                elif info_hash in dead:
+                    self._conn.execute(
+                        "INSERT OR REPLACE INTO reswitch_withheld (info_hash, reason, since, read_at, progress) "
+                        "VALUES (?, ?, ?, ?, ?)",
+                        (info_hash, reason, now, now, standing[info_hash]),
+                    )
 
     def withheld(self, info_hashes: Collection[str]) -> dict[str, ReplacementWithheld]:
         """Read which of *info_hashes* the last pass held the replacement of back.

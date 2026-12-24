@@ -5,8 +5,12 @@
 -- no screen: the follows tab read « en cours d'acquisition », the downloads tab « Bloqué », for ever. The pass now
 -- leaves what it knows here, one row per download whose replacement it holds back, so the screens can say it.
 --
--- ``since`` is the start of the unbroken run of passes that held this hash back, whatever their cause: it
--- restarts only when a pass does not hold it back. ``reason`` and ``read_at`` are the latest pass's.
+-- A row STAYS until a pass switches the download, reads it with progress beyond ``progress`` (the progress it
+-- had when it was first held back), complete or in a state that is not stalled or broken, or no longer finds it
+-- among the grabbed torrents the client reports: a withholding resets the clock that made it dead, so the next
+-- pass reads it merely stalled, and the screens must not fall silent for a whole deadline.
+-- ``since`` is the start of the run, whatever the cause. ``reason`` and ``read_at`` are those of the latest
+-- pass that held it back.
 -- Keyed by the torrent's hash, like ``stall_watch``, never a column of ``wanted``. Additive, no backfill: until
 -- the next pass no download is read as held back.
 
@@ -16,7 +20,8 @@ CREATE TABLE reswitch_withheld (
     info_hash TEXT PRIMARY KEY,
     reason    TEXT NOT NULL,
     since     INTEGER NOT NULL,
-    read_at   INTEGER NOT NULL
+    read_at   INTEGER NOT NULL,
+    progress  REAL NOT NULL
 );
 
 INSERT OR IGNORE INTO schema_version(version) VALUES (44);

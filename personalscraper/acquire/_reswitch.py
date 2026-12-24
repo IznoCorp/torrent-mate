@@ -64,9 +64,11 @@ that raises after the ones before it stops the pass there: each switch done keep
 place in the summary.
 
 A pass that holds back the replacement of a download judged dead says it where the screens read it (row 954,
-``reswitch_withheld``): the cause of that pass and the first pass of the unbroken run of such passes. It is written
-AFTER the pass's decision and changes nothing of it; a pass that holds nothing back clears it, and a pass that read
-nothing of the grabs (``client_unavailable``) leaves it as it was.
+``reswitch_withheld``): the cause, the first pass that held it back and the last. It is written AFTER the pass's
+decision and changes nothing of it. A withholding dates the marks again, so the next pass reads that download
+merely stalled: the record STAYS, as it was, until a pass switches the download, reads it with progress beyond
+what it had, complete or neither stalled nor broken, or no longer finds it among the grabbed torrents the client
+reports. A pass that read nothing of the grabs (``client_unavailable``) leaves it as it was.
 
 The next SEARCH+GRAB cycle then re-searches, ranks EXCLUDING the remembered hash
 (the exclusion is threaded into BOTH passes), and grabs a DIFFERENT release —
@@ -696,26 +698,32 @@ def _try_read_grabs(
 def _record_withheld(
     store: AcquireStore, readings: Collection[_Reading] | None, reason: WithheldBecause | None, now: float
 ) -> None:
-    """Record which downloads this pass held the replacement of back and why; no ``reason``, none (row 954).
+    """Settle which downloads the reswitch holds the replacement of back, after the pass's decision (row 954).
 
-    Written AFTER the pass's decision and changing nothing of it: a store that raises is logged, never raised. A
-    pass that read nothing of the grabs (``readings`` ``None`` under a reason) leaves the record as it was.
+    Written AFTER the decision and changing nothing of it: a store that raises is logged, never raised. A pass
+    that read nothing of the grabs (``readings`` ``None``) leaves the record as it was. Else every download read
+    stalled or broken (a complete one reads healthy) stands, with its progress: a row of the record stays while
+    its download stands with no progress beyond what it had, and leaves otherwise. A download no longer grabbed
+    (switched, or its row requeued) does not stand. Under a withholding the verdicts are those read BEFORE it
+    dated the marks again, and the downloads judged dead among them are recorded.
 
     Args:
         store: The acquire store (writes ``reswitch_withheld``).
         readings: The pass's readings, ``None`` when they could not be read.
-        reason: The pass's ``withheld`` code, ``None`` when the pass held nothing back.
+        reason: The pass's ``withheld`` code, ``None`` when it held nothing back.
         now: Current Unix epoch seconds.
     """
-    if reason is not None and readings is None:
+    if readings is None:
         return
-    held = (
-        {}
-        if reason is None or readings is None
-        else {read.grabbed_hash.lower(): reason for read in readings if read.verdict is StallVerdict.STALLED_DEAD}
-    )
     try:
-        store.stall_watch.replace_withheld(held, int(now))
+        grabbed = {row.grabbed_hash.lower() for row in store.wanted.list_grabbed() if row.grabbed_hash}
+        standing = {
+            read.grabbed_hash.lower(): read.item.progress
+            for read in readings
+            if read.grabbed_hash.lower() in grabbed and read.verdict is not StallVerdict.HEALTHY
+        }
+        dead = {read.grabbed_hash.lower() for read in readings if read.verdict is StallVerdict.STALLED_DEAD}
+        store.stall_watch.settle_withheld(reason, standing, dead, int(now))
     except Exception as exc:  # noqa: BLE001 — the record is advisory: the pass's outcome stands
         log.warning("acquire.reswitch.withheld_unrecorded", error_class=type(exc).__name__)
 
@@ -813,7 +821,7 @@ def reswitch_stalled(
     if not hashes:
         # No grabbed hash left: every mark is stale, and no download is held back.
         store.stall_watch.prune(())
-        _record_withheld(store, None, None, now)
+        _record_withheld(store, (), None, now)
         return ReswitchSummary()
 
     try:
@@ -951,8 +959,8 @@ def reswitch_stalled(
             store.stall_watch.record_read_pass(int(now))
         except Exception as exc:  # noqa: BLE001 — unrecorded, the next pass reads a gap and switches nothing
             log.warning("acquire.reswitch.read_pass_unrecorded", error=type(exc).__name__)
-    # The pass held nothing back: no download is read as held back any more (row 954).
-    _record_withheld(store, None, None, now)
+    # The pass held nothing back: a download read moving, complete, switched or gone leaves the record (row 954).
+    _record_withheld(store, readings, None, now)
     return ReswitchSummary(
         checked=len(readings),
         reswitched=reswitched,
