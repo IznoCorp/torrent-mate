@@ -255,3 +255,30 @@ def test_check_canonical_uniqueid_none_family_passes_with_episodes(checker: Medi
     secondary = _result_by_name(results, "episode_xref_secondary_id_present")
     assert canonical is not None and canonical.passed is True
     assert secondary is not None and secondary.passed is True
+
+
+def test_a_year_season_episode_nfo_is_read(checker: MediaChecker, tmp_path: Path) -> None:
+    """An episode NFO of a year-numbered season is found and checked (row 649).
+
+    Regression: the ``S??E??*.nfo`` glob missed ``S1946E14``, so its NFO was never read: the
+    canonical-id ERROR passed on a show whose only episode NFO lacked the id.
+    """
+    show_dir = _build_show(tmp_path, canonical_family="tvdb", episode_uniqueids=[("tvdb", "9001", True)])
+    season = show_dir / "Saison 01"
+    year_season = show_dir / "Saison 1946"
+    year_season.mkdir()
+    (season / "S01E01 - Pilot.mkv").rename(year_season / "S1946E14 - Invented Title.mkv")
+    (season / "S01E01 - Pilot.nfo").unlink()
+    season.rmdir()
+    ep_root = ET.Element("episodedetails")
+    uid = ET.SubElement(ep_root, "uniqueid")
+    uid.set("type", "imdb")
+    uid.text = "tt0000001"
+    ET.ElementTree(ep_root).write(year_season / "S1946E14 - Invented Title.nfo", encoding="unicode")
+
+    results = checker.check_tvshow(show_dir)
+
+    assert _result_by_name(results, "episode_nfo").passed is True
+    check = _result_by_name(results, "episode_canonical_uniqueid_present")
+    assert check.passed is False
+    assert "S1946E14" in check.message

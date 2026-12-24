@@ -16,7 +16,6 @@ Phase 3 consolidates the duplication.
 
 from __future__ import annotations
 
-import re
 from typing import TYPE_CHECKING
 
 from personalscraper.core.completeness import media_completeness
@@ -26,6 +25,7 @@ from personalscraper.naming_patterns import SEASON_DIR_RE
 from personalscraper.nfo_utils import parse_title_year
 from personalscraper.verify.checks.base import CheckResult, CheckStage, Severity
 from personalscraper.verify.checks.registry import register_check
+from personalscraper.verify.episode_names import is_episode_file_name
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -34,9 +34,6 @@ if TYPE_CHECKING:
 
 # Minimum file size (bytes) to not be considered a sample (copied from checker.py).
 _MIN_VIDEO_SIZE = 100 * 1024 * 1024  # 100 MB
-
-# Episode file pattern (copied from checker.py _EPISODE_PATTERN).
-_EPISODE_PATTERN = re.compile(r"^S\d{2}E\d{2}(?:-E\d{2,})?(?: - .+)?\.\w+$")
 
 
 @register_check
@@ -209,7 +206,7 @@ class SeasonStructure:
             key=lambda d: d.name,
         )
         has_episodes_in_seasons = (
-            any(any(_EPISODE_PATTERN.match(f.name) for f in sd.iterdir() if f.is_file()) for sd in season_dirs)
+            any(any(is_episode_file_name(f.name) for f in sd.iterdir() if f.is_file()) for sd in season_dirs)
             if season_dirs
             else False
         )
@@ -504,6 +501,6 @@ def _find_unrenamed_episodes(season_dirs: list[Path]) -> list[Path]:
                 continue
             if f.suffix.lstrip(".").lower() not in VIDEO_EXTENSIONS:
                 continue
-            if not _EPISODE_PATTERN.match(f.name):
+            if not is_episode_file_name(f.name):
                 unrenamed.append(f)
     return unrenamed
