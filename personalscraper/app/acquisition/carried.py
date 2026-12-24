@@ -204,6 +204,9 @@ def _compared(
     expected = replace(series, id=row.id, scope="follow", removed_at=None)
     if series.original_title is None:
         expected = replace(expected, original_title=row.original_title)
+    # v0 never knew the original language: the one detect healed since is no difference (row 857).
+    if series.original_language is None:
+        expected = replace(expected, original_language=row.original_language)
     card = store.follow.card(row.id or 0)
     same = (
         row == expected

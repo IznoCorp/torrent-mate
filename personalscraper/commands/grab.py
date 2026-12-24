@@ -88,7 +88,12 @@ def grab(
 
             if dry_run:
                 _run_dry(
-                    acquire, console, limit=limit, followed_id=followed_id, tracker_providers=config.tracker.providers
+                    acquire,
+                    console,
+                    limit=limit,
+                    followed_id=followed_id,
+                    tracker_providers=config.tracker.providers,
+                    accepted_audio=frozenset(config.acquire.accepted_audio),
                 )
             else:
                 grab_core = acquire.grab
@@ -156,6 +161,7 @@ def _run_dry(
     limit: int | None,
     followed_id: int | None = None,
     tracker_providers: Mapping[str, TrackerProviderConfig] | None = None,
+    accepted_audio: frozenset[str] | None = None,
 ) -> None:
     """Dry-run: search + filter + dedup + rank, print top candidates. No add.
 
@@ -168,6 +174,8 @@ def _run_dry(
         tracker_providers: The configured trackers (``config.tracker.providers``), whose
             ``economy`` blocks give each tracker's ratio standing, as the real grab reads it
             (F4). ``None`` or empty leaves every standing ``None``.
+        accepted_audio: The overlay's ``acquire.accepted_audio``, as the real grab reads it
+            (F4, row 857); ``None`` is French alone, the default.
     """
     from personalscraper.api._contracts import MediaType  # noqa: PLC0415
 
@@ -189,6 +197,7 @@ def _run_dry(
         return
 
     from personalscraper.acquire.orchestrator import (  # noqa: PLC0415
+        DEFAULT_ACCEPTED_AUDIO,
         build_search_query,
         build_spaced_search_query,
         rank_candidates,
@@ -198,6 +207,7 @@ def _run_dry(
     from personalscraper.core._contracts import CircuitOpenError  # noqa: PLC0415
 
     standing = RatioStanding(store.ratio, tracker_economies(tracker_providers or {}))
+    accepted = DEFAULT_ACCEPTED_AUDIO if accepted_audio is None else accepted_audio
     registry = acquire.tracker_registry
     for item in pending:
         item_line = f"{item.media_ref} ({item.kind})"
@@ -215,11 +225,13 @@ def _run_dry(
         title = None
         year: int | None = None
         original_title = None
+        original_language = None
         row = store.follow.get(item.followed_id)
         if row is not None:
             title = row.title
             year = row.year
             original_title = row.original_title
+            original_language = row.original_language
         # #435 — mirror the real grab's original-title retry: a fruitless
         # display-title query replays once in the original language, so the
         # preview reflects the SAME candidates the grab would rank (review F4:
@@ -304,7 +316,16 @@ def _run_dry(
                 # Mirror the real grab's retry: a first query whose releases all
                 # fail the hard filters (a same-title book) still retries in the
                 # original language, and its takeable releases win.
-                takeable = bool(rank_candidates(narrowed, profile, item.media_ref, registry.ranking)[0])
+                takeable = bool(
+                    rank_candidates(
+                        narrowed,
+                        profile,
+                        item.media_ref,
+                        registry.ranking,
+                        original_language=original_language,
+                        accepted_audio=accepted,
+                    )[0]
+                )
                 if results is None or takeable:
                     results = narrowed
                 if takeable:
@@ -330,6 +351,8 @@ def _run_dry(
             item.media_ref,
             registry.ranking,
             tracker_ratio_state_of=standing.of,
+            original_language=original_language,
+            accepted_audio=accepted,
         )
         console.print("  " + t("cli_acquisition.grab.after_filter", candidates=len(representatives)))
         if not representatives:

@@ -81,39 +81,54 @@ def _build_rsync_cmd(
     return cmd
 
 
+#: The removers ``shutil.rmtree`` hands its error handler, each retried with the path alone. It also hands
+#: ``os.lstat``, ``os.open``, ``os.path.islink``, ``os.scandir`` and ``os.close`` (Python 3.12): a failed
+#: read or listing, which a retry with the path alone cannot redo (``os.open`` and ``os.close`` raise
+#: ``TypeError``, ``os.lstat`` and ``os.path.islink`` answer without removing anything).
+_REMOVERS = frozenset({os.unlink, os.rmdir, os.remove})
+
+
 def force_rmtree(path: Path) -> None:
     """Remove a directory tree, handling macOS permission errors.
 
-    Uses an onerror handler that adds owner rwx permissions before
-    retrying deletion. Handles .actors and other macOS-protected dirs.
-    Raises OSError if the directory could not be fully removed.
+    Uses an onerror handler that adds owner rwx permissions to the entry and to its
+    folder in the tree before retrying a failed removal (``os.unlink``, ``os.rmdir``), so a read-only
+    folder it could list goes in one pass. Handles .actors and other macOS-protected dirs.
+    A failed read or listing (a folder it cannot open) is never retried nor unlocked: what
+    it holds stays, and is reported, at every pass alike. Raises OSError if the directory
+    could not be fully removed; no other error leaves it.
 
     Args:
         path: Directory to remove.
 
     Raises:
-        OSError: If files remain after all retry attempts.
+        OSError: If files remain after all retry attempts, naming *path*.
     """
     errors: list[tuple[str, OSError]] = []
 
     def _on_error(func: Callable[..., Any], fpath: str, exc: Any) -> None:
-        """Add owner rwx permissions and retry deletion.
+        """Add owner rwx permissions and retry a removal; record any other failure as it came.
 
         Args:
-            func: The function that raised the exception (os.remove, etc.).
+            func: The function that raised the exception (os.unlink, os.open, etc.).
             fpath: Path of the file/dir that could not be removed.
             exc: Exception info -- tuple (type, value, tb) for onerror,
                 or BaseException for onexc (Python 3.12+).
         """
+        if func not in _REMOVERS:
+            # A read or a listing failed: unlocking the folder would let a later pass remove what this one
+            # could not see, and the retry cannot be made with the path alone (wave 3, row 782).
+            errors.append((fpath, exc if isinstance(exc, OSError) else exc[1]))  # onexc: the error; onerror: a tuple
+            return
         try:
+            if os.fspath(fpath) != os.fspath(path):
+                # A read-only folder of the tree refuses its entries' removal; the folder holding the tree is
+                # never touched.
+                os.chmod(os.path.dirname(fpath), stat.S_IRWXU)
             os.chmod(fpath, stat.S_IRWXU)
             func(fpath)
         except OSError as e:
             errors.append((fpath, e))
-        except TypeError as e:
-            # A failed listing (``os.open``, ``os.scandir``) cannot be retried with the path alone:
-            # counted like any other leftover, so the caller gets the OSError below.
-            errors.append((fpath, OSError(str(e))))
 
     # Python 3.12 uses onexc; earlier versions use onerror.
     if sys.version_info >= (3, 12):

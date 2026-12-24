@@ -198,6 +198,14 @@ def test_a_metadata_v0_never_knew_is_no_difference(world: FollowWorld) -> None:
     assert carry_follow(world.open_store, _series()) is CarriedAnswer.ALREADY_THERE
 
 
+def test_an_original_language_detect_healed_since_is_no_difference(world: FollowWorld) -> None:
+    """v0 never knew the original language: the one detect stored since does not make the line differ (row 857)."""
+    followed_id = _carry_show(world)
+    world.store.follow.merge_metadata(followed_id, poster_url=None, overview=None, year=None, original_language="fr")
+
+    assert carry_follow(world.open_store, _series()) is CarriedAnswer.ALREADY_THERE
+
+
 def test_a_follow_of_the_other_kind_under_the_same_ids_is_never_overwritten(world: FollowWorld) -> None:
     """The engine's ``add`` would turn that row into the carried kind: the carried form leaves it."""
     followed_id = world.legacy_follow(SHOW, kind="movie", title="Their film")

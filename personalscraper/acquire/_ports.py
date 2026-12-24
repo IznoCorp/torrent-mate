@@ -36,6 +36,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire._provenance_store import ProvenanceRow
     from personalscraper.acquire._stall_watch import StallMark
     from personalscraper.acquire._watch_store import PendingRun
+    from personalscraper.acquire.refusals import SearchRefusals
 
 from personalscraper.acquire.domain import (
     AiredEpisodeRow,
@@ -162,6 +163,7 @@ class FollowSubStore(Protocol):
         year: int | None,
         title: str | None = None,
         original_title: str | None = None,
+        original_language: str | None = None,
     ) -> None:
         """Merge the card metadata columns additively (``None`` never clears)."""
         ...
@@ -217,6 +219,7 @@ class WantedSubStore(Protocol):
         outcome: str,
         found: int | None,
         best: dict[str, object] | None = None,
+        refusals: SearchRefusals | None = None,
     ) -> None:
         """Persist the verdict of the last search on *wanted_id*.
 
@@ -224,7 +227,8 @@ class WantedSubStore(Protocol):
         when the search did NOT conclude (outage / dead swarm / open circuit):
         zero would falsely claim « I looked, there is nothing ». ``best`` is
         the top-ranked candidate's summary, always written (a chose-nothing
-        pass clears it).
+        pass clears it). ``refusals`` is what a concluded search found and
+        which profile demand refused it (row 857), always written too.
         """
         ...
 
@@ -548,6 +552,10 @@ class SeedSubStore(Protocol):
         """Return the hashes of :meth:`unrecorded_dispatches` filed at *path* or below it."""
         ...
 
+    def pathless_filed_under(self, path: Path) -> list[SeedObligation]:
+        """Return the unreleased rows with no path whose torrent the provenance files at *path* or below it."""
+        ...
+
 
 @runtime_checkable
 class RatioSubStore(Protocol):
@@ -584,6 +592,16 @@ class WatchSubStore(Protocol):
 
     def set_pending_run(self, *, fires_at: float | None, active_downloads: int, now: float) -> None:
         """Publish this cycle's wait so the web process can show it (§8 / DOIT-2)."""
+        ...
+
+    def get_marks(self, prefix: str) -> dict[str, float]:
+        """Return every reading mark stored under *prefix*, keyed by what follows it."""
+        ...
+
+    def set_marks(
+        self, prefix: str, values: dict[str, float], *, delete: set[str] | frozenset[str] = frozenset()
+    ) -> None:
+        """Write and delete reading marks under *prefix* in one transaction."""
         ...
 
 

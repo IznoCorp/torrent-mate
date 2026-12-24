@@ -22,7 +22,7 @@ let followed: string[] = [];
 // Whether the scheduler says a search is scheduled; undefined while its answer is unread.
 let scheduled: boolean | undefined;
 // WHAT THE LAYER KEEPS, by `provider:providerId`, and why — every other medium goes.
-let kept: Record<string, { reason: string; owedUntil: number | null }> = {};
+let kept: Record<string, { reason: string; owedUntil: number | null; tracker?: string | null }> = {};
 // Whether the network holds the request back rather than sending it.
 let held = false;
 const HELD = Symbol("held");
@@ -53,8 +53,8 @@ vi.mock("./queries", () => ({
     return doomed.map((one) => {
       const why = kept[`${one.ref.provider}:${one.ref.providerId}`];
       return why
-        ? { ref: one.ref, outcome: "kept", reason: why.reason, owedUntil: why.owedUntil }
-        : { ref: one.ref, outcome: "deleted", reason: null, owedUntil: null };
+        ? { ref: one.ref, outcome: "kept", reason: why.reason, owedUntil: why.owedUntil, tracker: why.tracker ?? null }
+        : { ref: one.ref, outcome: "deleted", reason: null, owedUntil: null, tracker: null };
     });
   },
 }));
@@ -195,6 +195,20 @@ describe("the library's delete flow", () => {
     expect(removed).toEqual([]);
   });
 
+  // Row 750 (a): the count served is rows AND folders (one row over several folders, two rows of one id, a phantom),
+  // so the words say a medium present several times — never « lignes », « dossiers », « doublon », nor a « réglez-le
+  // d'abord » the screen offers no way to follow.
+  it("says a medium present several times under one identifier, with no word the count cannot back", async () => {
+    await openDeleteDialog([DUPLICATE]);
+    const drawn = wordsOf(opened[0]);
+    expect(drawn).toContain("présent 2 fois, un même identifiant"); // french-ok: the rendered words
+    expect(drawn.join(" ")).toContain("Ce média est présent plusieurs fois dans la médiathèque sous un même identifiant."); // french-ok: the rendered words
+    for (const sentence of [drawn.join(" "), i18next.t("refusals.media.ambiguous")]) {
+      expect(sentence).not.toMatch(/doublon|lignes|dossiers|réglez|Réglez/i); // french-ok: the words the sentences must not hold
+    }
+    expect(i18next.t("refusals.media.ambiguous")).toContain("présent plusieurs fois dans la médiathèque"); // french-ok: the rendered words
+  });
+
   it("refuses a selection holding a duplicate, naming only what cannot go", async () => {
     await openDeleteDialog([row("Les Animaniacs"), DUPLICATE, row("Silo")]);
     const entries = opened[0].body.flatMap((block) => (block.type === "manifest" ? block.entries.map((e) => e.text) : []));
@@ -264,12 +278,24 @@ describe("the library's delete flow", () => {
     });
 
     it("reads a medium kept because its tracker's seeding rules are not written as a refusal, never a deletion", async () => {
-      // Row 832's reason, until row 862 gives it its own sentence: an undated seed owed, never a failure nor a success.
-      kept = { "tvdb:id-Silo": { reason: "seed_rules_unwritten", owedUntil: null } };
+      // Row 832's reason, worded by row 862: its own sentence naming the tracker, never the undated seed owed of a
+      // tracker whose rules are known, never a failure nor a success.
+      kept = { "tvdb:id-Silo": { reason: "seed_rules_unwritten", owedUntil: null, tracker: "rivertrack" } };
       const after = await confirm(rows("Silo"));
       expect(after?.heading).toBe(i18next.t("verbs.library.delete.keptHeadingOne", { title: "Silo" }));
-      expect(reasons(after).Silo).toBe(i18next.t("verbs.library.delete.keptSeedOwedUndated"));
+      expect(reasons(after).Silo).toBe(i18next.t("verbs.library.delete.keptRulesUnwritten", { tracker: "rivertrack" }));
+      expect(reasons(after).Silo).toContain("rivertrack");
+      expect(reasons(after).Silo).not.toBe(i18next.t("verbs.library.delete.keptSeedOwedUndated"));
       expect(said.filter((message) => message.includes(i18next.t("verbs.library.delete.done", { title: "Silo" })))).toEqual([]);
+    });
+
+    it("says « its tracker » when the server names no tracker for the unwritten rules", async () => {
+      kept = { "tvdb:id-Silo": { reason: "seed_rules_unwritten", owedUntil: null, tracker: null } };
+      const unnamed = reasons(await confirm(rows("Silo"))).Silo;
+      expect(unnamed).toBe(i18next.t("verbs.library.delete.keptRulesUnwritten", {
+        tracker: i18next.t("verbs.library.delete.keptRulesTrackerUnnamed"),
+      }));
+      expect(unnamed).not.toContain("undefined");
     });
 
     it("says a medium whose seeding state is recorded nowhere is kept for it, never owed nor deleted", async () => {

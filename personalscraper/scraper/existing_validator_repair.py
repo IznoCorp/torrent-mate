@@ -215,7 +215,9 @@ def _dedup_and_move_root_episode(
     kept_covered = _covered_episodes(keeper.name)
     for old_f in older:
         old_covered = _covered_episodes(old_f.name)
-        if kept_covered is None or old_covered is None or not set(old_covered) <= set(kept_covered):
+        # An empty coverage is a name no reader parses: what it holds is unknown, so it is kept, never
+        # taken as covered by the keeper (an empty set is a subset of any).
+        if kept_covered is None or not old_covered or not set(old_covered) <= set(kept_covered):
             log.warning("repair_duplicate_kept_coverage", kept=old_f.name, filed=dest.name)
             continue
         try:

@@ -14,6 +14,7 @@ from personalscraper.api.metadata._base import EpisodeInfo, SeasonDetails
 from personalscraper.indexer.destructive_journal import AppDestructionJournal, list_recent
 from personalscraper.verify.library_checks import validate_library
 from tests.commands._e2e_helpers import (
+    _make_minimal_show_details,
     make_synthetic_db,
     make_test_config_with_db,
     mock_tmdb_client,
@@ -53,7 +54,10 @@ def test_library_repair_commands_journal_their_deletions_and_overwrites(tmp_path
     """A dry run writes no row; a real run writes one row per file deleted or written over."""
     (tmp_path / ".data").mkdir(exist_ok=True)
     mock_tmdb_client(monkeypatch)
-    mock_tvdb_client(monkeypatch).get_series_episodes.return_value = SeasonDetails(
+    tvdb = mock_tvdb_client(monkeypatch)
+    # The stored TVDB id must return the folder's own show, or the rescrape writes nothing (row 929).
+    tvdb.get_series.return_value = _make_minimal_show_details(title="Show")
+    tvdb.get_series_episodes.return_value = SeasonDetails(
         provider="tvdb",
         tv_id="121361",
         season_number=1,
@@ -123,7 +127,10 @@ def test_library_repair_commands_journal_their_renames_and_moves(tmp_path, test_
     """A real run writes one ``move`` row per file or folder renamed; a dry run or a rename left undone writes none."""
     (tmp_path / ".data").mkdir(exist_ok=True)
     mock_tmdb_client(monkeypatch)
-    mock_tvdb_client(monkeypatch).get_series_episodes.return_value = SeasonDetails(
+    tvdb = mock_tvdb_client(monkeypatch)
+    # The stored TVDB id must return the folder's own show, or the rescrape writes nothing (row 929).
+    tvdb.get_series.return_value = _make_minimal_show_details(title="Show")
+    tvdb.get_series_episodes.return_value = SeasonDetails(
         provider="tvdb",
         tv_id="121361",
         season_number=1,
@@ -197,7 +204,10 @@ def _show_needing_repair(tmp_path: Path, test_config, monkeypatch) -> tuple[obje
     """
     (tmp_path / ".data").mkdir(exist_ok=True)
     mock_tmdb_client(monkeypatch)
-    mock_tvdb_client(monkeypatch).get_series_episodes.return_value = SeasonDetails(
+    tvdb = mock_tvdb_client(monkeypatch)
+    # The stored TVDB id must return the folder's own show, or the rescrape writes nothing (row 929).
+    tvdb.get_series.return_value = _make_minimal_show_details(title="Show")
+    tvdb.get_series_episodes.return_value = SeasonDetails(
         provider="tvdb",
         tv_id="121361",
         season_number=1,

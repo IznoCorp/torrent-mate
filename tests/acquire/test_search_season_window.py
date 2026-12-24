@@ -179,7 +179,7 @@ class TestSeasonProbeRefusesAnOutOfWindowPack:
     def test_in_window_pack_stays_available(self, store: ConcreteAcquireStore, tmp_path: Path) -> None:
         """The window refuses the wrong year only: a 2023 pack of season 3 still answers « available »."""
         _seed(store, title="Test Show")
-        pack = _result(f"Test Show {_IN_WINDOW_YEAR} S03 COMPLETE 1080p WEB x264-GRP", "b" * 40)
+        pack = _result(f"Test Show {_IN_WINDOW_YEAR} S03 COMPLETE MULTi 1080p WEB x264-GRP", "b" * 40)
         service = _search_service(store, _registry(season_results=[pack], episode_results=[]), tmp_path)
 
         assert service._probe_season_pack(_episode(_EPISODES), QualityProfile()) is True
@@ -208,7 +208,7 @@ class TestStarvationEscalationAbsorbsNothingOnAnOutOfWindowPack:
         """The same starvation with a pack of the right years still mints the season and absorbs."""
         _seed(store, title="Test Show")
         starved_id = store.wanted.add(_episode(_EPISODES, attempts=1))
-        pack = _result(f"Test Show {_IN_WINDOW_YEAR} S03 COMPLETE 1080p WEB x264-GRP", "d" * 40)
+        pack = _result(f"Test Show {_IN_WINDOW_YEAR} S03 COMPLETE MULTi 1080p WEB x264-GRP", "d" * 40)
         service = _search_service(store, _registry(season_results=[pack], episode_results=[]), tmp_path)
 
         _run_search(service)
@@ -257,7 +257,7 @@ class TestSpinOffGuardHoldsInTheSearchPass:
         """The guard refuses the parent only: the spin-off's own episode release is available."""
         _seed(store, title=_SPIN_OFF, original_title=_SPIN_OFF)
         episode_id = store.wanted.add(_episode(_EPISODES))
-        own = _result("The.Walking.Dead.Daryl.Dixon.S03E05.1080p.WEB.x264-GRP", "0" * 40)
+        own = _result("The.Walking.Dead.Daryl.Dixon.S03E05.MULTi.1080p.WEB.x264-GRP", "0" * 40)
         service = _search_service(store, _registry(season_results=[], episode_results=[own]), tmp_path)
 
         _run_search(service)

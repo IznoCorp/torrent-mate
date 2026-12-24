@@ -51,6 +51,10 @@ if TYPE_CHECKING:
 
 log = get_logger("acquire.obligations")
 
+#: How long a torrent must stay absent from the client before it is read gone: its obligation released, its pair
+#: stopped, and its wanted row requeued (row 705: one rule for both sides).
+DEFAULT_CONFIRM_ABSENT_AFTER_S = 1800
+
 
 class _SweepClient(Protocol):
     """The slice of a torrent client the sweep reads."""
@@ -371,7 +375,7 @@ def sweep_obligations(
     event_bus: EventBus,
     scope: ClientScope | None,
     economies: Mapping[str, TrackerEconomyConfig],
-    confirm_absent_after_s: int = 1800,
+    confirm_absent_after_s: int = DEFAULT_CONFIRM_ABSENT_AFTER_S,
     tracker_of: Callable[[TorrentItem], str | None] | None = None,
 ) -> ObligationSweepReport:
     """Run one sweep pass over the unreleased obligations and the running cross-seed pairs.

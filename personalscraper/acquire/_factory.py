@@ -53,6 +53,7 @@ class OrchestratorResolvers(TypedDict):
     title_resolver: Callable[[WantedItem], str | None]
     year_resolver: Callable[[WantedItem], int | None]
     original_title_resolver: Callable[[WantedItem], str | None]
+    original_language_resolver: Callable[[WantedItem], str | None]
     episode_count_resolver: Callable[[WantedItem], int | None]
     season_years_resolver: Callable[[WantedItem], tuple[int, int] | None]
     tracker_ratio_state_resolver: Callable[[str], str | None]
@@ -110,6 +111,14 @@ def build_orchestrator_resolvers(
         row = store.follow.get(item.followed_id)
         return row.original_title if row is not None else None
 
+    # Original-language resolver (row 857): the followed_series row carries the medium's
+    # original language (captured at add / detect backfill), so an untagged release is taken
+    # only for a French-original medium. None for a missing row or an un-healed follow:
+    # unknown, which is not French.
+    def _original_language_resolver(item: WantedItem) -> str | None:
+        row = store.follow.get(item.followed_id)
+        return row.original_language if row is not None else None
+
     # Season-pack coverage resolver (review F4): the number of aired
     # episodes for a season item's season, from the aired catalog cache.
     # None for an empty cache — filter_to_season then
@@ -141,6 +150,7 @@ def build_orchestrator_resolvers(
         title_resolver=_title_resolver,
         year_resolver=_year_resolver,
         original_title_resolver=_original_title_resolver,
+        original_language_resolver=_original_language_resolver,
         episode_count_resolver=_episode_count_resolver,
         season_years_resolver=_season_years_resolver,
         tracker_ratio_state_resolver=_tracker_ratio_state,
@@ -282,6 +292,7 @@ def build_acquire_context(
             bandwidth=config.acquire.bandwidth,
             scope=config.torrent.active_scope(),
             sandbox_categories=config.torrent.active_sandbox_categories(),
+            accepted_audio=frozenset(config.acquire.accepted_audio),
             **build_orchestrator_resolvers(store, economy, film_year),
         )
         service = AcquisitionService(
@@ -388,6 +399,7 @@ def build_search_service(
         event_bus=event_bus,
         ranking=config.ranking,
         bandwidth=config.acquire.bandwidth,
+        accepted_audio=frozenset(config.acquire.accepted_audio),
         **resolvers,
     )
     return AcquisitionService(

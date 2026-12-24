@@ -380,7 +380,7 @@ class TVDBClient(
         data = self._get("/search", params=params)
         if not isinstance(data, list):
             return []
-        return [parse_search_result(item, "tvdb") for item in data]
+        return [parse_search_result(item, "tvdb", language=self._tvdb_lang) for item in data]
 
     def search_movie(
         self,
@@ -404,7 +404,7 @@ class TVDBClient(
         data = self._get("/search", params=params)
         if not isinstance(data, list):
             return []
-        return [parse_search_result(item, "tvdb") for item in data]
+        return [parse_search_result(item, "tvdb", language=self._tvdb_lang) for item in data]
 
     def _apply_translation(self, raw: dict[str, Any], translations_path: str) -> dict[str, Any]:
         """Overlay the configured-language name/overview onto an extended payload.

@@ -479,6 +479,55 @@ def test_dispatch_movie_replace_pins_destination_action_and_journal(
     assert overwrite_rows[0]["actor"] == "dispatch"
 
 
+def test_dispatch_movie_replace_keeps_a_disk_folder_holding_a_merge_landing(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    _rsync_available: None,
+) -> None:
+    """A movie replace through ``dispatch_movie`` never removes a disk folder holding a ``.merging-`` landing.
+
+    The identity agrees on both sides, so only the wave-3 guard wired as ``_MOVIE_SPEC.identity_guard`` refuses:
+    the result is ``skipped``, the landing and the old file stay, the staging copy too (review c1 of
+    torrent-mate#1475, finding 1).
+
+    Args:
+        char_config: Dispatch-wired Config fixture.
+        char_db_path: Resolved indexer DB path shared with the dispatcher.
+        char_disks: Four fake disk roots.
+        tmp_path: Pytest temporary directory.
+        _rsync_available: Skips when rsync is missing.
+    """
+    name = "Dune (2021)"
+    movies_folder = char_config.category(CID.MOVIES).folder_name
+
+    existing = _make_media_dir(
+        char_disks[0] / movies_folder, name, {"old_version.mkv": b"x" * 16, ".merging-Dune.mkv": b"landing"}
+    )
+    _seed_index(
+        char_db_path,
+        IndexEntry(name=name, disk="disk1", category=CID.MOVIES, path=str(existing), media_type="movie"),
+    )
+
+    source = _make_media_dir(tmp_path / "staging_src", name, {"new_version.mkv": b"y" * 4096})
+    same_identity("movie", source, existing)
+
+    index = MediaIndex(char_db_path, event_bus=EventBus())
+    dispatcher = Dispatcher(
+        char_config, Settings(), index, event_bus=EventBus(), destruction=AppDestructionJournal(char_config.app_db_path)
+    )
+    try:
+        result = dispatch_movie(dispatcher, source, CID.MOVIES)
+    finally:
+        index.close()
+
+    assert result.action == "skipped"
+    assert (existing / ".merging-Dune.mkv").read_bytes() == b"landing"
+    assert (existing / "old_version.mkv").exists()
+    assert (source / "new_version.mkv").exists()
+
+
 # ---------------------------------------------------------------------------
 # dispatch_tvshow — merge-OVERWRITE existing (same disk); journals overwrite (F1)
 #

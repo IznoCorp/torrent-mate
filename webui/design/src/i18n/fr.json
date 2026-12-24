@@ -184,6 +184,7 @@
       "cron": "Horaire",
       "schedules.enabled": "Passages programmés par l'application",
       "acquire.db_path": "Emplacement de la base des acquisitions",
+      "acquire.accepted_audio": "Langues de la bande son acceptées",
       "per_torrent_down": "Réception maximale par torrent (octets/s)",
       "per_torrent_up": "Envoi maximal par torrent (octets/s)",
       "global_down": "Réception maximale au total (octets/s)",
@@ -421,6 +422,7 @@
       "library.subtitles.required_languages": "Les sous-titres exigés, en code ISO ; leur absence est une erreur.",
       "library.encoding_rules": "Des règles d'encodage propres à certains médias, par exemple l'animation.",
       "acquire.db_path": "La base des acquisitions. Vide : elle est placée dans le dossier des données.",
+      "acquire.accepted_audio": "La bande son qu'une release doit porter pour être retenue, quand le profil de qualité n'en fixe aucune. Trois mots seulement sont acceptés : VF (audio français, MULTI, VFF, VFQ, VFI, VF2, VOF, TRUEFRENCH et FRENCH compris), VOSTFR (sous-titres français), VO (version originale).",
       "acquire.cadence.tiers": "Les paliers de relance d'une recherche, du plus fréquent au plus espacé.",
       "tracker.providers.*.enabled": "Ce tracker est interrogé par les recherches. Activé sans sa clé, il empêche le service de démarrer.",
       "tracker.providers.*.cross_seed": "Partager sur ce tracker les releases déjà téléchargées ailleurs.",
@@ -727,14 +729,14 @@
       "allCovered_other": "candidats — tous couverts par la saison {{season}}",
       "seasonHeading": "Saison {{season}}",
       "coveredBySeason": "Couvert par la saison {{season}}",
-      "qhint": "Retenue : meilleure résolution admise par le profil, langue MULTi préférée, et le plus de sources à qualité égale.",
+      "qhint": "Retenue : en français, sauf si le profil accepte une autre langue ; MULTi préférée, puis la meilleure résolution admise par le profil et le plus de sources à qualité égale.",
       "pickCurrent": "Reprendre celle-ci",
       "pickAlternative": "Prendre celle-ci à la place",
       "sourcesUnit": "sources",
       "goUnit": "Go",
       "scoreLabel": "score",
       "emptyTitle": "Aucune ne convient ?",
-      "emptyBody": "Élargir le profil de qualité fera revenir des candidats écartés.",
+      "emptyBody": "Seuls les candidats conformes au profil de qualité sont listés. Élargir le profil peut en faire apparaître d'autres.",
       "openProfile": "Ouvrir le profil de qualité →"
     },
     "error": {
@@ -881,11 +883,11 @@
       "hint1080": "Écarte le 720p et en dessous",
       "hint2160": "N'accepte que la 4K",
       "audioTracks": "Pistes audio exigées",
-      "audioHintBefore": "Aucune sélection = aucun filtre de langue. Une release doit porter",
+      "audioHintBefore": "Aucune sélection = le réglage général s'applique (français seulement, par défaut ; il se change dans Réglages → Ce qu'on va chercher). Avec une sélection, une release doit porter",
       "audioHintEmphasis": "au moins une",
       "audioHintAfter": "des pistes cochées.",
       "multiChoice": "Plusieurs choix possibles",
-      "noneChecked": "aucun coché = aucun filtre",
+      "noneChecked": "aucun coché = réglage général",
       "twoLocks": "Deux verrous",
       "exclude3d": "Écarter la 3D",
       "exclude3dHint": "Une release SBS / Over-Under est illisible sur un écran 2D. Activé par défaut : c'est un plancher de correction, pas un goût.",
@@ -1542,6 +1544,20 @@
       "seriesOngoing": "en cours",
       "seriesEnded": "terminée",
       "noConformRelease": "Aucune release conforme au profil.",
+      "lastRefusedSearch": "Dernière recherche, {{row}}, {{moment}} : {{verdict}}",
+      "lastRefusedSearchRow": "Dernière recherche, {{row}} : {{verdict}}",
+      "verdictSentence": "{{verdict}}.",
+      "noReleaseOnTrackers": "Aucune release trouvée sur les trackers",
+      "refused": {
+        "language": {
+          "vf_one": "{{count}} trouvée, aucune en français",
+          "vf_other": "{{count}} trouvées, aucune en français",
+          "vfVostfr_one": "{{count}} trouvée, aucune en français ni en VOSTFR",
+          "vfVostfr_other": "{{count}} trouvées, aucune en français ni en VOSTFR",
+          "profile_one": "{{count}} trouvée, aucune dans les langues acceptées par le profil",
+          "profile_other": "{{count}} trouvées, aucune dans les langues acceptées par le profil"
+        }
+      },
       "notSearchedYet": "Pas encore cherché.",
       "searchInconclusive": "La dernière recherche n'a rien conclu.",
       "asks_one": "{{count}} demande",
@@ -1933,6 +1949,8 @@
         "disk-clean": "par le nettoyage des disques",
         "maintenance": "par la maintenance",
         "preprod-purge": "par la purge de la préproduction",
+        "scrape": "par l'identification",
+        "reswitch": "par le changement de release",
         "web": "depuis l'interface",
         "cli": "en ligne de commande"
       },
@@ -2952,14 +2970,16 @@
         "cancel": "Annuler",
         "blockedHeadingOne": "« {{title}} » ne peut pas être supprimé",
         "blockedHeadingMany": "{{count}} médias ne peuvent pas être supprimés",
-        "heldByRows": "{{count}} lignes, un même identifiant",
-        "ambiguousText": "Un même identifiant est porté par plusieurs lignes de la médiathèque : c'est un doublon. Réglez-le d'abord — rien n'est supprimé tant qu'on ne sait pas lequel des deux partirait.",
+        "heldByRows": "présent {{count}} fois, un même identifiant",
+        "ambiguousText": "Ce média est présent plusieurs fois dans la médiathèque sous un même identifiant. Cet écran ne peut pas en supprimer un seul : rien n'est supprimé.",
         "close": "Fermer",
         "keptHeadingOne": "« {{title}} » est gardé",
         "keptHeadingMany": "{{count}} médias sont gardés",
         "partlyHeading": "Supprimés : {{deleted}} sur {{asked}}",
         "keptSeedOwed": "Partage dû au tracker jusqu'au {{day}} à {{time}}",
         "keptSeedOwedUndated": "Partage encore dû au tracker",
+        "keptRulesUnwritten": "Les règles de partage de {{tracker}} ne sont pas renseignées : ses fichiers sont gardés tant qu'elles ne le sont pas.",
+        "keptRulesTrackerUnnamed": "son tracker",
         "keptSeedStateUnrecorded": "L'état de son partage n'est pas enregistré : il est relu à chaque suivi des obligations de partage.",
         "keptDiskUnreachable": "Son disque n'est pas branché",
         "keptFailed": "La suppression d'un de ses dossiers a échoué",
@@ -3473,7 +3493,7 @@
     },
     "media": {
       "not_found": "Ce média est inconnu : la médiathèque ne le tient plus, ou son fournisseur ne le connaît pas.",
-      "ambiguous": "Un même identifiant désigne plusieurs lignes de la médiathèque : réglez le doublon avant de supprimer.",
+      "ambiguous": "Ce média est présent plusieurs fois dans la médiathèque sous un même identifiant : rien n'est supprimé.",
       "outside_sandbox": "Re-scrape refusé : ce média est hors des dossiers de cet environnement."
     },
     "provider": {
@@ -3939,12 +3959,14 @@
         "nfo_renamed": "{{name}} : fiche {{file}} renommée {{newName}}",
         "extra_nfo_removed": "{{name}} : fiche en trop retirée ({{file}})",
         "nfo_unreadable": "{{name}} : la fiche {{file}} n'a pas pu être lue, conservée",
-        "duplicate_artwork_removed": "{{name}} : visuel en double retiré ({{file}})",
+        "duplicate_artwork_removed": "{{name}} : visuel en double retiré ({{file}}), {{kept}} gardé",
         "orphan_episode_moved": "{{name}} : {{file}} rangé dans {{folder}}",
         "episode_move_failed": "{{name}} : {{file}} non déplacé ({{errorClass}})",
         "empty_dir_removed": "{{name}} : dossier vide retiré ({{folder}})",
         "orphan_poster_removed": "{{name}} : affiche orpheline retirée ({{file}})",
         "tvshow_nfo_missing": "{{name}} : la fiche de la série manque",
+        "merge_landing_kept": "{{name}} : {{file}} conservé — reste d'une fusion interrompue, peut-être la seule copie : à vérifier à la main",
+        "collision_kept": "{{name}} : {{file}} conservé — deux fichiers visent le même nom : aucun n'est renommé ni supprimé",
         "incoherent": "{{name}} : incohérent — {{checkSaid}}"
       },
       "verify": {
@@ -3975,7 +3997,8 @@
         "orphans_cleaned_one": "{{count}} reste temporaire retiré",
         "orphans_cleaned_other": "{{count}} restes temporaires retirés",
         "would_clean_orphans_one": "{{count}} reste temporaire serait retiré",
-        "would_clean_orphans_other": "{{count}} restes temporaires seraient retirés"
+        "would_clean_orphans_other": "{{count}} restes temporaires seraient retirés",
+        "merge_backup_left": "Sauvegarde de fusion laissée en place, à vérifier puis nettoyer à la main : {{path}}"
       }
     },
     "category": {
