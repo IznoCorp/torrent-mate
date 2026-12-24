@@ -348,6 +348,14 @@ class TrackerFacts(Protocol):
         """
         ...
 
+    def refusing_trackers(self) -> Sequence[str]:
+        """Read the configured trackers whose last call refused the key (row 948).
+
+        Returns:
+            Their names; none while every key is taken.
+        """
+        ...
+
 
 @dataclass(frozen=True, slots=True)
 class TrackerOutage:
@@ -1079,6 +1087,36 @@ def _requesters_of(acquisitions: Sequence[Acquisition]) -> tuple[CardRequester, 
         for requester in acquisition.requesters:
             named.setdefault(requester.account_id, requester)
     return tuple(named.values())
+
+
+@dataclass(frozen=True, slots=True)
+class SearchHold:
+    """What holds a search its trackers did not conclude: the card's « cherché » and the follow read it alike.
+
+    Attributes:
+        reason: ``tracker_unreachable`` or ``tracker_key_refused``.
+        tracker: The trackers it names, joined; ``None`` when no health record names one.
+    """
+
+    reason: BlockReason
+    tracker: str | None
+
+
+def search_hold(
+    outcome: str | None, searched_at: float | None, down: Sequence[TrackerDown], refusing: Sequence[str]
+) -> SearchHold | None:
+    """Say what holds a search, from its stored verdict and the trackers' health (row 948).
+
+    Args:
+        outcome: The search's stored verdict.
+        searched_at: When it began.
+        down: The trackers that do not answer.
+        refusing: The trackers whose last call refused the key.
+
+    Returns:
+        The hold; ``None`` when no tracker holds the search.
+    """
+    return None
 
 
 def _held_by(acquisition: Acquisition, down: Sequence[TrackerDown]) -> tuple[TrackerDown, ...]:

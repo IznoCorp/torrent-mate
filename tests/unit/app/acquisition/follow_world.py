@@ -29,6 +29,7 @@ from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import JobKind, RunKind, Settlement
 from personalscraper.app.supervisor.requesters import AcquireRequesters
 from personalscraper.app.supervisor.service import RunService
+from personalscraper.app.tunnels.read_model import TrackerDown
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
@@ -200,6 +201,30 @@ def actor(account: AccountId, *, ceiling: InstanceCeiling = NO_CEILING, role: Ro
     )
 
 
+@dataclass
+class WorldTrackers:
+    """The trackers' health the follows read: those that do not answer and those that refuse the key."""
+
+    down: list[TrackerDown] = field(default_factory=list)
+    refusing: list[str] = field(default_factory=list)
+
+    def unreachable_trackers(self) -> list[TrackerDown]:
+        """Read the trackers that do not answer.
+
+        Returns:
+            Them, in insertion order.
+        """
+        return list(self.down)
+
+    def refusing_trackers(self) -> list[str]:
+        """Read the trackers whose last call refused the key.
+
+        Returns:
+            Their names, in insertion order.
+        """
+        return list(self.refusing)
+
+
 class FollowWorld:
     """The stores, the queue and the services of one test."""
 
@@ -229,6 +254,7 @@ class FollowWorld:
             requesters=AcquireRequesters(self.acquire_db),
         )
         self.bus = EventBus()
+        self.trackers = WorldTrackers()
         self.follows = FollowService(
             open_store=self.open_store,
             open_ownership=lambda: self.ownership,
@@ -240,6 +266,7 @@ class FollowWorld:
             clock=lambda: self.clock,
             today=lambda: TODAY,
             cadence=CADENCE,
+            trackers=self.trackers,
         )
         self.seasons = SeasonAsk(
             open_store=self.open_store,

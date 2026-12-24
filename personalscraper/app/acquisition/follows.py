@@ -71,6 +71,7 @@ from personalscraper.app.acquisition.refusals import (
 )
 from personalscraper.app.acquisition.states import derive_follow_status, derive_movie_status, select_wanted_facts
 from personalscraper.app.errors import AppNotFound, RefusalCode
+from personalscraper.app.tunnels.read_model import SearchHold, TrackerFacts, search_hold
 from personalscraper.app.supervisor.model import AcquisitionJob, JobKind, RequestState, RunTrigger
 from personalscraper.logger import get_logger
 
@@ -202,6 +203,8 @@ class FollowView:
             one of them: the card says so, apart from « nothing found ».
         search_inconclusive: A row waiting on a search was searched and the search concluded nothing about what the
             trackers hold (an outage, a broken key, an API error): the card must not say « nothing found ».
+        search_hold: What holds such a search, read as the queue card's « cherché » reads it (row 948): a tracker
+            that does not answer or that refuses the key, the trackers named; ``None`` when no tracker holds it.
         ask_counts: Its waiting wanted rows counted per outcome of their last search; ``None`` when no row waits on
             a search.
         search_refusals: What the latest concluded search of a row waiting on a search found and why it kept none
@@ -229,6 +232,7 @@ class FollowView:
     next_search_at: int | None
     all_filtered: bool
     search_inconclusive: bool
+    search_hold: SearchHold | None
     ask_counts: AskCounts | None
     search_refusals: RefusedSearch | None
     aired: int | None
@@ -306,6 +310,7 @@ class FollowService:
         today: Callable[[], date] = date.today,
         clients: Callable[[], AbstractContextManager[tuple[object, object]]] | None = None,
         cadence: Cadence | None = None,
+        trackers: TrackerFacts | None = None,
     ) -> None:
         """Build the service; nothing is opened until a call.
 
@@ -323,6 +328,8 @@ class FollowService:
                 ``None`` resolves none.
             cadence: The global cadence policy the search pass gates rows by; without it no follow says when
                 its next search is due.
+            trackers: The trackers' health a held search is read against, as the queue card reads it; ``None``
+                names no hold.
         """
         self._cadence = cadence
         self._open_store = open_store
@@ -335,6 +342,7 @@ class FollowService:
         self._clock = clock
         self._today = today
         self._clients = clients
+        self._trackers = trackers
 
     # ── reads ────────────────────────────────────────────────────────────
 
@@ -975,6 +983,7 @@ class FollowService:
             next_search_at=self._next_search_at(store, row),
             all_filtered=self._all_filtered(store, row),
             search_inconclusive=self._search_inconclusive(store, row),
+            search_hold=self._search_hold(store, row),
             ask_counts=self._ask_counts(store, row),
             search_refusals=self._search_refusals(store, row),
             aired=aired,
@@ -1120,6 +1129,18 @@ class FollowService:
             for kind in _ROW_KINDS
             for item in self._rows(store, row, kind)
         )
+
+    def _search_hold(self, store: AcquireStore, row: FollowedSeries) -> SearchHold | None:
+        """What holds a waiting, searched row's search: the queue card's own reading (row 948).
+
+        Args:
+            store: The open acquire store.
+            row: The follow's row.
+
+        Returns:
+            The first hold among the waiting rows; ``None`` when no tracker holds one.
+        """
+        return None
 
     def _search_refusals(self, store: AcquireStore, row: FollowedSeries) -> RefusedSearch | None:
         """What the latest concluded search of a waiting row found and why it kept none (row 857).

@@ -41,6 +41,8 @@ from personalscraper.app.acquisition.follows import (
 from personalscraper.app.acquisition.model import AcquisitionKey, QualityFloor
 from personalscraper.app.errors import AppForbidden, AppNotFound, AppRefusal, RefusalCode
 from personalscraper.app.supervisor.model import RunTrigger
+from personalscraper.app.tunnels.model import BlockReason
+from personalscraper.app.tunnels.read_model import SearchHold, TrackerDown, search_hold
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from tests.conftest import LoggedEvents
@@ -520,6 +522,41 @@ class TestInconclusiveSearch:
         (view,) = world.follows.read_follows(actor(ALICE))
 
         assert view.search_inconclusive is False
+
+    def test_a_refused_key_is_the_held_reason_with_the_tracker_named(self, world: FollowWorld) -> None:
+        """Row 948: the follow says the tracker refuses the key, not « rien conclu », by the ladder's own reading."""
+        row = _create(world, ALICE)
+        world.searched_row(row, 1, last_search_at=NOW - 3_600, outcome="tracker_auth")
+        world.trackers.refusing = ["c411"]
+
+        (view,) = world.follows.read_follows(actor(ALICE))
+
+        assert view.search_hold == SearchHold(BlockReason.TRACKER_KEY_REFUSED, "c411")
+        assert view.search_hold == search_hold("tracker_auth", NOW - 3_600, (), ("c411",))
+        assert view.search_inconclusive is True
+
+    def test_an_outage_is_the_held_reason_with_the_tracker_named(self, world: FollowWorld) -> None:
+        """A tracker that does not answer holds the search: the same reason the card's « cherché » gives."""
+        row = _create(world, ALICE)
+        world.searched_row(row, 1, last_search_at=NOW - 3_600, outcome="trackers_unavailable")
+        down = TrackerDown("c411", since=NOW - 7_200)
+        world.trackers.down = [down]
+
+        (view,) = world.follows.read_follows(actor(ALICE))
+
+        assert view.search_hold == SearchHold(BlockReason.TRACKER_UNREACHABLE, "c411")
+        assert view.search_hold == search_hold("trackers_unavailable", NOW - 3_600, (down,), ())
+
+    @pytest.mark.parametrize("outcome", ["search_api_error", "no_candidates", "all_filtered"])
+    def test_no_tracker_hold_is_no_held_reason(self, world: FollowWorld, outcome: str) -> None:
+        """An API error, nothing found or a rejecting profile: no tracker holds the search."""
+        row = _create(world, ALICE)
+        world.searched_row(row, 1, last_search_at=NOW - 3_600, outcome=outcome)
+        world.trackers.refusing = ["c411"]
+
+        (view,) = world.follows.read_follows(actor(ALICE))
+
+        assert view.search_hold is None
 
     def test_the_verdicts_that_concluded_are_the_queues(self) -> None:
         """The follow and the queue card name the same conclusions, so a verdict never reads two ways."""

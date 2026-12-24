@@ -104,6 +104,7 @@ class BlockReason(StrEnum):
     CONTENT_MISSING = "content_missing"
     LIBRARY_FULL = "library_full"
     TRACKER_UNREACHABLE = "tracker_unreachable"
+    TRACKER_KEY_REFUSED = "tracker_key_refused"
     PROVIDER_UNREACHABLE = "provider_unreachable"
     PLEX_UNREACHABLE = "plex_unreachable"
     CLIENT_UNREACHABLE = "client_unreachable"

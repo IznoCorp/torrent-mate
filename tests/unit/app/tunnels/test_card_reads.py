@@ -54,6 +54,7 @@ from personalscraper.app.tunnels.read_model import (
     TrackerDown,
     TrackerOutage,
     media_id_for,
+    search_hold,
 )
 from personalscraper.app.tunnels.repository import TunnelRepository
 from personalscraper.core.sqlite import apply_migrations, open_db
@@ -2357,6 +2358,7 @@ class FakeTrackers:
     """The trackers the engine's health record holds unanswered, by name."""
 
     down: list[TrackerDown] = field(default_factory=list)
+    refusing: list[str] = field(default_factory=list)
 
     def unreachable_trackers(self) -> Sequence[TrackerDown]:
         """Read the trackers that do not answer.
@@ -2365,6 +2367,14 @@ class FakeTrackers:
             Them, in insertion order.
         """
         return list(self.down)
+
+    def refusing_trackers(self) -> Sequence[str]:
+        """Read the trackers whose last call refused the key.
+
+        Returns:
+            Their names, in insertion order.
+        """
+        return list(self.refusing)
 
 
 def _outage_reads(repository: TunnelRepository, acquisitions: FakeAcquisitions, trackers: FakeTrackers) -> CardReads:
@@ -2446,6 +2456,58 @@ def test_a_search_an_outage_holds_stays_in_flight_with_the_reason_on_its_card(
         {"tracker": "c411"},
     )
     assert searched.at == 20
+
+
+def test_a_search_a_refused_key_holds_is_blocked_with_the_refusal_and_the_tracker_on_its_card(
+    repository: TunnelRepository, acquisitions: FakeAcquisitions
+) -> None:
+    """Row 948: a search every tracker answered by refusing the key says so on its card, naming the tracker.
+
+    It was a blocked card with no reason: « cherché » done, nothing said. Only a new key lifts it.
+    """
+    acquisitions.add(_searched_in_outage(1, ALICE, "tracker_auth"))
+    reads = _outage_reads(repository, acquisitions, FakeTrackers(refusing=["c411"]))
+
+    searched = _rung(_only(reads.queue(_actor(ALICE)).blocked).ladder, LadderRung.SEARCHED)
+
+    assert (searched.state, searched.reason, searched.resumes, searched.details) == (
+        StageState.BLOCKED,
+        BlockReason.TRACKER_KEY_REFUSED,
+        Resumes.HAND,
+        {"tracker": "c411"},
+    )
+    assert searched.at == 20
+
+
+@pytest.mark.parametrize(
+    ("outcome", "trackers"),
+    [("tracker_auth", FakeTrackers(refusing=["c411"])), ("trackers_unavailable", FakeTrackers([TrackerDown("c411", since=5)]))],
+)
+def test_the_card_holds_the_search_by_the_reading_the_follow_serves(
+    repository: TunnelRepository, acquisitions: FakeAcquisitions, outcome: str, trackers: FakeTrackers
+) -> None:
+    """The card's « cherché » and the follow say one reading of the stored verdict (row 948), outage or refusal."""
+    acquisitions.add(_searched_in_outage(1, ALICE, outcome))
+    reads = _outage_reads(repository, acquisitions, trackers)
+    queue = reads.queue(_actor(ALICE))
+
+    searched = _rung(_only([*queue.blocked, *queue.in_flight]).ladder, LadderRung.SEARCHED)
+
+    hold = search_hold(outcome, 20, trackers.unreachable_trackers(), trackers.refusing_trackers())
+    assert hold is not None
+    assert (searched.reason, searched.details.get("tracker")) == (hold.reason, hold.tracker)
+
+
+def test_a_refused_key_with_no_tracker_recorded_still_says_the_refusal(
+    repository: TunnelRepository, acquisitions: FakeAcquisitions
+) -> None:
+    """The stored verdict alone proves the refusal: with no health row naming the tracker, the reason stands unnamed."""
+    acquisitions.add(_searched_in_outage(1, ALICE, "tracker_auth"))
+    reads = _outage_reads(repository, acquisitions, FakeTrackers())
+
+    searched = _rung(_only(reads.queue(_actor(ALICE)).blocked).ladder, LadderRung.SEARCHED)
+
+    assert (searched.reason, searched.details) == (BlockReason.TRACKER_KEY_REFUSED, {})
 
 
 def test_the_outage_card_leaves_once_the_tracker_answers(
