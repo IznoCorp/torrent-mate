@@ -199,3 +199,31 @@ def test_a_merge_never_removes_a_backup_it_cannot_list_whole(tmp_path: Path) -> 
         assert _tv.merge(source, dest) is True
 
     assert (dest / ".merge_backup" / "Saison 01" / "S01E01 - Pilot.mkv").read_bytes() == b"old e01"
+
+
+@pytest.mark.skipif(shutil.which("rsync") is None, reason="rsync not available")
+def test_a_verified_merge_keeps_the_backup_it_cannot_read(tmp_path: Path) -> None:
+    """A read of the backup that fails after the verify keeps the backup and the new files: no restore.
+
+    On the head 76ab867 of torrent-mate#1492 the backup's ``exists()`` sat inside the handler that restores: an
+    ``EIO`` there copied the old episodes back over a verified, announced merge, which answered ``False``.
+    """
+    source = _tree(tmp_path / "staging" / "Show (2024)", {"Saison 01/S01E01 - Pilot.mkv": b"new e01, another size"})
+    dest = _tree(tmp_path / "disk" / "Show (2024)", {"Saison 01/S01E01 - Pilot.mkv": b"old e01"})
+    backup = dest / ".merge_backup"
+    verified: list[bool] = []
+    real_exists = Path.exists
+
+    def unreadable_after_verify(path: Path, *args: object, **kwargs: object) -> bool:
+        if verified and path == backup:
+            raise OSError(5, "Input/output error", str(path))
+        return real_exists(path, *args, **kwargs)
+
+    with (
+        patch.object(_tv, "announce_filed", side_effect=lambda: verified.append(True)),
+        patch.object(Path, "exists", unreadable_after_verify),
+    ):
+        assert _tv.merge(source, dest) is True
+
+    assert (dest / "Saison 01" / "S01E01 - Pilot.mkv").read_bytes() == b"new e01, another size"
+    assert (backup / "Saison 01" / "S01E01 - Pilot.mkv").read_bytes() == b"old e01"

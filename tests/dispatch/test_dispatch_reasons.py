@@ -259,3 +259,20 @@ def test_swept_orphans_are_counted_first(
 
     assert report.details == []
     assert report.reasons == [StepReason(code, {"count": 2})]
+
+
+@pytest.mark.parametrize("copier", ["deepcopy", "pickle"])
+def test_a_guard_veto_keeps_its_text_and_reason_through_a_copy(copier: str) -> None:
+    """A deep copy (``dataclasses.asdict`` makes one) or a pickle of a guard's veto keeps both parts (row 933)."""
+    import copy
+    import pickle
+
+    from personalscraper.dispatch._types import GuardVeto
+
+    reason = StepReason(StepReasonCode.DISPATCH_FOLDER_UNLISTED, {"name": "Invented Show (2024)", "path": "/disk/x"})
+    veto = GuardVeto("Not merged: /disk/x cannot be listed whole, what it holds is unknown", reason)
+
+    copied = copy.deepcopy(veto) if copier == "deepcopy" else pickle.loads(pickle.dumps(veto))
+
+    assert isinstance(copied, GuardVeto)
+    assert (str(copied), copied.step_reason) == (str(veto), reason)

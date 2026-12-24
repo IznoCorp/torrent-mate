@@ -219,37 +219,54 @@ def merge(
             return False
 
         # Verify transfer
-        if _transfer.verify_transfer(source, dest):
-            announce_filed()
-            # Success — clean backup and source. A failure here leaves a leftover the next sweep
-            # settles (the backup) or the next run sees again (the staged copy): the merge is done,
-            # and the outer handler's restore would write the old episodes back over the new ones.
-            for leftover in (backup_dir, source):
-                if leftover is backup_dir and backup_dir.exists():
-                    landings = merge_landings_in(backup_dir)
-                    if landings is None or landings:
-                        # A landing may hold the only copy: the backup stays, said here and by every sweep's
-                        # ``merge_backups_left``, and the show's next merge refuses until it is checked by hand.
-                        log.warning(
-                            "dispatch.merge_backup_landing_kept",
-                            backup=str(backup_dir),
-                            landings="unlisted" if landings is None else [str(p) for p in landings],
-                        )
-                        continue
-                try:
-                    if leftover.exists():
-                        _transfer.force_rmtree(leftover)
-                except OSError as e:
-                    log.error("merge_cleanup_failed", path=str(leftover), error=str(e))
-            return True
-
-        log.error("merge_verify_failed", source=source.name)
-        _transfer.restore_merge_backup(dest, backup_dir)
-        return False
+        if not _transfer.verify_transfer(source, dest):
+            log.error("merge_verify_failed", source=source.name)
+            _transfer.restore_merge_backup(dest, backup_dir)
+            return False
+        announce_filed()
     except OSError as e:
         log.error("merge_failed", error=str(e), exc_info=True)
         _transfer.restore_merge_backup(dest, backup_dir)
         return False
+
+    # Outside the handler that restores: the merge is done and verified (wave 3, finding 3).
+    _clean_after_merge(source, backup_dir)
+    return True
+
+
+def _clean_after_merge(source: Path, backup_dir: Path) -> None:
+    """Remove a verified merge's backup and staged source; nothing here restores the backup, nor raises.
+
+    The merge is done, verified and announced: restoring the backup now would put the old files back over the
+    new ones, while a partly removed source may no longer hold them. A failure leaves a leftover the next sweep
+    settles (the backup) or the next run sees again (the staged copy), logged. A backup holding a landing, or
+    whose presence or content cannot be read, is kept and said (wave 3, finding 3).
+
+    Args:
+        source: The staged show folder, merged and verified.
+        backup_dir: The merge's ``.merge_backup``.
+    """
+    try:
+        landings = merge_landings_in(backup_dir) if backup_dir.exists() else []
+    except OSError:
+        landings = None
+    leftovers = [source]
+    if landings is None or landings:
+        # A landing may hold the only copy: the backup stays, said here and by every sweep's
+        # ``merge_backups_left``, and the show's next merge refuses until it is checked by hand.
+        log.warning(
+            "dispatch.merge_backup_landing_kept",
+            backup=str(backup_dir),
+            landings="unlisted" if landings is None else [str(p) for p in landings],
+        )
+    else:
+        leftovers.insert(0, backup_dir)
+    for leftover in leftovers:
+        try:
+            if leftover.exists():
+                _transfer.force_rmtree(leftover)
+        except OSError as e:
+            log.error("merge_cleanup_failed", path=str(leftover), error=str(e))
 
 
 def purge_episode_conflicts(

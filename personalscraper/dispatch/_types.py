@@ -66,6 +66,15 @@ class GuardVeto(str):
         veto.step_reason = step_reason
         return veto
 
+    # str's own answer is the text alone: this one adds the reason, which mypy reads as a narrower override.
+    def __getnewargs__(self) -> tuple[str, StepReason]:  # type: ignore[override]
+        """Hand ``copy`` and ``pickle`` both arguments of :meth:`__new__`, so a copy keeps its reason.
+
+        Returns:
+            The sentence and the step reason.
+        """
+        return (str(self), self.step_reason)
+
 
 @dataclass
 class DispatchResult:
