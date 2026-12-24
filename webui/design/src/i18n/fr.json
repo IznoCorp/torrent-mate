@@ -555,6 +555,7 @@
       "legendBroken": "Obligations rompues, torrent parti",
       "legendFailure": "Désactivé par une panne",
       "legendOperator": "Désactivé par vous",
+      "legendNoClient": "Désactivé : aucun client",
       "panel": {
         "ratio": "Ratio",
         "trend": "Tendance",
@@ -574,6 +575,7 @@
       },
       "writeFailedLead": "Enregistrement impossible",
       "failureSince": "{{reason}} depuis le {{date}}",
+      "noClient": "TorrentMate n'a pas de client pour ce tracker : son bloc dans la configuration ne fait rien.",
       "policyLoading": "La politique de ce tracker est en cours de lecture."
     },
     "torrents": {
@@ -1158,6 +1160,7 @@
       "unknownNever": "jamais vérifié",
       "indexEveryCategory": "{{parts}} · toutes catégories",
       "signInOnly": "connexion uniquement",
+      "disabled": "désactivé",
       "disk": {
         "staging": "Staging",
         "downloads": "Téléchargements de qBittorrent"

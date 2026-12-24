@@ -555,6 +555,7 @@
       "legendBroken": "Obligations breached, torrent gone",
       "legendFailure": "Disabled by a fault",
       "legendOperator": "Disabled by you",
+      "legendNoClient": "Disabled: no client",
       "panel": {
         "ratio": "Ratio",
         "trend": "Trend",
@@ -574,6 +575,7 @@
       },
       "writeFailedLead": "Unable to save",
       "failureSince": "{{reason}} since {{date}}",
+      "noClient": "TorrentMate has no client for this tracker: its block in the configuration does nothing.",
       "policyLoading": "This tracker's policy is being read."
     },
     "torrents": {
@@ -1158,6 +1160,7 @@
       "unknownNever": "never checked",
       "indexEveryCategory": "{{parts}} · every category",
       "signInOnly": "sign-in only",
+      "disabled": "disabled",
       "disk": {
         "staging": "Staging area",
         "downloads": "qBittorrent downloads"

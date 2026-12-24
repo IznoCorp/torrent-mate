@@ -66,7 +66,7 @@ function disabledOf(
   tracker: Omit<Schemas["Tracker"], "crossSeed" | "ratioUnknownReason">,
   enabled: boolean,
 ): Schemas["Tracker"]["disabled"] {
-  if (tracker.disabled?.by === "failure") return tracker.disabled;
+  if (tracker.disabled?.by === "failure" || tracker.disabled?.by === "noClient") return tracker.disabled;
   if (enabled) return null;
   return { by: "operator", reason: null, since: null };
 }

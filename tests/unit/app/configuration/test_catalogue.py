@@ -259,7 +259,7 @@ _UNREAD_ORDERS = (
 def test_an_order_nothing_reads_is_not_served_as_a_setting_even_when_a_file_holds_it(
     config_dir: Path, actor_with: Callable[..., Actor]
 ) -> None:
-    """Réglages shows only what acts: ``episode_scraping`` is read by the TV scraper, the four others by nobody."""
+    """The settings page shows only what acts: ``episode_scraping`` is read by the TV scraper, the four others by nobody."""
     (config_dir / "metadata.json5").write_text(
         """{
   metadata: {
