@@ -53,6 +53,24 @@ log = get_logger("acquire.detect")
 #: backlog in waves of this size.
 _ORIGINAL_TITLE_BACKFILL_CAP = 25
 
+#: The original language stored when the provider answered with none: healed, and unknown.
+_UNDETERMINED_LANGUAGE = "und"
+
+
+def _healed_language(details: object) -> str:
+    """Read the original language a provider's answer carries, for the follow row (row 857).
+
+    Args:
+        details: The provider's media details.
+
+    Returns:
+        The two-letter code; ``und`` when the answer carries none, so the row is healed (asked
+        once) and still reads as unknown, which is not French.
+    """
+    language = getattr(details, "original_language", None)
+    return language if isinstance(language, str) and language else _UNDETERMINED_LANGUAGE
+
+
 #: The statuses of a film's wanted row that count as « already wanted »: every one but ``done``.
 _MOVIE_DEDUP_STATUSES = frozenset(
     {"pending", "searching", "available", "grabbed", "abandoned", "absorbed", "fallback_episodes"}
@@ -282,8 +300,10 @@ class DetectService:
             # path could not reach a provider): resolve the original title the
             # identity filter (movies) and the original-title retry query
             # (movies AND shows) need. Fail-soft and one-shot per row — a
-            # persisted value is non-NULL and is never refetched.
-            self._backfill_original_titles(active)
+            # persisted value is non-NULL and is never refetched. A one-off request is healed
+            # too: its season row is searched, and with no original language its untagged
+            # releases would be refused for ever (row 857).
+            self._backfill_original_titles([*active, *requests])
 
         actions: list[DetectAction] = []
         counts = _MutableCounts()
@@ -417,8 +437,8 @@ class DetectService:
         (the calls are synchronous inside detect — an unbounded first run after
         migration 024 would stall the pass behind N provider round-trips); the
         cron cadence heals the backlog in waves.
-        Scope note: the heal covers the follows THIS run detects — an
-        ``--series``-filtered or dry-run invocation heals accordingly less, and
+        Scope note: the heal covers the follows and the one-off requests THIS
+        run detects — an ``--series``-filtered or dry-run invocation heals accordingly less, and
         a paused follow heals on its first detect after reactivation (always
         before that same run's enqueue pass).
 
@@ -428,7 +448,11 @@ class DetectService:
         Japanese and the season guard dropped the real « One.Punch.Man » packs.
         See :meth:`_heal_tvdb_only_show`.
         """
-        unhealed = [mf for mf in follows if mf.original_title is None and mf.id is not None]
+        # A row heals its original title and, with the same answer, its original language (row 857):
+        # one missing is enough to ask the provider.
+        unhealed = [
+            mf for mf in follows if (mf.original_title is None or mf.original_language is None) and mf.id is not None
+        ]
         tvdb_only = [
             mf
             for mf in unhealed
@@ -459,7 +483,9 @@ class DetectService:
                 method = tmdb.get_movie if mf.kind == "movie" else tmdb.get_tv  # type: ignore[attr-defined]
                 details = method(mf.media_ref.tmdb_id)
                 original = getattr(details, "original_title", None)
-                if not (isinstance(original, str) and original.strip()):
+                if mf.original_title is not None:
+                    original = None  # healed already: COALESCE keeps it
+                elif not (isinstance(original, str) and original.strip()):
                     # A successful answer with no usable original title heals
                     # with the display title (VERBATIM rule): staying NULL
                     # would refetch this row on every detect run forever.
@@ -470,14 +496,21 @@ class DetectService:
                 # whole: the active listing omits the year.
                 year = getattr(details, "year", None)
                 stored_year = year if mf.kind == "movie" and isinstance(year, int) and self._undated(mf.id) else None
+                language = _healed_language(details)
                 self._store.follow.merge_metadata(
-                    mf.id, poster_url=None, overview=None, year=stored_year, original_title=original
+                    mf.id,
+                    poster_url=None,
+                    overview=None,
+                    year=stored_year,
+                    original_title=original,
+                    original_language=language,
                 )
                 log.info(
                     "acquire.detect.original_title_backfilled",
                     followed_id=mf.id,
                     title=mf.title,
                     original_title=original,
+                    original_language=language,
                 )
             except Exception as exc:  # noqa: BLE001 — a nicety is never worth aborting detect
                 log.warning(
@@ -502,11 +535,20 @@ class DetectService:
 
         Args:
             mf: An active show follow with a ``tvdb_id``, no ``tmdb_id`` and a
-                NULL ``original_title``.
+                NULL ``original_title`` or ``original_language``. The same answer
+                heals the original language (row 857); a show whose title is healed
+                already keeps its titles.
         """
         assert mf.id is not None and mf.media_ref.tvdb_id is not None  # filtered by the caller
         try:
             details = self._registry.get("tvdb").get_tv(mf.media_ref.tvdb_id)  # type: ignore[attr-defined]
+            language = _healed_language(details)
+            self._store.follow.merge_metadata(
+                mf.id, poster_url=None, overview=None, year=None, original_language=language
+            )
+            if mf.original_title is not None:
+                log.info("acquire.detect.original_language_healed", followed_id=mf.id, original_language=language)
+                return
             localized = getattr(details, "title", None)
             if isinstance(localized, str) and localized.strip() and localized != mf.title:
                 self._store.follow.set_titles(mf.id, title=localized, original_title=mf.title)

@@ -36,8 +36,10 @@ client:
   claims neither ``TorrentDetailsProvider`` nor ``AccountStatsReadable``, and the account's
   ratio stays UNKNOWN (T-1 = A) — nothing is computed locally in its place.
 - digitalcore is an English scene tracker: French audio is never assumed. The language is
-  read from the release name's tags by the shared title parser, as for every tracker, and
-  the row's free-text ``language`` field is ignored.
+  read from the release name's tags by the shared title parser, as for every tracker. The
+  row's free-text ``language`` field is kept verbatim on ``tracker_language``: its value
+  ``french`` is positive evidence of French audio, every other value states nothing
+  (``api/tracker/_language.py``, row 857).
 """
 
 from __future__ import annotations
@@ -49,6 +51,7 @@ from personalscraper.api._contracts import ApiError, MediaType, ProviderName
 from personalscraper.api.tracker._base import TrackerResult, wrap_parser_drift
 from personalscraper.api.tracker._contracts import CategoryListable, TorrentSearchable
 from personalscraper.api.tracker._errors import AUTH_HTTP_STATUSES, TrackerAuthError
+from personalscraper.api.tracker._language import label_text
 from personalscraper.api.tracker._quality import parse_title_quality
 from personalscraper.api.tracker.torznab import _build_q
 from personalscraper.api.transport._auth import ApiKeyAuth
@@ -145,7 +148,8 @@ def _parse_result(row: Mapping[str, Any]) -> TrackerResult:
         The result. ``info_hash`` is ``None`` (not published) and ``download_url`` is the
         RELATIVE download path built from the numeric ``id`` alone. Quality tokens
         (resolution, codec, source, audio, language) come from the shared title parser, as
-        for every tracker; the row's own ``language`` is free text declared at upload.
+        for every tracker; the row's own ``language``, free text declared at upload, is kept
+        verbatim on ``tracker_language``.
     """
     # ``int()`` makes the id numeric (or raises): nothing else may reach the download path.
     torrent_id = int(row["id"])
@@ -174,6 +178,8 @@ def _parse_result(row: Mapping[str, Any]) -> TrackerResult:
         resolution=quality.get("resolution"),
         audio=quality.get("audio"),
         language=quality.get("language"),
+        # The row's own label, kept verbatim: positive evidence of the language (row 857).
+        tracker_language=label_text(row.get("language")),
     )
 
 

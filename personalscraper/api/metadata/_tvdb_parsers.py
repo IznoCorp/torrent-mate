@@ -24,6 +24,7 @@ from personalscraper.api.metadata._base import (
     SeasonInfo,
     Video,
 )
+from personalscraper.api.metadata._base import original_language_of as _original_language
 
 # -- Artwork type mapping (confirmed from /artwork/types live call) -----------
 
@@ -559,6 +560,7 @@ def parse_media_details(raw: dict[str, Any], provider: str) -> MediaDetails:
         provider_id=str(raw.get("id", "")),
         title=title,
         original_title="",
+        original_language=_original_language(raw.get("originalLanguage")),
         year=year,
         overview=raw.get("overview", "") or "",
         genres=genres,

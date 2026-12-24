@@ -306,7 +306,7 @@ def test_transports_resolved_fresh_at_grab_not_boot_snapshot() -> None:
     tracker_result = TrackerResult(
         provider="draupnirr",
         tracker_id="7",
-        title="Some Show 2024 1080p WEB x265-GRP",
+        title="Some Show 2024 MULTi 1080p WEB x265-GRP",
         size=ByteSize(3_000_000_000),
         seeders=42,
         leechers=1,
@@ -452,8 +452,8 @@ def test_fetch_error_falls_back_to_next_ranked_candidate() -> None:
     refused it on every pass, ``fetch_failed`` retried the SAME candidate
     forever, and the healthy sibling one rank below was never tried.
     """
-    top = _make_result(title="Film 2014 1080p BluRay x264-BROKEN", seeders=50, info_hash="bad1")
-    sibling = _make_result(title="Film 2014 1080p BluRay x264-GOOD", seeders=40, info_hash="good2")
+    top = _make_result(title="Film 2014 MULTi 1080p BluRay x264-BROKEN", seeders=50, info_hash="bad1")
+    sibling = _make_result(title="Film 2014 MULTi 1080p BluRay x264-GOOD", seeders=40, info_hash="good2")
     outcome_pool = SearchOutcome(results=[top, sibling], trackers_queried=1, trackers_errored=0)
     orchestrator, spy, _registry, torrent_client, _seed = _make_orchestrator(
         search_outcome=outcome_pool,
@@ -483,8 +483,8 @@ def test_a_broken_tracker_does_not_stop_the_walk_at_a_healthy_sibling() -> None:
     healthy tracker's candidate one rank below is still grabbable. Raising on
     the spot would abandon the item terminally on a working pool.
     """
-    broken = _make_result(title="Film 2014 1080p x264-BROKEN", seeders=50, info_hash="b1")
-    healthy = _make_result(title="Film 2014 1080p x264-HEALTHY", seeders=40, info_hash="h1")
+    broken = _make_result(title="Film 2014 MULTi 1080p x264-BROKEN", seeders=50, info_hash="b1")
+    healthy = _make_result(title="Film 2014 MULTi 1080p x264-HEALTHY", seeders=40, info_hash="h1")
     orchestrator, _spy, _registry, torrent_client, _seed = _make_orchestrator(
         search_outcome=SearchOutcome(results=[broken, healthy], trackers_queried=2, trackers_errored=0),
     )
@@ -508,8 +508,8 @@ def test_a_broken_tracker_still_states_its_verdict_when_nothing_resolves() -> No
     Reporting a generic ``fetch_failed`` there would hide a broken passkey
     behind a transient-looking reason and retry it forever.
     """
-    a = _make_result(title="Film 2014 1080p x264-A", seeders=50, info_hash="a1")
-    b = _make_result(title="Film 2014 1080p x264-B", seeders=40, info_hash="b2")
+    a = _make_result(title="Film 2014 MULTi 1080p x264-A", seeders=50, info_hash="a1")
+    b = _make_result(title="Film 2014 MULTi 1080p x264-B", seeders=40, info_hash="b2")
     orchestrator, spy, _registry, torrent_client, _seed = _make_orchestrator(
         search_outcome=SearchOutcome(results=[a, b], trackers_queried=1, trackers_errored=0),
     )
@@ -542,7 +542,7 @@ def test_fetch_error_fallback_is_bounded() -> None:
     stays the historical RETRYABLE ``fetch_failed``.
     """
     pool = [
-        _make_result(title=f"Film 2014 1080p x264-GRP{i}", seeders=50 - i, info_hash=f"h{i}")
+        _make_result(title=f"Film 2014 MULTi 1080p x264-GRP{i}", seeders=50 - i, info_hash=f"h{i}")
         for i in range(FETCH_FALLBACK_CANDIDATES + 2)
     ]
     outcome_pool = SearchOutcome(results=pool, trackers_queried=1, trackers_errored=0)
@@ -1241,7 +1241,7 @@ def test_on_intent_fires_before_add_with_the_chosen_hash() -> None:
     chosen = TrackerResult(
         provider="c411",
         tracker_id="7",
-        title="Some Show 2024 1080p WEB x265-GRP",
+        title="Some Show 2024 MULTi 1080p WEB x265-GRP",
         size=ByteSize(3_000_000_000),
         seeders=42,
         leechers=1,
@@ -1286,7 +1286,7 @@ def test_intent_hook_failure_prevents_the_add() -> None:
     chosen = TrackerResult(
         provider="c411",
         tracker_id="7",
-        title="Some Show 2024 1080p WEB x265-GRP",
+        title="Some Show 2024 MULTi 1080p WEB x265-GRP",
         size=ByteSize(3_000_000_000),
         seeders=42,
         leechers=1,
@@ -1321,7 +1321,7 @@ def test_grab_without_the_hook_still_adds() -> None:
     chosen = TrackerResult(
         provider="c411",
         tracker_id="7",
-        title="Some Show 2024 1080p WEB x265-GRP",
+        title="Some Show 2024 MULTi 1080p WEB x265-GRP",
         size=ByteSize(3_000_000_000),
         seeders=42,
         leechers=1,
@@ -1365,8 +1365,8 @@ def test_search_pass_applies_movie_year_filter_and_query(followed_id: int = 7) -
         enqueued_at=0,
         followed_id=followed_id,
     )
-    right = _make_result(title="Wicker.2026.1080p.WEB-DL.x265-GRP", info_hash="right123")
-    wrong = _make_result(title="The.Wicker.Man.2006.1080p.BluRay-OLD", seeders=9999, info_hash="wrong123")
+    right = _make_result(title="Wicker.2026.MULTi.1080p.WEB-DL.x265-GRP", info_hash="right123")
+    wrong = _make_result(title="The.Wicker.Man.2006.MULTi.1080p.BluRay-OLD", seeders=9999, info_hash="wrong123")
     registry = MagicMock()
     registry.search_candidates.return_value = SearchOutcome(
         results=[right, wrong], trackers_queried=1, trackers_errored=0
@@ -1500,7 +1500,7 @@ class TestOriginalTitleRetryQuery:
 
     def test_episode_empty_fr_query_retries_original_title(self) -> None:
         """A show's FR episode query is empty; the original-title query names SxxEyy → available."""
-        right = _make_result(title="Dead.to.Me.S01E03.1080p.WEB.x264-GRP", info_hash="ep010303")
+        right = _make_result(title="Dead.to.Me.S01E03.MULTi.1080p.WEB.x264-GRP", info_hash="ep010303")
         registry = self._registry({"Dead to Me S01E03": [right]})
         item = WantedItem(
             media_ref=MediaRef(tvdb_id=359570),

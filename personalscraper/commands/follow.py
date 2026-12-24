@@ -590,6 +590,8 @@ def follow_backfill_metadata(
                         title=resolved.title,
                         # Cross-language movie identity (#435) — additive.
                         original_title=resolved.original_title,
+                        # The untagged-release rule (row 857) — additive.
+                        original_language=resolved.original_language,
                     )
                     updated += 1
             done = t("cli_acquisition.follow.backfill.done", updated=updated, skipped=skipped)
