@@ -704,6 +704,12 @@ class TestCheckFunctions:
         assert result.status == CheckStatus.FAIL
         assert str(folder) in result.message
 
+    def test_acquire_quarantine_is_ok_when_the_store_folder_does_not_exist(self, tmp_path: Path) -> None:
+        """No folder at all holds no quarantine file: OK, not the « cannot be listed » FAIL (row 696, a1 #1)."""
+        from personalscraper.commands.library.doctor import CheckStatus, _check_acquire_quarantine  # noqa: PLC0415
+
+        assert _check_acquire_quarantine(tmp_path / "missing" / "acquire-prod.db").status == CheckStatus.OK
+
     def test_nfo_missing_registered_in_run_doctor(self, tmp_path: Path) -> None:
         """The nfo_missing check is wired into the run_doctor check list."""
         from personalscraper.commands.library.doctor import run_doctor  # noqa: PLC0415

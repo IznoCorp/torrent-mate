@@ -77,24 +77,36 @@ class AcquireMigrationError(SqliteMigrationError):
 class AcquireCorruptError(SqliteCorruptError):
     """Raised when ``acquire.db`` is malformed and has been quarantined, or a quarantined copy lies beside it.
 
+    Also raised when the folder of ``acquire.db`` cannot be listed: whether a quarantined copy lies
+    there is unknown, and the store is not opened.
+
     Args:
         db_path: Original DB path.
-        quarantine_path: Path the corrupt file was renamed to.
+        quarantine_path: Path the corrupt file was renamed to, or the folder that cannot be listed.
+        listing_error: The failure of the folder's listing, when that is the cause.
     """
 
-    def __init__(self, db_path: Path, quarantine_path: Path) -> None:
+    def __init__(self, db_path: Path, quarantine_path: Path, *, listing_error: OSError | None = None) -> None:
         """Initialize with the original and quarantine paths.
 
         Args:
             db_path: The path of the corrupt ``acquire.db``.
-            quarantine_path: Where the corrupt file was moved aside to.
+            quarantine_path: Where the corrupt file was moved aside to, or the folder that cannot be listed.
+            listing_error: The failure of the folder's listing, when that is the cause.
         """
         self.db_path = db_path
         self.quarantine_path = quarantine_path
-        super().__init__(
-            f"acquire.db at {db_path} was quarantined to {quarantine_path}; no database is "
-            f"created while that file stays: move it aside or restore a backup."
-        )
+        if listing_error is not None:
+            message = (
+                f"the folder of acquire.db at {db_path} cannot be listed ({listing_error}); whether a "
+                f"quarantined copy lies there is unknown, so no database is opened or created."
+            )
+        else:
+            message = (
+                f"acquire.db at {db_path} was quarantined to {quarantine_path}; no database is "
+                f"created while that file stays: move it aside or restore a backup."
+            )
+        super().__init__(message)
 
 
 __all__ = [

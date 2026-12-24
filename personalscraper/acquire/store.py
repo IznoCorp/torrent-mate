@@ -55,7 +55,7 @@ event names ``acquire.store.*``.  Imports: ``core/``, ``conf/`` + stdlib only.
 
 from __future__ import annotations
 
-import glob
+import os
 import sqlite3
 import time
 from collections.abc import Generator, Sequence
@@ -135,13 +135,24 @@ def quarantine_files(db_path: Path) -> list[Path]:
     ``open_db`` renames a corrupt store to ``<name>.corrupt-<unix_ts>``. While one stays, the store is a
     standing unknown: an empty store opened in its place would hold none of the seed obligations.
 
+    The folder is listed explicitly: a glob swallows a listing failure and answers « none », and a
+    folder that cannot be listed cannot tell whether a quarantine file lies in it.
+
     Args:
         db_path: Path of ``acquire.db``.
 
     Returns:
-        The quarantine files, sorted by name; empty when there is none.
+        The quarantine files, sorted by name; empty when there is none, or no folder at all.
+
+    Raises:
+        OSError: The folder exists but cannot be listed; whether a quarantine file lies in it is unknown.
     """
-    return sorted(db_path.parent.glob(f"{glob.escape(db_path.name)}.corrupt-*"))
+    try:
+        names = os.listdir(db_path.parent)
+    except FileNotFoundError:
+        return []
+    prefix = f"{db_path.name}.corrupt-"
+    return sorted(db_path.parent / name for name in names if name.startswith(prefix))
 
 
 def refuse_if_quarantined(db_path: Path) -> None:
@@ -151,9 +162,13 @@ def refuse_if_quarantined(db_path: Path) -> None:
         db_path: Path of ``acquire.db``.
 
     Raises:
-        AcquireCorruptError: A quarantine file of *db_path* exists; nothing is created or opened.
+        AcquireCorruptError: A quarantine file of *db_path* exists, or its folder cannot be listed;
+            nothing is created or opened.
     """
-    quarantined = quarantine_files(db_path)
+    try:
+        quarantined = quarantine_files(db_path)
+    except OSError as exc:
+        raise AcquireCorruptError(db_path, db_path.parent, listing_error=exc) from exc
     if quarantined:
         raise AcquireCorruptError(db_path, quarantined[0])
 

@@ -212,6 +212,12 @@ While a `<db_path>.corrupt-*` file sits beside the store, the store is a standin
 - `personalscraper library-doctor` fails its `acquire_quarantine` check, naming the files;
 - the web keeps serving, but an acquisition route that opens the store answers 500 `internal`.
 
+A data directory that cannot be listed (its read bit lost, a listing failing with `EIO` or `ESTALE`) cannot tell
+whether a quarantine file lies in it, so it is the same standing unknown: the open raises `AcquireCorruptError`
+(« cannot be listed »), the strict permit refuses, the supervisor exits 78 (`supervisor.acquire_folder_unlistable`)
+and `library-doctor` fails `acquire_quarantine` naming the folder. Recovery: make the folder listable again, then
+restart the supervisor.
+
 **Recovery, by hand.**
 
 1. Move `acquire-<env>.db.corrupt-<unix_ts>` out of the data directory (keep it for forensics), together with the

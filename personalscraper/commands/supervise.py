@@ -423,13 +423,21 @@ def _refuse_quarantined_acquire(config: Config, settings: Settings) -> None:
         settings: The credentials; the push's service account is read from them.
 
     Raises:
-        typer.Exit: :data:`LIBRARY_REFUSED_EXIT` when a quarantine file is found.
+        typer.Exit: :data:`LIBRARY_REFUSED_EXIT` when a quarantine file is found, or when the store's
+            folder cannot be listed (whether one lies there is unknown).
     """
     from personalscraper.acquire.store import quarantine_files  # noqa: PLC0415 — keeps --help light, as the composition does
 
     db_path = config.acquire.db_path
     assert db_path is not None, "acquire.db_path must be resolved by the loaded Config"
-    quarantined = quarantine_files(db_path)
+    try:
+        quarantined = quarantine_files(db_path)
+    except OSError as exc:
+        # A folder that cannot be listed cannot tell whether a quarantine lies in it (row 696, a1 #1).
+        log.error("supervisor.acquire_folder_unlistable", db_path=str(db_path), error=str(exc))
+        _tell_admins_boot_refused(config, settings)
+        typer.echo(t("cli_core.supervise.acquire_folder_unlistable", folder=str(db_path.parent)), err=True)
+        raise typer.Exit(LIBRARY_REFUSED_EXIT) from exc
     if not quarantined:
         return
     files = ", ".join(path.name for path in quarantined)

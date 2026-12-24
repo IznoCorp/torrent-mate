@@ -656,8 +656,8 @@ def _check_acquire_quarantine(acquire_db: Path | None) -> CheckResult:
         acquire_db: Path of the environment's ``acquire.db``; ``None`` when none is configured.
 
     Returns:
-        :class:`CheckResult` with status ``fail`` naming the quarantine files, ``ok`` when there is
-        none, ``skip`` when no acquire store is configured.
+        :class:`CheckResult` with status ``fail`` naming the quarantine files, or the store's folder
+        when it cannot be listed; ``ok`` when there is none, ``skip`` when no acquire store is configured.
     """
     from personalscraper.acquire.store import quarantine_files  # noqa: PLC0415 — keeps --help light
 
@@ -667,7 +667,15 @@ def _check_acquire_quarantine(acquire_db: Path | None) -> CheckResult:
             status=CheckStatus.SKIP,
             message=t("cli_library.doctor.acquire_quarantine.skip"),
         )
-    quarantined = quarantine_files(acquire_db)
+    try:
+        quarantined = quarantine_files(acquire_db)
+    except OSError:
+        # A folder that cannot be listed cannot tell whether a quarantine lies in it (row 696, a1 #1).
+        return CheckResult(
+            name="acquire_quarantine",
+            status=CheckStatus.FAIL,
+            message=t("cli_library.doctor.acquire_quarantine.unlistable", folder=str(acquire_db.parent)),
+        )
     if not quarantined:
         return CheckResult(
             name="acquire_quarantine",

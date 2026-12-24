@@ -145,7 +145,8 @@
     "acquire_quarantine": {
       "ok": "Aucune base des acquisitions en quarantaine.",
       "found": "Base des acquisitions en quarantaine : {{files}}. Aucune nouvelle base n'est créée tant qu'elle reste là : déplacez-la ou restaurez une sauvegarde.",
-      "skip": "Aucune base des acquisitions configurée."
+      "skip": "Aucune base des acquisitions configurée.",
+      "unlistable": "Le dossier de la base des acquisitions ({{folder}}) ne peut pas être lu : on ne sait pas si une base y est en quarantaine. Aucune base n'est ouverte ni créée tant qu'il reste illisible : rendez-le lisible."
     },
     "canonical": {
       "table_missing": "Table media_item absente (base antérieure aux migrations)",
