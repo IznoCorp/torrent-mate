@@ -18,7 +18,13 @@ from personalscraper.core.destruction_port import DestructionPort
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.sqlite import refuse_newer_schema
 from personalscraper.dispatch._types import DispatchResult, FilingPrecedencePort
-from personalscraper.dispatch.crash_recovery import DryRunPolicy, RootKind, SweepRoot, sweep_orphans
+from personalscraper.dispatch.crash_recovery import (
+    DryRunPolicy,
+    RootKind,
+    SweepRoot,
+    merge_backup_left_reasons,
+    sweep_orphans,
+)
 from personalscraper.dispatch.disk_scanner import get_disk_configs
 from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.media_index import MediaIndex
@@ -48,6 +54,7 @@ def _sweep_dispatch_orphans(
     dry_run: bool,
     recover_orphans: bool,
     destruction: DestructionPort | None = None,
+    left: list[Path] | None = None,
 ) -> int:
     """Sweep dispatch orphans via the single-owner crash-recovery sweep.
 
@@ -69,6 +76,7 @@ def _sweep_dispatch_orphans(
         dry_run: Whether the dispatch step is a preview.
         recover_orphans: When False, boot already swept — do nothing.
         destruction: The destructive journal the sweep writes, or ``None``.
+        left: When given, receives every ``.merge_backup/`` the sweep found and left in place.
 
     Returns:
         Number of orphan directories removed (or counted in dry-run REPORT).
@@ -77,7 +85,9 @@ def _sweep_dispatch_orphans(
         return 0
     roots = [SweepRoot(staging_dir, RootKind.MEDIA_TREE, DryRunPolicy.SKIP)]
     roots.extend(SweepRoot(disk.path, RootKind.MEDIA_TREE, DryRunPolicy.REPORT) for disk in get_disk_configs(config))
-    return sweep_orphans(roots, dry_run=dry_run, config=config, resumable_from=staging_dir, destruction=destruction)
+    return sweep_orphans(
+        roots, dry_run=dry_run, config=config, resumable_from=staging_dir, destruction=destruction, left=left
+    )
 
 
 def run_dispatch(
@@ -130,11 +140,18 @@ def run_dispatch(
     # Crash-recovery orphan sweep (single owner). Standalone dispatch owns its
     # own sweep; inside a full pipeline run boot already swept
     # (``recover_orphans=False`` ⇒ no double-execution).
+    backups_left: list[Path] = []
     cleaned = _sweep_dispatch_orphans(
-        config, staging_dir, dry_run=dry_run, recover_orphans=recover_orphans, destruction=destruction
+        config,
+        staging_dir,
+        dry_run=dry_run,
+        recover_orphans=recover_orphans,
+        destruction=destruction,
+        left=backups_left,
     )
 
     report = StepReport(name="dispatch")
+    report.reasons.extend(merge_backup_left_reasons(backups_left))
 
     with MediaIndex(index_path, config=config, auto_rebuild=not dry_run, event_bus=event_bus) as index:
         preview_index = False

@@ -12,7 +12,13 @@ from pathlib import Path
 from unittest.mock import patch
 
 from personalscraper.api.metadata._base import EpisodeInfo, SeasonDetails
-from tests.commands._e2e_helpers import fs_snapshot, mock_tmdb_client, mock_tvdb_client, run_cli
+from tests.commands._e2e_helpers import (
+    _make_minimal_show_details,
+    fs_snapshot,
+    mock_tmdb_client,
+    mock_tvdb_client,
+    run_cli,
+)
 
 _PATCH_LOAD_CONFIG = "personalscraper.conf.loader.load_config"
 
@@ -45,8 +51,11 @@ def _build_show(disk_base: Path) -> Path:
 
 def _mock_providers(monkeypatch, tmp_path: Path) -> None:
     (tmp_path / ".data").mkdir(exist_ok=True)
-    mock_tmdb_client(monkeypatch)
+    tmdb = mock_tmdb_client(monkeypatch)
     tvdb = mock_tvdb_client(monkeypatch)
+    # The stored id (TVDB, or TMDB when a test rewrites the NFO) must return the folder's own
+    # show « Show (2008) », or the rescrape writes nothing (row 929).
+    tvdb.get_series.return_value = tmdb.get_tv.return_value = _make_minimal_show_details(title="Show")
     tvdb.get_series_episodes.return_value = SeasonDetails(
         provider="tvdb",
         tv_id="121361",

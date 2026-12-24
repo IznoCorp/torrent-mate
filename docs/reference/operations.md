@@ -166,7 +166,9 @@ its venv (`TM_VENV`, `TM_STAGING_VENV` override the path):
    request.
 4. **Check the health route.** `GET /api/v1/health` is public and answers the commit the process read **at boot**; the deploy
    retries it (`TM_HEALTH_TRIES`, 15 times 2 s apart) until it answers the commit just deployed, which catches a process that
-   did not restart. `GET /api/v1/version` answers the package version and the same commit.
+   did not restart. Past the tries, a web that served no commit is said « did not answer within N s » (down, or still
+   booting: a boot that applies a store migration listens later) and another commit served is named. `GET /api/v1/version`
+   answers the package version and the same commit.
 5. **Restart the supervisor between two works** (`scripts/supervisor_watch.py`): `idle` waits for the work in progress
    (`TM_SUPERVISOR_IDLE_WAIT`, 1800 s), `standing` checks that PM2 keeps the app running from this clone, `back` waits until a
    new process holds the lease (`TM_SUPERVISOR_BACK_WAIT`, 120 s). If work is still running at the limit the restart goes on

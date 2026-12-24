@@ -140,7 +140,29 @@ def _parse_remote_ids(raw_remote_ids: Any) -> dict[str, str]:
     return mapped
 
 
-def parse_search_result(raw: dict[str, Any], provider: str) -> SearchResult:
+def _localized_overview(raw: dict[str, Any], language: str | None) -> str:
+    """Pick the synopsis of a search item in the client's language.
+
+    A TVDB ``/search`` item carries ``overview`` in the entry's DEFAULT language (English for
+    most entries) next to ``overviews``, a dict keyed by 3-letter language. The language's entry
+    wins when it holds text; otherwise the default ``overview`` is kept, as before.
+
+    Args:
+        raw: A single item from the search ``data[]`` array.
+        language: The client's 3-letter TVDB language (``"fra"``), or ``None`` to keep the default.
+
+    Returns:
+        The language's synopsis when non-empty, else the default ``overview`` (``""`` when absent).
+    """
+    overviews = raw.get("overviews")
+    if language and isinstance(overviews, dict):
+        localized = overviews.get(language)
+        if isinstance(localized, str) and localized.strip():
+            return localized
+    return raw.get("overview", "") or ""
+
+
+def parse_search_result(raw: dict[str, Any], provider: str, *, language: str | None = None) -> SearchResult:
     """Map a TVDB search item → SearchResult.
 
     Handles both series (``name``, ``first_air_time``, ``type=series``)
@@ -149,6 +171,9 @@ def parse_search_result(raw: dict[str, Any], provider: str) -> SearchResult:
     Args:
         raw: A single item from the search ``data[]`` array.
         provider: Provider name ("tvdb").
+        language: The client's 3-letter TVDB language (``"fra"``): the synopsis is read from
+            ``overviews[language]`` when it holds text. ``None`` keeps the default-language
+            ``overview``. The title is not localized here: it feeds the scraper's matching.
 
     Returns:
         Populated SearchResult.
@@ -202,7 +227,7 @@ def parse_search_result(raw: dict[str, Any], provider: str) -> SearchResult:
         title=name,
         year=year,
         media_type=media_type,  # type: ignore[arg-type]
-        overview=raw.get("overview", "") or "",
+        overview=_localized_overview(raw, language),
         poster_url=raw.get("image_url", "") or "",
         original_title=original,
         aliases=tuple(aliases),

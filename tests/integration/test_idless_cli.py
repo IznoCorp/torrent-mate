@@ -18,6 +18,7 @@ from personalscraper.conf.models.categories import CategoryConfig
 from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
+from personalscraper.indexer.idless import skipped_folders
 from personalscraper.indexer.repos import item_repo
 from personalscraper.indexer.scanner._modes._item_stage import stage_library_items
 from personalscraper.indexer.schema import ItemAttributeRow, MediaItemRow
@@ -136,3 +137,33 @@ def test_no_idless_row_is_created_and_the_command_lists_then_repairs(tmp_path: P
     ]
     (action,) = [a for a in REGISTRY if a.id == "library-idless"]
     assert (action.risk, action.dry_run, _DRY_RUN_STYLE[action.id]) == ("write", "supported", "apply")
+
+
+def test_skipped_folders_names_the_old_style_nfo_reasons(tmp_path: Path, test_config: Any) -> None:
+    """``library-idless`` says why an old-style NFO gave no id: two NFOs disagreeing, or one that does not parse."""
+    disk = tmp_path / "disk"
+    conflict = disk / "films" / "Sample Film (1995)"
+    unreadable = disk / "films" / "Other Film (1996)"
+    conflict.mkdir(parents=True)
+    unreadable.mkdir(parents=True)
+    (conflict / "Sample Film.nfo").write_text("<movie><tmdbid>1</tmdbid></movie>", encoding="utf-8")
+    (conflict / "Sample Film (1995).nfo").write_text("<movie><tmdbid>2</tmdbid></movie>", encoding="utf-8")
+    (unreadable / "Other Film.nfo").write_text("<movie><tmdbid>3", encoding="utf-8")
+    (unreadable / "Other Film (1996).nfo").write_text("<movie><tmdbid>3</tmdbid></movie>", encoding="utf-8")
+    config = test_config.model_copy(
+        update={
+            "disks": [DiskConfig(id="drive_a", path=disk, categories=["movies"])],
+            "categories": {**test_config.categories, "movies": CategoryConfig(folder_name="films")},
+        }
+    )
+    conn = sqlite3.connect(str(make_synthetic_db(tmp_path)), isolation_level=None)
+    try:
+        skipped, unmounted = skipped_folders(conn, config)
+    finally:
+        conn.close()
+
+    assert unmounted == []
+    assert sorted(skipped) == [
+        (str(unreadable), "nfo_unreadable"),
+        (str(conflict), "nfo_legacy_ids_conflict"),
+    ]
