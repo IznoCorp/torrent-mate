@@ -36,8 +36,8 @@
       "seed_only": "{{name}}: nothing to file, only to seed",
       "destination_refused": "{{name}}: destination refused",
       "already_exists": "{{name}}: already at the destination",
-      "merge_landing_kept": "{{name}}: not sorted, the film already at the destination holds a leftover of an interrupted merge, possibly the only copy: to check by hand",
-      "folder_unlisted": "{{name}}: not sorted, the film already at the destination could not be listed whole, what it holds is unknown",
+      "merge_landing_kept": "{{name}}: not sorted, the folder already at the destination holds a leftover of an interrupted merge, possibly the only copy: to check by hand",
+      "folder_unlisted": "{{name}}: not sorted, the folder already at the destination could not be read whole: what it holds is unknown",
       "failed": "{{name}}: sorting failed ({{errorClass}})"
     },
     "clean": {
@@ -140,7 +140,7 @@
       "merge_identity_conflict": "{{name}}: not merged, the {{provider}} id differs ({{sourceId}} against {{targetId}})",
       "identity_unverified": "{{name}}: not filed, the identity of the folder in place could not be verified",
       "merge_landing_kept": "{{name}}: not filed, {{path}} holds a leftover of an interrupted merge, possibly the only copy: to check by hand",
-      "folder_unlisted": "{{name}}: not filed, {{path}} could not be listed whole, what it holds is unknown",
+      "folder_unlisted": "{{name}}: not filed, {{path}} could not be read whole: what it holds is unknown",
       "existing_copy_unknown": "{{name}}: not filed, disk {{disk}} could not be read and an existing copy may live there",
       "aside_left": "{{name}}: not filed, the folder {{aside}} an earlier pass set aside is still there",
       "superseded": "{{name}}: set aside in favour of {{winner}}",
