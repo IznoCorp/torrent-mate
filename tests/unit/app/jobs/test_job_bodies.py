@@ -178,11 +178,11 @@ def test_suggestions_gives_its_counts(test_config: Config, tmp_path: Path) -> No
         on_report=reports.append,
     )
 
-    counts = {"asked": 0, "failed": 0, "stored": 0, "remaining": 0, "fresh": 0}
+    counts = {"asked": 0, "failed": 0, "stored": 0, "remaining": 0, "fresh": 0, "details_remaining": 0}
     assert (result.code, result.counts) == (0, counts)
     assert row.counts == [counts]
     assert len(warnings) == 1
-    assert reports == [{"asked": 0, "failed": 0, "stored": 0, "remaining": 0, "fresh": False}]
+    assert reports == [{"asked": 0, "failed": 0, "stored": 0, "remaining": 0, "fresh": False, "details_remaining": 0}]
 
 
 def test_catalogue_gives_its_counts(test_config: Config, tmp_path: Path) -> None:
