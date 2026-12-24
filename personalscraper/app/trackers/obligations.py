@@ -61,9 +61,8 @@ class Obligation:
         title: The composed title, ``None`` when the engine resolves none.
         dispatched_path: Where the dispatch put the files.
         minimum_ratio: The ratio floor owed.
-        required_ratio: The ratio that meets it: the floor plus the sweep's margin. For a row
-            whose ``seed_rule`` is not ``time_or_ratio`` no ratio meets it: the figure is served (the
-            contract requires a number) and frees nothing.
+        required_ratio: The ratio that meets it: the floor plus the sweep's margin; ``None`` for a
+            row whose ``seed_rule`` is not ``time_or_ratio``, which no ratio meets (row 907).
         seed_rule: The rule that meets it (``acquire.obligations.rule_of``, the sweep's own
             resolver): ``time_or_ratio``, ``time_only``, or ``unknown`` (its tracker's rules are not
             written: neither its floors nor seed time meet it until they are).
@@ -85,7 +84,7 @@ class Obligation:
     title: str | None
     dispatched_path: str | None
     minimum_ratio: float
-    required_ratio: float
+    required_ratio: float | None
     seed_rule: SeedRuleName
     minimum_seed_time_seconds: int
     observed_ratio: float | None
@@ -223,8 +222,11 @@ def _obligation(
         title=composed_title(store, wanted.get(stored.info_hash.lower()), stored.dispatched_path),
         dispatched_path=stored.dispatched_path,
         minimum_ratio=stored.min_ratio,
-        # Rounded so that 0.7 + 0.1 reads 0.8, not a float's 0.7999999999999999.
-        required_ratio=round(stored.min_ratio + DEFAULT_SEED_RULE.ratio_margin, 9),
+        # Rounded so that 0.7 + 0.1 reads 0.8, not a float's 0.7999999999999999. A time-only or unknown
+        # rule is met by no ratio: none is served, never a figure that frees nothing (row 907).
+        required_ratio=(
+            round(stored.min_ratio + DEFAULT_SEED_RULE.ratio_margin, 9) if seed_rule == "time_or_ratio" else None
+        ),
         seed_rule=seed_rule,
         minimum_seed_time_seconds=stored.min_seed_time_s,
         observed_ratio=record.observed_ratio,

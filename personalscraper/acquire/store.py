@@ -60,6 +60,7 @@ import time
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Literal
 
 from personalscraper.acquire._aired_store import _AiredSubStore
 from personalscraper.acquire._candidate_store import _CandidateSubStore
@@ -975,6 +976,71 @@ class _SeedSubStore:
         assert row_id is not None  # INSERT always sets lastrowid
         return row_id
 
+    def add_if_absent(self, obligation: SeedObligation) -> int | None:
+        """Insert *obligation* unless an active row already carries its hash, in one write transaction.
+
+        The back-fill's two writers (the sweep, the dispatch) run in different processes: the check
+        and the insert hold the writer lock together (``BEGIN IMMEDIATE``), so two of them never
+        leave two active rows for one hash (row 873). The schema has no constraint that would.
+
+        Args:
+            obligation: The :class:`SeedObligation` to persist.
+
+        Returns:
+            The new row's id, or ``None`` when an active row already stood for the hash.
+        """
+        with _write_tx(self._conn):
+            standing = self._conn.execute(
+                "SELECT 1 FROM seed_obligation WHERE lower(info_hash) = lower(?) AND released_at IS NULL LIMIT 1",
+                (obligation.info_hash,),
+            ).fetchone()
+            if standing is not None:
+                return None
+            return self.add(obligation)
+
+    def add_or_complete_cross_seed(self, obligation: SeedObligation) -> Literal["inserted", "completed", "held"]:
+        """Write a cross-seed's obligation, or complete the bare row another writer left, in one write transaction.
+
+        The sweep's back-fill may record a cross-seed entry between its verify and this write (row 873): its
+        row (or a grab-time row not yet filed) names neither the shared files nor the origin. Under the
+        writer lock (``BEGIN IMMEDIATE``) the unreleased rows of (hash, tracker) are read: none, the row is
+        inserted; one with neither ``dispatched_path`` nor ``cross_seed_of``, those two alone are set from
+        *obligation* (its start, floors and rule stay); any other, nothing is written, and a row filed under
+        another path than *obligation*'s is warned about. A row naming no tracker (the back-fill's absent
+        row) is never matched: the cross-seed gets its own row beside it.
+
+        Args:
+            obligation: The cross-seed's :class:`SeedObligation`, its ``cross_seed_of`` and path set.
+
+        Returns:
+            ``"inserted"``, ``"completed"`` or ``"held"`` (an open row already names its path or origin).
+        """
+        with _write_tx(self._conn):
+            rows = self._conn.execute(
+                "SELECT id, dispatched_path, cross_seed_of FROM seed_obligation "
+                "WHERE lower(info_hash) = lower(?) AND source_tracker = ? AND released_at IS NULL ORDER BY id",
+                (obligation.info_hash, obligation.source_tracker),
+            ).fetchall()
+            if not rows:
+                self.add(obligation)
+                return "inserted"
+            bare = next((r[0] for r in rows if r[1] is None and r[2] is None), None)
+            if bare is None:
+                filed = next((r[1] for r in rows if r[1] is not None and r[1] != obligation.dispatched_path), None)
+                if filed is not None:
+                    log.warning(
+                        "acquire.store.cross_seed_row_filed_elsewhere",
+                        info_hash=obligation.info_hash,
+                        row_path=filed,
+                        cross_seed_path=obligation.dispatched_path,
+                    )
+                return "held"
+            self._conn.execute(
+                "UPDATE seed_obligation SET dispatched_path = ?, cross_seed_of = ? WHERE id = ?",
+                (obligation.dispatched_path, obligation.cross_seed_of, bare),
+            )
+            return "completed"
+
     def find_active_by_hash(self, info_hash: str) -> SeedObligation | None:
         """Return the first active obligation carrying *info_hash*, or ``None``.
 
@@ -1132,6 +1198,45 @@ class _SeedSubStore:
         ).fetchall()
         row = next((r for r in rows if path_key(r["dispatched_path"]) == wanted), None)
         return _row_to_seed(row) if row is not None else None
+
+    def unrecorded_dispatches(self) -> list[tuple[str, str, int | None]]:
+        """Return the dispatched torrents the provenance knows and no obligation row names, in any state.
+
+        A torrent filed into the library whose seeding was never recorded (its tracker's rules or the
+        grab-time write missing, row 873): what it owes is unknown, and unknown is never free.
+
+        Returns:
+            ``(info_hash, dispatch_path, grabbed_at)`` for each, ordered by hash.
+        """
+        rows = self._conn.execute(
+            """
+            SELECT p.info_hash, p.dispatch_path, p.grabbed_at
+            FROM staging_provenance AS p
+            WHERE p.dispatch_path IS NOT NULL
+              -- NOT IN over an uncorrelated list: SQLite builds it once (no index on the hash), where a
+              -- correlated NOT EXISTS scanned every obligation for each provenance row (row 873). Safe because
+              -- seed_obligation.info_hash is NOT NULL: one NULL in the list would make NOT IN keep nothing.
+              AND lower(p.info_hash) NOT IN (SELECT lower(s.info_hash) FROM seed_obligation AS s)
+            ORDER BY p.info_hash
+            """
+        ).fetchall()
+        return [(row[0], row[1], row[2]) for row in rows]
+
+    def unrecorded_under(self, path: Path) -> list[str]:
+        """Return the hashes of :meth:`unrecorded_dispatches` filed at *path* or below it.
+
+        The same match as :meth:`find_active_under` (row 879): whole components, both sides in the one
+        guard spelling, nothing asked of the disk.
+
+        Args:
+            path: Absolute path about to be deleted.
+
+        Returns:
+            The info hashes, ordered.
+        """
+        return [
+            info_hash for info_hash, filed, _grabbed in self.unrecorded_dispatches() if is_same_or_under(filed, path)
+        ]
 
     def find_active_under(self, path: Path) -> list[SeedObligation]:
         """Return all active obligations for *path* or any of its descendants.
@@ -1420,7 +1525,9 @@ class _SeedSubStore:
         """
         return len(self.mark_breached_rows_under(path, breached_at))
 
-    def mark_breached_rows_under(self, path: Path, breached_at: int) -> list[SeedObligation]:
+    def mark_breached_rows_under(
+        self, path: Path, breached_at: int, *, spare: frozenset[str] = frozenset()
+    ) -> list[SeedObligation]:
         """Set ``breached_at`` on every active obligation under *path*, and return the rows marked.
 
         Marks the breach (DESIGN §7.3) for all still-active obligations whose
@@ -1443,6 +1550,8 @@ class _SeedSubStore:
         Args:
             path: Absolute path whose active obligations should be breached.
             breached_at: Unix epoch seconds to stamp on ``breached_at``.
+            spare: Info hashes (lower case) whose rows are left unmarked: their torrent still seeds
+                its own files, elsewhere than *path* (row 884).
 
         Returns:
             The obligations this call marked, as they stand once marked.
@@ -1451,13 +1560,17 @@ class _SeedSubStore:
         with _write_tx(self._conn):
             candidates = self._conn.execute(
                 """
-                SELECT id, dispatched_path FROM seed_obligation
+                SELECT id, info_hash, dispatched_path FROM seed_obligation
                 WHERE dispatched_path IS NOT NULL
                   AND released_at IS NULL
                   AND breached_at IS NULL
                 """
             ).fetchall()
-            ids = [r["id"] for r in candidates if is_same_or_under(r["dispatched_path"], path)]
+            ids = [
+                r["id"]
+                for r in candidates
+                if r["info_hash"].lower() not in spare and is_same_or_under(r["dispatched_path"], path)
+            ]
             if not ids:
                 return []
             marks = ", ".join("?" for _ in ids)

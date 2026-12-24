@@ -68,6 +68,7 @@ from personalscraper.indexer.deletion import DeleteOutcome, delete_media_folder,
 from personalscraper.indexer.duplicates import DuplicateGroup, IndexCopy
 from personalscraper.indexer.events import LibraryItemsDeleted
 from personalscraper.indexer.library_view import LibraryIndex, LibraryReader
+from personalscraper.indexer.outbox import drain_library
 from personalscraper.lock import library_folders_lock
 from personalscraper.logger import get_logger
 from personalscraper.run_reaper import pid_alive
@@ -258,6 +259,17 @@ class _Decided:
         """
         tracker: str | None = getattr(self._decisions[path], "rules_unwritten_tracker", None)
         return tracker
+
+    def state_unrecorded(self, path: Path) -> bool:
+        """Whether a folder was vetoed because a torrent filed there has no recorded seeding state.
+
+        Args:
+            path: A vetoed folder of the request.
+
+        Returns:
+            ``True`` on such a veto (row 873).
+        """
+        return bool(getattr(self._decisions[path], "state_unrecorded", False))
 
 
 #: The Plex outcomes of a medium's sections, the worst first: the worst speaks for it.
@@ -459,6 +471,7 @@ class LibraryDeletion:
             self._hold(held, plans)
             decided = _Decided.read(permit, plans)
             done = [self._delete_one(actor, plan, decided) for plan in plans]
+            self._drain_outbox()
             removed = sum(1 for one in done if one.deletion.folders_deleted or one.deletion.rows_removed)
             if removed:
                 self._bus.emit(LibraryItemsDeleted(media_count=removed))
@@ -669,6 +682,7 @@ class LibraryDeletion:
                 for _report, plan in judged
                 if plan is not None
             }
+            self._drain_outbox()
             told = self._told_plex(list(done.values()))
             plex = dict(zip(done, (one.plex for one in told.media), strict=True))
             return tuple(
@@ -890,6 +904,7 @@ class LibraryDeletion:
         removed: list[Path] = []
         owed: list[int | None] = []
         unwritten: list[str | None] = []
+        unrecorded: list[bool] = []
         refused, judged = self._judged_in_sandbox(plan, provider)
         failed += judged
         for root, directory in plan.targets if refused + judged == 0 else ():
@@ -914,6 +929,7 @@ class LibraryDeletion:
                 vetoed += 1
                 owed.append(permit.owed_until(directory))
                 unwritten.append(permit.rules_unwritten_tracker(directory))
+                unrecorded.append(permit.state_unrecorded(directory))
             elif result.outcome is DeleteOutcome.FAILED:
                 failed += 1
             elif result.outcome is DeleteOutcome.PARTIAL:
@@ -990,11 +1006,32 @@ class LibraryDeletion:
                 owed_until=owed_until,
                 rules_unwritten_tracker=rules_unwritten_tracker,
                 folders_refused=refused,
+                # Every vetoed folder's seeding state unrecorded: none named a debt (row 873).
+                state_unrecorded=bool(unrecorded) and all(unrecorded),
             ),
             tuple(folders),
             tuple(removed),
             plan.item_id,
         )
+
+    def _drain_outbox(self) -> None:
+        """Apply the index events the folders' deletions published, under the folder locks still held (row 885).
+
+        Each folder's deletion publishes the event that retires its files gone from the disk, and nothing
+        else on the web path drains it: the System page counted it pending until the next dispatch, rescrape or scan.
+        Every pending event is applied, as the dispatch's drain does, by
+        :func:`~personalscraper.indexer.outbox.drain_library` on a connection of its own, opened once the
+        deletion's index writes are committed and closed (``remove_items``, ``forget_copy_files``), so no
+        transaction of the deletion is open on ``library.db``. A drain that fails is logged and changes nothing
+        of the deletion's answer: its events stay pending, counted, for the next drain.
+        """
+        started = self._monotonic()
+        try:
+            applied = drain_library(self._index_db, None if self._config is None else self._config.indexer)
+        except Exception:  # the folders are gone and answered for; the events wait for the next drain
+            log.warning("app.library.delete_outbox_drain_failed", exc_info=True)
+            return
+        log.info("app.library.delete_outbox_drained", applied=applied, seconds=round(self._monotonic() - started, 3))
 
     def _disk_unmounted(self) -> bool:
         """Whether a disk the index knows is not mounted (``disk.is_mounted = 0``).

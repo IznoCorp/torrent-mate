@@ -11768,8 +11768,11 @@
             "description": "the ratio floor owed, read from the tracker's economy when the grab happened"
           },
           "requiredRatio": {
-            "type": "number",
-            "description": "the ratio that MEETS the obligation: `minimumRatio` plus the 0.1 margin the operator set on 2026-10-03 (« On peut monter le ratio nécessaire à 1.1 pour prendre une marge »), applied by the rule, never written into the tracker's configuration. Served on every row; on a row whose `seedRule` is not `time_or_ratio` no ratio meets it"
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "the ratio that MEETS the obligation: `minimumRatio` plus the 0.1 margin the operator set on 2026-10-03 (« On peut monter le ratio nécessaire à 1.1 pour prendre une marge »), applied by the rule, never written into the tracker's configuration. Null on a row whose `seedRule` is not `time_or_ratio`: no ratio meets it, so none is served"
           },
           "seedRule": {
             "type": "string",
@@ -12017,6 +12020,27 @@
             ],
             "description": "when the obligation on this entry is met by seed time, Unix-epoch seconds, or null when none is owed"
           },
+          "deadlineState": {
+            "type": "string",
+            "enum": [
+              "dated",
+              "owedUndated",
+              "rulesUnwritten",
+              "rulesUnknown",
+              "met",
+              "breached",
+              "released",
+              "seedTimeUnknown"
+            ],
+            "description": "what the deadline is, so a missing date never reads as nothing owed: `dated`, `deadline` is the whole of what is owed; `owedUndated`, its tracker has seeding rules and no obligation is recorded yet; `rulesUnwritten`, the seeding rules of `rulesTracker` are not written; `rulesUnknown`, no configured tracker to read its rules from; `met`, its obligation is met; `breached`, its obligation is broken; `released`, its obligations are released; `seedTimeUnknown`, owed while the client reports no seed time. Only `met` and `released` read as nothing owed"
+          },
+          "rulesTracker": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "for `deadlineState` `rulesUnwritten`, the tracker whose seeding rules are not written — not always the entry's own `tracker`; null for every other state"
+          },
           "deferral": {
             "oneOf": [
               {
@@ -12107,6 +12131,7 @@
           "addedAt",
           "crossSeed",
           "deadline",
+          "deadlineState",
           "deferral",
           "downloadRate",
           "downloadedBytes",
@@ -12122,6 +12147,7 @@
           "poster",
           "progress",
           "ratio",
+          "rulesTracker",
           "season",
           "sizeBytes",
           "state",
@@ -14253,12 +14279,13 @@
             "enum": [
               "seed_rules_unwritten",
               "seed_owed",
+              "seed_state_unrecorded",
               "disk_unreachable",
               "failed",
               "outside_sandbox",
               null
             ],
-            "description": "why a kept medium was kept, null when it went. `seed_rules_unwritten`: one of its folders is seeded for a tracker whose seeding rules are not written (no economy in the configuration), so nothing is known of what it is owed, and it is kept until they are or its torrent leaves the client (`tracker` names it); `seed_owed`: a tracker is still owed seeding of one of its folders; `disk_unreachable`: one of its folders is on a disk that is not mounted; `failed`: removing one of its folders failed; `outside_sandbox`: in a sandbox (the preprod, the dev environment), one of its folders lies outside the environment's own marked roots — prod's library, copied into the preprod's index — and the environment removes none of its folders, every one judged before any is removed (row 718). When several hold, the first in that order is answered, save that `failed` outranks `outside_sandbox`"
+            "description": "why a kept medium was kept, null when it went. `seed_rules_unwritten`: one of its folders is seeded for a tracker whose seeding rules are not written (no economy in the configuration), so nothing is known of what it is owed, and it is kept until they are or its torrent leaves the client (`tracker` names it); `seed_owed`: a tracker is still owed seeding of one of its folders; `seed_state_unrecorded`: a torrent filed into its folders has no recorded seeding state (no obligation row, or one naming no tracker), so what it owes is unknown, and it is kept until the seed-obligation pass records it or its torrent leaves the client (row 873); `disk_unreachable`: one of its folders is on a disk that is not mounted; `failed`: removing one of its folders failed; `outside_sandbox`: in a sandbox (the preprod, the dev environment), one of its folders lies outside the environment's own marked roots — prod's library, copied into the preprod's index — and the environment removes none of its folders, every one judged before any is removed (row 718). When several hold, the first in that order is answered, save that `failed` outranks `outside_sandbox`"
           },
           "owedUntil": {
             "type": [

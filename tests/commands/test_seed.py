@@ -290,7 +290,17 @@ def test_seed_sweep_writes_satisfied_at_and_prints_one_json_line(tmp_path, test_
     try:
         assert result.exit_code == 0, result.output
         report = json.loads(result.output.strip().splitlines()[-1])
-        assert report == {"open": 1, "satisfied": 1, "marked_absent": 0, "released": 0, "client_error": False}
+        assert report == {
+            "open": 1,
+            "satisfied": 1,
+            "marked_absent": 0,
+            "released": 0,
+            "client_error": False,
+            "backfilled": 0,
+            "written_absent": 0,
+            "backfill_skipped": 0,
+            "backfill_error": False,
+        }
         assert store.seed.list_open() == []
         assert [type(e) for e in events] == [SeedObligationSatisfied]
     finally:
@@ -351,7 +361,17 @@ def test_seed_sweep_client_error_prints_the_report_and_exits_one(tmp_path, test_
     try:
         assert result.exit_code == 1, result.output
         report = json.loads(result.output.strip().splitlines()[-1])
-        assert report == {"open": 1, "satisfied": 0, "marked_absent": 0, "released": 0, "client_error": True}
+        assert report == {
+            "open": 1,
+            "satisfied": 0,
+            "marked_absent": 0,
+            "released": 0,
+            "client_error": True,
+            "backfilled": 0,
+            "written_absent": 0,
+            "backfill_skipped": 0,
+            "backfill_error": False,
+        }
         assert events == []
     finally:
         store.close()

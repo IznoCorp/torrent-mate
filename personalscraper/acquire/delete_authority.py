@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Final, Protocol
 
 from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.events import SeedObligationBreached, SeedObligationRecorded
+from personalscraper.acquire.obligation_backfill import UNRESOLVED_TRACKER, held_row
 from personalscraper.acquire.obligations import rules_unwritten, written_rule
 from personalscraper.acquire.store import _SeedSubStore
 from personalscraper.api.torrent._base import lookup_scoped, scoped
@@ -37,7 +38,7 @@ from personalscraper.core.delete_permit import (
     veto,
 )
 from personalscraper.core.event_bus import current_run_uid
-from personalscraper.core.path_forms import exists_in_any_form
+from personalscraper.core.path_forms import exists_in_any_form, is_same_or_under
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.logger import get_logger
 
@@ -469,7 +470,7 @@ class DeleteAuthority:
         key that does not move), so each of their standing obligations takes the filed folder.
 
         Fail-soft like the rest of the recorder: a store error is logged and swallowed. A hash with
-        no standing obligation (untracked, or released) is skipped, none is invented here.
+        no standing obligation whose torrent the client holds gets one (:meth:`_record_held`, row 873).
 
         Args:
             info_hashes: The info-hashes the staging folder held, read before the dispatch closed them.
@@ -479,7 +480,11 @@ class DeleteAuthority:
         for info_hash in info_hashes:
             try:
                 standing = self._store.seed.find_active_by_hash(info_hash)
-                if standing is None or standing.dispatched_path == str(dispatched_dest):
+                if standing is None:
+                    # Row 873: a held torrent no writer recorded gets its row here, with the filed path.
+                    self._record_held(info_hash, dispatched_dest)
+                    continue
+                if standing.dispatched_path == str(dispatched_dest):
                     continue
                 self._store.seed.set_dispatched_path(info_hash, str(dispatched_dest))
             except Exception as exc:  # noqa: BLE001 — fail-soft store write
@@ -491,6 +496,41 @@ class DeleteAuthority:
                 )
                 continue
             self._announce_recorded(info_hash, standing.source_tracker, standing.min_seed_time_s, str(dispatched_dest))
+
+    def _record_held(self, info_hash: str, dispatched_dest: Path) -> None:
+        """Write the obligation of a held torrent no writer recorded, with the folder it is filed into.
+
+        The same row the sweep's back-fill writes (:func:`~personalscraper.acquire.obligation_backfill.held_row`):
+        a torrent gone from the client, or held in another instance's category, gets none, and neither
+        does one whose tracker or ``added_on`` is unknown (the provenance keeps its folder then). A row
+        released in this torrent's life stands for it: nothing is written.
+
+        Args:
+            info_hash: The torrent's info hash, from the provenance.
+            dispatched_dest: Where its folder is filed.
+
+        Raises:
+            Exception: Any client or store error, logged by the caller, which goes on.
+        """
+        assert self._store is not None
+        if self._torrent_client is None or self._entry_tracker is None:
+            return
+        items, _foreign = lookup_scoped(self._torrent_client, {info_hash.lower()}, self._scope)
+        item = next((t for t in items if t.hash.lower() == info_hash.lower()), None)
+        if item is None:
+            return
+        released = self._store.seed.find_released_by_hash(item.hash)
+        if released is not None and _released_in_this_life(released, item.added_on):
+            return
+        row = held_row(
+            item,
+            tracker_of=self._entry_tracker.of,
+            economies=self._economies_now(),
+            dispatched_path=str(dispatched_dest),
+        )
+        if row is None or self._store.seed.add_if_absent(row) is None:
+            return
+        self._announce_recorded(item.hash, row.source_tracker, row.min_seed_time_s, str(dispatched_dest))
 
     @staticmethod
     def _staging_size(staging_source: Path) -> int:
@@ -617,20 +657,19 @@ class DeleteAuthority:
         # dispatched_path instead of inserting a duplicate.
         try:
             standing = self._store.seed.find_active_by_hash(item.hash)
-            if standing is not None:
+            fresh = SeedObligation(
+                info_hash=item.hash,
+                source_tracker=tracker_name,
+                min_seed_time_s=economy.min_seed_time,
+                min_ratio=economy.min_ratio,
+                added_at=int(time.time()),
+                dispatched_path=str(dispatched_dest),
+                seed_rule=written_rule(economy),
+            )
+            # Row 873: the sweep's back-fill may record the hash between the read and the write: the
+            # insert checks again under the writer lock, and a row found then takes the filed path.
+            if standing is not None or self._store.seed.add_if_absent(fresh) is None:
                 self._store.seed.set_dispatched_path(item.hash, str(dispatched_dest))
-            else:
-                self._store.seed.add(
-                    SeedObligation(
-                        info_hash=item.hash,
-                        source_tracker=tracker_name,
-                        min_seed_time_s=economy.min_seed_time,
-                        min_ratio=economy.min_ratio,
-                        added_at=int(time.time()),
-                        dispatched_path=str(dispatched_dest),
-                        seed_rule=written_rule(economy),
-                    )
-                )
         except Exception as exc:  # noqa: BLE001 — fail-soft store write
             log.warning(
                 "acquire.record_dispatch.write_failed",
@@ -700,7 +739,7 @@ class DeleteAuthority:
                 )
                 return False
             tracker_name, economy = resolved
-            self._store.seed.add(
+            written = self._store.seed.add_if_absent(
                 SeedObligation(
                     info_hash=item.hash,
                     source_tracker=tracker_name,
@@ -711,6 +750,8 @@ class DeleteAuthority:
                     seed_rule=written_rule(economy),
                 )
             )
+            if written is None:
+                return False  # another writer recorded it since the read (row 873): one row per hash
         except Exception as exc:  # noqa: BLE001 — fail-soft: the sweep must survive
             log.warning("acquire.record_grab_obligation.failed", info_hash=info_hash, error=str(exc))
             return False
@@ -779,7 +820,7 @@ class DeleteAuthority:
             log.debug("acquire.mark_breach.noop", reason="no-store", path=str(path))
             return
         try:
-            marked = self._store.seed.mark_breached_rows_under(path, int(time.time()))
+            marked = self._store.seed.mark_breached_rows_under(path, int(time.time()), spare=self._still_seeding(path))
         except Exception as exc:  # noqa: BLE001 — fail-soft store write
             log.warning("acquire.mark_breach.failed", path=str(path), error=str(exc))
             return
@@ -792,6 +833,44 @@ class DeleteAuthority:
                     dispatched_path=obligation.dispatched_path,
                 )
             )
+
+    def _still_seeding(self, path: Path) -> frozenset[str]:
+        """Return the hashes under *path* whose torrent still seeds its own files elsewhere (row 884).
+
+        The supersede replaces a library folder, and the library is a copy while seeding is owed (the
+        ingest copies a torrent that is not free): the torrent's own files are untouched, so its row is
+        not breached. A torrent gone from the client, in error (``error_code``: its files missing, a
+        client error), or whose content path lies at *path* or below it, is breached as before. A
+        client that cannot answer spares nothing: the breach is recorded as before, never lost.
+
+        Args:
+            path: The library folder the supersede replaces.
+
+        Returns:
+            The lower-case info hashes to spare.
+        """
+        if self._store is None or self._torrent_client is None:
+            return frozenset()
+        try:
+            hashes = {row.info_hash.lower() for row in self._store.seed.find_active_under(path)}
+            if not hashes:
+                return frozenset()
+            items, _foreign = lookup_scoped(self._torrent_client, hashes, self._scope)
+        except Exception as exc:  # noqa: BLE001 — unknown spares nothing: the breach is recorded
+            log.warning("acquire.mark_breach.client_error", path=str(path), error=str(exc))
+            return frozenset()
+        spared = frozenset(
+            item.hash.lower()
+            for item in items
+            if item.hash.lower() in hashes
+            # A torrent the client reports in error (its files missing, a client error) seeds nothing.
+            and item.error_code is None
+            and item.content_path
+            and not is_same_or_under(item.content_path, path)
+        )
+        for info_hash in sorted(spared):
+            log.info("acquire.supersede.copy_replaced", path=str(path), info_hash=info_hash)
+        return spared
 
 
 def _decide(seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEconomyConfig]) -> PermitDecision:
@@ -807,7 +886,9 @@ def _decide(seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEcon
     declares no economy now) is unmet whatever its floors and ``satisfied_at``: it vetoes with no
     ``owed_until``. The veto names
     the first unmet obligation and carries, as ``owed_until``, the latest moment
-    any of them is met (``added_at + min_seed_time_s``).
+    any of them is met (``added_at + min_seed_time_s``). With no known debt, a torrent filed under
+    *path* whose seeding state is recorded nowhere vetoes with ``state_unrecorded`` (row 873,
+    :func:`_unrecorded_or_allow`), whatever other rows lie there.
 
     Args:
         seed: The ``seed_obligation`` sub-store to read.
@@ -815,12 +896,10 @@ def _decide(seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEcon
         economies: Each tracker's economy now (``acquire.standing.tracker_economies``).
 
     Returns:
-        ALLOW if permitted, veto(reason) if a live unmet obligation exists.
+        ALLOW if permitted, veto(reason) if a live unmet obligation exists or a filed torrent's
+        seeding state is not recorded.
     """
     obligations = seed.find_active_under(path)
-    if not obligations:
-        return ALLOW
-
     now = int(time.time())
     unmet: list[SeedObligation] = []
 
@@ -852,8 +931,12 @@ def _decide(seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEcon
             continue
         unmet.append(obligation)
 
+    # Row 873: the back-fill's absent row names no tracker (its torrent gone before any was read): its
+    # state is unrecorded, which speaks only after every known debt.
+    unrecorded = [one.info_hash for one in unmet if one.source_tracker == UNRESOLVED_TRACKER]
+    unmet = [one for one in unmet if one.source_tracker != UNRESOLVED_TRACKER]
     if not unmet:
-        return ALLOW
+        return _unrecorded_or_allow(seed, path, unrecorded)
 
     # Positively-known unmet obligation → VETO.
     unknown = [one for one in unmet if rules_unwritten(one, economies)]
@@ -887,6 +970,29 @@ def _decide(seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEcon
         min_seed_time_s=first.min_seed_time_s,
     )
     return veto(reason, owed_until=max(one.added_at + one.min_seed_time_s for one in unmet))
+
+
+def _unrecorded_or_allow(seed: _SeedSubStore, path: Path, unrecorded: list[str]) -> PermitDecision:
+    """Veto *path* when a torrent filed there has no recorded seeding state, else allow it (row 873).
+
+    Asked before every ALLOW :func:`_decide` returns, whatever rows lie under *path* (met, inert, or
+    none): a torrent filed there whose seeding no row records is unknown, and unknown is never free
+    (operator ruling O-3 B). Read through the same match as the rows (row 879); a read error
+    propagates, so every deleter refuses.
+
+    Args:
+        seed: The ``seed_obligation`` sub-store to read.
+        path: Absolute path about to be deleted.
+        unrecorded: The hashes of the active rows under *path* that name no tracker.
+
+    Returns:
+        A veto carrying ``state_unrecorded``, or ALLOW when every torrent filed there is recorded.
+    """
+    hashes = unrecorded or seed.unrecorded_under(path)
+    if not hashes:
+        return ALLOW
+    log.warning("acquire.delete_authority.veto_state_unrecorded", path=str(path), info_hash=hashes[0])
+    return veto(f"seeding state not recorded: info_hash={hashes[0][:8]}...", owed_until=None, state_unrecorded=True)
 
 
 #: How long a read of ``acquire.db`` waits for a writer's lock before it is unreadable.

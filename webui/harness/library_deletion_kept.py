@@ -7,16 +7,17 @@ reason in place of removing the row. Constitution § 8, « Rien en silence ».
 
 1. THE WIRE: a kept medium answers `kept`, its reason and, for a seeding owed, its date; it is
    still held. In a request of several, the others go and answer `deleted`, reason and date null.
-2. THE FOUR KEPT STATES (`lib-delete-kept-seed`, `-rules-unwritten`, `-disk`, `-failed`): once
+2. THE FIVE KEPT STATES (`lib-delete-kept-seed`, `-rules-unwritten`, `-state-unrecorded`, `-disk`, `-failed`): once
    the removal is confirmed, the dialog drawn after it names the medium with its reason in
    `fr.json`'s words (the date included for the seeding), no toast says it was deleted, and its
    row is still drawn. A tracker whose seeding rules are not written (row 832) reads as a seeding
-   owed with no date until its own sentence exists: a refusal, never « a folder failed ».
+   owed with no date until its own sentence exists: a refusal, never « a folder failed ». A medium
+   holding a filed torrent whose seeding state is recorded nowhere (row 873) says so in its own words.
 3. THE PARTLY DELETED STATE (`lib-delete-partly`): the dialog counts what went against what was
    asked and names only the medium kept; the two that went are no longer drawn, the kept one is.
 4. THE YEAR-LESS INCOMPLETE SHOW (`lib-incomplete-yearless`, N1): a show served `year: null`
    reads what it is missing and nothing else — never « null · ».
-5. AT 369 PX, EVERY KEPT LINE FITS: in the five deletion states, each line of the dialog naming a
+5. AT 369 PX, EVERY KEPT LINE FITS: in the six deletion states, each line of the dialog naming a
    kept medium holds its title and its reason inside its own box (`scrollWidth <= clientWidth`).
    A reason is a sentence, and a line built for a short figure (`whitespace-nowrap`) ran it past
    the dialog's edge at a phone's width.
@@ -113,9 +114,10 @@ async def main():
                       both["status"] == 200 and outcomes == [("deleted", None, None), ("kept", "disk_unreachable", None)],
                       str(both))
 
-        # ── 2. the four kept states ─────────────────────────────────────────
+        # ── 2. the five kept states ─────────────────────────────────────────
         for state, reason_key in (("lib-delete-kept-seed", None),
                                   ("lib-delete-kept-rules-unwritten", "verbs.library.delete.keptSeedOwedUndated"),
+                                  ("lib-delete-kept-state-unrecorded", "verbs.library.delete.keptSeedStateUnrecorded"),
                                   ("lib-delete-kept-disk", "verbs.library.delete.keptDiskUnreachable"),
                                   ("lib-delete-kept-failed", "verbs.library.delete.keptFailed")):
             await page.evaluate("(id)=>window.__go(id)", state)
@@ -171,6 +173,7 @@ async def main():
         narrow, page = await open_page(browser, viewport=NARROW)
         for state, title in (("lib-delete-kept-seed", ANIMANIACS_TITLE),
                              ("lib-delete-kept-rules-unwritten", ANIMANIACS_TITLE),
+                             ("lib-delete-kept-state-unrecorded", ANIMANIACS_TITLE),
                              ("lib-delete-kept-disk", ANIMANIACS_TITLE),
                              ("lib-delete-kept-failed", ANIMANIACS_TITLE),
                              ("lib-delete-partly", PARTLY_KEPT)):

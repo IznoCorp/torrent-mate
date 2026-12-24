@@ -336,10 +336,9 @@ class CrossSeedInjection:
         if self._entry_tracker.of(entry) != tracker or entry.progress < 1.0 or not self._same_files(item, entry):
             logger.info("acquire.cross_seed.rejected", info_hash=item.hash, tracker=tracker, reason="self_candidate")
             return Placement(reason="self_candidate")
-        if self._store.seed.find_active_by_hash(entry.hash) is None:
-            dispatched_path = str(item.content_path) if item.content_path else item.save_path
-            if not self.owe(entry.hash, tracker, item.hash, dispatched_path):
-                return Placement(reason="obligation_write_failed", injected_hash=entry.hash)
+        dispatched_path = str(item.content_path) if item.content_path else item.save_path
+        if not self.owe(entry.hash, tracker, item.hash, dispatched_path):
+            return Placement(reason="obligation_write_failed", injected_hash=entry.hash)
         logger.info("acquire.cross_seed.adopted", info_hash=item.hash, entry_hash=entry.hash, tracker=tracker)
         return Placement(entry_hash=entry.hash)
 
@@ -586,7 +585,10 @@ class CrossSeedInjection:
         ]
 
     def owe(self, injected_hash: str, tracker: str, source: str, dispatched_path: str) -> bool:
-        """Write the seed obligation of a cross-seed, unless one is already open for (hash, tracker).
+        """Write the seed obligation of a cross-seed, or complete the bare open row of (hash, tracker).
+
+        Idempotent: an open row of (hash, tracker) that names its path or its origin is left as it is; one
+        naming neither (the sweep's back-fill wrote it first, row 873) gets this path and origin.
 
         ``source_tracker`` is the *target* tracker, ``min_seed_time_s`` / ``min_ratio`` are read from its
         :class:`TrackerEconomyConfig` (0 when absent, the delete authority's convention), ``seed_rule``
@@ -605,9 +607,8 @@ class CrossSeedInjection:
         provider_cfg = self._config.tracker.providers.get(tracker)
         economy = provider_cfg.economy if provider_cfg else None
         try:
-            if self._open_obligations(injected_hash, tracker):
-                return True
-            self._store.seed.add(
+            # One write transaction: a back-filled row of the entry is completed, never left bare (row 873).
+            self._store.seed.add_or_complete_cross_seed(
                 SeedObligation(
                     info_hash=injected_hash,
                     source_tracker=tracker,

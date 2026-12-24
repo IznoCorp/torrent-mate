@@ -17,7 +17,8 @@ What this holds:
    takes it out; it was « Voir la fiche » alone, which stays in the panel);
 2. BY FINGER: a tap on the card opens its panel, « Marquer comme vu » among
    its actions; a tap on it removes the card, the tab's count and the
-   Acquisition badge −1;
+   Acquisition badge −1; dismissed by the card's own foot, the message confirms
+   the mark once the server took it (row 869);
 3. the queue read again from the layer does not bring it back (the seen mark
    is the engine's, not the cache's);
 4. the named states `acq-closure-panel` and `acq-closure-seen` show the panel
@@ -43,6 +44,7 @@ row (DESIGN § 4).
 import asyncio
 import json
 import pathlib
+import re
 
 from common import ACTED, PANEL_IN, SETTLED, Journal, browser_channel, chrome_launch_args, open_page, card_body_of
 from playwright.async_api import async_playwright
@@ -51,10 +53,14 @@ SOURCE = pathlib.Path(__file__).resolve().parents[1] / "design/src"
 WORDS = json.loads((SOURCE / "i18n/fr.json").read_text(encoding="utf-8"))
 CLOSURE = WORDS["surfaces"]["card"].get("closure", {})
 CLOSED = WORDS["surfaces"]["ladder"].get("closed", "<no copy>")
+# The ladder's figure (« 5 sur 8 »), its two numbers any.
+FIGURE = re.compile(re.sub(r"\\\{\\\{\w+\\\}\\\}", r"\\d+",
+                           re.escape(WORDS["surfaces"]["ladder"].get("figure", "<no copy>"))))
 JOURNEY = WORDS["panels"]["journey"]
 MARK_SEEN = JOURNEY.get("markSeen", "<no copy>")
 SEE_SHEET = JOURNEY["seeSheet"]
 REFUSED = WORDS["verbs"]["acquisition"].get("closureSeenRefused", "<no copy>")
+SEEN = WORDS["verbs"]["acquisition"].get("closureSeen", "<no copy>")
 
 
 def opening(sentence):
@@ -80,7 +86,9 @@ CARD = """(key) => {
   return {reason: card.querySelector('[data-part="card/reason"]')?.textContent.trim() ?? '',
     chip: chip?.textContent.trim() ?? '', tone: chip?.dataset.tone ?? '',
     feet: [...card.querySelectorAll('[data-part="card/foot"]')].map(foot => foot.textContent.trim()),
-    buttons: [...card.querySelectorAll('button')].map(button => button.dataset.part)};
+    buttons: [...card.querySelectorAll('button')].map(button => button.dataset.part),
+    strip: card.querySelector('[data-part="card/strip"]') !== null,
+    meta: card.querySelector('[data-part="card/meta"]')?.textContent ?? ''};
 }"""
 KEYS = """() => [...document.querySelectorAll('#view [data-region="acquisition/body"] [data-part="card"]')]
   .map(card => window.__seedKeyOf(card))"""
@@ -137,7 +145,9 @@ def said(card, reason):
     return (card is not None and opening(CLOSURE.get(reason, "<no copy>")) in card["reason"]
             and CLOSURE.get("reopens", "<no copy>") in card["reason"]
             and card["chip"] == CLOSED and card["tone"] == "neutral" and card["feet"] == [MARK_SEEN]
-            and set(card["buttons"]) <= CARD_BUTTONS)
+            and set(card["buttons"]) <= CARD_BUTTONS
+            # NO LADDER POSITION ON A CLOSED CARD (row 869): no strip, no « N sur 8 ».
+            and not card["strip"] and FIGURE.search(card["meta"]) is None)
 
 
 async def main():
@@ -186,6 +196,11 @@ async def main():
         keys, badge = await page.evaluate(KEYS), await page.evaluate(BADGE)
         journal.check(f"a finger on the card's « {MARK_SEEN} » foot removes the card; the badge −1",
                       tapped and SUBJECT not in keys and badge == before["badge"] - 1, f"{keys} · badge {badge}")
+        # THE MARK IS CONFIRMED once the server took it (row 869): the card does not vanish with no word.
+        message = await page.evaluate(MESSAGE)
+        confirmed = SEEN.split("}}")[-1].strip()
+        journal.check(f"the mark taken, the message confirms it — « … {confirmed} »",
+                      tapped and confirmed in message and SUBJECT in message, repr(message))
 
         # ── 4. the panel and the seen, as named states ─────────────────────
         await go(page, journal, "acq-closure-panel")

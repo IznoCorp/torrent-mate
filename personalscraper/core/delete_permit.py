@@ -45,11 +45,15 @@ class _Veto:
         rules_unwritten_tracker: The tracker whose seeding rules are not written, when that is why
             the deletion is refused (row 832: nothing is known of what it is owed, so no date
             either); ``None`` otherwise. A datum for the report; it takes no part in equality.
+        state_unrecorded: The folder holds a filed torrent whose seeding state is recorded nowhere
+            (row 873: no obligation row, or one that names no tracker), so nothing is known of it. A
+            datum for the report; it takes no part in equality.
     """
 
     reason: str
     owed_until: int | None = field(default=None, compare=False)
     rules_unwritten_tracker: str | None = field(default=None, compare=False)
+    state_unrecorded: bool = field(default=False, compare=False)
 
     def __repr__(self) -> str:
         return f"VETO({self.reason!r})"
@@ -64,7 +68,13 @@ ALLOW: _Allow = _Allow()
 PermitDecision = _Allow | _Veto
 
 
-def veto(reason: str, *, owed_until: int | None = None, rules_unwritten_tracker: str | None = None) -> _Veto:
+def veto(
+    reason: str,
+    *,
+    owed_until: int | None = None,
+    rules_unwritten_tracker: str | None = None,
+    state_unrecorded: bool = False,
+) -> _Veto:
     """Construct a VETO decision with the given reason string.
 
     Args:
@@ -72,11 +82,17 @@ def veto(reason: str, *, owed_until: int | None = None, rules_unwritten_tracker:
         owed_until: When the seeding owed is met, epoch seconds, when known.
         rules_unwritten_tracker: The tracker whose seeding rules are not written, when that is
             why the deletion is refused.
+        state_unrecorded: The seeding state of a torrent filed there is recorded nowhere (row 873).
 
     Returns:
         A _Veto instance carrying the reason.
     """
-    return _Veto(reason=reason, owed_until=owed_until, rules_unwritten_tracker=rules_unwritten_tracker)
+    return _Veto(
+        reason=reason,
+        owed_until=owed_until,
+        rules_unwritten_tracker=rules_unwritten_tracker,
+        state_unrecorded=state_unrecorded,
+    )
 
 
 class ObligationsUnreadable(Exception):
