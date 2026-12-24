@@ -22,6 +22,7 @@ from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId, RoleId
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.store.store import _MIGRATIONS_DIR
+from personalscraper.app.tunnels.blocks import DETAIL_STEP_REASON
 from personalscraper.app.tunnels.model import (
     BlockReason,
     ClosureReason,
@@ -686,38 +687,36 @@ def test_the_journey_is_the_cards_ladder(
 
 
 @pytest.mark.parametrize(
-    ("params", "expected"),
+    ("kept", "expected"),
     [
         (
-            {"name": "Glass.Harbour.2031", "path": "/staging/x", "reasonCode": "step.ingest.transfer_refused"},
+            {"code": "step.ingest.transfer_refused", "params": {"name": "Glass.Harbour.2031", "path": "/staging/x"}},
             StepReason(StepReasonCode.INGEST_TRANSFER_REFUSED, {"name": "Glass.Harbour.2031", "path": "/staging/x"}),
         ),
         (
             {
-                "name": "Glass.Harbour.2031",
-                "path": "/downloads/a.mkv",
-                "kind": "file",
-                "reasonCode": "step.ingest.symlink_refused",
+                "code": "step.ingest.symlink_refused",
+                "params": {"name": "Glass.Harbour.2031", "path": "/downloads/a.mkv", "kind": "file"},
             },
             StepReason(
                 StepReasonCode.INGEST_SYMLINK_REFUSED,
                 {"name": "Glass.Harbour.2031", "path": "/downloads/a.mkv", "kind": "file"},
             ),
         ),
-        ({"kind": "failed", "reason": "copy failed"}, None),
-        ({"reasonCode": "no.such.code"}, None),
+        (None, None),
+        ({"code": "no.such.code", "params": {}}, None),
     ],
 )
 def test_a_refused_ingest_names_its_own_reason_and_facts(
     reads: CardReads,
     repository: TunnelRepository,
     acquisitions: FakeAcquisitions,
-    params: dict[str, str],
+    kept: dict[str, object] | None,
     expected: StepReason | None,
 ) -> None:
-    """Row 864: the block's recorded reason code and facts reach the card.
+    """Row 864: the step reason the block kept (row 949's one storage) reaches the card.
 
-    A record naming no reason, or an unknown one, words the step alone.
+    A block that kept none, or an unknown code, words the step alone.
     """
     acquisitions.add(_acquisition(1, ALICE))
     tunnel = _tunnel("t-refused", rungs=[], staging_path=None)
@@ -725,7 +724,8 @@ def test_a_refused_ingest_names_its_own_reason_and_facts(
     details = {
         "error": "ingest failed",
         "error_code": "ingest_refused",
-        "error_params": json.dumps(params),
+        "error_params": json.dumps({"kind": "failed", "reason": "copy failed"}),
+        **({DETAIL_STEP_REASON: json.dumps(kept)} if kept is not None else {}),
     }
     tunnel.block(BlockReason.STEP_ERROR, details, 130)
     repository.save(tunnel)

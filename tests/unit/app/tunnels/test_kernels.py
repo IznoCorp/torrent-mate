@@ -285,7 +285,7 @@ _CLOSURE_OF = {"seed_only": ClosureReason.KEPT_FOR_SEEDING, "not_own": ClosureRe
     [
         (StepReasonCode.INGEST_TRANSFER_REFUSED, {"name": "Invented.Film", "path": "/downloads/Invented.Film/a.mkv"}),
         (StepReasonCode.INGEST_TRANSFER_FAILED, {"name": "Invented.Film"}),
-        # Its link's ``kind`` keeps its own name: the refusal's own ``kind`` never overwrites it (torrent-mate#1450).
+        # Its link's ``kind`` keeps its name: it travels in the step reason, never mixed with the refusal's ``kind``.
         (
             StepReasonCode.INGEST_SYMLINK_REFUSED,
             {"name": "Invented.Film", "path": "/downloads/Invented.Film/a.mkv", "kind": "file"},
@@ -295,7 +295,7 @@ _CLOSURE_OF = {"seed_only": ClosureReason.KEPT_FOR_SEEDING, "not_own": ClosureRe
 def test_a_failed_ingest_names_its_own_reason_and_facts(
     config: Config, monkeypatch: pytest.MonkeyPatch, code: StepReasonCode, params: dict[str, str]
 ) -> None:
-    """Row 864: the refusal carries the reason the ingest recorded (its code, its path), not the bare outcome."""
+    """Row 864: the refusal carries the reason the ingest recorded (its code, its path) as its step reason (row 949)."""
 
     def _ingest_one(torrent: Any, ctx: Any) -> IngestOutcome:
         ctx.tally.report.reasons.append(StepReason(code, dict(params)))
@@ -307,7 +307,22 @@ def test_a_failed_ingest_names_its_own_reason_and_facts(
         _kernels(config, _client(_HASH)).ingest(_tunnel(), None)
 
     assert refused.value.code is RunErrorCode.INGEST_REFUSED
-    assert refused.value.params == {**params, "reasonCode": code.value}
+    assert refused.value.params == {"kind": "failed", "reason": "transfer failed"}
+    assert refused.value.step_reason == StepReason(code, params)
+
+
+def test_an_ingest_failure_recording_no_reason_carries_none(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A failure with nothing in its tally words its bare outcome: no step reason."""
+    monkeypatch.setattr(
+        "personalscraper.ingest.ingest.ingest_one",
+        lambda torrent, ctx: IngestOutcome(OutcomeKind.FAILED, reason="transfer failed"),
+    )
+
+    with pytest.raises(RungRefused) as refused:
+        _kernels(config, _client(_HASH)).ingest(_tunnel(), None)
+
+    assert refused.value.params == {"kind": "failed", "reason": "transfer failed"}
+    assert refused.value.step_reason is None
 
 
 # ---------------------------------------------------------------------------
@@ -1639,6 +1654,44 @@ def test_a_dispatch_refused_with_no_reason_never_words_none(config: Config, monk
 
     assert refused.value.code is RunErrorCode.DISPATCH_REFUSED
     assert refused.value.params == {"action": "error", "reason": "unspecified"}
+
+
+def test_a_dispatch_skip_keeps_the_step_reason_it_gave(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The refusal carries the dispatch's own reason beside the raw line, its facts and its cause (row 949)."""
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+    _dispatching(monkeypatch, medium)
+    said = StepReason(StepReasonCode.DISPATCH_IDENTITY_UNVERIFIED, {"name": "Inception (2010)", "cause": "no_id"})
+    monkeypatch.setattr(
+        "personalscraper.dispatch.run.dispatch_one",
+        lambda verified, *args, **kwargs: DispatchResult(
+            source=verified.media_path, action="skipped", reason="Replace blocked: raw English", step_reason=said
+        ),
+    )
+
+    with pytest.raises(RungRefused) as refused:
+        _kernels(config).dispatch(_tunnel(), medium)
+
+    assert refused.value.step_reason == said
+    assert refused.value.params == {"action": "skipped", "reason": "Replace blocked: raw English"}
+
+
+def test_a_dispatch_that_gave_no_step_reason_says_the_filing_failed(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With no reason of its own, the refusal says the batch's « filing failed » for the folder (row 949)."""
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+    _dispatching(monkeypatch, medium)
+    monkeypatch.setattr(
+        "personalscraper.dispatch.run.dispatch_one",
+        lambda verified, *args, **kwargs: DispatchResult(
+            source=verified.media_path, action="error", reason="rsync died"
+        ),
+    )
+
+    with pytest.raises(RungRefused) as refused:
+        _kernels(config).dispatch(_tunnel(), medium)
+
+    assert refused.value.step_reason == StepReason(StepReasonCode.DISPATCH_FAILED, {"name": "Inception (2010)"})
 
 
 def _filed_tunnel(path: Path) -> Tunnel:

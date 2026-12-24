@@ -35,7 +35,6 @@ duplicated: v1 never imports ``web/``.
 from __future__ import annotations
 
 import hashlib
-import json
 import re
 import unicodedata
 from collections import Counter
@@ -51,7 +50,7 @@ from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acquisition.states import derive_episode_state
-from personalscraper.app.tunnels.blocks import DETAIL_ERROR_PARAMS, PARAM_REASON_CODE
+from personalscraper.app.tunnels.blocks import step_reason_kept
 from personalscraper.app.tunnels.model import (
     BlockDetails,
     BlockReason,
@@ -69,7 +68,7 @@ from personalscraper.app.tunnels.model import (
     TunnelState,
 )
 from personalscraper.app.tunnels.repository import TunnelRepository
-from personalscraper.reports.reasons import StepReason, StepReasonCode
+from personalscraper.reports.reasons import StepReason
 
 __all__ = [
     "Acquisition",
@@ -964,6 +963,24 @@ def _carrying(token: LadderRung, steps: tuple[Stage, ...], kept_newer: tuple[Fil
     return Stage(token, StageState.PENDING, blocks=lifted, kept_newer=kept_newer, steps=steps)
 
 
+def _failed_reason(tunnel: Tunnel) -> StepReason | None:
+    """The failing step's own reason, as the block of its step error kept it (row 949).
+
+    Any rung's refusal may carry one (``RungRefused.step_reason``); the card words it with the reason's own sentence
+    instead of the bare step.
+
+    Args:
+        tunnel: The tunnel.
+
+    Returns:
+        The reason, or ``None`` for a tunnel not stopped on a step error, or whose block kept none that reads (a
+        record that is no JSON, a code the engine does not know): the step alone is then worded.
+    """
+    if tunnel.state is not TunnelState.BLOCKED or tunnel.block_reason is not BlockReason.STEP_ERROR:
+        return None
+    return step_reason_kept(tunnel.block_details)
+
+
 def _pending_shelf() -> Stage:
     """« rangé » not reached, with its steps and « enrichi »'s, all pending.
 
@@ -979,37 +996,6 @@ def _pending_shelf() -> Stage:
     )
     steps = (Stage(LadderRung.SORTED, StageState.PENDING), enriched, Stage(LadderRung.SHELVED, StageState.PENDING))
     return Stage(LadderRung.SHELVED, StageState.PENDING, steps=steps)
-
-
-#: Every step reason code, by value: a recorded code none names words the step alone.
-_REASON_CODES: Final = frozenset(code.value for code in StepReasonCode)
-
-
-def _failed_reason(tunnel: Tunnel) -> StepReason | None:
-    """The failing step's own reason, as its step error's block recorded it (row 864).
-
-    A refused ingest names its failure's reason code and that reason's facts (``kernels._ingest_refusal_params``);
-    the card words it with the reason's own sentence instead of the bare step.
-
-    Args:
-        tunnel: The tunnel.
-
-    Returns:
-        The reason, or ``None`` for a tunnel not stopped on a step error, or whose refusal named no reason.
-    """
-    if tunnel.state is not TunnelState.BLOCKED or tunnel.block_reason is not BlockReason.STEP_ERROR:
-        return None
-    raw = tunnel.block_details.get(DETAIL_ERROR_PARAMS)
-    try:
-        params = json.loads(raw) if isinstance(raw, str) else None
-    except ValueError:  # a record that is no JSON: the step alone is worded
-        return None
-    named = params.get(PARAM_REASON_CODE) if isinstance(params, dict) else None
-    if not isinstance(params, dict) or not isinstance(named, str) or named not in _REASON_CODES:
-        return None
-    return StepReason(
-        StepReasonCode(named), {name: value for name, value in params.items() if name != PARAM_REASON_CODE}
-    )
 
 
 #: The states of a rung a closed journey passed or never lived: its stop is the first rung in neither.

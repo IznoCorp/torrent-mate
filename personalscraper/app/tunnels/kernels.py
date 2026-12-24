@@ -38,7 +38,6 @@ from typing import TYPE_CHECKING, Final, Protocol, cast, runtime_checkable
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppBadRequest
 from personalscraper.app.tunnels.blocks import (
-    PARAM_REASON_CODE,
     RungBlocked,
     RungOwned,
     RungRefused,
@@ -67,7 +66,7 @@ from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.core.sqlite import is_mounted
 from personalscraper.ingest.outcome import DeferralReason, OutcomeKind
 from personalscraper.logger import get_logger
-from personalscraper.reports.reasons import PROBLEM_CODES, ReasonParam, StepReason, StepReasonCode
+from personalscraper.reports.reasons import PROBLEM_CODES, StepReason, StepReasonCode
 
 if TYPE_CHECKING:
     from personalscraper.acquire.context import AcquireContext
@@ -393,7 +392,8 @@ class EngineKernels:
         raise RungRefused(
             f"ingest {outcome.kind}: {outcome.reason}",
             code=RunErrorCode.INGEST_REFUSED,
-            params=_ingest_refusal_params(outcome, context.tally.report.reasons),
+            params={"kind": str(outcome.kind), "reason": str(outcome.reason or outcome.kind)},
+            step_reason=_ingest_step_reason(outcome, context.tally.report.reasons),
         )
 
     def _client_unreachable(self, error: Exception) -> RungBlocked:
@@ -967,10 +967,16 @@ class EngineKernels:
                     and result.step_reason.code is StepReasonCode.DISPATCH_DESTINATION_REFUSED
                 ):
                     params["refusal"] = "outside_sandbox"
+                # THE STEP'S OWN REASON travels with the refusal (row 949): the page words it, not the raw line.
+                # A skip that gave none says the batch's own « filing failed ».
+                said = result.step_reason or StepReason(
+                    StepReasonCode.DISPATCH_FAILED, {"name": verified.media_path.name}
+                )
                 raise RungRefused(
                     f"dispatch {result.action}: {result.reason}",
                     code=RunErrorCode.DISPATCH_REFUSED,
                     params=params,
+                    step_reason=said,
                 )
             if result.destination is not None:
                 # The dispatch's template announced it already; said again for whatever filed without it, and
@@ -1272,27 +1278,24 @@ def _no_response_names() -> frozenset[str]:
     return frozenset(names)
 
 
-def _ingest_refusal_params(outcome: IngestOutcome, reasons: list[StepReason]) -> dict[str, ReasonParam]:
-    """The facts an ingest refusal names: its kind and reason, or for a failure the ingest's own reason.
+def _ingest_step_reason(outcome: IngestOutcome, reasons: list[StepReason]) -> StepReason | None:
+    """The ingest's own reason a refusal carries beside its code, for a failure that recorded one (row 864).
 
     A failed ingest records why in its tally (``step.ingest.transfer_refused`` with the path refused,
-    ``step.ingest.dest_collision`` with the paths that differ, ``step.ingest.transfer_failed``): the
-    refusal carries that code as ``reasonCode`` beside its facts, so the card and the passage word it with
-    the reason's own sentence rather than the bare outcome.
+    ``step.ingest.symlink_refused``, ``step.ingest.dest_collision`` with the paths that differ,
+    ``step.ingest.transfer_failed``): the refusal carries it as its step reason (row 949's one storage), so the
+    card and the passage word it with the reason's own sentence rather than the bare outcome.
 
     Args:
         outcome: What the ingest returned.
         reasons: The reasons the ingest recorded in its tally, in order.
 
     Returns:
-        For a failure that recorded a reason, its last reason's facts and ``reasonCode``, and nothing of the
-        refusal's own: that reason's facts may use the same names (``step.ingest.symlink_refused`` names the
-        link's ``kind``), and its sentence replaces the refusal's. Else ``kind`` and ``reason``.
+        A failure's last recorded reason; ``None`` for any other outcome, or a failure that recorded none.
     """
     if outcome.kind is OutcomeKind.FAILED and reasons:
-        last = reasons[-1]
-        return {**last.params, PARAM_REASON_CODE: last.code.value}
-    return {"kind": str(outcome.kind), "reason": str(outcome.reason or outcome.kind)}
+        return reasons[-1]
+    return None
 
 
 def _problems(reasons: list[StepReason]) -> str:
