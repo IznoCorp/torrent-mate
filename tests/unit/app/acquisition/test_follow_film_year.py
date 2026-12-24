@@ -25,15 +25,22 @@ FILM = AcquisitionKey.parse("tmdb:990010")
 class _Tmdb:
     """A TMDB fake answering one film's details, and counting its calls."""
 
-    def __init__(self, *, year: int | None, poster: str | None = None) -> None:
+    def __init__(self, *, year: int | None, poster: str | None = None, original_language: str | None = None) -> None:
         self.year = year
         self.poster = poster
+        self.original_language = original_language
         self.calls: list[int] = []
 
     def get_movie(self, provider_id: int) -> object:
         self.calls.append(provider_id)
         images = [SimpleNamespace(type="poster", url=self.poster)] if self.poster else []
-        return SimpleNamespace(title="Invented Saga 5", year=self.year, overview=None, images=images)
+        return SimpleNamespace(
+            title="Invented Saga 5",
+            year=self.year,
+            overview=None,
+            images=images,
+            original_language=self.original_language,
+        )
 
     def get_tv(self, provider_id: int) -> object:
         self.calls.append(provider_id)
@@ -153,3 +160,19 @@ class TestFilmYear:
         assert whole.year is None
         card = world.store.follow.card(row.id)
         assert card is not None and card.poster_url == "https://img.test/poster.jpg"  # the card read did run
+
+
+class TestOriginalLanguage:
+    """The card's first read stores the film's original language beside its poster (row 857)."""
+
+    def test_the_card_read_stores_the_original_language_with_the_poster(self, world: FollowWorld) -> None:
+        """An untagged release of a French original is taken only once the follow holds ``fr``."""
+        tmdb = _Tmdb(year=2031, poster="https://img.test/poster.jpg", original_language="fr")
+
+        _follows(world, _Clients(tmdb)).create(actor(ALICE), FILM, title="Invented Saga 5", kind="movie", year=None)
+
+        (row,) = world.store.follow.find_all_by_ref(FILM.ref(), kind="movie")
+        assert row.id is not None
+        whole = world.store.follow.get(row.id)
+        assert whole is not None
+        assert whole.original_language == "fr"

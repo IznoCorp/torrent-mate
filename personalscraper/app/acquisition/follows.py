@@ -43,6 +43,7 @@ from personalscraper.acquire.desired import cadence_from_json, effective_cadence
 from personalscraper.acquire.domain import FollowedSeries, FollowKind
 from personalscraper.acquire.events import AcquisitionChanged, SeriesFollowed, SeriesUnfollowed
 from personalscraper.acquire.metadata_enrich import FollowMetadata, enrich_follow_metadata
+from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.accounts.events import AccountRightsChanged
 from personalscraper.app.accounts.ids import AccountId
@@ -85,7 +86,19 @@ if TYPE_CHECKING:
 
 log = get_logger("app.follows")
 
-__all__ = ["AccountRef", "AskCounts", "FollowService", "FollowView", "Reassigned", "account_rights", "prime"]
+# ``RefusalCause`` and ``SearchRefusals`` are the types :class:`FollowView` serves (row 857): the routes read them here.
+__all__ = [
+    "AccountRef",
+    "AskCounts",
+    "FollowService",
+    "FollowView",
+    "Reassigned",
+    "RefusalCause",
+    "RefusedSearch",
+    "SearchRefusals",
+    "account_rights",
+    "prime",
+]
 
 #: The card status a follow reads while a ``prime`` of it is queued or running (v0's card, DESIGN § 2.3).
 VERIFYING = "verifying"
@@ -125,6 +138,26 @@ class AccountRef:
 
     id: AccountId
     name: str
+
+
+@dataclass(frozen=True)
+class RefusedSearch:
+    """The latest concluded search of a follow's waiting rows that found releases and kept none (row 857).
+
+    On a show the follow's rows are many: the search names its own row (season, episode) and its hour, so a
+    screen never lets it pass for the search of the row it shows.
+
+    Attributes:
+        refusals: What it found and which demand of the quality profile refused it.
+        season: The season of its row; ``None`` for a film.
+        episode: The episode of its row; ``None`` for a film or a season row.
+        searched_at: When it ran, epoch seconds; ``None`` when the row holds no date.
+    """
+
+    refusals: SearchRefusals
+    season: int | None
+    episode: int | None
+    searched_at: int | None
 
 
 @dataclass(frozen=True)
@@ -171,6 +204,8 @@ class FollowView:
             trackers hold (an outage, a broken key, an API error): the card must not say « nothing found ».
         ask_counts: Its waiting wanted rows counted per outcome of their last search; ``None`` when no row waits on
             a search.
+        search_refusals: What the latest concluded search of a row waiting on a search found and why it kept none
+            (row 857); ``None`` when no waiting row's search concluded with a stored refusal.
         aired: Aired episodes known, shows only (``None`` for a film or with no cached catalogue).
         owned: Aired episodes the library holds, shows only (``None`` likewise).
         ids: The medium's provider ids.
@@ -195,6 +230,7 @@ class FollowView:
     all_filtered: bool
     search_inconclusive: bool
     ask_counts: AskCounts | None
+    search_refusals: RefusedSearch | None
     aired: int | None
     owned: int | None
     ids: MediaRef
@@ -940,6 +976,7 @@ class FollowService:
             all_filtered=self._all_filtered(store, row),
             search_inconclusive=self._search_inconclusive(store, row),
             ask_counts=self._ask_counts(store, row),
+            search_refusals=self._search_refusals(store, row),
             aired=aired,
             owned=owned,
             ids=row.media_ref,
@@ -1017,7 +1054,14 @@ class FollowService:
         try:
             # A film's year rides with the poster when the row has none: it tells a sequel from its first (row 851).
             year = resolved.year if row.kind == "movie" else None  # a stored year wins in the enrichment
-            store.follow.merge_metadata(row.id, poster_url=resolved.poster_url, overview=None, year=year)
+            # So does the original language, which tells whether an untagged release is French (row 857).
+            store.follow.merge_metadata(
+                row.id,
+                poster_url=resolved.poster_url,
+                overview=None,
+                year=year,
+                original_language=resolved.original_language,
+            )
         except Exception:  # a store that refuses the write still serves the poster this read resolved
             log.warning("app.follows.poster_not_stored", followed_id=row.id, exc_info=True)
         return replace(card, poster_url=resolved.poster_url)
@@ -1075,6 +1119,38 @@ class FollowService:
             and item.last_search_outcome not in _CONCLUDED_OUTCOMES
             for kind in _ROW_KINDS
             for item in self._rows(store, row, kind)
+        )
+
+    def _search_refusals(self, store: AcquireStore, row: FollowedSeries) -> RefusedSearch | None:
+        """What the latest concluded search of a waiting row found and why it kept none (row 857).
+
+        Only a row still waiting on a search speaks, and only one whose last search concluded: the refusal is
+        cleared by every pass that does not conclude, so a stored one always describes the row's last search.
+        Of several, the one searched last speaks: the card says one sentence.
+
+        Args:
+            store: The open acquire store.
+            row: The follow's row.
+
+        Returns:
+            The refused search with its row and hour, ``None`` when no waiting row holds one.
+        """
+        stored = [
+            item
+            for kind in _ROW_KINDS
+            for item in self._rows(store, row, kind)
+            if item.status == _WAITING_ON_SEARCH
+            and item.last_search_outcome in _CONCLUDED_OUTCOMES
+            and item.last_search_refusals is not None
+        ]
+        latest = max(stored, key=lambda item: (item.last_search_at or 0, item.id or 0), default=None)
+        if latest is None or latest.last_search_refusals is None:
+            return None
+        return RefusedSearch(
+            refusals=latest.last_search_refusals,
+            season=latest.season,
+            episode=latest.episode,
+            searched_at=latest.last_search_at,
         )
 
     def _ask_counts(self, store: AcquireStore, row: FollowedSeries) -> AskCounts | None:

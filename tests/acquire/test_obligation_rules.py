@@ -682,7 +682,7 @@ def _store_at_40(tmp_path: Path) -> Path:
     scripts = tmp_path / "migrations-40"
     scripts.mkdir()
     for script in Path(store_module.__file__).parent.joinpath("migrations").glob("*.sql"):
-        if not script.name.startswith("041"):
+        if int(script.name.split("_", 1)[0]) <= 40:  # the chain as it stood at 40, later scripts left out
             shutil.copy(script, scripts / script.name)
     db = tmp_path / "old" / "acquire.db"
     db.parent.mkdir()
@@ -709,7 +709,7 @@ def test_the_migration_adds_the_rule_and_leaves_every_row_as_it_was(tmp_path: Pa
 
     conn = sqlite3.connect(db)
     try:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 41
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 42  # 041, then 042 (row 857)
         row = conn.execute("SELECT min_seed_time_s, min_ratio, satisfied_at, seed_rule FROM seed_obligation").fetchone()
     finally:
         conn.close()
@@ -735,7 +735,7 @@ def test_a_store_already_migrated_is_left_alone(tmp_path: Path) -> None:
     try:
         columns = [c[1] for c in conn.execute("PRAGMA table_info(seed_obligation)")]
         assert columns.count("seed_rule") == 1
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 41
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 42  # the latest, 042 (row 857)
     finally:
         conn.close()
 

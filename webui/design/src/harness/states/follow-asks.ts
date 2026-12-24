@@ -16,6 +16,10 @@ const NEXT = 2;
 // The show the library holds with no catalogue: its seasons are held, their totals unknown.
 const UNCATALOGUED = "Les aventures de Tintin";
 
+// Row 895: a series with ten episodes aired and none held, ONE of them asked and found outside the profile. Its tile in
+// the grid says the number of asks, « 1 », as the card in the list says « 1 demande » — never the ten the catalogue lacks.
+const BADGED_ASKS = { foundNothing: 0, allFiltered: 1, inconclusive: 0, notSearched: 0 };
+
 /** Poses the follow and reads the follows and the scheduler again: the pose moves what each of them serves. */
 function pose(): void {
   window.__mocks?.reset();
@@ -32,6 +36,16 @@ export function followAsksStates(): NamedState[] {
       () => {
         pose();
         applyState({ page: "acq", acqTab: "follows", scen: "loaded", phase: "ready" });
+      }],
+    ["acq-follow-asks-badge",
+      "Suivis, en grille — une série dont dix épisodes manquent et une demande attend : la pastille de sa tuile dit 1, comme « 1 demande »",
+      () => {
+        window.__mocks?.reset();
+        window.__mocks?.poseAskCounts(FOLLOWED, BADGED_ASKS, 3, NEXT, { status: "to_grab", aired: 10, owned: 0 });
+        for (const key of ["followed", "status"]) {
+          window.__queries?.removeQueries({ queryKey: [`/api/v1/acquisition/${key}`] });
+        }
+        applyState({ page: "acq", acqTab: "follows", followMode: "grid", scen: "loaded", phase: "ready" });
       }],
     ["acq-panel-follow-asks",
       "Suivis — le panneau d'« Unknown Serial Killers of America » dit les mêmes demandes et la prochaine recherche",

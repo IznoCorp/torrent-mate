@@ -367,8 +367,8 @@ class _FixedTracker:
 def test_the_verdict_carries_the_ranking_the_grab_takes_from() -> None:
     """The verdict's ``ranked`` is the chain's own ranking: its first pair is ``chosen``, count ``found``."""
     results = [
-        _result("Inception 2010 1080p", info_hash="low", seeders=5),
-        _result("Inception 2010 1080p", info_hash="high", seeders=500, provider="draupnirr"),
+        _result("Inception 2010 MULTi 1080p", info_hash="low", seeders=5),
+        _result("Inception 2010 MULTi 1080p", info_hash="high", seeders=500, provider="draupnirr"),
     ]
     registry = TrackerRegistry(
         trackers={"c411": _FixedTracker(results[:1]), "draupnirr": _FixedTracker(results[1:])},  # type: ignore[dict-item]

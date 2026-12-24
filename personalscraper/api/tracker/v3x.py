@@ -48,6 +48,7 @@ from personalscraper.api._contracts import ApiError, MediaType, ProviderName
 from personalscraper.api.tracker._base import TrackerAccountStats, TrackerResult, wrap_parser_drift
 from personalscraper.api.tracker._contracts import AccountStatsReadable, CategoryListable, TorrentSearchable
 from personalscraper.api.tracker._errors import AUTH_HTTP_STATUSES, TrackerAuthError, raising_auth_error
+from personalscraper.api.tracker._language import label_text
 from personalscraper.api.tracker._quality import parse_title_quality
 from personalscraper.api.tracker.torznab import _build_q
 from personalscraper.api.transport._auth import ApiKeyAuth
@@ -141,8 +142,8 @@ def _parse_result(row: Mapping[str, Any]) -> TrackerResult:
 
     Returns:
         The result. Quality tokens (resolution, codec, source, audio, language) come
-        from the shared title parser, as for every tracker: the row's own ``language``
-        is a prose label, not a canonical token.
+        from the shared title parser, as for every tracker. The row's own ``language``,
+        a prose label, is kept verbatim on ``tracker_language`` (row 857).
     """
     title = str(row["title"])
     details = str(row["details"])
@@ -174,6 +175,8 @@ def _parse_result(row: Mapping[str, Any]) -> TrackerResult:
         resolution=quality.get("resolution"),
         audio=quality.get("audio"),
         language=quality.get("language"),
+        # The row's own label, kept verbatim: positive evidence of the language (row 857).
+        tracker_language=label_text(row.get("language")),
         # Feeds the TMDB identity hard-filter (the anti-remake guard). The id is not always
         # the show's (one captured row carries another series' id), which is why the filter
         # matters on this tracker too. Absent or non-numeric → None, a no-op, never a drop.

@@ -17,6 +17,7 @@ from datetime import date
 from enum import IntEnum
 from typing import Final, Literal
 
+from personalscraper.acquire.refusals import SearchRefusals
 from personalscraper.core.identity import MediaRef
 
 #: Hex digits of a release's digest kept in its handle: 64 bits, far past a collision among the few
@@ -216,6 +217,12 @@ class FollowedSeries:
     #: detect-pass backfill from refetching. Populated only by SELECTs that
     #: fetch the column (decoded defensively, like ``year``).
     original_title: str | None = None
+    #: The medium's original language, its provider code folded to two letters
+    #: (``fr``), ``und`` when the provider answered with none, ``None`` while the
+    #: detect-pass backfill has not healed the row (row 857). The acquisition
+    #: takes an untagged release only when it is ``fr``: ``und`` and ``None``
+    #: refuse it. Populated only by SELECTs that fetch the column.
+    original_language: str | None = None
     #: The operator authorised REPLACING a copy already in the library (§5).
     #: Detect honours it once — without it, a film already owned is closed on
     #: sight and the replacement the UI promised never runs. Cleared as soon as
@@ -391,6 +398,9 @@ class WantedItem:
             dead release. Empty tuple = none tried (the default for pre-existing
             rows and the ordinary first grab). Populated only by SELECTs that
             fetch ``tried_hashes_json``; other reads leave it empty.
+        last_search_refusals: What the last concluded search found and which profile
+            demand refused it (row 857), or ``None``: never searched, a search that did
+            not conclude, or a row read by a SELECT that does not fetch the column.
         trigger: What put the row in the queue: ``"manual"`` (a person's ask) or
             ``"automatic"`` (detect, the search conversions). ``None`` is an honest
             "unknown": every row written before migration 027, and v0's frozen season
@@ -414,6 +424,7 @@ class WantedItem:
     tried_hashes: tuple[str, ...] = ()
     absorbed_by: int | None = None
     trigger: WantedTrigger | None = None
+    last_search_refusals: SearchRefusals | None = None
 
     def __post_init__(self) -> None:
         """Validate kind, status and trigger values.

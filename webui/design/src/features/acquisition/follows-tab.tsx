@@ -1,5 +1,4 @@
 import { useTranslation } from "react-i18next";
-import type { TFunction } from "i18next";
 import type { ReactElement } from "react";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import { type Follow } from "./types";
@@ -19,7 +18,7 @@ import { cadence } from "./variants";
 import { escapeHtml, svgIcon } from "../../lib/markup-text";
 import { dayOf } from "../../lib/clock";
 import { useRights } from "../../lib/account";
-import { actOffered } from "./act-rights";
+import { actOffered, offeredFeet } from "./act-rights";
 import { FOLLOW_KEY, carriedId } from "../../lib/act-ids";
 import { followKeyOf } from "../../lib/follow-key";
 import {
@@ -33,28 +32,12 @@ import {
   nextSearchSentence,
   askSentence,
 } from "./follow-vocabulary";
+import { outcomeSentence, refusedOnLanguage } from "../../lib/follow-outcome";
 
 // The swipe action a follow that can be searched again reveals. It is a
 // data-ATTRIBUTE VALUE the document-level delegation dispatches on — a contract
 // with the engine, not copy; the label beside it is the copy, from `fr.json`.
 const SEARCH_AGAIN = "chercher"; // french-ok: a data-attribute value, a contract
-
-/**
- * What a pending follow says of its last search, from what the server serves — never one sentence for all.
- *
- * Releases exist and the profile rejects them all (`allFiltered`) wins; then a search that concluded nothing about
- * what the trackers hold (`searchInconclusive`: an outage, a broken key — never « rien trouvé »); then a search that
- * found nothing; else it was not searched yet.
- *
- * @param follow The pending follow.
- * @param t The translation function.
- * @returns The sentence for its last outcome.
- */
-function outcomeSentence(follow: Follow, t: TFunction): string {
-  if (follow.allFiltered === true) return t("screens.acquisition.noConformRelease");
-  if (follow.searchInconclusive === true) return t("screens.acquisition.searchInconclusive");
-  return follow.searches > 0 ? t("surfaces.card.searchVerdictBare") : t("screens.acquisition.notSearchedYet");
-}
 
 // « Suivis » — what one has asked the machine to watch. Three display modes
 // (list, grouped, grid), a filter that ignores case and accents, and the one
@@ -180,7 +163,10 @@ export function FollowsTab(): ReactElement {
       ? "screens.acquisition.swipeResume"
       : follow.kind === "movie" ? "screens.acquisition.swipeStopSearching" : "screens.acquisition.swipePause";
     return swipeRowMarkup(
-      mediumCardMarkup(descriptorOf(follow, showStatus)),
+      // EVERY RELEASE REFUSED FOR ITS AUDIO: his profile is the way out, one tap away (row 857).
+      mediumCardMarkup(descriptorOf(follow, showStatus), follow.status === "pending" && refusedOnLanguage(follow)
+        ? offeredFeet({ label: t("screens.releases.openProfile"), attributes: { "data-profile": follow.title } }, follow, rights)
+        : undefined),
       keyed("pause", `<button class="${swipeAction({ tone: "pause" })}" data-part="swipe/action" data-action="pause" data-swipeact="pause" data-pause="${title}" data-${FOLLOW_KEY}="${key}">${svgIcon(paused ? icons.play : icons.x)}${t(pauseLabel)}</button>`)
         + keyed("remove", `<button class="${swipeAction({ tone: "remove" })}" data-part="swipe/action" data-action="remove" data-swipeact="remove" data-remove="${title}" data-${FOLLOW_KEY}="${key}">${svgIcon(icons.trash)}${t("screens.acquisition.swipeRemove")}</button>`),
       follow.status === "pending" || follow.status === "to_grab"

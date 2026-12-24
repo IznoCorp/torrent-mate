@@ -56,6 +56,8 @@ const IDENTICAL_IN_BOTH_LANGUAGES: ReadonlySet<string> = new Set([
   "screens.devLots.phases_one", "screens.devLots.phases_other", "screens.devLots.pr",
   // A count then the word of its outcome: the template is only two placeholders.
   "screens.acquisition.askCount",
+  // A verdict ended as a sentence: the template is one placeholder and its full stop (row 857).
+  "screens.acquisition.verdictSentence",
   // The date range's arrows and the estimate's mark are symbols, not words.
   "screens.devLots.dates", "screens.devLots.datesFrom", "screens.devLots.datesUntil",
   "screens.devLots.datesEstimated",

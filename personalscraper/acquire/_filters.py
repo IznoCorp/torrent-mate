@@ -8,12 +8,18 @@ profile-passing variant.  Two filters are active at RP5b:
    tokens (REMUX, COMPLETE.BLURAY, WEB-DL pack) are often the best source
    and are soft-scored by ``rank()`` later.
 
-2. **Audio language filter** — parses language markers from ``result.title``
-   (NOT ``result.audio`` which is codec-only — see TrackerResult.audio
-   docstring). Uses anchored regex to prevent false-matches like
-   ``MULTILINGUAL`` matching ``MULTI`` or ``ConVOSTed`` matching ``VOSTFR``.
+2. **Audio language** (row 857) — a release without French audio is never
+   taken, unless the profile accepts another language. Its audio is read from
+   the name's marks after the title (the one parser,
+   ``api/tracker/_language.py``), then from the tracker's label (positive
+   evidence only), then from the medium's original language for an untagged
+   name. The filter is on for every follow: an empty profile falls back to the
+   overlay's ``acquire.accepted_audio``. It names its refusal
+   (:class:`~personalscraper.acquire.refusals.RefusalCause`), which a search
+   counts.
 
-Import direction: ``acquire/desired.py`` + ``api/tracker/_base.py`` + stdlib.
+Import direction: ``acquire/desired.py`` + ``api/tracker/_base.py`` +
+``api/tracker/_language.py`` + ``acquire/refusals.py`` + stdlib.
 Never imports sorter, cleaner, or indexer.
 """
 
@@ -21,10 +27,13 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from typing import TYPE_CHECKING, Any
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Final
 
 from personalscraper.acquire.desired import QualityProfile, Resolution
+from personalscraper.acquire.refusals import RefusalCause
 from personalscraper.api.tracker._base import TrackerResult
+from personalscraper.api.tracker._language import AudioTier, label_tier, parse_language, tier_of
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -34,13 +43,6 @@ if TYPE_CHECKING:
     from personalscraper.core.identity import MediaRef
 
 log = get_logger("acquire.filters")
-
-# Anchored audio language regex: \b prevents MULTILINGUAL from matching MULTI
-# and ConVOSTed from matching VOSTFR.  re.IGNORECASE handles mixed-case titles.
-_AUDIO_LANG_RE = re.compile(
-    r"\b(VFF|VFQ|VFI|VF2|VOF|TRUEFRENCH|MULTI|VOSTFR|VOST|VO)\b",
-    re.IGNORECASE,
-)
 
 # Stereoscopic-3D release markers. A 2D library never wants a Side-By-Side /
 # Over-Under encode (two half-width or half-height images), so these are dropped
@@ -52,21 +54,6 @@ _STEREO_3D_RE = re.compile(
     r"\b(3D|(?:Full|Half|H)[.\-]?SBS|Over[.\-_]Under)\b",
     re.IGNORECASE,
 )
-
-# Normalise matched raw markers to the three canonical tier names used
-# in QualityProfile.required_audio.
-_AUDIO_NORM: dict[str, str] = {
-    "vff": "VF",
-    "vfq": "VF",
-    "vfi": "VF",
-    "vf2": "VF",
-    "vof": "VF",
-    "truefrench": "VF",
-    "multi": "VF",  # MULTI always includes a French track
-    "vostfr": "VOSTFR",
-    "vost": "VOSTFR",
-    "vo": "VO",
-}
 
 
 def _parse_resolution(token: str | None) -> Resolution | None:
@@ -85,27 +72,6 @@ def _parse_resolution(token: str | None) -> Resolution | None:
     if token is None:
         return None
     return Resolution.from_token(token)
-
-
-def _parse_audio_languages(title: str) -> frozenset[str]:
-    """Extract canonical language tier markers from a torrent title.
-
-    Parses ``result.title`` (NOT ``result.audio`` — codec-only field) with
-    the anchored ``_AUDIO_LANG_RE`` to avoid false-matches.
-
-    Args:
-        title: Raw torrent title from :class:`TrackerResult`.
-
-    Returns:
-        Set of canonical tier strings (``{"VF"}``, ``{"VOSTFR"}``,
-        ``{"VF", "VO"}``, …), or empty set if no marker found.
-    """
-    found: set[str] = set()
-    for m in _AUDIO_LANG_RE.finditer(title):
-        canonical = _AUDIO_NORM.get(m.group(0).lower())
-        if canonical:
-            found.add(canonical)
-    return frozenset(found)
 
 
 def _passes_resolution(result: TrackerResult, profile: QualityProfile) -> bool:
@@ -245,27 +211,89 @@ def _passes_not_3d(result: TrackerResult, profile: QualityProfile) -> bool:
     return _STEREO_3D_RE.search(result.title) is None
 
 
-def _passes_audio(result: TrackerResult, profile: QualityProfile) -> bool:
-    """Return True if *result* contains at least one required audio language.
+#: The audio a search accepts when neither the profile nor the overlay says otherwise: French.
+DEFAULT_ACCEPTED_AUDIO: Final[frozenset[str]] = frozenset({AudioTier.FRENCH.value})
+
+#: The original language that makes an untagged release French.
+_FRENCH: Final = "fr"
+
+#: The original language a provider answered with none (``core.languages`` folds it so).
+_UNDETERMINED: Final = "und"
+
+
+def audio_tier_of(result: TrackerResult, original_language: str | None) -> AudioTier | None:
+    """Read what a release's audio is: French, French subtitles, the original version, or unknown.
+
+    In order, each answering when it can (auditor ruling, 2026-12-24):
+
+    1. the name's mark, after its title: French audio (MULTi, VFF, TRUEFRENCH…) first, else
+       subtitles (VOSTFR, SUBFRENCH) or the original version (VO, VOST, VOSTA), whatever
+       the tracker's label says — the label never overrules the name;
+    2. the tracker's label, when a sampled value proves French or subtitles;
+    3. an untagged name: French when the medium's original language is French, the
+       original version when it is known and another; unknown otherwise (``None`` or
+       ``und``: unknown is not French).
+
+    Args:
+        result: The release.
+        original_language: The medium's original language, two letters or ``und``, or
+            ``None`` when not read yet.
+
+    Returns:
+        The tier, ``None`` when nothing tells it.
+    """
+    mark = tier_of(parse_language(result.title))
+    if mark is not None:
+        return mark
+    label = label_tier(result.provider, result.tracker_language)
+    if label is not None:
+        return label
+    if original_language == _FRENCH:
+        return AudioTier.FRENCH
+    if original_language is not None and original_language != _UNDETERMINED:
+        return AudioTier.ORIGINAL
+    return None
+
+
+def _passes_audio(
+    result: TrackerResult, profile: QualityProfile, original_language: str | None, accepted_audio: frozenset[str]
+) -> bool:
+    """Return True if *result*'s audio is one the profile accepts.
 
     Args:
         result: Candidate torrent result.
-        profile: Active quality profile.
+        profile: Active quality profile; its ``required_audio`` wins when it lists any.
+        original_language: The medium's original language, or ``None``.
+        accepted_audio: The overlay's accepted audio, for a profile that lists none.
 
     Returns:
         ``True`` when the result should survive the audio filter.
     """
-    if not profile.required_audio:
-        # Permissive default: no audio requirement — filter is a no-op.
-        return True
-    found = _parse_audio_languages(result.title)
-    return bool(found & profile.required_audio)
+    tier = audio_tier_of(result, original_language)
+    return tier is not None and tier.value in (profile.required_audio or accepted_audio)
+
+
+@dataclass(frozen=True)
+class Screened:
+    """The hard filters' answer over one search's results.
+
+    Attributes:
+        survivors: The results every filter kept, in their order.
+        refusals: How many results each profile demand refused; a result dropped by a
+            filter that names no cause yet is in no count.
+    """
+
+    survivors: list[TrackerResult]
+    refusals: dict[RefusalCause, int]
 
 
 def apply_hard_filters(
     results: list[TrackerResult],
     profile: QualityProfile,
     media_ref: MediaRef | None = None,
+    *,
+    original_language: str | None = None,
+    accepted_audio: frozenset[str] = DEFAULT_ACCEPTED_AUDIO,
 ) -> list[TrackerResult]:
     """Apply eliminatory hard-filters; return surviving results.
 
@@ -282,7 +310,7 @@ def apply_hard_filters(
     1. Resolution floor (fail-open on unrecognised tokens).
     2. Stereoscopic-3D exclusion (Side-By-Side / Over-Under) — on by default,
        a 2D library never wants a 3D encode.
-    3. Audio language (parsed from title with anchored regex).
+    3. Audio language (:func:`audio_tier_of`), on for every follow (row 857).
 
     A result must pass **all** filters to survive.  An empty survivor list
     signals ``all_filtered`` → ``WantedAbandoned`` in the orchestrator.
@@ -294,63 +322,131 @@ def apply_hard_filters(
             filter. Optional: when ``None`` (e.g. the manual CLI grab has no
             wanted item) or when either ``media_ref.tmdb_id`` or the result's
             ``tmdb_id`` is ``None``, the identity filter is a no-op.
+        original_language: The medium's original language (two letters, or
+            ``und``), ``None`` when unknown: an untagged release is French only
+            when it is ``fr``.
+        accepted_audio: The overlay's accepted audio (``acquire.accepted_audio``),
+            in force when the profile lists none.
 
     Returns:
         Filtered list (may be empty).
     """
-    survivors = []
+    return screen(
+        results, profile, media_ref, original_language=original_language, accepted_audio=accepted_audio
+    ).survivors
+
+
+def screen(
+    results: list[TrackerResult],
+    profile: QualityProfile,
+    media_ref: MediaRef | None = None,
+    *,
+    original_language: str | None = None,
+    accepted_audio: frozenset[str] = DEFAULT_ACCEPTED_AUDIO,
+) -> Screened:
+    """Apply the hard filters, and count the refusals per profile demand.
+
+    Args:
+        results: Candidate results from the search stage.
+        profile: Effective quality profile.
+        media_ref: The wanted item's provider IDs, or ``None``.
+        original_language: The medium's original language, ``None`` when unknown.
+        accepted_audio: The overlay's accepted audio, for a profile that lists none.
+
+    Returns:
+        The survivors and the counts (:func:`apply_hard_filters`' filters, in its order).
+    """
+    survivors: list[TrackerResult] = []
+    refusals: dict[RefusalCause, int] = {}
     for r in results:
-        if (
-            media_ref is not None
-            and media_ref.tmdb_id is not None
-            and r.tmdb_id is not None
-            and r.tmdb_id != media_ref.tmdb_id
-        ):
-            log.debug(
-                "acquire.filter.tmdb_mismatch",
-                title=r.title,
-                result_tmdb=r.tmdb_id,
-                wanted_tmdb=media_ref.tmdb_id,
-            )
-            continue
-        if not _passes_video_category(r):
-            log.debug(
-                "acquire.filter.non_video_category_dropped",
-                title=r.title,
-                category=r.category,
-                provider=r.provider,
-            )
-            continue
-        if not _passes_not_adult(r):
-            # info, not debug: the operator must be able to see that an adult
-            # release was offered for one of their wanted items.
-            log.info(
-                "acquire.filter.adult_dropped",
-                title=r.title,
-                category=r.category,
-                provider=r.provider,
-            )
-            continue
-        if not _passes_resolution(r, profile):
-            log.debug(
-                "acquire.filter.resolution_dropped",
-                title=r.title,
-                resolution=r.resolution,
-                min_resolution=profile.min_resolution,
-            )
-            continue
-        if not _passes_not_3d(r, profile):
-            log.debug("acquire.filter.stereo_3d_dropped", title=r.title)
-            continue
-        if not _passes_audio(r, profile):
-            log.debug(
-                "acquire.filter.audio_dropped",
-                title=r.title,
-                required=sorted(profile.required_audio),
-            )
-            continue
-        survivors.append(r)
-    return survivors
+        kept, cause = _screen_one(r, profile, media_ref, original_language, accepted_audio)
+        if kept:
+            survivors.append(r)
+        elif cause is not None:
+            refusals[cause] = refusals.get(cause, 0) + 1
+    return Screened(survivors=survivors, refusals=refusals)
+
+
+def refusal_of(
+    result: TrackerResult,
+    profile: QualityProfile,
+    media_ref: MediaRef | None = None,
+    *,
+    original_language: str | None = None,
+    accepted_audio: frozenset[str] = DEFAULT_ACCEPTED_AUDIO,
+) -> RefusalCause | None:
+    """Name the profile demand that refuses one release.
+
+    Args:
+        result: The release.
+        profile: Effective quality profile.
+        media_ref: The wanted item's provider IDs, or ``None``.
+        original_language: The medium's original language, ``None`` when unknown.
+        accepted_audio: The overlay's accepted audio, for a profile that lists none.
+
+    Returns:
+        The cause; ``None`` when the release is kept, or refused by a filter that names
+        no cause yet.
+    """
+    return _screen_one(result, profile, media_ref, original_language, accepted_audio)[1]
+
+
+def _screen_one(
+    r: TrackerResult,
+    profile: QualityProfile,
+    media_ref: MediaRef | None,
+    original_language: str | None,
+    accepted_audio: frozenset[str],
+) -> tuple[bool, RefusalCause | None]:
+    """Run the hard filters over one release, in :func:`apply_hard_filters`' order.
+
+    Args:
+        r: The release.
+        profile: Effective quality profile.
+        media_ref: The wanted item's provider IDs, or ``None``.
+        original_language: The medium's original language, ``None`` when unknown.
+        accepted_audio: The overlay's accepted audio, for a profile that lists none.
+
+    Returns:
+        ``(kept, cause)``: the cause of the first filter that refuses it, ``None`` when
+        that filter names none yet or the release is kept.
+    """
+    if (
+        media_ref is not None
+        and media_ref.tmdb_id is not None
+        and r.tmdb_id is not None
+        and r.tmdb_id != media_ref.tmdb_id
+    ):
+        log.debug("acquire.filter.tmdb_mismatch", title=r.title, result_tmdb=r.tmdb_id, wanted_tmdb=media_ref.tmdb_id)
+        return False, None
+    if not _passes_video_category(r):
+        log.debug("acquire.filter.non_video_category_dropped", title=r.title, category=r.category, provider=r.provider)
+        return False, None
+    if not _passes_not_adult(r):
+        # info, not debug: the operator must be able to see that an adult
+        # release was offered for one of their wanted items.
+        log.info("acquire.filter.adult_dropped", title=r.title, category=r.category, provider=r.provider)
+        return False, None
+    if not _passes_resolution(r, profile):
+        log.debug(
+            "acquire.filter.resolution_dropped",
+            title=r.title,
+            resolution=r.resolution,
+            min_resolution=profile.min_resolution,
+        )
+        return False, None
+    if not _passes_not_3d(r, profile):
+        log.debug("acquire.filter.stereo_3d_dropped", title=r.title)
+        return False, None
+    if not _passes_audio(r, profile, original_language, accepted_audio):
+        log.debug(
+            "acquire.filter.audio_dropped",
+            title=r.title,
+            accepted=sorted(profile.required_audio or accepted_audio),
+            original_language=original_language,
+        )
+        return False, RefusalCause.LANGUAGE
+    return True, None
 
 
 def filter_to_episode(
@@ -868,8 +964,13 @@ def _names_title_word_for_word(release_name: str, release_title: str, known_titl
     lets a release drop or add words, which only the year can then check, so
     without a year a first film (``Invented.Saga``) would name its sequel
     (« Invented Saga 5 ») and the reverse. Every distinct word must be on both
-    sides; an article or a year may be left out (:data:`_ARTICLE_WORDS`, as
-    :func:`_drops_distinct_words` reads them), and the spelling of a word may
+    sides; an article may be left out (:data:`_ARTICLE_WORDS`, as
+    :func:`_drops_distinct_words` reads them). A year-like word is a distinct
+    word (row 861): a known title may leave one out only when the release
+    states that year apart from its title (« Invented Saga (2009) » for ``Invented.Saga.2009``),
+    and the release's parsed title never, or ``Glass.Runner.1982`` would name
+    « Glass Runner 2049 » and ``Glass.Runner.2049.2017`` « Glass Runner ». The
+    spelling of a word may
     differ, glued or split as :func:`_words_cover` reads it (``DAller`` for
     « d'aller »). guessit takes a ``Part.N`` out of the parsed title: the number
     is put back, so ``Invented.Saga.Part.5`` is not « Invented Saga ».
@@ -884,18 +985,39 @@ def _names_title_word_for_word(release_name: str, release_title: str, known_titl
         words are each found in the other.
     """
     release_words = _title_words(release_title)
+    # The only year a known title may leave out: the one the release states apart from its title.
+    stated_year = _stated_years(release_name)
     part = _release_part(release_name)
     if part is not None:
         release_words += ["part", str(part)]
     for title in known_titles:
         wanted_words = _title_words(title)
-        if _covers_distinct(release_words, wanted_words) and _covers_distinct(wanted_words, release_words):
+        if _covers_distinct(release_words, wanted_words, frozenset()) and _covers_distinct(
+            wanted_words, release_words, stated_year
+        ):
             return True
     return False
 
 
-def _covers_distinct(words: Sequence[str], other: Sequence[str]) -> bool:
-    """Tell whether *other* holds every word of *words*, articles and years aside.
+def _stated_years(release_name: str) -> frozenset[str]:
+    """Return the years a release's name states, as words.
+
+    Read from the name rather than from guessit's year: guessit reads
+    ``Glass.Runner.2049.1080p`` as season 20 episode 49, and the name still states
+    2049. A year-like word of the release's own title is among them, harmlessly: a
+    known title's word that the release's title holds is found without being left out.
+
+    Args:
+        release_name: The release's whole name.
+
+    Returns:
+        The year-like words of the name, none when it states none.
+    """
+    return frozenset(word for word in re.split(r"[^0-9A-Za-z]+", release_name) if _YEAR_WORD.fullmatch(word))
+
+
+def _covers_distinct(words: Sequence[str], other: Sequence[str], droppable_years: frozenset[str]) -> bool:
+    """Tell whether *other* holds every word of *words*, articles and the droppable years aside.
 
     The whole words are tried first: an article glued to its neighbour (« n'a »
     released as ``Na``) is found that way, and would be lost once dropped.
@@ -903,23 +1025,26 @@ def _covers_distinct(words: Sequence[str], other: Sequence[str]) -> bool:
     Args:
         words: The words that must be found.
         other: The words they are looked for in.
+        droppable_years: The year-like words of *words* that may be left out;
+            any other year-like word is distinct (row 861).
 
     Returns:
         ``True`` when every distinct word of *words* is accounted for in *other*.
     """
-    return _words_cover(words, other) or _words_cover(_distinct_words(words), other)
+    return _words_cover(words, other) or _words_cover(_distinct_words(words, droppable_years), other)
 
 
-def _distinct_words(words: Sequence[str]) -> list[str]:
-    """Drop the words that do not tell one title from another: articles and years.
+def _distinct_words(words: Sequence[str], droppable_years: frozenset[str]) -> list[str]:
+    """Drop the words that do not tell one title from another: articles, and the droppable years.
 
     Args:
         words: Comparable words (:func:`_title_words`).
+        droppable_years: The year-like words that may be dropped too.
 
     Returns:
-        The words that are neither an article nor a year, in order.
+        The words that are neither an article nor a droppable year, in order.
     """
-    return [word for word in words if word not in _ARTICLE_WORDS and not _YEAR_WORD.fullmatch(word)]
+    return [word for word in words if word not in _ARTICLE_WORDS and word not in droppable_years]
 
 
 def _release_part(release_name: str) -> int | None:
@@ -1152,9 +1277,15 @@ def _parse_release_identity(release_title: str) -> tuple[str, int | None]:
 
 
 __all__ = [
+    "DEFAULT_ACCEPTED_AUDIO",
+    "RefusalCause",
+    "Screened",
     "apply_hard_filters",
+    "audio_tier_of",
     "filter_to_episode",
     "filter_to_movie",
     "filter_to_season",
+    "refusal_of",
+    "screen",
     "season_year_window",
 ]
