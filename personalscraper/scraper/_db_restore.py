@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING
 
 from personalscraper.indexer.repos.item_repo import _PLACEHOLDER_PROVIDER_IDS
 from personalscraper.logger import get_logger
+from personalscraper.scraper._film_identity import RESTORE_YEAR_TOLERANCE, identity_mismatch
 
 if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
@@ -122,7 +123,7 @@ class LibraryNfoNoId(RestoreOutcome):
 
 @dataclass(frozen=True)
 class LibraryNfoMismatch(RestoreOutcome):
-    """The filed NFO is not its row's film: other ids, no provider in common, or another year."""
+    """The filed NFO is not its row's film: other ids, no provider in common, another year or title."""
 
     item_id: int
     nfo_path: str
@@ -216,11 +217,11 @@ def _find_restore_rows(
 
     Returns:
         ``(basis, rows)``: the identity used (``"staged_id"`` or ``"title_year"``, ``""`` when
-        none could be) and at most two matching ``media_item`` rows (``id``, ``media_year``,
+        none could be) and at most two matching ``media_item`` rows (``id``, ``title``, ``media_year``,
         ``nfo_status``, ``external_ids_json``, ``dispatch_path``), newest first.
     """
     select = (
-        "SELECT mi.id, mi.year AS media_year, mi.nfo_status, mi.external_ids_json, ia.value AS dispatch_path "
+        "SELECT mi.id, mi.title, mi.year AS media_year, mi.nfo_status, mi.external_ids_json, ia.value AS dispatch_path "
         "FROM media_item mi "
         "LEFT JOIN item_attribute ia ON ia.item_id = mi.id AND ia.key = 'dispatch_path' "
         "WHERE mi.kind = 'movie' AND "
@@ -273,6 +274,19 @@ def _row_ids(external_ids_json: str | None) -> dict[str, str]:
         entry = raw.get(provider)
         ids[f"{provider}_id"] = entry.get("series_id") if isinstance(entry, dict) else None
     return _usable_ids(ids)
+
+
+def _nfo_year(text: str | None) -> int | None:
+    """Read an NFO ``<year>`` exactly as production v0 compares it: four digits and nothing else.
+
+    Args:
+        text: The ``<year>`` element's text, ``None`` when the NFO has none.
+
+    Returns:
+        The year, ``None`` when absent or written any other way (a date, a padded number).
+    """
+    stripped = (text or "").strip()
+    return int(stripped) if len(stripped) == 4 and stripped.isascii() and stripped.isdigit() else None
 
 
 def _check_library_nfo(conn: sqlite3.Connection, row: sqlite3.Row, nfo_path: Path, title: str) -> RestoreOutcome | None:
@@ -330,12 +344,20 @@ def _check_library_nfo(conn: sqlite3.Connection, row: sqlite3.Row, nfo_path: Pat
         item_ids = (item_id, *(o["id"] for o in others))
         log.warning("movie_db_restore_refused_ambiguous_row", title=title, basis="library_nfo_id", item_ids=item_ids)
         return AmbiguousRow(title=title, basis="library_nfo_id", item_ids=item_ids)
-    # The year is read against the ROW, not the staged folder: a row found by the staged NFO's ids
-    # may rightly carry another year than the staged name. The NFO parsed above (it carries an id),
-    # so the same bytes parse here.
-    nfo_year = (ET.fromstring(raw).findtext("year") or "").strip()  # noqa: S314 — an NFO the pipeline wrote
-    if nfo_year != str(row["media_year"]):
-        reason = f"nfo_year {nfo_year or 'none'} != row {row['media_year']}"
+    # The year and the title are read against the ROW, not the staged folder: a row found by the
+    # staged NFO's ids may rightly carry another year or name than the staged folder. The NFO
+    # parsed above (it carries an id), so the same bytes parse here.
+    root = ET.fromstring(raw)  # noqa: S314 — an NFO the pipeline wrote
+    mismatch = identity_mismatch(
+        row["title"],
+        row["media_year"],
+        [root.findtext("title"), root.findtext("originaltitle")],
+        _nfo_year(root.findtext("year")),
+        year_tolerance=RESTORE_YEAR_TOLERANCE,
+        year_required=True,
+    )
+    if mismatch is not None:
+        reason = f"nfo_{mismatch.field} {mismatch.found} != row {mismatch.expected}"
         log.warning("movie_db_restore_refused_nfo_mismatch", title=title, nfo=str(nfo_path), reason=reason)
         return LibraryNfoMismatch(item_id=item_id, nfo_path=str(nfo_path), reason=reason)
     return None

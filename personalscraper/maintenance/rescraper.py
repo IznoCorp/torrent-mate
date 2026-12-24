@@ -45,6 +45,12 @@ from personalscraper.nfo_utils import (
     is_nfo_complete,
     parse_title_year,
 )
+from personalscraper.scraper._film_identity import (
+    RESCRAPE_YEAR_TOLERANCE,
+    IdentityMismatch,
+    identity_mismatch,
+    parse_year,
+)
 from personalscraper.scraper.confidence import (
     HIGH_CONFIDENCE,
     match_movie,
@@ -66,6 +72,8 @@ ACTION_EPISODES_RENAMED = "episodes_renamed"
 SKIP_LOW_CONFIDENCE = "low_confidence_match"
 SKIP_NO_MATCH = "no_match"
 SKIP_ALREADY_OK = "already_conforming"
+#: A stored id (the folder's NFO, the index) answered for another title or year than the folder's.
+SKIP_ID_MISMATCH = "id_mismatch"
 
 _VALID_ONLY_FILTERS = {"nfo", "artwork", "episodes"}
 _VALID_ID_SOURCES = {"nfo", "db", "api_match"}
@@ -331,6 +339,36 @@ def _resolve_tmdb_id(
     return str(match.api_id), "api_match", match.confidence, source
 
 
+def _fetched_identity_mismatch(api_data: Any, media_type: str, title: str, year: int | None) -> IdentityMismatch | None:
+    """Compare what a stored id fetched with the folder's title and year.
+
+    Args:
+        api_data: The provider's answer (``MediaDetails`` or its dict shape).
+        media_type: ``"movie"`` or ``"tvshow"``.
+        title: The folder's title.
+        year: The folder's year, ``None`` when its name has none (the title alone decides).
+
+    Returns:
+        ``None`` when the fetched film or show is the folder's, else the first mismatch.
+    """
+    from personalscraper.scraper._movie_convert import _coerce_to_movie_data, _coerce_to_show_data  # noqa: PLC0415
+
+    if media_type == "movie":
+        data = _coerce_to_movie_data(api_data)
+        titles, date = [data.get("title"), data.get("original_title")], data.get("release_date")
+    else:
+        data = _coerce_to_show_data(api_data)
+        titles, date = [data.get("name"), data.get("original_name")], data.get("first_air_date")
+    return identity_mismatch(
+        title,
+        year,
+        [str(name) if name else None for name in titles],
+        parse_year(str(date) if date else None),
+        year_tolerance=RESCRAPE_YEAR_TOLERANCE,
+        year_required=False,
+    )
+
+
 def _find_largest_video(media_dir: Path) -> Path | None:
     """Find the largest video file in a directory.
 
@@ -577,6 +615,38 @@ def _rescrape_item(
             match_confidence=confidence,
             rescraped_at=datetime.now(tz=UTC).isoformat(),
         )
+
+    # A stored id is trusted by nothing but itself: before anything is written for it (NFO,
+    # episode renames, episode NFOs, artwork), what it fetched must name the folder's film.
+    # An id found by the API re-match already passed title and year in the matcher.
+    if id_source in ("db", "nfo"):
+        mismatch = _fetched_identity_mismatch(api_data, media_type, title, year)
+        if mismatch is not None:
+            log.warning(
+                "library_rescrape_id_mismatch",
+                path=str(media_dir),
+                id_source=id_source,
+                api_id=api_id,
+                field=mismatch.field,
+                fetched=mismatch.found,
+                folder=mismatch.expected,
+                folder_title=title,
+                folder_year=year,
+            )
+            return RescrapeAction(
+                path=str(media_dir),
+                title=title,
+                media_type=media_type,
+                disk=disk,
+                category=category,
+                actions_taken=[],
+                actions_skipped=[SKIP_ID_MISMATCH],
+                errors=[],
+                tmdb_id=report_tmdb_id,
+                id_source=id_source,
+                match_confidence=confidence,
+                rescraped_at=datetime.now(tz=UTC).isoformat(),
+            )
 
     actions: list[str] = []
     errors: list[str] = []
