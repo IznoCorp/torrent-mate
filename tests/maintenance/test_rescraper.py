@@ -3,6 +3,8 @@
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from personalscraper.api.metadata.registry import ProviderRegistry
 from personalscraper.conf.models.categories import CategoryConfig
 from personalscraper.conf.models.config import Config
@@ -248,6 +250,8 @@ class TestRescrapeItem:
         # Has NFO (valid) but no poster — needs artwork
 
         mock_artwork = MagicMock()
+        tmdb = MagicMock()
+        tmdb.get_movie.return_value = {"id": 123, "title": "Movie", "release_date": "2024-05-01"}
         result = _rescrape_item(
             media_dir=movie,
             media_type="movie",
@@ -255,7 +259,7 @@ class TestRescrapeItem:
             category="films",
             title="Movie",
             year=2024,
-            registry=_mock_registry(tmdb=MagicMock(), tvdb=MagicMock()),
+            registry=_mock_registry(tmdb=tmdb, tvdb=MagicMock()),
             nfo_gen=MagicMock(),
             artwork_dl=mock_artwork,
             patterns=NamingPatterns(),
@@ -690,7 +694,7 @@ class TestRescrapeItemErrors:
         (movie / "Movie.mkv").write_bytes(b"\x00" * 1000)
 
         tmdb = MagicMock()
-        tmdb.get_movie.return_value = {"id": 42, "title": "Movie"}
+        tmdb.get_movie.return_value = {"id": 42, "title": "Movie", "release_date": "2024-05-01"}
         nfo_gen = MagicMock()
         nfo_gen.generate_movie_nfo.side_effect = ValueError("bad nfo")
 
@@ -731,7 +735,7 @@ class TestRescrapeItemErrors:
         movie = self._movie_dir(tmp_path)  # has valid NFO, no poster
 
         tmdb = MagicMock()
-        tmdb.get_movie.return_value = {"id": 42, "title": "Movie"}
+        tmdb.get_movie.return_value = {"id": 42, "title": "Movie", "release_date": "2024-05-01"}
         artwork_dl = MagicMock()
         artwork_dl.download_movie_artwork.side_effect = OSError("disk full")
 
@@ -761,7 +765,7 @@ class TestRescrapeItemErrors:
 
         movie = self._movie_dir(tmp_path)
         tmdb = MagicMock()
-        tmdb.get_movie.return_value = {"id": 42, "title": "Movie"}
+        tmdb.get_movie.return_value = {"id": 42, "title": "Movie", "release_date": "2024-05-01"}
         artwork_dl = MagicMock()
 
         from personalscraper.maintenance.rescraper import ACTION_ARTWORK_DOWNLOADED
@@ -801,7 +805,7 @@ class TestRescrapeItemErrors:
         (season / "Show S01E01 - Pilot.mkv").write_bytes(b"\x00" * 100)
 
         tmdb = MagicMock()
-        tmdb.get_tv.return_value = {"id": 42, "name": "Show"}
+        tmdb.get_tv.return_value = {"id": 42, "name": "Show", "first_air_date": "2024-05-01"}
         artwork_dl = MagicMock()
 
         result = _rescrape_item(
@@ -1904,7 +1908,7 @@ class TestArtworkTruthfulness:
 
         with patch(
             "personalscraper.scraper._movie_convert._coerce_to_movie_data",
-            return_value={"title": "Movie"},
+            return_value={"title": "Movie", "release_date": "2024-05-01"},
         ):
             return _rescrape_item(
                 media_dir=movie,
@@ -2116,7 +2120,7 @@ class TestRescrapeKeepsTheEpisodeNfoItWrites:
             ),
             patch(
                 "personalscraper.scraper._tvdb_convert.fetch_show_data",
-                return_value=({"name": "Show", "networks": []}, None),
+                return_value=({"name": "Show", "first_air_date": "2024-05-01", "networks": []}, None),
             ),
             patch(
                 "personalscraper.maintenance.rescraper._fetch_episodes",
@@ -2144,3 +2148,301 @@ class TestRescrapeKeepsTheEpisodeNfoItWrites:
         assert result.errors == []
         assert (season / "S01E01 - Pilot.mkv").exists()
         assert (season / "S01E01 - Pilot.nfo").read_text() == "<episodedetails><title>Pilot</title></episodedetails>"
+
+
+def _folder_state(folder: Path) -> dict[str, tuple[int, int]]:
+    """Snapshot every file under *folder*: relative name → (size, mtime in ns)."""
+    return {
+        str(path.relative_to(folder)): (path.stat().st_size, path.stat().st_mtime_ns)
+        for path in sorted(folder.rglob("*"))
+        if path.is_file()
+    }
+
+
+class TestStoredIdMustNameTheFolderYear:
+    """Row 935: an id taken from the index or the folder's NFO writes nothing for a film or show of another year.
+
+    The rescrape trusted a stored id blindly and wrote the NFO, the episode names, the episode NFOs and
+    the artwork of whatever it fetched. What the id fetched must carry the folder's year (±1); a folder
+    named with no year is not judged; an answer with no year is refused.
+    """
+
+    _DB_IDS = '{"tmdb": {"series_id": "910001"}}'
+
+    def _rescrape_movie(
+        self,
+        tmp_path: Path,
+        fetched: dict[str, object],
+        *,
+        folder: str = "Mikado (2024)",
+        nfo_id: bool = False,
+        real_writes: bool = False,
+    ) -> tuple[object, MagicMock, MagicMock, dict[str, tuple[int, int]], Path]:
+        """Rescrape a movie folder with no poster whose stored id fetches *fetched*, for real (no dry run).
+
+        Args:
+            tmp_path: pytest tmp_path fixture.
+            fetched: What ``tmdb.get_movie`` answers.
+            folder: The folder name; its title and year are parsed from it.
+            nfo_id: ``True`` to carry the id in the folder's NFO, ``False`` to take it from the index.
+            real_writes: ``True`` to make the NFO writer and the artwork downloader write real files.
+
+        Returns:
+            ``(result, nfo_gen, artwork_dl, before, movie_dir)``, *before* the folder's files read
+            just before the rescrape (see :func:`_folder_state`).
+        """
+        from personalscraper.maintenance.rescraper import _rescrape_item
+        from personalscraper.naming_patterns import NamingPatterns
+        from personalscraper.nfo_utils import parse_title_year
+
+        title, year = parse_title_year(folder)
+        movie = tmp_path / folder
+        movie.mkdir(parents=True)
+        (movie / f"{title}.mkv").write_bytes(b"\x00" * 1000)
+        if nfo_id:
+            (movie / f"{title}.nfo").write_text('<movie><uniqueid type="tmdb">910001</uniqueid></movie>')
+        tmdb = MagicMock()
+        tmdb.get_movie.return_value = fetched
+        nfo_gen = MagicMock()
+        nfo_gen.generate_movie_nfo.return_value = "<movie/>"
+        artwork_dl = MagicMock()
+        artwork_dl.download_movie_artwork.return_value = [movie / "poster.jpg"]
+        if real_writes:
+            nfo_gen.write_nfo.side_effect = lambda xml, path: Path(path).write_text(xml)
+
+            def _download(_data: object, media_dir: Path, _patterns: object) -> list[Path]:
+                poster = media_dir / "poster.jpg"
+                poster.write_bytes(b"jpg")
+                return [poster]
+
+            artwork_dl.download_movie_artwork.side_effect = _download
+        before = _folder_state(movie)
+        with (
+            patch("personalscraper.scraper.mediainfo.extract_stream_info", return_value=None),
+            patch("personalscraper.maintenance.rescraper.match_movie") as match_movie,
+        ):
+            result = _rescrape_item(
+                media_dir=movie,
+                media_type="movie",
+                disk="Disk1",
+                category="films",
+                title=title,
+                year=year,
+                registry=_mock_registry(tmdb=tmdb, tvdb=MagicMock()),
+                nfo_gen=nfo_gen,
+                artwork_dl=artwork_dl,
+                patterns=NamingPatterns(),
+                only=None,
+                interactive=False,
+                dry_run=False,
+                external_ids_json=None if nfo_id else self._DB_IDS,
+            )
+        match_movie.assert_not_called()  # the stored id is used, no re-match
+        return result, nfo_gen, artwork_dl, before, movie
+
+    def _assert_nothing_written(self, result: object, nfo_gen: MagicMock, artwork_dl: MagicMock, *_: object) -> None:
+        """Assert nothing was written and the item was skipped as ``id_mismatch``."""
+        nfo_gen.write_nfo.assert_not_called()
+        artwork_dl.download_movie_artwork.assert_not_called()
+        assert result is not None
+        assert result.actions_taken == []  # type: ignore[attr-defined]
+        assert result.actions_skipped == ["id_mismatch"]  # type: ignore[attr-defined]
+        assert result.errors == []  # type: ignore[attr-defined]
+
+    def _assert_written(self, result: object, nfo_gen: MagicMock, *_: object) -> None:
+        """Assert the NFO and the artwork were written, with no ``id_mismatch``."""
+        from personalscraper.maintenance.rescraper import ACTION_ARTWORK_DOWNLOADED, ACTION_NFO_REGENERATED
+
+        nfo_gen.write_nfo.assert_called_once()
+        assert result is not None
+        assert "id_mismatch" not in result.actions_skipped  # type: ignore[attr-defined]
+        assert ACTION_NFO_REGENERATED in result.actions_taken  # type: ignore[attr-defined]
+        assert ACTION_ARTWORK_DOWNLOADED in result.actions_taken  # type: ignore[attr-defined]
+
+    def test_db_id_of_another_year_writes_nothing(self, tmp_path: Path) -> None:
+        """The index's id fetches a film of another year: no NFO, no artwork."""
+        fetched = {"id": 910001, "title": "Brask Harbor", "original_title": "Brask", "release_date": "2011-03-02"}
+
+        self._assert_nothing_written(*self._rescrape_movie(tmp_path, fetched))
+
+    def test_nfo_id_of_another_year_writes_nothing(self, tmp_path: Path) -> None:
+        """The folder's own NFO carries the stale id: refused the same way."""
+        fetched = {"id": 910001, "title": "Brask Harbor", "release_date": "2011-03-02"}
+
+        self._assert_nothing_written(*self._rescrape_movie(tmp_path, fetched, nfo_id=True))
+
+    def test_fetched_film_with_no_year_writes_nothing(self, tmp_path: Path) -> None:
+        """An answer that carries no release date proves nothing: refused."""
+        fetched = {"id": 910001, "title": "Mikado"}
+
+        self._assert_nothing_written(*self._rescrape_movie(tmp_path, fetched))
+
+    def test_year_two_apart_writes_nothing(self, tmp_path: Path) -> None:
+        """Two years apart is beyond the tolerance, even under the same title."""
+        fetched = {"id": 910001, "title": "Mikado", "release_date": "2026-02-01"}
+
+        self._assert_nothing_written(*self._rescrape_movie(tmp_path, fetched))
+
+    def test_right_id_one_year_apart_is_written(self, tmp_path: Path) -> None:
+        """A release date at the turn of the year (±1) still names the folder's film: written as before."""
+        fetched = {"id": 910001, "title": "Mikado", "release_date": "2023-12-30"}
+
+        self._assert_written(*self._rescrape_movie(tmp_path, fetched))
+
+    def test_folder_with_no_year_is_written(self, tmp_path: Path) -> None:
+        """A folder named with no year is not judged on the year: written as before."""
+        fetched = {"id": 910001, "title": "Mikado", "release_date": "1999-01-01"}
+
+        self._assert_written(*self._rescrape_movie(tmp_path, fetched, folder="Mikado"))
+
+    @pytest.mark.parametrize(
+        "fetched_title",
+        [
+            pytest.param("Mikado (2025)", id="fetched-year-inside-the-fetched-title"),
+            pytest.param("Mikado (2024)", id="folder-year-inside-the-fetched-title"),
+        ],
+    )
+    def test_each_of_two_compared_years_inside_a_title_is_written(self, tmp_path: Path, fetched_title: str) -> None:
+        """Folder of 2024, film of 2025 (within ±1), either year inside the fetched title: written."""
+        fetched = {"id": 910001, "title": fetched_title, "release_date": "2025-01-10"}
+
+        self._assert_written(*self._rescrape_movie(tmp_path, fetched))
+
+    def test_refused_film_leaves_its_folder_unchanged(self, tmp_path: Path) -> None:
+        """A refused film's folder holds the same files, sizes and mtimes after the rescrape as before.
+
+        The NFO writer and the artwork downloader write real files here: without the refusal, the NFO
+        is rewritten and a poster appears.
+        """
+        fetched = {"id": 910001, "title": "Brask Harbor", "release_date": "2011-03-02"}
+
+        result, _, _, before, movie = self._rescrape_movie(tmp_path, fetched, nfo_id=True, real_writes=True)
+
+        assert _folder_state(movie) == before
+        assert result is not None
+        assert result.actions_skipped == ["id_mismatch"]  # type: ignore[attr-defined]
+
+    def _rescrape_show(
+        self, tmp_path: Path, fetched: dict[str, object], *, real_writes: bool = False
+    ) -> tuple[object, MagicMock, MagicMock, MagicMock, MagicMock, dict[str, tuple[int, int]], Path]:
+        """Rescrape a show of 2010 whose stored TVDB id fetches *fetched*, for real (no dry run).
+
+        The show has no tvshow.nfo, no poster, a drifted episode and a video with no episode marker,
+        so every write of the rescrape is due: the show NFO, the episode renames, the episode NFOs
+        and the artwork.
+
+        Args:
+            tmp_path: pytest tmp_path fixture.
+            fetched: What ``fetch_show_data`` answers for the stored id.
+            real_writes: ``True`` to run the real episode steps and make the writers write real
+                files; ``False`` to replace the two episode steps with mocks.
+
+        Returns:
+            ``(result, nfo_gen, artwork_dl, rescrape_episodes, episode_nfos, before, show_dir)``; the
+            two episode mocks are ``MagicMock()`` placeholders when *real_writes* is set.
+        """
+        from contextlib import ExitStack
+
+        from personalscraper.maintenance.rescraper import _rescrape_item
+        from personalscraper.naming_patterns import NamingPatterns
+
+        show = tmp_path / "Brask Harbor (2010)"
+        season = show / "Saison 01"
+        season.mkdir(parents=True)
+        (season / "Brask.Harbor.S01E01.1080p.mkv").write_bytes(b"\x00" * 1000)
+        (season / "Brask.Harbor.Bonus.mkv").write_bytes(b"\x00" * 500)
+        nfo_gen = MagicMock()
+        nfo_gen.generate_tvshow_nfo.return_value = "<tvshow/>"
+        nfo_gen.generate_episode_nfo.return_value = "<episodedetails/>"
+        nfo_gen._extract_fr_rating.return_value = ""
+        artwork_dl = MagicMock()
+        artwork_dl.download_tvshow_artwork.return_value = [show / "poster.jpg"]
+        if real_writes:
+            nfo_gen.write_nfo.side_effect = lambda xml, path: Path(path).write_text(xml)
+
+            def _download(_data: object, media_dir: Path, _patterns: object) -> list[Path]:
+                poster = media_dir / "poster.jpg"
+                poster.write_bytes(b"jpg")
+                return [poster]
+
+            artwork_dl.download_tvshow_artwork.side_effect = _download
+        before = _folder_state(show)
+        with ExitStack() as stack:
+            stack.enter_context(
+                patch("personalscraper.scraper._tvdb_convert.fetch_show_data", return_value=(fetched, None))
+            )
+            stack.enter_context(
+                patch(
+                    "personalscraper.maintenance.rescraper._fetch_episodes",
+                    return_value={(1, 1): {"title": "Pilot", "still_path": ""}},
+                )
+            )
+            stack.enter_context(patch("personalscraper.scraper.mediainfo.extract_stream_info", return_value=None))
+            if real_writes:
+                rescrape_episodes, episode_nfos = MagicMock(), MagicMock()
+            else:
+                rescrape_episodes = stack.enter_context(
+                    patch("personalscraper.maintenance.rescraper._rescrape_episodes")
+                )
+                episode_nfos = stack.enter_context(
+                    patch("personalscraper.maintenance.rescraper._rescrape_episode_nfos")
+                )
+            result = _rescrape_item(
+                media_dir=show,
+                media_type="tvshow",
+                disk="Disk1",
+                category="tv_shows",
+                title="Brask Harbor",
+                year=2010,
+                registry=_mock_registry(tmdb=MagicMock(), tvdb=MagicMock()),
+                nfo_gen=nfo_gen,
+                artwork_dl=artwork_dl,
+                patterns=NamingPatterns(),
+                only=None,
+                interactive=False,
+                dry_run=False,
+                external_ids_json='{"tvdb": {"series_id": "777001"}}',
+            )
+        return result, nfo_gen, artwork_dl, rescrape_episodes, episode_nfos, before, show
+
+    def test_db_id_of_another_show_year_renames_no_episode(self, tmp_path: Path) -> None:
+        """A stored TVDB id fetching a show of another first-air year: nothing written.
+
+        No tvshow.nfo, no episode renamed, no episode NFO, no artwork.
+        """
+        other_show = {"name": "Kelto Ridge", "original_name": "Kelto Ridge", "first_air_date": "2015-04-01"}
+
+        result, nfo_gen, artwork_dl, rescrape_episodes, episode_nfos, _, _ = self._rescrape_show(tmp_path, other_show)
+
+        nfo_gen.write_nfo.assert_not_called()
+        rescrape_episodes.assert_not_called()
+        episode_nfos.assert_not_called()
+        artwork_dl.download_tvshow_artwork.assert_not_called()
+        assert result is not None
+        assert result.actions_skipped == ["id_mismatch"]  # type: ignore[attr-defined]
+
+    def test_show_one_year_apart_is_rescraped(self, tmp_path: Path) -> None:
+        """The show's own record, first aired a year off the folder's year: rescraped as before."""
+        same_show = {"name": "Brask Harbor", "original_name": "Brask Harbor", "first_air_date": "2011-01-05"}
+
+        result, nfo_gen, artwork_dl, rescrape_episodes, _, _, _ = self._rescrape_show(tmp_path, same_show)
+
+        nfo_gen.write_nfo.assert_called_once()
+        rescrape_episodes.assert_called_once()
+        artwork_dl.download_tvshow_artwork.assert_called_once()
+        assert result is not None
+        assert "id_mismatch" not in result.actions_skipped  # type: ignore[attr-defined]
+
+    def test_refused_show_leaves_its_folder_unchanged(self, tmp_path: Path) -> None:
+        """A refused show's folder holds the same files, sizes and mtimes after the rescrape as before.
+
+        The real episode steps run and the writers write real files: without the refusal, the
+        drifted episode is renamed, the NFOs and a poster appear.
+        """
+        other_show = {"name": "Kelto Ridge", "original_name": "Kelto Ridge", "first_air_date": "2015-04-01"}
+
+        result, *_, before, show = self._rescrape_show(tmp_path, other_show, real_writes=True)
+
+        assert _folder_state(show) == before
+        assert result is not None
+        assert result.actions_skipped == ["id_mismatch"]  # type: ignore[attr-defined]
