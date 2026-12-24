@@ -21,7 +21,7 @@ import pytest
 
 from personalscraper.app.store.store import _MIGRATIONS_DIR as APP_DIR
 from personalscraper.app.tunnels.model import ClosureReason
-from personalscraper.core.sqlite import SqliteMigrationError, apply_migrations
+from personalscraper.core.sqlite import SqliteMigrationError, _migrate, apply_migrations
 
 #: The tables 029 must leave whole: ``tunnel`` and every table that references it.
 _KEPT: Final = ("tunnel", "closure_seen", "filed_release", "filed_release_history", "tunnel_block", "tunnel_rung")
@@ -116,7 +116,18 @@ def _populated_at_28(tmp_path: Path) -> sqlite3.Connection:
     Returns:
         An open connection to ``app.db``.
     """
-    conn = _store(tmp_path / "app.db", _scripts_upto(28, tmp_path / "upto-28"))
+    return _populate(_store(tmp_path / "app.db", _scripts_upto(28, tmp_path / "upto-28")))
+
+
+def _populate(conn: sqlite3.Connection) -> sqlite3.Connection:
+    """Fill a store at 28 with tunnels in every state, each closure reason, and rows in every table referencing them.
+
+    Args:
+        conn: A store at 28, empty.
+
+    Returns:
+        *conn*.
+    """
     assert conn.execute("PRAGMA user_version").fetchone()[0] == 28
     conn.execute(
         "INSERT INTO account (id, name, email, role_id, created_at, updated_at)"
@@ -309,6 +320,38 @@ def test_a_statement_failing_after_the_drop_leaves_the_store_at_28_with_every_ro
     with pytest.raises(SqliteMigrationError):
         apply_migrations(conn, scripts)
 
+    again = sqlite3.connect(tmp_path / "app.db")
+    assert again.execute("PRAGMA user_version").fetchone()[0] == 28
+    assert _schema(again) == schema
+    assert _contents(again) == rows
+    assert all(rows[name] for name in _KEPT), "every table held rows before: the check is not vacuous"
+
+
+def test_without_a_snapshot_the_transaction_alone_undoes_a_statement_failing_after_the_drop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review c1, finding 4: the script's own transaction is proved, with no snapshot to restore behind it.
+
+    The snapshot is taken away (``apply_migrations`` then rolls back and closes, as for a store it could not copy),
+    so only the script's ``BEGIN TRANSACTION`` … ``COMMIT`` stands between a failure after ``DROP TABLE tunnel``
+    and a store that lost ``tunnel``: the rollback must give back the table, its schema, every row of the six
+    tables and version 28.
+    """
+    conn = _populated_at_28(tmp_path)
+    schema, rows = _schema(conn), _contents(conn)
+    (shipped,) = Path(APP_DIR).glob("029_*.sql")
+    script = shipped.read_text()
+    assert script.count("DROP TABLE tunnel;\n") == 1
+    scripts = _scripts_upto(28, tmp_path / "broken")
+    (scripts / shipped.name).write_text(
+        script.replace("DROP TABLE tunnel;\n", "DROP TABLE tunnel;\nINSERT INTO no_such_table VALUES (1);\n")
+    )
+    monkeypatch.setattr(_migrate, "_snapshot", lambda _conn, _bak: None)
+
+    with pytest.raises(SqliteMigrationError):
+        apply_migrations(conn, scripts)
+
+    assert not list(tmp_path.glob("*.bak*")), "no snapshot was taken: the transaction alone is under test"
     again = sqlite3.connect(tmp_path / "app.db")
     assert again.execute("PRAGMA user_version").fetchone()[0] == 28
     assert _schema(again) == schema
