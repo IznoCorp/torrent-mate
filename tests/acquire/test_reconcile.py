@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from personalscraper.acquire import reconcile as reconcile_module
 from personalscraper.acquire._season_fallback import fall_back_to_episodes
 from personalscraper.acquire.domain import FollowedSeries, SeedObligation, WantedItem
 from personalscraper.acquire.events import SeasonFellBackToEpisodes, TorrentRemoved
@@ -1296,6 +1297,32 @@ def test_second_absent_reading_before_the_delay_requeues_nothing(store: Concrete
     assert second.requeued_missing == 0 and second.still_in_flight == 1
     assert store.wanted.get(wanted_id).status == "grabbed"  # type: ignore[union-attr]
     assert store.watch.get_marks("absent_since:") == first_mark  # the first reading's instant is kept
+
+
+def test_the_delay_counts_from_the_first_absent_reading_and_acts_once_it_is_past(
+    store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A young mark keeps its first instant through a later absent reading, and the act comes at first + delay.
+
+    Two passes at the instants a real client gives (one 1 700 s after the first reading, one exactly the delay
+    after it): the first leaves the mark as it was, the second requeues. A pass that re-dated the mark would
+    never confirm anything.
+    """
+    first_reading = 1_800_000_000
+    wanted_id = _grabbed(store, season=5, episode=9, info_hash="f1rst001")
+    store.watch.set_marks("absent_since:", {"f1rst001": float(first_reading)})
+
+    monkeypatch.setattr(reconcile_module.time, "time", lambda: first_reading + DEFAULT_CONFIRM_ABSENT_AFTER_S - 100)
+    early = reconcile_wanted(store, _StubOwnership(set()), client_items={}, event_bus=_BUS)
+
+    assert (early.requeued_missing, early.still_in_flight) == (0, 1)
+    assert store.watch.get_marks("absent_since:") == {"f1rst001": float(first_reading)}
+
+    monkeypatch.setattr(reconcile_module.time, "time", lambda: first_reading + DEFAULT_CONFIRM_ABSENT_AFTER_S)
+    due = reconcile_wanted(store, _StubOwnership(set()), client_items={}, event_bus=_BUS)
+
+    assert due.requeued_missing == 1
+    assert store.wanted.get(wanted_id).status == "pending"  # type: ignore[union-attr]
 
 
 def test_confirmed_absence_acts_as_before_and_drops_the_mark(store: ConcreteAcquireStore) -> None:
