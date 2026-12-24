@@ -67,6 +67,22 @@ describe("followFraction and gridBadge", () => {
     expect(gridBadge(series("verifying"))).toEqual({ txt: "?", tone: "neutral" });
     expect(gridBadge(series("up_to_date"))).toBeNull();
   });
+
+  it("counts the asks the server counts, not the episodes the catalogue lacks (row 895)", () => {
+    // Ten episodes unheld, ONE ask outstanding: the tile says « 1 », the number the card's « 1 demande » says.
+    const oneAsk = { foundNothing: 0, allFiltered: 1, inconclusive: 0, notSearched: 0 };
+    expect(gridBadge(series("to_grab", { aired: 10, owned: 0, askCounts: oneAsk }))).toEqual({ txt: "1", tone: "to_grab" });
+    // The four counts partition the asks: the badge is their sum.
+    const manyAsks = { foundNothing: 2, allFiltered: 1, inconclusive: 1, notSearched: 3 };
+    expect(gridBadge(series("pending", { aired: 20, owned: 0, askCounts: manyAsks }))).toEqual({ txt: "7", tone: "pending" });
+    // A follow the server counts no ask for keeps the catalogue's difference.
+    const none = { foundNothing: 0, allFiltered: 0, inconclusive: 0, notSearched: 0 };
+    expect(gridBadge(series("to_grab", { aired: 10, owned: 7, askCounts: none }))).toEqual({ txt: "3", tone: "to_grab" });
+    // A status that is nothing to do stays silent whatever the asks say: the chip is not this rule's.
+    expect(gridBadge(series("up_to_date", { aired: 10, owned: 10, askCounts: oneAsk }))).toBeNull();
+    // A film keeps its dot.
+    expect(gridBadge({ ...film("pending"), askCounts: oneAsk })).toEqual({ txt: "•", tone: "pending" });
+  });
 });
 
 describe("followGroups", () => {

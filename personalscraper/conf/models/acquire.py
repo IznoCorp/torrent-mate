@@ -9,6 +9,7 @@ conf→core is a clean downward import).
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, field_validator, model_validator
 
@@ -171,6 +172,19 @@ class BandwidthConfig(_StrictModel):
         return v
 
 
+#: A language a release's audio may be accepted in (row 857).
+AudioChoice = Literal["VF", "VOSTFR", "VO"]
+
+
+def _french_audio() -> list[AudioChoice]:
+    """Return the default accepted audio: French alone.
+
+    Returns:
+        ``["VF"]``.
+    """
+    return ["VF"]
+
+
 class AcquireConfig(_StrictModel):
     """Configuration for the acquire lobe SQLite store.
 
@@ -183,6 +197,10 @@ class AcquireConfig(_StrictModel):
             the canonical policy via :class:`CadenceConfig`.
         bandwidth: Per-torrent and global bandwidth caps for seed safety (O4).
             Defaults to all-``None`` (no caps).
+        accepted_audio: The audio a release must carry to be taken, for a follow whose
+            quality profile lists none (row 857): ``VF`` (French audio, the default),
+            ``VOSTFR`` (French subtitles only), ``VO`` (the original version). A release
+            outside the list is refused by the acquisition's hard filter.
 
     Raises:
         ValueError: If ``db_path`` resolves to a WAL-unsafe filesystem
@@ -198,6 +216,14 @@ class AcquireConfig(_StrictModel):
     )
     cadence: CadenceConfig = Field(default_factory=CadenceConfig)
     bandwidth: BandwidthConfig = Field(default_factory=BandwidthConfig)
+    accepted_audio: list[AudioChoice] = Field(
+        default_factory=_french_audio,
+        min_length=1,
+        description=(
+            "The audio a release must carry to be taken, for a follow whose quality profile lists none: "
+            "VF (French audio), VOSTFR (French subtitles only), VO (the original version)."
+        ),
+    )
 
     @field_validator("db_path", mode="after")
     @classmethod

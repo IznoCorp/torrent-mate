@@ -445,8 +445,9 @@ _PUT_BACK_JOURNAL_DETAIL = "kept-newer aside removed once put back"
 
 #: An ``SxxEyy`` marker with its chained episodes (``S01E01E02``) and an optional span suffix that follows
 #: the last one at once: ``-Ezz`` (the scraper's ``S02E01-E151`` season-pack name) or ``-zz``
-#: (``S09E23-24``). A spaced `` - `` separates the marker from the title, never a span.
-_COVERED_RE = re.compile(r"[Ss](\d{1,2})((?:[Ee]\d{1,3})+)(?:[-–](?:[Ee](\d{1,4})|(\d{1,3})(?!\d)))?")
+#: (``S09E23-24``). A spaced `` - `` separates the marker from the title, never a span. The season has one
+#: or two digits, or four for a show its provider numbers by year (``S1946E14``), as verify accepts.
+_COVERED_RE = re.compile(r"[Ss](\d{1,2}|\d{4})((?:[Ee]\d{1,3})+)(?:[-–](?:[Ee](\d{1,4})|(\d{1,3})(?!\d)))?")
 _EPISODE_NUMBER_RE = re.compile(r"[Ee](\d{1,3})")
 
 #: Widest believable bare span (``S09E23-24``): a larger one is a parsing artefact (a resolution, a year)
@@ -478,7 +479,8 @@ def _covered_episodes(name: str, *, marked_only: bool = False) -> tuple[EpisodeK
         unknown, and no step may take it as covered by the episodes read: only the spelled-out pattern
         reads it (« Saison 1 Episode 1 & Episode 2 », which names its first episode only), or a further
         episode marker follows the ones read (``S01E01 & E02``, ``S01E01.E02``, ``S01E01-S01E02``,
-        ``1x01-1x02``), as v0's purge reads it. With ``marked_only`` the answer is never ``None``.
+        ``1x01-1x02``), or the span is reversed or equal (``S01E10-05``), as v0's purge reads it. With
+        ``marked_only`` the answer is never ``None``.
     """
     from personalscraper.scraper.episode_manager import (  # noqa: PLC0415 — as the purge
         _SPELLED_SE_RE,
@@ -503,6 +505,11 @@ def _covered_episodes(name: str, *, marked_only: bool = False) -> tuple[EpisodeK
     season = int(match.group(1))
     numbers = [int(number) for number in _EPISODE_NUMBER_RE.findall(match.group(2))]
     last = numbers[-1]
+    span_end = match.group(3) or match.group(4)
+    if not marked_only and span_end is not None and int(span_end) <= last:
+        # A reversed or equal span (``S01E10-05``, ``S01E05-E05``) is no span any parser reads: what the
+        # file covers is unknown, as v0's purge reads it.
+        return None
     if match.group(3) is not None and int(match.group(3)) > last:
         numbers += range(last + 1, int(match.group(3)) + 1)
     elif match.group(4) is not None and last < int(match.group(4)) <= last + _MAX_BARE_SPAN:

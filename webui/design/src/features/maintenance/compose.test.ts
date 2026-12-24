@@ -46,6 +46,20 @@ describe("a row of the deletion journal", () => {
       .toMatchObject({ label: ".actors", secondaryLine: "supprimé · par le nettoyage des disques" }); // french-ok: the rendered line
   });
 
+  it("words the scrape and the release switch as themselves, never as the command line (row 838)", () => {
+    // The contract's actor enum does not hold these two literals yet (the server's own PR adds them): the
+    // words are ready, and a row served with either reads as what it is.
+    const served = (actor: string) =>
+      journalRow({ at: AT, op: "delete", path: "/staging/Silo", title: null, actor, runUid: null } as never).secondaryLine;
+    const deleted = i18next.t("screens.maintenance.op.delete");
+    expect(served("scrape")).toBe(`${deleted} · ${i18next.t("screens.maintenance.actor.scrape")}`);
+    expect(served("reswitch")).toBe(`${deleted} · ${i18next.t("screens.maintenance.actor.reswitch")}`);
+    // Each is its own words, never the command line a row of an unknown actor falls to.
+    expect(served("scrape")).not.toContain(i18next.t("screens.maintenance.actor.cli"));
+    expect(served("reswitch")).not.toContain(i18next.t("screens.maintenance.actor.cli"));
+    expect(i18next.t("screens.maintenance.actor.scrape")).not.toContain("scrapage"); // french-ok: the word the operator refused
+  });
+
   it("is seeded as facts: no sentence in the seed", () => {
     expect(JOURNAL.rows.length).toBeGreaterThan(0);
     for (const row of JOURNAL.rows) {

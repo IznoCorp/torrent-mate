@@ -8,6 +8,7 @@ Fake client, real acquire store over a tmp ``acquire.db``, a real event bus, and
 from __future__ import annotations
 
 import sqlite3
+import time
 import unicodedata
 from collections.abc import Callable, Iterator
 from dataclasses import replace
@@ -17,6 +18,7 @@ import pytest
 
 from personalscraper.acquire.domain import SeedObligation, WantedItem
 from personalscraper.acquire.events import SeedObligationReleased, TorrentRemoved
+from personalscraper.acquire.obligations import DEFAULT_CONFIRM_ABSENT_AFTER_S
 from personalscraper.acquire.reconcile import reconcile_wanted
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.torrent._base import TorrentItem
@@ -705,6 +707,8 @@ def test_a_removal_is_not_announced_again_as_gone_from_the_client_by_the_next_pa
     bus, seen = events
 
     _removal(client, store, bus, tmp_path).remove(_HASH_A, False, "account:1")
+    # The pass that confirms it gone: an earlier one read it absent past the delay (row 705, one reading is no removal).
+    store.watch.set_marks("absent_since:", {_HASH_A: time.time() - DEFAULT_CONFIRM_ABSENT_AFTER_S - 60})
     reconcile_wanted(store, _OwnsNothing(), client_items={}, event_bus=bus)
 
     assert [(e.info_hash, e.by) for e in seen if isinstance(e, TorrentRemoved)] == [(_HASH_A, "removedHere")]

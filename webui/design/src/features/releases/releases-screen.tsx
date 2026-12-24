@@ -31,6 +31,8 @@ import { readsTheMocksSample } from "../../lib/mock-sample";
 import { useAcquisitionQueue } from "../../lib/queue";
 import { useStoreContent } from "../../lib/store-access";
 import { liveCards, tabHolding } from "../../lib/arrival-slots";
+import { useFollowOf } from "../../lib/own-quality";
+import { refusalSentence } from "../../lib/follow-outcome";
 
 /**
  * The whole-season recoveries live for one title — a series' alone: a film has
@@ -86,6 +88,10 @@ export function ReleasesScreen() {
   };
   const covered = RELEASES.map((release) => coveredBy(release));
   const allCovered = RELEASES.length > 0 && covered.every((season) => season !== null && season === covered[0]);
+  // AN EMPTY LIST SAYS WHY AS « SUIVIS » DOES (row 857): nothing on the trackers, or every release refused for its
+  // audio, from the follow the server serves — never « 0 candidat retenu » beside « rien trouvé » for one fact.
+  const follow = useFollowOf(baseTitle(title));
+  const refused = answered?.length === 0 && follow !== undefined ? refusalSentence(follow, t) : null;
 
   return (
     <section
@@ -118,7 +124,12 @@ export function ReleasesScreen() {
               {t(searchFailed ? "screens.releases.searchFailed" : "screens.releases.searching")}
             </p>
           )}
-          {landed ? <p className={resultCount({ flush: true })} data-part="result/count">
+          {!landed ? null : refused !== null ? (
+            <p className={resultCount({ flush: true })} data-part="result/count" data-refused="">
+              {refused}
+            </p>
+          ) : (
+          <p className={resultCount({ flush: true })} data-part="result/count">
             <b>{RELEASES.length}</b>{" "}
             {/* THE COUNT'S OWN FORM: « 1 candidat retenu », never « 1 candidats ». */}
             {allCovered
@@ -126,7 +137,8 @@ export function ReleasesScreen() {
               : t("screens.releases.rescount", { count: RELEASES.length })}
             {/* No server answers when it last searched: the age is the mocks' sample's. */}
             {!allCovered && readsTheMocksSample() ? ` ${t("screens.releases.sampleSearchAge")}` : null}
-          </p> : null}
+          </p>
+          )}
           {RELEASES.map((release, index) => (
             <Fragment key={release.id}>
             {/* EACH SEASON HEADS ITS CANDIDATES, where a series is asked by season (row 836, L11). */}
@@ -203,7 +215,10 @@ export function ReleasesScreen() {
           ))}
           {landed ? <div className={emptyNote()} data-part="empty-state">
             {/* « None of them » needs some: an answer with no candidate says there is none. */}
-            <b>{t(answered?.length === 0 ? "screens.acquisition.noConformRelease" : "screens.releases.emptyTitle")}</b>
+            {/* The count line already said why the list is empty: the note does not say it twice. */}
+            {refused !== null ? null : (
+              <b>{t(answered?.length === 0 ? "screens.acquisition.noConformRelease" : "screens.releases.emptyTitle")}</b>
+            )}
             {t("screens.releases.emptyBody")}
             <button
               className={`${actionButton({ kind: "cardFoot" })} mt-5`}

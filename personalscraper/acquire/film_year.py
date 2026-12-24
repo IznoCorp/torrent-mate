@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Protocol
 
+from personalscraper.core._contracts import ApiError
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -41,6 +42,10 @@ class _ProviderLookup(Protocol):
         ...
 
 
+#: The HTTP status of an id TMDB does not know.
+_NOT_FOUND = 404
+
+
 def tmdb_film_year(providers: _ProviderLookup) -> Callable[[MediaRef], int | None]:
     """Build the reader of a film's year from TMDB, by the film's own TMDB id.
 
@@ -49,7 +54,8 @@ def tmdb_film_year(providers: _ProviderLookup) -> Callable[[MediaRef], int | Non
 
     Returns:
         A reader that returns the film's year, or ``None`` when TMDB answers with no
-        year or the film has no TMDB id (nothing to read it by), and raises
+        year, does not know the id (a 404) or the film has no TMDB id (nothing to read
+        it by), and raises
         :class:`FilmYearUnresolved` when TMDB is not registered or its call fails
         (an open circuit included).
     """
@@ -61,7 +67,8 @@ def tmdb_film_year(providers: _ProviderLookup) -> Callable[[MediaRef], int | Non
             media_ref: The follow's provider ids.
 
         Returns:
-            The year, or ``None`` when TMDB has none or the film has no TMDB id.
+            The year, or ``None`` when TMDB has none, does not know the id, or the film
+            has no TMDB id.
 
         Raises:
             FilmYearUnresolved: When TMDB could not be read.
@@ -70,6 +77,15 @@ def tmdb_film_year(providers: _ProviderLookup) -> Callable[[MediaRef], int | Non
             return None
         try:
             details = providers.get("tmdb").get_movie(media_ref.tmdb_id)  # type: ignore[attr-defined]
+        except ApiError as exc:
+            if exc.http_status != _NOT_FOUND:
+                log.warning("acquire.film_year.unresolved", tmdb_id=media_ref.tmdb_id, error=str(exc))
+                raise FilmYearUnresolved(str(exc)) from exc
+            # TMDB answered: it does not know this id, and asking again will not change that. Reading it as
+            # « not read » would park the follow on search_api_error for ever; the search runs instead under
+            # the word-for-word rule of a film with no year (row 861). A 401, a 503 stay unresolved.
+            log.info("acquire.film_year.unknown_id", tmdb_id=media_ref.tmdb_id)
+            return None
         except Exception as exc:  # noqa: BLE001 — any failure is « not read », never « no year »
             log.warning("acquire.film_year.unresolved", tmdb_id=media_ref.tmdb_id, error=str(exc))
             raise FilmYearUnresolved(str(exc)) from exc

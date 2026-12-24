@@ -76,6 +76,11 @@ class FollowMetadata:
     #: card must keep making zero provider calls — a row that misses only this
     #: field is healed by the detect-pass backfill instead.
     original_title: str | None = None
+    #: The medium's original language, folded to its two letter code (row 857): the
+    #: acquisition takes an untagged release only when it is ``fr``. Like the original
+    #: title, NOT part of :attr:`is_complete`; a row that misses it is healed by the
+    #: detect-pass backfill.
+    original_language: str | None = None
 
     @property
     def is_complete(self) -> bool:
@@ -110,6 +115,7 @@ class FollowMetadata:
             and self.year is None
             and self.title is None
             and self.original_title is None
+            and self.original_language is None
         )
 
     def fill_from(self, other: FollowMetadata) -> FollowMetadata:
@@ -131,6 +137,9 @@ class FollowMetadata:
             year=self.year if self.year is not None else other.year,
             title=self.title if self.title is not None else other.title,
             original_title=self.original_title if self.original_title is not None else other.original_title,
+            original_language=(
+                self.original_language if self.original_language is not None else other.original_language
+            ),
         )
 
 
@@ -320,12 +329,14 @@ def _extract(details: Any) -> FollowMetadata:
     overview = getattr(details, "overview", None)
     title = getattr(details, "title", None)
     original_title = getattr(details, "original_title", None)
+    original_language = getattr(details, "original_language", None)
     return FollowMetadata(
         poster_url=_first_poster_url(details),
         overview=str(overview) if isinstance(overview, str) and overview.strip() else None,
         year=int(year) if isinstance(year, int) else None,
         title=str(title) if isinstance(title, str) and title.strip() else None,
         original_title=(str(original_title) if isinstance(original_title, str) and original_title.strip() else None),
+        original_language=original_language if isinstance(original_language, str) and original_language else None,
     )
 
 

@@ -168,3 +168,45 @@ class _WatchSubStore:
                     "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                     (key, value),
                 )
+
+    def get_marks(self, prefix: str) -> dict[str, float]:
+        """Return every reading mark stored under *prefix*, keyed by what follows it.
+
+        A reading mark remembers, across passes run by separate processes, what an earlier reading of the
+        torrent client saw (the first pass that read a torrent absent). It lives in this key-value table so that
+        no schema changes: the key is ``<prefix><info-hash>``, the value a number. The rows are read by index,
+        so the shared connection's ``row_factory`` is left as it is.
+
+        Args:
+            prefix: The mark's namespace, e.g. ``"absent_since:"``.
+
+        Returns:
+            ``{suffix: value}`` for every key that starts with *prefix*.
+        """
+        rows = self._conn.execute(
+            "SELECT key, value FROM watch_state WHERE substr(key, 1, ?) = ?",
+            (len(prefix), prefix),
+        ).fetchall()
+        return {str(row[0])[len(prefix) :]: float(row[1]) for row in rows}
+
+    def set_marks(
+        self, prefix: str, values: dict[str, float], *, delete: set[str] | frozenset[str] = frozenset()
+    ) -> None:
+        """Write and delete reading marks under *prefix* in one transaction.
+
+        Args:
+            prefix: The mark's namespace, e.g. ``"absent_since:"``.
+            values: ``{suffix: value}`` to upsert.
+            delete: Suffixes whose mark is removed.
+        """
+        if not values and not delete:
+            return
+        with self._write_tx(self._conn):
+            for suffix in delete:
+                self._conn.execute("DELETE FROM watch_state WHERE key = ?", (prefix + suffix,))
+            for suffix, value in values.items():
+                self._conn.execute(
+                    "INSERT INTO watch_state (key, value) VALUES (?, ?) "
+                    "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    (prefix + suffix, value),
+                )

@@ -226,6 +226,26 @@ def test_details_without_original_title_degrade_to_none() -> None:
     assert result.original_title is None
 
 
+def test_enrichment_captures_the_original_language() -> None:
+    """Row 857: the provider's original language reaches the follow's metadata, for the untagged-release rule."""
+    details = _Details(year=2014, overview="prov", poster="https://p/p.jpg")
+    details.original_language = "fr"
+    tmdb = _RecordingClient(details)
+
+    result = enrich_follow_metadata(MediaRef(tmdb_id=_TMDB_ID), "movie", tmdb_client=tmdb, tvdb_client=None)
+
+    assert result.original_language == "fr"
+
+
+def test_details_without_original_language_degrade_to_none() -> None:
+    """Row 857: a payload lacking the field yields None (unknown, never French), never an error."""
+    tmdb = _RecordingClient(_Details(year=2014, overview="prov", poster="https://p/p.jpg"))
+
+    result = enrich_follow_metadata(MediaRef(tmdb_id=_TMDB_ID), "movie", tmdb_client=tmdb, tvdb_client=None)
+
+    assert result.original_language is None
+
+
 _ORIGINAL_LANGUAGE_TITLE = "\u30ef\u30f3\u30d1\u30f3\u30de\u30f3"  # ワンパンマン
 _ORIGINAL_LANGUAGE_OVERVIEW = "\u8da3\u5473\u3067\u30d2\u30fc\u30ed\u30fc"  # 趣味でヒーロー
 

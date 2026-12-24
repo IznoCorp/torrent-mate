@@ -28,6 +28,7 @@ import { noSuggestionSource } from "./posed-no-source";
 import { filteredCards, isSearchFiltered } from "./posed-search-filtered";
 import { stepErrorCards } from "./posed-step-error";
 import { askedFollows } from "./posed-asks";
+import { refusedFollows } from "./posed-refusals";
 
 // How many suggestions one batch of the deck carries. The engine's own batch
 // size is `SUG_BATCH`, classified `interface` — the interface owns it.
@@ -255,7 +256,9 @@ export function acquisitionRoutes(): MockRoute[] {
           return { ...follow, owned: undefined, aired: undefined, status: UNVERIFIED };
         })
         // A FOLLOW WITH NO CATALOGUE WHOSE ROWS WERE SEARCHED says what its asks found, beside « Non vérifié » (row 633).
-        .concat(askedFollows());
+        .concat(askedFollows())
+        // A FOLLOW WHOSE LAST SEARCH KEPT NOTHING says what refused its releases, or that the trackers returned none (row 857).
+        .concat(refusedFollows());
     }),
     route("createFollow", POST, "/acquisition/followed", (request) => {
       const state = mockState();
