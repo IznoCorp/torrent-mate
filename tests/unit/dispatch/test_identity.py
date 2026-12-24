@@ -377,8 +377,52 @@ def test_two_sides_with_no_provider_in_common_are_the_cause_no_common_provider(t
     assert unverified_cause("movie", staging, target) == "no_common_provider"
 
 
-def test_a_failure_computing_the_cause_falls_back_to_no_id(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Any error but a read error while telling the cause says ``no_id``: the reason is still given, never a pass."""
+def test_two_provable_sides_tell_no_cause(tmp_path: Path) -> None:
+    """Both sides prove the same id (a veto that is not about identity, a merge landing): no cause is claimed."""
+    staging, target = _movie_pair(tmp_path)
+    _write_movie_nfo(staging, tmdb="12345")
+    _write_movie_nfo(target, tmdb="12345")
+    assert unverified_cause("movie", staging, target) is None
+
+    show_staging, show_target = tmp_path / "staging" / "S (2024)", tmp_path / "disk" / "S (2024)"
+    _write_tvshow_nfo(show_staging, tvdb="1")
+    _write_tvshow_nfo(show_target, tvdb="1")
+    assert unverified_cause("tvshow", show_staging, show_target) is None
+
+
+def test_a_show_staged_with_no_id_is_the_cause_staged_no_id(tmp_path: Path) -> None:
+    """The show in place is proven; the staged one has no ``tvshow.nfo``."""
+    staging, target = tmp_path / "staging" / "S (2024)", tmp_path / "disk" / "S (2024)"
+    staging.mkdir(parents=True)
+    _write_tvshow_nfo(target, tvdb="1")
+
+    assert unverified_cause("tvshow", staging, target) == "staged_no_id"
+
+
+def test_two_shows_with_no_provider_in_common_are_the_cause_no_common_provider(tmp_path: Path) -> None:
+    """Each show holds an id, of a different provider."""
+    staging, target = tmp_path / "staging" / "S (2024)", tmp_path / "disk" / "S (2024)"
+    _write_tvshow_nfo(staging, tvdb="1")
+    _write_tvshow_nfo(target, imdb="tt0000001")
+
+    assert unverified_cause("tvshow", staging, target) == "no_common_provider"
+
+
+@pytest.mark.parametrize("side", ["staging", "target"])
+def test_an_unreadable_tvshow_nfo_is_the_cause_unreadable(tmp_path: Path, side: str) -> None:
+    """A ``tvshow.nfo`` that cannot be read, on either side, is ``unreadable``."""
+    staging, target = tmp_path / "staging" / "S (2024)", tmp_path / "disk" / "S (2024)"
+    for folder in (staging, target):
+        _write_tvshow_nfo(folder, tvdb="1")
+    unreadable = staging if side == "staging" else target
+    (unreadable / "tvshow.nfo").unlink()
+    (unreadable / "tvshow.nfo").mkdir()  # reading it raises IsADirectoryError
+
+    assert unverified_cause("tvshow", staging, target) == "unreadable"
+
+
+def test_a_failure_computing_the_cause_tells_no_cause(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Any error but a read error while telling the cause claims nothing: the veto stands, never a pass."""
     staging, target = _movie_pair(tmp_path)
     _write_movie_nfo(staging, tmdb="12345")
     target.mkdir(parents=True)
@@ -388,7 +432,7 @@ def test_a_failure_computing_the_cause_falls_back_to_no_id(tmp_path: Path, monke
 
     monkeypatch.setattr("personalscraper.indexer.scanner._modes._item_stage._nfo_metadata_for_dir", broken)
 
-    assert unverified_cause("movie", staging, target) == "no_id"
+    assert unverified_cause("movie", staging, target) is None
 
 
 def test_a_read_error_computing_the_cause_falls_back_to_unreadable(
@@ -405,18 +449,3 @@ def test_a_read_error_computing_the_cause_falls_back_to_unreadable(
     monkeypatch.setattr("personalscraper.dispatch._identity._movie_nfo_ids", denied)
 
     assert unverified_cause("movie", staging, target) == "unreadable"
-
-
-def test_the_guards_decision_does_not_depend_on_the_cause(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The guards never call the cause: the veto stands whatever telling the cause does (row 949)."""
-    staging, target = _movie_pair(tmp_path)
-    _write_movie_nfo(staging, tmdb="12345")
-    _old_style_nfo(target)
-
-    def broken(*args: object, **kwargs: object) -> None:
-        raise RuntimeError("the cause broke")
-
-    monkeypatch.setattr("personalscraper.dispatch._identity.unverified_cause", broken)
-
-    assert replace_identity_conflict(staging, target) is not None
-    assert merge_identity_conflict(staging, target) is not None

@@ -22,6 +22,7 @@ from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.dispatch._identity import merge_identity_conflict, replace_identity_conflict
 from personalscraper.dispatch._item import DispatchSpec, _dispatch_item
+from personalscraper.dispatch._movie import _replace_guard
 from personalscraper.dispatch._types import DispatchResult
 from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.media_index import MediaIndex
@@ -253,10 +254,58 @@ def test_an_unproven_identity_names_its_cause(
     ]
 
 
+@pytest.mark.parametrize(
+    ("staged", "in_place", "cause"),
+    [
+        ('<tvshow><uniqueid type="tvdb">11</uniqueid></tvshow>', None, "no_id"),
+        (
+            "<tvshow><title>Dune</title></tvshow>",
+            '<tvshow><uniqueid type="tvdb">11</uniqueid></tvshow>',
+            "staged_no_id",
+        ),
+        (
+            '<tvshow><uniqueid type="tvdb">11</uniqueid></tvshow>',
+            '<tvshow><uniqueid type="imdb">tt0000001</uniqueid></tvshow>',
+            "no_common_provider",
+        ),
+        ('<tvshow><uniqueid type="tvdb">11</uniqueid></tvshow>', "DIRECTORY", "unreadable"),
+    ],
+)
+def test_an_unproven_show_identity_names_its_cause(
+    dispatcher: Dispatcher, source: Path, existing: Path, staged: str, in_place: str | None, cause: str
+) -> None:
+    """The real merge guard vetoes for want of proof: the reason carries what lacked in ``tvshow.nfo`` (row 949)."""
+    (source / "tvshow.nfo").write_text(staged)
+    if in_place == "DIRECTORY":
+        (existing / "tvshow.nfo").mkdir()  # reading it raises IsADirectoryError
+    elif in_place is not None:
+        (existing / "tvshow.nfo").write_text(in_place)
+    spec = _spec(existing_action="merged", transfer_fn=MagicMock(), identity_guard=merge_identity_conflict)
+
+    assert _filed(dispatcher, source, spec) == [
+        StepReason(StepReasonCode.DISPATCH_IDENTITY_UNVERIFIED, {"name": _NAME, "cause": cause})
+    ]
+
+
+def test_a_veto_that_is_not_about_identity_claims_no_cause(
+    dispatcher: Dispatcher, source: Path, existing: Path
+) -> None:
+    """A merge landing in place vetoes while both NFOs agree: no cause is claimed, never ``no_id`` (row 949)."""
+    nfo = '<movie><uniqueid type="tmdb">11</uniqueid></movie>'
+    (source / "Dune.nfo").write_text(nfo)
+    (existing / "Dune.nfo").write_text(nfo)
+    (existing / ".merging-Dune.mkv").write_bytes(b"landing")
+    spec = _spec(existing_action="replaced", transfer_fn=MagicMock(), identity_guard=_replace_guard)
+
+    assert _filed(dispatcher, source, spec) == [
+        StepReason(StepReasonCode.DISPATCH_IDENTITY_UNVERIFIED, {"name": _NAME})
+    ]
+
+
 def test_a_failure_telling_the_cause_never_turns_the_veto_into_a_filing(
     dispatcher: Dispatcher, source: Path, existing: Path
 ) -> None:
-    """Telling the cause breaks: the medium is still not filed, and the reason says ``no_id`` (row 949)."""
+    """Telling the cause breaks: the medium is still not filed, and the reason claims no cause (row 949)."""
     (source / "Dune.nfo").write_text('<movie><uniqueid type="tmdb">11</uniqueid></movie>')
     for old in existing.glob("*.nfo"):
         old.unlink()
@@ -266,9 +315,7 @@ def test_a_failure_telling_the_cause_never_turns_the_veto_into_a_filing(
         result = _dispatch_item(dispatcher, source, CID.MOVIES, spec)
 
     assert result.action == "skipped"
-    assert result.step_reason == StepReason(
-        StepReasonCode.DISPATCH_IDENTITY_UNVERIFIED, {"name": _NAME, "cause": "no_id"}
-    )
+    assert result.step_reason == StepReason(StepReasonCode.DISPATCH_IDENTITY_UNVERIFIED, {"name": _NAME})
     assert source.exists()
 
 
