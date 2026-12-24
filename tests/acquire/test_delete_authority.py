@@ -656,7 +656,11 @@ def test_strict_permit_refuses_corrupt_store_and_leaves_it(tmp_path: Path) -> No
 
 
 def test_strict_permit_refuses_beside_a_quarantined_store(store: ConcreteAcquireStore, tmp_path: Path) -> None:
-    """An empty store beside a quarantine file → ObligationsUnreadable: it holds none of the obligations (row 696)."""
+    """An empty store beside a quarantine file → ObligationsUnreadable: it holds none of the obligations (row 696).
+
+    Design: docs/reference/storage.md#acquire-store-quarantine
+    Contract: The library deletion's permit refuses while a quarantine file sits beside acquire.db.
+    """
     _ = store.seed
     store.close()
     (tmp_path / "acquire.db.corrupt-1700000000").write_bytes(b"the corrupt store, moved aside")

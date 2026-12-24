@@ -878,7 +878,12 @@ def test_unreadable_obligations_keep_the_folder_in_place(
     tmp_path: Path,
     _rsync_available: None,
 ) -> None:
-    """The typed unknown skips the supersede: no transfer, no breach, the staged medium stays (row 696)."""
+    """The typed unknown skips the supersede: no transfer, no breach, the staged medium stays (row 696).
+
+    Design: docs/reference/storage.md#acquire-store-quarantine
+    Contract: A permit raising ObligationsUnreadable keeps the folder in place, with the reason
+    ``step.dispatch.seed_obligations_unknown``.
+    """
     name = "Dune (2021)"
     _seed_existing_movie(char_config, char_db_path, char_disks, name)
     source = _make_media_dir(tmp_path / "staging_src", name, {"new.mkv": b"y" * 4096})

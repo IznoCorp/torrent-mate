@@ -591,7 +591,12 @@ class TestLibrarySchema:
     def test_a_quarantined_acquire_store_refuses_the_boot_and_tells_the_admins(
         self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """A quarantine file beside acquire.db: no lease, every Admin told, and no acquire store created (row 696)."""
+        """A quarantine file beside acquire.db: no lease, every Admin told, and no acquire store created (row 696).
+
+        Design: docs/reference/storage.md#acquire-store-quarantine
+        Contract: The supervisor exits 78 and writes the boot-refused notice while a quarantine file sits
+        beside acquire.db.
+        """
         config = _staging(test_config, monkeypatch, "staging")
         acquire_db = config.acquire.db_path
         assert acquire_db is not None

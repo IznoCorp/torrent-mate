@@ -1542,6 +1542,10 @@ def test_a_quarantined_store_is_never_replaced_by_a_fresh_one(tmp_path: Path, fr
 
     An empty store holds no obligation, and every deleter would read it as « nothing owed ». The
     quarantine stays a standing unknown until a hand moves the file aside or restores a backup.
+
+    Design: docs/reference/storage.md#acquire-store-quarantine
+    Contract: While a ``<db>.corrupt-*`` file sits beside acquire.db, every writable open raises
+    AcquireCorruptError and no database is created.
     """
     db = tmp_path / "acquire.db"
     if fresh_store_beside:
