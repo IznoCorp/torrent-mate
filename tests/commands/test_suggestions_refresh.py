@@ -465,6 +465,52 @@ class TestFailures:
         assert [r.provider_id for r in _deck(store)] == ["x"]
         assert store.suggestions.refreshed_at() == _NOW
 
+    def _two_follows(self, store: ConcreteAcquireStore) -> _Provider:
+        """Follow A and B, refresh once with both answering, and return the provider.
+
+        Args:
+            store: The store.
+
+        Returns:
+            The provider, whose first refresh gave the deck ``{from-a, from-b}``.
+        """
+        for tvdb, imdb, title in ((1, "tt0000001", "A"), (2, "tt0000002", "B")):
+            store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=tvdb, imdb_id=imdb), title=title, added_at=1))
+        provider = _Provider(answers={"tt0000001": [_rec("from-a", "From A")], "tt0000002": [_rec("from-b", "From B")]})
+        refresh_suggestions(store, _FakeIndex([]), [provider], now=_NOW, max_seeds=10)
+        assert {r.provider_id for r in _deck(store)} == {"from-a", "from-b"}
+        return provider
+
+    def test_a_seed_whose_ask_failed_keeps_the_cards_it_had(self, store: ConcreteAcquireStore) -> None:
+        """B's ask fails on a forced refresh where A answers: B's card stays (failed is unknown, row 676)."""
+        provider = self._two_follows(store)
+        provider.failing = {"tt0000002"}
+
+        report = refresh_suggestions(store, _FakeIndex([]), [provider], now=_NOW + 1, max_seeds=10, force=True)
+
+        assert (report.asked, report.failed) == (1, 1)
+        assert {r.provider_id for r in _deck(store)} == {"from-a", "from-b"}
+
+    def test_a_kept_card_another_seed_recommends_again_is_stored_once(self, store: ConcreteAcquireStore) -> None:
+        """B fails while A now recommends B's card too: the card is stored once, A's."""
+        provider = self._two_follows(store)
+        provider.failing = {"tt0000002"}
+        provider.answers["tt0000001"] = [_rec("from-a", "From A"), _rec("from-b", "From B")]
+
+        refresh_suggestions(store, _FakeIndex([]), [provider], now=_NOW + 1, max_seeds=10, force=True)
+
+        assert [(r.provider_id, r.seed_key) for r in _deck(store)] == [("from-a", "tvdb:1"), ("from-b", "tvdb:1")]
+
+    def test_a_seed_that_answered_with_nothing_loses_its_cards(self, store: ConcreteAcquireStore) -> None:
+        """B answers an empty list on a forced refresh where A answers: B's card goes (answered-empty is a fact)."""
+        provider = self._two_follows(store)
+        provider.answers["tt0000002"] = []
+
+        report = refresh_suggestions(store, _FakeIndex([]), [provider], now=_NOW + 1, max_seeds=10, force=True)
+
+        assert (report.asked, report.failed) == (2, 0)
+        assert {r.provider_id for r in _deck(store)} == {"from-a"}
+
     def test_no_provider_configured_asks_nobody_and_keeps_the_deck(self, store: ConcreteAcquireStore) -> None:
         """No recommendation provider is an unconfigured option, not an error."""
         index = _FakeIndex([_item("show", "A", imdb="tt1")])

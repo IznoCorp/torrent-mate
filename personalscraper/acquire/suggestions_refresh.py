@@ -314,6 +314,8 @@ def refresh_suggestions(
     The sources are asked in priority order, each over the seeds alone; the first whose answers hold a title the
     deck can show replaces the deck, and the ones after it are not asked (row 924). A source that refuses our key
     (401, 403) is not asked again in the run. When no source gives a title, the previous deck and its date stand.
+    A seed whose ask failed keeps the cards the previous deck held for it from that source; a seed that answered
+    with nothing loses them (row 676).
     The deck's cards then take their title in the configured metadata language and their poster from TMDB
     (``cards``), at most ``max_details`` calls a run, the rest taken by the next run (rows 941, 942); that pass
     runs on a fresh deck too.
@@ -360,6 +362,7 @@ def refresh_suggestions(
         rows = _complete_ids(provider, [_carried(row, previous) for row in source.deck.values()], budget)
         if not rows:
             continue  # nothing this source gave can be shown: the next source is asked (row 924)
+        rows += _kept_for_failed_seeds(provider, source, previous, rows)
         _record_outcomes(store, tallies, now)
         store.suggestions.replace_deck(rows, asked_seeds=source.asked_seeds)
         return SuggestionsRefreshReport(
@@ -458,6 +461,7 @@ class _Source:
         failed: Its calls that failed.
         remaining: Seeds it could be asked by and was not, ``max_seeds`` being reached.
         tally: How its calls went (row 916).
+        failed_seeds: The seeds whose ask failed: what they recommend is not known this run (row 676).
     """
 
     deck: dict[tuple[str, str, str], SuggestionRow] = field(default_factory=dict)
@@ -466,6 +470,7 @@ class _Source:
     failed: int = 0
     remaining: int = 0
     tally: _Tally = field(default_factory=_Tally)
+    failed_seeds: set[str] = field(default_factory=set)
 
 
 def _ask_source(provider: Recommender, seeds: Sequence[_Seed], now: int, max_seeds: int) -> _Source:
@@ -495,6 +500,7 @@ def _ask_source(provider: Recommender, seeds: Sequence[_Seed], now: int, max_see
         if isinstance(recommendations, Exception):
             source.tally.failed(recommendations)
             source.failed += 1
+            source.failed_seeds.add(seed.key)
             if isinstance(recommendations, ApiError) and recommendations.http_status in _REFUSAL_STATUSES:
                 # A REFUSED KEY IS REFUSED FOR EVERY SEED: asking the others costs calls and delays the next source.
                 log.warning(
@@ -512,6 +518,34 @@ def _ask_source(provider: Recommender, seeds: Sequence[_Seed], now: int, max_see
             if row is not None:
                 source.deck.setdefault(_identity_of(row), row)
     return source
+
+
+def _kept_for_failed_seeds(
+    provider: Recommender,
+    source: _Source,
+    previous: dict[tuple[str, str, str], SuggestionRow],
+    rows: list[SuggestionRow],
+) -> list[SuggestionRow]:
+    """Keep the previous deck's cards of this source's seeds whose ask failed (row 676).
+
+    A failed ask says nothing of what the seed recommends, so its cards stand; a seed that answered with nothing
+    is a fact, and its cards go with the rest of the previous deck.
+
+    Args:
+        provider: The source that replaces the deck.
+        source: What its ask came to.
+        previous: The previous deck, by identity, in deck order.
+        rows: The new deck's rows.
+
+    Returns:
+        The previous rows to append after ``rows``, in their previous order, none already in ``rows``.
+    """
+    taken = {_identity_of(row) for row in rows}
+    return [
+        row
+        for identity, row in previous.items()
+        if row.provider == provider.provider_name and row.seed_key in source.failed_seeds and identity not in taken
+    ]
 
 
 def _identity_of(row: SuggestionRow) -> tuple[str, str, str]:
