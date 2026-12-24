@@ -1343,26 +1343,29 @@ def _both_permits(store: ConcreteAcquireStore, tmp_path: Path, folder: Path) -> 
 def test_an_unmet_row_with_no_path_vetoes_the_folder_its_torrent_is_filed_in(
     store: ConcreteAcquireStore, tmp_path: Path, row_hash: str, filed_hash: str
 ) -> None:
-    """The red of row 934: a path-less unmet row hid its torrent from the unrecorded veto (ALLOW before).
+    """The red of row 934: a path-less unmet row hid its torrent from both checks (ALLOW before).
 
     The row is a row, so its torrent was not « unrecorded », and it names no path, so nothing lay under
-    the folder. Its hash in another letter case (row 922) is matched all the same.
+    the folder. It names its tracker, floors and date: its veto is the dated debt (the auditor's ruling).
+    Its hash in another letter case (row 922) is matched all the same.
     """
     folder = tmp_path / "Invented Film (2031)"
     folder.mkdir()
-    store.seed.add(_obligation(None, min_seed_time_s=3_600, info_hash=row_hash))
+    added_at = int(time.time())
+    store.seed.add(_obligation(None, min_seed_time_s=3_600, info_hash=row_hash, added_at=added_at))
     _filed_unrecorded(store, folder, info_hash=filed_hash)
 
     for decision in _both_permits(store, tmp_path, folder):
         assert decision is not ALLOW
-        assert (decision.state_unrecorded, decision.owed_until) == (True, None)
+        assert (decision.state_unrecorded, decision.owed_until) == (False, added_at + 3_600)
+        assert decision.rules_unwritten_tracker is None
 
 
 @pytest.mark.parametrize("satisfied", [None, 1_700_000_000], ids=["unjudged", "met"])
 def test_a_path_less_row_whose_rules_are_not_written_vetoes_met_or_not(
     store: ConcreteAcquireStore, tmp_path: Path, satisfied: int | None
 ) -> None:
-    """The auditor's parity: a tracker with no economy is unknown, never free, with a path or without."""
+    """The auditor's parity: a tracker with no economy is unknown, never free; its veto names the tracker."""
     folder = tmp_path / "Invented Film (2031)"
     folder.mkdir()
     store.seed.add(
@@ -1372,7 +1375,23 @@ def test_a_path_less_row_whose_rules_are_not_written_vetoes_met_or_not(
 
     for decision in _both_permits(store, tmp_path, folder):
         assert decision is not ALLOW
-        assert decision.state_unrecorded is True
+        assert (decision.rules_unwritten_tracker, decision.state_unrecorded, decision.owed_until) == (
+            "nowhere",
+            False,
+            None,
+        )
+
+
+def test_a_path_less_row_naming_no_tracker_vetoes_as_unrecorded(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """The loop's own split: a path-less row of no tracker (the back-fill's shape) says the state is unrecorded."""
+    folder = tmp_path / "Invented Film (2031)"
+    folder.mkdir()
+    store.seed.add(_obligation(None, min_seed_time_s=0, info_hash="feed0947", source_tracker="", seed_rule="unknown"))
+    _filed_unrecorded(store, folder, info_hash="feed0947")
+
+    for decision in _both_permits(store, tmp_path, folder):
+        assert decision is not ALLOW
+        assert (decision.state_unrecorded, decision.owed_until) == (True, None)
 
 
 @pytest.mark.parametrize(("stored", "asked"), [("NFC", "NFD"), ("NFD", "NFC")])
@@ -1386,7 +1405,7 @@ def test_a_path_less_unmet_row_vetoes_its_filed_folder_asked_in_either_form(
 
     for decision in _both_permits(store, tmp_path, _spelt(folder, asked)):
         assert decision is not ALLOW
-        assert decision.state_unrecorded is True
+        assert decision.state_unrecorded is False
 
 
 @pytest.mark.parametrize("filed", ["Season 01", "."], ids=["below", "itself"])
@@ -1478,14 +1497,27 @@ def test_a_path_less_unmet_row_with_no_provenance_stays_outside_the_arm(
         assert decision is ALLOW
 
 
-def test_a_dated_debt_speaks_before_a_path_less_unmet_filing(store: ConcreteAcquireStore, tmp_path: Path) -> None:
-    """torrent-mate#1463's order kept: the known debt's veto, with its date, before an unknown."""
+def test_a_path_less_debt_joins_the_debts_under_the_folder(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """A debt under the folder and a later path-less one filed there: one dated veto, owed until the later."""
     folder = tmp_path / "Invented Show (2030)"
     folder.mkdir()
     added_at = int(time.time())
     store.seed.add(_obligation(str(folder), info_hash="feed0940", min_seed_time_s=3_600, added_at=added_at))
-    store.seed.add(_obligation(None, min_seed_time_s=3_600, info_hash="feed0941"))
+    store.seed.add(_obligation(None, min_seed_time_s=3_600, info_hash="feed0941", added_at=added_at + 600))
     _filed_unrecorded(store, folder, info_hash="feed0941")
+
+    for decision in _both_permits(store, tmp_path, folder):
+        assert (decision.state_unrecorded, decision.owed_until) == (False, added_at + 600 + 3_600)
+
+
+def test_a_path_less_debt_speaks_before_an_unrecorded_filing(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """torrent-mate#1463's order kept: a path-less debt's dated veto before a filing no row records."""
+    folder = tmp_path / "Invented Show (2030)"
+    folder.mkdir()
+    added_at = int(time.time())
+    store.seed.add(_obligation(None, min_seed_time_s=3_600, info_hash="feed0948", added_at=added_at))
+    _filed_unrecorded(store, folder / "Season 01", info_hash="feed0948")
+    _filed_unrecorded(store, folder / "Season 02", info_hash="feed0949")
 
     for decision in _both_permits(store, tmp_path, folder):
         assert (decision.state_unrecorded, decision.owed_until) == (False, added_at + 3_600)
