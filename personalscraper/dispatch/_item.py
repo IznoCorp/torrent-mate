@@ -755,7 +755,8 @@ def _identity_conflict_reason(src: Path, dest: Path, spec: DispatchSpec) -> Step
     Returns:
         The reason naming the ids that differ when the two NFOs show them; when they show none, the
         identity was unproven (an NFO unreadable or without id, no provider in common) and the reason
-        carries the ``cause``.
+        carries the ``cause`` when one can be told (a veto that is not about identity, a merge landing to check by
+        hand, carries none).
     """
     replacing = spec.existing_action == "replaced"
     code = (
@@ -767,7 +768,9 @@ def _identity_conflict_reason(src: Path, dest: Path, spec: DispatchSpec) -> Step
     media_type = "movie" if replacing else "tvshow"
     ids = conflicting_ids(media_type, src, dest)
     if ids is None:
-        params["cause"] = unverified_cause(media_type, src, dest).value
+        cause = unverified_cause(media_type, src, dest)
+        if cause is not None:
+            params["cause"] = cause.value
         return StepReason(StepReasonCode.DISPATCH_IDENTITY_UNVERIFIED, params)
     params["provider"], params["sourceId"], params["targetId"] = ids
     return StepReason(code, params)

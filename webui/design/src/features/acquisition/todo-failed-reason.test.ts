@@ -86,6 +86,12 @@ async function drawn(one: QueueCard): Promise<string> {
 const textOf = (markup: string): string =>
   markup.replace(/<[^>]*>/g, " ").replace(/&#x27;|&#39;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, " ");
 
+/**
+ * The opening tags of the « Re-scraper ce passage » feet in a markup: the elements that CARRY the attribute. A class
+ * that merely names it (the foot row's `[&>[data-journey-rescrape]]:order-last`) is no foot.
+ */
+const rescrapeFeet = (markup: string): string[] => markup.match(/<[a-z][^>]*\sdata-journey-rescrape(?=[=\s/>])[^>]*>/g) ?? [];
+
 describe("a card stopped on a dispatch that said why", () => {
   it.each(["old_style_nfo", "no_id", "unreadable", "staged_no_id", "no_common_provider"])(
     "says the cause %s in words, after the step", async (cause) => {
@@ -97,6 +103,17 @@ describe("a card stopped on a dispatch that said why", () => {
       }));
       expect(text).not.toContain("{{");
     });
+
+  it("says the plain fact for a reason served with no cause, never a placeholder", async () => {
+    const text = textOf(await drawn(card({ code: UNVERIFIED, params: { name: TITLE } }, "tunnel-1")));
+    const reason = i18next.t("reasons.step.dispatch.identity_unverified", {
+      name: TITLE, causeSaid: i18next.t("reasons.identityCause.unknown"),
+    });
+    expect(text).toContain(i18next.t("surfaces.card.failedStepWith", {
+      step: i18next.t("screens.run.step.dispatch"), reason: reason.replace(/\.$/, ""),
+    }));
+    expect(text).not.toContain("{{");
+  });
 
   it("words any served reason from the catalogue by its code, whatever the step", async () => {
     const text = textOf(await drawn(card({ code: "step.scrape.repaired", params: { name: TITLE } }, "tunnel-1")));
@@ -119,16 +136,23 @@ describe("the foot « Re-scraper ce passage » of a card stopped on a dispatch",
   it("is offered for a folder to file whose NFO names no id, on the card's own journey", async () => {
     const markup = await drawn(card({ code: UNVERIFIED, params: { name: TITLE, cause: "staged_no_id" } }, "tunnel-1"));
     expect(markup).toContain(i18next.t("panels.journey.rescrape"));
-    expect(markup).toMatch(/data-journey-rescrape="[^"]*"[^>]*data-journey-id="tunnel-1"|data-journey-id="tunnel-1"[^>]*data-journey-rescrape=/);
+    const feet = rescrapeFeet(markup);
+    expect(feet).toHaveLength(1);
+    expect(feet[0]).toContain('data-journey-id="tunnel-1"');
   });
 
   it.each(["old_style_nfo", "no_id", "unreadable", "no_common_provider"])("is not offered for the cause %s", async (cause) => {
     const markup = await drawn(card({ code: UNVERIFIED, params: { name: TITLE, cause } }, "tunnel-1"));
-    expect(markup).not.toContain("data-journey-rescrape");
+    expect(rescrapeFeet(markup)).toHaveLength(0);
+  });
+
+  it("is not offered for a reason served with no cause, which claims no way out", async () => {
+    const markup = await drawn(card({ code: UNVERIFIED, params: { name: TITLE } }, "tunnel-1"));
+    expect(rescrapeFeet(markup)).toHaveLength(0);
   });
 
   it("is not offered on a card no tunnel carries yet", async () => {
     const markup = await drawn(card({ code: UNVERIFIED, params: { name: TITLE, cause: "staged_no_id" } }, null));
-    expect(markup).not.toContain("data-journey-rescrape");
+    expect(rescrapeFeet(markup)).toHaveLength(0);
   });
 });

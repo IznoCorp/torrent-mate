@@ -197,7 +197,7 @@ def _old_style_ids_in(movie_dir: Path) -> bool:
     return bool(meta.get("tmdb_id") or meta.get("imdb_id"))
 
 
-def _unverified_cause(media_type: str, staging_dir: Path, target_dir: Path) -> UnverifiedCause:
+def _unverified_cause(media_type: str, staging_dir: Path, target_dir: Path) -> UnverifiedCause | None:
     """Tell why the identity of two folders is unproven, in the order the guards decide it.
 
     Args:
@@ -206,8 +206,8 @@ def _unverified_cause(media_type: str, staging_dir: Path, target_dir: Path) -> U
         target_dir: The folder in place.
 
     Returns:
-        The cause; ``NO_ID`` when the two sides turn out provable after all (the guards vetoed on a reading this
-        one does not repeat).
+        The cause; ``None`` when the two sides turn out provable after all (the guard vetoed for a reason that is not
+        about identity, a merge landing to check by hand for one): no cause is claimed.
 
     Raises:
         OSError: An NFO or a folder cannot be read.
@@ -222,14 +222,14 @@ def _unverified_cause(media_type: str, staging_dir: Path, target_dir: Path) -> U
         return UnverifiedCause.STAGED_NO_ID
     if not any(staging_ids.get(p) and target_ids.get(p) for p in _PROVIDERS):
         return UnverifiedCause.NO_COMMON_PROVIDER
-    return UnverifiedCause.NO_ID
+    return None
 
 
-def unverified_cause(media_type: str, staging_dir: Path, target_dir: Path) -> UnverifiedCause:
+def unverified_cause(media_type: str, staging_dir: Path, target_dir: Path) -> UnverifiedCause | None:
     """Tell why a guard vetoed for want of proof, for the reason's words; it never raises.
 
     Called only AFTER a guard vetoed: it decides nothing, so a failure here never turns a veto into a pass. A read
-    error says ``UNREADABLE``, any other failure ``NO_ID``.
+    error says ``UNREADABLE``, any other failure no cause: a claim nobody read is never made.
 
     Args:
         media_type: ``"movie"`` or ``"tvshow"``.
@@ -237,7 +237,7 @@ def unverified_cause(media_type: str, staging_dir: Path, target_dir: Path) -> Un
         target_dir: The folder in place.
 
     Returns:
-        The cause.
+        The cause, or ``None`` when none can be told (both sides provable, or the telling failed).
     """
     try:
         return _unverified_cause(media_type, staging_dir, target_dir)
@@ -245,7 +245,7 @@ def unverified_cause(media_type: str, staging_dir: Path, target_dir: Path) -> Un
         return UnverifiedCause.UNREADABLE
     except Exception:  # the cause only words a veto already given: any failure here says the least
         log.warning("dispatch.unverified_cause_failed", staging=str(staging_dir), target=str(target_dir), exc_info=True)
-        return UnverifiedCause.NO_ID
+        return None
 
 
 def replace_identity_conflict(staging_dir: Path, target_dir: Path) -> str | None:

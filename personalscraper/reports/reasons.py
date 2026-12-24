@@ -141,7 +141,7 @@ class StepReasonCode(StrEnum):
     DISPATCH_NO_DISK_WITH_ROOM = "step.dispatch.no_disk_with_room"  # name, category
     DISPATCH_REPLACE_IDENTITY_CONFLICT = "step.dispatch.replace_identity_conflict"  # name, provider, sourceId, targetId
     DISPATCH_MERGE_IDENTITY_CONFLICT = "step.dispatch.merge_identity_conflict"  # name, provider, sourceId, targetId
-    DISPATCH_IDENTITY_UNVERIFIED = "step.dispatch.identity_unverified"  # name, cause: an UnverifiedCause
+    DISPATCH_IDENTITY_UNVERIFIED = "step.dispatch.identity_unverified"  # name, cause: an UnverifiedCause or none
     DISPATCH_EXISTING_COPY_UNKNOWN = "step.dispatch.existing_copy_unknown"  # name, disk
     DISPATCH_ASIDE_LEFT = "step.dispatch.aside_left"  # name, aside
     DISPATCH_SUPERSEDED = "step.dispatch.superseded"  # name, winner
