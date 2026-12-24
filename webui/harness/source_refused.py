@@ -12,7 +12,8 @@ serves it, and each screen reads it. Each reading holds a named state (`states/s
 6. `settings-secret-refused`: Réglages' secret reads « refusée », not « définie »;
 7. `settings-provider-refused`: Trakt's switch says Trakt refuses this key.
 
-Then readings 2, 5 and 6 again at 1440, out of the phone frame. `TM_SHOTS` names a folder the captures are written
+Then every reading again at 1440, out of the phone frame (readings 3 and 4 included: the outage is shot on the desktop
+too, and so is the switch's note). `TM_SHOTS` names a folder the captures are written
 to, one per reading and width, each the page whole.
 
 Red before the fix: no named state of a refusing source exists, the deck says « Aucune suggestion pour le moment »,
@@ -104,20 +105,20 @@ async def read_deck(page, journal, width):
     await shoot(page, f"discover-source-refused-old-deck-{width}")
 
 
-async def read_answered_and_outage(page, journal):
+async def read_answered_and_outage(page, journal, width):
     """Holds that the note goes once the source answers, and that an outage is not said as a refusal."""
     await go(page, journal, "discover-deck")
     await page.wait_for_timeout(SETTLED)
-    journal.check("the note is gone once the last refresh answered", await page.locator(REFUSED_NOTE).count() == 0)
+    journal.check(f"{width}: the note is gone once the last refresh answered", await page.locator(REFUSED_NOTE).count() == 0)
     await go(page, journal, "discover-source-unreachable")
     text = await said(page, UNREACHABLE)
-    journal.check(f"an outage says « {UNREACHABLE}… »", UNREACHABLE in text, text[:400])
-    journal.check("and never that the key is refused", LEAD not in text and await page.locator(UNREACHABLE_NOTE).count() == 1,
+    journal.check(f"{width}: an outage says « {UNREACHABLE}… »", UNREACHABLE in text, text[:400])
+    journal.check(f"{width}: and never that the key is refused", LEAD not in text and await page.locator(UNREACHABLE_NOTE).count() == 1,
                   text[:400])
-    journal.check(f"never « {DISCOVER['emptyReserve']} »", DISCOVER["emptyReserve"] not in text, text[:400])
+    journal.check(f"{width}: never « {DISCOVER['emptyReserve']} »", DISCOVER["emptyReserve"] not in text, text[:400])
     text = await unsaid(page, SAMPLE_FOOT)
-    journal.check(f"nor the sample's foot « {SAMPLE_FOOT}… »", SAMPLE_FOOT not in text, text[:400])
-    await shoot(page, "discover-source-unreachable-390")
+    journal.check(f"{width}: nor the sample's foot « {SAMPLE_FOOT}… »", SAMPLE_FOOT not in text, text[:400])
+    await shoot(page, f"discover-source-unreachable-{width}")
 
 
 async def read_system_and_settings(page, journal, width):
@@ -134,12 +135,10 @@ async def read_system_and_settings(page, journal, width):
     at = text.find(secret)
     journal.check(f"{width}: the Trakt secret reads « {CHIP} »", at >= 0 and CHIP in text[at:at + 200], text[:600])
     await shoot(page, f"settings-secret-refused-{width}")
-    if width != 390:
-        return
     await go(page, journal, "settings-provider-refused")
     text = await said(page, SWITCH_NOTE)
-    journal.check(f"Trakt's switch says « {SWITCH_NOTE}… »", SWITCH_NOTE in text, text[:600])
-    await shoot(page, "settings-provider-refused-390")
+    journal.check(f"{width}: Trakt's switch says « {SWITCH_NOTE}… »", SWITCH_NOTE in text, text[:600])
+    await shoot(page, f"settings-provider-refused-{width}")
 
 
 async def main():
@@ -150,12 +149,13 @@ async def main():
         context, page = await open_page(browser)
         page.on("pageerror", lambda error: errors.append(str(error)))
         await read_deck(page, journal, 390)
-        await read_answered_and_outage(page, journal)
+        await read_answered_and_outage(page, journal, 390)
         await read_system_and_settings(page, journal, 390)
         await context.close()
         context, page = await open_desktop(browser)
         page.on("pageerror", lambda error: errors.append(str(error)))
         await read_deck(page, journal, 1440)
+        await read_answered_and_outage(page, journal, 1440)
         await read_system_and_settings(page, journal, 1440)
         await context.close()
         journal.check("no JS error", not errors, str(errors))
