@@ -20,7 +20,8 @@
 #
 # The deploy then ends RED unless every app ecosystem.config.js declares for the preprod (the
 # supervisor first) is online in PM2 from this clone: jobs left off by an unmet precondition, or a
-# supervisor that is stopped, make a deploy that did not finish.
+# supervisor that is stopped, make a deploy that did not finish. One exception besides --first-run: a
+# supervisor held on purpose by its marker, .supervisor-held (scripts/start-preprod.sh), excused for that run only.
 #
 # Usage:  ./scripts/deploy-staging.sh [--first-run]
 #   --first-run      the preprod's first deploy: the check that every app is online is SKIPPED, and said.
@@ -86,9 +87,16 @@ TM_UV="$UV" "$REPO/scripts/build-app.sh" "$VENV" "$stamp" || fail "the build fai
 # ── Start-or-restart the preprod's PM2 apps ───────────────────────────────────
 # The web always; the supervisor only when the preprod is set up — the step says
 # loudly which precondition is missing (scripts/start-preprod.sh).
+# Its status 3 is not a failure: the supervisor is held by its marker, the web is up.
 failed=false
-"$REPO"/scripts/start-preprod.sh "$VENV/bin/python" \
-  || { printf '⚠ scripts/start-preprod.sh failed — see above\n' >&2; failed=true; }
+held=false
+start_status=0
+"$REPO"/scripts/start-preprod.sh "$VENV/bin/python" || start_status=$?
+case "$start_status" in
+  0) ;;
+  3) held=true ;;
+  *) printf '⚠ scripts/start-preprod.sh failed — see above\n' >&2; failed=true ;;
+esac
 
 # ── Post-check: the public health route answers THIS build ────────────────────
 # Retry loop (mirrors deploy.sh): startOrRestart is async and the app rebuilds
@@ -111,6 +119,14 @@ fi
 # The supervisor first. Only a first run, by its explicit flag, is excused.
 if $first_run; then
   printf 'ℹ --first-run: the check that every app of ecosystem.config.js is online from this clone is SKIPPED.\n'
+elif $held; then
+  # The supervisor is held on purpose (a marker, see above): excused for this run, the web is not.
+  printf 'ℹ the supervisor is held by the .supervisor-held marker (see above): it is EXCUSED from the check that every app is online, for this run only.\n'
+  if ! "$VENV/bin/python" scripts/supervisor_watch.py online staging "$REPO" --without-supervisor; then
+    printf '\n❌ staging deployed: %s — but an app ecosystem.config.js declares for the preprod is not online from %s.\n   Check: pm2 list\n' \
+      "$stamp" "$REPO" >&2
+    failed=true
+  fi
 elif ! "$VENV/bin/python" scripts/supervisor_watch.py online staging "$REPO"; then
   printf '\n❌ staging deployed: %s — but an app ecosystem.config.js declares for the preprod is not online from %s.\n   Check: pm2 list\n' \
     "$stamp" "$REPO" >&2
