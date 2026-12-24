@@ -26,7 +26,6 @@ from personalscraper.scraper.episode_manager import match_episode_files, rename_
 
 _FRENCH = "La Tour penchée"  # french-ok: an accented episode title the tests file and assert
 _SECOND_FRENCH = "Second en français"  # french-ok: a translated episode title the test asserts
-_THIRD_FRENCH = "Le troisième"  # french-ok: a translated episode title the test feeds
 _PLOT_FRENCH = "Résumé"  # french-ok: a translated plot the test asserts
 _PLACEHOLDER_FRENCH = "Épisode 5"  # french-ok: the provider's placeholder title the test asserts
 _ACCENTED_PROBE = "é-probe"  # french-ok: an accented file name probing the filesystem's normalization
@@ -292,7 +291,7 @@ class TestTvdbDefaultListIsTheReference:
             _page(
                 {**_episode(11, 1, _FRENCH), "overview": _PLOT_FRENCH},
                 {**_episode(12, 2, None), "overview": "Ignored"},
-                {**_episode(13, 3, _THIRD_FRENCH), "overview": None},
+                {**_episode(13, 3, _SECOND_FRENCH), "overview": None},
             ),
             _page(
                 {**_episode(11, 1, _ENGLISH), "overview": "Plot one"},
