@@ -128,3 +128,19 @@ def test_a_french_release_is_kept_and_no_refusal_is_stored(store: ConcreteAcquir
 
     assert row.last_search_outcome == "available"
     assert row.last_search_refusals is None
+
+
+def test_an_untagged_release_of_a_french_original_film_is_kept(store: ConcreteAcquireStore) -> None:
+    """The stored ``fr`` reaches the filter through the resolvers: the untagged release is taken, nothing refused."""
+    row = _search(store, "fr", [_result("Quiet.Harbour.2021.1080p.WEB-DL.x264-NOGRP", "h1")])
+
+    assert row.last_search_outcome == "available"
+    assert row.last_search_refusals is None
+
+
+def test_trackers_returning_nothing_store_a_raw_count_of_zero_and_no_cause(store: ConcreteAcquireStore) -> None:
+    """Nothing found on the trackers: the row says so, raw 0 and no cause, never a profile refusal."""
+    row = _search(store, "en", [])
+
+    assert row.last_search_outcome == "no_candidates"
+    assert row.last_search_refusals == SearchRefusals(raw=0, causes={}, accepted_audio=("VF",))

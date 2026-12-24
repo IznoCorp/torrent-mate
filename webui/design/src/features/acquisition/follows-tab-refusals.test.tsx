@@ -30,15 +30,15 @@ vi.mock("../../lib/account", async (importOriginal) => {
   return { ...(await importOriginal<typeof import("../../lib/account")>()), useRights: () => rights, heldRights: () => rights };
 });
 
-/** The tab's markup with the follow a named state poses, alone. */
-async function markupOf(which: RefusedFollow): Promise<string> {
+/** The tab's markup with the follow a named state poses, or the follow given, alone. */
+async function markupOf(which: RefusedFollow | Follow): Promise<string> {
   const { FollowsTab } = await import("./follows-tab");
-  held.follows = [refusedFollow(which)] satisfies Follow[];
+  held.follows = [typeof which === "string" ? refusedFollow(which) : which] satisfies Follow[];
   return renderToStaticMarkup(createElement(FollowsTab));
 }
 
-/** The tab's visible text with the follow a named state poses, whitespace folded. */
-async function textOf(which: RefusedFollow): Promise<string> {
+/** The tab's visible text with the follow a named state poses, or the follow given, whitespace folded. */
+async function textOf(which: RefusedFollow | Follow): Promise<string> {
   return (await markupOf(which)).replace(/<[^>]*>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
 }
 
@@ -82,5 +82,18 @@ describe("a follow's card whose last search kept nothing", () => {
 
   it("offers no profile where the trackers returned nothing: the profile is not the way out", async () => {
     expect(await markupOf("nothingOnTrackers")).not.toContain("data-profile=");
+  });
+
+  it("says today's sentence, not the language one, where the language refused only some of the releases", async () => {
+    // Three found, two refused for their audio, the third by a filter that names no cause yet: the language did
+    // not refuse them all, so the card must not say « aucune en français ».
+    const partly = {
+      ...refusedFollow("frenchOnly"),
+      searchRefusals: { rawCount: 3, causes: [{ cause: "language" as const, count: 2 }], acceptedAudio: ["VF" as const] },
+    } satisfies Follow;
+    const text = await textOf(partly);
+    expect(text).toContain("Aucune release conforme au profil."); // french-ok: today's sentence, noConformRelease
+    expect(text).not.toContain("trouvées"); // french-ok: the language sentence it must not say
+    expect(await markupOf(partly)).not.toContain("data-profile=");
   });
 });
