@@ -186,6 +186,9 @@ class SchedulerOff(StrEnum):
 #: The restriction of Plex under ``web.plex_sign_in_only``, as the wire and the interface name it.
 SIGN_IN_ONLY: Final = "sign_in_only"
 
+#: The restriction of the torrent client the configuration switches off (``enabled: false`` on the active one).
+DISABLED: Final = "disabled"
+
 
 @dataclass(frozen=True)
 class ComponentFact:
@@ -198,7 +201,8 @@ class ComponentFact:
         checked_at: When it was last looked at; ``None`` before the first look.
         restriction: What this environment lets the component do, when less than everything:
             :data:`SIGN_IN_ONLY` for Plex under ``web.plex_sign_in_only`` (it serves the sign-in and
-            nothing asks it); ``None`` otherwise.
+            nothing asks it), :data:`DISABLED` for the active torrent client the configuration switches
+            off (nothing asks it either); ``None`` otherwise.
     """
 
     id: str
@@ -827,6 +831,15 @@ class SystemReads:
             ):
                 # Nothing asks Plex here, whatever an earlier look left in the row: it serves the sign-in.
                 facts.append(ComponentFact(component_id, ServiceState.UNKNOWN, None, None, SIGN_IN_ONLY))
+                continue
+            if (
+                kind is ComponentKind.DEPENDENCY
+                and component_id == "qbittorrent"
+                and self._config.torrent.active_client_disabled()
+            ):
+                # The probe asks nobody for a switched-off client, so its row only says « unknown »: a served
+                # state of its own, which is not the one of a client that is on and silent.
+                facts.append(ComponentFact(component_id, ServiceState.UNKNOWN, None, None, DISABLED))
                 continue
             row = self._store.components.get(kind, component_id)
             if row is None:

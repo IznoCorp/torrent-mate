@@ -6,13 +6,12 @@ the contract's ``MediaCrossSeedOrigin`` names the same ``CrossSeedPair``.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from typing import Literal
 
 from pydantic import StrictBool
 
 from personalscraper.app.trackers.cross_seed import Cut, Exclusion, SearchAsked
-from personalscraper.app.trackers.media_cross_seed import MediaCrossSeedOrigin
+from personalscraper.app.trackers.media_cross_seed import MediaCrossSeedSheet
 from personalscraper.app.trackers.publication import DraftDiscarded, UploadQueued, UploadSettled, UploadSheet
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.downloads import CrossSeedPairModel, UploadIssueName
@@ -41,21 +40,27 @@ class MediaCrossSeedModel(ContractModel):
 
     Attributes:
         torrents: The medium's origin torrents still in the client.
+        client_off: Whether the configuration switches the torrent client off, so that no torrent is read; an
+            outage is a refusal, never this.
     """
 
     torrents: list[MediaCrossSeedOriginModel]
+    client_off: bool
 
     @classmethod
-    def from_origins(cls, origins: Sequence[MediaCrossSeedOrigin]) -> MediaCrossSeedModel:
+    def from_sheet(cls, sheet: MediaCrossSeedSheet) -> MediaCrossSeedModel:
         """Map the read model.
 
         Args:
-            origins: The medium's origins.
+            sheet: What the block reads.
 
         Returns:
             The body.
         """
-        return cls(torrents=[MediaCrossSeedOriginModel.model_validate(one, from_attributes=True) for one in origins])
+        return cls(
+            torrents=[MediaCrossSeedOriginModel.model_validate(one, from_attributes=True) for one in sheet.origins],
+            client_off=sheet.client_off,
+        )
 
 
 class CrossSeedTrackerBody(ContractModel):

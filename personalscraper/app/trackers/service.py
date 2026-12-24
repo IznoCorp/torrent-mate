@@ -15,6 +15,7 @@ from personalscraper.acquire.events import BrokenObligationSeen
 from personalscraper.api.torrent import TORRENT_LISTING_ERRORS
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.errors import AppNotFound, RefusalCode
+from personalscraper.app.trackers.media_cross_seed import MediaCrossSeedSheet
 from personalscraper.app.trackers.removal import DownloadRemoval, client_unavailable
 from personalscraper.logger import get_logger
 
@@ -23,7 +24,7 @@ if TYPE_CHECKING:
     from personalscraper.app.accounts.actor import Actor
     from personalscraper.app.library.identity import MediaKind
     from personalscraper.app.trackers.downloads import Downloads, DownloadsRead
-    from personalscraper.app.trackers.media_cross_seed import MediaCrossSeedOrigin, MediaCrossSeedRead
+    from personalscraper.app.trackers.media_cross_seed import MediaCrossSeedRead
     from personalscraper.app.trackers.model import BrokenObligation, Tracker
     from personalscraper.app.trackers.obligations import Obligation, ObligationsRead
     from personalscraper.app.trackers.removal import Removal, _RemovableTorrentClient
@@ -156,9 +157,7 @@ class DownloadService:
         return self._obligations.read()
 
     @requires("readMediaCrossSeed")
-    def read_media_cross_seed(
-        self, actor: Actor, ref: MediaRef, kind: MediaKind | None = None
-    ) -> tuple[MediaCrossSeedOrigin, ...]:
+    def read_media_cross_seed(self, actor: Actor, ref: MediaRef, kind: MediaKind | None = None) -> MediaCrossSeedSheet:
         """Read the cross-seed of a medium's torrents.
 
         Args:
@@ -168,15 +167,18 @@ class DownloadService:
                 kind of medium under that id is not this medium's.
 
         Returns:
-            Its origin torrents in the client with their pairs; empty when it has none.
+            Its origin torrents in the client with their pairs, empty when it has none; no torrent and
+            ``client_off`` true when the configuration switches the active client off.
 
         Raises:
             AppUnavailable: ``download.client_unavailable``, no client is configured or it does not answer.
         """
         origins = self._media_cross_seed.read(ref, kind)
         if origins is None:
+            if self._config.torrent.active_client_disabled():
+                return MediaCrossSeedSheet((), client_off=True)
             raise client_unavailable()
-        return origins
+        return MediaCrossSeedSheet(origins)
 
     @requires("removeDownload")
     def remove(self, actor: Actor, info_hash: str, delete_files: bool) -> Removal:

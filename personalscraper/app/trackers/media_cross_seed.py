@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
     from personalscraper.core.identity import MediaRef
 
-__all__ = ["MediaCrossSeedOrigin", "MediaCrossSeedRead"]
+__all__ = ["MediaCrossSeedOrigin", "MediaCrossSeedRead", "MediaCrossSeedSheet"]
 
 
 @dataclass(frozen=True)
@@ -45,6 +45,20 @@ class MediaCrossSeedOrigin:
     tracker: str | None
     pairs: tuple[CrossSeedPairView, ...]
     title_excluded: bool
+
+
+@dataclass(frozen=True)
+class MediaCrossSeedSheet:
+    """What the sheet's cross-seed block reads (the contract's ``MediaCrossSeed``).
+
+    Attributes:
+        origins: The medium's origin torrents in the client, empty when none carries it or the client is off.
+        client_off: Whether the configuration switches the active client off: no torrent is read then, which is
+            a state of its own and not an outage.
+    """
+
+    origins: tuple[MediaCrossSeedOrigin, ...]
+    client_off: bool = False
 
 
 class _TunnelsByHash(Protocol):
