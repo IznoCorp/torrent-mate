@@ -61,6 +61,11 @@ Show Name (Year)/
 
 - Season folders use **French** naming: `Saison 01`, `Saison 02`, etc.
 - Episode files follow the pattern: `S{nn}E{nn} - {Episode Title}.{ext}`.
+- Verify accepts the episode names dispatch reads (`personalscraper/verify/episode_names.py`): a
+  season of two digits or four (a year-numbered season, `S1946E14`), an episode of two or three
+  digits (`S01E148`, `S01E024`), a range `-Ezz` or a bare `-zz` whose end is above its start (a bare
+  span no wider than dispatch's `_MAX_BARE_SPAN`), an optional title. Four episode digits are
+  refused: dispatch would read `E1000` as `E100`.
 - TV folder creation: sorter creates `Show Name/` (no year), scraper renames to `Show Name (Year)/` after API matching (idempotent).
 
 ## Filename Sanitization
