@@ -18,6 +18,7 @@ import pytest
 
 from personalscraper.acquire._wanted_store import _WantedSubStore
 from personalscraper.acquire.catalogue import CatalogueStore
+from personalscraper.acquire.domain import CHOSEN_RELEASE_GONE
 from personalscraper.acquire.events import AcquisitionChanged, SeasonAbsorbedEpisodes, WantedAbandoned, WantedEnqueued
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.acquisition.seasons import HeldShow, IndexedShows
@@ -284,6 +285,25 @@ def test_an_asked_season_is_announced_with_what_it_absorbs_and_a_reused_one_is_n
         (SHOW.ref(), "season", 1, None, "manual")
     ]
     assert [(one.season_wanted_id, one.season, one.absorbed_ids) for one in absorbed] == [(season.id, 1, (pending,))]
+
+
+def test_a_persons_season_ask_absorbs_a_held_episode(world: FollowWorld) -> None:
+    """Row 713: a person asking for the whole season has made the newer choice, so a held sibling goes with it.
+
+    The engine's season want leaves a row held for a pick alone (the three engine doors); the person's own ask
+    is not the engine's, and the event names the held row because the store absorbed it.
+    """
+    row = _followed(world)
+    held = world.episode(row, 1, 1, "available")
+    world.store.wanted.record_grab_failure(held, CHOSEN_RELEASE_GONE, 1)
+    absorbed: list[SeasonAbsorbedEpisodes] = []
+    world.bus.subscribe(SeasonAbsorbedEpisodes, absorbed.append)
+
+    world.seasons.ask(actor(ALICE), SHOW, 1)
+
+    kept = world.store.wanted.get(held)
+    assert kept is not None and kept.status == "absorbed"
+    assert [one.absorbed_ids for one in absorbed] == [(held,)]
 
 
 def test_a_revived_request_announces_the_rows_it_gives_up(world: FollowWorld) -> None:

@@ -412,17 +412,22 @@ class WantedSubStore(Protocol):
         """
         ...
 
-    def absorb_episodes(self, season_wanted_id: int, episode_ids: tuple[int, ...]) -> int:
+    def absorb_episodes(
+        self, season_wanted_id: int, episode_ids: tuple[int, ...], *, by_person: bool = False
+    ) -> tuple[int, ...]:
         """Transition episode wanteds to ``absorbed``, linking them to the season row.
 
-        Called when a season wanted absorbs its live episode siblings (R5).
+        Called when a season wanted absorbs its live episode siblings (R5). A row holding a
+        torrent is only pointed; a row held for a person's choice is left alone unless
+        ``by_person`` (the person's own season ask).
 
         Args:
             season_wanted_id: Rowid of the absorbing season ``wanted`` row.
             episode_ids: Rowids of the episode rows to absorb.
+            by_person: ``True`` for a person's own season ask, which takes a held row too.
 
         Returns:
-            Number of rows actually transitioned.
+            The rowids actually transitioned to ``absorbed``.
         """
         ...
 

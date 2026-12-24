@@ -18,8 +18,9 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from personalscraper.acquire.domain import CHOSEN_RELEASE_GONE, FollowedSeries, WantedItem
-from personalscraper.acquire.events import GrabSucceeded, SeasonEscalatedAfterEpisodeFailures
+from personalscraper.acquire.events import GrabSucceeded, SeasonAbsorbedEpisodes, SeasonEscalatedAfterEpisodeFailures
 from personalscraper.acquire.orchestrator import GrabOrchestrator, GrabOutcome, SearchVerdict
+from personalscraper.acquire.season import SeasonRecovery
 from personalscraper.acquire.service import AcquisitionService
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.tracker._base import TrackerResult
@@ -27,6 +28,7 @@ from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.api_config import TrackerEconomyConfig
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.units import ByteSize
+from tests.conftest import LoggedEvents
 
 _NOW = 1_700_003_600
 _ENQUEUED = 1_700_000_000
@@ -298,20 +300,22 @@ class TestOneSearchCount:
 class TestGrabWritesOnlyOverItsClaim:
     """GP-5 — ``mark_grabbed`` is a compare-and-set, and a refused intent stops the add."""
 
-    def test_mark_grabbed_leaves_an_absorbed_row_absorbed(self, store: ConcreteAcquireStore) -> None:
-        """The season pack owns the episode now: the late confirmation writes nothing and says so."""
+    @pytest.mark.parametrize("status", ["absorbed", "done", "abandoned", "fallback_episodes", "grabbed"])
+    def test_mark_grabbed_leaves_a_settled_row_as_it_is(self, store: ConcreteAcquireStore, status: str) -> None:
+        """A row another writer settled (pack, close, abandon, fallback) takes no late confirmation, and says so."""
         _follow(store)
-        wid = store.wanted.add(_episode(status="absorbed"))
+        wid = store.wanted.add(_episode(status=status))
+        before = store.wanted.get(wid)
 
-        assert store.wanted.mark_grabbed(wid, "abc") is False  # type: ignore[func-returns-value]
+        assert store.wanted.mark_grabbed(wid, "abc") is False
 
         row = store.wanted.get(wid)
-        assert row.status == "absorbed"
-        assert row.grabbed_hash is None
+        assert (row.status, row.grabbed_hash) == (before.status, before.grabbed_hash)
+        assert row.grabbed_hash != "abc"
 
     def test_mark_grabbed_reports_a_deleted_row(self, store: ConcreteAcquireStore) -> None:
         """No row, no write: the caller learns it from the return value."""
-        assert store.wanted.mark_grabbed(424242, "abc") is False  # type: ignore[func-returns-value]
+        assert store.wanted.mark_grabbed(424242, "abc") is False
 
     def test_a_row_absorbed_after_the_claim_is_not_added(self, store: ConcreteAcquireStore) -> None:
         """The season want absorbs the claimed episode before its intent: the intent is refused, no torrent is added."""
@@ -336,7 +340,7 @@ class TestGrabWritesOnlyOverItsClaim:
                     season=3,
                 )
             )
-            assert store.wanted.absorb_episodes(season_id, (wid,)) == 1
+            assert store.wanted.absorb_episodes(season_id, (wid,)) == (wid,)
             assert on_intent is not None
             on_intent("abc")
             added.append("abc")  # the client's add(): reached only when the hook returned
@@ -380,7 +384,7 @@ class TestGrabWritesOnlyOverItsClaim:
                     season=3,
                 )
             )
-            assert store.wanted.absorb_episodes(season_id, (wid,)) == 1  # no hash reserved: nothing refuses it
+            assert store.wanted.absorb_episodes(season_id, (wid,)) == (wid,)  # no hash reserved: nothing refuses it
             return GrabOutcome(
                 disposition="success", info_hash="abc", chosen=_pack(), category="tv", tags=("c411",), found=1
             )
@@ -398,6 +402,9 @@ class TestGrabWritesOnlyOverItsClaim:
 
         row = store.wanted.get(wid)
         assert (row.status, row.grabbed_hash) == ("absorbed", None), "the other writer's status stands"
+        assert row.last_search_outcome == "grabbed", (
+            "the search verdict is true even if the status is not ours to write"
+        )
         assert summary.skipped == 1
         assert store.provenance.by_hash("abc") is not None, "the filing follows the torrent by its hash"
         assert store.seed.find_active_by_hash("abc") is not None, "a torrent in the client always owes its seeding"
@@ -422,10 +429,17 @@ class TestHeldRowsAreTheirPersons:
         store.wanted.add(_episode(5, attempts=1))
 
         # A held row still waiting on a search is walked first (id order): its own miss is the first verdict.
-        _search(store, [_MISS_WITH_PACK_IN_RAW, _MISS_WITH_PACK_IN_RAW])
+        _orch, bus = _search(store, [_MISS_WITH_PACK_IN_RAW, _MISS_WITH_PACK_IN_RAW])
 
         assert _season_row(store) is not None, "the starved episode's conversion still happens"
         assert store.wanted.get(held).status == status, "the held sibling is still its person's to choose"
+        named = [
+            i
+            for c in bus.emit.call_args_list
+            if isinstance(c[0][0], SeasonAbsorbedEpisodes)
+            for i in c[0][0].absorbed_ids
+        ]
+        assert named and held not in named, "the event names what the store absorbed, not the held row left live"
 
     def test_absorb_episodes_skips_a_held_row(self, store: ConcreteAcquireStore) -> None:
         """The store's absorption, shared by detect, the conversion and the passes' door, never takes a held row."""
@@ -442,7 +456,7 @@ class TestHeldRowsAreTheirPersons:
             )
         )
 
-        assert store.wanted.absorb_episodes(season_id, (held,)) == 0
+        assert store.wanted.absorb_episodes(season_id, (held,)) == ()
 
         assert store.wanted.get(held).status == "available"
 
@@ -455,3 +469,52 @@ class TestHeldRowsAreTheirPersons:
 
         assert _season_row(store) is None
         assert store.wanted.get(held).status == "pending"
+
+    def test_a_persons_season_ask_takes_a_held_row(self, store: ConcreteAcquireStore) -> None:
+        """``by_person`` is the manual ask alone: it absorbs a held row as the engine's doors never do."""
+        _follow(store)
+        held = self._held_sibling(store, episode=2, status="available")
+        season_id = store.wanted.add(
+            WantedItem(
+                media_ref=MediaRef(tvdb_id=_TVDB),
+                kind="season",
+                status="pending",
+                enqueued_at=_ENQUEUED,
+                followed_id=_FID,
+                season=3,
+                trigger="manual",
+            )
+        )
+
+        assert store.wanted.absorb_episodes(season_id, (held,), by_person=True) == (held,)
+
+        assert store.wanted.get(held).status == "absorbed"
+
+    def test_the_passes_door_leaves_a_held_covered_row_and_does_not_call_it_missed(
+        self, store: ConcreteAcquireStore, logged_events: LoggedEvents
+    ) -> None:
+        """SR3 on a held row under an open season: nothing absorbed, no event, no ``absorb_missed`` each pass."""
+        _follow(store)
+        held = self._held_sibling(store, episode=2, status="pending")
+        store.wanted.add(
+            WantedItem(
+                media_ref=MediaRef(tvdb_id=_TVDB),
+                kind="season",
+                status="pending",
+                enqueued_at=_ENQUEUED,
+                followed_id=_FID,
+                season=3,
+            )
+        )
+        bus = MagicMock()
+        item = store.wanted.get(held)
+
+        with logged_events() as events:
+            absorbed = SeasonRecovery(store).absorb_if_covered(item, event_bus=bus, door="search")
+
+        assert absorbed is False
+        assert store.wanted.get(held).status == "pending"
+        assert not [c for c in bus.emit.call_args_list if isinstance(c[0][0], SeasonAbsorbedEpisodes)]
+        names = [e["event"] for e in events]
+        assert "acquire.season.absorb_missed" not in names, "a held row is not missed, it is held"
+        assert "acquire.season.held_left_live" in names

@@ -1706,8 +1706,8 @@ def test_absorb_episodes_transitions_status(store: ConcreteAcquireStore) -> None
         )
     )
 
-    count = store.wanted.absorb_episodes(season_wid, (ep1, ep2, ep3))
-    assert count == 3
+    absorbed = store.wanted.absorb_episodes(season_wid, (ep1, ep2, ep3))
+    assert absorbed == (ep1, ep2, ep3), "the store answers with the ids it absorbed"
 
     for eid in (ep1, ep2, ep3):
         row = store.wanted.get(eid)
@@ -1717,8 +1717,8 @@ def test_absorb_episodes_transitions_status(store: ConcreteAcquireStore) -> None
 
 
 def test_absorb_episodes_empty_ids_returns_zero(store: ConcreteAcquireStore) -> None:
-    """absorb_episodes() with empty tuple returns 0 without error."""
-    assert store.wanted.absorb_episodes(1, ()) == 0
+    """absorb_episodes() with empty tuple returns no id without error."""
+    assert store.wanted.absorb_episodes(1, ()) == ()
 
 
 def test_absorb_episodes_skips_already_closed(store: ConcreteAcquireStore) -> None:
@@ -1747,8 +1747,8 @@ def test_absorb_episodes_skips_already_closed(store: ConcreteAcquireStore) -> No
         )
     )
 
-    count = store.wanted.absorb_episodes(season_wid, (done_ep,))
-    assert count == 0  # already closed, not absorbed
+    absorbed = store.wanted.absorb_episodes(season_wid, (done_ep,))
+    assert absorbed == ()  # already closed, not absorbed
     row = store.wanted.get(done_ep)
     assert row is not None and row.status == "done"
 

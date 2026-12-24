@@ -570,7 +570,7 @@ class SearchPassMixin(PassGatesMixin):
         # and the status-agnostic find would return that dead shadow (review F1).
         # A sibling already holding a torrent (grabbed, or live with a hash) is
         # not absorbed: it runs to its end and only receives the season pointer
-        # (SR2 under Q9). The event names the absorbed rows alone.
+        # (SR2 under Q9).
         live_episode_ids: list[int] = []
         pointed_ids: list[int] = []
         for ep_num in self._aired_episodes_for_season(fid, season_num):
@@ -611,19 +611,20 @@ class SearchPassMixin(PassGatesMixin):
                 season_wanted_id=season_wid,
                 pointed_count=len(pointed_ids),
             )
-        if live_episode_ids:
-            self._store.wanted.absorb_episodes(season_wid, tuple(live_episode_ids))
+        # The event names what the STORE absorbed: a sibling held for a person's choice is left live by it.
+        absorbed_ids = self._store.wanted.absorb_episodes(season_wid, tuple(live_episode_ids))
+        if absorbed_ids:
             self._event_bus.emit(
                 SeasonAbsorbedEpisodes(
                     season_wanted_id=season_wid,
                     media_ref=episode_item.media_ref,
                     season=season_num,
-                    absorbed_ids=tuple(live_episode_ids),
+                    absorbed_ids=absorbed_ids,
                 ),
             )
             log.info(
                 "acquire.service.season_conversion_absorbed",
-                episode_count=len(live_episode_ids),
+                episode_count=len(absorbed_ids),
             )
 
         return season_wid

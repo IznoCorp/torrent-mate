@@ -817,7 +817,9 @@ class _WantedSubStore:
             )
             return cur.rowcount == 1
 
-    def absorb_episodes(self, season_wanted_id: int, episode_ids: tuple[int, ...]) -> int:
+    def absorb_episodes(
+        self, season_wanted_id: int, episode_ids: tuple[int, ...], *, by_person: bool = False
+    ) -> tuple[int, ...]:
         """Transition episode wanteds to ``absorbed``, linking them to the season row.
 
         Called when a season wanted absorbs its live episode siblings (R5).
@@ -832,36 +834,49 @@ class _WantedSubStore:
 
         A row HELD for a person's own choice (``last_grab_reason`` in
         :data:`~personalscraper.acquire.domain.HOLD_REASONS`) is not absorbed either: the
-        engine's season want never stands in for the choice a person has to make again.
-        Every door that absorbs (detect, the R2/D1 conversion, the passes' SR3 door) goes
-        through here, so the rule lives once.
+        engine's season want never stands in for the choice a person has to make again. A
+        PERSON asking for the whole season has made the newer choice, so ``by_person=True``
+        (the manual ask alone) absorbs a held row as any other. Every engine door that absorbs
+        (detect, the R2/D1 conversion, the passes' SR3 door) goes through here without it,
+        so the rule lives once.
+
+        The store is the one place that knows which rows it moved, so it answers with their ids:
+        a caller never rebuilds that list by its own rule (a held row it counted would be named
+        absorbed while it stays live).
 
         Args:
             season_wanted_id: Rowid of the absorbing season ``wanted`` row.
             episode_ids: Rowids of the episode rows to absorb.
+            by_person: ``True`` when a person's own season ask absorbs, so a held row is taken too.
 
         Returns:
-            Number of rows actually transitioned to ``absorbed`` (may be less
-            than len(episode_ids) if some were already absorbed/closed, or hold
-            a torrent — a pointed row is not counted).
+            The rowids actually transitioned to ``absorbed``, ascending (fewer than ``episode_ids``
+            when some were already absorbed/closed, hold a torrent, or are held: a pointed row is
+            not in it).
         """
         if not episode_ids:
-            return 0
+            return ()
         placeholders = ", ".join("?" for _ in episode_ids)
+        hold_clause = ""
+        hold_params: tuple[str, ...] = ()
+        if not by_person:
+            hold_marks = ", ".join("?" for _ in _HOLD)
+            hold_clause = f" AND (last_grab_reason IS NULL OR last_grab_reason NOT IN ({hold_marks}))"
+            hold_params = tuple(_HOLD)
         with self._write_tx(self._conn):
-            cur = self._conn.execute(
+            moved = self._conn.execute(
                 f"UPDATE wanted SET status = 'absorbed', absorbed_by = ? "
                 f"WHERE id IN ({placeholders}) AND status IN ('pending', 'searching', 'available') "
-                f"AND grabbed_hash IS NULL AND (last_grab_reason IS NULL OR last_grab_reason NOT IN (?, ?))",
-                (season_wanted_id, *episode_ids, *_HOLD),
-            )
+                f"AND grabbed_hash IS NULL{hold_clause} RETURNING id",
+                (season_wanted_id, *episode_ids, *hold_params),
+            ).fetchall()
             self._conn.execute(
                 f"UPDATE wanted SET absorbed_by = ? WHERE id IN ({placeholders}) "
                 f"AND (status = 'grabbed' OR (status IN ('pending', 'searching', 'available') "
                 f"AND grabbed_hash IS NOT NULL))",
                 (season_wanted_id, *episode_ids),
             )
-            return cur.rowcount
+            return tuple(sorted(row[0] for row in moved))
 
     def fallback_season(self, season_wanted_id: int) -> bool:
         """Transition a season row to ``fallback_episodes`` — the cutoff path (R6).

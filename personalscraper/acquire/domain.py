@@ -342,12 +342,10 @@ class WantedItem:
         episode: Episode number (episodes only).
         criteria_json: Nullable JSON for search criteria (RP3a).
         last_search_at: Unix epoch seconds of last search attempt.
-        attempts: Number of tracker interactions — incremented by BOTH atomic
-            claims (``claim_for_search`` for a search-pass claim,
-            ``claim_for_grab`` for a grab-pass claim), since each one leads to a
-            tracker query. It is NOT a count of search-pass attempts alone, and
-            the grab pass deliberately applies no cap to it: capping there would
-            abandon a known-available item on its first flaky add.
+        attempts: Number of searches that CONCLUDED for this row: ``claim_for_search`` adds one, an
+            inconclusive search refunds it, and a grab claim (``claim_for_grab``) adds none, since
+            a grab is no search. It is the count the season escalation reads, and the grab pass
+            applies no cap to it.
         id: SQLite rowid — populated by ``list_pending()`` / ``get()`` /
             ``list_stale_searching()``; ``None`` for an as-yet-unpersisted item.
             The acquisition service needs it to call ``claim_for_search`` /

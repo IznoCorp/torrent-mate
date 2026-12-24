@@ -362,7 +362,7 @@ def test_absorb_points_a_grabbed_episode_at_the_season_without_restatusing_it(st
 
     transitioned = store.wanted.absorb_episodes(sid, (pending_id, grabbed_id, done_id))
 
-    assert transitioned == 1  # only the pending row changed status
+    assert transitioned == (pending_id,)  # only the pending row changed status
     pending = store.wanted.get(pending_id)
     assert pending is not None and pending.status == "absorbed" and pending.absorbed_by == sid
     grabbed = store.wanted.get(grabbed_id)
@@ -492,7 +492,7 @@ def test_absorb_points_a_live_row_holding_a_hash_without_absorbing_it(store: Con
     eid = _hash_bearing_searching_row(store, fid)
     sid = _season_row(store, fid, 2)
 
-    assert store.wanted.absorb_episodes(sid, (eid,)) == 0
+    assert store.wanted.absorb_episodes(sid, (eid,)) == ()
 
     row = store.wanted.get(eid)
     assert row is not None and row.status == "searching" and row.absorbed_by == sid
@@ -587,7 +587,7 @@ def _season_with_absorbed(store: ConcreteAcquireStore, *, status: str = "pending
     fid = _follow(store)
     episode_ids = [_episode_row(store, fid, 2, n) for n in (1, 2)]
     sid = _season_row(store, fid, 2, status=status)
-    assert store.wanted.absorb_episodes(sid, tuple(episode_ids)) == 2
+    assert len(store.wanted.absorb_episodes(sid, tuple(episode_ids))) == 2
     return fid, sid, episode_ids
 
 
