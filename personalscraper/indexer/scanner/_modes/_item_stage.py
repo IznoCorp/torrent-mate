@@ -53,7 +53,13 @@ from personalscraper.indexer.schema import (
 )
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import SEASON_DIR_RE, season_number_from_dir
-from personalscraper.nfo_utils import extract_nfo_metadata, is_nfo_complete, parse_title_year, read_episode_nfo_roots
+from personalscraper.nfo_utils import (
+    extract_legacy_movie_ids,
+    extract_nfo_metadata,
+    is_nfo_complete,
+    parse_title_year,
+    read_episode_nfo_roots,
+)
 from personalscraper.text_utils import JUNK_FILE_NAMES as _JUNK_FILES
 
 if TYPE_CHECKING:
@@ -70,6 +76,11 @@ _NTFS_ILLEGAL = re.compile(r'[<>:"/\\|?*]')
 # from the directory-hygiene constants imported from ``_item_stage_types``.
 ISSUE_NFO_MISSING = "nfo_missing"
 ISSUE_NFO_INCOMPLETE = "nfo_incomplete"
+
+# Reason a folder is skipped when its old-style NFO names two different ids of one provider:
+# no id is guessed (a log reason and a scan count, never an ``item_issue``: no item exists).
+REASON_NFO_LEGACY_IDS_CONFLICT = "nfo_legacy_ids_conflict"
+REASON_NFO_UNREADABLE = "nfo_unreadable"
 
 
 # ---------------------------------------------------------------------------
@@ -711,6 +722,25 @@ def _nfo_facts(nfo_path: Path) -> dict[str, Any]:
     return facts
 
 
+def _movie_nfo_candidates(media_dir: Path, title: str) -> list[Path]:
+    """List the NFO names a movie folder's identity is read from, in order.
+
+    ``<parsed title>.nfo`` (what the scraper writes) then ``<folder name>.nfo`` (the same
+    file when the folder name does not parse as « Title (YYYY) »; otherwise the name an
+    old-style tool gave it). No other name: an NFO under another name gives no identity, as
+    a stray copy of another film's NFO would aim the dispatch at that film's folder.
+
+    Args:
+        media_dir: The movie folder.
+        title: The folder-name title (:func:`~personalscraper.nfo_utils.parse_title_year`).
+
+    Returns:
+        One or two paths, without duplicate.
+    """
+    names = [f"{title}.nfo", f"{media_dir.name}.nfo"]
+    return [media_dir / name for name in dict.fromkeys(names)]
+
+
 def _nfo_title(media_dir: Path, is_tvshow: bool, folder_title: str) -> str | None:
     """Read the title the NFO names, the one the providers gave the medium.
 
@@ -721,13 +751,18 @@ def _nfo_title(media_dir: Path, is_tvshow: bool, folder_title: str) -> str | Non
 
     Args:
         media_dir: The media folder.
-        is_tvshow: Whether it is a TV show (``tvshow.nfo``), else a movie (``<folder title>.nfo``).
+        is_tvshow: Whether it is a TV show (``tvshow.nfo``), else a movie (the first of
+            :func:`_movie_nfo_candidates` that is complete).
         folder_title: The folder-name title (names the movie NFO).
 
     Returns:
         The root ``<title>``, ``None`` when the NFO is unreadable or names none.
     """
-    nfo_path = media_dir / "tvshow.nfo" if is_tvshow else media_dir / f"{folder_title}.nfo"
+    if is_tvshow:
+        nfo_path = media_dir / "tvshow.nfo"
+    else:
+        candidates = _movie_nfo_candidates(media_dir, folder_title)
+        nfo_path = next((path for path in candidates if is_nfo_complete(path)), candidates[0])
     try:
         root = ET.parse(nfo_path).getroot()  # trusted NFO we wrote
     except (ET.ParseError, OSError) as exc:
@@ -736,17 +771,25 @@ def _nfo_title(media_dir: Path, is_tvshow: bool, folder_title: str) -> str | Non
     return (root.findtext("title") or "").strip() or None
 
 
-def idless_reason(nfo_status: NfoStatus | None) -> str:
+def idless_reason(nfo_status: NfoStatus | None, legacy_ids_conflict: bool = False, nfo_unreadable: bool = False) -> str:
     """Name why a media directory gives no provider id.
 
     Args:
         nfo_status: The status :func:`_nfo_metadata_for_dir` returned for it.
+        legacy_ids_conflict: The ``legacy_ids_conflict`` fact :func:`_nfo_metadata_for_dir` returned
+            for it: its old-style NFO names two different ids of one provider.
+        nfo_unreadable: The ``nfo_unreadable`` fact :func:`_nfo_metadata_for_dir` returned for it: one
+            of its candidate NFOs is there but cannot be read or parsed, so its identity is unknown.
 
     Returns:
         ``"nfo_missing"``, ``"nfo_incomplete"`` (unreadable, or no usable
-        ``<uniqueid>``) or ``"no_provider_id"`` (its ids name no TVDB, TMDB or
-        IMDB id).
+        ``<uniqueid>``), ``"nfo_legacy_ids_conflict"``, ``"nfo_unreadable"`` (see above) or
+        ``"no_provider_id"`` (its ids name no TVDB, TMDB or IMDB id).
     """
+    if nfo_unreadable:
+        return REASON_NFO_UNREADABLE
+    if legacy_ids_conflict:
+        return REASON_NFO_LEGACY_IDS_CONFLICT
     if nfo_status == "missing":
         return ISSUE_NFO_MISSING
     if nfo_status == "invalid":
@@ -766,9 +809,20 @@ def _nfo_metadata_for_dir(media_dir: Path, title: str, is_tvshow: bool) -> tuple
     as « missing » (IX-9).
 
     The metadata (the identity the dispatch matches a staging folder on) come only from
-    the canonical NFO (``tvshow.nfo`` / ``<title>.nfo``) when it is complete: an NFO under
-    another name, even complete, gives no identity, as a stray copy of another film's
+    the canonical NFO when it is complete: ``tvshow.nfo``, or for a movie the first complete
+    one of :func:`_movie_nfo_candidates` (``<title>.nfo``, ``<folder name>.nfo``). An NFO
+    under another name, even complete, gives no identity, as a stray copy of another film's
     NFO would aim the dispatch at that film's folder.
+
+    A movie with no complete standard NFO under those names but an old-style one (root-level
+    ``<id>tt…</id>`` / ``<imdbid>`` / ``<tmdbid>``, no ``<uniqueid>``) takes its provider ids
+    from those tags (:func:`~personalscraper.nfo_utils.extract_legacy_movie_ids`). The standard
+    NFO always wins; two tags (or two such NFOs) naming different ids of one provider give no id,
+    and ``legacy_ids_conflict`` says so. The legacy ids are taken only when every candidate that
+    exists was read whole: one that cannot be read or parsed gives no id, and ``nfo_unreadable``
+    says so (it may name another medium; the other file's ids would be a guess). ``nfo_status``
+    stays what the NFO is (« invalid »: no ``<uniqueid>``), so the folder is still flagged
+    ``nfo_incomplete`` for the scraper to rewrite.
 
     Args:
         media_dir: Path to the media directory.
@@ -777,12 +831,12 @@ def _nfo_metadata_for_dir(media_dir: Path, title: str, is_tvshow: bool) -> tuple
 
     A valid NFO also yields the three facts the index keeps (:func:`_nfo_facts`):
     ``overview``, ``poster_url`` and ``date_provider_read``; they are ``None``
-    when the NFO is missing or invalid.
+    when the NFO is missing or invalid (an old-style NFO included: its mtime is no provider read).
 
     Returns:
         Tuple of (NFO metadata dict from :func:`extract_nfo_metadata` plus the
-        three fact keys, ``media_item.nfo_status`` value or ``None`` when the
-        directory could not be read).
+        three fact keys, ``legacy_ids_conflict`` and ``nfo_unreadable``, ``media_item.nfo_status`` value or
+        ``None`` when the directory could not be read).
     """
     from personalscraper.indexer.scanner._modes.enrich import _check_nfo_status  # noqa: PLC0415
 
@@ -795,10 +849,44 @@ def _nfo_metadata_for_dir(media_dir: Path, title: str, is_tvshow: bool) -> tuple
         "overview": None,
         "poster_url": None,
         "date_provider_read": None,
+        "legacy_ids_conflict": False,
+        "nfo_unreadable": False,
     }
-    nfo_path = media_dir / "tvshow.nfo" if is_tvshow else media_dir / f"{title}.nfo"
-    meta = {**extract_nfo_metadata(nfo_path), **_nfo_facts(nfo_path)} if is_nfo_complete(nfo_path) else blank
-    return meta, _check_nfo_status(str(media_dir))
+    status = _check_nfo_status(str(media_dir))
+    candidates = [media_dir / "tvshow.nfo"] if is_tvshow else _movie_nfo_candidates(media_dir, title)
+    for nfo_path in candidates:
+        if is_nfo_complete(nfo_path):
+            return {**blank, **extract_nfo_metadata(nfo_path), **_nfo_facts(nfo_path)}, status
+    if is_tvshow:
+        return blank, status
+    return {**blank, **_legacy_movie_meta(candidates)}, status
+
+
+def _legacy_movie_meta(candidates: list[Path]) -> dict[str, Any]:
+    """Read the provider ids of a movie's old-style NFOs, when no standard NFO is complete.
+
+    Args:
+        candidates: The :func:`_movie_nfo_candidates` that exist or not; the missing ones read as nothing.
+
+    Returns:
+        ``tmdb_id`` / ``imdb_id`` keys when the NFOs name ids, ``legacy_ids_conflict`` True when
+        they disagree (one NFO naming two ids of a provider, or two NFOs naming two), ``nfo_unreadable``
+        True when one that exists cannot be read or parsed: no id is then set.
+    """
+    ids: dict[str, set[str]] = {}
+    for nfo_path in candidates:
+        try:
+            read, conflict = extract_legacy_movie_ids(nfo_path)
+        except (ET.ParseError, OSError) as exc:
+            log.warning("indexer.item_stage.legacy_nfo_unreadable", nfo=str(nfo_path), error=str(exc))
+            return {"nfo_unreadable": True}
+        if conflict:
+            return {"legacy_ids_conflict": True}
+        for provider, value in read.items():
+            ids.setdefault(provider, set()).add(value)
+    if any(len(values) > 1 for values in ids.values()):
+        return {"legacy_ids_conflict": True}
+    return {f"{provider}_id": next(iter(values)) for provider, values in ids.items()}
 
 
 def scan_and_stage_dir(
@@ -808,6 +896,7 @@ def scan_and_stage_dir(
     category_id: str,
     kind: MediaItemKind,
     now_s: int | None = None,
+    skipped: dict[str, int] | None = None,
 ) -> int | None:
     """Scan a single media directory and stage its full DB end-state.
 
@@ -836,6 +925,8 @@ def scan_and_stage_dir(
         kind: ``"movie"`` or ``"show"``.
         now_s: Unix epoch seconds stamped on the rows; defaults to
             ``int(time.time())``.
+        skipped: When given, receives ``+1`` under the reason (:func:`idless_reason`) of a directory
+            skipped for holding no provider id: the scan's counts say what it could not identify.
 
     Returns:
         PK of the inserted-or-updated ``media_item`` row, or ``None`` when the
@@ -899,7 +990,10 @@ def scan_and_stage_dir(
     try:
         item_id = upsert_item_with_attrs(conn, row, attrs, issues=issues, now_s=stamp)
     except item_repo.MissingProviderIdError:
-        log.warning("indexer.item.skipped_no_provider_id", media_dir=str(media_dir), reason=idless_reason(nfo_status))
+        reason = idless_reason(nfo_status, meta["legacy_ids_conflict"], meta["nfo_unreadable"])
+        log.warning("indexer.item.skipped_no_provider_id", media_dir=str(media_dir), reason=reason)
+        if skipped is not None:
+            skipped[reason] = skipped.get(reason, 0) + 1
         return None
 
     if is_tvshow:
@@ -978,7 +1072,12 @@ def _category_dirs_on_disk(config: Config, disk_cfg: DiskConfig) -> list[tuple[s
     return found
 
 
-def stage_library_items(conn: sqlite3.Connection, config: Config, now_s: int | None = None) -> int:
+def stage_library_items(
+    conn: sqlite3.Connection,
+    config: Config,
+    now_s: int | None = None,
+    skipped: dict[str, int] | None = None,
+) -> int:
     """Stage rich ``media_item`` rows for every media directory across all configured disks.
 
     Pass-1 of ``library-index --mode full``. Mirrors ``library.scanner.scan_library``'s
@@ -997,6 +1096,8 @@ def stage_library_items(conn: sqlite3.Connection, config: Config, now_s: int | N
             Phase 2, parity with ``scan_library``).
         now_s: Unix epoch seconds stamped on the rows; defaults to
             ``int(time.time())``.
+        skipped: When given, receives the count per reason of the directories skipped for holding
+            no provider id (see :func:`scan_and_stage_dir`).
 
     Returns:
         Count of media directories successfully staged.
@@ -1019,7 +1120,7 @@ def stage_library_items(conn: sqlite3.Connection, config: Config, now_s: int | N
                 if not media_dir.is_dir() or media_dir.name.startswith("."):
                     continue
                 try:
-                    if scan_and_stage_dir(conn, media_dir, disk_cfg, category_id, kind, now_s) is not None:
+                    if scan_and_stage_dir(conn, media_dir, disk_cfg, category_id, kind, now_s, skipped) is not None:
                         staged += 1
                 except OSError as exc:
                     log.warning(

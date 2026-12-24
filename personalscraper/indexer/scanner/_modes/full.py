@@ -185,7 +185,12 @@ def _scan_disk_full(
             _recreate_indexes(conn, ddl_pairs)
 
 
-def stage_items_pass1(conn: sqlite3.Connection, config: Config, now_s: int | None = None) -> int:
+def stage_items_pass1(
+    conn: sqlite3.Connection,
+    config: Config,
+    now_s: int | None = None,
+    skipped: dict[str, int] | None = None,
+) -> int:
     """Pass 1 of :class:`ScanMode.full`: stage rich ``media_item`` rows for the whole library.
 
     DESIGN §4.1/§5: ``full.py`` invokes the item stage **before** the per-disk
@@ -207,12 +212,19 @@ def stage_items_pass1(conn: sqlite3.Connection, config: Config, now_s: int | Non
         config: Fully-loaded application config. All configured disks are staged.
         now_s: Unix epoch seconds stamped on the rows; defaults to
             ``int(time.time())`` inside the delegate.
+        skipped: When given, receives the count per reason of the folders the stage could not identify.
 
     Returns:
         Count of media directories successfully staged.
     """
     from personalscraper.indexer.scanner._modes._item_stage import stage_library_items  # noqa: PLC0415
 
-    staged = stage_library_items(conn, config, now_s)
-    log.info("indexer.scan.full.pass1_staged", staged=staged)
+    skipped = {} if skipped is None else skipped
+    staged = stage_library_items(conn, config, now_s, skipped)
+    # A flat « reason:count » string: a JSON-looking value in a log line breaks the readers of the summary on stdout.
+    log.info(
+        "indexer.scan.full.pass1_staged",
+        staged=staged,
+        folders_without_identity=",".join(f"{reason}:{count}" for reason, count in sorted(skipped.items())),
+    )
     return staged

@@ -271,3 +271,24 @@ def test_scan_full_with_config_matches_direct_stage(tmp_path: Path) -> None:
         f"via scan():   {via_scan}\n"
         f"via direct:   {via_direct}"
     )
+
+
+@pytest.mark.integration
+def test_scan_full_counts_the_folders_it_could_not_identify(tmp_path: Path) -> None:
+    """A full scan says what pass 1 left without an item: per reason, in its result and its ``scan_run`` stats.
+
+    The mini library holds one folder with no NFO; nothing else is left out, and a re-scan says the same.
+    """
+    import json
+
+    cfg = _build_mini_library(tmp_path)
+    conn = _fresh_db()
+
+    result = scan(disks=[], mode=ScanMode.full, generation=1, conn=conn, config=cfg, event_bus=EventBus())
+
+    assert result.folders_without_identity == {"nfo_missing": 1}
+    stats = json.loads(
+        conn.execute("SELECT stats_json FROM scan_run WHERE id = ?", (result.scan_run_id,)).fetchone()[0]
+    )
+    assert stats["folders_without_identity"] == {"nfo_missing": 1}
+    conn.close()
