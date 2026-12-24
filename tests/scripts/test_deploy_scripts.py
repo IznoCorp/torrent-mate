@@ -329,6 +329,30 @@ def test_the_prod_deploy_fails_when_the_web_serves_another_commit(prod: Deploy) 
     assert "0" * 40 in done.stderr, done.stderr
 
 
+def test_the_prod_deploy_says_the_web_did_not_answer_when_no_commit_is_served(prod: Deploy) -> None:
+    """A web that serves no commit within the tries is said down, never « another commit »."""
+    done = prod.run("deploy.sh", serves="")
+    assert done.returncode != 0, done.stdout
+    assert "the web did not answer within 4 s" in done.stderr
+    assert "answers buildCommit" not in done.stderr
+
+
+def test_the_prod_deploy_names_the_other_commit_the_web_serves(prod: Deploy) -> None:
+    """Another commit served keeps its own sentence, with the commit read."""
+    done = prod.run("deploy.sh", serves="0" * 40)
+    assert done.returncode != 0, done.stdout
+    assert f'answers buildCommit="{"0" * 40}"' in done.stderr
+    assert "did not answer" not in done.stderr
+
+
+def test_the_staging_deploy_says_the_web_did_not_answer_when_no_commit_is_served(preprod: Deploy) -> None:
+    """The preprod's deploy tells a silent web from another build the same way."""
+    done = preprod.run("deploy-staging.sh", serves="")
+    assert done.returncode != 0, done.stdout
+    assert "the web did not answer within 4 s" in done.stderr
+    assert "answers buildCommit" not in done.stderr
+
+
 def test_the_web_restarts_at_once_and_the_supervisor_waits_for_the_work(prod: Deploy) -> None:
     """The web reads the published files at every request: its restart waits for no work.
 

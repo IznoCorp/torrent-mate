@@ -1316,3 +1316,251 @@ def test_a_provenance_read_error_refuses_never_allows(store: ConcreteAcquireStor
             auth.may_delete(folder)
         with pytest.raises(ObligationsUnreadable):
             StrictDeletePermit(tmp_path / "acquire.db", economies=_ECONOMIES).may_delete(folder)
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Row 934 (DA-4): an unmet row with no path never hides its filed torrent
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+def _both_permits(store: ConcreteAcquireStore, tmp_path: Path, folder: Path) -> list[Any]:
+    """Ask the pipeline's permit and the web's for *folder*.
+
+    Args:
+        store: The acquire store (already opened by the caller's writes).
+        tmp_path: The directory holding ``acquire.db``.
+        folder: The folder about to be deleted.
+
+    Returns:
+        The two decisions, pipeline first.
+    """
+    pipeline = build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus()).may_delete(folder)
+    web = StrictDeletePermit(tmp_path / "acquire.db", economies=_ECONOMIES).may_delete(folder)
+    return [pipeline, web]
+
+
+@pytest.mark.parametrize(("row_hash", "filed_hash"), [("feed0934", "feed0934"), ("FEED0934", "feed0934")])
+def test_an_unmet_row_with_no_path_vetoes_the_folder_its_torrent_is_filed_in(
+    store: ConcreteAcquireStore, tmp_path: Path, row_hash: str, filed_hash: str
+) -> None:
+    """The red of row 934: a path-less unmet row hid its torrent from both checks (ALLOW before).
+
+    The row is a row, so its torrent was not « unrecorded », and it names no path, so nothing lay under
+    the folder. It names its tracker, floors and date: its veto is the dated debt (the auditor's ruling).
+    Its hash in another letter case (row 922) is matched all the same.
+    """
+    folder = tmp_path / "Invented Film (2031)"
+    folder.mkdir()
+    added_at = int(time.time())
+    store.seed.add(_obligation(None, min_seed_time_s=3_600, info_hash=row_hash, added_at=added_at))
+    _filed_unrecorded(store, folder, info_hash=filed_hash)
+
+    for decision in _both_permits(store, tmp_path, folder):
+        assert decision is not ALLOW
+        assert (decision.state_unrecorded, decision.owed_until) == (False, added_at + 3_600)
+        assert decision.rules_unwritten_tracker is None
+
+
+@pytest.mark.parametrize("satisfied", [None, 1_700_000_000], ids=["unjudged", "met"])
+def test_a_path_less_row_whose_rules_are_not_written_vetoes_met_or_not(
+    store: ConcreteAcquireStore, tmp_path: Path, satisfied: int | None
+) -> None:
+    """The auditor's parity: a tracker with no economy is unknown, never free; its veto names the tracker."""
+    folder = tmp_path / "Invented Film (2031)"
+    folder.mkdir()
+    store.seed.add(
+        _obligation(None, min_seed_time_s=0, info_hash="feed0935", source_tracker="nowhere", satisfied_at=satisfied)
+    )
+    _filed_unrecorded(store, folder, info_hash="feed0935")
+
+    for decision in _both_permits(store, tmp_path, folder):
+        assert decision is not ALLOW
+        assert (decision.rules_unwritten_tracker, decision.state_unrecorded, decision.owed_until) == (
+            "nowhere",
+            False,
+            None,
+        )
+
+
+def test_a_path_less_row_naming_no_tracker_vetoes_as_unrecorded(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """The loop's own split: a path-less row of no tracker (the back-fill's shape) says the state is unrecorded."""
+    folder = tmp_path / "Invented Film (2031)"
+    folder.mkdir()
+    store.seed.add(_obligation(None, min_seed_time_s=0, info_hash="feed0947", source_tracker="", seed_rule="unknown"))
+    _filed_unrecorded(store, folder, info_hash="feed0947")
+
+    for decision in _both_permits(store, tmp_path, folder):
+        assert decision is not ALLOW
+        assert (decision.state_unrecorded, decision.owed_until) == (True, None)
+
+
+@pytest.mark.parametrize(("stored", "asked"), [("NFC", "NFD"), ("NFD", "NFC")])
+def test_a_path_less_unmet_row_vetoes_its_filed_folder_asked_in_either_form(
+    store: ConcreteAcquireStore, tmp_path: Path, stored: Literal["NFC", "NFD"], asked: Literal["NFC", "NFD"]
+) -> None:
+    """The path-less arm matches the filing as every other arm does (row 879): either Unicode form."""
+    folder = _accented_folder(tmp_path)
+    store.seed.add(_obligation(None, min_seed_time_s=3_600, info_hash="feed0945"))
+    _filed_unrecorded(store, _spelt(folder, stored), info_hash="feed0945")
+
+    for decision in _both_permits(store, tmp_path, _spelt(folder, asked)):
+        assert decision is not ALLOW
+        assert decision.state_unrecorded is False
+
+
+@pytest.mark.parametrize("filed", ["Season 01", "."], ids=["below", "itself"])
+def test_a_path_less_unmet_row_filed_below_or_at_the_folder_vetoes_it(
+    store: ConcreteAcquireStore, tmp_path: Path, filed: str
+) -> None:
+    """Whole components: a filing at the folder or under it vetoes it; the sibling test is the other side."""
+    folder = tmp_path / "Invented Show (2030)"
+    (folder / "Season 01").mkdir(parents=True)
+    store.seed.add(_obligation(None, min_seed_time_s=3_600, info_hash="feed0946"))
+    _filed_unrecorded(store, folder / filed, info_hash="feed0946")
+
+    for decision in _both_permits(store, tmp_path, folder):
+        assert decision is not ALLOW
+
+
+@pytest.mark.parametrize("case", ["met", "released", "floor_elapsed"])
+def test_a_met_released_or_elapsed_path_less_row_keeps_its_folder_free(
+    store: ConcreteAcquireStore, tmp_path: Path, case: str
+) -> None:
+    """Today's answer kept: only an unmet path-less row speaks; a met, released or elapsed one does not."""
+    folder = tmp_path / "Invented Film (2031)"
+    folder.mkdir()
+    fields: dict[str, Any] = {
+        "met": {"satisfied_at": 1_700_000_000},
+        "released": {"released_at": 1_700_000_000},
+        "floor_elapsed": {"min_seed_time_s": 60, "added_at": int(time.time()) - 3_600},
+    }[case]
+    store.seed.add(_obligation(None, **{"info_hash": "feed0936", **fields}))
+    _filed_unrecorded(store, folder, info_hash="feed0936")
+
+    for decision in _both_permits(store, tmp_path, folder):
+        assert decision is ALLOW
+
+
+def test_a_released_row_beside_a_met_one_of_the_same_torrent_is_not_judged(
+    store: ConcreteAcquireStore, tmp_path: Path
+) -> None:
+    """A torrent's earlier life released unmet, its row now met, both path-less: the released row owes nothing."""
+    folder = tmp_path / "Invented Film (2031)"
+    folder.mkdir()
+    store.seed.add(_obligation(None, info_hash="feed0944", released_at=1_700_000_000))
+    store.seed.add(_obligation(None, info_hash="feed0944", satisfied_at=1_700_000_000))
+    _filed_unrecorded(store, folder, info_hash="feed0944")
+
+    for decision in _both_permits(store, tmp_path, folder):
+        assert decision is ALLOW
+
+
+def test_an_unmet_row_filed_elsewhere_keeps_the_provenance_folder_free(
+    store: ConcreteAcquireStore, tmp_path: Path
+) -> None:
+    """Today's answer kept: the row names its own path, elsewhere; the folder the provenance names goes."""
+    folder = tmp_path / "Invented Film (2031)"
+    folder.mkdir()
+    elsewhere = tmp_path / "Elsewhere"
+    elsewhere.mkdir()
+    store.seed.add(_obligation(str(elsewhere), min_seed_time_s=3_600, info_hash="feed0937"))
+    _filed_unrecorded(store, folder, info_hash="feed0937")
+
+    for decision in _both_permits(store, tmp_path, folder):
+        assert decision is ALLOW
+
+
+def test_a_path_less_unmet_row_filed_in_a_sibling_leaves_the_folder_free(
+    store: ConcreteAcquireStore, tmp_path: Path
+) -> None:
+    """The match is by whole components: a filing in « … Extended » says nothing of the folder."""
+    folder = tmp_path / "Invented Film (2031)"
+    folder.mkdir()
+    sibling = tmp_path / "Invented Film (2031) Extended"
+    sibling.mkdir()
+    store.seed.add(_obligation(None, min_seed_time_s=3_600, info_hash="feed0938"))
+    _filed_unrecorded(store, sibling, info_hash="feed0938")
+
+    for decision in _both_permits(store, tmp_path, folder):
+        assert decision is ALLOW
+
+
+def test_a_path_less_unmet_row_with_no_provenance_stays_outside_the_arm(
+    store: ConcreteAcquireStore, tmp_path: Path
+) -> None:
+    """The auditor's (1): a torrent still downloading has a row and no filing: nothing of it is under the folder."""
+    folder = tmp_path / "Invented Film (2031)"
+    folder.mkdir()
+    store.seed.add(_obligation(None, min_seed_time_s=3_600, info_hash="feed0939"))
+
+    for decision in _both_permits(store, tmp_path, folder):
+        assert decision is ALLOW
+
+
+def test_a_path_less_debt_joins_the_debts_under_the_folder(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """A debt under the folder and a later path-less one filed there: one dated veto, owed until the later."""
+    folder = tmp_path / "Invented Show (2030)"
+    folder.mkdir()
+    added_at = int(time.time())
+    store.seed.add(_obligation(str(folder), info_hash="feed0940", min_seed_time_s=3_600, added_at=added_at))
+    store.seed.add(_obligation(None, min_seed_time_s=3_600, info_hash="feed0941", added_at=added_at + 600))
+    _filed_unrecorded(store, folder, info_hash="feed0941")
+
+    for decision in _both_permits(store, tmp_path, folder):
+        assert (decision.state_unrecorded, decision.owed_until) == (False, added_at + 600 + 3_600)
+
+
+def test_a_path_less_debt_speaks_before_an_unrecorded_filing(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """torrent-mate#1463's order kept: a path-less debt's dated veto before a filing no row records."""
+    folder = tmp_path / "Invented Show (2030)"
+    folder.mkdir()
+    added_at = int(time.time())
+    store.seed.add(_obligation(None, min_seed_time_s=3_600, info_hash="feed0948", added_at=added_at))
+    _filed_unrecorded(store, folder / "Season 01", info_hash="feed0948")
+    _filed_unrecorded(store, folder / "Season 02", info_hash="feed0949")
+
+    for decision in _both_permits(store, tmp_path, folder):
+        assert (decision.state_unrecorded, decision.owed_until) == (False, added_at + 3_600)
+
+
+@pytest.mark.parametrize("stage", ["bare", "completed"])
+def test_a_cross_seed_entrys_row_and_its_filed_origin_keep_todays_answer(
+    store: ConcreteAcquireStore, tmp_path: Path, stage: str
+) -> None:
+    """The auditor's (2): an injected entry sharing the origin's files, the origin filed at F, its own row met.
+
+    The entry's hash is in no provenance, so this arm never reads its row. Bare (the back-fill wrote it
+    between verify and owe, path-less): nothing vetoes F, as before. Completed by ``owe``
+    (torrent-mate#1463) with the shared files' path, F here: the debt arm vetoes F, as before.
+    """
+    folder = tmp_path / "Invented Film (2031)"
+    folder.mkdir()
+    store.seed.add(_obligation(str(folder), info_hash="0a0a0942", satisfied_at=1_700_000_000))
+    _filed_unrecorded(store, folder, info_hash="0a0a0942")
+    store.seed.add(_obligation(None, min_seed_time_s=3_600, info_hash="e1e10942"))
+    if stage == "completed":
+        completed = _obligation(str(folder), min_seed_time_s=3_600, info_hash="e1e10942", cross_seed_of="0a0a0942")
+        assert store.seed.add_or_complete_cross_seed(completed) == "completed"
+
+    for decision in _both_permits(store, tmp_path, folder):
+        if stage == "bare":
+            assert decision is ALLOW
+        else:
+            assert decision is not ALLOW
+            assert decision.state_unrecorded is False
+
+
+def test_a_path_less_read_error_refuses_never_allows(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """The path-less read raises: every deleter refuses (the cleaner's permit and the web's)."""
+    folder = tmp_path / "Invented Film (2031)"
+    folder.mkdir()
+    auth = build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus())
+    store.seed.add(_obligation(None, info_hash="feed0943"))
+
+    with patch.object(
+        type(store.seed), "pathless_filed_under", side_effect=sqlite3.OperationalError("database is locked")
+    ):
+        with pytest.raises(ObligationsUnreadable):
+            auth.may_delete(folder)
+        with pytest.raises(ObligationsUnreadable):
+            StrictDeletePermit(tmp_path / "acquire.db", economies=_ECONOMIES).may_delete(folder)

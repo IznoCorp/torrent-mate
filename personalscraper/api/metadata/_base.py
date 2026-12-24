@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, ClassVar, Literal
 
 from personalscraper.api._contracts import MediaType
+from personalscraper.core.languages import language_code
 
 if TYPE_CHECKING:
     from personalscraper.api.transport._http import HttpTransport
@@ -192,6 +193,11 @@ class MediaDetails:
             ``None`` when there is no trailer or the provider names it not.
         trailer_language: That trailer's language code as the provider gives it
             (TMDB ISO 639-1), or ``None``.
+        original_language: The medium's original language, folded to its two letter
+            code by :func:`personalscraper.core.languages.language_code` (TMDB
+            ``original_language``, TVDB ``originalLanguage``), or ``None`` when the
+            provider names none. The acquisition takes an untagged release only when
+            it is ``fr`` (row 857).
     """
 
     provider: str
@@ -218,6 +224,21 @@ class MediaDetails:
     cast: list[CastMember] = field(default_factory=list)
     trailer_name: str | None = None
     trailer_language: str | None = None
+    original_language: str | None = None
+
+
+def original_language_of(value: object) -> str | None:
+    """Fold a provider's original-language field onto its two letter code.
+
+    Args:
+        value: TMDB's ``original_language`` (ISO 639-1) or TVDB's ``originalLanguage``
+            (ISO 639-2), whatever its type.
+
+    Returns:
+        The language's code (``"fr"`` for ``"fra"``), or ``None`` when the field is
+        absent, not a string, or names no language (``und``).
+    """
+    return language_code(value) if isinstance(value, str) else None
 
 
 @dataclass(frozen=True)

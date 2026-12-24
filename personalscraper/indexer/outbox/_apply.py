@@ -8,6 +8,7 @@ import time
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from personalscraper.core.listed_absent import absence
 from personalscraper.core.path_forms import fold_text
 from personalscraper.core.sqlite import is_mounted
 from personalscraper.indexer.drift import soft_delete_live_files_under
@@ -49,6 +50,9 @@ class RemovalUnanswered(RuntimeError):
 def _apply_removal(conn: sqlite3.Connection, disk_id: int, src_rel_path: str) -> None:
     """Retire the live files of a deleted folder that are gone from the disk, each tombstoned.
 
+    Then the folder's ``path`` rows holding no file row leave, with its subfolders' (:func:`_prune_gone_paths`,
+    row 923): left behind, a stale row's spelling was kept to index a re-created folder of the same name.
+
     The folder is found under every spelling the index stores it in whose
     :func:`~personalscraper.core.path_forms.fold_text` is the event's (row 885): a row composed, an event
     decomposed, or the reverse. A stored spelling other than the event's whose parent still lists it, byte
@@ -84,10 +88,110 @@ def _apply_removal(conn: sqlite3.Connection, disk_id: int, src_rel_path: str) ->
     )
     if unknown:
         raise RemovalUnanswered(f"{len(unknown)} file(s) under {src_rel_path!r} could not be read; nothing retired")
-    log.info("indexer.outbox.applied.removal", disk_id=disk_id, src_rel_path=src_rel_path, retired=retired)
+    pruned = _prune_gone_paths(conn, disk_id, spellings, mount)
+    log.info(
+        "indexer.outbox.applied.removal",
+        disk_id=disk_id,
+        src_rel_path=src_rel_path,
+        retired=retired,
+        paths_pruned=pruned,
+    )
     left = _live_files_under(conn, disk_id, spellings)
     if not retired and left:
         log.warning("indexer.outbox.removal.nothing_retired", disk_id=disk_id, src_rel_path=src_rel_path, left=left)
+
+
+def _prune_gone_paths(conn: sqlite3.Connection, disk_id: int, spellings: set[str], mount: Path) -> int:
+    """Delete the ``path`` rows of a deleted folder and its subfolders that hold no file row and are read gone.
+
+    A row is a candidate only when it is one of *spellings* or below one: a parent or a sibling never is.
+    It leaves only when no ``media_file`` row, live or retired, is stored at or below it AND a listing shows
+    its folder absent (:func:`~personalscraper.core.listed_absent.absence` answering ``True``). A folder
+    still listed, or one no listing answers for (``None``, or the read raising), keeps its row. A retired
+    file row is kept, so the row holding it stays: the System page counts retired files, and a scan that
+    sees the same file again revives its row.
+
+    The disk's mount is read again once the listings are made, before the first delete: a disk that
+    dropped in between prunes nothing.
+
+    The deletes are one unit under a savepoint: whatever fails (the foreign key refusing a path row that
+    still holds a file row included) undoes every one of them and is logged, never raised, so the files
+    the event retired stay retired and the event is not failed for a row that would not leave. The reads
+    before it (the candidates and their file rows) are not caught: a store error there raises, and the
+    drain rolls the whole event back and fails its row, to be retried.
+
+    Args:
+        conn: Open SQLite connection, inside the drain's transaction.
+        disk_id: PK of the disk holding the folder.
+        spellings: The folder's stored spellings (:func:`_stored_spellings`).
+        mount: The disk's mount point.
+
+    Returns:
+        How many ``path`` rows were deleted (0 when the step was undone).
+    """
+    clauses = " OR ".join("(rel_path = ? OR substr(rel_path, 1, ?) = ?)" for _ in spellings)
+    params: list[object] = [disk_id]
+    for spelling in sorted(spellings):
+        params.extend([spelling, len(spelling) + 1, spelling + "/"])
+    query = f"SELECT id, rel_path FROM path WHERE disk_id = ? AND ({clauses})"  # noqa: S608 — only placeholders
+    rows = conn.execute(query, params).fetchall()
+    doomed = [int(path_id) for path_id, rel in rows if _gone_and_empty(conn, disk_id, str(rel), mount)]
+    if not is_mounted(mount):
+        # Read again after the listings: a disk dropped since the caller's check leaves a plain folder where
+        # every folder reads gone, and unlike the retire (which the next scan undoes) a pruned row stays pruned.
+        log.warning("indexer.outbox.removal.paths_kept_unmounted", disk_id=disk_id, paths=len(doomed))
+        return 0
+    conn.execute("SAVEPOINT prune_gone_paths")
+    try:
+        for path_id in doomed:
+            conn.execute("DELETE FROM path WHERE id = ?", (path_id,))
+    except Exception:  # noqa: BLE001 — any failure undoes the step alone; the event's retire stands
+        conn.execute("ROLLBACK TO prune_gone_paths")
+        conn.execute("RELEASE prune_gone_paths")
+        log.warning("indexer.outbox.removal.paths_kept", disk_id=disk_id, paths=len(doomed), exc_info=True)
+        return 0
+    conn.execute("RELEASE prune_gone_paths")
+    return len(doomed)
+
+
+def _gone_and_empty(conn: sqlite3.Connection, disk_id: int, rel: str, mount: Path) -> bool:
+    """Whether a ``path`` row may leave: no file row at or below it, and its folder read gone.
+
+    Args:
+        conn: Open SQLite connection.
+        disk_id: PK of the disk.
+        rel: The row's relative path.
+        mount: The disk's mount point.
+
+    Returns:
+        ``True`` only when both hold; a listing that raises or cannot answer says no.
+    """
+    if _holds_file_rows(conn, disk_id, rel):
+        return False
+    try:
+        return absence(mount / rel, mount) is True
+    except Exception:  # noqa: BLE001 — an unreadable answer keeps the row
+        log.warning("indexer.outbox.removal.path_unread", disk_id=disk_id, rel_path=rel, exc_info=True)
+        return False
+
+
+def _holds_file_rows(conn: sqlite3.Connection, disk_id: int, rel: str) -> bool:
+    """Whether a ``media_file`` row, live or retired, is stored at or below *rel*.
+
+    Args:
+        conn: Open SQLite connection.
+        disk_id: PK of the disk.
+        rel: The folder, relative to the disk's mount point.
+
+    Returns:
+        ``True`` when one is.
+    """
+    found = conn.execute(
+        "SELECT 1 FROM media_file mf JOIN path p ON p.id = mf.path_id"
+        " WHERE p.disk_id = ? AND (p.rel_path = ? OR substr(p.rel_path, 1, ?) = ?) LIMIT 1",
+        (disk_id, rel, len(rel) + 1, rel + "/"),
+    ).fetchone()
+    return found is not None
 
 
 def _stored_spellings(conn: sqlite3.Connection, disk_id: int, src_rel_path: str, mount: Path) -> set[str]:

@@ -47,6 +47,7 @@ from personalscraper.core.destruction_port import DestructionPort
 from personalscraper.dispatch._transfer import force_rmtree, list_tree_entries, remove_emptied_tree
 from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX, OP_DELETE, OP_MOVE
 from personalscraper.logger import get_logger
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 log = get_logger("crash_recovery")
 
@@ -247,6 +248,7 @@ def sweep_orphans(
     config: Config | None = None,
     resumable_from: Path | None = None,
     destruction: DestructionPort | None = None,
+    left: list[Path] | None = None,
 ) -> int:
     """Sweep crash-recovery orphans across *roots* (the single-owner sweep).
 
@@ -273,6 +275,8 @@ def sweep_orphans(
             (row 408). ``None`` keeps nothing.
         destruction: The destructive journal: each directory removal is journaled before and after,
             each file a ``.merge_backup`` gives back as a move. ``None`` records nothing.
+        left: When given, receives every ``.merge_backup/`` the sweep left in place, so the caller can say
+            each one in its report.
 
     Returns:
         Number of orphan artifacts cleaned (or, for ``REPORT`` roots in dry-run,
@@ -284,6 +288,7 @@ def sweep_orphans(
     if is_sandboxed() and config is None:
         raise SandboxGuardError("cannot sweep orphans: a sandbox needs the config to know its roots")
     total = 0
+    found: list[Path] = []
     staged = _staged_media_names(resumable_from) if resumable_from is not None else frozenset()
     for root in roots:
         if config is not None and root.kind is not RootKind.LOCKOUT_FILE:
@@ -294,14 +299,34 @@ def sweep_orphans(
                 continue
         rules = tuple(a for a in artifacts if a.root_kind == root.kind)
         if root.kind is RootKind.MEDIA_TREE:
-            total += _sweep_media_tree(root, rules, dry_run=dry_run, staged=staged, destruction=destruction)
+            total += _sweep_media_tree(root, rules, dry_run=dry_run, staged=staged, destruction=destruction, left=found)
         elif root.kind is RootKind.INGEST_DIR:
             total += _sweep_ingest_dir(root, rules, dry_run=dry_run, destruction=destruction)
         elif root.kind is RootKind.LOCKOUT_FILE:
             total += _sweep_lockout_file(root, dry_run=dry_run)
     if total:
         log.info("orphans_swept", count=total, dry_run=dry_run)
+    if found:
+        log.warning("merge_backups_left", count=len(found), paths=[str(p) for p in found])
+    if left is not None:
+        left.extend(found)
     return total
+
+
+def merge_backup_left_reasons(left: Sequence[Path]) -> list[StepReason]:
+    """Give one report reason per ``.merge_backup/`` the sweep left in place.
+
+    A merge stopped mid-way leaves its backup, which may hold the only copy of a library episode: the
+    sweep never removes what it cannot give back (row 645), so the run says each one, for the operator
+    to check and clean it.
+
+    Args:
+        left: The backups the sweep left.
+
+    Returns:
+        One reason per backup, naming its path.
+    """
+    return [StepReason(StepReasonCode.DISPATCH_MERGE_BACKUP_LEFT, {"path": str(path)}) for path in left]
 
 
 def _remove_dir(
@@ -341,7 +366,13 @@ def _remove_dir(
 
 
 def _recover_merge_backup(
-    media: Path, backup: Path, root: SweepRoot, *, dry_run: bool, destruction: DestructionPort | None = None
+    media: Path,
+    backup: Path,
+    root: SweepRoot,
+    *,
+    dry_run: bool,
+    destruction: DestructionPort | None = None,
+    left_backups: list[Path] | None = None,
 ) -> int:
     """Give a ``.merge_backup`` back to its library folder; never delete what it holds.
 
@@ -357,6 +388,7 @@ def _recover_merge_backup(
         root: The owning sweep root (supplies the dry-run policy).
         dry_run: Whether the sweep is in dry-run mode.
         destruction: The destructive journal (one move row per file given back), or ``None``.
+        left_backups: When given, receives *backup* when it is left in place.
 
     Returns:
         1 when the backup was emptied and removed (or counted in dry-run REPORT mode); 0 otherwise.
@@ -386,6 +418,8 @@ def _recover_merge_backup(
     if left:
         # Reported, never removed: the files left may be the only copies of library episodes.
         log.error("merge_backup_left", path=str(backup), files_left=left)
+        if left_backups is not None:
+            left_backups.append(backup)
         return 0
     # Folders alone should remain: removed with ``rmdir``, which refuses any that still holds something.
     detail = "orphan merge_backup swept"
@@ -395,6 +429,8 @@ def _recover_merge_backup(
         log.error("merge_backup_left", path=str(backup), reason="a folder still holds something")
         if destruction is not None:
             destruction.record(op=OP_DELETE, path=backup, actor=JOURNAL_ACTOR, detail=f"{FAILED_PREFIX}{detail}")
+        if left_backups is not None:
+            left_backups.append(backup)
         return 0
     log.info("orphan_swept", path=str(backup), kind="merge_backup")
     if destruction is not None:
@@ -472,6 +508,7 @@ def _sweep_media_tree(
     dry_run: bool,
     staged: frozenset[str] = frozenset(),
     destruction: DestructionPort | None = None,
+    left: list[Path] | None = None,
 ) -> int:
     """Sweep a ``<root>/<category>/<media>`` tree for its media-level artifacts.
 
@@ -481,6 +518,7 @@ def _sweep_media_tree(
         dry_run: Whether the sweep is in dry-run mode.
         staged: Names of the media still in staging: a ``.tmp_dispatch_*`` stage named after one is kept.
         destruction: The destructive journal, or ``None``.
+        left: When given, receives every ``.merge_backup/`` left in place.
 
     Returns:
         Number of artifacts cleaned (or counted in dry-run REPORT mode).
@@ -522,7 +560,9 @@ def _sweep_media_tree(
                 elif rule.shape is Shape.MEDIA_SUBDIR:
                     subdir = media / rule.marker
                     if subdir.exists():
-                        count += _recover_merge_backup(media, subdir, root, dry_run=dry_run, destruction=destruction)
+                        count += _recover_merge_backup(
+                            media, subdir, root, dry_run=dry_run, destruction=destruction, left_backups=left
+                        )
                 elif rule.shape is Shape.PARKED_MEDIA_DIR and media.name.startswith(rule.marker):
                     original = media.with_name(media.name.removeprefix(rule.marker))
                     count += _recover_replace_backup(media, original, root, dry_run=dry_run, destruction=destruction)

@@ -9,6 +9,7 @@ never strands a row whose hash was not recorded.
 from __future__ import annotations
 
 import itertools
+import logging
 import sqlite3
 from collections.abc import Iterator
 from datetime import datetime
@@ -489,6 +490,9 @@ def test_a_stall_that_lasted_past_the_deadline_with_no_progress_is_switched_jour
     assert store.wanted.get(rowid).status == "pending"  # type: ignore[union-attr]
     assert trace == ["journal:/downloads/pack0003.mkv", "delete:pack0003", "close:done"]
     assert [e.reason for e in seen] == ["deadline"]
+    # The mark stays through its own pass (production's shape, row 932); the following pass prunes it.
+    assert store.stall_watch.get("pack0003") is not None
+    reswitch_stalled(store, second, _NOW + 60, event_bus=bus, scope=None, journal=_Journal(trace))
     assert store.stall_watch.get("pack0003") is None
 
 
@@ -943,12 +947,15 @@ def _stalled_alive(info_hash: str, *, progress: float = 0.4) -> TorrentItem:
     return item
 
 
+@pytest.mark.parametrize("beside_a_progressing_grab", [True, False])
 def test_several_grabs_stalled_past_the_deadline_beside_a_transferring_client_all_switch(
-    store: ConcreteAcquireStore,
+    store: ConcreteAcquireStore, beside_a_progressing_grab: bool
 ) -> None:
-    """Row 717 (doubt d): the client transfers, its network works: grabs stalled past the deadline together are dead.
+    """Row 717 (doubt d), row 932: grabs stalled past the deadline together switch only beside one that progresses.
 
-    The all-stalled guess (RS-3) is replaced by positive readings; a client transferring nothing is withheld
+    A client that transfers proves nothing about the swarm of the downloads that stall: another incomplete grab
+    that is NOT judged dead does. With none, every incomplete grab is judged dead and the pass switches nothing
+    (``all_stalled``, production's wave-2 rule); a client transferring nothing is withheld too
     (:func:`test_a_client_that_transfers_nothing_replaces_nothing`).
     """
     hashes = ["lost0001", "lost0002", "lost0003"]
@@ -956,14 +963,23 @@ def test_several_grabs_stalled_past_the_deadline_beside_a_transferring_client_al
     for h in hashes:
         _owe(store, h)
         store.stall_watch.mark(h, int(_NOW - 3 * _HOUR), 0.4)
-    client = _ListingClient([_stalled_alive(h) for h in hashes])
+    items = [_stalled_alive(h) for h in hashes]
+    if beside_a_progressing_grab:
+        _grab_row(store, "live0060", tvdb_id=69)
+        items.append(_downloading("live0060"))
+    client = _ListingClient(items)
     bus, seen = _bus_capturing()
 
     summary = reswitch_stalled(store, client, _NOW, event_bus=bus, scope=None, journal=_Journal([]))
 
-    assert summary == ReswitchSummary(checked=3, reswitched=3)
-    assert sorted(client.deleted) == hashes and len(seen) == 3
-    assert [store.wanted.get(r).tried_hashes for r in rows] == [(h,) for h in hashes]  # type: ignore[union-attr]
+    if beside_a_progressing_grab:
+        assert summary == ReswitchSummary(checked=4, reswitched=3)
+        assert sorted(client.deleted) == hashes and len(seen) == 3
+        assert [store.wanted.get(r).tried_hashes for r in rows] == [(h,) for h in hashes]  # type: ignore[union-attr]
+    else:
+        assert summary == ReswitchSummary(checked=3, reswitched=0, withheld="all_stalled")
+        assert client.deleted == [] and seen == []
+        assert [store.wanted.get(r).tried_hashes for r in rows] == [(), (), ()]  # type: ignore[union-attr]
 
 
 def test_a_stalled_grab_past_the_deadline_beside_a_downloading_one_is_still_switched(
@@ -997,7 +1013,10 @@ def test_a_grab_that_wrote_nothing_yet_beside_a_broken_one_is_judged_on_positive
     )
     broken.save_path = "/"
     broken.download_path = broken.save_path  # written where it is saved (row 717 round 2)
-    client = _ListingClient([fresh, broken])
+    # A third incomplete grab that progresses: without it both dead ones would be every incomplete grab, and the
+    # pass would switch nothing (row 932, ``all_stalled``).
+    _grab_row(store, "live0985", tvdb_id=44)
+    client = _ListingClient([fresh, broken, _downloading("live0985")])
 
     summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
 
@@ -1207,14 +1226,20 @@ def test_a_dead_grab_beside_one_that_only_now_reads_stalled_is_switched(store: C
 
 
 def test_two_grabs_past_the_deadline_are_both_switched_at_the_first_pass(store: ConcreteAcquireStore) -> None:
-    """Row 717 (doubt d): two dead grabs together are no longer restamped pass after pass: both go at once."""
+    """Row 717 (doubt d): two dead grabs beside one that progresses are not restamped pass after pass: both go at once.
+
+    The progressing grab is what proves the swarm (row 932): without it the pass reads ``all_stalled``.
+    """
     first, second = _stalled_pair(store, "pair0001", "pair0002")
-    client = _ListingClient([first, second])
+    _grab_row(store, "live1209", tvdb_id=79)
+    client = _ListingClient([first, second, _downloading("live1209")])
 
     summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
 
     assert summary.withheld is None and summary.reswitched == 2
     assert sorted(client.deleted) == ["pair0001", "pair0002"]
+    # The marks stay through their own pass (production's shape, row 932); the following pass prunes them.
+    reswitch_stalled(store, client, _NOW + 60, event_bus=EventBus(), scope=None, journal=_Journal([]))
     assert [store.stall_watch.get(h) for h in ("pair0001", "pair0002")] == [None, None]
 
 
@@ -1338,8 +1363,12 @@ def test_a_pass_whose_real_intent_cannot_be_written_keeps_the_files(
     assert _journal_rows(app_db) == []
 
 
-def test_two_confirmed_dead_swarms_are_still_switched(store: ConcreteAcquireStore) -> None:
-    """RS-3: a tracker-confirmed 0-seed swarm is evidence of its own: it is not read as a shared cause."""
+def test_two_confirmed_dead_swarms_alone_switch_nothing(store: ConcreteAcquireStore) -> None:
+    """Row 932: two confirmed dead swarms ALONE wait; one beside a grab that progresses is switched as today.
+
+    One tracker answering 0 complete copies for everything is a shared cause: switching would burn every grab's
+    hash, requeue, and burn the next release too (production's wave-2 rule, ``all_stalled``).
+    """
     hashes = ["swrm0001", "swrm0002"]
     items = []
     for i, h in enumerate(hashes):
@@ -1354,7 +1383,8 @@ def test_two_confirmed_dead_swarms_are_still_switched(store: ConcreteAcquireStor
 
     summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
 
-    assert summary.withheld is None and summary.reswitched == 2
+    assert summary.withheld == "all_stalled" and summary.reswitched == 0
+    assert client.deleted == []
 
 
 # --- row 717: a download is replaced only on POSITIVE readings (RS-4 a b, R1 to R5) -------------------------------
@@ -1583,9 +1613,10 @@ def test_a_footprint_reading_that_raises_requeues_and_burns_nothing(
 
     monkeypatch.setattr("personalscraper.acquire.file_footprint.FileFootprints.held_elsewhere", _raises)
 
-    with pytest.raises(OSError, match="file listing refused"):
-        reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+    # The pass stops on the raise and says what it did (row 932): nothing.
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
 
+    assert summary.reswitched == 0
     row = store.wanted.get(rowid)
     assert row is not None and row.status == "grabbed" and row.tried_hashes == ()
     assert client.deleted == []
@@ -1648,7 +1679,10 @@ def test_an_incomplete_grab_of_unknown_size_is_not_switched_and_the_others_are_j
     judged = _stalled_alive("dead0001")
     judged.content_path = Path("/downloads/dead0001.mkv")
     monkeypatch.setattr("personalscraper.acquire._reswitch._free_bytes", lambda _path: 1)
-    client = _ListingClient([unsized, judged])
+    # A third incomplete grab that progresses: the unsized one counts as judged dead (row 932), so without it the
+    # pass would read ``all_stalled``.
+    _grab_row(store, "live1639", tvdb_id=44)
+    client = _ListingClient([unsized, judged, _downloading("live1639")])
 
     summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
 
@@ -1656,6 +1690,8 @@ def test_an_incomplete_grab_of_unknown_size_is_not_switched_and_the_others_are_j
     assert client.deleted == ["dead0001"]
     assert summary.size_unknown == ("Show.S03E09.mkv",)
     assert store.wanted.get(unsized_row).tried_hashes == ()  # type: ignore[union-attr]
+    # Both keep their stall mark through the pass (production's shape, row 932): the switched one's goes later.
+    assert store.stall_watch.get("nosz0001") is not None and store.stall_watch.get("dead0001") is not None
 
 
 def test_a_store_error_after_the_connection_is_read_leaves_the_next_pass_uncovered(
@@ -1673,10 +1709,11 @@ def test_a_store_error_after_the_connection_is_read_leaves_the_next_pass_uncover
         raise sqlite3.OperationalError("database is locked")
 
     monkeypatch.setattr(store.stall_watch, "restamp_all", _locked)
-    with pytest.raises(sqlite3.OperationalError):
-        reswitch_stalled(
-            store, _ListingClient([item]), _NOW - 4 * _HOUR, event_bus=EventBus(), scope=None, journal=None
-        )
+    # A mark that cannot be written is no reading (row 932): the pass says so instead of raising.
+    failed = reswitch_stalled(
+        store, _ListingClient([item]), _NOW - 4 * _HOUR, event_bus=EventBus(), scope=None, journal=None
+    )
+    assert failed.withheld == "marks_unreadable"
     monkeypatch.setattr(store.stall_watch, "restamp_all", restamp_all)
     client = _ListingClient([item])
 
@@ -1721,9 +1758,12 @@ def test_a_raise_inside_the_judging_loop_records_no_read_pass(
 
     monkeypatch.setattr("personalscraper.acquire.file_footprint.FileFootprints.held_elsewhere", _raises)
 
-    with pytest.raises(OSError, match="file listing refused"):
-        reswitch_stalled(store, _ListingClient([item]), _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+    # The pass stops on the raise and returns instead of raising (row 932); it is still no read pass.
+    summary = reswitch_stalled(
+        store, _ListingClient([item]), _NOW, event_bus=EventBus(), scope=None, journal=_Journal([])
+    )
 
+    assert summary.reswitched == 0
     assert before == int(_NOW - 12 * _HOUR)
     assert store.stall_watch.read_pass() == before
 
@@ -1789,7 +1829,9 @@ def test_an_incomplete_grab_whose_download_path_is_not_stated_is_not_switched_an
     judged = _stalled_alive("dead0002")
     judged.content_path = Path("/downloads/dead0002.mkv")
     judged.download_path = "/"
-    client = _ListingClient([unstated, judged])
+    # A third incomplete grab that progresses: the unstated one counts as judged dead (row 932).
+    _grab_row(store, "live1780", tvdb_id=44)
+    client = _ListingClient([unstated, judged, _downloading("live1780")])
 
     summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
 
@@ -1797,3 +1839,360 @@ def test_an_incomplete_grab_whose_download_path_is_not_stated_is_not_switched_an
     assert client.deleted == ["dead0002"]
     assert summary.download_path_unknown == ("Show.S03E09.mkv",)
     assert store.wanted.get(unstated_row).tried_hashes == ()  # type: ignore[union-attr]
+
+
+# --- row 932: production's wave-2 reswitch guards, under their production names -----------------------------------
+
+
+@pytest.mark.parametrize("state", ["stalledDL", "metaDL"])
+def test_a_complete_grab_in_a_stalled_state_is_never_switched(store: ConcreteAcquireStore, state: str) -> None:
+    """A grab read complete is healthy whatever its state: a full deadline later, nothing deleted nor burnt (F1)."""
+    rowid = _grab_row(store, "d0ne0001")
+    _owe(store, "d0ne0001")
+    complete = _torrent(
+        "d0ne0001", state=state, swarm_seeds=0, progress=1.0, added_on_ts=_NOW - 10 * DEFAULT_DEAD_AFTER_S
+    )
+    complete.content_path = Path("/downloads/d0ne0001.mkv")
+    client = _ListingClient([complete])
+
+    first = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+    later = reswitch_stalled(
+        store, client, _NOW + DEFAULT_DEAD_AFTER_S + 1, event_bus=EventBus(), scope=None, journal=_Journal([])
+    )
+
+    assert (first.reswitched, later.reswitched) == (0, 0)
+    assert client.deleted == [] and client.deleted_with_files == []
+    row = store.wanted.get(rowid)
+    assert row is not None and row.status == "grabbed" and row.tried_hashes == ()
+    assert store.stall_watch.get("d0ne0001") is None
+
+
+def _dead_swarm(store: ConcreteAcquireStore, info_hash: str, tvdb_id: int) -> tuple[int, TorrentItem]:
+    """Grab and owe *info_hash*, a confirmed dead swarm old enough to switch on one reading."""
+    rowid = _grab_row(store, info_hash, tvdb_id=tvdb_id)
+    _owe(store, info_hash)
+    item = _torrent(info_hash, swarm_seeds=0, added_on_ts=_OLD)
+    item.content_path = Path("/downloads") / f"{info_hash}.mkv"
+    return rowid, item
+
+
+def test_several_grabs_stalled_together_are_none_switched(store: ConcreteAcquireStore) -> None:
+    """Two incomplete grabs that would all be switched together speak of a cut: none is (RS-3, row 932).
+
+    The marks are kept and dated now, as the connection's withholding does (ruling D), and the pass is a read
+    pass: the client was read connected.
+    """
+    first, first_item = _dead_swarm(store, "dead0001", 1)
+    second, second_item = _dead_swarm(store, "dead0002", 2)
+    client = _ListingClient([first_item, second_item])
+    bus, seen = _bus_capturing()
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=bus, scope=None, journal=_Journal([]))
+
+    assert summary.reswitched == 0 and summary.withheld == "all_stalled"
+    assert store.wanted.get(first).status == "grabbed"  # type: ignore[union-attr]
+    assert store.wanted.get(second).status == "grabbed"  # type: ignore[union-attr]
+    assert client.deleted == [] and seen == []
+    marks = [store.stall_watch.get(h) for h in ("dead0001", "dead0002")]
+    assert [mark.stalled_since if mark is not None else None for mark in marks] == [int(_NOW)] * 2
+    assert store.stall_watch.read_pass() == int(_NOW)
+
+
+def test_one_dead_among_a_healthy_grab_is_still_switched(store: ConcreteAcquireStore) -> None:
+    """One dead grab beside a progressing one keeps today's rule: it alone is switched."""
+    _rowid, dead = _dead_swarm(store, "dead0001", 1)
+    _grab_row(store, "live0002", tvdb_id=2)
+    client = _ListingClient([dead, _torrent("live0002", state="downloading", progress=0.4)])
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary.reswitched == 1 and client.deleted == ["dead0001"]
+
+
+def test_a_dead_grab_of_unknown_size_counts_toward_every_grab_stalled(store: ConcreteAcquireStore) -> None:
+    """Row 932: the count is of the verdicts, not of the switches: a dead grab left for its size still counts."""
+    _rowid, dead = _dead_swarm(store, "dead0001", 1)
+    _rowid, unsized = _dead_swarm(store, "nosz0002", 2)
+    unsized.size_bytes = 0
+    client = _ListingClient([dead, unsized])
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary.withheld == "all_stalled" and client.deleted == []
+
+
+def test_a_complete_grab_spares_no_dead_pair(store: ConcreteAcquireStore) -> None:
+    """Row 932: only an incomplete grab that progresses proves the swarm; a complete one beside two dead does not."""
+    _rowid, first = _dead_swarm(store, "dead0001", 1)
+    _rowid, second = _dead_swarm(store, "dead0002", 2)
+    _grab_row(store, "d0ne0003", tvdb_id=3)
+    client = _ListingClient([first, second, _torrent("d0ne0003", state="uploading", progress=1.0)])
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary.withheld == "all_stalled" and client.deleted == []
+
+
+def test_unreadable_stall_marks_switch_nothing(store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A stall mark that cannot be read is no reading: nothing is requeued or deleted (condition ii)."""
+    rowid, item = _dead_swarm(store, "deadbeef", 42)
+
+    def _boom(_info_hash: str) -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(store.stall_watch, "get", _boom)
+    client = _ListingClient([item])
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert store.wanted.get(rowid).status == "grabbed"  # type: ignore[union-attr]
+    assert client.deleted == [] and summary.withheld == "marks_unreadable"
+
+
+def test_unwritable_stall_marks_switch_nothing(store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A mark that cannot be written is no reading either: nothing is requeued or deleted (condition ii).
+
+    Every mark of the pass is written before its first switch: the dead swarm's first stall mark is written first,
+    so a store that refuses the write leaves the torrent and its row as they were.
+    """
+    rowid, item = _dead_swarm(store, "deadbeef", 42)
+
+    def _boom(*_args: object) -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(store.stall_watch, "mark", _boom)
+    monkeypatch.setattr(store.stall_watch, "clear", _boom)
+    client = _ListingClient([item])
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert store.wanted.get(rowid).status == "grabbed"  # type: ignore[union-attr]
+    assert client.deleted == [] and summary.withheld == "marks_unreadable"
+
+
+def _two_dead_beside_a_live_one(store: ConcreteAcquireStore) -> tuple[list[int], _ListingClient]:
+    """Two dead swarms and one progressing grab: both dead ones are switched, in that order."""
+    rows = []
+    items = []
+    for tvdb_id, info_hash in enumerate(("dead0001", "dead0002"), start=1):
+        rowid, item = _dead_swarm(store, info_hash, tvdb_id)
+        rows.append(rowid)
+        items.append(item)
+    _grab_row(store, "live0003", tvdb_id=3)
+    items.append(_downloading("live0003"))
+    return rows, _ListingClient(items)
+
+
+def test_a_second_switch_that_raises_keeps_the_first_switch_said(
+    store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Row 932, the auditor's condition: the first switch keeps its event and its place in the summary.
+
+    The second switch of the pass raises on the store; the pass stops there and returns what it did instead of
+    raising, so the operator line still says the first switch.
+    """
+    rows, client = _two_dead_beside_a_live_one(store)
+    for item in client.get_by_hashes({"dead0001", "dead0002"}):
+        item.name = f"Show.S03E0{item.hash[-1]}.mkv"  # one name per grab: the stopped one is named
+    requeue = store.wanted.requeue_for_reswitch
+
+    def _second_raises(wanted_id: int, info_hash: str, now: int) -> bool:
+        if info_hash == "dead0002":
+            raise sqlite3.OperationalError("database is locked")
+        return requeue(wanted_id, info_hash, now)
+
+    monkeypatch.setattr(store.wanted, "requeue_for_reswitch", _second_raises)
+    bus, seen = _bus_capturing()
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=bus, scope=None, journal=_Journal([]))
+
+    assert summary.reswitched == 1 and summary.withheld is None
+    assert summary.stopped == ("Show.S03E02.mkv", "OperationalError", "before_switch")
+    assert [event.old_hash for event in seen] == ["dead0001"]
+    assert client.deleted == ["dead0001"]
+    assert store.wanted.get(rows[1]).status == "grabbed"  # type: ignore[union-attr]
+
+
+def test_a_settlement_that_raises_still_says_its_switch_and_stops_the_pass(
+    store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Row 932: a switch whose settlement raises after the delete is done: its event is emitted, the rest waits."""
+    rows, client = _two_dead_beside_a_live_one(store)
+
+    def _raises(*_args: object, **_kwargs: object) -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr("personalscraper.acquire._reswitch.release_entry", _raises)
+    bus, seen = _bus_capturing()
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=bus, scope=None, journal=_Journal([]))
+
+    assert summary.reswitched == 1 and [event.old_hash for event in seen] == ["dead0001"]
+    assert summary.stopped == ("Show.S03E09.mkv", "OperationalError", "after_switch")
+    assert client.deleted == ["dead0001"]
+    assert store.wanted.get(rows[1]).status == "grabbed"  # type: ignore[union-attr]
+
+
+def test_a_read_pass_that_cannot_be_recorded_after_a_switch_keeps_the_summary(
+    store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Row 932 (TO RULE 5): the switch is done; an unrecorded read pass is logged, the summary returned as it is."""
+    _rowid, dead = _dead_swarm(store, "dead0001", 1)
+    _grab_row(store, "live0002", tvdb_id=2)
+    client = _ListingClient([dead, _downloading("live0002")])
+
+    def _locked(_at: int) -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(store.stall_watch, "record_read_pass", _locked)
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary == ReswitchSummary(checked=2, reswitched=1)
+    assert summary.stopped is None
+    assert client.deleted == ["dead0001"]
+
+
+def test_a_raise_before_a_switch_leaves_the_grabs_after_it_for_the_next_pass(
+    store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Row 932: the second of three switches raises before its requeue: the third is not switched in this pass.
+
+    The pass stops on the grab that raised; the log line carries the error's text beside its class.
+    """
+    rows = []
+    items = []
+    for tvdb_id, info_hash in enumerate(("dead0001", "dead0002", "dead0003"), start=1):
+        rowid, item = _dead_swarm(store, info_hash, tvdb_id)
+        item.name = f"Show.S03E0{tvdb_id}.mkv"
+        rows.append(rowid)
+        items.append(item)
+    _grab_row(store, "live0004", tvdb_id=4)
+    client = _ListingClient([*items, _downloading("live0004")])
+    requeue = store.wanted.requeue_for_reswitch
+
+    def _second_raises(wanted_id: int, info_hash: str, now: int) -> bool:
+        if info_hash == "dead0002":
+            raise sqlite3.OperationalError("database is locked")
+        return requeue(wanted_id, info_hash, now)
+
+    monkeypatch.setattr(store.wanted, "requeue_for_reswitch", _second_raises)
+
+    with caplog.at_level(logging.WARNING):
+        summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary.reswitched == 1 and client.deleted == ["dead0001"]
+    assert summary.stopped == ("Show.S03E02.mkv", "OperationalError", "before_switch")
+    assert [store.wanted.get(r).status for r in rows] == ["pending", "grabbed", "grabbed"]  # type: ignore[union-attr]
+    assert "acquire.reswitch.switch_failed" in caplog.text and "database is locked" in caplog.text
+
+
+def test_a_settlement_that_raises_logs_the_error_text(
+    store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Row 932: the after-side stop logs the error's text beside its class."""
+    _rows, client = _two_dead_beside_a_live_one(store)
+
+    def _raises(*_args: object, **_kwargs: object) -> None:
+        raise sqlite3.OperationalError("settlement refused")
+
+    monkeypatch.setattr("personalscraper.acquire._reswitch.release_entry", _raises)
+
+    with caplog.at_level(logging.WARNING):
+        reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert "acquire.reswitch.switch_failed" in caplog.text and "settlement refused" in caplog.text
+
+
+@pytest.mark.parametrize("refused", ["mark", "clear"])
+def test_a_refused_mark_of_another_grab_switches_nothing(
+    store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, refused: str
+) -> None:
+    """Row 932 (row 19): the mark of a grab that is NOT switched cannot be written: the dead one is not switched.
+
+    ``mark``: the other grab reads stalled for the first time (its first mark). ``clear``: the other grab reads
+    healthy (its mark cleared). Either write refused ends the pass on ``marks_unreadable``, nothing deleted, and
+    the log line carries the error's text.
+    """
+    dead_row, dead = _dead_swarm(store, "dead0001", 1)
+    _grab_row(store, "othr0002", tvdb_id=2)
+    other = _stalled("othr0002", progress=0.3, added_on_ts=_OLD) if refused == "mark" else _downloading("othr0002")
+    client = _ListingClient([dead, other])
+    write = getattr(store.stall_watch, refused)
+
+    def _refuse_the_other(info_hash: str, *args: object) -> None:
+        if info_hash == "othr0002":
+            raise sqlite3.OperationalError("mark refused")
+        write(info_hash, *args)
+
+    monkeypatch.setattr(store.stall_watch, refused, _refuse_the_other)
+
+    with caplog.at_level(logging.WARNING):
+        summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary.withheld == "marks_unreadable" and summary.reswitched == 0
+    assert client.deleted == []
+    assert store.wanted.get(dead_row).status == "grabbed"  # type: ignore[union-attr]
+    assert "acquire.reswitch.marks_unreadable" in caplog.text and "mark refused" in caplog.text
+
+
+# --- row 932, the auditor's ruling: a dead grab keeps its mark through the pass, as production does ---------------
+
+
+def _two_deadline_dead_beside_a_live_one(store: ConcreteAcquireStore) -> _ListingClient:
+    """Two grabs stalled past the deadline by their marks (only the marks make them dead), and one that progresses."""
+    first, second = _stalled_pair(store, "dead0001", "dead0002")
+    _grab_row(store, "live0003", tvdb_id=79)
+    return _ListingClient([first, second, _downloading("live0003")])
+
+
+def test_a_pass_stopped_before_a_switch_leaves_that_grabs_mark_for_the_next_pass(
+    store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The second switch raises before its requeue: its mark stays, and the next pass switches it at once."""
+    client = _two_deadline_dead_beside_a_live_one(store)
+    requeue = store.wanted.requeue_for_reswitch
+
+    def _second_raises(wanted_id: int, info_hash: str, now: int) -> bool:
+        if info_hash == "dead0002":
+            raise sqlite3.OperationalError("database is locked")
+        return requeue(wanted_id, info_hash, now)
+
+    monkeypatch.setattr(store.wanted, "requeue_for_reswitch", _second_raises)
+    stopped = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+    monkeypatch.setattr(store.wanted, "requeue_for_reswitch", requeue)
+
+    assert stopped.reswitched == 1 and store.stall_watch.get("dead0002") is not None
+    following = reswitch_stalled(store, client, _NOW + 60, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert following.reswitched == 1 and client.deleted == ["dead0001", "dead0002"]
+
+
+def test_a_refused_requeue_keeps_the_mark(store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A requeue that refuses (the row moved meanwhile) switches nothing and keeps that grab's stall clock."""
+    client = _two_deadline_dead_beside_a_live_one(store)
+    before = store.stall_watch.get("dead0002")
+    requeue = store.wanted.requeue_for_reswitch
+
+    def _second_refused(wanted_id: int, info_hash: str, now: int) -> bool:
+        return False if info_hash == "dead0002" else requeue(wanted_id, info_hash, now)
+
+    monkeypatch.setattr(store.wanted, "requeue_for_reswitch", _second_refused)
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary.reswitched == 1 and client.deleted == ["dead0001"]
+    assert store.stall_watch.get("dead0002") == before is not None
+
+
+def test_a_switched_grabs_mark_is_gone_after_the_following_pass(store: ConcreteAcquireStore) -> None:
+    """The switched grab keeps its mark through its own pass; the following pass prunes it, before any switch."""
+    client = _two_deadline_dead_beside_a_live_one(store)
+
+    switched = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+    assert switched.reswitched == 2
+    assert [store.stall_watch.get(h) is not None for h in ("dead0001", "dead0002")] == [True, True]
+
+    reswitch_stalled(store, client, _NOW + 60, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert [store.stall_watch.get(h) for h in ("dead0001", "dead0002")] == [None, None]

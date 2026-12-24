@@ -14,6 +14,10 @@
       ],
       cutoff_days: 30,
     },
+    // The audio a release must carry to be taken, for a follow whose quality profile
+    // lists none: "VF" (French audio), "VOSTFR" (French subtitles only), "VO" (the
+    // original version). A release outside the list is never taken.
+    accepted_audio: ["VF"],
     // ── Bandwidth caps (O4 seed safety) ──────────────────────────────
     // Per-torrent AND global limits, in bytes/s. Humanized strings
     // accepted ("5MB", "1GB"). Omit a key (or set null) to leave the

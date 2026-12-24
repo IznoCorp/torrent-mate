@@ -121,6 +121,42 @@ class TestParseSearchResult:
         r = parse_search_result(items[0], "tvdb")
         assert r.media_type == "movie"
 
+    def test_movie_overview_in_requested_language(self) -> None:
+        """A movie item carrying ``overviews[fra]`` takes it over the default overview."""
+        item = unwrap(_load("search_movie.json"))[0]  # Fight Club
+        assert item["name"] == "Fight Club"
+        r = parse_search_result(item, "tvdb", language="fra")
+        assert r.overview == item["overviews"]["fra"]
+        assert r.overview != item["overview"]
+
+    def test_series_overview_in_requested_language(self) -> None:
+        """A series item carrying ``overviews[fra]`` takes it over the default overview."""
+        item = unwrap(_load("search_series.json"))[0]  # Breaking Bad
+        assert item["name"] == "Breaking Bad"
+        r = parse_search_result(item, "tvdb", language="fra")
+        assert r.overview == item["overviews"]["fra"]
+        assert r.overview != item["overview"]
+
+    def test_overview_falls_back_when_language_entry_absent(self) -> None:
+        """No ``fra`` key in ``overviews`` → the default overview, as before the fix."""
+        item = unwrap(_load("search_movie.json"))[1]  # Female Fight Club: eng only
+        assert "fra" not in item["overviews"]
+        r = parse_search_result(item, "tvdb", language="fra")
+        assert r.overview == item["overview"] != ""
+
+    def test_overview_without_language_is_the_default(self) -> None:
+        """``language`` omitted keeps the raw default overview (no behaviour change for callers)."""
+        item = unwrap(_load("search_movie.json"))[0]
+        r = parse_search_result(item, "tvdb")
+        assert r.overview == item["overview"]
+
+    def test_overview_language_is_the_one_asked(self) -> None:
+        """The language is the argument's, not a fixed one: ``spa`` picks the Spanish entry."""
+        item = unwrap(_load("search_movie.json"))[4]  # Superhero Fight Club 2.0: eng + spa
+        r = parse_search_result(item, "tvdb", language="spa")
+        assert r.overview == item["overviews"]["spa"]
+        assert r.overview != item["overview"]
+
     def test_empty_search(self) -> None:
         """Empty search returns empty list."""
         data = _load("search_empty.json")

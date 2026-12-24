@@ -23,6 +23,7 @@ from personalscraper.dispatch.crash_recovery import SORT_PARKED_PREFIX
 from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX, OP_DELETE
 from personalscraper.logger import get_logger
 from personalscraper.models import SortResult
+from personalscraper.naming_patterns import merge_landings_in
 from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.reports.reasons import StepReasonCode
 from personalscraper.sorter.cleaner import NameCleaner
@@ -44,6 +45,8 @@ _JOURNAL_ACTOR = "sort"
 
 #: The message of a replace refused because the identity of the staged film is not proven (the reason is logged).
 REPLACE_UNPROVEN = "already exists at destination, identity not proven"
+REPLACE_MERGE_LANDING = "Already exists at destination, holds a merge landing to check by hand"
+REPLACE_UNLISTED = "Already exists at destination, cannot be listed, what it holds is unknown"
 
 #: The message of a move its ``admit`` refused: the destination is not the one the caller holds.
 DESTINATION_REFUSED = "destination refused: not the folder held"
@@ -445,6 +448,27 @@ class Sorter:
                     message=REPLACE_UNPROVEN,
                     code=StepReasonCode.SORT_ALREADY_EXISTS,
                 )
+
+        landings = merge_landings_in(dest_path) if is_movie_dir_replace else []
+        if landings != []:
+            # A landing an interrupted merge left may hold the only copy: the folder holding it is never replaced
+            # whole, nor one that cannot be listed, each said with its own reason (wave 3, W3).
+            if landings is None:
+                log.warning("sort_replace_unlisted", source=str(item), dest=str(dest_path))
+            else:
+                log.warning("sort_replace_merge_landing", source=str(item), dest=str(dest_path), landings=landings)
+            return SortResult(
+                source=item,
+                destination=dest_path,
+                media_type=file_type.value,
+                title=title,
+                year=year,
+                season=season,
+                episode=episode,
+                status="skipped",
+                message=REPLACE_UNLISTED if landings is None else REPLACE_MERGE_LANDING,
+                code=StepReasonCode.SORT_ALREADY_EXISTS,
+            )
 
         if self.dry_run:
             action = "replace" if is_movie_dir_replace else "move"

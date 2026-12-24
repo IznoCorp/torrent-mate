@@ -20,6 +20,7 @@ from personalscraper.dispatch.filing_signal import announce_filed
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability
 from personalscraper.indexer.destructive_journal import OP_OVERWRITE
 from personalscraper.logger import get_logger
+from personalscraper.naming_patterns import merge_landings_in
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 if TYPE_CHECKING:
@@ -44,6 +45,29 @@ def _movie_journal_detail(source_dir: Path) -> str:
     return f"REPLACE film — écrasé par « {source_dir.name} »"
 
 
+def _replace_guard(staging_dir: Path, target_dir: Path) -> str | None:
+    """Block a replace over a disk folder holding a merge landing, then apply the §7 identity guard.
+
+    A replace removes the old folder whole: a landing an interrupted merge left there may hold the only copy
+    (wave 3, W3).
+
+    Args:
+        staging_dir: The staging movie folder.
+        target_dir: The disk folder the replace would supersede.
+
+    Returns:
+        The reason the replace is refused, or ``None`` when it may proceed.
+    """
+    landings = merge_landings_in(target_dir)
+    if landings is None:
+        log.warning("dispatch.replace_unlisted", target=str(target_dir))
+        return f"Not replaced: {target_dir} cannot be listed, what it holds is unknown"
+    if landings:
+        log.warning("dispatch.replace_merge_landing", target=str(target_dir), landings=[str(p) for p in landings])
+        return f"Not replaced: {target_dir} holds a merge landing, to check by hand: {', '.join(map(str, landings))}"
+    return replace_identity_conflict(staging_dir, target_dir)
+
+
 #: Movie specialisation of the shared dispatch template: supersede an existing
 #: on-disk copy via the 3-phase crash-safe replace, gated by the §7 provider-ID
 #: identity guard, journaling the destruction as one ``overwrite`` row (F1).
@@ -51,7 +75,7 @@ _MOVIE_SPEC = DispatchSpec(
     media_type="movie",
     existing_action="replaced",
     transfer_fn=replace_transfer,
-    identity_guard=replace_identity_conflict,
+    identity_guard=_replace_guard,
     canonical_name_rule=canonical_name_from_destination,
     journal_op=OP_OVERWRITE,
     journal_detail=_movie_journal_detail,
