@@ -116,8 +116,9 @@ describe("what a torrent owes (row 836, L7)", () => {
     const mixed = factsOf(entry, {
       ...owed!, minimumSeedTimeSeconds: 96 * 3600, ruleShown: "mixed", writtenRule: longer, todayRule: strict,
     });
+    const binding = { ...strict, minimumSeedTimeSeconds: 96 * 3600 };
     expect(value(mixed, "ruleShown")).toBe(i18next.t("screens.torrents.panel.ruleShownMixed", {
-      rule: ruleInWords({ ...strict, minimumSeedTimeSeconds: 96 * 3600 }), written: ruleInWords(longer), today: ruleInWords(strict),
+      rule: ruleInWords(binding), written: ruleInWords(longer), today: ruleInWords(strict),
     }));
   });
 
