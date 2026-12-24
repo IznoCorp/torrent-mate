@@ -260,6 +260,13 @@ class TestSearchSeries:
         assert len(results) >= 1
         assert results[0].provider == "tvdb"
 
+    def test_overview_in_the_client_language(self, client: TVDBClient, transport: MagicMock) -> None:
+        """The client's 3-letter language (``fra``) picks the series synopsis the add screen shows."""
+        payload = _load("search_series.json")
+        transport.get.return_value = payload
+        results = client.search_series("Breaking Bad")
+        assert results[0].overview == payload["data"][0]["overviews"]["fra"]
+
 
 class TestSearchMovieTvdb:
     """search_movie: params, year, non-list payload fallback."""
@@ -282,6 +289,24 @@ class TestSearchMovieTvdb:
         transport.get.return_value = _load("search_movie.json")
         results = client.search_movie("Inception")
         assert all(isinstance(r, SearchResult) for r in results)
+
+    def test_overview_in_the_client_language(self, client: TVDBClient, transport: MagicMock) -> None:
+        """The client's 3-letter language (``fra``) picks the movie synopsis the add screen shows."""
+        payload = _load("search_movie.json")
+        transport.get.return_value = payload
+        results = client.search_movie("Fight Club")
+        assert results[0].overview == payload["data"][0]["overviews"]["fra"]
+
+    def test_overview_follows_the_client_language_not_a_fixed_one(
+        self, client: TVDBClient, transport: MagicMock
+    ) -> None:
+        """A client configured for ``spa`` gets the Spanish synopsis: the language is not hard-coded."""
+        client._tvdb_lang = "spa"  # type: ignore[attr-defined]
+        payload = _load("search_movie.json")
+        transport.get.return_value = payload
+        results = client.search_movie("Superhero Fight Club")
+        superhero = next(r for r in results if r.provider_id == "332920")
+        assert superhero.overview == payload["data"][4]["overviews"]["spa"]
 
     def test_query_is_nfc_normalized(self, client: TVDBClient, transport: MagicMock) -> None:
         """NFD-decomposed titles are NFC-normalized before hitting TVDB.
