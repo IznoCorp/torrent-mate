@@ -253,7 +253,7 @@ class SearchPassMixin(PassGatesMixin):
         Returns:
             True when the episode may escalate; the proof that a pack exists is asked after.
         """
-        if item.id is None or item.kind != "episode" or item.season is None:
+        if item.kind != "episode" or item.season is None:  # the second clause only narrows the type
             return False
         if verdict.outcome not in _STARVATION_OUTCOMES:
             return False
@@ -287,7 +287,7 @@ class SearchPassMixin(PassGatesMixin):
             Which proof held, or ``None`` when no pack covers the season.
         """
         assert item.season is not None  # _may_escalate
-        if verdict.outcome == "no_matching_episode" and verdict.raw_results is not None:
+        if verdict.raw_results:  # only a « no matching episode » verdict carries the results the filter dropped
             from personalscraper.acquire.orchestrator import filter_to_season, season_year_window
 
             # F4 — verify pack coverage against the aired-episode count; an empty cache yields None and the
