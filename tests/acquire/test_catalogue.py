@@ -401,7 +401,7 @@ class TestOpen:
 
     @pytest.mark.skipif(os.geteuid() == 0, reason="root reads every directory")
     def test_a_folder_that_cannot_be_listed_raises_and_no_fresh_one_is_created(self, tmp_path: Path) -> None:
-        """The folder of acquire.db cannot be listed: the catalogue's open raises and creates nothing (row 696, a1 #1)."""
+        """The folder of acquire.db cannot be listed: the catalogue's open raises, creates nothing (row 696, a1 #1)."""
         folder = tmp_path / "data"
         folder.mkdir()
         path = folder / "acquire.db"
