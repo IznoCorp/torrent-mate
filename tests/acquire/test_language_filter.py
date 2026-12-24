@@ -3,8 +3,10 @@
 The operator, 2026-12-23: « on récupère pas de version sans français (MULTI, VFF, VFQ,
 TRUEFRENCH, FRENCH, VOF) ni VOSTFR. Sauf si c'est demandé expréssément dans le profil
 qualité ». The language is now a DEMAND of the profile, a hard filter on for every
-follow: a release is French when its name carries a French audio mark or its tracker's
-label is a proven positive; an untagged release is taken only when the medium's
+follow: a release is French when its name carries a French audio mark; a name carrying
+another mark (VOSTFR, VO…) is read so, whatever its tracker's label says; a name with no
+mark is French when its tracker's label is a proven positive; an untagged release with
+no such label is taken only when the medium's
 original language is French (unknown is not French); VOSTFR and VO are refused unless
 the profile lists them. A search that finds releases and keeps none says which demand
 refused them, with the count.
@@ -102,6 +104,29 @@ class TestMarks:
         """A bare FR is no mark: a foreign film's release tagged FR alone is refused."""
         assert not _kept(_result("Quiet.Harbour.2021.FR.1080p.WEB-NOGRP"), original_language="en")
 
+    def test_a_title_ending_in_french_before_its_year_is_no_mark(self) -> None:
+        """« Invented Kiss French », an English-only release of a foreign film: refused, not read as French."""
+        assert not _kept(_result("Invented.Kiss.French.2019.1080p.BluRay.x264-NOGRP"), original_language="en")
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "Quiet.Harbour.2021.Multi-Subs.1080p.WEB-NOGRP",
+            "Quiet.Harbour.2021.MultiSubs.1080p.WEB-NOGRP",
+            "Quiet.Harbour.2021.MULTI.SUBS.1080p.WEB-NOGRP",
+        ],
+    )
+    def test_multi_subtitles_is_refused_under_the_default(self, name: str) -> None:
+        """Several subtitle tracks are no French audio: refused for a foreign film."""
+        assert not _kept(_result(name), original_language="en")
+
+    @pytest.mark.parametrize(
+        "name", ["Quiet.Harbour.2021.MULTI.VFF.1080p.WEB-NOGRP", "Quiet.Harbour.2021.MULTi.1080p.WEB-NOGRP"]
+    )
+    def test_multi_audio_is_still_taken(self, name: str) -> None:
+        """« MULTI.VFF » and a bare « MULTi » keep their French audio."""
+        assert _kept(_result(name), original_language="en")
+
     def test_title_word_french_is_no_mark(self) -> None:
         """A title holding the word « French », no mark after the title: refused."""
         assert not _kept(_result("The.French.Orchard.2019.1080p.WEB.x264-NOGRP"), original_language="en")
@@ -135,10 +160,17 @@ class TestTrackerLabel:
         result = _result("Quiet.Harbour.2021.1080p.WEB-NOGRP", provider="v3x", label="Multi (FR inclus)")
         assert _kept(result, original_language=None)
 
-    def test_a_positive_label_wins_over_an_original_version_mark(self) -> None:
-        """A proven French label is evidence the name's VO mark does not undo: accepted."""
-        result = _result("Quiet.Harbour.2021.VO.1080p.WEB-NOGRP", provider="v3x", label="Multi (FR inclus)")
-        assert _kept(result, original_language="en")
+    @pytest.mark.parametrize(
+        ("name", "provider", "label"),
+        [
+            ("Quiet.Harbour.2021.VO.1080p.WEB-NOGRP", "v3x", "Multi (FR inclus)"),
+            ("Quiet.Harbour.2021.VOSTFR.1080p.WEB-NOGRP", "digitalcore", "french"),
+            ("Quiet.Harbour.2021.VOSTA.1080p.WEB-NOGRP", "v3x", "Multi (FR inclus)"),
+        ],
+    )
+    def test_the_name_s_other_mark_wins_over_a_french_label(self, name: str, provider: str, label: str) -> None:
+        """A name saying the audio is not French is read so, whatever the label says: refused (auditor, 2026-12-24)."""
+        assert not _kept(_result(name, provider=provider, label=label), original_language="en")
 
     def test_unseen_label_states_nothing(self) -> None:
         """An unseen label leaves the untagged rule: refused for a foreign film, taken for a French one."""

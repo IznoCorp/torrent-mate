@@ -224,16 +224,13 @@ _UNDETERMINED: Final = "und"
 def audio_tier_of(result: TrackerResult, original_language: str | None) -> AudioTier | None:
     """Read what a release's audio is: French, French subtitles, the original version, or unknown.
 
-    In order, each answering when it can:
+    In order, each answering when it can (auditor ruling, 2026-12-24):
 
-    1. the tracker's label, when a sampled value proves French: French — a label is
-       positive evidence only, so it never refuses a name, and a name's other mark does
-       not undo it;
-    2. the name's mark, after its title: French (MULTi, VFF, TRUEFRENCH…), subtitles
-       (VOSTFR, SUBFRENCH) or the original version (VO, VOST);
-    3. the label, when a sampled value proves subtitles (v3x ``VOSTFR``): subtitles —
-       read before the untagged rule, so a French-original medium does not make it French;
-    4. an untagged name: French when the medium's original language is French, the
+    1. the name's mark, after its title: French audio (MULTi, VFF, TRUEFRENCH…) first, else
+       subtitles (VOSTFR, SUBFRENCH) or the original version (VO, VOST, VOSTA), whatever
+       the tracker's label says — the label never overrules the name;
+    2. the tracker's label, when a sampled value proves French or subtitles;
+    3. an untagged name: French when the medium's original language is French, the
        original version when it is known and another; unknown otherwise (``None`` or
        ``und``: unknown is not French).
 
@@ -246,11 +243,9 @@ def audio_tier_of(result: TrackerResult, original_language: str | None) -> Audio
         The tier, ``None`` when nothing tells it.
     """
     mark = tier_of(parse_language(result.title))
-    label = label_tier(result.provider, result.tracker_language)
-    if label is AudioTier.FRENCH:
-        return label
     if mark is not None:
         return mark
+    label = label_tier(result.provider, result.tracker_language)
     if label is not None:
         return label
     if original_language == _FRENCH:

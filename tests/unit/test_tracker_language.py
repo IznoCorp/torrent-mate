@@ -110,6 +110,60 @@ class TestMarksAfterTheTitle:
         """An episode's mark after its ``SxxEyy`` is read."""
         assert parse_language("Lantern.Keepers.S02E04.VFF.1080p.WEB-NOGRP") == "VFF"
 
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "Invented.Kiss.French.2019.1080p.BluRay.x264-NOGRP",
+            "Invented.Harbour.VO.2020.1080p.WEB-NOGRP",
+            "Invented.Harbour.Multi.2020.1080p.WEB-NOGRP",
+            "Invented.Lantern.French.S01E02.1080p.WEB-NOGRP",
+        ],
+    )
+    def test_a_title_ending_in_a_mark_word_before_its_year_or_season_is_no_mark(self, name: str) -> None:
+        """Before a year or a season the run of mark words is the title's end, never a language mark."""
+        assert parse_language(name) is None
+
+    def test_a_title_ending_in_a_mark_word_keeps_the_real_mark_after_its_year(self) -> None:
+        """The mark after the year is read; the title's last word « French » is not."""
+        assert parse_language("Invented.Kiss.French.2019.VOSTFR.1080p.WEB-NOGRP") == "VOSTFR"
+
+
+class TestMultiSubtitles:
+    """MULTI followed by a subtitles word is several subtitle tracks, not the MULTI audio mark (auditor, 2026-12-24)."""
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "Quiet.Harbour.2021.Multi-Subs.1080p.WEB-NOGRP",
+            "Quiet.Harbour.2021.MULTI.SUBS.1080p.WEB-NOGRP",
+            "Quiet Harbour 2021 Multi Sub 1080p WEB-NOGRP",
+            "Quiet.Harbour.2021.MultiSubs.1080p.WEB-NOGRP",
+        ],
+    )
+    def test_multi_then_a_subtitles_word_is_no_mark(self, name: str) -> None:
+        """« Multi-Subs », « MULTI.SUBS », « Multi Sub » and « MultiSubs » name no French audio."""
+        assert parse_language(name) is None
+
+    @pytest.mark.parametrize(
+        "name",
+        ["Quiet.Harbour.2021.Multi-Subs.1080p.WEB-NOGRP", "Quiet.Harbour.2021.MULTI.SUBS.1080p.WEB-NOGRP"],
+    )
+    def test_the_ranking_reads_no_multi_either(self, name: str) -> None:
+        """The ranking's token comes from the same parse: no MULTI points for several subtitles."""
+        assert parse_title_quality(name)["language"] is None
+
+    def test_multi_then_a_french_variant_is_still_multi(self) -> None:
+        """« MULTI.VFF » is several audio tracks, French among them."""
+        assert parse_language("Quiet.Harbour.2021.MULTI.VFF.1080p.WEB-NOGRP") == "MULTI"
+
+    def test_a_bare_multi_is_still_multi(self) -> None:
+        """A bare « MULTi » keeps its reading."""
+        assert parse_language("Quiet.Harbour.2021.MULTi.1080p.WEB-NOGRP") == "MULTI"
+
+    def test_vosta_is_the_original_version(self) -> None:
+        """VOSTA (the original version, English subtitles) says the audio is not French."""
+        assert tier_of(parse_language("Quiet.Harbour.2021.VOSTA.1080p.WEB-NOGRP")) is AudioTier.ORIGINAL
+
 
 class TestRankingAndFilterReadTheSameParse:
     """The ranking's ``TrackerResult.language`` and the filter's tier come from one parse."""

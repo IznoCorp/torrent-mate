@@ -4,23 +4,28 @@ The ranking (``TrackerResult.language``) and the acquisition's hard filter read 
 language through this module alone: one token list, one priority, one tier per token.
 
 **Where the marks are read.** A release's name is ``<the medium's title>.<tags>-GROUP``,
-and a title word may collide with a mark (« The French Orchard »). The title ends at the
-first ANCHOR: a year, a season, a resolution, a source or a codec token. The marks are
-read from that anchor on, plus the run of marks just before it, where a name with no
-year nor season puts its language (``Invented.Title.FRENCH.720p``, the C411 naming,
-``c411_naming.py``). A name with no anchor at all is read whole.
+and a title word may collide with a mark (« The French Orchard », « Invented.Kiss.French.2019 »).
+The title ends at the first ANCHOR: a year, a season, a resolution, a source or a codec
+token. The marks are read from that anchor on. When that anchor is a resolution, a source
+or a codec, the run of marks just before it is read too: a name with no year nor season
+puts its language there (``Invented.Title.FRENCH.720p``, the C411 naming,
+``c411_naming.py``). Before a year or a season that run is the title's end, never a mark.
+A name with no anchor at all is read whole.
 
 **The tiers.** ``VF``: French audio (MULTI, VFF, VFQ, VFI, VF2, VOF, TRUEFRENCH, FRENCH, a
 bare VF). ``VOSTFR``: French subtitles only (VOSTFR, SUBFRENCH). ``VO``: the original
-version (VO, a bare VOST). A bare FR and DUAL are no mark (auditor rulings, 2026-12-23).
-A name holding several marks reads the highest-priority one, so a French audio mark
-beats VOSTFR.
+version (VO, a bare VOST, VOSTA). A bare FR and DUAL are no mark (auditor rulings,
+2026-12-23). MULTI followed by a subtitles word (« Multi-Subs », « MULTI.SUBS », « Multi
+Sub ») says several subtitle tracks, not several audio tracks: it is no mark (auditor
+ruling, 2026-12-24). A name holding several marks reads the highest-priority one, so a
+French audio mark beats VOSTFR.
 
-**A tracker's label.** Some trackers state a language beside the name. It is POSITIVE
-evidence only, for the values the captured samples prove
+**A tracker's label.** Some trackers state a language beside the name. It counts only for
+the values the captured samples prove
 (``docs/reference/_samples/{v3x,digitalcore}/search-*.json``), by an exact match keyed by
-tracker. Every other value states nothing and leaves the decision to the name; an unseen
-value is logged once per value.
+tracker, and only for a name that carries no mark: the label never overrules the name
+(auditor ruling, 2026-12-24). Every other value states nothing; an unseen value is logged
+once per value.
 """
 
 from __future__ import annotations
@@ -58,6 +63,7 @@ _TOKEN_TIERS: Final[dict[str, AudioTier]] = {
     "VOSTFR": AudioTier.SUBTITLES,
     "SUBFRENCH": AudioTier.SUBTITLES,
     "VOST": AudioTier.ORIGINAL,
+    "VOSTA": AudioTier.ORIGINAL,
     "VO": AudioTier.ORIGINAL,
 }
 
@@ -71,6 +77,13 @@ LANGUAGE_PRIORITY: Final[tuple[str, ...]] = tuple(_TOKEN_TIERS)
 
 #: A name splits into tokens on dots, spaces, dashes, underscores, brackets and parentheses.
 _SEPARATORS: Final = re.compile(r"[.\s\-_()\[\]{}]+")
+
+#: An anchor that is part of the medium's identity: a year, a season (or an episode). The
+#: marks just before it are the title's last words, never its language.
+_IDENTITY_ANCHOR: Final = re.compile(r"(?:19|20)\d\d|S\d{1,2}(?:E\d{1,3})*", re.IGNORECASE)
+
+#: The words that, after MULTI, make it several subtitle tracks rather than several audio tracks.
+_SUBTITLE_WORDS: Final = frozenset({"SUB", "SUBS"})
 
 #: A token that ends the medium's title: a year, a season (or an episode), a resolution,
 #: a source or a codec.
@@ -108,7 +121,8 @@ def _tags(name: str) -> list[str]:
 
     Returns:
         The tokens from the first anchor on, preceded by the run of language marks just
-        before it; every token when the name holds no anchor.
+        before it when that anchor is no year nor season; every token when the name holds
+        no anchor.
     """
     tokens = [token for token in _SEPARATORS.split(name) if token]
     # The first token is always the title's, even when it looks like an anchor (« 1917 »).
@@ -116,6 +130,9 @@ def _tags(name: str) -> list[str]:
     if first is None:
         return tokens
     start = first
+    # Before a year or a season the run is the title's end (« Invented.Kiss.French.2019 »).
+    if _IDENTITY_ANCHOR.fullmatch(tokens[first]):
+        return tokens[start:]
     while start > 1 and tokens[start - 1].upper() in _TOKEN_TIERS:
         start -= 1
     return tokens[start:]
@@ -129,9 +146,15 @@ def parse_language(name: str) -> str | None:
 
     Returns:
         The highest-priority mark found after the medium's title, as an UPPERCASE token of
-        :data:`LANGUAGE_PRIORITY`; ``None`` when the name carries none.
+        :data:`LANGUAGE_PRIORITY`; ``None`` when the name carries none. A MULTI followed by a
+        subtitles word (« Multi-Subs ») is no mark.
     """
-    found = {token.upper() for token in _tags(name)}
+    tags = [token.upper() for token in _tags(name)]
+    found = {
+        token
+        for i, token in enumerate(tags)
+        if not (token == "MULTI" and i + 1 < len(tags) and tags[i + 1] in _SUBTITLE_WORDS)
+    }
     return next((token for token in LANGUAGE_PRIORITY if token in found), None)
 
 
