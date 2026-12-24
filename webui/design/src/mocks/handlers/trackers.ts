@@ -139,7 +139,9 @@ export function trackerRoutes(): MockRoute[] {
       // THE MARK'S PAIRS FOLDED INTO THE SAME ANSWER (R-L17-k): no second read for them.
       // A CLIENT THAT DOES NOT ANSWER serves no entry, as the server does.
       downloads: trackersState().clientAvailable
-        ? trackersState().downloads.map((entry) => ({ ...entry, crossSeed: crossSeedOfEntry(entry) }))
+        ? trackersState().downloads.map((entry) => ({
+          ...entry, crossSeed: crossSeedOfEntry(entry), replacementWithheld: entry.replacementWithheld ?? null,
+        }))
         : [],
       crossSeedQuota: crossSeedState().quota,
     })),

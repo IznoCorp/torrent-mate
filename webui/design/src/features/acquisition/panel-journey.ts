@@ -34,6 +34,7 @@ import type { QueueCard } from "../../lib/engine-queue";
 import { DECISIONS_QUERY, type Decisions } from "./decision-queries";
 import { settledDecisionOf } from "./decision-block";
 import { heldIdentity, providerAddress } from "../../lib/held-identity";
+import { withheldSentences } from "../../lib/replacement-withheld";
 
 
 /** One rung of a medium's ladder, as the contract answers it. */
@@ -358,6 +359,10 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
         // progress is the season's to say.
         lignes: stages.flatMap((stage, index) => [
           stageLine(stage, translate(`surfaces.ladder.rungs.${stage.rung}`), index >= standing),
+          // A DEAD DOWNLOAD WHOSE REPLACEMENT IS HELD BACK says since when and why — two lines under its rung (row 954).
+          ...(stage.replacementWithheld ? withheldSentences(stage.replacementWithheld, stampOf).map((sentence) => ({
+            c: sentence, v: "", pip: STAGE_PIP.waiting, terne: false,
+          })) : []),
           // EACH BLOCK THE ENGINE LIFTED ON THIS RUNG, its trace (Q7,
           // maquette-blocked § 1.4): « bloqué — <cause> » and « repris », timed.
           ...(stage.blocks ?? []).flatMap((block) => [

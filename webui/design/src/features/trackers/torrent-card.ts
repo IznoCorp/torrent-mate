@@ -20,6 +20,7 @@ import { posterArtworkMarkup } from "../../ui/poster";
 import { swipeRowMarkup } from "../../ui/rows";
 import { escapeMarkup } from "../../ui/markup";
 import { svgIcon } from "../../lib/markup-text";
+import { withheldChip } from "../../lib/replacement-withheld";
 import type { LegendEntry } from "../../ui/legend";
 import { swipeAction, type ChipTone, type LegendTone } from "../../ui/variants";
 import { rateOf, sizeOf, written } from "../../lib/byte-size";
@@ -186,6 +187,13 @@ function marksOf(entry: Download, obligation: Obligation | undefined, breached: 
     // NO TRACKER, NO MARK: an entry on none of the configured ones names none.
     ...(entry.tracker === null ? [] : [{ label: entry.tracker, attributes: { "data-part": "torrents/tracker" } }]),
   ];
+  // A DEAD DOWNLOAD WHOSE REPLACEMENT THE RESWITCH HOLDS BACK says so (row 954): the cause and the date are the sheet's.
+  if (entry.replacementWithheld) {
+    marks.push({
+      label: withheldChip(), word: withheldChip(), tone: "warning",
+      attributes: { "data-part": "torrents/replacement-withheld" },
+    });
+  }
   if (running) {
     marks.push({ label: say("obligationOpen"), tone: "info", attributes: { "data-part": "torrents/obligation-open" } });
   }

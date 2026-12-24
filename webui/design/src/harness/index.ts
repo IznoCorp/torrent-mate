@@ -27,6 +27,7 @@ import { tunnelStates } from "./states/tunnel";
 import { blockedStates } from "./states/blocked";
 import { outageStates } from "./states/outage";
 import { searchedNothingStates } from "./states/searched-nothing";
+import { replacementWithheldStates } from "./states/replacement-withheld";
 import { searchFilteredStates } from "./states/search-filtered";
 import { secondReadingStates } from "./states/second-reading";
 import { stepErrorStates } from "./states/step-error";
@@ -56,6 +57,7 @@ function namedStates(): NamedState[] {
     ...blockedStates(),
     ...outageStates(),
     ...searchedNothingStates(),
+    ...replacementWithheldStates(),
     ...searchFilteredStates(),
     ...secondReadingStates(),
     ...stepErrorStates(),

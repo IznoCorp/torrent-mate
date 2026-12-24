@@ -19,6 +19,7 @@ type Schemas = components["schemas"];
 // read: the cross-seed's own subject answers those fields (`cross-seed-state.ts`).
 // THE REASON A RATIO IS UNKNOWN is derived at the read too, as the server derives it (`trackers/roster.py`).
 type HeldTracker = Omit<Schemas["Tracker"], "crossSeed" | "ratioUnknownReason">;
+// THE HELD-BACK REPLACEMENT the seeds do not carry is served null by the read, unless a named state poses it (row 954).
 type HeldDownload = Omit<Schemas["Download"], "crossSeed">;
 type HeldObligation = Omit<Schemas["Obligation"], "crossSeedOf">;
 

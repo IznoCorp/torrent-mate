@@ -5,11 +5,11 @@ import { describe, expect, it } from "vitest";
 import i18next from "../../lib/unit-words";
 import DOWNLOADS from "../../mocks/seeds/downloads.json";
 import "../../ui/panel";
-import { rendererFor } from "../../ui/panel/contract";
+import { producerFor, rendererFor } from "../../ui/panel/contract";
 import { messageOf } from "./obligation-outcome";
 import { factsOf } from "./panel-torrent";
 import { dayOf } from "./format";
-import { torrentItemMarkup } from "./torrent-card";
+import { codesOf, torrentItemMarkup } from "./torrent-card";
 import type { Download } from "./queries";
 
 const entries = DOWNLOADS as unknown as Download[];
@@ -100,5 +100,40 @@ describe("a torrent card with no obligation row and no deadline (row 833)", () =
       { ...entry, deadline: null, deadlineState: "rulesUnknown", crossSeed: null }, undefined, false, () => undefined,
     );
     expect(card).toContain(i18next.t("screens.torrents.deadlineStates.rulesUnknown"));
+  });
+});
+
+// ROW 954: a dead download whose replacement the reswitch holds back says so, on its card and on its sheet.
+describe("a download whose replacement is held back", () => {
+  const [entry] = entries;
+  const dead = {
+    ...entry, state: "stalled" as const, progress: 0.3, addedAt: null, crossSeed: null,
+    replacementWithheld: { reason: "all_stalled" as const, since: 1790812800, readAt: 1790899200 },
+  };
+
+  it("wears the chip on its card, and its legend says the same word", () => {
+    expect(torrentItemMarkup(dead, undefined, false, () => undefined)).toContain('data-part="torrents/replacement-withheld"');
+    expect(codesOf(dead, undefined, false).map((code) => code.word)).toContain(i18next.t("surfaces.withheld.chip"));
+  });
+
+  it("wears nothing when no pass holds it back, whether the server serves null or nothing", () => {
+    for (const none of [null, undefined]) {
+      const alive = { ...dead, replacementWithheld: none } as unknown as Download;
+      expect(torrentItemMarkup(alive, undefined, false, () => undefined)).not.toContain("torrents/replacement-withheld");
+      expect(codesOf(alive, undefined, false).map((code) => code.word)).not.toContain(i18next.t("surfaces.withheld.chip"));
+    }
+  });
+
+  it("says since when and why, in two sentences above its facts", () => {
+    const cache = { held: <Result>(key: readonly unknown[]) => (String(key[0]) === "/api/v1/acquisition/downloads"
+      ? { downloads: [dead] } as Result : undefined) };
+    const blocks = (producerFor("torrent")!(`${dead.infoHash}:${dead.tracker}`, cache)?.blocs ?? [])
+      .filter((block): block is NonNullable<typeof block> => block !== null && block !== undefined);
+    const notes = blocks.filter((block) => block.type === "note").map((block) => (block as { text: string }).text);
+    expect(notes).toEqual([
+      expect.stringMatching(/^Remplacement suspendu depuis le \d/),
+      expect.stringMatching(/^Cause constatée le \d+\s\S+ : tous les téléchargements en cours sont bloqués/),
+    ]);
+    expect(blocks.findIndex((block) => block.type === "note")).toBeLessThan(blocks.findIndex((block) => block.type === "faits"));
   });
 });

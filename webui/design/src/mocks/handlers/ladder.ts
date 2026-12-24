@@ -9,6 +9,7 @@
 import JOURNEY_STAGES from "../seeds/journey-stages.json" with { type: "json" };
 import JOURNEY_ENRICHMENT from "../seeds/journey-enrichment.json" with { type: "json" };
 import { mockState } from "../state.ts";
+import { withheldOf } from "./posed-withheld.ts";
 import type { components } from "../../contract/types";
 
 type Rung = components["schemas"]["JourneyStage"];
@@ -255,6 +256,10 @@ export function ladderOf(subject: string, position?: Position, origin: Origin = 
   const settledAt = state.identifiedAt[subject];
   if (settledAt !== undefined && identified.state === DONE && identified.at == null) identified.at = settledAt;
   state.journeyStages[subject] = ladder;
+  // A DEAD DOWNLOAD'S HELD-BACK REPLACEMENT rides its running « téléchargement » rung, as the server serves it (row 954).
+  const withheld = withheldOf(subject);
+  const downloading = ladder[rungIndex("downloading")];
+  if (withheld !== undefined && downloading.state === RUNNING_NOW) downloading.replacementWithheld = withheld;
   return ladder;
 }
 
