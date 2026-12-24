@@ -16,7 +16,7 @@ const ui = vi.hoisted(() => ({ phase: "ready", sugMode: "list", sugCount: 0 }));
 
 vi.mock("../../lib/store-access", () => ({
   store: {
-    read: () => ({ state: { sugGone: new Set<number>(), sugOrder: [], sugCount: 0, ...ui } }),
+    read: () => ({ state: { sugGone: new Set<number>(), sugOrder: [], ...ui } }),
     write: () => undefined,
     touch: () => undefined,
   },
