@@ -33,6 +33,7 @@ from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.launcher import PAUSED_EXIT, mark_killed
 from personalscraper.app.supervisor.model import (
     RunKind,
+    RunOptions,
     RunRequest,
     RunTrigger,
     Settlement,
@@ -929,6 +930,62 @@ def test_a_run_that_is_no_passage_or_whose_request_is_gone_names_no_journey(worl
 
     assert passage_journey(world.store, row(None)) is None
     assert passage_journey(world.store, row("tunnel")) is None
+
+
+def _recorded(uid: str, command: str | None) -> RunRow:
+    """A recorded run of that uid and command.
+
+    Args:
+        uid: Its uid.
+        command: Its command; ``"tunnel"`` for one medium's passage.
+
+    Returns:
+        The row.
+    """
+    return RunRow(uid, "web", False, 1.0, 2.0, "success", "pipeline", command, None, ())
+
+
+def test_a_run_that_is_no_passage_names_no_journey_even_when_its_uid_holds_a_tunnel_request(world: _World) -> None:
+    """Row 906: the command decides, not the request's presence: a run of another command names no card."""
+    world.tunnel(release_name="Not a passage")
+    first = world.run({**_passes(world, Rung.DISPATCH), Rung.PLEX: _plex_failing})
+
+    assert passage_journey(world.store, _recorded(str(first), "tunnel")) == str(_TUNNEL)
+    assert passage_journey(world.store, _recorded(str(first), None)) is None
+    assert passage_journey(world.store, _recorded(str(first), "maintenance")) is None
+
+
+def test_a_passage_whose_request_is_of_another_kind_names_no_journey(world: _World) -> None:
+    """Row 906: a ``tunnel`` row over a request that carries no tunnel job names no card, and is never refused."""
+    request = RunRequest.ask(RunKind.PIPELINE, RunTrigger.SYSTEM, RunOptions(), AccountId("account-admin"), 1.0)
+    world.store.runs.insert(request)
+
+    assert passage_journey(world.store, _recorded(str(request.uid), "tunnel")) is None
+
+
+def test_a_journey_that_cannot_be_read_answers_the_run_without_it_and_says_so(
+    world: _World, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Row 906: the journey unread: the page is answered, its ``journey_id`` null, and a warning logged."""
+    world.tunnel(release_name="Journey unread")
+    first = world.run({**_passes(world, Rung.DISPATCH), Rung.PLEX: _plex_failing})
+
+    def unread(row: RunRow) -> str | None:
+        """A journey read whose ``app.db`` is gone."""
+        raise sqlite3.OperationalError("unable to open database file")
+
+    run = RunHistory(world.app_db, world.library_db, journey=unread).run(first)
+
+    assert run is not None
+    assert run.journey_id is None
+    events = [
+        dict(record.msg)
+        for record in caplog.records
+        if record.name == "app.history.reads" and isinstance(record.msg, dict)
+    ]
+    assert [
+        (event["event"], event["run_uid"]) for event in events if event["event"] == "app.history.journey_unread"
+    ] == [("app.history.journey_unread", str(first))]
 
 
 @pytest.mark.parametrize(
