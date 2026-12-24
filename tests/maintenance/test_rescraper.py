@@ -2478,6 +2478,27 @@ class TestStoredIdMustNameTheFolder:
         assert result is not None
         assert "id_mismatch" not in result.actions_skipped  # type: ignore[attr-defined]
 
+    @pytest.mark.parametrize(
+        "fetched_title",
+        [
+            pytest.param("Mikado (2025)", id="fetched-year-inside-the-fetched-title"),
+            pytest.param("Mikado (2024)", id="folder-year-inside-the-fetched-title"),
+        ],
+    )
+    def test_each_of_two_compared_years_inside_a_title_is_left_out(self, tmp_path: Path, fetched_title: str) -> None:
+        """Folder of 2024, film of 2025 (within ±1): either compared year inside the fetched title is left out.
+
+        Both years are compared apart, so both are droppable: the fetched one (« Mikado (2025) ») and the
+        folder's one (« Mikado (2024) »). Each case falls when its year alone is left out of the set.
+        """
+        fetched = {"id": 910001, "title": fetched_title, "release_date": "2025-01-10"}
+
+        result, nfo_gen, _ = self._rescrape_movie(tmp_path, fetched, folder="Mikado (2024)")
+
+        nfo_gen.write_nfo.assert_called_once()
+        assert result is not None
+        assert "id_mismatch" not in result.actions_skipped  # type: ignore[attr-defined]
+
     def test_a_year_like_word_that_is_not_the_compared_year_writes_nothing(self, tmp_path: Path) -> None:
         """« Mikado 2049 » of 2024 is not « Mikado » of 2024: only the compared years may be left out (row 861)."""
         fetched = {"id": 910001, "title": "Mikado 2049", "release_date": "2024-05-01"}
