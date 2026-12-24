@@ -2369,7 +2369,7 @@
       },
       "FollowModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Follow``: a medium followed, as the signed-in account reads it.\n\nAttributes:\n    title: The title.\n    kind: ``movie`` or ``show``.\n    year: The year, ``None`` when unknown. The contract also lets a string through (the maquette's own\n        mocks hold one); the service serves an integer or ``None``.\n    status: The acquisition status token.\n    show_status: Whether the show is still running, ``None`` for a film.\n    added_at: Unix-epoch seconds the follow was made.\n    next_air_date: ISO date of the next release, ``None`` when none is known.\n    searches: How many searches have run for it.\n    next_search_at: When the search pass takes one of its waiting rows again, epoch seconds; left out when\n        none waits on a search or one was never searched (the next pass takes it).\n    all_filtered: A waiting row's last search found releases and the quality profile rejected every one; left\n        out otherwise.\n    search_inconclusive: A waiting row was searched and the search concluded nothing about what the trackers\n        hold (an outage, a broken key, an API error); left out otherwise.\n    ask_counts: Its waiting wanted rows counted per outcome of their last search; left out when none waits.\n    owned: A show's episodes held; unassigned on a film.\n    aired: A show's episodes aired; unassigned on a film.\n    fresh: Made recently enough to be marked as such.\n    ids: The medium's provider ids.\n    poster: The poster's address, ``None`` when none is known.\n    requesters: Who asked for it.\n    own_quality: The floor the caller set, ``None`` when none.\n    quality: The floor in force, ``None`` when none is set.\n    own_paused: Whether the caller asked for a pause.\n    paused: Whether the follow is paused in force.\n    search_refusals: What the latest concluded search of a row waiting on a search found and why it kept\n        none (row 857); left out when no waiting row's search concluded.",
+        "description": "The contract's ``Follow``: a medium followed, as the signed-in account reads it.\n\nAttributes:\n    title: The title.\n    kind: ``movie`` or ``show``.\n    year: The year, ``None`` when unknown. The contract also lets a string through (the maquette's own\n        mocks hold one); the service serves an integer or ``None``.\n    status: The acquisition status token.\n    show_status: Whether the show is still running, ``None`` for a film.\n    added_at: Unix-epoch seconds the follow was made.\n    next_air_date: ISO date of the next release, ``None`` when none is known.\n    searches: How many searches have run for it.\n    next_search_at: When the search pass takes one of its waiting rows again, epoch seconds; left out when\n        none waits on a search or one was never searched (the next pass takes it).\n    all_filtered: A waiting row's last search found releases and the quality profile rejected every one; left\n        out otherwise.\n    search_inconclusive: A waiting row was searched and the search concluded nothing about what the trackers\n        hold (an outage, a broken key, an API error); left out otherwise.\n    search_hold: What holds that search, read as the queue card reads it; left out when no tracker holds it.\n    ask_counts: Its waiting wanted rows counted per outcome of their last search; left out when none waits.\n    owned: A show's episodes held; unassigned on a film.\n    aired: A show's episodes aired; unassigned on a film.\n    fresh: Made recently enough to be marked as such.\n    ids: The medium's provider ids.\n    poster: The poster's address, ``None`` when none is known.\n    requesters: Who asked for it.\n    own_quality: The floor the caller set, ``None`` when none.\n    quality: The floor in force, ``None`` when none is set.\n    own_paused: Whether the caller asked for a pause.\n    paused: Whether the follow is paused in force.\n    search_refusals: What the latest concluded search of a row waiting on a search found and why it kept\n        none (row 857); left out when no waiting row's search concluded.",
         "properties": {
           "addedAt": {
             "title": "Addedat",
@@ -2537,6 +2537,16 @@
               }
             ],
             "title": "Requesters"
+          },
+          "searchHold": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SearchHoldModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "searchInconclusive": {
             "anyOf": [
@@ -3086,6 +3096,7 @@
                   "content_missing",
                   "library_full",
                   "tracker_unreachable",
+                  "tracker_key_refused",
                   "provider_unreachable",
                   "plex_unreachable",
                   "client_unreachable",
@@ -3624,6 +3635,7 @@
               "content_missing",
               "library_full",
               "tracker_unreachable",
+              "tracker_key_refused",
               "provider_unreachable",
               "plex_unreachable",
               "client_unreachable",
@@ -7461,6 +7473,49 @@
           "query"
         ],
         "title": "SearchAsk",
+        "type": "object"
+      },
+      "SearchHoldModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``SearchHold``: what holds a follow's search, the queue card's \u00ab cherch\u00e9 \u00bb reason (row 948).\n\nAttributes:\n    reason: ``tracker_unreachable`` or ``tracker_key_refused``.\n    tracker: The trackers it names, joined; ``None`` when no health record names one.",
+        "properties": {
+          "reason": {
+            "enum": [
+              "ratio_below_threshold",
+              "insufficient_space",
+              "content_missing",
+              "library_full",
+              "tracker_unreachable",
+              "tracker_key_refused",
+              "provider_unreachable",
+              "plex_unreachable",
+              "client_unreachable",
+              "identity_pending",
+              "plex_match",
+              "step_error",
+              "queued",
+              "medium_held"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "tracker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tracker"
+          }
+        },
+        "required": [
+          "reason",
+          "tracker"
+        ],
+        "title": "SearchHoldModel",
         "type": "object"
       },
       "SearchQueued": {

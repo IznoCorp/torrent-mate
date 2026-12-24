@@ -700,3 +700,20 @@ def test_an_unreachable_tracker_carries_its_last_answer(test_config: Config) -> 
     trackers = AcquireTrackers(open_store=lambda: build_acquire_store(test_config.acquire), names=lambda: ("c411",))
 
     assert list(trackers.unreachable_trackers()) == [TrackerDown("c411", since=500, last_ok_at=400)]
+
+
+def test_the_refusing_trackers_are_the_configured_ones_whose_last_call_refused_the_key(test_config: Config) -> None:
+    """Row 948: a refusal names its tracker on the card; an answer since, another failure or no config clears it."""
+    with _store(test_config) as store:
+        store.tracker_health.record_failure("c411", 500, "auth", answered=True)
+        store.tracker_health.record_failure("v3x", 510, "auth", answered=True)
+        store.tracker_health.record_ok("v3x", 520)
+        store.tracker_health.record_failure("digitalcore", 530, "auth", answered=True)
+        store.tracker_health.record_failure("digitalcore", 540, "timeout", answered=False)
+        store.tracker_health.record_failure("gone", 550, "auth", answered=True)
+
+    trackers = AcquireTrackers(
+        open_store=lambda: build_acquire_store(test_config.acquire), names=lambda: ("c411", "v3x", "digitalcore")
+    )
+
+    assert list(trackers.refusing_trackers()) == ["c411"]

@@ -32,7 +32,13 @@ _EXTERNAL = {
     BlockReason.PLEX_UNREACHABLE,
     BlockReason.CLIENT_UNREACHABLE,
 }
-_JUDGEMENT = {BlockReason.IDENTITY_PENDING, BlockReason.PLEX_MATCH, BlockReason.STEP_ERROR}
+# A refused tracker key waits on his hand too: only a key he replaces lifts it (row 948).
+_JUDGEMENT = {
+    BlockReason.IDENTITY_PENDING,
+    BlockReason.PLEX_MATCH,
+    BlockReason.STEP_ERROR,
+    BlockReason.TRACKER_KEY_REFUSED,
+}
 
 
 def _queued() -> Tunnel:
@@ -98,10 +104,10 @@ def _done() -> Tunnel:
 class TestResumes:
     """``resumes`` is derived from the reason's class."""
 
-    def test_the_eleven_codes_split_into_external_and_judgement(self) -> None:
-        """The closed set is DESIGN § 2.5's eleven codes."""
+    def test_the_twelve_codes_split_into_external_and_judgement(self) -> None:
+        """The closed set is DESIGN § 2.5's eleven codes and row 948's refused tracker key."""
         assert set(BlockReason) == _EXTERNAL | _JUDGEMENT
-        assert len(BlockReason) == 11
+        assert len(BlockReason) == 12
 
     @pytest.mark.parametrize("reason", sorted(_EXTERNAL))
     def test_an_external_cause_resumes_on_its_own(self, reason: BlockReason) -> None:

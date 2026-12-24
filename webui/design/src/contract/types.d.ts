@@ -2228,6 +2228,8 @@ export interface components {
             allFiltered?: boolean;
             /** @description a row waiting on a search was searched and the search concluded nothing about what the trackers hold (an outage, a broken key, an API error): the card must not say « nothing found » (row 615). Left out otherwise */
             searchInconclusive?: boolean;
+            /** @description what holds that search — a tracker that does not answer or that refuses the key — as the queue card's « cherché » says it. Left out when no tracker holds it (row 948) */
+            searchHold?: components["schemas"]["SearchHold"];
             /** @description the follow's WAITING wanted rows counted per outcome of their last search: a fact about the asks, never about the catalogue — a follow with no catalogue ("Non vérifié") still says what its asks found (« 18 demandes · rien trouvé »), whatever the catalogue holds. Left out when no row waits on a search (row 633) */
             askCounts?: components["schemas"]["AskCounts"];
             /** @description what the latest concluded search of a row waiting on a search found and which demand of the quality profile refused it: the card names the cause apart from « nothing found ». Left out when no waiting row's search concluded (row 857) */
@@ -2730,10 +2732,10 @@ export interface components {
             steps?: components["schemas"]["JourneyStage"][];
         };
         /**
-         * @description WHY A RUNG IS STOPPED OR WAITS, as a token (K4b-G8) — the interface words it. The engine's three deferral causes of a finished torrent not taken in (DOIT-2): `ratio_below_threshold`, `insufficient_space`, `content_missing` (the volume where the client downloaded it absent — DECIDED 4); the external blocks Q7 adds (maquette-blocked § 1.2): `library_full`, `tracker_unreachable`, `provider_unreachable`, `plex_unreachable`, `client_unreachable` — the eight lift on their own; the three that wait on a judgement: `identity_pending` (a decision to settle), `plex_match` (a Plex match to confirm), `step_error` (a step that failed, `QueueCard.failedStep`); and `queued`, a rung merely waiting its turn behind a maintenance run or the supervisor's bound, which nobody lifts (resumes null); and `medium_held`, a rung waiting for the media folder a sibling tunnel holds while it files the same medium (another season of the show), which nobody lifts either (resumes null): it climbs on once that filing ends (row 419).
+         * @description WHY A RUNG IS STOPPED OR WAITS, as a token (K4b-G8) — the interface words it. The engine's three deferral causes of a finished torrent not taken in (DOIT-2): `ratio_below_threshold`, `insufficient_space`, `content_missing` (the volume where the client downloaded it absent — DECIDED 4); the external blocks Q7 adds (maquette-blocked § 1.2): `library_full`, `tracker_unreachable`, `provider_unreachable`, `plex_unreachable`, `client_unreachable` — the eight lift on their own; the four that wait on his hand: `identity_pending` (a decision to settle), `plex_match` (a Plex match to confirm), `step_error` (a step that failed, `QueueCard.failedStep`), `tracker_key_refused` (a search every tracker answered by refusing the key, on « cherché »: only a new key lifts it, row 948); and `queued`, a rung merely waiting its turn behind a maintenance run or the supervisor's bound, which nobody lifts (resumes null); and `medium_held`, a rung waiting for the media folder a sibling tunnel holds while it files the same medium (another season of the show), which nobody lifts either (resumes null): it climbs on once that filing ends (row 419).
          * @enum {string}
          */
-        BlockReason: "ratio_below_threshold" | "insufficient_space" | "content_missing" | "library_full" | "tracker_unreachable" | "provider_unreachable" | "plex_unreachable" | "client_unreachable" | "identity_pending" | "plex_match" | "step_error" | "queued" | "medium_held";
+        BlockReason: "ratio_below_threshold" | "insufficient_space" | "content_missing" | "library_full" | "tracker_unreachable" | "tracker_key_refused" | "provider_unreachable" | "plex_unreachable" | "client_unreachable" | "identity_pending" | "plex_match" | "step_error" | "queued" | "medium_held";
         Problem: {
             status: number;
             /** @description what went wrong, in one English line, for logs — never shown */
@@ -3925,6 +3927,13 @@ export interface components {
             movies: number;
             /** @description the shows */
             shows: number;
+        };
+        /** @description WHAT HOLDS A FOLLOW'S SEARCH its trackers did not conclude, read as the queue card's « cherché » reads it: the same reason, the same trackers named (row 948). */
+        SearchHold: {
+            /** @description `tracker_unreachable` or `tracker_key_refused` */
+            reason: components["schemas"]["BlockReason"];
+            /** @description the trackers it names, joined; null when no health record names one */
+            tracker: string | null;
         };
     };
     responses: {

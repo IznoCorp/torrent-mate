@@ -223,7 +223,7 @@ export function blockDoor(medium: Pick<MediumCard, "ladder" | "foundNothing">, r
  * @param rung The rung the card stands on, its reason set.
  * @returns The sentence, or the two.
  */
-function causeSentence(rung: Rung): string {
+export function causeSentence(rung: Rung): string {
   const reason = rung.reason ?? "";
   // A RATIO DEFERRAL NAMING NO FLOOR OR NO TRACKER says the torrent's own ratio is under the filing floor, with no
   // name and no figure (row 821): the ingest may read a floor no tracker carries, and an empty placeholder is no word.

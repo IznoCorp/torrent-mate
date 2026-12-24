@@ -1140,7 +1140,16 @@ class FollowService:
         Returns:
             The first hold among the waiting rows; ``None`` when no tracker holds one.
         """
-        return None
+        if self._trackers is None:
+            return None
+        down, refusing = self._trackers.unreachable_trackers(), self._trackers.refusing_trackers()
+        holds = (
+            search_hold(item.last_search_outcome, item.last_search_at, down, refusing)
+            for kind in _ROW_KINDS
+            for item in self._rows(store, row, kind)
+            if item.status == _WAITING_ON_SEARCH and item.last_search_at is not None
+        )
+        return next((hold for hold in holds if hold is not None), None)
 
     def _search_refusals(self, store: AcquireStore, row: FollowedSeries) -> RefusedSearch | None:
         """What the latest concluded search of a waiting row found and why it kept none (row 857).

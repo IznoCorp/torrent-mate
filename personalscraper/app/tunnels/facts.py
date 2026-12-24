@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING, Final
 
 from personalscraper.acquire.cadence import Cadence, next_search_at
 from personalscraper.acquire.desired import cadence_from_json, effective_cadence
-from personalscraper.acquire.domain import WantedItem
+from personalscraper.acquire.domain import TRACKER_FAILURE_AUTH, WantedItem
 from personalscraper.api.torrent import TORRENT_LISTING_ERRORS
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.acquisition.model import AcquisitionKey
@@ -319,6 +319,18 @@ class AcquireTrackers:
             rows = [store.tracker_health.get(name) for name in self._names()]
         down = [row for row in rows if row is not None and not row.reachable]
         return [TrackerDown(row.tracker, row.unreachable_since, row.last_ok_at) for row in down]
+
+    def refusing_trackers(self) -> Sequence[str]:
+        """Read the enabled trackers whose last call refused the key (row 948).
+
+        The run of refusals is reset by an answer, so a tracker that took the key since is none of them.
+
+        Returns:
+            Their names, in the config's order.
+        """
+        with closing(self._open_store()) as store:
+            rows = [store.tracker_health.get(name) for name in self._names()]
+        return [row.tracker for row in rows if row is not None and row.failure_kind == TRACKER_FAILURE_AUTH and row.auth_failures > 0]
 
 
 class ProvenanceGrabDates:

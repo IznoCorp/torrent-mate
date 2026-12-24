@@ -96,7 +96,8 @@ class Resumes(StrEnum):
 class BlockReason(StrEnum):
     """Why a tunnel is blocked (DESIGN § 2.5), the contract's ``JourneyStage.reason``.
 
-    The first eight are external causes a probe can see lift; the last three wait on a judgement.
+    The external causes a probe can see lift, then those that wait on a person's hand (:data:`_JUDGEMENTS`): a
+    judgement, or a tracker key to replace.
     """
 
     RATIO_BELOW_THRESHOLD = "ratio_below_threshold"
@@ -123,7 +124,15 @@ class BlockReason(StrEnum):
 
 
 #: The reasons that wait on a person's judgement (DESIGN § 2.5); every other one is external.
-_JUDGEMENTS = frozenset({BlockReason.IDENTITY_PENDING, BlockReason.PLEX_MATCH, BlockReason.STEP_ERROR})
+_JUDGEMENTS = frozenset(
+    {
+        BlockReason.IDENTITY_PENDING,
+        BlockReason.PLEX_MATCH,
+        BlockReason.STEP_ERROR,
+        # Only a key he replaces lifts it: the next search would meet the same refusal (row 948).
+        BlockReason.TRACKER_KEY_REFUSED,
+    }
+)
 
 
 class ClosureReason(StrEnum):

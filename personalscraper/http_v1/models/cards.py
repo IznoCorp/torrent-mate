@@ -37,14 +37,15 @@ from personalscraper.logger import get_logger
 
 log = get_logger("http_v1.models.cards")
 
-#: The contract's ``BlockReason``: the engine's eleven, ``queued`` (a rung waiting behind a bound) and
+#: The contract's ``BlockReason``: the engine's twelve, ``queued`` (a rung waiting behind a bound) and
 #: ``medium_held`` (a rung waiting for the media folder a sibling tunnel files, ``StageWait``).
-_BlockReason = Literal[
+BlockReasonToken = Literal[
     "ratio_below_threshold",
     "insufficient_space",
     "content_missing",
     "library_full",
     "tracker_unreachable",
+    "tracker_key_refused",
     "provider_unreachable",
     "plex_unreachable",
     "client_unreachable",
@@ -93,7 +94,7 @@ class LiftedBlockModel(ContractModel):
         resumed_at: When it was resumed, epoch seconds.
     """
 
-    reason: _BlockReason
+    reason: BlockReasonToken
     since: float
     resumed_at: float
 
@@ -146,7 +147,7 @@ class JourneyStageModel(ContractModel):
     ]
     state: Literal["done", "now", "waiting", "blocked", "aside", "skipped", "pending"]
     at: float | None = None
-    reason: _BlockReason | None = None
+    reason: BlockReasonToken | None = None
     tracker: str | None = None
     minimum_ratio: float | None = None
     provider: str | None = None

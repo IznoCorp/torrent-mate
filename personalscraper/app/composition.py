@@ -729,6 +729,7 @@ def _build_system_services(
     from personalscraper.app.history.reads import RunHistory  # noqa: PLC0415 — idem
     from personalscraper.app.maintenance.runs import MaintenanceRuns  # noqa: PLC0415 — idem
     from personalscraper.app.schedulers.scheduler import LiveSchedules  # noqa: PLC0415 — idem
+    from personalscraper.app.tunnels.facts import AcquireTrackers  # noqa: PLC0415 — idem
     from personalscraper.app.system.reads import SystemReads  # noqa: PLC0415 — idem
     from personalscraper.app.system.service import SystemService  # noqa: PLC0415 — idem
     from personalscraper.conf.environment import current_environment  # noqa: PLC0415 — patched at source by tests
@@ -1231,6 +1232,7 @@ def _build_acquisition_services(
     from personalscraper.app.acquisition.suggestions import Suggestions, cursor_key_path  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.triggers import AcquisitionRuns  # noqa: PLC0415 — idem
     from personalscraper.app.schedulers.scheduler import LiveSchedules  # noqa: PLC0415 — idem
+    from personalscraper.app.tunnels.facts import AcquireTrackers  # noqa: PLC0415 — idem
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source module
     from personalscraper.indexer.library_view import LibraryIndex  # noqa: PLC0415 — idem
     from personalscraper.indexer.ownership import IndexerOwnershipChecker  # noqa: PLC0415 — idem
@@ -1272,6 +1274,11 @@ def _build_acquisition_services(
         bus=event_bus,
         clients=lambda: scoped_provider_clients(providers),
         cadence=cadence_from_config(config.acquire.cadence),
+        # The trackers' health the queue card reads: the follow says the same hold (row 948).
+        trackers=AcquireTrackers(
+            open_store=open_store,
+            names=lambda: [name for name, tracker in config.tracker.providers.items() if tracker.enabled],
+        ),
     )
     follows.subscribe(event_bus)
     return AcquisitionServices(

@@ -1041,6 +1041,9 @@ _FILTERED_OUTCOME: Final = "all_filtered"
 #: hold. Such a row stays in flight; the outage of the tracker that holds it is ONE card (ruling A).
 _OUTAGE_OUTCOMES: Final = frozenset({"trackers_unavailable", "circuit_open", "trackers_degraded"})
 
+#: The verdict of a search every tracker answered by refusing the key (row 948): only a new key lifts it.
+_KEY_REFUSED_OUTCOME: Final = "tracker_auth"
+
 #: The block detail naming the tracker an outage is of (``BlockDetails``).
 _TRACKER: Final = "tracker"
 #: How the trackers of an outage are named together on a row more than one holds.
@@ -1116,7 +1119,14 @@ def search_hold(
     Returns:
         The hold; ``None`` when no tracker holds the search.
     """
-    return None
+    if outcome == _KEY_REFUSED_OUTCOME:
+        # THE VERDICT ALONE PROVES THE REFUSAL: every tracker searched answered by refusing the key. The health
+        # record names them; without one, the reason stands unnamed rather than not at all.
+        return SearchHold(BlockReason.TRACKER_KEY_REFUSED, _TRACKERS_JOINED.join(refusing) or None)
+    holding = _holding(outcome, searched_at, down)
+    if not holding:
+        return None
+    return SearchHold(BlockReason.TRACKER_UNREACHABLE, _TRACKERS_JOINED.join(one.tracker for one in holding))
 
 
 def _held_by(acquisition: Acquisition, down: Sequence[TrackerDown]) -> tuple[TrackerDown, ...]:
@@ -1134,9 +1144,22 @@ def _held_by(acquisition: Acquisition, down: Sequence[TrackerDown]) -> tuple[Tra
     Returns:
         Those that hold it; none when its last verdict is no outage.
     """
-    if acquisition.last_search_outcome not in _OUTAGE_OUTCOMES:
+    return _holding(acquisition.last_search_outcome, acquisition.last_search_at, down)
+
+
+def _holding(outcome: str | None, searched_at: float | None, down: Sequence[TrackerDown]) -> tuple[TrackerDown, ...]:
+    """The trackers that do not answer and that left a search of this verdict and date inconclusive.
+
+    Args:
+        outcome: The search's stored verdict.
+        searched_at: When it began.
+        down: The trackers that do not answer.
+
+    Returns:
+        Those that hold it; none when the verdict is no outage.
+    """
+    if outcome not in _OUTAGE_OUTCOMES:
         return ()
-    searched_at = acquisition.last_search_at
     return tuple(
         one for one in down if one.last_ok_at is None or (searched_at is not None and searched_at >= one.last_ok_at)
     )
@@ -1275,6 +1298,7 @@ class CardReads:
         tunneled = {tunnel.info_hash.lower() for tunnel in tunnels if tunnel.info_hash is not None}
         buckets: dict[_Bucket, list[Card]] = {bucket: [] for bucket in _Bucket}
         down = tuple(self._trackers.unreachable_trackers()) if self._trackers is not None else ()
+        refusing = tuple(self._trackers.refusing_trackers()) if self._trackers is not None else ()
         held: Counter[str] = Counter()
         ordered = sorted(self._acquisitions.open_acquisitions(), key=lambda one: (one.enqueued_at, one.wanted_id))
         for acquisition in ordered:
@@ -1283,7 +1307,7 @@ class CardReads:
                 bucket = _Bucket.IN_FLIGHT
             if acquisition.wanted_id in carried or bucket is None:
                 continue
-            card = self._acquisition_card(acquisition, tunnels, down)
+            card = self._acquisition_card(acquisition, tunnels, down, refusing)
             if self._readable(actor, card):
                 buckets[bucket].append(card)
                 # Counted only where its own card says it waits: a search running now, or an episode a
@@ -1790,7 +1814,11 @@ class CardReads:
         return tuple(sorted(kept, key=lambda unit: (unit.season or 0, unit.episode or 0)))
 
     def _acquisition_card(
-        self, acquisition: Acquisition, tunnels: Sequence[Tunnel], down: Sequence[TrackerDown] = ()
+        self,
+        acquisition: Acquisition,
+        tunnels: Sequence[Tunnel],
+        down: Sequence[TrackerDown] = (),
+        refusing: Sequence[str] = (),
     ) -> Card:
         """Build the card of an acquisition no open tunnel carries.
 
@@ -1800,12 +1828,13 @@ class CardReads:
             acquisition: The acquisition.
             tunnels: Every tunnel, oldest first.
             down: The trackers that do not answer: a search they left inconclusive says so on its card.
+            refusing: The trackers whose last call refused the key: a search they refused says so too.
 
         Returns:
             Its card.
         """
         absorbed_by: TunnelId | None = None
-        ladder = self._acquisition_ladder(acquisition, down)
+        ladder = self._acquisition_ladder(acquisition, down, refusing)
         if acquisition.status == _ABSORBED and acquisition.absorbed_by is not None:
             season = self._acquisitions.acquisition(acquisition.absorbed_by)
             season_tunnel = self._journey_of(acquisition.absorbed_by, tunnels)
@@ -1851,31 +1880,36 @@ class CardReads:
         chosen = current or own
         return chosen[-1] if chosen else None
 
-    def _acquisition_ladder(self, acquisition: Acquisition, down: Sequence[TrackerDown] = ()) -> tuple[Stage, ...]:
+    def _acquisition_ladder(
+        self, acquisition: Acquisition, down: Sequence[TrackerDown] = (), refusing: Sequence[str] = ()
+    ) -> tuple[Stage, ...]:
         """Lay the ladder of an acquisition before a tunnel: the wanted row and the client.
 
         A search its trackers left inconclusive waits on « cherché » while a tracker that held it does not
         answer, the outage named as its reason, lifted on its own (ruling A): the card stays in « En cours ».
+        A search every tracker refused the key to is stopped on « cherché », the refusal named: only a new key
+        lifts it (row 948). The follow reads the same :func:`search_hold`.
 
         Args:
             acquisition: The acquisition.
             down: The trackers that do not answer.
+            refusing: The trackers whose last call refused the key.
 
         Returns:
             The ladder, « arrivé » and after not reached.
         """
         grabbed = acquisition.status in (_GRABBED, _FALLBACK)  # a fallen-back season still holds its pack
-        holding = _held_by(acquisition, down)
+        hold = search_hold(acquisition.last_search_outcome, acquisition.last_search_at, down, refusing)
         if acquisition.status == _SEARCHING:
             searched = Stage(LadderRung.SEARCHED, StageState.NOW)
-        elif holding:
+        elif hold is not None:
             searched = Stage(
                 LadderRung.SEARCHED,
-                StageState.WAITING,
+                StageState.WAITING if hold.reason is BlockReason.TRACKER_UNREACHABLE else StageState.BLOCKED,
                 at=acquisition.last_search_at,
-                reason=BlockReason.TRACKER_UNREACHABLE,
-                resumes=BlockReason.TRACKER_UNREACHABLE.resumes,
-                details={_TRACKER: _TRACKERS_JOINED.join(one.tracker for one in holding)},
+                reason=hold.reason,
+                resumes=hold.reason.resumes,
+                details={} if hold.tracker is None else {_TRACKER: hold.tracker},
             )
         elif acquisition.last_search_at is not None or grabbed:
             searched = Stage(LadderRung.SEARCHED, StageState.DONE, at=acquisition.last_search_at)

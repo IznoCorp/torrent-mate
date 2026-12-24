@@ -23,8 +23,10 @@ from personalscraper.app.acquisition.completeness import (
 from personalscraper.app.acquisition.follows import AccountRef, AskCounts, FollowView, RefusalCause, RefusedSearch
 from personalscraper.app.acquisition.model import QualityFloor
 from personalscraper.app.acquisition.states import EpisodeState, FollowStatus
+from personalscraper.app.tunnels.read_model import SearchHold
 from personalscraper.core.identity import MediaRef
 from personalscraper.http_v1.contract import ContractModel
+from personalscraper.http_v1.models.cards import BlockReasonToken
 from personalscraper.http_v1.models.media import ProviderIdValue
 
 #: How long a follow is « fresh » after it was made: the interface marks it and sorts it first. The
@@ -217,6 +219,30 @@ class AskCountsModel(ContractModel):
         )
 
 
+class SearchHoldModel(ContractModel):
+    """The contract's ``SearchHold``: what holds a follow's search, the queue card's « cherché » reason (row 948).
+
+    Attributes:
+        reason: ``tracker_unreachable`` or ``tracker_key_refused``.
+        tracker: The trackers it names, joined; ``None`` when no health record names one.
+    """
+
+    reason: BlockReasonToken
+    tracker: str | None
+
+    @classmethod
+    def from_hold(cls, hold: SearchHold) -> SearchHoldModel:
+        """Map a hold.
+
+        Args:
+            hold: The service's hold.
+
+        Returns:
+            The body.
+        """
+        return cls(reason=hold.reason.value, tracker=hold.tracker)  # type: ignore[arg-type]  # the enum's tokens
+
+
 class FollowModel(ContractModel):
     """The contract's ``Follow``: a medium followed, as the signed-in account reads it.
 
@@ -236,6 +262,7 @@ class FollowModel(ContractModel):
             out otherwise.
         search_inconclusive: A waiting row was searched and the search concluded nothing about what the trackers
             hold (an outage, a broken key, an API error); left out otherwise.
+        search_hold: What holds that search, read as the queue card reads it; left out when no tracker holds it.
         ask_counts: Its waiting wanted rows counted per outcome of their last search; left out when none waits.
         owned: A show's episodes held; unassigned on a film.
         aired: A show's episodes aired; unassigned on a film.
@@ -262,6 +289,7 @@ class FollowModel(ContractModel):
     next_search_at: float | None = None
     all_filtered: bool | None = None
     search_inconclusive: bool | None = None
+    search_hold: SearchHoldModel | None = None
     ask_counts: AskCountsModel | None = None
     owned: int | None = None
     aired: int | None = None
@@ -295,6 +323,8 @@ class FollowModel(ContractModel):
         filtered: dict[str, Any] = {"all_filtered": True} if view.all_filtered else {}
         # Left out, not false, where the search concluded: the same reading.
         inconclusive: dict[str, Any] = {"search_inconclusive": True} if view.search_inconclusive else {}
+        # Left out, not null, where no tracker holds the search: the same reading.
+        held: dict[str, Any] = {} if view.search_hold is None else {"search_hold": SearchHoldModel.from_hold(view.search_hold)}
         # Left out, not null, where no row waits on a search: the same reading.
         asks: dict[str, Any] = (
             {} if view.ask_counts is None else {"ask_counts": AskCountsModel.from_counts(view.ask_counts)}
@@ -325,6 +355,7 @@ class FollowModel(ContractModel):
             **due,
             **filtered,
             **inconclusive,
+            **held,
             **asks,
             **refused,
             **shows_only,

@@ -431,6 +431,19 @@ def test_a_follow_whose_search_concluded_nothing_serves_search_inconclusive(
     assert "allFiltered" not in served
 
 
+def test_a_follow_whose_trackers_refused_the_key_serves_the_hold(v1_client: ClientFactory, test_config: Config) -> None:
+    """Row 948: the wire carries the refusal as the card's reason, left out where no tracker holds the search."""
+    client = v1_client()
+    _follow(client)
+    assert "searchHold" not in client.get("/acquisition/followed").json()[0]
+    _wait_on_a_search(test_config, SILO["providerId"], searched_ago=3_600, outcome="tracker_auth")
+
+    served = client.get("/acquisition/followed").json()[0]
+
+    assert served["searchHold"] == {"reason": "tracker_key_refused", "tracker": None}
+    assert served["searchInconclusive"] is True
+
+
 def test_a_follow_serves_how_many_of_its_asks_stand_at_each_outcome(
     v1_client: ClientFactory, test_config: Config
 ) -> None:
