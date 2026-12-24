@@ -26,15 +26,15 @@ describe("a refused dispatch that said why, on the run page", () => {
     expect(said).toBe(i18next.t("reasons.step.dispatch.identity_unverified", {
       name: "Dune (2021)", causeSaid: i18next.t(`reasons.identityCause.${cause}`),
     }));
-    expect(said).toContain("Dune (2021) : pas rangé, ");
+    expect(said).toContain("Dune (2021)");
     expect(said).not.toContain("Replace blocked");
     expect(said).not.toContain("causeSaid");
   });
 
   it("names the remedy of an old-style NFO and only of that cause", () => {
-    expect(i18next.t("reasons.identityCause.old_style_nfo")).toContain("Re-scraper les métadonnées");
+    expect(i18next.t("reasons.identityCause.old_style_nfo")).toContain(i18next.t("screens.media.rescrape"));
     for (const cause of CAUSES.filter((one) => one !== "old_style_nfo"))
-      expect(i18next.t(`reasons.identityCause.${cause}`)).not.toContain("Re-scraper");
+      expect(i18next.t(`reasons.identityCause.${cause}`)).not.toContain(i18next.t("screens.media.rescrape"));
   });
 
   it("keeps the old sentence for a run stored before the reason was kept", () => {
@@ -60,7 +60,9 @@ describe("a refused dispatch that said why, on the run page", () => {
 describe("an identity reason stored before its cause existed", () => {
   it.each<Record<string, string>>([{}, { cause: "no_such_cause" }])("says the plain fact, never a placeholder (%j)", (extra) => {
     const said = reasonInWords({ code: "step.dispatch.identity_unverified", params: { name: "Dune (2021)", ...extra } });
-    expect(said).toBe(`Dune (2021) : pas rangé, ${i18next.t("reasons.identityCause.unknown")}`);
+    expect(said).toBe(i18next.t("reasons.step.dispatch.identity_unverified", {
+      name: "Dune (2021)", causeSaid: i18next.t("reasons.identityCause.unknown"),
+    }));
     expect(said).not.toContain("{{");
     expect(said).not.toContain("no_such_cause");
   });
