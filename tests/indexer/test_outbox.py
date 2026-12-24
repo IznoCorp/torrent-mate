@@ -1222,6 +1222,244 @@ def test_drain_two_deletions_of_same_named_folders_both_retire(conn: sqlite3.Con
     assert conn.execute("SELECT COUNT(*) FROM media_file WHERE deleted_at IS NULL").fetchone()[0] == 0
 
 
+# ---------------------------------------------------------------------------
+# A folder's deletion removes its path rows (row 923)
+# ---------------------------------------------------------------------------
+
+
+def _insert_loose_file(conn: sqlite3.Connection, path_id: int, filename: str, deleted_at: int | None = None) -> int:
+    """Insert a ``media_file`` row with no release (an NFO, a trailer), live unless *deleted_at* is given.
+
+    Args:
+        conn: Open SQLite connection.
+        path_id: FK to path.id.
+        filename: Bare filename.
+        deleted_at: Its soft-delete stamp, ``None`` for a live row.
+
+    Returns:
+        Rowid of the newly inserted media_file row.
+    """
+    cursor = conn.execute(
+        "INSERT INTO media_file (release_id, path_id, filename, size_bytes, mtime_ns, scan_generation,"
+        " last_verified_at, miss_strikes, deleted_at) VALUES (NULL, ?, ?, 1, 1, 0, 0, 0, ?)",
+        (path_id, filename, deleted_at),
+    )
+    rowid: int = cursor.lastrowid  # type: ignore[assignment]
+    return rowid
+
+
+def _seed_deleted_folder(conn: sqlite3.Connection, tmp_path: Path) -> tuple[int, list[int], int]:
+    """Index a film folder gone from the disk, beside a sibling folder still there, and queue its deletion.
+
+    The gone folder ``movies/Gone (2020)`` holds a linked video and an NFO with no release; its ``Extras``
+    subfolder holds a live trailer and a file the scanner already retired with no tombstone. The sibling
+    ``movies/Kept (2020)`` is on the disk with its live video, below the ``movies`` row; the sibling
+    ``movies/Elsewhere (2019)`` is gone from the disk too, holding one retired file, and is no part of the event.
+
+    Args:
+        conn: Open SQLite connection.
+        tmp_path: The test's directory, under which the disk is mounted.
+
+    Returns:
+        ``(disk id, the gone folder's file ids, the sibling's file id)``.
+    """
+    mount = tmp_path / "Disk"
+    (mount / "movies" / "Kept (2020)").mkdir(parents=True)
+    (mount / "movies" / "Kept (2020)" / "Kept.mkv").write_bytes(b"k")
+    disk_id = _insert_disk(conn)
+    conn.execute("UPDATE disk SET mount_path = ? WHERE id = ?", (str(mount), disk_id))
+    _insert_path(conn, disk_id, "movies")
+    _kept_path, _item, _release, kept_id = _seed_linked_item(conn, disk_id, "movies/Kept (2020)", "Kept.mkv")
+    gone_path, _item, _release, video_id = _seed_linked_item(conn, disk_id, "movies/Gone (2020)", "Gone.mkv")
+    nfo_id = _insert_loose_file(conn, gone_path, "Gone.nfo")
+    extras = _insert_path(conn, disk_id, "movies/Gone (2020)/Extras")
+    trailer_id = _insert_loose_file(conn, extras, "trailer.mkv")
+    retired_id = _insert_loose_file(conn, extras, "old.mkv", deleted_at=1)
+    elsewhere = _insert_path(conn, disk_id, "movies/Elsewhere (2019)")
+    _insert_loose_file(conn, elsewhere, "elsewhere.mkv", deleted_at=1)
+    _deletion_row(conn, disk_id, "movies/Gone (2020)")
+    return disk_id, [video_id, nfo_id, trailer_id, retired_id], kept_id
+
+
+def _path_rows(conn: sqlite3.Connection) -> set[str]:
+    """Every ``path`` row's relative path.
+
+    Args:
+        conn: Open SQLite connection.
+
+    Returns:
+        The stored relative paths.
+    """
+    return {row[0] for row in conn.execute("SELECT rel_path FROM path")}
+
+
+def _outbox_statuses(conn: sqlite3.Connection) -> list[str]:
+    """Every outbox row's status, in id order.
+
+    Args:
+        conn: Open SQLite connection.
+
+    Returns:
+        The statuses.
+    """
+    return [row[0] for row in conn.execute("SELECT status FROM index_outbox ORDER BY id")]
+
+
+def test_drain_a_folder_deletion_removes_the_path_rows_of_the_folder_gone(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    """Row 923: the folder's path row and its subfolder's leave with their files, each tombstoned once."""
+    _disk_id, gone_ids, _kept_id = _seed_deleted_folder(conn, tmp_path)
+
+    stats = drain(conn, _make_config())
+
+    assert (stats.applied, stats.failed) == (1, 0)
+    assert _outbox_statuses(conn) == ["done"]
+    assert _path_rows(conn) == {"movies", "movies/Kept (2020)", "movies/Elsewhere (2019)"}
+    files = {row[0] for row in conn.execute("SELECT filename FROM media_file")}
+    assert files == {"Kept.mkv", "elsewhere.mkv"}
+    tombstones = [row[0] for row in conn.execute("SELECT original_id FROM deleted_item WHERE kind = 'file'")]
+    assert sorted(tombstones) == sorted(gone_ids)  # exactly one each, the retired file's written here
+    reasons = {row[0] for row in conn.execute("SELECT reason FROM deleted_item WHERE kind = 'file'")}
+    assert reasons == {"folder_deleted"}
+
+
+def test_drain_a_folder_deletion_keeps_a_file_already_tombstoned_to_one_tombstone(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    """A file the scanner retired with its tombstone gets no second one when its path row leaves."""
+    from personalscraper.indexer.repos import log_repo
+    from personalscraper.indexer.schema import DeletedItemRow
+
+    _disk_id, gone_ids, _kept_id = _seed_deleted_folder(conn, tmp_path)
+    retired_id = gone_ids[-1]
+    log_repo.insert_deleted_item(
+        conn,
+        DeletedItemRow(id=0, kind="file", original_id=retired_id, deleted_at=1, reason="n_strikes", payload_json="{}"),
+    )
+
+    drain(conn, _make_config())
+
+    rows = conn.execute("SELECT reason FROM deleted_item WHERE kind = 'file' AND original_id = ?", (retired_id,))
+    assert [row[0] for row in rows] == ["n_strikes"]
+
+
+def test_drain_a_folder_deletion_keeps_the_path_row_of_a_folder_still_listed(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    """A removal stopped part-way: the folder still listed keeps its row; its subfolder gone leaves."""
+    _seed_deleted_folder(conn, tmp_path)
+    folder = tmp_path / "Disk" / "movies" / "Gone (2020)"
+    folder.mkdir()
+    (folder / "left.nfo").write_bytes(b"n")
+    path_id = conn.execute("SELECT id FROM path WHERE rel_path = 'movies/Gone (2020)'").fetchone()[0]
+    _insert_loose_file(conn, path_id, "left.nfo")
+
+    drain(conn, _make_config())
+
+    assert _path_rows(conn) == {"movies", "movies/Kept (2020)", "movies/Elsewhere (2019)", "movies/Gone (2020)"}
+
+
+def test_drain_a_folder_deletion_keeps_the_path_row_of_a_folder_recreated_in_another_case(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    """The listing names the folder under a fold-equal spelling: it is there, its row stays."""
+    _seed_deleted_folder(conn, tmp_path)
+    (tmp_path / "Disk" / "movies" / "gone (2020)").mkdir()
+
+    drain(conn, _make_config())
+
+    assert "movies/Gone (2020)" in _path_rows(conn)
+
+
+@pytest.mark.parametrize("answer", [None, OSError("listing refused")])
+def test_drain_a_folder_deletion_keeps_a_path_row_no_listing_answers_for(
+    conn: sqlite3.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answer: object
+) -> None:
+    """A path row whose absence reads unknown, or whose read raises, stays; the files part stays applied."""
+    from personalscraper.indexer.outbox import _apply
+
+    def unknown(path: Path, root: Path) -> bool | None:
+        if isinstance(answer, Exception):
+            raise answer
+        return None
+
+    monkeypatch.setattr(_apply, "absence", unknown)
+    _disk_id, gone_ids, kept_id = _seed_deleted_folder(conn, tmp_path)
+
+    stats = drain(conn, _make_config())
+
+    assert (stats.applied, stats.failed) == (1, 0)
+    assert _outbox_statuses(conn) == ["done"]
+    assert "movies/Gone (2020)" in _path_rows(conn)
+    assert "movies/Gone (2020)/Extras" in _path_rows(conn)
+    live = {row[0] for row in conn.execute("SELECT id FROM media_file WHERE deleted_at IS NULL")}
+    assert live == {kept_id}
+    assert conn.execute("SELECT COUNT(*) FROM media_file").fetchone()[0] == len(gone_ids) + 2
+
+
+def test_drain_a_folder_deletion_whose_path_delete_fails_undoes_the_path_step_alone(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    """A failing path DELETE undoes every hard delete of the step, leaves the files retired, and the row done."""
+    _disk_id, gone_ids, kept_id = _seed_deleted_folder(conn, tmp_path)
+    conn.execute("CREATE TRIGGER refuse_path_delete BEFORE DELETE ON path BEGIN SELECT RAISE(ABORT, 'refused'); END")
+
+    stats = drain(conn, _make_config())
+
+    assert (stats.applied, stats.failed) == (1, 0)
+    assert _outbox_statuses(conn) == ["done"]
+    assert {"movies/Gone (2020)", "movies/Gone (2020)/Extras"} <= _path_rows(conn)
+    assert conn.execute("SELECT COUNT(*) FROM media_file").fetchone()[0] == len(gone_ids) + 2
+    live = {row[0] for row in conn.execute("SELECT id FROM media_file WHERE deleted_at IS NULL")}
+    assert live == {kept_id}
+    tombstones = [row[0] for row in conn.execute("SELECT original_id FROM deleted_item WHERE kind = 'file'")]
+    assert sorted(tombstones) == sorted(gone_ids[:-1])  # the retire's own; the step's is undone with it
+
+
+def test_drain_a_folder_deletion_prunes_the_rows_gone_beside_one_holding_a_live_file(
+    conn: sqlite3.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A row still holding a live file is passed over, so the foreign key never undoes the rows gone beside it."""
+    from personalscraper.indexer.outbox import _apply
+
+    _seed_deleted_folder(conn, tmp_path)
+    folder = tmp_path / "Disk" / "movies" / "Gone (2020)"
+    folder.mkdir()
+    (folder / "left.nfo").write_bytes(b"n")
+    path_id = conn.execute("SELECT id FROM path WHERE rel_path = 'movies/Gone (2020)'").fetchone()[0]
+    _insert_loose_file(conn, path_id, "left.nfo")
+    monkeypatch.setattr(_apply, "absence", lambda path, root: True)
+
+    drain(conn, _make_config())
+
+    assert _path_rows(conn) == {"movies", "movies/Kept (2020)", "movies/Elsewhere (2019)", "movies/Gone (2020)"}
+
+
+def test_drain_a_folder_deletion_never_removes_a_path_row_holding_a_live_file(
+    conn: sqlite3.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Were the live-file guard to answer wrong, the foreign key refuses: the whole step is undone, nothing lost."""
+    from personalscraper.indexer.outbox import _apply
+
+    _disk_id, gone_ids, kept_id = _seed_deleted_folder(conn, tmp_path)
+    folder = tmp_path / "Disk" / "movies" / "Gone (2020)"
+    folder.mkdir()
+    (folder / "left.nfo").write_bytes(b"n")
+    path_id = conn.execute("SELECT id FROM path WHERE rel_path = 'movies/Gone (2020)'").fetchone()[0]
+    left_id = _insert_loose_file(conn, path_id, "left.nfo")
+    monkeypatch.setattr(_apply, "absence", lambda path, root: True)
+    monkeypatch.setattr(_apply, "_holds_live_files", lambda conn, disk_id, rel: False)
+
+    stats = drain(conn, _make_config())
+
+    assert (stats.applied, stats.failed) == (1, 0)
+    assert {"movies/Gone (2020)", "movies/Gone (2020)/Extras"} <= _path_rows(conn)
+    live = {row[0] for row in conn.execute("SELECT id FROM media_file WHERE deleted_at IS NULL")}
+    assert live == {kept_id, left_id}
+    assert conn.execute("SELECT COUNT(*) FROM media_file").fetchone()[0] == len(gone_ids) + 3
+
+
 def test_drain_nfo_write_resolves_path_from_file_path(conn: sqlite3.Connection) -> None:
     """_apply_nfo_write resolves path_id from the parent directory of rel_path.
 

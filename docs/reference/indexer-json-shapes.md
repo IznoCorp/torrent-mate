@@ -103,8 +103,12 @@ and the folder in `src_rel_path`:
 `_apply_removal` then retires, each with its `deleted_item` tombstone
 (reason `folder_deleted`), the live `media_file` rows under that folder
 whose file the mounted disk answers « no such file » for; a file still
-there, or one whose stat answers another error, stays live. Such a row is
-deduplicated on its `src_rel_path`.
+there, or one whose stat answers another error, stays live. It then deletes
+the folder's `path` rows and its subfolders' (`_prune_gone_paths`) that hold
+no live file and whose folder a listing shows absent, with their retired
+files, each file keeping exactly one tombstone; a parent or a sibling row is
+never touched, and a failure of that step undoes it alone without failing
+the row. Such a row is deduplicated on its `src_rel_path`.
 
 ### `op: "nfo_write"`
 
