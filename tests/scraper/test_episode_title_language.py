@@ -280,6 +280,33 @@ class TestTvdbDefaultListIsTheReference:
             (2, _SECOND_FRENCH),
         ]
 
+    def test_a_translated_episode_of_the_same_number_and_another_id_names_nothing(self) -> None:
+        """The number is no key: a translated episode numbered 1 under another id leaves E1 its default title."""
+        transport = MagicMock()
+        transport.get.side_effect = [
+            _page(_episode(99, 1, _FRENCH)),
+            _page(_episode(11, 1, _ENGLISH)),
+        ]
+
+        season = _tvdb_client(transport).get_series_episodes(81189, 1)
+
+        assert [(ep.episode_number, ep.title, ep.title_fallback) for ep in season.episodes] == [(1, _ENGLISH, True)]
+
+    def test_a_renumbered_translated_list_names_each_episode_by_its_id(self) -> None:
+        """The translated list numbers the two episodes the other way round: each name follows its id."""
+        transport = MagicMock()
+        transport.get.side_effect = [
+            _page(_episode(11, 2, _FRENCH), _episode(12, 1, _SECOND_FRENCH)),
+            _page(_episode(11, 1, _ENGLISH), _episode(12, 2, "Second Wind")),
+        ]
+
+        season = _tvdb_client(transport).get_series_episodes(81189, 1)
+
+        assert [(ep.episode_number, ep.title) for ep in season.episodes] == [
+            (1, _FRENCH),
+            (2, _SECOND_FRENCH),
+        ]
+
     def test_a_named_translation_brings_its_overview_and_only_then(self) -> None:
         """E1's translated plot replaces the default one; E2 has no translated name and keeps its default plot.
 
