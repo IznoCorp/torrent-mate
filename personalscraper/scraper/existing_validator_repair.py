@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import NamingPatterns
-from personalscraper.scraper.episode_manager import _provider_id_fields
+from personalscraper.scraper.episode_manager import _provider_id_fields, names_only_episode
 
 if TYPE_CHECKING:
     from personalscraper.api.metadata._base import EpisodeInfo
@@ -119,12 +120,17 @@ def _dedup_and_move_root_episode(
     patterns: NamingPatterns,
     dry_run: bool,
     allow_synthetic_rename: bool = True,
+    filed: set[tuple[int, int]] | None = None,
 ) -> bool:
     """Deduplicate and move a root-level episode into its season directory.
 
-    When multiple files match the same ``(season, episode)``, keeps the
-    newest by mtime and deletes the rest. The keeper is then renamed using
-    the naming patterns and moved into ``Saison XX/``.
+    When multiple files match the same ``(season, episode)``, the newest by
+    mtime is the keeper. The keeper is renamed using the naming patterns and
+    moved into ``Saison XX/`` FIRST; only then is an older copy deleted, and
+    only when its name covers exactly this episode (wave 5). Nothing is moved
+    nor deleted when a copy's mtime cannot be read, when the keeper's name does
+    not cover exactly this episode, when the destination already exists, or
+    when the move fails.
 
     Args:
         show_dir: Path to the TV show directory.
@@ -141,9 +147,11 @@ def _dedup_and_move_root_episode(
             instead of being moved with a synthetic ``"Episode N"``
             title. Pinned by the Top Chef Le Concours Parallèle S17
             integration case.
+        filed: When given, receives ``(s_num, e_num)`` once the keeper is filed
+            (or would be, in a dry run), so the caller maps only filed episodes.
 
     Returns:
-        True if any repair was applied (file deleted or moved).
+        True if the keeper was filed (or would be, in a dry run).
     """
     # Unmatched-episode policy gate (DESIGN scraping.md §Unmatched
     # Episode Policy). When the provider catalog has no entry for this
@@ -159,49 +167,62 @@ def _dedup_and_move_root_episode(
         )
         return False
 
-    repaired = False
-
-    # Dedup: keep newest by mtime, delete older ones
+    # The newest copy is the keeper. A time that cannot be read leaves every copy where it is (wave 5).
     if len(candidates) > 1:
-        candidates_sorted = sorted(
-            candidates,
-            key=lambda f: f.stat().st_mtime,
-            reverse=True,
-        )
-        to_delete = candidates_sorted[1:]
-        keeper = candidates_sorted[0]
-        for old_f in to_delete:
-            if not dry_run:
-                try:
-                    old_f.unlink()
-                    log.info("repair_duplicate_deleted", deleted=old_f.name, kept=keeper.name)
-                    repaired = True
-                except OSError as exc:
-                    log.warning("repair_duplicate_delete_failed", filename=old_f.name, error=str(exc))
-            else:
-                log.info("repair_duplicate_would_delete", deleted=old_f.name, kept=keeper.name)
-                repaired = True
+        try:
+            candidates_sorted = sorted(candidates, key=lambda f: f.stat().st_mtime, reverse=True)
+        except OSError as exc:
+            log.warning("repair_duplicate_mtime_unreadable", filenames=[f.name for f in candidates], error=str(exc))
+            return False
+        keeper, older = candidates_sorted[0], candidates_sorted[1:]
     else:
-        keeper = candidates[0]
+        keeper, older = candidates[0], []
 
-    # Rename and move keeper to Saison XX/
+    # A keeper whose name does not cover exactly this episode is filed under no single-episode name,
+    # and nothing is removed for it: its show stays at the root until a hand names it (wave 5).
+    if not names_only_episode(keeper.name, s_num, e_num):
+        log.warning("repair_episode_coverage_kept", filename=keeper.name, season=s_num, episode=e_num)
+        return False
+
     ep_info = root_api_episodes.get((s_num, e_num))
     ep_title = ep_info["title"] if ep_info else f"Episode {e_num}"
     season_dir_name = patterns.format("season_dir", Season=s_num)
     new_stem = patterns.format("episode_video", Season=s_num, Episode=e_num, EpisodeTitle=ep_title)
     season_dir = show_dir / season_dir_name
     dest = season_dir / f"{new_stem}{keeper.suffix}"
-    if not dry_run:
+    if os.path.lexists(dest):
+        # ``rename`` would replace what is there without a word: nothing moves, nothing is removed (wave 5).
+        log.warning("repair_episode_dest_taken", filename=keeper.name, dest=str(dest))
+        return False
+
+    # The keeper is filed FIRST; an older copy goes only once it is, and only when its name covers
+    # exactly the same episode (an unknown coverage, or one the keeper does not hold, stays).
+    if dry_run:
+        log.info("repair_episode_would_move", source=keeper.name, season_dir=season_dir_name, dest=dest.name)
+    else:
         season_dir.mkdir(parents=True, exist_ok=True)
         try:
             keeper.rename(dest)
-            log.info("repair_episode_moved", source=keeper.name, season_dir=season_dir_name, dest=dest.name)
-            repaired = True
         except OSError as exc:
             log.warning("repair_episode_move_failed", filename=keeper.name, error=str(exc))
-    else:
-        log.info("repair_episode_would_move", source=keeper.name, season_dir=season_dir_name, dest=dest.name)
-        repaired = True
+            return False
+        log.info("repair_episode_moved", source=keeper.name, season_dir=season_dir_name, dest=dest.name)
+    repaired = True
+    if filed is not None:
+        filed.add((s_num, e_num))
+
+    for old_f in older:
+        if not names_only_episode(old_f.name, s_num, e_num):
+            log.warning("repair_duplicate_coverage_kept", kept_copy=old_f.name, filed=dest.name)
+            continue
+        if dry_run:
+            log.info("repair_duplicate_would_delete", deleted=old_f.name, kept=keeper.name)
+            continue
+        try:
+            old_f.unlink()
+            log.info("repair_duplicate_deleted", deleted=old_f.name, kept=keeper.name)
+        except OSError as exc:
+            log.warning("repair_duplicate_delete_failed", filename=old_f.name, error=str(exc))
 
     return repaired
 
@@ -211,6 +232,7 @@ def _build_root_moved_map(
     root_api_episodes: dict[tuple[int, int], dict[str, Any]],
     show_dir: Path,
     patterns: NamingPatterns,
+    filed: set[tuple[int, int]] | None = None,
 ) -> dict[Path, dict[str, Any]]:
     """Build a map of destination paths to episode info for NFO generation.
 
@@ -222,6 +244,8 @@ def _build_root_moved_map(
         root_api_episodes: Dict from ``_fetch_season_episodes()``.
         show_dir: Path to the TV show directory.
         patterns: NamingPatterns for file naming.
+        filed: When given, only these ``(season, episode)`` keys are mapped: a
+            keeper left at the root gets no sheet in ``Saison XX/`` (wave 5).
 
     Returns:
         Dict mapping destination ``Path`` to episode info dict, or empty
@@ -229,6 +253,8 @@ def _build_root_moved_map(
     """
     root_moved: dict[Path, dict[str, Any]] = {}
     for (s_num, e_num), candidates in root_new.items():
+        if filed is not None and (s_num, e_num) not in filed:
+            continue
         ep_info = root_api_episodes.get((s_num, e_num))
         if ep_info is None:
             continue
