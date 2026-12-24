@@ -832,11 +832,7 @@ class SystemReads:
                 # Nothing asks Plex here, whatever an earlier look left in the row: it serves the sign-in.
                 facts.append(ComponentFact(component_id, ServiceState.UNKNOWN, None, None, SIGN_IN_ONLY))
                 continue
-            if (
-                kind is ComponentKind.DEPENDENCY
-                and component_id == "qbittorrent"
-                and self._config.torrent.client_off()
-            ):
+            if kind is ComponentKind.DEPENDENCY and component_id == "qbittorrent" and self._config.torrent.client_off():
                 # The probe asks nobody for a client that is off (switched off or never configured: ``client_off``,
                 # the rule every reader shares), so its row only says « unknown »: a served state of its own,
                 # which is not the one of a client that is on and silent.
