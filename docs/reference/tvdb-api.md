@@ -650,6 +650,11 @@ IMDB/TMDB cross-references), `translations`, `overviews`. Search results include
 `remote_ids` directly — no separate external-IDs call is needed. Movie search results use
 `first_release` instead of `first_air_time`.
 
+**Synopsis language**: `overview` is the entry's DEFAULT language (English for most entries).
+`parse_search_result` reads `overviews[<the client's 3-letter language>]` when that entry holds
+text, else the default `overview`. The title stays `name` (the default name, never the
+`translations` entry): it feeds the scraper's matching.
+
 ### Search by external ID
 
 ```
