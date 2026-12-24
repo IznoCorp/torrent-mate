@@ -452,8 +452,7 @@ class Card:
         release: The release it follows, once one is taken.
         plex_match: Plex's match, while it waits for the operator.
         failed_step: The step whose error stopped it.
-        failed_reason: That step's own reason, where its refusal named one (row 864: a failed ingest's), with
-            its facts; ``None`` else.
+        failed_reason: That step's own reason, where its refusal said one (row 949); ``None`` else.
         dropped_by_hand: The folder was put in the staging by hand.
         closure: The tunnel's closure, until the reader saw it.
         media_id: Its staging id, while it has a staging folder.

@@ -149,12 +149,13 @@ describe("a refused ingest names its own reason (row 864)", () => {
 
   it("on its passage, in place of the generic refusal", () => {
     const words = runErrorInWords({ error: "ingest failed", errorCode: "ingest_refused",
-      errorParams: { reasonCode: "step.ingest.transfer_refused", ...params } });
+      errorParams: { kind: "failed", reason: "copy failed" }, failedReason: { code: "step.ingest.transfer_refused", params } });
     expect(words).toBe(i18next.t("reasons.step.ingest.transfer_refused", params));
   });
 
   it("a refusal naming no reason keeps its own words", () => {
-    const words = runErrorInWords({ error: "ingest failed", errorCode: "ingest_refused", errorParams: { kind: "failed", reason: "copy failed" } });
+    const words = runErrorInWords({ error: "ingest failed", errorCode: "ingest_refused", errorParams: { kind: "failed", reason: "copy failed" },
+      failedReason: null });
     expect(words).toBe(i18next.t("screens.run.errors.ingest_refused", { kind: "failed", reason: "copy failed" }));
   });
 });

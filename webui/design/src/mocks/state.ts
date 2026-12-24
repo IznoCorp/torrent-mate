@@ -449,6 +449,7 @@ export type MockDials = {
   setRunRefusedForNfo: (folder: string | null) => void;
   setRunRefusedOutsideSandbox: (refused: boolean) => void;
   setRunRefusedAtIngest: (subject: string, name: string) => void;
+  setRunDispatchUnverified: (title: string, cause: string | null) => void;
   setRunPlexEndedAfter: (ended: "verified" | "failed" | "blocked" | null, subject: string) => void;
   setDeletionKept: (
     ref: { provider: string; providerId: string },
@@ -609,8 +610,8 @@ export const mockDials: MockDials = {
     mockState().pipelineRuns = runs;
   },
   setRunRefusedAtIngest: (subject: string, name: string) => {
-    // AN INGEST REFUSED ON ITS OWN REASON (row 864): the first pipeline row carries `ingest_refused` with the reason's
-    // code and facts — a symbolic link refused — beside the engine's English line, which the screen never shows.
+    // AN INGEST REFUSED ON ITS OWN REASON (row 864): the first pipeline row carries `ingest_refused` with the step's own
+    // reason typed beside it (a symbolic link refused) and the engine's English line, which the screen never shows.
     const runs = copyOf<Schemas["RunDetail"][]>(PIPELINE_RUNS);
     const run = runs.find((one) => one.kind === "pipeline");
     if (run) {
@@ -619,7 +620,11 @@ export const mockDials: MockDials = {
         outcome: "error",
         error: `ingest refused: ${name}`,
         errorCode: "ingest_refused",
-        errorParams: { reasonCode: "step.ingest.symlink_refused", name, path: `/downloads/${name}/sample.mkv`, kind: "file" },
+        errorParams: { kind: "failed", reason: "symlink refused" },
+        failedReason: {
+          code: "step.ingest.symlink_refused",
+          params: { name, path: `/downloads/${name}/sample.mkv`, kind: "file" },
+        },
         outputTail: null,
         steps: [],
       });
@@ -638,6 +643,25 @@ export const mockDials: MockDials = {
         error: `dispatch error: ${reason}`,
         errorCode: "dispatch_refused",
         errorParams: { action: "error", reason, refusal: "outside_sandbox" },
+        steps: [],
+      });
+    }
+    mockState().pipelineRuns = runs;
+  },
+  setRunDispatchUnverified: (title: string, cause: string | null) => {
+    // A FILING REFUSED FOR WANT OF PROOF OF THE FOLDER IN PLACE'S IDENTITY (row 949): the first maintenance row carries
+    // the dispatch refusal with the step's own reason typed beside the guard's raw English line, which the screen
+    // never shows.
+    const runs = copyOf<Schemas["RunDetail"][]>(PIPELINE_RUNS);
+    const run = runs.find((one) => one.kind === "maintenance");
+    if (cause !== null && run) {
+      const reason = "Replace blocked: identity of the folder in place could not be verified";
+      Object.assign(run, {
+        outcome: "error",
+        error: `dispatch skipped: ${reason}`,
+        errorCode: "dispatch_refused",
+        errorParams: { action: "skipped", reason },
+        failedReason: { code: "step.dispatch.identity_unverified", params: { name: title, cause } },
         steps: [],
       });
     }

@@ -89,21 +89,17 @@ export function reasonInWords(reason: StepReason): string {
   return i18next.t(`reasons.${reason.code}`, { ...values, defaultValue: reason.code });
 }
 
-// The refusal whose facts may name the failure's own reason, and the fact that names it (row 864).
-const INGEST_REFUSED = "ingest_refused";
-const REASON_CODE = "reasonCode";
-
 /**
- * The failure's own reason a refused ingest recorded among its facts (row 864).
+ * One reason in words, only where the catalogue has words for its code.
  *
- * @param params The passage's facts.
- * @returns The reason and its facts; undefined where none is named.
+ * A CARD DRAWS WHAT IT IS SERVED: a code this build's `reasons` catalogue does not hold (a newer server's) would
+ * say the bare code, so the caller keeps its own sentence instead.
+ *
+ * @param reason The code and its facts.
+ * @returns The sentence; `null` for a code the catalogue has no words for.
  */
-function ownReason(params: RunDetail["errorParams"]): StepReason | undefined {
-  const code = params?.[REASON_CODE];
-  if (typeof code !== "string" || params == null) return undefined;
-  const facts = Object.fromEntries(Object.entries(params).filter(([name]) => name !== REASON_CODE));
-  return { code, params: facts } as StepReason;
+export function knownReasonInWords(reason: StepReason): string | null {
+  return i18next.exists(`reasons.${reason.code}`) ? reasonInWords(reason) : null;
 }
 
 /**
@@ -116,19 +112,14 @@ function ownReason(params: RunDetail["errorParams"]): StepReason | undefined {
  * @param run The passage.
  * @returns The failure in words; `null` when the passage recorded none.
  */
-export function runErrorInWords(run: Pick<RunDetail, "error" | "errorCode" | "errorParams">): string | null {
+export function runErrorInWords(run: Pick<RunDetail, "error" | "errorCode" | "errorParams" | "failedReason">): string | null {
   // A DESTINATION A SANDBOX'S GUARD REFUSED (row 718) is said plainly: the `reason` beside it is the guard's raw line.
   if (run.errorCode === "dispatch_refused" && run.errorParams?.refusal === "outside_sandbox")
     return i18next.t("screens.run.dispatchOutsideSandbox");
-  // A REFUSED INGEST NAMING ITS FAILURE'S OWN REASON (row 864) is said with that reason's sentence and facts.
-  const own = run.errorCode === INGEST_REFUSED ? ownReason(run.errorParams) : undefined;
-  if (own !== undefined) return reasonInWords(own);
-  // A DISPATCH THAT SAID WHY (row 949) carries its step reason's code and facts beside the raw line: said as the
-  // batch passage says it, never as « refusé (skipped) : Replace blocked… ».
-  if (run.errorCode === "dispatch_refused" && typeof run.errorParams?.reasonCode === "string") {
-    const { reasonCode, action: _action, reason: _reason, refusal: _refusal, ...facts } = run.errorParams;
-    return reasonInWords({ code: String(reasonCode), params: facts } as StepReason);
-  }
+  // A FAILURE THAT SAID WHY (row 949) carries the step's own reason, typed: said as the batch passage says it, never
+  // as « refusé (skipped) : Replace blocked… ». A code this build has no words for keeps the code's own sentence.
+  const own = run.failedReason ? knownReasonInWords(run.failedReason) : null;
+  if (own !== null) return own;
   if (run.errorCode) return i18next.t(`screens.run.errors.${run.errorCode}`, { ...run.errorParams });
   return run.error ?? null;
 }

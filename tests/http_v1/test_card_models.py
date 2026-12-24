@@ -163,6 +163,28 @@ def test_a_pipeline_step_error_is_named() -> None:
     assert body["failedStep"] == "scrape"
 
 
+def test_a_card_serves_the_step_reason_that_stopped_it() -> None:
+    """A step that said why it refused is served as ``failedReason``: the code and its facts, beside ``failedStep``."""
+    said = StepReason(StepReasonCode.DISPATCH_IDENTITY_UNVERIFIED, {"name": "Dune (2021)", "cause": "old_style_nfo"})
+
+    body = QueueCardModel.from_card(_card(failed_step=Rung.DISPATCH, failed_reason=said)).model_dump(
+        by_alias=True, exclude_unset=True
+    )
+
+    assert body["failedReason"] == {
+        "code": "step.dispatch.identity_unverified",
+        "params": {"name": "Dune (2021)", "cause": "old_style_nfo"},
+    }
+    assert body["failedStep"] == "dispatch"
+
+
+def test_a_card_whose_step_said_nothing_serves_no_failed_reason() -> None:
+    """With no step reason the field is left out: the card names the step alone."""
+    body = QueueCardModel.from_card(_card(failed_step=Rung.DISPATCH)).model_dump(by_alias=True, exclude_unset=True)
+
+    assert "failedReason" not in body
+
+
 def test_a_card_the_contract_cannot_spell_leaves_the_others_served(monkeypatch: pytest.MonkeyPatch) -> None:
     """One card failing its mapping is left out of its bucket; the staging still answers the rest."""
     mapped = QueueCardModel.from_card
@@ -282,20 +304,3 @@ def test_a_closure_of_the_triage_is_served_under_its_own_name(reason: ClosureRea
     )
 
     assert body["closure"]["reason"] == reason.value
-
-
-def test_a_refused_ingest_serves_its_own_reason_beside_its_step() -> None:
-    """Row 864: the step's own reason, its code and facts, beside ``failedStep``; none served without one."""
-    reason = StepReason(StepReasonCode.INGEST_SYMLINK_REFUSED, {"name": "Invented.Film", "path": "/x", "kind": "file"})
-
-    body = QueueCardModel.from_card(_card(failed_step=Rung.INGEST, failed_reason=reason)).model_dump(
-        by_alias=True, exclude_unset=True
-    )
-    bare = QueueCardModel.from_card(_card(failed_step=Rung.INGEST)).model_dump(by_alias=True, exclude_unset=True)
-
-    assert body["failedStep"] == "ingest"
-    assert body["failedReason"] == {
-        "code": "step.ingest.symlink_refused",
-        "params": {"name": "Invented.Film", "path": "/x", "kind": "file"},
-    }
-    assert "failedReason" not in bare

@@ -35,6 +35,7 @@ from personalscraper.app.supervisor.model import (
 )
 from personalscraper.app.tunnels import facts as facts_module
 from personalscraper.app.tunnels import staging as staging_module
+from personalscraper.app.tunnels.blocks import DETAIL_STEP_REASON, step_reason_json
 from personalscraper.app.tunnels.model import (
     BlockReason,
     ClosureReason,
@@ -51,6 +52,7 @@ from personalscraper.conf.staging import folder_name
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.indexer.destructive_journal import list_recent
 from personalscraper.ingest.tracker import IngestTracker, tracker_file
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from tests.conftest import LoggedEvents
 
 _CONTROL = frozenset({Right.PIPELINE_CONTROL, Right.ACQUISITION_SEE_OTHERS})
@@ -257,6 +259,30 @@ class TestReadStaging:
         assert response.status_code == 200
         [card] = response.json()["settled"]
         assert card["journeyId"] == "tunnel-1" and "failedStep" not in card
+
+    def test_a_dispatch_step_error_serves_the_reason_its_step_gave(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """A tunnel a dispatch skip blocked carries the step's own reason on its card, read back from its block."""
+        client = v1_client(rights=_READER)
+        folder, _ = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
+        tunnel = Tunnel(
+            id=TunnelId("tunnel-1"), created_at=1000, updated_at=1000, info_hash=_HASH, staging_path=str(folder)
+        )
+        tunnel.advance(Rung.DISPATCH, 1100)
+        said = StepReason(StepReasonCode.DISPATCH_IDENTITY_UNVERIFIED, {"name": "Dune (2021)", "cause": "no_id"})
+        tunnel.block(
+            BlockReason.STEP_ERROR, {"error": "dispatch skipped", DETAIL_STEP_REASON: step_reason_json(said)}, 1200
+        )
+        _services(client).app_store.tunnels.save(tunnel)
+
+        [card] = client.get("/staging/media").json()["stuck"]
+
+        assert card["failedStep"] == "dispatch"
+        assert card["failedReason"] == {
+            "code": "step.dispatch.identity_unverified",
+            "params": {"name": "Dune (2021)", "cause": "no_id"},
+        }
 
     def test_a_superseded_folder_is_its_closed_tunnel_s_card_never_moving(
         self, v1_client: Callable[..., TestClient], test_config: Config

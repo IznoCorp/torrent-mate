@@ -466,19 +466,18 @@ def test_an_nfo_naming_no_id_fails_the_passage_with_a_code_the_interface_words(w
     assert (detail.error_code, detail.error_params) == (RunErrorCode.NFO_NO_ID, {"folder": "Metropolis (1927)"})
 
 
-def test_a_refusal_with_the_steps_own_reason_records_it_with_the_code(world: _World) -> None:
-    """Row 949: the dispatch's skip keeps its step reason; the run row carries its code and facts beside the line."""
+def test_a_refusal_with_the_steps_own_reason_records_it_under_the_reserved_key(world: _World) -> None:
+    """Row 949: the dispatch's skip keeps its step reason; the run row stores it as the block's own JSON text."""
     world.tunnel(release_name="Dune")
     kernels = _passes(world, Rung.INGEST)
+    said = StepReason(StepReasonCode.DISPATCH_IDENTITY_UNVERIFIED, {"name": "Dune (2021)", "cause": "no_id"})
 
     def skipped(tunnel: Tunnel, medium: Path | None) -> Path | None:
         raise RungRefused(
             "dispatch skipped: Replace blocked: raw English",
             code=RunErrorCode.DISPATCH_REFUSED,
             params={"action": "skipped", "reason": "Replace blocked: raw English"},
-            step_reason=StepReason(
-                StepReasonCode.DISPATCH_IDENTITY_UNVERIFIED, {"name": "Dune (2021)", "cause": "no_id"}
-            ),
+            step_reason=said,
         )
 
     kernels[Rung.SORT] = skipped
@@ -488,13 +487,28 @@ def test_a_refusal_with_the_steps_own_reason_records_it_with_the_code(world: _Wo
     detail = RunHistory(world.app_db, world.library_db).run(uid)
     assert detail is not None
     assert detail.error_code is RunErrorCode.DISPATCH_REFUSED
-    assert detail.error_params == {
-        "action": "skipped",
-        "reason": "Replace blocked: raw English",
-        "reasonCode": "step.dispatch.identity_unverified",
-        "name": "Dune (2021)",
-        "cause": "no_id",
-    }
+    assert detail.failed_reason == said
+    assert detail.error_params == {"action": "skipped", "reason": "Replace blocked: raw English"}
+
+
+def test_a_refusal_that_said_nothing_records_no_reason(world: _World) -> None:
+    """A refusal with no step reason stores none: the row reads as it always did."""
+    world.tunnel(release_name="Dune")
+    kernels = _passes(world, Rung.INGEST)
+
+    def skipped(tunnel: Tunnel, medium: Path | None) -> Path | None:
+        raise RungRefused(
+            "dispatch skipped: disk full",
+            code=RunErrorCode.DISPATCH_REFUSED,
+            params={"action": "skipped", "reason": "disk full"},
+        )
+
+    kernels[Rung.SORT] = skipped
+
+    detail = RunHistory(world.app_db, world.library_db).run(world.run(kernels))
+
+    assert detail is not None
+    assert (detail.failed_reason, detail.error_params) == (None, {"action": "skipped", "reason": "disk full"})
 
 
 def test_a_killed_passage_ends_killed_on_its_step(world: _World) -> None:

@@ -2082,7 +2082,7 @@ export interface components {
              * @enum {string}
              */
             failedStep?: "ingest" | "sort" | "clean" | "scrape" | "cleanup" | "enforce" | "verify" | "trailers" | "dispatch";
-            /** @description that step's own reason and its facts, where its refusal named one — a failed ingest's (row 864): worded as the passage words it (`reasons.<code>`), in place of the bare step. Served only beside `failedStep` */
+            /** @description why `failedStep` refused, in the step's own words, when the step said so: a code and its facts, worded by the interface from its `reasons` catalogue (a skipped dispatch's identity veto names its `cause`). Left out when the step said nothing or its record does not read — the card then names the step alone. Carried only with `failedStep` or a step error at the Plex check */
             failedReason?: components["schemas"]["StepReason"];
             /** @description the match Plex made, when it waits for the operator's confirmation — the card sits in « À traiter » until he gives it */
             plexMatch?: components["schemas"]["PlexMatch"];
@@ -2745,7 +2745,7 @@ export interface components {
          */
         RunOutcome: "success" | "error" | "killed" | "running" | "paused" | "queued";
         /**
-         * @description WHY A RUN FAILED when the engine itself says so, as a closed code the interface words in the account's language (`screens.run.errors.<code>`) with its facts (`RunDetail.errorParams`): `queue_timeout`, `pipeline.lock` stayed held past the wait (`seconds`); `requeue_timeout`, the lock stayed busy through the retries (`seconds`); `step_timeout`, a step overran its ceiling and was killed (`step`, `seconds`); `nfo_no_id`, the Plex check of a filed folder found no provider id in its NFO (`folder`); the tunnel's other refusals: `no_filed_folder`, `no_torrent_client` and `no_medium` (no fact), `torrent_not_completed` (`hash`), `ingest_refused` (`kind`, `reason`; a failure that recorded its own reason carries instead `reasonCode`, that step reason's code, and that reason's facts, e.g. `name`, `path`, worded `reasons.<reasonCode>`), `sort_refused` (`status`, `detail`), `clean_failed` and `enforce_failed` (`problems`), `scrape_failed` (`error`), `verify_blocked` and `verify_blocked_at_dispatch` (`status`, `checks`), `dispatch_refused` (`action`, `reason`, and `refusal`: `outside_sandbox` when a sandbox's guard refused the destination). An exception's text and a child's output are not codes: they stay in `error`, verbatim.
+         * @description WHY A RUN FAILED when the engine itself says so, as a closed code the interface words in the account's language (`screens.run.errors.<code>`) with its facts (`RunDetail.errorParams`): `queue_timeout`, `pipeline.lock` stayed held past the wait (`seconds`); `requeue_timeout`, the lock stayed busy through the retries (`seconds`); `step_timeout`, a step overran its ceiling and was killed (`step`, `seconds`); `nfo_no_id`, the Plex check of a filed folder found no provider id in its NFO (`folder`); the tunnel's other refusals: `no_filed_folder`, `no_torrent_client` and `no_medium` (no fact), `torrent_not_completed` (`hash`), `ingest_refused` (`kind`, `reason`), `sort_refused` (`status`, `detail`), `clean_failed` and `enforce_failed` (`problems`), `scrape_failed` (`error`), `verify_blocked` and `verify_blocked_at_dispatch` (`status`, `checks`), `dispatch_refused` (`action`, `reason`, and `refusal`: `outside_sandbox` when a sandbox's guard refused the destination). An exception's text and a child's output are not codes: they stay in `error`, verbatim.
          * @enum {string}
          */
         RunErrorCode: "queue_timeout" | "requeue_timeout" | "step_timeout" | "nfo_no_id" | "no_filed_folder" | "no_torrent_client" | "torrent_not_completed" | "ingest_refused" | "sort_refused" | "clean_failed" | "scrape_failed" | "enforce_failed" | "verify_blocked" | "verify_blocked_at_dispatch" | "dispatch_refused" | "no_medium";
@@ -2850,6 +2850,8 @@ export interface components {
             errorParams?: {
                 [key: string]: string | number | string[];
             } | null;
+            /** @description why the failure happened, in the failing step's own words, when the step said so (a passage's skipped dispatch: its identity veto names its `cause`): a code and its facts, worded by the interface from its `reasons` catalogue. Null when the step said nothing */
+            failedReason?: components["schemas"]["StepReason"] | null;
             /** @description a maintenance run's options, as the run recorded them */
             optionsJson?: string | null;
             /** @description the tail of the run's raw output — data displayed verbatim and folded, not copy. Null for a run recorded before output capture existed */

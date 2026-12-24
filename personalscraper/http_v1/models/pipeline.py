@@ -368,6 +368,7 @@ class RunDetail(ContractModel):
         options_json: What it was asked, as recorded.
         output_tail: The tail of its raw output.
         subject: For one medium's passage, its title.
+        failed_reason: The step's own reason for the failure, when the step said one; left out otherwise.
     """
 
     run_uid: str
@@ -386,6 +387,7 @@ class RunDetail(ContractModel):
     options_json: str | None = None
     output_tail: str | None = None
     subject: str | None = None
+    failed_reason: StepReason | None = None
 
     @classmethod
     def of(cls, run: reads.RunDetail) -> RunDetail:
@@ -415,5 +417,10 @@ class RunDetail(ContractModel):
                 "options_json": run.options_json,
                 "output_tail": run.output_tail,
                 "subject": run.subject,
+                "failed_reason": (
+                    None
+                    if run.failed_reason is None
+                    else {"code": run.failed_reason.code, "params": run.failed_reason.params}
+                ),
             }
         )

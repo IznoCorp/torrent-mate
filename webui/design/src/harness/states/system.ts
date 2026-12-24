@@ -348,6 +348,15 @@ export function systemStates(): NamedState[] {
       },
     ],
     [
+      "run-detail-dispatch-identity-unverified",
+      "Un passage — rangement ignoré faute de preuve de l'identité du dossier en place : la page dit la cause en français (le fichier NFO d'un ancien format et la fiche à re-scraper), jamais la raison anglaise du garde",
+      () => {
+        window.__mocks?.reset();
+        window.__mocks?.setRunDispatchUnverified(REFUSED_FOLDER, "old_style_nfo");
+        openRun((run) => run.kind === "maintenance");
+      },
+    ],
+    [
       "run-detail-dispatch-outside-sandbox",
       "Un passage — rangement refusé par le garde du bac à sable : la phrase claire, jamais la raison anglaise du garde",
       () => {
