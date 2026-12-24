@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -121,7 +122,7 @@ class LibraryNfoNoId(RestoreOutcome):
 
 @dataclass(frozen=True)
 class LibraryNfoMismatch(RestoreOutcome):
-    """The filed NFO's ids are not its row's: it names another film, or shares no provider with it."""
+    """The filed NFO is not its row's film: other ids, no provider in common, or another year."""
 
     item_id: int
     nfo_path: str
@@ -297,7 +298,7 @@ def _check_library_nfo(conn: sqlite3.Connection, row: sqlite3.Row, nfo_path: Pat
     item_id = row["id"]
     try:
         # ``extract_nfo_metadata`` reads an I/O error as « no id »: read first, so it is its own outcome.
-        nfo_path.read_bytes()
+        raw = nfo_path.read_bytes()
     except OSError as exc:
         log.warning("movie_db_restore_refused_nfo_unreadable", title=title, nfo=str(nfo_path), error=str(exc))
         return LibraryNfoUnreadable(item_id=item_id, nfo_path=str(nfo_path), error=str(exc))
@@ -329,6 +330,14 @@ def _check_library_nfo(conn: sqlite3.Connection, row: sqlite3.Row, nfo_path: Pat
         item_ids = (item_id, *(o["id"] for o in others))
         log.warning("movie_db_restore_refused_ambiguous_row", title=title, basis="library_nfo_id", item_ids=item_ids)
         return AmbiguousRow(title=title, basis="library_nfo_id", item_ids=item_ids)
+    # The year is read against the ROW, not the staged folder: a row found by the staged NFO's ids
+    # may rightly carry another year than the staged name. The NFO parsed above (it carries an id),
+    # so the same bytes parse here.
+    nfo_year = (ET.fromstring(raw).findtext("year") or "").strip()  # noqa: S314 — an NFO the pipeline wrote
+    if nfo_year != str(row["media_year"]):
+        reason = f"nfo_year {nfo_year or 'none'} != row {row['media_year']}"
+        log.warning("movie_db_restore_refused_nfo_mismatch", title=title, nfo=str(nfo_path), reason=reason)
+        return LibraryNfoMismatch(item_id=item_id, nfo_path=str(nfo_path), reason=reason)
     return None
 
 
