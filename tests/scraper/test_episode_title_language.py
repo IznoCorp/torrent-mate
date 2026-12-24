@@ -199,6 +199,38 @@ class TestTvdbTranslatedCallFailure:
             _tvdb_client(transport).get_series_episodes(81189, 1)
 
 
+class TestTvdbLanguageUnavailableIsLogged:
+    """The client's language unavailable is told once, whether it failed or answered nothing."""
+
+    @pytest.mark.parametrize(
+        ("translated", "error"),
+        [
+            pytest.param(requests.Timeout("read timed out"), "read timed out", id="failed"),
+            pytest.param(_page(_episode(21, 1, _FRENCH, season=None)), "empty", id="answered-nothing"),
+        ],
+    )
+    def test_language_unavailable_is_logged(self, logged_events: Any, translated: object, error: str) -> None:
+        """``tvdb_episodes_language_unavailable`` names the language and why."""
+        transport = MagicMock()
+        transport.get.side_effect = [translated, _page(_episode(11, 1, _ENGLISH))]
+
+        with logged_events() as events:
+            _tvdb_client(transport).get_series_episodes(81189, 1)
+
+        told = [e for e in events if e["event"] == "tvdb_episodes_language_unavailable"]
+        assert [(e["language"], e["error"]) for e in told] == [("fra", error)]
+
+    def test_translated_season_is_not_logged(self, logged_events: Any) -> None:
+        """A translated list that answers the season tells nothing."""
+        transport = MagicMock()
+        transport.get.side_effect = [_page(_episode(11, 1, _FRENCH)), _page(_episode(11, 1, _ENGLISH))]
+
+        with logged_events() as events:
+            _tvdb_client(transport).get_series_episodes(81189, 1)
+
+        assert [e for e in events if e["event"] == "tvdb_episodes_language_unavailable"] == []
+
+
 class TestTvdbDefaultListIsTheReference:
     """Ruling (3): the season holds exactly the default list's episodes; the translated list names them."""
 

@@ -664,7 +664,7 @@ class TVDBClient(
                 f"/series/{series_id}/episodes/default/{self._tvdb_lang}", season
             )
         except (ApiError, CircuitOpenError, requests.RequestException) as exc:
-            unavailable = str(exc) or type(exc).__name__
+            unavailable = str(exc)
         else:
             if not translated:
                 # An answer holding no episode of this season (none at all, or none placed in a
