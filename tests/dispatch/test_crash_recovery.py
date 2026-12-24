@@ -134,6 +134,70 @@ class TestMediaTreeSweep:
         assert not backup.exists()
         assert media.exists()  # the media dir itself is preserved
 
+    def test_keeps_merge_backup_and_hands_it_back(self, tmp_path: Path) -> None:
+        """A ``.merge_backup/`` may hold the only copy of an episode: kept, never counted cleaned, handed back.
+
+        Row 645: develop gives a backed-up file back when its place is free; one whose place is taken stays,
+        and the caller receives the backup's path to say it.
+        """
+        media = tmp_path / "tv_shows" / "Show (2024)"
+        backup = media / MERGE_BACKUP_NAME
+        backup.mkdir(parents=True)
+        (backup / "old.mkv").write_bytes(b"\x00" * 32)
+        (media / "old.mkv").write_bytes(b"its place is taken")
+        left: list[Path] = []
+
+        cleaned = sweep_orphans([_media_tree_root(tmp_path)], dry_run=False, left=left)
+
+        assert cleaned == 0
+        assert (backup / "old.mkv").exists()
+        assert left == [backup]
+
+    def test_the_backups_left_are_counted_in_one_warning(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """One ``merge_backups_left`` warning counts every backup the sweep left and names each path."""
+        backups = [tmp_path / "tv_shows" / name / MERGE_BACKUP_NAME for name in ("A (2024)", "B (2024)")]
+        for backup in backups:
+            backup.mkdir(parents=True)
+            (backup / "old.mkv").write_bytes(b"old")
+            (backup.parent / "old.mkv").write_bytes(b"its place is taken")
+
+        with caplog.at_level(logging.WARNING):
+            sweep_orphans([_media_tree_root(tmp_path)], dry_run=False)
+
+        events = [
+            r.msg for r in caplog.records if isinstance(r.msg, dict) and r.msg.get("event") == "merge_backups_left"
+        ]
+        assert len(events) == 1
+        assert events[0]["count"] == 2
+        assert sorted(events[0]["paths"]) == sorted(str(b) for b in backups)
+
+    @pytest.mark.skipif(os.geteuid() == 0, reason="root removes a folder from a read-only parent")
+    def test_a_backup_whose_folder_rmdir_refuses_is_handed_back(self, tmp_path: Path) -> None:
+        """Every file given back, but a folder ``rmdir`` refuses: the backup is left AND handed back to be said.
+
+        The second leaving exit of ``_recover_merge_backup`` (review c1 of torrent-mate#1475, finding 3): ``sub`` is
+        listable but read-only, so ``inner`` cannot be removed from it.
+        """
+        media = tmp_path / "tv_shows" / "Show (2024)"
+        backup = media / MERGE_BACKUP_NAME
+        (backup / "Saison 01").mkdir(parents=True)
+        (backup / "Saison 01" / "S01E01.mkv").write_bytes(b"old")
+        sub = backup / "sub"
+        (sub / "inner").mkdir(parents=True)
+        sub.chmod(0o500)
+        left: list[Path] = []
+        try:
+            cleaned = sweep_orphans([_media_tree_root(tmp_path)], dry_run=False, left=left)
+        finally:
+            sub.chmod(0o700)
+
+        assert cleaned == 0
+        assert (media / "Saison 01" / "S01E01.mkv").read_bytes() == b"old"
+        assert (sub / "inner").is_dir()
+        assert left == [backup]
+
     def test_safety_never_touches_non_marker_dirs(self, tmp_path: Path) -> None:
         """A normal media dir with no marker is left completely untouched."""
         keeper = tmp_path / "movies" / "Real Movie (2024)"

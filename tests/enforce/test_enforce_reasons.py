@@ -186,10 +186,10 @@ def test_a_renamed_nfo_names_both(tmp_path: Path, enforce_config: Any) -> None:
 
 
 @pytest.mark.parametrize(
-    ("file", "code"),
+    ("file", "code", "extra"),
     [
-        ("junk.nfo", StepReasonCode.ENFORCE_EXTRA_NFO_REMOVED),
-        ("other-poster.jpg", StepReasonCode.ENFORCE_DUPLICATE_ARTWORK_REMOVED),
+        ("junk.nfo", StepReasonCode.ENFORCE_EXTRA_NFO_REMOVED, {}),
+        ("other-poster.jpg", StepReasonCode.ENFORCE_DUPLICATE_ARTWORK_REMOVED, {"kept": "Film-poster.jpg"}),
     ],
 )
 def test_a_removed_residual_names_the_file(
@@ -197,15 +197,16 @@ def test_a_removed_residual_names_the_file(
     enforce_config: Any,
     file: str,
     code: StepReasonCode,
+    extra: dict[str, str],
 ) -> None:
-    """An NFO with no identification, a second poster."""
+    """An NFO with no identification, a second poster; the poster's removal also names the one kept (wave 3)."""
     movie = _movie(tmp_path)
     (movie / "Film-poster.jpg").write_bytes(b"\x00")
     (movie / file).write_text("<movie/>")
 
     report = _run(enforce_config)
 
-    assert report.reasons == [StepReason(code, {"name": movie.name, "file": file})]
+    assert report.reasons == [StepReason(code, {"name": movie.name, "file": file, **extra})]
 
 
 def test_a_moved_episode_names_its_folder(tmp_path: Path, enforce_config: Any) -> None:

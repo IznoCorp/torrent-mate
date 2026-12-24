@@ -107,12 +107,14 @@
       "nfo_renamed": "{{name}} : fiche {{file}} renommée {{newName}}",
       "extra_nfo_removed": "{{name}} : fiche en trop retirée ({{file}})",
       "nfo_unreadable": "{{name}} : la fiche {{file}} n'a pas pu être lue, conservée",
-      "duplicate_artwork_removed": "{{name}} : visuel en double retiré ({{file}})",
+      "duplicate_artwork_removed": "{{name}} : visuel en double retiré ({{file}}), {{kept}} gardé",
       "orphan_episode_moved": "{{name}} : {{file}} rangé dans {{folder}}",
       "episode_move_failed": "{{name}} : {{file}} non déplacé ({{errorClass}})",
       "empty_dir_removed": "{{name}} : dossier vide retiré ({{folder}})",
       "orphan_poster_removed": "{{name}} : affiche orpheline retirée ({{file}})",
       "tvshow_nfo_missing": "{{name}} : la fiche de la série manque",
+      "merge_landing_kept": "{{name}} : {{file}} conservé — reste d'une fusion interrompue, peut-être la seule copie : à vérifier à la main",
+      "collision_kept": "{{name}} : {{file}} conservé — deux fichiers visent le même nom : aucun n'est renommé ni supprimé",
       "incoherent": "{{name}} : incohérent — {{checkSaid}}"
     },
     "verify": {
@@ -143,7 +145,8 @@
       "orphans_cleaned_one": "{{count}} reste temporaire retiré",
       "orphans_cleaned_other": "{{count}} restes temporaires retirés",
       "would_clean_orphans_one": "{{count}} reste temporaire serait retiré",
-      "would_clean_orphans_other": "{{count}} restes temporaires seraient retirés"
+      "would_clean_orphans_other": "{{count}} restes temporaires seraient retirés",
+      "merge_backup_left": "Sauvegarde de fusion laissée en place, à vérifier puis nettoyer à la main : {{path}}"
     }
   },
   "found": {
