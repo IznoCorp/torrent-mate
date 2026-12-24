@@ -39,6 +39,7 @@ from personalscraper.acquire import delete_authority
 from personalscraper.acquire.delete_authority import StrictDeletePermit, build_delete_authority, obligation_state
 from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.entry_tracker import EntryTracker
+from personalscraper.acquire.errors import AcquireLockError
 from personalscraper.acquire.events import SeedObligationBreached
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.torrent._base import TorrentItem
@@ -125,18 +126,43 @@ def test_store_absent_refuses(tmp_path: Path) -> None:
         auth.may_delete(tmp_path / "movie.mkv")
 
 
-def test_a_store_that_could_not_be_opened_refuses_every_later_consult_of_the_run(tmp_path: Path) -> None:
-    """A corrupt acquire.db: the first consult refuses, and so does every later one of the same authority.
+class _LockedAtFirstOpen(ConcreteAcquireStore):
+    """An acquire store whose first open fails on its lock and whose later opens succeed, counted."""
 
-    The first open quarantines the corrupt file; a second open would create an empty database and
-    read no obligation from it. The authority keeps the first failure for the rest of its run
-    (row 698, the review's probe).
+    def __init__(self, db_path: Path) -> None:
+        """Build the store over *db_path* with no open counted.
+
+        Args:
+            db_path: Path of ``acquire.db``.
+        """
+        super().__init__(db_path)
+        self.opens = 0
+
+    def _ensure_open(self) -> sqlite3.Connection:
+        """Fail the first open as a lock held past its wait would; open the store afterwards.
+
+        Returns:
+            The open connection, from the second open on.
+
+        Raises:
+            AcquireLockError: On the first open.
+        """
+        self.opens += 1
+        if self.opens == 1:
+            raise AcquireLockError(4242)
+        return super()._ensure_open()
+
+
+def test_a_store_that_could_not_be_opened_refuses_every_later_consult_of_the_run(tmp_path: Path) -> None:
+    """A store whose first open failed: every later consult of the same authority refuses, with no second open.
+
+    The failure leaves no quarantine file (a lock held past its wait), so a second open would succeed
+    on an empty store and read no obligation from it. The authority keeps the first failure for the
+    rest of its run (row 698, the review's probe).
     """
-    db = tmp_path / "acquire.db"
-    db.write_bytes(b"this is not a sqlite database" * 100)
     (tmp_path / "a").mkdir()
     (tmp_path / "b").mkdir()
-    acquire = ConcreteAcquireStore(db)
+    acquire = _LockedAtFirstOpen(tmp_path / "acquire.db")
     try:
         auth = build_delete_authority(store=acquire, economy=_ECONOMIES, event_bus=EventBus())
         with pytest.raises(ObligationsUnreadable):
@@ -145,6 +171,8 @@ def test_a_store_that_could_not_be_opened_refuses_every_later_consult_of_the_run
             auth.may_delete(tmp_path / "b")
     finally:
         acquire.close()
+
+    assert acquire.opens == 1
 
 
 def test_a_fresh_authority_refuses_beside_a_quarantined_store(tmp_path: Path) -> None:
@@ -161,6 +189,30 @@ def test_a_fresh_authority_refuses_beside_a_quarantined_store(tmp_path: Path) ->
         with pytest.raises(ObligationsUnreadable):
             auth.may_delete(tmp_path / "movie.mkv")
     finally:
+        acquire.close()
+
+    assert not db.exists()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every directory")
+def test_a_fresh_authority_refuses_when_the_store_folder_cannot_be_listed(tmp_path: Path) -> None:
+    """The folder of acquire.db cannot be listed: the authority refuses, and creates no store (row 696, a1 #1).
+
+    The review's probe: the listing failed, an empty store was opened beside the quarantine file,
+    and the authority answered ALLOW.
+    """
+    folder = tmp_path / "data"
+    folder.mkdir()
+    db = folder / "acquire.db"
+    (folder / "acquire.db.corrupt-1700000000").write_bytes(b"the corrupt store, moved aside")
+    acquire = ConcreteAcquireStore(db)
+    folder.chmod(0o300)
+    try:
+        auth = build_delete_authority(store=acquire, economy=_ECONOMIES, event_bus=EventBus())
+        with pytest.raises(ObligationsUnreadable):
+            auth.may_delete(tmp_path / "movie.mkv")
+    finally:
+        folder.chmod(0o700)
         acquire.close()
 
     assert not db.exists()
@@ -667,6 +719,27 @@ def test_strict_permit_refuses_beside_a_quarantined_store(store: ConcreteAcquire
 
     with pytest.raises(ObligationsUnreadable):
         StrictDeletePermit(tmp_path / "acquire.db", economies=_ECONOMIES).may_delete(tmp_path / "movie.mkv")
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every directory")
+def test_strict_permit_refuses_when_the_store_folder_cannot_be_listed(tmp_path: Path) -> None:
+    """The folder of acquire.db cannot be listed → ObligationsUnreadable, the store left closed (row 696, a1 #1).
+
+    Design: docs/reference/storage.md#acquire-store-quarantine
+    Contract: The library deletion's permit refuses while the folder of acquire.db cannot be listed.
+    """
+    folder = tmp_path / "data"
+    folder.mkdir()
+    empty = ConcreteAcquireStore(folder / "acquire.db")
+    _ = empty.seed
+    empty.close()
+    (folder / "acquire.db.corrupt-1700000000").write_bytes(b"the corrupt store, moved aside")
+    folder.chmod(0o300)
+    try:
+        with pytest.raises(ObligationsUnreadable, match="cannot be listed"):
+            StrictDeletePermit(folder / "acquire.db", economies=_ECONOMIES).may_delete(tmp_path / "movie.mkv")
+    finally:
+        folder.chmod(0o700)
 
 
 def test_strict_permit_refuses_locked_store(

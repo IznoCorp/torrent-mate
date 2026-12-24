@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
 import sqlite3
 import threading
 import time
@@ -615,6 +616,47 @@ class TestLibrarySchema:
         assert result.exit_code == supervise_command.LIBRARY_REFUSED_EXIT
         assert leases == []
         assert not acquire_db.exists()
+        store = AppStore(app_db)
+        try:
+            notices = store.notices.notices_of("account-admin", limit=10)
+            assert [row.code for row in notices] == [BOOT_REFUSED_CODE]
+        finally:
+            store.close()
+
+    @pytest.mark.skipif(os.geteuid() == 0, reason="root reads every directory")
+    def test_an_acquire_folder_that_cannot_be_listed_refuses_the_boot_and_tells_the_admins(
+        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The folder of acquire.db cannot be listed: no lease, every Admin told, no store created (row 696, a1 #1).
+
+        Design: docs/reference/storage.md#acquire-store-quarantine
+        Contract: The supervisor exits 78 and writes the boot-refused notice while the folder of
+        acquire.db cannot be listed: it cannot tell whether a quarantine file lies there.
+        """
+        config = _staging(test_config, monkeypatch, "staging")
+        folder = config.paths.data_dir / "acquire"
+        folder.mkdir()
+        acquire_db = folder / "acquire-staging.db"
+        config = config.model_copy(update={"acquire": config.acquire.model_copy(update={"db_path": acquire_db})})
+        (folder / f"{acquire_db.name}.corrupt-1700000000").write_bytes(b"the corrupt store, moved aside")
+        app_db = config.paths.data_dir / "app-staging.db"
+        store = AppStore(app_db)
+        try:
+            store.accounts.insert_account(_account("account-admin", "admin"))
+        finally:
+            store.close()
+        leases: list[Lease | None] = []
+
+        folder.chmod(0o300)
+        try:
+            result = _invoke(cli_runner, config, leases)
+        finally:
+            folder.chmod(0o700)
+
+        assert result.exit_code == supervise_command.LIBRARY_REFUSED_EXIT
+        assert leases == []
+        assert not acquire_db.exists()
+        assert str(folder) in result.output
         store = AppStore(app_db)
         try:
             notices = store.notices.notices_of("account-admin", limit=10)

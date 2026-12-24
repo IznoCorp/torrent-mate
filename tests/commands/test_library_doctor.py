@@ -14,11 +14,13 @@ Verifies:
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import time
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 from typer.testing import CliRunner
 
 from personalscraper.cli import app
@@ -685,6 +687,22 @@ class TestCheckFunctions:
         assert result.status == CheckStatus.FAIL
         assert "acquire-prod.db.corrupt-1700000000" in result.message
         assert _check_acquire_quarantine(None).status == CheckStatus.SKIP
+
+    @pytest.mark.skipif(os.geteuid() == 0, reason="root reads every directory")
+    def test_acquire_quarantine_fails_when_the_store_folder_cannot_be_listed(self, tmp_path: Path) -> None:
+        """The folder of acquire.db cannot be listed → FAIL naming the folder, never OK (row 696, a1 #1)."""
+        from personalscraper.commands.library.doctor import CheckStatus, _check_acquire_quarantine  # noqa: PLC0415
+
+        folder = tmp_path / "data"
+        folder.mkdir()
+        folder.chmod(0o300)
+        try:
+            result = _check_acquire_quarantine(folder / "acquire-prod.db")
+        finally:
+            folder.chmod(0o700)
+
+        assert result.status == CheckStatus.FAIL
+        assert str(folder) in result.message
 
     def test_nfo_missing_registered_in_run_doctor(self, tmp_path: Path) -> None:
         """The nfo_missing check is wired into the run_doctor check list."""

@@ -19,6 +19,7 @@ Covers:
 
 from __future__ import annotations
 
+import os
 import sqlite3
 from collections.abc import Iterator
 from dataclasses import replace
@@ -1566,6 +1567,38 @@ def test_a_quarantined_store_is_never_replaced_by_a_fresh_one(tmp_path: Path, fr
     assert raised.value.quarantine_path == quarantine
     assert "no database is created" in str(raised.value)
     assert db.exists() is fresh_store_beside
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every directory")
+@pytest.mark.parametrize("quarantined", [True, False], ids=["quarantine-beside", "nothing-beside"])
+def test_a_directory_that_cannot_be_listed_is_an_unknown_and_no_fresh_store_is_created(
+    tmp_path: Path, quarantined: bool
+) -> None:
+    """The store's folder cannot be listed: the open raises, and no fresh database is created (row 696, a1 #1).
+
+    A folder that cannot be listed cannot tell whether a quarantine file lies in it; an empty store
+    opened there would answer « nothing owed » to every deleter.
+
+    Design: docs/reference/storage.md#acquire-store-quarantine
+    Contract: While the folder of acquire.db cannot be listed, every writable open raises
+    AcquireCorruptError and no database is created.
+    """
+    folder = tmp_path / "data"
+    folder.mkdir()
+    db = folder / "acquire.db"
+    if quarantined:
+        (folder / "acquire.db.corrupt-1700000000").write_bytes(b"the corrupt store, moved aside")
+
+    store = ConcreteAcquireStore(db)
+    folder.chmod(0o300)
+    try:
+        with pytest.raises(AcquireCorruptError, match="cannot be listed"):
+            _ = store.seed
+    finally:
+        folder.chmod(0o700)
+        store.close()
+
+    assert not db.exists()
 
 
 # ---------------------------------------------------------------------------
