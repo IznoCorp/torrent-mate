@@ -367,3 +367,101 @@ class TestSearchSaysTheTitleCause:
         verdict = _orchestrator(releases).search(_movie(), QualityProfile())
         assert verdict.outcome == "available"
         assert dict(verdict.refusals) == {}
+
+
+class _ByQuery:
+    """Tracker registry stub: the first query gets ``first``, every later one gets ``retry``."""
+
+    def __init__(self, first: list[TrackerResult], retry: list[TrackerResult]) -> None:
+        self._first = first
+        self._retry = retry
+        self.queries: list[str] = []
+
+    def search_candidates(self, query: str, media_type: object, year: int | None) -> SearchOutcome:
+        """Answer the first query with ``first`` and every later one with ``retry``.
+
+        Args:
+            query: The query sent.
+            media_type: The medium's kind.
+            year: The year sent, if any.
+
+        Returns:
+            The results, one tracker queried, none errored.
+        """
+        self.queries.append(query)
+        results = self._first if len(self.queries) == 1 else self._retry
+        return SearchOutcome(results=list(results), trackers_queried=1, trackers_errored=0)
+
+    def transports(self) -> dict[str, object]:
+        """No transport: the search pass never grabs.
+
+        Returns:
+            An empty map.
+        """
+        return {}
+
+
+def _by_query(first: list[TrackerResult], retry: list[TrackerResult]) -> tuple[GrabOrchestrator, _ByQuery]:
+    """An orchestrator for the film « Quiet Harbour » (2021), original title « Le Port Calme », and its registry."""
+    registry = _ByQuery(first, retry)
+    orchestrator = GrabOrchestrator(
+        tracker_registry=registry,  # type: ignore[arg-type]
+        torrent_client=None,
+        event_bus=EventBus(),
+        ranking=RankingConfig(min_seeders=0),
+        title_resolver=lambda _item: "Quiet Harbour",
+        original_title_resolver=lambda _item: "Le Port Calme",
+        year_resolver=lambda _item: 2021,
+        original_language_resolver=lambda _item: "en",
+        accepted_audio=frozenset(["VF"]),
+        bandwidth=BandwidthConfig(),
+    )
+    return orchestrator, registry
+
+
+_OTHER_FILMS = [
+    "Distant.Lantern.2021.MULTi.1080p.WEB-NOGRP",
+    "Far.Orchard.2021.MULTi.1080p.WEB-NOGRP",
+    "Pale.River.2021.MULTi.1080p.WEB-NOGRP",
+]
+_WANTED_WITHOUT_FRENCH = "Quiet.Harbour.2021.1080p.BluRay.x264-NOGRP"
+
+
+class TestTheCountComesFromTheAttemptThatStood:
+    """The retry by the original title (#435) is a second query: the count served is the stander's (row 970)."""
+
+    def test_the_retry_that_stands_is_counted_alone_against_its_own_raw_count(self) -> None:
+        """First attempt: three other films, nothing takeable. The retry holds two of them and the wanted film."""
+        first = [_result(title) for title in _OTHER_FILMS]
+        retry = [_result(_OTHER_FILMS[0]), _result(_OTHER_FILMS[1]), _result(_WANTED_WITHOUT_FRENCH)]
+        orchestrator, registry = _by_query(first, retry)
+        verdict = orchestrator.search(_movie(), QualityProfile())
+        assert len(registry.queries) >= 2
+        assert (verdict.raw_count, dict(verdict.refusals)) == (3, {RefusalCause.TITLE: 2, RefusalCause.LANGUAGE: 1})
+
+    def test_a_retry_that_keeps_nothing_leaves_the_first_attempts_count_standing(self) -> None:
+        """The retry drops every release it found for another film: the first attempt's count is the one served."""
+        first = [_result(title) for title in _OTHER_FILMS]
+        retry = [_result(_OTHER_FILMS[0]), _result(_OTHER_FILMS[1])]
+        orchestrator, registry = _by_query(first, retry)
+        verdict = orchestrator.search(_movie(), QualityProfile())
+        assert len(registry.queries) >= 2
+        assert (verdict.raw_count, dict(verdict.refusals)) == (3, {RefusalCause.TITLE: 3})
+
+    def test_a_first_attempt_that_names_the_wanted_film_is_not_replaced_by_a_retry_of_other_films(self) -> None:
+        """The first attempt kept the wanted film (refused for its audio): a retry of other films leaves it standing."""
+        first = [_result(_OTHER_FILMS[0]), _result(_WANTED_WITHOUT_FRENCH)]
+        retry = [_result(title) for title in _OTHER_FILMS]
+        orchestrator, registry = _by_query(first, retry)
+        verdict = orchestrator.search(_movie(), QualityProfile())
+        assert len(registry.queries) >= 2
+        assert (verdict.raw_count, dict(verdict.refusals)) == (2, {RefusalCause.TITLE: 1, RefusalCause.LANGUAGE: 1})
+
+    def test_a_release_taken_at_the_first_attempt_ends_the_search_without_a_retry(self) -> None:
+        """A French release of the wanted film: available at the first query, no second query, no cause."""
+        first = [_result(_OTHER_FILMS[0]), _result("Quiet.Harbour.2021.MULTi.1080p.WEB-NOGRP")]
+        orchestrator, registry = _by_query(first, [_result(title) for title in _OTHER_FILMS])
+        verdict = orchestrator.search(_movie(), QualityProfile())
+        assert verdict.outcome == "available"
+        assert len(registry.queries) == 1
+        assert dict(verdict.refusals) == {}

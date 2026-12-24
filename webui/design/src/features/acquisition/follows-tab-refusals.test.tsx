@@ -135,4 +135,17 @@ describe("a follow's card whose last search kept nothing", () => {
     expect(text).not.toContain("trouvées"); // french-ok: the sentences it must not say
     expect(await markupOf(unexplained)).not.toContain("data-profile=");
   });
+
+  it("says today's sentence where the server names a cause this client does not know (row 970)", async () => {
+    // A later server may name another cause: the client counts nothing it cannot word, and the card keeps its sentence.
+    const unknown = {
+      ...refusedFollow("otherFilm"),
+      searchRefusals: { rawCount: 3, causes: [{ cause: "mystery" as never, count: 3 }], acceptedAudio: ["VF" as const] },
+    } satisfies Follow;
+    const text = await textOf(unknown);
+    expect(text).toContain("Aucune release conforme au profil."); // french-ok: today's sentence, noConformRelease
+    expect(text).not.toContain("trouvées"); // french-ok: the sentences it must not say
+    expect(await markupOf(unknown)).not.toContain("data-profile=");
+  });
 });
+

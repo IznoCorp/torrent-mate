@@ -75,6 +75,15 @@ def test_the_title_cause_round_trips_beside_the_language_one(store: ConcreteAcqu
     assert '"title": 3' in row[0]
 
 
+def test_a_cause_this_code_does_not_know_is_set_aside_on_reading(store: ConcreteAcquireStore) -> None:
+    """A cause a later version wrote reads back without it: the known causes stand, the follow still reads."""
+    wid = _add_wanted(store)
+    blob = '{"raw": 5, "causes": {"language": 2, "mystery": 3}, "accepted_audio": ["VF"]}'
+    store.wanted._conn.execute("UPDATE wanted SET last_search_refusals_json = ? WHERE id = ?", (blob, wid))
+
+    assert _refusals(store, wid) == SearchRefusals(raw=5, causes={RefusalCause.LANGUAGE: 2}, accepted_audio=("VF",))
+
+
 def test_the_next_search_replaces_them(store: ConcreteAcquireStore) -> None:
     """A search that does not conclude clears them: a card never names an older pass's cause."""
     wid = _add_wanted(store)
