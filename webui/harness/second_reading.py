@@ -243,9 +243,11 @@ async def read_off(page, journal, width, shoot_as):
         await page.wait_for_timeout(SETTLED)
 
     await go(page, journal, "system-client-off")
-    text = await said(page, VIEW_TEXT, system["disabled"])
-    journal.check(f"{width}: Système says « {system['disabled']} » of the client that is off", system["disabled"] in text, text[:300])
-    journal.check(f"{width}: and never « {system['unknownNever']} » for it", system["unknownNever"] not in text, text[:300])
+    text = await said(page, VIEW_TEXT, "qBittorrent")
+    # THE CLIENT'S OWN ROW: « désactivé » is also the word of a scheduler that is off, so the whole page would pass.
+    row = text.split("qBittorrent", 1)[1][:60] if "qBittorrent" in text else ""
+    journal.check(f"{width}: Système says « {system['disabled']} » of the client that is off", system["disabled"] in row, row)
+    journal.check(f"{width}: and never « {system['unknownNever']} » for it", system["unknownNever"] not in row, row)
     await frame(system["dependencies"])
     await shoot_as(page, f"system-client-off-{width}")
     await go(page, journal, "media-cross-seed-client-off")
