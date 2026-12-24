@@ -497,7 +497,9 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
       ? escapeMarkup(searchVerdict(medium.searchStopped === true ? null : medium.nextSearchAt, medium.allFiltered === true))
       : undefined,
     overview: medium.overview,
-    fraction: onLadder ? onLadder.fraction : medium.f,
+    // A CLOSED TUNNEL DRAWS NO LADDER POSITION (row 869): « 5 sur 8 » and a red stopped cell beside « clos » read
+    // as a failure still running. It reads « clos » and its closure's sentence; the ladder stays in its journey.
+    fraction: medium.closure ? undefined : onLadder ? onLadder.fraction : medium.f,
     // « CLOS », in the neutral tone: nothing runs, nothing waits on him.
     chip: medium.closure ? { tone: CLOSED_TONE, label: i18next.t("surfaces.ladder.closed") }
       : onLadder ? onLadder.chip : medium.chip ? { tone: medium.chip.tone, label: medium.chip.text } : null,
@@ -508,7 +510,7 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
     // happened — never from a constant (§13).
     requester: originLine(medium),
     // THE LADDER IS THE ONE STRIP: the card carries no five positions of its own (K4b-G2).
-    strip: onLadder?.strip,
+    strip: medium.closure ? undefined : onLadder?.strip,
     foot: footOptions.length === 0
       ? undefined
       : footOptions.map((one: MediumCardFoot) => ({ label: one.label, solid: one.solid, attributes: one.attributes ?? {} })),

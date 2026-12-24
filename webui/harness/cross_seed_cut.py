@@ -4,7 +4,7 @@ Round 9 Q5, Q8: « on coupe le cross-seed d'un tracker depuis le torrent ; coupe
 retire l'entrée de qBittorrent sans ses fichiers »; M4: a cut confirmed in the
 app closes its obligation « libérée », and the confirmation names it; round 9
 Q11: « chaque coupure est mémorisée et exclut le titre des passages suivants »,
-« Ne plus partager ce titre » cuts every tracker, and an exclusion undoes.
+« Exclure ce titre du cross-seed » cuts every tracker, and an exclusion undoes.
 L17 DESIGN § 3.3 (the cut, S3-bis).
 
 R-L17-f — the cut:
@@ -18,7 +18,7 @@ R-L17-f — the cut:
 R-L17-j — the memory:
 3. the cut pair is excluded in that SAME call, and offers its undo;
 4. the undo asks nothing: one `undoCrossSeedExclusion`, the pair searchable again;
-5. « Ne plus partager ce titre » asks first, naming every running tracker and
+5. « Exclure ce titre du cross-seed » asks first, naming every running tracker and
    obligation; confirmed, ONE write: every pair excluded, every running one
    stopped, the title excluded — the original still seeding;
 6. `torrents-cross-seed-exclude`: a title excluded whole offers its undo, which
@@ -124,7 +124,7 @@ async def main():
         await enter(page, "torrents-cross-seed")
         await tap(page, f'#sheet[data-open] [data-cross-seed-exclude-title="{ORIGIN}"]')
         text = await page.evaluate(DIALOG)
-        journal.check("« Ne plus partager ce titre » asks first, naming every running tracker, its obligations, the original",
+        journal.check("« Exclure ce titre du cross-seed » asks first, naming every running tracker, its obligations, the original",
                       text is not None and "draupnirr.xyz" in text and "v3x.club" in text and "President Curtis S01E10" in text
                       and "c411" in text, repr(text))
         calls = len(await page.evaluate(CALLS))

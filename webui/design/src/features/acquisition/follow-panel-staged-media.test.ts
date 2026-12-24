@@ -187,3 +187,37 @@ describe("the follow panel of a closed card", () => {
     expect(factsOf(cardPanel(closed), [failed(5, FIRST), closed]).errorMedium).toBe(SECOND);
   });
 });
+
+describe("« Abandonner » beside a closed tunnel of the same title (row 869, iii)", () => {
+  // INVENTED MEDIA: an unseen closure and an open tunnel whose step failed, one title, two folders.
+  const INVENTED = "The Invented Harbor";
+  const CLOSED_MEDIUM = "dddddddddddddddd";
+  const OPEN_MEDIUM = "eeeeeeeeeeeeeeee";
+
+  /** A tunnel of the invented series, its step failed or its medium vanished. */
+  function tunnel(episode: number, mediaId: string, closed: boolean): QueueCard {
+    return {
+      title: INVENTED, kind: "show", ids: { tvdb: 900001 }, poster: null, season: 1, episode,
+      journeyId: `invented-${episode}`, acquisitionId: `invented-wanted-${episode}`, mediaId,
+      ...(closed
+        ? { closure: { reason: "files_absent", at: 1, winner: null }, ladder: [] }
+        : { failedStep: "scrape", ladder: [{ rung: "scraped", state: "blocked", reason: "step_error", at: null }] }),
+    } as unknown as QueueCard;
+  }
+
+  const closedOne = tunnel(1, CLOSED_MEDIUM, true);
+  const openOne = tunnel(2, OPEN_MEDIUM, false);
+
+  it("is absent from the panel addressed by the title, which reads the closure", () => {
+    const facts = factsOf(INVENTED, [closedOne, openOne]);
+    expect(facts.closure).toBe(INVENTED);
+    expect(facts.tunnelError).toBe(true);
+    expect(targetOf(facts, "journey-abandon")).toBeUndefined();
+  });
+
+  it("stays on the failed card's own panel, carrying its own staged medium", () => {
+    const facts = factsOf(cardPanel(openOne), [closedOne, openOne]);
+    expect(facts.closure).toBeNull();
+    expect(targetOf(facts, "journey-abandon")).toEqual({ "journey-abandon": INVENTED, "staged-medium": OPEN_MEDIUM });
+  });
+});

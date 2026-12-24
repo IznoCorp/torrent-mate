@@ -12,7 +12,7 @@
 // said, with a way back, never drawn as an empty passage.
 import { Chip } from "../../ui/chip";
 import { chipTone } from "../../ui/fact-rows";
-import { OUTCOME_TONE, outcomeWord, passageOutcome } from "./outcome";
+import { OUTCOME_TONE, endedAfterRun, lateMoment, outcomeWord, passageOutcome } from "./outcome";
 import { useParams } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { Fragment, type ReactElement } from "react";
@@ -146,6 +146,22 @@ function reasonsLost(step: StepTiming): boolean {
   return step.reasons === null && COUNT_KEYS.some(([field]) => (step[field] ?? 0) > 0);
 }
 
+/** The statuses a step that ended after its passage is said in, each with its own sentence. */
+const LATE_STATUSES = new Set(["success", FAILED, BLOCKED]);
+
+/**
+ * Whether a passage left something « À traiter » holds: a step blocked or failed, or a medium counted blocked.
+ *
+ * DRAWN ON A SERVED FACT ONLY (row 882): « Ce que ce passage a laissé » over a passage that left nothing led to an
+ * empty tab.
+ *
+ * @param run The passage.
+ * @returns True when one of its steps says so.
+ */
+export function leftSomething(run: Pick<RunDetail, "steps">): boolean {
+  return run.steps.some((step) => step.status === FAILED || step.status === BLOCKED || (step.counts?.[BLOCKED] ?? 0) > 0);
+}
+
 /** The tone each step status wears: a step that failed is loud, one running is news. */
 const STEP_TONE: Record<string, ChipTone> = {
   success: "success",
@@ -160,17 +176,24 @@ const STEP_TONE: Record<string, ChipTone> = {
  * One step, drawn: its name, its status, its counts, its reasons.
  *
  * @param props.step The step as recorded, or only its name when not yet got to.
+ * @param props.run The passage's end, against which a step that ended after it says when.
  * @returns The row.
  */
 export function StepRow({
   step,
+  run,
 }: {
   step: StepTiming | { name: string; status?: undefined };
+  run?: Pick<RunDetail, "endedAt">;
 }): ReactElement {
   const { t } = useTranslation();
   const known = step.status !== undefined;
   const live = step.status === RUNNING;
   const counted = known && !live ? countsInWords(step as StepTiming, t) : "";
+  // A STEP THAT ENDED AFTER THE PASSAGE SAYS SO, WITH ITS HOUR (row 882): never « non terminée » for a Plex check
+  // that settled once the passage had ended.
+  const lateAt = known && run !== undefined && endedAfterRun(step) && LATE_STATUSES.has(step.status as string)
+    ? lateMoment(step as StepTiming, run) : null;
   return (
     <li className={runStep()} data-part="run/step" data-step={step.name}>
       <span className={runStepHead()}>
@@ -188,6 +211,11 @@ export function StepRow({
           )}
         </span>
       </span>
+      {lateAt !== null ? (
+        <span className={runStepCounts()} data-part="run/step-late">
+          {t(`screens.run.endedAfterRun.${step.status}`, { time: lateAt })}
+        </span>
+      ) : null}
       {counted ? (
         <span className={runStepCounts()} data-part="run/step-counts">
           {counted}
@@ -235,7 +263,7 @@ export function RunBody({ run }: { run: RunDetail }): ReactElement {
       ) : null}
       <div className={runSummary()}>
         <span data-part="run/outcome">
-          <Chip tone={chipTone(ended.tone)} label={t(ended.word)} />
+          <Chip tone={chipTone(ended.tone)} label={t(ended.word, ended.params)} />
         </span>
         <span className={runFacts()}>
           {[
@@ -285,7 +313,7 @@ export function RunBody({ run }: { run: RunDetail }): ReactElement {
           </h2>
           <ol className={factList()} data-part="run/steps">
             {[...run.steps, ...ahead].map((step) => (
-              <StepRow key={step.name} step={step} />
+              <StepRow key={step.name} step={step} run={run} />
             ))}
           </ol>
         </div>
@@ -311,17 +339,19 @@ export function RunBody({ run }: { run: RunDetail }): ReactElement {
         </p>
       )}
 
-      <button
-        className={crossReference()}
-        data-part="cross-reference"
-        data-go="acq"
-        data-dial="todo"
-      >
-        {t("screens.run.leftBehind")}
-        <span className={crossReferenceLink()}>
-          {t("screens.run.leftBehindLink")}
-        </span>
-      </button>
+      {leftSomething(run) ? (
+        <button
+          className={crossReference()}
+          data-part="cross-reference"
+          data-go="acq"
+          data-dial="todo"
+        >
+          {t("screens.run.leftBehind")}
+          <span className={crossReferenceLink()}>
+            {t("screens.run.leftBehindLink")}
+          </span>
+        </button>
+      ) : null}
     </>
   );
 }

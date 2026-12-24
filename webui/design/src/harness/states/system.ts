@@ -19,6 +19,9 @@ const OPEN_AFTER = 300;
 
 type RunDetail = components["schemas"]["RunDetail"];
 
+// The medium of a passage whose Plex check settled after it (rows 882, 904): invented, held by no seed.
+const LATE_SUBJECT = "Les Grues de Marbre";
+
 // The filed folder whose NFO names no id: invented, held by no seed.
 const REFUSED_FOLDER = "Le Phare des Sables (1962)";
 
@@ -177,6 +180,15 @@ export function systemStates(): NamedState[] {
       "Les passages — la liste",
       () => {
         window.__mocks?.reset();
+        applyState({ page: "sys", phase: "ready", fault: false });
+      },
+    ],
+    [
+      "system-runs-late-failure",
+      "Les passages — un passage réussi, puis sa vérification Plex en échec : la ligne dit les deux",
+      () => {
+        window.__mocks?.reset();
+        window.__mocks?.setRunPlexEndedAfter("failed", LATE_SUBJECT);
         applyState({ page: "sys", phase: "ready", fault: false });
       },
     ],
@@ -342,6 +354,33 @@ export function systemStates(): NamedState[] {
         window.__mocks?.reset();
         window.__mocks?.setRunRefusedOutsideSandbox(true);
         openRun((run) => run.kind === "maintenance");
+      },
+    ],
+    [
+      "run-detail-ended-after-run",
+      "Un passage — sa vérification Plex terminée après lui : l'étape le dit, avec son heure, et rien n'est laissé à traiter",
+      () => {
+        window.__mocks?.reset();
+        window.__mocks?.setRunPlexEndedAfter("verified", LATE_SUBJECT);
+        openRun();
+      },
+    ],
+    [
+      "run-detail-late-failure",
+      "Un passage réussi, puis sa vérification Plex en échec : l'issue dit les deux, avec l'heure",
+      () => {
+        window.__mocks?.reset();
+        window.__mocks?.setRunPlexEndedAfter("failed", LATE_SUBJECT);
+        openRun();
+      },
+    ],
+    [
+      "run-detail-late-blocked",
+      "Un passage réussi, puis sa vérification Plex bloquée après lui : l'issue dit les deux, avec l'heure",
+      () => {
+        window.__mocks?.reset();
+        window.__mocks?.setRunPlexEndedAfter("blocked", LATE_SUBJECT);
+        openRun();
       },
     ],
     [

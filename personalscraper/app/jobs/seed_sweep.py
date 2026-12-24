@@ -8,6 +8,7 @@ from collections.abc import Callable
 from contextlib import closing
 from typing import TYPE_CHECKING, Any
 
+from personalscraper.acquire.entry_tracker import EntryTracker
 from personalscraper.acquire.obligations import DEFAULT_SEED_RULE, sweep_obligations
 from personalscraper.acquire.standing import tracker_economies
 from personalscraper.api.tracker import build_tracker_client, resolve_active
@@ -173,6 +174,8 @@ def run(
                 event_bus=EventBus() if silent else app_context.event_bus,
                 scope=config.torrent.active_scope(),
                 economies=tracker_economies(config.tracker.providers),
+                # Row 873: the pass first writes the rows no writer recorded, trackers resolved as everywhere.
+                tracker_of=EntryTracker(config).of,
             )
             if not silent:
                 # Before the probe: a tracker the poll just called is no longer idle, so it is called once per pass.
@@ -194,6 +197,10 @@ def run(
             "satisfied": report.satisfied,
             "marked_absent": report.marked_absent,
             "released": report.released,
+            "backfilled": report.backfilled,
+            "written_absent": report.written_absent,
+            "backfill_skipped": report.backfill_skipped,
+            "backfill_error": int(report.backfill_error),
         }
         if row is not None:
             row.record_counts(counts)

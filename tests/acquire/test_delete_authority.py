@@ -47,6 +47,7 @@ from personalscraper.conf.models.api_config import TrackerConfig, TrackerEconomy
 from personalscraper.core import path_forms
 from personalscraper.core.delete_permit import ALLOW, AllowAllPermit, ObligationState, ObligationsUnreadable
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.identity import MediaRef
 from tests._doubles.idle_wal import leave_wal_database, refuse_idle_wal_read_only
 
 #: c411 declares its economy: the permit and the shared predicate read a row through it (row 832).
@@ -1206,3 +1207,112 @@ def test_a_listing_error_in_the_path_exists_guard_refuses_never_allows(
         build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus()).may_delete(folder)
     with pytest.raises(ObligationsUnreadable):
         StrictDeletePermit(tmp_path / "acquire.db", economies=_ECONOMIES).may_delete(folder)
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# A filed torrent no row records (row 873): unknown, never free
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+def _filed_unrecorded(store: ConcreteAcquireStore, folder: Path, info_hash: str = "feed0001") -> None:
+    """Record in the provenance a torrent filed into *folder*, with no obligation row.
+
+    Args:
+        store: The acquire store.
+        folder: Where the dispatch filed it.
+        info_hash: The torrent's info hash.
+    """
+    store.provenance.upsert_grab(info_hash, followed_id=None, media_ref=MediaRef(tmdb_id=1), kind="movie", grabbed_at=1)
+    store.provenance.set_dispatch(info_hash, dispatch_path=str(folder), dispatched_at=2)
+
+
+@pytest.mark.parametrize(("stored", "asked"), [("NFC", "NFD"), ("NFD", "NFC")])
+def test_a_filed_torrent_with_no_row_vetoes_its_folder_asked_in_either_form(
+    store: ConcreteAcquireStore, tmp_path: Path, stored: Literal["NFC", "NFD"], asked: Literal["NFC", "NFD"]
+) -> None:
+    """No row, a provenance filing: both permits veto, undated, as unrecorded (ALLOW before row 873)."""
+    folder = _accented_folder(tmp_path)
+    _filed_unrecorded(store, _spelt(folder, stored))
+
+    pipeline = build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus()).may_delete(
+        _spelt(folder, asked)
+    )
+    web = StrictDeletePermit(tmp_path / "acquire.db", economies=_ECONOMIES).may_delete(_spelt(folder, asked))
+
+    for decision in (pipeline, web):
+        assert decision is not ALLOW
+        assert (decision.state_unrecorded, decision.owed_until) == (True, None)  # type: ignore[union-attr]
+
+
+def test_a_filed_torrent_with_no_row_leaves_a_sibling_folder_free(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """Control: the filing vetoes its own folder only, not one sharing its name's prefix."""
+    folder = _accented_folder(tmp_path)
+    _filed_unrecorded(store, folder)
+    sibling = folder.parent / f"{folder.name} Extended"
+    sibling.mkdir()
+
+    assert build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus()).may_delete(sibling) is ALLOW
+
+
+@pytest.mark.parametrize("other", ["met", "inert"])
+def test_an_unrecorded_pack_beside_a_met_or_inert_row_still_vetoes_the_folder(
+    store: ConcreteAcquireStore, tmp_path: Path, other: str
+) -> None:
+    """A show folder: one pack's row met (or its path gone), another pack filed with no row: VETO, unrecorded.
+
+    The auditor's hole: the provenance arm was asked only when no active row lay under the folder.
+    """
+    folder = tmp_path / "Invented Show (2030)"
+    (folder / "Season 01").mkdir(parents=True)
+    row_path = folder / "Season 01" if other == "met" else folder / "Season 09"
+    store.seed.add(
+        _obligation(str(row_path), info_hash="feed0002", satisfied_at=1_700_000_000 if other == "met" else None)
+    )
+    _filed_unrecorded(store, folder / "Season 02", info_hash="feed0003")
+
+    decision = build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus()).may_delete(folder)
+
+    assert decision is not ALLOW
+    assert decision.state_unrecorded is True  # type: ignore[union-attr]
+
+
+def test_an_unmet_debt_speaks_before_an_unrecorded_pack(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """A known debt and an unrecorded filing under one folder: the debt's veto, with its date."""
+    folder = tmp_path / "Invented Show (2030)"
+    folder.mkdir()
+    added_at = int(time.time())
+    store.seed.add(_obligation(str(folder), info_hash="feed0004", min_seed_time_s=3_600, added_at=added_at))
+    _filed_unrecorded(store, folder, info_hash="feed0005")
+
+    decision = build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus()).may_delete(folder)
+
+    assert (decision.state_unrecorded, decision.owed_until) == (False, added_at + 3_600)  # type: ignore[union-attr]
+
+
+def test_an_unmet_debt_speaks_before_an_absent_row_naming_no_tracker(
+    store: ConcreteAcquireStore, tmp_path: Path
+) -> None:
+    """The back-fill's absent row (no tracker) beside a dated debt: the debt's veto, with its date."""
+    folder = tmp_path / "Invented Show (2030)"
+    folder.mkdir()
+    added_at = int(time.time())
+    store.seed.add(_obligation(str(folder), info_hash="feed0006", source_tracker="", seed_rule="unknown"))
+    store.seed.add(_obligation(str(folder), info_hash="feed0007", min_seed_time_s=3_600, added_at=added_at))
+
+    decision = build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus()).may_delete(folder)
+
+    assert (decision.state_unrecorded, decision.owed_until) == (False, added_at + 3_600)  # type: ignore[union-attr]
+
+
+def test_a_provenance_read_error_refuses_never_allows(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """The unrecorded read raises: every deleter refuses (the cleaner's permit and the web's)."""
+    folder = tmp_path / "Invented Film (2031)"
+    folder.mkdir()
+    auth = build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus())
+    store.seed.add(_obligation(None, info_hash="feed0008"))  # opens the store, so the web permit can read it
+
+    with patch.object(type(store.seed), "unrecorded_under", side_effect=sqlite3.OperationalError("database is locked")):
+        with pytest.raises(ObligationsUnreadable):
+            auth.may_delete(folder)
+        with pytest.raises(ObligationsUnreadable):
+            StrictDeletePermit(tmp_path / "acquire.db", economies=_ECONOMIES).may_delete(folder)

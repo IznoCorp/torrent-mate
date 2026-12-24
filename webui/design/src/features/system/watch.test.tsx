@@ -70,7 +70,7 @@ describe("the veille's line", () => {
     held.run = detection(NEW);
     held.history = { runs: [detection(NEW)], total: 1, degraded: false };
     const text = await block();
-    expect(text).toContain("3 détectés"); // french-ok: the rendered line
+    expect(text).toContain("3 nouveaux films ou épisodes à chercher"); // french-ok: the rendered line
     expect(text).not.toContain("199"); // french-ok: the rendered line
   });
 
@@ -78,7 +78,7 @@ describe("the veille's line", () => {
     held.launched = undefined;
     held.run = undefined;
     held.history = { runs: [detection({ detected: 2 })], total: 1, degraded: false };
-    expect(await block()).toContain("2 détectés"); // french-ok: the rendered line
+    expect(await block()).toContain("2 nouveaux films ou épisodes à chercher"); // french-ok: the rendered line
   });
 
   it("says a run still waiting for the supervisor waits, and is no error", async () => {

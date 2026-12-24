@@ -260,6 +260,17 @@ class _Decided:
         tracker: str | None = getattr(self._decisions[path], "rules_unwritten_tracker", None)
         return tracker
 
+    def state_unrecorded(self, path: Path) -> bool:
+        """Whether a folder was vetoed because a torrent filed there has no recorded seeding state.
+
+        Args:
+            path: A vetoed folder of the request.
+
+        Returns:
+            ``True`` on such a veto (row 873).
+        """
+        return bool(getattr(self._decisions[path], "state_unrecorded", False))
+
 
 #: The Plex outcomes of a medium's sections, the worst first: the worst speaks for it.
 _PLEX_SEVERITY: Final[tuple[PlexOutcome, ...]] = (
@@ -893,6 +904,7 @@ class LibraryDeletion:
         removed: list[Path] = []
         owed: list[int | None] = []
         unwritten: list[str | None] = []
+        unrecorded: list[bool] = []
         refused, judged = self._judged_in_sandbox(plan, provider)
         failed += judged
         for root, directory in plan.targets if refused + judged == 0 else ():
@@ -917,6 +929,7 @@ class LibraryDeletion:
                 vetoed += 1
                 owed.append(permit.owed_until(directory))
                 unwritten.append(permit.rules_unwritten_tracker(directory))
+                unrecorded.append(permit.state_unrecorded(directory))
             elif result.outcome is DeleteOutcome.FAILED:
                 failed += 1
             elif result.outcome is DeleteOutcome.PARTIAL:
@@ -993,6 +1006,8 @@ class LibraryDeletion:
                 owed_until=owed_until,
                 rules_unwritten_tracker=rules_unwritten_tracker,
                 folders_refused=refused,
+                # Every vetoed folder's seeding state unrecorded: none named a debt (row 873).
+                state_unrecorded=bool(unrecorded) and all(unrecorded),
             ),
             tuple(folders),
             tuple(removed),
