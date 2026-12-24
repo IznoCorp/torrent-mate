@@ -101,8 +101,9 @@ function floorWritten(value: number): string {
 }
 
 /**
- * The ratio that frees an obligation, with what makes it: the tracker's minimum plus the margin, from the
- * served figures (« 1,10 = minimum du tracker 1,0 + marge 0,1 »).
+ * The ratio that frees an obligation, with what makes it: the minimum of the rule applied (the binding
+ * floor, which is the written rule's where that binds) plus the margin, from the served figures
+ * (« 1,10 = minimum de la règle appliquée 1,0 + marge 0,1 »).
  *
  * @param obligation The obligation.
  * @param required The ratio that frees it, served.

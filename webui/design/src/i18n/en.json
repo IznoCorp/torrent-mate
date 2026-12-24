@@ -665,7 +665,7 @@
         },
         "seedOwed": "Seed time owed",
         "ratioFrees": "Ratio that frees it",
-        "ratioFreesValue": "{{ratio}} = tracker minimum {{floor}} + margin {{margin}}",
+        "ratioFreesValue": "{{ratio}} = minimum of the rule applied {{floor}} + margin {{margin}}",
         "ruleShown": "Rule applied",
         "ruleShownToday": "the tracker's rule today ({{rule}}), stricter than the one written when added ({{written}})",
         "ruleShownWritten": "the one written when added ({{rule}}), stricter than the tracker's rule today ({{today}})",

@@ -122,6 +122,18 @@ describe("what a torrent owes (row 836, L7)", () => {
     }));
   });
 
+  // The floor of « Ratio qui libère » is the BINDING rule's, never « the tracker's » when the written rule binds.
+  it.each([
+    ["today", loose, strict],
+    ["written", strict, { ...strict, minimumRatio: 0.5 }],
+    ["mixed", { ...loose, minimumSeedTimeSeconds: 96 * 3600 }, strict],
+  ] as const)("names the rule applied, never the tracker, for the ratio that frees a %s-bound row", (ruleShown, writtenRule, todayRule) => {
+    const lines = factsOf(entry, { ...owed!, ruleShown, writtenRule, todayRule });
+    const said = value(lines, "ratioFrees");
+    expect(said).toBe(i18next.t("screens.torrents.panel.ratioFreesValue", { ratio: "1,10", floor: "1,0", margin: "0,1" }));
+    expect(said).not.toMatch(/tracker/i);
+  });
+
   it("says a row stamped met under the written rule is running again, with that date", () => {
     const lines = factsOf(entry, { ...owed!, ruleShown: "today", writtenRule: loose, todayRule: strict, metEarlierAt: 1790900000 });
     expect(value(lines, "obligation")).toBe(

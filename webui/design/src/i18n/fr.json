@@ -665,7 +665,7 @@
         },
         "seedOwed": "Partage dû",
         "ratioFrees": "Ratio qui libère",
-        "ratioFreesValue": "{{ratio}} = minimum du tracker {{floor}} + marge {{margin}}",
+        "ratioFreesValue": "{{ratio}} = minimum de la règle appliquée {{floor}} + marge {{margin}}",
         "ruleShown": "Règle appliquée",
         "ruleShownToday": "celle du tracker aujourd'hui ({{rule}}), plus stricte que celle écrite à l'ajout ({{written}})",
         "ruleShownWritten": "celle écrite à l'ajout ({{rule}}), plus stricte que celle du tracker aujourd'hui ({{today}})",

@@ -14,7 +14,9 @@ nor figure), the states of `RULE_CASES` in `harness/states/trackers.ts`:
 2. `torrent-panel-rule-written-stricter` — « Règle appliquée » names the written rule, stricter than today's;
 3. `torrent-panel-rule-mixed` — « Règle appliquée » names the stricter of the two, floor by floor, and both;
 4. `torrent-panel-rule-met-since` — the « Obligation » line says met by the ratio, with no date;
-5. `torrent-panel-ratio-time-or-ratio` (R-row907's state, rule unchanged) — no « Règle appliquée » line.
+5. `torrent-panel-ratio-time-or-ratio` (R-row907's state, rule unchanged) — no « Règle appliquée » line;
+6. on each of the four states, the « Ratio qui libère » line names the floor of the rule applied and never
+   the tracker's: the written rule may bind, and then the floor is not the tracker's today.
 
 A capture of each state is written for the pull request (`torrent-rule-<width>-<state>`).
 """
@@ -32,6 +34,13 @@ PANEL_WORDS = WORDS["screens"]["torrents"]["panel"]
 DURATION_WORDS = WORDS["settingValue"]["duration"]
 RULE_LABEL = PANEL_WORDS.get("ruleShown", "<no copy>")
 OBLIGATION_LABEL = PANEL_WORDS["obligation"]
+FREES_LABEL = PANEL_WORDS["ratioFrees"]
+# The figures of every `RULE_CASES` state (`harness/states/trackers.ts`): the binding floor 1.0 and the margin 0.1.
+FREES_SAID = PANEL_WORDS.get("ratioFreesValue", "<no copy>")
+for slot, figure in (("ratio", "1,10"), ("floor", "1,0"), ("margin", "0,1")):
+    FREES_SAID = FREES_SAID.replace("{{" + slot + "}}", figure)
+# The word the line must not use for a floor the written rule may have set.
+TRACKER_WORD = "tracker"
 WIDTHS = {"390": {"width": 390, "height": 844}, "desktop": None}
 # The posed `metEarlierAt` of `torrent-panel-rule-today-stricter`, as the panel's day formatter writes it.
 MET_EARLIER_DAY = "29 septembre"  # french-ok: rendered output the rule asserts (1790700000, 16:40 UTC)
@@ -87,12 +96,12 @@ CASES = [
     ),
 ]
 
-PANEL = """([rule, obligation]) => {
+PANEL = """([rule, obligation, frees]) => {
   const sheet = document.querySelector('#sheet');
   if (!sheet || !sheet.hasAttribute('data-open')) return null;
   const facts = Object.fromEntries([...sheet.querySelectorAll('[data-part="key-value"]')]
     .map(row => [...row.children].map(cell => cell.textContent.trim())));
-  return {rule: facts[rule] ?? null, obligation: facts[obligation] ?? null};
+  return {rule: facts[rule] ?? null, obligation: facts[obligation] ?? null, frees: facts[frees] ?? null};
 }"""
 
 
@@ -107,13 +116,20 @@ async def main():
             page.on("pageerror", lambda error: errors.append(str(error)))
             for part, said, obligation in CASES:
                 panel = await read_at(
-                    page, f"torrent-panel-rule-{part}", PANEL, [RULE_LABEL, OBLIGATION_LABEL], wait=PANEL_IN
+                    page, f"torrent-panel-rule-{part}", PANEL, [RULE_LABEL, OBLIGATION_LABEL, FREES_LABEL], wait=PANEL_IN
                 )
                 await shot(page, f"torrent-rule-{width}-{part}")
                 journal.check(
                     f"{width} · {part}: its « {RULE_LABEL} » line reads {said!r}",
                     panel is not None and panel["rule"] == said,
                     repr(panel and panel["rule"]),
+                )
+                journal.check(
+                    f"{width} · {part}: its « {FREES_LABEL} » line reads {FREES_SAID!r}, naming no tracker",
+                    panel is not None
+                    and panel["frees"] == FREES_SAID
+                    and TRACKER_WORD not in (panel["frees"] or "").lower(),
+                    repr(panel and panel["frees"]),
                 )
                 if obligation is not None:
                     journal.check(
@@ -122,7 +138,7 @@ async def main():
                         repr(panel and panel["obligation"]),
                     )
             panel = await read_at(
-                page, "torrent-panel-ratio-time-or-ratio", PANEL, [RULE_LABEL, OBLIGATION_LABEL], wait=PANEL_IN
+                page, "torrent-panel-ratio-time-or-ratio", PANEL, [RULE_LABEL, OBLIGATION_LABEL, FREES_LABEL], wait=PANEL_IN
             )
             journal.check(
                 f"{width} · the written rule and today's alike: no « {RULE_LABEL} » line",
