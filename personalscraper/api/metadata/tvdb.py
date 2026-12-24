@@ -635,8 +635,9 @@ class TVDBClient(
         The season is asked in the client's language (``/episodes/default/{lang}``), whose
         names are ``null`` where TVDB holds no translation. Only those are filled from the
         default-language list, fetched once and only when one is missing, and each is
-        marked ``title_fallback``. When the client's language itself does not answer, the
-        default-language list is used whole, every title marked ``title_fallback``.
+        marked ``title_fallback``. When the client's language itself does not answer, or answers
+        no episode of the season, the default-language list is used whole, every title marked
+        ``title_fallback``.
 
         Args:
             series_id: TVDB series ID.
@@ -649,17 +650,25 @@ class TVDBClient(
             ApiError: When the default-language list does not answer either, in the
                 same cases as before this method asked the client's language.
         """
+        unavailable: str | None = None
         try:
             raw, episodes = self._season_episode_pages(
                 f"/series/{series_id}/episodes/default/{self._tvdb_lang}", season
             )
         except ApiError as exc:
+            unavailable = str(exc)
+        else:
+            if not episodes:
+                # An answer holding no episode of this season (none at all, or none placed in a
+                # season) is read as the language unavailable, not as an empty season.
+                unavailable = "empty"
+        if unavailable is not None:
             log.warning(
                 "tvdb_episodes_language_unavailable",
                 series_id=series_id,
                 season=season,
                 language=self._tvdb_lang,
-                error=str(exc),
+                error=unavailable,
             )
             raw, episodes = self._season_episode_pages(f"/series/{series_id}/episodes/default", season)
             raw["episodes"] = episodes

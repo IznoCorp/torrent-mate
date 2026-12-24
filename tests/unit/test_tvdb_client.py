@@ -562,7 +562,8 @@ class TestGetSeriesEpisodes:
         }
         sd = client.get_series_episodes(1, 1)
         assert sd.episodes == []
-        assert transport.get.call_count == 1
+        # One page of each list: the translated list, empty, falls back to the default list.
+        assert transport.get.call_count == 2
 
 
 # ── get_videos ────────────────────────────────────────────────────────

@@ -141,6 +141,25 @@ class TestTvdbKeepsOnlyTheAskedSeason:
 
         assert [(ep.episode_number, ep.title, ep.title_fallback) for ep in season.episodes] == [(1, _ENGLISH, True)]
 
+    def test_translated_list_with_no_episode_of_the_season_falls_back_to_the_default_list(self) -> None:
+        """A translated list left empty by the season filter is a language unavailable, not an empty season.
+
+        Unplaced episodes only (no ``seasonNumber``): the default list is read whole and every
+        title is marked a fallback, exactly as when the translated list fails.
+        """
+        transport = MagicMock()
+        transport.get.side_effect = [
+            _page(_episode(21, 1, _FRENCH, season=None), _episode(22, 2, None, season=None)),
+            _page(_episode(21, 1, _ENGLISH, season=2), _episode(22, 2, "Season Two Second", season=2)),
+        ]
+
+        season = _tvdb_client(transport).get_series_episodes(81189, 2)
+
+        assert [(ep.episode_number, ep.title, ep.title_fallback) for ep in season.episodes] == [
+            (1, _ENGLISH, True),
+            (2, "Season Two Second", True),
+        ]
+
 
 class TestTmdbPlaceholderIsAFallback:
     """TMDB's « Épisode N » placeholder is a title in no one's language."""
