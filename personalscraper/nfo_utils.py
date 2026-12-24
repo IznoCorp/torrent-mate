@@ -292,7 +292,21 @@ def extract_nfo_metadata(nfo_path: Path) -> dict[str, Any]:
     except (ET.ParseError, OSError) as exc:
         log.debug("library_scan_nfo_ids_parse_error", nfo=str(nfo_path), exc_info=True, error=str(exc))
         return blank
+    return nfo_metadata_from_root(root)
 
+
+def nfo_metadata_from_root(root: ET.Element) -> dict[str, Any]:
+    """Extract provider IDs + canonical default + ratings from an NFO already parsed.
+
+    The body of :func:`extract_nfo_metadata`, for a caller that must read every field of one NFO
+    from the same bytes (the film restore decides on its ids, title and year together).
+
+    Args:
+        root: The NFO's root element.
+
+    Returns:
+        The dict :func:`extract_nfo_metadata` returns.
+    """
     tmdb_id: str | None = None
     imdb_id: str | None = None
     tvdb_id: str | None = None

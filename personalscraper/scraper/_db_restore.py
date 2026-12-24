@@ -106,7 +106,7 @@ class AmbiguousRow(RestoreOutcome):
 
 @dataclass(frozen=True)
 class LibraryNfoUnreadable(RestoreOutcome):
-    """The filed NFO cannot be read: an I/O error is never taken for « no NFO » nor « no id »."""
+    """The filed NFO cannot be read or does not parse: never taken for « no NFO » nor « no id »."""
 
     item_id: int
     nfo_path: str
@@ -115,7 +115,7 @@ class LibraryNfoUnreadable(RestoreOutcome):
 
 @dataclass(frozen=True)
 class LibraryNfoNoId(RestoreOutcome):
-    """The filed NFO carries no provider id (or does not parse): it proves no identity."""
+    """The filed NFO parses but carries no provider id: it proves no identity."""
 
     item_id: int
     nfo_path: str
@@ -307,16 +307,17 @@ def _check_library_nfo(conn: sqlite3.Connection, row: sqlite3.Row, nfo_path: Pat
         ``None`` when the NFO proves its row's identity, else the refusal outcome.
     """
     from personalscraper.dispatch._identity import _first_provider_conflict  # noqa: PLC0415 — the guard's own comparison
-    from personalscraper.nfo_utils import extract_nfo_metadata  # noqa: PLC0415
+    from personalscraper.nfo_utils import nfo_metadata_from_root  # noqa: PLC0415
 
     item_id = row["id"]
+    # Read and parse ONCE: the ids, the title and the year are judged on the same bytes, and an NFO
+    # that does not parse is unreadable, not « no id ».
     try:
-        # ``extract_nfo_metadata`` reads an I/O error as « no id »: read first, so it is its own outcome.
-        raw = nfo_path.read_bytes()
-    except OSError as exc:
+        root = ET.fromstring(nfo_path.read_bytes())  # noqa: S314 — an NFO the pipeline wrote
+    except (OSError, ET.ParseError) as exc:
         log.warning("movie_db_restore_refused_nfo_unreadable", title=title, nfo=str(nfo_path), error=str(exc))
         return LibraryNfoUnreadable(item_id=item_id, nfo_path=str(nfo_path), error=str(exc))
-    meta = extract_nfo_metadata(nfo_path)
+    meta = nfo_metadata_from_root(root)
     nfo_ids = _usable_ids({f"{p}_id": meta.get(f"{p}_id") for p in _ID_PROVIDERS})
     if not nfo_ids:
         log.warning("movie_db_restore_refused_nfo_no_id", title=title, nfo=str(nfo_path))
@@ -345,9 +346,7 @@ def _check_library_nfo(conn: sqlite3.Connection, row: sqlite3.Row, nfo_path: Pat
         log.warning("movie_db_restore_refused_ambiguous_row", title=title, basis="library_nfo_id", item_ids=item_ids)
         return AmbiguousRow(title=title, basis="library_nfo_id", item_ids=item_ids)
     # The year and the title are read against the ROW, not the staged folder: a row found by the
-    # staged NFO's ids may rightly carry another year or name than the staged folder. The NFO
-    # parsed above (it carries an id), so the same bytes parse here.
-    root = ET.fromstring(raw)  # noqa: S314 — an NFO the pipeline wrote
+    # staged NFO's ids may rightly carry another year or name than the staged folder.
     mismatch = identity_mismatch(
         row["title"],
         row["media_year"],

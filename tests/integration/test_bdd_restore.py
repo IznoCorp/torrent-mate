@@ -516,12 +516,11 @@ class TestRestoreReadsLibraryNfo:
         [
             "<movie><title>Mikado</title></movie>",
             '<movie><uniqueid type="tmdb">0</uniqueid></movie>',
-            "<movie><title>Mikado</title",
         ],
-        ids=["no-id", "placeholder-id", "unparsable"],
+        ids=["no-id", "placeholder-id"],
     )
     def test_library_nfo_with_no_id_is_refused(self, tmp_path: Path, nfo_text: str) -> None:
-        """A filed NFO carrying no usable id (none, a placeholder, or no parse) proves nothing: refused."""
+        """A filed NFO carrying no usable id (none, a placeholder) proves nothing: refused."""
         db_path, conn = self._db(tmp_path)
         folder = self._filed(tmp_path, "Mikado (2024)", nfo_text)
         _seed_movie(conn, "Mikado", str(folder), tmdb_id=_AGREEING_ID)
@@ -553,6 +552,41 @@ class TestRestoreReadsLibraryNfo:
         assert isinstance(outcome, LibraryNfoUnreadable)
         assert "Permission denied" in outcome.error
         assert {p.name: real_read_bytes(p) for p in staging_dir.iterdir()} == before
+
+    def test_unparsable_library_nfo_is_unreadable(self, tmp_path: Path) -> None:
+        """A filed NFO that does not parse is unreadable, not « no id »: its parse error is the outcome."""
+        db_path, conn = self._db(tmp_path)
+        folder = self._filed(tmp_path, "Mikado (2024)", "<movie><title>Mikado</title")
+        _seed_movie(conn, "Mikado", str(folder), tmdb_id=_AGREEING_ID)
+        conn.close()
+
+        outcome = self._refused(tmp_path, self._staged(tmp_path), db_path)
+
+        assert isinstance(outcome, LibraryNfoUnreadable)
+        assert outcome.nfo_path == str(folder / "Mikado.nfo")
+
+    def test_ids_title_and_year_are_judged_on_one_read(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The filed NFO is read once: its ids are not taken from a second read of a file that changed.
+
+        The read returns an NFO naming the row's film by title and year but with no id; the file on
+        disk now holds the agreeing NFO. Judged on the bytes it read, the restore finds no id.
+        """
+        db_path, conn = self._db(tmp_path)
+        folder = self._filed(tmp_path, "Mikado (2024)", _AGREEING_NFO)
+        _seed_movie(conn, "Mikado", str(folder), tmdb_id=_AGREEING_ID)
+        conn.close()
+        real_read_bytes = Path.read_bytes
+
+        def first_read(path: Path) -> bytes:
+            if path.parent == folder and path.suffix == ".nfo":
+                return b"<movie><title>Mikado</title><year>2024</year></movie>"
+            return real_read_bytes(path)
+
+        monkeypatch.setattr(Path, "read_bytes", first_read)
+
+        outcome = self._refused(tmp_path, self._staged(tmp_path), db_path)
+
+        assert isinstance(outcome, LibraryNfoNoId)
 
     def test_two_rows_of_one_title_and_year_are_an_ambiguity(self, tmp_path: Path) -> None:
         """Two filed films of the staged title and year, the staged folder with no id: neither is restored."""
