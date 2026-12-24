@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING
 from personalscraper.acquire.cross_seed_reach import trackers_for_release
 from personalscraper.acquire.entry_settlement import release_entry, release_obligations
 from personalscraper.acquire.events import CrossSeedExclusionChanged
+from personalscraper.acquire.standing import tracker_economies
 from personalscraper.api.torrent import TORRENT_LISTING_ERRORS
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.errors import AppBadRequest, AppConflict, RefusalCode
@@ -555,10 +556,17 @@ class CrossSeedService:
                 event_bus=self._event_bus,
                 clock=self._clock,
                 cause=cause,
+                economies=tracker_economies(self._config.tracker.providers),
             )
         elif entry is not None:
             # Already gone: nothing was removed here, so nothing is announced removed.
-            released = release_obligations(entry, store=store, event_bus=self._event_bus, clock=self._clock)
+            released = release_obligations(
+                entry,
+                store=store,
+                event_bus=self._event_bus,
+                clock=self._clock,
+                economies=tracker_economies(self._config.tracker.providers),
+            )
         store.cross_seed_pairs.stop(pair.source_hash, pair.tracker, cause, self._clock())
         return Cut(removed=removed, released=(entry,) if entry is not None and released else ())
 

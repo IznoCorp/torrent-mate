@@ -665,7 +665,21 @@
         },
         "seedOwed": "Seed time owed",
         "ratioFrees": "Ratio that frees it",
-        "ratioFreesValue": "{{ratio}} = tracker minimum {{floor}} + margin {{margin}}",
+        "ratioFreesValue": "{{ratio}} = minimum of the rule applied {{floor}} + margin {{margin}}",
+        "ruleShown": "Rule applied",
+        "ruleShownToday": "the tracker's rule today ({{rule}}), stricter than the one written when added ({{written}})",
+        "ruleShownWritten": "the one written when added ({{rule}}), stricter than the tracker's rule today ({{today}})",
+        "ruleShownMixed": "the stricter of the two ({{rule}}) — written when added: {{written}}; tracker today: {{today}}",
+        "rule": {
+          "time_or_ratio": "ratio {{ratio}} or {{time}}",
+          "time_only": "{{time}}, no ratio",
+          "unknown": "rules not set"
+        },
+        "obligationMetEarlier": "Obligation running: it had been fulfilled on {{date}} under the rule written when added, it is not under today's.",
+        "obligationMetNowBy": {
+          "seedTime": "fulfilled, by seed time",
+          "ratio": "fulfilled, by ratio"
+        },
         "observed": "Torrent's reading",
         "hours": "{{hours}} h",
         "observedRatio": "{{ratio}} ratio",

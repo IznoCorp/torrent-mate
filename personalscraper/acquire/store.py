@@ -1083,7 +1083,8 @@ class _SeedSubStore:
             """
             SELECT id, info_hash, source_tracker, dispatched_path,
                    min_seed_time_s, min_ratio, added_at,
-                   satisfied_at, breached_at, released_at, absent_since, seed_rule
+                   satisfied_at, breached_at, released_at, absent_since, seed_rule,
+                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at
             FROM seed_obligation
             WHERE info_hash = ? AND released_at IS NULL
             LIMIT 1
@@ -1092,32 +1093,34 @@ class _SeedSubStore:
         ).fetchone()
         return _row_to_seed(row) if row is not None else None
 
-    def find_unmet_by_hash(self, info_hash: str) -> SeedObligation | None:
-        """Return an active obligation carrying *info_hash* that is not met, or ``None``.
+    def list_active_by_hash(self, info_hash: str) -> list[SeedObligation]:
+        """Return every active obligation carrying *info_hash*, met or not, oldest first.
 
-        One unmet row is enough for the files to be owed, whatever the other rows of the hash
-        say ([d95a32] point 8): :meth:`find_active_by_hash` returns any one active row, met or not.
+        Which of them is met is not the store's to say (row 960): a row stamped met under a floor looser
+        than its tracker's rule today is owed again, and only ``acquire.obligations.judge`` reads that.
+        One unmet row is enough for the files to be owed, whatever the other rows of the hash say
+        ([d95a32] point 8).
 
         Args:
             info_hash: Torrent info-hash (hex string).
 
         Returns:
-            The oldest active, unmet :class:`SeedObligation`, or ``None``.
+            The active :class:`SeedObligation` rows, oldest id first.
         """
         self._conn.row_factory = sqlite3.Row
-        row = self._conn.execute(
+        rows = self._conn.execute(
             """
             SELECT id, info_hash, source_tracker, dispatched_path,
                    min_seed_time_s, min_ratio, added_at,
-                   satisfied_at, breached_at, released_at, absent_since, seed_rule
+                   satisfied_at, breached_at, released_at, absent_since, seed_rule,
+                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at
             FROM seed_obligation
-            WHERE info_hash = ? AND released_at IS NULL AND satisfied_at IS NULL
+            WHERE info_hash = ? AND released_at IS NULL
             ORDER BY id
-            LIMIT 1
             """,
             (info_hash,),
-        ).fetchone()
-        return _row_to_seed(row) if row is not None else None
+        ).fetchall()
+        return [_row_to_seed(row) for row in rows]
 
     def find_released_by_hash(self, info_hash: str) -> SeedObligation | None:
         """Return the latest released obligation carrying *info_hash*, or ``None``.
@@ -1136,7 +1139,8 @@ class _SeedSubStore:
             """
             SELECT id, info_hash, source_tracker, dispatched_path,
                    min_seed_time_s, min_ratio, added_at,
-                   satisfied_at, breached_at, released_at, absent_since, seed_rule
+                   satisfied_at, breached_at, released_at, absent_since, seed_rule,
+                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at
             FROM seed_obligation
             WHERE info_hash = ? AND released_at IS NOT NULL
             ORDER BY released_at DESC, id DESC
@@ -1212,7 +1216,8 @@ class _SeedSubStore:
             """
             SELECT id, info_hash, source_tracker, dispatched_path,
                    min_seed_time_s, min_ratio, added_at,
-                   satisfied_at, breached_at, released_at, absent_since, seed_rule
+                   satisfied_at, breached_at, released_at, absent_since, seed_rule,
+                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at
             FROM seed_obligation
             WHERE dispatched_path IS NOT NULL
               AND satisfied_at IS NULL
@@ -1303,7 +1308,8 @@ class _SeedSubStore:
             """
             SELECT id, info_hash, source_tracker, dispatched_path,
                    min_seed_time_s, min_ratio, added_at,
-                   satisfied_at, breached_at, released_at, absent_since, seed_rule
+                   satisfied_at, breached_at, released_at, absent_since, seed_rule,
+                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at
             FROM seed_obligation
             WHERE dispatched_path IS NULL
               AND released_at IS NULL
@@ -1335,7 +1341,8 @@ class _SeedSubStore:
             """
             SELECT id, info_hash, source_tracker, dispatched_path,
                    min_seed_time_s, min_ratio, added_at,
-                   satisfied_at, breached_at, released_at, absent_since, seed_rule
+                   satisfied_at, breached_at, released_at, absent_since, seed_rule,
+                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at
             FROM seed_obligation
             WHERE dispatched_path IS NOT NULL
               AND released_at IS NULL
@@ -1355,7 +1362,8 @@ class _SeedSubStore:
             """
             SELECT id, info_hash, source_tracker, dispatched_path,
                    min_seed_time_s, min_ratio, added_at,
-                   satisfied_at, breached_at, released_at, absent_since, seed_rule
+                   satisfied_at, breached_at, released_at, absent_since, seed_rule,
+                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at
             FROM seed_obligation
             WHERE satisfied_at IS NULL AND released_at IS NULL
             ORDER BY id
@@ -1377,7 +1385,8 @@ class _SeedSubStore:
             """
             SELECT id, info_hash, source_tracker, dispatched_path,
                    min_seed_time_s, min_ratio, added_at,
-                   satisfied_at, breached_at, released_at, absent_since, seed_rule
+                   satisfied_at, breached_at, released_at, absent_since, seed_rule,
+                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at
             FROM seed_obligation
             WHERE released_at IS NULL
             ORDER BY id
@@ -1399,8 +1408,8 @@ class _SeedSubStore:
             SELECT id, info_hash, source_tracker, dispatched_path,
                    min_seed_time_s, min_ratio, added_at,
                    satisfied_at, breached_at, released_at, absent_since, seed_rule,
-                   cross_seed_of, satisfied_by, released_by, breach_seen_at,
-                   observed_ratio, observed_seed_time_s
+                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at,
+                   cross_seed_of, released_by, breach_seen_at
             FROM seed_obligation
             ORDER BY added_at DESC, id DESC
             """
@@ -1657,7 +1666,8 @@ class _SeedSubStore:
                   AND breached_at IS NULL
                 RETURNING id, info_hash, source_tracker, dispatched_path,
                           min_seed_time_s, min_ratio, added_at,
-                          satisfied_at, breached_at, released_at, absent_since, seed_rule
+                          satisfied_at, breached_at, released_at, absent_since, seed_rule,
+                          satisfied_by, observed_ratio, observed_seed_time_s, observed_at
                 """,  # noqa: S608 — only "?" placeholders are formatted in; the ids are bound
                 (breached_at, *ids),
             ).fetchall()

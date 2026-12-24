@@ -11695,7 +11695,7 @@
           },
           "minimumRatio": {
             "type": "number",
-            "description": "the ratio floor owed, read from the tracker's economy when the grab happened"
+            "description": "the ratio floor owed: the BINDING one, the higher of the floor written on the row when the grab happened (`writtenRule`) and its tracker's today (`todayRule`) — a row is never read met under a floor lower than today's rule, nor today's under one lower than the row's (row 960)"
           },
           "requiredRatio": {
             "type": [
@@ -11711,7 +11711,34 @@
           },
           "minimumSeedTimeSeconds": {
             "type": "integer",
-            "description": "the seed time owed, in seconds"
+            "description": "the seed time owed, in seconds: the binding one, the higher of the written and today's"
+          },
+          "ruleShown": {
+            "type": "string",
+            "enum": ["same", "today", "written", "mixed"],
+            "description": "which rule the floors and `seedRule` above are (row 960): `same`, the rule written on the row judges as its tracker's today; `today`, today's is the stricter; `written`, the written one is; `mixed`, each is stricter on one floor and the binding rule takes the stricter of each. The panel says it beside the floors whenever it is not `same`"
+          },
+          "writtenRule": {
+            "$ref": "#/components/schemas/ObligationRule",
+            "description": "the rule written on the row when it was added (an audit, never rewritten); its kind read from the tracker's economy now when the row recorded none"
+          },
+          "todayRule": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ObligationRule"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its tracker's rule today; null when none is read beside the row (the tracker declares no economy, or the obligation is released or broken: a done act is never judged again)"
+          },
+          "metEarlierAt": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "when the sweep stamped it met under the written rule, Unix-epoch seconds, for an obligation the binding rule owes again (its torrent's figures miss today's stricter rule, or are not read any more); null otherwise. The panel says it is still running, and why"
           },
           "observedRatio": {
             "type": [
@@ -11743,7 +11770,7 @@
               "number",
               "null"
             ],
-            "description": "when it was met, Unix-epoch seconds, or null"
+            "description": "when it was met, Unix-epoch seconds, while the sweep's stamp holds under the binding rule; null when it is not met, and for an obligation met only since a stricter rule bound it (its old stamp is no date of that)"
           },
           "satisfiedBy": {
             "type": [
@@ -11755,7 +11782,7 @@
               "ratio",
               null
             ],
-            "description": "which arm of the rule met it (operator, 2026-10-03, O4): `seedTime`, the seconds really seeded reached `minimumSeedTimeSeconds`; `ratio`, the torrent's ratio reached `requiredRatio`. Null exactly when `satisfiedAt` is null. What the torrent's in-app message says as its why"
+            "description": "which arm of the rule met it (operator, 2026-10-03, O4): `seedTime`, the seconds really seeded reached `minimumSeedTimeSeconds`; `ratio`, the torrent's ratio reached `requiredRatio`. Null when it is not met. Beside a null `satisfiedAt` it names the arm the binding rule is met by now, the old stamp dating a looser rule (row 960). What the torrent's in-app message says as its why"
           },
           "breachedAt": {
             "type": [
@@ -11804,17 +11831,41 @@
           "hitAndRunCount",
           "infoHash",
           "minimumRatio",
+          "metEarlierAt",
           "minimumSeedTimeSeconds",
           "observedRatio",
           "releasedAt",
           "releasedBy",
           "requiredRatio",
+          "ruleShown",
           "satisfiedAt",
           "satisfiedBy",
           "seedRule",
           "sourceTracker",
-          "title"
+          "title",
+          "todayRule",
+          "writtenRule"
         ]
+      },
+      "ObligationRule": {
+        "type": "object",
+        "description": "one rule a seeding obligation may be judged under (row 960): the one written on its row, or its tracker's today",
+        "properties": {
+          "seedRule": {
+            "type": "string",
+            "enum": ["time_or_ratio", "time_only", "unknown"],
+            "description": "what meets it, as `Obligation.seedRule` says it"
+          },
+          "minimumRatio": {
+            "type": "number",
+            "description": "its per-torrent ratio floor, the margin not added"
+          },
+          "minimumSeedTimeSeconds": {
+            "type": "integer",
+            "description": "its seed-time floor, in seconds"
+          }
+        },
+        "required": ["minimumRatio", "minimumSeedTimeSeconds", "seedRule"]
       },
       "Obligations": {
         "type": "object",

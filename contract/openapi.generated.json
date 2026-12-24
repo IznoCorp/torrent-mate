@@ -4489,7 +4489,7 @@
       },
       "ObligationModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Obligation``: one seeding obligation.\n\nAttributes:\n    info_hash: The torrent it is owed on.\n    source_tracker: Who it is owed to.\n    title: The composed title.\n    dispatched_path: Where the dispatch put the files.\n    minimum_ratio: The ratio floor owed.\n    required_ratio: The ratio that meets it: the floor plus the margin; ``None`` unless ``seed_rule``\n        is ``time_or_ratio``, no ratio meeting it then.\n    seed_rule: The rule that meets it: by seed time or ratio, by seed time only, or ``unknown``\n        (its tracker's rules are not written: nothing meets it).\n    minimum_seed_time_seconds: The seed time owed.\n    observed_ratio: The torrent's own ratio at the last sweep.\n    accumulated_seed_time_seconds: The torrent's own seed time at the last sweep.\n    hit_and_run_count: The tracker account's count.\n    added_at: When it began (epoch seconds).\n    satisfied_at: When it was met.\n    satisfied_by: Which arm met it.\n    breached_at: When it was broken.\n    released_at: When it ended early.\n    released_by: How it ended.\n    cross_seed_of: The origin, when a cross-seed created it.",
+        "description": "The contract's ``Obligation``: one seeding obligation.\n\nAttributes:\n    info_hash: The torrent it is owed on.\n    source_tracker: Who it is owed to.\n    title: The composed title.\n    dispatched_path: Where the dispatch put the files.\n    minimum_ratio: The ratio floor owed: the binding one, the higher of the written floor and today's.\n    required_ratio: The ratio that meets it: the floor plus the margin; ``None`` unless ``seed_rule``\n        is ``time_or_ratio``, no ratio meeting it then.\n    seed_rule: The binding rule: by seed time or ratio, by seed time only, or ``unknown``\n        (its tracker's rules are not written: nothing meets it).\n    minimum_seed_time_seconds: The binding seed time owed.\n    rule_shown: Which rule the floors are: ``same``, ``today``, ``written`` or ``mixed``.\n    written_rule: The rule written on the row when it was added.\n    today_rule: Its tracker's rule today, ``None`` when none is read beside it.\n    met_earlier_at: When it was stamped met under the written rule, for a row owed again.\n    observed_ratio: The torrent's own ratio at the last sweep.\n    accumulated_seed_time_seconds: The torrent's own seed time at the last sweep.\n    hit_and_run_count: The tracker account's count.\n    added_at: When it began (epoch seconds).\n    satisfied_at: When it was met, while that stamp holds under the binding rule.\n    satisfied_by: Which arm meets it.\n    breached_at: When it was broken.\n    released_at: When it ended early.\n    released_by: How it ended.\n    cross_seed_of: The origin, when a cross-seed created it.",
         "properties": {
           "accumulatedSeedTimeSeconds": {
             "anyOf": [
@@ -4553,6 +4553,17 @@
             "title": "Infohash",
             "type": "string"
           },
+          "metEarlierAt": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metearlierat"
+          },
           "minimumRatio": {
             "title": "Minimumratio",
             "type": "number"
@@ -4606,6 +4617,16 @@
             ],
             "title": "Requiredratio"
           },
+          "ruleShown": {
+            "enum": [
+              "same",
+              "today",
+              "written",
+              "mixed"
+            ],
+            "title": "Ruleshown",
+            "type": "string"
+          },
           "satisfiedAt": {
             "anyOf": [
               {
@@ -4652,6 +4673,19 @@
               }
             ],
             "title": "Title"
+          },
+          "todayRule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ObligationRuleModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "writtenRule": {
+            "$ref": "#/components/schemas/ObligationRuleModel"
           }
         },
         "required": [
@@ -4663,6 +4697,10 @@
           "requiredRatio",
           "seedRule",
           "minimumSeedTimeSeconds",
+          "ruleShown",
+          "writtenRule",
+          "todayRule",
+          "metEarlierAt",
           "observedRatio",
           "accumulatedSeedTimeSeconds",
           "hitAndRunCount",
@@ -4675,6 +4713,36 @@
           "crossSeedOf"
         ],
         "title": "ObligationModel",
+        "type": "object"
+      },
+      "ObligationRuleModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``ObligationRule``: one rule an obligation may be judged under (row 960).\n\nAttributes:\n    seed_rule: What meets it: by seed time or ratio, by seed time only, or ``unknown``.\n    minimum_ratio: Its per-torrent ratio floor, the margin not added.\n    minimum_seed_time_seconds: Its seed-time floor.",
+        "properties": {
+          "minimumRatio": {
+            "title": "Minimumratio",
+            "type": "number"
+          },
+          "minimumSeedTimeSeconds": {
+            "title": "Minimumseedtimeseconds",
+            "type": "integer"
+          },
+          "seedRule": {
+            "enum": [
+              "time_or_ratio",
+              "time_only",
+              "unknown"
+            ],
+            "title": "Seedrule",
+            "type": "string"
+          }
+        },
+        "required": [
+          "seedRule",
+          "minimumRatio",
+          "minimumSeedTimeSeconds"
+        ],
+        "title": "ObligationRuleModel",
         "type": "object"
       },
       "ObligationsModel": {
