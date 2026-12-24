@@ -210,6 +210,16 @@ export function rightsStates(): NamedState[] {
       },
     ],
     [
+      "follow-pause-for-all",
+      "Droits — un suivi demandé par plusieurs comptes, lu par un Admin qui l'a demandé : la pause générique dit « pour tous », la sienne « pour moi »",
+      () => {
+        window.__mocks?.setInventedRequests(true);
+        reread();
+        applyState({ page: "acq", acqTab: "follows", phase: "ready" });
+        window.__panel.produce("media", SHARED_FOLLOW);
+      },
+    ],
+    [
       "quality-own-absent",
       "Droits — le même suivi pour un invité qui demande (rôle de test) : ni qualité ni pause, son rôle ne les tient pas",
       () => {

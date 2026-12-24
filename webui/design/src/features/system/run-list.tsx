@@ -19,7 +19,7 @@ import { crossReference, crossReferenceLink, emptyNote, factList, sectionHeading
 import { FactRows } from "../../ui/fact-rows";
 import { guidance } from "../../ui/variants/layout";
 import { detectionWords, type DetectionCounts } from "./detection-words";
-import { blockedStep, passageOutcome } from "./outcome";
+import { blockedStep, endedAfterRun, passageOutcome } from "./outcome";
 import { usePipelineHistory, usePipelineState } from "./queries";
 import { commandName } from "./compose";
 import { unbroken } from "../../lib/unbroken";
@@ -134,7 +134,9 @@ export function whatItDid(run: RunSummary,
   // A FAILED RUN SAYS WHERE IT STOPPED, before anything it counted, and so does a
   // medium that stayed blocked.
   // A COMMAND'S STEP IS ITS OWN ARGUMENT LINE: with no word for it, no step is named.
-  const halted = run.failedStep ?? blockedStep(run);
+  // NOT A STEP THAT ENDED AFTER THE PASSAGE (row 904): the passage did not stop there, its outcome says what came after.
+  const late = new Set(steps.filter(endedAfterRun).map((one) => one.name));
+  const halted = [run.failedStep, blockedStep(run)].find((name) => name && !late.has(name)) ?? null;
   const step = halted ? say(`screens.run.step.${halted}`, { defaultValue: "" }) : "";
   const stopped = step === "" ? null : say("screens.system.runStopped", { step });
   // A TUNNEL STILL CLIMBING SAYS THE RUNG IT IS ON (row 414 D22): « Mettre tout
@@ -253,7 +255,7 @@ export function RunList(): ReactElement {
             const ended = passageOutcome(run);
             return {
               label: runLabel(run, t),
-              value: ended ? t(ended.word) : "",
+              value: ended ? t(ended.word, ended.params) : "",
               tone: ended?.tone,
               secondaryLine: whatItDid(run, t),
               target: { run: run.runUid },

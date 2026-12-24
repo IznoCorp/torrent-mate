@@ -22,7 +22,8 @@ WHAT IT HOLDS:
 import asyncio
 import re
 
-from common import ROOT, PANEL_IN, SETTLED, Journal, open_page, browser_channel, chrome_launch_args
+from common import (ROOT, PANEL_IN, SETTLED, Journal, open_page, browser_channel, chrome_launch_args, ready,
+                    screen_arrives)
 from playwright.async_api import async_playwright
 
 COVERED = "Couvert par la saison 3"  # french-ok: the refusal's chip, asserted as drawn
@@ -56,13 +57,43 @@ ROWS = """() => {
 }"""
 
 
+async def arrived(page, wait=SETTLED * 2):
+    """Waits until the release picker asked for has arrived, then reads its rows.
+
+    THE WAIT IS A FLOOR, AND THE PAGE SAYS WHEN IT IS OVER (`common.read_at`): a fixed wait alone read the
+    picker before its rows were drawn on a CI run, and three checks fell on one empty read (row 901).
+
+    Args:
+        page: The Playwright page, the picker just asked for.
+        wait: The least it is let settle.
+
+    Returns:
+        The rows, as `ROWS` reads them.
+    """
+    await page.wait_for_timeout(wait)
+    await screen_arrives(page, "releases:")
+    await ready(page)
+    return await page.evaluate(ROWS)
+
+
+async def releases_state(page, state):
+    """Asks for a named state that opens the release picker, and reads its rows once it has arrived."""
+    await page.evaluate("(id)=>window.__go(id)", state)
+    return await arrived(page)
+
+
 async def releases_at(page, state, title="Silo"):
     """Drives a state, opens a title's release picker over it, and reads the rows."""
     await page.evaluate("(id)=>window.__go(id)", state)
     await page.wait_for_timeout(SETTLED * 2)
+    await ready(page)
     await page.evaluate("(title)=>window.__screens.releases(title)", title)
-    await page.wait_for_timeout(SETTLED * 2)
-    return await page.evaluate(ROWS)
+    return await arrived(page)
+
+
+def every(rows, holds):
+    """Whether a check holds for every row — and there is at least one: an empty read proves nothing (row 901)."""
+    return bool(rows) and all(holds(row) for row in rows)
 
 
 def episodes(read):
@@ -80,39 +111,35 @@ async def main():
         page.on("pageerror", lambda error: errors.append(str(error)))
 
         # ── R-d during the recovery ─────────────────────────────────────────────
-        await page.evaluate("()=>window.__go('releases-season-recovering')")
-        await page.wait_for_timeout(SETTLED * 2)
-        during = await page.evaluate(ROWS)
+        during = await releases_state(page, "releases-season-recovering")
         covered = episodes(during)
         # THE SEASON CARD'S DIAL CARRIES ITS SERVED ACQUISITION ID (served-state P2), read off the served card.
         season_dial = "now:" + (await page.evaluate("(k)=>window.__servedIdsOf(k)", "Silo|S03"))["acquisitionId"]
         journal.check("R-d: during the recovery the four S03E07 releases keep their rows",
                       len(covered) == 4, str([row["name"] for row in during.get("rows", [])]))
         journal.check("R-d: none of them offers a pick act; each carries « Couvert par la saison 3 »",
-                      all(not row["pick"] and row["chip"] == COVERED for row in covered), str(covered))
+                      every(covered, lambda row: not row["pick"] and row["chip"] == COVERED), str(covered))
         journal.check("R-d: each carries « Voir la carte de la saison », landing on the season's card",
-                      all(row["pointer"] == {"text": SEE_CARD, "dial": season_dial} for row in covered),
+                      every(covered, lambda row: row["pointer"] == {"text": SEE_CARD, "dial": season_dial}),
                       str([row["pointer"] for row in covered]))
         pack = [row for row in during.get("rows", []) if row["name"].startswith(PACK)]
         journal.check("R-d: the season pack keeps its pick act and no refusal",
                       len(pack) == 1 and pack[0]["pick"] and not pack[0]["chip"], str(pack))
 
-        await page.evaluate("()=>window.__go('releases-season-recovering-all-covered')")
-        await page.wait_for_timeout(SETTLED * 2)
-        every = await page.evaluate(ROWS)
+        whole = await releases_state(page, "releases-season-recovering-all-covered")
         journal.check("R-d: every candidate covered — the count says so, and the empty note stays",
-                      ALL_COVERED in every.get("count", "") and every.get("empty")
-                      and len(every.get("rows", [])) == 4, f"{every.get('count')!r}, empty={every.get('empty')}")
+                      ALL_COVERED in whole.get("count", "") and whole.get("empty")
+                      and len(whole.get("rows", [])) == 4, f"{whole.get('count')!r}, empty={whole.get('empty')}")
 
         for state, when in (("season-recovery-before-ask", "before the ask"),
                             ("season-recovery-shelved-sheet", "after the library")):
             read = await releases_at(page, state)
             rows = episodes(read)
             journal.check(f"R-d: {when}, S03E07 takes again — its pick act, no refusal",
-                          len(rows) == 4 and all(row["pick"] and not row["chip"] for row in rows), str(rows))
+                          len(rows) == 4 and every(rows, lambda row: row["pick"] and not row["chip"]), str(rows))
         film = await releases_at(page, "acq-now-loaded", FILM)
         journal.check("R-d: a film's release list draws no refusal and keeps its acts",
-                      film.get("rows") and all(row["pick"] and not row["chip"] for row in film["rows"]),
+                      every(film.get("rows"), lambda row: row["pick"] and not row["chip"]),
                       str(film.get("rows")))
         # THE COUNT'S OWN FORM: « 1 candidat retenu », never « 1 candidats » — the word agrees with the figure.
         figure = re.match(COUNT_WORD, film.get("count", ""))
@@ -121,12 +148,12 @@ async def main():
                       and (figure.group(2) == ONE_CANDIDATE) == (int(figure.group(1)) == 1), repr(film.get("count")))
 
         # ── the pointer, by finger ────────────────────────────────────────────
-        await page.evaluate("()=>window.__go('releases-season-recovering')")
-        await page.wait_for_timeout(SETTLED * 2)
+        await releases_state(page, "releases-season-recovering")
         pointer = page.locator('[data-part="release"] [data-go="acq"]').first
         await pointer.scroll_into_view_if_needed()
         await pointer.tap()
         await page.wait_for_timeout(SETTLED * 3)
+        await ready(page)
         landed = await page.evaluate("""() => {
           const card = [...document.querySelectorAll('#view [data-part="card"]')]
             .find((one) => window.__seedKeyOf(one) === 'Silo|S03');
@@ -138,22 +165,23 @@ async def main():
                       landed["page"] == "acq" and landed["tab"] == "now" and landed["landed"] and not landed["screen"],
                       str(landed))
         await page.go_back()
-        await page.wait_for_timeout(SETTLED * 2)
-        back = await page.evaluate(ROWS)
+        back = await arrived(page)
         journal.check("R-d: Retour returns to the release screen", back.get("open"), str(back.get("open")))
 
         # ── R-f: the design system reused ─────────────────────────────────────
         await page.evaluate("()=>window.__go('season-row-requested-sheet')")
         await page.wait_for_timeout(SETTLED * 3)
+        await ready(page)
         mark = await page.evaluate("""() => {
           const one = document.querySelector('[data-part="season/asked"]');
           return one ? [...one.classList].sort().join(' ') : '';
         }""")
         journal.check("R-f: the release's refusal and the row's « Demandée » are the SAME ui chip",
-                      bool(mark) and covered and all(row["chipClass"] == mark for row in covered),
+                      bool(mark) and every(covered, lambda row: row["chipClass"] == mark),
                       f"row {mark!r} / release {covered[0]['chipClass'] if covered else ''!r}")
         await page.evaluate("()=>window.__go('absorbed-journey-pointer')")
         await page.wait_for_timeout(PANEL_IN + SETTLED)
+        await ready(page)
         blocks = await page.evaluate("""() => {
           const sheet = document.querySelector('#sheet');
           const notes = [...sheet.querySelectorAll('p')].filter((one) => /couvert par/.test(one.textContent));

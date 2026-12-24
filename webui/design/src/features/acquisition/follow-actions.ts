@@ -18,6 +18,19 @@ import { actOffered } from "./act-rights";
 
 const say = (key: string) => i18next.t(`panels.follow.${key}`);
 
+/** The suffix of the generic pause's words when the follow has more than one requester. */
+const FOR_ALL = "ForAll";
+
+/**
+ * The suffix that makes the generic pause say it acts for every requester.
+ *
+ * @param follow The follow, with its requesters when the server serves them.
+ * @returns « ForAll » when more than one account asked for it, else nothing.
+ */
+function forAll(follow: { requesters?: readonly unknown[] }): string {
+  return (follow.requesters?.length ?? 0) > 1 ? FOR_ALL : "";
+}
+
 // THE IDS THE PANEL'S ACTS CARRY BESIDE THEIR VERB (served-state P1): the tunnel's journey key, the
 // follow's key, the acquisition's id. An act whose id the facts do not hold is NOT OFFERED — it is never
 // found again by the title, which two media share.
@@ -217,14 +230,16 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
     // stop.
     // THE ACT TOGGLES, AND ITS LABEL SAYS WHICH WAY (row 817): on a paused follow it resumes, and « Mettre en pause »
     // there named the opposite of what a tap does. The verb, its target and its key are the same either way.
+    // AND WHOM IT PAUSES (row 875): with several requesters it stops the follow for every one of them, drawn beside
+    // « Mettre en pause pour moi », and the two read alike unless this one says « pour tous ».
     facts.isFollowed && idOffered(facts.followKey)
       ? follow.status === PAUSED
         ? {
-            text: say(isFilm ? "resumeSearchingFilm" : "resumeSeries"),
+            text: say((isFilm ? "resumeSearchingFilm" : "resumeSeries") + forAll(follow)),
             icone: icons.play, target: { pause: follow.title, ...onFollow(facts) },
           }
         : {
-            text: say(isFilm ? "stopSearchingFilm" : "pauseSeries"),
+            text: say((isFilm ? "stopSearchingFilm" : "pauseSeries") + forAll(follow)),
             icone: icons.x, target: { pause: follow.title, ...onFollow(facts) },
           }
       : null,
