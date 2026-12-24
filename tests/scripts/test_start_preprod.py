@@ -78,6 +78,7 @@ def _run(
     watch_fails: str = "",
     marker: bool = False,
     marker_age_s: int = 0,
+    dangling_marker: bool = False,
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
     """Run the real script against a fake pm2 and a stub precondition check.
 
@@ -89,6 +90,7 @@ def _run(
         watch_fails: The supervisor watch's commands that fail (comma-separated).
         marker: Put the supervisor-held marker in the data dir the stub watch names.
         marker_age_s: How old the marker's mtime is made, in seconds.
+        dangling_marker: Make the marker a symbolic link to nothing (a hold whose target is gone).
 
     Returns:
         The completed run and the pm2 command lines it issued, in order.
@@ -114,6 +116,8 @@ def _run(
         if marker_age_s:
             then = time.time() - marker_age_s
             os.utime(held, (then, then))
+    if dangling_marker:
+        (data_dir / ".supervisor-held").symlink_to(data_dir / "nowhere")
     env = {
         "DATA_DIR": str(data_dir),
         "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
@@ -267,6 +271,22 @@ def test_a_hold_says_how_old_its_marker_is(tmp_path: Path, age_s: int, said: str
     done, _ = _run(tmp_path, marker=True, marker_age_s=age_s)
     assert done.returncode == 3, done.stderr
     assert f"held for {said}" in done.stderr, done.stderr
+
+
+def test_a_marker_that_is_a_dangling_link_still_holds_the_supervisor(tmp_path: Path) -> None:
+    """A link to nothing is still a marker someone wrote: the hold stands, the supervisor is left alone."""
+    done, calls = _run(tmp_path, dangling_marker=True)
+    assert done.returncode == 3, done.stderr
+    assert _started(calls) == {WEB}
+    assert not [c for c in calls if c.startswith(("watch idle", "watch pid", "watch back"))], calls
+    assert not [c for c in calls if "personalscraper-preprod-watch" in c], calls
+
+
+def test_a_marker_whose_age_cannot_be_read_says_unknown(tmp_path: Path) -> None:
+    """A link to nothing has no mtime to read: the hold is said, its age is « unknown », the step ends held."""
+    done, _ = _run(tmp_path, dangling_marker=True)
+    assert done.returncode == 3, done.stderr
+    assert "held for unknown" in done.stderr, done.stderr
 
 
 def test_a_held_step_that_fails_to_start_the_web_is_a_failure_not_a_hold(tmp_path: Path) -> None:

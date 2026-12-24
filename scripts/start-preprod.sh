@@ -104,7 +104,8 @@ if $jobs; then
     printf '❌ %s NOT touched — the preprod'\''s data dir cannot be read, so the supervisor-held marker %s cannot be looked for.\n' \
       "$PREPROD_JOBS" "$HELD_MARKER" >&2
     failed=true
-  elif [ -e "$data_dir/$HELD_MARKER" ]; then
+  elif [ -e "$data_dir/$HELD_MARKER" ] || [ -L "$data_dir/$HELD_MARKER" ]; then
+    # `-L` too: a link to nothing is still a marker someone wrote (`-e` follows the link and says no).
     held=true
     marker="$data_dir/$HELD_MARKER"
     age="$("$PYTHON" -c '
@@ -113,7 +114,7 @@ seconds = max(0, int(time.time() - os.stat(sys.argv[1]).st_mtime))
 days, rest = divmod(seconds, 86400)
 hours, rest = divmod(rest, 3600)
 print(f"{days} d {hours} h {rest // 60} min")
-' "$marker" || echo unknown)"
+' "$marker" 2>/dev/null || echo unknown)"
     printf '\n⚠ PREPROD SUPERVISOR HELD: %s is neither started nor restarted.\n   The marker: %s — held for %s (its age, from its mtime)\n   To end the hold (once the web alone is checked):\n     rm %s\n     pm2 startOrRestart ecosystem.config.js --only %s --update-env     (from %s)\n\n' \
       "$PREPROD_JOBS" "$marker" "$age" "$marker" "$PREPROD_JOBS" "$REPO" >&2
   else

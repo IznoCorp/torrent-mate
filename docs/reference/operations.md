@@ -179,7 +179,8 @@ its venv (`TM_VENV`, `TM_STAGING_VENV` override the path):
    overlay loads in `staging`, and every root is marked and mounted. Anything missing is printed and the jobs stay off.
    **The preprod's supervisor held on purpose.** With no marker, a preprod deployment starts (or restarts) the supervisor even
    if a hand stopped it: standing order, a hand that stops the preprod's supervisor on purpose writes the marker
-   `<the preprod's data dir>/.supervisor-held` (the data dir its overlay names: `supervisor_watch.py data-dir`), else the next
+   `<the preprod's data dir>/.supervisor-held` (the data dir its overlay names: `supervisor_watch.py data-dir`; a link counts as the
+   marker even when its target is gone, its age is then said `unknown`), else the next
    deployment starts it. While the marker exists `scripts/start-preprod.sh` neither starts nor restarts the supervisor (no
    `idle`, no `startOrRestart`, no `back`), restarts and health-checks the web as always, and says on stderr, at every
    deployment, that the supervisor is held, the marker's path and its **age** (from its mtime: a forgotten hold is seen), and the

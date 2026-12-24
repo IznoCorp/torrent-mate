@@ -519,6 +519,16 @@ def test_the_supervisor_held_marker_holds_the_supervisor_and_the_deploy_ends_gre
     assert marker.exists(), "the deploy never removes the marker: ending the hold is a hand's"
 
 
+def test_a_marker_that_is_a_dangling_link_holds_the_deploy_too(preprod: Deploy) -> None:
+    """A link to nothing is still a marker: the supervisor is not started and the deploy ends green, saying it."""
+    (preprod.data / ".supervisor-held").symlink_to(preprod.data / "nowhere")
+    done = preprod.run("deploy-staging.sh", serves=f"staging @ {preprod.sha}", TM_SUPERVISOR_STATUS="stopped")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert preprod.started() == ["torrentmate-web-staging"]
+    assert "PREPROD SUPERVISOR HELD" in done.stderr, done.stderr
+    assert "EXCUSED" in done.stdout, done.stdout
+
+
 def test_the_supervisor_held_marker_excuses_the_supervisor_and_nothing_else(preprod: Deploy) -> None:
     """The web is still held to the last word: an errored web ends the held deploy red."""
     _hold(preprod)
