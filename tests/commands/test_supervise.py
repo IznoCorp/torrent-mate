@@ -588,6 +588,35 @@ class TestLibrarySchema:
         assert leases == []
         assert _user_version(db_path) == head - 1
 
+    def test_a_quarantined_acquire_store_refuses_the_boot_and_tells_the_admins(
+        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A quarantine file beside acquire.db: no lease, every Admin told, and no acquire store created (row 696)."""
+        config = _staging(test_config, monkeypatch, "staging")
+        acquire_db = config.acquire.db_path
+        assert acquire_db is not None
+        acquire_db.parent.mkdir(parents=True, exist_ok=True)
+        (acquire_db.parent / f"{acquire_db.name}.corrupt-1700000000").write_bytes(b"the corrupt store, moved aside")
+        app_db = config.paths.data_dir / "app-staging.db"
+        store = AppStore(app_db)
+        try:
+            store.accounts.insert_account(_account("account-admin", "admin"))
+        finally:
+            store.close()
+        leases: list[Lease | None] = []
+
+        result = _invoke(cli_runner, config, leases)
+
+        assert result.exit_code == supervise_command.LIBRARY_REFUSED_EXIT
+        assert leases == []
+        assert not acquire_db.exists()
+        store = AppStore(app_db)
+        try:
+            notices = store.notices.notices_of("account-admin", limit=10)
+            assert [row.code for row in notices] == [BOOT_REFUSED_CODE]
+        finally:
+            store.close()
+
     def test_a_store_that_cannot_be_migrated_refuses_the_boot(
         self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
     ) -> None:

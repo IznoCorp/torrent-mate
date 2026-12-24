@@ -342,6 +342,14 @@ class TestOpen:
         with pytest.raises(AcquireCorruptError):
             CatalogueStore(path).episodes("tvdb", "1")
 
+    def test_a_quarantined_database_raises_and_no_fresh_one_is_created(self, tmp_path: Path) -> None:
+        """A quarantine file beside acquire.db: the catalogue's open raises and creates nothing (row 696)."""
+        path = tmp_path / "acquire.db"
+        (tmp_path / "acquire.db.corrupt-1700000000").write_bytes(b"the corrupt store, moved aside")
+        with pytest.raises(AcquireCorruptError):
+            CatalogueStore(path).episodes("tvdb", "1")
+        assert not path.exists()
+
     def test_the_lock_timeout_is_the_acquire_stores(self) -> None:
         """One migration-lock timeout for every opener of acquire.db."""
         assert catalogue_module._MIGRATION_LOCK_TIMEOUT_S == acquire_store._MIGRATION_LOCK_TIMEOUT_S

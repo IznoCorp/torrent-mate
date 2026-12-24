@@ -671,6 +671,21 @@ class TestCheckFunctions:
             conn.close()
         assert result.status == CheckStatus.SKIP
 
+    def test_acquire_quarantine_fails_naming_the_quarantine_files(self, tmp_path: Path) -> None:
+        """A quarantine file beside acquire.db → FAIL naming it; none → OK; no store configured → SKIP (row 696)."""
+        from personalscraper.commands.library.doctor import CheckStatus, _check_acquire_quarantine  # noqa: PLC0415
+
+        acquire_db = tmp_path / "acquire-prod.db"
+        assert _check_acquire_quarantine(acquire_db).status == CheckStatus.OK
+        (tmp_path / "acquire-prod.db.corrupt-1700000000").write_bytes(b"x")
+
+        result = _check_acquire_quarantine(acquire_db)
+
+        assert result.name == "acquire_quarantine"
+        assert result.status == CheckStatus.FAIL
+        assert "acquire-prod.db.corrupt-1700000000" in result.message
+        assert _check_acquire_quarantine(None).status == CheckStatus.SKIP
+
     def test_nfo_missing_registered_in_run_doctor(self, tmp_path: Path) -> None:
         """The nfo_missing check is wired into the run_doctor check list."""
         from personalscraper.commands.library.doctor import run_doctor  # noqa: PLC0415

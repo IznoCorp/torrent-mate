@@ -147,6 +147,25 @@ def test_a_store_that_could_not_be_opened_refuses_every_later_consult_of_the_run
         acquire.close()
 
 
+def test_a_fresh_authority_refuses_beside_a_quarantined_store(tmp_path: Path) -> None:
+    """A quarantine file beside acquire.db: a later run's authority refuses, and creates no store (row 696).
+
+    The row 698 guard holds only within the run that met the corrupt file; a later run would open
+    an empty database and answer ALLOW on a medium whose torrent still owes its seeding.
+    """
+    db = tmp_path / "acquire.db"
+    (tmp_path / "acquire.db.corrupt-1700000000").write_bytes(b"the corrupt store, moved aside")
+    acquire = ConcreteAcquireStore(db)
+    try:
+        auth = build_delete_authority(store=acquire, economy=_ECONOMIES, event_bus=EventBus())
+        with pytest.raises(ObligationsUnreadable):
+            auth.may_delete(tmp_path / "movie.mkv")
+    finally:
+        acquire.close()
+
+    assert not db.exists()
+
+
 def test_no_obligation_returns_allow(store: ConcreteAcquireStore, tmp_path: Path) -> None:
     """No matching obligation → ALLOW."""
     auth = build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus())
@@ -634,6 +653,16 @@ def test_strict_permit_refuses_corrupt_store_and_leaves_it(tmp_path: Path) -> No
 
     assert db_path.read_bytes() == garbage
     assert sorted(p.name for p in tmp_path.iterdir()) == ["acquire.db"]
+
+
+def test_strict_permit_refuses_beside_a_quarantined_store(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """An empty store beside a quarantine file → ObligationsUnreadable: it holds none of the obligations (row 696)."""
+    _ = store.seed
+    store.close()
+    (tmp_path / "acquire.db.corrupt-1700000000").write_bytes(b"the corrupt store, moved aside")
+
+    with pytest.raises(ObligationsUnreadable):
+        StrictDeletePermit(tmp_path / "acquire.db", economies=_ECONOMIES).may_delete(tmp_path / "movie.mkv")
 
 
 def test_strict_permit_refuses_locked_store(

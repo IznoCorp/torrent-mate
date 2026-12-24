@@ -1536,6 +1536,33 @@ def test_wanted_kind_check_is_live(store: ConcreteAcquireStore, tmp_path: Path) 
         raw.close()
 
 
+@pytest.mark.parametrize("fresh_store_beside", [False, True], ids=["no-store", "fresh-store-beside"])
+def test_a_quarantined_store_is_never_replaced_by_a_fresh_one(tmp_path: Path, fresh_store_beside: bool) -> None:
+    """A quarantine file beside acquire.db: every open raises, and no fresh database is created (row 696).
+
+    An empty store holds no obligation, and every deleter would read it as « nothing owed ». The
+    quarantine stays a standing unknown until a hand moves the file aside or restores a backup.
+    """
+    db = tmp_path / "acquire.db"
+    if fresh_store_beside:
+        # The empty, schema-complete store an earlier code created after the quarantine.
+        earlier = ConcreteAcquireStore(db)
+        _ = earlier.seed
+        earlier.close()
+    quarantine = tmp_path / "acquire.db.corrupt-1700000000"
+    quarantine.write_bytes(b"the corrupt store, moved aside")
+
+    store = ConcreteAcquireStore(db)
+    try:
+        with pytest.raises(AcquireCorruptError) as raised:
+            _ = store.seed
+    finally:
+        store.close()
+
+    assert raised.value.quarantine_path == quarantine
+    assert db.exists() is fresh_store_beside
+
+
 # ---------------------------------------------------------------------------
 # Error isinstance hierarchy
 # ---------------------------------------------------------------------------
