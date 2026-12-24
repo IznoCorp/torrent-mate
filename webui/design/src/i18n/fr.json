@@ -1557,6 +1557,10 @@
           "vfVostfr_other": "{{count}} trouvées, aucune en français ni en VOSTFR",
           "profile_one": "{{count}} trouvée, aucune dans les langues acceptées par le profil",
           "profile_other": "{{count}} trouvées, aucune dans les langues acceptées par le profil"
+        },
+        "title": {
+          "anotherFilm_one": "{{count}} trouvée, d'un autre film",
+          "anotherFilm_other": "{{count}} trouvées, toutes d'un autre film"
         }
       },
       "notSearchedYet": "Pas encore cherché.",
