@@ -332,6 +332,10 @@ class EpisodeInfo:
             ``<uniqueid>`` tags can be written without round-tripping
             through the show-level identifiers (DEV #2 of the
             ``provider-ids`` feature).
+        title_fallback: ``True`` when *title* is not in the client's language: taken from
+            the provider's default language because the client's has none, a placeholder
+            (« Episode N »), or empty. An already filed episode is never renamed to such a
+            title.
     """
 
     episode_number: int
@@ -342,6 +346,7 @@ class EpisodeInfo:
     season_number: int = 0
     still_url: str = ""
     external_ids: dict[str, str] = field(default_factory=dict)
+    title_fallback: bool = False
 
 
 @dataclass(frozen=True)

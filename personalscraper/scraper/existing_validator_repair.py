@@ -42,6 +42,8 @@ def _repair_episode_payload(ep: EpisodeInfo) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "title": ep.title or f"Episode {ep.episode_number}",
         "still_path": "",
+        # Not in the client's language: never a name to rename an already filed episode to.
+        "title_fallback": ep.title_fallback or not ep.title,
     }
     for provider, value in ep.external_ids.items():
         if not value:

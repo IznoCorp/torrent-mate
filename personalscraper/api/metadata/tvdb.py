@@ -630,7 +630,13 @@ class TVDBClient(
         return self.get_series_episodes(int(series_id), season).episodes
 
     def get_series_episodes(self, series_id: int, season: int) -> SeasonDetails:
-        """Fetch episodes for a specific season.
+        """Fetch episodes for a specific season, titled in the client's language.
+
+        The season is asked in the client's language (``/episodes/default/{lang}``), whose
+        names are ``null`` where TVDB holds no translation. Only those are filled from the
+        default-language list, fetched once and only when one is missing, and each is
+        marked ``title_fallback``. When the client's language itself does not answer, the
+        default-language list is used whole, every title marked ``title_fallback``.
 
         Args:
             series_id: TVDB series ID.
@@ -638,21 +644,69 @@ class TVDBClient(
 
         Returns:
             SeasonDetails.
+
+        Raises:
+            ApiError: When the default-language list does not answer either, in the
+                same cases as before this method asked the client's language.
         """
-        all_episodes: list[dict[str, object]] = []
+        try:
+            raw, episodes = self._season_episode_pages(
+                f"/series/{series_id}/episodes/default/{self._tvdb_lang}", season
+            )
+        except ApiError as exc:
+            log.warning(
+                "tvdb_episodes_language_unavailable",
+                series_id=series_id,
+                season=season,
+                language=self._tvdb_lang,
+                error=str(exc),
+            )
+            raw, episodes = self._season_episode_pages(f"/series/{series_id}/episodes/default", season)
+            raw["episodes"] = episodes
+            return parse_season_details(
+                raw, "tvdb", str(series_id), season, fallback_ids={ep.get("id") for ep in episodes}
+            )
+
+        missing = {ep.get("id") for ep in episodes if not str(ep.get("name") or "").strip()}
+        if missing:
+            try:
+                _, defaults = self._season_episode_pages(f"/series/{series_id}/episodes/default", season)
+            except ApiError as exc:
+                # The episodes stay untitled (each marked a fallback): the caller's synthetic
+                # « Episode N » applies, exactly as for an episode TVDB names in no language.
+                log.warning("tvdb_episodes_default_fill_failed", series_id=series_id, season=season, error=str(exc))
+                defaults = []
+            default_names = {ep.get("id"): ep.get("name") for ep in defaults}
+            for ep in episodes:
+                if ep.get("id") in missing:
+                    ep["name"] = default_names.get(ep.get("id")) or ""
+
+        raw["episodes"] = episodes
+        return parse_season_details(raw, "tvdb", str(series_id), season, fallback_ids=missing)
+
+    def _season_episode_pages(self, path: str, season: int) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        """Read every page of one season's episode list.
+
+        Args:
+            path: The episodes endpoint (default language or a translated one).
+            season: Season number.
+
+        Returns:
+            ``(last page's data, every page's episodes)``.
+
+        Raises:
+            ApiError: Propagated from the transport.
+        """
+        all_episodes: list[dict[str, Any]] = []
         page = 0
         while True:
             params: dict[str, object] = {"season": season, "page": page}
-            raw = self._get_dict(f"/series/{series_id}/episodes/default", params=params)
-            episodes = raw.get("episodes", []) or []
-            all_episodes.extend(episodes)
+            raw = self._get_dict(path, params=params)
+            all_episodes.extend(raw.get("episodes", []) or [])
             links = raw.get("links", {}) or {}
             if not links.get("next"):
-                break
+                return raw, all_episodes
             page += 1
-
-        raw["episodes"] = all_episodes
-        return parse_season_details(raw, "tvdb", str(series_id), season)
 
     # -- Protocol: get_videos -----------------------------------------------
 

@@ -1,0 +1,384 @@
+"""Episode titles are asked in the client's language; a filed episode never takes a fallback title.
+
+TVDB's ``/series/{id}/episodes/default`` answers in the default language (usually English). The
+season is now asked in the client's language, the untranslated names are filled from the default
+list and marked ``title_fallback``, and an episode already filed under its own key keeps its name
+(and its NFO title) rather than take such a title.
+"""
+
+from __future__ import annotations
+
+import os
+import tempfile
+import unicodedata
+from pathlib import Path
+from typing import Any
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from personalscraper.api._contracts import ApiError
+from personalscraper.api.metadata._base import EpisodeInfo
+from personalscraper.api.metadata.tvdb import TVDBClient
+from personalscraper.naming_patterns import NamingPatterns
+from personalscraper.scraper.episode_manager import match_episode_files, rename_episodes
+
+_FRENCH = "La Tour penchée"
+_ENGLISH = "The Leaning Tower"
+
+
+@pytest.fixture()
+def patterns() -> NamingPatterns:
+    """Create a NamingPatterns instance."""
+    return NamingPatterns()
+
+
+def _tvdb_client(transport: MagicMock) -> TVDBClient:
+    """A TVDBClient asking French (``fra``), its transport mocked, no bootstrap."""
+    client = TVDBClient.__new__(TVDBClient)
+    client._api_key = "fake"  # type: ignore[attr-defined]
+    client._tvdb_lang = "fra"  # type: ignore[attr-defined]
+    client._language = "fr-FR"  # type: ignore[attr-defined]
+    client._transport = transport  # type: ignore[attr-defined]
+    return client
+
+
+def _page(*episodes: dict[str, Any]) -> dict[str, Any]:
+    """One single page of a season's episode list."""
+    return {"status": "success", "data": {"episodes": list(episodes), "links": {"next": None}}}
+
+
+def _episode(episode_id: int, number: int, name: str | None) -> dict[str, Any]:
+    """One TVDB episode of season 1."""
+    return {"id": episode_id, "number": number, "seasonNumber": 1, "name": name}
+
+
+class TestTvdbAsksTheClientLanguage:
+    """``get_series_episodes`` asks the client's language and fills only what it lacks."""
+
+    def test_titles_come_in_the_client_language_and_only_missing_ones_are_filled(self) -> None:
+        """E1 translated is kept as is; E2 untranslated takes its default name, marked fallback."""
+        transport = MagicMock()
+        transport.get.side_effect = [
+            _page(_episode(11, 1, _FRENCH), _episode(12, 2, None)),
+            _page(_episode(11, 1, _ENGLISH), _episode(12, 2, "Second Wind")),
+        ]
+
+        season = _tvdb_client(transport).get_series_episodes(81189, 1)
+
+        paths = [call.args[0] for call in transport.get.call_args_list]
+        assert paths == ["/series/81189/episodes/default/fra", "/series/81189/episodes/default"]
+        first, second = season.episodes
+        assert (first.title, first.title_fallback) == (_FRENCH, False)
+        assert (second.title, second.title_fallback) == ("Second Wind", True)
+
+    def test_no_default_page_when_every_title_is_translated(self) -> None:
+        """A season fully translated costs one call: the default list is never asked."""
+        transport = MagicMock()
+        transport.get.return_value = _page(_episode(11, 1, _FRENCH))
+
+        season = _tvdb_client(transport).get_series_episodes(81189, 1)
+
+        assert transport.get.call_count == 1
+        assert season.episodes[0].title_fallback is False
+
+    def test_language_that_does_not_answer_falls_back_to_the_default_list_all_marked(self) -> None:
+        """The client's language failing, the default list is used, every title a fallback."""
+        transport = MagicMock()
+        transport.get.side_effect = [ApiError("tvdb", 404, message="not found"), _page(_episode(11, 1, _ENGLISH))]
+
+        season = _tvdb_client(transport).get_series_episodes(81189, 1)
+
+        assert [(ep.title, ep.title_fallback) for ep in season.episodes] == [(_ENGLISH, True)]
+
+
+class TestTmdbPlaceholderIsAFallback:
+    """TMDB's « Épisode N » placeholder is a title in no one's language."""
+
+    @pytest.mark.parametrize(
+        ("name", "number", "fallback"),
+        [
+            pytest.param("Épisode 5", 5, True, id="french-placeholder"),
+            pytest.param("Episode 05", 5, True, id="english-placeholder"),
+            pytest.param("", 5, True, id="empty"),
+            pytest.param("Épisode 5", 6, False, id="another-episode-number-is-a-title"),
+            pytest.param(_FRENCH, 5, False, id="real-title"),
+        ],
+    )
+    def test_placeholder(self, name: str, number: int, fallback: bool) -> None:
+        """Only an empty name or the placeholder of this very episode is a fallback."""
+        from personalscraper.api.metadata._tmdb_parsers import parse_episode
+
+        assert parse_episode({"episode_number": number, "name": name}).title_fallback is fallback
+
+
+class TestTheFlagTravels:
+    """The flag reaches the match dict through both payload builders."""
+
+    @pytest.mark.parametrize("fallback", [True, False])
+    def test_payloads_and_match_carry_the_flag(self, tmp_path: Path, fallback: bool) -> None:
+        """Scrape payload, repair payload and ``match_episode_files`` all carry ``title_fallback``."""
+        from personalscraper.scraper.existing_validator_repair import _repair_episode_payload
+        from personalscraper.scraper.tv_service_episodes import _episode_payload
+
+        episode = EpisodeInfo(episode_number=3, title=_ENGLISH, season_number=1, title_fallback=fallback)
+        assert _episode_payload(episode, "Episode")["title_fallback"] is fallback
+        assert _repair_episode_payload(episode)["title_fallback"] is fallback
+        video = tmp_path / "Show.S01E03.mkv"
+        matched = match_episode_files([video], {(1, 3): _episode_payload(episode, "Episode")})
+        assert matched[video]["title_fallback"] is fallback
+
+
+def _filed_episode(show: Path) -> tuple[Path, list[Path]]:
+    """An episode filed in French under S01E03, with its NFO, thumb and subtitle."""
+    season = show / "Saison 01"
+    season.mkdir(parents=True)
+    video = season / f"S01E03 - {_FRENCH}.mkv"
+    video.write_bytes(b"\x00" * 100)
+    siblings = [
+        season / f"S01E03 - {_FRENCH}.nfo",
+        season / f"S01E03 - {_FRENCH}-thumb.jpg",
+        season / f"S01E03 - {_FRENCH}.fr.srt",
+    ]
+    for sibling in siblings:
+        sibling.write_text(sibling.name)
+    return video, siblings
+
+
+def _state(folder: Path) -> dict[str, tuple[int, int]]:
+    """Every file under *folder*: relative name → (size, mtime in ns)."""
+    return {
+        str(path.relative_to(folder)): (path.stat().st_size, path.stat().st_mtime_ns)
+        for path in sorted(folder.rglob("*"))
+        if path.is_file()
+    }
+
+
+class TestFiledEpisodeKeepsItsName:
+    """Condition (1): a filed episode is renamed only to a client-language title."""
+
+    @pytest.mark.parametrize("flag", ["title_fallback", "fallback"])
+    def test_filed_episode_is_not_renamed_to_a_fallback_title(
+        self, tmp_path: Path, patterns: NamingPatterns, flag: str
+    ) -> None:
+        """No rename, no sibling deleted or moved; the match now holds the filed title."""
+        video, _ = _filed_episode(tmp_path)
+        before = _state(tmp_path)
+        info: dict[str, Any] = {"season": 1, "episode": 3, "api_title": _ENGLISH, flag: True}
+
+        count = rename_episodes({video: info}, tmp_path, patterns)
+
+        assert _state(tmp_path) == before
+        assert count == 1
+        assert info["api_title"] == _FRENCH
+
+    def test_filed_episode_takes_a_client_language_title(self, tmp_path: Path, patterns: NamingPatterns) -> None:
+        """A title in the client's language still renames a filed episode, as before."""
+        video, _ = _filed_episode(tmp_path)
+        info: dict[str, Any] = {"season": 1, "episode": 3, "api_title": "La Tour droite", "title_fallback": False}
+
+        rename_episodes({video: info}, tmp_path, patterns)
+
+        assert (tmp_path / "Saison 01" / "S01E03 - La Tour droite.mkv").exists()
+        assert not video.exists()
+
+    def test_loose_episode_takes_a_fallback_title(self, tmp_path: Path, patterns: NamingPatterns) -> None:
+        """A file not yet filed (raw release name at the show root) is named, fallback title or not."""
+        video = tmp_path / "Show.S01E03.1080p.mkv"
+        video.write_bytes(b"\x00" * 100)
+        info: dict[str, Any] = {"season": 1, "episode": 3, "api_title": _ENGLISH, "title_fallback": True}
+
+        rename_episodes({video: info}, tmp_path, patterns)
+
+        assert (tmp_path / "Saison 01" / f"S01E03 - {_ENGLISH}.mkv").exists()
+
+    def test_episode_filed_under_another_key_is_not_protected(self, tmp_path: Path, patterns: NamingPatterns) -> None:
+        """Only the exact key protects: a file named S01E04 matched to S01E03 is no filed S01E03."""
+        season = tmp_path / "Saison 01"
+        season.mkdir()
+        video = season / f"S01E04 - {_FRENCH}.mkv"
+        video.write_bytes(b"\x00" * 100)
+        info: dict[str, Any] = {"season": 1, "episode": 3, "api_title": _ENGLISH, "title_fallback": True}
+
+        rename_episodes({video: info}, tmp_path, patterns)
+
+        assert (season / f"S01E03 - {_ENGLISH}.mkv").exists()
+
+
+class TestSameNameIsNotRenamed:
+    """Condition (2), as ruled (B): a name equal after NFC and casefold is no new title."""
+
+    def test_case_only_difference_is_not_renamed(self, tmp_path: Path, patterns: NamingPatterns) -> None:
+        """« la tour penchée » against « La Tour penchée »: nothing on disk moves."""
+        season = tmp_path / "Saison 01"
+        season.mkdir()
+        video = season / f"S01E03 - {_FRENCH.lower()}.mkv"
+        video.write_bytes(b"\x00" * 100)
+        (season / f"S01E03 - {_FRENCH.lower()}.nfo").write_text("nfo")
+        before = _state(tmp_path)
+        names_before = sorted(os.listdir(season))
+
+        count = rename_episodes({video: {"season": 1, "episode": 3, "api_title": _FRENCH}}, tmp_path, patterns)
+
+        assert count == 1
+        assert _state(tmp_path) == before
+        assert sorted(os.listdir(season)) == names_before  # the spelling on disk too
+
+    def test_nfd_name_whose_sidecars_share_its_stem_is_not_renamed(
+        self, tmp_path: Path, patterns: NamingPatterns
+    ) -> None:
+        """An NFD video whose NFO carries the same NFD stem is already named: nothing moves."""
+        season = tmp_path / "Saison 01"
+        season.mkdir()
+        video = season / unicodedata.normalize("NFD", f"S01E03 - {_FRENCH}.mkv")
+        video.write_bytes(b"\x00" * 100)
+        (season / unicodedata.normalize("NFD", f"S01E03 - {_FRENCH}.nfo")).write_text("nfo")
+        names_before = sorted(os.listdir(season))
+        before = _state(tmp_path)
+
+        with patch.object(Path, "rename") as rename:
+            count = rename_episodes({video: {"season": 1, "episode": 3, "api_title": _FRENCH}}, tmp_path, patterns)
+
+        rename.assert_not_called()
+        assert count == 1
+        assert sorted(os.listdir(season)) == names_before
+        assert _state(tmp_path) == before
+
+    def test_nfd_name_whose_sidecar_is_nfc_is_renamed_onto_itself(
+        self, tmp_path: Path, patterns: NamingPatterns
+    ) -> None:
+        """The existing repair stays: the NFD video is renamed to its NFC spelling.
+
+        On a normalization-insensitive filesystem that is the same file; its NFC NFO is kept and
+        nothing is deleted.
+        """
+        season = tmp_path / "Saison 01"
+        season.mkdir()
+        video = season / unicodedata.normalize("NFD", f"S01E03 - {_FRENCH}.mkv")
+        video.write_bytes(b"\x00" * 100)
+        nfo = season / unicodedata.normalize("NFC", f"S01E03 - {_FRENCH}.nfo")
+        nfo.write_text("nfo")
+        deleted: list[Path] = []
+
+        with patch.object(Path, "rename", autospec=True) as rename:
+            rename_episodes(
+                {video: {"season": 1, "episode": 3, "api_title": _FRENCH}},
+                tmp_path,
+                patterns,
+                on_sibling_deleted=deleted.append,
+            )
+
+        assert [call.args for call in rename.call_args_list][0] == (
+            video,
+            season / unicodedata.normalize("NFC", f"S01E03 - {_FRENCH}.mkv"),
+        )
+        assert deleted == []
+        assert nfo.read_text() == "nfo"
+
+    def test_nfd_rename_onto_another_existing_file_is_refused(self, tmp_path: Path, patterns: NamingPatterns) -> None:
+        """When the NFC destination exists and is NOT the same file, the rename is refused."""
+        season = tmp_path / "Saison 01"
+        season.mkdir()
+        video = season / unicodedata.normalize("NFD", f"S01E03 - {_FRENCH}.mkv")
+        video.write_bytes(b"\x00" * 100)
+        (season / unicodedata.normalize("NFC", f"S01E03 - {_FRENCH}.nfo")).write_text("nfo")
+        skipped: list[tuple[Path, Path]] = []
+
+        with (
+            patch("personalscraper.scraper.episode_manager._destination_taken", return_value=True),
+            patch.object(Path, "rename") as rename,
+        ):
+            rename_episodes(
+                {video: {"season": 1, "episode": 3, "api_title": _FRENCH}}, tmp_path, patterns, skipped=skipped
+            )
+
+        rename.assert_not_called()
+        assert len(skipped) == 1
+
+
+def _normalization_insensitive(directory: Path) -> bool:
+    """Whether *directory*'s filesystem treats NFC and NFD spellings as one name (APFS does)."""
+    with tempfile.TemporaryDirectory(dir=directory) as private:
+        probe = Path(private) / unicodedata.normalize("NFD", "é-probe")
+        probe.write_text("probe")
+        return (Path(private) / unicodedata.normalize("NFC", "é-probe")).exists()
+
+
+@pytest.mark.skipif(
+    not _normalization_insensitive(Path(tempfile.gettempdir())),
+    reason="needs a normalization-insensitive filesystem (APFS), where NFD and NFC name one file",
+)
+def test_nfd_rename_onto_itself_is_the_same_file(tmp_path: Path, patterns: NamingPatterns) -> None:
+    """On APFS the NFD video and its NFC destination are one file (samefile): renamed onto itself."""
+    season = tmp_path / "Saison 01"
+    season.mkdir()
+    video = season / unicodedata.normalize("NFD", f"S01E03 - {_FRENCH}.mkv")
+    video.write_bytes(b"\x00" * 100)
+    nfo = season / unicodedata.normalize("NFC", f"S01E03 - {_FRENCH}.nfo")
+    nfo.write_text("nfo")
+    dest = season / unicodedata.normalize("NFC", f"S01E03 - {_FRENCH}.mkv")
+    assert dest.samefile(video)
+
+    rename_episodes({video: {"season": 1, "episode": 3, "api_title": _FRENCH}}, tmp_path, patterns)
+
+    assert dest.read_bytes() == b"\x00" * 100
+    assert nfo.read_text() == "nfo"
+    assert len(os.listdir(season)) == 2
+
+
+class TestFiledTitleKeepsItsNfo:
+    """Condition (3): the kept file's NFO title is not replaced by a fallback title."""
+
+    def test_rescrape_episode_nfo_of_a_filed_episode_keeps_its_title(self, tmp_path: Path) -> None:
+        """The rescrape's NFO repair names a filed episode by its filed title, not the fallback one."""
+        from personalscraper.maintenance.rescraper import _rescrape_episode_nfos
+
+        video, siblings = _filed_episode(tmp_path)
+        siblings[0].unlink()  # the NFO is due
+        nfo_gen = MagicMock()
+        catalogue = {(1, 3): {"title": _ENGLISH, "still_path": "", "title_fallback": True}}
+
+        with (
+            patch("personalscraper.maintenance.rescraper._fetch_episodes", return_value=catalogue),
+            patch("personalscraper.scraper.mediainfo.extract_stream_info", return_value=None),
+        ):
+            _rescrape_episode_nfos(
+                [video],
+                tmp_path,
+                {"name": "Brask Harbor", "seasons": [{"season_number": 1}]},
+                "tvdb",
+                451177,
+                MagicMock(),
+                nfo_gen,
+                dry_run=False,
+                actions=[],
+                errors=[],
+            )
+
+        episode_data = nfo_gen.generate_episode_nfo.call_args.args[0]
+        assert episode_data["name"] == _FRENCH
+
+    def test_scrape_nfo_after_the_guard_is_written_at_the_filed_name(
+        self, tmp_path: Path, patterns: NamingPatterns
+    ) -> None:
+        """After the guard, the scrape's NFO step builds the filed stem and title, not the fallback."""
+        from personalscraper.scraper.tv_service_nfo import TvServiceNfoMixin
+
+        video, siblings = _filed_episode(tmp_path)
+        siblings[0].unlink()  # the NFO is due
+        info: dict[str, Any] = {"season": 1, "episode": 3, "api_title": _ENGLISH, "title_fallback": True}
+        rename_episodes({video: info}, tmp_path, patterns)
+
+        service = TvServiceNfoMixin.__new__(TvServiceNfoMixin)
+        service.patterns = patterns  # type: ignore[attr-defined]
+        service.dry_run = False  # type: ignore[attr-defined]
+        service._nfo = MagicMock()  # type: ignore[attr-defined]
+        service._nfo.generate_episode_nfo.return_value = "<episodedetails/>"
+        service._artwork = MagicMock()  # type: ignore[attr-defined]
+        with patch("personalscraper.scraper.scraper.extract_stream_info", return_value=None):
+            service._generate_episode_nfos({video: info}, tmp_path, {"name": "Brask Harbor"})
+
+        episode_data = service._nfo.generate_episode_nfo.call_args.args[0]
+        assert episode_data["name"] == _FRENCH
+        written = service._nfo.write_nfo.call_args.args[1]
+        assert Path(written).name == f"S01E03 - {_FRENCH}.nfo"
