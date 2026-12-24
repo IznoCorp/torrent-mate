@@ -676,9 +676,10 @@ def _room_unread(item: TorrentItem) -> Literal["download_path_unknown", "size_un
 def _write_marks(store: AcquireStore, readings: Collection[_Reading], now: float) -> list[_Reading]:
     """Write every stall mark of the pass BEFORE its first switch (row 19, wave 2 of production).
 
-    A healthy reading clears its mark; the first stalled reading of a stall (or one with progress since) writes a
-    fresh mark; a grab about to be switched loses its mark now, so a switch skipped afterwards only restarts its
-    clock. A dead grab whose room cannot be read keeps its mark: it stays, said by the pass.
+    A healthy reading clears its mark; the first stalled reading of a stall (or one with progress since), dead or
+    not, writes a fresh mark; a dead reading keeps its mark through the pass, as production does: a grab the pass
+    does not switch (the pass stopped, or its requeue refused) keeps its stall clock. The mark of a grab switched
+    in this pass goes at a later pass, by the prune before any switch, once its hash is no longer a grabbed row.
 
     Args:
         store: The acquire store (writes ``stall_watch``).
@@ -696,14 +697,13 @@ def _write_marks(store: AcquireStore, readings: Collection[_Reading], now: float
         info_hash = read.grabbed_hash.lower()
         if read.verdict is StallVerdict.HEALTHY:
             store.stall_watch.clear(info_hash)
-        elif read.verdict is StallVerdict.STALLED_RECOVERABLE:
-            if read.stalled_for is None:
-                # The first reading of this stall (or progress since the last): it starts now.
-                store.stall_watch.mark(info_hash, int(now), read.item.progress)
         else:
-            if _room_unread(read.item) is None:
-                store.stall_watch.clear(info_hash)
-            dead.append(read)
+            if read.stalled_for is None:
+                # The first reading of this stall (or progress since the last): it starts now, a dead swarm read
+                # once included (production writes every fresh stall's mark).
+                store.stall_watch.mark(info_hash, int(now), read.item.progress)
+            if read.verdict is StallVerdict.STALLED_DEAD:
+                dead.append(read)
     return dead
 
 

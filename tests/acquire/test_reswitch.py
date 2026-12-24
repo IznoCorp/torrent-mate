@@ -490,6 +490,9 @@ def test_a_stall_that_lasted_past_the_deadline_with_no_progress_is_switched_jour
     assert store.wanted.get(rowid).status == "pending"  # type: ignore[union-attr]
     assert trace == ["journal:/downloads/pack0003.mkv", "delete:pack0003", "close:done"]
     assert [e.reason for e in seen] == ["deadline"]
+    # The mark stays through its own pass (production's shape, row 932); the following pass prunes it.
+    assert store.stall_watch.get("pack0003") is not None
+    reswitch_stalled(store, second, _NOW + 60, event_bus=bus, scope=None, journal=_Journal(trace))
     assert store.stall_watch.get("pack0003") is None
 
 
@@ -1235,6 +1238,8 @@ def test_two_grabs_past_the_deadline_are_both_switched_at_the_first_pass(store: 
 
     assert summary.withheld is None and summary.reswitched == 2
     assert sorted(client.deleted) == ["pair0001", "pair0002"]
+    # The marks stay through their own pass (production's shape, row 932); the following pass prunes them.
+    reswitch_stalled(store, client, _NOW + 60, event_bus=EventBus(), scope=None, journal=_Journal([]))
     assert [store.stall_watch.get(h) for h in ("pair0001", "pair0002")] == [None, None]
 
 
@@ -1685,8 +1690,8 @@ def test_an_incomplete_grab_of_unknown_size_is_not_switched_and_the_others_are_j
     assert client.deleted == ["dead0001"]
     assert summary.size_unknown == ("Show.S03E09.mkv",)
     assert store.wanted.get(unsized_row).tried_hashes == ()  # type: ignore[union-attr]
-    # The grab left in place keeps its stall mark; the switched one lost it before its switch.
-    assert store.stall_watch.get("nosz0001") is not None and store.stall_watch.get("dead0001") is None
+    # Both keep their stall mark through the pass (production's shape, row 932): the switched one's goes later.
+    assert store.stall_watch.get("nosz0001") is not None and store.stall_watch.get("dead0001") is not None
 
 
 def test_a_store_error_after_the_connection_is_read_leaves_the_next_pass_uncovered(
@@ -1947,8 +1952,8 @@ def test_unreadable_stall_marks_switch_nothing(store: ConcreteAcquireStore, monk
 def test_unwritable_stall_marks_switch_nothing(store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch) -> None:
     """A mark that cannot be written is no reading either: nothing is requeued or deleted (condition ii).
 
-    Every mark of the pass is written before its first switch: the switched grab's own mark is cleared first, so
-    a store that refuses the write leaves the torrent and its row as they were.
+    Every mark of the pass is written before its first switch: the dead swarm's first stall mark is written first,
+    so a store that refuses the write leaves the torrent and its row as they were.
     """
     rowid, item = _dead_swarm(store, "deadbeef", 42)
 
@@ -2129,3 +2134,65 @@ def test_a_refused_mark_of_another_grab_switches_nothing(
     assert client.deleted == []
     assert store.wanted.get(dead_row).status == "grabbed"  # type: ignore[union-attr]
     assert "acquire.reswitch.marks_unreadable" in caplog.text and "mark refused" in caplog.text
+
+
+# --- row 932, the auditor's ruling: a dead grab keeps its mark through the pass, as production does ---------------
+
+
+def _two_deadline_dead_beside_a_live_one(store: ConcreteAcquireStore) -> _ListingClient:
+    """Two grabs stalled past the deadline by their marks (only the marks make them dead), and one that progresses."""
+    first, second = _stalled_pair(store, "dead0001", "dead0002")
+    _grab_row(store, "live0003", tvdb_id=79)
+    return _ListingClient([first, second, _downloading("live0003")])
+
+
+def test_a_pass_stopped_before_a_switch_leaves_that_grabs_mark_for_the_next_pass(
+    store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The second switch raises before its requeue: its mark stays, and the next pass switches it at once."""
+    client = _two_deadline_dead_beside_a_live_one(store)
+    requeue = store.wanted.requeue_for_reswitch
+
+    def _second_raises(wanted_id: int, info_hash: str, now: int) -> bool:
+        if info_hash == "dead0002":
+            raise sqlite3.OperationalError("database is locked")
+        return requeue(wanted_id, info_hash, now)
+
+    monkeypatch.setattr(store.wanted, "requeue_for_reswitch", _second_raises)
+    stopped = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+    monkeypatch.setattr(store.wanted, "requeue_for_reswitch", requeue)
+
+    assert stopped.reswitched == 1 and store.stall_watch.get("dead0002") is not None
+    following = reswitch_stalled(store, client, _NOW + 60, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert following.reswitched == 1 and client.deleted == ["dead0001", "dead0002"]
+
+
+def test_a_refused_requeue_keeps_the_mark(store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A requeue that refuses (the row moved meanwhile) switches nothing and keeps that grab's stall clock."""
+    client = _two_deadline_dead_beside_a_live_one(store)
+    before = store.stall_watch.get("dead0002")
+    requeue = store.wanted.requeue_for_reswitch
+
+    def _second_refused(wanted_id: int, info_hash: str, now: int) -> bool:
+        return False if info_hash == "dead0002" else requeue(wanted_id, info_hash, now)
+
+    monkeypatch.setattr(store.wanted, "requeue_for_reswitch", _second_refused)
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary.reswitched == 1 and client.deleted == ["dead0001"]
+    assert store.stall_watch.get("dead0002") == before is not None
+
+
+def test_a_switched_grabs_mark_is_gone_after_the_following_pass(store: ConcreteAcquireStore) -> None:
+    """The switched grab keeps its mark through its own pass; the following pass prunes it, before any switch."""
+    client = _two_deadline_dead_beside_a_live_one(store)
+
+    switched = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+    assert switched.reswitched == 2
+    assert [store.stall_watch.get(h) is not None for h in ("dead0001", "dead0002")] == [True, True]
+
+    reswitch_stalled(store, client, _NOW + 60, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert [store.stall_watch.get(h) for h in ("dead0001", "dead0002")] == [None, None]
