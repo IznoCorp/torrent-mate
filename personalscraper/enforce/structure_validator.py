@@ -171,9 +171,13 @@ def _validate_movie(movie_dir: Path, dry_run: bool, kept: frozenset[Path] = froz
         if is_merge_landing(nfo):
             # An interrupted merge's landing may hold the only copy: said, never removed (wave 3, W3).
             log.warning("enforce_structure_merge_landing_kept", path=str(nfo))
+            result.warnings.append(_LANDING_KEPT.format(path=nfo))
+            result.reasons.append(_landing_kept_reason(movie_dir, nfo))
             continue
         if nfo in kept:
             # A name collision of this pass kept it, both sides told: never removed behind it (wave 3).
+            result.warnings.append(_NFO_COLLISION_KEPT.format(name=nfo.name))
+            result.reasons.append(_collision_kept_reason(movie_dir, nfo))
             continue
         if is_nfo_complete(nfo):
             # A valid identification under a non-canonical name.
@@ -215,6 +219,8 @@ def _validate_movie(movie_dir: Path, dry_run: bool, kept: frozenset[Path] = froz
         if is_merge_landing(f):
             # An interrupted merge's landing may hold the only copy: said, never a duplicate (wave 3, W3).
             log.warning("enforce_structure_merge_landing_kept", path=str(f))
+            result.warnings.append(_LANDING_KEPT.format(path=f))
+            result.reasons.append(_landing_kept_reason(movie_dir, f))
             continue
         for suffix in _ARTWORK_SUFFIXES:
             if _COPY_COUNTER_RE.sub("", f.stem).endswith(suffix):
@@ -235,6 +241,8 @@ def _validate_movie(movie_dir: Path, dry_run: bool, kept: frozenset[Path] = froz
                 continue
             if f in kept:
                 # A name collision of this pass kept it, both sides told: never removed behind it.
+                result.warnings.append(_ARTWORK_COLLISION_KEPT.format(name=f.name))
+                result.reasons.append(_collision_kept_reason(movie_dir, f))
                 continue
             if not dry_run:
                 try:
@@ -242,15 +250,53 @@ def _validate_movie(movie_dir: Path, dry_run: bool, kept: frozenset[Path] = froz
                 except OSError as exc:
                     log.warning("enforce_structure_artwork_delete_failed", name=f.name, exc_info=True, error=str(exc))
                     continue
-            result.fixes.append(f"Removed duplicate artwork: {f.name}")
+                log.info("enforce_structure_artwork_removed", path=str(f), kept=str(keep))
+            result.fixes.append(f"Removed duplicate artwork: {f.name} (kept {keep.name})")
             result.fix_reasons.append(
-                StepReason(StepReasonCode.ENFORCE_DUPLICATE_ARTWORK_REMOVED, {"name": movie_dir.name, "file": f.name})
+                StepReason(
+                    StepReasonCode.ENFORCE_DUPLICATE_ARTWORK_REMOVED,
+                    {"name": movie_dir.name, "file": f.name, "kept": keep.name},
+                )
             )
 
     if result.fixes:
         result.action = "repaired"
     return result
 
+
+def _landing_kept_reason(media_dir: Path, landing: Path) -> StepReason:
+    """Give the code of a merge landing a removal kept.
+
+    Args:
+        media_dir: The medium folder being validated.
+        landing: The landing kept.
+
+    Returns:
+        The reason naming the medium and the landing.
+    """
+    return StepReason(StepReasonCode.ENFORCE_MERGE_LANDING_KEPT, {"name": media_dir.name, "file": landing.name})
+
+
+def _collision_kept_reason(media_dir: Path, file: Path) -> StepReason:
+    """Give the code of a file a removal kept because a name collision of this pass kept it.
+
+    Args:
+        media_dir: The medium folder being validated.
+        file: The file kept.
+
+    Returns:
+        The reason naming the medium and the file.
+    """
+    return StepReason(StepReasonCode.ENFORCE_COLLISION_KEPT, {"name": media_dir.name, "file": file.name})
+
+
+#: The warning of a merge landing a removal kept (wave 3): an interrupted merge's, it may hold the only copy.
+_LANDING_KEPT = "Merge landing kept, to check by hand: {path}"
+
+#: The warnings of a file a removal kept because a name collision of this pass kept it (wave 3).
+_NFO_COLLISION_KEPT = "Extra NFO {name} kept: a name collision of this pass kept it"
+_ARTWORK_COLLISION_KEPT = "Duplicate artwork {name} kept: a name collision of this pass kept it"
+_POSTER_COLLISION_KEPT = "Season poster {name} kept: a name collision of this pass kept it"
 
 #: The warning of an extra NFO that cannot be read: it is kept.
 _NFO_UNREADABLE = "extra NFO {name} could not be read, kept"
@@ -423,6 +469,8 @@ def _validate_tvshow(show_dir: Path, dry_run: bool, kept: frozenset[Path] = froz
         if season_num not in present_seasons:
             if f in kept:
                 # A name collision of this pass kept it, both sides told: never removed behind it (wave 3).
+                result.warnings.append(_POSTER_COLLISION_KEPT.format(name=f.name))
+                result.reasons.append(_collision_kept_reason(show_dir, f))
                 continue
             if not dry_run:
                 try:

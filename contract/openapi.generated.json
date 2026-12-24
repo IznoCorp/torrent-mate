@@ -8486,6 +8486,8 @@
           "step.enforce.empty_dir_removed",
           "step.enforce.orphan_poster_removed",
           "step.enforce.tvshow_nfo_missing",
+          "step.enforce.merge_landing_kept",
+          "step.enforce.collision_kept",
           "step.enforce.incoherent",
           "step.verify.valid",
           "step.verify.fixed",
@@ -8508,7 +8510,8 @@
           "step.dispatch.destination_refused",
           "step.dispatch.failed",
           "step.dispatch.orphans_cleaned",
-          "step.dispatch.would_clean_orphans"
+          "step.dispatch.would_clean_orphans",
+          "step.dispatch.merge_backup_left"
         ],
         "title": "StepReasonCode",
         "type": "string"
