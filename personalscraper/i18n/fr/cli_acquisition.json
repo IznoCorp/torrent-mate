@@ -170,6 +170,8 @@
     "reswitch_label": "Bascule :",
     "reswitch_summary": "{{reswitched}} release(s) bloquée(s) remplacée(s) (sur {{checked}} en cours).",
     "reswitch_withheld_all_broken": "tous les téléchargements en cours ont perdu leurs fichiers, le disque de téléchargement est sans doute absent ou plein. {{downloads}} téléchargement(s) laissé(s) intact(s), aucune release remplacée.",
+    "reswitch_withheld_all_stalled": "tous les téléchargements inachevés sont bloqués en même temps, une cause commune est possible. {{downloads}} téléchargement(s) laissé(s) intact(s), aucune release remplacée.",
+    "reswitch_withheld_marks_unreadable": "les repères de blocage n'ont pas pu être lus ou écrits. {{downloads}} téléchargement(s) laissé(s) intact(s), aucune release remplacée.",
     "reswitch_withheld_download_root_absent": "le dossier de téléchargement est absent (disque débranché ou non monté). {{downloads}} téléchargement(s) laissé(s) intact(s), aucune release remplacée.",
     "reswitch_withheld_download_root_unknown": "le client torrent n'indique pas où un téléchargement en cours est enregistré, son disque ne peut donc pas être vérifié. {{downloads}} téléchargement(s) laissé(s) intact(s), aucune release remplacée.",
     "reswitch_withheld_download_root_unmounted": "le dossier de téléchargement n'est sur aucun disque monté (disque débranché, un dossier du même nom est resté). {{downloads}} téléchargement(s) laissé(s) intact(s), aucune release remplacée.",

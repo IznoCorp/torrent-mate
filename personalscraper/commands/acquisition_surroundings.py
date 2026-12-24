@@ -258,6 +258,10 @@ def _withheld_words(reason: WithheldBecause, downloads: int) -> str:
     match reason:
         case "all_broken":
             return t("cli_acquisition.grab.reswitch_withheld_all_broken", downloads=downloads)
+        case "all_stalled":
+            return t("cli_acquisition.grab.reswitch_withheld_all_stalled", downloads=downloads)
+        case "marks_unreadable":
+            return t("cli_acquisition.grab.reswitch_withheld_marks_unreadable", downloads=downloads)
         case "download_root_absent":
             return t("cli_acquisition.grab.reswitch_withheld_download_root_absent", downloads=downloads)
         case "download_root_unknown":

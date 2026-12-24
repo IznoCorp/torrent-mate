@@ -43,16 +43,25 @@ stated download path) present, on a mounted volume
 (a torrent in error is then the release's fault, not a full or absent disk's); not every one of two incomplete
 grabs or more broken (:func:`~personalscraper.core.source_absent.every_content_missing`); the client readable,
 its network connection read up (transfer info ``connected`` or ``firewalled``, ruling B), and the whole client
-read transferring something, up or down, for any torrent (a client that moves bytes has a working network, so
-grabs stalled past their deadline beside it are dead, however many). Otherwise it burns no hash and says why
-in its summary's ``withheld``; a pass with nothing incomplete has nothing to judge and withholds nothing. A
-pass withheld for the connection or the transfers KEEPS every mark and dates it now (ruling D): a grab is
+read transferring something, up or down, for any torrent; and not every one of two incomplete grabs or more
+judged dead in the same pass (``all_stalled``, the wave-2 rule of production: a client that uploads proves
+nothing about the swarm of the downloads that stall; another incomplete grab that still progresses does, and two
+confirmed dead swarms alone are one tracker's shared answer, not two dead releases). Otherwise it burns no hash
+and says why in its summary's ``withheld``; a pass with nothing incomplete has nothing to judge and withholds
+nothing. A pass withheld for the connection, the transfers or every incomplete grab judged dead KEEPS every mark
+and dates it now (ruling D): a grab is
 switched only after a FULL deadline without progress counted from the last withheld pass, so the end of an
 outage deletes nothing. A pass withheld for the download root or the broken grabs deletes the marks, as the
 time it could not judge is no stall time. The first pass that reads the client connected after a silence longer
 than :data:`MAX_PASS_GAP_S`, or with no such pass recorded, dates every mark now and switches nothing
 (``pass_gap``, R1). A grab judged dead whose size, or whose download path, the client does not say stays,
-counted and named in ``size_unknown`` / ``download_path_unknown``; the others are judged.
+counted and named in ``size_unknown`` / ``download_path_unknown``; the others are judged. Such a grab still
+counts as judged dead for ``all_stalled``: the count is of the verdicts, not of the switches.
+
+Every stall mark of a pass is written BEFORE its first switch (row 19, the wave-2 rule of production): a mark
+that cannot be read or written is no reading, and the pass switches nothing (``marks_unreadable``). A switch
+that raises after the ones before it stops the pass there: each switch done keeps its ``GrabReswitched`` and its
+place in the summary.
 
 The next SEARCH+GRAB cycle then re-searches, ranks EXCLUDING the remembered hash
 (the exclusion is threaded into BOTH passes), and grabs a DIFFERENT release —
@@ -99,6 +108,7 @@ from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
+    from personalscraper.acquire.domain import WantedItem
     from personalscraper.api.torrent._base import TorrentItem
     from personalscraper.conf.models.api_config import ClientScope
     from personalscraper.core.event_bus import EventBus
@@ -125,9 +135,13 @@ MAX_PASS_GAP_S = 13 * 60 * 60
 #: said, on no mounted volume, or on a volume whose free space could not be read or is less than what the
 #: torrent still has to receive; the client unreadable, its network connection not read as up (disconnected,
 #: unreadable, or a value that is none of the known ones), or read transferring nothing or not read at all; or
-#: the first pass that reads the client connected after a silence longer than :data:`MAX_PASS_GAP_S` (R1).
+#: the first pass that reads the client connected after a silence longer than :data:`MAX_PASS_GAP_S` (R1);
+#: two incomplete grabs or more, every one judged dead in the same pass; or a stall mark that could not be read or
+#: written before the first switch.
 type WithheldBecause = Literal[
     "all_broken",
+    "all_stalled",
+    "marks_unreadable",
     "download_root_absent",
     "download_root_unknown",
     "download_root_unmounted",
@@ -396,9 +410,10 @@ def _connection_withheld(torrent_client: _StallClient) -> WithheldBecause | None
 def _transfer_withheld(torrent_client: _StallClient) -> WithheldBecause | None:
     """Say why the client's transfers forbid judging a stall, ``None`` when it is read transferring (doubt d).
 
-    A client that moves bytes, up or down, for any torrent, has a working network: grabs stalled past their
-    deadline beside it are dead, however many. One that transfers nothing, or whose rate cannot be read (a
-    read that raised, no rate served, a value of another kind), proves no network and judges nothing.
+    A client that moves bytes, up or down, for any torrent, has a working network; it still proves nothing about
+    the swarm of the downloads that stall, which :func:`_all_stalled` judges. One that transfers nothing, or whose
+    rate cannot be read (a read that raised, no rate served, a value of another kind), proves no network and judges
+    nothing.
 
     Args:
         torrent_client: The torrent client; ``transfer_rate`` is its whole-client rate.
@@ -572,6 +587,117 @@ def _pass_withheld(
     return withheld
 
 
+def _read_grabs(
+    store: AcquireStore,
+    grabbed: Collection[WantedItem],
+    by_hash: dict[str, TorrentItem],
+    now: float,
+    dead_after_s: float,
+    dead_swarm_min_age_s: float,
+) -> list[_Reading]:
+    """Read every grabbed row against its live torrent and its stall mark, writing nothing.
+
+    Args:
+        store: The acquire store (reads ``stall_watch``).
+        grabbed: The grabbed wanted rows.
+        by_hash: The grabbed torrents the client reported, of this instance, by lower-case hash.
+        now: Current Unix epoch seconds.
+        dead_after_s: The hard deadline of a stall.
+        dead_swarm_min_age_s: The age from which a confirmed 0 seeds counts as a dead swarm.
+
+    Returns:
+        One reading per grabbed row whose torrent the client reported.
+    """
+    readings: list[_Reading] = []
+    for row in grabbed:
+        item = by_hash.get(row.grabbed_hash.lower()) if row.grabbed_hash else None
+        # Absence is the reconciliation's job (requeue_missing), not ours: a vanished torrent is not a stall.
+        if item is None or row.id is None or row.grabbed_hash is None:
+            continue
+        fallback_ts = row.last_search_at or row.enqueued_at
+        stalled_for = _stalled_for_s(store, item, now, fallback_ts)
+        verdict, dead_reason = classify_stall_reason(
+            item,
+            _grabbed_age_s(item, fallback_ts, now),
+            dead_after_s=dead_after_s,
+            dead_swarm_min_age_s=dead_swarm_min_age_s,
+            stalled_for_s=stalled_for,
+        )
+        readings.append(_Reading(row.id, row.media_ref, row.grabbed_hash, item, verdict, dead_reason, stalled_for))
+    return readings
+
+
+def _all_stalled(readings: Collection[_Reading]) -> bool:
+    """Say whether two incomplete grabs or more are every one judged dead in this pass (row 16, wave 2 of production).
+
+    A client that uploads proves nothing about the swarm of the downloads that stall: what proves it is another
+    incomplete grab that still progresses. Two confirmed dead swarms alone are one tracker answering 0 complete
+    copies for everything, a shared cause: switching would burn every grab's hash and the next release's too. The
+    count is of the verdicts, not of the switches: a dead grab left for an unknown size or download path counts.
+
+    Args:
+        readings: The pass's readings.
+
+    Returns:
+        ``True`` when at least :data:`_SHARED_CAUSE_MIN` grabs are incomplete and every one is ``STALLED_DEAD``.
+    """
+    incomplete = [read for read in readings if read.item.progress < 1.0]
+    return len(incomplete) >= _SHARED_CAUSE_MIN and all(
+        read.verdict is StallVerdict.STALLED_DEAD for read in incomplete
+    )
+
+
+def _room_unread(item: TorrentItem) -> Literal["download_path_unknown", "size_unknown"] | None:
+    """Say why the room an incomplete dead torrent needs cannot be read, ``None`` when it can.
+
+    Args:
+        item: A torrent judged dead.
+
+    Returns:
+        ``download_path_unknown`` when the client does not state the folder it writes to (auditor ruling 2),
+        ``size_unknown`` when it does not say its size (round 1 finding 2), else ``None``.
+    """
+    if item.progress < 1.0 and not item.download_path:
+        return "download_path_unknown"
+    if item.progress < 1.0 and item.size_bytes <= 0:
+        return "size_unknown"
+    return None
+
+
+def _write_marks(store: AcquireStore, readings: Collection[_Reading], now: float) -> list[_Reading]:
+    """Write every stall mark of the pass BEFORE its first switch (row 19, wave 2 of production).
+
+    A healthy reading clears its mark; the first stalled reading of a stall (or one with progress since) writes a
+    fresh mark; a grab about to be switched loses its mark now, so a switch skipped afterwards only restarts its
+    clock. A dead grab whose room cannot be read keeps its mark: it stays, said by the pass.
+
+    Args:
+        store: The acquire store (writes ``stall_watch``).
+        readings: The pass's readings.
+        now: Current Unix epoch seconds.
+
+    Returns:
+        The readings judged ``STALLED_DEAD``, in their order.
+
+    Raises:
+        Exception: A mark that could not be written; the caller then switches nothing.
+    """
+    dead: list[_Reading] = []
+    for read in readings:
+        info_hash = read.grabbed_hash.lower()
+        if read.verdict is StallVerdict.HEALTHY:
+            store.stall_watch.clear(info_hash)
+        elif read.verdict is StallVerdict.STALLED_RECOVERABLE:
+            if read.stalled_for is None:
+                # The first reading of this stall (or progress since the last): it starts now.
+                store.stall_watch.mark(info_hash, int(now), read.item.progress)
+        else:
+            if _room_unread(read.item) is None:
+                store.stall_watch.clear(info_hash)
+            dead.append(read)
+    return dead
+
+
 def reswitch_stalled(
     store: AcquireStore,
     torrent_client: _StallClient,
@@ -625,100 +751,98 @@ def reswitch_stalled(
         log.warning("acquire.reswitch.client_unavailable", error=str(exc))
         store.stall_watch.restamp_all(int(now))
         return ReswitchSummary(withheld="client_unavailable")
-    store.stall_watch.prune(hashes)
+    try:
+        store.stall_watch.prune(hashes)
+        # Nothing incomplete, nothing to judge (doubt e): the marks of the complete ones are cleared below.
+        judged = any(item.progress < 1.0 for item in by_hash.values())
+        if judged:
+            withheld = _pass_withheld(store, torrent_client, by_hash, now)
+            if withheld is not None:
+                return ReswitchSummary(checked=len(by_hash), withheld=withheld)
+        # Read every grab first: the guards below judge the whole pass, and nothing is written before they have.
+        readings = _read_grabs(store, grabbed, by_hash, now, dead_after_s, dead_swarm_min_age_s)
+        if _all_stalled(readings):
+            # Every incomplete grab judged dead together: the marks are kept and dated now (ruling D), as the
+            # connection's withholding does; the client was read connected, so this is a read pass.
+            _restamp(store, by_hash.values(), now)
+            store.stall_watch.record_read_pass(int(now))
+            log.warning("acquire.reswitch.withheld", reason="all_stalled", count=len(by_hash))
+            return ReswitchSummary(checked=len(readings), withheld="all_stalled")
+        dead = _write_marks(store, readings, now)
+    except Exception as exc:  # noqa: BLE001 — a mark that cannot be read or written is no reading: switch nothing
+        log.warning("acquire.reswitch.marks_unreadable", error=type(exc).__name__)
+        return ReswitchSummary(checked=len(by_hash), withheld="marks_unreadable")
 
-    # Nothing incomplete, nothing to judge (doubt e): the loop below clears the marks of the complete ones.
-    judged = any(item.progress < 1.0 for item in by_hash.values())
-    if judged:
-        withheld = _pass_withheld(store, torrent_client, by_hash, now)
-        if withheld is not None:
-            return ReswitchSummary(checked=len(by_hash), withheld=withheld)
-
-    # Read every grab first: the guard below judges the whole pass, and nothing is written before it has.
-    readings: list[_Reading] = []
-    for row in grabbed:
-        item = by_hash.get(row.grabbed_hash.lower()) if row.grabbed_hash else None
-        # Absence is the reconciliation's job (requeue_missing), not ours: a vanished torrent is not a stall.
-        if item is None or row.id is None or row.grabbed_hash is None:
-            continue
-        fallback_ts = row.last_search_at or row.enqueued_at
-        stalled_for = _stalled_for_s(store, item, now, fallback_ts)
-        verdict, dead_reason = classify_stall_reason(
-            item,
-            _grabbed_age_s(item, fallback_ts, now),
-            dead_after_s=dead_after_s,
-            dead_swarm_min_age_s=dead_swarm_min_age_s,
-            stalled_for_s=stalled_for,
-        )
-        readings.append(_Reading(row.id, row.media_ref, row.grabbed_hash, item, verdict, dead_reason, stalled_for))
-    checked = 0
     reswitched = 0
     kept: list[KeptBecause] = []
     delete_raised: list[tuple[str, str]] = []
     size_unknown: list[str] = []
     download_path_unknown: list[str] = []
-    for read in readings:
-        item, verdict, dead_reason, stalled_for = read.item, read.verdict, read.reason, read.stalled_for
-        checked += 1
-        info_hash = read.grabbed_hash.lower()
-        if verdict is StallVerdict.HEALTHY:
-            store.stall_watch.clear(info_hash)
-            continue
-        if verdict is StallVerdict.STALLED_RECOVERABLE:
-            if stalled_for is None:
-                # The first reading of this stall (or progress since the last): it starts now.
-                store.stall_watch.mark(info_hash, int(now), item.progress)
-            continue
-        if item.progress < 1.0 and not item.download_path:
+    # A switch that raised stops the pass: what it did is said, and the pass is no read pass (round 2 finding 1).
+    failed = False
+    for read in dead:
+        item, info_hash = read.item, read.grabbed_hash.lower()
+        unread = _room_unread(item)
+        if unread == "download_path_unknown":
             # The volume an incomplete torrent writes to is its stated download path (auditor ruling 2): one the
             # client does not state is no reading. This grab stays, said; the others are judged.
             log.info("acquire.reswitch.download_path_unknown", info_hash=info_hash)
             download_path_unknown.append(item.name)
             continue
-        if item.progress < 1.0 and item.size_bytes <= 0:
+        if unread == "size_unknown":
             # A size the client does not say is no reading of room on the disk (round 1 finding 2): this grab
             # stays, said; the others are judged, so a magnet without metadata never holds every switch.
             log.info("acquire.reswitch.size_unknown", info_hash=info_hash)
             size_unknown.append(item.name)
             continue
 
-        # The obligation and the listing are read BEFORE anything is written (R4): one that raises leaves the
-        # row grabbed, its hash unburnt, the torrent in the client.
-        # Today's reading, untouched (A2/A3 open): no tracker arm, no row arm.
-        reading = obligation_state(store, info_hash, added_on=item.added_on, rule_unknown=False, economies=None)
-        kept_because = _keeps_files(torrent_client, item, reading)
-        # Atomic append-hash + requeue before the delete — a delete failure afterwards can
-        # never leave the hash unrecorded (which would loop back onto it). The
-        # clock is reset (enqueued_at = now) so the cutoff does not abandon the
-        # reswitched item before it can be re-grabbed (review L1).
-        if not store.wanted.requeue_for_reswitch(read.wanted_id, read.grabbed_hash, int(now)):
-            continue
-        # The intent is written BEFORE the act; what could not be traced keeps the files.
-        kept_because = kept_because or _trace_intent(journal, item)
-        if kept_because is not None:
-            log.info("acquire.reswitch.files_kept", info_hash=read.grabbed_hash, reason=kept_because)
-            kept.append(kept_because)
-        unknown = False
         try:
-            torrent_client.delete(read.grabbed_hash, delete_files=kept_because is None)
-        except Exception as exc:  # noqa: BLE001 — the requeue already happened; the outcome is said, not guessed
-            # The client may have acted before it raised (R3): what was destroyed is not known, and the pass says so.
-            unknown = True
-            delete_raised.append((item.name, type(exc).__name__))
-            log.warning(
-                "acquire.reswitch.delete_failed",
-                info_hash=read.grabbed_hash,
-                error=str(exc),
-            )
-        else:
-            # The application removed it: settled at the gesture, as the operator's removal is, never
-            # left to the sweep, which would say « gone from the client » ([d95a32] point 10, corrected).
-            tracker = reading.obligation.source_tracker if reading.obligation is not None else None
-            release_entry(info_hash, tracker, store=store, event_bus=event_bus, clock=lambda: now)
-        if kept_because is None:
-            _close_intent(journal, item, unknown=unknown)
-        store.stall_watch.clear(info_hash)
-        reason = dead_reason or "deadline"  # a STALLED_DEAD verdict always names its rule
+            # The obligation and the listing are read BEFORE anything is written (R4): one that raises leaves the
+            # row grabbed, its hash unburnt, the torrent in the client.
+            # Today's reading, untouched (A2/A3 open): no tracker arm, no row arm.
+            reading = obligation_state(store, info_hash, added_on=item.added_on, rule_unknown=False, economies=None)
+            kept_because = _keeps_files(torrent_client, item, reading)
+            # Atomic append-hash + requeue before the delete — a delete failure afterwards can
+            # never leave the hash unrecorded (which would loop back onto it). The
+            # clock is reset (enqueued_at = now) so the cutoff does not abandon the
+            # reswitched item before it can be re-grabbed (review L1).
+            if not store.wanted.requeue_for_reswitch(read.wanted_id, read.grabbed_hash, int(now)):
+                continue
+        except Exception as exc:  # noqa: BLE001 — the switches done keep their trace; this one and the rest wait
+            log.warning("acquire.reswitch.switch_failed", info_hash=info_hash, error=type(exc).__name__)
+            failed = True
+            break
+        # The row is requeued and its hash burnt: from here the switch is done, and it is said whatever follows.
+        try:
+            # The intent is written BEFORE the act; what could not be traced keeps the files.
+            kept_because = kept_because or _trace_intent(journal, item)
+            if kept_because is not None:
+                log.info("acquire.reswitch.files_kept", info_hash=read.grabbed_hash, reason=kept_because)
+                kept.append(kept_because)
+            unknown = False
+            try:
+                torrent_client.delete(read.grabbed_hash, delete_files=kept_because is None)
+            except Exception as exc:  # noqa: BLE001 — the requeue already happened; the outcome is said, not guessed
+                # The client may have acted before it raised (R3): what was destroyed is not known, and the pass
+                # says so.
+                unknown = True
+                delete_raised.append((item.name, type(exc).__name__))
+                log.warning(
+                    "acquire.reswitch.delete_failed",
+                    info_hash=read.grabbed_hash,
+                    error=str(exc),
+                )
+            else:
+                # The application removed it: settled at the gesture, as the operator's removal is, never
+                # left to the sweep, which would say « gone from the client » ([d95a32] point 10, corrected).
+                tracker = reading.obligation.source_tracker if reading.obligation is not None else None
+                release_entry(info_hash, tracker, store=store, event_bus=event_bus, clock=lambda: now)
+            if kept_because is None:
+                _close_intent(journal, item, unknown=unknown)
+        except Exception as exc:  # noqa: BLE001 — this switch is done and said below; the rest of the pass waits
+            log.warning("acquire.reswitch.switch_failed", info_hash=info_hash, error=type(exc).__name__)
+            failed = True
+        reason = read.reason or "deadline"  # a STALLED_DEAD verdict always names its rule
         event_bus.emit(GrabReswitched(media_ref=read.media_ref, old_hash=read.grabbed_hash, reason=reason))
         reswitched += 1
         log.info(
@@ -727,12 +851,17 @@ def reswitch_stalled(
             old_hash=read.grabbed_hash,
             reason=reason,
         )
+        if failed:
+            break
 
-    if judged:
-        # Every read and write of a pass that read the client connected went through: it is a read pass (R1).
-        store.stall_watch.record_read_pass(int(now))
+    if judged and not failed:
+        try:
+            # Every read and write of a pass that read the client connected went through: it is a read pass (R1).
+            store.stall_watch.record_read_pass(int(now))
+        except Exception as exc:  # noqa: BLE001 — unrecorded, the next pass reads a gap and switches nothing
+            log.warning("acquire.reswitch.read_pass_unrecorded", error=type(exc).__name__)
     return ReswitchSummary(
-        checked=checked,
+        checked=len(readings),
         reswitched=reswitched,
         kept=tuple(kept),
         delete_raised=tuple(delete_raised),

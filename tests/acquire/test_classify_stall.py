@@ -67,6 +67,18 @@ class TestHealthy:
         assert classify_stall(item, 999_999.0, dead_after_s=_DEAD_AFTER) is StallVerdict.HEALTHY
 
 
+class TestComplete:
+    """A torrent the client reads complete is HEALTHY whatever its state (auditor F1)."""
+
+    @pytest.mark.parametrize("state", ["stalledDL", "metaDL"])
+    @pytest.mark.parametrize("swarm_seeds", [0, None])
+    def test_complete_torrent_in_a_stalled_state_is_healthy(self, state: str, swarm_seeds: int | None) -> None:
+        """Progress 1.0 in stalledDL or metaDL, past the deadline and with a dead swarm, is never stalled."""
+        item = _item(state=state, progress=1.0, swarm_seeds=swarm_seeds)
+        verdict = classify_stall(item, 999_999.0, dead_after_s=_DEAD_AFTER, stalled_for_s=_DEAD_AFTER + 1)
+        assert verdict is StallVerdict.HEALTHY
+
+
 class TestStalledDead:
     """Stalled + (dead swarm | past deadline) ⇒ dead."""
 

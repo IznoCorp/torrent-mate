@@ -170,6 +170,8 @@
     "reswitch_label": "Switch:",
     "reswitch_summary": "{{reswitched}} stalled release(s) replaced (out of {{checked}} in progress).",
     "reswitch_withheld_all_broken": "every download in progress has lost its files, the download disk is likely absent or full. {{downloads}} download(s) left untouched, no release replaced.",
+    "reswitch_withheld_all_stalled": "every unfinished download is stalled at the same time, a shared cause is possible. {{downloads}} download(s) left untouched, no release replaced.",
+    "reswitch_withheld_marks_unreadable": "the stall marks could not be read or written. {{downloads}} download(s) left untouched, no release replaced.",
     "reswitch_withheld_download_root_absent": "the download folder is absent (disk unplugged or not mounted). {{downloads}} download(s) left untouched, no release replaced.",
     "reswitch_withheld_download_root_unknown": "the client does not say where a download in progress is saved, so its disk cannot be checked. {{downloads}} download(s) left untouched, no release replaced.",
     "reswitch_withheld_download_root_unmounted": "the download folder is on no mounted disk (the disk is unplugged, a folder of the same name stayed behind). {{downloads}} download(s) left untouched, no release replaced.",
