@@ -186,6 +186,8 @@
     "reswitch_withheld_connection_unknown": "the torrent client does not report its network connection as up, so a stall proves nothing. {{downloads}} download(s) left untouched, no release replaced.",
     "reswitch_files_kept": "{{switched}} replaced release(s) left the client with their files kept: {{because}}.",
     "reswitch_delete_unknown": "the client raised {{error}} while deleting {{name}}: what it removed is not known, check its files.",
+    "reswitch_stopped": "pass stopped: {{name}} could not be replaced ({{error}}); the next ones wait for the next pass.",
+    "reswitch_stopped_after_switch": "pass stopped after replacing {{name}}: an error followed ({{error}}), check it in the torrent client; the next ones wait for the next pass.",
     "reswitch_size_unknown_count": "{{releases}} release(s) judged dead left in place: the client does not say their size yet.",
     "reswitch_size_unknown": "{{name}} stays: the client does not say its size yet, so the room on its disk cannot be read.",
     "reswitch_download_path_unknown_count": "{{releases}} release(s) judged dead left in place: the client does not say which folder they download to.",

@@ -159,6 +159,10 @@ type WithheldBecause = Literal[
 #: What qBittorrent's transfer info reads while its network connection works: the deadline rule runs only then.
 _CONNECTED = frozenset({"connected", "firewalled"})
 
+#: Where a raising switch stopped the pass: before its requeue (that grab was not replaced) or after it (the grab was
+#: replaced, requeued and its hash burnt, and what followed raised: the torrent client is to be checked).
+type StoppedWhere = Literal["before_switch", "after_switch"]
+
 #: Why a switch removed the dead torrent WITHOUT its files: a running cross-seed or an open publication, another
 #: entry of the whole client on the same files, a listing that failed, an obligation unknown or unreadable
 #: (O-3 B), a journal that does not answer, a torrent with no content path to journal.
@@ -239,6 +243,10 @@ class ReswitchSummary:
             say its size, so the room on its disk cannot be read (compared by no equality, as ``kept``).
         download_path_unknown: The name of each incomplete grab judged dead but left in place because the client
             does not state the folder it writes to, so that volume cannot be read (compared by no equality).
+        stopped: The grab a raising switch stopped the pass on: its torrent's name, the error's class, and whether
+            it raised before its requeue (not replaced) or after it (replaced, then an error followed); ``None``
+            when the pass ran to its end. The grabs after it wait for the next pass (compared by no equality, as
+            ``kept``).
     """
 
     checked: int = 0
@@ -248,6 +256,7 @@ class ReswitchSummary:
     delete_raised: tuple[tuple[str, str], ...] = field(default=(), compare=False)
     size_unknown: tuple[str, ...] = field(default=(), compare=False)
     download_path_unknown: tuple[str, ...] = field(default=(), compare=False)
+    stopped: tuple[str, str, StoppedWhere] | None = field(default=None, compare=False)
 
 
 def _grabbed_age_s(item: TorrentItem, fallback_ts: int | None, now: float) -> float:
@@ -770,7 +779,7 @@ def reswitch_stalled(
             return ReswitchSummary(checked=len(readings), withheld="all_stalled")
         dead = _write_marks(store, readings, now)
     except Exception as exc:  # noqa: BLE001 — a mark that cannot be read or written is no reading: switch nothing
-        log.warning("acquire.reswitch.marks_unreadable", error=type(exc).__name__)
+        log.warning("acquire.reswitch.marks_unreadable", error_class=type(exc).__name__, error=str(exc))
         return ReswitchSummary(checked=len(by_hash), withheld="marks_unreadable")
 
     reswitched = 0
@@ -780,6 +789,7 @@ def reswitch_stalled(
     download_path_unknown: list[str] = []
     # A switch that raised stops the pass: what it did is said, and the pass is no read pass (round 2 finding 1).
     failed = False
+    stopped: tuple[str, str, StoppedWhere] | None = None
     for read in dead:
         item, info_hash = read.item, read.grabbed_hash.lower()
         unread = _room_unread(item)
@@ -809,8 +819,11 @@ def reswitch_stalled(
             if not store.wanted.requeue_for_reswitch(read.wanted_id, read.grabbed_hash, int(now)):
                 continue
         except Exception as exc:  # noqa: BLE001 — the switches done keep their trace; this one and the rest wait
-            log.warning("acquire.reswitch.switch_failed", info_hash=info_hash, error=type(exc).__name__)
+            log.warning(
+                "acquire.reswitch.switch_failed", info_hash=info_hash, error_class=type(exc).__name__, error=str(exc)
+            )
             failed = True
+            stopped = (item.name, type(exc).__name__, "before_switch")
             break
         # The row is requeued and its hash burnt: from here the switch is done, and it is said whatever follows.
         try:
@@ -840,8 +853,11 @@ def reswitch_stalled(
             if kept_because is None:
                 _close_intent(journal, item, unknown=unknown)
         except Exception as exc:  # noqa: BLE001 — this switch is done and said below; the rest of the pass waits
-            log.warning("acquire.reswitch.switch_failed", info_hash=info_hash, error=type(exc).__name__)
+            log.warning(
+                "acquire.reswitch.switch_failed", info_hash=info_hash, error_class=type(exc).__name__, error=str(exc)
+            )
             failed = True
+            stopped = (item.name, type(exc).__name__, "after_switch")
         reason = read.reason or "deadline"  # a STALLED_DEAD verdict always names its rule
         event_bus.emit(GrabReswitched(media_ref=read.media_ref, old_hash=read.grabbed_hash, reason=reason))
         reswitched += 1
@@ -867,4 +883,5 @@ def reswitch_stalled(
         delete_raised=tuple(delete_raised),
         size_unknown=tuple(size_unknown),
         download_path_unknown=tuple(download_path_unknown),
+        stopped=stopped,
     )

@@ -399,5 +399,27 @@ def test_a_second_switch_that_raises_leaves_the_first_on_the_operator_line(
 
     _reswitch_before_run(_acquire(store, client), bus, console, tmp_path / "app.db", scope=_SCOPE)
 
+    said = console.export_text()
     assert [event.old_hash for event in seen] == ["c" * 40]
-    assert t("cli_acquisition.grab.reswitch_summary", reswitched=1, checked=3) in console.export_text()
+    assert t("cli_acquisition.grab.reswitch_summary", reswitched=1, checked=3) in said
+    assert t("cli_acquisition.grab.reswitch_stopped", name="Show.S01E01.mkv", error="OSError") in said
+
+
+def test_a_switch_whose_settlement_raises_is_said_replaced_on_the_operator_line(
+    store: ConcreteAcquireStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Row 932, correction (a): the first switch is replaced, then its settlement raises: the line says it was."""
+    client = _two_dead_beside_a_live_one(store, tmp_path)
+
+    def _raises(*_args: object, **_kwargs: object) -> None:
+        raise OSError("database is locked")
+
+    monkeypatch.setattr("personalscraper.acquire._reswitch.release_entry", _raises)
+    console = Console(record=True, width=400)
+
+    _reswitch_before_run(_acquire(store, client), EventBus(), console, tmp_path / "app.db", scope=_SCOPE)
+
+    said = console.export_text()
+    after = t("cli_acquisition.grab.reswitch_stopped_after_switch", name="Show.S01E01.mkv", error="OSError")
+    assert after in said
+    assert t("cli_acquisition.grab.reswitch_stopped", name="Show.S01E01.mkv", error="OSError") not in said

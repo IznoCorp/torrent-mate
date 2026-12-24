@@ -186,6 +186,8 @@
     "reswitch_withheld_connection_unknown": "le client torrent n'indique pas que sa connexion réseau est active, un blocage ne prouve donc rien. {{downloads}} téléchargement(s) laissé(s) intact(s), aucune release remplacée.",
     "reswitch_files_kept": "{{switched}} release(s) remplacée(s) ont quitté le client, leurs fichiers conservés : {{because}}.",
     "reswitch_delete_unknown": "le client a levé {{error}} en supprimant {{name}} : ce qu'il a retiré n'est pas connu, vérifiez ses fichiers.",
+    "reswitch_stopped": "passage interrompu : {{name}} n'a pas pu être remplacé ({{error}}) ; les suivants attendent le prochain passage.",
+    "reswitch_stopped_after_switch": "passage interrompu après le remplacement de {{name}} : une erreur a suivi ({{error}}), vérifiez-le dans le client torrent ; les suivants attendent le prochain passage.",
     "reswitch_size_unknown_count": "{{releases}} release(s) jugée(s) morte(s) laissée(s) en place : le client ne donne pas encore leur taille.",
     "reswitch_size_unknown": "{{name}} reste : le client ne donne pas encore sa taille, la place sur son disque ne peut pas être lue.",
     "reswitch_download_path_unknown_count": "{{releases}} release(s) jugée(s) morte(s) laissée(s) en place : le client ne dit pas dans quel dossier elles se téléchargent.",

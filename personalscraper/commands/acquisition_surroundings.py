@@ -365,6 +365,13 @@ def reswitch_before_run(
         because = _kept_words(reason)
         kept = t("cli_acquisition.grab.reswitch_files_kept", switched=summary.kept.count(reason), because=because)
         console.print("[yellow]" + t("cli_acquisition.grab.reswitch_label") + "[/yellow] " + kept)
+    if summary.stopped is not None:
+        # A switch that raised stopped the pass: the operator reads on which grab, why, whether that grab was
+        # replaced before the error, and that the rest waits.
+        name, error, where = summary.stopped
+        key = "reswitch_stopped" if where == "before_switch" else "reswitch_stopped_after_switch"
+        stopped = t(f"cli_acquisition.grab.{key}", name=name, error=error)
+        console.print("[red]" + t("cli_acquisition.grab.reswitch_label") + "[/red] " + stopped)
     for name, error in summary.delete_raised:
         # A delete that raised has an outcome no one knows (R3): the operator reads which torrent, and why.
         raised = t("cli_acquisition.grab.reswitch_delete_unknown", name=name, error=error)

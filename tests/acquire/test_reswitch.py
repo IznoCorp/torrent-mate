@@ -1999,6 +1999,7 @@ def test_a_second_switch_that_raises_keeps_the_first_switch_said(
     summary = reswitch_stalled(store, client, _NOW, event_bus=bus, scope=None, journal=_Journal([]))
 
     assert summary.reswitched == 1 and summary.withheld is None
+    assert summary.stopped == ("Show.S03E09.mkv", "OperationalError", "before_switch")
     assert [event.old_hash for event in seen] == ["dead0001"]
     assert client.deleted == ["dead0001"]
     assert store.wanted.get(rows[1]).status == "grabbed"  # type: ignore[union-attr]
@@ -2019,6 +2020,7 @@ def test_a_settlement_that_raises_still_says_its_switch_and_stops_the_pass(
     summary = reswitch_stalled(store, client, _NOW, event_bus=bus, scope=None, journal=_Journal([]))
 
     assert summary.reswitched == 1 and [event.old_hash for event in seen] == ["dead0001"]
+    assert summary.stopped == ("Show.S03E09.mkv", "OperationalError", "after_switch")
     assert client.deleted == ["dead0001"]
     assert store.wanted.get(rows[1]).status == "grabbed"  # type: ignore[union-attr]
 
@@ -2039,4 +2041,5 @@ def test_a_read_pass_that_cannot_be_recorded_after_a_switch_keeps_the_summary(
     summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
 
     assert summary == ReswitchSummary(checked=2, reswitched=1)
+    assert summary.stopped is None
     assert client.deleted == ["dead0001"]
