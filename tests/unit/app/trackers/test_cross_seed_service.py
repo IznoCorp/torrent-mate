@@ -33,7 +33,7 @@ from personalscraper.app.trackers.cross_seed import CrossSeedService, Cut, Exclu
 from personalscraper.app.trackers.pairs import PairsRead
 from personalscraper.app.trackers.removal import DownloadNotFound
 from personalscraper.conf.models.acquire import AcquireConfig
-from personalscraper.conf.models.api_config import TrackerConfig, TrackerProviderConfig
+from personalscraper.conf.models.api_config import TrackerConfig, TrackerEconomyConfig, TrackerProviderConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.watch_seed import CrossSeedConfig
 from personalscraper.core.event_bus import Event, EventBus
@@ -279,6 +279,63 @@ def test_a_cut_of_an_entry_already_gone_still_ends_stopped(
     )
     assert _excluded(store, _ORIGIN, "draupnirr")
     assert [type(event) for event in seen] == [SeedObligationReleased]
+
+
+def _economy_config() -> Config:
+    """A configuration whose tracker ``draupnirr`` asks ratio 1.0 and 72 h today (row 960)."""
+    economy = TrackerEconomyConfig(target_ratio=1.0, min_ratio=1.0, min_seed_time=_FLOOR_S)
+    return Config.model_construct(
+        tracker=TrackerConfig(
+            providers={
+                "c411": TrackerProviderConfig(enabled=True),
+                "draupnirr": TrackerProviderConfig(enabled=True, economy=economy),
+                "v3x": TrackerProviderConfig(enabled=True),
+            }
+        )
+    )
+
+
+def _stamped_looser(store: ConcreteAcquireStore, origin: str, tracker: str, entry: str) -> int:
+    """Write an active pair whose obligation was written at ratio 0.0 and stamped met by ratio at 0.36.
+
+    Args:
+        store: The acquire store.
+        origin: The origin's hash.
+        tracker: The other tracker.
+        entry: The cross-seed's own entry.
+
+    Returns:
+        The obligation's id.
+    """
+    store.cross_seed_pairs.write_outcome(origin, tracker, state="active", at=_NOW - 50, via="search", entry_hash=entry)
+    obligation_id = store.seed.add(
+        SeedObligation(
+            info_hash=entry, source_tracker=tracker, min_seed_time_s=_FLOOR_S, min_ratio=0.0, added_at=_NOW - 50
+        )
+    )
+    store.seed.record_observed(obligation_id, 0.36, 3600, _NOW - 10)
+    store.seed.mark_satisfied(obligation_id, _NOW - 10, "ratio")
+    return obligation_id
+
+
+@pytest.mark.parametrize("entry_held", [True, False], ids=["entry-in-the-client", "entry-already-gone"])
+def test_a_cut_names_the_obligation_a_stricter_rule_today_still_owes(
+    store: ConcreteAcquireStore, events: tuple[EventBus, list[Event]], tmp_path: Path, entry_held: bool
+) -> None:
+    """Row 960: the cut judges the row under today's economy on both branches, so a looser stamp still ran.
+
+    The entry still in the client goes through ``release_entry``, the one already gone through
+    ``release_obligations``. With no economies passed, the written rule reads the stamp met and the cut
+    would say nothing was released.
+    """
+    client = FakeClient(_ORIGIN, _ENTRY) if entry_held else FakeClient(_ORIGIN)
+    obligation = _stamped_looser(store, _ORIGIN, "draupnirr", _ENTRY)
+    bus, _ = events
+
+    result = _service(client, tmp_path, bus, config=_economy_config()).cut(_CONTROL, _ORIGIN, "draupnirr")
+
+    assert result == Cut(removed=(_ENTRY,) if entry_held else (), released=(_ENTRY,))
+    assert _released(store, obligation) == (_NOW, "removedHere", None)
 
 
 @pytest.mark.parametrize("excluded_before", [False, True])
