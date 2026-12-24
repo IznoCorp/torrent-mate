@@ -23,7 +23,7 @@ from personalscraper.api.metadata.tvdb import TVDBClient
 from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.scraper.episode_manager import match_episode_files, rename_episodes
 
-_FRENCH = "La Tour penchée"
+_FRENCH = "La Tour pench\u00e9e"  # an accented title, written escaped
 _ENGLISH = "The Leaning Tower"
 
 
@@ -48,9 +48,12 @@ def _page(*episodes: dict[str, Any]) -> dict[str, Any]:
     return {"status": "success", "data": {"episodes": list(episodes), "links": {"next": None}}}
 
 
-def _episode(episode_id: int, number: int, name: str | None) -> dict[str, Any]:
-    """One TVDB episode of season 1."""
-    return {"id": episode_id, "number": number, "seasonNumber": 1, "name": name}
+def _episode(episode_id: int, number: int, name: str | None, season: int | None = 1) -> dict[str, Any]:
+    """One TVDB episode, of season 1 unless told; ``season=None`` leaves ``seasonNumber`` out."""
+    episode: dict[str, Any] = {"id": episode_id, "number": number, "name": name}
+    if season is not None:
+        episode["seasonNumber"] = season
+    return episode
 
 
 class TestTvdbAsksTheClientLanguage:
@@ -92,16 +95,63 @@ class TestTvdbAsksTheClientLanguage:
         assert [(ep.title, ep.title_fallback) for ep in season.episodes] == [(_ENGLISH, True)]
 
 
+class TestTvdbKeepsOnlyTheAskedSeason:
+    """A list answering more than the asked season hands that season only its own episodes."""
+
+    def test_mixed_page_gives_season_two_its_own_titles_only(self) -> None:
+        """Seasons 1, 2, the specials and an unplaced episode answered for season 2: only season 2 is kept.
+
+        The fill and ``title_fallback`` count season 2 alone, on the translated list and on the
+        default list used for the fill.
+        """
+        transport = MagicMock()
+        translated = _page(
+            _episode(11, 1, "Pilot in French", season=1),
+            _episode(12, 2, None, season=1),
+            _episode(21, 1, _FRENCH, season=2),
+            _episode(22, 2, None, season=2),
+            _episode(1, 1, None, season=0),
+            _episode(99, 1, "Unplaced", season=None),
+        )
+        default = _page(
+            _episode(11, 1, "First", season=1),
+            _episode(12, 2, "Second", season=1),
+            _episode(21, 1, _ENGLISH, season=2),
+            _episode(22, 2, "Season Two Second", season=2),
+            _episode(1, 1, "Special", season=0),
+        )
+        transport.get.side_effect = [translated, default]
+
+        season = _tvdb_client(transport).get_series_episodes(81189, 2)
+
+        assert [(ep.episode_number, ep.title, ep.title_fallback) for ep in season.episodes] == [
+            (1, _FRENCH, False),
+            (2, "Season Two Second", True),
+        ]
+
+    def test_whole_fallback_keeps_only_the_asked_season(self) -> None:
+        """The language list failing, the default list used whole is filtered to the asked season too."""
+        transport = MagicMock()
+        transport.get.side_effect = [
+            ApiError("tvdb", 404, message="not found"),
+            _page(_episode(11, 1, "First", season=1), _episode(21, 1, _ENGLISH, season=2)),
+        ]
+
+        season = _tvdb_client(transport).get_series_episodes(81189, 2)
+
+        assert [(ep.episode_number, ep.title, ep.title_fallback) for ep in season.episodes] == [(1, _ENGLISH, True)]
+
+
 class TestTmdbPlaceholderIsAFallback:
     """TMDB's « Épisode N » placeholder is a title in no one's language."""
 
     @pytest.mark.parametrize(
         ("name", "number", "fallback"),
         [
-            pytest.param("Épisode 5", 5, True, id="french-placeholder"),
+            pytest.param("\u00c9pisode 5", 5, True, id="french-placeholder"),
             pytest.param("Episode 05", 5, True, id="english-placeholder"),
             pytest.param("", 5, True, id="empty"),
-            pytest.param("Épisode 5", 6, False, id="another-episode-number-is-a-title"),
+            pytest.param("\u00c9pisode 5", 6, False, id="another-episode-number-is-a-title"),
             pytest.param(_FRENCH, 5, False, id="real-title"),
         ],
     )
@@ -299,9 +349,9 @@ class TestSameNameIsNotRenamed:
 def _normalization_insensitive(directory: Path) -> bool:
     """Whether *directory*'s filesystem treats NFC and NFD spellings as one name (APFS does)."""
     with tempfile.TemporaryDirectory(dir=directory) as private:
-        probe = Path(private) / unicodedata.normalize("NFD", "é-probe")
+        probe = Path(private) / unicodedata.normalize("NFD", "\u00e9-probe")
         probe.write_text("probe")
-        return (Path(private) / unicodedata.normalize("NFC", "é-probe")).exists()
+        return (Path(private) / unicodedata.normalize("NFC", "\u00e9-probe")).exists()
 
 
 @pytest.mark.skipif(

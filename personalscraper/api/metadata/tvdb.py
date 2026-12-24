@@ -685,14 +685,19 @@ class TVDBClient(
         return parse_season_details(raw, "tvdb", str(series_id), season, fallback_ids=missing)
 
     def _season_episode_pages(self, path: str, season: int) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-        """Read every page of one season's episode list.
+        """Read every page of one season's episode list, keeping that season's episodes only.
+
+        The ``season`` query parameter is documented for the default-language endpoint alone:
+        a list that answers other seasons too (or the specials) must not hand their episodes,
+        whose numbers collide, to the asked season. An episode carrying no ``seasonNumber``
+        cannot be placed and is dropped: it is given to no season, so no file is named after it.
 
         Args:
             path: The episodes endpoint (default language or a translated one).
             season: Season number.
 
         Returns:
-            ``(last page's data, every page's episodes)``.
+            ``(last page's data, every page's episodes of the asked season)``.
 
         Raises:
             ApiError: Propagated from the transport.
@@ -702,7 +707,9 @@ class TVDBClient(
         while True:
             params: dict[str, object] = {"season": season, "page": page}
             raw = self._get_dict(path, params=params)
-            all_episodes.extend(raw.get("episodes", []) or [])
+            all_episodes.extend(
+                ep for ep in raw.get("episodes", []) or [] if isinstance(ep, dict) and ep.get("seasonNumber") == season
+            )
             links = raw.get("links", {}) or {}
             if not links.get("next"):
                 return raw, all_episodes
