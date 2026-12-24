@@ -700,3 +700,44 @@ def test_an_unreachable_tracker_carries_its_last_answer(test_config: Config) -> 
     trackers = AcquireTrackers(open_store=lambda: build_acquire_store(test_config.acquire), names=lambda: ("c411",))
 
     assert list(trackers.unreachable_trackers()) == [TrackerDown("c411", since=500, last_ok_at=400)]
+
+
+class TestReplacementWithheld:
+    """``AcquireFacts``: the record of a held-back replacement rides its grabbed acquisition (row 954)."""
+
+    def _grabbed(self, store: ConcreteAcquireStore) -> int:
+        """A grabbed episode of the show, its torrent held back by the last pass."""
+        wanted_id = store.wanted.add(
+            WantedItem(
+                media_ref=MediaRef(tvdb_id=81189),
+                kind="episode",
+                status="pending",
+                enqueued_at=10,
+                followed_id=_show(store),
+                season=1,
+                episode=2,
+            )
+        )
+        store.wanted.mark_grabbed(wanted_id, _HASH)
+        store.stall_watch.replace_withheld({_HASH: "disk_full"}, 500)
+        return wanted_id
+
+    def test_a_grabbed_row_carries_the_record_of_its_hash(self, test_config: Config) -> None:
+        """The cause, the start and the last reading come with the acquisition."""
+        with _store(test_config) as store:
+            wanted_id = self._grabbed(store)
+
+        held = _facts(test_config).acquisition(wanted_id)
+
+        assert held is not None and held.replacement_withheld is not None
+        assert (held.replacement_withheld.reason, held.replacement_withheld.since) == ("disk_full", 500)
+
+    def test_a_row_that_no_longer_holds_the_grab_carries_none(self, test_config: Config) -> None:
+        """A requeued row lost its hash: the record a pass left behind for it is not read as its own."""
+        with _store(test_config) as store:
+            wanted_id = self._grabbed(store)
+            assert store.wanted.requeue_for_reswitch(wanted_id, _HASH, 600)
+
+        held = _facts(test_config).acquisition(wanted_id)
+
+        assert held is not None and held.replacement_withheld is None

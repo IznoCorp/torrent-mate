@@ -863,3 +863,60 @@ def test_one_taken_publication_marks_a_hash_two_origins_built(
     (row,) = _read(config, stores, tunnels, client).downloads
 
     assert row.provenance == "published"
+
+
+# --- Row 954: the replacement of a dead download held back by the reswitch says so --------------------------------
+
+
+def _held_back_read(
+    config: Config, stores: Stores, tunnels: TunnelRepository, *, progress: float = 0.3, record: bool = True
+) -> Downloads:
+    """Read one grabbed download that the last reswitch pass held the replacement of back, unless told not to."""
+    followed = stores.follow("Invented Harbour")
+    stores.grabbed(HASH_A, followed)
+    if record:
+        stores.seeding.stall_watch.replace_withheld({HASH_A: "all_stalled"}, NOW - 600)
+    client = FakeClient([entry(HASH_A, progress=progress, state="stalledDL")])
+    return _read(config, stores, tunnels, client)
+
+
+def test_a_download_the_last_pass_held_back_serves_its_cause_and_since(
+    config: Config, stores: Stores, tunnels: TunnelRepository
+) -> None:
+    """The cause, the start of the run and the last reading are served on the download itself."""
+    stores.seeding.stall_watch.replace_withheld({HASH_A: "client_idle"}, NOW - 7_200)
+    row = _held_back_read(config, stores, tunnels).downloads[0]
+
+    held = row.replacement_withheld
+    assert held is not None
+    assert (held.reason, held.since, held.read_at) == ("all_stalled", NOW - 7_200, NOW - 600)
+
+
+def test_a_download_no_pass_held_back_serves_nothing(config: Config, stores: Stores, tunnels: TunnelRepository) -> None:
+    """Unknown is not « held back »: a download no pass recorded carries no field."""
+    row = _held_back_read(config, stores, tunnels, record=False).downloads[0]
+
+    assert row.replacement_withheld is None
+
+
+def test_a_finished_download_is_never_served_as_held_back(
+    config: Config, stores: Stores, tunnels: TunnelRepository
+) -> None:
+    """A record left behind for a download that has finished is not served (the auditor's condition b)."""
+    row = _held_back_read(config, stores, tunnels, progress=1.0).downloads[0]
+
+    assert row.replacement_withheld is None
+
+
+def test_a_download_whose_grab_is_gone_is_never_served_as_held_back(
+    config: Config, stores: Stores, tunnels: TunnelRepository
+) -> None:
+    """The record outlives a requeue that dropped the grab: the client still holds the torrent, no row grabbed it."""
+    followed = stores.follow("Invented Harbour")
+    wanted_id = stores.grabbed(HASH_A, followed)
+    stores.seeding.stall_watch.replace_withheld({HASH_A: "all_stalled"}, NOW - 600)
+    assert stores.seeding.wanted.requeue_for_reswitch(wanted_id, HASH_A, NOW)
+
+    row = _read(config, stores, tunnels, FakeClient([entry(HASH_A, progress=0.3, state="stalledDL")])).downloads[0]
+
+    assert row.replacement_withheld is None

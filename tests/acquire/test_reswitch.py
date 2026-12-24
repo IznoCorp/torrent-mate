@@ -2196,3 +2196,191 @@ def test_a_switched_grabs_mark_is_gone_after_the_following_pass(store: ConcreteA
     reswitch_stalled(store, client, _NOW + 60, event_bus=EventBus(), scope=None, journal=_Journal([]))
 
     assert [store.stall_watch.get(h) for h in ("dead0001", "dead0002")] == [None, None]
+
+
+# --- Row 954: the pass says which downloads it holds the replacement of back (``reswitch_withheld``) ----------------
+# A pass that withholds records, AFTER its decision, the downloads judged dead it held back, the cause it read, the
+# start of the unbroken run of such passes and when the cause was last read. Invented hashes and titles only.
+
+
+def _pass(store_: ConcreteAcquireStore, client: _ListingClient, now: float = _NOW) -> ReswitchSummary:
+    """Run one pass the way the grab does, with a journal that answers."""
+    return reswitch_stalled(store_, client, now, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+
+def _held(store_: ConcreteAcquireStore, *hashes: str) -> dict[str, tuple[str, int, int]]:
+    """Read what the store says of *hashes*: hash → (reason, since, read_at)."""
+    return {h: (r.reason, r.since, r.read_at) for h, r in store_.stall_watch.withheld(hashes).items()}
+
+
+def _two_dead(store_: ConcreteAcquireStore) -> list:
+    """Two grabs, each a confirmed dead swarm old enough to be judged dead on one reading."""
+    return [_dead_swarm(store_, "dead0001", 1)[1], _dead_swarm(store_, "dead0002", 2)[1]]
+
+
+def test_two_dead_downloads_alone_are_recorded_with_their_cause_and_since(store: ConcreteAcquireStore) -> None:
+    """The case that waits for ever: both downloads are held back as ``all_stalled``, since this pass, read now."""
+    client = _ListingClient(_two_dead(store))
+
+    summary = _pass(store, client)
+
+    assert summary.withheld == "all_stalled" and client.deleted == []
+    assert _held(store, "dead0001", "dead0002") == {
+        "dead0001": ("all_stalled", int(_NOW), int(_NOW)),
+        "dead0002": ("all_stalled", int(_NOW), int(_NOW)),
+    }
+
+
+def test_since_survives_a_later_pass_whatever_its_cause(store: ConcreteAcquireStore) -> None:
+    """The run of passes that held a download back is unbroken: a cause change keeps ``since``, takes the new reason."""
+    items = _two_dead(store)
+    _pass(store, _ListingClient(items))
+
+    later = _NOW + 3 * _HOUR  # the marks the first pass dated are now past the deadline
+    summary = _pass(store, _ListingClient(items, transfer=0), later)
+
+    assert summary.withheld == "client_idle"
+    assert _held(store, "dead0001")["dead0001"] == ("client_idle", int(_NOW), int(later))
+
+
+def test_a_pass_that_does_not_hold_a_download_back_ends_its_run(store: ConcreteAcquireStore) -> None:
+    """Downloads that progress leave the record; held back again later, their run starts again at that pass."""
+    first, second = _two_dead(store)
+    _pass(store, _ListingClient([first, second]))
+    assert "dead0001" in _held(store, "dead0001")
+
+    _pass(store, _ListingClient([_downloading("dead0001"), _downloading("dead0002")]), _NOW + 3 * _HOUR)
+    assert _held(store, "dead0001", "dead0002").keys() == set(), "a download that moves is held back by nobody"
+
+    again = _NOW + 6 * _HOUR
+    _pass(store, _ListingClient([first, second]), again)
+    assert _held(store, "dead0001")["dead0001"] == ("all_stalled", int(again), int(again))
+
+
+def test_a_pass_that_switches_clears_the_record(store: ConcreteAcquireStore) -> None:
+    """A progressing third download proves the swarm: the two dead ones are switched and nothing is held back."""
+    items = _two_dead(store)
+    _pass(store, _ListingClient(items))
+    _grab_row(store, "live0003", tvdb_id=3)
+
+    summary = _pass(store, _ListingClient([*items, _downloading("live0003")]), _NOW + 3 * _HOUR)
+
+    assert summary.reswitched == 2
+    assert _held(store, "dead0001", "dead0002", "live0003") == {}
+
+
+def test_a_stalled_download_not_yet_judged_dead_is_not_recorded(store: ConcreteAcquireStore) -> None:
+    """A client that transfers nothing holds every replacement back, but a download stalled minutes ago is not dead."""
+    _grab_row(store, "slow0001")
+    store.stall_watch.mark("slow0001", int(_NOW - 300), 0.4)
+    client = _ListingClient([_stalled_alive("slow0001")], transfer=0)
+
+    summary = _pass(store, client)
+
+    assert summary.withheld == "client_idle"
+    assert _held(store, "slow0001") == {}
+
+
+def test_a_dead_download_is_recorded_under_a_cause_that_ends_the_pass_early(
+    store: ConcreteAcquireStore, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    """A pass that returns before its guards (here: a download folder that is gone) still says whom it held back."""
+    _rowid, dead = _dead_swarm(store, "dead0001", 1)
+    dead.download_path = str(tmp_path_factory.mktemp("gone") / "not-there")
+    _grab_row(store, "live0002", tvdb_id=2)
+
+    summary = _pass(store, _ListingClient([dead, _downloading("live0002")]))
+
+    assert summary.withheld == "download_root_absent"
+    assert _held(store, "dead0001", "live0002") == {"dead0001": ("download_root_absent", int(_NOW), int(_NOW))}
+
+
+def test_marks_that_cannot_be_written_record_the_dead_ones_under_their_cause(
+    store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``marks_unreadable``: the pass switched nothing, and it says for which download."""
+    dead = _dead_swarm(store, "dead0009", 9)[1]
+    _grab_row(store, "live0002", tvdb_id=2)
+
+    def refuse(*_args: object, **_kwargs: object) -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(store.stall_watch, "mark", refuse)
+
+    summary = _pass(store, _ListingClient([dead, _downloading("live0002")]))
+
+    assert summary.withheld == "marks_unreadable"
+    assert _held(store, "dead0009", "live0002") == {"dead0009": ("marks_unreadable", int(_NOW), int(_NOW))}
+
+
+def test_a_client_that_does_not_answer_leaves_the_record_as_it_was(store: ConcreteAcquireStore) -> None:
+    """Nothing was read of the grabs: the record is neither cleared nor dated again."""
+    items = _two_dead(store)
+    _pass(store, _ListingClient(items))
+
+    summary = _pass(store, _ListingClient(items, lookup_raises=True), _NOW + 3 * _HOUR)
+
+    assert summary.withheld == "client_unavailable"
+    assert _held(store, "dead0001")["dead0001"] == ("all_stalled", int(_NOW), int(_NOW))
+
+
+@pytest.mark.parametrize("a_third_progresses", [False, True])
+def test_a_store_that_cannot_record_changes_nothing_of_the_pass(
+    store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch, a_third_progresses: bool
+) -> None:
+    """The record is written after the decision: a store that raises there leaves the withhold or the switches as is."""
+    items = _two_dead(store)
+    if a_third_progresses:
+        _grab_row(store, "live0003", tvdb_id=3)
+        items.append(_downloading("live0003"))
+
+    def refuse(*_args: object, **_kwargs: object) -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(store.stall_watch, "replace_withheld", refuse)
+    client = _ListingClient(items)
+
+    summary = _pass(store, client)
+
+    if a_third_progresses:
+        assert summary.reswitched == 2 and summary.withheld is None
+        assert sorted(client.deleted) == ["dead0001", "dead0002"]
+    else:
+        assert summary.withheld == "all_stalled" and summary.reswitched == 0
+        assert client.deleted == []
+
+
+def test_the_set_is_replaced_in_one_transaction(store: ConcreteAcquireStore) -> None:
+    """A replacement that fails half-way rolls back: the table is never read emptied, nor half written."""
+    store.stall_watch.replace_withheld({"aaaa0001": "all_stalled", "bbbb0002": "client_idle"}, int(_NOW))
+
+    with pytest.raises(sqlite3.IntegrityError):
+        store.stall_watch.replace_withheld({"bbbb0002": "disk_full", "cccc0003": None}, int(_NOW) + 60)  # type: ignore[dict-item]
+
+    assert _held(store, "aaaa0001", "bbbb0002", "cccc0003") == {
+        "aaaa0001": ("all_stalled", int(_NOW), int(_NOW)),
+        "bbbb0002": ("client_idle", int(_NOW), int(_NOW)),
+    }
+
+
+def test_replacing_the_set_touches_this_table_alone(store: ConcreteAcquireStore) -> None:
+    """The delete of the hashes a pass no longer holds back leaves the marks, the read pass and the rows untouched."""
+    rowid = _grab_row(store, "dead0001")
+    store.stall_watch.mark("dead0001", int(_NOW - 60), 0.2)
+    store.stall_watch.replace_withheld({"dead0001": "all_stalled", "gone0002": "client_idle"}, int(_NOW))
+
+    store.stall_watch.replace_withheld({}, int(_NOW) + 60)
+
+    assert _held(store, "dead0001", "gone0002") == {}
+    mark = store.stall_watch.get("dead0001")
+    assert mark is not None and mark.stalled_since == int(_NOW - 60)
+    assert store.stall_watch.read_pass() == int(_NOW - 12 * _HOUR)
+    row = store.wanted.get(rowid)
+    assert row is not None and row.status == "grabbed"
+
+
+def test_hashes_are_read_whatever_their_letter_case(store: ConcreteAcquireStore) -> None:
+    """A hash is stored lower-case, written and asked in any case."""
+    store.stall_watch.replace_withheld({"ABCD0001": "disk_full"}, int(_NOW))
+
+    assert _held(store, "AbCd0001") == {"abcd0001": ("disk_full", int(_NOW), int(_NOW))}

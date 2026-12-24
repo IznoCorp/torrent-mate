@@ -63,6 +63,11 @@ that cannot be read or written is no reading, and the pass switches nothing (``m
 that raises after the ones before it stops the pass there: each switch done keeps its ``GrabReswitched`` and its
 place in the summary.
 
+A pass that holds back the replacement of a download judged dead says it where the screens read it (row 954,
+``reswitch_withheld``): the cause of that pass and the first pass of the unbroken run of such passes. It is written
+AFTER the pass's decision and changes nothing of it; a pass that holds nothing back clears it, and a pass that read
+nothing of the grabs (``client_unavailable``) leaves it as it was.
+
 The next SEARCH+GRAB cycle then re-searches, ranks EXCLUDING the remembered hash
 (the exclusion is threaded into BOTH passes), and grabs a DIFFERENT release —
 the requeued ``pending`` row is promoted by the search pass first, then grabbed.
@@ -656,6 +661,65 @@ def _all_stalled(readings: Collection[_Reading]) -> bool:
     )
 
 
+def _try_read_grabs(
+    store: AcquireStore,
+    grabbed: Collection[WantedItem],
+    by_hash: dict[str, TorrentItem],
+    now: float,
+    dead_after_s: float,
+    dead_swarm_min_age_s: float,
+) -> list[_Reading] | None:
+    """Read the grabs ahead of the pass's guards, so a withholding can say which downloads it holds back (row 954).
+
+    Pure reading, and ahead of any write of the pass: the verdicts are those the guards would judge, before a
+    withholding dates the marks again. A read that raises changes nothing of the pass: the caller reads again
+    where the pass needs it, and the pass decides as it always did.
+
+    Args:
+        store: The acquire store (reads ``stall_watch``).
+        grabbed: The grabbed wanted rows.
+        by_hash: The grabbed torrents the client reported, of this instance, by lower-case hash.
+        now: Current Unix epoch seconds.
+        dead_after_s: The hard deadline of a stall.
+        dead_swarm_min_age_s: The age from which a confirmed 0 seeds counts as a dead swarm.
+
+    Returns:
+        The readings, or ``None`` when they could not be read.
+    """
+    try:
+        return _read_grabs(store, grabbed, by_hash, now, dead_after_s, dead_swarm_min_age_s)
+    except Exception as exc:  # noqa: BLE001 — only the record is lost; the pass reads again and decides
+        log.warning("acquire.reswitch.withheld_unread", error_class=type(exc).__name__)
+        return None
+
+
+def _record_withheld(
+    store: AcquireStore, readings: Collection[_Reading] | None, reason: WithheldBecause | None, now: float
+) -> None:
+    """Record which downloads this pass held the replacement of back and why; no ``reason``, none (row 954).
+
+    Written AFTER the pass's decision and changing nothing of it: a store that raises is logged, never raised. A
+    pass that read nothing of the grabs (``readings`` ``None`` under a reason) leaves the record as it was.
+
+    Args:
+        store: The acquire store (writes ``reswitch_withheld``).
+        readings: The pass's readings, ``None`` when they could not be read.
+        reason: The pass's ``withheld`` code, ``None`` when the pass held nothing back.
+        now: Current Unix epoch seconds.
+    """
+    if reason is not None and readings is None:
+        return
+    held = (
+        {}
+        if reason is None or readings is None
+        else {read.grabbed_hash.lower(): reason for read in readings if read.verdict is StallVerdict.STALLED_DEAD}
+    )
+    try:
+        store.stall_watch.replace_withheld(held, int(now))
+    except Exception as exc:  # noqa: BLE001 — the record is advisory: the pass's outcome stands
+        log.warning("acquire.reswitch.withheld_unrecorded", error_class=type(exc).__name__)
+
+
 def _room_unread(item: TorrentItem) -> Literal["download_path_unknown", "size_unknown"] | None:
     """Say why the room an incomplete dead torrent needs cannot be read, ``None`` when it can.
 
@@ -747,8 +811,9 @@ def reswitch_stalled(
     grabbed = store.wanted.list_grabbed()
     hashes = {row.grabbed_hash.lower() for row in grabbed if row.grabbed_hash}
     if not hashes:
-        # No grabbed hash left: every mark is stale.
+        # No grabbed hash left: every mark is stale, and no download is held back.
         store.stall_watch.prune(())
+        _record_withheld(store, None, None, now)
         return ReswitchSummary()
 
     try:
@@ -760,26 +825,36 @@ def reswitch_stalled(
         log.warning("acquire.reswitch.client_unavailable", error=str(exc))
         store.stall_watch.restamp_all(int(now))
         return ReswitchSummary(withheld="client_unavailable")
+    early: list[_Reading] | None = None
     try:
         store.stall_watch.prune(hashes)
         # Nothing incomplete, nothing to judge (doubt e): the marks of the complete ones are cleared below.
         judged = any(item.progress < 1.0 for item in by_hash.values())
+        # The verdicts, read before any withholding dates the marks again: they say which downloads it holds back.
+        early = _try_read_grabs(store, grabbed, by_hash, now, dead_after_s, dead_swarm_min_age_s) if judged else None
         if judged:
             withheld = _pass_withheld(store, torrent_client, by_hash, now)
             if withheld is not None:
+                _record_withheld(store, early, withheld, now)
                 return ReswitchSummary(checked=len(by_hash), withheld=withheld)
         # Read every grab first: the guards below judge the whole pass, and nothing is written before they have.
-        readings = _read_grabs(store, grabbed, by_hash, now, dead_after_s, dead_swarm_min_age_s)
+        readings = (
+            early
+            if early is not None
+            else _read_grabs(store, grabbed, by_hash, now, dead_after_s, dead_swarm_min_age_s)
+        )
         if _all_stalled(readings):
             # Every incomplete grab judged dead together: the marks are kept and dated now (ruling D), as the
             # connection's withholding does; the client was read connected, so this is a read pass.
             _restamp(store, by_hash.values(), now)
             store.stall_watch.record_read_pass(int(now))
             log.warning("acquire.reswitch.withheld", reason="all_stalled", count=len(by_hash))
+            _record_withheld(store, readings, "all_stalled", now)
             return ReswitchSummary(checked=len(readings), withheld="all_stalled")
         dead = _write_marks(store, readings, now)
     except Exception as exc:  # noqa: BLE001 — a mark that cannot be read or written is no reading: switch nothing
         log.warning("acquire.reswitch.marks_unreadable", error_class=type(exc).__name__, error=str(exc))
+        _record_withheld(store, early, "marks_unreadable", now)
         return ReswitchSummary(checked=len(by_hash), withheld="marks_unreadable")
 
     reswitched = 0
@@ -876,6 +951,8 @@ def reswitch_stalled(
             store.stall_watch.record_read_pass(int(now))
         except Exception as exc:  # noqa: BLE001 — unrecorded, the next pass reads a gap and switches nothing
             log.warning("acquire.reswitch.read_pass_unrecorded", error=type(exc).__name__)
+    # The pass held nothing back: no download is read as held back any more (row 954).
+    _record_withheld(store, None, None, now)
     return ReswitchSummary(
         checked=len(readings),
         reswitched=reswitched,

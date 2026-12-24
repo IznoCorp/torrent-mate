@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from personalscraper.acquire._stall_watch import ReplacementWithheld
 from personalscraper.app.accounts.actor import Actor, RoleKind
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId, RoleId
@@ -2569,3 +2570,46 @@ def test_a_tunnel_an_outage_stops_counts_in_its_one_card(
     reads = _outage_reads(repository, acquisitions, FakeTrackers([TrackerDown("c411", since=500)]))
 
     assert reads.queue(_actor(ALICE)).outages == (TrackerOutage(tracker="c411", since=500, waiting=1),)
+
+
+# --- Row 954: the rung of a download whose replacement the reswitch holds back says so ----------------------------
+
+_HELD_BACK = ReplacementWithheld(info_hash="d" * 40, reason="all_stalled", since=100, read_at=300)
+
+
+def _downloading_rung(reads: CardReads) -> Stage:
+    """The « téléchargement » rung of the only card in flight."""
+    return _rung(_only(reads.queue(_actor(ALICE)).in_flight).ladder, LadderRung.DOWNLOADING)
+
+
+def test_a_download_held_back_says_why_and_since_when_on_its_rung(
+    reads: CardReads, acquisitions: FakeAcquisitions, downloads: FakeDownloads
+) -> None:
+    """The card in « En vol » and the journey read one ladder: its running rung carries the cause and the start."""
+    acquisitions.add(_acquisition(1, ALICE, grabbed_hash="d" * 40, replacement_withheld=_HELD_BACK))
+    downloads.torrents["d" * 40] = Download(progress=0.4)
+
+    rung = _downloading_rung(reads)
+
+    assert rung.state is StageState.NOW
+    assert rung.replacement_withheld == _HELD_BACK
+
+
+def test_a_finished_download_does_not_carry_the_record_a_pass_left(
+    reads: CardReads, acquisitions: FakeAcquisitions, downloads: FakeDownloads
+) -> None:
+    """A record left behind for a download that finished is never served (the auditor's condition b)."""
+    acquisitions.add(_acquisition(1, ALICE, grabbed_hash="d" * 40, replacement_withheld=_HELD_BACK))
+    downloads.torrents["d" * 40] = Download(progress=1.0)
+
+    assert _downloading_rung(reads).replacement_withheld is None
+
+
+def test_a_download_no_pass_held_back_carries_nothing_on_its_rung(
+    reads: CardReads, acquisitions: FakeAcquisitions, downloads: FakeDownloads
+) -> None:
+    """Unknown is not « held back »."""
+    acquisitions.add(_acquisition(1, ALICE, grabbed_hash="d" * 40))
+    downloads.torrents["d" * 40] = Download(progress=0.4)
+
+    assert _downloading_rung(reads).replacement_withheld is None

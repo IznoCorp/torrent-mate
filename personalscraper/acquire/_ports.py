@@ -34,7 +34,7 @@ from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
 if TYPE_CHECKING:
     from personalscraper.acquire._download_marks import DownloadMark
     from personalscraper.acquire._provenance_store import ProvenanceRow
-    from personalscraper.acquire._stall_watch import StallMark
+    from personalscraper.acquire._stall_watch import ReplacementWithheld, StallMark
     from personalscraper.acquire._watch_store import PendingRun
     from personalscraper.acquire.refusals import SearchRefusals
 
@@ -639,6 +639,14 @@ class StallWatchSubStore(Protocol):
 
     def record_read_pass(self, at: int) -> None:
         """Record that a reswitch pass read the client connected at *at*."""
+        ...
+
+    def replace_withheld(self, reasons: Mapping[str, str], now: int) -> None:
+        """Replace the downloads held back by the pass with *reasons* in one transaction (row 954)."""
+        ...
+
+    def withheld(self, info_hashes: Collection[str]) -> dict[str, ReplacementWithheld]:
+        """Read which of *info_hashes* the last pass held the replacement of back (row 954)."""
         ...
 
 
