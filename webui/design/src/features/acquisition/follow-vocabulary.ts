@@ -135,14 +135,20 @@ export function fractionMeta(fraction: string | null): string {
  * « ? » with no verdict, and NOTHING when there is nothing to do — absence is
  * the signal.
  *
+ * THE NUMBER IS THE ASKS THE SERVER COUNTS (row 895): the card beside it says « 1 demande », and a tile saying « 10 »
+ * for the same follow (ten aired episodes not held, one of them asked) contradicts it. The catalogue's difference is
+ * only the fallback where the server counts no ask.
+ *
  * @param follow The follow.
  * @returns The badge's text and tone, or null.
  */
 export function gridBadge(follow: FollowSubject): { txt: string; tone: string } | null {
   if (follow.status === "to_grab" || follow.status === "acquiring" || follow.status === "pending") {
     if (follow.kind === "movie") return { txt: "•", tone: follow.status };
+    const counts = follow.askCounts;
+    const asks = counts ? counts.foundNothing + counts.allFiltered + counts.inconclusive + counts.notSearched : 0;
     return {
-      txt: String(Math.max(1, (follow.aired ?? 0) - (follow.owned ?? 0))),
+      txt: String(asks > 0 ? asks : Math.max(1, (follow.aired ?? 0) - (follow.owned ?? 0))),
       tone: follow.status,
     };
   }

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any
 
@@ -75,6 +77,52 @@ def _show(store: ConcreteAcquireStore) -> int:
         Its ``followed_series`` id.
     """
     return store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=81189), title="Breaking Bad", added_at=10))
+
+
+@dataclass
+class _Ownership:
+    """The library's ownership reader, held in memory: the episodes of the show and the films it holds."""
+
+    held: set[tuple[int, int]]
+    films: frozenset[int] = frozenset()
+    broken: bool = False
+    closed: bool = False
+
+    def owns(self, media_ref: MediaRef, *, kind: str, season: int | None = None, episode: int | None = None) -> bool:
+        """Whether the library holds an episode, or a film by its TMDB id.
+
+        Args:
+            media_ref: The work's provider ids.
+            kind: ``"movie"`` or ``"episode"``.
+            season: The episode's season.
+            episode: The episode's number.
+
+        Returns:
+            True when held.
+
+        Raises:
+            OSError: When the reader is broken.
+        """
+        if self.broken:
+            raise OSError("library unreadable")
+        if kind == "movie":
+            return media_ref.tmdb_id in self.films
+        return kind == "episode" and (season, episode) in self.held
+
+    def owned_pairs(self, media_ref: MediaRef) -> set[tuple[int, int]]:
+        """The episodes the library holds.
+
+        Args:
+            media_ref: The show's provider ids.
+
+        Returns:
+            Them.
+        """
+        return set(self.held)
+
+    def close(self) -> None:
+        """Release the reader."""
+        self.closed = True
 
 
 class TestNextSearch:
@@ -384,6 +432,116 @@ class TestAcquisition:
         listed = [one.wanted_id for one in _facts(test_config).open_acquisitions()]
 
         assert listed == [ids["grabbed"]]
+
+    def test_a_paused_follow_s_rows_are_left_out_save_the_one_holding_a_torrent(self, test_config: Config) -> None:
+        """Row 893: « Suivis » folds a paused follow under « En pause »; the queue neither counts nor draws its rows.
+
+        A torrent already taken is still on its way.
+        """
+        with _store(test_config) as store:
+            followed = _show(store)
+            ids = {
+                status: store.wanted.add(
+                    WantedItem(
+                        media_ref=MediaRef(tvdb_id=81189),
+                        kind="episode",
+                        status=status,  # type: ignore[arg-type]
+                        enqueued_at=20,
+                        followed_id=followed,
+                        season=1,
+                        episode=number,
+                    )
+                )
+                for number, status in enumerate(("pending", "searching", "grabbed"), start=1)
+            }
+            store.wanted.mark_grabbed(ids["grabbed"], _HASH)
+            store.follow.set_active(followed, False)
+
+        listed = [one.wanted_id for one in _facts(test_config).open_acquisitions()]
+
+        assert listed == [ids["grabbed"]]
+
+    def test_each_open_row_says_whether_the_library_holds_its_film_or_episode(self, test_config: Config) -> None:
+        """Row 891: the queue reads ownership as « Suivis » does; a season never reads owned (its catalogue)."""
+        with _store(test_config) as store:
+            followed = _show(store)
+            ids = {
+                (kind, number): store.wanted.add(
+                    WantedItem(
+                        media_ref=MediaRef(tvdb_id=81189),
+                        kind=kind,  # type: ignore[arg-type]
+                        status="pending",
+                        enqueued_at=20,
+                        followed_id=followed,
+                        season=1,
+                        episode=number,
+                    )
+                )
+                for kind, number in (("episode", 1), ("episode", 2), ("season", None))
+            }
+        reader = _Ownership(held={(1, 1)})
+
+        owned = {
+            one.wanted_id: one.owned for one in _facts(test_config, open_ownership=lambda: reader).open_acquisitions()
+        }
+
+        assert owned == {ids[("episode", 1)]: True, ids[("episode", 2)]: False, ids[("season", None)]: False}
+        assert reader.closed
+
+    def test_an_open_film_row_says_whether_the_library_holds_the_film(self, test_config: Config) -> None:
+        """Row 891 (review 1470 c1): a followed film the library holds reads owned, one it lacks does not."""
+        with _store(test_config) as store:
+            ids = {}
+            for tmdb_id in (603, 604):
+                followed = store.follow.add(
+                    FollowedSeries(
+                        media_ref=MediaRef(tmdb_id=tmdb_id), title="Glass Harbour", added_at=10, kind="movie"
+                    )
+                )
+                ids[tmdb_id] = store.wanted.add(
+                    WantedItem(
+                        media_ref=MediaRef(tmdb_id=tmdb_id),
+                        kind="movie",
+                        status="pending",
+                        enqueued_at=20,
+                        followed_id=followed,
+                    )
+                )
+        reader = _Ownership(held=set(), films=frozenset({603}))
+
+        owned = {
+            one.wanted_id: one.owned for one in _facts(test_config, open_ownership=lambda: reader).open_acquisitions()
+        }
+
+        assert owned == {ids[603]: True, ids[604]: False}
+
+    def test_an_unreadable_library_reads_nothing_owned_and_keeps_every_row(
+        self, test_config: Config, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """The auditor's condition (row 891): a failing ownership reader is never an empty queue nor an exception."""
+        with _store(test_config) as store:
+            followed = _show(store)
+            wanted = store.wanted.add(
+                WantedItem(
+                    media_ref=MediaRef(tvdb_id=81189),
+                    kind="episode",
+                    status="pending",
+                    enqueued_at=20,
+                    followed_id=followed,
+                    season=1,
+                    episode=1,
+                )
+            )
+        reader = _Ownership(held=set(), broken=True)
+
+        with caplog.at_level(logging.WARNING):
+            listed = _facts(test_config, open_ownership=lambda: reader).open_acquisitions()
+
+        assert [(one.wanted_id, one.owned) for one in listed] == [(wanted, False)]
+        assert any(
+            isinstance(record.msg, dict) and record.msg.get("event") == "app.tunnels.facts.ownership_unreadable"
+            for record in caplog.records
+        )
 
     def test_a_staged_folder_s_acquisitions_are_the_grabs_its_provenance_places_in_it(
         self, test_config: Config

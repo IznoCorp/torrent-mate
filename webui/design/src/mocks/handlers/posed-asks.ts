@@ -24,21 +24,30 @@ const posed = new WeakMap<object, Map<string, Follow>>();
  * @param counts Its waiting rows, per outcome of their last search.
  * @param searches How many searches have run for it.
  * @param nextInDays In how many days its own cadence searches its rows again.
+ * @param catalogue The catalogue the follow has, when it has one: its status token and its episodes aired and held
+ *     (row 895: a show with ten episodes unheld and one ask outstanding). Without it the follow has none.
  */
-export function poseAskCounts(title: string, counts: AskCounts, searches: number, nextInDays: number): void {
+export function poseAskCounts(
+  title: string,
+  counts: AskCounts,
+  searches: number,
+  nextInDays: number,
+  catalogue?: { status: Follow["status"]; aired: number; owned: number },
+): void {
   const owner = mockState();
   const held = posed.get(owner) ?? new Map<string, Follow>();
   held.set(title, {
     title,
     kind: "show",
     year: 2024,
-    status: "unverified",
+    status: catalogue?.status ?? "unverified",
     showStatus: null,
     addedAt: Math.floor(Date.now() / 1000) - 40 * DAY,
     nextAirDate: null,
     searches,
     nextSearchAt: Math.floor(Date.now() / 1000) + nextInDays * DAY,
     askCounts: counts,
+    ...(catalogue ? { aired: catalogue.aired, owned: catalogue.owned } : {}),
     fresh: false,
     ids: { tvdb: 9_900_633 },
     poster: null,

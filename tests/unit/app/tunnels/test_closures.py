@@ -23,6 +23,7 @@ import pytest
 from rich.console import Console
 
 from personalscraper.acquire.domain import WantedItem
+from personalscraper.acquire.obligations import DEFAULT_CONFIRM_ABSENT_AFTER_S
 from personalscraper.acquire.reconcile import reconcile_wanted
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.torrent import TorrentUnreachableError
@@ -251,6 +252,18 @@ def _vanished(store: AppStore, config: Config, bus: EventBus) -> VanishedTunnels
     )
 
 
+def _absent_long_ago(acquire: ConcreteAcquireStore) -> None:
+    """Record that an earlier sweep, past the confirmation delay, read every hash in flight absent (row 705).
+
+    One reading lacking a torrent is no removal: these tests are about a torrent CONFIRMED gone.
+
+    Args:
+        acquire: The acquire store.
+    """
+    long_ago = time.time() - DEFAULT_CONFIRM_ABSENT_AFTER_S - 60
+    acquire.watch.set_marks("absent_since:", dict.fromkeys(acquire.wanted.hashes_in_flight(), long_ago))
+
+
 def _sweep(acquire: ConcreteAcquireStore, vanished: VanishedTunnels | None, *, owns: bool = False) -> Any:
     """Run the acquisition's sweep with the client holding nothing: every grabbed torrent left it.
 
@@ -263,6 +276,7 @@ def _sweep(acquire: ConcreteAcquireStore, vanished: VanishedTunnels | None, *, o
         The sweep's summary.
     """
     no_torrent: dict[str, TorrentItem] = {}
+    _absent_long_ago(acquire)
     return reconcile_wanted(acquire, _Ownership(owns=owns), no_torrent, event_bus=EventBus(), vanished=vanished)
 
 
@@ -489,6 +503,7 @@ def test_a_tunnel_that_cannot_be_closed_leaves_its_wanted_row_alone(
     wanted_id = _grabbed(acquire)
     broken = MagicMock()
     broken.torrent_removed.side_effect = OSError("app.db is locked")
+    _absent_long_ago(acquire)
 
     summary = reconcile_wanted(acquire, _Ownership(owns=False), {}, event_bus=EventBus(), vanished=broken)
 
@@ -859,6 +874,7 @@ def test_the_grab_s_reconcile_hands_the_tunnels_on_to_the_sweep(
     lobe = SimpleNamespace(
         store=acquire, torrent_client=client, delete_authority=None, ownership=_Ownership(owns=False)
     )
+    _absent_long_ago(acquire)
 
     summary = reconcile_before_run(
         lobe,  # type: ignore[arg-type]  # the store, the client and the ownership port only

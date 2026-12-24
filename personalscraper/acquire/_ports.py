@@ -586,6 +586,16 @@ class WatchSubStore(Protocol):
         """Publish this cycle's wait so the web process can show it (§8 / DOIT-2)."""
         ...
 
+    def get_marks(self, prefix: str) -> dict[str, float]:
+        """Return every reading mark stored under *prefix*, keyed by what follows it."""
+        ...
+
+    def set_marks(
+        self, prefix: str, values: dict[str, float], *, delete: set[str] | frozenset[str] = frozenset()
+    ) -> None:
+        """Write and delete reading marks under *prefix* in one transaction."""
+        ...
+
 
 @runtime_checkable
 class StallWatchSubStore(Protocol):

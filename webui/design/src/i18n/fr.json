@@ -1934,6 +1934,8 @@
         "disk-clean": "par le nettoyage des disques",
         "maintenance": "par la maintenance",
         "preprod-purge": "par la purge de la préproduction",
+        "scrape": "par l'identification",
+        "reswitch": "par le changement de release",
         "web": "depuis l'interface",
         "cli": "en ligne de commande"
       },
@@ -2951,14 +2953,16 @@
         "cancel": "Annuler",
         "blockedHeadingOne": "« {{title}} » ne peut pas être supprimé",
         "blockedHeadingMany": "{{count}} médias ne peuvent pas être supprimés",
-        "heldByRows": "{{count}} lignes, un même identifiant",
-        "ambiguousText": "Un même identifiant est porté par plusieurs lignes de la médiathèque : c'est un doublon. Réglez-le d'abord — rien n'est supprimé tant qu'on ne sait pas lequel des deux partirait.",
+        "heldByRows": "présent {{count}} fois, un même identifiant",
+        "ambiguousText": "Ce média est présent plusieurs fois dans la médiathèque sous un même identifiant. Cet écran ne peut pas en supprimer un seul : rien n'est supprimé.",
         "close": "Fermer",
         "keptHeadingOne": "« {{title}} » est gardé",
         "keptHeadingMany": "{{count}} médias sont gardés",
         "partlyHeading": "Supprimés : {{deleted}} sur {{asked}}",
         "keptSeedOwed": "Partage dû au tracker jusqu'au {{day}} à {{time}}",
         "keptSeedOwedUndated": "Partage encore dû au tracker",
+        "keptRulesUnwritten": "Les règles de partage de {{tracker}} ne sont pas renseignées : ses fichiers sont gardés tant qu'elles ne le sont pas.",
+        "keptRulesTrackerUnnamed": "son tracker",
         "keptSeedStateUnrecorded": "L'état de son partage n'est pas enregistré : il est relu à chaque suivi des obligations de partage.",
         "keptDiskUnreachable": "Son disque n'est pas branché",
         "keptFailed": "La suppression d'un de ses dossiers a échoué",
@@ -3472,7 +3476,7 @@
     },
     "media": {
       "not_found": "Ce média est inconnu : la médiathèque ne le tient plus, ou son fournisseur ne le connaît pas.",
-      "ambiguous": "Un même identifiant désigne plusieurs lignes de la médiathèque : réglez le doublon avant de supprimer.",
+      "ambiguous": "Ce média est présent plusieurs fois dans la médiathèque sous un même identifiant : rien n'est supprimé.",
       "outside_sandbox": "Re-scrape refusé : ce média est hors des dossiers de cet environnement."
     },
     "provider": {
