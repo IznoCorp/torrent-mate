@@ -123,7 +123,7 @@ def _season_row(store: ConcreteAcquireStore, fid: int, season: int, *, status: s
     )
 
 
-def _episode_row(store: ConcreteAcquireStore, fid: int, season: int, episode: int) -> int:
+def _episode_row(store: ConcreteAcquireStore, fid: int, season: int, episode: int, attempts: int = 0) -> int:
     """Insert a pending episode ``wanted`` row.
 
     Args:
@@ -131,6 +131,7 @@ def _episode_row(store: ConcreteAcquireStore, fid: int, season: int, episode: in
         fid: The follow's rowid.
         season: The season number.
         episode: The episode number.
+        attempts: Searches the row already concluded (the season escalation asks for a second).
 
     Returns:
         The episode row's rowid.
@@ -144,6 +145,7 @@ def _episode_row(store: ConcreteAcquireStore, fid: int, season: int, episode: in
             followed_id=fid,
             season=season,
             episode=episode,
+            attempts=attempts,
         )
     )
 
@@ -412,8 +414,8 @@ def test_detect_season_rule_writes_automatic(store: ConcreteAcquireStore) -> Non
 def test_search_conversion_writes_its_season_row_automatic(store: ConcreteAcquireStore) -> None:
     """The R2 conversion still absorbs, and its season row is ``automatic``."""
     fid = _follow(store)
-    eid = _episode_row(store, fid, 3, 5)
-    store.aired.replace_for_followed(fid, [(3, n, f"E{n}", f"2024-01-{n:02d}") for n in range(1, 6)], now=_ENQUEUED_AT)
+    eid = _episode_row(store, fid, 3, 5, attempts=1)
+    store.aired.replace_for_followed(fid, [(3, n, f"E{n}", f"2023-01-{n:02d}") for n in range(1, 6)], now=_ENQUEUED_AT)
     pack = TrackerResult(
         provider="c411",
         tracker_id="t99",
@@ -671,8 +673,8 @@ def test_search_conversion_points_a_grabbed_sibling(store: ConcreteAcquireStore)
     fid = _follow(store)
     grabbed_id = _episode_row(store, fid, 3, 1)
     store.wanted.mark_grabbed(grabbed_id, "abcd1234")
-    eid = _episode_row(store, fid, 3, 5)
-    store.aired.replace_for_followed(fid, [(3, n, f"E{n}", f"2024-01-{n:02d}") for n in range(1, 6)], now=_ENQUEUED_AT)
+    eid = _episode_row(store, fid, 3, 5, attempts=1)
+    store.aired.replace_for_followed(fid, [(3, n, f"E{n}", f"2023-01-{n:02d}") for n in range(1, 6)], now=_ENQUEUED_AT)
     pack = TrackerResult(
         provider="c411",
         tracker_id="t99",
@@ -741,8 +743,8 @@ def test_detect_announces_each_enqueue_with_its_trigger(store: ConcreteAcquireSt
 def test_the_search_conversion_announces_its_season_with_its_trigger(store: ConcreteAcquireStore) -> None:
     """The conversion's ``WantedEnqueued(season)`` carries ``trigger='automatic'``."""
     fid = _follow(store)
-    _episode_row(store, fid, 3, 5)
-    store.aired.replace_for_followed(fid, [(3, n, f"E{n}", f"2024-01-{n:02d}") for n in range(1, 6)], now=_ENQUEUED_AT)
+    _episode_row(store, fid, 3, 5, attempts=1)
+    store.aired.replace_for_followed(fid, [(3, n, f"E{n}", f"2023-01-{n:02d}") for n in range(1, 6)], now=_ENQUEUED_AT)
     pack = TrackerResult(
         provider="c411",
         tracker_id="t99",

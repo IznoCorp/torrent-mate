@@ -194,7 +194,7 @@ class FollowView:
         show_status: The show's production status (« Continuing »), ``None`` for a film or unknown.
         added_at: Epoch seconds the READER's follow was made: its own ask's ``since``, else the row's.
         next_air_date: The next cached air date of a show, ISO, ``None`` when none is known or for a film.
-        searches: Tracker queries run for its rows (``wanted.attempts`` summed).
+        searches: Searches that concluded for its rows (``wanted.attempts`` summed; a grab claim adds none).
         next_search_at: When the search pass takes one of its waiting rows again, epoch seconds: the sooner of
             their own cadence tiers' dates, the follow's override first. ``None`` when no row waits on a search,
             a row was never searched (the next pass takes it) or no cadence policy is wired.

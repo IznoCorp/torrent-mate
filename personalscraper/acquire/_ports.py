@@ -319,8 +319,12 @@ class WantedSubStore(Protocol):
         """Return the rows of any status holding one of *hashes* (any letter case), oldest first."""
         ...
 
-    def mark_grabbed(self, wanted_id: int, info_hash: str) -> None:
-        """Persist ``status='grabbed'`` + ``info_hash`` — the confirmation half of the two-phase claim (D2)."""
+    def mark_grabbed(self, wanted_id: int, info_hash: str) -> bool:
+        """Persist ``status='grabbed'`` + ``info_hash`` over a live row — the confirmation half of the claim (D2).
+
+        Returns:
+            Whether the row was written; ``False`` when it no longer holds the claim (or is gone).
+        """
         ...
 
     def mark_done_by_hash(self, info_hash: str) -> list[WantedItem]:

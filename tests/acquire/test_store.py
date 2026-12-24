@@ -1118,7 +1118,7 @@ def test_add_wanted_item_with_status_available_round_trips(store: ConcreteAcquir
 
 
 def test_claim_for_grab_claims_an_available_row_and_stamps_it(store: ConcreteAcquireStore) -> None:
-    """claim_for_grab wins on an 'available' row and stamps attempts + last_search_at."""
+    """claim_for_grab wins on an 'available' row and stamps last_search_at, never attempts."""
     wid = store.wanted.add(
         WantedItem(
             media_ref=MediaRef(tvdb_id=201),
@@ -1136,7 +1136,7 @@ def test_claim_for_grab_claims_an_available_row_and_stamps_it(store: ConcreteAcq
     claimed = store.wanted.get(wid)
     assert claimed is not None
     assert claimed.status == "searching"
-    assert claimed.attempts == 1
+    assert claimed.attempts == 0, "a grab claim is no search: it never feeds the counter the escalation reads"
     assert claimed.last_search_at == 1_700_000_900
     # The claim never touches the search pass's verdict.
     assert claimed.last_search_outcome == "available"
@@ -1195,7 +1195,7 @@ def test_claim_for_grab_second_concurrent_claim_loses(tmp_path: Path) -> None:
         item = store1.wanted.get(wid)
         assert item is not None
         assert item.status == "searching"
-        assert item.attempts == 1, "the loser is a no-op — attempts stamped exactly once"
+        assert item.attempts == 0, "a grab claim stamps no attempt, the loser's no-op included"
     finally:
         store1.close()
         store2.close()
