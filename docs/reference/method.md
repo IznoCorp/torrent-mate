@@ -124,9 +124,9 @@ comes only from a defect that reached him or the product; rigour comes back when
   reasons only. The served copy (`browser`, `rule`): a `test` or a `build` passes, never a
   `browser` or a `rule`; no bound, since a test never takes the copy and the head's reason changes
   the moment the copy is free. Memory: a demand with a strictly lower floor passes, for
-  `HEAVY_PASS_SECONDS` (900) from the head's first refusal, then the head holds a reservation and
-  nothing behind it is admitted until it is in. Plex, the budget, the idle cores, the pressure and
-  the load stay strictly first-in first-out. A dead holder's marker falls like a dead ticket.
+  `HEAVY_PASS_SECONDS` (900) from the head's first refusal for memory, a clock no change of reason
+  resets, then the head holds a reservation and nothing behind it is admitted until it is in. Plex,
+  the budget, the idle cores, the pressure and the load stay strictly first-in first-out. A dead holder's marker falls like a dead ticket.
 - Building agents have no fixed ceiling (10-01): one more only while `memory_pressure` is normal,
   its heavy runs waiting their turn in `heavy.sh`'s budget.
 - Never a server on 8710/8711; never qBittorrent's localhost bypass; `personalscraper run` in the

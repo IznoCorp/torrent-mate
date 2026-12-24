@@ -49,13 +49,17 @@
 # demands behind a browser waiting for the served copy, or for memory a test does
 # not need. A head the budget refuses says why in a marker of its own, `held/<ticket>`
 # (never in `queue/`, whose every name is read as a pid): the reason, its class, its
-# memory floor and the second it was first refused for that reason. Two reasons let a
-# later waiter pass it, and only these two:
+# memory floor, the second it was first refused for that reason and the second it was
+# first refused for memory. The marker follows the head's reason, whatever it is, until
+# the head is admitted, withdrawn or dead. Two reasons let a later waiter pass it, and
+# only these two:
 #   copy    a `test` or a `build` passes: it never takes the served copy, and the
 #           moment the copy is free the head's reason changes and the queue is
 #           strict again, so this needs no bound;
 #   memory  a waiter whose memory floor is strictly lower passes, for at most
-#           HEAVY_PASS_SECONDS (900) from the first refusal: past it the head holds
+#           HEAVY_PASS_SECONDS (900) from the head's FIRST refusal for memory, which
+#           no change of reason resets (a passer takes cores, the head turns to the
+#           budget and back to memory: the clock goes on): past it the head holds
 #           a reservation, nothing behind it is admitted until it is in.
 # Every other reason (plex, budget, idle, pressure, load) stays strict first-in
 # first-out: it concerns the machine, not the head. Among those who pass, the order
@@ -708,20 +712,24 @@ may_pass() {
             ;;
         memory)
             held_floor=$(sed -n 3p "$HELD/$1" 2>/dev/null)
-            held_since=$(sed -n 4p "$HELD/$1" 2>/dev/null)
-            case "$held_floor$held_since" in *[!0-9]*|"") return 1 ;; esac
-            [ "$FREE_FLOOR_MB" -lt "$held_floor" ] && [ "$(( $(date +%s) - held_since ))" -le "$PASS_SECONDS" ] && return 0
+            memory_since=$(sed -n 5p "$HELD/$1" 2>/dev/null)
+            case "$held_floor$memory_since" in *[!0-9]*|"") return 1 ;; esac
+            [ "$FREE_FLOOR_MB" -lt "$held_floor" ] && [ "$(( $(date +%s) - memory_since ))" -le "$PASS_SECONDS" ] && return 0
             ;;
     esac
     return 1
 }
 
-# Removes the markers whose ticket is gone or whose process is dead, like a dead ticket.
+# Removes the markers whose ticket is gone or whose process is dead, like a dead ticket. A
+# marker being written (`<ticket>.tmp`) belongs to its ticket too: a writer killed between its
+# write and its move leaves one that falls with the ticket, and a live writer's is never taken.
 sweep_held() {
     for stale in "$HELD"/*; do
         [ -f "$stale" ] || continue
-        stale_pid=$(expr "${stale##*.}" + 0 2>/dev/null) || stale_pid=""
-        if [ ! -f "$QUEUE/${stale##*/}" ] || [ -z "$stale_pid" ] || ! kill -0 "$stale_pid" 2>/dev/null; then
+        stale_name=${stale##*/}
+        stale_name=${stale_name%.tmp}
+        stale_pid=$(expr "${stale_name##*.}" + 0 2>/dev/null) || stale_pid=""
+        if [ ! -f "$QUEUE/$stale_name" ] || [ -z "$stale_pid" ] || ! kill -0 "$stale_pid" 2>/dev/null; then
             rm -f "$stale"
         fi
     done
@@ -746,20 +754,23 @@ my_turn() {
     return 0
 }
 
-# Says in a marker why this run's ticket is refused, when another may pass for that reason;
-# removes it for any other. The reason keeps its first second while it does not change, which
-# is what the memory bound counts from. Written whole then moved, so no reader sees half of it.
+# Says in a marker why this run's ticket is refused, for whoever may pass for that reason; a
+# reason nobody may pass for is said too, so that the marker, and the clock in it, live as long
+# as the ticket. The reason keeps its first second while it does not change; the first second
+# of a refusal for memory is never reset, which is what the bound counts from: a passer that
+# takes cores turns the head to the budget and back to memory, and a clock that restarted would
+# let a steady line of passers hold the head for ever. Written whole then moved, so no reader
+# sees half of it.
 mark_held() {
-    case "$refused_by" in
-        copy|memory)
-            held_since=$(date +%s)
-            [ "$(sed -n 1p "$held_marker" 2>/dev/null)" = "$refused_by" ] &&
-                held_since=$(sed -n 4p "$held_marker" 2>/dev/null)
-            printf '%s\n%s\n%s\n%s\n' "$refused_by" "$RUN_CLASS" "$FREE_FLOOR_MB" "$held_since" > "$HELD/.${held_marker##*/}.$$" 2>/dev/null &&
-                mv -f "$HELD/.${held_marker##*/}.$$" "$held_marker" 2>/dev/null
-            ;;
-        *) rm -f "$held_marker" ;;
-    esac
+    held_since=$(date +%s)
+    memory_since=""
+    if [ -f "$held_marker" ]; then
+        [ "$(sed -n 1p "$held_marker" 2>/dev/null)" = "$refused_by" ] && held_since=$(sed -n 4p "$held_marker" 2>/dev/null)
+        memory_since=$(sed -n 5p "$held_marker" 2>/dev/null)
+    fi
+    [ "$refused_by" = memory ] && [ -z "$memory_since" ] && memory_since=$held_since
+    printf '%s\n%s\n%s\n%s\n%s\n' "$refused_by" "$RUN_CLASS" "$FREE_FLOOR_MB" "$held_since" "$memory_since" > "$held_marker.tmp" 2>/dev/null &&
+        mv -f "$held_marker.tmp" "$held_marker" 2>/dev/null
 }
 
 # The admission is decided under a short mutex, so two runs never both count
