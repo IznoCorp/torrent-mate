@@ -39,6 +39,34 @@ class ExistingCopyUnknown(Exception):
         self.disks = disks
 
 
+class GuardVeto(str):
+    """A dispatch guard's refusal that carries its own step reason (wave 3, row 933).
+
+    The text stays the guard's sentence, read as the result's ``reason`` and compared as any string; the
+    report says the step reason, so a refusal for a merge landing or a folder that cannot be listed is never
+    told as an identity that could not be verified.
+
+    Attributes:
+        step_reason: The reason the report says.
+    """
+
+    step_reason: StepReason
+
+    def __new__(cls, text: str, step_reason: StepReason) -> "GuardVeto":
+        """Bind the refusal's sentence to the reason the report says.
+
+        Args:
+            text: The guard's sentence.
+            step_reason: The reason the report says.
+
+        Returns:
+            The refusal.
+        """
+        veto = super().__new__(cls, text)
+        veto.step_reason = step_reason
+        return veto
+
+
 @dataclass
 class DispatchResult:
     """Result of dispatching a single media item.

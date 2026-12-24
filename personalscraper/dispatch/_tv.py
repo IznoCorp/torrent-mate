@@ -14,12 +14,13 @@ from personalscraper.dispatch._item import (
     canonical_name_from_destination,
     merge_transfer,
 )
-from personalscraper.dispatch._types import DispatchResult, FilingPrecedencePort
+from personalscraper.dispatch._types import DispatchResult, FilingPrecedencePort, GuardVeto
 from personalscraper.dispatch.filing_signal import announce_filed
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability
 from personalscraper.indexer.destructive_journal import OP_OVERWRITE
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import is_merge_landing, merge_landings_in
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 if TYPE_CHECKING:
     from personalscraper.dispatch.dispatcher import Dispatcher
@@ -73,15 +74,22 @@ def _staged_tree_refusal(source: Path) -> str | None:
         source: The staged show folder.
 
     Returns:
-        The reason the merge is refused, each said by its own log event, or ``None`` when it may proceed.
+        The reason the merge is refused, each said by its own log event and carrying its own step reason (a
+        :class:`GuardVeto`), or ``None`` when it may proceed.
     """
     landings = merge_landings_in(source)
     if landings is None:
         log.warning("dispatch.merge_staged_unlisted", source=str(source))
-        return f"Not merged: {source} cannot be listed whole, what it holds is unknown"
+        return GuardVeto(
+            f"Not merged: {source} cannot be listed whole, what it holds is unknown",
+            StepReason(StepReasonCode.DISPATCH_FOLDER_UNLISTED, {"name": source.name, "path": str(source)}),
+        )
     if landings:
         log.warning("dispatch.merge_staged_landing", source=str(source), landings=[str(p) for p in landings])
-        return f"Not merged: {source} holds a merge landing, to check by hand: {', '.join(map(str, landings))}"
+        return GuardVeto(
+            f"Not merged: {source} holds a merge landing, to check by hand: {', '.join(map(str, landings))}",
+            StepReason(StepReasonCode.DISPATCH_MERGE_LANDING_KEPT, {"name": source.name, "path": str(source)}),
+        )
     return None
 
 
