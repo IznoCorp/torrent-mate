@@ -93,6 +93,18 @@ def search_counts(summary: SearchRunSummary, reconcile: ReconcileSummary) -> dic
     }
 
 
+def refused_error(reason: str) -> str:
+    """The error a run row carries when its grab pass was refused by the torrent scope.
+
+    Args:
+        reason: The refusal's code (``RunSummary.refused``).
+
+    Returns:
+        ``grab_pass_refused (<reason>)``: the code and its detail, never a bare exit code and never a success.
+    """
+    return f"grab_pass_refused ({reason}): the grab pass grabs nothing"
+
+
 def grab_counts(summary: RunSummary, reconcile: ReconcileSummary) -> dict[str, int]:
     """The numbers a grab records on its row, the reconcile's before it included.
 
@@ -282,6 +294,12 @@ def run_acquisition_job(
         grabbed = _grab(job, engine.grab, run_uid)
         _log_pass("grab", job, run_uid, asdict(grabbed))
         record(PASS_COMMANDS[JobKind.GRAB], grab_counts(grabbed, reconciled))
+        if grabbed.refused is not None:
+            # No pass ran: zero counts are no « nothing to grab ». The row closes ``error`` and names why.
+            log.error(
+                "worker.acquisition_pass_refused", uid=run_uid, followed_id=job.followed_id, reason=grabbed.refused
+            )
+            raise AcquisitionUnavailable(refused_error(grabbed.refused))
         if job.release is not None and not grabbed.grabbed:
             # What a person chose was not taken, and no other release stands in for it (DESIGN O-14).
             event = (

@@ -10952,6 +10952,13 @@
             "type": "boolean",
             "description": "it ended after the run was recorded as ended: one medium's Plex check that settled after its passage, its status and end read from its tunnel. Absent or false for every other step"
           },
+          "endedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ISO 8601, UTC: when the step ended; null when it recorded no end. Served on the list too, so its line says the hour of a step that ended after the run (row 906)"
+          },
           "successCount": {
             "type": [
               "integer",
@@ -11339,6 +11346,13 @@
               "null"
             ],
             "description": "for one medium's passage, its title; null otherwise"
+          },
+          "journeyId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "for one medium's passage, the journey it climbed: the id its card serves in `journeyId`, by which the page points at that card in « À traiter » (row 906); null for any other run, and for a passage whose request is gone"
           }
         },
         "required": [
@@ -14032,6 +14046,8 @@
           "acquisition.to_handle",
           "system.run_failed",
           "system.disk_full",
+          "system.disk_full.followed",
+          "system.disk_full.unreadable",
           "system.service_down",
           "system.service_down.log_errors",
           "system.service_down.log_unreadable",
@@ -14041,7 +14057,7 @@
           "account.sign_in.device",
           "account.sign_in.unknown_device"
         ],
-        "description": "THE CODE A PUSH CARRIES (`webpush.data.code`, fcm-api.md « Message shape ») — never a sentence: the device's worker words it from the `push` namespace of the catalogue `webpush.data.language` names — the RECIPIENT ACCOUNT's `Language`, filled by the server per account (FG-2 A); absent or unknown, the worker words it in English (OPEN-2 B). A code is its NotificationType, or the type and one variant segment (`obligation.met.seed_time`): the variant carries the why the message says, the type is what the reader switches. A variant the worker holds no words for is worded by its type's own line, where the type has one. `crossseed.failed.<reason>` names the pair's failure; the bare `crossseed.failed` is the line of a reason a device does not know. Parameters, all strings or numbers, never words: `title` (the medium's title as the engine composes it) and `tracker` for every `obligation.*`, `tracker.*` and `crossseed.failed` code; `title` for `acquisition.*`; `disk` for `system.disk_full`; `service` for `system.service_down`; `count` (the error lines the health check found in the log, within its lookback window) for `system.service_down.log_errors`, none for `system.service_down.log_unreadable` (the health check could not read the log); `disk` (the configured ids of the library disks the mount probe refuses, joined by a comma) for `system.service_down.disk_unmounted` (one disk) and `system.service_down.disks_unmounted` (several); `step` for `system.run_failed`; none for `system.supervisor_down`; `device` for `account.sign_in.device` (the browser and system the session's user agent names, « Firefox · macOS »), none for `account.sign_in.unknown_device`."
+        "description": "THE CODE A PUSH CARRIES (`webpush.data.code`, fcm-api.md « Message shape ») — never a sentence: the device's worker words it from the `push` namespace of the catalogue `webpush.data.language` names — the RECIPIENT ACCOUNT's `Language`, filled by the server per account (FG-2 A); absent or unknown, the worker words it in English (OPEN-2 B). A code is its NotificationType, or the type and one variant segment (`obligation.met.seed_time`): the variant carries the why the message says, the type is what the reader switches. A variant the worker holds no words for is worded by its type's own line, where the type has one. `crossseed.failed.<reason>` names the pair's failure; the bare `crossseed.failed` is the line of a reason a device does not know. Parameters, all strings or numbers, never words: `title` (the medium's title as the engine composes it) and `tracker` for every `obligation.*`, `tracker.*` and `crossseed.failed` code; `title` for `acquisition.*`; `disk` for `system.disk_full`; `disk` and `item` (the followed download that waits for room, as the engine names it: the follow's title with its season and episode, else the release) for `system.disk_full.followed` (the free space read under the floor that download needs) and `system.disk_full.unreadable` (the free space could not be read: no figure is said, the disk is not known to be full); `service` for `system.service_down`; `count` (the error lines the health check found in the log, within its lookback window) for `system.service_down.log_errors`, none for `system.service_down.log_unreadable` (the health check could not read the log); `disk` (the configured ids of the library disks the mount probe refuses, joined by a comma) for `system.service_down.disk_unmounted` (one disk) and `system.service_down.disks_unmounted` (several); `step` for `system.run_failed`; none for `system.supervisor_down`; `device` for `account.sign_in.device` (the browser and system the session's user agent names, « Firefox · macOS »), none for `account.sign_in.unknown_device`."
       },
       "RefusalCode": {
         "type": "string",
@@ -14443,9 +14459,14 @@
               "null"
             ],
             "description": "null when the disk cannot be read"
+          },
+          "floorBytes": {
+            "type": "integer",
+            "description": "the free space under which the engine files nothing on this disk: the staging's floor for `staging`, the library disks' floor for the others, the value its `state` was decided against (row 905)"
           }
         },
         "required": [
+          "floorBytes",
           "freeBytes",
           "id",
           "state",
@@ -14741,6 +14762,7 @@
           "step.scrape.episode_exists",
           "step.scrape.episodes_not_renamed",
           "step.scrape.episodes_unmatched",
+          "step.scrape.episode_coverage_unknown",
           "step.cleanup.removed",
           "step.cleanup.would_remove",
           "step.cleanup.remove_failed",

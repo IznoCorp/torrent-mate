@@ -158,6 +158,7 @@ class RunDetail:
         subject: For one medium's passage, its title; ``None`` otherwise.
         failed_reason: The step's own reason for the failure, when the step said one (a passage's skipped dispatch);
             ``None`` otherwise.
+        journey_id: For one medium's passage, the journey it climbed, the id its card serves; ``None`` otherwise.
     """
 
     run_uid: str
@@ -177,6 +178,7 @@ class RunDetail:
     output_tail: str | None
     subject: str | None
     failed_reason: StepReason | None = None
+    journey_id: str | None = None
 
 
 def error_code_of(value: str | None) -> RunErrorCode | None:
@@ -379,6 +381,18 @@ def _nothing_waiting(run_uid: str) -> RunRow | None:
     return None
 
 
+def _no_journey(row: RunRow) -> str | None:
+    """No journey outside ``library.db``: the source of a history read with no ``app.db``.
+
+    Args:
+        row: The run.
+
+    Returns:
+        None.
+    """
+    return None
+
+
 def _no_running() -> tuple[RunRow, ...]:
     """No run climbing outside ``library.db``: the source of a history read with no ``app.db``.
 
@@ -410,6 +424,7 @@ class RunHistory:
         running: Callable[[], tuple[RunRow, ...]] = _no_running,
         waiting: Callable[[str], RunRow | None] = _nothing_waiting,
         completed: Callable[[RunRow], RunRow] = _as_stored,
+        journey: Callable[[RunRow], str | None] = _no_journey,
     ) -> None:
         """Name the stores; nothing is opened yet.
 
@@ -421,12 +436,14 @@ class RunHistory:
                 by its uid; read for one run only, never listed.
             completed: A row with the steps it recorded unfinished read from how they ended since (row 882):
                 the list and one run read through it alike.
+            journey: The journey one medium's passage climbed (row 906); read for one run only.
         """
         self._runs = RunHistoryIndex(app_db)
         self._index = None if library_db is None else LibraryIndex(library_db)
         self._running = running
         self._waiting = waiting
         self._completed = completed
+        self._journey = journey
 
     def page(
         self,
@@ -577,4 +594,20 @@ class RunHistory:
             output_tail=None if row.output_tail is None else strip_ansi(row.output_tail),
             subject=_titled(_subject(row.options_json), self._display_titles({_subject(row.options_json)})),
             failed_reason=failed_reason,
+            journey_id=self._journey_of(row),
         )
+
+    def _journey_of(self, row: RunRow) -> str | None:
+        """The journey a passage climbed; ``None`` when it cannot be read, the run never refused for it.
+
+        Args:
+            row: The run.
+
+        Returns:
+            The journey's id, or ``None``.
+        """
+        try:
+            return self._journey(row)
+        except Exception:  # ``app.db`` unread: the run is answered without its card, never refused for it
+            log.warning("app.history.journey_unread", run_uid=row.run_uid, exc_info=True)
+            return None

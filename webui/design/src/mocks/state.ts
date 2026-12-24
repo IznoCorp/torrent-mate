@@ -42,6 +42,8 @@ import { scenario } from "./scenario.ts";
 import { liveCrossSeedSettings } from "./cross-seed-state.ts";
 import type { components } from "../contract/types";
 import type { HeldCard, HeldPendingDecision, HeldSettledDecision } from "./held-card";
+import { journeyIdOf, onTheWire } from "./held-card.ts";
+import { isSetAside } from "../lib/set-aside.ts";
 
 /** The contract's own vocabulary for what the pipeline is doing. */
 export type PipelineState = components["schemas"]["PipelineState"];
@@ -451,6 +453,7 @@ export type MockDials = {
   setRunRefusedAtIngest: (subject: string, name: string) => void;
   setRunDispatchUnverified: (title: string, cause: string | null) => void;
   setRunPlexEndedAfter: (ended: "verified" | "failed" | "blocked" | null, subject: string) => void;
+  setRunJourney: (cardHeld: boolean) => void;
   setDeletionKept: (
     ref: { provider: string; providerId: string },
     reason: NonNullable<Schemas["LibraryDeletion"]["reason"]>,
@@ -690,7 +693,23 @@ export const mockDials: MockDials = {
     }
     mockState().pipelineRuns = runs;
   },
+  setRunJourney: (cardHeld) => {
+    // THE JOURNEY ONE MEDIUM'S PASSAGE CLIMBED (row 906), as the server names it in `RunDetail.journeyId`: the newest
+    // pipeline row, a passage, names the journey of the first card « À traiter » holds at rest that a tunnel carries,
+    // that card titled as the passage's medium; with no card held, a journey no card carries any more.
+    const state = mockState();
+    const run = state.pipelineRuns.find((one) => one.kind === "pipeline");
+    if (run === undefined) return;
+    const card = cardHeld
+      ? state.blocked.find((one) => !isSetAside(one) && onTheWire(one).journeyId !== null)
+      : undefined;
+    if (card !== undefined) card.title = run.subject ?? card.title;
+    run.journeyId = card === undefined ? journeyIdOf(GONE_JOURNEY) : onTheWire(card).journeyId;
+  },
 };
+
+/** The key of a journey no card carries any more, for `setRunJourney`. */
+const GONE_JOURNEY = "a journey handled since";
 
 /** How long after its passage the Plex check of `setRunPlexEndedAfter` settled, in seconds. */
 const LATE_PLEX_S = 25 * 60;

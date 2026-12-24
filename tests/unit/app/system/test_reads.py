@@ -349,6 +349,42 @@ def test_a_disk_under_its_floor_is_nearly_full_and_an_unmounted_one_offline(
     ]
 
 
+def test_each_disk_serves_the_floor_its_state_was_decided_against(
+    config: Config, store: AppStore, clock: _Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Row 905: the staging's floor and a library disk's are two keys; each row serves the one it was read by.
+
+    One byte above its floor reads « room », one byte under « nearly_full », each with that floor; an offline
+    disk still serves its floor.
+    """
+    thresholds = config.thresholds.model_copy(update={"min_free_space_disk_gb": 100, "min_free_space_staging_gb": 20})
+    config = config.model_copy(update={"thresholds": thresholds})
+    first, second, third = config.disks
+    disk_floor, staging_floor = 100 * _GIB, 20 * _GIB
+    free = {first.path: disk_floor + 1, second.path: disk_floor - 1, config.paths.staging_dir: staging_floor + 1}
+    monkeypatch.setattr(
+        reads,
+        "get_disk_status",
+        lambda disk: SimpleNamespace(is_mounted=disk.path != third.path, free_space_gb=0.0),
+    )
+    monkeypatch.setattr(reads, "is_mounted", lambda path: True)
+    monkeypatch.setattr(
+        reads.shutil, "disk_usage", lambda path: SimpleNamespace(free=free[path], total=1000 * _GIB, used=0)
+    )
+
+    disks = _reads(config, store, clock).disks()
+
+    assert [(disk.id, disk.state, disk.floor_bytes) for disk in disks] == [
+        (first.id, "room", disk_floor),
+        (second.id, "nearly_full", disk_floor),
+        (third.id, "offline", disk_floor),
+        ("staging", "room", staging_floor),
+    ]
+    free[config.paths.staging_dir] = staging_floor - 1
+    staging = _reads(config, store, clock).disks()[-1]
+    assert (staging.state, staging.floor_bytes) == ("nearly_full", staging_floor)
+
+
 def test_a_staging_whose_volume_is_not_mounted_is_offline(
     config: Config, store: AppStore, clock: _Clock, monkeypatch: pytest.MonkeyPatch
 ) -> None:

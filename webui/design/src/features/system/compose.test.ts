@@ -68,14 +68,25 @@ describe("a service and a dependency", () => {
 });
 
 describe("a disk", () => {
-  it("composes the free space, the size and the fill from the byte counts", () => {
-    const row = diskRow({ id: "Disk2", state: "nearly_full", freeBytes: 335e9, totalBytes: 4.1e12 });
+  it("says a library disk's free space of its size, against the library disks' floor (row 905)", () => {
+    const row = diskRow({ id: "Disk2", state: "nearly_full", freeBytes: 335e9, totalBytes: 4.1e12, floorBytes: 400e9 });
     expect(row).toMatchObject({ label: "Disk2", value: "bientôt plein", tone: "warning" }); // french-ok: the rendered words
-    expect(flat(row.secondaryLine)).toBe("335 Go libres · 4,1 To · rempli à 92 %"); // french-ok: the rendered line
+    expect(flat(row.secondaryLine)).toBe("335 Go libres sur 4,1 To · seuil 400 Go"); // french-ok: the rendered line
+  });
+
+  it("says the staging's own floor, not the library disks' (row 905)", () => {
+    const row = diskRow({ id: "staging", state: "room", freeBytes: 34e9, totalBytes: 1e12, floorBytes: 20e9 });
+    expect(row.value).toBe("de la place"); // french-ok: the rendered words
+    expect(flat(row.secondaryLine)).toBe("34 Go libres sur 1,0 To · seuil 20 Go"); // french-ok: the rendered line
+  });
+
+  it("says the free space and the floor alone when the size is not served", () => {
+    const row = diskRow({ id: "Disk1", state: "room", freeBytes: 34e9, totalBytes: null, floorBytes: 20e9 });
+    expect(flat(row.secondaryLine)).toBe("34 Go libres · seuil 20 Go"); // french-ok: the rendered line
   });
 
   it("says a volume that is not mounted, and invents no figure for it", () => {
-    const row = diskRow({ id: "downloads", state: "offline", freeBytes: null, totalBytes: null });
+    const row = diskRow({ id: "downloads", state: "offline", freeBytes: null, totalBytes: null, floorBytes: 400e9 });
     expect(row.label).toBe("Téléchargements de qBittorrent"); // french-ok: the rendered words
     expect(row.secondaryLine).toBe("le volume n'est pas monté"); // french-ok: the rendered words
   });
@@ -298,7 +309,7 @@ describe("what the review asked of the system page's lines", () => {
 
   it("names a disk in a reason as the system page names it", () => {
     expect(reasonInWords({ code: "step.dispatch.moved", params: { name: "Silo", disk: "downloads" } }))
-      .toContain(diskRow({ id: "downloads", state: "room", freeBytes: null, totalBytes: null }).label);
+      .toContain(diskRow({ id: "downloads", state: "room", freeBytes: null, totalBytes: null, floorBytes: 400e9 }).label);
   });
 
   it("seeds each dispatch reason on a disk the disks read answers", () => {

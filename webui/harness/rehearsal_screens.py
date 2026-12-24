@@ -31,7 +31,7 @@ import pathlib
 from common import SETTLED, Journal, browser_channel, chrome_launch_args, open_page
 from playwright.async_api import async_playwright
 from search_filtered_card import CARD, FOLLOWED
-from searched_nothing_card import FOLLOW_CARD, FIRE, UNCHECKED, day_in, go, shoot
+from searched_nothing_card import FOLLOW_CARD, UNCHECKED, day_in, go, read_slots, shoot
 
 SOURCE = pathlib.Path(__file__).resolve().parents[1] / "design/src"
 WORDS = json.loads((SOURCE / "i18n/fr.json").read_text(encoding="utf-8"))
@@ -146,7 +146,8 @@ async def read_one_next_search(page, journal):
     journal.check(f"« {UNCHECKED} » is in « Suivis »", text != "", text)
     lead = ACQUISITION["nextSearchOn"].split("{{day}}")[0].strip()
     journal.check(f"its card says one next search — « {lead} … » once", text.count(lead) == 1, text)
-    journal.check(f"and never the fire's slot — « {FIRE} »", FIRE not in text, text)
+    slots = await read_slots(page, journal, f"« {UNCHECKED} »")
+    journal.check(f"and never the fire's slot — « {slots} »", not any(slot in text for slot in slots), text)
 
 
 async def read_unverified_panel(page, journal):
@@ -155,7 +156,8 @@ async def read_unverified_panel(page, journal):
         "()=>[...document.querySelectorAll('[data-part=\"season\"] [data-part=\"episode\"]')].map(cell=>cell.dataset.state)")
     journal.check("the panel paints squares « unverified »", "unverified" in states, str(sorted(set(states))))
     text = await page.evaluate("()=>document.querySelector('#sheet')?.innerText ?? ''")
-    journal.check(f"the panel does not say the fire's slot — « {FIRE} »", FIRE not in text, text[:300])
+    slots = await read_slots(page, journal, "the panel")
+    journal.check(f"the panel does not say the fire's slot — « {slots} »", not any(slot in text for slot in slots), text[:300])
 
 
 async def read_banner(browser, journal, errors):

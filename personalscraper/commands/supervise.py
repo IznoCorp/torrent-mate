@@ -176,6 +176,9 @@ class WatchHelpers:
         # Followed torrents already announced as waiting for staging space (once per torrent, in
         # memory: a restart announces a still-waiting one once more).
         self._space_alerted: set[str] = set()
+        # Followed torrents told while the staging space could not be read: one push per failure,
+        # cleared by the first reading that succeeds (the torrent is read again at every poll).
+        self._space_unread_told: set[str] = set()
         self._config = config
         self._client = torrent_client
         self._store = store
@@ -216,6 +219,7 @@ class WatchHelpers:
                 ingest_dir=self._deferral_ingest_dir,
                 config=self._config,
                 alerted=self._space_alerted,
+                told_unreadable=self._space_unread_told,
             )
         return inp
 

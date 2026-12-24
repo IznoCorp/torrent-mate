@@ -1165,7 +1165,8 @@
         "staging": "Staging",
         "downloads": "Téléchargements de qBittorrent"
       },
-      "diskSpace": "{{free}} libres · {{total}} · rempli à {{percent}} %",
+      "diskSpace": "{{free}} libres sur {{total}} · seuil {{floor}}",
+      "diskSpaceNoTotal": "{{free}} libres · seuil {{floor}}",
       "diskUnmounted": "le volume n'est pas monté",
       "indexFact": {
         "items": "Médiathèque",
@@ -1391,6 +1392,7 @@
       "errorSubject": "ce passage",
       "leftBehind": "Ce que ce passage a laissé",
       "leftBehindLink": "Voir « À traiter »",
+      "leftBehindCardLink": "Voir sa carte dans « À traiter »",
       "reasonsLost": "Le détail n'a pas été conservé pour ce passage."
     },
     "library": {
@@ -3712,7 +3714,15 @@
       },
       "disk_full": {
         "title": "Disque presque plein",
-        "body": "{{disk}} est sous son seuil d'espace libre."
+        "body": "{{disk}} est sous son seuil d'espace libre.",
+        "followed": {
+          "title": "Disque presque plein",
+          "body": "{{disk}} est sous son seuil d'espace libre : {{item}} attend de la place."
+        },
+        "unreadable": {
+          "title": "Espace libre illisible",
+          "body": "L'espace libre de {{disk}} n'a pas pu être lu : {{item}} attend."
+        }
       },
       "service_down": {
         "title": "Service injoignable",
@@ -3956,7 +3966,8 @@
         "episode_exists": "{{name}} : {{file}} existe déjà dans {{destination}}",
         "episodes_not_renamed_one": "{{name}} : {{count}} épisode non renommé",
         "episodes_not_renamed_other": "{{name}} : {{count}} épisodes non renommés",
-        "episodes_unmatched": "{{name}} : épisodes non reconnus — {{filesSaid}}"
+        "episodes_unmatched": "{{name}} : épisodes non reconnus — {{filesSaid}}",
+        "episode_coverage_unknown": "{{name}} : fichier(s) gardé(s) sous leur nom — les épisodes qu'ils contiennent n'ont pas pu être lus dans ce nom : {{filesSaid}}"
       },
       "cleanup": {
         "removed": "Retiré : {{path}}",

@@ -460,6 +460,50 @@ _MAX_BARE_SPAN = 60
 _FURTHER_MARKER_RE = re.compile(r"[Ee]\d+|\d+x\d+")
 #: The bare ``NxM`` marker the scraper's fallback reads (``1x04``).
 _BARE_MARKER_RE = re.compile(r"\d+x\d+")
+#: A frame size (``1920x1080``): its width and its height, as the further-marker search finds them.
+_FRAME_SIZE_RE = re.compile(r"(\d+)x(\d+)")
+#: The smallest height a frame size has: three digits (``576``). A ``1x02`` marker has fewer.
+_MIN_FRAME_HEIGHT = 100
+
+
+def _is_frame_size(token: str) -> bool:
+    """Tell whether a token the further-marker search found is a resolution, not an episode marker.
+
+    A resolution has a height of three digits or more and a width between 1.2 and 2.5 times it
+    (``720x576``, ``1920x1080``, ``3840x1600``); its width then has three digits or more too. A
+    season-by-episode marker (``1x02``, ``2024x250``) is none.
+
+    Args:
+        token: The token found (``1920x1080``, ``E02``).
+
+    Returns:
+        True for a resolution.
+    """
+    size = _FRAME_SIZE_RE.fullmatch(token)
+    if size is None:
+        return False
+    width, height = int(size.group(1)), int(size.group(2))
+    # Integer bounds, 6/5 and 5/2: 1.2 * height <= width <= 2.5 * height.
+    return height >= _MIN_FRAME_HEIGHT and 6 * height <= 5 * width and 2 * width <= 5 * height
+
+
+def _further_marker(name: str, start: int) -> bool:
+    """Tell whether another episode marker follows *start* in *name*, a resolution not counted.
+
+    Args:
+        name: The file's name.
+        start: Where the episodes already read end.
+
+    Returns:
+        True when a further marker is found; a resolution is skipped and the search goes on after it
+        (``S01E04.1920x1080.E05`` still holds one).
+    """
+    position = start
+    while (marker := _FURTHER_MARKER_RE.search(name, position)) is not None:
+        if not _is_frame_size(marker.group(0)):
+            return True
+        position = marker.end()
+    return False
 
 
 def _covered_episodes(name: str, *, marked_only: bool = False) -> tuple[EpisodeKey, ...] | None:
@@ -479,7 +523,8 @@ def _covered_episodes(name: str, *, marked_only: bool = False) -> tuple[EpisodeK
         unknown, and no step may take it as covered by the episodes read: only the spelled-out pattern
         reads it (« Saison 1 Episode 1 & Episode 2 », which names its first episode only), or a further
         episode marker follows the ones read (``S01E01 & E02``, ``S01E01.E02``, ``S01E01-S01E02``,
-        ``1x01-1x02``), or the span is reversed or equal (``S01E10-05``), as v0's purge reads it. With
+        ``1x01-1x02``), or the span is reversed or equal (``S01E10-05``), as v0's purge reads it. A
+        resolution after an ``SxxEyy`` marker (``S01E04.1920x1080``) is no further marker. With
         ``marked_only`` the answer is never ``None``.
     """
     from personalscraper.scraper.episode_manager import (  # noqa: PLC0415 — as the purge
@@ -500,7 +545,7 @@ def _covered_episodes(name: str, *, marked_only: bool = False) -> tuple[EpisodeK
         if bare is not None and _FURTHER_MARKER_RE.search(name, bare.end()) is not None:
             return None
         return ((season, episode),)
-    if not marked_only and _FURTHER_MARKER_RE.search(name, match.end()) is not None:
+    if not marked_only and _further_marker(name, match.end()):
         return None
     season = int(match.group(1))
     numbers = [int(number) for number in _EPISODE_NUMBER_RE.findall(match.group(2))]

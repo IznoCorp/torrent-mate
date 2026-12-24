@@ -167,6 +167,7 @@
     "reconcile_summary": "{{closed}} closed (in the library), {{requeued}} requeued (torrent gone), {{confirmed}} confirmed (recovered after an interruption).",
     "reconcile_fell_back": "{{seasons}} season(s) fell back to episodes (incomplete pack).",
     "reconcile_blind": "ownership_unknown ({{reason}}): this grab pass grabs nothing.",
+    "pass_refused": "grab_pass_refused ({{reason}}): the torrent scope refused this grab pass, it grabbed nothing.",
     "reswitch_label": "Switch:",
     "reswitch_summary": "{{reswitched}} stalled release(s) replaced (out of {{checked}} in progress).",
     "reswitch_withheld_all_broken": "every download in progress has lost its files, the download disk is likely absent or full. {{downloads}} download(s) left untouched, no release replaced.",

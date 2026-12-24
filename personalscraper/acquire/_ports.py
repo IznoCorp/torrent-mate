@@ -193,6 +193,10 @@ class WantedSubStore(Protocol):
         """Transition the ``status`` column of a ``wanted`` row."""
         ...
 
+    def set_status_from(self, wanted_id: int, status: WantedStatus, *, expected: WantedStatus) -> bool:
+        """Transition a row's ``status`` only while it holds *expected*; return whether it wrote."""
+        ...
+
     def list_pending(self) -> list[WantedItem]:
         """Return all ``wanted`` rows with ``status='pending'`` (partial-index path)."""
         ...

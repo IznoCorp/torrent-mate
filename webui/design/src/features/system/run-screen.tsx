@@ -17,6 +17,9 @@ import { useParams } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { Fragment, type ReactElement } from "react";
 import { useRun } from "./queries";
+import { leftBehindPointer } from "./run-left-behind";
+import { type AcquisitionQueue, useAcquisitionQueue } from "../../lib/queue";
+import { useUiState } from "../../lib/store-access";
 import { reasonInWords, runErrorInWords } from "../../lib/reasons";
 import { commandName } from "./compose";
 import { durationInWords, whenItRan } from "./run-list";
@@ -241,10 +244,13 @@ export function StepRow({
  * What one passage says about itself, once its read has answered.
  *
  * @param props.run The run.
+ * @param props.queue The queue « À traiter » draws, as it answered; undefined while it has not, or when refused.
  * @returns The passage's body.
  */
-export function RunBody({ run }: { run: RunDetail }): ReactElement {
+export function RunBody({ run, queue }: { run: RunDetail; queue?: AcquisitionQueue }): ReactElement {
   const { t } = useTranslation();
+  // THE PASSAGE'S OWN CARD WHEN « À TRAITER » HOLDS IT (row 906), else the tab as a whole for a passage that left something.
+  const pointer = leftBehindPointer(run.journeyId, leftSomething(run), queue);
   const going = run.outcome === RUNNING;
   const known = new Set(run.steps.map((step) => step.name));
   const ahead =
@@ -339,16 +345,16 @@ export function RunBody({ run }: { run: RunDetail }): ReactElement {
         </p>
       )}
 
-      {leftSomething(run) ? (
+      {pointer !== null ? (
         <button
           className={crossReference()}
           data-part="cross-reference"
           data-go="acq"
-          data-dial="todo"
+          data-dial={pointer.dial}
         >
           {t("screens.run.leftBehind")}
           <span className={crossReferenceLink()}>
-            {t("screens.run.leftBehindLink")}
+            {t(pointer.card ? "screens.run.leftBehindCardLink" : "screens.run.leftBehindLink")}
           </span>
         </button>
       ) : null}
@@ -366,6 +372,9 @@ export function RunScreen(): ReactElement {
   const { t } = useTranslation();
   const { icons } = useEngineDrawing();
   const read = useRun(runUid);
+  // THE QUEUE « À TRAITER » DRAWS, read only to find the passage's card in it (row 906); unanswered or refused, no card.
+  const state = useUiState();
+  const queue = useAcquisitionQueue(state.scen === "loaded" ? "loaded" : "");
   const missing =
     read.isError &&
     isRequestFailure(read.error) &&
@@ -391,7 +400,7 @@ export function RunScreen(): ReactElement {
       </div>
       <div className={scrollport()} data-part="viewport">
         <div className={body()} data-part="run" data-region="run/body">
-          {read.data !== undefined ? <RunBody run={read.data} /> : null}
+          {read.data !== undefined ? <RunBody run={read.data} queue={queue.isError ? undefined : queue.data} /> : null}
           {read.isPending ? <SkeletonLine width="wide" /> : null}
           {missing ? (
             // A DOOR OUT, never a dead end (DOIT-7): a stale link lands here,

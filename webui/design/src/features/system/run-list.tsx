@@ -19,7 +19,7 @@ import { crossReference, crossReferenceLink, emptyNote, factList, sectionHeading
 import { FactRows } from "../../ui/fact-rows";
 import { guidance } from "../../ui/variants/layout";
 import { detectionWords, type DetectionCounts } from "./detection-words";
-import { blockedStep, endedAfterRun, passageOutcome } from "./outcome";
+import { blockedStep, endedAfterRun, lateFailure, passageOutcome } from "./outcome";
 import { usePipelineHistory, usePipelineState } from "./queries";
 import { commandName } from "./compose";
 import { unbroken } from "../../lib/unbroken";
@@ -257,6 +257,8 @@ export function RunList(): ReactElement {
               label: runLabel(run, t),
               value: ended ? t(ended.word, ended.params) : "",
               tone: ended?.tone,
+              // The late words are a sentence with an hour (row 906): their chip wraps rather than being cut.
+              valueWraps: run.outcome === "success" && lateFailure(run) !== null,
               secondaryLine: whatItDid(run, t),
               target: { run: run.runUid },
             };

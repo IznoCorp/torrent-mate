@@ -393,6 +393,26 @@ export function systemStates(): NamedState[] {
       },
     ],
     [
+      "run-detail-left-card",
+      "Un passage dont la vérification Plex a échoué : « Ce que ce passage a laissé » montre sa carte dans « À traiter »",
+      () => {
+        window.__mocks?.reset();
+        window.__mocks?.setRunPlexEndedAfter("failed", LATE_SUBJECT);
+        window.__mocks?.setRunJourney(true);
+        openRun();
+      },
+    ],
+    [
+      "run-detail-left-card-gone",
+      "Un passage dont la carte n'est plus dans « À traiter » : aucun lien vers elle, le lien vers l'onglet reste",
+      () => {
+        window.__mocks?.reset();
+        window.__mocks?.setRunPlexEndedAfter("failed", LATE_SUBJECT);
+        window.__mocks?.setRunJourney(false);
+        openRun();
+      },
+    ],
+    [
       "run-detail-log",
       "Un passage — le journal brut déplié",
       () => {
