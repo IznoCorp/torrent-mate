@@ -446,7 +446,7 @@ _PLACEHOLDER_EPISODE_TITLE = re.compile(
 )
 
 
-def _is_placeholder_title(title: str, episode_number: int) -> bool:
+def is_placeholder_episode_title(title: str, episode_number: int) -> bool:
     """Whether *title* is TMDB's numbered placeholder for *episode_number*, or empty.
 
     Args:
@@ -499,7 +499,7 @@ def parse_episode(raw: dict[str, Any]) -> EpisodeInfo:
         season_number=int(raw.get("season_number") or 0),
         still_url=_build_image_url(raw.get("still_path"), "w300"),
         external_ids=external_ids,
-        title_fallback=_is_placeholder_title(title, raw["episode_number"]),
+        title_fallback=is_placeholder_episode_title(title, raw["episode_number"]),
     )
 
 

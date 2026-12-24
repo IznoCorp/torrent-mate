@@ -16,6 +16,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from personalscraper.api.metadata._tmdb_parsers import is_placeholder_episode_title
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import NamingPatterns
 
@@ -726,7 +727,9 @@ def kept_filed_title(video_path: Path, info: dict[str, Any], show_dir: Path, pat
 
     An episode is filed when it sits in its own season folder of *show_dir* under the
     canonical name ``SxxEyy - <title>`` of the exact key it is matched to. Such a file is
-    never renamed to a fallback title (``title_fallback``, or a synthetic ``fallback``).
+    never renamed to a fallback title (``title_fallback``, or a synthetic ``fallback``). Only a
+    real filed title is kept: a filed placeholder (« Episode N » / « Épisode N » of that very
+    episode, the synthetic title) gives way to any provider title.
 
     Args:
         video_path: The episode file as it is on disk.
@@ -737,7 +740,7 @@ def kept_filed_title(video_path: Path, info: dict[str, Any], show_dir: Path, pat
     Returns:
         The title read from the filed name when the match's title is a fallback; ``None``
         when the title is in the client's language, the file is not filed under that key,
-        or the match is a season pack.
+        the filed title is a placeholder, or the match is a season pack.
     """
     if not (info.get("title_fallback") or info.get("fallback")):
         return None
@@ -751,7 +754,9 @@ def kept_filed_title(video_path: Path, info: dict[str, Any], show_dir: Path, pat
     stem = video_path.stem
     # The pattern strips the separator's trailing space when the title is empty: strip the rest.
     title = stem[len(prefix) :].strip() if stem.startswith(prefix) else ""
-    return title or None
+    if is_placeholder_episode_title(title, episode):
+        return None
+    return title
 
 
 def _destination_taken(source: Path, dest: Path) -> bool:

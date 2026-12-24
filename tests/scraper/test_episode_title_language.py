@@ -16,8 +16,9 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
+import requests
 
-from personalscraper.api._contracts import ApiError
+from personalscraper.api._contracts import ApiError, CircuitOpenError
 from personalscraper.api.metadata._base import EpisodeInfo
 from personalscraper.api.metadata.tvdb import TVDBClient
 from personalscraper.naming_patterns import NamingPatterns
@@ -75,15 +76,15 @@ class TestTvdbAsksTheClientLanguage:
         assert (first.title, first.title_fallback) == (_FRENCH, False)
         assert (second.title, second.title_fallback) == ("Second Wind", True)
 
-    def test_no_default_page_when_every_title_is_translated(self) -> None:
-        """A season fully translated costs one call: the default list is never asked."""
+    def test_default_list_is_read_even_when_every_title_is_translated(self) -> None:
+        """The default list is the reference of which episodes exist: it is read for a fully translated season too."""
         transport = MagicMock()
-        transport.get.return_value = _page(_episode(11, 1, _FRENCH))
+        transport.get.side_effect = [_page(_episode(11, 1, _FRENCH)), _page(_episode(11, 1, _ENGLISH))]
 
         season = _tvdb_client(transport).get_series_episodes(81189, 1)
 
-        assert transport.get.call_count == 1
-        assert season.episodes[0].title_fallback is False
+        assert transport.get.call_count == 2
+        assert [(ep.title, ep.title_fallback) for ep in season.episodes] == [(_FRENCH, False)]
 
     def test_language_that_does_not_answer_falls_back_to_the_default_list_all_marked(self) -> None:
         """The client's language failing, the default list is used, every title a fallback."""
@@ -158,6 +159,157 @@ class TestTvdbKeepsOnlyTheAskedSeason:
         assert [(ep.episode_number, ep.title, ep.title_fallback) for ep in season.episodes] == [
             (1, _ENGLISH, True),
             (2, "Season Two Second", True),
+        ]
+
+
+class TestTvdbTranslatedCallFailure:
+    """Ruling (2): any transport failure of the translated call is the language unavailable."""
+
+    @pytest.mark.parametrize(
+        "failure",
+        [
+            pytest.param(ApiError("tvdb", 503, message="server error"), id="api-error"),
+            pytest.param(requests.Timeout("read timed out"), id="timeout"),
+            pytest.param(requests.ConnectionError("connection reset"), id="connection-error"),
+            pytest.param(CircuitOpenError("tvdb", 30.0), id="circuit-open"),
+        ],
+    )
+    def test_translated_call_failure_takes_the_language_unavailable_path(self, failure: Exception) -> None:
+        """The translated call failing, the default list is the season, every title marked a fallback."""
+        transport = MagicMock()
+        transport.get.side_effect = [failure, _page(_episode(11, 1, _ENGLISH), _episode(12, 2, "Second Wind"))]
+
+        season = _tvdb_client(transport).get_series_episodes(81189, 1)
+
+        assert [(ep.title, ep.title_fallback) for ep in season.episodes] == [(_ENGLISH, True), ("Second Wind", True)]
+
+    @pytest.mark.parametrize(
+        "translated",
+        [
+            pytest.param(_page(_episode(11, 1, None)), id="an-untranslated-title"),
+            pytest.param(_page(_episode(11, 1, _FRENCH)), id="every-title-translated"),
+        ],
+    )
+    def test_default_call_failure_fails_the_season(self, translated: dict[str, Any]) -> None:
+        """The default list failing fails the season: no synthetic title is ever filed because a call failed."""
+        transport = MagicMock()
+        transport.get.side_effect = [translated, ApiError("tvdb", 503, message="server error")]
+
+        with pytest.raises(ApiError):
+            _tvdb_client(transport).get_series_episodes(81189, 1)
+
+
+class TestTvdbDefaultListIsTheReference:
+    """Ruling (3): the season holds exactly the default list's episodes; the translated list names them."""
+
+    def test_episode_absent_from_the_translated_list_keeps_its_default_title(self) -> None:
+        """E2, missing from the translated list, is kept with its default title, marked a fallback."""
+        transport = MagicMock()
+        transport.get.side_effect = [
+            _page(_episode(11, 1, _FRENCH)),
+            _page(_episode(11, 1, _ENGLISH), _episode(12, 2, "Second Wind")),
+        ]
+
+        season = _tvdb_client(transport).get_series_episodes(81189, 1)
+
+        assert [(ep.episode_number, ep.title, ep.title_fallback) for ep in season.episodes] == [
+            (1, _FRENCH, False),
+            (2, "Second Wind", True),
+        ]
+
+    def test_episode_only_in_the_translated_list_is_not_added(self) -> None:
+        """An episode the default list does not hold is no episode of the season."""
+        transport = MagicMock()
+        transport.get.side_effect = [
+            _page(_episode(11, 1, _FRENCH), _episode(13, 3, "Hors liste")),
+            _page(_episode(11, 1, _ENGLISH)),
+        ]
+
+        season = _tvdb_client(transport).get_series_episodes(81189, 1)
+
+        assert [(ep.episode_number, ep.title) for ep in season.episodes] == [(1, _FRENCH)]
+
+    def test_names_are_matched_by_episode_id(self) -> None:
+        """The translated name goes to the default episode of the same id, whatever the order of the lists."""
+        transport = MagicMock()
+        transport.get.side_effect = [
+            _page(_episode(12, 2, "Second en fran\u00e7ais"), _episode(11, 1, _FRENCH)),
+            _page(_episode(11, 1, _ENGLISH), _episode(12, 2, "Second Wind")),
+        ]
+
+        season = _tvdb_client(transport).get_series_episodes(81189, 1)
+
+        assert [(ep.episode_number, ep.title) for ep in season.episodes] == [
+            (1, _FRENCH),
+            (2, "Second en fran\u00e7ais"),
+        ]
+
+    def test_a_named_translation_brings_its_overview_and_only_then(self) -> None:
+        """E1's translated plot replaces the default one; E2 has no translated name and keeps its default plot.
+
+        E3 is named in the client's language with no translated plot: it keeps its default plot
+        rather than none.
+        """
+        transport = MagicMock()
+        transport.get.side_effect = [
+            _page(
+                {**_episode(11, 1, _FRENCH), "overview": "R\u00e9sum\u00e9"},
+                {**_episode(12, 2, None), "overview": "Ignored"},
+                {**_episode(13, 3, "Le troisi\u00e8me"), "overview": None},
+            ),
+            _page(
+                {**_episode(11, 1, _ENGLISH), "overview": "Plot one"},
+                {**_episode(12, 2, "Second Wind"), "overview": "Plot two"},
+                {**_episode(13, 3, "Third"), "overview": "Plot three"},
+            ),
+        ]
+
+        season = _tvdb_client(transport).get_series_episodes(81189, 1)
+
+        assert [ep.overview for ep in season.episodes] == ["R\u00e9sum\u00e9", "Plot two", "Plot three"]
+
+    def test_episodes_with_no_id_are_never_named_from_the_translated_list(self) -> None:
+        """With no id to match by, each episode keeps its own default name, marked a fallback."""
+        transport = MagicMock()
+        no_id = [{"number": n, "name": name, "seasonNumber": 1} for n, name in ((1, _FRENCH), (2, "Le second"))]
+        transport.get.side_effect = [
+            _page(*no_id),
+            _page(
+                {"number": 1, "name": _ENGLISH, "seasonNumber": 1},
+                {"number": 2, "name": "Second Wind", "seasonNumber": 1},
+            ),
+        ]
+
+        season = _tvdb_client(transport).get_series_episodes(81189, 1)
+
+        assert [(ep.title, ep.title_fallback) for ep in season.episodes] == [(_ENGLISH, True), ("Second Wind", True)]
+
+    def test_every_page_of_both_lists_is_read_for_the_asked_season(self) -> None:
+        """Two pages of each list: each page is asked for the season, and every episode is named and kept."""
+        transport = MagicMock()
+
+        def two_pages(first: dict[str, Any], second: dict[str, Any]) -> list[dict[str, Any]]:
+            """Chain two single pages into a two-page list."""
+            first["data"]["links"] = {"next": "page=1"}
+            return [first, second]
+
+        transport.get.side_effect = [
+            *two_pages(_page(_episode(11, 1, _FRENCH)), _page(_episode(12, 2, "Le second"))),
+            *two_pages(_page(_episode(11, 1, _ENGLISH)), _page(_episode(12, 2, "Second Wind"))),
+        ]
+
+        season = _tvdb_client(transport).get_series_episodes(81189, 1)
+
+        calls = [(call.args[0], call.kwargs.get("params")) for call in transport.get.call_args_list]
+        assert calls == [
+            ("/series/81189/episodes/default/fra", {"season": 1, "page": 0}),
+            ("/series/81189/episodes/default/fra", {"season": 1, "page": 1}),
+            ("/series/81189/episodes/default", {"season": 1, "page": 0}),
+            ("/series/81189/episodes/default", {"season": 1, "page": 1}),
+        ]
+        assert [(ep.episode_number, ep.title, ep.title_fallback) for ep in season.episodes] == [
+            (1, _FRENCH, False),
+            (2, "Le second", False),
         ]
 
 
@@ -272,6 +424,91 @@ class TestFiledEpisodeKeepsItsName:
         rename_episodes({video: info}, tmp_path, patterns)
 
         assert (season / f"S01E03 - {_ENGLISH}.mkv").exists()
+
+
+class TestFiledPlaceholderIsReplaced:
+    """Ruling (1): a filed synthetic « Episode N » is no real title; any real title replaces it."""
+
+    @pytest.mark.parametrize("placeholder", ["Episode 5", "\u00c9pisode 5", "Episode 05"])
+    def test_filed_placeholder_takes_a_fallback_language_title(
+        self, tmp_path: Path, patterns: NamingPatterns, placeholder: str
+    ) -> None:
+        """S01E05 filed as « Episode 5 » takes TVDB's English title, though it is a fallback."""
+        season = tmp_path / "Saison 01"
+        season.mkdir()
+        video = season / f"S01E05 - {placeholder}.mkv"
+        video.write_bytes(b"\x00" * 100)
+        info: dict[str, Any] = {"season": 1, "episode": 5, "api_title": "The Real Title", "title_fallback": True}
+
+        rename_episodes({video: info}, tmp_path, patterns)
+
+        assert sorted(os.listdir(season)) == ["S01E05 - The Real Title.mkv"]
+
+    def test_filed_placeholder_of_another_number_is_a_real_title(
+        self, tmp_path: Path, patterns: NamingPatterns
+    ) -> None:
+        """« Episode 6 » filed under S01E05 names no placeholder of that episode: it is kept."""
+        season = tmp_path / "Saison 01"
+        season.mkdir()
+        video = season / "S01E05 - Episode 6.mkv"
+        video.write_bytes(b"\x00" * 100)
+        info: dict[str, Any] = {"season": 1, "episode": 5, "api_title": "The Real Title", "title_fallback": True}
+
+        rename_episodes({video: info}, tmp_path, patterns)
+
+        assert sorted(os.listdir(season)) == ["S01E05 - Episode 6.mkv"]
+
+
+class TestFiledGuardExclusions:
+    """The filed-episode guard protects one episode filed in its own season folder, nothing else."""
+
+    def _filed(self, folder: Path) -> Path:
+        """A file named ``S01E03 - <French title>`` in *folder*."""
+        folder.mkdir(parents=True)
+        video = folder / f"S01E03 - {_FRENCH}.mkv"
+        video.write_bytes(b"\x00" * 100)
+        return video
+
+    def test_season_pack_is_not_protected(self, tmp_path: Path, patterns: NamingPatterns) -> None:
+        """A season pack (here a season of one episode) is named by the provider, fallback title or not."""
+        video = self._filed(tmp_path / "Saison 01")
+        info: dict[str, Any] = {
+            "season": 1,
+            "episode": 3,
+            "episode_end": 3,
+            "is_season_pack": True,
+            "api_title": _ENGLISH,
+            "title_fallback": True,
+        }
+
+        rename_episodes({video: info}, tmp_path, patterns)
+
+        assert sorted(os.listdir(tmp_path / "Saison 01")) == [f"S01E03 - {_ENGLISH}.mkv"]
+
+    def test_multi_episode_file_is_not_protected(self, tmp_path: Path, patterns: NamingPatterns) -> None:
+        """A file matched to S01E03-E04 is no filed S01E03: it takes its range name."""
+        video = self._filed(tmp_path / "Saison 01")
+        info: dict[str, Any] = {
+            "season": 1,
+            "episode": 3,
+            "episode_end": 4,
+            "api_title": _ENGLISH,
+            "title_fallback": True,
+        }
+
+        rename_episodes({video: info}, tmp_path, patterns)
+
+        assert sorted(os.listdir(tmp_path / "Saison 01")) == [f"S01E03-E04 - {_ENGLISH}.mkv"]
+
+    def test_file_in_another_season_folder_is_not_protected(self, tmp_path: Path, patterns: NamingPatterns) -> None:
+        """S01E03 lying in « Saison 02 » is not filed: it moves to « Saison 01 »."""
+        video = self._filed(tmp_path / "Saison 02")
+        info: dict[str, Any] = {"season": 1, "episode": 3, "api_title": _ENGLISH, "title_fallback": True}
+
+        rename_episodes({video: info}, tmp_path, patterns)
+
+        assert os.listdir(tmp_path / "Saison 02") == []
+        assert os.listdir(tmp_path / "Saison 01") == [f"S01E03 - {_ENGLISH}.mkv"]
 
 
 class TestSameNameIsNotRenamed:
