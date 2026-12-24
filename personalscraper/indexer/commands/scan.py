@@ -582,6 +582,9 @@ def library_index_command(
                     # Rename candidates an incremental walk could not settle: no repair
                     # handler treats them, so the queue keeps them out and they are counted here.
                     "oshash_collisions": result.oshash_collisions,
+                    # Full mode: the media folders the item stage could not give an item, per reason
+                    # (never silent: each is also logged with its folder).
+                    "folders_without_identity": result.folders_without_identity,
                 }
                 typer.echo(json.dumps(summary))
                 return incomplete_run_exit(result)

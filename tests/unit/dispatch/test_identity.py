@@ -40,6 +40,22 @@ def _write_movie_nfo(
     ET.ElementTree(root).write(movie_dir / f"{movie_dir.name}.nfo", encoding="utf-8", xml_declaration=True)
 
 
+def test_old_style_target_nfo_still_blocks_replace(tmp_path: Path) -> None:
+    """A library folder whose only NFO is old-style (``<id>`` / ``<tmdbid>``, no ``<uniqueid>``) proves nothing.
+
+    The scanner reads those tags to give the folder an item (row 749); the replace guard must not
+    follow it, or an item whose legacy id is stale would let a staged film replace the wrong folder.
+    """
+    staging = tmp_path / "staging" / "Sample Film (1995)"
+    target = tmp_path / "disk" / "Sample Film (1995)"
+    _write_movie_nfo(staging, tmdb="12345", imdb="tt0000001")
+    target.mkdir(parents=True)
+    (target / "Sample Film (1995).nfo").write_text("<movie><id>tt0000001</id><tmdbid>12345</tmdbid></movie>")
+    reason = replace_identity_conflict(staging, target)
+    assert reason is not None
+    assert "carries no provider id" in reason
+
+
 def test_same_tmdb_id_allows_replace(tmp_path: Path) -> None:
     """Matching TMDB id on both sides → no conflict (allow)."""
     staging = tmp_path / "staging" / "Le Robot sauvage (2024)"

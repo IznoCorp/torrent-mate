@@ -101,7 +101,13 @@ for i in $(seq 1 "$tries"); do
   [ "$served" = "$stamp" ] && break
   [ "$i" -lt "$tries" ] && sleep 2
 done
-if [ "$served" != "$stamp" ]; then
+if [ -z "$served" ]; then
+  # Nothing served, or no commit in the answer: the web is down or still booting (a boot that
+  # applies a store migration listens later), which is not « another commit ».
+  printf '\n❌ staging deployed: %s — but the web did not answer within %s s (%s).\n   Check: pm2 logs torrentmate-web-staging\n' \
+    "$stamp" "$((tries * 2))" "$HEALTH_URL" >&2
+  failed=true
+elif [ "$served" != "$stamp" ]; then
   printf '\n❌ staging deployed: %s — but %s answers buildCommit="%s".\n   Check: pm2 logs torrentmate-web-staging\n' \
     "$stamp" "$HEALTH_URL" "$served" >&2
   failed=true

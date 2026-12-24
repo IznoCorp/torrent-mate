@@ -76,6 +76,8 @@ def _row_to_followed(row: sqlite3.Row) -> FollowedSeries:
     replace_owned = bool(row["replace_owned"]) if "replace_owned" in keys else False
     original_title = row["original_title"] if "original_title" in keys else None
     original_language = row["original_language"] if "original_language" in keys else None
+    # The back-fill's attempt stamp (migration 043) is fetched by the two lists detect reads only.
+    backfill_attempted_at = row["original_backfill_attempted_at"] if "original_backfill_attempted_at" in keys else None
     # scope / removed_at (migration 027) are decoded defensively like the optional columns above.
     scope = cast(FollowScope, row["scope"]) if "scope" in keys else "follow"
     removed_at = row["removed_at"] if "removed_at" in keys else None
@@ -92,6 +94,7 @@ def _row_to_followed(row: sqlite3.Row) -> FollowedSeries:
         replace_owned=replace_owned,
         original_title=original_title,
         original_language=original_language,
+        original_backfill_attempted_at=backfill_attempted_at,
         scope=scope,
         removed_at=removed_at,
     )

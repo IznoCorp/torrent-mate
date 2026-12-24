@@ -54,7 +54,7 @@ def _scraper(tmp_path: Path, mock_registry: MagicMock, filed_nfo_tmdb: str) -> S
     filed = tmp_path / "library" / "Mikado (2024)"
     filed.mkdir(parents=True)
     (filed / "Mikado.nfo").write_text(
-        f'<movie><title>Mikado</title><uniqueid type="tmdb">{filed_nfo_tmdb}</uniqueid></movie>'
+        f'<movie><title>Mikado</title><year>2024</year><uniqueid type="tmdb">{filed_nfo_tmdb}</uniqueid></movie>'
     )
     (filed / "Mikado-poster.jpg").write_bytes(b"\xff\xd8\xff")
     db_path = tmp_path / "library.db"
