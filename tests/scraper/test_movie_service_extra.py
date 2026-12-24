@@ -16,6 +16,8 @@ that remained uncovered in :file:`tests/scraper/test_scraper.py`:
 
 from __future__ import annotations
 
+import logging
+import os
 import unicodedata
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -829,3 +831,46 @@ class TestRootVideoKeptOnNormalizingFilesystem:
             scraper.scrape_movie(movie_dir)
 
         assert video.read_text() == "the movie"
+
+
+class TestMergeLandingNeverRemoved:
+    """A ``.merging-`` landing an interrupted merge left at the movie root is said, never removed (correction 1)."""
+
+    def test_the_root_video_cleanup_keeps_a_merge_landing_and_says_it(
+        self, scraper: Scraper, tmp_path: Path, movie_data: dict, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """The root-video pass keeps the landing and names it in the log (``movie_merge_landing_kept``).
+
+        Production's test of the same name asserts a sentence in ``result.warnings``; the auditor ruled the
+        landing kept and logged, with no sentence and no code (row 933). Develop's root listing already leaves a
+        hidden name out, so the landing was never removed here: the log is what the port adds.
+        """
+        title = "Invented Film"
+        movie_dir = tmp_path / f"{title} (1999)"
+        movie_dir.mkdir()
+        canonical = movie_dir / f"{title}.mkv"
+        canonical.write_text("canonical")
+        landing = movie_dir / f".merging-{title}.mkv"
+        landing.write_text("may be the only copy")
+        os.utime(landing, (1_000_000, 1_000_000))
+        os.utime(canonical, (2_000_000, 2_000_000))
+        data = {**movie_data, "title": title, "original_title": title, "name": title, "original_name": title}
+        match = MatchResult(api_id=603, api_title=title, api_year=1999, confidence=0.95, source="tmdb")
+
+        with (
+            patch("personalscraper.scraper.confidence.match_movie_detailed", return_value=(match, [])),
+            patch.object(scraper._registry.get("tmdb"), "get_movie", return_value=data),
+            patch("personalscraper.scraper.scraper.extract_stream_info", return_value=None),
+            patch.object(scraper._artwork, "download_movie_artwork", return_value=[]),
+            caplog.at_level(logging.WARNING),
+        ):
+            scraper.scrape_movie(movie_dir)
+
+        assert landing.read_text() == "may be the only copy"
+        assert canonical.exists()
+        assert any(
+            isinstance(r.msg, dict)
+            and r.msg.get("event") == "movie_merge_landing_kept"
+            and r.msg.get("filename") == landing.name
+            for r in caplog.records
+        )

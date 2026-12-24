@@ -866,3 +866,83 @@ def test_dispatch_tvshow_merge_absent_target_ids_is_blocked_identity(
     assert result.reason is not None and "no provider id" in result.reason
     assert (existing / "Saison 01" / "episode1.mkv").read_bytes() == b"x" * 16
     assert source.exists()
+
+
+# ---------------------------------------------------------------------------
+# A replace or merge refused for a merge landing or an unlisted folder says its own code (row 933)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("media", "refusal"),
+    [("movie", "landing"), ("movie", "unlisted"), ("show", "landing"), ("show", "unlisted")],
+)
+def test_a_landing_or_unlisted_refusal_says_its_own_code(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    _rsync_available: None,
+    media: str,
+    refusal: str,
+) -> None:
+    """The identity agrees, so only the wave-3 guard refuses: the report says why, never an unverified identity.
+
+    A replace looks in the disk folder it would supersede, a merge in the staged show it would write: each holds a
+    ``.merging-`` landing or a folder at ``chmod 000``. On develop before row 933's PR 2 the report said
+    ``DISPATCH_IDENTITY_UNVERIFIED`` (the ids were read again and agreed) or the merge went on.
+
+    Args:
+        char_config: Dispatch-wired Config fixture.
+        char_db_path: Resolved indexer DB path shared with the dispatcher.
+        char_disks: Four fake disk roots.
+        tmp_path: Pytest temporary directory.
+        _rsync_available: Skips when rsync is missing.
+        media: A film replaced or a show merged.
+        refusal: A landing found, or a folder that cannot be listed.
+    """
+    movie = media == "movie"
+    name = "Invented Film (2021)" if movie else "Invented Show (2024)"
+    category = CID.MOVIES if movie else CID.TV_SHOWS
+    existing = _make_media_dir(
+        char_disks[0] / char_config.category(category).folder_name,
+        name,
+        {"old_version.mkv": b"x" * 16} if movie else {"Saison 01/S01E01 - Pilot.mkv": b"x" * 16},
+    )
+    _seed_index(
+        char_db_path,
+        IndexEntry(
+            name=name, disk="disk1", category=category, path=str(existing), media_type="movie" if movie else "tvshow"
+        ),
+    )
+    source = _make_media_dir(
+        tmp_path / "staging_src",
+        name,
+        {"new_version.mkv": b"y" * 4096} if movie else {"Saison 01/S01E02 - New.mkv": b"y" * 4096},
+    )
+    same_identity(media, source, existing)
+    holder = existing if movie else source
+    locked = holder / "sub"
+    locked.mkdir()
+    (locked if refusal == "unlisted" else holder).joinpath(".merging-Part.mkv").write_bytes(b"landing")
+    if refusal == "unlisted":
+        locked.chmod(0)
+
+    index = MediaIndex(char_db_path, event_bus=EventBus())
+    dispatcher = Dispatcher(
+        char_config, Settings(), index, event_bus=EventBus(), destruction=AppDestructionJournal(char_config.app_db_path)
+    )
+    try:
+        result = (dispatch_movie if movie else dispatch_tvshow)(dispatcher, source, category)
+    finally:
+        index.close()
+        locked.chmod(0o755)
+
+    code = (
+        StepReasonCode.DISPATCH_FOLDER_UNLISTED if refusal == "unlisted" else StepReasonCode.DISPATCH_MERGE_LANDING_KEPT
+    )
+    assert result.action == "skipped"
+    assert result.step_reason is not None
+    assert (result.step_reason.code, result.step_reason.params) == (code, {"name": name, "path": str(holder)})
+    assert (existing / ("old_version.mkv" if movie else "Saison 01/S01E01 - Pilot.mkv")).read_bytes() == b"x" * 16
+    assert not (existing / "Saison 01" / "S01E02 - New.mkv").exists()
