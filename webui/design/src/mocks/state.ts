@@ -448,6 +448,7 @@ export type MockDials = {
   setRunTimedOut: (timedOut: boolean) => void;
   setRunRefusedForNfo: (folder: string | null) => void;
   setRunRefusedOutsideSandbox: (refused: boolean) => void;
+  setRunDispatchUnverified: (title: string, cause: string | null) => void;
   setRunPlexEndedAfter: (ended: "verified" | "failed" | "blocked" | null, subject: string) => void;
   setDeletionKept: (
     ref: { provider: string; providerId: string },
@@ -619,6 +620,25 @@ export const mockDials: MockDials = {
         error: `dispatch error: ${reason}`,
         errorCode: "dispatch_refused",
         errorParams: { action: "error", reason, refusal: "outside_sandbox" },
+        steps: [],
+      });
+    }
+    mockState().pipelineRuns = runs;
+  },
+  setRunDispatchUnverified: (title: string, cause: string | null) => {
+    // A FILING REFUSED FOR WANT OF PROOF OF THE FOLDER IN PLACE'S IDENTITY (row 949): the first maintenance row carries
+    // the dispatch refusal with the step's own reason typed beside the guard's raw English line, which the screen
+    // never shows.
+    const runs = copyOf<Schemas["RunDetail"][]>(PIPELINE_RUNS);
+    const run = runs.find((one) => one.kind === "maintenance");
+    if (cause !== null && run) {
+      const reason = "Replace blocked: identity of the folder in place could not be verified";
+      Object.assign(run, {
+        outcome: "error",
+        error: `dispatch skipped: ${reason}`,
+        errorCode: "dispatch_refused",
+        errorParams: { action: "skipped", reason },
+        failedReason: { code: "step.dispatch.identity_unverified", params: { name: title, cause } },
         steps: [],
       });
     }
