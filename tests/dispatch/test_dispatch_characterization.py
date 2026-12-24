@@ -936,7 +936,8 @@ def test_a_landing_or_unlisted_refusal_says_its_own_code(
         result = (dispatch_movie if movie else dispatch_tvshow)(dispatcher, source, category)
     finally:
         index.close()
-        locked.chmod(0o755)
+        if locked.exists():  # a merge that went on (before row 933) took the staged folder away
+            locked.chmod(0o755)
 
     code = (
         StepReasonCode.DISPATCH_FOLDER_UNLISTED if refusal == "unlisted" else StepReasonCode.DISPATCH_MERGE_LANDING_KEPT
