@@ -32,7 +32,8 @@ import {
  * `part` names the row itself when a rule reads one fact by its own name, so
  * the row needs no wrapper between it and its list; `valuePart` does the same
  * for a plain value; `fact` is the code name a rule finds the row by, kept as a
- * `data-fact` attribute and never printed (`k` is the one printed mono key).
+ * `data-fact` attribute and never printed (`k` is the one printed mono key);
+ * `valueWraps` lets a chip saying a sentence wrap inside the row, the name keeping its column.
  */
 export type FactRow = {
   label: string;
@@ -45,6 +46,7 @@ export type FactRow = {
   target?: Record<string, string>;
   part?: string;
   valuePart?: string;
+  valueWraps?: boolean;
 };
 
 // Four tones, and each answers a different question: success — it works;
@@ -106,10 +108,10 @@ export function FactRows({ rows }: { rows: FactRow[] }): ReactElement {
             data-blocked={blocked ? "" : undefined}
             data-fact={row.fact}
           >
-            <Body className={factRowBody({ withTarget })} data-part="flux/row-body" {...attributes}>
+            <Body className={factRowBody({ withTarget, valueWraps: row.valueWraps === true })} data-part="flux/row-body" {...attributes}>
               <span className={factName({ empty })} data-part="flux/name">{hoursUnbroken(row.label)}</span>
               <span className={factValue({ blocked })} data-part="flux/value">
-                {row.tone ? <Chip tone={CHIP_TONE[row.tone]} label={value} />
+                {row.tone ? <Chip tone={CHIP_TONE[row.tone]} label={value} wraps={row.valueWraps === true} />
                   : row.valuePart ? <span data-part={row.valuePart}>{value}</span> : value}
               </span>
               <span className={factDetail()} data-part="flux/detail">
