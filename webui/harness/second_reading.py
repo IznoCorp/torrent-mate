@@ -191,15 +191,19 @@ async def read_client(page, journal):
     journal.check(f"and why — « {torrents['clientOffBody'][:50]}… »", torrents["clientOffBody"] in text, text[:300])
     await shoot(page, "trackers-client-off-390")
     await go(page, journal, "settings-search")
-    for query, label, name in (
-        (SETTINGS["subjects"]["qbittorrent"], f"{SETTINGS['subjects']['qbittorrent']} — {SETTINGS['labels']['enabled']}", "settings-client-state-390"),
-        (SETTINGS["subjects"]["recommendations"], SETTINGS["subjects"]["recommendations"], "settings-recommendation-order-390"),
-    ):
-        await page.fill("#qsettings", query)
-        await page.wait_for_timeout(SETTLED)
-        labels = await page.evaluate(SETTING_LABELS)
-        journal.check(f"Réglages, « {query} »: a row is named « {label} »", any(one.startswith(label) for one in labels), str(labels))
-        await shoot(page, name)
+    query, label = SETTINGS["subjects"]["qbittorrent"], f"{SETTINGS['subjects']['qbittorrent']} — {SETTINGS['labels']['enabled']}"
+    await page.fill("#qsettings", query)
+    await page.wait_for_timeout(SETTLED)
+    labels = await page.evaluate(SETTING_LABELS)
+    journal.check(f"Réglages, « {query} »: a row is named « {label} »", any(one.startswith(label) for one in labels), str(labels))
+    await shoot(page, "settings-client-state-390")
+    # The order of recommendations no code reads left the catalogue (row 808): Réglages lists no row for it.
+    gone = "recommandations"  # french-ok: the word the removed order's label carried, searched to show it is gone
+    await page.fill("#qsettings", gone)
+    await page.wait_for_timeout(SETTLED)
+    labels = await page.evaluate(SETTING_LABELS)
+    journal.check(f"Réglages, « {gone} »: no row is an order of recommendations", not any("recommandations" in one.lower() for one in labels), str(labels))  # french-ok: the removed order's label
+    await shoot(page, "settings-recommendation-order-gone-390")
 
 
 async def read_system(page, journal):
