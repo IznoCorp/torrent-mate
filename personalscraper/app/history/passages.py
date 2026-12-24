@@ -29,7 +29,13 @@ from personalscraper.app.history.run_reader import PipelineStepRecord, RunRow
 from personalscraper.app.supervisor.acquisition_execution import PASS_COMMANDS
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.model import Lane, MaintenanceJob, RequestState, RunKind, RunRequest, Settlement
-from personalscraper.app.tunnels.blocks import DETAIL_ERROR_CODE, DETAIL_ERROR_PARAMS, step_reason_facts
+from personalscraper.app.tunnels.blocks import (
+    DETAIL_ERROR_CODE,
+    DETAIL_ERROR_PARAMS,
+    DETAIL_STEP_REASON,
+    PARAM_STEP_REASON,
+    step_reason_kept,
+)
 from personalscraper.app.tunnels.model import (
     BlockDetails,
     BlockReason,
@@ -241,8 +247,10 @@ def _line(config: Config, store: AppStore, request: RunRequest, before: int) -> 
                 # Set when the engine composed the message: the row records the code its words are keyed by.
                 code = str(details[DETAIL_ERROR_CODE]) if DETAIL_ERROR_CODE in details else None
                 params = json.loads(str(details.get(DETAIL_ERROR_PARAMS) or "{}")) if code else {}
-                # The step's own reason, when it said why: the page words it, no longer the raw English line.
-                params = {**step_reason_facts(details), **params} if code else params
+                # The step's own reason, when it said why: the same JSON text the block keeps, under the one reserved
+                # key, which the reads lift into the run's typed ``failed_reason``.
+                if code and step_reason_kept(details) is not None:
+                    params[PARAM_STEP_REASON] = str(details[DETAIL_STEP_REASON])
             step.update(status="error" if failed else "blocked", counts={"blocked": 1})
         else:
             step.update(status=_UNFINISHED)

@@ -2082,6 +2082,8 @@ export interface components {
              * @enum {string}
              */
             failedStep?: "ingest" | "sort" | "clean" | "scrape" | "cleanup" | "enforce" | "verify" | "trailers" | "dispatch";
+            /** @description why `failedStep` refused, in the step's own words, when the step said so: a code and its facts, worded by the interface from its `reasons` catalogue (a skipped dispatch's identity veto names its `cause`). Left out when the step said nothing or its record does not read — the card then names the step alone. Carried only with `failedStep` or a step error at the Plex check */
+            failedReason?: components["schemas"]["StepReason"];
             /** @description the match Plex made, when it waits for the operator's confirmation — the card sits in « À traiter » until he gives it */
             plexMatch?: components["schemas"]["PlexMatch"];
             /** @description the folder was put in the staging area by hand: no acquisition asked for it, so it carries no requester, and its ladder starts where its own row does — at « arrivé » */
@@ -2848,6 +2850,8 @@ export interface components {
             errorParams?: {
                 [key: string]: string | number | string[];
             } | null;
+            /** @description why the failure happened, in the failing step's own words, when the step said so (a passage's skipped dispatch: its identity veto names its `cause`): a code and its facts, worded by the interface from its `reasons` catalogue. Null when the step said nothing */
+            failedReason?: components["schemas"]["StepReason"] | null;
             /** @description a maintenance run's options, as the run recorded them */
             optionsJson?: string | null;
             /** @description the tail of the run's raw output — data displayed verbatim and folded, not copy. Null for a run recorded before output capture existed */

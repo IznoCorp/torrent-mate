@@ -29,9 +29,11 @@ from personalscraper.app.supervisor.model import (
     TunnelAction,
     TunnelJob,
 )
+from personalscraper.app.tunnels.blocks import PARAM_STEP_REASON, step_reason_json
 from personalscraper.app.tunnels.model import Rung, Tunnel, TunnelId
 from personalscraper.conf.models.config import Config
 from personalscraper.core.app_store import ensure_app_schema
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 _VIEW = frozenset({Right.SYSTEM_VIEW})
 # 2026-08-14T05:08:00+00:00.
@@ -376,6 +378,46 @@ class TestReadOneRun:
         assert body["errorCode"] == "step_timeout"
         assert body["errorParams"] == {"step": "library-gc", "seconds": 600}
         assert body["error"] == "Step library-gc interrupted after 600s"
+
+    def test_a_failure_that_said_why_serves_one_typed_reason_and_facts_without_the_key(
+        self, v1_client: Callable[..., TestClient], library: Path
+    ) -> None:
+        """Row 949: ``failedReason`` is the typed field; the reserved key never reaches ``errorParams``."""
+        said = StepReason(StepReasonCode.DISPATCH_IDENTITY_UNVERIFIED, {"name": "Dune (2021)", "cause": "no_id"})
+        stored = {"action": "skipped", "reason": "raw English", PARAM_STEP_REASON: step_reason_json(said)}
+        _row(
+            library,
+            "passage",
+            outcome="error",
+            error="dispatch skipped: raw English",
+            error_code="dispatch_refused",
+            error_params=json.dumps(stored),
+        )
+
+        body = v1_client(rights=_VIEW).get("/pipeline/history/passage").json()
+
+        assert body["failedReason"] == {
+            "code": "step.dispatch.identity_unverified",
+            "params": {"name": "Dune (2021)", "cause": "no_id"},
+        }
+        assert body["errorParams"] == {"action": "skipped", "reason": "raw English"}
+        assert PARAM_STEP_REASON not in json.dumps(body)
+
+    def test_a_failure_with_no_reason_serves_none(self, v1_client: Callable[..., TestClient], library: Path) -> None:
+        """A row stored before the reason existed serves ``failedReason`` null and its facts as stored."""
+        _row(
+            library,
+            "old",
+            outcome="error",
+            error="dispatch skipped: disk full",
+            error_code="dispatch_refused",
+            error_params='{"action": "skipped", "reason": "disk full"}',
+        )
+
+        body = v1_client(rights=_VIEW).get("/pipeline/history/old").json()
+
+        assert body["failedReason"] is None
+        assert body["errorParams"] == {"action": "skipped", "reason": "disk full"}
 
     def test_an_exception_has_no_code(self, v1_client: Callable[..., TestClient], library: Path) -> None:
         """An exception's text stays in ``error`` verbatim; the code and its facts are ``null``."""
