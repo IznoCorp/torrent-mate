@@ -1387,6 +1387,7 @@
       "errorSubject": "this pass",
       "leftBehind": "What this pass left behind",
       "leftBehindLink": "See “To handle”",
+      "leftBehindCardLink": "See its card in “To handle”",
       "reasonsLost": "The detail was not kept for this pass."
     },
     "library": {
