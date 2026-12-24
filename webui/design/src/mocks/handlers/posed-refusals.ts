@@ -50,6 +50,26 @@ export const REFUSED_FOLLOWS = {
     allFiltered: false,
     searchRefusals: { rawCount: 0, causes: [], acceptedAudio: ["VF"] },
   },
+  /** Three releases found, every one of another film: nothing of the wanted film was offered (row 970). */
+  otherFilm: {
+    id: 9_908_576,
+    title: "Cobalt Meadow",
+    kind: "movie",
+    allFiltered: true,
+    searchRefusals: { rawCount: 3, causes: [{ cause: "title", count: 3 }], acceptedAudio: ["VF"] },
+  },
+  /** Five releases found: three of another film, the two of the wanted film without French audio (row 970). */
+  otherFilmAndLanguage: {
+    id: 9_908_577,
+    title: "Amber Quay",
+    kind: "movie",
+    allFiltered: true,
+    searchRefusals: {
+      rawCount: 5,
+      causes: [{ cause: "title", count: 3 }, { cause: "language", count: 2 }],
+      acceptedAudio: ["VF"],
+    },
+  },
   /** A show: its latest refused search names its row and its hour. */
   showRow: {
     id: 9_908_575,

@@ -6234,9 +6234,10 @@
         "type": "object"
       },
       "RefusalCause": {
-        "description": "A demand of the quality profile that refused a release.",
+        "description": "Why a release was refused: a demand of the quality profile, or the identity of the wanted film.",
         "enum": [
-          "language"
+          "language",
+          "title"
         ],
         "title": "RefusalCause",
         "type": "string"
@@ -8577,6 +8578,7 @@
           "step.scrape.episode_exists",
           "step.scrape.episodes_not_renamed",
           "step.scrape.episodes_unmatched",
+          "step.scrape.episode_coverage_unknown",
           "step.cleanup.removed",
           "step.cleanup.would_remove",
           "step.cleanup.remove_failed",

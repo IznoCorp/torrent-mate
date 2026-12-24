@@ -33,14 +33,19 @@ class DiskFullWarning(Event):
         disk_path: Filesystem path that triggered the warning (the configured
             staging or storage disk path, or the DB file path for the
             indexer's pre-open check).
-        free_bytes: Currently free bytes on the disk hosting ``disk_path``.
+        free_bytes: Currently free bytes on the disk hosting ``disk_path``;
+            ``None`` when the free space could not be read (only the watcher's
+            followed-download alert sends it so).
         threshold_bytes: The floor ``free_bytes`` is under (a configured
             ``thresholds.min_free_space_*_gb``, or ``2 × expected_growth_bytes``).
+        item: The followed download that waits for room on the disk, as the
+            operator knows it (``Show S03E04``); ``None`` for every other sender.
     """
 
     disk_path: Path
-    free_bytes: int
+    free_bytes: int | None
     threshold_bytes: int
+    item: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True)

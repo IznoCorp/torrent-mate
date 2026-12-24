@@ -103,6 +103,7 @@ class StepReasonCode(StrEnum):
     SCRAPE_EPISODE_EXISTS = "step.scrape.episode_exists"  # name, file, destination
     SCRAPE_EPISODES_NOT_RENAMED = "step.scrape.episodes_not_renamed"  # name, count
     SCRAPE_EPISODES_UNMATCHED = "step.scrape.episodes_unmatched"  # name, files: list
+    SCRAPE_EPISODE_COVERAGE_UNKNOWN = "step.scrape.episode_coverage_unknown"  # name, files: list, kept as named
 
     CLEANUP_REMOVED = "step.cleanup.removed"  # path
     CLEANUP_WOULD_REMOVE = "step.cleanup.would_remove"  # path
@@ -212,6 +213,7 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.SCRAPE_EPISODE_EXISTS,
         StepReasonCode.SCRAPE_EPISODES_NOT_RENAMED,
         StepReasonCode.SCRAPE_EPISODES_UNMATCHED,
+        StepReasonCode.SCRAPE_EPISODE_COVERAGE_UNKNOWN,
         StepReasonCode.CLEANUP_REMOVE_FAILED,
         StepReasonCode.ENFORCE_SANITIZE_FAILED,
         StepReasonCode.ENFORCE_NAME_COLLISION,

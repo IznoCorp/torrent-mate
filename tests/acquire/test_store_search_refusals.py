@@ -63,6 +63,27 @@ def test_the_refusals_round_trip(store: ConcreteAcquireStore) -> None:
     assert _refusals(store, wid) == _REFUSED
 
 
+def test_the_title_cause_round_trips_beside_the_language_one(store: ConcreteAcquireStore) -> None:
+    """Row 970: a ``title`` entry of the stored JSON reads back as the cause, no migration between."""
+    wid = _add_wanted(store)
+    refused = SearchRefusals(raw=5, causes={RefusalCause.TITLE: 3, RefusalCause.LANGUAGE: 2}, accepted_audio=("VF",))
+
+    store.wanted.record_search_outcome(wid, "all_filtered", 0, refusals=refused)
+
+    assert _refusals(store, wid) == refused
+    row = store.wanted._conn.execute("SELECT last_search_refusals_json FROM wanted WHERE id = ?", (wid,)).fetchone()
+    assert '"title": 3' in row[0]
+
+
+def test_a_cause_this_code_does_not_know_is_set_aside_on_reading(store: ConcreteAcquireStore) -> None:
+    """A cause a later version wrote reads back without it: the known causes stand, the follow still reads."""
+    wid = _add_wanted(store)
+    blob = '{"raw": 5, "causes": {"language": 2, "mystery": 3}, "accepted_audio": ["VF"]}'
+    store.wanted._conn.execute("UPDATE wanted SET last_search_refusals_json = ? WHERE id = ?", (blob, wid))
+
+    assert _refusals(store, wid) == SearchRefusals(raw=5, causes={RefusalCause.LANGUAGE: 2}, accepted_audio=("VF",))
+
+
 def test_the_next_search_replaces_them(store: ConcreteAcquireStore) -> None:
     """A search that does not conclude clears them: a card never names an older pass's cause."""
     wid = _add_wanted(store)
