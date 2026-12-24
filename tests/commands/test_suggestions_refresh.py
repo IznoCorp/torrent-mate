@@ -561,11 +561,18 @@ def configured(tmp_path: Path, test_config) -> Path:
 
 
 def _invoke(
-    provider: _Provider, index: _FakeIndex, *args: str, test_config, recorded: list[str] | None = None
+    provider: object,
+    index: _FakeIndex,
+    *args: str,
+    test_config,
+    recorded: list[str] | None = None,
+    row_ended_by: list[BaseException] | None = None,
 ) -> object:
     """Run the command with a registry serving ``provider`` and the fake ``index``.
 
-    ``recorded`` collects the command name the run's ``pipeline_run`` row is written under.
+    ``recorded`` collects the command name the run's ``pipeline_run`` row is written under;
+    ``row_ended_by`` collects what leaves the row's context (the real one closes the row ``error``
+    on any exception, ``success`` on none).
     """
     registry = MagicMock()
     registry.providers_for.return_value = [provider]
@@ -578,7 +585,12 @@ def _invoke(
     def fake_run_row(_config, name, *_a, **_k):
         if recorded is not None:
             recorded.append(name)
-        yield MagicMock()
+        try:
+            yield MagicMock()
+        except BaseException as exc:
+            if row_ended_by is not None:
+                row_ended_by.append(exc)
+            raise
 
     with (
         patch(f"{_MODULE}.per_step_boundary", fake_boundary),
@@ -643,6 +655,34 @@ class TestCommand:
         assert '"fresh": true' in again.output  # type: ignore[attr-defined]
         assert provider.calls == [("tt1", MediaType.TV)]
         assert forced.exit_code == 0  # type: ignore[attr-defined]
+
+    def test_a_run_in_which_no_call_answered_exits_one_and_closes_its_row_in_error(
+        self, configured: Path, test_config
+    ) -> None:
+        """A hand run of an all-refused refresh ends as the scheduler's does: code 1, the row closed ``error``.
+
+        The job returns ``JobResult(1, …)`` when calls were made and none answered; the command must carry
+        that code out from inside the row's context, or the row closes ``success`` and the shell reads 0.
+        """
+        provider = _Raising({"tt1": _refused(403), "tt2": _refused(403)})
+        row_ended_by: list[BaseException] = []
+
+        result = _invoke(provider, _two_seeds(), test_config=test_config, row_ended_by=row_ended_by)
+
+        assert result.exit_code == 1, result.output  # type: ignore[attr-defined]
+        line = next(ln for ln in result.output.splitlines() if ln.startswith("{"))  # type: ignore[attr-defined]
+        assert (json.loads(line)["asked"], json.loads(line)["failed"]) == (0, 2)  # the counts are still printed
+        assert [type(exc).__name__ for exc in row_ended_by] == ["Exit"]
+
+    def test_a_run_in_which_a_call_answered_exits_zero(self, configured: Path, test_config) -> None:
+        """One answer among refusals is a success: the code stays 0 and the row ends with no exception."""
+        provider = _Raising({"tt1": _refused(403)}, answers={"tt2": [_rec("x", "X")]})
+        row_ended_by: list[BaseException] = []
+
+        result = _invoke(provider, _two_seeds(), test_config=test_config, row_ended_by=row_ended_by)
+
+        assert result.exit_code == 0, result.output  # type: ignore[attr-defined]
+        assert row_ended_by == []
 
     def test_unconfigured_databases_exit_one(self, test_config) -> None:
         """No ``acquire.db_path`` / ``indexer.db_path``: a message and exit 1, as the catalogue's."""
