@@ -2932,6 +2932,7 @@
         "partlyHeading": "Deleted: {{deleted}} of {{asked}}",
         "keptSeedOwed": "Seeding owed to the tracker until {{day}} at {{time}}",
         "keptSeedOwedUndated": "Seeding still owed to the tracker",
+        "keptSeedStateUnrecorded": "Its seeding state is not recorded: it is read again at every seed-obligation pass.",
         "keptDiskUnreachable": "Its disk is not plugged in",
         "keptFailed": "Removing one of its folders failed",
         "keptOutsideSandbox": "Deletion refused: this title is outside this environment's folders",

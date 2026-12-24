@@ -2932,6 +2932,7 @@
         "partlyHeading": "Supprimés : {{deleted}} sur {{asked}}",
         "keptSeedOwed": "Partage dû au tracker jusqu'au {{day}} à {{time}}",
         "keptSeedOwedUndated": "Partage encore dû au tracker",
+        "keptSeedStateUnrecorded": "L'état de son partage n'est pas enregistré : il est relu à chaque suivi des obligations de partage.",
         "keptDiskUnreachable": "Son disque n'est pas branché",
         "keptFailed": "La suppression d'un de ses dossiers a échoué",
         "keptOutsideSandbox": "Suppression refusée : ce média est hors des dossiers de cet environnement",

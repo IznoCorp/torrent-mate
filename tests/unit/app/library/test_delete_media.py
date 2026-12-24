@@ -1443,6 +1443,37 @@ def test_a_refused_folder_keeps_the_medium_and_a_failed_one_outranks_it(failed: 
     assert medium.kept_reason is KeptReason(reason)
 
 
+@pytest.mark.parametrize(
+    ("tracker", "unrecorded", "reason"),
+    [
+        (None, True, "seed_state_unrecorded"),
+        (None, False, "seed_owed"),
+        ("tracker-bare", True, "seed_rules_unwritten"),
+    ],
+    ids=["every vetoed folder unrecorded", "a debt known on one folder", "rules unwritten speak first"],
+)
+def test_a_seeding_state_recorded_nowhere_names_the_medium_only_when_no_debt_is_known(
+    tracker: str | None, unrecorded: bool, reason: str
+) -> None:
+    """Row 873: ``seed_state_unrecorded`` when every vetoed folder's state is unrecorded; a known debt speaks first."""
+    from personalscraper.app.library.deletion import KeptReason, MediaDeletion
+
+    medium = MediaDeletion(
+        ref=MediaRef(tmdb_id=9102),
+        folders_deleted=0,
+        folders_vetoed=1,
+        folders_failed=0,
+        folders_unreachable=0,
+        parents_removed=0,
+        rows_removed=0,
+        plex=PlexOutcome.REFRESHED,
+        rules_unwritten_tracker=tracker,
+        state_unrecorded=unrecorded,
+    )
+
+    assert medium.kept_reason is KeptReason(reason)
+
+
 def _outbox(shelf: Shelf, status: str = "pending") -> int:
     """How many index events of ``library.db`` stand in *status*, read on its own connection.
 
