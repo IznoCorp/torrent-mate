@@ -81,14 +81,15 @@ def _show(store: ConcreteAcquireStore) -> int:
 
 @dataclass
 class _Ownership:
-    """The library's ownership reader, held in memory: the episodes of the show it holds."""
+    """The library's ownership reader, held in memory: the episodes of the show and the films it holds."""
 
     held: set[tuple[int, int]]
+    films: frozenset[int] = frozenset()
     broken: bool = False
     closed: bool = False
 
     def owns(self, media_ref: MediaRef, *, kind: str, season: int | None = None, episode: int | None = None) -> bool:
-        """Whether the library holds an episode.
+        """Whether the library holds an episode, or a film by its TMDB id.
 
         Args:
             media_ref: The work's provider ids.
@@ -104,6 +105,8 @@ class _Ownership:
         """
         if self.broken:
             raise OSError("library unreadable")
+        if kind == "movie":
+            return media_ref.tmdb_id in self.films
         return kind == "episode" and (season, episode) in self.held
 
     def owned_pairs(self, media_ref: MediaRef) -> set[tuple[int, int]]:
@@ -484,6 +487,33 @@ class TestAcquisition:
 
         assert owned == {ids[("episode", 1)]: True, ids[("episode", 2)]: False, ids[("season", None)]: False}
         assert reader.closed
+
+    def test_an_open_film_row_says_whether_the_library_holds_the_film(self, test_config: Config) -> None:
+        """Row 891 (review 1470 c1): a followed film the library holds reads owned, one it lacks does not."""
+        with _store(test_config) as store:
+            ids = {}
+            for tmdb_id in (603, 604):
+                followed = store.follow.add(
+                    FollowedSeries(
+                        media_ref=MediaRef(tmdb_id=tmdb_id), title="Glass Harbour", added_at=10, kind="movie"
+                    )
+                )
+                ids[tmdb_id] = store.wanted.add(
+                    WantedItem(
+                        media_ref=MediaRef(tmdb_id=tmdb_id),
+                        kind="movie",
+                        status="pending",
+                        enqueued_at=20,
+                        followed_id=followed,
+                    )
+                )
+        reader = _Ownership(held=set(), films=frozenset({603}))
+
+        owned = {
+            one.wanted_id: one.owned for one in _facts(test_config, open_ownership=lambda: reader).open_acquisitions()
+        }
+
+        assert owned == {ids[603]: True, ids[604]: False}
 
     def test_an_unreadable_library_reads_nothing_owned_and_keeps_every_row(
         self, test_config: Config, caplog: pytest.LogCaptureFixture
