@@ -17,7 +17,7 @@ import { useParams } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { Fragment, type ReactElement } from "react";
 import { useRun } from "./queries";
-import { reasonInWords, runErrorInWords } from "./reasons";
+import { reasonInWords, runErrorInWords } from "../../lib/reasons";
 import { commandName } from "./compose";
 import { durationInWords, whenItRan } from "./run-list";
 import { useEngineDrawing } from "../../lib/engine-drawing";

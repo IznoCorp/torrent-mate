@@ -6,11 +6,20 @@
 // category) or a list is worded first, under the same name with « Said ».
 import i18next from "i18next";
 
-import type { Schemas } from "../../lib/contract-schemas";
-import { diskName } from "./compose";
+import type { Schemas } from "./contract-schemas";
 
 type StepReason = Schemas["StepReason"];
 type RunDetail = Schemas["RunDetail"];
+
+/**
+ * A disk's name, the same wherever it is named: a configured disk as its
+ * configuration names it, the two volumes the pipeline works in by their words.
+ *
+ * @param id The disk's id.
+ * @returns The name.
+ */
+export const diskName = (id: string): string =>
+  i18next.t(`screens.system.disk.${id}`, { defaultValue: id });
 
 /** The code whose three counts make one list of what was found. */
 const SCRAPED = "step.scrape.scraped";
@@ -81,6 +90,19 @@ export function reasonInWords(reason: StepReason): string {
 }
 
 /**
+ * One reason in words, only where the catalogue has words for its code.
+ *
+ * A CARD DRAWS WHAT IT IS SERVED: a code this build's `reasons` catalogue does not hold (a newer server's) would
+ * say the bare code, so the caller keeps its own sentence instead.
+ *
+ * @param reason The code and its facts.
+ * @returns The sentence; `null` for a code the catalogue has no words for.
+ */
+export function knownReasonInWords(reason: StepReason): string | null {
+  return i18next.exists(`reasons.${reason.code}`) ? reasonInWords(reason) : null;
+}
+
+/**
  * The failure a passage recorded, in the reader's words.
  *
  * A FAILURE THE ENGINE COMPOSED (a timeout) ARRIVES AS A CODE AND ITS FACTS, worded under
@@ -90,16 +112,14 @@ export function reasonInWords(reason: StepReason): string {
  * @param run The passage.
  * @returns The failure in words; `null` when the passage recorded none.
  */
-export function runErrorInWords(run: Pick<RunDetail, "error" | "errorCode" | "errorParams">): string | null {
+export function runErrorInWords(run: Pick<RunDetail, "error" | "errorCode" | "errorParams" | "failedReason">): string | null {
   // A DESTINATION A SANDBOX'S GUARD REFUSED (row 718) is said plainly: the `reason` beside it is the guard's raw line.
   if (run.errorCode === "dispatch_refused" && run.errorParams?.refusal === "outside_sandbox")
     return i18next.t("screens.run.dispatchOutsideSandbox");
-  // A DISPATCH THAT SAID WHY (row 949) carries its step reason's code and facts beside the raw line: said as the
-  // batch passage says it, never as « refusé (skipped) : Replace blocked… ».
-  if (run.errorCode === "dispatch_refused" && typeof run.errorParams?.reasonCode === "string") {
-    const { reasonCode, action: _action, reason: _reason, refusal: _refusal, ...facts } = run.errorParams;
-    return reasonInWords({ code: String(reasonCode), params: facts } as StepReason);
-  }
+  // A FAILURE THAT SAID WHY (row 949) carries the step's own reason, typed: said as the batch passage says it, never
+  // as « refusé (skipped) : Replace blocked… ». A code this build has no words for keeps the code's own sentence.
+  const own = run.failedReason ? knownReasonInWords(run.failedReason) : null;
+  if (own !== null) return own;
   if (run.errorCode) return i18next.t(`screens.run.errors.${run.errorCode}`, { ...run.errorParams });
   return run.error ?? null;
 }

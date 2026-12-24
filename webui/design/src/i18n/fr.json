@@ -2485,6 +2485,7 @@
       "plexMatch": "Plex l'a reconnu comme « {{title}} », pas comme ce titre.",
       "plexNotFound": "Plex ne montre aucun élément pour ce dossier. Titre cherché : « {{title}} ».",
       "failedStep": "L'étape « {{step}} » a échoué.",
+      "failedStepWith": "L'étape « {{step}} » a échoué. {{reason}}.",
       "closure": {
         "torrent_removed": "Le torrent a été retiré de qBittorrent : ce parcours est clos.",
         "files_absent": "Ses fichiers ont disparu du disque de qBittorrent : ce parcours est clos.",

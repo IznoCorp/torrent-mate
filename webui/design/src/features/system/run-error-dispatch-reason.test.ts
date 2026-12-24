@@ -1,12 +1,12 @@
 // A dispatch that said why is worded from its reason on the run page, never from the guard's raw line (row 949).
 //
-// WHAT MAKES THIS NON-VACUOUS. The run row of a refused dispatch carries `reasonCode` and the step reason's facts
+// WHAT MAKES THIS NON-VACUOUS. The run row of a refused dispatch carries the step reason, typed (`failedReason`)
 // beside the raw English `reason`. Before row 949 the page said « Rangement … refusé (skipped) : Replace blocked… »
-// whatever the code: the first case goes red on it. A row stored before (no `reasonCode`) keeps its sentence, and a
+// whatever the code: the first case goes red on it. A row stored before (no `failedReason`) keeps its sentence, and a
 // sandbox refusal keeps its plain one, which outranks the reason.
 import { beforeEach, describe, expect, it } from "vitest";
 import i18next from "../../lib/unit-words";
-import { reasonInWords, runErrorInWords } from "./reasons";
+import { reasonInWords, runErrorInWords } from "../../lib/reasons";
 
 const RAW = "Replace blocked: the library folder carries no provider id - identity unverified (§7).";
 const CAUSES = ["old_style_nfo", "no_id", "unreadable", "staged_no_id", "no_common_provider"] as const;
@@ -19,9 +19,8 @@ describe("a refused dispatch that said why, on the run page", () => {
   it.each(CAUSES)("says the cause %s in words, never the raw line", (cause) => {
     const said = runErrorInWords({
       error: `dispatch skipped: ${RAW}`, errorCode: "dispatch_refused",
-      errorParams: {
-        action: "skipped", reason: RAW, reasonCode: "step.dispatch.identity_unverified", name: "Dune (2021)", cause,
-      },
+      errorParams: { action: "skipped", reason: RAW },
+      failedReason: { code: "step.dispatch.identity_unverified", params: { name: "Dune (2021)", cause } },
     });
     expect(said).toBe(i18next.t("reasons.step.dispatch.identity_unverified", {
       name: "Dune (2021)", causeSaid: i18next.t(`reasons.identityCause.${cause}`),
@@ -45,13 +44,20 @@ describe("a refused dispatch that said why, on the run page", () => {
     expect(said).toBe(i18next.t("screens.run.errors.dispatch_refused", { action: "skipped", reason: "disk full" }));
   });
 
+  it("keeps the code's own sentence for a reason of a code this build has no words for", () => {
+    const said = runErrorInWords({
+      error: "dispatch skipped: disk full", errorCode: "dispatch_refused",
+      errorParams: { action: "skipped", reason: "disk full" },
+      failedReason: { code: "step.dispatch.no_such_code", params: { name: "Dune (2021)" } } as never,
+    });
+    expect(said).toBe(i18next.t("screens.run.errors.dispatch_refused", { action: "skipped", reason: "disk full" }));
+  });
+
   it("keeps the plain sentence of a sandbox refusal, which outranks the reason", () => {
     const said = runErrorInWords({
       error: "dispatch error: outside", errorCode: "dispatch_refused",
-      errorParams: {
-        action: "error", reason: "outside", refusal: "outside_sandbox",
-        reasonCode: "step.dispatch.destination_refused", name: "Dune (2021)",
-      },
+      errorParams: { action: "error", reason: "outside", refusal: "outside_sandbox" },
+      failedReason: { code: "step.dispatch.destination_refused", params: { name: "Dune (2021)" } },
     });
     expect(said).toBe(i18next.t("screens.run.dispatchOutsideSandbox"));
   });

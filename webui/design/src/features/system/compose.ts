@@ -12,6 +12,7 @@ import { scheduleInWords } from "../../lib/setting-words";
 import type { Schemas } from "../../lib/contract-schemas";
 import type { FactRow } from "../../ui/fact-rows";
 import { factTone } from "./state-words";
+import { diskName } from "../../lib/reasons";
 
 type ServiceFact = Schemas["ServiceFact"];
 type DependencyFact = Schemas["DependencyFact"];
@@ -108,15 +109,8 @@ export function dependencyRow(fact: DependencyFact): FactRow {
   return componentRow(fact, label);
 }
 
-/**
- * A disk's name, the same wherever it is named: a configured disk as its
- * configuration names it, the two volumes the pipeline works in by their words.
- *
- * @param id The disk's id.
- * @returns The name.
- */
-export const diskName = (id: string): string =>
-  i18next.t(`screens.system.disk.${id}`, { defaultValue: id });
+// A disk's name lives with the reasons that name disks; the system screen reads the same one.
+export { diskName };
 
 /**
  * A command's words: a maintenance action's title, else a scheduled job's name,
