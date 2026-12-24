@@ -1,0 +1,90 @@
+// An empty Découvrir whose source refused our key, or did not answer, never says « Aucune suggestion pour le moment »
+// (row 916).
+//
+// Trakt refused the key at every call and the deck read as if there were nothing to propose. The note above the deck
+// says it (`./source-note`); the feed's empty mark under it says nothing, rather than contradict it.
+import { QueryClient } from "@tanstack/react-query";
+import i18next from "i18next";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Schemas } from "../../lib/contract-schemas";
+import { installSharedQueryClient } from "../../lib/query-client";
+import { recommendationSourcesQuery } from "../../lib/recommendation-sources";
+import { installSuggestionsLookup, suggestionsQuery } from "./queries";
+
+vi.mock("../../lib/store-access", () => ({
+  store: {
+    read: () => ({ state: { sugGone: new Set<number>(), sugOrder: [], sugCount: 0 } }),
+    write: () => undefined,
+    touch: () => undefined,
+  },
+  useUiState: () => ({ sugGone: new Set<number>(), sugOrder: null }),
+}));
+
+// THE FEED WIRES A RESIZE LISTENER WHEN IT LOADS: it is loaded once a window exists to hold it.
+vi.hoisted(() => {
+  (globalThis as { window?: unknown }).window = { addEventListener: () => undefined };
+});
+const { nothingLeftHTML, redrawFeed } = await import("./discover-feed");
+
+let client: QueryClient;
+
+/**
+ * Publishes an empty first page and the sources' outcome, as the boot's cache would hold them.
+ *
+ * @param outcome Trakt's last outcome.
+ */
+function answered(outcome: Schemas["RecommendationSource"]["outcome"]): void {
+  vi.stubGlobal("fetch", () => new Promise(() => undefined));
+  // THE OUTCOME LANDING DRAWS THE FEED AGAIN, into a page this environment has none of: nothing to draw into.
+  vi.stubGlobal("document", { querySelector: () => null });
+  installSuggestionsLookup(client);
+  installSharedQueryClient(client);
+  client.setQueryData(suggestionsQuery.queryKey, { suggestions: [], nextCursor: null } as never);
+  client.setQueryData(recommendationSourcesQuery.queryKey, [
+    { provider: "trakt", outcome, httpStatus: outcome === "refused" ? 403 : null, at: 1_786_347_600 },
+  ]);
+}
+
+beforeEach(() => {
+  client = new QueryClient();
+});
+
+afterEach(() => {
+  client.clear();
+  vi.unstubAllGlobals();
+});
+
+describe("an empty mark already drawn before the outcome landed", () => {
+  it("is cleared, with the sample's foot, once the refusal lands", () => {
+    const list = { innerHTML: "" };
+    const foot = { innerHTML: "" };
+    vi.stubGlobal("fetch", () => new Promise(() => undefined));
+    vi.stubGlobal("document", { querySelector: (selector: string) => (selector === "#sugitems" ? list : selector === "#sugload" ? foot : null) });
+    installSuggestionsLookup(client);
+    installSharedQueryClient(client);
+    client.setQueryData(suggestionsQuery.queryKey, { suggestions: [], nextCursor: null } as never);
+    redrawFeed();
+    expect(list.innerHTML).toContain(i18next.t("discover.emptyReserve"));
+
+    client.setQueryData(recommendationSourcesQuery.queryKey, [
+      { provider: "trakt", outcome: "refused", httpStatus: 403, at: 1_786_347_600 },
+    ]);
+
+    expect(list.innerHTML).toBe("");
+    expect(foot.innerHTML).toBe("");
+  });
+});
+
+describe("the empty reserve of a deck whose source failed", () => {
+  it.each(["refused", "unreachable"] as const)("says nothing under the note when the source %s", (outcome) => {
+    answered(outcome);
+
+    expect(nothingLeftHTML()).toBe("");
+  });
+
+  it.each(["answered", "never_asked"] as const)("keeps the plain sentence when the source %s", (outcome) => {
+    answered(outcome);
+
+    expect(nothingLeftHTML()).toContain(i18next.t("discover.emptyReserve"));
+  });
+});

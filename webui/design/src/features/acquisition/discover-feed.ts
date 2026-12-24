@@ -22,13 +22,14 @@ import { readsTheMocksSample } from "../../lib/mock-sample";
 import { actionButton, emptyNote, endMark, loadFooterAction, posterGrid, skeleton } from "../../ui/variants";
 import { cx } from "../../ui/cva";
 import { deckCard, deckHints, suggestionRow, suggestionTile, type Suggestion } from "./discover-cards";
-import { isReserveExhausted, isReserveRead, reserveUnavailable, suggestions } from "./queries";
+import { isReserveExhausted, isReserveRead, onSourcesLanded, reserveUnavailable, suggestions } from "./queries";
 import { rejectSuggestion } from "./rejection-verb";
 import { onReserveReplaced } from "./reserve-positions";
 import { store } from "../../lib/store-access";
 import { icons } from "../../lib/shell-doors";
 import { deckPile } from "./variants";
 import { escapeHtml, svgIcon } from "../../lib/markup-text";
+import { heldRecommendationSources } from "../../lib/recommendation-sources";
 
 /** How many more the footer asks for at a time. */
 const BATCH = 30;
@@ -175,11 +176,23 @@ function noSourceHTML(): string | null {
  * Returns:
  *     The deck's markup.
  */
+/**
+ * Whether the last refresh's ask of a recommendation source was refused or went unanswered, as the server serves it.
+ *
+ * @returns True when the note above the deck speaks for an empty reserve (row 916).
+ */
+function aSourceFailed(): boolean {
+  return heldRecommendationSources().some((source) => source.outcome === "refused" || source.outcome === "unreachable");
+}
+
 export function nothingLeftHTML(inList = false): string {
   // AN EMPTY RESERVE IS NOT A SPENT ONE: nothing was seen and nothing waits to be loaded. And one
   // not yet answered (in flight, or refused) is not known to be empty: the mark says nothing.
   if (reserve().length === 0) {
     if (!isReserveRead()) return "";
+    // A SOURCE THAT REFUSED OR DID NOT ANSWER IS SAID ABOVE THE DECK (`./source-note`, row 916): « Aucune suggestion
+    // pour le moment » under it would say there is nothing to propose, when nothing could be asked.
+    if (aSourceFailed()) return "";
     return noSourceHTML() ?? `<div class="${emptyNote()}" data-part="empty-state"><b>${say("emptyReserve")}</b></div>`;
   }
   const exhausted = isReserveExhausted();
@@ -338,7 +351,9 @@ export function fillSug(): void {
   // ONLY WHEN IT CHANGES. See `lastList` above: rewriting identical markup
   // replaces every node, and a tap between press and click is then lost. The
   // MARK is compared too, or it went on offering a load after « Réserve épuisée ».
-  if (drawn === lastList && box.innerHTML !== "") return;
+  // AN EMPTY DRAWING CLEARS WHAT IS STILL THERE (row 916): an empty mark withdrawn once the sources' outcome landed
+  // draws "", the same as a forgotten feed, and the guard kept the stale mark standing under the refusal note.
+  if (drawn === lastList && (box.innerHTML !== "") === (drawn !== "")) return;
   lastList = drawn;
   box.innerHTML = drawn;
 }
@@ -355,6 +370,7 @@ export function redrawFeed(): void {
 }
 
 onReserveReplaced(redrawFeed);
+onSourcesLanded(redrawFeed);
 
 /**
  * « Pas intéressé » — a rejection, reversible because a quick gesture gets it wrong more often
@@ -388,10 +404,12 @@ export function sugFoot(): void {
   if ((state.sugCount as number) >= reserve().length) {
     // THE SENTENCE IS THE SAMPLE'S: a server's reserve says nothing at its end. And a deck that cannot be refilled
     // has no « reserve loaded of 503 » to speak of: the empty mark above says why it is empty.
-    const end = readsTheMocksSample() && reserveUnavailable() === undefined
+    // NOR ONE WHOSE SOURCE REFUSED OR DID NOT ANSWER (row 916): the note above the deck says why it is empty.
+    const end = readsTheMocksSample() && reserveUnavailable() === undefined && !(reserve().length === 0 && aSourceFailed())
       ? `<p class="${endMark()}">${say("endOfReserve", { loaded: reserve().length })}</p>`
       : "";
-    if (end !== lastFooter || foot.innerHTML === "") {
+    // AN EMPTY FOOT CLEARS ONE STILL STANDING (row 916), as the list above does.
+    if (end !== lastFooter || (foot.innerHTML !== "") !== (end !== "")) {
       lastFooter = end;
       foot.innerHTML = end;
     }

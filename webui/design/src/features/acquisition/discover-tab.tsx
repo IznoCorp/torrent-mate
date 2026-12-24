@@ -26,6 +26,8 @@ import { deckHTML, fillSug, mountDeck, sugFoot } from "./discover-feed";
 import { deckBody } from "./variants";
 import { headerSentence } from "./panel-discover-header";
 import { suggestionsQuery } from "./queries";
+import { SourceNote } from "./source-note";
+import { useRecommendationSources } from "../../lib/recommendation-sources";
 
 // « Découvrir » — what one might want, which is the only surface here that
 // asks nothing of the operator: the bar's badge never counts it.
@@ -44,6 +46,11 @@ export function DiscoverTab(): ReactElement {
   const read = useQuery(suggestionsQuery);
   // REFUSED AND HOLDING NOTHING: a refused REFETCH keeps the cache's data, which stays drawn.
   const refused = read.isError && read.data === undefined;
+  // THE SOURCE'S LAST OUTCOME IS SAID ABOVE THE DECK, in every mode (row 916): `./source-note`. The feed's empty mark
+  // and foot under it are drawn again when it lands (`installSuggestionsLookup`).
+  const { data: sources = [] } = useRecommendationSources();
+  // AN EMPTY DECK IS ONE THE READ ANSWERED WITH NO CARD: before the read lands, nothing is known to be empty.
+  const sourceNote = <SourceNote sources={sources} deckEmpty={read.data?.suggestions?.length === 0} />;
 
   // THE FRAGMENT FILLS WHAT THIS DRAWS, and it has to be asked AFTER the
   // drawing: `render()` calls the same verbs, but it calls them before React
@@ -154,6 +161,7 @@ export function DiscoverTab(): ReactElement {
     return (
       <>
         {selector}
+        {sourceNote}
         <div className={`${body()} ${deckBody()}`} data-part="surface/body" data-region="discover/body"></div>
       </>
     );
@@ -162,6 +170,7 @@ export function DiscoverTab(): ReactElement {
   return (
     <>
       {selector}
+      {sourceNote}
       <div
         className={`${body()}${state.sugMode === "deck" ? ` ${deckBody()}` : ""}`}
         data-part="surface/body"

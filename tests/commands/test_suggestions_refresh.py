@@ -17,17 +17,22 @@ from typing import Literal
 from unittest.mock import MagicMock, patch
 
 import pytest
+import requests
+import responses
 from typer.testing import CliRunner
 
-from personalscraper.acquire.domain import FollowedSeries, SuggestionRow
+from personalscraper.acquire.domain import FollowedSeries, SourceOutcomeRow, SuggestionRow
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.acquire.suggestions_refresh import DEFAULT_MIN_INTERVAL_S
 from personalscraper.acquire.suggestions_refresh import refresh_suggestions as _refresh
-from personalscraper.api._contracts import MediaType
+from personalscraper.api._contracts import ApiError, CircuitOpenError, MediaType
 from personalscraper.api.metadata._base import Recommendation
+from personalscraper.api.metadata.trakt import TraktClient
+from personalscraper.api.transport._http import HttpTransport
 from personalscraper.app.acquisition.held_titles import held_titles
 from personalscraper.cli import app
 from personalscraper.conf.models.acquire import AcquireConfig
+from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.library_view import IndexItem, IndexUnavailable
 
@@ -407,6 +412,134 @@ class TestFailures:
         report = refresh_suggestions(store, index, [], now=_NOW, max_seeds=10)
 
         assert (report.asked, report.failed, report.stored) == (0, 0, 0)
+
+
+class _Raising:
+    """A fake ``RecommendationProvider`` that raises, for each seed, the exception named for it."""
+
+    def __init__(self, raises: dict[str, Exception], answers: dict[str, list[Recommendation]] | None = None) -> None:
+        self.provider_name = "trakt"
+        self.raises = raises
+        self.answers = answers or {}
+
+    def get_recommendations(self, media_id: str, media_type: MediaType = MediaType.MOVIE) -> list[Recommendation]:
+        """Raise what the seed is told to raise, else answer."""
+        if media_id in self.raises:
+            raise self.raises[media_id]
+        return self.answers.get(media_id, [])
+
+
+def _refused(status: int) -> ApiError:
+    """What the transport raises on a refused or failed HTTP answer."""
+    return ApiError(provider="trakt", http_status=status, message="Forbidden")
+
+
+def _two_seeds() -> _FakeIndex:
+    """Two library titles, each asked by IMDb id."""
+    return _FakeIndex([_item("show", "A", imdb="tt1"), _item("show", "B", imdb="tt2")])
+
+
+class TestSourceOutcomes:
+    """How the run's ask of each source ended is stored, derived here and only here (row 916)."""
+
+    def test_a_call_that_answers_makes_the_source_answered(self, store: ConcreteAcquireStore) -> None:
+        """One answer is enough, whatever else was refused beside it."""
+        provider = _Raising({"tt1": _refused(403)}, answers={"tt2": [_rec("x", "X")]})
+
+        refresh_suggestions(store, _two_seeds(), [provider], now=_NOW, max_seeds=10)
+
+        assert store.suggestions.outcomes() == {"trakt": SourceOutcomeRow("trakt", "answered", None, _NOW)}
+
+    @pytest.mark.parametrize("status", [401, 403])
+    def test_every_call_refused_makes_the_source_refused_with_its_status(
+        self, store: ConcreteAcquireStore, status: int
+    ) -> None:
+        """A 401 or a 403 on every call: the source refuses our key, and the deck's counts stay as they were."""
+        provider = _Raising({"tt1": _refused(status), "tt2": _refused(status)})
+
+        report = refresh_suggestions(store, _two_seeds(), [provider], now=_NOW, max_seeds=10)
+
+        assert (report.asked, report.failed, report.stored) == (0, 2, 0)
+        assert store.suggestions.outcomes()["trakt"] == SourceOutcomeRow("trakt", "refused", status, _NOW)
+
+    def test_a_refusal_mixed_with_timeouts_is_a_refusal(self, store: ConcreteAcquireStore) -> None:
+        """A timeout beside a 403 does not turn the refusal into an outage."""
+        provider = _Raising({"tt1": _refused(403), "tt2": requests.exceptions.Timeout("read timed out")})
+
+        refresh_suggestions(store, _two_seeds(), [provider], now=_NOW, max_seeds=10)
+
+        assert store.suggestions.outcomes()["trakt"] == SourceOutcomeRow("trakt", "refused", 403, _NOW)
+
+    @pytest.mark.parametrize(
+        ("raised", "status"),
+        [
+            (_refused(429), 429),
+            (_refused(503), 503),
+            (requests.exceptions.Timeout("read timed out"), None),
+            (CircuitOpenError("trakt", 60.0), None),
+        ],
+        ids=["429", "5xx", "timeout", "circuit"],
+    )
+    def test_a_source_that_never_answers_nor_refuses_is_unreachable(
+        self, store: ConcreteAcquireStore, raised: Exception, status: int | None
+    ) -> None:
+        """A 429, a 5xx, a timeout or an open circuit is an outage, not a refusal: its last status kept."""
+        provider = _Raising({"tt1": raised, "tt2": raised})
+
+        refresh_suggestions(store, _two_seeds(), [provider], now=_NOW, max_seeds=10)
+
+        assert store.suggestions.outcomes()["trakt"] == SourceOutcomeRow("trakt", "unreachable", status, _NOW)
+
+    def test_a_source_no_seed_could_be_asked_of_is_not_written(self, store: ConcreteAcquireStore) -> None:
+        """No call, no outcome: the source stays never asked."""
+        provider = _Raising({})
+
+        refresh_suggestions(store, _FakeIndex([_item("show", "A", tvdb=1)]), [provider], now=_NOW, max_seeds=10)
+
+        assert store.suggestions.outcomes() == {}
+
+    def test_the_next_refresh_that_answers_replaces_a_refusal(self, store: ConcreteAcquireStore) -> None:
+        """The refusal is the last refresh's, not a mark that stays: an answer takes its place."""
+        provider = _Raising({"tt1": _refused(403), "tt2": _refused(403)})
+        refresh_suggestions(store, _two_seeds(), [provider], now=_NOW, max_seeds=10)
+        provider.raises = {}
+        provider.answers = {"tt1": [_rec("x", "X")]}
+
+        refresh_suggestions(store, _two_seeds(), [provider], now=_NOW + 1, max_seeds=10)
+
+        assert store.suggestions.outcomes()["trakt"] == SourceOutcomeRow("trakt", "answered", None, _NOW + 1)
+
+    def test_a_failed_write_of_the_outcome_neither_fails_the_run_nor_hides_its_counts(
+        self, store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """The outcome is lost and logged; the deck and the counts are the run's."""
+
+        def broken(rows: object) -> None:
+            raise sqlite3.OperationalError("database is locked")
+
+        monkeypatch.setattr(store.suggestions, "record_outcomes", broken)
+        provider = _Raising({"tt1": _refused(403)}, answers={"tt2": [_rec("x", "X")]})
+
+        with caplog.at_level("WARNING"):
+            report = refresh_suggestions(store, _two_seeds(), [provider], now=_NOW, max_seeds=10)
+
+        assert (report.asked, report.failed, report.stored) == (1, 1, 1)
+        assert [r.provider_id for r in _deck(store)] == ["x"]
+        assert "acquire.suggestions_refresh.outcome_write_failed" in caplog.text
+
+    @responses.activate
+    def test_trakt_refusing_the_key_through_the_real_transport_is_stored_refused(
+        self, store: ConcreteAcquireStore
+    ) -> None:
+        """The real client over a fake HTTP answer: Trakt's 403 (an HTML page, not JSON) reaches the store as such."""
+        responses.get("https://api.trakt.tv/shows/tt1/related", body="<html>Forbidden</html>", status=403)
+        transport = HttpTransport(TraktClient.policy("made-up-key"), event_bus=EventBus())
+
+        refresh_suggestions(
+            store, _FakeIndex([_item("show", "A", imdb="tt1")]), [TraktClient(transport)], now=_NOW, max_seeds=10
+        )
+
+        assert store.suggestions.outcomes()["trakt"] == SourceOutcomeRow("trakt", "refused", 403, _NOW)
 
 
 @pytest.fixture

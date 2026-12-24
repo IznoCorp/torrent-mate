@@ -35,6 +35,7 @@ import { poseStepError } from "./handlers/posed-step-error";
 import { poseAskCounts } from "./handlers/posed-asks";
 import { poseUnverifiedSeasons } from "./handlers/completeness";
 import { poseNoSuggestionSource } from "./handlers/posed-no-source";
+import { poseSourceOutcome } from "./handlers/posed-source-outcome";
 import { poseSchedulerJobOff } from "./handlers/system";
 import { poseCompleteDownloads } from "./handlers/posed-arrival";
 import { poseClosedNeverLived, poseClosure, poseFiled, poseFiledByHand, poseKeptNewer, poseMediumBack } from "./handlers/posed-closure";
@@ -92,6 +93,8 @@ export type MockSeeds = {
   poseServiceDown: typeof poseServiceDown;
   /** Poses a deck no provider that recommends can refill — a DERIVATION, never read: the server serves the reason (dev audit D25). */
   poseNoSuggestionSource: typeof poseNoSuggestionSource;
+  /** Poses Trakt's last refresh outcome (refused, unreachable…) — a DERIVATION, never read: the server serves it (row 916). */
+  poseSourceOutcome: typeof poseSourceOutcome;
   /** Poses one scheduled job off by its own switch — a DERIVATION, never read: the server serves each job's switch (row 786 j). */
   poseSchedulerJobOff: typeof poseSchedulerJobOff;
   /** Poses one medium's sheet with a long cast — a DERIVATION, never read: the server serves the provider's cast (row 786 j). */
@@ -230,6 +233,7 @@ export const mockSeeds: MockSeeds = {
   poseAskCounts,
   poseUnverifiedSeasons,
   poseNoSuggestionSource,
+  poseSourceOutcome,
   poseSchedulerJobOff,
   poseLongCast,
   poseCompleteDownloads,
