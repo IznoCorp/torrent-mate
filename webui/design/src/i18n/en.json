@@ -3702,7 +3702,15 @@
       },
       "disk_full": {
         "title": "Disk almost full",
-        "body": "{{disk}} is below its free-space threshold."
+        "body": "{{disk}} is below its free-space threshold.",
+        "followed": {
+          "title": "Disk almost full",
+          "body": "{{disk}} is below its free-space threshold: {{item}} is waiting for room."
+        },
+        "unreadable": {
+          "title": "Free space unreadable",
+          "body": "The free space of {{disk}} could not be read: {{item}} is waiting."
+        }
       },
       "service_down": {
         "title": "Service unreachable",
