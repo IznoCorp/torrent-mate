@@ -9,6 +9,7 @@ never strands a row whose hash was not recorded.
 from __future__ import annotations
 
 import itertools
+import logging
 import sqlite3
 from collections.abc import Iterator
 from datetime import datetime
@@ -1986,6 +1987,8 @@ def test_a_second_switch_that_raises_keeps_the_first_switch_said(
     raising, so the operator line still says the first switch.
     """
     rows, client = _two_dead_beside_a_live_one(store)
+    for item in client.get_by_hashes({"dead0001", "dead0002"}):
+        item.name = f"Show.S03E0{item.hash[-1]}.mkv"  # one name per grab: the stopped one is named
     requeue = store.wanted.requeue_for_reswitch
 
     def _second_raises(wanted_id: int, info_hash: str, now: int) -> bool:
@@ -1999,7 +2002,7 @@ def test_a_second_switch_that_raises_keeps_the_first_switch_said(
     summary = reswitch_stalled(store, client, _NOW, event_bus=bus, scope=None, journal=_Journal([]))
 
     assert summary.reswitched == 1 and summary.withheld is None
-    assert summary.stopped == ("Show.S03E09.mkv", "OperationalError", "before_switch")
+    assert summary.stopped == ("Show.S03E02.mkv", "OperationalError", "before_switch")
     assert [event.old_hash for event in seen] == ["dead0001"]
     assert client.deleted == ["dead0001"]
     assert store.wanted.get(rows[1]).status == "grabbed"  # type: ignore[union-attr]
@@ -2043,3 +2046,86 @@ def test_a_read_pass_that_cannot_be_recorded_after_a_switch_keeps_the_summary(
     assert summary == ReswitchSummary(checked=2, reswitched=1)
     assert summary.stopped is None
     assert client.deleted == ["dead0001"]
+
+
+def test_a_raise_before_a_switch_leaves_the_grabs_after_it_for_the_next_pass(
+    store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Row 932: the second of three switches raises before its requeue: the third is not switched in this pass.
+
+    The pass stops on the grab that raised; the log line carries the error's text beside its class.
+    """
+    rows = []
+    items = []
+    for tvdb_id, info_hash in enumerate(("dead0001", "dead0002", "dead0003"), start=1):
+        rowid, item = _dead_swarm(store, info_hash, tvdb_id)
+        item.name = f"Show.S03E0{tvdb_id}.mkv"
+        rows.append(rowid)
+        items.append(item)
+    _grab_row(store, "live0004", tvdb_id=4)
+    client = _ListingClient([*items, _downloading("live0004")])
+    requeue = store.wanted.requeue_for_reswitch
+
+    def _second_raises(wanted_id: int, info_hash: str, now: int) -> bool:
+        if info_hash == "dead0002":
+            raise sqlite3.OperationalError("database is locked")
+        return requeue(wanted_id, info_hash, now)
+
+    monkeypatch.setattr(store.wanted, "requeue_for_reswitch", _second_raises)
+
+    with caplog.at_level(logging.WARNING):
+        summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary.reswitched == 1 and client.deleted == ["dead0001"]
+    assert summary.stopped == ("Show.S03E02.mkv", "OperationalError", "before_switch")
+    assert [store.wanted.get(r).status for r in rows] == ["pending", "grabbed", "grabbed"]  # type: ignore[union-attr]
+    assert "acquire.reswitch.switch_failed" in caplog.text and "database is locked" in caplog.text
+
+
+def test_a_settlement_that_raises_logs_the_error_text(
+    store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Row 932: the after-side stop logs the error's text beside its class."""
+    _rows, client = _two_dead_beside_a_live_one(store)
+
+    def _raises(*_args: object, **_kwargs: object) -> None:
+        raise sqlite3.OperationalError("settlement refused")
+
+    monkeypatch.setattr("personalscraper.acquire._reswitch.release_entry", _raises)
+
+    with caplog.at_level(logging.WARNING):
+        reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert "acquire.reswitch.switch_failed" in caplog.text and "settlement refused" in caplog.text
+
+
+@pytest.mark.parametrize("refused", ["mark", "clear"])
+def test_a_refused_mark_of_another_grab_switches_nothing(
+    store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, refused: str
+) -> None:
+    """Row 932 (row 19): the mark of a grab that is NOT switched cannot be written: the dead one is not switched.
+
+    ``mark``: the other grab reads stalled for the first time (its first mark). ``clear``: the other grab reads
+    healthy (its mark cleared). Either write refused ends the pass on ``marks_unreadable``, nothing deleted, and
+    the log line carries the error's text.
+    """
+    dead_row, dead = _dead_swarm(store, "dead0001", 1)
+    _grab_row(store, "othr0002", tvdb_id=2)
+    other = _stalled("othr0002", progress=0.3, added_on_ts=_OLD) if refused == "mark" else _downloading("othr0002")
+    client = _ListingClient([dead, other])
+    write = getattr(store.stall_watch, refused)
+
+    def _refuse_the_other(info_hash: str, *args: object) -> None:
+        if info_hash == "othr0002":
+            raise sqlite3.OperationalError("mark refused")
+        write(info_hash, *args)
+
+    monkeypatch.setattr(store.stall_watch, refused, _refuse_the_other)
+
+    with caplog.at_level(logging.WARNING):
+        summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary.withheld == "marks_unreadable" and summary.reswitched == 0
+    assert client.deleted == []
+    assert store.wanted.get(dead_row).status == "grabbed"  # type: ignore[union-attr]
+    assert "acquire.reswitch.marks_unreadable" in caplog.text and "mark refused" in caplog.text
