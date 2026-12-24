@@ -1349,6 +1349,49 @@ def test_drain_a_folder_deletion_keeps_a_path_row_holding_a_retired_file(
     assert deleted_at is not None  # retired by the event, its row kept
 
 
+def test_drain_a_folder_deletion_keeps_a_path_row_whose_subfolder_holds_a_retired_file(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    """The folder's own row holds no file row, a row below it holds a retired one: both rows stay."""
+    disk_id, _kept_id = _seed_deleted_folder(conn, tmp_path)
+    _insert_loose_file(conn, _insert_path(conn, disk_id, "movies/Gone (2020)/Subs"), "Gone.srt", deleted_at=1)
+
+    drain(conn, _make_config())
+
+    assert _path_rows(conn) == _SIBLINGS | {"movies/Gone (2020)", "movies/Gone (2020)/Subs"}
+
+
+def test_drain_a_folder_deletion_keeps_a_path_row_whose_subfolder_holds_a_live_file(
+    conn: sqlite3.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The folder's own row holds no file row, a row below it holds a live one: both rows stay, read gone or not."""
+    from personalscraper.indexer.outbox import _apply
+
+    disk_id, _kept_id = _seed_deleted_folder(conn, tmp_path)
+    subs = tmp_path / "Disk" / "movies" / "Gone (2020)" / "Subs"
+    subs.mkdir(parents=True)
+    (subs / "Gone.srt").write_bytes(b"s")
+    srt_id = _insert_loose_file(conn, _insert_path(conn, disk_id, "movies/Gone (2020)/Subs"), "Gone.srt")
+    monkeypatch.setattr(_apply, "absence", lambda path, root: True)  # every folder reads gone to the prune
+
+    drain(conn, _make_config())
+
+    assert {"movies/Gone (2020)", "movies/Gone (2020)/Subs"} <= _path_rows(conn)
+    assert conn.execute("SELECT deleted_at FROM media_file WHERE id = ?", (srt_id,)).fetchone()[0] is None
+
+
+def test_drain_a_folder_deletion_leaves_an_empty_folder_whose_name_extends_its_own(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    """A gone, empty sibling whose name starts with the folder's, with no « / » boundary, is no candidate."""
+    disk_id, _kept_id = _seed_deleted_folder(conn, tmp_path)
+    _insert_path(conn, disk_id, "movies/Gone (2020) Extended")
+
+    drain(conn, _make_config())
+
+    assert _path_rows(conn) == _SIBLINGS | {"movies/Gone (2020) Extended"}
+
+
 def test_drain_a_folder_deletion_keeps_the_path_row_of_a_folder_still_listed(
     conn: sqlite3.Connection, tmp_path: Path
 ) -> None:
@@ -1427,6 +1470,28 @@ def test_drain_a_folder_deletion_whose_path_delete_fails_undoes_the_path_step_al
     assert _path_rows(conn) == _SIBLINGS | _GONE_ROWS | {"movies/Gone (2020)/Subs"}
     deleted_at = conn.execute("SELECT deleted_at FROM media_file WHERE id = ?", (nfo_id,)).fetchone()[0]
     assert deleted_at is not None  # the event's retire stands
+
+
+def test_drain_a_folder_deletion_whose_prune_read_fails_rolls_the_whole_event_back(
+    conn: sqlite3.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A store error in a read that decides a delete fails the row whole: nothing pruned, the retire undone."""
+    from personalscraper.indexer.outbox import _apply
+
+    _seed_deleted_folder(conn, tmp_path)
+    nfo_id = _insert_loose_file(conn, _gone_folder_row(conn), "Gone.nfo")
+
+    def failing(conn: sqlite3.Connection, disk_id: int, rel: str) -> bool:
+        raise sqlite3.OperationalError("disk I/O error")
+
+    monkeypatch.setattr(_apply, "_holds_file_rows", failing)
+
+    stats = drain(conn, _make_config())
+
+    assert (stats.applied, stats.failed) == (0, 1)
+    assert _outbox_statuses(conn) == ["failed"]
+    assert _path_rows(conn) == _SIBLINGS | _GONE_ROWS
+    assert conn.execute("SELECT deleted_at FROM media_file WHERE id = ?", (nfo_id,)).fetchone()[0] is None
 
 
 def test_drain_a_folder_deletion_never_removes_a_path_row_holding_a_retired_file(

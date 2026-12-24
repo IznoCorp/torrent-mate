@@ -116,7 +116,9 @@ def _prune_gone_paths(conn: sqlite3.Connection, disk_id: int, spellings: set[str
 
     The deletes are one unit under a savepoint: whatever fails (the foreign key refusing a path row that
     still holds a file row included) undoes every one of them and is logged, never raised, so the files
-    the event retired stay retired and the event is not failed for a row that would not leave.
+    the event retired stay retired and the event is not failed for a row that would not leave. The reads
+    before it (the candidates and their file rows) are not caught: a store error there raises, and the
+    drain rolls the whole event back and fails its row, to be retried.
 
     Args:
         conn: Open SQLite connection, inside the drain's transaction.
