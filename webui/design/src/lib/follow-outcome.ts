@@ -97,7 +97,9 @@ export function refusedOnLanguage(follow: Pick<Follow, "searchRefusals">): boole
  * @returns The sentence for its last outcome.
  */
 export function outcomeSentence(follow: Follow, t: TFunction): string {
-  const refused = refusalSentence(follow, t);
+  // ON THE CARD THE VERDICT IS A SENTENCE AMONG OTHERS (the next search follows it): it ends as one.
+  const verdict = refusalSentence(follow, t);
+  const refused = verdict === null ? null : t("screens.acquisition.verdictSentence", { verdict });
   if (follow.allFiltered === true) return refused ?? t("screens.acquisition.noConformRelease");
   if (follow.searchInconclusive === true) return t("screens.acquisition.searchInconclusive");
   if (follow.searches > 0) return refused ?? t("surfaces.card.searchVerdictBare");

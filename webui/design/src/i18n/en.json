@@ -1515,6 +1515,7 @@
       "noConformRelease": "No release matching the profile.",
       "lastRefusedSearch": "Last search, {{row}}, {{moment}}: {{verdict}}",
       "lastRefusedSearchRow": "Last search, {{row}}: {{verdict}}",
+      "verdictSentence": "{{verdict}}.",
       "noReleaseOnTrackers": "No release found on the trackers",
       "refused": {
         "language": {

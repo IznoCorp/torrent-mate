@@ -49,7 +49,8 @@ beforeAll(async () => {
 describe("a follow's card whose last search kept nothing", () => {
   it("acq-refused-french-only: says how many were found and that none is in French", async () => {
     const text = await textOf("frenchOnly");
-    expect(text).toContain("3 trouvées, aucune en français"); // french-ok: the ruled sentence, refused.language.vf_other
+    // french-ok: the ruled sentence, refused.language.vf_other, ended as a sentence before the next one
+    expect(text).toContain("3 trouvées, aucune en français.");
     expect(text).not.toContain("Aucune release conforme au profil."); // french-ok: the sentence it replaces
   });
 
