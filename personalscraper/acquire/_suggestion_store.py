@@ -1,4 +1,4 @@
-"""``suggestion`` sub-store (K3 P11c, migration 028; ``details_at``, migration 043).
+"""``suggestion`` sub-store (K3 P11c, migration 028; ``details_at``, migration 044).
 
 The deck of titles worth following that ``acquisition-suggestions-refresh`` builds from the
 providers' recommendations. A refresh replaces the whole deck in one transaction; a read pages
@@ -158,7 +158,7 @@ class _SuggestionSubStore:
         return row is not None
 
     def undetailed(self) -> list[SuggestionRow]:
-        """Return the deck's rows whose title and poster TMDB has not answered for yet (migration 043).
+        """Return the deck's rows whose title and poster TMDB has not answered for yet (migration 044).
 
         Returns:
             The rows with no ``details_at``, in deck order (``id`` populated).
@@ -171,7 +171,7 @@ class _SuggestionSubStore:
     def set_details(
         self, row_id: int, *, title: str, poster: str | None, external_ids: Mapping[str, str], details_at: int
     ) -> None:
-        """Write what TMDB answered for one card: its title, poster and ids, and when (migration 043).
+        """Write what TMDB answered for one card: its title, poster and ids, and when (migration 044).
 
         Args:
             row_id: The card's key.

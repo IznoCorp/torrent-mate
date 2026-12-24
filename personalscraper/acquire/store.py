@@ -632,7 +632,7 @@ class _FollowSubStore:
             """
             SELECT id, media_ref_json, title, active,
                    quality_profile_json, cadence_json, added_at, kind, replace_owned,
-                   original_title, original_language, scope, removed_at
+                   original_title, original_language, original_backfill_attempted_at, scope, removed_at
             FROM followed_series
             WHERE active = 1 AND scope = 'follow' AND removed_at IS NULL
             ORDER BY id
@@ -655,7 +655,7 @@ class _FollowSubStore:
             """
             SELECT id, media_ref_json, title, active,
                    quality_profile_json, cadence_json, added_at, kind, replace_owned,
-                   original_title, original_language, scope, removed_at
+                   original_title, original_language, original_backfill_attempted_at, scope, removed_at
             FROM followed_series
             WHERE active = 1 AND scope = 'request' AND removed_at IS NULL
             ORDER BY id
@@ -883,6 +883,23 @@ class _FollowSubStore:
             "SELECT poster_url, series_status FROM followed_series WHERE id = ?", (followed_id,)
         ).fetchone()
         return None if row is None else FollowCard(poster_url=row[0], series_status=row[1])
+
+    def mark_original_backfill_attempt(self, followed_id: int, *, at: int) -> None:
+        """Stamp the moment the detect back-fill tried to heal a follow's original title or language.
+
+        Written for every attempt, answered or failed, so the back-fill can take the rows it has
+        not tried, then the longest-untried, and a row that fails for good cannot hold the places
+        of those behind it. It touches no other column.
+
+        Args:
+            followed_id: Rowid of the ``followed_series`` row.
+            at: Unix epoch seconds of the attempt.
+        """
+        with _write_tx(self._conn):
+            self._conn.execute(
+                "UPDATE followed_series SET original_backfill_attempted_at = ? WHERE id = ?",
+                (at, followed_id),
+            )
 
     def merge_metadata(
         self,
@@ -1244,6 +1261,56 @@ class _SeedSubStore:
         return [
             info_hash for info_hash, filed, _grabbed in self.unrecorded_dispatches() if is_same_or_under(filed, path)
         ]
+
+    def pathless_filed_under(self, path: Path) -> list[SeedObligation]:
+        """Return the unreleased rows with no path whose torrent the provenance files at *path* or below it.
+
+        Such a row names its torrent, so :meth:`unrecorded_dispatches` does not list it, and it names no
+        path, so :meth:`find_active_under` does not either (row 934, DA-4). Two uncorrelated reads, each
+        built once, matched by the lower-cased hash (a row stored in another letter case, row 922); the
+        filing matched by :func:`~personalscraper.core.path_forms.is_same_or_under`'s rule (row 879), nothing
+        asked of the disk.
+
+        Args:
+            path: Absolute path about to be deleted.
+
+        Returns:
+            The rows, oldest id first; whether each is met is the permit's question.
+        """
+        filings = self._conn.execute(
+            """
+            SELECT lower(p.info_hash), p.dispatch_path
+            FROM staging_provenance AS p
+            WHERE p.dispatch_path IS NOT NULL
+              AND lower(p.info_hash) IN (
+                  SELECT lower(s.info_hash) FROM seed_obligation AS s
+                  WHERE s.dispatched_path IS NULL AND s.released_at IS NULL
+              )
+            """
+        ).fetchall()
+        # is_same_or_under's rule with the asked side spelt once: a normalised key has no trailing nor doubled
+        # separator, so whole components reduce to the key itself or its prefix plus one separator. Asked of
+        # every filing of a path-less row, it keeps the worst case (2 000 x 2 000) in a few milliseconds.
+        root = path_key(path)
+        below = root.rstrip("/") + "/"
+        filed_here = {
+            info_hash for info_hash, filed in filings if (key := path_key(filed)) == root or key.startswith(below)
+        }
+        if not filed_here:
+            return []
+        self._conn.row_factory = sqlite3.Row
+        rows = self._conn.execute(
+            """
+            SELECT id, info_hash, source_tracker, dispatched_path,
+                   min_seed_time_s, min_ratio, added_at,
+                   satisfied_at, breached_at, released_at, absent_since, seed_rule
+            FROM seed_obligation
+            WHERE dispatched_path IS NULL
+              AND released_at IS NULL
+            ORDER BY id
+            """
+        ).fetchall()
+        return [_row_to_seed(r) for r in rows if r["info_hash"].lower() in filed_here]
 
     def find_active_under(self, path: Path) -> list[SeedObligation]:
         """Return all active obligations for *path* or any of its descendants.

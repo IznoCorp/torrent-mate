@@ -215,7 +215,7 @@ class TestDeck:
 
 
 class TestDetails:
-    """Migration 043: when a card was completed from TMDB, and the reads the refresh's details pass makes."""
+    """Migration 044: when a card was completed from TMDB, and the reads the refresh's details pass makes."""
 
     def test_details_at_round_trips_and_defaults_to_none(self, store: ConcreteAcquireStore) -> None:
         """A row written with ``details_at`` reads it back; one written without reads « not completed »."""

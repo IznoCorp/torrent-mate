@@ -106,7 +106,7 @@ def test_an_nfo_failure_is_worded(tmp_path: Path, language: Language) -> None:
         language: The language the process speaks.
     """
     tmdb = MagicMock()
-    tmdb.get_movie.return_value = {"id": 42, "title": "Movie"}
+    tmdb.get_movie.return_value = {"id": 42, "title": "Movie", "release_date": "2024-01-01"}
     nfo_gen = MagicMock()
     nfo_gen.generate_movie_nfo.side_effect = ValueError("bad nfo")
     with use_language(language):
@@ -126,7 +126,7 @@ def test_an_artwork_failure_is_worded(tmp_path: Path, language: Language) -> Non
         language: The language the process speaks.
     """
     tmdb = MagicMock()
-    tmdb.get_movie.return_value = {"id": 42, "title": "Movie"}
+    tmdb.get_movie.return_value = {"id": 42, "title": "Movie", "release_date": "2024-01-01"}
     artwork_dl = MagicMock()
     artwork_dl.download_movie_artwork.side_effect = OSError("disk full")
     with use_language(language):
@@ -148,7 +148,7 @@ def test_an_empty_artwork_download_is_worded(tmp_path: Path, language: Language)
         language: The language the process speaks.
     """
     tmdb = MagicMock()
-    tmdb.get_movie.return_value = {"id": 42, "title": "Movie"}
+    tmdb.get_movie.return_value = {"id": 42, "title": "Movie", "release_date": "2024-01-01"}
     artwork_dl = MagicMock()
     artwork_dl.download_movie_artwork.return_value = []
     with use_language(language):
@@ -181,7 +181,10 @@ def test_an_episode_rename_failure_is_worded(tmp_path: Path, language: Language)
         patch("personalscraper.maintenance.rescraper._detect_needs", return_value=(False, False, True)),
         patch("personalscraper.maintenance.rescraper._episodes_needing_nfo", return_value=[]),
         patch("personalscraper.maintenance.rescraper._rescrape_episodes", side_effect=RuntimeError("nope")),
-        patch("personalscraper.scraper._tvdb_convert.fetch_show_data", return_value=({"id": 7}, None)),
+        patch(
+            "personalscraper.scraper._tvdb_convert.fetch_show_data",
+            return_value=({"id": 7, "name": "Show", "first_air_date": "2024-01-01"}, None),
+        ),
     ):
         result = _rescrape_item(
             media_dir=show,

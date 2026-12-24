@@ -1,10 +1,9 @@
-"""Migration 043 of ``acquire.db``: when a suggestion card was completed from TMDB (rows 941, 942).
+"""Migration 043 of ``acquire.db``: when the detect back-fill last tried a follow (row 950).
 
-The deck stores, at refresh time, each card's title in the configured metadata language and its poster, read from
-TMDB by the card's id. A card not completed yet (a bounded pass, an outage) is marked by ``details_at`` left NULL
-and taken again by the next refresh. 043 adds the column, empty. These tests pin what the runner does with it: a
-store at 042 takes it with its rows untouched, a store already at 043 is left alone, and a script failing after its
-ALTER leaves the store as it was.
+The back-fill takes the follows it never tried first, then the one tried longest ago, so each attempt is
+stamped on the follow row. 043 adds that stamp, empty. These tests pin what the runner does with it: a store
+at 042 takes it with every row and count untouched, a store already at 043 is left alone, and a script failing
+after its ALTER leaves the store as it was.
 """
 
 from __future__ import annotations
@@ -20,6 +19,9 @@ from personalscraper.core.sqlite import SqliteMigrationError, apply_migrations
 
 #: The last version before 043 the shipped chain holds.
 _BEFORE = 42
+
+#: The table counts the migration must leave alone.
+_TABLES = ("followed_series", "wanted")
 
 
 def _shipped_upto(number: int, where: Path) -> Path:
@@ -44,30 +46,44 @@ def _columns(conn: sqlite3.Connection, table: str) -> list[str]:
     return [row[1] for row in conn.execute(f"PRAGMA table_info({table})")]
 
 
+def _counts(conn: sqlite3.Connection) -> dict[str, int]:
+    """Return the row count of each table in :data:`_TABLES`."""
+    return {table: conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] for table in _TABLES}
+
+
 def _store_before_043(tmp_path: Path) -> sqlite3.Connection:
-    """Open a store migrated to the version before 043, holding one suggestion."""
+    """Open a store migrated to the version before 043, holding two follows and one wanted row."""
     conn = sqlite3.connect(tmp_path / "acquire.db", isolation_level=None)
     apply_migrations(conn, _shipped_upto(_BEFORE, tmp_path / "before"))
+    for number in (1, 2):
+        conn.execute(
+            "INSERT INTO followed_series (id, media_ref_json, title, added_at, kind, original_language)"
+            " VALUES (?, ?, ?, 1, 'movie', ?)",
+            (number, f'{{"tmdb_id": 99000{number}}}', f"Invented Harbour {number}", "fr" if number == 1 else None),
+        )
     conn.execute(
-        "INSERT INTO suggestion (provider, provider_id, kind, title, year, rating, poster, reason, seed_key,"
-        " refreshed_at, external_ids) VALUES ('trakt', '990001', 'show', 'Invented Harbour', 2020, 7.0, NULL,"
-        " 'similar_to_owned', 'tmdb:1', 1, '{}')"
+        "INSERT INTO wanted (followed_id, media_ref_json, kind, status, enqueued_at)"
+        " VALUES (1, '{\"tmdb_id\": 990001}', 'movie', 'pending', 1)"
     )
     return conn
 
 
 def test_a_store_before_043_takes_it_and_keeps_its_rows(tmp_path: Path) -> None:
-    """The column is added empty: a card stored before reads as « not completed », taken by the next refresh."""
+    """The stamp is added empty: every row and count written before reads as « never tried »."""
     conn = _store_before_043(tmp_path)
-    rows = conn.execute("SELECT * FROM suggestion").fetchall()
+    follows = conn.execute("SELECT * FROM followed_series").fetchall()
+    wanted = conn.execute("SELECT * FROM wanted").fetchall()
+    counts = _counts(conn)
 
     apply_migrations(conn, _shipped_upto(43, tmp_path / "at43"))
 
     assert conn.execute("PRAGMA user_version").fetchone()[0] == 43
     assert conn.execute("SELECT 1 FROM schema_version WHERE version = 43").fetchone() is not None
-    assert _columns(conn, "suggestion")[-1] == "details_at"
-    assert [row[:-1] for row in conn.execute("SELECT * FROM suggestion")] == rows
-    assert conn.execute("SELECT details_at FROM suggestion").fetchall() == [(None,)]
+    assert _columns(conn, "followed_series")[-1] == "original_backfill_attempted_at"
+    assert [row[:-1] for row in conn.execute("SELECT * FROM followed_series")] == follows
+    assert conn.execute("SELECT * FROM wanted").fetchall() == wanted
+    assert _counts(conn) == counts
+    assert conn.execute("SELECT original_backfill_attempted_at FROM followed_series").fetchall() == [(None,), (None,)]
 
 
 def test_a_store_already_at_043_is_left_alone(tmp_path: Path) -> None:
@@ -77,23 +93,23 @@ def test_a_store_already_at_043_is_left_alone(tmp_path: Path) -> None:
     apply_migrations(conn, shipped)
     snapshot = tmp_path / "acquire.db.pre-migration-43.bak"
     snapshot.unlink()
-    columns = _columns(conn, "suggestion")
+    columns = _columns(conn, "followed_series")
 
     apply_migrations(conn, shipped)
 
     assert conn.execute("PRAGMA user_version").fetchone()[0] == 43
-    assert _columns(conn, "suggestion") == columns
+    assert _columns(conn, "followed_series") == columns
     assert not snapshot.exists(), "a skipped script takes no snapshot"
 
 
 def test_a_failure_after_the_alter_leaves_the_store_as_it_was(tmp_path: Path) -> None:
     """043 failing after its ALTER: the column absent, the version unchanged, the rows kept."""
     conn = _store_before_043(tmp_path)
-    rows = conn.execute("SELECT * FROM suggestion").fetchall()
+    follows = conn.execute("SELECT * FROM followed_series").fetchall()
     broken = _shipped_upto(_BEFORE, tmp_path / "broken")
     script = next(Path(_MIGRATIONS_DIR).glob("043_*.sql"))
     body = script.read_text(encoding="utf-8")
-    after_alter = "ALTER TABLE suggestion ADD COLUMN details_at INTEGER;\n"
+    after_alter = "ALTER TABLE followed_series ADD COLUMN original_backfill_attempted_at INTEGER;\n"
     assert after_alter in body, "the script's ALTER moved: the failure would not sit after it"
     (broken / script.name).write_text(
         body.replace(after_alter, after_alter + "INSERT INTO no_such_table VALUES (1);\n"), encoding="utf-8"
@@ -105,8 +121,8 @@ def test_a_failure_after_the_alter_leaves_the_store_as_it_was(tmp_path: Path) ->
     reopened = sqlite3.connect(tmp_path / "acquire.db")
     try:
         assert reopened.execute("PRAGMA user_version").fetchone()[0] == _BEFORE
-        assert "details_at" not in _columns(reopened, "suggestion")
+        assert "original_backfill_attempted_at" not in _columns(reopened, "followed_series")
         assert reopened.execute("SELECT 1 FROM schema_version WHERE version = 43").fetchone() is None
-        assert reopened.execute("SELECT * FROM suggestion").fetchall() == rows
+        assert reopened.execute("SELECT * FROM followed_series").fetchall() == follows
     finally:
         reopened.close()

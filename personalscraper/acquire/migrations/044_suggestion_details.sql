@@ -1,4 +1,4 @@
--- 043: when a suggestion's title and poster were taken from TMDB (rows 941, 942).
+-- 044: when a suggestion's title and poster were taken from TMDB (rows 941, 942).
 --
 -- The deck's first source serves its titles in English and no poster: every card drew initials under an English
 -- title for a French reader. The suggestions refresh now takes the title in the configured metadata language and
@@ -13,7 +13,7 @@ BEGIN TRANSACTION;
 
 ALTER TABLE suggestion ADD COLUMN details_at INTEGER;
 
-INSERT OR IGNORE INTO schema_version(version) VALUES (43);
-PRAGMA user_version = 43;
+INSERT OR IGNORE INTO schema_version(version) VALUES (44);
+PRAGMA user_version = 44;
 
 COMMIT;

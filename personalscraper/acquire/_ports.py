@@ -172,6 +172,10 @@ class FollowSubStore(Protocol):
         """Replace a follow's display title and original title together."""
         ...
 
+    def mark_original_backfill_attempt(self, followed_id: int, *, at: int) -> None:
+        """Stamp when the detect back-fill last tried to heal a follow's original title or language."""
+        ...
+
 
 @runtime_checkable
 class WantedSubStore(Protocol):
@@ -552,6 +556,10 @@ class SeedSubStore(Protocol):
         """Return the hashes of :meth:`unrecorded_dispatches` filed at *path* or below it."""
         ...
 
+    def pathless_filed_under(self, path: Path) -> list[SeedObligation]:
+        """Return the unreleased rows with no path whose torrent the provenance files at *path* or below it."""
+        ...
+
 
 @runtime_checkable
 class RatioSubStore(Protocol):
@@ -904,7 +912,7 @@ class CandidateSubStore(Protocol):
 
 @runtime_checkable
 class SuggestionSubStore(Protocol):
-    """Writer + reader for the ``suggestion`` deck (migration 028; ``details_at``, 043)."""
+    """Writer + reader for the ``suggestion`` deck (migration 028; ``details_at``, 044)."""
 
     def replace_deck(self, rows: Sequence[SuggestionRow], *, asked_seeds: Mapping[str, int] | None = None) -> None:
         """Replace the whole deck with *rows* and record *asked_seeds*' times, in one transaction."""
@@ -931,7 +939,7 @@ class SuggestionSubStore(Protocol):
         ...
 
     def undetailed(self) -> list[SuggestionRow]:
-        """Return the rows TMDB has not answered for yet (``details_at`` NULL, migration 043), in deck order."""
+        """Return the rows TMDB has not answered for yet (``details_at`` NULL, migration 044), in deck order."""
         ...
 
     def set_details(

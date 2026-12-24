@@ -220,6 +220,12 @@ class FollowedSeries:
     #: takes an untagged release only when it is ``fr``: ``und`` and ``None``
     #: refuse it. Populated only by SELECTs that fetch the column.
     original_language: str | None = None
+    #: Unix epoch seconds of the detect back-fill's last attempt to heal this row's original title
+    #: or language (success or failure), ``None`` while it was never tried. The back-fill takes the
+    #: never-tried rows first, then the longest-untried, so a row that fails for good cannot starve
+    #: those behind it. Populated only by :meth:`list_active` and :meth:`list_requests`, the two
+    #: readers the back-fill is fed from.
+    original_backfill_attempted_at: int | None = None
     #: The operator authorised REPLACING a copy already in the library (§5).
     #: Detect honours it once — without it, a film already owned is closed on
     #: sight and the replacement the UI promised never runs. Cleared as soon as
@@ -691,7 +697,7 @@ class WantedCandidate:
 
 @dataclass(frozen=True)
 class SuggestionRow:
-    """One title of the suggestions deck (``suggestion``, migration 028; ``details_at``, 043).
+    """One title of the suggestions deck (``suggestion``, migration 028; ``details_at``, 044).
 
     The deck is replaced wholesale by each refresh; a title is in it once, by
     ``(provider, provider_id, kind)``.
@@ -712,7 +718,7 @@ class SuggestionRow:
             (``"imdb"`` / ``"tmdb"`` / ``"tvdb"`` → the id as text): a provider that names its titles
             by a slug is matched to the library and the follows by these. Empty when it gave none.
         details_at: Unix epoch seconds TMDB answered for the card's title (in the configured metadata
-            language) and poster (migration 043); ``None`` while not done, for the next refresh to take.
+            language) and poster (migration 044); ``None`` while not done, for the next refresh to take.
     """
 
     provider: str

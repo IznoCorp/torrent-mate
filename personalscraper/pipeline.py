@@ -119,6 +119,8 @@ class Pipeline:
         # exception is caught by ``_run_step`` and never reaches ``run``'s own
         # ``except``, so this is what makes the finalized outcome ``error``.
         self._first_error: str | None = None
+        # Merge backups the boot sweep found and left in place (row 645), said in the dispatch report.
+        self._merge_backups_left: list[Path] = []
         # Zero-arg callable returning the captured log tail for the
         # ``output_tail`` column; injected per-run alongside the writer.
         self._output_tail_provider: Callable[[], str | None] | None = None
@@ -253,12 +255,14 @@ class Pipeline:
 
         # Boot recovery always applies real cleanup (guarded to non-dry-run runs
         # by the caller); dry_run=False.
+        self._merge_backups_left = []
         cleaned = sweep_orphans(
             roots,
             dry_run=False,
             config=self.config,
             resumable_from=self.config.paths.staging_dir,
             destruction=self._app.destruction,
+            left=self._merge_backups_left,
         )
         if cleaned:
             self._log.info("crash_recovery_done", cleaned=cleaned)
@@ -464,6 +468,11 @@ class Pipeline:
                 elif spec.name == "trailers":
                     # Abort before dispatch on a trailers error unless opted out.
                     self._handle_trailers_error(report)
+                elif spec.name == "dispatch" and self._merge_backups_left and spec.name in report.steps:
+                    # The boot sweep left them in place (row 645): the run's report says each one.
+                    from personalscraper.dispatch.crash_recovery import merge_backup_left_reasons
+
+                    report.steps[spec.name].reasons.extend(merge_backup_left_reasons(self._merge_backups_left))
 
             # No boundary follows the last step: a signal that landed during it (a supervisor
             # restart cutting dispatch's rsync) would otherwise finalize the run ``success``.
