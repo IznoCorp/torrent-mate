@@ -220,6 +220,12 @@ class FollowedSeries:
     #: takes an untagged release only when it is ``fr``: ``und`` and ``None``
     #: refuse it. Populated only by SELECTs that fetch the column.
     original_language: str | None = None
+    #: Unix epoch seconds of the detect back-fill's last attempt to heal this row's original title
+    #: or language (success or failure), ``None`` while it was never tried. The back-fill takes the
+    #: never-tried rows first, then the longest-untried, so a row that fails for good cannot starve
+    #: those behind it. Populated only by :meth:`list_active` and :meth:`list_requests`, the two
+    #: readers the back-fill is fed from.
+    original_backfill_attempted_at: int | None = None
     #: The operator authorised REPLACING a copy already in the library (§5).
     #: Detect honours it once — without it, a film already owned is closed on
     #: sight and the replacement the UI promised never runs. Cleared as soon as
