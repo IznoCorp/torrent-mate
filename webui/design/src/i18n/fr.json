@@ -666,6 +666,20 @@
         "seedOwed": "Partage dû",
         "ratioFrees": "Ratio qui libère",
         "ratioFreesValue": "{{ratio}} = minimum du tracker {{floor}} + marge {{margin}}",
+        "ruleShown": "Règle appliquée",
+        "ruleShownToday": "celle du tracker aujourd'hui ({{rule}}), plus stricte que celle écrite à l'ajout ({{written}})",
+        "ruleShownWritten": "celle écrite à l'ajout ({{rule}}), plus stricte que celle du tracker aujourd'hui ({{today}})",
+        "ruleShownMixed": "la plus stricte des deux ({{rule}}) — écrite à l'ajout : {{written}} ; tracker aujourd'hui : {{today}}",
+        "rule": {
+          "time_or_ratio": "ratio {{ratio}} ou {{time}}",
+          "time_only": "{{time}}, sans ratio",
+          "unknown": "règles non renseignées"
+        },
+        "obligationMetEarlier": "Obligation en cours : elle avait été atteinte le {{date}} sous la règle écrite à l'ajout, elle ne l'est pas sous celle d'aujourd'hui.",
+        "obligationMetNowBy": {
+          "seedTime": "terminée, par le temps de partage",
+          "ratio": "terminée, par le ratio"
+        },
         "observed": "Relevé du torrent",
         "hours": "{{hours}} h",
         "observedRatio": "ratio {{ratio}}",

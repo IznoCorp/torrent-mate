@@ -2959,7 +2959,7 @@ export interface components {
             title: string | null;
             /** @description where the dispatch put the files, or null before it did */
             dispatchedPath: string | null;
-            /** @description the ratio floor owed, read from the tracker's economy when the grab happened */
+            /** @description the ratio floor owed: the BINDING one, the higher of the floor written on the row when the grab happened (`writtenRule`) and its tracker's today (`todayRule`) — a row is never read met under a floor lower than today's rule, nor today's under one lower than the row's (row 960) */
             minimumRatio: number;
             /** @description the ratio that MEETS the obligation: `minimumRatio` plus the 0.1 margin the operator set on 2026-10-03 (« On peut monter le ratio nécessaire à 1.1 pour prendre une marge »), applied by the rule, never written into the tracker's configuration. Null on a row whose `seedRule` is not `time_or_ratio`: no ratio meets it, so none is served */
             requiredRatio: number | null;
@@ -2968,8 +2968,19 @@ export interface components {
              * @enum {string}
              */
             seedRule: "time_or_ratio" | "time_only" | "unknown";
-            /** @description the seed time owed, in seconds */
+            /** @description the seed time owed, in seconds: the binding one, the higher of the written and today's */
             minimumSeedTimeSeconds: number;
+            /**
+             * @description which rule the floors and `seedRule` above are (row 960): `same`, the rule written on the row judges as its tracker's today; `today`, today's is the stricter; `written`, the written one is; `mixed`, each is stricter on one floor and the binding rule takes the stricter of each. The panel says it beside the floors whenever it is not `same`
+             * @enum {string}
+             */
+            ruleShown: "same" | "today" | "written" | "mixed";
+            /** @description the rule written on the row when it was added (an audit, never rewritten); its kind read from the tracker's economy now when the row recorded none */
+            writtenRule: components["schemas"]["ObligationRule"];
+            /** @description its tracker's rule today; null when none is read beside the row (the tracker declares no economy, or the obligation is released or broken: a done act is never judged again) */
+            todayRule: components["schemas"]["ObligationRule"] | null;
+            /** @description when the sweep stamped it met under the written rule, Unix-epoch seconds, for an obligation the binding rule owes again (its torrent's figures miss today's stricter rule, or are not read any more); null otherwise. The panel says it is still running, and why */
+            metEarlierAt: number | null;
             /** @description THE TORRENT'S OWN ratio in the download client, as the obligation sweep last judged it — the figure that decides « met » (O4: the torrent's ratio reached `requiredRatio`) — or null when the sweep never saw it (K5-G3, O-12). Never the tracker account's ratio: that is `Tracker.figures` */
             observedRatio: number | null;
             /** @description THE TORRENT'S OWN seed time in the download client, in seconds, as the sweep last judged it — the figure that decides « met » (O4: it reached `minimumSeedTimeSeconds`) — or null when the sweep never saw it (K5-G3, O-12). It is scoped to this torrent, never summed over the tracker */
@@ -2978,10 +2989,10 @@ export interface components {
             hitAndRunCount: number | null;
             /** @description when the obligation began, Unix-epoch seconds */
             addedAt: number;
-            /** @description when it was met, Unix-epoch seconds, or null */
+            /** @description when it was met, Unix-epoch seconds, while the sweep's stamp holds under the binding rule; null when it is not met, and for an obligation met only since a stricter rule bound it (its old stamp is no date of that) */
             satisfiedAt: number | null;
             /**
-             * @description which arm of the rule met it (operator, 2026-10-03, O4): `seedTime`, the seconds really seeded reached `minimumSeedTimeSeconds`; `ratio`, the torrent's ratio reached `requiredRatio`. Null exactly when `satisfiedAt` is null. What the torrent's in-app message says as its why
+             * @description which arm of the rule met it (operator, 2026-10-03, O4): `seedTime`, the seconds really seeded reached `minimumSeedTimeSeconds`; `ratio`, the torrent's ratio reached `requiredRatio`. Null when it is not met. Beside a null `satisfiedAt` it names the arm the binding rule is met by now, the old stamp dating a looser rule (row 960). What the torrent's in-app message says as its why
              * @enum {string|null}
              */
             satisfiedBy: "seedTime" | "ratio" | null;
@@ -2996,6 +3007,18 @@ export interface components {
             releasedBy: "removedHere" | "goneFromClient" | null;
             /** @description when a cross-seed CREATED the obligation, the torrent it is the copy of; null otherwise */
             crossSeedOf: components["schemas"]["CrossSeedOrigin"] | null;
+        };
+        /** @description one rule a seeding obligation may be judged under (row 960): the one written on its row, or its tracker's today */
+        ObligationRule: {
+            /**
+             * @description what meets it, as `Obligation.seedRule` says it
+             * @enum {string}
+             */
+            seedRule: "time_or_ratio" | "time_only" | "unknown";
+            /** @description its per-torrent ratio floor, the margin not added */
+            minimumRatio: number;
+            /** @description its seed-time floor, in seconds */
+            minimumSeedTimeSeconds: number;
         };
         /** @description every seeding obligation the engine holds */
         Obligations: {

@@ -75,14 +75,18 @@ def test_every_obligation_newest_first(stores: Stores) -> None:
 
 
 def test_the_required_ratio_is_the_floor_plus_the_margin(stores: Stores) -> None:
-    """C411's 1.0 is met at 1.1; a 0.7 floor at 0.8, with no float noise."""
+    """C411's 1.0 is met at 1.1; a 2.2 floor at 2.3, with no float noise.
+
+    The row's floor is written stricter than its tracker's 1.0 today, so it binds (row 960): a looser written
+    floor would be raised to today's.
+    """
     stores.obligation(HASH_A, min_ratio=1.0)
-    stores.obligation(HASH_B, min_ratio=0.7)
+    stores.obligation(HASH_B, min_ratio=2.2)
 
     rows = _read(stores)
 
     assert (rows[HASH_A].minimum_ratio, rows[HASH_A].required_ratio) == (1.0, 1.1)
-    assert rows[HASH_B].required_ratio == 0.8
+    assert rows[HASH_B].required_ratio == 2.3
 
 
 def test_why_it_was_met_and_ended_and_what_the_sweep_saw(stores: Stores) -> None:
@@ -229,3 +233,69 @@ def test_a_row_whose_rules_are_unknown_serves_no_ratio_that_frees_it(stores: Sto
     rows = _read(stores)
 
     assert (rows[HASH_A].required_ratio, rows[HASH_B].required_ratio) == (None, None)
+
+
+def test_a_row_written_under_its_trackers_rule_shows_one_rule(stores: Stores) -> None:
+    """Row 960: the written rule and today's alike — ``same``, the two served equal, no earlier meeting."""
+    stores.obligation(HASH_A, seed_rule="time_or_ratio", min_ratio=1.0)
+
+    row = _read(stores)[HASH_A]
+
+    assert row.rule_shown == "same"
+    assert row.written_rule == row.today_rule
+    assert (row.met_earlier_at, row.minimum_ratio, row.minimum_seed_time_seconds) == (None, 1.0, FLOOR_S)
+
+
+def test_a_row_met_under_a_looser_written_rule_is_served_running_with_its_old_date(stores: Stores) -> None:
+    """Row 960: stamped met by ratio under 0.0, today's 1.0 binds — running, the old stamp served apart.
+
+    The binding floor is today's (1.0, freed at 1.1); ``satisfiedAt`` and ``satisfiedBy`` are null, so no
+    panel says « terminée le <old date> »; ``metEarlierAt`` carries the old stamp's date.
+    """
+    looser = stores.obligation(HASH_A, seed_rule="time_or_ratio", min_ratio=0.0)
+    stores.seeding.seed.record_observed(looser, 0.36, 46 * 3600, NOW - 30)
+    stores.seeding.seed.mark_satisfied(looser, NOW - 30, "ratio")
+
+    row = _read(stores)[HASH_A]
+
+    assert (row.satisfied_at, row.satisfied_by, row.met_earlier_at) == (None, None, NOW - 30)
+    assert (row.rule_shown, row.minimum_ratio, row.required_ratio) == ("today", 1.0, 1.1)
+    assert (row.written_rule.minimum_ratio, row.today_rule and row.today_rule.minimum_ratio) == (0.0, 1.0)
+
+
+def test_a_row_met_since_the_stricter_rule_bound_it_names_the_arm_with_no_date(stores: Stores) -> None:
+    """Row 960, condition 5: met under today's rule by the sweep's last figures — the arm, never the old date."""
+    looser = stores.obligation(HASH_A, seed_rule="time_or_ratio", min_ratio=0.0)
+    stores.seeding.seed.record_observed(looser, 1.25, 50 * 3600, NOW - 30)
+    stores.seeding.seed.mark_satisfied(looser, NOW - 3_000, "ratio")
+
+    row = _read(stores)[HASH_A]
+
+    assert (row.satisfied_at, row.satisfied_by, row.met_earlier_at) == (None, "ratio", None)
+
+
+def test_a_written_rule_stricter_than_todays_binds_and_says_so(stores: Stores) -> None:
+    """Row 960: a row written at 1.0 / 4 days under a 1.0 / 3 days tracker keeps its 4 days — ``written``."""
+    stores.obligation(HASH_A, seed_rule="time_or_ratio", min_seed_time_s=FLOOR_S + 86_400)
+
+    row = _read(stores)[HASH_A]
+
+    assert (row.rule_shown, row.minimum_seed_time_seconds) == ("written", FLOOR_S + 86_400)
+
+
+def test_a_row_met_since_whose_torrent_left_is_served_running_never_terminated_at_the_old_date(
+    stores: Stores,
+) -> None:
+    """Row 960, C5: met under today's rule, then gone from the client — running until the absence path releases it.
+
+    No ``satisfiedAt`` nor ``satisfiedBy``: no panel says « terminée le <old date> ». The stamp is served apart, as
+    the date it was met under the written rule.
+    """
+    looser = stores.obligation(HASH_A, seed_rule="time_or_ratio", min_ratio=0.0)
+    stores.seeding.seed.record_observed(looser, 1.25, 50 * 3600, NOW - 300)
+    stores.seeding.seed.mark_satisfied(looser, NOW - 3_000, "ratio")
+    stores.seeding.seed.mark_absent(looser, NOW - 30)
+
+    row = _read(stores)[HASH_A]
+
+    assert (row.satisfied_at, row.satisfied_by, row.met_earlier_at) == (None, None, NOW - 3_000)
