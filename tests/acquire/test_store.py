@@ -1917,3 +1917,18 @@ def test_follow_merge_metadata_original_title_additive(store: ConcreteAcquireSto
     fetched = store.follow.get(row_id)
     assert fetched is not None
     assert fetched.original_title == "Before I Go to Sleep", "a None original_title must not erase the stored one"
+
+
+@pytest.mark.parametrize(("held", "wrote"), [("searching", True), ("abandoned", False)])
+def test_set_status_from_writes_only_over_the_status_named(store: ConcreteAcquireStore, held: str, wrote: bool) -> None:
+    """``set_status_from`` writes only over the status it names, and says whether it wrote."""
+    seeded(store)
+    wanted_id = store.wanted.add(
+        WantedItem(media_ref=MediaRef(tvdb_id=7), kind="movie", status="pending", enqueued_at=1, followed_id=1)
+    )
+    store.wanted.set_status(wanted_id, held)  # type: ignore[arg-type]
+
+    assert store.wanted.set_status_from(wanted_id, "available", expected="searching") is wrote
+
+    row = store.wanted.get(wanted_id)
+    assert row is not None and row.status == ("available" if wrote else held)
