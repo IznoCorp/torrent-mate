@@ -38,6 +38,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.cadence import Cadence
     from personalscraper.acquire.desired import QualityProfile
+    from personalscraper.acquire.domain import WantedStatus
     from personalscraper.acquire.orchestrator import GrabOrchestrator, SearchVerdict
     from personalscraper.acquire.service import _SearchItemOutcome
     from personalscraper.api.tracker._base import TrackerResult
@@ -347,12 +348,17 @@ class SearchPassMixin(PassGatesMixin):
         if found is not None:
             self._store_candidates(item, verdict)
 
+        # Only over the claim: another writer may have closed the row during the tracker I/O (the
+        # pipeline's reconciliation, a season ask absorbing it or abandoning a removed follow's rows),
+        # and its status stands (V-5 of row 667).
+        written: WantedStatus = "available" if status == "available" else "pending"
+        if not self._store.wanted.set_status_from(wanted_id, written, expected="searching"):
+            log.info("acquire.service.search_status_superseded", wanted_id=wanted_id, status=written)
+            return "skipped"
+
         if status == "available":
-            self._store.wanted.set_status(wanted_id, "available")
             log.info("acquire.service.search_available", wanted_id=wanted_id, found=found)
             return "available"
-
-        self._store.wanted.set_status(wanted_id, "pending")
 
         # A search that never concluded gives back the attempt claim_for_search
         # consumed BEFORE the verdict was known, so ``attempts`` keeps meaning

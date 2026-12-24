@@ -437,7 +437,7 @@ def _record_calls(store: ConcreteAcquireStore, calls: list[str]) -> None:
     for owner, name in (
         (store.wanted, "record_search_outcome"),
         (store.candidates, "replace"),
-        (store.wanted, "set_status"),
+        (store.wanted, "set_status_from"),
     ):
         original: Callable[..., object] = getattr(owner, name)
 
@@ -458,7 +458,7 @@ def test_the_candidates_are_written_between_the_verdict_and_the_status(store: Co
 
     _search(store, _available((_result("Severance S02E05 1080p", info_hash="aaa"), 10)))
 
-    assert calls == ["record_search_outcome", "replace", "set_status"]
+    assert calls == ["record_search_outcome", "replace", "set_status_from"]
 
 
 def test_a_crash_between_the_verdict_and_the_status_leaves_a_searching_row(store: ConcreteAcquireStore) -> None:

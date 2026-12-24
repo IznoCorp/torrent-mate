@@ -27,6 +27,7 @@ from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.units import ByteSize
 from tests._follows import seeded
+from tests.conftest import LoggedEvents
 
 # ---------------------------------------------------------------------------
 # Reuse the house patterns from test_service.py.
@@ -655,3 +656,68 @@ def test_conversion_noop_when_no_pack_in_results(store: ConcreteAcquireStore) ->
     # No SeasonAbsorbedEpisodes should have been emitted.
     absorbed_calls = [c for c in event_bus.emit.call_args_list if isinstance(c[0][0], SeasonAbsorbedEpisodes)]
     assert len(absorbed_calls) == 0, "no absorption when no pack"
+
+
+# ---------------------------------------------------------------------------
+# V-5 of row 667 (row 938): the status write after the tracker I/O writes only over the
+# status the pass claimed. Another writer may close the row while the search waits on the
+# trackers: (1) the pipeline's reconciliation closes it done, (2) a season ask absorbs it,
+# (3) a season ask reviving a removed follow abandons it. Case 3 has no later step that
+# abandons the row again; cases 1 and 2 are undone later, and are pinned here all the same.
+# ---------------------------------------------------------------------------
+
+
+def _closed_during_the_search(
+    store: ConcreteAcquireStore, closed_to: str, verdict: SearchVerdict
+) -> tuple[AcquisitionService, int]:
+    """A service whose search sees the row closed by another writer before it answers.
+
+    Args:
+        store: The store.
+        closed_to: The status the other writer leaves the row in.
+        verdict: What the search answers afterwards.
+
+    Returns:
+        The service and the row's id.
+    """
+    seeded(store)
+    wanted_id = store.wanted.add(_pending_item())
+
+    def search(*_args: object, **_kwargs: object) -> SearchVerdict:
+        store.wanted.set_status(wanted_id, closed_to)  # type: ignore[arg-type]
+        return verdict
+
+    orch = MagicMock(spec=GrabOrchestrator)
+    orch.search.side_effect = search
+    return _service(store, orch), wanted_id
+
+
+_AVAILABLE = SearchVerdict(disposition="available", outcome="available", found=3, chosen=_takeable_result())
+_NOTHING = SearchVerdict(disposition="not_found", outcome="not_found", found=0)
+
+
+@pytest.mark.parametrize(
+    ("closed_to", "verdict"),
+    [
+        ("abandoned", _AVAILABLE),  # case 3: never written available over abandoned
+        ("abandoned", _NOTHING),  # case 3, the other write: never pending over abandoned
+        ("done", _AVAILABLE),  # case 1
+        ("absorbed", _AVAILABLE),  # case 2
+    ],
+    ids=["case-3-available", "case-3-pending", "case-1-done", "case-2-absorbed"],
+)
+def test_a_row_closed_during_the_search_stays_closed(
+    store: ConcreteAcquireStore, logged_events: LoggedEvents, closed_to: str, verdict: SearchVerdict
+) -> None:
+    """The pass writes its status only over ``searching``; it says so and counts the row skipped."""
+    service, wanted_id = _closed_during_the_search(store, closed_to, verdict)
+
+    with logged_events() as logs:
+        summary = service.run_search()
+
+    row = store.wanted.get(wanted_id)
+    assert row is not None and row.status == closed_to
+    assert (summary.available, summary.waiting, summary.skipped) == (0, 0, 1)
+    [line] = [e for e in logs if e["event"] == "acquire.service.search_status_superseded"]
+    written = "available" if verdict.disposition == "available" else "pending"
+    assert (line["wanted_id"], line["status"]) == (wanted_id, written)
