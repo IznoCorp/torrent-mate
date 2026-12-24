@@ -7,6 +7,8 @@ import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { accountQuery } from "../../lib/account";
 import { followReserve, isReplaced, onReserveReplaced, remapPositions } from "./reserve-positions";
+import i18next from "../../i18n";
+import { headerSentence } from "./panel-discover-header";
 import { installSuggestionsLookup, suggestionsQuery } from "./queries";
 
 const held = vi.hoisted(() => ({
@@ -162,5 +164,60 @@ describe("the deck's lookup, as the boot installs it", () => {
     client.setQueryData(suggestionsQuery.queryKey, page("b", "c") as never);
 
     expect(spent()).toEqual([1]);
+  });
+});
+
+describe("the discover header across a re-read of the first page (row 939)", () => {
+  const KEY = ["/api/v1/acquisition/suggestions"];
+  type Kind = "movie" | "show";
+  const card = (id: string, kind: Kind) => ({ id, kind });
+  const said = (series: number, films: number) => {
+    const say = (key: string, values: Record<string, unknown>) => i18next.t(`screens.acquisition.${key}`, values);
+    return say("headerCount", { series: say("headerSeries", { count: series }), films: say("headerFilms", { count: films }) });
+  };
+  const header = () => headerSentence(client.getQueryData(KEY), held.state.sugGone);
+
+  beforeEach(async () => {
+    await i18next.changeLanguage("fr");
+    followReserve(client, KEY);
+  });
+
+  it("counts a rejection once: the re-read's totals leave it out, and the position held on it is forgotten", () => {
+    client.setQueryData(KEY, {
+      suggestions: [card("m1", "movie"), card("s1", "show"), card("m2", "movie")],
+      nextCursor: null,
+      totals: { movies: 10, shows: 5 },
+    });
+    held.state.sugGone.add(0);
+    expect(header()).toBe(said(5, 9));
+
+    // THE RE-READ the rejection's invalidation asks (`rejection-verb.ts`): the server leaves m1 out of the
+    // cards and of the totals; the listener forgets the position held on it in the write's own task.
+    client.setQueryData(KEY, {
+      suggestions: [card("s1", "show"), card("m2", "movie")],
+      nextCursor: null,
+      totals: { movies: 9, shows: 5 },
+    });
+
+    expect(spent()).toEqual([]);
+    expect(header()).toBe(said(5, 9));
+  });
+
+  it("keeps taking off a card passed, which the server still serves and counts", () => {
+    client.setQueryData(KEY, {
+      suggestions: [card("m1", "movie"), card("s1", "show"), card("m2", "movie")],
+      nextCursor: null,
+      totals: { movies: 10, shows: 5 },
+    });
+    held.state.sugGone.add(1);
+
+    client.setQueryData(KEY, {
+      suggestions: [card("m1", "movie"), card("m2", "movie"), card("s1", "show")],
+      nextCursor: null,
+      totals: { movies: 10, shows: 5 },
+    });
+
+    expect(spent()).toEqual([2]);
+    expect(header()).toBe(said(4, 10));
   });
 });
