@@ -162,11 +162,15 @@ class TestOneEscalationRule:
     def test_the_raw_proof_converts_without_a_probe_or_an_escalation_event(self, store: ConcreteAcquireStore) -> None:
         """R2's proof is the pack already in hand: no season query, and the D1 event stays D1's."""
         _follow(store)
-        store.wanted.add(_episode(attempts=1))
+        wid = store.wanted.add(_episode(attempts=1))
 
         orch, bus = _search(store, [_MISS_WITH_PACK_IN_RAW])
 
         assert orch.search.call_count == 1, "the raw results prove the pack: no season probe"
+        row = store.wanted.get(wid)
+        assert (row.status, row.last_search_outcome, row.last_search_found) == ("absorbed", "no_matching_episode", 0), (
+            "the absorbed episode still says why its own search concluded"
+        )
         assert not [c for c in bus.emit.call_args_list if isinstance(c[0][0], SeasonEscalatedAfterEpisodeFailures)]
 
     def test_the_probe_proof_converts_and_says_why(self, store: ConcreteAcquireStore) -> None:
@@ -178,9 +182,21 @@ class TestOneEscalationRule:
 
         assert orch.search.call_count == 2
         assert _season_row(store) is not None
-        assert store.wanted.get(wid).status == "absorbed"
+        row = store.wanted.get(wid)
+        assert (row.status, row.last_search_outcome, row.last_search_found) == ("absorbed", "no_candidates", 0)
         [event] = [c[0][0] for c in bus.emit.call_args_list if isinstance(c[0][0], SeasonEscalatedAfterEpisodeFailures)]
         assert (event.trigger_outcome, event.season, event.starved_episode_ids) == ("no_candidates", 3, (wid,))
+
+    def test_a_season_is_probed_once_per_pass_when_no_pack_answers(self, store: ConcreteAcquireStore) -> None:
+        """Two starved siblings, a probe that finds nothing: the second does not probe again (the pass's memo)."""
+        _follow(store)
+        store.wanted.add(_episode(episode=4, attempts=1))
+        store.wanted.add(_episode(episode=5, attempts=1))
+
+        orch, _bus = _search(store, [_MISS_EMPTY, _PACK_ABSENT, _MISS_EMPTY])
+
+        assert orch.search.call_count == 3, "episode, season probe, episode: the second episode asks no probe"
+        assert _season_row(store) is None
 
     def test_a_raw_pack_that_is_not_one_falls_to_the_probe_which_finds_none(self, store: ConcreteAcquireStore) -> None:
         """Raw results with no covering pack prove nothing: the probe is asked, finds nothing, the episode stays."""
