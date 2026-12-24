@@ -1162,7 +1162,8 @@
         "staging": "Staging",
         "downloads": "Téléchargements de qBittorrent"
       },
-      "diskSpace": "{{free}} libres · {{total}} · rempli à {{percent}} %",
+      "diskSpace": "{{free}} libres sur {{total}} · seuil {{floor}}",
+      "diskSpaceNoTotal": "{{free}} libres · seuil {{floor}}",
       "diskUnmounted": "le volume n'est pas monté",
       "indexFact": {
         "items": "Médiathèque",
@@ -1388,6 +1389,7 @@
       "errorSubject": "ce passage",
       "leftBehind": "Ce que ce passage a laissé",
       "leftBehindLink": "Voir « À traiter »",
+      "leftBehindCardLink": "Voir sa carte dans « À traiter »",
       "reasonsLost": "Le détail n'a pas été conservé pour ce passage."
     },
     "library": {

@@ -1663,8 +1663,12 @@
       },
       "DiskFact": {
         "additionalProperties": false,
-        "description": "One disk (the contract's ``DiskFact``).\n\nAttributes:\n    id: Its configured id; ``staging`` for the staging disk.\n    state: Offline, under its floor, or with room.\n    free_bytes: ``None`` when it cannot be read.\n    total_bytes: ``None`` when it cannot be read.",
+        "description": "One disk (the contract's ``DiskFact``).\n\nAttributes:\n    id: Its configured id; ``staging`` for the staging disk.\n    state: Offline, under its floor, or with room.\n    free_bytes: ``None`` when it cannot be read.\n    total_bytes: ``None`` when it cannot be read.\n    floor_bytes: The free space under which the engine files nothing on it (row 905).",
         "properties": {
+          "floorBytes": {
+            "title": "Floorbytes",
+            "type": "integer"
+          },
           "freeBytes": {
             "anyOf": [
               {
@@ -1699,7 +1703,8 @@
           "id",
           "state",
           "freeBytes",
-          "totalBytes"
+          "totalBytes",
+          "floorBytes"
         ],
         "title": "DiskFact",
         "type": "object"
@@ -6856,7 +6861,7 @@
       },
       "RunDetail": {
         "additionalProperties": false,
-        "description": "``readRun``'s answer (the contract's ``RunDetail``): one passage in full.\n\nAttributes:\n    run_uid: Its uid.\n    trigger: What started it, as a token.\n    dry_run: Whether it only previewed.\n    started_at: When it started.\n    ended_at: When it ended; ``None`` while it runs.\n    outcome: How it ended; ``None`` when the run says nothing known.\n    duration_s: How long it lasted, in seconds.\n    kind: ``pipeline`` or ``maintenance``.\n    command: A maintenance run's command.\n    steps: The steps as far as the run got.\n    error: The error as the run recorded it: an exception's text, a child's output, or the\n        English line of the log for a failure the engine composed.\n    error_code: The code of a failure the engine composed (a timeout), which the interface\n        words in the reader's language; ``None`` for an exception.\n    error_params: The facts that code's words name; ``None`` without a code.\n    options_json: What it was asked, as recorded.\n    output_tail: The tail of its raw output.\n    subject: For one medium's passage, its title.",
+        "description": "``readRun``'s answer (the contract's ``RunDetail``): one passage in full.\n\nAttributes:\n    run_uid: Its uid.\n    trigger: What started it, as a token.\n    dry_run: Whether it only previewed.\n    started_at: When it started.\n    ended_at: When it ended; ``None`` while it runs.\n    outcome: How it ended; ``None`` when the run says nothing known.\n    duration_s: How long it lasted, in seconds.\n    kind: ``pipeline`` or ``maintenance``.\n    command: A maintenance run's command.\n    steps: The steps as far as the run got.\n    error: The error as the run recorded it: an exception's text, a child's output, or the\n        English line of the log for a failure the engine composed.\n    error_code: The code of a failure the engine composed (a timeout), which the interface\n        words in the reader's language; ``None`` for an exception.\n    error_params: The facts that code's words name; ``None`` without a code.\n    options_json: What it was asked, as recorded.\n    output_tail: The tail of its raw output.\n    subject: For one medium's passage, its title.\n    journey_id: For one medium's passage, the journey it climbed: the id its card serves in ``journeyId``;\n        ``None`` for any other run, and for a passage whose request is gone.",
         "properties": {
           "command": {
             "anyOf": [
@@ -6942,6 +6947,17 @@
               }
             ],
             "title": "Errorparams"
+          },
+          "journeyId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journeyid"
           },
           "kind": {
             "enum": [
@@ -8371,7 +8387,7 @@
       },
       "StepCounts": {
         "additionalProperties": false,
-        "description": "One step of a run, as a list row needs it (the contract's ``StepCounts``).\n\nAttributes:\n    name: The step's code.\n    status: How it ended, as the run recorded it; empty when its entry names none.\n    success_count: What it did.\n    skip_count: What it skipped.\n    error_count: What failed.\n    unmatched_count: What the scraper could not match.\n    counts: Its own tally, keyed by what it counted.\n    ended_after_run: It ended after the run was recorded as ended: one medium's Plex check that\n        settled after its passage, its status and end read from its tunnel.",
+        "description": "One step of a run, as a list row needs it (the contract's ``StepCounts``).\n\nAttributes:\n    name: The step's code.\n    status: How it ended, as the run recorded it; empty when its entry names none.\n    success_count: What it did.\n    skip_count: What it skipped.\n    error_count: What failed.\n    unmatched_count: What the scraper could not match.\n    counts: Its own tally, keyed by what it counted.\n    ended_after_run: It ended after the run was recorded as ended: one medium's Plex check that\n        settled after its passage, its status and end read from its tunnel.\n    ended_at: When it ended; ``None`` when the step recorded no end. Served on the list too, so its line\n        says the hour of a step that ended after the run (row 906).",
         "properties": {
           "counts": {
             "anyOf": [
@@ -8402,6 +8418,17 @@
             "default": false,
             "title": "Endedafterrun",
             "type": "boolean"
+          },
+          "endedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endedat"
           },
           "errorCount": {
             "anyOf": [
@@ -8626,7 +8653,7 @@
       },
       "StepTiming": {
         "additionalProperties": false,
-        "description": "One step of a run, in full (the contract's ``StepTiming``): its counts, its times, its reasons.\n\nAttributes:\n    started_at: When it started.\n    ended_at: When it ended.\n    elapsed_s: How long it lasted, in seconds.\n    reasons: Why it did what it did; ``None`` for a run that kept no code.",
+        "description": "One step of a run, in full (the contract's ``StepTiming``): its counts, its times, its reasons.\n\nAttributes:\n    started_at: When it started.\n    elapsed_s: How long it lasted, in seconds.\n    reasons: Why it did what it did; ``None`` for a run that kept no code.",
         "properties": {
           "counts": {
             "anyOf": [

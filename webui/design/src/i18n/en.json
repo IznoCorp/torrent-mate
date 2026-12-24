@@ -1162,7 +1162,8 @@
         "staging": "Staging area",
         "downloads": "qBittorrent downloads"
       },
-      "diskSpace": "{{free}} free · {{total}} · {{percent}}% full",
+      "diskSpace": "{{free}} free of {{total}} · floor {{floor}}",
+      "diskSpaceNoTotal": "{{free}} free · floor {{floor}}",
       "diskUnmounted": "the volume is not mounted",
       "indexFact": {
         "items": "Library",
@@ -1388,6 +1389,7 @@
       "errorSubject": "this pass",
       "leftBehind": "What this pass left behind",
       "leftBehindLink": "See “To handle”",
+      "leftBehindCardLink": "See its card in “To handle”",
       "reasonsLost": "The detail was not kept for this pass."
     },
     "library": {

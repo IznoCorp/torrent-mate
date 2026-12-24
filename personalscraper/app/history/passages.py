@@ -329,6 +329,24 @@ def completed_steps(store: AppStore, row: RunRow) -> RunRow:
     return dataclasses.replace(row, steps=steps)
 
 
+def passage_journey(store: AppStore, row: RunRow) -> str | None:
+    """The journey one medium's passage climbed: the id its card serves in ``journeyId`` (row 906).
+
+    Args:
+        store: The environment's ``app.db``.
+        row: A run, recorded or climbing.
+
+    Returns:
+        The tunnel's id; ``None`` for a run that is no passage, and for a passage whose request is gone.
+    """
+    if row.command != TUNNEL_COMMAND:
+        return None
+    request = store.runs.get(RunUid(row.run_uid))
+    if request is None or request.kind is not RunKind.TUNNEL:
+        return None
+    return str(request.tunnel_job.tunnel_id)
+
+
 def _completed(tunnel: Tunnel, step: PipelineStepRecord, run_ended_at: float | None) -> PipelineStepRecord:
     """One step as its stay ended, when it was recorded unfinished and its stay has ended since.
 
