@@ -28,7 +28,7 @@ from typing import Final
 from personalscraper.app.tunnels.model import BlockDetails, BlockReason, ClosureReason
 from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.ingest.outcome import DeferralReason
-from personalscraper.reports.reasons import StepReason
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 __all__ = [
     "DETAIL_ERROR_CODE",
@@ -41,6 +41,7 @@ __all__ = [
     "deferral_block",
     "step_reason_facts",
     "step_reason_json",
+    "step_reason_kept",
     "volume_of",
 ]
 
@@ -63,7 +64,7 @@ class RungRefused(Exception):
         code: The code the interface words in the reader's language, when the engine composed the
             message itself; ``None`` for a failure the message alone says.
         params: The facts the code's words name; empty without a code.
-        step_reason: Why the step refused, as the step itself said it (the dispatch's skip), when it did.
+        step_reason: Why the step refused, as the step itself said it, when it did (any rung may carry one).
     """
 
     def __init__(
@@ -232,6 +233,27 @@ def step_reason_json(reason: StepReason) -> str:
     return json.dumps({"code": reason.code.value, "params": reason.params})
 
 
+def step_reason_kept(details: Mapping[str, object]) -> StepReason | None:
+    """Read the step reason a block's details keep.
+
+    Args:
+        details: The block's details.
+
+    Returns:
+        The reason, or ``None`` when the block kept none, its record does not read, or its code is not one the
+        engine knows: the step alone is then worded.
+    """
+    raw = details.get(DETAIL_STEP_REASON)
+    if not isinstance(raw, str):
+        return None
+    try:
+        kept = json.loads(raw)
+        code, params = StepReasonCode(str(kept["code"])), dict(kept["params"])
+    except (ValueError, KeyError, TypeError):
+        return None
+    return StepReason(code, params)
+
+
 def step_reason_facts(details: Mapping[str, object]) -> dict[str, str | int]:
     """Read the step reason a block's details keep, as the facts a run row's ``error_params`` carry beside its code.
 
@@ -242,14 +264,9 @@ def step_reason_facts(details: Mapping[str, object]) -> dict[str, str | int]:
         ``reasonCode`` (the step reason's code) and each of its facts that is a string or a whole number; empty when
         the block kept no step reason, or one that does not read.
     """
-    raw = details.get(DETAIL_STEP_REASON)
-    if not isinstance(raw, str):
+    reason = step_reason_kept(details)
+    if reason is None:
         return {}
-    try:
-        kept = json.loads(raw)
-        code, params = str(kept["code"]), dict(kept["params"])
-    except (ValueError, KeyError, TypeError):
-        return {}
-    facts: dict[str, str | int] = {"reasonCode": code}
-    facts.update({k: v for k, v in params.items() if isinstance(v, str | int) and not isinstance(v, bool)})
+    facts: dict[str, str | int] = {"reasonCode": reason.code.value}
+    facts.update({k: v for k, v in reason.params.items() if isinstance(v, str | int) and not isinstance(v, bool)})
     return facts
