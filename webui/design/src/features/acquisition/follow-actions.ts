@@ -173,9 +173,11 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
       ? { text: say("plexCorrect"), icone: icons.search, target: { "plex-correct": follow.title, ...onJourney(facts) } }
       : null,
     // A filed medium is abandoned by its journey, a staged one in error by its folder.
-    facts.plexNotFound && idOffered(facts.journeyId)
+    // A CLOSED TUNNEL HAS NOTHING LEFT TO ABANDON (row 869): the act is absent on its panel, whatever a sibling of
+    // the same title reads.
+    facts.plexNotFound && idOffered(facts.journeyId) && facts.closure === null
       ? { text: say("abandon"), icone: icons.trash, ton: "danger", target: { "plex-abandon": follow.title, ...onJourney(facts) } }
-      : facts.tunnelError
+      : facts.tunnelError && facts.closure === null
       ? { text: say("abandon"), icone: icons.trash, ton: "danger", target: { "journey-abandon": follow.title, [STAGED_MEDIUM]: carriedMedium(facts.errorMedium) } }
       : null,
     // The second foot « Mis de côté » offers.
