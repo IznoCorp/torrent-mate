@@ -324,3 +324,46 @@ class TestSearchSaysTheCause:
         )
         assert verdict.outcome == "available"
         assert dict(verdict.refusals) == {}
+
+
+class TestSearchSaysTheTitleCause:
+    """A release dropped for naming another film is counted under its own cause, ``title`` (row 970)."""
+
+    def test_releases_of_other_films_are_counted_whatever_the_reason_for_the_difference(self) -> None:
+        """One release has another title, one the wanted title in another year: both name another film."""
+        releases = [
+            _result("Distant.Lantern.2021.MULTi.1080p.WEB-NOGRP"),
+            _result("Quiet.Harbour.2005.MULTi.1080p.WEB-NOGRP"),
+        ]
+        verdict = _orchestrator(releases).search(_movie(), QualityProfile())
+        assert verdict.outcome == "all_filtered"
+        assert verdict.raw_count == 2
+        assert dict(verdict.refusals) == {RefusalCause.TITLE: 2}
+
+    def test_the_title_cause_and_the_language_cause_count_their_own_releases(self) -> None:
+        """Of two releases found, one names another film and one the wanted film without French audio."""
+        releases = [
+            _result("Distant.Lantern.2021.MULTi.1080p.WEB-NOGRP"),
+            _result("Quiet.Harbour.2021.1080p.BluRay.x264-NOGRP"),
+        ]
+        verdict = _orchestrator(releases).search(_movie(), QualityProfile())
+        assert verdict.outcome == "all_filtered"
+        assert verdict.raw_count == 2
+        assert dict(verdict.refusals) == {RefusalCause.TITLE: 1, RefusalCause.LANGUAGE: 1}
+
+    def test_a_search_that_drops_nothing_by_identity_carries_no_title_key(self) -> None:
+        """No zero-valued ``title`` entry: the key is there only when a release was dropped for it."""
+        releases = [_result("Quiet.Harbour.2021.1080p.BluRay.x264-NOGRP")]
+        verdict = _orchestrator(releases).search(_movie(), QualityProfile())
+        assert verdict.outcome == "all_filtered"
+        assert RefusalCause.TITLE not in verdict.refusals
+
+    def test_a_search_that_keeps_a_release_names_no_cause_though_another_film_was_dropped(self) -> None:
+        """Only a search that kept nothing says why: the film's own French release is taken."""
+        releases = [
+            _result("Distant.Lantern.2021.MULTi.1080p.WEB-NOGRP"),
+            _result("Quiet.Harbour.2021.MULTi.1080p.WEB-NOGRP"),
+        ]
+        verdict = _orchestrator(releases).search(_movie(), QualityProfile())
+        assert verdict.outcome == "available"
+        assert dict(verdict.refusals) == {}
