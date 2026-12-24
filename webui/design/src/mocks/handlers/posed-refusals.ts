@@ -20,6 +20,7 @@ export const REFUSED_SHOW_SEARCHED_AT = 1_766_510_220;
 export const REFUSED_FOLLOWS = {
   /** Three releases found, none in French; the search accepted French alone. */
   frenchOnly: {
+    id: 9_908_571,
     title: "Quiet Harbour",
     kind: "movie",
     allFiltered: true,
@@ -27,6 +28,7 @@ export const REFUSED_FOLLOWS = {
   },
   /** One release found, neither in French nor with French subtitles; the profile accepted both. */
   frenchOrSubtitles: {
+    id: 9_908_572,
     title: "Pale Orchard",
     kind: "movie",
     allFiltered: true,
@@ -34,6 +36,7 @@ export const REFUSED_FOLLOWS = {
   },
   /** Two releases found, none in the original version the profile asked for. */
   profileSet: {
+    id: 9_908_573,
     title: "Northern Relay",
     kind: "movie",
     allFiltered: true,
@@ -41,6 +44,7 @@ export const REFUSED_FOLLOWS = {
   },
   /** The trackers returned nothing at all. */
   nothingOnTrackers: {
+    id: 9_908_574,
     title: "Empty Lantern",
     kind: "movie",
     allFiltered: false,
@@ -48,6 +52,7 @@ export const REFUSED_FOLLOWS = {
   },
   /** A show: its latest refused search names its row and its hour. */
   showRow: {
+    id: 9_908_575,
     title: "Invented Lighthouse",
     kind: "show",
     allFiltered: true,
@@ -60,7 +65,7 @@ export const REFUSED_FOLLOWS = {
       searchedAt: REFUSED_SHOW_SEARCHED_AT,
     },
   },
-} as const satisfies Record<string, Pick<Follow, "title" | "kind" | "allFiltered" | "searchRefusals">>;
+} as const satisfies Record<string, Pick<Follow, "title" | "kind" | "allFiltered" | "searchRefusals"> & { id: number }>;
 
 export type RefusedFollow = keyof typeof REFUSED_FOLLOWS;
 
@@ -86,7 +91,7 @@ export function refusedFollow(which: RefusedFollow, now: number = Math.floor(Dat
     allFiltered: posed.allFiltered,
     searchRefusals: structuredClone(posed.searchRefusals) as Follow["searchRefusals"],
     fresh: false,
-    ids: posed.kind === "show" ? { tvdb: 9_900_857 } : { tmdb: 9_900_857 },
+    ids: posed.kind === "show" ? { tvdb: posed.id } : { tmdb: posed.id },
     poster: null,
   };
 }
@@ -97,10 +102,20 @@ const posed = new WeakMap<object, Set<RefusedFollow>>();
 /**
  * Poses one follow whose last search kept nothing, until the layer is next reset.
  *
+ * Its poster opens a filled-in sheet (audit R1), invented like the follow: no poster, a placeholder synopsis and
+ * cast, no library row, so nothing on screen is a real medium's and the follow stays unowned.
+ *
  * @param which The posed follow.
  */
 export function poseSearchRefusals(which: RefusedFollow): void {
   const owner = mockState();
+  const follow = refusedFollow(which);
+  owner.inventedSheets[follow.title] = {
+    title: follow.title, kind: follow.kind, year: String(follow.year), rating: null, genres: ["drama"], runtime: null,
+    overview: "Lorem ipsum dolor sit amet.", director: null, creator: null,
+    cast: [{ name: "Invented Actor", role: "Invented Role" }], trailer: null, ids: follow.ids, status: "released",
+    owned: false,
+  };
   const held = posed.get(owner) ?? new Set<RefusedFollow>();
   held.add(which);
   posed.set(owner, held);
