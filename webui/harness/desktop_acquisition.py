@@ -17,7 +17,8 @@ WHAT IS READ, out of the harness's phone frame, at 1024, 1280 and 1440:
 """
 import asyncio
 
-from common import PHONE, SETTLED, Journal, browser_channel, chrome_launch_args, open_page, read_at
+from common import PHONE, Journal, browser_channel, chrome_launch_args, open_page, read_at
+from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 from playwright.async_api import async_playwright
 
 COLUMN = 760
@@ -71,7 +72,32 @@ FAB = """() => {
           bottom: Math.round(innerHeight - f.bottom)};
 }"""
 
-HUSH = "() => document.querySelector('.toast.show button')?.click()"
+# THE HARNESS'S WELCOME HINT, put out of the way whenever it comes (row 890). The hint is a message raised 900 ms after
+# the boot (`design/src/harness/panel.ts`), and a message hides the « + ». Closing it by its button read the message only
+# if the hint was already up: a run whose floor ended a few tens of milliseconds before the timer found nothing to close,
+# and the hint then covered the « + » for its five seconds (CI, 390 px: `shown` False, `right` 0). A first touch is the
+# hint's own dismissal — `hintShown` is set, so a hint still owed never comes, and one up is hidden — so it is made
+# here, whichever side of the timer the run stands on; any other message is closed by its button, as before.
+HUSH = """() => {
+  document.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}));
+  document.querySelector('.toast.show button')?.click();
+}"""
+# The « + » drawn: no message holds it, and the frame the message left by has passed (`app/action-button.tsx`).
+FAB_DRAWN = "() => document.querySelector('[data-part=\"shell/add-action\"]')?.getBoundingClientRect().width > 0"
+FAB_CEILING_MS = 5000
+
+
+async def hush(page):
+    """Puts every message away and waits until the page draws the « + », not for a number of milliseconds.
+
+    Args:
+        page: The Playwright page, on a screen that offers the « + ».
+    """
+    await page.evaluate(HUSH)
+    try:
+        await page.wait_for_function(FAB_DRAWN, timeout=FAB_CEILING_MS)
+    except PlaywrightTimeoutError:
+        pass  # the reading that follows says what is drawn, and the check fails on it
 
 
 async def main():
@@ -97,8 +123,7 @@ async def main():
                 journal.check(f"{width} {state}: no candidate nor button wider than the column",
                               seen["count"] > 2 and seen["wide"] == [], f"{seen}")
             await read_at(page, "acq-follows-list", "() => true")
-            await page.evaluate(HUSH)
-            await page.wait_for_timeout(SETTLED)
+            await hush(page)
             fab = await page.evaluate(FAB)
             journal.check(f"{width}: the « + » at the column's bottom-right, not the window's",
                           fab["shown"] and abs(fab["right"] - (fab["viewRight"] - 16)) <= 2,
@@ -107,8 +132,7 @@ async def main():
 
         context, page = await open_page(browser)
         await read_at(page, "acq-follows-list", "() => true")
-        await page.evaluate(HUSH)
-        await page.wait_for_timeout(SETTLED)
+        await hush(page)
         fab = await page.evaluate(FAB)
         journal.check("390: the « + » keeps its phone corner", fab["shown"] and fab["window"] - fab["right"] == 16, f"{fab}")
         await context.close()
