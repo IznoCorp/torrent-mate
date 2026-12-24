@@ -448,6 +448,7 @@ export type MockDials = {
   setRunTimedOut: (timedOut: boolean) => void;
   setRunRefusedForNfo: (folder: string | null) => void;
   setRunRefusedOutsideSandbox: (refused: boolean) => void;
+  setRunPlexEndedAfter: (ended: "verified" | "failed" | "blocked" | null, subject: string) => void;
   setDeletionKept: (
     ref: { provider: string; providerId: string },
     reason: NonNullable<Schemas["LibraryDeletion"]["reason"]>,
@@ -623,4 +624,30 @@ export const mockDials: MockDials = {
     }
     mockState().pipelineRuns = runs;
   },
+  setRunPlexEndedAfter: (ended, subject) => {
+    // ONE MEDIUM'S PASSAGE WHOSE PLEX CHECK SETTLED AFTER IT (rows 882, 904): the newest pipeline row becomes the
+    // passage of an invented medium, its last step the Plex check entered before the passage ended and left 25
+    // minutes after it, as the server reads it from the tunnel stay (`endedAfterRun`, torrent-mate#1456).
+    const runs = copyOf<Schemas["RunDetail"][]>(PIPELINE_RUNS);
+    const run = runs.find((one) => one.kind === "pipeline");
+    if (ended !== null && run?.endedAt) {
+      const end = Date.parse(run.endedAt);
+      const at = (offset: number) => new Date(end + offset * 1000).toISOString();
+      const verified = ended === "verified";
+      run.subject = subject;
+      // ITS MEDIUM WAS FILED: no earlier step held it back, so only the Plex check says what the passage left.
+      for (const step of run.steps) if (step.counts) delete step.counts.blocked;
+      const status = { verified: "success", failed: "error", blocked: "blocked" }[ended];
+      const plex: Schemas["RunDetail"]["steps"][number] = {
+        name: "plex", status, startedAt: at(-5), endedAt: at(LATE_PLEX_S), endedAfterRun: true,
+        elapsedS: LATE_PLEX_S + 5, successCount: verified ? 1 : 0, skipCount: 0, errorCount: 0, unmatchedCount: 0,
+        counts: verified ? {} : { blocked: 1 }, reasons: [],
+      };
+      run.steps = [...run.steps, plex];
+    }
+    mockState().pipelineRuns = runs;
+  },
 };
+
+/** How long after its passage the Plex check of `setRunPlexEndedAfter` settled, in seconds. */
+const LATE_PLEX_S = 25 * 60;

@@ -63,9 +63,16 @@ export function ReleasesScreen() {
   const { t } = useTranslation();
   // FROM THE CACHE (invariant 4). A SERIES IS ASKED BY THE ITEMS ITS LIVE CARDS SERVE (row 836, L11).
   const scenario = useStoreContent((content) => (content.state.scen === "loaded" ? "loaded" : ""));
-  const { data: queue } = useAcquisitionQueue(scenario);
+  const { data: queue, isError: queueFailed } = useAcquisitionQueue(scenario);
   const items = openItemsOf(queue, baseTitle(title));
-  const { data: answered } = useReleases(baseTitle(title), items);
+  const { data: answered, isError: releasesFailed } = useReleases(baseTitle(title), items);
+  // THE SEARCH WAITS ON THE QUEUE'S READ: it is not asked until the queue answers, so a failed queue read leaves it
+  // unasked for good, and « Recherche des releases… » would be said for ever. Either read failing is the search failing.
+  const searchFailed = releasesFailed || queueFailed;
+  // NOTHING IS SAID OF THE PROFILE BEFORE THE ANSWER LANDS (row 903): « 0 candidats retenus par le profil de
+  // qualité » and the empty note were drawn while the search was still out, a false sentence on every
+  // « Chercher une autre release ». Pending, the screen says it is searching; failed, that the search did not answer.
+  const landed = answered !== undefined;
   const bySeason = items !== null && items.length > 0;
   const RELEASES = answered ?? [];
   // WHILE A WHOLE SEASON IS RECOVERED, its episodes are not taken alone (17:36:
@@ -105,7 +112,13 @@ export function ReleasesScreen() {
             <em>{t("screens.releases.notePourquoi")}</em>{" "}
             {t("screens.releases.noteAfterPourquoi")}
           </div>
-          <p className={resultCount({ flush: true })} data-part="result/count">
+          {landed ? null : (
+            <p className={resultCount({ flush: true })} role="status" data-part="result/pending"
+              data-state={searchFailed ? "failed" : "searching"}>
+              {t(searchFailed ? "screens.releases.searchFailed" : "screens.releases.searching")}
+            </p>
+          )}
+          {landed ? <p className={resultCount({ flush: true })} data-part="result/count">
             <b>{RELEASES.length}</b>{" "}
             {/* THE COUNT'S OWN FORM: « 1 candidat retenu », never « 1 candidats ». */}
             {allCovered
@@ -113,7 +126,7 @@ export function ReleasesScreen() {
               : t("screens.releases.rescount", { count: RELEASES.length })}
             {/* No server answers when it last searched: the age is the mocks' sample's. */}
             {!allCovered && readsTheMocksSample() ? ` ${t("screens.releases.sampleSearchAge")}` : null}
-          </p>
+          </p> : null}
           {RELEASES.map((release, index) => (
             <Fragment key={release.id}>
             {/* EACH SEASON HEADS ITS CANDIDATES, where a series is asked by season (row 836, L11). */}
@@ -188,7 +201,7 @@ export function ReleasesScreen() {
             </article>
             </Fragment>
           ))}
-          <div className={emptyNote()} data-part="empty-state">
+          {landed ? <div className={emptyNote()} data-part="empty-state">
             {/* « None of them » needs some: an answer with no candidate says there is none. */}
             <b>{t(answered?.length === 0 ? "screens.acquisition.noConformRelease" : "screens.releases.emptyTitle")}</b>
             {t("screens.releases.emptyBody")}
@@ -199,7 +212,7 @@ export function ReleasesScreen() {
             >
               {t("screens.releases.openProfile")}
             </button>
-          </div>
+          </div> : null}
         </div>
       </div>
     </section>

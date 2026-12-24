@@ -54,7 +54,11 @@ async function markSeen(subject: string, journeyId: string | null): Promise<void
   try {
     if (journeyId === null) throw new Error("no journey answers to that act");
     const outcome = await send("POST", journeyAddress(journeyId, "closure/seen"));
-    if (outcome !== HELD) await sharedQueryClient?.invalidateQueries({ queryKey: QUEUE });
+    if (outcome === HELD) return;
+    // THE MARK IS CONFIRMED ONCE THE SERVER HAS TAKEN IT (row 869, § 8): the card left at once, and a card that
+    // vanishes with no word read as lost. A held mark is not said done — the outbox says it has not left.
+    await sharedQueryClient?.invalidateQueries({ queryKey: QUEUE });
+    toast?.show({ message: i18next.t("verbs.acquisition.closureSeen", { title: subject }) });
   } catch {
     for (const [key, queue] of before) sharedQueryClient?.setQueryData(key, queue);
     toast?.show({

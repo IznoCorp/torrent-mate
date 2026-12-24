@@ -12,7 +12,7 @@ import i18next from "i18next";
 
 import { HELD, send, sharedQueryClient } from "../../lib/query-client";
 import { refusalWords } from "../../lib/refusal";
-import { dialog } from "../../lib/shell-doors";
+import { dialog, toast } from "../../lib/shell-doors";
 import { registerVerb } from "../../lib/verbs";
 import type { components } from "../../contract/types";
 
@@ -77,6 +77,8 @@ async function end(id: number): Promise<void> {
     // HELD: the network is down and the outbox keeps the end — it is not done, and is not shown as done.
     if (answer === HELD) return settle(id, { kind: "held" });
     settle(id, null);
+    // SAID ONCE DONE (row 877): the row leaves the list, and a press answered by nothing read as one not taken.
+    toast?.show({ message: i18next.t(`${WORDS}.ended`) });
     await sharedQueryClient?.invalidateQueries({ queryKey: SESSIONS_KEY });
   } catch (refused) {
     settle(id, { kind: "refused", words: refusalWords(refused, `${WORDS}.refused`) });
@@ -99,14 +101,18 @@ export function openEndConfirm(id: number): void {
   const t = i18next.t.bind(i18next);
   dialog?.open({
     heading: t(`${WORDS}.confirm.heading`),
-    body: [{
-      type: "paragraph",
-      runs: [
-        { text: t(`${WORDS}.confirm.bodyBefore`) },
-        { text: session.device ?? t(`${WORDS}.unknownDevice`), strong: true },
-        { text: t(`${WORDS}.confirm.bodyAfter`) },
-      ],
-    }],
+    // THE DEVICE IS A LABEL, NOT A PERSON (row 877): « La session de Appareil inconnu » elided nothing and named an
+    // unknown device as its holder. It stands after its caption, and the sentence says what the end does.
+    body: [
+      {
+        type: "paragraph",
+        runs: [
+          { text: t(`${WORDS}.confirm.device`) },
+          { text: session.device ?? t(`${WORDS}.confirm.unnamedDevice`), strong: true },
+        ],
+      },
+      { type: "paragraph", runs: [{ text: t(`${WORDS}.confirm.body`) }] },
+    ],
     actions: [
       { text: t(`${WORDS}.confirm.confirm`), tone: "danger", run: () => void end(id) },
       { text: t(`${WORDS}.confirm.cancel`), tone: "ghost", dismiss: true },

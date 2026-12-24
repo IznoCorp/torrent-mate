@@ -511,6 +511,19 @@
       },
       {
         "file": "tracker",
+        "key": "tracker.providers.c411.economy.account_min_ratio",
+        "type": "number",
+        "raw": 0.8,
+        "precision": 1
+      },
+      {
+        "file": "tracker",
+        "key": "tracker.providers.c411.economy.seed_time_only",
+        "type": "boolean",
+        "raw": false
+      },
+      {
+        "file": "tracker",
         "key": "tracker.providers.c411.economy.min_seed_time",
         "type": "duration",
         "raw": "72h"

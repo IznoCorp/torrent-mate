@@ -1,6 +1,8 @@
 // How a passage ended: ONE word and ONE tone per outcome, for the list of
 // passages and for a passage's own screen — the same run read « arrêté » on one
 // and « interrompu » on the other while each drew its own.
+import i18next from "i18next";
+import { momentOf } from "../../lib/clock";
 import type { components } from "../../contract/types";
 
 type RunOutcome = components["schemas"]["RunOutcome"];
@@ -25,8 +27,63 @@ export function outcomeWord(outcome: RunOutcome | null | undefined): string {
   return `screens.run.outcome.${outcome ?? "running"}`;
 }
 
-/** A medium's passage, as far as saying whether it stayed blocked needs it. */
-type Passage = { outcome?: RunOutcome | null; steps?: { name: string; status?: string | null }[] };
+/** One step of a passage, as far as saying how and when it ended needs it. */
+export type PassageStep = { name: string; status?: string | null; endedAt?: string | null; endedAfterRun?: boolean };
+
+/** A medium's passage, as far as saying whether it stayed blocked, or failed after it ended, needs it. */
+type Passage = { outcome?: RunOutcome | null; endedAt?: string | null; steps?: PassageStep[] };
+
+/**
+ * Whether a step ended after its passage was recorded as ended (row 882): one medium's Plex check that settled
+ * from its tunnel stay, the server's `endedAfterRun`.
+ *
+ * @param step The step, as the history or the run answers it.
+ * @returns True only when the server says so; absent reads as false.
+ */
+export function endedAfterRun(step: { endedAfterRun?: boolean }): boolean {
+  return step.endedAfterRun === true;
+}
+
+/**
+ * The words of a passage that succeeded, then whose step ended badly after it, by that step's status: failed, or
+ * blocked (row 904, the auditor's ruling). A late success says nothing more than the passage's own word.
+ */
+const LATE_WORDS: Record<string, string> = { error: "lateFailure", blocked: "lateBlocked" };
+
+/**
+ * The step that failed, or stayed blocked, after a passage ended, when one did.
+ *
+ * @param run The passage.
+ * @returns The step, or null.
+ */
+export function lateFailure(run: Passage): PassageStep | null {
+  return run.steps?.find((step) => Object.hasOwn(LATE_WORDS, step.status ?? "") && endedAfterRun(step)) ?? null;
+}
+
+/**
+ * The moment a step ended after its passage, said against the passage's own end: its time alone on the same day.
+ *
+ * @param step The step, its end served.
+ * @param run The passage, its end served.
+ * @returns The moment, or null when either end is missing.
+ */
+export function lateMoment(step: PassageStep, run: Passage): string | null {
+  if (!step.endedAt || !run.endedAt) return null;
+  return momentOf(Date.parse(step.endedAt) / 1000, new Date(run.endedAt));
+}
+
+/**
+ * A step, as a sentence names it after « puis »: « la vérification Plex ».
+ *
+ * @param name The step's code.
+ * @returns The phrase, the step's name in quotes where no phrase of its own is written.
+ */
+function stepSubject(name: string): string {
+  const step = i18next.t(`screens.run.step.${name}`, { defaultValue: name });
+  return i18next.t(`screens.run.stepSubject.${name}`, {
+    defaultValue: i18next.t("screens.run.stepSubjectOther", { step }),
+  });
+}
 
 /** The status of the step one medium's passage stayed blocked at. */
 const BLOCKED = "blocked";
@@ -48,11 +105,22 @@ export function blockedStep(run: Passage): string | null {
  * medium still waiting would be the history saying it was filed.
  *
  * @param run The passage.
- * @returns The `fr.json` key and the tone; undefined while it says no outcome.
+ * @returns The `fr.json` key, the tone and the key's values when it takes some; undefined while it says no outcome.
  */
 export function passageOutcome(run: Passage):
-    { word: string; tone: (typeof OUTCOME_TONE)[RunOutcome] } | undefined {
+    { word: string; tone: (typeof OUTCOME_TONE)[RunOutcome]; params?: Record<string, string> } | undefined {
   if (!run.outcome) return undefined;
+  // THE OUTCOME IS NOT REWRITTEN BY WHAT CAME AFTER IT (row 904, the auditor's ruling), and it is not said bare
+  // either: a passage that succeeded and whose step failed, or stayed blocked, later reads both, with that end's hour where it is served.
+  const late = run.outcome === "success" ? lateFailure(run) : null;
+  if (late !== null) {
+    const time = lateMoment(late, run);
+    const step = stepSubject(late.name);
+    const word = `screens.run.outcome.${LATE_WORDS[late.status as string]}`;
+    return time === null
+      ? { word, tone: "warning", params: { step } }
+      : { word: `${word}At`, tone: "warning", params: { step, time } };
+  }
   if (run.outcome === "success" && blockedStep(run) !== null) {
     return { word: `screens.run.outcome.${BLOCKED}`, tone: "warning" };
   }
