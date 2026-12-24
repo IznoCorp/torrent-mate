@@ -125,6 +125,10 @@ def test_the_sweep_probes_an_idle_tracker_once_and_keeps_its_report(
             "marked_absent": 0,
             "released": 0,
             "client_error": False,
+            "backfilled": 0,
+            "written_absent": 0,
+            "backfill_skipped": 0,
+            "backfill_error": False,
         }
         assert clients["c411"].calls == 1
         row = store.tracker_health.get("c411")

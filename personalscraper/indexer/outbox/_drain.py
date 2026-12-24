@@ -248,6 +248,23 @@ def _finish_drain_scan_run(conn: sqlite3.Connection, drain_scan_run_id: int) -> 
 # ---------------------------------------------------------------------------
 
 
+def _still_pending(conn: sqlite3.Connection, row_id: int) -> bool:
+    """Read, inside the row's transaction, whether it still waits to be applied.
+
+    Two drains may hold the same fetched batch (the web deletion's, a dispatch's): the second to reach a
+    row finds it ``done`` or ``failed`` and leaves it.
+
+    Args:
+        conn: Open SQLite connection, inside ``BEGIN IMMEDIATE``.
+        row_id: PK of the ``index_outbox`` row.
+
+    Returns:
+        ``True`` when the row's status is still ``pending``.
+    """
+    found = conn.execute("SELECT status FROM index_outbox WHERE id = ?", (row_id,)).fetchone()
+    return found is not None and found[0] == "pending"
+
+
 def _apply_row_with_retry(
     conn: sqlite3.Connection,
     row: IndexOutboxRow,
@@ -272,7 +289,8 @@ def _apply_row_with_retry(
 
     Returns:
         ``'done'`` on success, ``'failed'`` after retry exhaustion,
-        ``'skip'`` if the op is unknown or the payload is malformed.
+        ``'skip'`` if the op is unknown or the payload is malformed,
+        ``'taken'`` if the row was no longer ``pending`` once its transaction began.
     """
     try:
         payload: dict[str, Any] = json.loads(row.payload_json)
@@ -289,6 +307,12 @@ def _apply_row_with_retry(
         try:
             conn.execute("BEGIN IMMEDIATE")
             try:
+                if not _still_pending(conn, row.id):
+                    # Another drain holding the same fetched batch applied, deduplicated or marked it
+                    # first: applying it again would write over a newer row of its key.
+                    conn.execute("ROLLBACK")
+                    log.info("indexer.outbox.row_taken", row_id=row.id, op=row.op)
+                    return "taken"
                 handler(conn, payload)
                 outbox_repo.mark_done(conn, row.id)
                 # Insert the paranoia-branch scan_event inside the same
@@ -817,6 +841,9 @@ def drain(conn: sqlite3.Connection, config: IndexerConfig) -> DrainStats:
 
             # Apply the row with retry.
             outcome = _apply_row_with_retry(conn, row, drain_scan_run_id)
+            if outcome == "taken":
+                # Another drain settled it: counted neither applied nor failed, left as that drain wrote it.
+                continue
             if outcome == "done":
                 stats.applied += 1
             elif outcome == "failed":

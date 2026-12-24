@@ -272,6 +272,15 @@ describe("the library's delete flow", () => {
       expect(said.filter((message) => message.includes(i18next.t("verbs.library.delete.done", { title: "Silo" })))).toEqual([]);
     });
 
+    it("says a medium whose seeding state is recorded nowhere is kept for it, never owed nor deleted", async () => {
+      // Row 873: a torrent filed in it has no obligation row; the pass reads it again.
+      kept = { "tvdb:id-Silo": { reason: "seed_state_unrecorded", owedUntil: null } };
+      const after = await confirm(rows("Silo"));
+      expect(after?.heading).toBe(i18next.t("verbs.library.delete.keptHeadingOne", { title: "Silo" }));
+      expect(reasons(after).Silo).toBe(i18next.t("verbs.library.delete.keptSeedStateUnrecorded"));
+      expect(said.filter((message) => message.includes(i18next.t("verbs.library.delete.done", { title: "Silo" })))).toEqual([]);
+    });
+
     it("says its disk is unplugged", async () => {
       kept = { "tvdb:id-Silo": { reason: "disk_unreachable", owedUntil: null } };
       expect(reasons(await confirm(rows("Silo"))).Silo).toBe(i18next.t("verbs.library.delete.keptDiskUnreachable"));

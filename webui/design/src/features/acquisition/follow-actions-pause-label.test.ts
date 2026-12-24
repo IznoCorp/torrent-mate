@@ -28,11 +28,12 @@ const KEY = "tvdb:424242";
  *
  * @param kind « show » or « movie ».
  * @param status The follow's status, as the contract names it.
+ * @param requesters The accounts that asked for it, when the server serves them.
  * @returns The act carrying the pause verb.
  */
-function pauseAct(kind: string, status: string) {
+function pauseAct(kind: string, status: string, requesters?: { id: string; name: string }[]) {
   const facts = {
-    follow: { title: TITLE, kind, status, ids: { tvdb: 424242 } },
+    follow: { title: TITLE, kind, status, ids: { tvdb: 424242 }, ...(requesters ? { requesters } : {}) },
     seasons: [], seasonsPending: false, catalogue: null, isFilm: kind === "movie", kindKnown: true, incomplete: false,
     isFollowed: true, inLibrary: false, stage: null, toTake: false, toResolve: false, toProfile: false,
     plexMatch: false, plexNotFound: false, tunnelError: false, errorMedium: null, setAsideMedium: null,
@@ -68,5 +69,27 @@ describe("the pause act of the follow panel", () => {
   it("carries the same verb and the same key in both states: only the words move", () => {
     expect(pauseAct("show", "disabled").target).toEqual(pauseAct("show", "pending").target);
     expect(pauseAct("movie", "disabled").target).toEqual(pauseAct("movie", "pending").target);
+  });
+});
+
+// Row 875: with several requesters the generic act stops the follow for every one of them, drawn beside « Mettre en
+// pause pour moi »; it says whom it pauses, and a follow one account asked for keeps its words.
+describe("the generic pause of a follow several accounts asked for", () => {
+  const TWO = [{ id: "a1", name: "Alma" }, { id: "b2", name: "Brune" }];
+
+  it("says it pauses, or resumes, for everyone", () => {
+    expect(pauseAct("show", "pending", TWO).text).toBe(WORDS.pauseSeriesForAll);
+    expect(pauseAct("show", "disabled", TWO).text).toBe(WORDS.resumeSeriesForAll);
+    expect(pauseAct("movie", "pending", TWO).text).toBe(WORDS.stopSearchingFilmForAll);
+    expect(pauseAct("movie", "disabled", TWO).text).toBe(WORDS.resumeSearchingFilmForAll);
+  });
+
+  it("keeps its words for a follow one account asked for", () => {
+    expect(pauseAct("show", "pending", TWO.slice(0, 1)).text).toBe(WORDS.pauseSeries);
+  });
+
+  it("never reads like the requester's own pause", () => {
+    expect(WORDS.pauseSeriesForAll).not.toBe(WORDS.pauseOwn);
+    expect(WORDS.resumeSeriesForAll).not.toBe(WORDS.resumeOwn);
   });
 });

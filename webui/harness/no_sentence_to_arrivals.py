@@ -52,7 +52,7 @@ import json
 import pathlib
 import re
 
-from common import ACTED, PAGE_PATHS, PROTOTYPE, PANEL_IN, SETTLED, Journal, open_page, browser_channel, chrome_launch_args
+from common import ACTED, PAGE_PATHS, PROTOTYPE, PANEL_IN, SETTLED, Journal, open_page, ready, browser_channel, chrome_launch_args
 from playwright.async_api import async_playwright
 
 WORDS = json.loads((pathlib.Path(__file__).resolve().parents[1]
@@ -85,6 +85,14 @@ RULE_NOTE = WORDS["screens"]["profile"]["rulenote"]
 # A page's body is drawn from the navigation table, so it is read as the view.
 PAGE = "#view"
 RUN_BODY = '[data-region="run/body"]'
+# A PASSAGE THAT LEFT SOMETHING « À TRAITER » HOLDS: the run's cross-reference is drawn on a served fact only (row 882),
+# and the newest row of the list is a maintenance command that left nothing. This one is the seeded newest pipeline
+# passage, its verify step counting a medium blocked.
+LEFT_RUN = '[data-run="2b598104071b470fb27ea0dd2c357a0f"]'
+# The newest row of the list: a maintenance command whose passage left nothing.
+NEWEST_RUN = '[data-run]'
+# What only the passage's own body draws: the region around it is drawn while pending, missing or failed too.
+RUN_OUTCOME = f'{RUN_BODY} [data-part="run/outcome"]'
 PROFILE_BODY = '[data-region="screen-profile/body"]'
 TEXT = "(selector)=>(document.querySelector(selector)||{}).innerText || ''"
 LINKS = """(selector)=>[...document.querySelectorAll(selector + ' [data-go]')]
@@ -156,7 +164,7 @@ async def lands(page, journal, state, selector, walked=False):
 TO_SYSTEM = ('[data-drawer]', '#drawer [data-navgo="sys"]')
 WALKS = {
     "system": (*TO_SYSTEM, f'{PAGE} [data-part="cross-reference"][data-go]'),
-    "run-detail": (*TO_SYSTEM, '[data-run]', f'{RUN_BODY} [data-part="cross-reference"][data-go]'),
+    "run-detail": (*TO_SYSTEM, LEFT_RUN, f'{RUN_BODY} [data-part="cross-reference"][data-go]'),
 }
 # How many entries each walk stacks above the floor: Système, the run's screen
 # where it is walked through, and the landing itself.
@@ -205,7 +213,7 @@ async def bar_home(browser, journal):
 async def cold_run(browser, journal):
     """Holds a run's cross-reference on the run's address loaded cold."""
     context, page = await open_page(browser)
-    for selector in (*TO_SYSTEM, '[data-run]'):
+    for selector in (*TO_SYSTEM, LEFT_RUN):
         if not await step(page, journal, "a run's address, read", selector):
             await context.close()
             return
@@ -225,6 +233,51 @@ async def cold_run(browser, journal):
     journal.check("a run's address loaded cold: its cross-reference lands on Acquisition, inside the application",
                   inside and landed.get("page") == "acq", f"{address} → {landed}")
     await context.close()
+
+
+async def crossings_on(browser, journal, row):
+    """Walks to one passage's page, proves RunBody drew it, and counts its cross-references.
+
+    THE PAGE IS PROVEN ARRIVED FIRST (row 901): the run's region is drawn while its read is pending, on a missing
+    run and on a failed read, so a count of cross-references read off it alone holds on a page that never drew the
+    passage. Only RunBody draws the passage's outcome; the count is read once it is there and the page is ready.
+
+    Args:
+        browser: The browser.
+        journal: The rule's journal.
+        row: The selector of the passage's row in Système's list.
+
+    Returns:
+        The number of cross-references the passage's page draws, or None when the page did not arrive.
+    """
+    context, page = await open_page(browser)
+    try:
+        for selector in (*TO_SYSTEM, row):
+            if not await step(page, journal, f"the passage {row}, read", selector):
+                return None
+        try:
+            await page.locator(RUN_OUTCOME).wait_for(timeout=10000)
+        except Exception as error:  # the page never drew the passage: a named failure, never an absence
+            journal.check(f"the passage {row}: its page draws the passage", False, str(error).splitlines()[0])
+            return None
+        await ready(page)
+        return await page.locator(f'{RUN_BODY} [data-part="cross-reference"]').count()
+    finally:
+        await context.close()
+
+
+async def nothing_left(browser, journal):
+    """Holds that a passage which left nothing offers no « Ce que ce passage a laissé » (row 882).
+
+    The same reading is held first on a passage that left something, where it must count the cross-reference: the
+    absence below is then a reading that can fall, not a page that drew nothing.
+    """
+    left = await crossings_on(browser, journal, LEFT_RUN)
+    journal.check("a passage that left something (verify counts one medium blocked) draws its cross-reference",
+                  left == 1, f"cross-references {left}")
+    newest = await crossings_on(browser, journal, NEWEST_RUN)
+    journal.check("a passage that left nothing (the newest row, a maintenance command) draws no cross-reference",
+                  newest == 0, f"cross-references {newest}")
 
 
 async def maintenance_toast(page, journal):
@@ -254,6 +307,7 @@ async def main():
         await walked(browser, journal, "run-detail")
         await bar_home(browser, journal)
         await cold_run(browser, journal)
+        await nothing_left(browser, journal)
 
         await reads(page, journal, "acq-now-loaded", PAGE)
         staged = await page.evaluate("async()=>(await (await fetch('/api/v1/staging/media?scenario=loaded')).json())")
