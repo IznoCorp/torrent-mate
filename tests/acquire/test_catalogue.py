@@ -331,6 +331,22 @@ class TestRefresh:
         assert store.episodes("tvdb", "good") is not None
         assert store.episodes("tvdb", "bad") is None
 
+    def test_a_store_write_error_ends_the_run_and_is_not_a_provider_failure(
+        self, store: CatalogueStore, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A locked store is the store's fault: the run raises it and the show does not wait its period."""
+        tvdb = FakeClient({"1": ("Continuing", {1: [(1, "a", "2020-01-01")]})})
+
+        def locked(*_args: object, **_kwargs: object) -> None:
+            raise sqlite3.OperationalError("database is locked")
+
+        monkeypatch.setattr(store, "replace_show", locked)
+        with pytest.raises(sqlite3.OperationalError):
+            refresh_catalogue(
+                store, _index([("tvdb", {"tvdb": "1"})]), ProviderClients(tvdb=tvdb, tmdb=None), now=NOW, max_shows=10
+            )
+        assert store.due(NOW + 60, known=[("tvdb", "1")]) == [("tvdb", "1")]
+
 
 class TestOpen:
     """The store opens ``acquire.db`` the way the acquire store does."""

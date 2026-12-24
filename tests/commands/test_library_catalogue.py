@@ -85,3 +85,30 @@ def test_an_unregistered_provider_skips_its_shows_instead_of_failing_the_run(tmp
     assert result.exit_code == 0, result.output
     line = next(ln for ln in result.output.splitlines() if ln.startswith("{"))
     assert json.loads(line) == {"refreshed": 0, "failed": 0, "skipped": 1, "remaining": 0}
+
+
+def test_a_run_in_which_every_show_tried_failed_exits_1_and_still_prints_the_report(
+    tmp_path: Path, test_config
+) -> None:
+    """The command answers the job's code: nothing refreshed and three failures is not a success."""
+    index = tmp_path / "library.db"
+    sqlite3.connect(str(index)).close()
+    test_config.acquire.db_path = tmp_path / "acquire.db"
+    test_config.indexer.db_path = index
+
+    @contextmanager
+    def fake_boundary(*_a, **_k):
+        yield SimpleNamespace(provider_registry=MagicMock())
+
+    refresh = MagicMock(return_value=CatalogueRefreshReport(refreshed=0, failed=3, skipped=0, remaining=0))
+    with (
+        patch(f"{_MODULE}.per_step_boundary", fake_boundary),
+        patch(f"{_MODULE}.refresh_catalogue", refresh),
+        patch("personalscraper.cli_helpers.get_settings"),
+        patch("personalscraper.cli.load_config", return_value=test_config, create=True),
+    ):
+        result = runner.invoke(app, ["library-catalogue-refresh"])
+
+    assert result.exit_code == 1, result.output
+    line = next(ln for ln in result.output.splitlines() if ln.startswith("{"))
+    assert json.loads(line) == {"refreshed": 0, "failed": 3, "skipped": 0, "remaining": 0}
