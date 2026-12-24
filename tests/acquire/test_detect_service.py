@@ -1286,15 +1286,16 @@ _REAL_SEASON_ONE_PACK = "One.Punch.Man.2015.S01.OAV.MULTI.VFF.1080p.BluRay.EAC3.
 
 
 class _FakeTvdb:
-    """TVDB stand-in answering ``get_tv`` with a localized title."""
+    """TVDB stand-in answering ``get_tv`` with a localized title, and the original language when given."""
 
-    def __init__(self, title: str) -> None:
+    def __init__(self, title: str, original_language: str | None = None) -> None:
         self._title = title
+        self._original_language = original_language
         self.tv_calls: list[int] = []
 
     def get_tv(self, tv_id: int) -> SimpleNamespace:
         self.tv_calls.append(tv_id)
-        return SimpleNamespace(title=self._title, original_title="")
+        return SimpleNamespace(title=self._title, original_title="", original_language=self._original_language)
 
 
 def _registry_with_tvdb(tvdb: _FakeTvdb) -> MagicMock:
@@ -1388,3 +1389,50 @@ def test_detect_heal_of_tvdb_only_show_with_same_name_keeps_title(store: Concret
     assert healed.title == "The Rookie"
     assert healed.original_title == "The Rookie"
     assert tvdb.tv_calls == [350665], "a healed row is never refetched"
+
+
+def test_detect_heals_the_original_language_of_a_tvdb_only_show(store: ConcreteAcquireStore) -> None:
+    """Row 857: a show keyed on TVDB alone stores the language TVDB's answer carries, so its untagged releases count."""
+    fid = _tvdb_only_show(store)
+    service = DetectService(
+        store=store,
+        ownership=_StubOwnership(set()),
+        registry=_registry_with_tvdb(_FakeTvdb(_LOCALIZED_TITLE, original_language="fr")),
+        event_bus=EventBus(),
+        config=_config(),
+    )
+
+    with patch("personalscraper.acquire.detect.poll_catalog", return_value=[]):
+        service.run(series=None, dry_run=False, today=date(2024, 1, 1), now=100)
+
+    healed = store.follow.get(fid)
+    assert healed is not None
+    assert healed.original_language == "fr"
+
+
+def test_detect_heals_the_original_language_of_a_one_off_request(store: ConcreteAcquireStore) -> None:
+    """Row 857: a one-off request's season row is searched, so the request is healed like a follow."""
+    fid = store.follow.add(
+        FollowedSeries(media_ref=MediaRef(tmdb_id=990857), title="Invented Request", added_at=1, kind="show")
+    )
+    store._ensure_open().execute(  # noqa: SLF001 — no public writer of the request scope exists
+        "UPDATE followed_series SET scope = 'request' WHERE id = ?", (fid,)
+    )
+    assert [r.id for r in store.follow.list_requests()] == [fid] and store.follow.list_active() == []
+    tmdb = _FakeTmdb(original_title="Invented Request", original_language="fr")
+    service = DetectService(
+        store=store,
+        ownership=_StubOwnership(set()),
+        registry=_registry_with(tmdb),
+        event_bus=EventBus(),
+        config=_config(),
+    )
+
+    with patch("personalscraper.acquire.detect.poll_catalog", return_value=[]):
+        service.run(series=None, dry_run=False, today=date(2024, 1, 1), now=100)
+
+    healed = store.follow.get(fid)
+    assert healed is not None
+    assert healed.scope == "request"
+    assert healed.original_language == "fr"
+    assert tmdb.tv_calls == [990857]

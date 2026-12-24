@@ -300,8 +300,10 @@ class DetectService:
             # path could not reach a provider): resolve the original title the
             # identity filter (movies) and the original-title retry query
             # (movies AND shows) need. Fail-soft and one-shot per row — a
-            # persisted value is non-NULL and is never refetched.
-            self._backfill_original_titles(active)
+            # persisted value is non-NULL and is never refetched. A one-off request is healed
+            # too: its season row is searched, and with no original language its untagged
+            # releases would be refused for ever (row 857).
+            self._backfill_original_titles([*active, *requests])
 
         actions: list[DetectAction] = []
         counts = _MutableCounts()
@@ -435,8 +437,8 @@ class DetectService:
         (the calls are synchronous inside detect — an unbounded first run after
         migration 024 would stall the pass behind N provider round-trips); the
         cron cadence heals the backlog in waves.
-        Scope note: the heal covers the follows THIS run detects — an
-        ``--series``-filtered or dry-run invocation heals accordingly less, and
+        Scope note: the heal covers the follows and the one-off requests THIS
+        run detects — an ``--series``-filtered or dry-run invocation heals accordingly less, and
         a paused follow heals on its first detect after reactivation (always
         before that same run's enqueue pass).
 
