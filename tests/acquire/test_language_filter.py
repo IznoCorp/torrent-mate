@@ -165,6 +165,7 @@ class TestTrackerLabel:
         [
             ("Quiet.Harbour.2021.VO.1080p.WEB-NOGRP", "v3x", "Multi (FR inclus)"),
             ("Quiet.Harbour.2021.VOSTFR.1080p.WEB-NOGRP", "digitalcore", "french"),
+            ("Quiet.Harbour.2021.SUBFRENCH.1080p.WEB-NOGRP", "v3x", "Multi (FR inclus)"),
             ("Quiet.Harbour.2021.VOSTA.1080p.WEB-NOGRP", "v3x", "Multi (FR inclus)"),
         ],
     )
