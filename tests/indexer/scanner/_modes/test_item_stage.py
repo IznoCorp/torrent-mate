@@ -1537,3 +1537,200 @@ def test_a_filed_show_reads_back_under_the_title_its_nfo_names_not_its_folders(t
         holders = reader.holders("tvdb", "350665", "show")
 
     assert [holder.title for holder in holders] == ["The Rookie : Le Flic de Los Angeles"]
+
+
+# ---------------------------------------------------------------------------
+# Old-style (pre-<uniqueid>) movie NFOs: the folder-named NFO and its legacy id tags give the film an item.
+# ---------------------------------------------------------------------------
+
+_LEGACY_BODY = "<movie><title>Sample Film</title><id>tt0000001</id><tmdbid>12345</tmdbid></movie>"
+
+
+def _legacy_movie(tmp_path: Path, nfo_name: str, body: str = _LEGACY_BODY, folder: str = "Sample Film (1995)") -> Path:
+    """Create a movie folder holding one video and one NFO named ``nfo_name``.
+
+    Args:
+        tmp_path: Pytest temporary directory.
+        nfo_name: File name of the NFO written in the folder.
+        body: The NFO content.
+        folder: The folder name.
+
+    Returns:
+        The movie folder.
+    """
+    movie = tmp_path / "drive_a" / "films" / folder
+    movie.mkdir(parents=True)
+    (movie / f"{folder}.mkv").write_bytes(b"\x00" * 1000)
+    (movie / nfo_name).write_text(body)
+    return movie
+
+
+def test_old_style_folder_named_nfo_gives_the_film_an_item(tmp_path: Path) -> None:
+    """« Title (Year).nfo » with ``<id>tt…</id>`` and ``<tmdbid>`` and no ``<uniqueid>`` → one item (row 749).
+
+    Red on develop: only ``<title>.nfo`` was read, and only with a ``<uniqueid>``, so the folder gave
+    no item and the film was on no screen. The item keeps ``nfo_status`` « invalid »: its NFO is
+    still to be rewritten by the scraper.
+    """
+    conn = _make_db()
+    movie = _legacy_movie(tmp_path, "Sample Film (1995).nfo")
+
+    item_id = scan_and_stage_dir(conn, movie, _movie_cfg(tmp_path), CID.MOVIES, "movie", now_s=1000)
+
+    assert item_id is not None
+    conn.row_factory = sqlite3.Row
+    row = conn.execute("SELECT * FROM media_item WHERE id = ?", (item_id,)).fetchone()
+    ids = json.loads(row["external_ids_json"])
+    assert ids["imdb"]["series_id"] == "tt0000001"
+    assert ids["tmdb"]["series_id"] == "12345"
+    assert row["canonical_provider"] == "tmdb"
+    assert row["nfo_status"] == "invalid"
+    assert row["overview"] is None and row["date_provider_read"] is None
+    issues = [r[0] for r in conn.execute("SELECT type FROM item_issue WHERE item_id = ?", (item_id,))]
+    assert ISSUE_NFO_INCOMPLETE in issues
+
+
+def test_old_style_nfo_named_after_the_parsed_title_is_read_too(tmp_path: Path) -> None:
+    """The legacy tags of ``<title>.nfo`` (the other accepted name) give the item as well."""
+    conn = _make_db()
+    movie = _legacy_movie(tmp_path, "Sample Film.nfo")
+
+    assert scan_and_stage_dir(conn, movie, _movie_cfg(tmp_path), CID.MOVIES, "movie", now_s=1000) is not None
+
+
+def test_old_style_nfo_of_a_folder_name_that_does_not_parse(tmp_path: Path) -> None:
+    """A folder with no « (YYYY) » is named by its whole name: its NFO, named the same, is read."""
+    conn = _make_db()
+    movie = _legacy_movie(tmp_path, "Sample Film HD.nfo", folder="Sample Film HD")
+
+    item_id = scan_and_stage_dir(conn, movie, _movie_cfg(tmp_path), CID.MOVIES, "movie", now_s=1000)
+
+    assert item_id is not None
+    row = conn.execute("SELECT title, year FROM media_item WHERE id = ?", (item_id,)).fetchone()
+    assert (row[0], row[1]) == ("Sample Film HD", None)
+
+
+def test_standard_nfo_wins_over_the_old_style_one(tmp_path: Path) -> None:
+    """A complete ``<uniqueid>`` NFO and an old-style one disagree: the standard one gives every id."""
+    conn = _make_db()
+    movie = _legacy_movie(tmp_path, "Sample Film (1995).nfo")
+    (movie / "Sample Film.nfo").write_text('<movie><uniqueid type="tmdb">777</uniqueid></movie>')
+
+    item_id = scan_and_stage_dir(conn, movie, _movie_cfg(tmp_path), CID.MOVIES, "movie", now_s=1000)
+
+    ids = json.loads(conn.execute("SELECT external_ids_json FROM media_item WHERE id = ?", (item_id,)).fetchone()[0])
+    assert ids["tmdb"]["series_id"] == "777"
+    assert "imdb" not in ids or not ids["imdb"].get("series_id")
+
+
+def test_standard_nfo_named_after_the_folder_gives_the_item(tmp_path: Path) -> None:
+    """A complete standard NFO under the folder's own name is read (it used to give no identity)."""
+    conn = _make_db()
+    movie = _legacy_movie(
+        tmp_path,
+        "Sample Film (1995).nfo",
+        '<movie><title>Sample Film</title><uniqueid type="tmdb">777</uniqueid></movie>',
+    )
+
+    item_id = scan_and_stage_dir(conn, movie, _movie_cfg(tmp_path), CID.MOVIES, "movie", now_s=1000)
+
+    assert item_id is not None
+    conn.row_factory = sqlite3.Row
+    row = conn.execute("SELECT nfo_status FROM media_item WHERE id = ?", (item_id,)).fetchone()
+    assert row["nfo_status"] == "valid"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "<movie><id>tt0000001</id><imdbid>tt0000002</imdbid></movie>",
+        "<movie><tmdbid>1</tmdbid><tmdbid>2</tmdbid></movie>",
+    ],
+)
+def test_old_style_nfo_naming_two_ids_of_one_provider_gives_no_id_and_says_why(
+    tmp_path: Path, logged_events: LoggedEvents, body: str
+) -> None:
+    """Two disagreeing tags: no id is guessed; the folder is skipped for ``nfo_legacy_ids_conflict`` and counted."""
+    conn = _make_db()
+    movie = _legacy_movie(tmp_path, "Sample Film (1995).nfo", body)
+    skipped: dict[str, int] = {}
+
+    with logged_events() as events:
+        item_id = scan_and_stage_dir(
+            conn, movie, _movie_cfg(tmp_path), CID.MOVIES, "movie", now_s=1000, skipped=skipped
+        )
+
+    assert item_id is None
+    assert conn.execute("SELECT COUNT(*) FROM media_item").fetchone()[0] == 0
+    assert _skips(events) == [(str(movie), "nfo_legacy_ids_conflict")]
+    assert skipped == {"nfo_legacy_ids_conflict": 1}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "<movie><id>12345</id></movie>",  # digits-only <id>: TVDB or TMDB, not guessed
+        "<movie><tvdbid>79168</tvdbid></movie>",  # a film has no TVDB id
+        "<movie><tmdbid>0</tmdbid><id>None</id></movie>",  # placeholders
+        "<tvshow><id>tt0000001</id></tvshow>",  # not a movie root
+    ],
+)
+def test_old_style_nfo_with_no_usable_tag_stays_skipped_with_its_reason(
+    tmp_path: Path, logged_events: LoggedEvents, body: str
+) -> None:
+    """An old-style NFO naming no id the scanner may take gives no item, said ``nfo_incomplete``."""
+    conn = _make_db()
+    movie = _legacy_movie(tmp_path, "Sample Film (1995).nfo", body)
+    skipped: dict[str, int] = {}
+
+    with logged_events() as events:
+        item_id = scan_and_stage_dir(
+            conn, movie, _movie_cfg(tmp_path), CID.MOVIES, "movie", now_s=1000, skipped=skipped
+        )
+
+    assert item_id is None
+    assert _skips(events) == [(str(movie), ISSUE_NFO_INCOMPLETE)]
+    assert skipped == {ISSUE_NFO_INCOMPLETE: 1}
+
+
+def test_old_style_nfo_under_another_name_gives_no_identity(tmp_path: Path) -> None:
+    """A stray old-style NFO (a name that is neither the title's nor the folder's) is not read."""
+    conn = _make_db()
+    movie = _legacy_movie(tmp_path, "Another Film (2001).nfo")
+
+    assert scan_and_stage_dir(conn, movie, _movie_cfg(tmp_path), CID.MOVIES, "movie", now_s=1000) is None
+
+
+def test_old_style_nfo_of_a_show_is_not_read(tmp_path: Path) -> None:
+    """The legacy tags are a movie rule: ``tvshow.nfo`` keeps needing its ``<uniqueid>``."""
+    conn = _make_db()
+    show = tmp_path / "drive_a" / "series" / "Sample Show (2020)"
+    show.mkdir(parents=True)
+    (show / "tvshow.nfo").write_text("<tvshow><id>tt0000001</id><tmdbid>5</tmdbid></tvshow>")
+
+    assert scan_and_stage_dir(conn, show, _movie_cfg(tmp_path), CID.TV_SHOWS, "show", now_s=1000) is None
+
+
+def test_stage_library_counts_the_folders_it_cannot_identify_per_reason(tmp_path: Path) -> None:
+    """``stage_library_items`` hands the count per reason of the folders left without an item."""
+    conn = _make_db()
+    config = _scanner_config(tmp_path)
+    films = config.disks[0].path / "films"
+    films.mkdir(parents=True)
+    for name, nfo_body in (
+        ("Gets Item (1995)", _LEGACY_BODY),
+        ("Conflict One (1996)", "<movie><tmdbid>1</tmdbid><tmdbid>2</tmdbid></movie>"),
+        ("Conflict Two (1997)", "<movie><tmdbid>3</tmdbid><tmdbid>4</tmdbid></movie>"),
+        ("No Nfo (1998)", None),
+    ):
+        folder = films / name
+        folder.mkdir()
+        (folder / f"{name}.mkv").write_bytes(b"\x00" * 10)
+        if nfo_body is not None:
+            (folder / f"{name}.nfo").write_text(nfo_body)
+    skipped: dict[str, int] = {}
+
+    staged = stage_library_items(conn, config, now_s=1000, skipped=skipped)
+
+    assert staged == 1
+    assert skipped == {"nfo_legacy_ids_conflict": 2, ISSUE_NFO_MISSING: 1}

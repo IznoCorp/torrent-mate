@@ -101,6 +101,65 @@ def is_nfo_complete(nfo_path: Path) -> bool:
         return False
 
 
+#: An IMDb id as the old-style (pre-``<uniqueid>``) movie NFOs wrote it.
+_LEGACY_IMDB_ID_RE = re.compile(r"^tt\d+$", re.IGNORECASE)
+
+#: Root-level tags of an old-style movie NFO that name an IMDb id (``<id>`` held it for a film).
+_LEGACY_IMDB_TAGS = ("id", "imdbid")
+
+
+def extract_legacy_movie_ids(nfo_path: Path) -> tuple[dict[str, str], bool]:
+    """Read the provider ids an old-style movie NFO names, with no ``<uniqueid>``.
+
+    Old-style NFOs (written before the ``<uniqueid>`` form) carry root-level
+    ``<id>tt…</id>`` / ``<imdbid>tt…</imdbid>`` (IMDb) and ``<tmdbid>…</tmdbid>`` (TMDB).
+    Only those shapes are taken: a digits-only ``<id>`` is ambiguous (TVDB or TMDB), and
+    a film has no TVDB id, so neither is read. Never a guess: two tags naming different
+    values of one provider make the whole NFO unusable (``conflict``), and no id is returned.
+
+    This reader is for the library scanner only. It does NOT make an NFO *complete*
+    (:func:`is_nfo_complete` is the dispatch identity guard's input and stays strict): an
+    item built from these ids keeps its NFO flagged incomplete until the scraper rewrites it.
+
+    Args:
+        nfo_path: Path to the ``.nfo`` file.
+
+    Returns:
+        ``(ids, conflict)``: ``ids`` maps ``"imdb"`` / ``"tmdb"`` to the id read (empty when the
+        file is unreadable, is not a ``<movie>`` root, or names none); ``conflict`` is True when
+        two tags disagreed (``ids`` is then empty).
+    """
+    try:
+        root = ET.parse(nfo_path).getroot()  # a user-provided NFO: read, never trusted past its ids
+    except (ET.ParseError, OSError) as exc:
+        log.debug("legacy_nfo_unreadable", nfo=str(nfo_path), error=str(exc))
+        return {}, False
+    if root.tag != "movie":
+        return {}, False
+
+    imdb = {
+        (child.text or "").strip().lower()
+        for tag in _LEGACY_IMDB_TAGS
+        for child in root.findall(tag)
+        if _LEGACY_IMDB_ID_RE.match((child.text or "").strip())
+    }
+    tmdb = {
+        (child.text or "").strip()
+        for child in root.findall("tmdbid")
+        if (child.text or "").strip().isascii()
+        and (child.text or "").strip().isdigit()
+        and int((child.text or "").strip()) > 0
+    }
+    if len(imdb) > 1 or len(tmdb) > 1:
+        return {}, True
+    ids: dict[str, str] = {}
+    if imdb:
+        ids["imdb"] = imdb.pop()
+    if tmdb:
+        ids["tmdb"] = str(int(tmdb.pop()))
+    return ids, False
+
+
 _XML_DECLARATION_RE = re.compile(r"^\s*<\?xml[^>]*\?>")
 # A DOCTYPE, with or without an internal subset, is as illegal inside the wrapper as the declaration.
 _DOCTYPE_RE = re.compile(r"^\s*<!DOCTYPE(?:[^>\[]|\[.*?\])*>", re.DOTALL)

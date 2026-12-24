@@ -30,7 +30,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability, resolve_capability
 from personalscraper.indexer._fs_probe import _build_mount_table, _run_mount
@@ -305,6 +305,9 @@ class _ScanState:
     # Findings no repair handler treats, which the queue's gate keeps out: one entry per
     # finding (:data:`FILE_MISSING`, :data:`OSHASH_COLLISION`), shared the same way.
     kept_out: list[str] = field(default_factory=list)
+    # Full mode, pass 1: the media folders the item stage could not identify, counted per reason
+    # (``nfo_missing``, ``nfo_incomplete``, ``no_provider_id``, ``nfo_legacy_ids_conflict``).
+    folders_without_identity: dict[str, int] = field(default_factory=dict)
     started_at_monotonic: float = 0.0
     emit_started_monotonic: float = 0.0
 
@@ -875,10 +878,12 @@ def _finalize_ok_scan_run(
         if mode == ScanMode.enrich:
             recompute_season_episode_counts(conn)
         finished_at = int(time.time())
-        stats: dict[str, int] = {
+        stats: dict[str, Any] = {
             "files_visited": state.files_visited[0],
             "dirs_visited": state.dirs_visited[0],
         }
+        if state.folders_without_identity:
+            stats["folders_without_identity"] = dict(state.folders_without_identity)
         conn.execute(
             "UPDATE scan_run SET stats_json = ?, status = 'ok', finished_at = ? WHERE id = ?",
             (json.dumps(stats), finished_at, scan_run_id),
@@ -901,6 +906,7 @@ def _finalize_ok_scan_run(
             interrupted=interrupted,
             files_missing=state.kept_out.count(FILE_MISSING),
             oshash_collisions=state.kept_out.count(OSHASH_COLLISION),
+            folders_without_identity=dict(state.folders_without_identity),
         )
 
     # All disks processed — mark scan_run ok via the repo helper so all status
@@ -914,6 +920,8 @@ def _finalize_ok_scan_run(
         "disks_skipped": state.disks_skipped[0],
         "disks_unfinished": disks_unfinished or [],
     }
+    if state.folders_without_identity:
+        final_stats["folders_without_identity"] = dict(state.folders_without_identity)
     log_repo.update_scan_run_status(
         conn,
         scan_run_id,
@@ -931,6 +939,7 @@ def _finalize_ok_scan_run(
         interrupted=interrupted,
         files_missing=state.kept_out.count(FILE_MISSING),
         oshash_collisions=state.kept_out.count(OSHASH_COLLISION),
+        folders_without_identity=dict(state.folders_without_identity),
     )
 
 

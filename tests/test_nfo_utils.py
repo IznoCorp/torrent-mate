@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from personalscraper.nfo_utils import (
+    extract_legacy_movie_ids,
     extract_nfo_ids,
     extract_nfo_metadata,
     glob_nfo_candidates,
@@ -516,3 +517,64 @@ class TestEpisodeNfoDoctype:
             "<episodedetails><title>A</title><season>1</season><episode>1</episode></episodedetails>"
         )
         assert is_episode_nfo_usable(nfo) is True
+
+
+class TestExtractLegacyMovieIds:
+    """extract_legacy_movie_ids reads the pre-``<uniqueid>`` tags of a movie NFO, and only those."""
+
+    @staticmethod
+    def _read(tmp_path: Path, body: str) -> tuple[dict[str, str], bool]:
+        """Write *body* as an NFO and read its legacy ids."""
+        nfo = tmp_path / "x.nfo"
+        nfo.write_text(body)
+        return extract_legacy_movie_ids(nfo)
+
+    def test_id_and_tmdbid(self, tmp_path: Path) -> None:
+        """``<id>tt…</id>`` is the IMDb id, ``<tmdbid>`` the TMDB one."""
+        assert self._read(tmp_path, "<movie><id>tt0000001</id><tmdbid>12345</tmdbid></movie>") == (
+            {"imdb": "tt0000001", "tmdb": "12345"},
+            False,
+        )
+
+    def test_imdbid_tag_and_same_value_twice(self, tmp_path: Path) -> None:
+        """``<imdbid>`` is read as well; the same id named twice is no disagreement."""
+        assert self._read(tmp_path, "<movie><id>TT0000001</id><imdbid>tt0000001</imdbid></movie>") == (
+            {"imdb": "tt0000001"},
+            False,
+        )
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            "<movie><id>12345</id></movie>",
+            "<movie><tvdbid>79168</tvdbid></movie>",
+            "<movie><tmdbid>0</tmdbid></movie>",
+            "<movie><tmdbid>abc</tmdbid></movie>",
+            "<movie><tmdbid>٣</tmdbid></movie>",
+            "<tvshow><id>tt0000001</id></tvshow>",
+            "<movie><sub><id>tt0000001</id></sub></movie>",
+            "<movie><title>x",
+        ],
+    )
+    def test_shapes_not_taken(self, tmp_path: Path, body: str) -> None:
+        """A digits-only id, a TVDB id, a placeholder, a non-movie root, a nested tag, bad XML: no id, no conflict."""
+        assert self._read(tmp_path, body) == ({}, False)
+
+    def test_conflict_returns_no_id(self, tmp_path: Path) -> None:
+        """Two values of one provider: the NFO is unusable, nothing is guessed."""
+        assert self._read(
+            tmp_path, "<movie><id>tt0000001</id><imdbid>tt0000002</imdbid><tmdbid>5</tmdbid></movie>"
+        ) == (
+            {},
+            True,
+        )
+
+    def test_missing_file(self, tmp_path: Path) -> None:
+        """An absent file reads as nothing."""
+        assert extract_legacy_movie_ids(tmp_path / "absent.nfo") == ({}, False)
+
+    def test_is_nfo_complete_stays_strict(self, tmp_path: Path) -> None:
+        """An old-style NFO is NOT complete: the dispatch identity guard keeps refusing to prove identity by it."""
+        nfo = tmp_path / "x.nfo"
+        nfo.write_text("<movie><id>tt0000001</id><tmdbid>12345</tmdbid></movie>")
+        assert is_nfo_complete(nfo) is False
