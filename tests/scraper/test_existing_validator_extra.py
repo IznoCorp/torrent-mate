@@ -385,8 +385,8 @@ class TestDedupAndMoveRootEpisode:
         """An OSError during duplicate removal does not crash the function."""
         show = tmp_path / "Show (2020)"
         show.mkdir()
-        keeper = show / "keeper.mkv"
-        old = show / "old.mkv"
+        keeper = show / "Show.S01E01.B.mkv"
+        old = show / "Show.S01E01.A.mkv"
         keeper.write_bytes(b"\x00")
         old.write_bytes(b"\x00")
         import os

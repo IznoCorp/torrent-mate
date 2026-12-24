@@ -75,6 +75,41 @@ def _extract_season_episode(name: str) -> tuple[int | None, int | None]:
     return None, None
 
 
+def name_coverage(name: str) -> set[tuple[int, int]] | None:
+    """Every episode a file's name covers, read by dispatch's ``_covered_episodes`` (v0's one reader).
+
+    Args:
+        name: The file's name.
+
+    Returns:
+        The ``(season, episode)`` pairs, empty when the name carries no episode, ``None`` when it
+        holds more than the reader reads.
+    """
+    from personalscraper.dispatch._tv import _covered_episodes  # noqa: PLC0415 — dispatch imports this module
+
+    return _covered_episodes(name)
+
+
+def names_only_episode(name: str, season: int | None, episode: int | None) -> bool:
+    """Whether a file's name covers exactly one episode, and that it is ``(season, episode)``.
+
+    A single-episode name (``S01E01 - Title``) keeps one episode: giving it to a file whose name holds
+    more (``S01E01E02``) or holds what v0's reader cannot read (``S01E04.1920x1080``) would drop the
+    others from every name-based guard downstream, and a later copy of the first episode would replace
+    the file (wave 5). The coverage is read by :func:`name_coverage`.
+
+    Args:
+        name: The file's name.
+        season: The season the caller read for it.
+        episode: The episode the caller read for it.
+
+    Returns:
+        True only when the reader answers exactly ``{(season, episode)}``; an unknown coverage
+        (``None``), an empty one, several episodes or another episode answer False.
+    """
+    return name_coverage(name) == {(season, episode)}
+
+
 # Already-a-range pattern: a file this feature previously renamed
 # (``S02E01-E151 - Title``). Re-parsing it as a plain ``S02E01`` would collapse
 # the range on the next scrape, so it is re-affirmed as a season pack instead.
@@ -393,6 +428,11 @@ def match_episode_files(
             log.warning("episode_se_not_found", filename=video_path.name)
             continue
 
+        if not names_only_episode(video_path.name, season, episode):
+            # Kept under its name: no rename, no NFO, no thumb, no season folder for it (wave 5).
+            log.warning("episode_coverage_kept", filename=video_path.name, season=season, episode=episode)
+            continue
+
         # Pass 1: direct API match.
         key = (season, episode)
         if key in api_episodes:
@@ -485,6 +525,9 @@ def rename_episodes(
     Moves video files into the correct Saison XX/ directory and renames
     them using the pattern S01E01 - Episode Title.ext. Associated subtitle
     files (same stem, subtitle extension) are renamed and moved alongside.
+    A file given the single-episode form whose name does not cover exactly
+    the one episode it reads (:func:`names_only_episode`) is kept under its
+    name and warned; season packs and range names are renamed as before.
 
     Args:
         matched: Dict from match_episode_files() mapping video paths
@@ -503,6 +546,12 @@ def rename_episodes(
         episode = info["episode"]
         api_title = info["api_title"]
         episode_end = info.get("episode_end")
+
+        if episode_end is None and not names_only_episode(video_path.name, *_extract_season_episode(video_path.name)):
+            # A single-episode name would drop what else the file holds: kept as it is (wave 5). Every season
+            # pack and range name carries ``episode_end``, a one-episode pack included: renamed as before.
+            log.warning("episode_coverage_kept", filename=video_path.name, season=season, episode=episode)
+            continue
 
         # Build destination path: show_dir/Saison XX/S01E01 - Title.ext
         season_dir_name = patterns.format("season_dir", Season=season)
