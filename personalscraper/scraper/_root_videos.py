@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_sample_filename, is_trailer_filename
 from personalscraper.indexer.destructive_journal import OP_DELETE
 from personalscraper.logger import get_logger
+from personalscraper.naming_patterns import is_merge_landing
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 if TYPE_CHECKING:
@@ -58,6 +59,30 @@ def _root_feature_videos(movie_dir: Path) -> list[Path]:
     )
 
 
+def _say_root_landings(movie_dir: Path) -> None:
+    """Say each merge landing among the film's root videos: never one of its videos, so never removed (wave 3, W3).
+
+    An interrupted merge's ``.merging-`` landing may hold the only copy; :func:`_root_feature_videos` already
+    leaves it out, this names it in the log. A listing that fails here says nothing more: the caller's own
+    listing has just been read.
+
+    Args:
+        movie_dir: The film's folder.
+    """
+    try:
+        entries = sorted(movie_dir.iterdir())
+    except OSError:
+        return
+    for entry in entries:
+        if (
+            entry.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
+            and not is_trailer_filename(entry.name)
+            and is_merge_landing(entry)
+            and entry.is_file()
+        ):
+            log.warning("movie_merge_landing_kept", filename=entry.name, parent=movie_dir.name)
+
+
 def settle_root_videos(
     movie_dir: Path,
     result: ScrapeResult,
@@ -89,6 +114,7 @@ def settle_root_videos(
         log.warning("movie_root_videos_unlisted", directory=movie_dir.name, error=str(exc))
         result.reasons.append(StepReason(StepReasonCode.SCRAPE_ROOT_VIDEOS_KEPT, {"count": 0}))
         return False
+    _say_root_landings(movie_dir)
     if len(videos) <= 1:
         return True
     newest = _newest(videos) if result.merged_one_onto_one and staged and len(videos) == 2 else None
