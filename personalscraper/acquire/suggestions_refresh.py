@@ -83,6 +83,9 @@ _REFUSAL_STATUSES: Final[frozenset[int]] = frozenset({401, 403})
 #: TMDB's « no such id »: an answer, not an outage.
 _NOT_FOUND: Final[int] = 404
 
+#: TMDB's « too many requests »: the run asks it nothing more, the cards left wait for a later refresh.
+_TOO_MANY: Final[int] = 429
+
 #: The provider a card's title, poster and ids are read from, by its id there (rows 941, 942).
 _DETAILS_PROVIDER: Final[str] = "tmdb"
 
@@ -161,6 +164,10 @@ class _Budget:
             return False
         self._left -= 1
         return True
+
+    def stop(self) -> None:
+        """Spend what is left: TMDB asked us to slow down (429), and hammering it would only prolong that."""
+        self._left = 0
 
 
 #: A title the library holds: its provider ids and its kind.
@@ -587,6 +594,8 @@ def _complete_ids(provider: Recommender, rows: list[SuggestionRow], budget: _Bud
         try:
             ids = provider.get_external_ids(row.provider_id)
         except Exception as exc:  # noqa: BLE001 — one card nobody could check is left out, the deck stands
+            if isinstance(exc, ApiError) and exc.http_status == _TOO_MANY:
+                budget.stop()  # NO HAMMERING: the run asks TMDB nothing more
             log.warning(
                 "acquire.suggestions_refresh.ids_incomplete",
                 provider=row.provider,
@@ -616,7 +625,8 @@ def _complete_details(store: AcquireStore, cards: CardReader | None, now: int, b
     Each card TMDB has not answered for yet and that holds a TMDB id is read once, within the run's bound, in deck
     order. TMDB's answer is stored with its instant (``details_at``); a « not found » (404) is an answer too: the
     provider's title stays and the card is not asked again. A failed call (an outage, a timeout, a 429, a 5xx)
-    leaves the card as it was, with the provider's title and no poster, for the next run to take again.
+    leaves the card as it was, with the provider's title and no poster, for the next run to take again; a 429
+    also stops the run's calls, every card after it waiting too.
 
     Args:
         store: The acquire store.
@@ -643,6 +653,8 @@ def _complete_details(store: AcquireStore, cards: CardReader | None, now: int, b
         except ApiError as exc:
             if exc.http_status != _NOT_FOUND:
                 log.warning("acquire.suggestions_refresh.details_failed", tmdb_id=tmdb_id, error=str(exc))
+                if exc.http_status == _TOO_MANY:
+                    budget.stop()  # NO HAMMERING: every card after this one waits for a later refresh
                 left += 1
                 continue
             card = TitleCard(title="")  # TMDB knows no such id: an answer, the provider's title stays

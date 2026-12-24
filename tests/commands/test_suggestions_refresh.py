@@ -103,15 +103,19 @@ class _Cards:
         cards: dict[str, TitleCard] | None = None,
         failing: set[str] | None = None,
         unknown: set[str] | None = None,
+        raises: dict[str, Exception] | None = None,
     ) -> None:
         self.cards = cards or {}
         self.failing = failing or set()
         self.unknown = unknown or set()
+        self.raises = raises or {}
         self.calls: list[tuple[str, MediaType]] = []
 
     def get_title_card(self, tmdb_id: str, media_type: MediaType) -> TitleCard:
-        """Record the ask, then fail, refuse as unknown (404), or answer the card."""
+        """Record the ask, then raise what the id is told to, fail, refuse as unknown (404), or answer the card."""
         self.calls.append((tmdb_id, media_type))
+        if tmdb_id in self.raises:
+            raise self.raises[tmdb_id]
         if tmdb_id in self.failing:
             raise ApiError(provider="tmdb", http_status=503, message="unavailable")
         if tmdb_id in self.unknown:
@@ -575,6 +579,21 @@ class TestShowIds:
         assert [r.provider_id for r in _deck(store)] == ["9"]
         assert report.stored == 1
 
+    def test_a_429_on_the_ids_asks_tmdb_nothing_more_this_run(self, store: ConcreteAcquireStore) -> None:
+        """« Too many requests » on the first show's ids: the next show's ids are not asked (no hammering)."""
+        index = _FakeIndex([_item("show", "Held", tmdb=30)])
+        tmdb = _TmdbProvider(answers={"30": [_tmdb_rec("8", "Eight"), _tmdb_rec("9", "Nine")]})
+
+        def too_many(tv_id: int | str) -> dict[str, str]:
+            tmdb.ids_calls.append(str(tv_id))
+            raise ApiError(provider="tmdb", http_status=429, message="too many requests")
+
+        tmdb.get_external_ids = too_many  # type: ignore[method-assign]
+
+        refresh_suggestions(store, index, [tmdb], now=_NOW, max_seeds=10)
+
+        assert tmdb.ids_calls == ["8"]
+
     def test_every_completion_failing_leaves_the_previous_deck(self, store: ConcreteAcquireStore) -> None:
         """A source whose every card fails its completion feeds nothing: the previous deck stands."""
         index = _FakeIndex([_item("show", "Held", tmdb=30)])
@@ -693,6 +712,56 @@ class TestDetails:
 
         assert len(cards.calls) == 2
         assert _deck(store)[0].title == "Localized 1"
+
+    @pytest.mark.parametrize(
+        "raised",
+        [
+            ApiError(provider="tmdb", http_status=502, message="bad gateway"),
+            requests.exceptions.Timeout("read timed out"),
+            requests.exceptions.ConnectionError("connection lost"),
+            CircuitOpenError("tmdb", 60.0),
+        ],
+        ids=["5xx", "timeout", "outage", "circuit"],
+    )
+    def test_a_failed_read_leaves_details_at_null_and_a_later_refresh_retakes_it(
+        self, store: ConcreteAcquireStore, raised: Exception
+    ) -> None:
+        """A 5xx, a timeout, a lost connection or an open circuit: no instant stored, the next run asks again."""
+        cards = _Cards(raises={"1": raised})
+        index = _FakeIndex([_item("show", "Held", imdb="tt1")])
+        provider = self._trakt_deck(store, 1, cards=cards)
+        assert [r.details_at for r in _deck(store)] == [None]
+        cards.raises = {}
+
+        refresh_suggestions(store, index, [provider], now=_NOW + 60, max_seeds=10, cards=cards)
+
+        assert [r.details_at for r in _deck(store)] == [_NOW + 60]
+
+    def test_a_429_stops_the_run_s_detail_calls_and_a_later_refresh_retakes_them(
+        self, store: ConcreteAcquireStore
+    ) -> None:
+        """TMDB says « too many requests » on the first card: no further card is asked this run, all wait."""
+        cards = _Cards(raises={"1": ApiError(provider="tmdb", http_status=429, message="too many requests")})
+        index = _FakeIndex([_item("show", "Held", imdb="tt1")])
+        provider = self._trakt_deck(store, 3, cards=cards)
+        assert [c[0] for c in cards.calls] == ["1"]
+        assert [r.details_at for r in _deck(store)] == [None, None, None]
+        cards.raises = {}
+
+        report = refresh_suggestions(store, index, [provider], now=_NOW + 60, max_seeds=10, cards=cards)
+
+        assert [c[0] for c in cards.calls] == ["1", "1", "2", "3"]
+        assert report.details_remaining == 0
+
+    def test_a_429_reports_every_card_left(self, store: ConcreteAcquireStore) -> None:
+        """The run stopped by a 429 says how many cards still wait: all three."""
+        index = _FakeIndex([_item("show", "Held", imdb="tt1")])
+        provider = self._trakt_deck(store, 3)
+        cards = _Cards(raises={"1": ApiError(provider="tmdb", http_status=429, message="too many requests")})
+
+        report = refresh_suggestions(store, index, [provider], now=_NOW + 60, max_seeds=10, cards=cards)
+
+        assert report.details_remaining == 3
 
     def test_a_404_is_an_answer_the_provider_title_stays_and_is_not_asked_again(
         self, store: ConcreteAcquireStore

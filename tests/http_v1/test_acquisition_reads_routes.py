@@ -671,6 +671,34 @@ class TestReadSuggestions:
 
         assert (first["source"], second["source"]) == ("tmdb", "tmdb")
 
+    def test_serving_a_page_makes_no_provider_call(
+        self, v1_client: Callable[..., TestClient], acquire: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Rows 941, 942: titles and posters are read at refresh time and stored; a page read asks no provider."""
+        calls: list[str] = []
+        guarded = (
+            "personalscraper.api.metadata.tmdb.TMDBClient.get_title_card",
+            "personalscraper.api.metadata.tmdb.TMDBClient.get_recommendations",
+            "personalscraper.api.metadata.tmdb.TMDBClient.get_external_ids",
+            "personalscraper.api.metadata.trakt.TraktClient.get_recommendations",
+            "requests.Session.send",
+        )
+        for path in guarded:
+
+            def _refuse(*_args: object, _path: str = path, **_kwargs: object) -> object:
+                calls.append(_path)
+                raise AssertionError(f"a page read called {_path}")
+
+            monkeypatch.setattr(path, _refuse)
+        _deck(acquire, 25)
+        client = v1_client(rights=_REQUEST)
+
+        first = client.get("/acquisition/suggestions")
+        second = client.get("/acquisition/suggestions", params={"cursor": first.json()["nextCursor"]})
+
+        assert (first.status_code, second.status_code) == (200, 200)
+        assert calls == []
+
     def test_a_card_carries_the_contracts_fields(
         self, v1_client: Callable[..., TestClient], acquire: ConcreteAcquireStore
     ) -> None:
