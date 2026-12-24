@@ -211,7 +211,9 @@ def test_seed_import_guard_still_refuses_other_indexer_and_pipeline_modules():
 # ---------------------------------------------------------------------------
 
 
-def _invoke_sweep(tmp_path, test_config, torrents, *, torrent_client="fake", client_error=None, scoped=False):
+def _invoke_sweep(
+    tmp_path, test_config, torrents, *, torrent_client="fake", client_error=None, scoped=False, c411_economy=False
+):
     """Run ``seed sweep`` over a real tmp acquire.db and a fake torrent client.
 
     Args:
@@ -222,6 +224,8 @@ def _invoke_sweep(tmp_path, test_config, torrents, *, torrent_client="fake", cli
         torrent_client: ``"fake"`` to inject the fake client, ``None`` for « not configured ».
         client_error: When set, the fake client's ``get_by_hashes`` raises it.
         scoped: ``True`` to run under the shared-client scope of ``tests.fixtures.torrent_scope``.
+        c411_economy: ``True`` to write c411 an economy (72 h, ratio 1.0): a row of a tracker with none reads
+            « unknown » and is met by nothing (row 960).
 
     Returns:
         ``(result, store, events, db_path)`` — the CLI result, the store, the events emitted on the
@@ -238,6 +242,12 @@ def _invoke_sweep(tmp_path, test_config, torrents, *, torrent_client="fake", cli
 
     db_path = make_synthetic_db(tmp_path)
     config = make_test_config_with_db(test_config, db_path)
+    if c411_economy:
+        from personalscraper.conf.models.api_config import TrackerEconomyConfig, TrackerProviderConfig
+
+        economy = TrackerEconomyConfig(target_ratio=2.0, min_seed_time=259_200, min_ratio=1.0)
+        providers = {**config.tracker.providers, "c411": TrackerProviderConfig(enabled=True, economy=economy)}
+        config = config.model_copy(update={"tracker": config.tracker.model_copy(update={"providers": providers})})
     if scoped:
         from tests.fixtures.torrent_scope import SCOPED_TORRENT_CONFIG
 
@@ -279,14 +289,14 @@ def test_seed_sweep_writes_satisfied_at_and_prints_one_json_line(tmp_path, test_
     from personalscraper.conf.models.acquire import AcquireConfig
 
     seed_store = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
-    # A row written under the time-or-ratio rule (migration 041): the test config writes no c411 economy, so
-    # a row recording no rule would read « unknown » and be met by nothing.
+    # A row written under the time-or-ratio rule (migration 041), of a tracker whose economy is written: a row
+    # of a tracker with none reads « unknown » and is met by nothing, whatever rule it records (row 960).
     seed_store.seed.add(SeedObligation("aaaa", "c411", 259_200, 1.0, 5, seed_rule="time_or_ratio"))
     seed_store.close()
 
     item = _make_torrent_item("Movie", "aaaa", [])
     object.__setattr__(item, "seeding_time_s", 259_200)
-    result, store, events, _ = _invoke_sweep(tmp_path, test_config, [item])
+    result, store, events, _ = _invoke_sweep(tmp_path, test_config, [item], c411_economy=True)
     try:
         assert result.exit_code == 0, result.output
         report = json.loads(result.output.strip().splitlines()[-1])

@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING, Final, Protocol
 from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.events import SeedObligationBreached, SeedObligationRecorded
 from personalscraper.acquire.obligation_backfill import UNRESOLVED_TRACKER, held_row
-from personalscraper.acquire.obligations import rules_unwritten, written_rule
+from personalscraper.acquire.obligations import binding_rule, judge, rules_unwritten, written_rule
 from personalscraper.acquire.store import _SeedSubStore
 from personalscraper.api.torrent._base import lookup_scoped, scoped
 from personalscraper.core.delete_permit import (
@@ -97,7 +97,8 @@ def obligation_state(
     """Read what is known of the seed *info_hash*'s files owe: THE one predicate (audit A1).
 
     Ingest's copy-or-move, the sandbox purge and the reswitch all decide on it. FREE only on a
-    positively known fact: every unreleased obligation row of the torrent is met, or its obligation
+    positively known fact: every unreleased obligation row of the torrent is met under its binding rule
+    (:func:`~personalscraper.acquire.obligations.judge`, row 960), or its obligation
     was released in this torrent's life, and no running cross-seed (the torrent its origin or its
     entry) nor open publication keeps its files. OWED: any unmet obligation row ([d95a32] point 8),
     a running cross-seed, an open publication. Everything else is UNKNOWN — no row (a tracker whose
@@ -128,7 +129,11 @@ def obligation_state(
     if store is None:
         return FilesReading(ObligationState.UNKNOWN, unreadable=True)
     try:
-        unmet: SeedObligation | None = store.seed.find_unmet_by_hash(info_hash)
+        # « Met » is the one judge's (row 960): a stamp written under a looser rule than today's is owed
+        # again unless the sweep's fresh reading meets the stricter one.
+        unmet: SeedObligation | None = next(
+            (row for row in store.seed.list_active_by_hash(info_hash) if not judge(row, economies).met), None
+        )
         active: SeedObligation | None = unmet or store.seed.find_active_by_hash(info_hash)
     except Exception as exc:  # noqa: BLE001 — unknown is answered, never raised: every reader keeps on it
         log.warning("acquire.delete_authority.obligation_unreadable", info_hash=info_hash, error=str(exc))
@@ -879,15 +884,17 @@ def _decide(seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEcon
     The rows judged are the active ones under *path* and the unreleased path-less ones whose torrent the
     provenance files under *path* (row 934): a path-less unmet row speaks as any unmet row. VETO only when
     a positively-known unmet obligation exists AND its dispatched_path, when it names one, still exists on
-    disk (the path-exists guard makes stale obligations inert). An obligation the sweep marked met
-    (``satisfied_at`` set, by seed time or by ratio) is met; one it has not judged yet falls back to the
-    wall-clock seed-time floor, ``added_at + min_seed_time_s`` (K5 O-13). A row whose rules are not written
+    disk (the path-exists guard makes stale obligations inert). « Met » is
+    :func:`~personalscraper.acquire.obligations.judge`'s, under the stricter of the row's written rule and
+    its tracker's today (row 960): the sweep's stamp holds only under a rule no looser than today's, else
+    the sweep's fresh reading must meet the binding rule (a stale one keeps the row owed); a row the sweep
+    has not judged yet falls back to the wall-clock binding seed floor (K5 O-13). A row whose rules are not written
     (:func:`~personalscraper.acquire.obligations.rules_unwritten`: its rule reads ``unknown``
     through the one resolver, a NULL row of a tracker with no economy included, or its tracker
     declares no economy now) is unmet whatever its floors and ``satisfied_at``: it vetoes with no
     ``owed_until``. The veto names
     the first unmet obligation and carries, as ``owed_until``, the latest moment
-    any of them is met (``added_at + min_seed_time_s``). With no known debt, a torrent filed under
+    any of them is met (``added_at`` + its binding seed floor). With no known debt, a torrent filed under
     *path* whose seeding state is recorded nowhere vetoes with ``state_unrecorded`` (row 873,
     :func:`_unrecorded_or_allow`), whatever other rows lie there.
 
@@ -919,20 +926,15 @@ def _decide(seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEcon
             )
             continue
 
-        # A row whose tracker's rules are not written (a cross-seed's, whose dispatched_path is the
-        # seeded payload itself; one written before 041 or met before its economy was removed) is met
-        # by nothing: it keeps its files, whatever the sweep or the wall clock say.
-        if rules_unwritten(obligation, economies):
+        # THE ONE JUDGE (row 960). A row whose tracker's rules are not written (a cross-seed's, whose
+        # dispatched_path is the seeded payload itself; one written before 041 or met before its economy was
+        # removed) is met by nothing: it keeps its files, whatever the sweep or the wall clock say. Else the
+        # sweep's stamp holds only under a rule no looser than today's, a stale reading keeps the row owed,
+        # and a row the sweep has not judged yet falls back to the wall clock on the binding seed floor
+        # (K5 O-13).
+        verdict = judge(obligation, economies, now=now)
+        if verdict.unwritten or not verdict.met:
             unmet.append(obligation)
-            continue
-        # The sweep's judgement first (K5 O-13): it reads the torrent's own seed time AND ratio, so a
-        # row it marked met is met whichever rule it met, before the wall-clock floor.
-        if obligation.satisfied_at is not None:
-            continue
-        # Fallback for a row the sweep has not judged yet: the wall-clock seed-time floor.
-        if now - obligation.added_at >= obligation.min_seed_time_s:
-            continue
-        unmet.append(obligation)
 
     # Row 873: the back-fill's absent row names no tracker (its torrent gone before any was read): its
     # state is unrecorded, which speaks only after every known debt.
@@ -957,12 +959,14 @@ def _decide(seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEcon
             owed_until=None,
             rules_unwritten_tracker=first.source_tracker,
         )
+    # The seed floor owed is the binding one: today's where it is stricter than the written (row 960).
+    owed_s = {id(one): binding_rule(one, economies).binding.min_seed_time_s for one in unmet}
     first = unmet[0]
     seed_time_elapsed = now - first.added_at
     reason = (
         f"seeding obligation not met: tracker={first.source_tracker} "
         f"info_hash={first.info_hash[:8]}... "
-        f"elapsed={seed_time_elapsed}s < required={first.min_seed_time_s}s"
+        f"elapsed={seed_time_elapsed}s < required={owed_s[id(first)]}s"
     )
     log.warning(
         "acquire.delete_authority.veto",
@@ -970,9 +974,9 @@ def _decide(seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEcon
         info_hash=first.info_hash,
         source_tracker=first.source_tracker,
         seed_time_elapsed=seed_time_elapsed,
-        min_seed_time_s=first.min_seed_time_s,
+        min_seed_time_s=owed_s[id(first)],
     )
-    return veto(reason, owed_until=max(one.added_at + one.min_seed_time_s for one in unmet))
+    return veto(reason, owed_until=max(one.added_at + owed_s[id(one)] for one in unmet))
 
 
 def _unrecorded_or_allow(seed: _SeedSubStore, path: Path, unrecorded: list[str]) -> PermitDecision:

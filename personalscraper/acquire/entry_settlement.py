@@ -12,15 +12,17 @@ the settlement follows the gesture, not the disk.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Final
 
 from personalscraper.acquire.events import SeedObligationReleased, TorrentRemoved
+from personalscraper.acquire.obligations import judge
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.domain import CrossSeedStopCause
+    from personalscraper.conf.models.api_config import TrackerEconomyConfig
     from personalscraper.core.event_bus import EventBus
 
 log = get_logger("acquire.entry_settlement")
@@ -37,6 +39,7 @@ def release_entry(
     event_bus: EventBus,
     clock: Callable[[], float],
     cause: CrossSeedStopCause = "removed",
+    economies: Mapping[str, TrackerEconomyConfig] | None = None,
 ) -> list[str]:
     """Settle what follows an entry the application has just removed from the client, fail-soft.
 
@@ -50,11 +53,13 @@ def release_entry(
         event_bus: The bus the events are emitted on.
         clock: The wall clock, in epoch seconds.
         cause: Why the pairs stop.
+        economies: The trackers' rules today, which judge whether an obligation still ran when released
+            (:func:`release_obligations`); ``None`` reads each row's written rule alone.
 
     Returns:
         The tracker of each running obligation released (:func:`release_obligations`).
     """
-    released = release_obligations(info_hash, store=store, event_bus=event_bus, clock=clock)
+    released = release_obligations(info_hash, store=store, event_bus=event_bus, clock=clock, economies=economies)
     _stop_pairs(info_hash, cause, store=store, clock=clock)
     # The mark is claimed so the reconcile pass that later sees this hash gone does not announce
     # it a second time, as « goneFromClient », for a removal the application made.
@@ -95,7 +100,12 @@ def _claim_gone(info_hash: str, *, store: AcquireStore) -> None:
 
 
 def release_obligations(
-    info_hash: str, *, store: AcquireStore, event_bus: EventBus, clock: Callable[[], float]
+    info_hash: str,
+    *,
+    store: AcquireStore,
+    event_bus: EventBus,
+    clock: Callable[[], float],
+    economies: Mapping[str, TrackerEconomyConfig] | None = None,
 ) -> list[str]:
     """Release the obligations of one removed entry, fail-soft.
 
@@ -107,21 +117,28 @@ def release_obligations(
         store: The acquire store.
         event_bus: The bus ``SeedObligationReleased`` is emitted on.
         clock: The wall clock, in epoch seconds.
+        economies: The trackers' rules today; ``None`` reads each row's written rule alone.
 
     Returns:
-        The tracker of each obligation this call released while it was still running (neither met nor
-        broken). Each one released is announced by ``SeedObligationReleased`` once stored; an
-        obligation already released stays so and is not announced.
+        The tracker of each obligation this call released while it was still running (neither met under
+        its binding rule, :func:`~personalscraper.acquire.obligations.judge`, nor broken). Each one released
+        is announced by ``SeedObligationReleased`` once stored; an obligation already released stays so and
+        is not announced.
     """
     try:
-        return _release_unsafe(info_hash, store=store, event_bus=event_bus, clock=clock)
+        return _release_unsafe(info_hash, store=store, event_bus=event_bus, clock=clock, economies=economies)
     except Exception as exc:  # noqa: BLE001 — fail-soft: the removal is done; the sweep is the fallback
         log.error("acquire.entry_settlement.release_failed", info_hash=info_hash, error=str(exc))
         return []
 
 
 def _release_unsafe(
-    info_hash: str, *, store: AcquireStore, event_bus: EventBus, clock: Callable[[], float]
+    info_hash: str,
+    *,
+    store: AcquireStore,
+    event_bus: EventBus,
+    clock: Callable[[], float],
+    economies: Mapping[str, TrackerEconomyConfig] | None,
 ) -> list[str]:
     """Release the obligations of one removed entry, letting a store fault through.
 
@@ -130,6 +147,7 @@ def _release_unsafe(
         store: The acquire store.
         event_bus: The bus ``SeedObligationReleased`` is emitted on.
         clock: The wall clock, in epoch seconds.
+        economies: The trackers' rules today; ``None`` reads each row's written rule alone.
 
     Returns:
         The trackers of the running obligations released.
@@ -139,8 +157,10 @@ def _release_unsafe(
     for obligation in store.seed.list_unreleased():
         if obligation.info_hash.lower() != info_hash or obligation.id is None:
             continue
+        # JUDGED BEFORE THE RELEASE (row 960): a stamp under a looser rule than today's still ran.
+        ran = obligation.breached_at is None and not judge(obligation, economies).met
         if store.seed.release(obligation.id, now, _REMOVED_HERE):
-            if obligation.satisfied_at is None and obligation.breached_at is None:
+            if ran:
                 released.append(obligation.source_tracker)
             # After the write: the push says « released » only of an obligation that is.
             event_bus.emit(

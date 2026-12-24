@@ -1043,7 +1043,7 @@ def test_an_obligation_the_store_cannot_read_keeps_the_files(
     payload.write_bytes(b"\x00")
     _grab_row(store, "bad00001")
     _owe(store, "bad00001")
-    monkeypatch.setattr(store.seed, "find_unmet_by_hash", lambda _hash: (_ for _ in ()).throw(RuntimeError("locked")))
+    monkeypatch.setattr(store.seed, "list_active_by_hash", lambda _hash: (_ for _ in ()).throw(RuntimeError("locked")))
     item = _torrent("bad00001", swarm_seeds=0)
     item.content_path = payload
     client = _ListingClient([item])
