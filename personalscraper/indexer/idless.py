@@ -164,7 +164,8 @@ def skipped_folders(conn: sqlite3.Connection, config: Config) -> tuple[list[tupl
                         if scan_and_stage_dir(preview, media_dir, disk_cfg, category_id, kind) is None:
                             title = parse_title_year(media_dir.name)[0]
                             meta, nfo_status = _nfo_metadata_for_dir(media_dir, title, kind == "show")
-                            skipped.append((str(media_dir), idless_reason(nfo_status, meta["legacy_ids_conflict"])))
+                            reason = idless_reason(nfo_status, meta["legacy_ids_conflict"], meta["nfo_unreadable"])
+                            skipped.append((str(media_dir), reason))
                     except OSError:
                         skipped.append((str(media_dir), "unreadable"))
     finally:

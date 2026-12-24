@@ -306,7 +306,7 @@ class _ScanState:
     # finding (:data:`FILE_MISSING`, :data:`OSHASH_COLLISION`), shared the same way.
     kept_out: list[str] = field(default_factory=list)
     # Full mode, pass 1: the media folders the item stage could not identify, counted per reason
-    # (``nfo_missing``, ``nfo_incomplete``, ``no_provider_id``, ``nfo_legacy_ids_conflict``).
+    # (``nfo_missing``, ``nfo_incomplete``, ``no_provider_id``, ``nfo_legacy_ids_conflict``, ``nfo_unreadable``).
     folders_without_identity: dict[str, int] = field(default_factory=dict)
     started_at_monotonic: float = 0.0
     emit_started_monotonic: float = 0.0

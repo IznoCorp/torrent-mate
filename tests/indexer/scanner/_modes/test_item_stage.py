@@ -1629,7 +1629,7 @@ def test_standard_nfo_named_after_the_folder_gives_the_item(tmp_path: Path) -> N
     movie = _legacy_movie(
         tmp_path,
         "Sample Film (1995).nfo",
-        '<movie><title>Sample Film</title><uniqueid type="tmdb">777</uniqueid></movie>',
+        '<movie><title>Sample Film : Extended</title><uniqueid type="tmdb">777</uniqueid></movie>',
     )
 
     item_id = scan_and_stage_dir(conn, movie, _movie_cfg(tmp_path), CID.MOVIES, "movie", now_s=1000)
@@ -1638,6 +1638,11 @@ def test_standard_nfo_named_after_the_folder_gives_the_item(tmp_path: Path) -> N
     conn.row_factory = sqlite3.Row
     row = conn.execute("SELECT nfo_status FROM media_item WHERE id = ?", (item_id,)).fetchone()
     assert row["nfo_status"] == "valid"
+    # The display title comes from that same NFO, not from the absent ``<title>.nfo``.
+    display = conn.execute(
+        "SELECT value FROM item_attribute WHERE item_id = ? AND key = ?", (item_id, item_repo._ATTR_DISPLAY_TITLE)
+    ).fetchone()
+    assert display is not None and display["value"] == "Sample Film : Extended"
 
 
 @pytest.mark.parametrize(
@@ -1691,6 +1696,104 @@ def test_old_style_nfo_with_no_usable_tag_stays_skipped_with_its_reason(
     assert item_id is None
     assert _skips(events) == [(str(movie), ISSUE_NFO_INCOMPLETE)]
     assert skipped == {ISSUE_NFO_INCOMPLETE: 1}
+
+
+def test_two_old_style_nfos_naming_different_ids_give_no_id_and_say_why(
+    tmp_path: Path, logged_events: LoggedEvents
+) -> None:
+    """``<title>.nfo`` and ``<folder>.nfo`` name two different tmdb ids: none is picked, the conflict is said."""
+    conn = _make_db()
+    movie = _legacy_movie(tmp_path, "Sample Film (1995).nfo", "<movie><tmdbid>2</tmdbid></movie>")
+    (movie / "Sample Film.nfo").write_text("<movie><tmdbid>1</tmdbid></movie>")
+    skipped: dict[str, int] = {}
+
+    with logged_events() as events:
+        item_id = scan_and_stage_dir(
+            conn, movie, _movie_cfg(tmp_path), CID.MOVIES, "movie", now_s=1000, skipped=skipped
+        )
+
+    assert item_id is None
+    assert conn.execute("SELECT COUNT(*) FROM media_item").fetchone()[0] == 0
+    assert _skips(events) == [(str(movie), "nfo_legacy_ids_conflict")]
+    assert skipped == {"nfo_legacy_ids_conflict": 1}
+
+
+def _assert_unreadable_skip(tmp_path: Path, logged_events: LoggedEvents, movie: Path) -> None:
+    """Scan *movie* and check it gives no item, skipped and counted for ``nfo_unreadable``.
+
+    Args:
+        tmp_path: Pytest temporary directory.
+        logged_events: The log capture fixture.
+        movie: The movie folder.
+    """
+    conn = _make_db()
+    skipped: dict[str, int] = {}
+
+    with logged_events() as events:
+        item_id = scan_and_stage_dir(
+            conn, movie, _movie_cfg(tmp_path), CID.MOVIES, "movie", now_s=1000, skipped=skipped
+        )
+
+    assert item_id is None
+    assert conn.execute("SELECT COUNT(*) FROM media_item").fetchone()[0] == 0
+    assert _skips(events) == [(str(movie), "nfo_unreadable")]
+    assert skipped == {"nfo_unreadable": 1}
+
+
+@pytest.mark.parametrize("broken", ["Sample Film.nfo", "Sample Film (1995).nfo"])
+def test_an_old_style_nfo_beside_a_candidate_that_is_not_xml_gives_no_id(
+    tmp_path: Path, logged_events: LoggedEvents, broken: str
+) -> None:
+    """One candidate does not parse (ParseError): the other's legacy ids are not taken; ``nfo_unreadable`` is said."""
+    movie = _legacy_movie(tmp_path, "Sample Film (1995).nfo")
+    (movie / "Sample Film.nfo").write_text(_LEGACY_BODY)
+    (movie / broken).write_text("<<not xml")
+
+    _assert_unreadable_skip(tmp_path, logged_events, movie)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads a file whatever its mode")
+def test_an_old_style_nfo_beside_a_candidate_that_cannot_be_read_gives_no_id(
+    tmp_path: Path, logged_events: LoggedEvents
+) -> None:
+    """One candidate raises a read error (OSError): the other's legacy ids are not taken; ``nfo_unreadable`` is said."""
+    movie = _legacy_movie(tmp_path, "Sample Film (1995).nfo")
+    unreadable = movie / "Sample Film.nfo"
+    unreadable.write_text('<movie><uniqueid type="tmdb">999</uniqueid></movie>')
+    unreadable.chmod(0)
+    try:
+        _assert_unreadable_skip(tmp_path, logged_events, movie)
+    finally:
+        unreadable.chmod(0o644)
+
+
+def test_a_truncated_standard_nfo_does_not_hand_the_identity_to_the_old_style_one(
+    tmp_path: Path, logged_events: LoggedEvents
+) -> None:
+    """The review's probe: ``<title>.nfo`` naming tmdb 999 cut short, legacy ``<folder>.nfo`` naming 12345 → no id.
+
+    Red at bf35f4bfd: the folder took tmdb 12345 from the legacy file, a guess, as the cut file may name another film.
+    """
+    movie = _legacy_movie(tmp_path, "Sample Film (1995).nfo")
+    (movie / "Sample Film.nfo").write_text('<movie><uniqueid type="tmdb">999</uniq')
+
+    _assert_unreadable_skip(tmp_path, logged_events, movie)
+
+
+def test_a_complete_standard_nfo_still_wins_beside_a_truncated_candidate(tmp_path: Path) -> None:
+    """The standard rule is unchanged: a complete ``<uniqueid>`` NFO gives the identity whatever the other file is."""
+    conn = _make_db()
+    movie = _legacy_movie(
+        tmp_path,
+        "Sample Film (1995).nfo",
+        '<movie><title>Sample Film</title><uniqueid type="tmdb">777</uniqueid></movie>',
+    )
+    (movie / "Sample Film.nfo").write_text("<movie><tmdbid>12")
+
+    item_id = scan_and_stage_dir(conn, movie, _movie_cfg(tmp_path), CID.MOVIES, "movie", now_s=1000)
+
+    ids = json.loads(conn.execute("SELECT external_ids_json FROM media_item WHERE id = ?", (item_id,)).fetchone()[0])
+    assert ids["tmdb"]["series_id"] == "777"
 
 
 def test_old_style_nfo_under_another_name_gives_no_identity(tmp_path: Path) -> None:

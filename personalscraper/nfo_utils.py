@@ -126,13 +126,17 @@ def extract_legacy_movie_ids(nfo_path: Path) -> tuple[dict[str, str], bool]:
 
     Returns:
         ``(ids, conflict)``: ``ids`` maps ``"imdb"`` / ``"tmdb"`` to the id read (empty when the
-        file is unreadable, is not a ``<movie>`` root, or names none); ``conflict`` is True when
+        file is absent, is not a ``<movie>`` root, or names none); ``conflict`` is True when
         two tags disagreed (``ids`` is then empty).
+
+    Raises:
+        OSError: The file is there but cannot be read: never taken for « no id », as it may
+            name another medium.
+        xml.etree.ElementTree.ParseError: The file is truncated or is not XML (same reason).
     """
     try:
         root = ET.parse(nfo_path).getroot()  # a user-provided NFO: read, never trusted past its ids
-    except (ET.ParseError, OSError) as exc:
-        log.debug("legacy_nfo_unreadable", nfo=str(nfo_path), error=str(exc))
+    except FileNotFoundError:
         return {}, False
     if root.tag != "movie":
         return {}, False

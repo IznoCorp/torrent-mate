@@ -1,7 +1,9 @@
 """Tests for personalscraper.nfo_utils — shared NFO validation."""
 
+import os
 import textwrap
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 import pytest
 
@@ -553,11 +555,10 @@ class TestExtractLegacyMovieIds:
             "<movie><tmdbid>٣</tmdbid></movie>",
             "<tvshow><id>tt0000001</id></tvshow>",
             "<movie><sub><id>tt0000001</id></sub></movie>",
-            "<movie><title>x",
         ],
     )
     def test_shapes_not_taken(self, tmp_path: Path, body: str) -> None:
-        """A digits-only id, a TVDB id, a placeholder, a non-movie root, a nested tag, bad XML: no id, no conflict."""
+        """A digits-only id, a TVDB id, a placeholder, a non-movie root, a nested tag: no id, no conflict."""
         assert self._read(tmp_path, body) == ({}, False)
 
     def test_conflict_returns_no_id(self, tmp_path: Path) -> None:
@@ -572,6 +573,25 @@ class TestExtractLegacyMovieIds:
     def test_missing_file(self, tmp_path: Path) -> None:
         """An absent file reads as nothing."""
         assert extract_legacy_movie_ids(tmp_path / "absent.nfo") == ({}, False)
+
+    def test_truncated_file_raises_not_no_id(self, tmp_path: Path) -> None:
+        """A cut-short NFO is not « no id »: its ParseError reaches the caller, which says the folder unreadable."""
+        nfo = tmp_path / "x.nfo"
+        nfo.write_text("<movie><title>x")
+        with pytest.raises(ET.ParseError):
+            extract_legacy_movie_ids(nfo)
+
+    @pytest.mark.skipif(os.geteuid() == 0, reason="root reads a file whatever its mode")
+    def test_unreadable_file_raises_not_no_id(self, tmp_path: Path) -> None:
+        """A file that cannot be read is not « no id »: its OSError reaches the caller."""
+        nfo = tmp_path / "x.nfo"
+        nfo.write_text("<movie><tmdbid>5</tmdbid></movie>")
+        nfo.chmod(0)
+        try:
+            with pytest.raises(PermissionError):
+                extract_legacy_movie_ids(nfo)
+        finally:
+            nfo.chmod(0o644)
 
     def test_is_nfo_complete_stays_strict(self, tmp_path: Path) -> None:
         """An old-style NFO is NOT complete: the dispatch identity guard keeps refusing to prove identity by it."""

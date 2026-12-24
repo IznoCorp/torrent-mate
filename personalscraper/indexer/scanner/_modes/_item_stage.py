@@ -80,6 +80,7 @@ ISSUE_NFO_INCOMPLETE = "nfo_incomplete"
 # Reason a folder is skipped when its old-style NFO names two different ids of one provider:
 # no id is guessed (a log reason and a scan count, never an ``item_issue``: no item exists).
 REASON_NFO_LEGACY_IDS_CONFLICT = "nfo_legacy_ids_conflict"
+REASON_NFO_UNREADABLE = "nfo_unreadable"
 
 
 # ---------------------------------------------------------------------------
@@ -770,19 +771,23 @@ def _nfo_title(media_dir: Path, is_tvshow: bool, folder_title: str) -> str | Non
     return (root.findtext("title") or "").strip() or None
 
 
-def idless_reason(nfo_status: NfoStatus | None, legacy_ids_conflict: bool = False) -> str:
+def idless_reason(nfo_status: NfoStatus | None, legacy_ids_conflict: bool = False, nfo_unreadable: bool = False) -> str:
     """Name why a media directory gives no provider id.
 
     Args:
         nfo_status: The status :func:`_nfo_metadata_for_dir` returned for it.
         legacy_ids_conflict: The ``legacy_ids_conflict`` fact :func:`_nfo_metadata_for_dir` returned
             for it: its old-style NFO names two different ids of one provider.
+        nfo_unreadable: The ``nfo_unreadable`` fact :func:`_nfo_metadata_for_dir` returned for it: one
+            of its candidate NFOs is there but cannot be read or parsed, so its identity is unknown.
 
     Returns:
         ``"nfo_missing"``, ``"nfo_incomplete"`` (unreadable, or no usable
-        ``<uniqueid>``), ``"nfo_legacy_ids_conflict"`` (see above) or
+        ``<uniqueid>``), ``"nfo_legacy_ids_conflict"``, ``"nfo_unreadable"`` (see above) or
         ``"no_provider_id"`` (its ids name no TVDB, TMDB or IMDB id).
     """
+    if nfo_unreadable:
+        return REASON_NFO_UNREADABLE
     if legacy_ids_conflict:
         return REASON_NFO_LEGACY_IDS_CONFLICT
     if nfo_status == "missing":
@@ -813,8 +818,11 @@ def _nfo_metadata_for_dir(media_dir: Path, title: str, is_tvshow: bool) -> tuple
     ``<id>tt…</id>`` / ``<imdbid>`` / ``<tmdbid>``, no ``<uniqueid>``) takes its provider ids
     from those tags (:func:`~personalscraper.nfo_utils.extract_legacy_movie_ids`). The standard
     NFO always wins; two tags (or two such NFOs) naming different ids of one provider give no id,
-    and ``legacy_ids_conflict`` says so. ``nfo_status`` stays what the NFO is (« invalid »: no
-    ``<uniqueid>``), so the folder is still flagged ``nfo_incomplete`` for the scraper to rewrite.
+    and ``legacy_ids_conflict`` says so. The legacy ids are taken only when every candidate that
+    exists was read whole: one that cannot be read or parsed gives no id, and ``nfo_unreadable``
+    says so (it may name another medium; the other file's ids would be a guess). ``nfo_status``
+    stays what the NFO is (« invalid »: no ``<uniqueid>``), so the folder is still flagged
+    ``nfo_incomplete`` for the scraper to rewrite.
 
     Args:
         media_dir: Path to the media directory.
@@ -827,7 +835,7 @@ def _nfo_metadata_for_dir(media_dir: Path, title: str, is_tvshow: bool) -> tuple
 
     Returns:
         Tuple of (NFO metadata dict from :func:`extract_nfo_metadata` plus the
-        three fact keys and ``legacy_ids_conflict``, ``media_item.nfo_status`` value or
+        three fact keys, ``legacy_ids_conflict`` and ``nfo_unreadable``, ``media_item.nfo_status`` value or
         ``None`` when the directory could not be read).
     """
     from personalscraper.indexer.scanner._modes.enrich import _check_nfo_status  # noqa: PLC0415
@@ -842,6 +850,7 @@ def _nfo_metadata_for_dir(media_dir: Path, title: str, is_tvshow: bool) -> tuple
         "poster_url": None,
         "date_provider_read": None,
         "legacy_ids_conflict": False,
+        "nfo_unreadable": False,
     }
     status = _check_nfo_status(str(media_dir))
     candidates = [media_dir / "tvshow.nfo"] if is_tvshow else _movie_nfo_candidates(media_dir, title)
@@ -861,11 +870,16 @@ def _legacy_movie_meta(candidates: list[Path]) -> dict[str, Any]:
 
     Returns:
         ``tmdb_id`` / ``imdb_id`` keys when the NFOs name ids, ``legacy_ids_conflict`` True when
-        they disagree (one NFO naming two ids of a provider, or two NFOs naming two): no id is then set.
+        they disagree (one NFO naming two ids of a provider, or two NFOs naming two), ``nfo_unreadable``
+        True when one that exists cannot be read or parsed: no id is then set.
     """
     ids: dict[str, set[str]] = {}
     for nfo_path in candidates:
-        read, conflict = extract_legacy_movie_ids(nfo_path)
+        try:
+            read, conflict = extract_legacy_movie_ids(nfo_path)
+        except (ET.ParseError, OSError) as exc:
+            log.warning("indexer.item_stage.legacy_nfo_unreadable", nfo=str(nfo_path), error=str(exc))
+            return {"nfo_unreadable": True}
         if conflict:
             return {"legacy_ids_conflict": True}
         for provider, value in read.items():
@@ -976,7 +990,7 @@ def scan_and_stage_dir(
     try:
         item_id = upsert_item_with_attrs(conn, row, attrs, issues=issues, now_s=stamp)
     except item_repo.MissingProviderIdError:
-        reason = idless_reason(nfo_status, meta["legacy_ids_conflict"])
+        reason = idless_reason(nfo_status, meta["legacy_ids_conflict"], meta["nfo_unreadable"])
         log.warning("indexer.item.skipped_no_provider_id", media_dir=str(media_dir), reason=reason)
         if skipped is not None:
             skipped[reason] = skipped.get(reason, 0) + 1
