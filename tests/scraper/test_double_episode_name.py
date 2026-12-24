@@ -474,3 +474,18 @@ def test_the_root_repair_writes_the_double_episodes_sheet_under_its_range(tmp_pa
     assert _videos(show) == {"Saison 01/S01E01-E02 - Invented Pilot.mkv": b"DOUBLE"}
     moved = validator._generate_episode_nfos.call_args.args[0]
     assert list(moved) == [show / "Saison 01" / "S01E01-E02 - Invented Pilot.mkv"]
+
+
+def test_the_repair_files_nothing_when_a_copys_time_cannot_be_read(tmp_path: Path) -> None:
+    """A root copy gone before its time is read: no order is proven, nothing is filed or removed."""
+    show = _show(tmp_path, {})
+    present = _root_video(show / "Show.S01E01E02.mkv", b"DOUBLE", 1_000_000)
+    journal = RecordingJournal()
+
+    repaired = repair._dedup_and_move_root_episode(
+        show, 1, 1, [present, show / "Show.S01E01.gone.mkv"], _EPISODES, NamingPatterns(), False, journal=journal
+    )
+
+    assert repaired is False
+    assert _videos(show) == {"Show.S01E01E02.mkv": b"DOUBLE"}
+    assert journal.rows == []
