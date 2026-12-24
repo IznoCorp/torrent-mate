@@ -2691,6 +2691,8 @@ export interface components {
             keptNewer?: string[];
             /** @description the pipeline steps this rung merges, in order — carried by « rangé » alone */
             steps?: components["schemas"]["JourneyStage"][];
+            /** @description on « downloading » while it runs, when the reswitch judged this download dead and holds its replacement back: why, since when, and when the cause was last read (row 954). Absent on every other rung, and on a download no pass holds back */
+            replacementWithheld?: components["schemas"]["ReplacementWithheld"];
         };
         /**
          * @description WHY A RUNG IS STOPPED OR WAITS, as a token (K4b-G8) — the interface words it. The engine's three deferral causes of a finished torrent not taken in (DOIT-2): `ratio_below_threshold`, `insufficient_space`, `content_missing` (the volume where the client downloaded it absent — DECIDED 4); the external blocks Q7 adds (maquette-blocked § 1.2): `library_full`, `tracker_unreachable`, `provider_unreachable`, `plex_unreachable`, `client_unreachable` — the eight lift on their own; the three that wait on a judgement: `identity_pending` (a decision to settle), `plex_match` (a Plex match to confirm), `step_error` (a step that failed, `QueueCard.failedStep`); and `queued`, a rung merely waiting its turn behind a maintenance run or the supervisor's bound, which nobody lifts (resumes null); and `medium_held`, a rung waiting for the media folder a sibling tunnel holds while it files the same medium (another season of the show), which nobody lifts either (resumes null): it climbs on once that filing ends (row 419).
@@ -3074,6 +3076,20 @@ export interface components {
             folder: string | null;
             /** @description on an ORIGIN entry, its cross-seed tracker by tracker; null on a cross-seed's own entry (its origin's row carries it) */
             crossSeed: components["schemas"]["TorrentCrossSeed"] | null;
+            /** @description when the reswitch judged this download dead and holds its replacement back: why, since when, and when the cause was last read (row 954); null unless the download is still downloading, its grab still exists and the last pass held it back */
+            replacementWithheld: components["schemas"]["ReplacementWithheld"] | null;
+        };
+        /** @description A DEAD DOWNLOAD WHOSE REPLACEMENT IS HELD BACK (row 954): the reswitch judged it dead and a pass switched nothing. The server derives it once; the interface words the cause and says the dates */
+        ReplacementWithheld: {
+            /**
+             * @description the cause the latest pass read, as a token the interface words: `all_stalled` and `all_broken`, every incomplete download stalled or broken together; `download_root_absent`, `download_root_unknown`, `download_root_unmounted`, `free_space_unreadable`, `disk_full`, the folder or the disk it writes to; `client_disconnected`, `connection_unreadable`, `connection_unknown`, `client_idle`, `transfer_unreadable`, the client's connection or transfers; `pass_gap`, the previous pass too old; `marks_unreadable`, the stall records could not be read or written
+             * @enum {string}
+             */
+            reason: "all_broken" | "all_stalled" | "marks_unreadable" | "download_root_absent" | "download_root_unknown" | "download_root_unmounted" | "free_space_unreadable" | "disk_full" | "client_disconnected" | "connection_unreadable" | "connection_unknown" | "client_idle" | "transfer_unreadable" | "pass_gap";
+            /** @description when the unbroken run of passes that held this download back began, epoch seconds, whatever their cause */
+            since: number;
+            /** @description when the latest of them read `reason`, epoch seconds */
+            readAt: number;
         };
         /** @description WHY A FINISHED TORRENT IS NOT TAKEN IN (K5-G1): the engine's three deferral causes of DOIT-2, as the journey's ladder says them (`JourneyStage.reason`, `tracker`, `minimumRatio`) — the interface words them */
         DownloadDeferral: {
