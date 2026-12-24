@@ -346,6 +346,22 @@ def test_an_unknown_name_alone_is_said_under_its_own_reason(scraper: Scraper, tm
     ]
 
 
+@pytest.mark.parametrize("raw", ["Show.S01E02E01.mkv", "Show.S01E03E02.mkv"])
+def test_a_reversed_double_is_kept_under_its_name_and_said(scraper: Scraper, tmp_path: Path, raw: str) -> None:
+    """A double written in reverse order: its first marker is not its first episode, so it is kept and said.
+
+    Before: renamed after its first marker alone (``S01E02 - …``), the other episode gone from its name.
+    """
+    show = _show(tmp_path, {raw: b"REVERSED"})
+
+    result = _scrape(scraper, show)
+
+    assert _videos(show) == {raw: b"REVERSED"}
+    assert _warning_reasons(result) == [
+        StepReason(StepReasonCode.SCRAPE_EPISODE_COVERAGE_UNKNOWN, {"name": show.name, "files": [raw]})
+    ]
+
+
 def test_the_repair_leaves_a_root_file_of_unknown_coverage(tmp_path: Path) -> None:
     """The newest root copy's coverage is unknown: nothing filed, nothing removed."""
     show = _show(tmp_path, {})

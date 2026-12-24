@@ -460,9 +460,10 @@ def match_episode_files(
 
         # A name covering several episodes is renamed with all of them; one whose coverage is unknown is
         # not renamed at all, since the name written would hold its first episode alone.
-        # Its first episode is the one read above: both readings search the same ``SxxEyy`` marker.
+        # The span starts at the smallest episode, the marker read above at the first one written: a
+        # double written in reverse (``S01E02E01``) disagrees, and is of unknown coverage too.
         span = episode_name_span(video_path.name)
-        if span is None:
+        if span is None or span[:2] != (season, episode):
             log.warning("episode_coverage_unknown", filename=video_path.name)
             if coverage_unknown is not None:
                 coverage_unknown.append(video_path)
