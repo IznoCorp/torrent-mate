@@ -54,6 +54,7 @@ from personalscraper.scraper.episode_manager import (
     _extract_season_episode,
     create_season_dirs,
     match_episode_files,
+    name_coverage,
     rename_episodes,
 )
 from personalscraper.scraper.existing_validator_drift import (
@@ -177,6 +178,13 @@ class ExistingValidatorMixin:
                 if key not in organized_files:
                     continue
                 old_file = organized_files[key]
+                covered = name_coverage(f.name)
+                if not covered or covered != name_coverage(old_file.name):
+                    # Replaced only by a copy covering the same episodes, both read (wave 5): both stay.
+                    log.warning(
+                        "repair_root_duplicate_coverage_kept", new=f.name, kept=str(old_file.relative_to(show_dir))
+                    )
+                    continue
                 if not self.dry_run:
                     try:
                         old_file.unlink()
@@ -299,6 +307,7 @@ class ExistingValidatorMixin:
             allow_synthetic_rename = (
                 _cfg is None or _cfg.metadata.episode_scraping_policy.allow_synthetic_rename_on_unmatched
             )
+            filed: set[tuple[int, int]] = set()
             for (s_num, e_num), candidates in root_new.items():
                 if _dedup_and_move_root_episode(
                     show_dir,
@@ -309,10 +318,11 @@ class ExistingValidatorMixin:
                     self.patterns,
                     self.dry_run,
                     allow_synthetic_rename=allow_synthetic_rename,
+                    filed=filed,
                 ):
                     repaired = True
 
-            root_moved = _build_root_moved_map(root_new, root_api_episodes, show_dir, self.patterns)
+            root_moved = _build_root_moved_map(root_new, root_api_episodes, show_dir, self.patterns, filed=filed)
             if root_moved and not self.dry_run:
                 self._generate_episode_nfos(root_moved, show_dir, show_data)
         except (OSError, ConnectionError, TimeoutError, ValueError, KeyError) as e:
