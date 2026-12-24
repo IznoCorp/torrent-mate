@@ -835,10 +835,11 @@ class SystemReads:
             if (
                 kind is ComponentKind.DEPENDENCY
                 and component_id == "qbittorrent"
-                and self._config.torrent.active_client_disabled()
+                and self._config.torrent.client_off()
             ):
-                # The probe asks nobody for a switched-off client, so its row only says « unknown »: a served
-                # state of its own, which is not the one of a client that is on and silent.
+                # The probe asks nobody for a client that is off (switched off or never configured: ``client_off``,
+                # the rule every reader shares), so its row only says « unknown »: a served state of its own,
+                # which is not the one of a client that is on and silent.
                 facts.append(ComponentFact(component_id, ServiceState.UNKNOWN, None, None, DISABLED))
                 continue
             row = self._store.components.get(kind, component_id)

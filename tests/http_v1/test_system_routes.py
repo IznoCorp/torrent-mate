@@ -268,6 +268,10 @@ def test_plex_is_said_sign_in_only_where_it_serves_nothing_else(
 ) -> None:
     """``web.plex_sign_in_only`` with a token: Plex says ``restriction`` and no state, whatever its row says."""
     reader = reader_with_token
+    # A torrent client that is on: the test config has none, which Système now says « disabled ».
+    monkeypatch.setattr(
+        test_config, "torrent", TorrentConfig(active="qbit", clients={"qbit": TorrentClientEntry(enabled=True)})
+    )
     monkeypatch.setattr(test_config.web, "plex_sign_in_only", True)
     store = _services_of(reader).app_store
     store.components.save(Component(ComponentKind.DEPENDENCY, "plex", ComponentState.REACHABLE, 10.0, 20.0))
@@ -324,6 +328,25 @@ def test_a_torrent_client_switched_off_is_said_disabled_never_unknown(
         "restriction": "disabled",
     }
     assert all("restriction" not in fact for key, fact in facts.items() if key != "qbittorrent")
+
+
+def test_a_torrent_client_never_configured_is_said_disabled_as_a_switched_off_one(
+    test_config: Config, reader: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No active client at all is the same off state as a disabled one (``client_off``): never « unknown »."""
+    monkeypatch.setattr(test_config, "torrent", TorrentConfig(active="", clients={}))
+
+    response = reader.get("/system/dependencies")
+
+    assert response.status_code == 200
+    qbittorrent = {fact["id"]: fact for fact in response.json()}["qbittorrent"]
+    assert qbittorrent == {
+        "id": "qbittorrent",
+        "state": "unknown",
+        "since": None,
+        "checkedAt": None,
+        "restriction": "disabled",
+    }
 
 
 def test_a_torrent_client_switched_on_that_is_silent_stays_unknown_without_restriction(
