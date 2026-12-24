@@ -12,8 +12,8 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
-from personalscraper.acquire.film_year import FilmYearUnresolved, tmdb_film_year
 
+from personalscraper.acquire.film_year import FilmYearUnresolved, tmdb_film_year
 from personalscraper.core._contracts import ApiError, CircuitOpenError
 from personalscraper.core.identity import MediaRef
 
