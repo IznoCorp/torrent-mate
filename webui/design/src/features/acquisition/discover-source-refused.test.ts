@@ -11,9 +11,12 @@ import { installSharedQueryClient } from "../../lib/query-client";
 import { recommendationSourcesQuery } from "../../lib/recommendation-sources";
 import { installSuggestionsLookup, suggestionsQuery } from "./queries";
 
+// THE PHASE AND THE VIEW are the test's to set: the redraw on landing waits for a ready deck.
+const ui = vi.hoisted(() => ({ phase: "ready", sugMode: "list" }));
+
 vi.mock("../../lib/store-access", () => ({
   store: {
-    read: () => ({ state: { sugGone: new Set<number>(), sugOrder: [], sugCount: 0 } }),
+    read: () => ({ state: { sugGone: new Set<number>(), sugOrder: [], sugCount: 0, ...ui } }),
     write: () => undefined,
     touch: () => undefined,
   },
@@ -50,6 +53,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  ui.phase = "ready";
+  ui.sugMode = "list";
   client.clear();
   vi.unstubAllGlobals();
 });
@@ -72,6 +77,24 @@ describe("an empty mark already drawn before the outcome landed", () => {
 
     expect(list.innerHTML).toBe("");
     expect(foot.innerHTML).toBe("");
+  });
+});
+
+describe("the outcome landing on the loading face", () => {
+  it("leaves the skeletons of a slide view standing", () => {
+    ui.phase = "loading";
+    ui.sugMode = "deck";
+    const body = { innerHTML: "<div data-skeleton></div>" };
+    vi.stubGlobal("fetch", () => new Promise(() => undefined));
+    vi.stubGlobal("document", { querySelector: (selector: string) => (selector === ".deckbody" ? body : null) });
+    installSuggestionsLookup(client);
+    installSharedQueryClient(client);
+
+    client.setQueryData(recommendationSourcesQuery.queryKey, [
+      { provider: "trakt", outcome: "refused", httpStatus: 403, at: 1_786_347_600 },
+    ]);
+
+    expect(body.innerHTML).toBe("<div data-skeleton></div>");
   });
 });
 

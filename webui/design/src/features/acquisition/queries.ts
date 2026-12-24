@@ -123,16 +123,6 @@ export async function loadMoreSuggestions(): Promise<number> {
   return page.suggestions.length;
 }
 
-/**
- * Publishes the suggestions for the dying engine's deck to read synchronously.
- *
- * The deck indexes into this list from a click handler that cannot await, the
- * same shape as the decision lookup. It reports an empty list before the query
- * has answered, and the deck draws nothing for an empty list — which is what it
- * already did for a batch that had been fully seen.
- *
- * @param queryClient The cache the surfaces read.
- */
 /** What the feed draws again when the sources' outcome lands (row 916): `discover-feed` hands it over. */
 let sourcesLanded: (() => void) | undefined;
 
@@ -145,6 +135,16 @@ export function onSourcesLanded(draw: () => void): void {
   sourcesLanded = draw;
 }
 
+/**
+ * Publishes the suggestions for the dying engine's deck to read synchronously.
+ *
+ * The deck indexes into this list from a click handler that cannot await, the
+ * same shape as the decision lookup. It reports an empty list before the query
+ * has answered, and the deck draws nothing for an empty list — which is what it
+ * already did for a batch that had been fully seen.
+ *
+ * @param queryClient The cache the surfaces read.
+ */
 export function installSuggestionsLookup(queryClient: QueryClient): void {
   suggestionsCache = queryClient;
   followReserve(queryClient, suggestionsQuery.queryKey);

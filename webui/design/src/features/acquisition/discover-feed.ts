@@ -358,6 +358,18 @@ export function fillSug(): void {
   box.innerHTML = drawn;
 }
 
+/**
+ * Draws the feed again once the sources' outcome lands, on a deck already drawn (row 916).
+ *
+ * ONLY ON A READY DECK: on the loading face the body is React's skeletons, and in the slide view it wears the
+ * `.deckbody` class the deck's redraw empties — the outcome landing wiped the skeletons (harness `states.py`,
+ * `discover-loading` after `discover-deck`).
+ */
+export function redrawOnSourcesLanded(): void {
+  if (uiState().phase !== "ready") return;
+  redrawFeed();
+}
+
 /** Draws the feed again in the shape being read: a card came back, or the reserve moved. */
 export function redrawFeed(): void {
   if (uiState().sugMode === "deck") {
@@ -370,7 +382,7 @@ export function redrawFeed(): void {
 }
 
 onReserveReplaced(redrawFeed);
-onSourcesLanded(redrawFeed);
+onSourcesLanded(redrawOnSourcesLanded);
 
 /**
  * « Pas intéressé » — a rejection, reversible because a quick gesture gets it wrong more often
