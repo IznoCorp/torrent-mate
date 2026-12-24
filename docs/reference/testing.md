@@ -131,6 +131,12 @@ in the log says which folders ran and why, or `whole suite: <path>`.
   does not change: the required check reads the most recent `test` check run at the head (seen on
   torrent-mate#1451 at `8c397455b`: a red `test` and a later green one, the required check read the
   green), so the re-run's own `test` is the one that counts.
+- **A Ready/Not Ready label at a head that already passed** costs one job, not a run: the `changes` job
+  looks the proof up once (`scripts/ci-label-proof.py`) and every other job of `ci.yml` carries
+  `needs.changes.outputs.relied != github.run_attempt` in its job-level `if`, so it is skipped with no
+  runner (« The label gate » in `ci.yml`; `tests/scripts/test_ci_label_job_standdown.py` pins the clause on
+  every job). A swap of the two labels is two events, so two such runs. Any doubt (no proof, a red or running
+  run, a re-run) leaves `relied` empty or stale and every job runs.
 
 `python3 scripts/choose-tests.py plan --out /tmp/plan --base origin/develop --head HEAD` prints the plan
 of a branch; `durations --out scripts/test-durations.json junit-*.xml` rewrites the table from a whole
