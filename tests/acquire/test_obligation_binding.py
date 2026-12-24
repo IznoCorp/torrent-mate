@@ -424,6 +424,31 @@ def test_the_shared_predicate_judges_a_looser_stamp_under_todays_rule(
     assert reading.state is state
 
 
+def _stamped_row_of(store: ConcreteAcquireStore, tracker: str, ratio: float) -> int:
+    """A row of *tracker* on the shared hash, stamped met by ratio, its torrent freshly read at *ratio*."""
+    oid = store.seed.add(_row(source_tracker=tracker, added_at=int(time.time()) - 100 * _HOUR))
+    store.seed.mark_satisfied(oid, int(time.time()) - 30 * _HOUR, "ratio")
+    store.seed.record_observed(oid, ratio, 46 * _HOUR, int(time.time()))
+    return oid
+
+
+@pytest.mark.parametrize("unwritten_first", [False, True], ids=["met-row-first", "unwritten-row-first"])
+def test_the_shared_predicate_reads_unknown_when_any_row_has_its_rules_unwritten(
+    store: ConcreteAcquireStore, unwritten_first: bool
+) -> None:
+    """Two met rows of one hash, one of a tracker with no economy today: UNKNOWN in either order, as ``_decide``.
+
+    FREE would let the seed-purge remove and ingest move files whose second tracker's rule is not written.
+    """
+    rows = [(_TRACKER, 1.25), ("tracker-unwritten", 1.25)]
+    for tracker, ratio in reversed(rows) if unwritten_first else rows:
+        _stamped_row_of(store, tracker, ratio)
+
+    reading = obligation_state(store, "feed0960", added_on=None, rule_unknown=False, economies=_today())
+
+    assert reading.state is ObligationState.UNKNOWN
+
+
 def test_the_reswitch_keeps_the_written_reading(store: ConcreteAcquireStore) -> None:
     """The reswitch passes no economy (A2/A3 open): the stamp reads met under the written rule, as before."""
     _stamped_row(store, None, 0.36, int(time.time()))

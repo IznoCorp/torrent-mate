@@ -131,10 +131,13 @@ def obligation_state(
     try:
         # « Met » is the one judge's (row 960): a stamp written under a looser rule than today's is owed
         # again unless the sweep's fresh reading meets the stricter one.
-        unmet: SeedObligation | None = next(
-            (row for row in store.seed.list_active_by_hash(info_hash) if not judge(row, economies).met), None
-        )
-        active: SeedObligation | None = unmet or store.seed.find_active_by_hash(info_hash)
+        rows = store.seed.list_active_by_hash(info_hash)
+        verdicts = [(row, judge(row, economies)) for row in rows]
+        unmet: SeedObligation | None = next((row for row, verdict in verdicts if not verdict.met), None)
+        # Every row is judged, as ``_decide`` does: one row whose rules are unwritten makes the torrent
+        # UNKNOWN whichever row the store would list first.
+        unwritten = next((row for row, verdict in verdicts if verdict.unwritten), None)
+        active: SeedObligation | None = unmet or unwritten or store.seed.find_active_by_hash(info_hash)
     except Exception as exc:  # noqa: BLE001 — unknown is answered, never raised: every reader keeps on it
         log.warning("acquire.delete_authority.obligation_unreadable", info_hash=info_hash, error=str(exc))
         return FilesReading(ObligationState.UNKNOWN, unreadable=True)
