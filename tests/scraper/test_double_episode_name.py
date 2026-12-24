@@ -27,7 +27,12 @@ from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper import existing_validator_repair as repair
 from personalscraper.scraper._shared import ScrapeResult
-from personalscraper.scraper.episode_manager import episode_file_stem
+from personalscraper.scraper.episode_manager import (
+    episode_file_stem,
+    episode_name_span,
+    match_episode_files,
+    rename_episodes,
+)
 from personalscraper.scraper.orchestrator import Scraper
 from personalscraper.scraper.run import _build_scrape_report
 from tests._destruction_journal import RecordingJournal
@@ -170,6 +175,16 @@ def test_a_single_episode_whose_title_starts_with_a_number_stays_single(scraper:
     assert _covered_episodes("S1946E14 - 15 Invented Words.mkv") == ((1946, 14),)
 
 
+@pytest.mark.parametrize("raw", ["Show.S01E03.1920x1080.mkv", "Show.S01E03.1280x720.mkv"])
+def test_a_single_episode_with_a_resolution_is_renamed(scraper: Scraper, tmp_path: Path, raw: str) -> None:
+    """A frame size after the marker is no further episode: the single episode is renamed as before."""
+    show = _show(tmp_path, {raw: b"SINGLE"})
+
+    _scrape(scraper, show)
+
+    assert _videos(show) == {"Saison 01/S01E03 - Invented Third.mkv": b"SINGLE"}
+
+
 def test_a_year_season_range_the_scraper_named_is_kept_on_a_rescrape(scraper: Scraper, tmp_path: Path) -> None:
     """``S1946E01-E20 - <title>`` already filed keeps its name. Before: collapsed to « S1946E01 - … »."""
     name = "Saison 1946/S1946E01-E20 - Invented Pack Title.mkv"
@@ -278,7 +293,9 @@ def test_the_repair_removes_no_older_copy_its_filed_name_does_not_cover(
     )
     journal = RecordingJournal()
 
-    repair._dedup_and_move_root_episode(show, 1, 1, [keeper, older], _EPISODES, NamingPatterns(), False, journal=journal)
+    repair._dedup_and_move_root_episode(
+        show, 1, 1, [keeper, older], _EPISODES, NamingPatterns(), False, journal=journal
+    )
 
     assert older.read_bytes() == b"OLDER"
     assert journal.rows == []
@@ -321,6 +338,7 @@ def test_an_unknown_name_alone_is_said_under_its_own_reason(scraper: Scraper, tm
     result = _scrape(scraper, show)
 
     assert _videos(show) == {"Show.S01E01.E02.mkv": b"UNKNOWN"}
+    assert "Episodes kept under their name, coverage unknown: Show.S01E01.E02.mkv" in result.warnings
     assert _warning_reasons(result) == [
         StepReason(
             StepReasonCode.SCRAPE_EPISODE_COVERAGE_UNKNOWN, {"name": show.name, "files": ["Show.S01E01.E02.mkv"]}
@@ -368,3 +386,91 @@ def test_a_single_episode_name_is_written_byte_for_byte_as_before() -> None:
 
     assert episode_file_stem(patterns, 1, 4, "Invented Title") == expected == "S01E04 - Invented Title"
     assert episode_file_stem(patterns, 1, 4, "Invented Title", episode_end=4) == expected
+
+
+# ---------------------------------------------------------------------------
+# The span reader, the other matching passes, the repair's own guards
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("name", "span"),
+    [
+        ("Show.S01E01E02.mkv", (1, 1, 2)),
+        ("Show.S01E04.mkv", (1, 4, 4)),
+        ("Invented Title part five.mkv", None),
+        ("Show.S01E01.E02.mkv", None),
+        ("Show.S01E01E03.mkv", None),
+    ],
+    ids=["double", "single", "no-episode", "unknown", "not-consecutive"],
+)
+def test_the_span_a_name_covers(name: str, span: tuple[int, int, int] | None) -> None:
+    """One span, or ``None``: no episode, an unknown coverage, episodes no range spells (E01 and E03)."""
+    assert episode_name_span(name) == span
+
+
+def _renamed(tmp_path: Path, raw: str, **match_args: Any) -> dict[str, bytes]:
+    """Match and rename one raw file of a show holding season 1 only, as the scrape does.
+
+    Args:
+        tmp_path: Where the show is made.
+        raw: The raw file's name.
+        **match_args: More arguments to ``match_episode_files``.
+
+    Returns:
+        The show's videos after the rename.
+    """
+    show = _show(tmp_path, {raw: b"DOUBLE"})
+    season_one = {key: info for key, info in _EPISODES.items() if key[0] == 1}
+    matched = match_episode_files([show / raw], season_one, **match_args)
+    rename_episodes(matched, show, NamingPatterns())
+    return _videos(show)
+
+
+def test_a_phantom_season_double_is_remapped_with_its_range(tmp_path: Path) -> None:
+    """A double labelled with a season the provider lacks keeps its range once remapped."""
+    assert _renamed(tmp_path, "Show.S17E01E02.mkv") == {"Saison 01/S01E01-E02 - Invented Pilot.mkv": b"DOUBLE"}
+
+
+def test_a_synthetic_double_keeps_its_range(tmp_path: Path) -> None:
+    """A double the provider does not list, renamed under the synthetic title, keeps its range."""
+    assert _renamed(tmp_path, "Show.S01E05E06.mkv") == {"Saison 01/S01E05-E06 - Episode 5.mkv": b"DOUBLE"}
+
+
+def test_the_repair_leaves_a_name_whose_episode_reads_otherwise(tmp_path: Path) -> None:
+    """``S01E1234``: the repair's key reads E1234, dispatch E123; the file is neither filed nor mapped."""
+    show = _show(tmp_path, {})
+    odd = _root_video(show / "Show.S01E1234.mkv", b"ODD", 1_000_000)
+    episodes = {(1, 1234): {"title": "Invented Title"}}
+
+    assert repair._build_root_moved_map({(1, 1234): [odd]}, episodes, show, NamingPatterns()) == {}
+    assert (
+        repair._dedup_and_move_root_episode(
+            show, 1, 1234, [odd], episodes, NamingPatterns(), False, journal=RecordingJournal()
+        )
+        is False
+    )
+    assert _videos(show) == {"Show.S01E1234.mkv": b"ODD"}
+
+
+def test_the_root_repair_writes_the_double_episodes_sheet_under_its_range(tmp_path: Path) -> None:
+    """``_repair_episode_files`` hands the NFO writer the range name of the double it files.
+
+    The NFO map is built before the moves: after them the root copy's time can no longer be read.
+    """
+    from tests.scraper.test_existing_validator_extra import _make_validator  # noqa: PLC0415 — its helper
+
+    show = _show(tmp_path, {})
+    _root_video(show / "Show.S01E01E02.mkv", b"DOUBLE", 1_000_000)
+    validator = _make_validator()
+    with (
+        patch.object(validator, "_extract_tvdb_id_from_nfo", return_value=None),
+        patch.object(validator, "_extract_tmdb_id_from_nfo", return_value=990002),
+        patch("personalscraper.scraper._movie_convert._coerce_to_show_data", return_value=dict(_SHOW_DATA)),
+        patch("personalscraper.scraper.existing_validator._fetch_season_episodes", return_value=dict(_EPISODES)),
+    ):
+        assert validator._repair_episode_files(show, set()) is True
+
+    assert _videos(show) == {"Saison 01/S01E01-E02 - Invented Pilot.mkv": b"DOUBLE"}
+    moved = validator._generate_episode_nfos.call_args.args[0]
+    assert list(moved) == [show / "Saison 01" / "S01E01-E02 - Invented Pilot.mkv"]

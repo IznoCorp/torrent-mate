@@ -83,8 +83,8 @@ def _extract_season_episode(name: str) -> tuple[int | None, int | None]:
     return None, None
 
 
-# Already-a-range pattern: a file this feature previously renamed
-# (``S02E01-E151 - Title``, or a year-numbered season's ``S1946E01-E20 - Title``). Re-parsing it as a plain ``S02E01`` would collapse
+# Already-a-range pattern: a file this feature previously renamed (``S02E01-E151 - Title``, or a
+# year-numbered season's ``S1946E01-E20 - Title``). Re-parsing it as a plain ``S02E01`` would collapse
 # the range on the next scrape, so it is re-affirmed as a season pack instead.
 _SE_RANGE_STEM = re.compile(r"^[Ss](\d{1,2}|\d{4})[Ee](\d{1,3})-[Ee](\d{1,4})(?: - (.+))?$")
 
@@ -461,8 +461,9 @@ def match_episode_files(
 
         # A name covering several episodes is renamed with all of them; one whose coverage is unknown is
         # not renamed at all, since the name written would hold its first episode alone.
+        # Its first episode is the one read above: both readings search the same ``SxxEyy`` marker.
         span = episode_name_span(video_path.name)
-        if span is None or span[:2] != (season, episode):
+        if span is None:
             log.warning("episode_coverage_unknown", filename=video_path.name)
             if coverage_unknown is not None:
                 coverage_unknown.append(video_path)
