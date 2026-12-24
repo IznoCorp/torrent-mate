@@ -899,7 +899,7 @@ export function trackersStates(): NamedState[] {
     ],
     [
       "torrents-client-off",
-      "Torrents — le client de torrents est inactif par la configuration (clientOff vrai, POSÉ)",
+      "Torrents — le client de torrents est désactivé ou non configuré (clientOff vrai, POSÉ)",
       () => {
         window.__mocks?.reset();
         dropReads();

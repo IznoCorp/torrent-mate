@@ -53,8 +53,8 @@ class MediaCrossSeedSheet:
 
     Attributes:
         origins: The medium's origin torrents in the client, empty when none carries it or the client is off.
-        client_off: Whether the configuration switches the active client off: no torrent is read then, which is
-            a state of its own and not an outage.
+        client_off: Whether the active client is switched off or none is configured: no torrent is read then,
+            which is a state of its own and not an outage.
     """
 
     origins: tuple[MediaCrossSeedOrigin, ...]

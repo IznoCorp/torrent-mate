@@ -3835,7 +3835,7 @@
       },
       "MediaCrossSeedModel": {
         "additionalProperties": false,
-        "description": "The contract's ``MediaCrossSeed``: the media sheet's cross-seed block.\n\nAttributes:\n    torrents: The medium's origin torrents still in the client.\n    client_off: Whether the configuration switches the torrent client off, so that no torrent is read; an\n        outage is a refusal, never this.",
+        "description": "The contract's ``MediaCrossSeed``: the media sheet's cross-seed block.\n\nAttributes:\n    torrents: The medium's origin torrents still in the client.\n    client_off: Whether nobody asked the torrent client to answer (the active client is switched off or\n        none is configured), so that no torrent is read; an outage is a refusal, never this.",
         "properties": {
           "clientOff": {
             "title": "Clientoff",
@@ -17660,7 +17660,7 @@
     },
     "/media/{provider}/{providerId}/cross-seed": {
       "get": {
-        "description": "The medium's torrents in the download client, each with its cross-seed tracker by tracker.\n\nArgs:\n    provider: The provider the id belongs to.\n    provider_id: The id at that provider.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    kind: ``movie`` or ``show`` when the caller knows what it asks.\n\nReturns:\n    The origins; none when no torrent carries the medium, never a 404, and ``clientOff`` when the\n    configuration switches the client off.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming the field at fault (``provider`` or ``providerId``).\n    AppUnavailable: ``download.client_unavailable``, no download client answers.",
+        "description": "The medium's torrents in the download client, each with its cross-seed tracker by tracker.\n\nArgs:\n    provider: The provider the id belongs to.\n    provider_id: The id at that provider.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    kind: ``movie`` or ``show`` when the caller knows what it asks.\n\nReturns:\n    The origins; none when no torrent carries the medium, never a 404, and ``clientOff`` when the\n    active client is switched off or none is configured.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming the field at fault (``provider`` or ``providerId``).\n    AppUnavailable: ``download.client_unavailable``, the enabled download client does not answer.",
         "operationId": "readMediaCrossSeed",
         "parameters": [
           {

@@ -276,7 +276,7 @@ export function rightsStates(): NamedState[] {
     ],
     [
       "media-cross-seed-client-off",
-      "Droits — la même fiche quand le client de torrents est inactif : son bloc le dit, sans parler d'une panne (503 POSÉ)",
+      "Droits — la même fiche quand le client de torrents est désactivé ou non configuré : son bloc le dit, sans parler d'une panne (clientOff POSÉ)",
       () => {
         window.__mocks?.setClientOff(true);
         reread();

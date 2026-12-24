@@ -24,7 +24,7 @@ vi.mock("../../lib/account", async (importOriginal) => ({
 
 // THE SENTENCE, WRITTEN OUT: reading it from the catalogue would make the test agree with the code.
 const UNAVAILABLE = "qBittorrent ne répond pas."; // french-ok: the sentence the block must show
-const OFF = "Le client de torrents est inactif."; // french-ok: the sentence for a client switched off
+const OFF = "Le client de torrents est désactivé ou n'est pas configuré."; // french-ok: the sentence for a client off
 const HEADING = "Cross-seed, tracker par tracker"; // french-ok: the block's rendered heading
 
 const away = { status: 503, code: "download.client_unavailable", title: "The download client does not answer." };

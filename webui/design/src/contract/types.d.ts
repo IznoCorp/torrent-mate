@@ -456,7 +456,7 @@ export interface paths {
         };
         /**
          * The medium's cross-seed, tracker by tracker
-         * @description Demand C (L17's first drawing, taken over by L18, F25): for each origin torrent of the medium still in the client, its state on every other eligible tracker. Gated by `trackers.view`, the same right as the Trackers page it summarises (L18 DESIGN § 1.2), refused 403 to an account without it. Read once per visit of the sheet, never polled (R-L17-k); the stream's cross-seed events refresh it. Refused 503 `download.client_unavailable`, the download client does not answer (an outage). A client the configuration switches off is no refusal: it answers 200 with no torrent and `clientOff` true. A medium with no torrent in the client answers an empty list, never a 404.
+         * @description Demand C (L17's first drawing, taken over by L18, F25): for each origin torrent of the medium still in the client, its state on every other eligible tracker. Gated by `trackers.view`, the same right as the Trackers page it summarises (L18 DESIGN § 1.2), refused 403 to an account without it. Read once per visit of the sheet, never polled (R-L17-k); the stream's cross-seed events refresh it. Refused 503 `download.client_unavailable`, the download client does not answer (an outage). A client the configuration switches off, or none configured, is no refusal: it answers 200 with no torrent and `clientOff` true. A medium with no torrent in the client answers an empty list, never a 404.
          */
         get: operations["readMediaCrossSeed"];
         put?: never;
@@ -3091,7 +3091,7 @@ export interface components {
         Downloads: {
             /** @description whether the client answered */
             clientAvailable: boolean;
-            /** @description whether nobody asked the client to answer: the active client is switched off or none is active, which is not an outage; false while it answers */
+            /** @description whether nobody asked the client to answer: the active client is switched off or none is configured, which is not an outage; false while it answers */
             clientOff: boolean;
             /** @description one per entry, never folded */
             downloads: components["schemas"]["Download"][];
@@ -3583,7 +3583,7 @@ export interface components {
         MediaCrossSeed: {
             /** @description every origin torrent of the medium still in the client; empty when none is */
             torrents: components["schemas"]["MediaCrossSeedOrigin"][];
-            /** @description true when the configuration switches the torrent client off, so that no torrent is read: a state, not an outage (an outage is the 503 `download.client_unavailable`) */
+            /** @description whether nobody asked the client to answer: the active client is switched off or none is configured, so that no torrent is read; a state, not an outage (an outage is the 503 `download.client_unavailable`); false while it answers */
             clientOff: boolean;
         };
         /** @description A TUNNEL CLOSED, said once (Q8, Q9; maquette-blocked § 1.5, § 1.6): present on the card until the account has seen it (`dismissClosure`). A DEMAND (BK3, BK4, BK5) */

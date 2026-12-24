@@ -708,19 +708,31 @@ class TestReadMediaCrossSeed:
 
         assert (response.status_code, response.json()) == (200, {"torrents": [], "clientOff": False})
 
-    @pytest.mark.parametrize("client", [None, UnreachableClient([])], ids=["not_configured", "unreachable"])
-    def test_without_a_client_that_answers_it_is_503(
+    def test_an_enabled_client_that_does_not_answer_is_503(
         self,
-        client: FakeClient | None,
         v1_client: Callable[..., TestClient],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """503 ``download.client_unavailable``."""
-        _lend(monkeypatch, client)
+        """503 ``download.client_unavailable``: an outage."""
+        _lend(monkeypatch, UnreachableClient([]))
 
         response = v1_client(rights=VIEW).get("/media/tmdb/603/cross-seed")
 
         assert _refusal(response) == (503, "download.client_unavailable")
+
+    def test_a_client_never_configured_is_served_off_never_a_503(
+        self,
+        v1_client: Callable[..., TestClient],
+        test_config: Config,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """No client is active: nobody asked one to answer, the same off state as a disabled client."""
+        monkeypatch.setattr(test_config, "torrent", TorrentConfig(active=""))
+        _lend(monkeypatch, None)
+
+        response = v1_client(rights=VIEW).get("/media/tmdb/603/cross-seed")
+
+        assert (response.status_code, response.json()) == (200, {"torrents": [], "clientOff": True})
 
     def test_a_client_switched_off_by_the_configuration_is_served_off_never_a_503(
         self,

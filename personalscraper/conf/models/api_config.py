@@ -536,6 +536,18 @@ class TorrentConfig(_StrictModel):
         entry = self.clients.get(self.active)
         return entry is not None and not entry.enabled
 
+    def client_off(self) -> bool:
+        """Tell whether nobody asked a torrent client to answer.
+
+        The one rule behind « off, not an outage » for the downloads read and the media sheet's
+        cross-seed read: no client is active at all, or the active one is switched off. An enabled
+        client that does not answer is an outage, never this.
+
+        Returns:
+            True when ``active`` is empty or names a configured client whose ``enabled`` is false.
+        """
+        return not self.active or self.active_client_disabled()
+
 
 # ---------------------------------------------------------------------------
 # Tracker config (DESIGN S8.4)

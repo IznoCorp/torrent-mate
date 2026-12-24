@@ -168,14 +168,14 @@ class DownloadService:
 
         Returns:
             Its origin torrents in the client with their pairs, empty when it has none; no torrent and
-            ``client_off`` true when the configuration switches the active client off.
+            ``client_off`` true when the active client is switched off or none is configured.
 
         Raises:
-            AppUnavailable: ``download.client_unavailable``, no client is configured or it does not answer.
+            AppUnavailable: ``download.client_unavailable``, the enabled client does not answer.
         """
         origins = self._media_cross_seed.read(ref, kind)
         if origins is None:
-            if self._config.torrent.active_client_disabled():
+            if self._config.torrent.client_off():
                 return MediaCrossSeedSheet((), client_off=True)
             raise client_unavailable()
         return MediaCrossSeedSheet(origins)

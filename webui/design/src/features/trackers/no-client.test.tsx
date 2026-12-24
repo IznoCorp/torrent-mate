@@ -15,7 +15,8 @@ const healthy: Tracker = { ...seeded, crossSeed: {
 const noClient: Tracker = { ...healthy, name: "lacale", enabled: true, disabled: { by: "noClient", reason: null, since: null } };
 
 // THE SENTENCES, WRITTEN OUT: reading them from the catalogue would make the test agree with the code.
-const WHY = "TorrentMate n'a pas de client pour ce tracker : son bloc dans la configuration ne fait rien."; // french-ok: the sentence
+// french-ok: the sentence the row must show (its apostrophe hides a trailing pragma from the scan)
+const WHY = "TorrentMate n'a pas de client pour ce tracker : son bloc dans la configuration ne fait rien.";
 const LEGEND = "Désactivé : aucun client"; // french-ok: the legend word
 const NO_ALERT: Alert = { under: new Set(), unseen: new Map() } as unknown as Alert;
 

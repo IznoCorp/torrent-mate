@@ -11,7 +11,7 @@ The readings of the second rehearsal on the preprod (rows 786 and 817), each hel
    that matches nothing;
 5. `sheet-more-detection-off` and `sheet-more`: the « ⋮ » sheet says the detection runs by itself only while it does;
 6. `discover-no-source`: a recommender whose key is there and which is not listed says so in Réglages' words;
-7. `torrents-client-off` and Réglages: the torrent client that the configuration keeps off is « inactif » on both;
+7. `torrents-client-off` and Réglages: the torrent client that the configuration keeps off is « désactivé ou non configuré » on Trackers, and Réglages names its switch;
 8. `system`: a scheduler's line says its last WHOLE pass, and « Exécutions » says which passes it does not list;
 9. `accounts-role-create`: a right says which roles hold it by default — never « tous les rôles »;
 10. `acq-follows-paused` (row 817): the act that pauses a follow says « Reprendre » on a follow already paused, on
@@ -183,7 +183,7 @@ async def read_no_source(page, journal):
 
 
 async def read_client(page, journal):
-    """Holds the torrent client the configuration keeps off: « inactif » on Trackers and in Réglages, one word."""
+    """Holds the torrent client the configuration keeps off: said disabled or not configured on Trackers, its switch named in Réglages."""
     torrents = SCREENS["torrents"]
     await go(page, journal, "torrents-client-off")
     text = await said(page, VIEW_TEXT, torrents["clientOff"])
