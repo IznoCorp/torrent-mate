@@ -789,8 +789,14 @@ class TestInternalHelpers:
         f = tmp_path / "f.txt"
         f.write_bytes(b"hi")
 
+        original_stat = Path.stat
+
         def boom(self, *args, **kwargs):
-            raise OSError("no stat")
+            # Only the file under test: a ``stat`` failing for every path also fails the first
+            # read of the translation catalogue, which then stays empty for the whole process.
+            if self == f:
+                raise OSError("no stat")
+            return original_stat(self, *args, **kwargs)
 
         monkeypatch.setattr(_dc.Path, "stat", boom)
 
@@ -984,8 +990,13 @@ class TestInternalHelpers:
         f = tmp_path / "movie.mkv"
         f.write_bytes(b"\x00")
 
+        original_stat = Path.stat
+
         def boom(self, *args, **kwargs):
-            raise OSError("stat failed")
+            # Only the file under test, as above: no other reader of the process is failed.
+            if self == f:
+                raise OSError("stat failed")
+            return original_stat(self, *args, **kwargs)
 
         monkeypatch.setattr(_dc.Path, "stat", boom)
         assert _dc._looks_like_main_video(f) is True

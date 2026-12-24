@@ -297,6 +297,8 @@ class ExistingValidatorMixin:
             allow_synthetic_rename = (
                 _cfg is None or _cfg.metadata.episode_scraping_policy.allow_synthetic_rename_on_unmatched
             )
+            # Built before the moves: it reads which root copy is filed, and under what name.
+            root_moved = _build_root_moved_map(root_new, root_api_episodes, show_dir, self.patterns)
             for (s_num, e_num), candidates in root_new.items():
                 if _dedup_and_move_root_episode(
                     show_dir,
@@ -311,7 +313,6 @@ class ExistingValidatorMixin:
                 ):
                     repaired = True
 
-            root_moved = _build_root_moved_map(root_new, root_api_episodes, show_dir, self.patterns)
             if root_moved and not self.dry_run:
                 self._generate_episode_nfos(root_moved, show_dir, show_data)
         except (OSError, ConnectionError, TimeoutError, ValueError, KeyError) as e:

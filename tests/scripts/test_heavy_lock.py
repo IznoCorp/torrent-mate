@@ -920,3 +920,504 @@ def test_the_persistent_log_rotates_by_size(tmp_path: Path) -> None:
     assert (tmp_path / "heavy.log.1").read_text(encoding="utf-8").startswith("old line"), "the old part was not kept"
     assert "old line" not in log.read_text(encoding="utf-8")
     assert "rotated done" in log.read_text(encoding="utf-8")
+
+
+# --- A head held off for a reason of its own (row 955) -----------------------------------------
+
+
+def stage_head(
+    home: Path,
+    head: subprocess.Popen[bytes],
+    reason: str,
+    run_class: str,
+    floor: str,
+    since: int | None = None,
+    memory_since: int | None = None,
+) -> Path:
+    """Stages an older demand, alive, with the marker the script writes when it refuses it.
+
+    Args:
+        home: The script's home directory.
+        head: A live process standing for the older demand's waiter.
+        reason: The signal that refuses it (`copy`, `memory`, `budget`…).
+        run_class: Its class.
+        floor: Its memory floor in megabytes.
+        since: The second it was first refused for that reason; now when omitted.
+        memory_since: The second it was first refused for memory; `since` when omitted.
+
+    Returns:
+        The marker's path.
+    """
+    queue = home / "queue"
+    held = home / "held"
+    queue.mkdir(parents=True, exist_ok=True)
+    held.mkdir(parents=True, exist_ok=True)
+    name = f"{1:012d}.{head.pid:08d}"
+    (queue / name).write_text("head\n", encoding="utf-8")
+    marker = held / name
+    second = int(time.time()) if since is None else since
+    first_memory = second if memory_since is None else memory_since
+    marker.write_text(f"{reason}\n{run_class}\n{floor}\n{second}\n{first_memory}\n", encoding="utf-8")
+    return marker
+
+
+def marker_lines(home: Path) -> list[str] | None:
+    """The lines of the one marker the scripts under test keep, or None while there is none.
+
+    Args:
+        home: The script's home directory.
+
+    Returns:
+        The marker's lines (a half-written `.tmp` is not a marker), or None.
+    """
+    held = home / "held"
+    found = [path for path in held.iterdir() if not path.name.endswith(".tmp")] if held.is_dir() else []
+    return found[0].read_text(encoding="utf-8").split("\n") if found else None
+
+
+def start_script(
+    home: Path, run_class: str, who: str, errors: Path, *command: str, **signals: str
+) -> subprocess.Popen[bytes]:
+    """Starts the script on `true` or the given command, its standard error in a file the test reads.
+
+    Args:
+        home: The script's home directory.
+        run_class: The demand's class.
+        who: The demand's name.
+        errors: The file that receives the standard error.
+        *command: The command to run; `true` when omitted.
+        **signals: Overrides of the fixed signals.
+
+    Returns:
+        The running script.
+    """
+    capacity = signals.pop("capacity", "100")
+    return subprocess.Popen(
+        ["sh", str(SCRIPT), "--class", run_class, who, *(command or ("true",))],
+        env=environment(home, capacity=capacity, **signals),
+        stdout=subprocess.DEVNULL,
+        stderr=errors.open("w", encoding="utf-8"),
+    )
+
+
+def stays_behind(script: subprocess.Popen[bytes], errors: Path) -> bool:
+    """Whether the script said it waits behind an older demand and did not start.
+
+    A script that passed would have started at its first turn, before it could say it waits.
+
+    Args:
+        script: The script under test.
+        errors: Its standard error file.
+
+    Returns:
+        True when it waits and has not started.
+    """
+    said = wait_for(lambda: "waiting behind an older demand" in errors.read_text(encoding="utf-8"), 20)
+    time.sleep(0.5)
+    return said and script.poll() is None and " starts after " not in errors.read_text(encoding="utf-8")
+
+
+def starts(script: subprocess.Popen[bytes], errors: Path) -> bool:
+    """Whether the script ran its command and ended well.
+
+    Args:
+        script: The script under test.
+        errors: Its standard error file.
+
+    Returns:
+        True when it started and exited 0.
+    """
+    try:
+        script.wait(timeout=30)
+    except subprocess.TimeoutExpired:
+        return False
+    return script.returncode == 0 and " starts after " in errors.read_text(encoding="utf-8")
+
+
+def stop_all(*processes: subprocess.Popen[bytes] | None) -> None:
+    """Kills and reaps what a test started.
+
+    Args:
+        *processes: The processes, or None.
+    """
+    for process in processes:
+        if process is not None and process.poll() is None:
+            process.kill()
+            process.wait()
+
+
+@pytest.mark.parametrize("run_class", ["test", "build"])
+def test_a_head_browser_held_for_the_served_copy_lets_a_later_test_start(tmp_path: Path, run_class: str) -> None:
+    """Row 955: a browser waiting for the served copy stopped every test behind it for minutes.
+
+    A `test` or a `build` never takes the served copy, so it passes a head held for it, and the
+    older demand stays.
+    """
+    home = tmp_path / "home"
+    errors = tmp_path / "errors.txt"
+    head = subprocess.Popen(["sleep", "60"])
+    newcomer = None
+    try:
+        marker = stage_head(home, head, "copy", "browser", "4096")
+        newcomer = start_script(home, run_class, "newcomer", errors)
+
+        assert starts(newcomer, errors), errors.read_text(encoding="utf-8")
+        assert "passing an older demand held off for copy" in errors.read_text(encoding="utf-8")
+        assert marker.exists(), "the head's marker fell with the newcomer"
+    finally:
+        stop_all(head, newcomer)
+
+
+@pytest.mark.parametrize("run_class", ["browser", "rule"])
+def test_a_later_harness_run_does_not_pass_a_head_held_for_the_served_copy(tmp_path: Path, run_class: str) -> None:
+    """The served copy is what the head waits for: a later `browser` or `rule` run would wait for it too."""
+    home = tmp_path / "home"
+    errors = tmp_path / "errors.txt"
+    head = subprocess.Popen(["sleep", "60"])
+    newcomer = None
+    try:
+        stage_head(home, head, "copy", "browser", "4096")
+        newcomer = start_script(home, run_class, "newcomer", errors)
+
+        assert stays_behind(newcomer, errors), errors.read_text(encoding="utf-8")
+    finally:
+        stop_all(head, newcomer)
+
+
+@pytest.mark.parametrize("reason", ["plex", "budget", "idle", "pressure", "load"])
+def test_a_head_held_for_any_other_reason_is_passed_by_nobody(tmp_path: Path, reason: str) -> None:
+    """Plex, the budget, the idle cores, the pressure and the load are the machine's, not the head's.
+
+    The script never writes such a marker; the test writes one to show the reader would not honour it.
+    """
+    home = tmp_path / "home"
+    errors = tmp_path / "errors.txt"
+    head = subprocess.Popen(["sleep", "60"])
+    newcomer = None
+    try:
+        stage_head(home, head, reason, "browser", "4096")
+        newcomer = start_script(home, "test", "newcomer", errors)
+
+        assert stays_behind(newcomer, errors), errors.read_text(encoding="utf-8")
+    finally:
+        stop_all(head, newcomer)
+
+
+def test_a_head_browser_short_of_memory_lets_a_test_with_a_lower_floor_start(tmp_path: Path) -> None:
+    """A browser wants 4096 MB free and the machine has 3500: a test, which wants 3072, fits and starts."""
+    home = tmp_path / "home"
+    errors = tmp_path / "errors.txt"
+    head = subprocess.Popen(["sleep", "60"])
+    newcomer = None
+    try:
+        stage_head(home, head, "memory", "browser", "4096")
+        newcomer = start_script(home, "test", "newcomer", errors, HEAVY_FREE_MB="3500")
+
+        assert starts(newcomer, errors), errors.read_text(encoding="utf-8")
+        assert "passing an older demand held off for memory" in errors.read_text(encoding="utf-8")
+    finally:
+        stop_all(head, newcomer)
+
+
+def test_a_demand_with_the_same_floor_does_not_pass_a_head_short_of_memory(tmp_path: Path) -> None:
+    """Strictly lower: a waiter that needs as much as the head would starve it for nothing."""
+    home = tmp_path / "home"
+    errors = tmp_path / "errors.txt"
+    head = subprocess.Popen(["sleep", "60"])
+    newcomer = None
+    try:
+        stage_head(home, head, "memory", "browser", "4096")
+        newcomer = start_script(home, "test", "newcomer", errors, HEAVY_FREE_FLOOR_MB="4096")
+
+        assert stays_behind(newcomer, errors), errors.read_text(encoding="utf-8")
+    finally:
+        stop_all(head, newcomer)
+
+
+def test_past_the_bound_nobody_passes_a_head_short_of_memory(tmp_path: Path) -> None:
+    """The head held for memory longer than HEAVY_PASS_SECONDS takes a reservation: nothing behind it starts."""
+    home = tmp_path / "home"
+    errors = tmp_path / "errors.txt"
+    head = subprocess.Popen(["sleep", "60"])
+    newcomer = None
+    try:
+        stage_head(home, head, "memory", "browser", "4096", since=int(time.time()) - 120)
+        newcomer = start_script(home, "test", "newcomer", errors, HEAVY_FREE_MB="3500", HEAVY_PASS_SECONDS="60")
+
+        assert stays_behind(newcomer, errors), errors.read_text(encoding="utf-8")
+    finally:
+        stop_all(head, newcomer)
+
+
+def test_the_order_among_those_who_pass_stays_first_in_first_out(tmp_path: Path) -> None:
+    """A test between the held head and the newcomer, not yet refused, still goes first."""
+    home = tmp_path / "home"
+    errors = tmp_path / "errors.txt"
+    head = subprocess.Popen(["sleep", "60"])
+    middle = subprocess.Popen(["sleep", "60"])
+    newcomer = None
+    try:
+        stage_head(home, head, "copy", "browser", "4096")
+        (home / "queue" / f"{2:012d}.{middle.pid:08d}").write_text("middle\n", encoding="utf-8")
+        newcomer = start_script(home, "test", "newcomer", errors)
+
+        assert stays_behind(newcomer, errors), errors.read_text(encoding="utf-8")
+    finally:
+        stop_all(head, middle, newcomer)
+
+
+@pytest.mark.parametrize("with_ticket", [True, False], ids=["dead-holder", "no-ticket"])
+def test_a_dead_holders_marker_falls(tmp_path: Path, with_ticket: bool) -> None:
+    """A marker whose process is dead, or whose ticket is gone, is removed like a dead ticket."""
+    home = tmp_path / "home"
+    errors = tmp_path / "errors.txt"
+    dead = subprocess.Popen(["true"])
+    dead.wait()
+    marker = stage_head(home, dead, "memory", "browser", "4096")
+    if not with_ticket:
+        (home / "queue" / marker.name).unlink()
+    newcomer = None
+    try:
+        newcomer = start_script(home, "test", "newcomer", errors)
+
+        assert starts(newcomer, errors), errors.read_text(encoding="utf-8")
+        assert not marker.exists(), "the dead holder's marker stayed"
+    finally:
+        stop_all(newcomer)
+
+
+def test_a_head_refused_for_the_served_copy_writes_its_marker_and_a_test_passes_it(tmp_path: Path) -> None:
+    """The two sides together, with real scripts: the head writes the marker, a test passes, the head starts after.
+
+    The marker holds the reason, the class, the memory floor and the second; it falls when the head
+    is admitted.
+    """
+    home = tmp_path / "home"
+    head_errors = tmp_path / "head.txt"
+    test_errors = tmp_path / "test.txt"
+    holder = subprocess.Popen(["sleep", "60"])
+    head = test = None
+    try:
+        running(home, holder.pid, "holder", "rule", "1.5")
+        head = start_script(home, "browser", "head", head_errors, "sleep", "8")
+        markers = home / "held"
+        assert wait_for(lambda: markers.is_dir() and any(markers.iterdir())), "the head wrote no marker"
+        written = next(markers.iterdir()).read_text(encoding="utf-8").splitlines()
+        assert written[:3] == ["copy", "browser", "4096"], written
+        assert re.fullmatch(r"\d{10}", written[3]), written
+
+        time.sleep(1.1)  # a ticket asked in the same second sorts by pid; keep the test behind
+        test = start_script(home, "test", "later", test_errors)
+        assert starts(test, test_errors), test_errors.read_text(encoding="utf-8")
+        assert head.poll() is None, "the head started over the served copy"
+
+        holder.kill()
+        holder.wait()
+        assert wait_for(lambda: " starts after " in head_errors.read_text(encoding="utf-8"))
+        assert head.poll() is None, "the head's command ended before the marker could be looked at"
+        assert not list(markers.iterdir()), "the marker stayed while the admitted head's command ran"
+        assert starts(head, head_errors), head_errors.read_text(encoding="utf-8")
+    finally:
+        stop_all(holder, head, test)
+
+
+def test_a_marker_falls_when_its_demand_is_withdrawn(tmp_path: Path) -> None:
+    """A head stopped while it waits leaves no marker: `release` removes it."""
+    home = tmp_path / "home"
+    errors = tmp_path / "errors.txt"
+    holder = subprocess.Popen(["sleep", "60"])
+    head = None
+    try:
+        running(home, holder.pid, "holder", "rule", "1.5")
+        head = start_script(home, "browser", "head", errors)
+        markers = home / "held"
+        assert wait_for(lambda: markers.is_dir() and any(markers.iterdir())), "the head wrote no marker"
+
+        head.terminate()
+        head.wait(timeout=30)
+
+        assert not list(markers.iterdir()), "the marker stayed after the demand was withdrawn"
+    finally:
+        stop_all(holder, head)
+
+
+def test_a_head_refused_for_the_budget_says_so_in_its_marker(tmp_path: Path) -> None:
+    """Every reason is said, so the clock in the marker lives as long as the ticket; nobody passes a budget one."""
+    home = tmp_path / "home"
+    errors = tmp_path / "errors.txt"
+    holder = subprocess.Popen(["sleep", "60"])
+    head = None
+    try:
+        running(home, holder.pid, "holder", "test", "2")
+        head = start_script(home, "test", "head", errors, capacity="4")
+        assert wait_for(lambda: marker_lines(home) is not None), "the head wrote no marker"
+
+        lines = marker_lines(home) or []
+        assert lines[:3] == ["budget", "test", "3072"], lines
+        assert lines[4] == "", "a budget refusal started the memory clock"
+    finally:
+        stop_all(holder, head)
+
+
+def test_a_marker_follows_the_heads_reason_when_it_is_no_longer_passable(tmp_path: Path) -> None:
+    """The served copy frees but the budget is now full: the marker says budget, which nobody may pass."""
+    home = tmp_path / "home"
+    errors = tmp_path / "errors.txt"
+    holder = subprocess.Popen(["sleep", "60"])
+    head = None
+    try:
+        running(home, holder.pid, "holder", "rule", "1.5")
+        head = start_script(home, "browser", "head", errors, capacity="4")
+        assert wait_for(lambda: marker_lines(home) is not None), "the head wrote no marker"
+        assert (marker_lines(home) or [])[0] == "copy"
+
+        running(home, holder.pid, "holder", "test", "3")
+
+        assert wait_for(lambda: (marker_lines(home) or [""])[0] == "budget"), "the marker did not follow the reason"
+    finally:
+        stop_all(holder, head)
+
+
+def test_a_marker_keeps_the_second_of_the_first_refusal_for_the_same_reason(tmp_path: Path) -> None:
+    """The memory bound counts from the first refusal: a refusal rewritten every 5 s must not restart it."""
+    home = tmp_path / "home"
+    errors = tmp_path / "errors.txt"
+    head = start_script(home, "test", "head", errors, HEAVY_FREE_MB="1000")
+    try:
+        markers = home / "held"
+        assert wait_for(lambda: markers.is_dir() and any(markers.iterdir())), "the head wrote no marker"
+        marker = next(path for path in markers.iterdir() if not path.name.endswith(".tmp"))
+        first_read = marker.read_text(encoding="utf-8")
+        first_write = marker.stat().st_mtime_ns
+        assert first_read.splitlines()[:3] == ["memory", "test", "3072"], first_read
+
+        assert wait_for(lambda: marker.stat().st_mtime_ns != first_write, 20), "the marker was not rewritten"
+        time.sleep(1.1)  # a restarted count would carry a later second
+
+        assert marker.read_text(encoding="utf-8") == first_read
+    finally:
+        stop_all(head)
+
+
+@pytest.mark.parametrize(
+    ("age", "passes"),
+    [(1000, False), (800, True)],
+    ids=["past-fifteen-minutes", "within-fifteen-minutes"],
+)
+def test_the_default_bound_is_fifteen_minutes(tmp_path: Path, age: int, passes: bool) -> None:
+    """HEAVY_PASS_SECONDS unset: 900 s, 15 minutes, from the head's first refusal for memory."""
+    home = tmp_path / "home"
+    errors = tmp_path / "errors.txt"
+    head = subprocess.Popen(["sleep", "60"])
+    newcomer = None
+    try:
+        stage_head(home, head, "memory", "browser", "4096", since=int(time.time()) - age)
+        newcomer = start_script(home, "test", "newcomer", errors, HEAVY_FREE_MB="3500")
+
+        assert starts(newcomer, errors) if passes else stays_behind(newcomer, errors), errors.read_text(
+            encoding="utf-8"
+        )
+    finally:
+        stop_all(head, newcomer)
+
+
+@pytest.mark.parametrize(
+    "content", ["", "memory\n", "memory\nbrowser\nabc\nxyz\n", "memory\nbrowser\n4096\n1\n1abc\n", "copy"], ids=str
+)
+def test_a_marker_that_cannot_be_read_is_passed_by_nobody(tmp_path: Path, content: str) -> None:
+    """Half a marker, an empty one or a floor that is not a number say nothing a waiter may rely on."""
+    home = tmp_path / "home"
+    errors = tmp_path / "errors.txt"
+    head = subprocess.Popen(["sleep", "60"])
+    newcomer = None
+    try:
+        marker = stage_head(home, head, "memory", "browser", "4096")
+        marker.write_text(content, encoding="utf-8")
+        newcomer = start_script(home, "test", "newcomer", errors)
+
+        # `copy` alone is a whole reason: a test passes it, which is the one readable case here.
+        assert starts(newcomer, errors) if content == "copy" else stays_behind(newcomer, errors), errors.read_text(
+            encoding="utf-8"
+        )
+    finally:
+        stop_all(head, newcomer)
+
+
+def test_the_memory_clock_survives_a_change_of_reason(tmp_path: Path) -> None:
+    """Row 955 review: memory, then the budget (a passer took cores), then memory again.
+
+    The first second of the head's refusal for memory is kept across the budget, or a steady line of
+    passers would restart the 900 s each time and hold the head for ever.
+    """
+    home = tmp_path / "home"
+    errors = tmp_path / "errors.txt"
+    holder = subprocess.Popen(["sleep", "60"])
+    head = None
+    try:
+        head = start_script(home, "test", "head", errors, capacity="4", HEAVY_FREE_MB="1000")
+        assert wait_for(lambda: (marker_lines(home) or [""])[0] == "memory"), "the head was not held for memory"
+        first = (marker_lines(home) or [])[4]
+        assert first.isdigit(), first
+
+        running(home, holder.pid, "holder", "test", "3")
+        assert wait_for(lambda: (marker_lines(home) or [""])[0] == "budget"), "the head never turned to the budget"
+        assert (marker_lines(home) or [])[4] == first, "the budget reset the memory clock"
+
+        (home / "running" / str(holder.pid)).unlink()
+        assert wait_for(lambda: (marker_lines(home) or [""])[0] == "memory"), "the head never came back to memory"
+        assert (marker_lines(home) or [])[4] == first, "the return to memory reset the clock"
+    finally:
+        stop_all(holder, head)
+
+
+def test_the_bound_counts_from_the_first_refusal_for_memory_not_the_last_return_to_it(tmp_path: Path) -> None:
+    """A head back at memory a second ago, first held for memory long before, is past the bound."""
+    home = tmp_path / "home"
+    errors = tmp_path / "errors.txt"
+    head = subprocess.Popen(["sleep", "60"])
+    newcomer = None
+    try:
+        now = int(time.time())
+        stage_head(home, head, "memory", "browser", "4096", since=now, memory_since=now - 120)
+        newcomer = start_script(home, "test", "newcomer", errors, HEAVY_FREE_MB="3500", HEAVY_PASS_SECONDS="60")
+
+        assert stays_behind(newcomer, errors), errors.read_text(encoding="utf-8")
+    finally:
+        stop_all(head, newcomer)
+
+
+def test_a_marker_half_written_by_a_dead_writer_falls(tmp_path: Path) -> None:
+    """A writer killed between its write and its move leaves `<ticket>.tmp`: it falls with the ticket."""
+    home = tmp_path / "home"
+    errors = tmp_path / "errors.txt"
+    dead = subprocess.Popen(["true"])
+    dead.wait()
+    (home / "held").mkdir(parents=True)
+    leftover = home / "held" / f"{1:012d}.{dead.pid:08d}.tmp"
+    leftover.write_text("memory\n", encoding="utf-8")
+    newcomer = None
+    try:
+        newcomer = start_script(home, "test", "newcomer", errors)
+
+        assert starts(newcomer, errors), errors.read_text(encoding="utf-8")
+        assert not leftover.exists(), "the dead writer's temporary marker stayed for ever"
+    finally:
+        stop_all(newcomer)
+
+
+def test_a_marker_being_written_by_a_live_writer_is_left_alone(tmp_path: Path) -> None:
+    """The sweep never takes the `.tmp` of a ticket that lives: it would break the writer's move."""
+    home = tmp_path / "home"
+    errors = tmp_path / "errors.txt"
+    head = subprocess.Popen(["sleep", "60"])
+    newcomer = None
+    try:
+        marker = stage_head(home, head, "copy", "browser", "4096")
+        pending = marker.with_name(marker.name + ".tmp")
+        pending.write_text("copy\n", encoding="utf-8")
+        newcomer = start_script(home, "test", "newcomer", errors)
+
+        assert starts(newcomer, errors), errors.read_text(encoding="utf-8")
+        assert pending.exists(), "the sweep took a live writer's temporary marker"
+    finally:
+        stop_all(head, newcomer)

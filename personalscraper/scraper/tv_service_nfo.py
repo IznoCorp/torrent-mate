@@ -19,6 +19,7 @@ import requests
 from personalscraper.logger import get_logger
 from personalscraper.nfo_utils import episode_nfo_usable_or_unreadable, read_episode_nfo_roots
 from personalscraper.reports.reasons import StepReason, StepReasonCode
+from personalscraper.scraper.episode_manager import episode_file_stem
 from personalscraper.scraper.nfo_generator import NFOGenerator
 
 if TYPE_CHECKING:
@@ -164,9 +165,9 @@ class TvServiceNfoMixin:
             if info.get("fallback"):
                 continue
 
-            # Season packs get a Kodi multi-episode NFO (one <episodedetails>
-            # per covered episode) named to the SxxE01-Eyy range.
-            if info.get("is_season_pack"):
+            # Season packs, and any file covering several episodes (a double), get the
+            # multi-episode NFO named to the SxxE01-Eyy range, the name its video has.
+            if info.get("is_season_pack") or info.get("episode_end") not in (None, episode):
                 pack_reasons: list[StepReason] = []
                 warnings.extend(
                     self._generate_season_pack_nfo(
@@ -177,12 +178,7 @@ class TvServiceNfoMixin:
                 continue
 
             season_dir_name = self.patterns.format("season_dir", Season=season)
-            new_stem = self.patterns.format(
-                "episode_video",
-                Season=season,
-                Episode=episode,
-                EpisodeTitle=api_title,
-            )
+            new_stem = episode_file_stem(self.patterns, season, episode, api_title)
             nfo_path = show_dir / season_dir_name / f"{new_stem}.nfo"
             thumb_name = self.patterns.format(
                 "episode_thumb",
@@ -299,13 +295,7 @@ class TvServiceNfoMixin:
         ep_end = info["episode_end"]
         api_title = info["api_title"]
         season_dir_name = self.patterns.format("season_dir", Season=season)
-        new_stem = self.patterns.format(
-            "episode_video_range",
-            Season=season,
-            EpisodeStart=ep_start,
-            EpisodeEnd=ep_end,
-            EpisodeTitle=api_title,
-        )
+        new_stem = episode_file_stem(self.patterns, season, ep_start, api_title, ep_end)
         nfo_path = show_dir / season_dir_name / f"{new_stem}.nfo"
         if _existing_nfo_verdict(nfo_path, season, ep_start, reasons) is not False:
             return warnings

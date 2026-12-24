@@ -444,6 +444,53 @@ def test_host_and_port_can_be_chosen(
     assert (run.call_args.kwargs["host"], run.call_args.kwargs["port"]) == ("127.0.0.2", 9999)
 
 
+@pytest.mark.parametrize(
+    ("environment", "port"),
+    [("dev", 8710), ("staging", 8710), ("dev", 8711), ("prod", 8711)],
+)
+def test_an_environment_refuses_another_environments_port(
+    cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch, environment: str, port: int
+) -> None:
+    """Caddy routes ``tm.`` to 8710 and ``tm-staging.`` to 8711: another environment's server there is refused.
+
+    Args:
+        cli_runner: The runner.
+        test_config: The synthetic configuration.
+        monkeypatch: Pytest monkeypatch fixture.
+        environment: ``PERSONALSCRAPER_ENV``.
+        port: The port asked for.
+    """
+    monkeypatch.setenv("PERSONALSCRAPER_ENV", environment)
+
+    result, run = _invoke(cli_runner, _forwarding(test_config), ["--port", str(port)])
+
+    assert result.exit_code == 1  # type: ignore[attr-defined]
+    assert str(port) in result.stderr  # type: ignore[attr-defined]
+    run.assert_not_called()
+
+
+@pytest.mark.parametrize(("environment", "port"), [("prod", 8710), ("staging", 8711)])
+def test_an_environment_serves_on_its_own_port(
+    cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch, environment: str, port: int
+) -> None:
+    """Prod on 8710 and staging on 8711 start: the refusal is only for another environment's port.
+
+    Args:
+        cli_runner: The runner.
+        test_config: The synthetic configuration.
+        monkeypatch: Pytest monkeypatch fixture.
+        environment: ``PERSONALSCRAPER_ENV``.
+        port: The port asked for.
+    """
+    monkeypatch.setenv("PERSONALSCRAPER_ENV", environment)
+
+    with patch("personalscraper.commands.web.build_standalone_v1_app"):
+        result, run = _invoke(cli_runner, _forwarding(test_config), ["--port", str(port)])
+
+    assert result.exit_code == 0, result.output  # type: ignore[attr-defined]
+    assert run.call_args.kwargs["port"] == port
+
+
 def test_the_refusal_is_worded_in_both_languages() -> None:
     """The refusal exists in French and English, they differ, and each names the missing key."""
     assert _refusal(Language.FR) != _refusal(Language.EN)

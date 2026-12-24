@@ -10,14 +10,9 @@ from __future__ import annotations
 from contextlib import AbstractContextManager
 from typing import TYPE_CHECKING, Protocol
 
-from personalscraper.indexer.library_view import IndexUnavailable
-from personalscraper.logger import get_logger
-
 if TYPE_CHECKING:
     from personalscraper.acquire.suggestions_refresh import HeldTitle
     from personalscraper.indexer.library_view import IndexItem
-
-log = get_logger("app.acquisition.held_titles")
 
 __all__ = ["held_titles"]
 
@@ -45,15 +40,17 @@ def held_titles(index: _Index) -> list[HeldTitle]:
         index: The library index.
 
     Returns:
-        Each title's provider ids and kind, the most recently added first; empty when the index
-        cannot be read (the refresh then seeds from the follows alone).
+        Each title's provider ids and kind, the most recently added first; empty when the library
+        holds none. An index that cannot be read is NOT an empty library: it raises.
+
+    Raises:
+        IndexUnavailable: The index is absent, cannot be opened or is not a database. Read as empty, it
+            had the refresh seed from the follows alone and replace the whole deck by what they gave,
+            the run ending ``success`` (audit J-12). The supervisor boots the index before any job runs
+            (``commands/supervise.py`` ``_migrate_library``), so an absent one is a loss, not a fresh start.
     """
-    try:
-        with index.reader() as reader:
-            items = reader.live_items()
-    except IndexUnavailable:
-        log.warning("app.acquisition.held_titles.index_unavailable")
-        return []
+    with index.reader() as reader:
+        items = reader.live_items()
     titles: list[HeldTitle] = []
     for item in items:
         ref = item.media_ref()

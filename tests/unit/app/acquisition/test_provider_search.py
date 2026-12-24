@@ -129,6 +129,32 @@ class TestSearch:
         assert page.results[0].title == "Dune"
         assert page.results[0].poster_url == "https://img/dune.jpg"
 
+    def test_search_shows_the_display_title_and_ranks_on_every_name(self) -> None:
+        """The add screen shows ``display_title``; a query in the original name finds the row as well as one in it."""
+        shown = SearchResult(
+            provider="tvdb",
+            provider_id="7",
+            title="Quillon Reach",
+            year=2020,
+            media_type="tv",
+            aliases=("Quillon Landing",),
+            display_title="Quillon Landing",
+        )
+        tvdb = _Tvdb()
+        tvdb.search_series = lambda *_a, **_k: [shown]  # type: ignore[method-assign]
+        unrelated = _service(_Tmdb([], []), tvdb).search(_ACTOR, "zorvak plains", None)
+        for query in ("quillon reach", "quillon landing"):
+            tvdb = _Tvdb()
+            tvdb.search_series = lambda *_a, **_k: [shown]  # type: ignore[method-assign]
+            page = _service(_Tmdb([], []), tvdb).search(_ACTOR, query, None)
+            assert [m.title for m in page.results] == ["Quillon Landing"]
+            assert page.results[0].score > unrelated.results[0].score
+
+    def test_search_keeps_the_title_when_the_row_has_no_display_title(self) -> None:
+        """A row with no ``display_title`` (every TMDB row) shows its ``title`` as before."""
+        page = _service(_Tmdb([_movie("1", "Quillon Reach", 2020)], []), _Tvdb()).search(_ACTOR, "quillon", None)
+        assert [m.title for m in page.results] == ["Quillon Reach"]
+
     def test_series_owned_is_flagged_already_owned(self, tmp_path: Path) -> None:
         """An owned SERIES is flagged, not only an owned film.
 

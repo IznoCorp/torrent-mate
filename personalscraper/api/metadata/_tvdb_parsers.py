@@ -163,6 +163,28 @@ def _localized_overview(raw: dict[str, Any], language: str | None) -> str:
     return raw.get("overview", "") or ""
 
 
+def _display_title(raw: dict[str, Any], language: str | None) -> str:
+    """Pick the translation of a search item's title in the client's language, for display only.
+
+    The matching title stays ``name`` (it feeds the scraper's scoring and its dedup keys): this
+    one is what the add screen shows.
+
+    Args:
+        raw: A single item from the search ``data[]`` array.
+        language: The client's 3-letter TVDB language (``"fra"``), or ``None`` for no display title.
+
+    Returns:
+        ``translations[language]`` when the item's ``translations`` is a dict holding non-blank
+        text for it, else ``""``.
+    """
+    translations = raw.get("translations")
+    if language and isinstance(translations, dict):
+        translated = translations.get(language)
+        if isinstance(translated, str) and translated.strip():
+            return translated
+    return ""
+
+
 def parse_search_result(raw: dict[str, Any], provider: str, *, language: str | None = None) -> SearchResult:
     """Map a TVDB search item → SearchResult.
 
@@ -174,7 +196,8 @@ def parse_search_result(raw: dict[str, Any], provider: str, *, language: str | N
         provider: Provider name ("tvdb").
         language: The client's 3-letter TVDB language (``"fra"``): the synopsis is read from
             ``overviews[language]`` when it holds text. ``None`` keeps the default-language
-            ``overview``. The title is not localized here: it feeds the scraper's matching.
+            ``overview``. ``title`` is not localized here, it feeds the scraper's matching: the
+            translation of the title goes to ``display_title``.
 
     Returns:
         Populated SearchResult.
@@ -233,6 +256,7 @@ def parse_search_result(raw: dict[str, Any], provider: str, *, language: str | N
         original_title=original,
         aliases=tuple(aliases),
         external_ids=_parse_remote_ids(raw.get("remote_ids")),
+        display_title=_display_title(raw, language),
     )
 
 

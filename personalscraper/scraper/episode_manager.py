@@ -84,10 +84,10 @@ def _extract_season_episode(name: str) -> tuple[int | None, int | None]:
     return None, None
 
 
-# Already-a-range pattern: a file this feature previously renamed
-# (``S02E01-E151 - Title``). Re-parsing it as a plain ``S02E01`` would collapse
+# Already-a-range pattern: a file this feature previously renamed (``S02E01-E151 - Title``, or a
+# year-numbered season's ``S1946E01-E20 - Title``). Re-parsing it as a plain ``S02E01`` would collapse
 # the range on the next scrape, so it is re-affirmed as a season pack instead.
-_SE_RANGE_STEM = re.compile(r"^[Ss](\d{1,2})[Ee](\d{1,3})-[Ee](\d{1,4})(?: - (.+))?$")
+_SE_RANGE_STEM = re.compile(r"^[Ss](\d{1,2}|\d{4})[Ee](\d{1,3})-[Ee](\d{1,4})(?: - (.+))?$")
 
 
 def _extract_season_episode_range(stem: str) -> tuple[int, int, int, str] | None:
@@ -104,6 +104,56 @@ def _extract_season_episode_range(stem: str) -> tuple[int, int, int, str] | None
     if m:
         return int(m.group(1)), int(m.group(2)), int(m.group(3)), (m.group(4) or "")
     return None
+
+
+def episode_file_stem(
+    patterns: NamingPatterns, season: int, episode: int, title: str, episode_end: int | None = None
+) -> str:
+    """The one name the scraper writes for an episode file, without its extension.
+
+    Every writer of an episode name goes through it (the scrape's rename, the episode NFO, the repair's
+    move of a root episode and its NFO), so a file covering several episodes is named with all of them
+    wherever it is written, and every reader of coverage sees each one.
+
+    Args:
+        patterns: The naming patterns.
+        season: The season.
+        episode: The first (or only) episode the file covers.
+        title: The episode title.
+        episode_end: The last episode the file covers; ``None``, or *episode* itself, for one episode.
+
+    Returns:
+        ``episode_video_range`` (``S01E01-E02 - Title``) when the file covers more than one episode,
+        else ``episode_video`` (``S01E01 - Title``).
+    """
+    if episode_end is not None and episode_end != episode:
+        return patterns.format(
+            "episode_video_range", Season=season, EpisodeStart=episode, EpisodeEnd=episode_end, EpisodeTitle=title
+        )
+    return patterns.format("episode_video", Season=season, Episode=episode, EpisodeTitle=title)
+
+
+def episode_name_span(name: str) -> tuple[int, int, int] | None:
+    """The episodes a file name covers, as one span, read as dispatch reads them.
+
+    Args:
+        name: The file's name.
+
+    Returns:
+        ``(season, first, last)``, ``first == last`` for one episode; ``None`` when the name carries no
+        episode, when what it covers is unknown (:func:`personalscraper.dispatch._item._covered_episodes`
+        gives ``None``), or when its episodes are not consecutive (``S01E01E03``): no name the scraper
+        writes would hold them all.
+    """
+    from personalscraper.dispatch._item import _covered_episodes  # noqa: PLC0415 — dispatch imports this module
+
+    covered = _covered_episodes(name)
+    if not covered:
+        return None
+    numbers = [number for _, number in covered]
+    if numbers != list(range(numbers[0], numbers[-1] + 1)):
+        return None
+    return covered[0][0], numbers[0], numbers[-1]
 
 
 # Season-only patterns (no episode number) — used ONLY for season-pack
@@ -299,6 +349,7 @@ def match_episode_files(
     allow_synthetic_rename: bool = True,
     season_pack_markers: list[str] | None = None,
     provider_seasons: set[int] | None = None,
+    coverage_unknown: list[Path] | None = None,
 ) -> dict[Path, dict[str, Any]]:
     """Match video files to API episode data by season/episode numbers.
 
@@ -351,6 +402,8 @@ def match_episode_files(
             itself and never remapped by Pass 2. ``None`` (default) means the
             caller has no such list: only the seasons present in
             ``api_episodes`` count as known (legacy behavior).
+        coverage_unknown: When given, receives every file left out because what its name covers is
+            unknown (:func:`episode_name_span`): renaming it would name its first episode alone.
 
     Returns:
         Dict mapping video path to match info:
@@ -360,7 +413,9 @@ def match_episode_files(
         downstream NFO generation should skip these entries.
         ``title_fallback=True`` signals a provider title not in the client's language
         (see :func:`kept_filed_title`). Files
-        unmatched while ``allow_synthetic_rename=False`` are absent.
+        unmatched while ``allow_synthetic_rename=False`` are absent. A file
+        covering several episodes (``S01E01E02``, ``S01E01-02``) carries
+        ``episode_end``; a file whose coverage is unknown is absent.
     """
     matched: dict[Path, dict[str, Any]] = {}
     available_seasons = {s for s, _ in api_episodes.keys()}
@@ -406,6 +461,18 @@ def match_episode_files(
             log.warning("episode_se_not_found", filename=video_path.name)
             continue
 
+        # A name covering several episodes is renamed with all of them; one whose coverage is unknown is
+        # not renamed at all, since the name written would hold its first episode alone.
+        # The span starts at the smallest episode, the marker read above at the first one written: a
+        # double written in reverse (``S01E02E01``) disagrees, and is of unknown coverage too.
+        span = episode_name_span(video_path.name)
+        if span is None or span[:2] != (season, episode):
+            log.warning("episode_coverage_unknown", filename=video_path.name)
+            if coverage_unknown is not None:
+                coverage_unknown.append(video_path)
+            continue
+        episode_range: dict[str, Any] = {"episode_end": span[2]} if span[2] != episode else {}
+
         # Pass 1: direct API match.
         key = (season, episode)
         if key in api_episodes:
@@ -417,6 +484,7 @@ def match_episode_files(
                 "still_path": ep_info.get("still_path", ""),
                 "fallback": False,
                 "title_fallback": bool(ep_info.get("title_fallback")),
+                **episode_range,
                 **_provider_id_fields(ep_info),
             }
             continue
@@ -445,6 +513,7 @@ def match_episode_files(
                     "still_path": ep_info.get("still_path", ""),
                     "fallback": False,
                     "title_fallback": bool(ep_info.get("title_fallback")),
+                    **episode_range,
                     **_provider_id_fields(ep_info),
                 }
                 continue
@@ -486,6 +555,7 @@ def match_episode_files(
             "api_title": f"{episode_default_name} {episode}",
             "still_path": "",
             "fallback": True,
+            **episode_range,
         }
 
     return matched
@@ -538,23 +608,9 @@ def rename_episodes(
         season_dir_name = patterns.format("season_dir", Season=season)
         season_dir = show_dir / season_dir_name
 
-        # Season packs (a whole season in one file) get the Kodi multi-episode
+        # A file covering several episodes (a double, a season pack) gets the Kodi multi-episode
         # form S01E01-E02; single episodes keep S01E01.
-        if episode_end is not None and episode_end != episode:
-            new_stem = patterns.format(
-                "episode_video_range",
-                Season=season,
-                EpisodeStart=episode,
-                EpisodeEnd=episode_end,
-                EpisodeTitle=api_title,
-            )
-        else:
-            new_stem = patterns.format(
-                "episode_video",
-                Season=season,
-                Episode=episode,
-                EpisodeTitle=api_title,
-            )
+        new_stem = episode_file_stem(patterns, season, episode, api_title, episode_end)
         new_video_name = f"{new_stem}{video_path.suffix}"
         dest = season_dir / new_video_name
 
