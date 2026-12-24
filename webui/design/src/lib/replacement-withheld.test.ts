@@ -15,10 +15,10 @@ const held = (reason: string): ReplacementWithheld => ({ reason, since: 100, rea
 describe("the words of a held-back replacement", () => {
   it("say since when, then the cause last read and when", () => {
     expect(withheldSentences(held("disk_full"), DATE)).toEqual([
-      "Remplacement suspendu depuis le jour\u00a0100,\u00a014\u00a0h\u00a046",
-      "Cause constatée le jour\u00a0300,\u00a014\u00a0h\u00a046 : le disque de téléchargement est plein",
+      "Remplacement suspendu depuis le jour\u00a0100,\u00a014\u00a0h\u00a046", // french-ok: the rendered sentence the test asserts, from fr.json's words
+      "Cause constatée le jour\u00a0300,\u00a014\u00a0h\u00a046 : le disque de téléchargement est plein", // french-ok: the rendered sentence the test asserts, from fr.json's words
     ]);
-    expect(withheldSince(held("disk_full"), DATE)).toBe("Remplacement suspendu depuis le jour\u00a0100,\u00a014\u00a0h\u00a046");
+    expect(withheldSince(held("disk_full"), DATE)).toBe("Remplacement suspendu depuis le jour\u00a0100,\u00a014\u00a0h\u00a046"); // french-ok: the rendered sentence the test asserts, from fr.json's words
     expect(withheldChip()).toBe("Remplacement suspendu");
   });
 
@@ -36,7 +36,7 @@ describe("the words of a held-back replacement", () => {
 
   it("say an unnamed cause unknown, never as its code", () => {
     const [, cause] = withheldSentences(held("a_cause_of_a_newer_server"), DATE);
-    expect(cause).toBe("Cause constatée le jour\u00a0300,\u00a014\u00a0h\u00a046 : cause inconnue");
+    expect(cause).toBe("Cause constatée le jour\u00a0300,\u00a014\u00a0h\u00a046 : cause inconnue"); // french-ok: the rendered sentence the test asserts, from fr.json's words
   });
 
   it("keep a date whole on one line, so a phone's sheet never leaves « 46 » alone", () => {

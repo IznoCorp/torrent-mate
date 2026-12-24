@@ -709,7 +709,7 @@ def test_the_migration_adds_the_rule_and_leaves_every_row_as_it_was(tmp_path: Pa
 
     conn = sqlite3.connect(db)
     try:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 44  # 041, then 042 (row 857), 043 (row 950), then 044 (row 954)
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 44  # 044 (row 954)
         row = conn.execute("SELECT min_seed_time_s, min_ratio, satisfied_at, seed_rule FROM seed_obligation").fetchone()
     finally:
         conn.close()
