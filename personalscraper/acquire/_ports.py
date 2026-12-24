@@ -172,6 +172,10 @@ class FollowSubStore(Protocol):
         """Replace a follow's display title and original title together."""
         ...
 
+    def mark_original_backfill_attempt(self, followed_id: int, *, at: int) -> None:
+        """Stamp when the detect back-fill last tried to heal a follow's original title or language."""
+        ...
+
 
 @runtime_checkable
 class WantedSubStore(Protocol):

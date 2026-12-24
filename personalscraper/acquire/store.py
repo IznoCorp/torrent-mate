@@ -632,7 +632,7 @@ class _FollowSubStore:
             """
             SELECT id, media_ref_json, title, active,
                    quality_profile_json, cadence_json, added_at, kind, replace_owned,
-                   original_title, original_language, scope, removed_at
+                   original_title, original_language, original_backfill_attempted_at, scope, removed_at
             FROM followed_series
             WHERE active = 1 AND scope = 'follow' AND removed_at IS NULL
             ORDER BY id
@@ -655,7 +655,7 @@ class _FollowSubStore:
             """
             SELECT id, media_ref_json, title, active,
                    quality_profile_json, cadence_json, added_at, kind, replace_owned,
-                   original_title, original_language, scope, removed_at
+                   original_title, original_language, original_backfill_attempted_at, scope, removed_at
             FROM followed_series
             WHERE active = 1 AND scope = 'request' AND removed_at IS NULL
             ORDER BY id
@@ -883,6 +883,23 @@ class _FollowSubStore:
             "SELECT poster_url, series_status FROM followed_series WHERE id = ?", (followed_id,)
         ).fetchone()
         return None if row is None else FollowCard(poster_url=row[0], series_status=row[1])
+
+    def mark_original_backfill_attempt(self, followed_id: int, *, at: int) -> None:
+        """Stamp the moment the detect back-fill tried to heal a follow's original title or language.
+
+        Written for every attempt, answered or failed, so the back-fill can take the rows it has
+        not tried, then the longest-untried, and a row that fails for good cannot hold the places
+        of those behind it. It touches no other column.
+
+        Args:
+            followed_id: Rowid of the ``followed_series`` row.
+            at: Unix epoch seconds of the attempt.
+        """
+        with _write_tx(self._conn):
+            self._conn.execute(
+                "UPDATE followed_series SET original_backfill_attempted_at = ? WHERE id = ?",
+                (at, followed_id),
+            )
 
     def merge_metadata(
         self,

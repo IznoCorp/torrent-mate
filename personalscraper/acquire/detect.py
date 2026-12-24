@@ -71,6 +71,19 @@ def _healed_language(details: object) -> str:
     return language if isinstance(language, str) and language else _UNDETERMINED_LANGUAGE
 
 
+def _attempt_rank(follow: FollowedSeries) -> tuple[bool, int]:
+    """Rank a follow for the original-language back-fill: never tried first, then the longest untried.
+
+    Args:
+        follow: A follow read by ``list_active`` or ``list_requests``.
+
+    Returns:
+        ``(False, 0)`` for a follow never tried, ``(True, stamp)`` for one tried at ``stamp``.
+    """
+    stamp = follow.original_backfill_attempted_at
+    return (stamp is not None, stamp or 0)
+
+
 #: The statuses of a film's wanted row that count as « already wanted »: every one but ``done``.
 _MOVIE_DEDUP_STATUSES = frozenset(
     {"pending", "searching", "available", "grabbed", "abandoned", "absorbed", "fallback_episodes"}
@@ -303,7 +316,7 @@ class DetectService:
             # persisted value is non-NULL and is never refetched. A one-off request is healed
             # too: its season row is searched, and with no original language its untagged
             # releases would be refused for ever (row 857).
-            self._backfill_original_titles([*active, *requests])
+            self._backfill_original_titles([*active, *requests], now=now)
 
         actions: list[DetectAction] = []
         counts = _MutableCounts()
@@ -415,7 +428,7 @@ class DetectService:
         row = self._store.follow.get(followed_id)
         return row is not None and row.year is None
 
-    def _backfill_original_titles(self, follows: list[FollowedSeries]) -> None:
+    def _backfill_original_titles(self, follows: list[FollowedSeries], *, now: int) -> None:
         """Resolve + persist the missing original title of follows (#435).
 
         A media followed under its localized display title is commonly released
@@ -436,7 +449,11 @@ class DetectService:
         At most :data:`_ORIGINAL_TITLE_BACKFILL_CAP` rows are healed per run
         (the calls are synchronous inside detect — an unbounded first run after
         migration 024 would stall the pass behind N provider round-trips); the
-        cron cadence heals the backlog in waves.
+        cron cadence heals the backlog in waves. The rows to heal are taken least recently
+        attempted first (row 950): the ones never tried, then the one tried longest ago, ties
+        in id order. Every attempt stamps its row before the provider is asked, answered or
+        failed, so a row that fails for good goes to the back of the line instead of holding a
+        place of the cap at every pass.
         Scope note: the heal covers the follows and the one-off requests THIS
         run detects — an ``--series``-filtered or dry-run invocation heals accordingly less, and
         a paused follow heals on its first detect after reactivation (always
@@ -453,12 +470,15 @@ class DetectService:
         unhealed = [
             mf for mf in follows if (mf.original_title is None or mf.original_language is None) and mf.id is not None
         ]
+        # Least recently attempted first (row 950): the sort is stable, so the ties keep the id order.
+        unhealed.sort(key=_attempt_rank)
         tvdb_only = [
             mf
             for mf in unhealed
             if mf.kind == "show" and mf.media_ref.tmdb_id is None and mf.media_ref.tvdb_id is not None
         ]
         for mf in tvdb_only[:_ORIGINAL_TITLE_BACKFILL_CAP]:
+            self._stamp_backfill_attempt(mf, now)
             self._heal_tvdb_only_show(mf)
         unhealed = [mf for mf in unhealed if mf.media_ref.tmdb_id is not None]
         if not unhealed:
@@ -479,6 +499,7 @@ class DetectService:
             )
             unhealed = unhealed[:_ORIGINAL_TITLE_BACKFILL_CAP]
         for mf in unhealed:
+            self._stamp_backfill_attempt(mf, now)
             try:
                 method = tmdb.get_movie if mf.kind == "movie" else tmdb.get_tv  # type: ignore[attr-defined]
                 details = method(mf.media_ref.tmdb_id)
@@ -519,6 +540,22 @@ class DetectService:
                     title=mf.title,
                     error=str(exc),
                 )
+
+    def _stamp_backfill_attempt(self, mf: FollowedSeries, now: int) -> None:
+        """Record that the back-fill is about to ask a provider for a follow (row 950).
+
+        Written BEFORE the call, so an answer, a failure and a crash all count as an attempt.
+        Best-effort like the heal itself: a write failure logs a WARNING and the heal goes on.
+
+        Args:
+            mf: The follow about to be healed; its ``id`` is set (filtered by the caller).
+            now: The run's Unix epoch seconds.
+        """
+        assert mf.id is not None  # filtered by the caller
+        try:
+            self._store.follow.mark_original_backfill_attempt(mf.id, at=now)
+        except Exception as exc:  # noqa: BLE001 — a stamp is never worth aborting detect
+            log.warning("acquire.detect.original_backfill_stamp_failed", followed_id=mf.id, error=str(exc))
 
     def _heal_tvdb_only_show(self, mf: FollowedSeries) -> None:
         """Give a TVDB-only show its configured-language title, keeping the stored one.
