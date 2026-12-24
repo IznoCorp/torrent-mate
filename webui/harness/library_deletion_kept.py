@@ -10,8 +10,9 @@ reason in place of removing the row. Constitution § 8, « Rien en silence ».
 2. THE FIVE KEPT STATES (`lib-delete-kept-seed`, `-rules-unwritten`, `-state-unrecorded`, `-disk`, `-failed`): once
    the removal is confirmed, the dialog drawn after it names the medium with its reason in
    `fr.json`'s words (the date included for the seeding), no toast says it was deleted, and its
-   row is still drawn. A tracker whose seeding rules are not written (row 832) reads as a seeding
-   owed with no date until its own sentence exists: a refusal, never « a folder failed ». A medium
+   row is still drawn. A tracker whose seeding rules are not written (rows 832, 862) reads in its own
+   sentence, which names the tracker and gives no date: a refusal, never « a folder failed »
+   nor the undated seed owed of a tracker whose rules are known. A medium
    holding a filed torrent whose seeding state is recorded nowhere (row 873) says so in its own words.
 3. THE PARTLY DELETED STATE (`lib-delete-partly`): the dialog counts what went against what was
    asked and names only the medium kept; the two that went are no longer drawn, the kept one is.
@@ -41,6 +42,8 @@ PARTLY = ["Les Animaniacs", "La cour de récré", "Earl"]
 PARTLY_KEPT = "La cour de récré"
 # The kept states' date: 12 October 2026, 20:00 UTC (the state's own constant).
 OWED_UNTIL = 1791835200
+# The tracker the mock names for a medium kept on unwritten seeding rules (mocks/handlers/library.ts).
+UNWRITTEN_RULES_TRACKER = "tracker-one"
 
 # What the dialog drawn after the confirmation says, and what the screen still draws.
 DRAWN = """() => {
@@ -116,18 +119,25 @@ async def main():
 
         # ── 2. the five kept states ─────────────────────────────────────────
         for state, reason_key in (("lib-delete-kept-seed", None),
-                                  ("lib-delete-kept-rules-unwritten", "verbs.library.delete.keptSeedOwedUndated"),
+                                  ("lib-delete-kept-rules-unwritten", "verbs.library.delete.keptRulesUnwritten"),
                                   ("lib-delete-kept-state-unrecorded", "verbs.library.delete.keptSeedStateUnrecorded"),
                                   ("lib-delete-kept-disk", "verbs.library.delete.keptDiskUnreachable"),
                                   ("lib-delete-kept-failed", "verbs.library.delete.keptFailed")):
             await page.evaluate("(id)=>window.__go(id)", state)
             await page.wait_for_timeout(SETTLED + ACTED + SETTLED)
             drawn = await page.evaluate(DRAWN)
-            reason = (await page.evaluate(OWED_WORDS, OWED_UNTIL)) if reason_key is None else await say(reason_key)
+            # The unwritten-rules sentence names the tracker the mock serves for that reason (row 862).
+            params = {"tracker": UNWRITTEN_RULES_TRACKER} if state == "lib-delete-kept-rules-unwritten" else {}
+            reason = (await page.evaluate(OWED_WORDS, OWED_UNTIL)) if reason_key is None else await say(reason_key, **params)
             heading = await say("verbs.library.delete.keptHeadingOne", title=ANIMANIACS_TITLE)
             done = await say("verbs.library.delete.done", title=ANIMANIACS_TITLE)
             journal.check(f"{state}: the dialog after the confirmation names « {ANIMANIACS_TITLE} » kept, with « {reason} »",
                           heading in drawn["text"] and reason in drawn["text"], str(drawn)[:400])
+            if state == "lib-delete-kept-rules-unwritten":
+                undated = await say("verbs.library.delete.keptSeedOwedUndated")
+                journal.check(f"{state}: it names the tracker and never says the undated seed owed",
+                              UNWRITTEN_RULES_TRACKER in drawn["text"] and undated not in drawn["text"],
+                              str(drawn)[:400])
             journal.check(f"{state}: and offers nothing but to close",
                           drawn["buttons"] == [await say("verbs.library.delete.close")], str(drawn["buttons"]))
             journal.check(f"{state}: no toast says it was deleted", done not in drawn["toast"], repr(drawn["toast"]))

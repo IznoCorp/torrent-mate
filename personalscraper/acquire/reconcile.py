@@ -11,7 +11,10 @@ the single reconciliation pass, pure over the acquire ports:
 - a SEASON row whose pack reached the library incomplete → ``fallback_episodes``
   + the missing episodes queued individually (R6, see below);
 - ``grabbed`` + torrent vanished + NOT owned     → back to ``pending``
-  (the grab never landed; cadence/cutoff pacing takes over again);
+  (the grab never landed; cadence/cutoff pacing takes over again). « Vanished »
+  is CONFIRMED: absent from a reading of the client, and from a later one the
+  confirmation delay past the first (row 705). One reading lacking the torrent
+  only marks it (``watch_state`` key ``absent_since:<hash>``) and acts on nothing;
 - ``grabbed`` + torrent still present            → left alone (downloading /
   seeding — the pipeline will land it, then the next pass closes it).
 
@@ -77,6 +80,7 @@ from typing import TYPE_CHECKING, Protocol
 from personalscraper.acquire._provenance_store import LANDED_JOURNEY_STATUSES
 from personalscraper.acquire._season_fallback import fall_back_to_episodes
 from personalscraper.acquire.events import DownloadCompleted, DownloadProgressed, DownloadStarted, TorrentRemoved
+from personalscraper.acquire.obligations import DEFAULT_CONFIRM_ABSENT_AFTER_S
 from personalscraper.core.ownership import OWNERSHIP_UNKNOWN, reason_of
 from personalscraper.logger import get_logger
 
@@ -90,6 +94,12 @@ if TYPE_CHECKING:
     from personalscraper.core.ownership import OwnershipChecker
 
 log = get_logger("acquire.reconcile")
+
+#: ``watch_state`` namespace of the absence marks: the first sweep that read a hash absent from the client.
+#: One reading lacking a torrent is no removal (a client restarting answers before its torrents are loaded):
+#: the row is acted on only when a later reading, the confirmation delay past the first, lacks it too — the
+#: obligation sweep's own rule and delay (row 705, the port of production's hotfix ad01bfab7).
+_ABSENT_SINCE = "absent_since:"
 
 # D8 — DownloadProgressed fires on these crossings only, highest-first so a
 # single pass emits at most ONE Progressed (a 0 → 0.60 jump emits 50, never
@@ -696,6 +706,15 @@ def reconcile_wanted(
     # an ``enqueued_at``, so their cadence stays comparable row to row.
     now = int(time.time())
     closed_movie_followed_ids: list[int] = []
+    # The absence marks: None when there is no client reading, or when the marks cannot be read (no reading
+    # either: nothing is acted on for a vanished torrent this pass).
+    absent_since: dict[str, float] | None = None
+    if client_hashes is not None:
+        try:
+            absent_since = store.watch.get_marks(_ABSENT_SINCE)
+        except Exception as exc:  # noqa: BLE001 — an unreadable mark is no second reading: act on nothing
+            log.warning("acquire.reconcile.absence_marks_unreadable", error=str(exc))
+    still_absent: dict[str, float] = {}
     # EVERY open status (OPEN_WANTED_STATUSES), because ownership — the file is
     # ON DISK — outranks whatever the queue thinks, whichever state the row is in:
     #
@@ -774,13 +793,16 @@ def reconcile_wanted(
         # AFTER nothing else, and three conditions guard it, each paid for:
         #
         #  * NOT a 'searching' row. That status with a hash is the §11(d) crash
-        #    window, and the confirmation below is what records the seed
-        #    obligation the interrupted grab never wrote. Falling back here would
-        #    make the row terminal, drop its hash out of ``hashes_in_flight()``
-        #    and leave that obligation unrecordable for good — and ``may_delete``
-        #    is fail-OPEN, so the disk cleaner would be free to delete media
-        #    still owed to the tracker. The row is confirmed on this pass and
-        #    falls back on the next one: a pass of delay, not a lost exit.
+        #    window, and the confirmation below records the seed obligation the
+        #    interrupted grab never wrote. Falling back here would make the row
+        #    terminal and drop its hash out of ``hashes_in_flight()``, so this
+        #    sweep would never record it. The row is confirmed on this pass and
+        #    falls back on the next one: a pass of delay, not a lost exit. (The
+        #    owned path above closes such a row ``done`` with no confirmation; the
+        #    obligation sweep's back-fill then writes the row of a completed held
+        #    torrent that has none, ``obligation_backfill.py``, and the delete
+        #    permit vetoes a filed torrent with no row, ``delete_authority.py``
+        #    ``_unrecorded_or_allow``: nothing owed is freed meanwhile.)
         #  * The season is PARTIALLY owned, never emptily. Zero owned under a
         #    journey that says « shelved » does not describe a pack that came up
         #    short; it describes a library nobody can read. That distinction
@@ -821,6 +843,21 @@ def reconcile_wanted(
             continue
 
         if client_hashes is not None and row_hash not in client_hashes:
+            first_absent = absent_since.get(row_hash) if absent_since is not None else None
+            if first_absent is None or now - first_absent < DEFAULT_CONFIRM_ABSENT_AFTER_S:
+                # Absent once is marked, never acted on (row 705): no TorrentRemoved, no tunnel closed, no hash
+                # tried, no requeue — in flight until a later reading, the delay past the first, confirms it.
+                if absent_since is not None:
+                    still_absent[row_hash] = first_absent if first_absent is not None else now
+                log.info(
+                    "acquire.reconcile.absent_unconfirmed",
+                    wanted_id=row.id,
+                    info_hash=row_hash,
+                    absent_since=first_absent if first_absent is not None else now,
+                    marks_read=absent_since is not None,
+                )
+                in_flight += 1
+                continue
             # E6: the poll that sees the torrent gone says so, once per hash: the mark is claimed before the
             # emit, so a season pack's rows (one hash), a tunnel that keeps the row on its hash through the
             # next passes, and an application removal that already said it ``removedHere`` all stay silent.
@@ -839,6 +876,8 @@ def reconcile_wanted(
                 # O-5 A: the tunnel closes first, then the release is tried and another one sought.
                 carried = _ask_tunnels(vanished, row, row_hash, owned=False)
                 if carried is not False:
+                    # The row keeps its hash: so does its mark, or the next pass would start the clock again.
+                    still_absent[row_hash] = first_absent
                     in_flight += 1
                     continue
                 # A 'searching' row's hash is an intent whose add may never have reached the client.
@@ -891,6 +930,12 @@ def reconcile_wanted(
             continue
 
         in_flight += 1
+
+    if absent_since is not None:
+        try:
+            store.watch.set_marks(_ABSENT_SINCE, still_absent, delete=set(absent_since) - set(still_absent))
+        except Exception as exc:  # noqa: BLE001 — a mark not written only delays a later confirmation
+            log.warning("acquire.reconcile.absence_marks_unwritable", error=str(exc))
 
     # O4/D6 — the emission pass runs over a FRESH fetch of the open rows, so a
     # row the sweep just closed or requeued never fires an event. Skipped

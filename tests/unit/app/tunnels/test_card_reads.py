@@ -1377,22 +1377,34 @@ def test_the_shelving_step_is_done_only_once_the_dispatch_filed(
 @pytest.mark.parametrize(
     ("outcome", "found", "bucket"),
     [
-        ("trackers_unavailable", None, "in_flight"),
-        ("circuit_open", None, "in_flight"),
+        ("trackers_unavailable", None, "none"),
+        ("circuit_open", None, "none"),
+        ("no_seeders", None, "none"),
+        ("search_api_error", None, "none"),
         ("available", 2, "takeable"),
         ("no_candidates", 0, "none"),
         ("no_matching_episode", 0, "none"),
         ("tracker_auth", None, "blocked"),
     ],
-    ids=["outage", "open-circuit", "found", "nothing", "no-such-episode", "broken-key"],
+    ids=[
+        "outage-over",
+        "open-circuit-over",
+        "no-seeders",
+        "api-error",
+        "found",
+        "nothing",
+        "no-such-episode",
+        "broken-key",
+    ],
 )
 def test_a_searched_row_is_bucketed_as_k3_reads_its_verdict(
     reads: CardReads, acquisitions: FakeAcquisitions, outcome: str, found: int | None, bucket: str
 ) -> None:
-    """Panne ≠ absence: an outage stays in flight, a verdict that found takes, a release not found is in no bucket.
+    """A verdict that found takes, a release not found is in no bucket, nor a search that did not conclude.
 
     A broken key waits on the operator's settings: it stays blocked (amended ruling, line 255). A search that
-    found nothing is in no bucket: nothing is in flight and nothing waits on the operator (row 611).
+    found nothing is in no bucket: nothing is in flight and nothing waits on the operator (row 611). Nor is a
+    search that did not conclude, no tracker that does not answer holding it now: nothing moves (row 892).
 
     Args:
         reads: The reads.
@@ -1457,12 +1469,12 @@ def test_a_wanted_whose_search_found_no_release_is_neither_in_flight_nor_on_the_
 
 
 def test_a_row_whose_search_found_nothing_is_not_served_among_the_cards(
-    reads: CardReads, acquisitions: FakeAcquisitions
+    repository: TunnelRepository, acquisitions: FakeAcquisitions
 ) -> None:
     """Row 611, ruling A: a search that found nothing leaves « En cours »; an outage's row stays, saying no verdict.
 
     Args:
-        reads: The reads.
+        repository: The tunnels.
         acquisitions: K3's acquisitions.
     """
     acquisitions.add(
@@ -1488,10 +1500,84 @@ def test_a_row_whose_search_found_nothing_is_not_served_among_the_cards(
         )
     )
 
+    reads = _outage_reads(repository, acquisitions, FakeTrackers([TrackerDown("c411", since=500)]))
+
     cards = {card.wanted_id: card for card in reads.queue(_actor(ALICE)).in_flight}
 
     assert set(cards) == {2}
     assert (cards[2].found_nothing, cards[2].next_search_at) == (False, None)
+
+
+@pytest.mark.parametrize(
+    ("outcome", "found", "bucket"),
+    [
+        (None, None, "in_flight"),
+        ("no_seeders", None, "in_flight"),
+        ("no_candidates", 0, "none"),
+        ("all_filtered", 0, "blocked"),
+    ],
+    ids=["first-search", "inconclusive-before", "nothing-before", "filtered-before"],
+)
+def test_a_searching_row_reads_its_last_verdict_as_its_follow_does(
+    reads: CardReads, acquisitions: FakeAcquisitions, outcome: str | None, found: int | None, bucket: str
+) -> None:
+    """Row 891: a search running is « en vol » only where « Suivis » reads it so, never over « En attente de torrent ».
+
+    A first search, or one after a verdict that did not conclude, is in motion now. A search after a release not
+    found leaves the row where the follow reads it, waiting: in no bucket; after releases the profile rejected, in
+    « À traiter », where it stood before the pass claimed it.
+
+    Args:
+        reads: The reads.
+        acquisitions: K3's acquisitions.
+        outcome: The verdict of the search before the one running.
+        found: The takeable candidates it counted.
+        bucket: The bucket the row belongs in.
+    """
+    acquisitions.add(
+        _acquisition(
+            1,
+            ALICE,
+            status="searching",
+            grabbed_hash=None,
+            grabbed_at=None,
+            last_search_outcome=outcome,
+            last_search_found=found,
+        )
+    )
+
+    queue = reads.queue(_actor(ALICE))
+
+    assert {name: len(getattr(queue, name)) for name in ("takeable", "blocked", "in_flight")} == {
+        name: int(name == bucket) for name in ("takeable", "blocked", "in_flight")
+    }
+
+
+@pytest.mark.parametrize(
+    ("kind", "status"),
+    [(TunnelKind.EPISODE, "grabbed"), (TunnelKind.EPISODE, "pending"), (TunnelKind.MOVIE, "searching")],
+    ids=["episode-stale-grab", "episode-never-searched", "film-searching"],
+)
+def test_a_film_or_episode_the_library_holds_is_in_no_bucket(
+    reads: CardReads, acquisitions: FakeAcquisitions, kind: TunnelKind, status: str
+) -> None:
+    """Row 891: « Suivis » reads an owned film or episode « À jour »; « En cours » does not draw it « en vol ».
+
+    Ownership beats everything (``derive_episode_state``): a row still open on it is a phantom.
+
+    Args:
+        reads: The reads.
+        acquisitions: K3's acquisitions.
+        kind: The row's kind.
+        status: The row's status.
+    """
+    acquisitions.add(
+        _acquisition(1, ALICE, kind=kind, status=status, last_search_at=None, last_search_outcome=None, owned=True)
+    )
+
+    queue = reads.queue(_actor(ALICE))
+
+    assert (queue.takeable, queue.blocked, queue.in_flight) == ((), (), ())
 
 
 def test_a_row_whose_releases_all_failed_the_profile_stays_blocked_and_says_it_searched(
@@ -2365,14 +2451,17 @@ def test_a_search_an_outage_holds_stays_in_flight_with_the_reason_on_its_card(
 def test_the_outage_card_leaves_once_the_tracker_answers(
     repository: TunnelRepository, acquisitions: FakeAcquisitions
 ) -> None:
-    """The pipeline resumes on its own once the engine sees the tracker back, and the card leaves."""
+    """The tracker back, the outage's card leaves, and so does the search it left inconclusive (row 892).
+
+    Nothing moves on that search until the next pass: « En cours » holds what moves.
+    """
     acquisitions.add(_searched_in_outage(1, ALICE))
     reads = _outage_reads(repository, acquisitions, FakeTrackers())
 
     queue = reads.queue(_actor(ALICE))
 
     assert queue.outages == ()
-    assert _rung(_only(queue.in_flight).ladder, LadderRung.SEARCHED).reason is None
+    assert queue.in_flight == ()
 
 
 def test_an_outage_counts_only_the_searches_the_reader_may_see(
@@ -2435,8 +2524,9 @@ def test_a_verdict_older_than_the_trackers_last_answer_is_not_its_outage(
     """A tracker that answered after a search began did not leave that search inconclusive (review 1215, 2).
 
     Episode 1 was searched at 20 while another tracker was down; c411 answered at 100 and stopped
-    answering at 500: episode 1's verdict is not c411's, and neither its card nor c411's names it.
-    Episode 2's search began at 490, and that very search found c411 silent at 500: it is c411's.
+    answering at 500: episode 1's verdict is not c411's, and neither its card nor c411's names it: an outage
+    over, nothing moves on it, and « En cours » does not draw it (row 892). Episode 2's search began at 490, and
+    that very search found c411 silent at 500: it is c411's.
     """
     acquisitions.add(_searched_in_outage(1, ALICE))
     acquisitions.add(
@@ -2456,8 +2546,9 @@ def test_a_verdict_older_than_the_trackers_last_answer_is_not_its_outage(
 
     queue = reads.queue(_actor(ALICE))
 
-    stale, held = (_rung(card.ladder, LadderRung.SEARCHED) for card in queue.in_flight)
-    assert (stale.state, stale.reason) == (StageState.DONE, None)
+    card = _only(queue.in_flight)
+    held = _rung(card.ladder, LadderRung.SEARCHED)
+    assert card.episode == 2
     assert (held.state, held.details) == (StageState.WAITING, {"tracker": "c411"})
     assert queue.outages == (TrackerOutage(tracker="c411", since=500, waiting=1),)
 
