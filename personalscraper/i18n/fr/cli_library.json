@@ -142,6 +142,11 @@
     "db_path_not_configured": "indexer.db_path n'est pas configuré"
   },
   "doctor": {
+    "acquire_quarantine": {
+      "ok": "Aucune base des acquisitions en quarantaine.",
+      "found": "Base des acquisitions en quarantaine : {{files}}. Aucune nouvelle base n'est créée tant qu'elle reste là : déplacez-la ou restaurez une sauvegarde.",
+      "skip": "Aucune base des acquisitions configurée."
+    },
     "canonical": {
       "table_missing": "Table media_item absente (base antérieure aux migrations)",
       "empty": "Aucune ligne media_item — la médiathèque est vide",

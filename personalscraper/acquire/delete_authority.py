@@ -28,7 +28,7 @@ from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.events import SeedObligationBreached, SeedObligationRecorded
 from personalscraper.acquire.obligation_backfill import UNRESOLVED_TRACKER, held_row
 from personalscraper.acquire.obligations import rules_unwritten, written_rule
-from personalscraper.acquire.store import _SeedSubStore
+from personalscraper.acquire.store import _SeedSubStore, quarantine_files
 from personalscraper.api.torrent._base import lookup_scoped, scoped
 from personalscraper.core.delete_permit import (
     ALLOW,
@@ -1034,13 +1034,18 @@ class StrictDeletePermit:
             ALLOW if permitted, veto(reason, owed_until=…) if a live unmet obligation exists.
 
         Raises:
-            ObligationsUnreadable: ``acquire.db`` is absent, corrupt, locked past
+            ObligationsUnreadable: ``acquire.db`` is absent, quarantined, corrupt, locked past
                 :data:`_READ_TIMEOUT_S`, of a schema the read does not know, or any
                 lookup failed.
         """
         if not self._db_path.is_file():
             log.warning("acquire.delete_authority.store_absent", path=str(path))
             raise ObligationsUnreadable("acquire.db is absent")
+        if quarantine_files(self._db_path):
+            # The store beside a quarantine is an empty one opened in its place: it holds none of the
+            # obligations, so it is no answer (row 696).
+            log.warning("acquire.delete_authority.store_quarantined", path=str(path))
+            raise ObligationsUnreadable("acquire.db is quarantined")
         try:
             with closing(connect_read_only(self._db_path, timeout=_READ_TIMEOUT_S)) as conn:
                 return _decide(_SeedSubStore(conn), path, self._economies)

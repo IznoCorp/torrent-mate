@@ -195,6 +195,34 @@ To rotate cold rebuilds over several disks, do one at a time: unmount the others
 `library-status` (the generation advanced, `unreachable_strikes` is back to 0, the run's `scan_run.status` is `ok`),
 then move to the next.
 
+## Acquire store quarantine
+
+When `acquire.db` (`acquire-<env>.db` outside production, `acquire.db_path` overrides it) is found corrupt, its first
+writable open renames it `<db_path>.corrupt-<unix_ts>` and raises `AcquireCorruptError` (log events
+`core.sqlite.open.corrupt` or `core.sqlite.open.integrity_check_failed`). Only the main file is moved: its `-wal` and
+`-shm` files stay beside it.
+
+While a `<db_path>.corrupt-*` file sits beside the store, the store is a standing unknown (row 696):
+
+- every writable open of the store raises `AcquireCorruptError` and creates no database, in every process;
+- every deleter refuses (the seed obligations are unreadable), and a dispatch replacement keeps the folder in place
+  (`step.dispatch.seed_obligations_unknown`);
+- the supervisor refuses to boot with exit code 78 (`supervisor.acquire_quarantined`), writes the Admins'
+  `system.supervisor.boot_refused` notice and pushes `system.supervisor_down`; PM2 leaves it stopped;
+- `personalscraper library-doctor` fails its `acquire_quarantine` check, naming the files;
+- the web keeps serving, but an acquisition route that opens the store answers 500 `internal`.
+
+**Recovery, by hand.**
+
+1. Move `acquire-<env>.db.corrupt-<unix_ts>` out of the data directory (keep it for forensics), together with the
+   corrupt file's leftover `acquire-<env>.db-wal` and `acquire-<env>.db-shm`; or restore a backup as
+   `acquire-<env>.db`, then move the quarantine file and those leftovers away.
+2. Restart the environment's supervisor with PM2 (`pm2 restart <supervisor app>`): exit code 78 is in its
+   `stop_exit_codes`. The web needs no restart: each call opens the store anew.
+
+Moving the quarantine file away WITHOUT restoring a backup lets the next open create an empty store, which holds no
+seed obligation and answers ALLOW to every deleter again: that gesture is then the operator's conscious choice.
+
 ## Memory pressure during scans
 
 A scan reads many file headers. Reads bypass the file cache where they can (`F_NOCACHE` on the oshash and xxh3-partial

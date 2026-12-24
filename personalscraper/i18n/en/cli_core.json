@@ -77,6 +77,7 @@
     "stopped": "Supervisor stopped; lease released.",
     "library_unavailable": "The library database cannot be migrated: {{error}}",
     "library_refused": "The library database was refused and restarting cannot fix it, so the supervisor stays stopped: {{error}}",
+    "acquire_quarantined": "The acquisition database was quarantined ({{files}}) and no new one is created while that file stays, so the supervisor stays stopped: move the file aside or restore a backup.",
     "unscoped_client": "The supervisor stays stopped: {{error}}"
   },
   "health_check": {

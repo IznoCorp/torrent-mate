@@ -646,6 +646,41 @@ def _check_phantom_paths(conn: sqlite3.Connection) -> CheckResult:
     )
 
 
+def _check_acquire_quarantine(acquire_db: Path | None) -> CheckResult:
+    """Check for quarantined copies of ``acquire.db`` lying beside it (row 696).
+
+    While one stays, the acquire store refuses to open and every deleter refuses: the operator
+    moves it aside or restores a backup. Read from the directory alone, nothing opened.
+
+    Args:
+        acquire_db: Path of the environment's ``acquire.db``; ``None`` when none is configured.
+
+    Returns:
+        :class:`CheckResult` with status ``fail`` naming the quarantine files, ``ok`` when there is
+        none, ``skip`` when no acquire store is configured.
+    """
+    from personalscraper.acquire.store import quarantine_files  # noqa: PLC0415 — keeps --help light
+
+    if acquire_db is None:
+        return CheckResult(
+            name="acquire_quarantine",
+            status=CheckStatus.SKIP,
+            message=t("cli_library.doctor.acquire_quarantine.skip"),
+        )
+    quarantined = quarantine_files(acquire_db)
+    if not quarantined:
+        return CheckResult(
+            name="acquire_quarantine",
+            status=CheckStatus.OK,
+            message=t("cli_library.doctor.acquire_quarantine.ok"),
+        )
+    return CheckResult(
+        name="acquire_quarantine",
+        status=CheckStatus.FAIL,
+        message=t("cli_library.doctor.acquire_quarantine.found", files=", ".join(p.name for p in quarantined)),
+    )
+
+
 # ---------------------------------------------------------------------------
 # Orchestrator
 # ---------------------------------------------------------------------------
@@ -659,6 +694,7 @@ def run_doctor(
     canonical_provider_threshold_pct: float = 50.0,
     stuck_scan_threshold_s: int = 3600,
     fs_type_overrides: dict[str, str] | None = None,
+    acquire_db_path: Path | None = None,
 ) -> DoctorReport:
     """Run all health checks and return a :class:`DoctorReport`.
 
@@ -673,6 +709,8 @@ def run_doctor(
             forwarded to the Merkle-drift check so its live recomputation buckets
             mtimes with the same per-disk capability the scanner used.  ``None``
             means per-disk auto-detection.
+        acquire_db_path: The environment's ``acquire.db``, whose quarantined copies the last check
+            looks for; ``None`` skips that check.
 
     Returns:
         Populated :class:`DoctorReport` with one :class:`CheckResult` per check.
@@ -691,6 +729,7 @@ def run_doctor(
         _check_canonical_provider_populated(conn, threshold_pct=canonical_provider_threshold_pct),
         _check_phantom_paths(conn),
         _check_nfo_missing(conn),
+        _check_acquire_quarantine(acquire_db_path),
     ]
     elapsed = time.monotonic() - start
     return DoctorReport(checks=checks, elapsed_s=elapsed)
@@ -782,6 +821,7 @@ def library_doctor(
                 canonical_provider_threshold_pct=canonical_threshold_pct,
                 stuck_scan_threshold_s=stuck_scan_threshold_s,
                 fs_type_overrides=fs_type_overrides,
+                acquire_db_path=cfg.acquire.db_path,
             )
     finally:
         conn.close()

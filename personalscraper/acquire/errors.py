@@ -75,7 +75,7 @@ class AcquireMigrationError(SqliteMigrationError):
 
 
 class AcquireCorruptError(SqliteCorruptError):
-    """Raised when ``acquire.db`` is malformed and has been quarantined.
+    """Raised when ``acquire.db`` is malformed and has been quarantined, or a quarantined copy lies beside it.
 
     Args:
         db_path: Original DB path.
@@ -92,8 +92,8 @@ class AcquireCorruptError(SqliteCorruptError):
         self.db_path = db_path
         self.quarantine_path = quarantine_path
         super().__init__(
-            f"acquire.db at {db_path} is corrupt; quarantined to "
-            f"{quarantine_path}. A fresh database will be created on next boot."
+            f"acquire.db at {db_path} was quarantined to {quarantine_path}; no database is "
+            f"created while that file stays: move it aside or restore a backup."
         )
 
 

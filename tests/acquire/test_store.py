@@ -1560,6 +1560,7 @@ def test_a_quarantined_store_is_never_replaced_by_a_fresh_one(tmp_path: Path, fr
         store.close()
 
     assert raised.value.quarantine_path == quarantine
+    assert "no database is created" in str(raised.value)
     assert db.exists() is fresh_store_beside
 
 
