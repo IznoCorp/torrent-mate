@@ -18,6 +18,7 @@ from personalscraper.api.metadata._base import (
     CastMember,
     EpisodeInfo,
     MediaDetails,
+    Recommendation,
     SearchResult,
     SeasonDetails,
     SeasonInfo,
@@ -405,6 +406,39 @@ def parse_media_details(raw: dict[str, Any], provider: str) -> MediaDetails:
         trailer_name=trailer_name,
         trailer_language=trailer_language,
     )
+
+
+def parse_recommendations(raw: dict[str, Any], provider: str, media_type: MediaType) -> list[Recommendation]:
+    """Map a TMDB ``/{type}/{id}/recommendations`` page → Recommendation list.
+
+    TMDB recommends titles of the seed's own type (a film's are films, a show's are shows), so every item
+    takes ``media_type``. TMDB gives its own id alone: no IMDb nor TVDB id comes beside it, so
+    ``external_ids`` stays empty. An item without an id is left out: the deck addresses a card by it.
+
+    Args:
+        raw: The response body (``results[]``, ``page``, ``total_pages``).
+        provider: Provider name (always "tmdb").
+        media_type: The seed's type, which the recommended titles share.
+
+    Returns:
+        The recommendations, in TMDB's order; empty when the page holds none.
+    """
+    is_tv = media_type == MediaType.TV
+    results: list[Recommendation] = []
+    for item in raw.get("results") or []:
+        if not isinstance(item, dict) or item.get("id") is None:
+            continue
+        date_str = item.get("first_air_date" if is_tv else "release_date") or ""
+        results.append(
+            Recommendation(
+                provider=provider,
+                provider_id=str(item["id"]),
+                title=item.get("name" if is_tv else "title") or "",
+                year=_optional_int(date_str[:4]) if isinstance(date_str, str) and date_str else None,
+                media_type=MediaType.TV if is_tv else MediaType.MOVIE,
+            )
+        )
+    return results
 
 
 def parse_video(raw: dict[str, Any]) -> Video:

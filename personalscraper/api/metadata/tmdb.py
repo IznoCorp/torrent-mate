@@ -18,6 +18,7 @@ from personalscraper.api.metadata._base import (
     EpisodeInfo,
     MediaDetails,
     MetadataClient,
+    Recommendation,
     SearchResult,
     SeasonDetails,
     Video,
@@ -27,6 +28,7 @@ from personalscraper.api.metadata._contracts import (
     EpisodeFetcher,
     KeywordProvider,
     MovieDetailsProvider,
+    RecommendationProvider,
     Searchable,
     TvDetailsProvider,
     VideoProvider,
@@ -36,6 +38,7 @@ from personalscraper.api.metadata._tmdb_parsers import (
     parse_artwork,
     parse_keywords,
     parse_media_details,
+    parse_recommendations,
     parse_search_result,
     parse_season_details,
     parse_video,
@@ -76,6 +79,7 @@ class TMDBClient(
     ArtworkProvider,
     KeywordProvider,
     VideoProvider,
+    RecommendationProvider,
 ):
     """TMDB API v3 metadata provider.
 
@@ -87,11 +91,11 @@ class TMDBClient(
     :mod:`personalscraper.api.metadata._contracts`: :class:`Searchable`,
     :class:`MovieDetailsProvider`, :class:`TvDetailsProvider`,
     :class:`EpisodeFetcher`, :class:`ArtworkProvider`,
-    :class:`KeywordProvider`, :class:`VideoProvider`. Does *not* compose
-    :class:`IDValidator` (cross-provider ID validation flows through
-    :mod:`personalscraper.scraper._xref`, not through Protocol methods on
-    the TMDB facade) nor :class:`RecommendationProvider` (no TMDB
-    recommendations endpoint wired in the client yet).
+    :class:`KeywordProvider`, :class:`VideoProvider`,
+    :class:`RecommendationProvider` (the suggestions deck's second source,
+    row 924). Does *not* compose :class:`IDValidator` (cross-provider ID
+    validation flows through :mod:`personalscraper.scraper._xref`, not
+    through Protocol methods on the TMDB facade).
     """
 
     REQUIRED_CREDS: ClassVar[list[str]] = ["TMDB_API_KEY"]
@@ -439,6 +443,37 @@ class TMDBClient(
         tvdb_id = raw.get("tvdb_id")
         return tvdb_id if isinstance(tvdb_id, int) else None
 
+    def get_external_ids(self, tv_id: str | int) -> dict[str, str]:
+        """Return the ids a TMDB TV show is known by elsewhere: TVDB's and IMDb's (row 924).
+
+        Reads ``GET /tv/{id}/external_ids`` once. The suggestions refresh completes a TMDB show card with
+        these before the library is asked whether it owns the show: a show the library knows by its TVDB id
+        alone would otherwise be suggested though owned. NOT fail-soft: a card whose ids could not be read is
+        left out of the deck by the refresh, never shown as « not owned » by guess.
+
+        Args:
+            tv_id: The TMDB TV show id.
+
+        Returns:
+            ``"tvdb"`` → the TVDB id as text (TMDB serves an integer), ``"imdb"`` → the IMDb id (``tt…``), for
+            those TMDB knows; empty when it knows neither.
+
+        Raises:
+            ApiError: The call failed (from the transport), or TMDB answered something else than a JSON object.
+        """
+        raw = self._transport.get(f"/tv/{tv_id}/external_ids")
+        if not isinstance(raw, dict):
+            snippet = raw if isinstance(raw, str) else type(raw).__name__
+            raise ApiError(provider="tmdb", http_status=0, message=f"Expected JSON object, got: {snippet!s:.200}")
+        ids: dict[str, str] = {}
+        tvdb_id = raw.get("tvdb_id")
+        if isinstance(tvdb_id, int) and not isinstance(tvdb_id, bool) and tvdb_id > 0:
+            ids["tvdb"] = str(tvdb_id)
+        imdb_id = raw.get("imdb_id")
+        if isinstance(imdb_id, str) and imdb_id.startswith("tt"):
+            ids["imdb"] = imdb_id
+        return ids
+
     def get_tv_season(self, tv_id: int, season: int) -> SeasonDetails:
         """Fetch season details with episodes and artwork.
 
@@ -602,6 +637,34 @@ class TMDBClient(
         if not isinstance(raw, dict):
             return []
         return parse_keywords(raw, media_type)
+
+    # -- Protocol: get_recommendations --------------------------------------
+
+    def get_recommendations(self, media_id: str, media_type: MediaType) -> list[Recommendation]:
+        """Fetch the titles TMDB recommends beside one — satisfies :class:`RecommendationProvider`.
+
+        One call, the first page (TMDB's twenty best). NOT fail-soft, unlike :meth:`get_videos`: the
+        suggestions refresh tells a source that answered from one that failed by what it raises, and a
+        swallowed outage would read as « answered, nothing to recommend ».
+
+        Args:
+            media_id: TMDB media ID.
+            media_type: "movie" or "tv".
+
+        Returns:
+            The recommendations, possibly none.
+
+        Raises:
+            ApiError: The call failed (from the transport), or TMDB answered something else than a JSON object.
+        """
+        raw = self._transport.get(
+            f"/{media_type}/{media_id}/recommendations",
+            params={"language": self._language, "page": 1},
+        )
+        if not isinstance(raw, dict):
+            snippet = raw if isinstance(raw, str) else type(raw).__name__
+            raise ApiError(provider="tmdb", http_status=0, message=f"Expected JSON object, got: {snippet!s:.200}")
+        return parse_recommendations(raw, self.provider_name, media_type)
 
     # -- Protocol: get_episodes ---------------------------------------------
 
