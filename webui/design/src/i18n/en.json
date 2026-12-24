@@ -184,6 +184,7 @@
       "cron": "Schedule",
       "schedules.enabled": "Passes scheduled by the application",
       "acquire.db_path": "Acquisitions database location",
+      "acquire.accepted_audio": "Accepted soundtrack languages",
       "per_torrent_down": "Download cap per torrent (bytes/s)",
       "per_torrent_up": "Upload cap per torrent (bytes/s)",
       "global_down": "Download cap overall (bytes/s)",
@@ -421,6 +422,7 @@
       "library.subtitles.required_languages": "The required subtitles, as ISO codes; their absence is an error.",
       "library.encoding_rules": "Encoding rules for particular media, animation for instance.",
       "acquire.db_path": "The acquisitions database. Empty: it lives in the data folder.",
+      "acquire.accepted_audio": "The soundtrack a release must carry to be taken, when the quality profile sets none. Only three words are accepted: VF (French audio, MULTI, VFF, VFQ, VFI, VF2, VOF, TRUEFRENCH and FRENCH included), VOSTFR (French subtitles), VO (original version).",
       "acquire.cadence.tiers": "The search retry steps, from the most frequent to the most spaced.",
       "tracker.providers.*.enabled": "Searches ask this tracker. Switched on without its key, it keeps the service from starting.",
       "tracker.providers.*.cross_seed": "Share on this tracker the releases already downloaded elsewhere.",
@@ -727,14 +729,14 @@
       "allCovered_other": "candidates — all covered by season {{season}}",
       "seasonHeading": "Season {{season}}",
       "coveredBySeason": "Covered by season {{season}}",
-      "qhint": "Chosen: best resolution the profile allows, MULTi language preferred, and the most sources at equal quality.",
+      "qhint": "Chosen: in French, unless the profile accepts another language; MULTi preferred, then the best resolution the profile allows and the most sources at equal quality.",
       "pickCurrent": "Take this one again",
       "pickAlternative": "Take this one instead",
       "sourcesUnit": "sources",
       "goUnit": "GB",
       "scoreLabel": "score",
       "emptyTitle": "None of them fits?",
-      "emptyBody": "Widening the quality profile will bring back excluded candidates.",
+      "emptyBody": "Only the candidates matching the quality profile are listed. Widening the profile may bring up others.",
       "openProfile": "Open the quality profile →"
     },
     "error": {
@@ -882,11 +884,11 @@
       "hint1080": "Excludes 720p and below",
       "hint2160": "Only accepts 4K",
       "audioTracks": "Required audio tracks",
-      "audioHintBefore": "No selection = no language filter. A release must carry",
+      "audioHintBefore": "No selection = the general setting applies (French only, by default; change it in Settings → What we go and get). With a selection, a release must carry",
       "audioHintEmphasis": "at least one",
       "audioHintAfter": "of the ticked tracks.",
       "multiChoice": "Several choices possible",
-      "noneChecked": "none ticked = no filter",
+      "noneChecked": "none ticked = the general setting",
       "twoLocks": "Two locks",
       "exclude3d": "Exclude 3D",
       "exclude3dHint": "An SBS / Over-Under release is unwatchable on a 2D screen. On by default: it is a correctness floor, not a taste.",
@@ -1545,6 +1547,20 @@
       "seriesOngoing": "ongoing",
       "seriesEnded": "ended",
       "noConformRelease": "No release matching the profile.",
+      "lastRefusedSearch": "Last search, {{row}}, {{moment}}: {{verdict}}",
+      "lastRefusedSearchRow": "Last search, {{row}}: {{verdict}}",
+      "verdictSentence": "{{verdict}}.",
+      "noReleaseOnTrackers": "No release found on the trackers",
+      "refused": {
+        "language": {
+          "vf_one": "{{count}} found, none in French",
+          "vf_other": "{{count}} found, none in French",
+          "vfVostfr_one": "{{count}} found, none in French nor with French subtitles",
+          "vfVostfr_other": "{{count}} found, none in French nor with French subtitles",
+          "profile_one": "{{count}} found, none in the languages the profile accepts",
+          "profile_other": "{{count}} found, none in the languages the profile accepts"
+        }
+      },
       "notSearchedYet": "Not searched yet.",
       "searchInconclusive": "The last search concluded nothing.",
       "asks_one": "{{count}} ask",
@@ -3944,12 +3960,14 @@
         "nfo_renamed": "{{name}}: sheet {{file}} renamed {{newName}}",
         "extra_nfo_removed": "{{name}}: extra sheet removed ({{file}})",
         "nfo_unreadable": "{{name}}: sheet {{file}} could not be read, kept",
-        "duplicate_artwork_removed": "{{name}}: duplicate artwork removed ({{file}})",
+        "duplicate_artwork_removed": "{{name}}: duplicate artwork removed ({{file}}), {{kept}} kept",
         "orphan_episode_moved": "{{name}}: {{file}} moved into {{folder}}",
         "episode_move_failed": "{{name}}: {{file}} not moved ({{errorClass}})",
         "empty_dir_removed": "{{name}}: empty folder removed ({{folder}})",
         "orphan_poster_removed": "{{name}}: orphan poster removed ({{file}})",
         "tvshow_nfo_missing": "{{name}}: the show's sheet is missing",
+        "merge_landing_kept": "{{name}}: {{file}} kept — left by an interrupted merge, possibly the only copy: to check by hand",
+        "collision_kept": "{{name}}: {{file}} kept — two files claim the same name: neither is renamed nor removed",
         "incoherent": "{{name}}: inconsistent — {{checkSaid}}"
       },
       "verify": {
@@ -3980,7 +3998,8 @@
         "orphans_cleaned_one": "{{count}} temporary leftover removed",
         "orphans_cleaned_other": "{{count}} temporary leftovers removed",
         "would_clean_orphans_one": "{{count}} temporary leftover would be removed",
-        "would_clean_orphans_other": "{{count}} temporary leftovers would be removed"
+        "would_clean_orphans_other": "{{count}} temporary leftovers would be removed",
+        "merge_backup_left": "Merge backup left in place, to check then clean by hand: {{path}}"
       }
     },
     "category": {

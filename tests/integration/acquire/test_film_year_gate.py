@@ -41,8 +41,8 @@ from personalscraper.core.units import ByteSize
 _DETECT_NOW = 1_700_000_000
 _PINNED_NOW = _DETECT_NOW + 3600
 _TMDB_ID = 990001
-_FIRST_FILM = "Invented.Saga.2009.1080p.BluRay.DDP.5.1.x264-GRP"
-_SEQUEL = "Invented.Saga.5.1080p.WEB-DL.x264-GRP"
+_FIRST_FILM = "Invented.Saga.2009.MULTi.1080p.BluRay.DDP.5.1.x264-GRP"
+_SEQUEL = "Invented.Saga.5.MULTi.1080p.WEB-DL.x264-GRP"
 
 
 @pytest.fixture

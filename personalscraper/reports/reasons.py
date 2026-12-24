@@ -114,12 +114,14 @@ class StepReasonCode(StrEnum):
     ENFORCE_NFO_RENAMED = "step.enforce.nfo_renamed"  # name, file, newName
     ENFORCE_EXTRA_NFO_REMOVED = "step.enforce.extra_nfo_removed"  # name, file
     ENFORCE_NFO_UNREADABLE = "step.enforce.nfo_unreadable"  # name, file: kept, never judged residual
-    ENFORCE_DUPLICATE_ARTWORK_REMOVED = "step.enforce.duplicate_artwork_removed"  # name, file
+    ENFORCE_DUPLICATE_ARTWORK_REMOVED = "step.enforce.duplicate_artwork_removed"  # name, file, kept: the one kept
     ENFORCE_ORPHAN_EPISODE_MOVED = "step.enforce.orphan_episode_moved"  # name, file, folder
     ENFORCE_EPISODE_MOVE_FAILED = "step.enforce.episode_move_failed"  # name, file, errorClass
     ENFORCE_EMPTY_DIR_REMOVED = "step.enforce.empty_dir_removed"  # name, folder
     ENFORCE_ORPHAN_POSTER_REMOVED = "step.enforce.orphan_poster_removed"  # name, file
     ENFORCE_TVSHOW_NFO_MISSING = "step.enforce.tvshow_nfo_missing"  # name
+    ENFORCE_MERGE_LANDING_KEPT = "step.enforce.merge_landing_kept"  # name, file: an interrupted merge's, kept
+    ENFORCE_COLLISION_KEPT = "step.enforce.collision_kept"  # name, file: a name collision of this pass kept it
     ENFORCE_INCOHERENT = "step.enforce.incoherent"  # name, check: the failed check's name
 
     VERIFY_VALID = "step.verify.valid"  # name, category
@@ -146,6 +148,7 @@ class StepReasonCode(StrEnum):
     DISPATCH_FAILED = "step.dispatch.failed"  # name
     DISPATCH_ORPHANS_CLEANED = "step.dispatch.orphans_cleaned"  # count
     DISPATCH_WOULD_CLEAN_ORPHANS = "step.dispatch.would_clean_orphans"  # count
+    DISPATCH_MERGE_BACKUP_LEFT = "step.dispatch.merge_backup_left"  # path: a .merge_backup the sweep left in place
 
 
 #: The codes that say a problem: something failed, was refused, held or left for the operator.
@@ -209,6 +212,8 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.ENFORCE_EPISODE_MOVE_FAILED,
         StepReasonCode.ENFORCE_NFO_UNREADABLE,
         StepReasonCode.ENFORCE_TVSHOW_NFO_MISSING,
+        StepReasonCode.ENFORCE_MERGE_LANDING_KEPT,
+        StepReasonCode.ENFORCE_COLLISION_KEPT,
         StepReasonCode.ENFORCE_INCOHERENT,
         StepReasonCode.VERIFY_BLOCKED,
         StepReasonCode.TRAILERS_STATE_LOCKED,
@@ -224,6 +229,7 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.DISPATCH_ASIDE_LEFT,
         StepReasonCode.DISPATCH_DESTINATION_REFUSED,
         StepReasonCode.DISPATCH_FAILED,
+        StepReasonCode.DISPATCH_MERGE_BACKUP_LEFT,
     }
 )
 

@@ -33,6 +33,7 @@ import { poseSearchedNothing } from "./handlers/posed-searched-nothing";
 import { poseSearchFiltered } from "./handlers/posed-search-filtered";
 import { poseStepError } from "./handlers/posed-step-error";
 import { poseAskCounts } from "./handlers/posed-asks";
+import { poseSearchRefusals } from "./handlers/posed-refusals";
 import { poseUnverifiedSeasons } from "./handlers/completeness";
 import { poseNoSuggestionSource } from "./handlers/posed-no-source";
 import { poseSchedulerJobOff } from "./handlers/system";
@@ -106,6 +107,8 @@ export type MockSeeds = {
   poseStepError: typeof poseStepError;
   /** Poses a show with no catalogue whose wanted rows are counted per outcome of their last search — a DERIVATION, never read: the backend serves the counts of the rows (row 633). */
   poseAskCounts: typeof poseAskCounts;
+  /** Poses a follow whose last search kept nothing, with what refused it — a DERIVATION, never read: the backend serves the follow's `searchRefusals` (row 857). */
+  poseSearchRefusals: typeof poseSearchRefusals;
   /** Poses a follow's seasons from one on as not yet verified in Plex — a DERIVATION, never read: the backend serves each episode's state (row 611). */
   poseUnverifiedSeasons: typeof poseUnverifiedSeasons;
   /** Poses downloads complete and in no tunnel — a DERIVATION, never read: the backend serves the ladder (row 403). */
@@ -228,6 +231,7 @@ export const mockSeeds: MockSeeds = {
   poseSearchFiltered,
   poseStepError,
   poseAskCounts,
+  poseSearchRefusals,
   poseUnverifiedSeasons,
   poseNoSuggestionSource,
   poseSchedulerJobOff,

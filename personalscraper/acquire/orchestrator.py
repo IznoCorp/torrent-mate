@@ -67,10 +67,12 @@ from typing import TYPE_CHECKING, Literal
 
 from personalscraper.acquire._dedup import SearchOutcome, dedup
 from personalscraper.acquire._filters import (
+    DEFAULT_ACCEPTED_AUDIO,
     apply_hard_filters,
     filter_to_episode,
     filter_to_movie,
     filter_to_season,
+    screen,
     season_year_window,
 )
 from personalscraper.acquire._query import build_search_query, build_spaced_search_query
@@ -88,10 +90,11 @@ from personalscraper.core._contracts import CircuitOpenError
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     from personalscraper.acquire.desired import QualityProfile
     from personalscraper.acquire.domain import WantedItem
+    from personalscraper.acquire.refusals import RefusalCause
     from personalscraper.api.torrent._base import TorrentSource
     from personalscraper.api.torrent._contracts import TorrentAdder
     from personalscraper.api.tracker._base import TrackerResult
@@ -181,6 +184,10 @@ class _SearchChainResult:
             survived.
         offered: What the trackers offered of the wanted item, before the hard filters and the dedup.
             Set on the ``"available"`` path alone, where a person's picked release is looked for.
+        raw_count: How many releases the trackers returned for the query that stood, before any
+            filter; ``None`` on a path where the search did not conclude.
+        refusals: How many results each profile demand refused; set on ``"all_filtered"`` alone.
+        accepted_audio: The audio the hard filters accepted (the profile's, else the overlay's).
     """
 
     exit_path: str
@@ -188,6 +195,9 @@ class _SearchChainResult:
     top: tuple[TrackerResult, int] | None
     raw_before_filter: list[TrackerResult] | None = None
     offered: tuple[TrackerResult, ...] = ()
+    raw_count: int | None = None
+    refusals: Mapping[RefusalCause, int] = field(default_factory=dict)
+    accepted_audio: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -252,6 +262,18 @@ class SearchVerdict:
     found: int | None  # takeable count; None = not concluded (NEVER 0 on outage)
     chosen: TrackerResult | None = None  # top-ranked candidate, for logging only
     ranked: tuple[tuple[TrackerResult, int], ...] = ()
+    raw_count: int | None = None
+    """How many releases the trackers returned for the query that stood, before any filter.
+
+    ``0`` when they returned nothing; ``None`` when the search did not conclude (row 857).
+    """
+    refusals: Mapping[RefusalCause, int] = field(default_factory=dict)
+    """How many releases each profile demand refused, on ``all_filtered`` alone (row 857).
+
+    A release dropped by a filter that names no cause yet is in ``raw_count`` and in no count.
+    """
+    accepted_audio: frozenset[str] = frozenset()
+    """The audio the search accepted, the profile's or the overlay's: what the refusal's sentence names."""
     raw_results: tuple[TrackerResult, ...] | None = None
     """Raw results before the per-kind filter, captured for R2 conversion.
 
@@ -293,6 +315,8 @@ def rank_candidates(
     exclude_hashes: frozenset[str] = frozenset(),
     media_kind: str | None = None,
     tracker_ratio_state_of: Callable[[str], str | None] | None = None,
+    original_language: str | None = None,
+    accepted_audio: frozenset[str] = DEFAULT_ACCEPTED_AUDIO,
 ) -> tuple[list[TrackerResult], list[tuple[TrackerResult, int]]]:
     """Run the hard-filter → dedup → rank tail of the grab chain (DESIGN §15).
 
@@ -337,13 +361,18 @@ def rank_candidates(
             criterion naming that field scores it. Ignored (not even called) when no
             criterion of ``ranking`` names the field. ``None`` (default) leaves the
             field ``None``, and the dedup and ``rank()`` ignore the standing.
+        original_language: The medium's original language, ``None`` when unknown: the
+            audio filter takes an untagged release only for a French-original medium.
+        accepted_audio: The overlay's accepted audio, in force when the profile lists none.
 
     Returns:
         ``(representatives, ranked)`` — the deduped post-hard-filter survivors
         and the scored, sub-``min_seeders``-dropped, descending
         ``(result, score)`` list (highest score first).
     """
-    survivors = apply_hard_filters(results, profile, media_ref)
+    survivors = apply_hard_filters(
+        results, profile, media_ref, original_language=original_language, accepted_audio=accepted_audio
+    )
     # Read the standings only when a criterion scores them: with none configured (the shipped
     # template, every prod config) the store is not touched and the results are not copied.
     # Before dedup: the copy it keeps of a release must already know its tracker's standing.
@@ -651,6 +680,8 @@ class GrabOrchestrator:
         scope: ClientScope | None = None,
         sandbox_categories: tuple[str, ...] = (),
         tracker_ratio_state_resolver: Callable[[str], str | None] | None = None,
+        original_language_resolver: Callable[[WantedItem], str | None] | None = None,
+        accepted_audio: frozenset[str] = DEFAULT_ACCEPTED_AUDIO,
     ) -> None:
         """Initialise the orchestrator with injected narrow deps.
 
@@ -712,8 +743,16 @@ class GrabOrchestrator:
                 title resolvers so the orchestrator keeps no store dependency. The standing is
                 put on each candidate before ``rank()``. ``None`` (default; every caller before
                 K3 P10) fills nothing.
+            original_language_resolver: Resolves a claimed ``WantedItem`` to its medium's
+                original language (from the followed-series row, row 857): an untagged
+                release is French only for a French-original medium. ``None`` (or a miss)
+                is unknown, which is not French.
+            accepted_audio: The overlay's ``acquire.accepted_audio``, the audio a follow
+                whose profile lists none accepts. French alone by default.
         """
         self._tracker_ratio_state_resolver = tracker_ratio_state_resolver
+        self._original_language_resolver = original_language_resolver
+        self._accepted_audio = accepted_audio
         self._scope = scope
         if isinstance(scope, ProductionScope):
             sandbox_categories = scope.sandbox_categories
@@ -1021,6 +1060,8 @@ class GrabOrchestrator:
             # not an answer, so the verdict is the retryable one and the row stays queued.
             return _SearchChainResult(exit_path="search_api_error", ranked=[], top=None)
         original_title = self._original_title_resolver(item) if self._original_title_resolver is not None else None
+        original_language = self._original_language_of(item)
+        accepted_audio = profile.required_audio or self._accepted_audio
 
         # --- First attempt: the display-title query. Hard failures (outage,
         # auth, circuit, degraded) state their verdict immediately — retrying
@@ -1045,6 +1086,8 @@ class GrabOrchestrator:
                 exclude_hashes=exclude_hashes,
                 media_kind=item.kind,
                 tracker_ratio_state_of=self._tracker_ratio_state_resolver,
+                original_language=original_language,
+                accepted_audio=self._accepted_audio,
             )
 
         chosen = first
@@ -1089,7 +1132,7 @@ class GrabOrchestrator:
 
         if chosen_rank is None:
             if chosen.empty_verdict is not None:
-                return chosen.empty_verdict
+                return replace(chosen.empty_verdict, raw_count=chosen.raw_hits, accepted_audio=accepted_audio)
             # The movie identity filter dropped everything: the empty list
             # flows to the hard-filter stage → all_filtered (#28).
             chosen_rank = _rank(chosen)
@@ -1112,11 +1155,45 @@ class GrabOrchestrator:
                 original_title=original_title,
                 year=year,
             )
-            return _SearchChainResult(exit_path="all_filtered", ranked=[], top=None)
+            # Which profile demand refused them, counted over what the identity filter kept:
+            # a release the identity filter dropped is in the raw count and in no cause.
+            refusals = screen(
+                results,
+                profile,
+                media_ref,
+                original_language=original_language,
+                accepted_audio=self._accepted_audio,
+            ).refusals
+            return _SearchChainResult(
+                exit_path="all_filtered",
+                ranked=[],
+                top=None,
+                raw_count=chosen.raw_hits,
+                refusals=refusals,
+                accepted_audio=accepted_audio,
+            )
         if not ranked:
             return _SearchChainResult(exit_path="no_seeders", ranked=[], top=None)
 
-        return _SearchChainResult(exit_path="available", ranked=ranked, top=ranked[0], offered=tuple(results))
+        return _SearchChainResult(
+            exit_path="available",
+            ranked=ranked,
+            top=ranked[0],
+            offered=tuple(results),
+            raw_count=chosen.raw_hits,
+            accepted_audio=accepted_audio,
+        )
+
+    def _original_language_of(self, item: WantedItem) -> str | None:
+        """Read the medium's original language through the resolver, when one is wired.
+
+        Args:
+            item: The claimed wanted item.
+
+        Returns:
+            Its original language, ``None`` when unknown or no resolver is wired.
+        """
+        return self._original_language_resolver(item) if self._original_language_resolver is not None else None
 
     # ------------------------------------------------------------------
     # Public methods
@@ -1212,6 +1289,10 @@ class GrabOrchestrator:
             found=found,
             chosen=chosen,
             ranked=tuple(result.ranked),
+            # Only a concluded search states what the trackers returned (panne ≠ absence).
+            raw_count=result.raw_count if found is not None else None,
+            refusals=dict(result.refusals),
+            accepted_audio=result.accepted_audio,
             raw_results=raw_results,
         )
 
@@ -1344,6 +1425,8 @@ class GrabOrchestrator:
                     exclude_hashes=exclude_hashes,
                     media_kind=item.kind,
                     tracker_ratio_state_of=self._tracker_ratio_state_resolver,
+                    original_language=self._original_language_of(item),
+                    accepted_audio=self._accepted_audio,
                 )
             else:
                 # Only the release a person named, by its exact name: the dedup already keeps one ranked
@@ -1578,6 +1661,7 @@ class GrabOrchestrator:
 
 __all__ = [
     "CHOSEN_RELEASE_GONE",
+    "DEFAULT_ACCEPTED_AUDIO",
     "GrabOrchestrator",
     "build_search_query",
     "build_spaced_search_query",

@@ -87,6 +87,7 @@ def _acquire(tmp_path: Path) -> tuple[AcquireContext, dict[str, SimpleNamespace]
     config = MagicMock()
     config.acquire.db_path = tmp_path / "acquire.db"
     config.acquire.bandwidth = BandwidthConfig()
+    config.acquire.accepted_audio = ["VF"]
     config.ranking = _RANKING
     providers = {
         "c411": SimpleNamespace(economy=_ECONOMY),

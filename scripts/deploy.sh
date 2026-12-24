@@ -22,7 +22,8 @@
 #                            supervisor: the check that every app is online is SKIPPED, and said.
 #   TM_SUPERVISOR_IDLE_WAIT  seconds waited for the work in progress (default 1800).
 #   TM_SUPERVISOR_BACK_WAIT  seconds waited for the new supervisor (default 120).
-#   TM_HEALTH_TRIES          health route tries, 2 s apart (default 15).
+#   TM_HEALTH_TRIES          health route tries, 2 s apart (default 15); past them a silent web is said
+#                            « did not answer », another commit served is named.
 #
 set -euo pipefail
 
@@ -111,7 +112,13 @@ for i in $(seq 1 "$tries"); do
   [ "$served_sha" = "$local_sha" ] && break
   [ "$i" -lt "$tries" ] && sleep 2
 done
-if [ "$served_sha" != "$local_sha" ]; then
+if [ -z "$served_sha" ]; then
+  # Nothing served, or no commit in the answer: the web is down or still booting (a boot that
+  # applies a store migration listens later), which is not « another commit ».
+  printf '\n❌ Deployed (prod): %s — but the web did not answer within %s s (%s).\n   Check: pm2 logs %s\n' \
+    "$local_sha" "$((tries * 2))" "$HEALTH_URL" "$WEB_APP" >&2
+  failed=true
+elif [ "$served_sha" != "$local_sha" ]; then
   printf '\n❌ Deployed (prod): %s — but %s answers buildCommit="%s".\n   Check: pm2 logs %s\n' \
     "$local_sha" "$HEALTH_URL" "$served_sha" "$WEB_APP" >&2
   failed=true
