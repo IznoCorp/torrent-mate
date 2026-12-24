@@ -162,7 +162,8 @@
     "no_id": "le dossier déjà en place dans la médiathèque n'a pas de fichier NFO lisible avec un identifiant (absent ou mal formé). Rien n'a été touché.",
     "unreadable": "un fichier NFO n'a pas pu être lu (celui du dossier à ranger ou celui du dossier déjà en place). Rien n'a été touché ; ce qui l'empêche se règle en dehors de l'application.",
     "staged_no_id": "le fichier NFO du dossier à ranger n'a pas d'identifiant lisible. Rien n'a été touché ; son identification est à refaire avant le rangement.",
-    "no_common_provider": "le dossier à ranger et celui déjà en place n'ont aucun identifiant fournisseur en commun, donc rien ne prouve que c'est le même titre. Rien n'a été touché."
+    "no_common_provider": "le dossier à ranger et celui déjà en place n'ont aucun identifiant fournisseur en commun, donc rien ne prouve que c'est le même titre. Rien n'a été touché.",
+    "unknown": "l'identité du dossier en place n'a pas pu être vérifiée"
   },
   "category": {
     "movies": "films",

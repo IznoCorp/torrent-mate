@@ -6,7 +6,7 @@
 // sandbox refusal keeps its plain one, which outranks the reason.
 import { beforeEach, describe, expect, it } from "vitest";
 import i18next from "../../lib/unit-words";
-import { runErrorInWords } from "./reasons";
+import { reasonInWords, runErrorInWords } from "./reasons";
 
 const RAW = "Replace blocked: the library folder carries no provider id - identity unverified (§7).";
 const CAUSES = ["old_style_nfo", "no_id", "unreadable", "staged_no_id", "no_common_provider"] as const;
@@ -54,5 +54,14 @@ describe("a refused dispatch that said why, on the run page", () => {
       },
     });
     expect(said).toBe(i18next.t("screens.run.dispatchOutsideSandbox"));
+  });
+});
+
+describe("an identity reason stored before its cause existed", () => {
+  it.each<Record<string, string>>([{}, { cause: "no_such_cause" }])("says the plain fact, never a placeholder (%j)", (extra) => {
+    const said = reasonInWords({ code: "step.dispatch.identity_unverified", params: { name: "Dune (2021)", ...extra } });
+    expect(said).toBe(`Dune (2021) : pas rangé, ${i18next.t("reasons.identityCause.unknown")}`);
+    expect(said).not.toContain("{{");
+    expect(said).not.toContain("no_such_cause");
   });
 });

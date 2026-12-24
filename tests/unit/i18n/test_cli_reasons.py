@@ -206,3 +206,14 @@ def test_an_unproven_identity_words_its_cause_in_the_sentence(language: Language
     assert said.startswith("Dune (2021)")
     assert said.endswith(wording)
     assert "{{" not in said and cause not in said
+
+
+@pytest.mark.parametrize("params", [{"name": "Dune (2021)"}, {"name": "Dune (2021)", "cause": "no_such_cause"}])
+@pytest.mark.parametrize("language", [Language.EN, Language.FR])
+def test_a_reason_stored_without_its_cause_says_the_plain_fact(language: Language, params: dict[str, str]) -> None:
+    """Row 949: an ``identity_unverified`` reason stored before the cause existed holds no raw placeholder."""
+    with use_language(language):
+        said = reason_in_words(StepReason(StepReasonCode.DISPATCH_IDENTITY_UNVERIFIED, params))
+
+    assert "{{" not in said and "no_such_cause" not in said
+    assert said.endswith(i18n.t("cli_reasons.identityCause.unknown", language=language))

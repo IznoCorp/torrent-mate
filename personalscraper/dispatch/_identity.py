@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any
 
 from personalscraper.core.identity import MediaRef
+from personalscraper.indexer.scanner._modes._item_stage import nfo_metadata_for_dir
 from personalscraper.logger import get_logger
 from personalscraper.nfo_utils import extract_nfo_metadata, is_nfo_complete, parse_title_year
 
@@ -183,7 +184,7 @@ def _unproven_identity(
 def _old_style_ids_in(movie_dir: Path) -> bool:
     """Tell whether the scanner reads a provider id from a movie folder's old-style NFO.
 
-    The scanner's own rule (:func:`~personalscraper.indexer.scanner._modes._item_stage._nfo_metadata_for_dir`):
+    The scanner's own rule (:func:`~personalscraper.indexer.scanner._modes._item_stage.nfo_metadata_for_dir`):
     the folder gets an item from those ids, so its sheet exists and can be rescraped.
 
     Args:
@@ -192,9 +193,7 @@ def _old_style_ids_in(movie_dir: Path) -> bool:
     Returns:
         True when the scanner finds a TMDB or IMDB id in its old-style NFOs.
     """
-    from personalscraper.indexer.scanner._modes._item_stage import _nfo_metadata_for_dir  # noqa: PLC0415
-
-    meta, _status = _nfo_metadata_for_dir(movie_dir, parse_title_year(movie_dir.name)[0], False)
+    meta, _status = nfo_metadata_for_dir(movie_dir, parse_title_year(movie_dir.name)[0], False)
     return bool(meta.get("tmdb_id") or meta.get("imdb_id"))
 
 

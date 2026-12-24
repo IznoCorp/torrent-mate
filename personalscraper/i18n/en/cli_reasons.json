@@ -162,7 +162,8 @@
     "no_id": "the folder already in the library has no readable NFO file with an id (missing or malformed). Nothing was touched.",
     "unreadable": "an NFO file could not be read (the one of the folder to file or the one of the folder already in place). Nothing was touched; what prevents it is settled outside the application.",
     "staged_no_id": "the NFO file of the folder to file has no readable id. Nothing was touched; its identification must be redone before the filing.",
-    "no_common_provider": "the folder to file and the one already in place have no provider id in common, so nothing proves they are the same title. Nothing was touched."
+    "no_common_provider": "the folder to file and the one already in place have no provider id in common, so nothing proves they are the same title. Nothing was touched.",
+    "unknown": "the identity of the folder in place could not be verified"
   },
   "category": {
     "movies": "movies",

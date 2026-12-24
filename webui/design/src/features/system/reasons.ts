@@ -15,12 +15,14 @@ type RunDetail = Schemas["RunDetail"];
 /** The code whose three counts make one list of what was found. */
 const SCRAPED = "step.scrape.scraped";
 
+/** The code whose `cause` words the end of its sentence. */
+const IDENTITY_UNVERIFIED = "step.dispatch.identity_unverified";
+
 /** The parameters that name a code, and where its word lives. */
 const NAMED: Record<string, string> = {
   check: "checks",
   checks: "checks",
   category: "reasons.category",
-  cause: "reasons.identityCause",
 };
 
 /**
@@ -65,6 +67,13 @@ export function reasonInWords(reason: StepReason): string {
     if (said !== undefined) values[`${name}Said`] = said;
   }
   if (reason.code === SCRAPED) values.found = found(reason.params);
+  // A REASON STORED BEFORE ITS CAUSE EXISTED (or one this build does not know) says the plain fact, never a bare
+  // placeholder.
+  if (reason.code === IDENTITY_UNVERIFIED) {
+    const cause = typeof reason.params.cause === "string" ? reason.params.cause : "";
+    const known = cause !== "" && i18next.exists(`reasons.identityCause.${cause}`);
+    values.causeSaid = i18next.t(`reasons.identityCause.${known ? cause : "unknown"}`);
+  }
   // A DISK IS NAMED AS SYSTÈME NAMES IT, never by its id where it has a name.
   if (typeof reason.params.disk === "string") values.disk = diskName(reason.params.disk);
   if (Array.isArray(reason.params.disks)) values.disksSaid = reason.params.disks.map(diskName).join(", ");
