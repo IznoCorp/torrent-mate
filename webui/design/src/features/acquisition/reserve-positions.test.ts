@@ -7,7 +7,9 @@ import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { accountQuery } from "../../lib/account";
 import { followReserve, isReplaced, onReserveReplaced, remapPositions } from "./reserve-positions";
-import { installSuggestionsLookup, suggestionsQuery } from "./queries";
+import i18next from "../../i18n";
+import { headerSentence } from "./panel-discover-header";
+import { installSuggestionsLookup, loadMoreSuggestions, suggestionsQuery } from "./queries";
 
 const held = vi.hoisted(() => ({
   state: { sugGone: new Set<number>(), sugOrder: null as number[] | null },
@@ -162,5 +164,90 @@ describe("the deck's lookup, as the boot installs it", () => {
     client.setQueryData(suggestionsQuery.queryKey, page("b", "c") as never);
 
     expect(spent()).toEqual([1]);
+  });
+});
+
+describe("the discover header across a re-read of the first page (row 939)", () => {
+  const KEY = ["/api/v1/acquisition/suggestions"];
+  type Kind = "movie" | "show";
+  const card = (id: string, kind: Kind) => ({ id, kind });
+  const said = (series: number, films: number) => {
+    const say = (key: string, values: Record<string, unknown>) => i18next.t(`screens.acquisition.${key}`, values);
+    return say("headerCount", { series: say("headerSeries", { count: series }), films: say("headerFilms", { count: films }) });
+  };
+  const header = () => headerSentence(client.getQueryData(KEY), held.state.sugGone);
+
+  beforeEach(async () => {
+    await i18next.changeLanguage("fr");
+    followReserve(client, KEY);
+  });
+
+  it("counts a rejection once: the re-read's totals leave it out, and the position held on it is forgotten", () => {
+    client.setQueryData(KEY, {
+      suggestions: [card("m1", "movie"), card("s1", "show"), card("m2", "movie")],
+      nextCursor: null,
+      totals: { movies: 10, shows: 5 },
+    });
+    held.state.sugGone.add(0);
+    expect(header()).toBe(said(5, 9));
+
+    // THE RE-READ the rejection's invalidation asks (`rejection-verb.ts`): the server leaves m1 out of the
+    // cards and of the totals; the listener forgets the position held on it in the write's own task.
+    client.setQueryData(KEY, {
+      suggestions: [card("s1", "show"), card("m2", "movie")],
+      nextCursor: null,
+      totals: { movies: 9, shows: 5 },
+    });
+
+    expect(spent()).toEqual([]);
+    expect(header()).toBe(said(5, 9));
+  });
+
+  it("keeps taking off a card passed, which the server still serves and counts", () => {
+    client.setQueryData(KEY, {
+      suggestions: [card("m1", "movie"), card("s1", "show"), card("m2", "movie")],
+      nextCursor: null,
+      totals: { movies: 10, shows: 5 },
+    });
+    held.state.sugGone.add(1);
+
+    client.setQueryData(KEY, {
+      suggestions: [card("m1", "movie"), card("m2", "movie"), card("s1", "show")],
+      nextCursor: null,
+      totals: { movies: 10, shows: 5 },
+    });
+
+    expect(spent()).toEqual([2]);
+    expect(header()).toBe(said(4, 10));
+  });
+});
+
+describe("the discover header across a load more (row 939)", () => {
+  type Kind = "movie" | "show";
+  const card = (id: string, kind: Kind) => ({ id, kind });
+  const said = (series: number, films: number) => {
+    const say = (key: string, values: Record<string, unknown>) => i18next.t(`screens.acquisition.${key}`, values);
+    return say("headerCount", { series: say("headerSeries", { count: series }), films: say("headerFilms", { count: films }) });
+  };
+
+  it("keeps the first page's totals when a later page, which carries none, is appended", async () => {
+    await i18next.changeLanguage("fr");
+    // The deck's own first read is left unanswered; the first page is then published as it would have landed.
+    vi.stubGlobal("fetch", () => new Promise(() => undefined));
+    installSuggestionsLookup(client);
+    client.setQueryData(suggestionsQuery.queryKey, {
+      suggestions: [card("m1", "movie"), card("s1", "show")],
+      nextCursor: "next",
+      totals: { movies: 10, shows: 5 },
+    } as never);
+    // THE LATER PAGE CARRIES NO TOTALS: only the first page does.
+    vi.stubGlobal("fetch", async () => Response.json({ suggestions: [card("m2", "movie")], nextCursor: null }));
+
+    expect(await loadMoreSuggestions()).toBe(1);
+
+    const page = client.getQueryData<Parameters<typeof headerSentence>[0]>(suggestionsQuery.queryKey);
+    expect(page?.suggestions).toHaveLength(3);
+    expect(page?.totals).toEqual({ movies: 10, shows: 5 });
+    expect(headerSentence(page, new Set())).toBe(said(5, 10));
   });
 });

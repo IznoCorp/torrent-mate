@@ -8945,7 +8945,7 @@
       },
       "SuggestionModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Suggestion``: one card of the deck.\n\nAttributes:\n    id: The card's handle, which a rejection and its undo address it by.\n    title: The provider's title.\n    year: The release or first-air year, ``None`` when the provider gives none.\n    kind: ``movie`` or ``show``.\n    rating: The provider's rating, ``0`` when none came with the title.\n    why: The reason's code and parameters, which the interface words.\n    ids: Its provider identity, ``None`` when it has none the library knows.\n    poster: The poster's address, ``None`` when none is known.\n    poster_high_definition: The full-screen poster, ``None``: the deck keeps none.",
+        "description": "The contract's ``Suggestion``: one card of the deck.\n\nAttributes:\n    id: The card's handle, which a rejection and its undo address it by.\n    title: The provider's title.\n    year: The release or first-air year, ``None`` when the provider gives none.\n    kind: ``movie`` or ``show``.\n    rating: The provider's rating, ``None`` when none came with the title (row 940).\n    why: The reason's code and parameters, which the interface words.\n    ids: Its provider identity, ``None`` when it has none the library knows.\n    poster: The poster's address, ``None`` when none is known.\n    poster_high_definition: The full-screen poster, ``None``: the deck keeps none.",
         "properties": {
           "id": {
             "title": "Id",
@@ -9003,8 +9003,15 @@
             "title": "Posterhighdefinition"
           },
           "rating": {
-            "title": "Rating",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating"
           },
           "title": {
             "title": "Title",
@@ -9041,7 +9048,7 @@
       },
       "SuggestionPageModel": {
         "additionalProperties": false,
-        "description": "The contract's ``SuggestionPage``: one page of the suggestions deck.\n\nAttributes:\n    suggestions: The page's cards, in deck order.\n    next_cursor: The ``cursor`` the next page is asked with, ``None`` once the deck has no more.\n    unavailable: Why the deck cannot be refilled, on the deck's first page; absent otherwise.\n    source: The provider the deck was fed by (row 924), ``None`` when the deck holds no card.",
+        "description": "The contract's ``SuggestionPage``: one page of the suggestions deck.\n\nAttributes:\n    suggestions: The page's cards, in deck order.\n    next_cursor: The ``cursor`` the next page is asked with, ``None`` once the deck has no more.\n    unavailable: Why the deck cannot be refilled, on the deck's first page; absent otherwise.\n    source: The provider the deck was fed by (row 924), ``None`` when the deck holds no card.\n    totals: What there is to discover, by kind, counted over the deck, on the first page; absent otherwise.",
         "properties": {
           "nextCursor": {
             "anyOf": [
@@ -9071,6 +9078,16 @@
             },
             "title": "Suggestions",
             "type": "array"
+          },
+          "totals": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SuggestionTotalsModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "unavailable": {
             "anyOf": [
@@ -9128,6 +9145,26 @@
           "count"
         ],
         "title": "SuggestionReasonModel",
+        "type": "object"
+      },
+      "SuggestionTotalsModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``SuggestionTotals``: what there is to discover, by kind (row 939).\n\nAttributes:\n    movies: The films the reader neither owns, follows nor rejected, over the whole deck.\n    shows: The shows, likewise.",
+        "properties": {
+          "movies": {
+            "title": "Movies",
+            "type": "integer"
+          },
+          "shows": {
+            "title": "Shows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "movies",
+          "shows"
+        ],
+        "title": "SuggestionTotalsModel",
         "type": "object"
       },
       "SuggestionsUnavailableModel": {

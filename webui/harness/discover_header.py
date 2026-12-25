@@ -7,8 +7,10 @@ The four `fr.json` strings it drew — « Réserve remplie il y a 2 h », « 503
 
 1. `discover-header`: the message is in the view row — the pill place beside the
    view switch — and not in the page's body; in each view (list, posters, deck);
-2. its two figures are the suggestions already read, split by kind, the rejected
-   left out — and a rejection moves them in the render that follows;
+2. its two figures are the deck's totals by kind, as its first page served them,
+   less what this reading rejected (row 939: counting the page loaded read
+   « 0 série et 20 films » over hundreds of each) — and a rejection moves them in
+   the render that follows;
 3. no copy stands as a figure: the four `live*` strings are gone from `fr.json`;
 4. `discover-header-narrow`, at 369 px: beside the switch and never past it, and
    NEVER CUT — it wraps where the room is short (§ 12 prevails over S8's first
@@ -44,13 +46,15 @@ HEADER = """() => {
     cut: text ? text.scrollWidth > text.clientWidth : false,
   };
 }"""
-# The figures the header must say, counted here from the answer the layer served.
+# The figures the header must say: the totals the first page served, less this reading's rejections (row 939).
 COUNTED = """() => {
+  const totals = window.__suggestionTotals?.() ?? null;
   const reserve = window.__suggestions?.() ?? [];
   const gone = window.state?.sugGone ?? new Set();
-  const left = reserve.filter((_, position) => !gone.has(position));
-  const films = left.filter((one) => one.kind === 'movie').length;
-  return {series: left.length - films, films};
+  if (!totals) return {series: -1, films: -1, loaded: reserve.length};
+  const rejected = reserve.filter((_, position) => gone.has(position));
+  const filmsGone = rejected.filter((one) => one.kind === 'movie').length;
+  return {series: totals.shows - (rejected.length - filmsGone), films: totals.movies - filmsGone, loaded: reserve.length};
 }"""
 
 
@@ -85,9 +89,10 @@ async def main():
         journal.check("the message sits in the view row, beside the switch, not in the body",
                       answer is None and header is not None and header["inRow"] and header["beside"]
                       and not header["inBody"], answer or repr(header))
-        journal.check(f"it says the suggestions read, split by kind: « {wanted} »",
-                      header is not None and header["text"] == wanted and counted["series"] + counted["films"] > 0,
-                      repr(header and header["text"]))
+        journal.check(f"it says the deck's totals by kind, not the page loaded: « {wanted} »",
+                      header is not None and header["text"] == wanted
+                      and counted["series"] + counted["films"] > counted["loaded"],
+                      repr(header and header["text"]) + f" counted {counted!r}")
         for mode in ("poster", "deck"):
             await page.evaluate(f"()=>{{window.__store.write({{sugMode: '{mode}'}}); window.__store.touch();}}")
             await page.wait_for_timeout(ACTED)

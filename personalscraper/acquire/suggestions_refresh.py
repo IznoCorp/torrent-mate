@@ -14,7 +14,7 @@ library among equals, so the seeds a run left over are the next run's first. A p
 one seed is counted and the run goes on (that seed is not marked asked, and is retried first); a
 run in which no provider gave a title leaves the previous deck and its date untouched, so an outage
 neither empties the deck nor makes it look fresh. A title that two seeds recommend is stored once,
-for the first seed asked.
+under the first seed that reaches it in the round-by-round walk.
 
 Each provider is asked by the id it numbers titles with (TMDB's, TVDB's; IMDb's for Trakt and the
 rest): a seed holding no such id costs the provider no call and the run no slot.
@@ -370,7 +370,7 @@ def refresh_suggestions(
         failed += source.failed
         remaining = source.remaining
         answered_seeds.update(source.asked_seeds)
-        rows = _complete_ids(provider, [_carried(row, previous) for row in source.deck.values()], budget)
+        rows = _complete_ids(provider, [_carried(row, previous) for row in _interleaved(source.answers)], budget)
         if not rows:
             continue  # nothing this source gave can be shown: the next source is asked (row 924)
         rows += _kept_for_failed_seeds(provider, source, previous, rows)
@@ -466,7 +466,8 @@ class _Source:
     """What one source's ask over the seeds came to.
 
     Attributes:
-        deck: The rows its answers give, by identity, the first seed's row kept for a title two recommend.
+        answers: Each seed it answered for, in the order it was asked, with the rows that answer gives, in the
+            order it gave them (a title another seed gave too is kept here too: :func:`_interleaved` keeps one).
         asked_seeds: The seeds it answered for, ``seed_key`` → the refresh's unix time.
         answered: Its calls that answered.
         failed: Its calls that failed.
@@ -475,7 +476,7 @@ class _Source:
         failed_seeds: The seeds whose ask failed: what they recommend is not known this run (row 676).
     """
 
-    deck: dict[tuple[str, str, str], SuggestionRow] = field(default_factory=dict)
+    answers: list[tuple[_Seed, list[SuggestionRow]]] = field(default_factory=list)
     asked_seeds: dict[str, int] = field(default_factory=dict)
     answered: int = 0
     failed: int = 0
@@ -524,11 +525,43 @@ def _ask_source(provider: Recommender, seeds: Sequence[_Seed], now: int, max_see
         source.tally.answered = source.tally.asked = True
         source.answered += 1
         source.asked_seeds[seed.key] = now
-        for rec in recommendations:
-            row = _row_of(rec, seed, now)
-            if row is not None:
-                source.deck.setdefault(_identity_of(row), row)
+        rows = [row for rec in recommendations if (row := _row_of(rec, seed, now)) is not None]
+        source.answers.append((seed, rows))
     return source
+
+
+def _interleaved(answers: list[tuple[_Seed, list[SuggestionRow]]]) -> list[SuggestionRow]:
+    """Lay the seeds' rows out in the order the deck shows them: round by round, never one seed's block (row 939).
+
+    The seeds are walked in the order they were asked, a film seed and a show seed alternating while both kinds
+    have seeds left, then the rest of the kind that has more. Each round takes from each seed, in that walk, its
+    next row not already laid out: a title two seeds answer is kept once, under the first seed that reaches it.
+    The same answers give the same order.
+
+    Args:
+        answers: Each seed asked, in the order it was asked, with the rows it gathered.
+
+    Returns:
+        The deck, one row per ``(provider, provider_id, kind)``.
+    """
+    films = [rows for seed, rows in answers if seed.kind == "movie"]
+    shows = [rows for seed, rows in answers if seed.kind != "movie"]
+    first, second = (films, shows) if answers and answers[0][0].kind == "movie" else (shows, films)
+    walk = [rows for pair in zip(first, second, strict=False) for rows in pair]
+    walk += first[len(second) :] + second[len(first) :]
+    queues = [iter(rows) for rows in walk]
+    deck: dict[tuple[str, str, str], SuggestionRow] = {}
+    while queues:
+        standing = []
+        for queue in queues:
+            for row in queue:
+                key = _identity_of(row)
+                if key not in deck:
+                    deck[key] = row
+                    standing.append(queue)
+                    break
+        queues = standing
+    return list(deck.values())
 
 
 def _kept_for_failed_seeds(
