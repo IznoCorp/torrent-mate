@@ -57,6 +57,10 @@ class SearchResult:
             search response carries these inline, which lets the interactive TV
             search correlate a TVDB row with its TMDB counterpart at zero extra
             API cost. Empty for providers (and rows) that name none.
+        display_title: The title the add screen shows when the provider holds a translation in
+            the client's language (TVDB ``translations[<language>]``), else empty and ``title`` is
+            shown. DISPLAY ONLY: no matcher reads it (scoring, ranking, correlation and dedup
+            keys all stay on ``title``, ``original_title`` and ``aliases``).
     """
 
     provider: str
@@ -72,6 +76,7 @@ class SearchResult:
     vote_count: int | None = None
     # Mapping is mutable, so a default_factory is required on a frozen dataclass.
     external_ids: dict[str, str] = field(default_factory=dict)
+    display_title: str = ""
 
 
 @dataclass(frozen=True)
@@ -198,6 +203,10 @@ class MediaDetails:
             ``original_language``, TVDB ``originalLanguage``), or ``None`` when the
             provider names none. The acquisition takes an untagged release only when
             it is ``fr`` (row 857).
+        default_title: The provider's DEFAULT-language name of the medium, read before the
+            configured-language translation replaces ``title`` (TVDB ``name``); empty when the
+            provider has no such distinction. Kept apart from ``original_title``, which the NFO
+            writes: the acquisition heal reads it to keep the name releases may carry.
     """
 
     provider: str
@@ -225,6 +234,7 @@ class MediaDetails:
     trailer_name: str | None = None
     trailer_language: str | None = None
     original_language: str | None = None
+    default_title: str = ""
 
 
 def original_language_of(value: object) -> str | None:
@@ -332,6 +342,10 @@ class EpisodeInfo:
             ``<uniqueid>`` tags can be written without round-tripping
             through the show-level identifiers (DEV #2 of the
             ``provider-ids`` feature).
+        title_fallback: ``True`` when *title* is not in the client's language: taken from
+            the provider's default language because the client's has none, a placeholder
+            (« Episode N »), or empty. An already filed episode is never renamed to such a
+            title.
     """
 
     episode_number: int
@@ -342,6 +356,7 @@ class EpisodeInfo:
     season_number: int = 0
     still_url: str = ""
     external_ids: dict[str, str] = field(default_factory=dict)
+    title_fallback: bool = False
 
 
 @dataclass(frozen=True)

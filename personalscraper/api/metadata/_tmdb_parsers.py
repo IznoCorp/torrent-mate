@@ -10,6 +10,7 @@ and are pinned by the golden samples in docs/reference/_samples/tmdb/.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from personalscraper.api._contracts import MediaType
@@ -437,6 +438,28 @@ def parse_video(raw: dict[str, Any]) -> Video:
     )
 
 
+# TMDB answers a season with no title in the asked language with a numbered placeholder
+# (« Épisode 5 » in fr-FR, « Episode 5 » in en-US): a title in no one's language.
+_PLACEHOLDER_EPISODE_TITLE = re.compile(
+    r"(?:é|e)pisode\s+0*(\d+)",  # french-ok: TMDB's French placeholder
+    re.IGNORECASE,
+)
+
+
+def is_placeholder_episode_title(title: str, episode_number: int) -> bool:
+    """Whether *title* is TMDB's numbered placeholder for *episode_number*, or empty.
+
+    Args:
+        title: The episode name TMDB answered.
+        episode_number: The episode's number in its season.
+
+    Returns:
+        ``True`` for an empty title or « Episode N » / « Épisode N » naming this episode.
+    """
+    match = _PLACEHOLDER_EPISODE_TITLE.fullmatch(title.strip())
+    return not title.strip() or (match is not None and int(match.group(1)) == episode_number)
+
+
 def parse_episode(raw: dict[str, Any]) -> EpisodeInfo:
     """Map a single TMDB episode object → EpisodeInfo.
 
@@ -466,15 +489,17 @@ def parse_episode(raw: dict[str, Any]) -> EpisodeInfo:
                 continue
             short = key.split("_id", maxsplit=1)[0]
             external_ids.setdefault(short, str(value))
+    title = raw.get("name", "") or ""
     return EpisodeInfo(
         episode_number=raw["episode_number"],
-        title=raw.get("name", "") or "",
+        title=title,
         overview=raw.get("overview", "") or "",
         air_date=raw.get("air_date", "") or "",
         runtime_minutes=raw.get("runtime") or None,
         season_number=int(raw.get("season_number") or 0),
         still_url=_build_image_url(raw.get("still_path"), "w300"),
         external_ids=external_ids,
+        title_fallback=is_placeholder_episode_title(title, raw["episode_number"]),
     )
 
 

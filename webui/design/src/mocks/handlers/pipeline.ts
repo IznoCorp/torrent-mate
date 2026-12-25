@@ -123,15 +123,17 @@ function startedNow(state: ReturnType<typeof mockState>): string {
 }
 
 /**
- * One step reduced to what a list row needs: its name, its status, its counts.
+ * One step reduced to what a list row needs: its name, its status, its counts, and when it ended.
+ *
+ * ITS END IS LISTED (row 906): the list line says the hour of a step that ended after its passage, as the server
+ * serves it on `StepCounts`.
  *
  * @param step The step in full.
- * @returns The step without its times and its reasons.
+ * @returns The step without its start, its length and its reasons.
  */
 function countsOf(step: StepTiming): StepCounts {
-  const { startedAt: _started, endedAt: _ended, elapsedS: _elapsed, reasons: _reasons, ...counts } =
-    step;
-  return counts;
+  const { startedAt: _started, elapsedS: _elapsed, reasons: _reasons, ...counts } = step;
+  return { ...counts, endedAt: step.endedAt ?? null };
 }
 
 /**
@@ -142,7 +144,7 @@ function countsOf(step: StepTiming): StepCounts {
  * @returns Its summary.
  */
 function summaryOf(run: RunDetail): RunSummary {
-  const { error: _error, optionsJson: _options, outputTail: _output, steps, ...summary } = run;
+  const { error: _error, optionsJson: _options, outputTail: _output, journeyId: _journey, steps, ...summary } = run;
   return {
     ...summary,
     steps: steps.map(countsOf),

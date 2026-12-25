@@ -301,8 +301,14 @@ class TvServiceWriteMixin:
             # Without this signal the operator gets ``action="scraped"`` and
             # no clue that videos are still loose; verify catches the
             # filesystem shape but the scrape result itself stays opaque.
-            if total_renamed == 0:
-                loose = [f.name for f in video_files]
+            # A file kept for its unknown coverage is said under its own reason already, never twice.
+            kept_unknown: set[str] = set()
+            for reason in episode_reasons:
+                files = reason.params.get("files")
+                if reason.code is StepReasonCode.SCRAPE_EPISODE_COVERAGE_UNKNOWN and isinstance(files, list):
+                    kept_unknown.update(files)
+            loose = [f.name for f in video_files if f.name not in kept_unknown]
+            if total_renamed == 0 and loose:
                 result.warnings.append(
                     f"Episodes unmatched against {match.source} api_id={match.api_id}: {', '.join(loose)}"
                 )

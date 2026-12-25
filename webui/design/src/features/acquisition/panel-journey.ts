@@ -20,6 +20,7 @@ import { dayOf, momentOf, runningSince, stampOf } from "../../lib/clock";
 import { currentRung } from "../../lib/current-rung";
 import { heldAcquisition, offeredActs } from "./act-rights";
 import { reassignAction } from "./reassign";
+import { shelvedSteps } from "./shelved-steps";
 import { JOURNEY_ID, carriedId } from "../../lib/act-ids";
 import { followKeyOf } from "../../lib/follow-key";
 import { accountQuery, heldRights } from "../../lib/account";
@@ -108,6 +109,21 @@ function stageLine(stage: Stage, name: string, lived = true) {
     pip: STAGE_PIP[stage.state] ?? "neutral",
     terne: stage.state === "pending" || stage.state === "skipped",
   };
+}
+
+/**
+ * What the merged metadata line says when a part of it failed: which one, and why where the part says.
+ *
+ * @param step The merged line's stage, carrying the first failed part's reason.
+ * @param failed The failed parts, in the served order.
+ * @returns The words.
+ */
+function failedWords(step: Stage, failed: Stage["rung"][]): string {
+  const names = failed.map((rung) => i18next.t(`surfaces.ladder.parts.${rung}`));
+  const parts = names.length === 1 ? names[0] : i18next.t("surfaces.ladder.partsJoin", { first: names[0], second: names[1] });
+  return step.reason === undefined
+    ? i18next.t("surfaces.ladder.partFailed", { parts })
+    : i18next.t("surfaces.ladder.partFailedCause", { parts, cause: i18next.t(`surfaces.ladder.causeShort.${step.reason}`) });
 }
 
 /** A decision, pending or settled, as the journey sheet reads it: its folder, title and journey. */
@@ -352,8 +368,8 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
       // note under it spoke of stages « à venir » the sheet did not show (the rehearsal's reading, finding 7).
       stages.length === 0 ? { type: "note" as const, text: translate("panels.journey.noStage") } : {
         type: "faits",
-        // THE LADDER WHOLE: its eight rungs, and under « rangé » the three
-        // pipeline steps it merges, from the same answer the card reads. A
+        // THE LADDER WHOLE: its eight rungs, and under « rangé » the four
+        // lines of the steps it merges, from the same answer the card reads. A
         // covered episode's stops at the rung it had reached: the season's
         // progress is the season's to say.
         lignes: stages.flatMap((stage, index) => [
@@ -370,17 +386,16 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
           ...(stage.keptNewer ?? []).map((episode) => ({
             c: translate("panels.journey.keptNewer", { episode }), v: NO_TIME, pip: STAGE_PIP.done, terne: false,
           })),
-          ...(stage.steps ?? []).flatMap((step) => [
-            stageLine(step, translate("surfaces.ladder.step", {
+          // THE FOUR LINES UNDER « RANGÉ » (operator, 2026-12-23, answer A of row 867): trié par
+          // catégorie · métadonnées écrites · bande-annonce récupérée · déplacé sur un disque — the
+          // sheet only; the card keeps its eight rungs. The metadata line merges the posters, and
+          // a failed part is named in its words (`shelvedSteps`).
+          ...shelvedSteps(stage.steps ?? []).map(({ stage: step, failed }) => {
+            const line = stageLine(step, translate("surfaces.ladder.step", {
               name: translate(`surfaces.ladder.steps.${step.rung}`),
-            })),
-            // « ENRICHI » UNFOLDED (L24 OPEN 5 = B): what the enrichment
-            // fetched, each part with its own state — the sheet only; the
-            // card keeps its eight rungs.
-            ...(step.steps ?? []).map((part) => stageLine(part, translate("surfaces.ladder.subStep", {
-              name: translate(`surfaces.ladder.steps.${part.rung}`),
-            }))),
-          ]),
+            }));
+            return failed.length === 0 ? line : { ...line, v: failedWords(step, failed) };
+          }),
         ]),
       },
       // THE DECISION THAT IDENTIFIED IT, once « identifié » is passed (L24 S1):

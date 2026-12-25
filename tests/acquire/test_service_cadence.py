@@ -316,6 +316,7 @@ def test_search_pass_skips_a_not_due_item_without_claiming() -> None:
     orchestrator.search.assert_not_called()
     # A not-due item stays pending — the skip path must never write status.
     store.wanted.set_status.assert_not_called()
+    store.wanted.set_status_from.assert_not_called()
     store.wanted.record_search_outcome.assert_not_called()
     assert summary.skipped == 1
     assert summary.available == 0
@@ -353,5 +354,5 @@ def test_search_pass_claims_a_due_item() -> None:
     store.wanted.claim_for_search.assert_called_once()
     orchestrator.search.assert_called_once()
     store.wanted.record_search_outcome.assert_called_once_with(10, "available", 2, best=None, refusals=None)
-    store.wanted.set_status.assert_called_once_with(10, "available")
+    store.wanted.set_status_from.assert_called_once_with(10, "available", expected="searching")
     assert summary.available == 1

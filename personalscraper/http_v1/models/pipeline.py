@@ -179,6 +179,8 @@ class StepCounts(ContractModel):
         counts: Its own tally, keyed by what it counted.
         ended_after_run: It ended after the run was recorded as ended: one medium's Plex check that
             settled after its passage, its status and end read from its tunnel.
+        ended_at: When it ended; ``None`` when the step recorded no end. Served on the list too, so its line
+            says the hour of a step that ended after the run (row 906).
     """
 
     name: str
@@ -189,6 +191,7 @@ class StepCounts(ContractModel):
     unmatched_count: int | None = None
     counts: StepTally | None = None
     ended_after_run: bool = False
+    ended_at: str | None = None
 
     @classmethod
     def of(cls, step: reads.PipelineStepRecord) -> StepCounts:
@@ -209,6 +212,7 @@ class StepCounts(ContractModel):
             unmatched_count=step.unmatched_count,
             counts=step.counts,
             ended_after_run=step.ended_after_run,
+            ended_at=_iso(step.ended_at),
         )
 
 
@@ -311,13 +315,11 @@ class StepTiming(StepCounts):
 
     Attributes:
         started_at: When it started.
-        ended_at: When it ended.
         elapsed_s: How long it lasted, in seconds.
         reasons: Why it did what it did; ``None`` for a run that kept no code.
     """
 
     started_at: str | None = None
-    ended_at: str | None = None
     elapsed_s: float | None = None
     reasons: list[StepReason] | None = None
 
@@ -340,7 +342,6 @@ class StepTiming(StepCounts):
         return cls(
             **StepCounts.of(step).model_dump(),
             started_at=_iso(step.started_at),
-            ended_at=_iso(step.ended_at),
             elapsed_s=elapsed,
             reasons=reasons,
         )
@@ -369,6 +370,8 @@ class RunDetail(ContractModel):
         output_tail: The tail of its raw output.
         subject: For one medium's passage, its title.
         failed_reason: The step's own reason for the failure, when the step said one; left out otherwise.
+        journey_id: For one medium's passage, the journey it climbed: the id its card serves in ``journeyId``;
+            ``None`` for any other run, and for a passage whose request is gone.
     """
 
     run_uid: str
@@ -388,6 +391,7 @@ class RunDetail(ContractModel):
     output_tail: str | None = None
     subject: str | None = None
     failed_reason: StepReason | None = None
+    journey_id: str | None = None
 
     @classmethod
     def of(cls, run: reads.RunDetail) -> RunDetail:
@@ -422,5 +426,6 @@ class RunDetail(ContractModel):
                     if run.failed_reason is None
                     else {"code": run.failed_reason.code, "params": run.failed_reason.params}
                 ),
+                "journey_id": run.journey_id,
             }
         )

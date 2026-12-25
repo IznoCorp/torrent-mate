@@ -33,6 +33,7 @@ import {
   cardRating,
   cardReason,
   cardStrip,
+  cardStripRow,
   cardSubtitle,
   cardTitle,
   cardTop,
@@ -159,8 +160,15 @@ function sideMarkup(side: CardSide): string {
  * @returns The card's markup.
  */
 export function cardMarkup(content: CardMarkupContent): string {
+  // A CARD WITH A STRIP DRAWS ITS FIGURE AT THE STRIP'S END (`cardStripRow`, row 867), not on the state
+  // line. A SCREEN READER STILL HEARS IT FIRST: the state line keeps it, visually hidden, before the chip
+  // (« étape 5 sur 8 », then the rung), and the drawn copy is hidden from it, so it is said once.
+  const figure = content.fraction ? `<span class="${cardFraction()}">${escapeMarkup(content.fraction)}</span>` : "";
+  const ladderFigure = Boolean(content.strip && figure);
   const state =
-    (content.fraction ? `<span class="${cardFraction()}">${escapeMarkup(content.fraction)}</span>` : "") +
+    (ladderFigure
+      ? `<span class="sr-only" data-part="card/figure-said">${escapeMarkup(content.fraction ?? "")}</span>`
+      : figure) +
     (content.chip
       ? `<span class="${chip({ tone: content.chip.tone as ChipTone })}" data-part="chip" data-tone="${escapeMarkup(content.chip.tone)}">${escapeMarkup(content.chip.label)}</span>`
       : "") +
@@ -176,14 +184,17 @@ export function cardMarkup(content: CardMarkupContent): string {
   const marks = content.marks?.length
     ? `<span class="${cardMeta()}" data-part="card/marks">${content.marks.map(markMarkup).join("")}</span>`
     : "";
-  const strip = content.strip
-    ? `<div class="${cardStrip({ cells: stripColumns(content.strip) })}" data-part="card/strip">${content.strip
+  const cells = content.strip
+    ? `<div class="${cardStrip({ cells: stripColumns(content.strip), inRow: ladderFigure })}" data-part="card/strip">${content.strip
         .map(
           (step) =>
             `<div class="${stripStep({ state: step.state })}" data-part="card/step" data-state="${step.state}"><span class="d ${stripDot({ state: step.state })}"></span>${step.label === undefined ? "" : `<span class="l ${stripLabel()}">${escapeMarkup(step.label)}</span>`}</div>`,
         )
         .join("")}</div>`
     : "";
+  const strip = ladderFigure
+    ? `<div class="${cardStripRow()}" data-part="card/strip-row">${cells}<span class="${cardFraction()}" aria-hidden="true">${escapeMarkup(content.fraction ?? "")}</span></div>`
+    : cells;
   const options = content.foot === undefined ? [] : Array.isArray(content.foot) ? content.foot : [content.foot];
   const foot = options
     .map((one) => `<button class="${actionButton({ kind: "cardFoot", tone: one.solid ? "solid" : "plain" })}" data-part="card/foot"${one.solid ? ' data-solid=""' : ""}${attributesMarkup(one.attributes)}>${escapeMarkup(one.label)}</button>`)

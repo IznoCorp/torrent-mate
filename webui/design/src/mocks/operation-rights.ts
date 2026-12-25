@@ -107,6 +107,7 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   // SEARCHING SERVES ONLY ADDING, so it asks the right to request: an instance
   // that cannot add (staging) keeps its « ＋ » closed, search included.
   readSuggestions: "acquisition.request",
+  readRecommendationSources: ["acquisition.request", "system.view", "configuration.view"],
   rejectSuggestion: "acquisition.request",
   undoSuggestionRejection: "acquisition.request",
   searchProviders: "acquisition.request",

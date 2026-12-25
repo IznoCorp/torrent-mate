@@ -3,12 +3,14 @@
     "id": "staging",
     "state": "nearly_full",
     "freeBytes": 3000000000,
-    "totalBytes": 1000000000000
+    "totalBytes": 1000000000000,
+    "floorBytes": 20000000000
   },
   "content_missing": {
     "id": "downloads",
     "state": "offline",
     "freeBytes": null,
-    "totalBytes": null
+    "totalBytes": null,
+    "floorBytes": 400000000000
   }
 }

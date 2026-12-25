@@ -12,7 +12,8 @@
 - ``CrossSeedRejected`` of a publication or a draft with an upload's failure → ``crossseed.failed``, once for
   each publication across the processes that share a :class:`~.push_memory.PushMemory`;
 - ``StepErrored`` → ``system.run_failed``;
-- ``DiskFullWarning`` → ``system.disk_full``, the disk's crossing remembered once a device took it;
+- ``DiskFullWarning`` → ``system.disk_full`` (``.followed`` when it names a followed download, ``.unreadable`` when
+  the free space could not be read), the disk's crossing remembered once a device took a push that read it;
 - ``CircuitBreakerOpened`` → ``system.service_down``, once per breaker until ``CircuitBreakerClosed``, and at
   most once every six hours across the processes that share a :class:`~.push_memory.PushMemory`;
 - ``ItemDispatched`` of a filing that added media to the library → ``acquisition.arrived``, once for each medium
@@ -85,6 +86,8 @@ _DISABLED: Final = "tracker.disabled"
 _CROSSSEED_FAILED: Final = "crossseed.failed"
 _RUN_FAILED: Final = "system.run_failed"
 _DISK_FULL: Final = "system.disk_full"
+_DISK_FULL_FOLLOWED: Final = "system.disk_full.followed"
+_DISK_UNREADABLE: Final = "system.disk_full.unreadable"
 _SERVICE_DOWN: Final = "system.service_down"
 _SUPERVISOR_DOWN: Final = "system.supervisor_down"
 _ARRIVED: Final = "acquisition.arrived"
@@ -488,12 +491,26 @@ class PushRelay:
         self._relay(_RUN_FAILED, _RUN_FAILED, lambda: {"step": event.step}, _SYSTEM_LINK, object_key=event.step)
 
     def on_disk_full(self, event: DiskFullWarning) -> None:
-        """Push ``system.disk_full``.
+        """Push ``system.disk_full``, or its variant when the warning names a followed download.
+
+        ``.unreadable`` when the free space could not be read: the disk is not known to be full, so its
+        crossing is not remembered. ``.followed`` when it was read under the floor a followed download needs.
+        The type, and so the reader's switch, stays ``system.disk_full``.
 
         Args:
             event: The full disk.
         """
         memory = self._memory
+        disk = volume_name(event.disk_path)
+        unread = event.free_bytes is None
+        code = _DISK_FULL
+        if unread:
+            code = _DISK_UNREADABLE
+        elif event.item is not None:
+            code = _DISK_FULL_FOLLOWED
+        params: dict[str, str | float | None] = {"disk": disk}
+        if event.item is not None:
+            params["item"] = event.item
 
         def settled(taken: bool) -> None:
             """Remember the crossing once a device took its push.
@@ -501,15 +518,16 @@ class PushRelay:
             Args:
                 taken: Whether a device took the push.
             """
-            if taken and memory is not None:
+            if taken and memory is not None and not unread:
                 memory.remember_full_disk(event.disk_path)
 
         self._relay(
             _DISK_FULL,
-            _DISK_FULL,
-            lambda: {"disk": volume_name(event.disk_path)},
+            code,
+            lambda: params,
             _SYSTEM_LINK,
-            object_key=volume_name(event.disk_path),
+            # Each followed download keeps its own push on screen; the bare warning has one per disk.
+            object_key=disk if event.item is None else f"{disk}:{event.item}",
             settled=settled,
         )
 

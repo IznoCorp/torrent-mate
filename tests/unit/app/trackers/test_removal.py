@@ -405,6 +405,34 @@ def test_each_running_obligation_is_released_removed_here_and_none_is_breached(
     assert _released(store, elsewhere) == (None, None, None)
 
 
+def test_a_removal_names_the_tracker_whose_stamp_a_stricter_rule_today_refuses(
+    store: ConcreteAcquireStore,
+    journal: Journal,
+    events: tuple[EventBus, list[Event]],
+    tmp_path: Path,
+) -> None:
+    """Row 960: the removal answer judges the row under today's economy, so a looser stamp still ran.
+
+    The row was written at ratio 0.0 and stamped met by ratio; the config's economy asks 1.0 today and the
+    torrent stands at 0.36. Judged under the written rule alone it would read met and ``released_on`` would
+    stay empty, which is what the removal reads when the service passes no economies.
+    """
+    obligation_id = store.seed.add(
+        SeedObligation(
+            info_hash=_HASH_A, source_tracker="c411", min_seed_time_s=_FLOOR_S, min_ratio=0.0, added_at=_NOW - 100
+        )
+    )
+    store.seed.record_observed(obligation_id, 0.36, 3600, _NOW - 10)
+    store.seed.mark_satisfied(obligation_id, _NOW - 10, "ratio")
+    client = FakeClient([_item(_HASH_A, _DOWNLOADS / "Release", tags=["c411"])])
+    bus, _ = events
+
+    result = _removal(client, store, bus, tmp_path).remove(_HASH_A, False, "account:1")
+
+    assert result.released_on == ("c411",)
+    assert _released(store, obligation_id)[1] == "removedHere"
+
+
 def test_an_already_released_obligation_is_untouched(
     store: ConcreteAcquireStore,
     journal: Journal,

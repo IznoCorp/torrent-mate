@@ -129,7 +129,7 @@ export function seasonRecoveryStates(): NamedState[] {
     ],
     [
       "season-row-requested-automatic-sheet",
-      "Ligne de saison — « Demandée · auto » sur la fiche, lancée par le moteur",
+      "Ligne de saison — lancée par le moteur, « Demandée » seul sur la fiche, jamais « auto »",
       () => {
         window.__mocks?.seasonRecovery.automatic(SERIES, SEASON);
         forgetQueue();
@@ -138,7 +138,7 @@ export function seasonRecoveryStates(): NamedState[] {
     ],
     [
       "season-row-requested-automatic-panel",
-      "Ligne de saison — « Demandée · auto » sur la fiche de suivi, lancée par le moteur",
+      "Ligne de saison — lancée par le moteur, « Demandée » seul sur la fiche de suivi, jamais « auto »",
       () => {
         window.__mocks?.seasonRecovery.automatic(SERIES, SEASON);
         forgetQueue();
@@ -261,7 +261,7 @@ export function seasonRecoveryStates(): NamedState[] {
     ],
     [
       "season-card-automatic",
-      "Récupération de saison — lancée par le moteur, « S03 · auto »",
+      "Récupération de saison — lancée par le moteur, « S03 » seul, jamais « auto »",
       () => {
         window.__mocks?.seasonRecovery.automatic(SERIES, SEASON);
         forgetQueue();

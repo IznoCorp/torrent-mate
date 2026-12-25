@@ -865,6 +865,7 @@ class TvServiceMixin:
         season_pack_markers: list[str] | None = None
         if self.config is not None and self.config.metadata.season_pack_policy.enabled:
             season_pack_markers = self.config.metadata.season_pack_policy.markers
+        coverage_unknown: list[Path] = []
         matched = match_episode_files(
             video_files,
             api_episodes,
@@ -872,21 +873,30 @@ class TvServiceMixin:
             allow_synthetic_rename=allow_synthetic_rename,
             season_pack_markers=season_pack_markers,
             provider_seasons=_provider_season_numbers(show_data),
+            coverage_unknown=coverage_unknown,
         )
+        reasons = [] if reasons is None else reasons
+        unknown_warnings: list[str] = []
+        if coverage_unknown:
+            # A name whose coverage is unknown keeps it: renamed, it would name its first episode alone and
+            # a later single copy of that episode would replace the file.
+            unknown = [video.name for video in coverage_unknown]
+            unknown_warnings.append(f"Episodes kept under their name, coverage unknown: {', '.join(unknown)}")
+            reasons.append(StepReason(StepReasonCode.SCRAPE_EPISODE_COVERAGE_UNKNOWN, {"files": unknown}))
+            log.warning("show_episodes_coverage_unknown", show=show_dir.name, files=unknown)
         if not matched:
-            return 0, []
+            return 0, unknown_warnings
         needed_seasons = sorted({info["season"] for info in matched.values()})
         ep_list = [{"season_number": s, "episode_number": 0} for s in needed_seasons]
         create_season_dirs(show_dir, ep_list, self.patterns, self.dry_run)
         collisions: list[tuple[Path, Path]] = []
         total = rename_episodes(matched, show_dir, self.patterns, self.dry_run, skipped=collisions)
-        reasons = [] if reasons is None else reasons
-        warnings = self._generate_episode_nfos(matched, show_dir, show_data, reasons=reasons)
+        warnings = unknown_warnings + self._generate_episode_nfos(matched, show_dir, show_data, reasons=reasons)
         warnings.extend(_collision_warnings(collisions, show_dir))
         reasons.extend(_collision_reasons(collisions, show_dir))
         # R-8: a file left unrenamed (an unmatched episode, a phantom season under the setting off) is said
         # even when other episodes were renamed; with none renamed the caller lists them all.
-        loose = [video.name for video in video_files if video not in matched]
+        loose = [video.name for video in video_files if video not in matched and video not in coverage_unknown]
         if total and loose:
             reasons.append(StepReason(StepReasonCode.SCRAPE_EPISODES_UNMATCHED, {"files": loose}))
             log.warning("show_episodes_left_unrenamed", show=show_dir.name, files=loose)

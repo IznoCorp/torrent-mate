@@ -15,7 +15,7 @@ import typer
 from rich.console import Console
 
 from personalscraper import cli_helpers
-from personalscraper.app.supervisor.acquisition_execution import grab_counts
+from personalscraper.app.supervisor.acquisition_execution import grab_counts, refused_error
 from personalscraper.app.supervisor.model import JobKind
 from personalscraper.cli_app import command_with_telemetry
 from personalscraper.cli_helpers import (
@@ -136,6 +136,12 @@ def grab(
                 )
 
                 summary = grab_core.service.run(limit=limit, followed_id=followed_id, run_uid=run_rec.run_uid)
+                if summary.refused is not None:
+                    # The scope refused the whole pass: no « complete » line over zeros, no success row.
+                    run_rec.record_counts(grab_counts(summary, reconcile))
+                    run_rec.finalize(error=refused_error(summary.refused))
+                    console.print("[red]" + t("cli_acquisition.grab.pass_refused", reason=summary.refused) + "[/red]")
+                    raise typer.Exit(1)
                 counts = t(
                     "cli_acquisition.grab.complete_counts",
                     grabbed=summary.grabbed,

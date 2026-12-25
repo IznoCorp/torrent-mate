@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -149,6 +150,41 @@ class TestParseSearchResult:
         item = unwrap(_load("search_movie.json"))[0]
         r = parse_search_result(item, "tvdb")
         assert r.overview == item["overview"]
+
+    def test_display_title_is_the_language_translation(self) -> None:
+        """A movie item with a ``translations[fra]`` differing from ``name`` shows it as ``display_title``."""
+        item = next(i for i in unwrap(_load("search_movie.json")) if i["tvdb_id"] == "4704")  # Judgment Night
+        r = parse_search_result(item, "tvdb", language="fra")
+        assert r.display_title == item["translations"]["fra"]
+        assert r.display_title != item["name"]
+
+    def test_series_display_title_is_the_language_translation(self) -> None:
+        """A series item takes its ``translations[fra]`` as ``display_title`` too."""
+        item = next(i for i in unwrap(_load("search_series.json")) if i["tvdb_id"] == "469095")
+        r = parse_search_result(item, "tvdb", language="fra")
+        assert r.display_title == item["translations"]["fra"]
+        assert r.display_title != item["name"]
+
+    def test_display_title_leaves_every_matching_name_untouched(self) -> None:
+        """Only ``display_title`` differs: title, original_title and aliases still feed the matching."""
+        for item in unwrap(_load("search_movie.json")) + unwrap(_load("search_series.json")):
+            plain = parse_search_result(item, "tvdb")
+            shown = parse_search_result(item, "tvdb", language="fra")
+            assert plain.display_title == ""
+            assert replace(shown, display_title="") == replace(plain, overview=shown.overview)
+            assert shown.title == item["name"]
+
+    def test_display_title_empty_when_the_language_has_no_translation(self) -> None:
+        """No ``fra`` translation → empty ``display_title``, the caller shows ``title``."""
+        item = unwrap(_load("search_movie.json"))[1]  # Female Fight Club: no fra
+        assert "fra" not in item["translations"]
+        assert parse_search_result(item, "tvdb", language="fra").display_title == ""
+
+    def test_display_title_language_is_the_one_asked(self) -> None:
+        """The language is the argument's: ``hun`` picks the Hungarian translation, not a fixed ``fra``."""
+        item = unwrap(_load("search_movie.json"))[1]
+        r = parse_search_result(item, "tvdb", language="hun")
+        assert r.display_title == item["translations"]["hun"]
 
     def test_overview_language_is_the_one_asked(self) -> None:
         """The language is the argument's, not a fixed one: ``spa`` picks the Spanish entry."""

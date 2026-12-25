@@ -55,7 +55,9 @@ def acquisition_suggestions_refresh(
         force: Ask even when the deck was refreshed less than six days ago.
 
     Raises:
-        typer.Exit: Code 1 when ``acquire.db_path`` or ``indexer.db_path`` is not configured.
+        typer.Exit: Code 1 when ``acquire.db_path`` or ``indexer.db_path`` is not configured, or when calls
+            were made and none answered (every one refused or unreachable): the counts are printed first and
+            the run's row closes ``error``.
     """
     config = ctx.obj.config
     assert config is not None  # set by the CLI root callback
@@ -65,7 +67,7 @@ def acquisition_suggestions_refresh(
 
     settings = cli_helpers.get_settings()
     with cli_run_row(config, "acquisition-suggestions-refresh") as run_rec:
-        suggestions_job.run(
+        result = suggestions_job.run(
             config,
             settings,
             event_bus=EventBus(),
@@ -77,3 +79,6 @@ def acquisition_suggestions_refresh(
             on_warning=lambda message: typer.echo(message, err=True),
             on_report=lambda summary: typer.echo(json.dumps(summary)),
         )
+        # Raised inside the row's context: the row ends in error, as the scheduler's run of the same refresh does.
+        if result.code:
+            raise typer.Exit(code=result.code)

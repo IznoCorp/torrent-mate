@@ -17,6 +17,7 @@ import shutil
 import sqlite3
 import time
 from collections.abc import Iterator
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -243,13 +244,16 @@ def test_a_seed_time_only_row_is_met_by_seed_time_at_its_floor(store: ConcreteAc
     assert (_row(store, only)["satisfied_at"], _row(store, only)["satisfied_by"]) == (_NOW, "seedTime")
 
 
-def test_a_row_keeps_the_rule_it_was_written_under(store: ConcreteAcquireStore) -> None:
-    """A time-or-ratio row of a tracker now seed-time-only is still met by ratio: its rule is snapshotted."""
+def test_a_row_written_time_or_ratio_is_judged_time_only_once_its_tracker_is(store: ConcreteAcquireStore) -> None:
+    """Row 960: a time-or-ratio row of a tracker now seed-time-only is judged under the stricter kind, today's.
+
+    Its written rule stays on the row (an audit), but the ratio no longer meets it: at 10 h of 48 h it is unmet.
+    """
     either = _oblige(store, "aaaa", _TIME_ONLY, rule="time_or_ratio")
 
     _sweep(store, _Client(_seeded("aaaa", hours=10, ratio=3.0)), _providers())
 
-    assert _row(store, either)["satisfied_by"] == "ratio"
+    assert (_row(store, either)["satisfied_by"], _row(store, either)["seed_rule"]) == (None, "time_or_ratio")
 
 
 def test_a_seed_time_only_row_is_vetoed_by_the_permit_before_its_seed_time(
@@ -654,11 +658,28 @@ def test_the_permit_refuses_a_written_row_met_before_its_trackers_economy_was_re
 
 
 @pytest.mark.parametrize("met", [False, True], ids=["unmet-past-its-0s-floor", "stamped-satisfied"])
-def test_the_permit_reads_a_pre_041_row_of_a_tracker_with_an_economy_as_today(
+def test_the_permit_reads_a_pre_041_row_of_a_tracker_with_an_economy_under_todays_floor(
     store: ConcreteAcquireStore, tmp_path: Path, met: bool
 ) -> None:
-    """The control: the same row, its tracker's economy written, reads as before — ALLOW once met or past its floor."""
+    """Row 960: the same row, its tracker's economy written — judged under today's 48 h, stricter than its 0 s.
+
+    Past its own 0 s floor, or stamped met on it with no fresh reading, it is owed until today's floor.
+    """
     payload = _pre_041_cross_seed(store, tmp_path, _TIME_OR_RATIO, met=met)
+
+    decision = _authority(store).may_delete(payload)
+
+    assert decision is not ALLOW
+    assert "seeding obligation not met" in decision.reason  # type: ignore[union-attr]
+
+
+def test_the_permit_frees_a_pre_041_row_of_a_tracker_with_an_economy_past_todays_floor(
+    store: ConcreteAcquireStore, tmp_path: Path
+) -> None:
+    """The control: past today's 48 h, the binding floor, the wall clock frees it as before."""
+    payload = _pre_041_cross_seed(store, tmp_path, _TIME_OR_RATIO, met=False)
+    with closing(sqlite3.connect(store._db_path)) as conn, conn:
+        conn.execute("UPDATE seed_obligation SET added_at = ?", (int(time.time()) - 49 * _HOUR,))
 
     assert _authority(store).may_delete(payload) is ALLOW
 
@@ -709,7 +730,7 @@ def test_the_migration_adds_the_rule_and_leaves_every_row_as_it_was(tmp_path: Pa
 
     conn = sqlite3.connect(db)
     try:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 43  # 041, then 042 (row 857), then 043 (row 950)
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 44  # 041, then 042, 043, 044 (row 916)
         row = conn.execute("SELECT min_seed_time_s, min_ratio, satisfied_at, seed_rule FROM seed_obligation").fetchone()
     finally:
         conn.close()
@@ -735,7 +756,7 @@ def test_a_store_already_migrated_is_left_alone(tmp_path: Path) -> None:
     try:
         columns = [c[1] for c in conn.execute("PRAGMA table_info(seed_obligation)")]
         assert columns.count("seed_rule") == 1
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 43  # the latest, 043 (row 950)
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 44  # the latest, 044 (row 916)
     finally:
         conn.close()
 
