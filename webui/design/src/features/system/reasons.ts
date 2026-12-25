@@ -15,6 +15,9 @@ type RunDetail = Schemas["RunDetail"];
 /** The code whose three counts make one list of what was found. */
 const SCRAPED = "step.scrape.scraped";
 
+/** The code whose `errorClass` is worded by the exception's own class when the catalogue knows it. */
+const DETAILS_FAILED = "step.scrape.details_failed";
+
 /** The parameters that name a code, and where its word lives. */
 const NAMED: Record<string, string> = {
   check: "checks",
@@ -64,6 +67,13 @@ export function reasonInWords(reason: StepReason): string {
     if (said !== undefined) values[`${name}Said`] = said;
   }
   if (reason.code === SCRAPED) values.found = found(reason.params);
+  // A FAILED DETAILS READ SAYS ITS CAUSE: an exception class the catalogue has words for (a provider's corrupted title)
+  // is said in them; any other is the generic sentence naming the class.
+  if (reason.code === DETAILS_FAILED) {
+    const errorClass = typeof reason.params.errorClass === "string" ? reason.params.errorClass : "Exception";
+    const own = `reasons.errorClass.${errorClass}`;
+    values.errorClassSaid = i18next.exists(own) ? i18next.t(own) : i18next.t("reasons.errorClass.unknown", { errorClass });
+  }
   // A DISK IS NAMED AS SYSTÈME NAMES IT, never by its id where it has a name.
   if (typeof reason.params.disk === "string") values.disk = diskName(reason.params.disk);
   if (Array.isArray(reason.params.disks)) values.disksSaid = reason.params.disks.map(diskName).join(", ");

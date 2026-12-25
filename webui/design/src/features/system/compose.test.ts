@@ -210,6 +210,18 @@ describe("a step's reason", () => {
       .toBe("Silo : identifié — fiche écrite, 3 visuels, 1 épisode"); // french-ok: the rendered line
   });
 
+  it("says why a details read failed when the cause is a provider's corrupted title", () => {
+    expect(reasonInWords({ code: "step.scrape.details_failed", params: { name: "Silo", errorClass: "ProviderTitleUnreadableError" } }))
+      .toBe(
+        "Silo : le titre fourni par le fournisseur est corrompu : le média n'a pas été traité plutôt que rangé sous un nom abîmé. L'identifier à la main est la sortie.", // french-ok: the rendered line
+      );
+  });
+
+  it("names the class of any other failed details read", () => {
+    expect(reasonInWords({ code: "step.scrape.details_failed", params: { name: "Silo", errorClass: "ReadTimeout" } }))
+      .toMatch(/^Silo : .+ \(ReadTimeout\)$/);
+  });
+
   it("draws a code it has no word for as itself, never an empty line", () => {
     expect(reasonInWords({ code: "step.sort.invented" as Schemas["StepReasonCode"], params: {} }))
       .toBe("step.sort.invented");

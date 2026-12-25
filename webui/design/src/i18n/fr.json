@@ -3885,6 +3885,10 @@
     }
   },
   "reasons": {
+    "errorClass": {
+      "ProviderTitleUnreadableError": "le titre fourni par le fournisseur est corrompu : le média n'a pas été traité plutôt que rangé sous un nom abîmé. L'identifier à la main est la sortie.",
+      "unknown": "les informations n'ont pas pu être lues ({{errorClass}})"
+    },
     "found": {
       "nfo": "fiche écrite",
       "artwork_one": "{{count}} visuel",
@@ -3966,7 +3970,7 @@
         "no_category": "{{name}} : aucune catégorie",
         "skipped": "{{name}} : laissé de côté ({{action}})",
         "match_failed": "{{name}} : la recherche de correspondance a échoué ({{errorClass}})",
-        "details_failed": "{{name}} : les informations n'ont pas pu être lues ({{errorClass}})",
+        "details_failed": "{{name}} : {{errorClassSaid}}",
         "providers_unavailable": "{{name}} : les sources d'information ne répondent pas",
         "rename_failed": "{{name}} : renommage échoué ({{errorClass}})",
         "nfo_failed": "{{name}} : fiche non écrite ({{errorClass}})",

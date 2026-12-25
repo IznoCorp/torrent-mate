@@ -10,6 +10,9 @@ threshold). Thresholds come from ``Config.fuzzy_match`` (user-tunable in
 ``config.json5``); callers that have no Config in hand can omit the
 argument and fall back to the same defaults the model declares.
 
+Also provides repair_mojibake(), repair_mojibake_segments() and repair_mojibake_tree() — the repair of a provider's
+text that was UTF-8 encoded twice (UTF-8 bytes read as cp1252 or Latin-1, then encoded again).
+
 See docs/rapidfuzz-reference.md for rationale on custom processing.
 """
 
@@ -17,6 +20,8 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from dataclasses import dataclass
+from typing import Any
 
 from rapidfuzz import utils
 
@@ -89,6 +94,249 @@ def media_processor(s: str) -> str:  # french-ok: the docstring quotes a French 
     # NFD decomposition splits accented chars (é → e + combining accent)
     # then we strip the combining marks (category 'Mn')
     return "".join(c for c in unicodedata.normalize("NFD", s) if unicodedata.category(c) != "Mn")
+
+
+# -- Double-encoded text (mojibake) ---------------------------------------------------------
+#
+# A provider's contributor can enter a text whose UTF-8 bytes were read as cp1252 (or Latin-1)
+# and encoded to UTF-8 again: every non-ASCII character becomes a LEAD character (U+00C2-U+00F4,
+# the first byte of the original UTF-8 sequence) followed by one to three CONTINUATION
+# characters (U+0080-U+00BF, plus the characters cp1252 gives to the bytes 0x80-0x9F). The
+# characters are written as escapes: this module holds no French.
+_CONTINUATION = (
+    "[\u0080-\u00bf\u20ac\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\u0160\u2039"
+    "\u0152\u017d\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\u0161\u203a\u0153"
+    "\u017e\u0178]"
+)
+_MOJIBAKE_MARKS = re.compile("[\u00c2-\u00f4]" + _CONTINUATION)
+# Strict codecs, in order: cp1252 first (the usual misreading), Latin-1 for the five bytes
+# cp1252 leaves undefined (0x81, 0x8D, 0x8F, 0x90, 0x9D), which a lenient reader kept as C1 controls.
+_MISREADINGS = ("cp1252", "latin-1")
+
+#: The overview keys of a provider payload: the texts under them name no file, so a mixed text
+#: (clean accents and double-encoded ones in one sentence) is repaired segment by segment there.
+OVERVIEW_KEYS: frozenset[str] = frozenset({"overview", "overviews"})
+
+# The first byte of a UTF-8 sequence (a segment's lead character is the character of that byte) and the
+# number of continuation bytes it announces: C2-DF two bytes long, E0-EF three. F0-F4 (four bytes) is left alone.
+_TWO_BYTE_LEADS = range(0xC2, 0xE0)
+_THREE_BYTE_LEADS = range(0xE0, 0xF0)
+# A segment is repaired only into a character a French text can hold: Latin-1 supplement and Latin
+# Extended-A (U+00A0-U+017F), General Punctuation (quotes, dashes, ellipsis, bullet), the euro and
+# the trade mark. A run that is valid UTF-8 for another script (a German sharp s before a closing
+# guillemet reads as an N'Ko letter) is not a mojibake of a French text and stays as served.
+_SEGMENT_TARGETS = ((0x00A0, 0x017F), (0x2010, 0x2044), (0x20AC, 0x20AC), (0x2122, 0x2122))
+
+
+def has_mojibake_marks(text: str) -> bool:
+    """Whether *text* holds the marks of a double-encoded UTF-8 text.
+
+    The marks are a lead character of a UTF-8 sequence read as cp1252 / Latin-1 (for example
+    U+00C3) directly followed by a continuation character (for example U+00A8). A text with an
+    accented letter alone, or an upper-case word such as a Portuguese one ending in U+00C3,
+    holds none.
+
+    Args:
+        text: Any string.
+
+    Returns:
+        ``True`` when at least one lead character is directly followed by a continuation character.
+    """
+    return _MOJIBAKE_MARKS.search(text) is not None
+
+
+def repair_mojibake(text: str) -> str:
+    """Re-read a double-encoded text as UTF-8, only when the WHOLE string allows it.
+
+    The text is repaired when it holds the marks of the fault (:func:`has_mojibake_marks`) AND
+    the whole string round-trips: encoded back to bytes with cp1252, else Latin-1, then decoded
+    as UTF-8, both without an error handler. A string that fails the round trip (a sentence
+    repaired in one place and clean in another, a character no codec holds) is returned
+    untouched: no partial, pair-by-pair repair. This is the only repair a name, a title or an
+    alias gets, since it can name a file or a folder.
+
+    Args:
+        text: A text as a provider served it.
+
+    Returns:
+        The repaired text, or *text* itself when it holds no mark or does not round-trip.
+    """
+    if not has_mojibake_marks(text):
+        return text
+    for codec in _MISREADINGS:
+        try:
+            return text.encode(codec).decode("utf-8")
+        except UnicodeError:
+            continue
+    return text
+
+
+def _continuation_byte(char: str) -> int | None:
+    """The byte (0x80-0xBF) a continuation character stands for, or ``None`` for any other character.
+
+    U+0080-U+00BF are their own byte, the C1 controls U+0081, U+008D, U+008F, U+0090 and U+009D
+    included: cp1252 leaves those five bytes undefined, a Latin-1 or lenient reader keeps them as
+    these controls, and a segment holding one is read as that byte. The characters cp1252 gives
+    to the bytes 0x80-0x9F (the euro sign, the typographic quotes, the ellipsis...) are theirs.
+
+    Args:
+        char: One character.
+
+    Returns:
+        The byte, or ``None`` when the character is no continuation byte.
+    """
+    code = ord(char)
+    if 0x80 <= code <= 0xBF:
+        return code
+    try:
+        byte = char.encode("cp1252")[0]
+    except UnicodeEncodeError:
+        return None
+    return byte if 0x80 <= byte <= 0xBF else None
+
+
+def _segment_character(text: str, start: int) -> tuple[str, int] | None:
+    """The one character a lead character and its continuation characters stand for, if they do.
+
+    Args:
+        text: The text.
+        start: The index of a candidate lead character.
+
+    Returns:
+        ``(the character, the length of the segment in characters)``, or ``None`` when the
+        characters at *start* are no segment: not a lead, a continuation missing or too many
+        asked, bytes that are not valid UTF-8 (overlong, surrogate), or a character outside
+        the targets a French text can hold.
+    """
+    lead = ord(text[start])
+    if lead in _TWO_BYTE_LEADS:
+        length = 2
+    elif lead in _THREE_BYTE_LEADS:
+        length = 3
+    else:
+        return None
+    data = bytearray([lead])
+    for char in text[start + 1 : start + length]:
+        byte = _continuation_byte(char)
+        if byte is None:
+            return None
+        data.append(byte)
+    # A truncated run (the text ends, or a continuation is missing) is no valid sequence: the decode refuses
+    # it, as it refuses an overlong or a surrogate one. A valid one is exactly one character.
+    try:
+        decoded = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    if not any(low <= ord(decoded) <= high for low, high in _SEGMENT_TARGETS):
+        return None
+    return decoded, length
+
+
+def repair_mojibake_segments(text: str) -> str:
+    """Repair a MIXED text segment by segment: clean accents and double-encoded ones in one sentence.
+
+    A segment is a lead character (the character of a byte 0xC2-0xEF) followed by exactly the
+    continuation characters (bytes 0x80-0xBF) its lead announces, replaced only when that run
+    decodes as ONE valid UTF-8 character of a Latin or punctuation block
+    (:func:`_segment_character`). Everything else in the text is kept, character for character.
+    Only a text that can name no file (an overview) goes through this path.
+
+    Args:
+        text: A text as a provider served it.
+
+    Returns:
+        The text with every segment repaired; *text* itself when it holds none.
+    """
+    if not has_mojibake_marks(text):
+        return text
+    out: list[str] = []
+    index = 0
+    while index < len(text):
+        segment = _segment_character(text, index)
+        if segment is None:
+            out.append(text[index])
+            index += 1
+        else:
+            out.append(segment[0])
+            index += segment[1]
+    return "".join(out)
+
+
+@dataclass
+class MojibakeTally:
+    """What a repair of a payload did to its texts.
+
+    Attributes:
+        whole: Texts repaired by the whole-string round trip.
+        segment: Texts (overviews only) repaired segment by segment.
+        left: Texts that still hold the marks after the repair, kept as served.
+    """
+
+    whole: int = 0
+    segment: int = 0
+    left: int = 0
+
+
+def repair_mojibake_tree(
+    value: Any, *, overview: bool = False, tally: MojibakeTally | None = None
+) -> tuple[Any, MojibakeTally]:
+    """Repair every text VALUE of a decoded JSON payload, and count what was and was not repaired.
+
+    Recursive over dicts (values only, keys untouched) and lists; every other type (numbers,
+    booleans, ``None``) is returned as it is. A string without the marks is returned as it is
+    (an URL, an id, a slug, an image path, a clean text). A string with the marks goes through
+    :func:`repair_mojibake`; when that leaves it as served and it sits under an overview key
+    (:data:`OVERVIEW_KEYS`), through :func:`repair_mojibake_segments`; a text that still holds
+    the marks is counted as left.
+
+    Args:
+        value: A decoded JSON value.
+        overview: Whether *value* sits under an overview key (set by the recursion).
+        tally: The counts to add to (set by the recursion).
+
+    Returns:
+        ``(the value with its texts repaired, the counts)``.
+    """
+    tally = tally if tally is not None else MojibakeTally()
+    if isinstance(value, str):
+        return _repair_text(value, overview, tally), tally
+    if isinstance(value, dict):
+        return {
+            key: repair_mojibake_tree(item, overview=overview or key in OVERVIEW_KEYS, tally=tally)[0]
+            for key, item in value.items()
+        }, tally
+    if isinstance(value, list):
+        return [repair_mojibake_tree(item, overview=overview, tally=tally)[0] for item in value], tally
+    return value, tally
+
+
+def _repair_text(text: str, overview: bool, tally: MojibakeTally) -> str:
+    """Repair one text, by the whole-string rule and, for an overview, by segment; count it.
+
+    Args:
+        text: The text.
+        overview: Whether it sits under an overview key.
+        tally: The counts to add to.
+
+    Returns:
+        The text as it goes on.
+    """
+    if not has_mojibake_marks(text):
+        return text
+    whole = repair_mojibake(text)
+    if whole != text:
+        tally.whole += 1
+        return whole
+    if overview:
+        by_segment = repair_mojibake_segments(text)
+        if by_segment != text:
+            if has_mojibake_marks(by_segment):
+                tally.left += 1
+            else:
+                tally.segment += 1
+            return by_segment
+    tally.left += 1
+    return text
 
 
 # Fallback defaults used when no FuzzyMatchConfig is supplied. Kept in sync

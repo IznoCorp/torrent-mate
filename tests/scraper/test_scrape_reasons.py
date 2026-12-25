@@ -17,6 +17,7 @@ import pytest
 import requests
 
 from personalscraper.api._contracts import CircuitOpenError
+from personalscraper.api.metadata.tvdb import ProviderTitleUnreadableError
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper._shared import ScrapeResult
 from personalscraper.scraper._writeback import recover_artwork
@@ -148,6 +149,43 @@ def test_details_that_fail_name_the_class(scraper: Scraper, tmp_path: Path) -> N
 
     assert _reasons(result) == [
         StepReason(StepReasonCode.SCRAPE_DETAILS_FAILED, {"name": movie_dir.name, "errorClass": "ConnectionError"})
+    ]
+
+
+def test_details_refused_for_a_corrupted_title_name_that_cause(scraper: Scraper, tmp_path: Path) -> None:
+    """The refusal of a provider's corrupted title reaches the reason as its own class (the words are keyed on it)."""
+    movie_dir = tmp_path / "The Matrix (1999)"
+    movie_dir.mkdir()
+    refusal = ProviderTitleUnreadableError(provider="tvdb", http_status=0, message="corrupted")
+
+    with (
+        patch("personalscraper.scraper.confidence.match_movie_detailed", return_value=(_match(), [])),
+        patch.object(scraper._registry.get("tmdb"), "get_movie", side_effect=refusal),
+    ):
+        result = scraper.scrape_movie(movie_dir)
+
+    assert _reasons(result) == [
+        StepReason(
+            StepReasonCode.SCRAPE_DETAILS_FAILED,
+            {"name": movie_dir.name, "errorClass": "ProviderTitleUnreadableError"},
+        )
+    ]
+
+
+def test_forced_details_refused_for_a_corrupted_title_name_that_cause(scraper: Scraper, tmp_path: Path) -> None:
+    """The operator's chosen id whose title is corrupted gives the same cause."""
+    movie_dir = tmp_path / "The Matrix (1999)"
+    movie_dir.mkdir()
+    refusal = ProviderTitleUnreadableError(provider="tvdb", http_status=0, message="corrupted")
+
+    with patch.object(scraper._registry.get("tmdb"), "get_movie", side_effect=refusal):
+        result = scraper.scrape_movie_forced(movie_dir, 603)
+
+    assert _reasons(result) == [
+        StepReason(
+            StepReasonCode.SCRAPE_DETAILS_FAILED,
+            {"name": movie_dir.name, "errorClass": "ProviderTitleUnreadableError"},
+        )
     ]
 
 

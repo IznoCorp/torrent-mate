@@ -3885,6 +3885,10 @@
     }
   },
   "reasons": {
+    "errorClass": {
+      "ProviderTitleUnreadableError": "the provider's title is corrupted: the medium was not processed rather than filed under a damaged name. Identifying it by hand is the way out.",
+      "unknown": "the details could not be read ({{errorClass}})"
+    },
     "found": {
       "nfo": "sheet written",
       "artwork_one": "{{count}} artwork",
@@ -3966,7 +3970,7 @@
         "no_category": "{{name}}: no category",
         "skipped": "{{name}}: left aside ({{action}})",
         "match_failed": "{{name}}: matching failed ({{errorClass}})",
-        "details_failed": "{{name}}: the details could not be read ({{errorClass}})",
+        "details_failed": "{{name}}: {{errorClassSaid}}",
         "providers_unavailable": "{{name}}: the information sources do not answer",
         "rename_failed": "{{name}}: renaming failed ({{errorClass}})",
         "nfo_failed": "{{name}}: sheet not written ({{errorClass}})",

@@ -16,6 +16,7 @@ API method incur the bootstrap.
 
 from __future__ import annotations
 
+import re
 import unicodedata
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, ClassVar
@@ -59,7 +60,7 @@ from personalscraper.api.transport._policy import (
     TransportPolicy,
 )
 from personalscraper.logger import get_logger
-from personalscraper.text_utils import media_processor
+from personalscraper.text_utils import has_mojibake_marks, media_processor, repair_mojibake_tree
 
 if TYPE_CHECKING:
     from personalscraper.core.circuit import CircuitBreaker
@@ -75,6 +76,20 @@ _DEFAULT_RETRY = RetryPolicy(max_attempts=4)
 # for ``TVDBClient.validate_id`` to confirm a cross-referenced id: the scraper's auto-accept bar
 # (``HIGH_CONFIDENCE`` 0.8 in ``scraper/_match_score.py``, not imported: the API layer never imports the scraper).
 _TITLE_CONFIRM_SCORE = 80.0
+
+# The provider's own id of the record an endpoint reads, for the log line of a repaired answer.
+_RECORD_IN_PATH = re.compile(r"^/(series|movies)/(\d+)")
+
+
+class ProviderTitleUnreadableError(ApiError):
+    """The provider's title of a show or a film still holds the marks of a double encoding.
+
+    Raised by :meth:`TVDBClient.get_series` and :meth:`TVDBClient.get_movie` when no title the
+    provider served is clean (the translated one was set aside, the default one is marked): the
+    title would name the item's folder and its sheet, so the item is not scraped rather than filed
+    under a corrupted name. The scrape reports it as ``details_failed`` with this class as its cause
+    (``errorClass``), which the catalogues word.
+    """
 
 
 class TVDBClient(
@@ -305,7 +320,25 @@ class TVDBClient(
         raw = self._transport.get(path, params=params)
         if not isinstance(raw, dict):
             raise TypeError(f"Expected dict response from TVDB, got {type(raw).__name__}")
-        return unwrap(raw)
+        # Some of the provider's texts are served double-encoded (UTF-8 read as cp1252, encoded
+        # again): every text leaves the client through here, so one repair covers titles, overviews,
+        # aliases and translations of shows and episodes alike.
+        data, tally = repair_mojibake_tree(unwrap(raw))
+        if tally.whole or tally.segment or tally.left:
+            record = _RECORD_IN_PATH.match(path)
+            fields: dict[str, object] = {
+                "path": path,
+                "repaired_whole": tally.whole,
+                "repaired_segment": tally.segment,
+                "left_marked": tally.left,
+            }
+            if record is not None:
+                fields["series_id" if record.group(1) == "series" else "movie_id"] = int(record.group(2))
+            if tally.whole or tally.segment:
+                log.info("tvdb_text_repaired", **fields)
+            else:
+                log.warning("tvdb_text_marks_left", **fields)
+        return data
 
     def _get_dict(self, path: str, params: dict[str, object] | None = None) -> Any:
         """GET request returning unwrapped dict.
@@ -435,7 +468,11 @@ class TVDBClient(
             return raw
         name = translated.get("name")
         if isinstance(name, str) and name.strip():
-            raw["name"] = name
+            if has_mojibake_marks(name):
+                # A title that names a folder is never filed corrupted: the default-language name stays.
+                log.warning("tvdb_translated_title_marked", path=translations_path)
+            else:
+                raw["name"] = name
         overview = translated.get("overview")
         if isinstance(overview, str) and overview.strip():
             raw["overview"] = overview
@@ -463,9 +500,34 @@ class TVDBClient(
         default_name = raw.get("name")
         raw = self._apply_translation(raw, f"/series/{series_id}/translations/{self._tvdb_lang}")
         details = parse_media_details(raw, "tvdb")
-        if isinstance(default_name, str) and default_name.strip():
+        self._refuse_unreadable_title(details, "series", series_id)
+        if isinstance(default_name, str) and default_name.strip() and not has_mojibake_marks(default_name):
             details = replace(details, default_title=default_name)
         return details
+
+    @staticmethod
+    def _refuse_unreadable_title(details: MediaDetails, kind: str, record_id: int) -> None:
+        """Refuse a show or a film whose title, once translated, still holds the marks of a double encoding.
+
+        The title names the item's folder and its sheet: it is never filed corrupted. A translated
+        title that kept the marks was set aside by :meth:`_apply_translation`, so what remains here
+        is the default-language title.
+
+        Args:
+            details: The parsed details, with the translation overlaid when it was clean.
+            kind: ``"series"`` or ``"movies"``, for the message.
+            record_id: The provider's id of the record.
+
+        Raises:
+            ProviderTitleUnreadableError: When ``details.title`` holds the marks.
+        """
+        if has_mojibake_marks(details.title):
+            log.warning("tvdb_title_unreadable", kind=kind, record_id=record_id)
+            raise ProviderTitleUnreadableError(
+                provider="tvdb",
+                http_status=0,
+                message=f"The title of {kind}/{record_id} is corrupted at the provider, and no clean one is served",
+            )
 
     def get_tv(self, provider_id: str | int) -> MediaDetails:
         """TvDetailsProvider Protocol alias for :meth:`get_series`.
@@ -599,7 +661,9 @@ class TVDBClient(
             ) from exc
         raw = self._get_dict(f"/movies/{numeric_id}/extended")
         raw = self._apply_translation(raw, f"/movies/{numeric_id}/translations/{self._tvdb_lang}")
-        return parse_media_details(raw, "tvdb")
+        details = parse_media_details(raw, "tvdb")
+        self._refuse_unreadable_title(details, "movies", numeric_id)
+        return details
 
     # -- Protocol: get_artwork_urls -----------------------------------------
 
@@ -685,8 +749,17 @@ class TVDBClient(
         fallback_ids: set[object] = set()
         for ep in episodes:
             translation = translations.get(ep.get("id"))
-            if translation is None or not str(translation.get("name") or "").strip():
+            # A translated title that still holds the marks of a double encoding is « no translation »: an
+            # episode's title names its file, so the default-list title is the one filed, marked fallback.
+            if (
+                translation is None
+                or not str(translation.get("name") or "").strip()
+                or has_mojibake_marks(str(translation["name"]))
+            ):
                 fallback_ids.add(ep.get("id"))
+                if has_mojibake_marks(str(ep.get("name") or "")):
+                    # No clean title is served at all: none is filed (the episode is named by its number).
+                    ep["name"] = ""
                 continue
             ep["name"] = translation["name"]
             if translation.get("overview"):

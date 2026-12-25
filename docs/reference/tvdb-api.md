@@ -351,6 +351,36 @@ Search supports `language=eng` to filter results by original language (3-char co
 GET /search?query=Breaking+Bad&type=series&language=fra
 ```
 
+### Double-encoded texts
+
+Some texts of the translated lists come back double-encoded: the UTF-8 bytes of the text read as
+cp1252 / Latin-1, then encoded as UTF-8 again (`é` served as `Ã©`). The response header says
+`charset=UTF-8` and the transport decodes it correctly, so the fault is in the provider's data and
+is not ours to fix at the transport. Observed on episode names and overviews of one season's
+`/series/{id}/episodes/default/fra` answer; overviews are often MIXED (a faulty sentence next to a
+clean accented one), names are whole.
+
+`TVDBClient._get` repairs every text value of every unwrapped answer once
+(`text_utils.repair_mojibake_tree`; keys, ids, URLs and numbers are untouched):
+
+- **Whole-string rule** (every text): the string must hold a mark (a lead character C2–F4 followed by a
+  continuation character) AND round-trip whole (cp1252, else Latin-1, then UTF-8, no error handler).
+  Anything else is left as served, so `NÃO`, `MAÇÃ` and a lone `Â` are never touched.
+- **Segment rule** (overviews only, when the whole string failed): a lead plus exactly the continuation
+  characters it announces is replaced when that run decodes as ONE character of Latin / punctuation /
+  currency blocks; four-byte (emoji) runs are left alone.
+- One `tvdb_text_repaired` info line per answer that repaired something, with the three figures
+  (`repaired_whole`, `repaired_segment`, `left_marked`); `tvdb_text_marks_left` (warning) when only
+  texts were left marked.
+
+A TITLE that keeps the marks is never filed: a translated show/film name is set aside for the
+default-language one (`tvdb_translated_title_marked`); when no clean title is left `get_series` /
+`get_movie` raise `ProviderTitleUnreadableError`, reported as `step.scrape.details_failed` with that
+class as `errorClass` (the item is not scraped rather than filed corrupted); an episode title still
+marked is « no translation » (the default-list title, `title_fallback` true, else none). An overview
+that keeps the marks is kept as served and counted. TMDB texts and the search results' `api_title`
+are not covered.
+
 ---
 
 ## Images & Artwork
