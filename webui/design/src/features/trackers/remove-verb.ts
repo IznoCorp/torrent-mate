@@ -13,6 +13,7 @@ import { HELD, quietWhenCancelled, read, send, sharedQueryClient } from "../../l
 import type { DialogBlock } from "../../ui/dialog/contract";
 import type { Schemas } from "../../lib/contract-schemas";
 import { neverHeldWords } from "../../lib/unsent-words";
+import { stateOf } from "./obligation-state";
 import { bindsEntry, downloadsKey, entryKey, obligationsKey } from "./queries";
 
 /** The two reads a removal moves: the client's entries, and their obligations. */
@@ -136,8 +137,7 @@ function runningObligation(
   entry: Schemas["Download"], obligations: Schemas["Obligation"][],
 ): Schemas["Obligation"] | undefined {
   return obligations.find(
-    (obligation) => bindsEntry(obligation, entry)
-      && obligation.satisfiedAt === null && obligation.breachedAt === null && obligation.releasedAt === null,
+    (obligation) => bindsEntry(obligation, entry) && stateOf(obligation) === "running",
   );
 }
 

@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { read, sharedQueryClient } from "../../lib/query-client";
 import type { Schemas } from "../../lib/contract-schemas";
 import { ratioOf } from "../../lib/tracker-figures";
+import { stateOf } from "./obligation-state";
 
 /** One configured tracker, in the contract's names. */
 export type Tracker = Schemas["Tracker"];
@@ -187,8 +188,7 @@ export function alertOf(trackers: Tracker[], downloads: Download[], obligations:
     failed: new Set(trackers.filter((tracker) => tracker.disabled?.by === "failure")
       .map((tracker) => tracker.name)),
     breached: new Set(obligations
-      .filter((obligation) => obligation.breachedAt !== null && obligation.satisfiedAt === null
-        && obligation.releasedAt === null && downloads.some((entry) => bindsEntry(obligation, entry)))
+      .filter((obligation) => stateOf(obligation) === "broken" && downloads.some((entry) => bindsEntry(obligation, entry)))
       .map((obligation) => `${obligation.infoHash}:${obligation.sourceTracker}`)),
     unseen: new Map(trackers.map((tracker) => [
       tracker.name, tracker.brokenObligations.filter((row) => !row.seen).length,
