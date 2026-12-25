@@ -382,6 +382,7 @@ def _make_config(tmp_path: Path) -> MagicMock:
     c.thresholds.min_free_space_staging_gb = 0  # disable disk-space guard in tests
     c.torrent.active = True
     c.torrent.active_scope.return_value = None  # no client scope: the whole client, as before
+    c.torrent.client_off.return_value = False  # a MagicMock would be truthy — the active client is asked for
     return c
 
 

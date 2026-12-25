@@ -8,11 +8,12 @@ from unittest.mock import MagicMock
 import pytest
 
 from personalscraper.api.torrent._errors import TorrentAuthError, TorrentLockoutError, TorrentUnreachableError
+from personalscraper.conf.models.api_config import TorrentClientEntry, TorrentConfig
 from personalscraper.core.delete_permit import ObligationState, SeedObligationChecker
 from personalscraper.core.event_bus import EventBus
 from personalscraper.ingest.ingest import run_ingest
 from personalscraper.models import StepReport
-from personalscraper.reports.reasons import StepReason, StepReasonCode
+from personalscraper.reports.reasons import PROBLEM_CODES, StepReason, StepReasonCode
 from tests.ingest.test_ingest import _make_config, _make_torrent
 
 #: An exception message that must reach the text only, never a parameter.
@@ -222,9 +223,41 @@ def test_an_abort_gives_its_code(tmp_path: Path, tracker: MagicMock, transfer: M
 
 
 def test_no_torrent_client_gives_its_code(tmp_path: Path) -> None:
-    """None is configured."""
+    """A client is asked for by the configuration and none was built: an error."""
     report = _run(tmp_path, None)
 
+    assert report.error_count == 1
+    assert report.reasons == [StepReason(StepReasonCode.INGEST_NO_TORRENT_CLIENT)]
+
+
+@pytest.mark.parametrize(
+    "torrent",
+    [
+        TorrentConfig(),
+        TorrentConfig(active="qbittorrent", clients={"qbittorrent": TorrentClientEntry(enabled=False)}),
+    ],
+    ids=["none_active", "active_switched_off"],
+)
+def test_a_client_switched_off_is_a_state_not_an_error(tmp_path: Path, torrent: TorrentConfig) -> None:
+    """Row 1003: nobody asked a client to answer, so a run with none has nothing to ingest and no error."""
+    config = _make_config(tmp_path)
+    config.torrent = torrent
+
+    report = run_ingest(MagicMock(), config=config, event_bus=EventBus(), torrent_client=None)
+
+    assert (report.error_count, report.success_count, report.skip_count) == (0, 0, 0)
+    assert report.reasons == [StepReason(StepReasonCode.INGEST_CLIENT_OFF)]
+    assert StepReasonCode.INGEST_CLIENT_OFF not in PROBLEM_CODES
+
+
+def test_a_client_asked_for_and_not_built_is_still_an_error(tmp_path: Path) -> None:
+    """An enabled client the composition did not hand over is a defect to see, never « off »."""
+    config = _make_config(tmp_path)
+    config.torrent = TorrentConfig(active="qbittorrent", clients={"qbittorrent": TorrentClientEntry()})
+
+    report = run_ingest(MagicMock(), config=config, event_bus=EventBus(), torrent_client=None)
+
+    assert report.error_count == 1
     assert report.reasons == [StepReason(StepReasonCode.INGEST_NO_TORRENT_CLIENT)]
 
 

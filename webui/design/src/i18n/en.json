@@ -3973,6 +3973,7 @@
         "aborted_one": "Arrival stopped after {{count}} item ({{errorClass}})",
         "aborted_other": "Arrival stopped after {{count}} items ({{errorClass}})",
         "no_torrent_client": "No torrent client is configured",
+        "client_off": "The torrent client is switched off: no download to pick up",
         "client_locked_out": "The torrent client locked the access",
         "client_auth_refused": "The torrent client refused the sign-in (code {{status}})",
         "client_unreachable": "The torrent client does not answer",

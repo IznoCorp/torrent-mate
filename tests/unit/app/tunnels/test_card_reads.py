@@ -2706,9 +2706,9 @@ def test_a_one_off_request_waiting_on_its_next_search_keeps_a_card(
     (card,) = queue.in_flight
     assert (card.wanted_id, card.journey_id, card.requesters) == (1, None, asked_once)
     assert (card.found_nothing, card.next_search_at) == (found_nothing, 999)
-    assert all(
-        stage.state is StageState.PENDING for stage in card.ladder if stage.rung not in _BEFORE_THE_GRAB
-    ), "nothing was taken: the request can be dropped"
+    assert all(stage.state is StageState.PENDING for stage in card.ladder if stage.rung not in _BEFORE_THE_GRAB), (
+        "nothing was taken: the request can be dropped"
+    )
 
 
 @pytest.mark.parametrize("via", [RequesterVia.FOLLOW, RequesterVia.REQUEST_REMOVED, RequesterVia.FOLLOW_REMOVED])

@@ -159,9 +159,7 @@ class TestRequesters:
         assert world.row(row).active is True
         assert set(world.requesters(row)) == {ALICE}
 
-    def test_a_removal_closes_the_asks_that_hold_no_torrent_and_keeps_those_in_flight(
-        self, world: FollowWorld
-    ) -> None:
+    def test_a_removal_closes_the_asks_that_hold_no_torrent_and_keeps_those_in_flight(self, world: FollowWorld) -> None:
         """The last leaving abandons the waiting rows; a row holding a torrent, or a search running, goes on.
 
         A removed follow's open rows were kept, skipped by every pass and listed on no screen: asks nothing

@@ -180,7 +180,10 @@ def test_a_dead_swarm_counts_the_hard_filters_refusals_beside_the_seeders() -> N
 
 def test_a_search_refused_by_the_floor_alone_names_the_resolution() -> None:
     """All releases under the floor: ``all_filtered`` with the resolution cause, not a bare refusal."""
-    releases = [_result(_FRENCH.format(res="720p"), resolution="720p"), _result(_FRENCH.format(res="480p"), resolution="480p")]
+    releases = [
+        _result(_FRENCH.format(res="720p"), resolution="720p"),
+        _result(_FRENCH.format(res="480p"), resolution="480p"),
+    ]
 
     verdict = _search(releases, min_seeders=0, profile=QualityProfile(min_resolution=Resolution.R1080P))
 
