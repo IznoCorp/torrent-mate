@@ -25,17 +25,17 @@ from personalscraper.text_utils import (
 
 # The nine clean forms of the dry run's corrupted names, and the clean French that must stay as it is.
 _CLEAN_NAMES = [
-    "Le coeur au bord des lèvres",
-    "Tir à vue",
-    "Témoins à abattre",
-    "Négociation",
-    "Traîtres",
-    "La fête des mères",
-    "Remplacement au pied levé",
-    "La déposition",
-    "Tir croisé",
+    "Le coeur au bord des l\u00e8vres",
+    "Tir \u00e0 vue",
+    "T\u00e9moins \u00e0 abattre",
+    "N\u00e9gociation",
+    "Tra\u00eetres",
+    "La f\u00eate des m\u00e8res",
+    "Remplacement au pied lev\u00e9",
+    "La d\u00e9position",
+    "Tir crois\u00e9",
 ]
-_CLEAN_FRENCH = ["À vue", "Ça", "Une journée particulière", "Souriez vous êtes filmé"]
+_CLEAN_FRENCH = ["\u00c0 vue", "\u00c7a", "Une journ\u00e9e particuli\u00e8re", "Souriez vous \u00eates film\u00e9"]
 
 
 def _twice(text: str, codec: str = "cp1252") -> str:
@@ -56,7 +56,7 @@ class TestWholeStringRepair:
 
     def test_a_name_read_as_latin_1_is_repaired_as_well(self) -> None:
         """The latin-1 reading (the NBSP of ``a grave`` is U+00A0 in both) gives the same text."""
-        assert repair_mojibake(_twice("Tir à vue", "latin-1")) == "Tir à vue"
+        assert repair_mojibake(_twice("Tir \u00e0 vue", "latin-1")) == "Tir \u00e0 vue"
 
     @pytest.mark.parametrize("byte", [0x81, 0x8D, 0x8F, 0x90, 0x9D])
     def test_the_five_bytes_cp1252_leaves_undefined_are_read_through_latin_1(self, byte: int) -> None:
@@ -72,7 +72,7 @@ class TestWholeStringRepair:
         """Clean French, ASCII and the empty string come back as they are."""
         assert repair_mojibake(clean) == clean
 
-    @pytest.mark.parametrize("word", ["NÃO", "MAÇÃ", "SÃO PAULO", "Â", "cafâ"])
+    @pytest.mark.parametrize("word", ["N\u00c3O", "MA\u00c7\u00c3", "S\u00c3O PAULO", "\u00c2", "caf\u00e2"])
     def test_a_legitimate_upper_case_a_tilde_is_unchanged(self, word: str) -> None:
         """A lone lead character (a Portuguese word, a stray capital) is no mark and no round trip."""
         assert repair_mojibake(word) == word
@@ -83,13 +83,13 @@ class TestWholeStringRepair:
 
         # mutant: ``errors="ignore"`` or ``"replace"`` on the decode (a partial repair, or a lost character).
         """
-        mixed = _twice("Tir à vue") + ". Une journée particulière"
+        mixed = _twice("Tir \u00e0 vue") + ". Une journ\u00e9e particuli\u00e8re"
         assert has_mojibake_marks(mixed)
         assert repair_mojibake(mixed) == mixed
 
     def test_a_legitimate_a_tilde_that_does_not_round_trip_is_unchanged(self) -> None:
         """Marks present (a lead then a continuation) but a character no codec holds: untouched."""
-        text = "Ã¨ and Œ☃"
+        text = "\u00c3\u00a8 and \u0152\u2603"
         assert repair_mojibake(text) == text
 
     def test_a_double_encoded_apostrophe_is_repaired(self) -> None:
@@ -97,7 +97,7 @@ class TestWholeStringRepair:
 
         # mutant: the cp1252 characters dropped from ``_CONTINUATION`` (no mark found, so no repair).
         """
-        clean = "L’équipe “en vol – fin"
+        clean = "L\u2019\u00e9quipe \u201cen vol \u2013 fin"
         assert repair_mojibake(_twice(clean)) == clean
 
     def test_it_is_idempotent(self) -> None:
@@ -108,10 +108,10 @@ class TestWholeStringRepair:
 
     def test_the_marks_are_a_lead_followed_by_a_continuation(self) -> None:
         """What counts as a mark. # mutant: any single U+00C3 counted, or the continuation set shrunk."""
-        assert has_mojibake_marks("lÃ¨vres")
-        assert has_mojibake_marks("aâ€™b")
-        assert not has_mojibake_marks("NÃO")
-        assert not has_mojibake_marks("Ã ")
+        assert has_mojibake_marks("l\u00c3\u00a8vres")
+        assert has_mojibake_marks("a\u00e2\u20ac\u2122b")
+        assert not has_mojibake_marks("N\u00c3O")
+        assert not has_mojibake_marks("\u00c3 ")
 
 
 class TestSegmentRepair:
@@ -119,18 +119,38 @@ class TestSegmentRepair:
 
     def test_a_mixed_text_comes_out_all_clean(self) -> None:
         """Clean accents and double-encoded ones in one sentence. # mutant: the segment path removed."""
-        mixed = "Désespérant d'" + _twice("être") + " " + _twice("délivré") + " du bureau"
-        assert repair_mojibake_segments(mixed) == "Désespérant d'être délivré du bureau"
+        mixed = "D\u00e9sesp\u00e9rant d'" + _twice("\u00eatre") + " " + _twice("d\u00e9livr\u00e9") + " du bureau"
+        assert repair_mojibake_segments(mixed) == "D\u00e9sesp\u00e9rant d'\u00eatre d\u00e9livr\u00e9 du bureau"
 
     def test_what_is_not_a_segment_is_kept_character_for_character(self) -> None:
         """Clean French, upper-case words and stray leads before a letter or a space are untouched."""
-        for text in [*_CLEAN_FRENCH, "NÃO", "MAÇÃ", "Â ", "Âa", "â ", "âa", "x Ã"]:
+        for text in [
+            *_CLEAN_FRENCH,
+            "N\u00c3O",
+            "MA\u00c7\u00c3",
+            "\u00c2 ",
+            "\u00c2a",
+            "\u00e2 ",
+            "\u00e2a",
+            "x \u00c3",
+        ]:
             assert repair_mojibake_segments(text) == text
+
+    def test_a_stray_lead_is_kept_beside_a_real_segment(self) -> None:
+        """A lead whose next character is no continuation stays, in a text that DOES hold marks.
+
+        The texts of the test above hold no mark, so the function returns them before it looks; here the
+        segment path really runs over the stray lead.
+
+        # mutant: a missing continuation read as byte 0x80 (``N\u00c3O`` becomes a capital A grave).
+        """
+        text = "N\u00c3O " + _twice("\u00e9") + " \u00e2 " + _twice("\u00e8")
+        assert repair_mojibake_segments(text) == "N\u00c3O \u00e9 \u00e2 \u00e8"
 
     def test_the_double_encoded_apostrophe_and_quotation_marks_are_repaired(self) -> None:
         """Three-byte segments (E2 80 xx, the euro sign, the trade mark). # mutant: the lead range or length wrong."""
-        clean = "l’équipe “en – € ™ …"
-        text = _twice("l’") + "équipe " + _twice("“en – € ™ …")
+        clean = "l\u2019\u00e9quipe \u201cen \u2013 \u20ac \u2122 \u2026"
+        text = _twice("l\u2019") + "\u00e9quipe " + _twice("\u201cen \u2013 \u20ac \u2122 \u2026")
         assert repair_mojibake_segments(text) == clean
 
     @pytest.mark.parametrize("byte", [0x81, 0x8D, 0x8F, 0x90, 0x9D])
@@ -142,25 +162,25 @@ class TestSegmentRepair:
         # mutant: the ``0x80 <= code <= 0xBF`` branch of ``_continuation_byte`` removed.
         """
         clean = bytes([0xC3, byte]).decode("utf-8")
-        assert repair_mojibake_segments("a " + _twice(clean, "latin-1") + " é") == "a " + clean + " é"
+        assert repair_mojibake_segments("a " + _twice(clean, "latin-1") + " \u00e9") == "a " + clean + " \u00e9"
 
     def test_a_run_that_is_valid_utf_8_for_another_script_stays_as_served(self) -> None:
         """A sharp s before a closing guillemet is valid UTF-8 for an N'Ko letter: no French text holds it.
 
         # mutant: ``_SEGMENT_TARGETS`` removed (any valid run replaced).
         """
-        for text in ["Fuß»", "Î» x"]:
+        for text in ["Fu\u00df\u00bb", "\u00ce\u00bb x"]:
             assert has_mojibake_marks(text)
             assert repair_mojibake_segments(text) == text
 
     def test_a_control_character_is_no_target(self) -> None:
         """A lead followed by a C1 control that decodes to a control stays. # mutant: lower bound U+0080."""
-        text = "Â\u0085 x"
+        text = "\u00c2\u0085 x"
         assert repair_mojibake_segments(text) == text
 
     def test_an_overlong_or_truncated_run_is_kept(self) -> None:
         """Overlong (E0 80 80), a text ending after its lead, a missing continuation: untouched."""
-        for text in ["à\u0080\u0080", "x â€", "Ã", "â€ a"]:
+        for text in ["\u00e0\u0080\u0080", "x \u00e2\u20ac", "\u00c3", "\u00e2\u20ac a"]:
             assert repair_mojibake_segments(text) == text
 
     def test_a_run_consumes_exactly_its_continuations(self) -> None:
@@ -168,17 +188,17 @@ class TestSegmentRepair:
 
         # mutant: the index advances by one instead of the segment's length (the continuation is kept twice).
         """
-        assert repair_mojibake_segments(_twice("é") + "¨x") == "é¨x"
+        assert repair_mojibake_segments(_twice("\u00e9") + "\u00a8x") == "\u00e9\u00a8x"
 
     def test_it_is_idempotent(self) -> None:
         """Twice is once. # mutant: a repair that decodes its own output again."""
-        text = "Désespérant " + _twice("être") + " é"
+        text = "D\u00e9sesp\u00e9rant " + _twice("\u00eatre") + " \u00e9"
         once = repair_mojibake_segments(text)
         assert repair_mojibake_segments(once) == once
 
 
-_MIXED = "Désespérant d'" + _twice("être") + " " + _twice("délivré")
-_MIXED_CLEAN = "Désespérant d'être délivré"
+_MIXED = "D\u00e9sesp\u00e9rant d'" + _twice("\u00eatre") + " " + _twice("d\u00e9livr\u00e9")
+_MIXED_CLEAN = "D\u00e9sesp\u00e9rant d'\u00eatre d\u00e9livr\u00e9"
 
 
 class TestPayloadRepair:
@@ -190,7 +210,7 @@ class TestPayloadRepair:
         # mutant: a conversion of the other types (``str(value)``), or a repair of the keys.
         """
         payload: dict[str, Any] = {
-            "url": "https://example.test/series/123?x=Ã",
+            "url": "https://example.test/series/123?x=\u00c3",
             "id": 123,
             "tvdb_id": "123",
             "slug": "some-show",
@@ -210,20 +230,20 @@ class TestPayloadRepair:
     def test_a_nested_list_of_translations_is_repaired(self) -> None:
         """Texts in lists of dicts of lists are reached. # mutant: no recursion into lists."""
         payload = {
-            "translations": {"nameTranslations": [{"language": "fra", "name": _twice("Négociation")}]},
-            "aliases": [{"name": _twice("Traîtres")}],
+            "translations": {"nameTranslations": [{"language": "fra", "name": _twice("N\u00e9gociation")}]},
+            "aliases": [{"name": _twice("Tra\u00eetres")}],
         }
         repaired, tally = repair_mojibake_tree(payload)
-        assert repaired["translations"]["nameTranslations"][0]["name"] == "Négociation"
-        assert repaired["aliases"][0]["name"] == "Traîtres"
+        assert repaired["translations"]["nameTranslations"][0]["name"] == "N\u00e9gociation"
+        assert repaired["aliases"][0]["name"] == "Tra\u00eetres"
         assert tally == MojibakeTally(whole=2)
 
     def test_keys_are_never_repaired(self) -> None:
         """A key holding the marks is kept, its value is repaired. # mutant: the key repaired too."""
-        key = _twice("clé")
-        repaired, _ = repair_mojibake_tree({key: _twice("été")})
+        key = _twice("cl\u00e9")
+        repaired, _ = repair_mojibake_tree({key: _twice("\u00e9t\u00e9")})
         assert list(repaired) == [key]
-        assert repaired[key] == "été"
+        assert repaired[key] == "\u00e9t\u00e9"
 
     def test_a_name_gets_the_whole_string_rule_only(self) -> None:
         """A mixed name (it could name a file) is kept as served and counted left.
@@ -255,7 +275,7 @@ class TestPayloadRepair:
 
     def test_a_wholly_double_encoded_overview_is_counted_whole_not_by_segment(self) -> None:
         """The whole-string rule goes first. # mutant: the segment path tried before the whole string."""
-        _, tally = repair_mojibake_tree({"overview": _twice("L'équipe à l'échelle")})
+        _, tally = repair_mojibake_tree({"overview": _twice("L'\u00e9quipe \u00e0 l'\u00e9chelle")})
         assert tally == MojibakeTally(whole=1)
 
     def test_an_overview_the_segment_path_only_partly_repairs_is_counted_left(self) -> None:
@@ -265,26 +285,26 @@ class TestPayloadRepair:
 
         # mutant: counted as repaired by segment whatever marks remain.
         """
-        text = "Fuß» " + _twice("é") + " é"
+        text = "Fu\u00df\u00bb " + _twice("\u00e9") + " \u00e9"
         repaired, tally = repair_mojibake_tree({"overview": text})
-        assert repaired == {"overview": "Fuß» é é"}
+        assert repaired == {"overview": "Fu\u00df\u00bb \u00e9 \u00e9"}
         assert tally == MojibakeTally(left=1)
 
     def test_a_clean_text_with_a_legitimate_a_tilde_is_not_counted(self) -> None:
         """No mark, no count. # mutant: a text counted left as soon as it holds an upper-case a tilde."""
-        _, tally = repair_mojibake_tree({"name": "NÃO", "overview": "MAÇÃ é"})
+        _, tally = repair_mojibake_tree({"name": "N\u00c3O", "overview": "MA\u00c7\u00c3 \u00e9"})
         assert tally == MojibakeTally()
 
     def test_a_text_that_does_not_repair_is_counted_left_and_kept(self) -> None:
         """Marked, not repairable by its key's rule: as served, counted. # mutant: the left counter never raised."""
-        text = _twice("é") + " é"
+        text = _twice("\u00e9") + " \u00e9"
         repaired, tally = repair_mojibake_tree({"name": text})
         assert repaired == {"name": text}
         assert tally == MojibakeTally(left=1)
 
     def test_it_is_idempotent(self) -> None:
         """A repaired payload repairs to itself, and counts nothing the second time."""
-        payload = {"name": _twice("Négociation"), "overview": _MIXED, "n": [1]}
+        payload = {"name": _twice("N\u00e9gociation"), "overview": _MIXED, "n": [1]}
         once, _ = repair_mojibake_tree(payload)
         twice, tally = repair_mojibake_tree(once)
         assert twice == once
@@ -292,6 +312,6 @@ class TestPayloadRepair:
 
     def test_the_tree_does_not_mutate_its_input(self) -> None:
         """The payload handed in keeps its texts. # mutant: an in-place repair."""
-        payload = {"name": _twice("Négociation")}
+        payload = {"name": _twice("N\u00e9gociation")}
         repair_mojibake_tree(payload)
-        assert payload == {"name": _twice("Négociation")}
+        assert payload == {"name": _twice("N\u00e9gociation")}

@@ -27,14 +27,14 @@ _SAMPLES = Path("docs/reference/_samples/tvdb")
 
 # What the fixture's names come to once repaired (the eight that were corrupted), by episode number.
 _REPAIRED_NAMES = {
-    8: "Le coeur au bord des lèvres",
-    10: "Le coeur au bord des lèvres",
-    14: "Tir à vue",
-    15: "Témoins à abattre",
-    17: "Négociation",
-    18: "Traîtres",
-    21: "La fête des mères",
-    22: "Remplacement au pied levé",
+    8: "Le coeur au bord des l\u00e8vres",
+    10: "Le coeur au bord des l\u00e8vres",
+    14: "Tir \u00e0 vue",
+    15: "T\u00e9moins \u00e0 abattre",
+    17: "N\u00e9gociation",
+    18: "Tra\u00eetres",
+    21: "La f\u00eate des m\u00e8res",
+    22: "Remplacement au pied lev\u00e9",
 }
 
 
@@ -44,7 +44,7 @@ def _twice(text: str) -> str:
 
 
 # A name that holds the marks AND clean accents: the whole string cannot round-trip, so it stays marked.
-_MARKED = _twice("Témoins") + " à abattre"
+_MARKED = _twice("T\u00e9moins") + " \u00e0 abattre"
 
 
 def _client(transport: MagicMock) -> TVDBClient:
@@ -142,7 +142,7 @@ class TestOneRepairWhereTheTextsLeave:
     def test_the_info_line_also_counts_what_was_left(self, logged_events: LoggedEvents) -> None:
         """One text repaired, one left: both figures are on the one line. # mutant: ``left_marked`` not reported."""
         transport = MagicMock()
-        transport.get.return_value = _answer({"name": _MARKED, "aliases": [{"name": _twice("Négociation")}]})
+        transport.get.return_value = _answer({"name": _MARKED, "aliases": [{"name": _twice("N\u00e9gociation")}]})
         with logged_events() as events:
             _client(transport)._get("/series/77/extended")
         line = _events(events, "tvdb_text_repaired")[0]
@@ -151,7 +151,7 @@ class TestOneRepairWhereTheTextsLeave:
     def test_a_movie_names_its_id_and_a_search_names_none(self, logged_events: LoggedEvents) -> None:
         """``movie_id`` for a film, no id for a search. # mutant: the record id read from any path as a series."""
         transport = MagicMock()
-        transport.get.return_value = _answer({"name": _twice("Négociation")})
+        transport.get.return_value = _answer({"name": _twice("N\u00e9gociation")})
         client = _client(transport)
         with logged_events() as events:
             client._get("/movies/9/extended")
@@ -163,18 +163,18 @@ class TestOneRepairWhereTheTextsLeave:
     def test_every_text_of_a_series_answer_is_repaired(self) -> None:
         """Titles, overviews, aliases and translations of a show leave the client clean. # mutant: names only."""
         extended = json.loads((_SAMPLES / "series_extended.json").read_text(encoding="utf-8"))
-        extended["data"]["name"] = _twice("Négociation")
-        extended["data"]["overview"] = _twice("L'équipe")
-        extended["data"]["aliases"] = [{"language": "fra", "name": _twice("Traîtres")}]
+        extended["data"]["name"] = _twice("N\u00e9gociation")
+        extended["data"]["overview"] = _twice("L'\u00e9quipe")
+        extended["data"]["aliases"] = [{"language": "fra", "name": _twice("Tra\u00eetres")}]
         transport = MagicMock()
         transport.get.side_effect = [
             extended,
-            _answer({"name": _twice("Témoins"), "overview": _twice("La déposition"), "language": "fra"}),
+            _answer({"name": _twice("T\u00e9moins"), "overview": _twice("La d\u00e9position"), "language": "fra"}),
         ]
         details = _client(transport).get_series(5)
-        assert details.title == "Témoins"
-        assert details.default_title == "Négociation"
-        assert details.overview == "La déposition"
+        assert details.title == "T\u00e9moins"
+        assert details.default_title == "N\u00e9gociation"
+        assert details.overview == "La d\u00e9position"
 
 
 def _series(name: str) -> dict[str, Any]:
@@ -242,8 +242,8 @@ class TestAShowOrFilmTitleIsNeverFiledCorrupted:
     def test_a_clean_title_is_not_refused(self) -> None:
         """Nothing is refused that holds no mark. # mutant: refusal on any non-ASCII title."""
         transport = MagicMock()
-        transport.get.side_effect = [_series("Une journée"), _missing_translation()]
-        assert _client(transport).get_series(5).title == "Une journée"
+        transport.get.side_effect = [_series("Une journ\u00e9e"), _missing_translation()]
+        assert _client(transport).get_series(5).title == "Une journ\u00e9e"
 
     def test_the_film_path_sets_aside_a_marked_translation(self) -> None:
         """The film path as the show path. # mutant: the film's translation not checked."""
@@ -261,9 +261,9 @@ class TestAShowOrFilmTitleIsNeverFiledCorrupted:
     def test_the_search_still_returns_what_it_is_served(self) -> None:
         """A search result is matched on, never filed from here: the refusal is on the details only."""
         transport = MagicMock()
-        transport.get.return_value = _answer([{"name": _twice("Négociation"), "tvdb_id": "1", "type": "series"}])
+        transport.get.return_value = _answer([{"name": _twice("N\u00e9gociation"), "tvdb_id": "1", "type": "series"}])
         results = _client(transport).search_series("x")
-        assert [r.title for r in results] == ["Négociation"]
+        assert [r.title for r in results] == ["N\u00e9gociation"]
 
 
 def _episode(episode_id: int, number: int, name: str | None, overview: str | None = None) -> dict[str, Any]:
@@ -277,7 +277,7 @@ def _page(*episodes: dict[str, Any]) -> dict[str, Any]:
 
 
 class TestAnEpisodeTitleIsNeverFiledCorrupted:
-    """An episode title that still holds the marks is « no translation » (the #1496 path), else none is filed."""
+    """A still-marked episode title is "no translation" (the torrent-mate#1496 path), else none is filed."""
 
     def test_a_marked_translated_title_takes_the_default_list_title_marked_fallback(self) -> None:
         """The path of an episode with no translation. # mutant: the marks not checked on the translated name."""
@@ -313,10 +313,10 @@ class TestAnEpisodeTitleIsNeverFiledCorrupted:
     def test_an_overview_that_keeps_the_marks_is_kept_as_served_and_counted(self, logged_events: LoggedEvents) -> None:
         """An overview names no file: it stays, and the line counts it. # mutant: an overview set aside like a title."""
         transport = MagicMock()
-        overview = "Fuß» " + _twice("é") + " é"
+        overview = "Fu\u00df\u00bb " + _twice("\u00e9") + " \u00e9"
         transport.get.side_effect = [_page(_episode(1, 1, "Clean", overview)), _page(_episode(1, 1, "Default"))]
         with logged_events() as events:
             episode = _client(transport).get_series_episodes(5, 1).episodes[0]
-        assert episode.overview == "Fuß» é é"
+        assert episode.overview == "Fu\u00df\u00bb \u00e9 \u00e9"
         # The segment that could be repaired was, a run that is another script's stays: the text is left marked.
         assert _events(events, "tvdb_text_marks_left")[0]["left_marked"] == 1
