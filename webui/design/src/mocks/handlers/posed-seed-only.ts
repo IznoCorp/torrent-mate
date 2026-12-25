@@ -31,7 +31,27 @@ function releaseOf(title: string): string {
 }
 
 /**
- * Poses an invented film in « En cours », its download running, laid like a seeded row.
+ * Gives an invented film the filled-in sheet its tappable poster opens (audit R1).
+ *
+ * Invented like the film: no poster, a placeholder synopsis and cast, the invented year, and not owned, so nothing on
+ * screen is a real medium's. A film already given one keeps it.
+ *
+ * @param title The invented title.
+ * @param tmdb Its invented provider number.
+ */
+function inventSheet(title: string, tmdb: number): void {
+  const sheets = mockState().inventedSheets;
+  if (sheets[title] !== undefined) return;
+  sheets[title] = {
+    title, kind: "movie", year: String(INVENTED_YEAR), rating: null, genres: ["drama"], runtime: null,
+    overview: "Lorem ipsum dolor sit amet.", director: null, creator: null,
+    cast: [{ name: "Invented Actor", role: "Invented Role" }], trailer: null, ids: { tmdb: String(tmdb) },
+    status: "released", owned: false,
+  };
+}
+
+/**
+ * Poses an invented film in « En cours », its download running, laid like a seeded row, and its sheet.
  *
  * @param title The invented title.
  * @param tmdb Its invented provider number.
@@ -41,6 +61,7 @@ export function poseInventedFlight(title: string, tmdb: number, extra: InventedF
   const state = mockState();
   const template = state.inFlight[TEMPLATE_AT] ?? state.inFlight[0];
   if (template === undefined || state.inFlight.some((row) => row.title === title)) return;
+  inventSheet(title, tmdb);
   state.inFlight.unshift({
     ...structuredClone(template),
     title, kind: "movie", season: null, episode: null, release: releaseOf(title), secondaryLine: undefined,
@@ -51,7 +72,7 @@ export function poseInventedFlight(title: string, tmdb: number, extra: InventedF
 }
 
 /**
- * Poses the torrent of an invented film grabbed here then kept for seeding only: never filed (row 866).
+ * Poses the torrent of an invented film grabbed here then kept for seeding only: never filed (row 866), and its sheet.
  *
  * @param title The invented title.
  * @param tmdb Its invented provider number.
@@ -61,6 +82,7 @@ export function poseSeedOnlyTorrent(title: string, tmdb: number): void {
   const name = releaseOf(title);
   const [template] = downloads;
   if (template === undefined || downloads.some((entry) => entry.name === name)) return;
+  inventSheet(title, tmdb);
   downloads.unshift({
     ...structuredClone(template),
     infoHash: String(tmdb).padStart(HASH_LENGTH, "0"),
