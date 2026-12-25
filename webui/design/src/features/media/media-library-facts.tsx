@@ -12,9 +12,14 @@ import { SkeletonLine } from "../../ui/state-surfaces";
 import { SeasonList } from "./season-list";
 import type { ServedEpisodeStates } from "./episode-states";
 import type { CatalogSeason, MediaSheetFields } from "./sheet-fields";
-import { factKey, factsPanel, keyValueRow, sectionHeading } from "../../ui/variants";
+import {
+  factKey,
+  factsPanel,
+  keyValueRow,
+  sectionHeading,
+} from "../../ui/variants";
 import { Chip } from "../../ui/chip";
-import { STANDING_CHIP, type FollowStanding } from "./follow-of";
+import { type FollowStanding } from "./follow-of";
 import { wholly, type MediaFiles } from "../../lib/media-files";
 import { catalogueWords, knownCatalogue } from "../../lib/media-sheet";
 
@@ -45,8 +50,8 @@ export function MediaLibraryFacts({
   owns,
   ownershipKnown,
   inFlight,
+  acquiring = false,
   followed,
-  standing,
   followTitle,
   seasons,
   owned,
@@ -77,7 +82,11 @@ export function MediaLibraryFacts({
    * row states their names: a name composed from the title (`Titre.2026.MULTi.1080p.mkv`)
    * is a name nobody has read.
    */
-  files?: { isPending: boolean; isError: boolean; data: MediaFiles | undefined };
+  files?: {
+    isPending: boolean;
+    isError: boolean;
+    data: MediaFiles | undefined;
+  };
   sheet: (MediaSheet & MediaSheetFields) | null;
   /** True for a film, false for a series, null while the kind is unknown. */
   isFilm: boolean | null;
@@ -92,8 +101,13 @@ export function MediaLibraryFacts({
    * not own, replaced by « non » a moment later.
    */
   ownershipKnown: boolean;
+  /**
+   * Whether an acquisition of this film is live (its card stands in « En cours » or « À traiter »): the
+   * block then says so under « non », which alone read as « nothing is happening ».
+   */
+  acquiring?: boolean;
   followed: boolean;
-  /** Where the follow stands — a paused follow reads « en pause », as in Suivis. */
+  /** Where the follow stands: read by « Informations », which prints « Suivi » once for the whole sheet. */
   standing: FollowStanding;
   /** The title the season act addresses — see `SeasonList`. */
   followTitle: string;
@@ -137,34 +151,44 @@ export function MediaLibraryFacts({
   const known = knownCatalogue(catalog);
   return (
     <div>
-      <h2 className={`${sectionHeading()} ${sheetHeadingPlace()}`} data-part="heading">
+      <h2
+        className={`${sectionHeading()} ${sheetHeadingPlace()}`}
+        data-part="heading"
+      >
         {t("screens.media.library")}
       </h2>
       <div className={factsPanel()} data-part="panel">
-      {!ownershipKnown ? (
-        // WAITING ONLY WHILE THERE IS SOMETHING TO WAIT FOR. Once the read has
-        // answered — with nothing, or with a failure — ownership is unknown for
-        // good, and four shimmering lines forever say the opposite.
-        <>
-          <div className={keyValueRow()} data-part="key-value">
-            <span>{t("screens.media.inLibrary")}</span>
-            <span>
-              {inFlight
-                ? <SkeletonLine width="short" />
-                : t(failed ? "screens.media.unreadFeminine" : "screens.media.unknownFeminine")}
-            </span>
-          </div>
-          <div className={keyValueRow()} data-part="key-value">
-            <span>{t("screens.media.seasons")}</span>
-            <span>
-              {inFlight
-                ? <SkeletonLine width="half" />
-                : t(failed ? "screens.media.unread" : "screens.media.unknown")}
-            </span>
-          </div>
-        </>
-      ) : (
-        // AND THE KIND DECIDES THE SHAPE OF THE OWNED BLOCK, so with ownership
+        {!ownershipKnown ? (
+          // WAITING ONLY WHILE THERE IS SOMETHING TO WAIT FOR. Once the read has
+          // answered — with nothing, or with a failure — ownership is unknown for
+          // good, and four shimmering lines forever say the opposite.
+          <>
+            <div className={keyValueRow()} data-part="key-value">
+              <span>{t("screens.media.inLibrary")}</span>
+              <span>
+                {inFlight ? (
+                  <SkeletonLine width="short" />
+                ) : (
+                  t(
+                    failed
+                      ? "screens.media.unreadFeminine"
+                      : "screens.media.unknownFeminine",
+                  )
+                )}
+              </span>
+            </div>
+            <div className={keyValueRow()} data-part="key-value">
+              <span>{t("screens.media.seasons")}</span>
+              <span>
+                {inFlight ? (
+                  <SkeletonLine width="half" />
+                ) : (
+                  t(failed ? "screens.media.unread" : "screens.media.unknown")
+                )}
+              </span>
+            </div>
+          </>
+        ) : // AND THE KIND DECIDES THE SHAPE OF THE OWNED BLOCK, so with ownership
         // known and the kind still out the rows wait rather than take the
         // series' shape — the same rule one level up.
         isFilm === null && owns ? (
@@ -175,24 +199,41 @@ export function MediaLibraryFacts({
           // it stood three blocks above a « Supprimer de la médiathèque ».
           <div className={keyValueRow()} data-part="key-value">
             <span>{t("screens.media.inLibrary")}</span>
-            <span><Chip tone="success" label={t("screens.media.yes")} /></span>
+            <span>
+              <Chip tone="success" label={t("screens.media.yes")} />
+            </span>
           </div>
         ) : !owns ? (
           <>
             <div className={keyValueRow()} data-part="key-value">
               <span>{t("screens.media.inLibrary")}</span>
-              <span><Chip tone="neutral" label={t("screens.media.no")} /></span>
-            </div>
-            <div className={keyValueRow()} data-part="key-value">
-              <span>{t("screens.media.follow")}</span>
-              {/* THE APP'S ONE ON/OFF PAIR, « actif / inactif », as Système says it —
-                  and « en pause » for a paused follow, as Suivis says it (D12). */}
               <span>
-                <Chip tone={STANDING_CHIP[standing].tone} label={t(STANDING_CHIP[standing].word)} />
+                <Chip tone="neutral" label={t("screens.media.no")} />
               </span>
             </div>
+            {/* « SUIVI » IS NOT PRINTED HERE: « Informations » says it, once for the sheet. What
+                this block owes is what is on its way to the library. */}
+            {acquiring ? (
+              <div
+                className={keyValueRow()}
+                data-part="key-value"
+                data-line="acquisition"
+              >
+                <span>{t("screens.media.acquisition")}</span>
+                <span>
+                  <Chip
+                    tone="info"
+                    label={t("screens.media.acquisitionInFlight")}
+                  />
+                </span>
+              </div>
+            ) : null}
             {known !== null ? (
-              <div className={keyValueRow()} data-part="key-value" data-line="catalogue">
+              <div
+                className={keyValueRow()}
+                data-part="key-value"
+                data-line="catalogue"
+              >
                 <span>{`${t("screens.media.catalogue")} ${isFilm ? "" : t("screens.media.catalogueKnown")}`}</span>
                 {/* THE SAME WORDS THE FOLLOW PANEL SAYS OF IT (`lib/media-sheet.ts`, row 786). */}
                 <span>{catalogueWords(known)}</span>
@@ -205,7 +246,9 @@ export function MediaLibraryFacts({
           <>
             <div className={keyValueRow()} data-part="key-value">
               <span>{t("screens.media.owned")}</span>
-              <span><Chip tone="success" label={t("screens.media.yes")} /></span>
+              <span>
+                <Chip tone="success" label={t("screens.media.yes")} />
+              </span>
             </div>
             <div className={keyValueRow()} data-part="key-value">
               <span>{t("screens.media.file")}</span>
@@ -223,15 +266,33 @@ export function MediaLibraryFacts({
                   other one, so a failed seasons read printed « inconnu » —
                   unknown of this series — where what is true is that nobody
                   read it. */}
-              <span>{seasons.length || (seasonsInFlight
-                ? <SkeletonLine width="short" />
-                : t(seasonsFailed ? "screens.media.unread" : "screens.media.unknown"))}</span>
+              <span>
+                {seasons.length ||
+                  (seasonsInFlight ? (
+                    <SkeletonLine width="short" />
+                  ) : (
+                    t(
+                      seasonsFailed
+                        ? "screens.media.unread"
+                        : "screens.media.unknown",
+                    )
+                  ))}
+              </span>
             </div>
             <div className={keyValueRow()} data-part="key-value">
               <span>{t("screens.media.airedEpisodes")}</span>
-              <span>{aired || (seasonsInFlight
-                ? <SkeletonLine width="short" />
-                : t(seasonsFailed ? "screens.media.unread" : "screens.media.unknown"))}</span>
+              <span>
+                {aired ||
+                  (seasonsInFlight ? (
+                    <SkeletonLine width="short" />
+                  ) : (
+                    t(
+                      seasonsFailed
+                        ? "screens.media.unread"
+                        : "screens.media.unknown",
+                    )
+                  ))}
+              </span>
             </div>
             <div className={keyValueRow()} data-part="key-value">
               <span>{t("screens.media.ownedPlural")}</span>
@@ -243,11 +304,13 @@ export function MediaLibraryFacts({
                   from the seasons read; with that read errored the number below
                   says « you own none of it » about a question nobody answered. */}
               <span>
-                {seasonsInFlight
-                  ? <SkeletonLine width="short" />
-                  : seasonsFailed
-                    ? t("screens.media.unread")
-                    : own}
+                {seasonsInFlight ? (
+                  <SkeletonLine width="short" />
+                ) : seasonsFailed ? (
+                  t("screens.media.unread")
+                ) : (
+                  own
+                )}
               </span>
             </div>
             <div className={keyValueRow()} data-part="key-value">
@@ -257,9 +320,23 @@ export function MediaLibraryFacts({
                     an answer beside a wait: « neutral » said about a
                     completeness nobody has computed yet. It waits with the
                     value it qualifies. */}
-                {pct === null && seasonsInFlight ? <SkeletonLine width="short" /> : (
-                  <Chip tone={pct === 100 ? "success" : pct === null ? "neutral" : "warning"}
-                    label={pct === null ? t("screens.media.unknownFeminine") : pct + " %"} />
+                {pct === null && seasonsInFlight ? (
+                  <SkeletonLine width="short" />
+                ) : (
+                  <Chip
+                    tone={
+                      pct === 100
+                        ? "success"
+                        : pct === null
+                          ? "neutral"
+                          : "warning"
+                    }
+                    label={
+                      pct === null
+                        ? t("screens.media.unknownFeminine")
+                        : pct + " %"
+                    }
+                  />
                 )}
               </span>
             </div>
@@ -267,14 +344,17 @@ export function MediaLibraryFacts({
                 held; files past the catalogue or with no air date are never added to « Possédés ». Drawn only
                 when there are some. */}
             {apart > 0 && !seasonsInFlight && !seasonsFailed ? (
-              <div className={keyValueRow()} data-part="key-value" data-line="apart">
+              <div
+                className={keyValueRow()}
+                data-part="key-value"
+                data-line="apart"
+              >
                 <span>{t("screens.media.apart")}</span>
                 <span>{apart}</span>
               </div>
             ) : null}
           </>
-        )
-      )}
+        )}
       </div>
       <SeasonList
         followed={followed}

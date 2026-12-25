@@ -214,8 +214,11 @@ function searchPage(request: MockRequest, total: number, results: typeof SEARCH_
   if (!(limit >= 1 && limit <= SEARCH_MAX_LIMIT && offset >= 0)) {
     return refused(400, "a page is 1 to 100 results from an offset of 0 or more", "request.invalid");
   }
-  const page = results.slice(offset, offset + limit);
-  return { ...SEARCH_RESULTS, total, shown: page.length, results: page };
+  // THE KIND RESTRICTS THE ANSWER AND ITS TOTAL, as the server's does.
+  const kind = request.query.get("kind");
+  const ofKind = kind === null ? results : results.filter((result) => result.kind === kind);
+  const page = ofKind.slice(offset, offset + limit);
+  return { ...SEARCH_RESULTS, total: kind === null ? total : ofKind.length, shown: page.length, results: page };
 }
 
 /**
