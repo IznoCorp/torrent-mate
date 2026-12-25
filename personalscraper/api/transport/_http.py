@@ -11,7 +11,7 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from functools import partial
-from typing import TYPE_CHECKING, Any, TypeVar, cast
+from typing import TYPE_CHECKING, Any, TypeVar, cast, overload
 
 import requests
 from tenacity import RetryCallState, retry, retry_if_exception, stop_after_attempt, wait_exponential_jitter
@@ -232,22 +232,41 @@ class HttpTransport:
         """
         return self._policy.provider_name
 
-    def get(self, path: str = "", params: dict[str, Any] | None = None) -> dict[str, Any] | str:
+    @overload
+    def get(self, path: str = "", params: dict[str, Any] | None = None) -> dict[str, Any] | str: ...
+
+    @overload
+    def get(
+        self, path: str = "", params: dict[str, Any] | None = None, *, reader: Callable[[requests.Response], _T]
+    ) -> _T: ...
+
+    def get(
+        self,
+        path: str = "",
+        params: dict[str, Any] | None = None,
+        *,
+        reader: Callable[[requests.Response], Any] | None = None,
+    ) -> Any:
         """Send a GET request.
 
         Args:
             path: URL path appended to the base URL.
             params: Query parameters merged with auth params.
+            reader: Reads the 2xx answer in place of ``policy.response_format``, for a provider whose
+                successful answers are not all of that format (digitalcore answers a search that found
+                nothing with no body at all). It runs inside the call: what it returns is the call's
+                success, and an :exc:`ApiError` it raises is the call's failure, counted by the circuit like
+                any other. With none, a body that is not of the policy's format raises, as it always did.
 
         Returns:
-            Parsed response body (dict for json/xml, str for text).
+            Parsed response body (dict for json/xml, str for text), or what ``reader`` returned.
         """
         return self._request_outer(
             "GET",
             path,
             circuit=self._circuit,
             rate_limiter=self._rate_limiter,
-            response_mapper=self._format_response,
+            response_mapper=reader if reader is not None else self._format_response,
             params=params,
         )
 

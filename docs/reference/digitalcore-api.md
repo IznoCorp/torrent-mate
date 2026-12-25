@@ -127,6 +127,14 @@ a row, as captured:
 | `cast`, `tagline`, `genres`, `rating`, `photo`, `firstpic` | Film metadata and artwork flags; unused                             |
 | `p2p`, `unrar`, `3d`, `nuked`, `audioid`, `reqid`, `othergenre`, `preDate`, `comments` | Upload flags and counters; unused (`preDate` is `0000-00-00 00:00:00` when unset) |
 
+**An answer with no body.** Some searches are answered HTTP 2xx with an empty body instead of `[]` (seen on the
+preprod on 2026-12-25; no capture records it, so its meaning is read and not captured). The client reads it as a search
+that found nothing: the empty list, a success for the circuit breaker and for the tracker's health. A 2xx whose body is
+not empty and is not JSON (a page a proxy put there) is an `ApiError` of the `api` kind — « il répond par une erreur »
+on the screens — never a decoding exception; its body's first characters go to the log line
+`tracker_answer_not_json`, never to the message. The client's own reader (`_read_answer`) does this: `HttpTransport.get`
+still raises on such a body for every caller that passes no reader.
+
 **There is no info hash** in a row, and no download URL: the client builds the **relative** path
 `/api/v1/torrents/download/{id}` itself (DESIGN § 3.3), and `HttpTransport.get_bytes` joins it onto the base URL with
 the session's `X-API-KEY` header. With header auth an absolute URL read from a response would send the key to
@@ -279,6 +287,10 @@ and the Hit-and-Run count are UNKNOWN in TorrentMate (T-1 = A). The client does 
 the ratio is never computed locally or scraped from the site's pages unless the operator orders it for this tracker
 (T-1 = B).
 
+This is why digitalcore has **no account observation row**: the statistics poll (`app/trackers/stats_poll.py`) reads
+only the clients that claim `AccountStatsReadable`, counts every other as unknown and writes nothing for it — no
+`tracker_observation`, no `ratio_state`. It is the tracker's limit, not a fault of the client.
+
 ---
 
 ## Economy
@@ -350,5 +362,5 @@ of this tracker for a French library is its VO and MULTI releases and its cross-
   `index.json` listing request, status and auth of each; recorded 2026-10-04 by
   `scripts/capture-tracker-sample.py digitalcore` with the key as header `X-API-KEY` (the key never appears in a
   URL, so nothing needed redacting there). They are the fixtures `tests/unit/test_digitalcore_client.py` parses.
-- **Not captured**: the download endpoint (a `.torrent`), the empty answer, the upload and the film-data lookup it
+- **Not captured**: the download endpoint (a `.torrent`), the answer with no body (§ Search response), the upload and the film-data lookup it
   makes (§ Upload), and every other endpoint but the search.
