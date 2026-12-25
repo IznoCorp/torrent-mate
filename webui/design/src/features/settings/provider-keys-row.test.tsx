@@ -17,7 +17,7 @@ const TOPICS = [{
   settings: [
     setting("metadata.providers.omdb.enabled", true),
     setting("metadata.providers.tmdb.enabled", true),
-    setting("metadata.priorities.notations.omdb", 1, "number"),
+    setting("metadata.priorities.episode_scraping.omdb", 1, "number"),
   ],
 }];
 
@@ -27,6 +27,11 @@ vi.mock("./queries", () => ({
   useConfigurationStatus: () => ({ data: undefined }),
 }));
 vi.mock("./banners", () => ({ SettingsBanners: () => null }));
+// NO SOURCE REFUSES OUR KEY HERE: the page reads the sources' outcome (row 916), and these rows are not about it.
+vi.mock("../../lib/recommendation-sources", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/recommendation-sources")>()),
+  useRecommendationSources: () => ({ data: [] }),
+}));
 vi.mock("../../lib/engine-drawing", () => ({ useEngineDrawing: () => ({ icons: {} }) }));
 vi.mock("../../lib/store-access", () => ({ store: { touch: vi.fn() }, useStoreContent: () => 0 }));
 vi.mock("../../lib/shell-doors", () => ({
@@ -59,7 +64,7 @@ describe("a rubric's rows over a provider enabled without its key", () => {
     const text = await rows();
     expect(text.filter((row) => row.text.includes(CANNOT_RUN)).map((row) => row.id)).toEqual([
       "metadata:metadata.providers.omdb.enabled",
-      "metadata:metadata.priorities.notations.omdb",
+      "metadata:metadata.priorities.episode_scraping.omdb",
     ]);
     expect(text.find((row) => row.id.endsWith("providers.tmdb.enabled"))?.text).not.toContain("Ne peut pas tourner"); // french-ok: the statement a provider with its key must not carry
   });

@@ -276,11 +276,14 @@ def _walk_model(
         prefix: The dotted key of the object, with its final dot.
 
     Yields:
-        The settings, in the model's field order.
+        The settings, in the model's field order; a field marked ``unread`` is left out.
     """
     for name, field in model.model_fields.items():
         fallback = getattr(default, name) if default is not None else field.get_default(call_default_factory=True)
         marks = field.json_schema_extra if isinstance(field.json_schema_extra, Mapping) else {}
+        if marks.get("unread"):
+            # Accepted by the model, read by nothing: not a setting.
+            continue
         yield from _walk(field.annotation, held.get(name, _MISSING), fallback, f"{prefix}{name}", marks)
 
 

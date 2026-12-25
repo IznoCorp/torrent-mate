@@ -79,7 +79,7 @@ describe("one medium's passage", () => {
 
   it("words the Plex check and a step left unfinished", () => {
     const row = drawn({ name: "plex", status: "unfinished", successCount: 0 });
-    expect(row).toContain("Vérification Plex"); // french-ok: the rendered words
+    expect(row).toContain("Vérification dans Plex"); // french-ok: the rendered words
     expect(row).toContain("non terminée"); // french-ok: the rendered words
   });
 });

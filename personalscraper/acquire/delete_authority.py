@@ -27,8 +27,8 @@ from typing import TYPE_CHECKING, Final, Protocol
 from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.events import SeedObligationBreached, SeedObligationRecorded
 from personalscraper.acquire.obligation_backfill import UNRESOLVED_TRACKER, held_row
-from personalscraper.acquire.obligations import rules_unwritten, written_rule
-from personalscraper.acquire.store import _SeedSubStore
+from personalscraper.acquire.obligations import binding_rule, judge, rules_unwritten, written_rule
+from personalscraper.acquire.store import _SeedSubStore, quarantine_files
 from personalscraper.api.torrent._base import lookup_scoped, scoped
 from personalscraper.core.delete_permit import (
     ALLOW,
@@ -43,7 +43,7 @@ from personalscraper.core.sqlite import connect_read_only
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
     from datetime import datetime
 
     from personalscraper.acquire._ports import AcquireStore
@@ -97,7 +97,8 @@ def obligation_state(
     """Read what is known of the seed *info_hash*'s files owe: THE one predicate (audit A1).
 
     Ingest's copy-or-move, the sandbox purge and the reswitch all decide on it. FREE only on a
-    positively known fact: every unreleased obligation row of the torrent is met, or its obligation
+    positively known fact: every unreleased obligation row of the torrent is met under its binding rule
+    (:func:`~personalscraper.acquire.obligations.judge`, row 960), or its obligation
     was released in this torrent's life, and no running cross-seed (the torrent its origin or its
     entry) nor open publication keeps its files. OWED: any unmet obligation row ([d95a32] point 8),
     a running cross-seed, an open publication. Everything else is UNKNOWN — no row (a tracker whose
@@ -128,8 +129,15 @@ def obligation_state(
     if store is None:
         return FilesReading(ObligationState.UNKNOWN, unreadable=True)
     try:
-        unmet: SeedObligation | None = store.seed.find_unmet_by_hash(info_hash)
-        active: SeedObligation | None = unmet or store.seed.find_active_by_hash(info_hash)
+        # « Met » is the one judge's (row 960): a stamp written under a looser rule than today's is owed
+        # again unless the sweep's fresh reading meets the stricter one.
+        rows = store.seed.list_active_by_hash(info_hash)
+        verdicts = [(row, judge(row, economies)) for row in rows]
+        unmet: SeedObligation | None = next((row for row, verdict in verdicts if not verdict.met), None)
+        # Every row is judged, as ``_decide`` does: one row whose rules are unwritten makes the torrent
+        # UNKNOWN whichever row the store would list first.
+        unwritten = next((row for row, verdict in verdicts if verdict.unwritten), None)
+        active: SeedObligation | None = unmet or unwritten or store.seed.find_active_by_hash(info_hash)
     except Exception as exc:  # noqa: BLE001 — unknown is answered, never raised: every reader keeps on it
         log.warning("acquire.delete_authority.obligation_unreadable", info_hash=info_hash, error=str(exc))
         return FilesReading(ObligationState.UNKNOWN, unreadable=True)
@@ -802,25 +810,47 @@ class DeleteAuthority:
                 return tag, economy
         return None
 
-    def mark_breach(self, path: Path) -> None:
-        """Mark every active obligation under *path* as breached (DESIGN §7.3), and announce each.
+    def mark_breach(self, path: Path, destroyed: Sequence[Path] | None = None) -> None:
+        """Mark as breached the obligations under *path* the filing really breaks (DESIGN §7.3), and announce each.
 
         Called by the dispatch flow when the "real media wins" rule deletes a
-        live payload before its seed obligation is met. Delegates to
+        live payload before its seed obligation is met. A row is stamped only when
+        both hold (row 1013, auditor ruling on row 985): the one judge holds it
+        owed at this instant (:func:`_owed`, the veto's own reading), and the
+        client answered and its torrent's files are broken by the filing
+        (:meth:`_broken_by`). A met row beside it, a torrent seeding its own files
+        elsewhere (the library is a copy), a season the merge does not touch, and
+        anything while the client cannot answer are left as they are: a stamped
+        row is a done act, no longer owed, so a false stamp would free a torrent
+        that still owes its seeding. Delegates to
         :meth:`_SeedSubStore.mark_breached_rows_under` (boundary-safe descendant
         match), then emits one ``SeedObligationBreached`` per row it marked
         (emit-after-persist; none when a re-run marks nothing). **Fail-soft**: a
-        missing store is a silent no-op and any store write error is swallowed +
-        logged, announcing nothing — the caller is never interrupted.
+        missing store is a silent no-op and any store write or judgement error is
+        swallowed + logged, marking and announcing nothing — the caller is never
+        interrupted.
 
         Args:
-            path: Absolute path whose active obligations are breached.
+            path: The library folder the filing supersedes; its active obligations are considered.
+            destroyed: The paths the filing deletes or replaces under *path* (a film's folder, a merge's
+                overwritten or purged episodes); ``None`` is *path* whole.
         """
         if self._store is None:
             log.debug("acquire.mark_breach.noop", reason="no-store", path=str(path))
             return
+        broken = self._broken_by(path, (path,) if destroyed is None else tuple(destroyed))
+        if broken is None:
+            return
+        economies = self._economies_now()
+        now = int(time.time())
         try:
-            marked = self._store.seed.mark_breached_rows_under(path, int(time.time()), spare=self._still_seeding(path))
+            # A row is breached only when its torrent's files are broken AND the one judge holds it owed now (row
+            # 1013): a met row owed nothing, and a row whose rules are not written is owed (unknown is never free).
+            marked = self._store.seed.mark_breached_rows_under(
+                path,
+                now,
+                owed=lambda obligation: obligation.info_hash.lower() in broken and _owed(obligation, economies, now),
+            )
         except Exception as exc:  # noqa: BLE001 — fail-soft store write
             log.warning("acquire.mark_breach.failed", path=str(path), error=str(exc))
             return
@@ -834,43 +864,80 @@ class DeleteAuthority:
                 )
             )
 
-    def _still_seeding(self, path: Path) -> frozenset[str]:
-        """Return the hashes under *path* whose torrent still seeds its own files elsewhere (row 884).
+    def _broken_by(self, path: Path, destroyed: tuple[Path, ...]) -> frozenset[str] | None:
+        """Return the hashes under *path* whose torrent's files the filing breaks, as the client answers (row 1013).
 
-        The supersede replaces a library folder, and the library is a copy while seeding is owed (the
-        ingest copies a torrent that is not free): the torrent's own files are untouched, so its row is
-        not breached. A torrent gone from the client, in error (``error_code``: its files missing, a
-        client error), or whose content path lies at *path* or below it, is breached as before. A
-        client that cannot answer spares nothing: the breach is recorded as before, never lost.
+        The client must answer. A torrent it lists (in error or not) is broken only when its content path
+        lies inside a destroyed path, or holds one (a season folder whose episode is overwritten): the
+        library is a copy while seeding is owed (the ingest copies a torrent that is not free, row 884),
+        so a torrent whose content is elsewhere keeps seeding its own files. A torrent it lists nowhere is
+        never stamped: the filing breaks nothing of a torrent that is not there, and one reading is no
+        proof it is gone (a client restarting answers before its torrents are loaded, the reason the sweep
+        waits ``confirm_absent_after_s``); it is logged ``acquire.mark_breach.torrent_unlisted``. A torrent
+        held by another instance, or listed with no content path, is not known broken.
 
         Args:
-            path: The library folder the supersede replaces.
+            path: The library folder the filing supersedes.
+            destroyed: The paths the filing deletes or replaces under it.
 
         Returns:
-            The lower-case info hashes to spare.
+            The lower-case info hashes whose rows may be stamped; ``None`` when the client cannot answer
+            (no client, a listing or store read that raised): unknown is never a breach, nothing is stamped.
         """
-        if self._store is None or self._torrent_client is None:
-            return frozenset()
+        assert self._store is not None  # guarded by the caller
+        if self._torrent_client is None:
+            log.warning("acquire.mark_breach.client_unanswered", path=str(path), reason="no-client")
+            return None
         try:
             hashes = {row.info_hash.lower() for row in self._store.seed.find_active_under(path)}
-            if not hashes:
-                return frozenset()
-            items, _foreign = lookup_scoped(self._torrent_client, hashes, self._scope)
-        except Exception as exc:  # noqa: BLE001 — unknown spares nothing: the breach is recorded
-            log.warning("acquire.mark_breach.client_error", path=str(path), error=str(exc))
+        except Exception as exc:  # noqa: BLE001 — unknown is never a breach: nothing is stamped
+            log.warning("acquire.mark_breach.client_unanswered", path=str(path), reason="store-error", error=str(exc))
+            return None
+        if not hashes:
             return frozenset()
-        spared = frozenset(
-            item.hash.lower()
-            for item in items
-            if item.hash.lower() in hashes
-            # A torrent the client reports in error (its files missing, a client error) seeds nothing.
-            and item.error_code is None
-            and item.content_path
-            and not is_same_or_under(item.content_path, path)
-        )
-        for info_hash in sorted(spared):
-            log.info("acquire.supersede.copy_replaced", path=str(path), info_hash=info_hash)
-        return spared
+        try:
+            items, foreign = lookup_scoped(self._torrent_client, hashes, self._scope)
+        except Exception as exc:  # noqa: BLE001 — unknown is never a breach: nothing is stamped
+            log.warning("acquire.mark_breach.client_unanswered", path=str(path), reason="client-error", error=str(exc))
+            return None
+        listed = {item.hash.lower(): item for item in items if item.hash.lower() in hashes}
+        broken: set[str] = set()
+        for info_hash, item in sorted(listed.items()):
+            if not item.content_path:
+                log.info("acquire.mark_breach.content_unknown", path=str(path), info_hash=info_hash)
+            elif any(
+                is_same_or_under(item.content_path, gone) or is_same_or_under(gone, item.content_path)
+                for gone in destroyed
+            ):
+                broken.add(info_hash)
+            else:
+                log.info("acquire.supersede.copy_replaced", path=str(path), info_hash=info_hash)
+        for info_hash in sorted(hashes - listed.keys() - foreign):
+            log.warning("acquire.mark_breach.torrent_unlisted", path=str(path), info_hash=info_hash)
+        return frozenset(broken)
+
+
+def _owed(obligation: SeedObligation, economies: Mapping[str, TrackerEconomyConfig], now: int) -> bool:
+    """Say whether *obligation* is still owed at *now*: the permit's reading of THE one judge (row 960).
+
+    A row whose tracker's rules are not written (a cross-seed's, whose dispatched_path is the seeded
+    payload itself; one written before 041 or met before its economy was removed) is met by nothing:
+    it keeps its files, whatever the sweep or the wall clock say — unknown is never free (operator
+    ruling O-3 B). Else the sweep's stamp holds only under a rule no looser than today's, a stale
+    reading keeps the row owed, and a row the sweep has not judged yet falls back to the wall clock on
+    the binding seed floor (K5 O-13). The veto (:func:`_decide`) and the breach it leads to
+    (:meth:`DeleteAuthority.mark_breach`, row 1013) read the same answer.
+
+    Args:
+        obligation: The row.
+        economies: Each tracker's economy now (``acquire.standing.tracker_economies``).
+        now: Unix epoch seconds for the wall-clock arm.
+
+    Returns:
+        ``True`` when the row is unmet or its rules are not written.
+    """
+    verdict = judge(obligation, economies, now=now)
+    return verdict.unwritten or not verdict.met
 
 
 def _decide(seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEconomyConfig]) -> PermitDecision:
@@ -879,15 +946,17 @@ def _decide(seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEcon
     The rows judged are the active ones under *path* and the unreleased path-less ones whose torrent the
     provenance files under *path* (row 934): a path-less unmet row speaks as any unmet row. VETO only when
     a positively-known unmet obligation exists AND its dispatched_path, when it names one, still exists on
-    disk (the path-exists guard makes stale obligations inert). An obligation the sweep marked met
-    (``satisfied_at`` set, by seed time or by ratio) is met; one it has not judged yet falls back to the
-    wall-clock seed-time floor, ``added_at + min_seed_time_s`` (K5 O-13). A row whose rules are not written
+    disk (the path-exists guard makes stale obligations inert). « Met » is
+    :func:`~personalscraper.acquire.obligations.judge`'s, under the stricter of the row's written rule and
+    its tracker's today (row 960): the sweep's stamp holds only under a rule no looser than today's, else
+    the sweep's fresh reading must meet the binding rule (a stale one keeps the row owed); a row the sweep
+    has not judged yet falls back to the wall-clock binding seed floor (K5 O-13). A row whose rules are not written
     (:func:`~personalscraper.acquire.obligations.rules_unwritten`: its rule reads ``unknown``
     through the one resolver, a NULL row of a tracker with no economy included, or its tracker
     declares no economy now) is unmet whatever its floors and ``satisfied_at``: it vetoes with no
     ``owed_until``. The veto names
     the first unmet obligation and carries, as ``owed_until``, the latest moment
-    any of them is met (``added_at + min_seed_time_s``). With no known debt, a torrent filed under
+    any of them is met (``added_at`` + its binding seed floor). With no known debt, a torrent filed under
     *path* whose seeding state is recorded nowhere vetoes with ``state_unrecorded`` (row 873,
     :func:`_unrecorded_or_allow`), whatever other rows lie there.
 
@@ -919,20 +988,8 @@ def _decide(seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEcon
             )
             continue
 
-        # A row whose tracker's rules are not written (a cross-seed's, whose dispatched_path is the
-        # seeded payload itself; one written before 041 or met before its economy was removed) is met
-        # by nothing: it keeps its files, whatever the sweep or the wall clock say.
-        if rules_unwritten(obligation, economies):
+        if _owed(obligation, economies, now):
             unmet.append(obligation)
-            continue
-        # The sweep's judgement first (K5 O-13): it reads the torrent's own seed time AND ratio, so a
-        # row it marked met is met whichever rule it met, before the wall-clock floor.
-        if obligation.satisfied_at is not None:
-            continue
-        # Fallback for a row the sweep has not judged yet: the wall-clock seed-time floor.
-        if now - obligation.added_at >= obligation.min_seed_time_s:
-            continue
-        unmet.append(obligation)
 
     # Row 873: the back-fill's absent row names no tracker (its torrent gone before any was read): its
     # state is unrecorded, which speaks only after every known debt.
@@ -957,12 +1014,14 @@ def _decide(seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEcon
             owed_until=None,
             rules_unwritten_tracker=first.source_tracker,
         )
+    # The seed floor owed is the binding one: today's where it is stricter than the written (row 960).
+    owed_s = {id(one): binding_rule(one, economies).binding.min_seed_time_s for one in unmet}
     first = unmet[0]
     seed_time_elapsed = now - first.added_at
     reason = (
         f"seeding obligation not met: tracker={first.source_tracker} "
         f"info_hash={first.info_hash[:8]}... "
-        f"elapsed={seed_time_elapsed}s < required={first.min_seed_time_s}s"
+        f"elapsed={seed_time_elapsed}s < required={owed_s[id(first)]}s"
     )
     log.warning(
         "acquire.delete_authority.veto",
@@ -970,9 +1029,9 @@ def _decide(seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEcon
         info_hash=first.info_hash,
         source_tracker=first.source_tracker,
         seed_time_elapsed=seed_time_elapsed,
-        min_seed_time_s=first.min_seed_time_s,
+        min_seed_time_s=owed_s[id(first)],
     )
-    return veto(reason, owed_until=max(one.added_at + one.min_seed_time_s for one in unmet))
+    return veto(reason, owed_until=max(one.added_at + owed_s[id(one)] for one in unmet))
 
 
 def _unrecorded_or_allow(seed: _SeedSubStore, path: Path, unrecorded: list[str]) -> PermitDecision:
@@ -1034,13 +1093,24 @@ class StrictDeletePermit:
             ALLOW if permitted, veto(reason, owed_until=…) if a live unmet obligation exists.
 
         Raises:
-            ObligationsUnreadable: ``acquire.db`` is absent, corrupt, locked past
-                :data:`_READ_TIMEOUT_S`, of a schema the read does not know, or any
-                lookup failed.
+            ObligationsUnreadable: ``acquire.db`` is absent, quarantined, in a folder that cannot be
+                listed, corrupt, locked past :data:`_READ_TIMEOUT_S`, of a schema the read does not
+                know, or any lookup failed.
         """
         if not self._db_path.is_file():
             log.warning("acquire.delete_authority.store_absent", path=str(path))
             raise ObligationsUnreadable("acquire.db is absent")
+        try:
+            quarantined = quarantine_files(self._db_path)
+        except OSError as exc:
+            # A folder that cannot be listed cannot tell whether a quarantine lies in it (row 696, a1 #1).
+            log.warning("acquire.delete_authority.store_folder_unlistable", path=str(path), error=str(exc))
+            raise ObligationsUnreadable(f"the folder of acquire.db cannot be listed: {type(exc).__name__}") from exc
+        if quarantined:
+            # The store beside a quarantine is an empty one opened in its place: it holds none of the
+            # obligations, so it is no answer (row 696).
+            log.warning("acquire.delete_authority.store_quarantined", path=str(path))
+            raise ObligationsUnreadable("acquire.db is quarantined")
         try:
             with closing(connect_read_only(self._db_path, timeout=_READ_TIMEOUT_S)) as conn:
                 return _decide(_SeedSubStore(conn), path, self._economies)

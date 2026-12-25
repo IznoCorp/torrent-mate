@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final, Literal, Protocol
 
-from personalscraper.acquire.obligations import rules_unwritten
+from personalscraper.acquire.obligations import Verdict, judge
 from personalscraper.acquire.standing import tracker_economies
 from personalscraper.api.torrent import TorrentErrorCode
 from personalscraper.app.trackers.entries import ClientSession, read_client
@@ -319,8 +319,7 @@ class DownloadsRead:
         with closing(self._open_store()) as store:
             quota = self._quota(store)
             if client is None:
-                torrent = self._config.torrent
-                client_off = not torrent.active or torrent.active_client_disabled()
+                client_off = self._config.torrent.client_off()
                 return Downloads(client_available=False, downloads=(), cross_seed_quota=quota, client_off=client_off)
             deferrals = self._deferrals(client.entries)
             wanted = wanted_by_hash(store, [item.hash for item in client.entries])
@@ -427,7 +426,7 @@ class DownloadsRead:
             tracker=tracker,
             provenance=marks.get(info_hash, "downloaded" if info_hash in cross_seed else "crossSeed"),
             ratio=item.ratio,
-            deadline=self._deadline(item, obligations),
+            deadline=self._deadline(item, obligations, owed.economies),
             deadline_state=deadline_state,
             rules_tracker=rules_tracker,
             deferral=deferrals.get(info_hash),
@@ -480,22 +479,27 @@ class DownloadsRead:
             folder=_folder_of(store, item.hash.lower(), tunnel),
         )
 
-    def _deadline(self, item: TorrentItem, obligations: Sequence[SeedObligation]) -> int | None:
+    def _deadline(
+        self, item: TorrentItem, obligations: Sequence[SeedObligation], economies: Mapping[str, TrackerEconomyConfig]
+    ) -> int | None:
         """Say when the entry's obligation is met by seed time.
 
         Args:
             item: The client's entry.
             obligations: Its unreleased obligations.
+            economies: Each tracker's economy now: a row owes the binding seed time (``acquire.obligations.judge``,
+                row 960), the stricter of its written floor and today's.
 
         Returns:
             ``now`` plus the seed time still owed, the longest of the unmet ones; ``None`` when none
             is unmet or the client reports no seed time.
         """
         seeded = item.seeding_time_s
-        unmet = [row for row in obligations if row.satisfied_at is None and row.breached_at is None]
+        judged = zip(obligations, _verdicts(obligations, economies), strict=True)
+        unmet = [verdict for row, verdict in judged if row.breached_at is None and not verdict.met]
         if seeded is None or not unmet:
             return None
-        return int(self._clock()) + max(max(0, row.min_seed_time_s - seeded) for row in unmet)
+        return int(self._clock()) + max(max(0, one.rule.binding.min_seed_time_s - seeded) for one in unmet)
 
     def _deadline_state(
         self,
@@ -531,10 +535,11 @@ class DownloadsRead:
             if tracker is None:
                 return "rulesUnknown", None
             return ("owedUndated", None) if tracker in economies else ("rulesUnwritten", tracker)
-        unmet = [row for row in obligations if row.satisfied_at is None and row.breached_at is None]
+        judged = list(zip(obligations, _verdicts(obligations, economies), strict=True))
+        unmet = [(row, verdict) for row, verdict in judged if row.breached_at is None and not verdict.met]
         if not unmet:
-            return ("met" if any(row.satisfied_at is not None for row in obligations) else "breached"), None
-        unwritten = [row.source_tracker for row in unmet if rules_unwritten(row, economies)]
+            return ("met" if any(verdict.met for _row, verdict in judged) else "breached"), None
+        unwritten = [row.source_tracker for row, verdict in unmet if verdict.unwritten]
         if unwritten:
             # The tracker whose rules are missing is the row's, which need not be the entry's own.
             named = [name for name in unwritten if name in providers]
@@ -658,3 +663,16 @@ def _folder_of(store: AcquireStore, info_hash: str, tunnel: Tunnel | None) -> st
             return tunnel.staging_path
     row = store.provenance.by_hash(info_hash)
     return row.current_path if row is not None and row.dispatched_at is None else None
+
+
+def _verdicts(obligations: Sequence[SeedObligation], economies: Mapping[str, TrackerEconomyConfig]) -> list[Verdict]:
+    """Judge an entry's unreleased rows: THE one judgement (``acquire.obligations.judge``, row 960).
+
+    Args:
+        obligations: Its unreleased obligations.
+        economies: Each tracker's economy now.
+
+    Returns:
+        One verdict per row, in order; a breached row's stamp stands as it is (a done act).
+    """
+    return [judge(row, economies) for row in obligations]

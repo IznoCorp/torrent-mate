@@ -3,7 +3,8 @@
 // WHAT MAKES THIS NON-VACUOUS. The Rookie's eight season packs were downloaded and
 // seeding, their cards « 5 sur 8 · arrivé » in « En cours », while each season's row
 // on the sheet said « Demandée · auto » and nothing more. The row keeps its one chip
-// (Q5, Q19) and now carries the rung the card stands on beside it.
+// (Q5, Q19) and now carries the rung the card stands on beside it. Its chip no longer says who
+// launched it: an automatic recovery reads « Demandée » alone (operator, 2026-12-23, answer A of row 867).
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -41,7 +42,9 @@ describe("a season's recovery on its row", () => {
       createElement(SeasonRequested, { title: TITLE, season: 8, recovery: recovery! }),
     );
     const text = html.replace(/<[^>]*>/g, "|").replace(/\|+/g, "|");
-    expect(text).toContain(`|${fr.screens.media.seasonRequestedAutomatic}|`);
+    // AN AUTOMATIC RECOVERY READS « Demandée » ALONE (operator, 2026-12-23, answer A of row 867).
+    expect(text).toContain(`|${fr.screens.media.seasonRequested}|`);
+    expect(text).not.toMatch(/\bauto\b/);
     expect(text).toContain(`|${fr.surfaces.ladder.rungs.arrived}|`);
   });
 });

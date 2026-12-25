@@ -167,7 +167,7 @@ commands are the manual door.
 | `acquisition-rescrape` | Re-scrapes a precise grab (`--hash`, `--path`) or resumes the stuck items (`--stuck`, `--older-than` seconds, default 7200), seeded from the provenance registry (`--dry-run`). |
 | `acquisition-follow-duplicates` | Reports the provider ids held by two or more `followed_series` rows. |
 | `acquisition-follows-reproject` | Rewrites, for each follow, what its requesters enforce on the row; prints the count written. |
-| `acquisition-suggestions-refresh` | Rebuilds the suggestions deck from the providers' recommendations, at most `--max` seeds (default 25); `--force` ignores the six-day freshness. Prints a JSON summary. |
+| `acquisition-suggestions-refresh` | Rebuilds the suggestions deck from the first recommendation source that answers (`providers.RecommendationProvider`, in order), at most `--max` seeds (default 25); `--force` ignores the six-day freshness. Then completes the cards' localized title and poster from TMDB, at most `--max-details` calls (default 1000), the rest taken by the next run. Prints a JSON summary. |
 
 ## Seeding and torrents
 

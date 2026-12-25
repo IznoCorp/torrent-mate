@@ -1133,8 +1133,8 @@ class DetectService:
             # --- R5: Absorb live episode wanteds for this season ---
             # A sibling already holding a torrent (grabbed, or live with a hash)
             # is not absorbed: it runs to its end and only receives the season
-            # pointer (SR2 under Q9). The event names the absorbed rows alone.
-            absorbed_ids: list[int] = []
+            # pointer (SR2 under Q9).
+            live_ids: list[int] = []
             pointed_ids: list[int] = []
             for ep in eps:
                 ep_wanted = self._store.wanted.find(
@@ -1147,12 +1147,16 @@ class DetectService:
                     continue
                 live = ep_wanted.status in ("pending", "searching", "available")
                 if live and ep_wanted.grabbed_hash is None:
-                    absorbed_ids.append(ep_wanted.id)
+                    live_ids.append(ep_wanted.id)
                 elif live or ep_wanted.status == "grabbed":
                     pointed_ids.append(ep_wanted.id)
 
-            if absorbed_ids or pointed_ids:
-                self._store.wanted.absorb_episodes(season_wid, (*absorbed_ids, *pointed_ids))
+            # The event names what the STORE absorbed: a sibling held for a person's choice is left live by it.
+            absorbed_ids = (
+                self._store.wanted.absorb_episodes(season_wid, (*live_ids, *pointed_ids))
+                if live_ids or pointed_ids
+                else ()
+            )
             if pointed_ids:
                 log.info(
                     "acquire.detect.season_pointed_grabbed",
@@ -1165,7 +1169,7 @@ class DetectService:
                         season_wanted_id=season_wid,
                         media_ref=fs.media_ref,
                         season=season_num,
-                        absorbed_ids=tuple(absorbed_ids),
+                        absorbed_ids=absorbed_ids,
                     )
                 )
                 log.info(

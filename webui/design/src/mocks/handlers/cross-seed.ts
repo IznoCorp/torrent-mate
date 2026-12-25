@@ -305,14 +305,17 @@ function mediaCrossSeed(provider: string, providerId: string, kind: string | nul
         pairs: crossSeed.pairs, titleExcluded: crossSeed.titleExcluded,
       }];
     });
-  return { torrents };
+  return { torrents, clientOff: false };
 }
 
 /** Every route this subject answers. */
 export function crossSeedRoutes(): MockRoute[] {
   return [
     route("readMediaCrossSeed", GET, "/media/{provider}/{providerId}/cross-seed",
-          (request) => trackersState().clientAvailable
+          // A CLIENT SWITCHED OFF is a state the read serves (200, `clientOff`); only an outage is refused.
+          (request) => trackersState().clientOff
+            ? { torrents: [], clientOff: true }
+            : trackersState().clientAvailable
             ? mediaCrossSeed(request.parameters.provider, request.parameters.providerId,
                 request.query.get("kind") === "movie" || request.query.get("kind") === "show" ? request.query.get("kind") : null)
             : refused(503, CLIENT_AWAY, "download.client_unavailable")),

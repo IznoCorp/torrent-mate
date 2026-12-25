@@ -1548,7 +1548,7 @@
       },
       "DependencyFact": {
         "additionalProperties": false,
-        "description": "One thing the engine depends on (the contract's ``DependencyFact``).\n\nAttributes:\n    id: Which one; the interface names it.\n    state: Whether it answers.\n    since: Since when, epoch seconds; ``None`` when never established.\n    checked_at: When it was last looked at; ``None`` before the first look.\n    restriction: ``\"sign_in_only\"`` for Plex where it serves the sign-in alone (``web.plex_sign_in_only``):\n        the interface says so instead of a state; absent otherwise.",
+        "description": "One thing the engine depends on (the contract's ``DependencyFact``).\n\nAttributes:\n    id: Which one; the interface names it.\n    state: Whether it answers.\n    since: Since when, epoch seconds; ``None`` when never established.\n    checked_at: When it was last looked at; ``None`` before the first look.\n    restriction: ``\"sign_in_only\"`` for Plex where it serves the sign-in alone (``web.plex_sign_in_only``),\n        ``\"disabled\"`` for the torrent client the configuration switches off: the interface says so instead of\n        a state; absent otherwise.",
         "properties": {
           "checkedAt": {
             "anyOf": [
@@ -1575,7 +1575,10 @@
           "restriction": {
             "anyOf": [
               {
-                "const": "sign_in_only",
+                "enum": [
+                  "sign_in_only",
+                  "disabled"
+                ],
                 "type": "string"
               },
               {
@@ -3851,8 +3854,12 @@
       },
       "MediaCrossSeedModel": {
         "additionalProperties": false,
-        "description": "The contract's ``MediaCrossSeed``: the media sheet's cross-seed block.\n\nAttributes:\n    torrents: The medium's origin torrents still in the client.",
+        "description": "The contract's ``MediaCrossSeed``: the media sheet's cross-seed block.\n\nAttributes:\n    torrents: The medium's origin torrents still in the client.\n    client_off: Whether nobody asked the torrent client to answer (the active client is switched off or\n        none is configured), so that no torrent is read; an outage is a refusal, never this.",
         "properties": {
+          "clientOff": {
+            "title": "Clientoff",
+            "type": "boolean"
+          },
           "torrents": {
             "items": {
               "$ref": "#/components/schemas/MediaCrossSeedOriginModel"
@@ -3862,7 +3869,8 @@
           }
         },
         "required": [
-          "torrents"
+          "torrents",
+          "clientOff"
         ],
         "title": "MediaCrossSeedModel",
         "type": "object"
@@ -4503,7 +4511,7 @@
       },
       "ObligationModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Obligation``: one seeding obligation.\n\nAttributes:\n    info_hash: The torrent it is owed on.\n    source_tracker: Who it is owed to.\n    title: The composed title.\n    dispatched_path: Where the dispatch put the files.\n    minimum_ratio: The ratio floor owed.\n    required_ratio: The ratio that meets it: the floor plus the margin; ``None`` unless ``seed_rule``\n        is ``time_or_ratio``, no ratio meeting it then.\n    seed_rule: The rule that meets it: by seed time or ratio, by seed time only, or ``unknown``\n        (its tracker's rules are not written: nothing meets it).\n    minimum_seed_time_seconds: The seed time owed.\n    observed_ratio: The torrent's own ratio at the last sweep.\n    accumulated_seed_time_seconds: The torrent's own seed time at the last sweep.\n    hit_and_run_count: The tracker account's count.\n    added_at: When it began (epoch seconds).\n    satisfied_at: When it was met.\n    satisfied_by: Which arm met it.\n    breached_at: When it was broken.\n    released_at: When it ended early.\n    released_by: How it ended.\n    cross_seed_of: The origin, when a cross-seed created it.",
+        "description": "The contract's ``Obligation``: one seeding obligation.\n\nAttributes:\n    info_hash: The torrent it is owed on.\n    source_tracker: Who it is owed to.\n    title: The composed title.\n    dispatched_path: Where the dispatch put the files.\n    minimum_ratio: The ratio floor owed: the binding one, the higher of the written floor and today's.\n    required_ratio: The ratio that meets it: the floor plus the margin; ``None`` unless ``seed_rule``\n        is ``time_or_ratio``, no ratio meeting it then.\n    seed_rule: The binding rule: by seed time or ratio, by seed time only, or ``unknown``\n        (its tracker's rules are not written: nothing meets it).\n    minimum_seed_time_seconds: The binding seed time owed.\n    rule_shown: Which rule the floors are: ``same``, ``today``, ``written`` or ``mixed``.\n    written_rule: The rule written on the row when it was added.\n    today_rule: Its tracker's rule today, ``None`` when none is read beside it.\n    met_earlier_at: When it was stamped met under the written rule, for a row owed again.\n    observed_ratio: The torrent's own ratio at the last sweep.\n    accumulated_seed_time_seconds: The torrent's own seed time at the last sweep.\n    hit_and_run_count: The tracker account's count.\n    added_at: When it began (epoch seconds).\n    satisfied_at: When it was met, while that stamp holds under the binding rule.\n    satisfied_by: Which arm meets it.\n    breached_at: When it was broken.\n    released_at: When it ended early.\n    released_by: How it ended.\n    cross_seed_of: The origin, when a cross-seed created it.",
         "properties": {
           "accumulatedSeedTimeSeconds": {
             "anyOf": [
@@ -4567,6 +4575,17 @@
             "title": "Infohash",
             "type": "string"
           },
+          "metEarlierAt": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metearlierat"
+          },
           "minimumRatio": {
             "title": "Minimumratio",
             "type": "number"
@@ -4620,6 +4639,16 @@
             ],
             "title": "Requiredratio"
           },
+          "ruleShown": {
+            "enum": [
+              "same",
+              "today",
+              "written",
+              "mixed"
+            ],
+            "title": "Ruleshown",
+            "type": "string"
+          },
           "satisfiedAt": {
             "anyOf": [
               {
@@ -4666,6 +4695,19 @@
               }
             ],
             "title": "Title"
+          },
+          "todayRule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ObligationRuleModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "writtenRule": {
+            "$ref": "#/components/schemas/ObligationRuleModel"
           }
         },
         "required": [
@@ -4677,6 +4719,10 @@
           "requiredRatio",
           "seedRule",
           "minimumSeedTimeSeconds",
+          "ruleShown",
+          "writtenRule",
+          "todayRule",
+          "metEarlierAt",
           "observedRatio",
           "accumulatedSeedTimeSeconds",
           "hitAndRunCount",
@@ -4689,6 +4735,36 @@
           "crossSeedOf"
         ],
         "title": "ObligationModel",
+        "type": "object"
+      },
+      "ObligationRuleModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``ObligationRule``: one rule an obligation may be judged under (row 960).\n\nAttributes:\n    seed_rule: What meets it: by seed time or ratio, by seed time only, or ``unknown``.\n    minimum_ratio: Its per-torrent ratio floor, the margin not added.\n    minimum_seed_time_seconds: Its seed-time floor.",
+        "properties": {
+          "minimumRatio": {
+            "title": "Minimumratio",
+            "type": "number"
+          },
+          "minimumSeedTimeSeconds": {
+            "title": "Minimumseedtimeseconds",
+            "type": "integer"
+          },
+          "seedRule": {
+            "enum": [
+              "time_or_ratio",
+              "time_only",
+              "unknown"
+            ],
+            "title": "Seedrule",
+            "type": "string"
+          }
+        },
+        "required": [
+          "seedRule",
+          "minimumRatio",
+          "minimumSeedTimeSeconds"
+        ],
+        "title": "ObligationRuleModel",
         "type": "object"
       },
       "ObligationsModel": {
@@ -6260,6 +6336,56 @@
           "destination"
         ],
         "title": "ReclassifyAsk",
+        "type": "object"
+      },
+      "RecommendationSourceModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``RecommendationSource``: how the last suggestions refresh's ask of one source ended (row 916).\n\nAttributes:\n    provider: The source's name.\n    outcome: ``answered``, ``refused`` (it refuses our key: 401, 403), ``unreachable`` (a timeout, a 5xx, a 429)\n        or ``never_asked``.\n    http_status: The refusal's status, or the outage's last one; ``None`` when none came or none applies.\n    at: When the refresh asked it, epoch seconds; ``None`` when never asked.",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "httpStatus": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Httpstatus"
+          },
+          "outcome": {
+            "enum": [
+              "answered",
+              "refused",
+              "unreachable",
+              "never_asked"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "outcome",
+          "httpStatus",
+          "at"
+        ],
+        "title": "RecommendationSourceModel",
         "type": "object"
       },
       "RefusalCause": {
@@ -8592,6 +8718,8 @@
           "step.sort.seed_only",
           "step.sort.destination_refused",
           "step.sort.already_exists",
+          "step.sort.merge_landing_kept",
+          "step.sort.folder_unlisted",
           "step.sort.failed",
           "step.clean.extracted",
           "step.clean.would_extract",
@@ -8673,7 +8801,10 @@
           "step.dispatch.replace_identity_conflict",
           "step.dispatch.merge_identity_conflict",
           "step.dispatch.identity_unverified",
+          "step.dispatch.merge_landing_kept",
+          "step.dispatch.folder_unlisted",
           "step.dispatch.existing_copy_unknown",
+          "step.dispatch.seed_obligations_unknown",
           "step.dispatch.aside_left",
           "step.dispatch.superseded",
           "step.dispatch.destination_refused",
@@ -8924,7 +9055,7 @@
       },
       "SuggestionPageModel": {
         "additionalProperties": false,
-        "description": "The contract's ``SuggestionPage``: one page of the suggestions deck.\n\nAttributes:\n    suggestions: The page's cards, in deck order.\n    next_cursor: The ``cursor`` the next page is asked with, ``None`` once the deck has no more.\n    unavailable: Why the deck cannot be refilled, on the deck's first page; absent otherwise.",
+        "description": "The contract's ``SuggestionPage``: one page of the suggestions deck.\n\nAttributes:\n    suggestions: The page's cards, in deck order.\n    next_cursor: The ``cursor`` the next page is asked with, ``None`` once the deck has no more.\n    unavailable: Why the deck cannot be refilled, on the deck's first page; absent otherwise.\n    source: The provider the deck was fed by (row 924), ``None`` when the deck holds no card.",
         "properties": {
           "nextCursor": {
             "anyOf": [
@@ -8936,6 +9067,17 @@
               }
             ],
             "title": "Nextcursor"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
           },
           "suggestions": {
             "items": {
@@ -8957,7 +9099,8 @@
         },
         "required": [
           "suggestions",
-          "nextCursor"
+          "nextCursor",
+          "source"
         ],
         "title": "SuggestionPageModel",
         "type": "object"
@@ -9206,12 +9349,13 @@
       },
       "TrackerDisabledModel": {
         "additionalProperties": false,
-        "description": "The contract's ``TrackerDisabled``: who switched a tracker off, and why.\n\nAttributes:\n    by: The operator or a failure.\n    reason: The failure's kind; ``None`` for the operator.\n    since: Since when it is off by failure (epoch seconds); ``None`` for the operator.",
+        "description": "The contract's ``TrackerDisabled``: who switched a tracker off, and why.\n\nAttributes:\n    by: The operator, a failure, or ``noClient``: the engine has no client for this tracker.\n    reason: The failure's kind; ``None`` otherwise.\n    since: Since when it is off by failure (epoch seconds); ``None`` otherwise.",
         "properties": {
           "by": {
             "enum": [
               "operator",
-              "failure"
+              "failure",
+              "noClient"
             ],
             "title": "By",
             "type": "string"
@@ -12782,6 +12926,89 @@
           }
         },
         "summary": "Preview Ranking"
+      }
+    },
+    "/acquisition/recommendation-sources": {
+      "get": {
+        "description": "How the last suggestions refresh's ask of each recommendation source ended (row 916).\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    One entry per source the refresh asks today.",
+        "operationId": "readRecommendationSources",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RecommendationSourceModel"
+                  },
+                  "title": "Response Readrecommendationsources",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Recommendation Sources"
       }
     },
     "/acquisition/releases": {
@@ -17713,7 +17940,7 @@
     },
     "/media/{provider}/{providerId}/cross-seed": {
       "get": {
-        "description": "The medium's torrents in the download client, each with its cross-seed tracker by tracker.\n\nArgs:\n    provider: The provider the id belongs to.\n    provider_id: The id at that provider.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    kind: ``movie`` or ``show`` when the caller knows what it asks.\n\nReturns:\n    The origins; none when no torrent carries the medium, never a 404.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming the field at fault (``provider`` or ``providerId``).\n    AppUnavailable: ``download.client_unavailable``, no download client answers.",
+        "description": "The medium's torrents in the download client, each with its cross-seed tracker by tracker.\n\nArgs:\n    provider: The provider the id belongs to.\n    provider_id: The id at that provider.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    kind: ``movie`` or ``show`` when the caller knows what it asks.\n\nReturns:\n    The origins; none when no torrent carries the medium, never a 404, and ``clientOff`` when the\n    active client is switched off or none is configured.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming the field at fault (``provider`` or ``providerId``).\n    AppUnavailable: ``download.client_unavailable``, the enabled download client does not answer.",
         "operationId": "readMediaCrossSeed",
         "parameters": [
           {
@@ -21318,7 +21545,7 @@
     },
     "/system/dependencies": {
       "get": {
-        "description": "What the engine depends on, and whether each answers.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The dependencies; each is ``unknown`` while the engine is down, and Plex says ``restriction`` when it serves\n    the sign-in alone.",
+        "description": "What the engine depends on, and whether each answers.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The dependencies; each is ``unknown`` while the engine is down, and Plex says ``restriction`` when it serves\n    the sign-in alone, and so does a torrent client the configuration switches off.",
         "operationId": "readDependencies",
         "responses": {
           "200": {

@@ -175,6 +175,16 @@ export const cannotRunNote = cva(
 );
 
 /**
+ * The line under a provider's switch when its source refuses our key (row 916).
+ *
+ * Danger-toned, as the refusal reads on Système and on the secret's chip: the key is refused, which is a fault and
+ * not a setting that merely cannot run yet. Same box as `cannotRunNote`.
+ */
+export const keyRefusedNote = cva(
+  "block mt-1 text-2 font-normal text-danger-text [overflow-wrap:anywhere]",
+);
+
+/**
  * A release name in the ranking preview.
  *
  * A name is a dotted string with no space, wider than a phone's cell: it breaks anywhere instead of running

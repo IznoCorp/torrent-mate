@@ -36,9 +36,11 @@ import { poseAskCounts } from "./handlers/posed-asks";
 import { poseSearchRefusals } from "./handlers/posed-refusals";
 import { poseKeptEpisode, poseUnverifiedSeasons } from "./handlers/completeness";
 import { poseNoSuggestionSource } from "./handlers/posed-no-source";
+import { poseSourceOutcome } from "./handlers/posed-source-outcome";
 import { poseSchedulerJobOff } from "./handlers/system";
 import { poseCompleteDownloads } from "./handlers/posed-arrival";
 import { poseInventedFlight, poseSeedOnlyTorrent } from "./handlers/posed-seed-only";
+import { poseNoStage } from "./handlers/posed-no-stage";
 import { poseClosedNeverLived, poseClosure, poseFiled, poseFiledByHand, poseKeptNewer, poseMediumBack } from "./handlers/posed-closure";
 import { sameItem } from "./handlers/same-item";
 import {
@@ -94,6 +96,8 @@ export type MockSeeds = {
   poseServiceDown: typeof poseServiceDown;
   /** Poses a deck no provider that recommends can refill — a DERIVATION, never read: the server serves the reason (dev audit D25). */
   poseNoSuggestionSource: typeof poseNoSuggestionSource;
+  /** Poses Trakt's last refresh outcome (refused, unreachable…) — a DERIVATION, never read: the server serves it (row 916). */
+  poseSourceOutcome: typeof poseSourceOutcome;
   /** Poses one scheduled job off by its own switch — a DERIVATION, never read: the server serves each job's switch (row 786 j). */
   poseSchedulerJobOff: typeof poseSchedulerJobOff;
   /** Poses one medium's sheet with a long cast — a DERIVATION, never read: the server serves the provider's cast (row 786 j). */
@@ -113,6 +117,8 @@ export type MockSeeds = {
   /** Poses a follow's seasons from one on as not yet verified in Plex — a DERIVATION, never read: the backend serves each episode's state (row 611). */
   poseUnverifiedSeasons: typeof poseUnverifiedSeasons;
   poseKeptEpisode: typeof poseKeptEpisode;
+  /** Lays one acquisition's journey with no stage — a DERIVATION, never read: the backend serves the stages its tunnel recorded, none here (row 758). */
+  poseNoStage: typeof poseNoStage;
   /** Poses downloads complete and in no tunnel — a DERIVATION, never read: the backend serves the ladder (row 403). */
   poseCompleteDownloads: typeof poseCompleteDownloads;
   /** The engine sees one acquisition's cause lifted and resumes it, with its live event (BK2). */
@@ -156,8 +162,8 @@ export type MockSeeds = {
   sameItem: typeof sameItem;
   /** Lays a medium's ladder one event away from « vérifié dans Plex » — a DERIVATION from its real row (RULINGS 14). */
   placeAtPlexCheck: (title: string) => void;
-  /** Lays a medium's ladder in the middle of its enrichment — « enrichi » unfolded, each part at its own state. */
-  placeInEnrichment: (title: string) => void;
+  /** Lays a medium's ladder in the middle of its enrichment — each part at its own state, the posters failed on demand. */
+  placeInEnrichment: (title: string, options?: { postersFailed?: boolean }) => void;
   /**
    * The medium confirmed in the library: its last rung done, carried on the
    * engine's per-step event, `ItemProgressed`. Answers true once emitted.
@@ -241,9 +247,11 @@ export const mockSeeds: MockSeeds = {
   poseUnverifiedSeasons,
   poseKeptEpisode,
   poseNoSuggestionSource,
+  poseSourceOutcome,
   poseSchedulerJobOff,
   poseLongCast,
   poseCompleteDownloads,
+  poseNoStage,
   liftBlock,
   liftCause,
   poseClosure,

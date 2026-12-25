@@ -1,10 +1,14 @@
 // A card stopped on a failed step says the step's own reason, and offers the way out its cause allows (row 949).
 //
 // WHAT MAKES THIS NON-VACUOUS. The tab is rendered over cards served as the server serves them. Before row 949 the
-// card said « L'étape … a échoué. » whatever the step had said: the first case reads the reason's own sentence and
-// goes red on it. The reason is worded from the catalogue by its code (any code, so one a later row adds draws with
-// no change here), and a code the catalogue lacks keeps today's sentence. « Re-scraper ce passage » is offered for
-// a folder to file whose own NFO names no id, on its card's own journey, and for no other cause.
+// card said « L'étape … a échoué. » whatever the step had said: the first case reads the reason's own short cause and
+// goes red on it. THE CARD SAYS THE STEP AND A SHORT CAUSE, NEVER A WHOLE SENTENCE (the whole sentence with its way out
+// is the panels' and the run page's): a reason with a short form in the catalogue takes it; any other reason, known to
+// the catalogue or not, leaves the step's own sentence alone (a whole sentence is the 300-character card R47 refused).
+// Mutant C2: the card puts a known reason's whole sentence back when it has no short form → « says the step alone for a
+// known reason with no short form » falls. Every card keeps two feet, « Relancer » and « Abandonner »: the rescrape of
+// a folder to file whose own NFO names no id is its panel's, under the whole sentence (a third foot made the card
+// taller than R47 allows its poster).
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -87,37 +91,42 @@ const textOf = (markup: string): string =>
   markup.replace(/<[^>]*>/g, " ").replace(/&#x27;|&#39;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, " ");
 
 /**
- * The opening tags of the « Re-scraper ce passage » feet in a markup: the elements that CARRY the attribute. A class
- * that merely names it (the foot row's `[&>[data-journey-rescrape]]:order-last`) is no foot.
+ * The opening tags of the « Re-scraper ce passage » feet in a markup: the elements that CARRY the attribute.
  */
 const rescrapeFeet = (markup: string): string[] => markup.match(/<[a-z][^>]*\sdata-journey-rescrape(?=[=\s/>])[^>]*>/g) ?? [];
 
 describe("a card stopped on a dispatch that said why", () => {
   it.each(["old_style_nfo", "no_id", "unreadable", "staged_no_id", "no_common_provider"])(
-    "says the cause %s in words, after the step", async (cause) => {
+    "says the step and the SHORT cause %s, never the whole sentence", async (cause) => {
       const text = textOf(await drawn(card({ code: UNVERIFIED, params: { name: TITLE, cause } }, "tunnel-1")));
-      const said = i18next.t(`reasons.identityCause.${cause}`);
-      const reason = i18next.t("reasons.step.dispatch.identity_unverified", { name: TITLE, causeSaid: said });
-      expect(text).toContain(i18next.t("surfaces.card.failedStepWith", {
-        step: i18next.t("screens.run.step.dispatch"), reason: reason.replace(/\.$/, ""),
+      const short = i18next.t(`reasons.short.step.dispatch.identity_unverified.${cause}`);
+      expect(text).toContain(i18next.t("surfaces.card.failedStepShort", {
+        step: i18next.t("screens.run.step.dispatch"), reason: short,
       }));
+      // THE WHOLE SENTENCE, ITS NAME AND ITS WAY OUT ARE THE RUN PAGE'S: the card repeats none of them.
+      expect(text).not.toContain(i18next.t(`reasons.identityCause.${cause}`));
+      expect(text).not.toContain(i18next.t("reasons.step.dispatch.identity_unverified", { name: TITLE, causeSaid: "" }).trim());
       expect(text).not.toContain("{{");
     });
 
-  it("says the plain fact for a reason served with no cause, never a placeholder", async () => {
+  it("says the plain short fact for a reason served with no cause, never a placeholder", async () => {
     const text = textOf(await drawn(card({ code: UNVERIFIED, params: { name: TITLE } }, "tunnel-1")));
-    const reason = i18next.t("reasons.step.dispatch.identity_unverified", {
-      name: TITLE, causeSaid: i18next.t("reasons.identityCause.unknown"),
-    });
-    expect(text).toContain(i18next.t("surfaces.card.failedStepWith", {
-      step: i18next.t("screens.run.step.dispatch"), reason: reason.replace(/\.$/, ""),
+    expect(text).toContain(i18next.t("surfaces.card.failedStepShort", {
+      step: i18next.t("screens.run.step.dispatch"),
+      reason: i18next.t("reasons.short.step.dispatch.identity_unverified.unknown"),
     }));
     expect(text).not.toContain("{{");
   });
 
-  it("words any served reason from the catalogue by its code, whatever the step", async () => {
-    const text = textOf(await drawn(card({ code: "step.scrape.repaired", params: { name: TITLE } }, "tunnel-1")));
-    expect(text).toContain(i18next.t("reasons.step.scrape.repaired", { name: TITLE }).replace(/\.$/, ""));
+  it.each([
+    ["step.dispatch.merge_landing_kept", { name: TITLE, path: "/disk/Dune" }],
+    ["step.scrape.repaired", { name: TITLE }],
+  ])("says the step alone for a known reason with no short form: %s", async (code, params) => {
+    const text = textOf(await drawn(card({ code, params }, "tunnel-1")));
+    expect(text).toContain(i18next.t("surfaces.card.failedStep", { step: i18next.t("screens.run.step.dispatch") }));
+    // The whole sentence is the panels' and the run page's, never the card's.
+    expect(text).not.toContain(i18next.t(`reasons.${code}`, { ...params }).replace(/\.$/, "").slice(0, 40));
+    expect(text).not.toContain("{{");
   });
 
   it("keeps the step's own sentence for a code the catalogue has no words for", async () => {
@@ -132,27 +141,19 @@ describe("a card stopped on a dispatch that said why", () => {
   });
 });
 
-describe("the foot « Re-scraper ce passage » of a card stopped on a dispatch", () => {
-  it("is offered for a folder to file whose NFO names no id, on the card's own journey", async () => {
-    const markup = await drawn(card({ code: UNVERIFIED, params: { name: TITLE, cause: "staged_no_id" } }, "tunnel-1"));
-    expect(markup).toContain(i18next.t("panels.journey.rescrape"));
-    const feet = rescrapeFeet(markup);
-    expect(feet).toHaveLength(1);
-    expect(feet[0]).toContain('data-journey-id="tunnel-1"');
-  });
+describe("the feet of a card stopped on a dispatch that said why", () => {
+  it.each(["old_style_nfo", "no_id", "unreadable", "staged_no_id", "no_common_provider"])(
+    "are « Relancer » and « Abandonner » only, for the cause %s: « Re-scraper ce passage » is the panel's", async (cause) => {
+      const markup = await drawn(card({ code: UNVERIFIED, params: { name: TITLE, cause } }, "tunnel-1"));
+      expect(rescrapeFeet(markup)).toHaveLength(0);
+      expect(markup).toContain("data-journey-requeue");
+      expect(markup).toContain("data-journey-abandon");
+      expect(textOf(markup)).not.toContain(i18next.t("panels.journey.rescrape"));
+    });
 
-  it.each(["old_style_nfo", "no_id", "unreadable", "no_common_provider"])("is not offered for the cause %s", async (cause) => {
-    const markup = await drawn(card({ code: UNVERIFIED, params: { name: TITLE, cause } }, "tunnel-1"));
-    expect(rescrapeFeet(markup)).toHaveLength(0);
-  });
-
-  it("is not offered for a reason served with no cause, which claims no way out", async () => {
+  it("are the same for a reason served with no cause", async () => {
     const markup = await drawn(card({ code: UNVERIFIED, params: { name: TITLE } }, "tunnel-1"));
     expect(rescrapeFeet(markup)).toHaveLength(0);
-  });
-
-  it("is not offered on a card no tunnel carries yet", async () => {
-    const markup = await drawn(card({ code: UNVERIFIED, params: { name: TITLE, cause: "staged_no_id" } }, null));
-    expect(rescrapeFeet(markup)).toHaveLength(0);
+    expect(markup).toContain("data-journey-requeue");
   });
 });

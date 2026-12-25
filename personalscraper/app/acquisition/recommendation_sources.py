@@ -4,24 +4,45 @@ The deck is refilled from the providers that recommend (the registry's ``Recomme
 by the weekly refresh. With none of them listed under ``providers.RecommendationProvider`` the
 refresh asks nobody and the deck stays empty for good; the reader was told « Aucune suggestion pour le
 moment », which promises what cannot come. This module names what is missing, in codes the interface words.
+
+It also serves how the last refresh's ask of each source ended (:class:`RecommendationSources`, row 916): a source
+listed and keyed that refuses our key left the deck empty and the screens silent. The outcome is derived once, by
+the refresh (``acquire.suggestions_refresh``), and stored in ``suggestion_source``; this read only serves it.
 """
 
 from __future__ import annotations
 
 import os
-from collections.abc import Collection
+from collections.abc import Callable, Collection, Mapping
+from contextlib import closing
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Literal
 
+from personalscraper.app.accounts.authorise import requires
+
 if TYPE_CHECKING:
+    from personalscraper.acquire._ports import AcquireStore
+    from personalscraper.acquire.domain import SourceOutcomeRow
+    from personalscraper.app.accounts.actor import Actor
     from personalscraper.conf.models.config import Config
 
-__all__ = ["RECOMMENDER_SECRETS", "MissingSource", "SourceCause", "missing_sources", "recommendation_sources_missing"]
+__all__ = [
+    "RECOMMENDER_SECRETS",
+    "MissingSource",
+    "RecommendationSources",
+    "SourceCause",
+    "SourceFact",
+    "SourceState",
+    "missing_sources",
+    "recommendation_sources_missing",
+    "source_facts",
+]
 
 #: The secret each provider that recommends needs (the engine's ``PROVIDER_CREDS``), in the order they are shown.
 #: OMDb is not one: it implements the capability but answers no recommendation (``OMDbAdapter.get_recommendations``
-#: returns none), so naming its key as a remedy would ask for a key that brings nothing (dev audit r874).
-RECOMMENDER_SECRETS: Final[dict[str, str]] = {"trakt": "TRAKT_CLIENT_ID"}
+#: returns none), so naming its key as a remedy would ask for a key that brings nothing (dev audit r874). TMDB is
+#: the second source (row 924).
+RECOMMENDER_SECRETS: Final[dict[str, str]] = {"trakt": "TRAKT_CLIENT_ID", "tmdb": "TMDB_API_KEY"}
 
 #: Why a recommender is no source: its secret is absent, or it is simply not listed under ``RecommendationProvider``.
 SourceCause = Literal["key_missing", "not_configured"]
@@ -86,3 +107,91 @@ def recommendation_sources_missing(config: Config) -> tuple[MissingSource, ...]:
     """
     defined = {secret for secret in RECOMMENDER_SECRETS.values() if os.environ.get(secret)}
     return missing_sources(configured=tuple(config.providers.RecommendationProvider), defined_secrets=defined)
+
+
+#: How the last refresh's ask of a source ended, as served: ``never_asked`` when no refresh asked it.
+SourceState = Literal["answered", "refused", "unreachable", "never_asked"]
+
+
+@dataclass(frozen=True)
+class SourceFact:
+    """How the last refresh's ask of one recommendation source ended (row 916).
+
+    Attributes:
+        provider: The source's name.
+        outcome: ``answered``, ``refused`` (it refuses our key), ``unreachable`` (an outage) or ``never_asked``.
+        http_status: The refusal's status, or the outage's last one; ``None`` when none came or none applies.
+        asked_at: The refresh's unix time, ``None`` when never asked.
+    """
+
+    provider: str
+    outcome: SourceState
+    http_status: int | None
+    asked_at: int | None
+
+
+def source_facts(*, sources: Collection[str], stored: Mapping[str, SourceOutcomeRow]) -> tuple[SourceFact, ...]:
+    """Serve the stored outcome of each source the refresh asks today, in the order they are shown.
+
+    A recommender that is not a source today (not listed, or listed without its key) is not served, whatever a
+    refresh stored of it before: the deck's ``no_source`` says what it lacks.
+
+    Args:
+        sources: The recommenders listed under ``RecommendationProvider`` with their secret set.
+        stored: What the last refreshes stored, by provider.
+
+    Returns:
+        One fact per source, ``never_asked`` when no refresh stored its outcome.
+    """
+    facts: list[SourceFact] = []
+    for provider in RECOMMENDER_SECRETS:
+        if provider not in sources:
+            continue
+        row = stored.get(provider)
+        if row is None:
+            facts.append(SourceFact(provider, "never_asked", None, None))
+        else:
+            facts.append(SourceFact(provider, row.outcome, row.http_status, row.asked_at))
+    return tuple(facts)
+
+
+def _active_sources(config: Config) -> tuple[str, ...]:
+    """Name the recommenders the refresh asks: listed under ``RecommendationProvider`` and keyed.
+
+    Args:
+        config: The typed configuration.
+
+    Returns:
+        The providers' names; only presence of a key is read, never a value.
+    """
+    listed = config.providers.RecommendationProvider
+    return tuple(name for name, secret in RECOMMENDER_SECRETS.items() if name in listed and os.environ.get(secret))
+
+
+class RecommendationSources:
+    """Serve how the last suggestions refresh's ask of each recommendation source ended (row 916)."""
+
+    def __init__(self, *, config: Config, open_store: Callable[[], AcquireStore]) -> None:
+        """Hold the seams; nothing is opened yet.
+
+        Args:
+            config: The typed configuration: which recommenders are listed.
+            open_store: Opens the acquire store for one call (closed after it).
+        """
+        self._config = config
+        self._open_store = open_store
+
+    @requires("readRecommendationSources")
+    def read(self, actor: Actor) -> tuple[SourceFact, ...]:
+        """Read each source's last outcome.
+
+        Args:
+            actor: Who reads; authorised by ``@requires``.
+
+        Returns:
+            One fact per source the refresh asks today.
+        """
+        del actor  # authorised by the decorator; the facts are the same for every reader
+        with closing(self._open_store()) as store:
+            stored = store.suggestions.outcomes()
+        return source_facts(sources=_active_sources(self._config), stored=stored)

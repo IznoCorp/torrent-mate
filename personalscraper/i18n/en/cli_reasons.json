@@ -36,6 +36,8 @@
       "seed_only": "{{name}}: nothing to file, only to seed",
       "destination_refused": "{{name}}: destination refused",
       "already_exists": "{{name}}: already at the destination",
+      "merge_landing_kept": "{{name}}: not sorted, the folder already at the destination holds a leftover of an interrupted merge, possibly the only copy: to check by hand",
+      "folder_unlisted": "{{name}}: not sorted, the folder already at the destination could not be read whole: what it holds is unknown",
       "failed": "{{name}}: sorting failed ({{errorClass}})"
     },
     "clean": {
@@ -138,7 +140,10 @@
       "replace_identity_conflict": "{{name}}: not replaced, the {{provider}} id differs ({{sourceId}} against {{targetId}})",
       "merge_identity_conflict": "{{name}}: not merged, the {{provider}} id differs ({{sourceId}} against {{targetId}})",
       "identity_unverified": "{{name}}: not filed, {{causeSaid}}",
+      "merge_landing_kept": "{{name}}: not filed, {{path}} holds a leftover of an interrupted merge, possibly the only copy: to check by hand",
+      "folder_unlisted": "{{name}}: not filed, {{path}} could not be read whole: what it holds is unknown",
       "existing_copy_unknown": "{{name}}: not filed, disk {{disk}} could not be read and an existing copy may live there",
+      "seed_obligations_unknown": "{{name}}: not filed, the sharing obligation of the folder in place could not be read",
       "aside_left": "{{name}}: not filed, the folder {{aside}} an earlier pass set aside is still there",
       "superseded": "{{name}}: set aside in favour of {{winner}}",
       "destination_refused": "{{name}}: not filed, its folder or its destination is outside this environment's folders",
@@ -165,6 +170,20 @@
     "staged_no_id": "the NFO file of the folder to file has no readable id. Nothing was touched; its identification must be redone before the filing.",
     "no_common_provider": "the folder to file and the one already in place have no provider id in common, so nothing proves they are the same title. Nothing was touched.",
     "unknown": "the identity of the folder in place could not be verified"
+  },
+  "short": {
+    "step": {
+      "dispatch": {
+        "identity_unverified": {
+          "old_style_nfo": "NFO file in place in an old format",
+          "no_id": "folder in place with no readable id",
+          "unreadable": "an NFO file could not be read",
+          "staged_no_id": "folder to file with no readable id",
+          "no_common_provider": "no id in common with the folder in place",
+          "unknown": "identity of the folder in place not verified"
+        }
+      }
+    }
   },
   "category": {
     "movies": "movies",

@@ -896,3 +896,21 @@ def test_one_taken_publication_marks_a_hash_two_origins_built(
     (row,) = _read(config, stores, tunnels, client).downloads
 
     assert row.provenance == "published"
+
+
+def test_a_row_met_under_a_looser_written_rule_is_owed_again_on_its_card(
+    config: Config, stores: Stores, tunnels: TunnelRepository
+) -> None:
+    """Row 960: stamped met by ratio under a written 0.0, its tracker's 1.0 today binds — the card is not « met ».
+
+    The sweep last read 0.36: under today's floor plus the margin the row is owed, so the card keeps a deadline,
+    taken from the binding seed time.
+    """
+    looser = stores.obligation(HASH_A, RULED, seed_rule="time_or_ratio", min_ratio=0.0)
+    stores.seeding.seed.record_observed(looser, 0.36, 1_000, NOW - 30)
+    stores.seeding.seed.mark_satisfied(looser, NOW - 30, "ratio")
+    client = FakeClient([entry(HASH_A, tags=[RULED], seeding_time_s=1_000, ratio=0.36)])
+
+    [row] = _read(_ruled_config(config), stores, tunnels, client).downloads
+
+    assert (row.deadline_state, row.deadline) == ("dated", NOW + FLOOR_S - 1_000)

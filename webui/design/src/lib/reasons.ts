@@ -27,6 +27,12 @@ const SCRAPED = "step.scrape.scraped";
 /** The code whose `cause` words the end of its sentence. */
 const IDENTITY_UNVERIFIED = "step.dispatch.identity_unverified";
 
+/**
+ * The code a sandbox's guard serves when it refuses a destination (row 718), whose sentence is the plain one the run
+ * page has always said (`screens.run.dispatchOutsideSandbox`), not the batch line's (which names the item).
+ */
+const DESTINATION_REFUSED = "step.dispatch.destination_refused";
+
 /** The parameters that name a code, and where its word lives. */
 const NAMED: Record<string, string> = {
   check: "checks",
@@ -95,11 +101,50 @@ export function reasonInWords(reason: StepReason): string {
  * A CARD DRAWS WHAT IT IS SERVED: a code this build's `reasons` catalogue does not hold (a newer server's) would
  * say the bare code, so the caller keeps its own sentence instead.
  *
+ * A SANDBOX'S REFUSAL IS SAID PLAINLY (row 718): the folder panel, the journey panel and the run page all word a reason
+ * through here, and a page about one folder names no item, so the three say the run page's plain sentence, not the
+ * batch line `reasonInWords` gives (which names the item and stays the batch's).
+ *
  * @param reason The code and its facts.
  * @returns The sentence; `null` for a code the catalogue has no words for.
  */
 export function knownReasonInWords(reason: StepReason): string | null {
+  if (reason.code === DESTINATION_REFUSED) return i18next.t("screens.run.dispatchOutsideSandbox");
   return i18next.exists(`reasons.${reason.code}`) ? reasonInWords(reason) : null;
+}
+
+/**
+ * What a card's failed step says in full: the reason's whole sentence with its way out, else the step's own sentence.
+ *
+ * THE ONE WORDING OF THE WHOLE SENTENCE, for the folder panel and the journey panel (the card says a short cause) and
+ * which the run page's `runErrorInWords` words by the same `knownReasonInWords`: a reason this build has no words for
+ * says the step alone, never an empty line.
+ *
+ * @param step The pipeline step that failed.
+ * @param reason The step's own reason, if it served one.
+ * @returns The sentence.
+ */
+export function failureInWords(step: string, reason: StepReason | null | undefined): string {
+  const said = reason ? knownReasonInWords(reason) : null;
+  return said ?? i18next.t("surfaces.card.failedStep", { step: i18next.t(`screens.run.step.${step}`) });
+}
+
+/**
+ * One reason in a few words, only where the catalogue holds a short form for its code.
+ *
+ * A SMALL SURFACE (a card) SAYS THE CAUSE, NOT THE SENTENCE: the long sentence, with its name and its way out, is said
+ * on the two panels and the run page. A code's short forms live under `reasons.short.<code>`, one line per value of
+ * the reason's `cause`, and the line `unknown` says a reason served with no cause or a cause this build does not
+ * know. A short form carries no name, no way out and no full stop.
+ *
+ * @param reason The code and its facts.
+ * @returns The few words; `null` for a code the catalogue holds no short form for.
+ */
+export function shortReasonInWords(reason: StepReason): string | null {
+  const group = `reasons.short.${reason.code}`;
+  const cause = typeof reason.params.cause === "string" ? reason.params.cause : "";
+  if (cause !== "" && i18next.exists(`${group}.${cause}`)) return i18next.t(`${group}.${cause}`);
+  return i18next.exists(`${group}.unknown`) ? i18next.t(`${group}.unknown`) : null;
 }
 
 /**

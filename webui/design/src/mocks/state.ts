@@ -260,6 +260,11 @@ export type MockState = {
    * nothing knows in advance which media will be asked for.
    */
   journeyStages: Record<string, Schemas["JourneyStage"][]>;
+  /**
+   * The titles whose tunnel recorded no stage, POSED by the harness (row 758): their journey answers an empty list while
+   * the card keeps its ladder. No seeded medium has one; it is the server's answer for a tunnel that recorded nothing.
+   */
+  noStageTitles: string[];
   /** When a medium's identification was settled by a choice, by the title it goes on under: its rung « identifié » carries it. */
   identifiedAt: Record<string, number>;
   /**
@@ -386,6 +391,7 @@ const seeded = (): MockState => ({
   rescrapeOutsideSandbox: false,
   inventedSheets: {},
   journeyStages: {},
+  noStageTitles: [],
   identifiedAt: {},
   undoableResolves: {},
   stagedCopies: {},

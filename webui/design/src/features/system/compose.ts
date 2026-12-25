@@ -10,6 +10,7 @@ import { momentOf } from "../../lib/clock";
 import { sizeOf, written } from "../../lib/byte-size";
 import { scheduleInWords } from "../../lib/setting-words";
 import type { Schemas } from "../../lib/contract-schemas";
+import { askedAt, sourceName, type RecommendationSource } from "../../lib/recommendation-sources";
 import type { FactRow } from "../../ui/fact-rows";
 import { factTone } from "./state-words";
 import { diskName } from "../../lib/reasons";
@@ -94,7 +95,8 @@ export const serviceRow = (fact: ServiceFact): FactRow =>
   componentRow(fact, i18next.t(`screens.system.service.${fact.id}`));
 
 /**
- * One dependency's row: its name, its state, or « sign-in only » for a Plex that serves nothing else.
+ * One dependency's row: its name, its state, « sign-in only » for a Plex that serves nothing else, or « disabled »
+ * for a torrent client the configuration switched off.
  *
  * @param fact The dependency.
  * @returns The row.
@@ -106,11 +108,41 @@ export function dependencyRow(fact: DependencyFact): FactRow {
   if (fact.restriction === "sign_in_only") {
     return { label, value: i18next.t("screens.system.signInOnly"), tone: "neutral" };
   }
+  // A CLIENT THE CONFIGURATION SWITCHED OFF IS NOT « INCONNU »: nobody asks it, and that is said.
+  if (fact.restriction === "disabled") {
+    return { label, value: i18next.t("screens.system.disabled"), tone: "neutral" };
+  }
   return componentRow(fact, label);
 }
 
 // A disk's name lives with the reasons that name disks; the system screen reads the same one.
 export { diskName };
+
+/** The tone each refresh outcome wears: a refusal and an outage alert, a source never asked is no fault yet. */
+const SOURCE_TONE: Record<RecommendationSource["outcome"], string> = {
+  answered: "success",
+  refused: "alert",
+  unreachable: "alert",
+  never_asked: "neutral",
+};
+
+/**
+ * A recommendation source's row, beside the dependencies: how the last suggestions refresh's ask of it ended.
+ *
+ * READ, NEVER DERIVED (row 916): the refresh tells a refusal of our key from an outage, the server serves it, and
+ * this row words the code. « Joignable » over a source that refuses every call would hide why Découvrir is empty.
+ *
+ * @param source The source, as the server serves it.
+ * @returns The row; its line says when it was last tried, in the reader's local time.
+ */
+export function sourceRow(source: RecommendationSource): FactRow {
+  return {
+    label: i18next.t("screens.system.source.label", { provider: sourceName(source) }),
+    value: i18next.t(`screens.system.source.${source.outcome}`),
+    tone: SOURCE_TONE[source.outcome],
+    secondaryLine: source.at === null ? undefined : i18next.t("screens.system.source.lastTry", { time: askedAt(source) }),
+  };
+}
 
 /**
  * A command's words: a maintenance action's title, else a scheduled job's name,

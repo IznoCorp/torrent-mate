@@ -225,11 +225,14 @@ class SuggestionPage:
         no_source: The recommenders that are no source, and why, when the deck has none to be refilled from;
             told on the deck's first page only (empty when it has one, on a later page, or when this service
             is not told).
+        source: The provider the deck was fed by (the first source that answered, row 924); ``None`` when the
+            deck holds no card.
     """
 
     items: tuple[SuggestedMedium, ...]
     after: str | None
     no_source: tuple[MissingSource, ...] = ()
+    source: str | None = None
 
 
 def media_ref_of(provider: str, provider_id: str, external_ids: Mapping[str, str] | None = None) -> MediaRef | None:
@@ -421,12 +424,14 @@ class Suggestions:
                     if len(kept) == limit:
                         break
             titles = self._seed_titles(actor, store, kept)
+            source = store.suggestions.source()
         items = tuple(_medium_of(row, key, titles.get((row.reason, row.seed_key, row.kind))) for row in kept)
         # A page short of its limit read the deck to its end: nothing follows it.
         return SuggestionPage(
             items=items,
             after=items[-1].cursor if len(items) == limit else None,
             no_source=() if after is not None or self._sources_missing is None else self._sources_missing(),
+            source=source,
         )
 
     @requires("rejectSuggestion")

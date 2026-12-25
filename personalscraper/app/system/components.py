@@ -295,7 +295,7 @@ def dependency_probes(
         Returns:
             Whether it answers; ``None`` when no client is active.
         """
-        if not config.torrent.active or config.torrent.active_client_disabled():
+        if config.torrent.client_off():
             return None
         with shared_torrent_client(config.torrent) as client:
             probes = EngineLiftProbes(config, torrent_client=client, registry=None)

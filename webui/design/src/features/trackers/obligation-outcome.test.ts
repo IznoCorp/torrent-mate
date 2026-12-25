@@ -12,6 +12,10 @@ const RUNNING: Obligation = {
   minimumRatio: 1,
   requiredRatio: 1.1, seedRule: "time_or_ratio",
   minimumSeedTimeSeconds: 259200,
+  ruleShown: "same",
+  writtenRule: { seedRule: "time_or_ratio", minimumRatio: 1, minimumSeedTimeSeconds: 259200 },
+  todayRule: { seedRule: "time_or_ratio", minimumRatio: 1, minimumSeedTimeSeconds: 259200 },
+  metEarlierAt: null,
   observedRatio: null,
   accumulatedSeedTimeSeconds: null,
   hitAndRunCount: null,
@@ -45,6 +49,16 @@ describe("outcomeOf — what ended an obligation, and why", () => {
     expect(outcomeOf({
       ...RUNNING, satisfiedAt: MET_AT, satisfiedBy: "ratio", releasedAt: RELEASED_AT, releasedBy: "removedHere",
     })).toEqual({ outcome: "released", at: RELEASED_AT, reason: "removedHere", metAt: MET_AT });
+  });
+
+  // ROW 1005 (review a1): ONE judgement, `stateOf`'s — a breach met later is broken, so it has no outcome.
+  it("says nothing of a breach met later, and a met outcome where a dated meeting stands at or before it", () => {
+    const breach = { ...RUNNING, breachedAt: RELEASED_AT, satisfiedBy: "ratio" as const };
+
+    expect(outcomeOf({ ...breach, satisfiedAt: RELEASED_AT + 1 })).toBeNull();
+    expect(outcomeOf({ ...breach, satisfiedAt: null })).toBeNull();
+    expect(outcomeOf({ ...breach, satisfiedAt: RELEASED_AT })).toEqual({ outcome: "met", at: RELEASED_AT, reason: "ratio" });
+    expect(messageOf({ ...breach, satisfiedAt: RELEASED_AT + 1 })).toBeNull();
   });
 
   it("never blanks a why the layer did not give: it is said unknown", () => {

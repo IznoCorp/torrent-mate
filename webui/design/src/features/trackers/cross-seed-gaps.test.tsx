@@ -163,6 +163,38 @@ beforeEach(() => {
   shown.downloads = [origin([pair({ state: "active", entryHash: "a".repeat(40) })])];
 });
 
+// ROW 1005: a confirmation names an obligation it ends only when the server judges it unmet — met by the
+// seed time with no `satisfiedAt` (met since a stricter rule bound it) is met, never « en cours »; met
+// earlier under a looser rule is owed again, and is named.
+describe("a cross-seed confirmation names the obligations the server judges unmet", () => {
+  const CASES: [string, Partial<Schemas["Obligation"]>, boolean][] = [
+    ["running", {}, true],
+    ["met by the seed time, with no satisfiedAt", { satisfiedBy: "seedTime" }, false],
+    ["met earlier, owed again under today's rule", { metEarlierAt: 1790700000 }, true],
+    ["met, then stamped by a breach", { satisfiedAt: 1790900000, satisfiedBy: "ratio", breachedAt: 1790950000 }, false],
+    // REVIEW a1, finding 2: a broken, a released and a met-by-ratio obligation is not running either.
+    ["broken", { breachedAt: 1790950000 }, false],
+    ["released", { releasedAt: 1790960000, releasedBy: "removedHere" }, false],
+    ["met by the ratio, with no satisfiedAt", { satisfiedBy: "ratio" }, false],
+    ["met by the ratio, dated", { satisfiedAt: 1790900000, satisfiedBy: "ratio" }, false],
+  ];
+
+  it.each(CASES)("an obligation %s", async (_name, fields, named) => {
+    shown.downloads = [origin([pair({ state: "active", entryHash: "a".repeat(40) })])];
+    shown.obligations = [{
+      infoHash: "a".repeat(40), sourceTracker: "draupnirr.xyz", title: "Owed",
+      satisfiedAt: null, satisfiedBy: null, metEarlierAt: null, breachedAt: null, releasedAt: null, ...fields,
+    }];
+
+    openCutConfirm(seeded.infoHash, "draupnirr.xyz");
+    openTitleConfirm(seeded.infoHash);
+    openSwitchConfirm("draupnirr.xyz");
+    await landed();
+
+    expect(shown.dialogs.map((dialog) => JSON.stringify(dialog.body).includes("Owed"))).toEqual([named, named, named]);
+  });
+});
+
 describe("a cut says the torrent stays when it does", () => {
   it.each(["adopted", "entryShared"] as const)("says an entry that is %s stays in qBittorrent", async (kept) => {
     shown.downloads = [origin([pair({ state: "active", entryHash: "a".repeat(40), [kept]: true })])];
@@ -184,7 +216,7 @@ describe("a cut says the torrent stays when it does", () => {
     shown.downloads = [origin([pair({ state: "active", entryHash: "a".repeat(40), [kept]: true })])];
     shown.obligations = [{
       infoHash: "a".repeat(40), sourceTracker: "draupnirr.xyz", title: "Owed",
-      satisfiedAt: null, breachedAt: null, releasedAt: null,
+      satisfiedAt: null, satisfiedBy: null, metEarlierAt: null, breachedAt: null, releasedAt: null,
     }];
 
     openCutConfirm(seeded.infoHash, "draupnirr.xyz");

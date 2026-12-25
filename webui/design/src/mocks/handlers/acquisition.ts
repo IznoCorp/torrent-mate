@@ -14,6 +14,7 @@ import { NO_JOURNEY, closedAcquisition, keyOfJourney, onTheWire, type HeldCard }
 import { closedLadderOf } from "./posed-closure";
 import type { components } from "../../contract/types";
 import { stagesOf } from "./acquisition-verbs";
+import { hasNoStage } from "./posed-no-stage";
 import { withAcquisitionFacts, withRequesters } from "./requesters";
 import { recoveringSeason } from "./season-recovery";
 import { mockState } from "../state";
@@ -25,6 +26,7 @@ import { servedOutages } from "./posed-outage";
 import { ownedBeforeUnverified } from "./completeness";
 import { followNextSearchAt, isSearchedNothing, servedNextFire } from "./posed-searched-nothing";
 import { noSuggestionSource } from "./posed-no-source";
+import { deckPosedEmpty, posedDeckSource, sourceOutcomes } from "./posed-source-outcome";
 import { filteredCards, isSearchFiltered } from "./posed-search-filtered";
 import { stepErrorCards } from "./posed-step-error";
 import { askedFollows } from "./posed-asks";
@@ -77,10 +79,13 @@ function deckPage(start: number) {
     if (!rejected.has(SUGGESTIONS[next].id)) cards.push(SUGGESTIONS[next]);
     next += 1;
   }
-  if (next >= SUGGESTIONS.length) return { suggestions: cards, nextCursor: null };
+  // THE SOURCE THAT FED THE DECK, as the server serves it (row 924): the provider its cards bear, null when empty;
+  // an older deck kept under a posed outcome is that source's (row 916's note names it).
+  const source = SUGGESTIONS.length === 0 ? null : posedDeckSource() ?? SUGGESTIONS[0].id.split(":")[1];
+  if (next >= SUGGESTIONS.length) return { suggestions: cards, nextCursor: null, source };
   const cursor = `${CURSOR_PREFIX}${next}`;
   ISSUED_CURSORS.set(cursor, next);
-  return { suggestions: cards, nextCursor: cursor };
+  return { suggestions: cards, nextCursor: cursor, source };
 }
 
 // A search page's bounds (K3-G14), the contract's own.
@@ -485,9 +490,15 @@ export function acquisitionRoutes(): MockRoute[] {
       if (from === undefined) return refused(400, "the deck gave no such cursor", "request.invalid");
       // A DECK POSED WITHOUT A SOURCE holds no card, and says why on its first page only.
       const unavailable = noSuggestionSource();
-      if (unavailable !== undefined) return { suggestions: [], nextCursor: null, ...(cursor === null ? { unavailable } : {}) };
+      if (unavailable !== undefined) {
+        return { suggestions: [], nextCursor: null, source: null, ...(cursor === null ? { unavailable } : {}) };
+      }
+      // A SOURCE POSED REFUSED OR SILENT OVER A DECK NO REFRESH EVER FILLED holds no card (row 916), so no source fed it.
+      if (deckPosedEmpty()) return { suggestions: [], nextCursor: null, source: null };
       return deckPage(from);
     }),
+    // How the last refresh's ask of each source ended: the server derives it once, the screens read it (row 916).
+    route("readRecommendationSources", GET, "/acquisition/recommendation-sources", () => sourceOutcomes()),
     // « REJETER », THE SIGNED-IN ACCOUNT'S ALONE (O-9 A): one already rejected stays so.
     route("rejectSuggestion", POST, "/acquisition/suggestions/{suggestionId}/rejection", (request) => {
       const id = request.parameters.suggestionId;
@@ -569,6 +580,8 @@ export function acquisitionRoutes(): MockRoute[] {
       if (key === null) return refused(400, NO_JOURNEY, "request.invalid");
       // A CLOSED TUNNEL'S JOURNEY is the ladder its card keeps, apart from a fresh tunnel's.
       const closed = closedAcquisition(key);
+      // A TUNNEL THAT RECORDED NO STAGE answers an empty list (`posed-no-stage.ts`, row 758).
+      if (closed === null && hasNoStage(key)) return [];
       return closed === null ? stagesOf(key) : closedLadderOf(closed) ?? [];
     }),
     // THE RELEASES OF THE MEDIUM ASKED FOR, by its key (K3-G5). The contract

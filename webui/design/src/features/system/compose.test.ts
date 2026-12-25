@@ -21,6 +21,7 @@ import {
   orphanKind,
   schedulerRow,
   serviceRow,
+  sourceRow,
 } from "./compose";
 import { reasonInWords } from "../../lib/reasons";
 import { runLabel, whatItDid, whatRan } from "./run-list";
@@ -52,6 +53,17 @@ describe("a service and a dependency", () => {
     expect(row).toEqual({ label: "Plex", value: "connexion uniquement", tone: "neutral" }); // french-ok: the rendered words
     // The same fact in English: the word is the interface's, in both resources.
     expect(i18next.t("screens.system.signInOnly", { lng: "en" })).toBe("sign-in only");
+  });
+
+  it("says « désactivé » for a torrent client the configuration switched off, never « inconnu »", () => {
+    const row = dependencyRow({ id: "qbittorrent", state: "unknown", since: null, checkedAt: null, restriction: "disabled" });
+    expect(row).toEqual({ label: "qBittorrent", value: "désactivé", tone: "neutral" }); // french-ok: the rendered words
+    expect(i18next.t("screens.system.disabled", { lng: "en" })).toBe("disabled");
+  });
+
+  it("still says « inconnu » for a client that is on and says nothing", () => {
+    const row = dependencyRow({ id: "qbittorrent", state: "unknown", since: null, checkedAt: null });
+    expect(row).toMatchObject({ label: "qBittorrent", value: "inconnu" }); // french-ok: the rendered words
   });
 
   it("keeps the state of a dependency with no restriction", () => {
@@ -243,7 +255,7 @@ describe("one medium's passage", () => {
   it("names the step it stayed blocked at, its one medium counted by the row's word", () => {
     expect(whatItDid(passage({}), say))
       // french-ok: the rendered line
-      .toBe("arrêté à l'étape « Vérification Plex » · 1 min 44");
+      .toBe("arrêté à l'étape « Vérification dans Plex » · 1 min 44");
     expect(passageOutcome(passage({}))).toEqual({ word: "screens.run.outcome.blocked", tone: "warning" });
     expect(say("screens.run.outcome.blocked")).toBe("bloqué"); // french-ok: the rendered word
   });
@@ -367,5 +379,34 @@ describe("one case for command names", () => {
       const name = commandName(id);
       expect(name.charAt(0)).toBe(name.charAt(0).toUpperCase());
     }
+  });
+});
+
+describe("a recommendation source's row (row 916)", () => {
+  const AT = 1_786_347_600;
+
+  it("says the source refuses our key, in alert, and when it was last tried", () => {
+    expect(sourceRow({ provider: "trakt", outcome: "refused", httpStatus: 403, at: AT })).toEqual({
+      label: "Trakt (suggestions)",
+      value: "refuse notre clé", // french-ok: the rendered words
+      tone: "alert",
+      secondaryLine: `dernier essai ${momentOf(AT)}`,
+    });
+  });
+
+  it.each([
+    ["answered", "répond", "success"], // french-ok: the rendered words
+    ["unreachable", "ne répond pas", "alert"], // french-ok: the rendered words
+  ] as const)("words %s from the served code", (outcome, value, tone) => {
+    expect(sourceRow({ provider: "trakt", outcome, httpStatus: null, at: AT })).toMatchObject({ value, tone });
+  });
+
+  it("carries no last try for a source never asked", () => {
+    expect(sourceRow({ provider: "trakt", outcome: "never_asked", httpStatus: null, at: null })).toEqual({
+      label: "Trakt (suggestions)",
+      value: "jamais interrogé", // french-ok: the rendered words
+      tone: "neutral",
+      secondaryLine: undefined,
+    });
   });
 });

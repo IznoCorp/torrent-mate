@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import sqlite3
 import threading
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -46,7 +47,7 @@ from personalscraper.conf import sandbox_guard
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.config import Settings
-from personalscraper.core.delete_permit import ALLOW, PermitDecision, veto
+from personalscraper.core.delete_permit import ALLOW, ObligationsUnreadable, PermitDecision, veto
 from personalscraper.core.event_bus import Event, EventBus
 from personalscraper.dispatch._item import (
     DispatchSpec,
@@ -54,6 +55,7 @@ from personalscraper.dispatch._item import (
     _classify_merge_impact,
     _dispatch_item,
     _dispatch_item_holding,
+    _merge_impact,
     canonical_name_from_destination,
 )
 from personalscraper.dispatch._types import DispatchResult
@@ -74,6 +76,7 @@ from personalscraper.indexer.destructive_journal import (
 )
 from personalscraper.lock import library_folder_lock
 from personalscraper.pipeline_events import ItemProgressed
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.verify.verifier import VerifyResult
 from tests._provider_ids import seed_entry
 from tests.conftest import LoggedEvents
@@ -840,6 +843,7 @@ class _RecordingPermit:
     def __init__(self, decision: PermitDecision) -> None:
         self._decision = decision
         self.breaches: list[Path] = []
+        self.destroyed: list[tuple[Path, ...] | None] = []
 
     def may_delete(self, path: Path) -> PermitDecision:
         """Return the canned decision."""
@@ -849,9 +853,10 @@ class _RecordingPermit:
         """No-op recorder — announces nothing."""
         return []
 
-    def mark_breach(self, path: Path) -> None:
-        """Record the breached path."""
+    def mark_breach(self, path: Path, destroyed: Sequence[Path] | None = None) -> None:
+        """Record the breached path and what the filing destroys under it."""
         self.breaches.append(path)
+        self.destroyed.append(None if destroyed is None else tuple(destroyed))
 
 
 class _RaisingPermit(_RecordingPermit):
@@ -860,6 +865,57 @@ class _RaisingPermit(_RecordingPermit):
     def may_delete(self, path: Path) -> PermitDecision:
         """Raise to simulate an unreadable permit store."""
         raise RuntimeError("permit store unreadable")
+
+
+class _UnreadablePermit(_RecordingPermit):
+    """A permit that says it cannot read the seed obligations (the typed unknown)."""
+
+    def may_delete(self, path: Path) -> PermitDecision:
+        """Raise the typed unknown every real permit raises on an unreadable store."""
+        raise ObligationsUnreadable("acquire.db is quarantined")
+
+
+def test_unreadable_obligations_keep_the_folder_in_place(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    _rsync_available: None,
+) -> None:
+    """The typed unknown skips the supersede: no transfer, no breach, the staged medium stays (row 696).
+
+    Design: docs/reference/storage.md#acquire-store-quarantine
+    Contract: A permit raising ObligationsUnreadable keeps the folder in place, with the reason
+    ``step.dispatch.seed_obligations_unknown``.
+    """
+    name = "Dune (2021)"
+    _seed_existing_movie(char_config, char_db_path, char_disks, name)
+    source = _make_media_dir(tmp_path / "staging_src", name, {"new.mkv": b"y" * 4096})
+
+    permit = _UnreadablePermit(ALLOW)
+    transfer = _FakeTransfer(success=True, destroyed=True)
+    spec = _spec(existing_action="replaced", transfer_fn=transfer)
+
+    index = MediaIndex(char_db_path, event_bus=EventBus())
+    dispatcher = Dispatcher(
+        char_config,
+        Settings(),
+        index,
+        event_bus=EventBus(),
+        permit=permit,
+        recorder=permit,
+        destruction=AppDestructionJournal(char_config.app_db_path),
+    )
+    try:
+        result = _dispatch_item(dispatcher, source, CID.MOVIES, spec)
+    finally:
+        index.close()
+
+    assert result.action == "skipped"
+    assert result.step_reason == StepReason(StepReasonCode.DISPATCH_SEED_OBLIGATIONS_UNKNOWN, {"name": name})
+    assert transfer.calls == []
+    assert permit.breaches == []
+    assert source.is_dir()
 
 
 def test_permit_veto_marks_breach_but_supersede_proceeds(
@@ -895,6 +951,7 @@ def test_permit_veto_marks_breach_but_supersede_proceeds(
 
     assert result.action == "replaced"
     assert permit.breaches == [existing]  # breach recorded on the destroyed target
+    assert permit.destroyed == [(existing,)]  # a film's replace destroys its whole folder (row 1013)
     assert len(transfer.calls) == 1  # supersede proceeded anyway
     assert len(_overwrite_rows(char_config.app_db_path, existing)) == 1
 
@@ -958,7 +1015,7 @@ class _AnnouncingRecorder:
         """Return a single sentinel event to be emitted once the move succeeds."""
         return [_AcquiredMarker()]
 
-    def mark_breach(self, path: Path) -> None:
+    def mark_breach(self, path: Path, destroyed: Sequence[Path] | None = None) -> None:
         """No-op breach marker."""
 
 
@@ -1037,6 +1094,25 @@ def test_merge_impact_add_only_is_not_destruction(tmp_path: Path) -> None:
     source = _make_media_dir(tmp_path / "src", "Show", {"Saison 01/S04E07 - NEW.mkv": b"y" * 8})
     dest = _make_media_dir(tmp_path / "dst", "Show", {"Saison 01/S04E06 - OLD.mkv": b"x" * 8})
     assert _classify_merge_impact(source, dest) == "add-only"
+
+
+def test_merge_impact_lists_exactly_the_files_the_merge_destroys(tmp_path: Path) -> None:
+    """Row 1013: the overwritten video (no episode key) and the purged rename are named; the rest is not."""
+    source = _make_media_dir(
+        tmp_path / "src",
+        "Show",
+        {"Extras/Making of.mkv": b"y", "Saison 01/S04E06 - NEW.mkv": b"y", "Saison 02/S02E01.mkv": b"y"},
+    )
+    dest = _make_media_dir(
+        tmp_path / "dst",
+        "Show",
+        {"Extras/Making of.mkv": b"x", "Saison 01/S04E06 - OLD.mkv": b"x", "Saison 01/S04E07.mkv": b"x"},
+    )
+
+    destroyed, sidecar_rewritten = _merge_impact(source, dest)
+
+    assert sorted(destroyed) == sorted([dest / "Extras" / "Making of.mkv", dest / "Saison 01" / "S04E06 - OLD.mkv"])
+    assert sidecar_rewritten is False
 
 
 def test_merge_impact_missing_dest_is_not_destruction(tmp_path: Path) -> None:

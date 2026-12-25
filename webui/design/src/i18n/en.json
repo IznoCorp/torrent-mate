@@ -257,14 +257,10 @@
       "standup": "Stand-up",
       "theater": "Theater",
       "audiobooks": "Audiobooks",
-      "movie_scraping": "Movie scraping",
-      "series_scraping": "Series scraping",
       "episode_scraping": "Episode scraping",
       "episode_scraping_policy": "Episode scraping policy",
       "season_pack_policy": "Single-file seasons",
       "anime_rule": "Anime rule",
-      "recommendations": "Recommendation order",
-      "notations": "Ratings",
       "spotlight": "Spotlight",
       "drift": "Drift",
       "economy": "Sharing obligations",
@@ -289,6 +285,7 @@
       "EpisodeFetcher": "Episodes",
       "ArtworkProvider": "Artwork",
       "VideoProvider": "Trailers",
+      "RecommendationProvider": "Recommendations",
       "bandwidth": "Bandwidth",
       "bonuses": "Bonuses",
       "circuit_breakers": "Cut-off",
@@ -555,6 +552,7 @@
       "legendBroken": "Obligations breached, torrent gone",
       "legendFailure": "Disabled by a fault",
       "legendOperator": "Disabled by you",
+      "legendNoClient": "Disabled: no client",
       "panel": {
         "ratio": "Ratio",
         "trend": "Trend",
@@ -574,6 +572,7 @@
       },
       "writeFailedLead": "Unable to save",
       "failureSince": "{{reason}} since {{date}}",
+      "noClient": "TorrentMate has no client for this tracker: its block in the configuration does nothing.",
       "policyLoading": "This tracker's policy is being read."
     },
     "torrents": {
@@ -600,8 +599,8 @@
       "emptyFilteredBody": "Other trackers may have some: “All trackers” lifts the filter.",
       "clientUnavailable": "qBittorrent is not answering.",
       "clientUnavailableBody": "Its torrents cannot be read for now; they come back as soon as it answers.",
-      "clientOff": "The torrent client is inactive.",
-      "clientOffBody": "No torrent is read while the configuration leaves it inactive; they come back as soon as it is active.",
+      "clientOff": "The torrent client is disabled or not configured.",
+      "clientOffBody": "No torrent is read until the configuration enables it; they come back as soon as it does.",
       "remove": "Remove from qBittorrent",
       "states": {
         "downloading": "Downloading",
@@ -667,7 +666,21 @@
         },
         "seedOwed": "Seed time owed",
         "ratioFrees": "Ratio that frees it",
-        "ratioFreesValue": "{{ratio}} = tracker minimum {{floor}} + margin {{margin}}",
+        "ratioFreesValue": "{{ratio}} = minimum of the rule applied {{floor}} + margin {{margin}}",
+        "ruleShown": "Rule applied",
+        "ruleShownToday": "the tracker's rule today ({{rule}}), stricter than the one written when added ({{written}})",
+        "ruleShownWritten": "the one written when added ({{rule}}), stricter than the tracker's rule today ({{today}})",
+        "ruleShownMixed": "the stricter of the two ({{rule}}) — written when added: {{written}}; tracker today: {{today}}",
+        "rule": {
+          "time_or_ratio": "ratio {{ratio}} or {{time}}",
+          "time_only": "{{time}}, no ratio",
+          "unknown": "rules not set"
+        },
+        "obligationMetEarlier": "Obligation running: it had been fulfilled on {{date}} under the rule written when added, it is not under today's.",
+        "obligationMetNowBy": {
+          "seedTime": "fulfilled, by seed time",
+          "ratio": "fulfilled, by ratio"
+        },
         "observed": "Torrent's reading",
         "hours": "{{hours}} h",
         "observedRatio": "{{ratio}} ratio",
@@ -820,7 +833,6 @@
       "unreadFeminine": "not read",
       "seasonWaitingOnPipeline": "Queued — pipeline running",
       "seasonRequested": "Requested",
-      "seasonRequestedAutomatic": "Requested · auto",
       "seasonOnItsWay": "On its way",
       "episodeState": {
         "in_library": "In the library",
@@ -1050,6 +1062,14 @@
       "toMaintenance": "Repairing what the index reports is done from Maintenance. ",
       "toMaintenanceLink": "Maintenance →",
       "dependencies": "Dependencies",
+      "source": {
+        "label": "{{provider}} (recommendations)",
+        "answered": "answers",
+        "refused": "refuses our key",
+        "unreachable": "not answering",
+        "never_asked": "never asked",
+        "lastTry": "last try {{time}}"
+      },
       "downSince": "not answering since {{time}}",
       "unavailableLabel": "State",
       "unavailable": "unavailable",
@@ -1161,6 +1181,7 @@
       "unknownNever": "never checked",
       "indexEveryCategory": "{{parts}} · every category",
       "signInOnly": "sign-in only",
+      "disabled": "disabled",
       "disk": {
         "staging": "Staging area",
         "downloads": "qBittorrent downloads"
@@ -1306,7 +1327,7 @@
       "dryRun": "dry run",
       "steps": "Steps",
       "step": {
-        "ingest": "Arrival of downloads",
+        "ingest": "Copy to the sorting area",
         "sort": "Sorting by category",
         "clean": "Name cleanup",
         "scrape": "Identification",
@@ -1316,9 +1337,9 @@
         "trailers": "Trailers",
         "dispatch": "Shelving on the disks",
         "follow-detect": "Follow detection",
-        "search": "Search for releases",
+        "search": "Search on the trackers",
         "grab": "Grabbing",
-        "plex": "Plex check"
+        "plex": "Check in Plex"
       },
       "stepStatus": {
         "success": "done",
@@ -2122,7 +2143,9 @@
       "secretsHint": "You can see that a key is set, never what it is worth.",
       "secretSet": "set",
       "secretUnset": "absent",
+      "secretRefused": "refused",
       "cannotRun": "Cannot run: \"{{secret}}\" is missing (see Secrets and access).",
+      "keyRefused": "{{provider}} refuses this key (last try {{time}}).",
       "stoppedByMaster": "Does not run: every scheduled pass is stopped.",
       "secretsNoteLead": "Write only what was typed.",
       "secretsNoteRest": " A field left empty erases nothing: only a key actually entered goes to the server, otherwise opening this screen and saving would be enough to erase everything.",
@@ -2461,8 +2484,6 @@
       "sheetOf": "Sheet for {{title}}",
       "folderActions": "Actions for the {{title}} folder",
       "folder": "Folder",
-      "automatic": "{{line}} · auto",
-      "automaticAlone": "auto",
       "freshTag": "New",
       "stages": [
         "grabbed",
@@ -2492,7 +2513,7 @@
       "plexMatch": "Plex recognised it as “{{title}}”, not as this title.",
       "plexNotFound": "Plex shows no item for this folder. Title searched: “{{title}}”.",
       "failedStep": "The “{{step}}” step failed.",
-      "failedStepWith": "The “{{step}}” step failed. {{reason}}.",
+      "failedStepShort": "The “{{step}}” step failed: {{reason}}",
       "closure": {
         "torrent_removed": "The torrent was removed from qBittorrent: this journey is closed.",
         "files_absent": "Its files have disappeared from qBittorrent's disk: this journey is closed.",
@@ -2511,40 +2532,44 @@
       "retry": "Try again"
     },
     "ladder": {
-      "figure": "{{position}} of {{count}}",
+      "figure": "step {{position}} of {{count}}",
       "setAside": "Set aside by you, on {{day}}.",
       "rungs": {
         "requested": "requested",
-        "searched": "searched",
-        "grabbed": "grabbed",
-        "downloading": "downloading",
-        "arrived": "arrived",
+        "searched": "searched the trackers",
+        "grabbed": "release chosen",
+        "downloading": "downloaded",
+        "arrived": "copied to the sorting area",
         "identified": "identified",
-        "shelved": "shelved",
+        "shelved": "filed in the library",
         "verified": "verified in Plex"
       },
       "foundNothing": "nothing found",
       "allFiltered": "off profile",
       "rungsInProgress": {
         "requested": "requesting",
-        "searched": "searching",
-        "grabbed": "grabbing",
+        "searched": "searching the trackers",
+        "grabbed": "choosing the release",
         "downloading": "downloading",
-        "arrived": "arriving",
+        "arrived": "copying to the sorting area",
         "identified": "identifying",
-        "shelved": "shelving",
+        "shelved": "filing in the library",
         "verified": "verifying in Plex"
       },
       "steps": {
-        "sorted": "sorted",
-        "enriched": "enriched",
-        "shelved": "shelved",
-        "metadata": "metadata",
-        "posters": "posters retrieved",
-        "trailer": "trailer"
+        "sorted": "sorted by category",
+        "metadata": "metadata written",
+        "trailer": "trailer retrieved",
+        "shelved": "moved to a disk"
       },
+      "parts": {
+        "metadata": "metadata",
+        "posters": "posters"
+      },
+      "partsJoin": "{{first}} and {{second}}",
+      "partFailed": "failed — {{parts}}",
+      "partFailedCause": "failed — {{parts}}: {{cause}}",
       "step": "· {{name}}",
-      "subStep": "· · {{name}}",
       "doneUntimed": "done",
       "nowUntimed": "in progress",
       "nowSince_one": "running for {{count}} min",
@@ -3292,6 +3317,12 @@
       "key_missing": "{{provider}}: \"{{secret}}\" is missing (see Secrets and access).",
       "not_configured": "{{provider}}: \"{{secret}}\" is set, but the provider is not listed for recommendations (providers.RecommendationProvider)."
     },
+    "deckSource": "Suggestions from {{provider}}.",
+    "sourceRefusedLead": "{{provider}} refuses our key.",
+    "sourceRefusedRest": "Suggestions come from {{provider}} alone. It refused the saved key at the last refresh ({{time}}): no suggestion will come until a valid key is saved in Settings › Secrets and access.",
+    "sourceRefusedRestSeveral": "{{provider}} refused the saved key at the last refresh ({{time}}) and no suggestion came from {{others}}: suggestions come back once a valid key is saved in Settings › Secrets and access, or as soon as another source answers.",
+    "sourceRefusedOthers": "{{provider}} refused the saved key at the last refresh ({{time}}): meanwhile, suggestions come from {{others}}. Its own come back once a valid key is saved in Settings › Secrets and access.",
+    "sourceUnreachable": "{{provider}} did not answer at the last refresh ({{time}}): suggestions come back when it answers.",
     "allSeenLead": "You have been through everything.",
     "allSeenRest": "The {{count}} suggestions of the batch have been seen. The reserve holds more.",
     "allSeenRestList": "The {{count}} loaded suggestions have been seen — more are waiting to be loaded.",
@@ -3699,7 +3730,7 @@
     },
     "acquisition": {
       "arrived": {
-        "title": "Arrived in the library",
+        "title": "Filed in the library",
         "body": "{{title}} is available."
       },
       "to_handle": {
@@ -3746,7 +3777,7 @@
       },
       "supervisor_down": {
         "title": "Supervisor stopped",
-        "body": "The supervisor is stopped, or refuses to start because its library is refused. See System."
+        "body": "The supervisor is stopped, or refuses to start because its library or its acquisition database is refused. See System."
       }
     },
     "account": {
@@ -3796,8 +3827,8 @@
       },
       "acquisition": {
         "arrived": {
-          "label": "Arrivals",
-          "description": "A followed movie or episode arrives in the library."
+          "label": "Filed in the library",
+          "description": "A followed movie or episode is filed in the library."
         },
         "to_handle": {
           "label": "To handle",
@@ -3819,7 +3850,7 @@
         },
         "supervisor_down": {
           "label": "Supervisor stopped",
-          "description": "The supervisor is stopped, or refuses to start: its library is refused."
+          "description": "The supervisor is stopped, or refuses to start: its library or its acquisition database is refused."
         }
       },
       "account": {
@@ -3839,7 +3870,7 @@
     },
     "system": {
       "supervisor": {
-        "boot_refused": "The supervisor did not start: its library was refused and it stays stopped. The cause is in the server log."
+        "boot_refused": "The supervisor did not start: its library or its acquisition database was refused and it stays stopped. The cause is in the server log."
       }
     }
   },
@@ -3911,6 +3942,8 @@
         "seed_only": "{{name}}: nothing to file, only to seed",
         "destination_refused": "{{name}}: destination refused",
         "already_exists": "{{name}}: already at the destination",
+        "merge_landing_kept": "{{name}}: not sorted, the folder already at the destination holds a leftover of an interrupted merge, possibly the only copy: to check by hand",
+        "folder_unlisted": "{{name}}: not sorted, the folder already at the destination could not be read whole: what it holds is unknown",
         "failed": "{{name}}: sorting failed ({{errorClass}})"
       },
       "clean": {
@@ -4013,7 +4046,10 @@
         "replace_identity_conflict": "{{name}}: not replaced, the {{provider}} id differs ({{sourceId}} against {{targetId}})",
         "merge_identity_conflict": "{{name}}: not merged, the {{provider}} id differs ({{sourceId}} against {{targetId}})",
         "identity_unverified": "{{name}}: not filed, {{causeSaid}}",
+        "merge_landing_kept": "{{name}}: not filed, {{path}} holds a leftover of an interrupted merge, possibly the only copy: to check by hand",
+        "folder_unlisted": "{{name}}: not filed, {{path}} could not be read whole: what it holds is unknown",
         "existing_copy_unknown": "{{name}}: not filed, disk {{disk}} could not be read and an existing copy may live there",
+        "seed_obligations_unknown": "{{name}}: not filed, the sharing obligation of the folder in place could not be read",
         "aside_left": "{{name}}: not filed, the folder {{aside}} an earlier pass set aside is still there",
         "superseded": "{{name}}: set aside in favour of {{winner}}",
         "destination_refused": "{{name}}: not filed, its folder or its destination is outside this environment's folders",
@@ -4032,6 +4068,20 @@
       "staged_no_id": "the NFO file of the folder to file has no readable id. Nothing was touched; its identification must be redone before the filing.",
       "no_common_provider": "the folder to file and the one already in place have no provider id in common, so nothing proves they are the same title. Nothing was touched.",
       "unknown": "the identity of the folder in place could not be verified"
+    },
+    "short": {
+      "step": {
+        "dispatch": {
+          "identity_unverified": {
+            "old_style_nfo": "NFO file in place in an old format",
+            "no_id": "folder in place with no readable id",
+            "unreadable": "an NFO file could not be read",
+            "staged_no_id": "folder to file with no readable id",
+            "no_common_provider": "no id in common with the folder in place",
+            "unknown": "identity of the folder in place not verified"
+          }
+        }
+      }
     },
     "category": {
       "movies": "movies",

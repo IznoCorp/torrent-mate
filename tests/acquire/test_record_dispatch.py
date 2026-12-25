@@ -443,7 +443,10 @@ def test_mark_breach_stamps_descendant_obligation(store: ConcreteAcquireStore, t
     )
     store.seed.add(ob)
 
-    auth = build_delete_authority(store=store, event_bus=EventBus())
+    # The client answers and lists the torrent seeding from the folder the filing destroys.
+    client = MagicMock()
+    client.get_by_hashes.return_value = [SimpleNamespace(hash="breach1", content_path=child, error_code=None)]
+    auth = build_delete_authority(store=store, torrent_client=client, event_bus=EventBus())
     auth.mark_breach(dest_dir)
 
     found = store.seed.find_by_dispatched_path(child)

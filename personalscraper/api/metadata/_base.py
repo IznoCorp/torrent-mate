@@ -283,6 +283,7 @@ class Recommendation:
             source (``"imdb"``, ``"tmdb"``, ``"tvdb"``): a provider whose ``provider_id`` is a slug
             names the title by these in the library's and the follows' numbering. Empty when the
             provider gives none.
+        poster: The poster's address, ``None`` when the provider gives none (Trakt gives none).
     """
 
     provider: str
@@ -291,6 +292,22 @@ class Recommendation:
     year: int | None = None
     media_type: MediaType = MediaType.MOVIE
     reason: str = ""
+    external_ids: dict[str, str] = field(default_factory=dict)
+    poster: str | None = None
+
+
+@dataclass(frozen=True)
+class TitleCard:
+    """What a suggestion card shows of a title, read by its TMDB id (rows 941, 942).
+
+    Attributes:
+        title: The title in the client's language, empty when TMDB gives none.
+        poster: The poster's address, ``None`` when TMDB has none.
+        external_ids: ``"tvdb"`` / ``"imdb"`` → the id as text, for those TMDB knows (asked for a show only).
+    """
+
+    title: str
+    poster: str | None = None
     external_ids: dict[str, str] = field(default_factory=dict)
 
 
@@ -342,6 +359,10 @@ class EpisodeInfo:
             ``<uniqueid>`` tags can be written without round-tripping
             through the show-level identifiers (DEV #2 of the
             ``provider-ids`` feature).
+        title_fallback: ``True`` when *title* is not in the client's language: taken from
+            the provider's default language because the client's has none, a placeholder
+            (« Episode N »), or empty. An already filed episode is never renamed to such a
+            title.
     """
 
     episode_number: int
@@ -352,6 +373,7 @@ class EpisodeInfo:
     season_number: int = 0
     still_url: str = ""
     external_ids: dict[str, str] = field(default_factory=dict)
+    title_fallback: bool = False
 
 
 @dataclass(frozen=True)

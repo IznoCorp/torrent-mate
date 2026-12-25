@@ -71,15 +71,16 @@ class DependencyFact(ContractModel):
         state: Whether it answers.
         since: Since when, epoch seconds; ``None`` when never established.
         checked_at: When it was last looked at; ``None`` before the first look.
-        restriction: ``"sign_in_only"`` for Plex where it serves the sign-in alone (``web.plex_sign_in_only``):
-            the interface says so instead of a state; absent otherwise.
+        restriction: ``"sign_in_only"`` for Plex where it serves the sign-in alone (``web.plex_sign_in_only``),
+            ``"disabled"`` for the torrent client the configuration switches off: the interface says so instead of
+            a state; absent otherwise.
     """
 
     id: Literal["redis", "qbittorrent", "plex", "tmdb", "tvdb"]
     state: ServiceState
     since: float | None
     checked_at: float | None
-    restriction: Literal["sign_in_only"] | None = None
+    restriction: Literal["sign_in_only", "disabled"] | None = None
 
     @classmethod
     def from_fact(cls, fact: ComponentFact) -> DependencyFact:
