@@ -1558,6 +1558,44 @@ def test_a_dispatch_refused_with_no_reason_never_words_none(config: Config, monk
     assert refused.value.params == {"action": "error", "reason": "unspecified"}
 
 
+def test_a_dispatch_skip_keeps_the_step_reason_it_gave(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The refusal carries the dispatch's own reason beside the raw line, its facts and its cause (row 949)."""
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+    _dispatching(monkeypatch, medium)
+    said = StepReason(StepReasonCode.DISPATCH_IDENTITY_UNVERIFIED, {"name": "Inception (2010)", "cause": "no_id"})
+    monkeypatch.setattr(
+        "personalscraper.dispatch.run.dispatch_one",
+        lambda verified, *args, **kwargs: DispatchResult(
+            source=verified.media_path, action="skipped", reason="Replace blocked: raw English", step_reason=said
+        ),
+    )
+
+    with pytest.raises(RungRefused) as refused:
+        _kernels(config).dispatch(_tunnel(), medium)
+
+    assert refused.value.step_reason == said
+    assert refused.value.params == {"action": "skipped", "reason": "Replace blocked: raw English"}
+
+
+def test_a_dispatch_that_gave_no_step_reason_says_the_filing_failed(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With no reason of its own, the refusal says the batch's « filing failed » for the folder (row 949)."""
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+    _dispatching(monkeypatch, medium)
+    monkeypatch.setattr(
+        "personalscraper.dispatch.run.dispatch_one",
+        lambda verified, *args, **kwargs: DispatchResult(
+            source=verified.media_path, action="error", reason="rsync died"
+        ),
+    )
+
+    with pytest.raises(RungRefused) as refused:
+        _kernels(config).dispatch(_tunnel(), medium)
+
+    assert refused.value.step_reason == StepReason(StepReasonCode.DISPATCH_FAILED, {"name": "Inception (2010)"})
+
+
 def _filed_tunnel(path: Path) -> Tunnel:
     """A tunnel whose dispatch filed its medium at *path*.
 
