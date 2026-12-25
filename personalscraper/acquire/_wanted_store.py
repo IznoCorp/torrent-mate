@@ -18,6 +18,7 @@ from personalscraper.acquire._store_rows import (
     _row_to_wanted,
     decode_tried_hashes,
 )
+from personalscraper.acquire.cadence import OUTAGE_OUTCOMES
 from personalscraper.acquire.domain import (
     HOLD_REASONS,
     OPEN_WANTED_STATUSES,
@@ -69,8 +70,8 @@ class _WantedSubStore:
                 INSERT INTO wanted
                   (followed_id, media_ref_json, kind, season, episode,
                    status, criteria_json, enqueued_at, last_search_at, attempts,
-                   last_search_outcome, last_search_found, absorbed_by, trigger)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   last_search_outcome, last_search_found, absorbed_by, trigger, outage_streak, carried)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     item.followed_id,
@@ -87,6 +88,8 @@ class _WantedSubStore:
                     item.last_search_found,
                     item.absorbed_by,
                     item.trigger,
+                    item.outage_streak,
+                    int(item.carried),
                 ),
             )
             row_id = cur.lastrowid
@@ -108,6 +111,7 @@ class _WantedSubStore:
             SELECT id, followed_id, media_ref_json, kind, season, episode,
                    status, criteria_json, enqueued_at, last_search_at, attempts,
                    grabbed_hash, last_search_outcome, last_search_found, last_search_refusals_json,
+                   outage_streak, carried,
                    tried_hashes_json, absorbed_by, trigger
             FROM wanted WHERE id = ?
             """,
@@ -163,7 +167,8 @@ class _WantedSubStore:
         rows = self._conn.execute(
             "SELECT id, followed_id, media_ref_json, kind, season, episode, "
             "status, criteria_json, enqueued_at, last_search_at, attempts, grabbed_hash, "
-            "last_search_outcome, last_search_found, last_search_refusals_json, tried_hashes_json, absorbed_by, "
+            "last_search_outcome, last_search_found, last_search_refusals_json, outage_streak, carried, "
+            "tried_hashes_json, absorbed_by, "
             "trigger "
             "FROM wanted WHERE status = ? ORDER BY " + order_by,  # order_by is an internal literal
             (status,),
@@ -510,6 +515,7 @@ class _WantedSubStore:
             SELECT id, followed_id, media_ref_json, kind, season, episode,
                    status, criteria_json, enqueued_at, last_search_at, attempts,
                    grabbed_hash, last_search_outcome, last_search_found, last_search_refusals_json,
+                   outage_streak, carried,
                    absorbed_by, trigger
             FROM wanted
             WHERE lower(grabbed_hash) IN ({placeholders})
@@ -614,6 +620,7 @@ class _WantedSubStore:
                 SELECT id, followed_id, media_ref_json, kind, season, episode,
                        status, criteria_json, enqueued_at, last_search_at, attempts,
                        grabbed_hash, last_search_outcome, last_search_found, last_search_refusals_json,
+                       outage_streak, carried,
                    absorbed_by, trigger
                 FROM wanted
                 WHERE status IN ({placeholders}) AND lower(grabbed_hash) = lower(?)
@@ -811,7 +818,8 @@ class _WantedSubStore:
             cur = self._conn.execute(
                 f"UPDATE wanted SET status = 'pending', grabbed_hash = NULL, tried_hashes_json = ?, "  # noqa: S608
                 f"enqueued_at = ?, attempts = 0, last_search_at = NULL, "
-                f"last_search_outcome = NULL, last_search_found = NULL, last_search_refusals_json = NULL "
+                f"last_search_outcome = NULL, last_search_found = NULL, last_search_refusals_json = NULL, "
+                f"outage_streak = 0 "
                 f"WHERE id = ? AND status IN ({placeholders}) AND grabbed_hash IS NOT NULL",
                 (json.dumps(list(merged)), now, wanted_id, *open_statuses),
             )
@@ -903,6 +911,7 @@ class _WantedSubStore:
                 SELECT id, followed_id, media_ref_json, kind, season, episode,
                        status, criteria_json, enqueued_at, last_search_at, attempts,
                        grabbed_hash, last_search_outcome, last_search_found, last_search_refusals_json,
+                       outage_streak, carried,
                        absorbed_by, trigger
                 FROM wanted
                 WHERE followed_id = ? AND status IN ('pending', 'available') AND grabbed_hash IS NULL
@@ -961,7 +970,7 @@ class _WantedSubStore:
                 """
                 UPDATE wanted
                 SET status = 'pending', attempts = 0, enqueued_at = ?,
-                    last_search_at = NULL, grabbed_hash = NULL
+                    last_search_at = NULL, grabbed_hash = NULL, outage_streak = 0
                 WHERE id = ? AND status = 'abandoned'
                 """,
                 (now, wanted_id),
@@ -986,6 +995,10 @@ class _WantedSubStore:
         Status transitions are NOT this method's job — the orchestrator owns
         the status column. This method ONLY records what happened.
 
+        The row's ``outage_streak`` is kept with the verdict: one more when no tracker
+        answered (:data:`~personalscraper.acquire.cadence.OUTAGE_OUTCOMES`), back to zero on
+        any other outcome. The cadence reads it to bound the retries an outage earns.
+
         Args:
             wanted_id: The ``wanted`` row that was searched.
             outcome: The named outcome (``no_candidates``, ``all_filtered``,
@@ -1009,8 +1022,9 @@ class _WantedSubStore:
         with self._write_tx(self._conn):
             self._conn.execute(
                 "UPDATE wanted SET last_search_outcome = ?, last_search_found = ?, "
-                "last_search_best_json = ?, last_search_refusals_json = ? WHERE id = ?",
-                (outcome, found, best_json, refusals_json, wanted_id),
+                "last_search_best_json = ?, last_search_refusals_json = ?, "
+                "outage_streak = CASE WHEN ? THEN outage_streak + 1 ELSE 0 END WHERE id = ?",
+                (outcome, found, best_json, refusals_json, outcome in OUTAGE_OUTCOMES, wanted_id),
             )
 
     def record_grab_failure(self, wanted_id: int, reason: str, at: int) -> None:
@@ -1095,6 +1109,7 @@ class _WantedSubStore:
             SELECT id, followed_id, media_ref_json, kind, season, episode,
                    status, criteria_json, enqueued_at, last_search_at, attempts,
                    grabbed_hash, last_search_outcome, last_search_found, last_search_refusals_json,
+                   outage_streak, carried,
                    absorbed_by, trigger
             FROM wanted
             WHERE status = 'searching' AND last_search_at < ?
@@ -1127,6 +1142,7 @@ class _WantedSubStore:
             SELECT id, followed_id, media_ref_json, kind, season, episode,
                    status, criteria_json, enqueued_at, last_search_at, attempts,
                    grabbed_hash, last_search_outcome, last_search_found, last_search_refusals_json,
+                   outage_streak, carried,
                    absorbed_by, trigger
             FROM wanted
             WHERE followed_id = ? AND kind = ?
@@ -1174,6 +1190,7 @@ class _WantedSubStore:
             SELECT id, followed_id, media_ref_json, kind, season, episode,
                    status, criteria_json, enqueued_at, last_search_at, attempts,
                    grabbed_hash, last_search_outcome, last_search_found, last_search_refusals_json,
+                   outage_streak, carried,
                    absorbed_by, trigger
             FROM wanted
             WHERE followed_id = ?

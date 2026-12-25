@@ -25,7 +25,7 @@ from personalscraper.acquire.cadence import Cadence, CadenceTier
 from personalscraper.acquire.catalogue import CatalogueEpisode, CatalogueStore
 from personalscraper.acquire.desired import cadence_to_json
 from personalscraper.acquire.domain import FollowRequester
-from personalscraper.acquire.events import AcquisitionChanged, SeriesFollowed, SeriesUnfollowed
+from personalscraper.acquire.events import AcquisitionChanged, SeriesFollowed, SeriesUnfollowed, WantedAbandoned
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.events import AccountRightsChanged, RightsChangeCause
 from personalscraper.app.accounts.ids import AccountId
@@ -174,6 +174,8 @@ class TestRequesters:
         holding = world.searched_row(row, 5, last_search_at=NOW - 60, status="searching")
         assert world.store.wanted.record_grab_intent(holding, "a" * 40)
         world.store.wanted.set_status(holding, "available")
+        abandoned: list[WantedAbandoned] = []
+        world.bus.subscribe(WantedAbandoned, abandoned.append)
 
         world.follows.remove(actor(ALICE), SHOW)
 
@@ -184,6 +186,8 @@ class TestRequesters:
             "grabbed",
             "available",
         ]
+        # Each row closed leaves the queue aloud, as a row any other path gives up does.
+        assert [one.reason for one in abandoned] == ["follow_removed", "follow_removed"]
 
     def test_one_of_two_leaving_closes_no_ask(self, world: FollowWorld) -> None:
         """The follow stands for the one left: its asks go on."""
@@ -479,11 +483,20 @@ class TestNextSearch:
     def test_a_row_an_outage_left_unsearched_is_named_one_hot_interval_later(self, world: FollowWorld) -> None:
         """The served hour says the truth: an outage is retried an hour later here, not a day."""
         row = _create(world, ALICE)
-        world.searched_row(row, 1, last_search_at=NOW - 600, outcome="trackers_degraded")
+        world.searched_row(row, 1, last_search_at=NOW - 600, outcome="trackers_unavailable")
 
         (view,) = world.follows.read_follows(actor(ALICE))
 
         assert view.next_search_at == NOW - 600 + 3_600
+
+    def test_a_row_whose_outage_retries_are_spent_is_named_at_its_tier(self, world: FollowWorld) -> None:
+        """An outage that lasts stops being retried hourly: the served hour is the row's own tier again."""
+        row = _create(world, ALICE)
+        world.searched_row(row, 1, last_search_at=NOW - 600, outcome="trackers_unavailable", outage_streak=4)
+
+        (view,) = world.follows.read_follows(actor(ALICE))
+
+        assert view.next_search_at == NOW - 600 + 86_400
 
     def test_a_row_the_pass_never_took_is_due_at_the_next_pass(self, world: FollowWorld) -> None:
         """Nothing is later than the next pass for a row never searched: no date is named."""

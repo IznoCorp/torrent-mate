@@ -337,9 +337,20 @@ def test_an_episode_past_cutoff_keeps_being_searched(store: ConcreteAcquireStore
     assert orchestrator.search.call_count == 1
 
 
-@pytest.mark.parametrize(("outcome", "searched"), [("trackers_degraded", 1), ("no_candidates", 0)])
+@pytest.mark.parametrize(
+    ("outcome", "streak", "searched"),
+    [
+        ("trackers_unavailable", 1, 1),
+        ("trackers_unavailable", 3, 1),
+        # An outage that lasts: three retries in a row were spent, the row waits its tier.
+        ("trackers_unavailable", 4, 0),
+        # A healthy tracker answered « nothing »: no retry ahead of the tier.
+        ("trackers_degraded", 1, 0),
+        ("no_candidates", 0, 0),
+    ],
+)
 def test_a_search_an_outage_left_inconclusive_is_retried_before_its_tier(
-    store: ConcreteAcquireStore, outcome: str, searched: int
+    store: ConcreteAcquireStore, outcome: str, streak: int, searched: int
 ) -> None:
     """A warm-tier row searched three hours ago is searched again after an outage, not after a real « nothing »."""
     store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=99), title="Test Show", added_at=1))
@@ -351,6 +362,7 @@ def test_a_search_an_outage_left_inconclusive_is_retried_before_its_tier(
             enqueued_at=_NOW - 5 * 86400,  # warm tier: a day between two searches
             last_search_at=_NOW - 3 * 3600,
             last_search_outcome=outcome,
+            outage_streak=streak,
             followed_id=1,
             season=3,
             episode=5,

@@ -122,7 +122,15 @@ def _follow(store: ConcreteAcquireStore) -> int:
     return store.follow.add(FollowedSeries(media_ref=_REF, title="Silo", added_at=1))
 
 
-def _row(store: ConcreteAcquireStore, fid: int, *, kind: str, episode: int | None, status: str = "pending") -> int:
+def _row(
+    store: ConcreteAcquireStore,
+    fid: int,
+    *,
+    kind: str,
+    episode: int | None,
+    status: str = "pending",
+    carried: bool = False,
+) -> int:
     """Add one wanted row of season 3 and set its status.
 
     Args:
@@ -131,6 +139,7 @@ def _row(store: ConcreteAcquireStore, fid: int, *, kind: str, episode: int | Non
         kind: ``"episode"`` or ``"season"``.
         episode: Episode number, ``None`` for a season row.
         status: The status the row ends in.
+        carried: Whether the reprise wrote the row from v0's store.
 
     Returns:
         The row's id.
@@ -144,6 +153,7 @@ def _row(store: ConcreteAcquireStore, fid: int, *, kind: str, episode: int | Non
             followed_id=fid,
             season=3,
             episode=episode,
+            carried=carried,
         )
     )
     if status != "pending":
@@ -203,6 +213,41 @@ def test_an_episode_absorbed_by_a_done_season_then_deleted_is_asked_again(store:
     ]
 
 
+@pytest.mark.parametrize("closed", ["fallback_episodes", "abandoned"])
+def test_an_episode_absorbed_by_a_season_that_closed_otherwise_is_asked_again(
+    store: ConcreteAcquireStore, closed: str
+) -> None:
+    """An absorbed row stands only while its season row is open: a season that fell back to its episodes is history."""
+    fid = _follow(store)
+    season = _row(store, fid, kind="season", episode=None)
+    absorbed = _row(store, fid, kind="episode", episode=4)
+    store.wanted.absorb_episodes(season, [absorbed])
+    store.wanted.set_status(season, closed)  # type: ignore[arg-type]
+    # The fallback minted a fresh row for the episode, which was acquired, then deleted from the library.
+    _row(store, fid, kind="episode", episode=4, status="done")
+
+    result = _run(store, _Ownership({(3, 1), (3, 2), (3, 3)}), [_episode(n, days_ago=20) for n in (1, 2, 3, 4)])
+
+    assert [(a.kind, a.episode, a.outcome) for a in result.actions if a.outcome == DetectOutcome.ENQUEUED] == [
+        ("episode", 4, DetectOutcome.ENQUEUED)
+    ]
+    assert store.wanted.get(absorbed).status == "absorbed", "the absorbed row is history and stays"  # type: ignore[union-attr]
+
+
+def test_an_absorbed_episode_whose_season_row_cannot_be_read_stays_a_duplicate(store: ConcreteAcquireStore) -> None:
+    """A season row that cannot be read is no proof of history: nothing is asked."""
+    fid = _follow(store)
+    season = _row(store, fid, kind="season", episode=None)
+    absorbed = _row(store, fid, kind="episode", episode=4)
+    store.wanted.absorb_episodes(season, [absorbed])
+    store.wanted.set_status(season, "fallback_episodes")
+
+    with patch.object(type(store.wanted), "get", return_value=None):
+        result = _run(store, _Ownership({(3, 1), (3, 2), (3, 3)}), [_episode(n, days_ago=20) for n in (1, 2, 3, 4)])
+
+    assert DetectOutcome.ENQUEUED not in [a.outcome for a in result.actions]
+
+
 def test_an_episode_absorbed_by_an_open_season_stays_a_duplicate(store: ConcreteAcquireStore) -> None:
     """An absorbed row under a season still being searched asks nothing on its own."""
     fid = _follow(store)
@@ -214,6 +259,30 @@ def test_an_episode_absorbed_by_an_open_season_stays_a_duplicate(store: Concrete
 
     assert DetectOutcome.ENQUEUED not in [a.outcome for a in result.actions]
     assert [r.kind for r in store.wanted.list_pending() if r.followed_id == fid] == ["season"]
+
+
+def test_an_episode_v0_had_ended_is_not_asked_again(store: ConcreteAcquireStore) -> None:
+    """A ``done`` row the reprise carried stands: v0's history is not judged against the library."""
+    fid = _follow(store)
+    _row(store, fid, kind="episode", episode=4, status="done", carried=True)
+
+    result = _run(store, _Ownership(set()), [_episode(4)])
+
+    assert [a.outcome for a in result.actions] == [DetectOutcome.SKIPPED_DUP]
+    assert [r for r in store.wanted.list_pending() if r.followed_id == fid] == []
+
+
+def test_a_season_v0_had_ended_is_not_asked_again(store: ConcreteAcquireStore) -> None:
+    """A ``done`` season row the reprise carried stops a season ask, and its carried episodes theirs."""
+    fid = _follow(store)
+    _row(store, fid, kind="season", episode=None, status="done", carried=True)
+    for number in (1, 2, 3, 4):
+        _row(store, fid, kind="episode", episode=number, status="done", carried=True)
+
+    result = _run(store, _Ownership(set()), [_episode(n, days_ago=20) for n in (1, 2, 3, 4)])
+
+    assert DetectOutcome.ENQUEUED not in [a.outcome for a in result.actions]
+    assert [r for r in store.wanted.list_pending() if r.followed_id == fid] == []
 
 
 def test_a_season_acquired_then_deleted_is_asked_again(store: ConcreteAcquireStore) -> None:

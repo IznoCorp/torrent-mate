@@ -11,13 +11,21 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-#: The search outcomes an OUTAGE leaves (the trackers or the search API did not answer): the search said
-#: nothing about the medium, so it is retried one hot interval later instead of a whole tier later. A dead
-#: swarm (``no_seeders``) and a refused key (``tracker_auth``) are inconclusive too but are no outage:
-#: asking again sooner changes neither, and a refused key asked every pass is how an account gets banned.
-OUTAGE_OUTCOMES: frozenset[str] = frozenset(
-    {"trackers_unavailable", "trackers_degraded", "circuit_open", "search_api_error"}
-)
+#: The search outcomes an OUTAGE leaves: NO tracker answered (every queried one failed, none could be
+#: asked, or the search API itself failed). The search said nothing about the medium, so it is retried one
+#: hot interval later instead of a whole tier later, :data:`MAX_OUTAGE_RETRIES` times in a row at most.
+#:
+#: ``trackers_degraded`` is left out on purpose: one tracker failed while another answered « nothing », so a
+#: tracker did speak for the medium and the row waits its tier. A tracker that fails for a week while the
+#: others answer (HTTP 429, a payload that no longer parses) would otherwise put every empty search of every
+#: row on the hot interval, on the healthy accounts as on the failing one. A dead swarm (``no_seeders``) and
+#: a refused key (``tracker_auth``) are inconclusive too but are no outage: asking again sooner changes
+#: neither, and a refused key asked every pass is how an account gets banned.
+OUTAGE_OUTCOMES: frozenset[str] = frozenset({"trackers_unavailable", "circuit_open", "search_api_error"})
+
+#: How many times in a row a row is retried at the hot interval after an outage. Past it the outage is no
+#: passing one: the row falls back to its own tier until a search a tracker answered (which ends the streak).
+MAX_OUTAGE_RETRIES = 3
 
 
 @dataclass(frozen=True)
@@ -109,6 +117,7 @@ def is_due_by_cadence(
     enqueued_at: int,
     last_search_at: int | None,
     last_outcome: str | None = None,
+    outage_streak: int = 0,
 ) -> bool:
     """Return True iff the item should be (re)searched at ``now``.
 
@@ -123,7 +132,9 @@ def is_due_by_cadence(
     A search an outage left inconclusive (``last_outcome`` in
     :data:`OUTAGE_OUTCOMES`) said nothing about the medium: it is due one
     hot-tier interval after it, whatever the item's tier, so an outage costs
-    hours and never a day or a week. Never sooner: the trackers are not hammered.
+    hours and never a day or a week. Never sooner, and
+    :data:`MAX_OUTAGE_RETRIES` times in a row at most: the trackers are not
+    hammered, and an outage that lasts sends the item back to its own tier.
 
     Args:
         cadence: The effective cadence policy for this item.
@@ -132,6 +143,8 @@ def is_due_by_cadence(
         last_search_at: Unix epoch seconds of the last search attempt, or None
             if never searched (None → due now).
         last_outcome: The named outcome of the last search, or None.
+        outage_streak: How many searches in a row an outage ended, the last
+            one included (``WantedItem.outage_streak``).
 
     Returns:
         True iff the item is due for a (re)search.
@@ -140,7 +153,7 @@ def is_due_by_cadence(
         # Never searched → due now (within the window).
         return True
 
-    return (now - last_search_at) >= _interval_s(cadence, now - enqueued_at, last_outcome)
+    return (now - last_search_at) >= _interval_s(cadence, now - enqueued_at, last_outcome, outage_streak)
 
 
 #: Human temperature names for tier positions (Hot → Warm → Cold); any tier
@@ -167,24 +180,27 @@ def _tier_index_for_age(cadence: Cadence, age: int) -> int:
     return len(cadence.tiers) - 1
 
 
-def _interval_s(cadence: Cadence, age: int, last_outcome: str | None) -> int:
+def _interval_s(cadence: Cadence, age: int, last_outcome: str | None, outage_streak: int) -> int:
     """Return the gap to keep after the last search of an item of the given age.
 
     The governing tier's interval (the last, slowest tier beyond every
     ``max_age_s``, cutoff included: a request is searched for as long as its
-    follow is active), or the hot tier's when the last search met an outage and
-    that is shorter.
+    follow is active), or the hot tier's when the last search met an outage,
+    that is shorter and the outage retries in a row are not spent.
 
     Args:
         cadence: The effective cadence policy.
         age: The item's age in seconds (``now - enqueued_at``).
         last_outcome: The named outcome of the last search, or ``None``.
+        outage_streak: How many searches in a row an outage ended, the last one included.
 
     Returns:
         The gap in seconds.
     """
     interval = cadence.tiers[_tier_index_for_age(cadence, age)].interval_s
-    if last_outcome in OUTAGE_OUTCOMES:
+    # The streak counts searches: the first outage is streak 1 and earns retry 1, so the retries are
+    # spent once the streak passes the bound. A row written before the column reads 0 and is retried.
+    if last_outcome in OUTAGE_OUTCOMES and outage_streak <= MAX_OUTAGE_RETRIES:
         return min(interval, cadence.tiers[0].interval_s)
     return interval
 
@@ -214,13 +230,15 @@ def next_search_at(
     enqueued_at: int,
     last_search_at: int | None,
     last_outcome: str | None = None,
+    outage_streak: int = 0,
 ) -> int:
     """Return the unix epoch at which an item next becomes due.
 
     A never-searched item is due immediately (``now``). Otherwise the next-due is
     ``last_search_at + interval`` for the current tier (which may already be in
     the past, meaning "due now"), or one hot-tier interval when the last search
-    met an outage: the same gap :func:`is_due_by_cadence` keeps.
+    met an outage whose retries are not spent: the same gap
+    :func:`is_due_by_cadence` keeps.
 
     Args:
         cadence: The effective cadence policy.
@@ -228,13 +246,14 @@ def next_search_at(
         enqueued_at: Unix epoch seconds when the item was enqueued.
         last_search_at: Unix epoch seconds of the last search, or ``None``.
         last_outcome: The named outcome of the last search, or ``None``.
+        outage_streak: How many searches in a row an outage ended, the last one included.
 
     Returns:
         The next-due unix epoch.
     """
     if last_search_at is None:
         return now
-    return last_search_at + _interval_s(cadence, now - enqueued_at, last_outcome)
+    return last_search_at + _interval_s(cadence, now - enqueued_at, last_outcome, outage_streak)
 
 
 def is_past_cutoff(cadence: Cadence, *, now: int, enqueued_at: int) -> bool:
@@ -252,6 +271,7 @@ def is_past_cutoff(cadence: Cadence, *, now: int, enqueued_at: int) -> bool:
 
 
 __all__ = [
+    "MAX_OUTAGE_RETRIES",
     "OUTAGE_OUTCOMES",
     "TIER_NAMES",
     "Cadence",

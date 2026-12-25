@@ -212,6 +212,7 @@ class PassGatesMixin:
             enqueued_at=item.enqueued_at,
             last_search_at=item.last_search_at,
             last_outcome=item.last_search_outcome,
+            outage_streak=item.outage_streak,
         ):
             log.debug("acquire.service.cadence_not_due", wanted_id=wanted_id)
             return "skipped"

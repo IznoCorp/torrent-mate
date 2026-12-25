@@ -41,7 +41,7 @@ from typing import TYPE_CHECKING, Literal
 from personalscraper.acquire.cadence import next_search_at
 from personalscraper.acquire.desired import cadence_from_json, effective_cadence
 from personalscraper.acquire.domain import FollowedSeries, FollowKind
-from personalscraper.acquire.events import AcquisitionChanged, SeriesFollowed, SeriesUnfollowed
+from personalscraper.acquire.events import AcquisitionChanged, SeriesFollowed, SeriesUnfollowed, WantedAbandoned
 from personalscraper.acquire.metadata_enrich import FollowMetadata, enrich_follow_metadata
 from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
 from personalscraper.app.accounts.authorise import requires
@@ -466,7 +466,8 @@ class FollowService:
         ``abandoned`` (row 921): kept open they were skipped by every pass and listed on no screen. A
         row holding a torrent, or one a pass is working on, goes on: its download is in flight and the
         queue still lists it. ``restore`` brings the follow back, and the next detection asks again
-        what is still missing. Leaving a one-off request publishes ``AcquisitionChanged``.
+        what is still missing. Leaving a one-off request publishes ``AcquisitionChanged``, and each ask
+        closed publishes ``WantedAbandoned`` (reason ``follow_removed``).
 
         Args:
             actor: Who leaves; needs ``acquisition.follow``.
@@ -491,6 +492,10 @@ class FollowService:
                 self._bus.emit(SeriesUnfollowed(media_ref=row.media_ref))
             else:  # a one-off request is no follow, but its card names who asks
                 self._announce_changed(row.media_ref)
+        # After the commit, like the events above: each closed row leaves the queue aloud, so a screen
+        # holding the queue open hears it as it does of a row any other path gives up.
+        for item in closed:
+            self._bus.emit(WantedAbandoned(media_ref=item.media_ref, reason="follow_removed"))
         log.info(
             "app.follows.requester_removed",
             followed_id=follow.id,
@@ -1227,6 +1232,7 @@ class FollowService:
                 enqueued_at=item.enqueued_at,
                 last_search_at=item.last_search_at,
                 last_outcome=item.last_search_outcome,
+                outage_streak=item.outage_streak,
             )
             for item in waiting
         )

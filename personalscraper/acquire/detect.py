@@ -96,6 +96,10 @@ _MOVIE_DEDUP_STATUSES = _DEDUP_STATUSES
 _SHORTER_READING_GRACE_S = 7 * 86_400
 #: The dedup statuses an episode row holds on its own account (``absorbed`` speaks for its season row).
 _EPISODE_OWN_DEDUP_STATUSES = _DEDUP_STATUSES - {"absorbed"}
+#: The closed statuses in which a row carried from v0 still stands (``WantedItem.carried``): « ``done`` is
+#: history once the library answers not owned » holds for a row v1 closed on its own index's answer, never
+#: for what v0 had ended, which the reprise carries precisely so that it is not asked again.
+_CARRIED_STANDING_STATUSES = frozenset({"done", "absorbed", "fallback_episodes"})
 
 
 class DetectStatus(str, Enum):
@@ -301,8 +305,8 @@ class DetectService:
         if not dry_run:
             # The cache stores EVERY known episode — the future ones are what the
             # completeness matrix reads as ``announced``.
-            self._persist_aired_cache(known, by_ref, now=now)
-            self._persist_aired_cache(request_known, request_by_ref, now=now)
+            self._persist_aired_cache(known, by_ref, now=now, today=today)
+            self._persist_aired_cache(request_known, request_by_ref, now=now, today=today)
             self._persist_series_status(catalogs)
 
         closed_owned = 0
@@ -626,12 +630,18 @@ class DetectService:
             )
 
     def _persist_aired_cache(
-        self, aired: list[AiredEpisode], by_ref: dict[MediaRef, FollowedSeries], *, now: int
+        self, aired: list[AiredEpisode], by_ref: dict[MediaRef, FollowedSeries], *, now: int, today: date
     ) -> None:
         """P0-B.1 — persist the polled aired catalog per followed series (best-effort).
 
         Skipped for a series whose poll came back empty: an outage or an empty
         catalog must never wipe a previously good cache.
+
+        Args:
+            aired: Every known-date episode the poll returned, futures included.
+            by_ref: The polled series by media reference.
+            now: Unix epoch seconds.
+            today: The pass's day (what « aired » is judged against).
         """
         aired_by_id: dict[int, list[tuple[int, int, str | None, str]]] = {}
         for ep in aired:
@@ -642,18 +652,21 @@ class DetectService:
                 )
         for fid, episodes in aired_by_id.items():
             try:
-                if self._shorter_reading_kept(fid, episodes, now=now):
+                if self._shorter_reading_kept(fid, episodes, now=now, today=today):
                     continue
                 self._store.aired.replace_for_followed(fid, episodes, now=now)
             except Exception as exc:  # noqa: BLE001 — cache is best-effort enrichment
                 log.warning("acquire.detect.aired_cache_failed", followed_id=fid, error=str(exc))
 
     def _shorter_reading_kept(
-        self, followed_id: int, episodes: list[tuple[int, int, str | None, str]], *, now: int
+        self, followed_id: int, episodes: list[tuple[int, int, str | None, str]], *, now: int, today: date
     ) -> bool:
-        """Say whether a reading holds fewer episodes than the cache, which then stays as it is.
+        """Say whether a reading holds fewer aired episodes than the cache, which then stays as it is.
 
-        Every season answered, yet with fewer episodes than the last reading: a provider that
+        Only episodes aired by ``today`` are counted: an announced episode a provider withdraws or
+        un-dates is a correction, not a truncation, and must not hold back the rest of the reading.
+
+        Every season answered, yet with fewer aired episodes than the last reading: a provider that
         truncates an answer raises nothing, and replacing the cache whole by it makes the season
         fallback and the completeness read a season that lost its episodes. The cache is kept and
         the reading logged. A real correction is believed in the end: a cache that no reading has
@@ -663,12 +676,14 @@ class DetectService:
             followed_id: The follow's rowid.
             episodes: The reading, ``(season, episode, title, air_date)`` tuples.
             now: Unix epoch seconds.
+            today: The pass's day.
 
         Returns:
             ``True`` when the cache is kept and nothing must be written this pass.
         """
-        cached = self._store.aired.list_for_followed(followed_id)
-        read = len({(season, episode) for season, episode, _title, _air_date in episodes})
+        day = today.isoformat()  # ISO dates order as text
+        cached = [row for row in self._store.aired.list_for_followed(followed_id) if row.air_date <= day]
+        read = len({(season, episode) for season, episode, _title, air_date in episodes if air_date <= day})
         if read >= len(cached):
             return False
         if now - max(row.updated_at for row in cached) >= _SHORTER_READING_GRACE_S:
@@ -689,8 +704,12 @@ class DetectService:
 
         A ``done`` row never does: it closed on the library's own answer, so an episode that reads
         « not owned » afterwards was acquired, then removed, and is asked again. An ``absorbed`` row
-        speaks for the season row that absorbed it: it stands while that season row is anything but
-        ``done`` (a ``done`` season was held whole, so its absorbed episodes are history too).
+        speaks for the season row that absorbed it: it stands only while that season row is open. A
+        season row that closed is history, and its absorbed episodes with it: ``done`` was held
+        whole, ``fallback_episodes`` handed its episodes to fresh rows (found above while they are
+        open), ``abandoned`` asks nothing any more.
+
+        A closed row carried from v0 always stands (:data:`_CARRIED_STANDING_STATUSES`).
 
         Args:
             followed_id: The follow's rowid.
@@ -711,11 +730,15 @@ class DetectService:
         if own is not None:
             return own
         for row in wanted.list_for_followed(followed_id, kind="episode"):
-            if row.season != season or row.episode != episode or row.status != "absorbed":
+            if row.season != season or row.episode != episode:
                 continue
-            absorber = wanted.get(row.absorbed_by) if row.absorbed_by is not None else None
-            # An absorber that cannot be read is no proof of history: the row keeps standing.
-            if absorber is None or absorber.status != "done":
+            if row.carried and row.status in _CARRIED_STANDING_STATUSES:
+                return row
+            if row.status != "absorbed":
+                continue
+            season_row = wanted.get(row.absorbed_by) if row.absorbed_by is not None else None
+            # A season row that cannot be read is no proof of history: the row keeps standing.
+            if season_row is None or season_row.status in OPEN_WANTED_STATUSES:
                 return row
         return None
 
@@ -1161,6 +1184,16 @@ class DetectService:
                 counts.resurrected += 1
                 log.info("acquire.detect.resurrected", series=fs_title, season=season_num, kind="season")
                 continue
+            if existing is None:
+                # A season v0 had ended is not asked again, whatever the library holds of it.
+                existing = next(
+                    (
+                        row
+                        for row in self._store.wanted.list_for_followed(followed_id, kind="season")
+                        if row.season == season_num and row.carried and row.status in _CARRIED_STANDING_STATUSES
+                    ),
+                    None,
+                )
             if existing is not None:
                 continue
 

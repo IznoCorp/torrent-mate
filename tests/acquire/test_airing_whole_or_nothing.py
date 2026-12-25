@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Iterator
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -232,6 +232,21 @@ def test_a_reading_shorter_than_the_cache_replaces_nothing(store: ConcreteAcquir
     assert _cache(store, fid) == [(s, e, t, d) for s, e, t, d in SEEDED]
     kept = [entry for entry in logs if entry["event"] == "acquire.detect.aired_cache_shorter_reading_kept"]
     assert [(entry["followed_id"], entry["cached"], entry["read"]) for entry in kept] == [(fid, 2, 1)]
+
+
+def test_an_announced_episode_the_provider_withdraws_is_no_shorter_reading(store: ConcreteAcquireStore) -> None:
+    """Only aired episodes are counted: a reading that lost an episode still to come replaces the cache at once."""
+    fid = store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=468000), title="Show", added_at=1))
+    to_come = (TODAY + timedelta(days=30)).isoformat()
+    aired = (TODAY - timedelta(days=30)).isoformat()
+    store.aired.replace_for_followed(
+        fid, [(1, 1, "Aired", aired), (1, 2, "Announced", to_come)], now=int(time.time()) - 3_600
+    )
+    tvdb = _Provider("tvdb", {1: [(1, aired)]})
+
+    _detect(store, _registry(tvdb))
+
+    assert [(s, e) for s, e, _t, _d in _cache(store, fid)] == [(1, 1)]
 
 
 def test_a_shorter_reading_replaces_a_cache_no_reading_has_matched_for_a_week(store: ConcreteAcquireStore) -> None:
