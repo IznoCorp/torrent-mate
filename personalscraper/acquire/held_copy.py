@@ -21,16 +21,32 @@ from typing import TYPE_CHECKING
 
 from personalscraper.acquire.desired import HeldCopy
 from personalscraper.api.tracker._base import TrackerResult
+from personalscraper.api.tracker._quality import parse_title_quality
 from personalscraper.api.tracker._ranking import RankingBonuses, rank
 from personalscraper.core.units import ByteSize
 
 if TYPE_CHECKING:
     from personalscraper.api.tracker._ranking import RankingConfig
 
-__all__ = ["QUALITY_FIELDS", "HeldCopy", "above_held", "compared_fields"]
+__all__ = ["QUALITY_FIELDS", "HeldCopy", "above_held", "compared_fields", "source_named"]
 
 #: The fields of a release a held copy can answer: what its files say of it.
 QUALITY_FIELDS: tuple[str, ...] = ("resolution", "source", "size")
+
+
+def source_named(name: str) -> str | None:
+    """The source a held file's name tells, in the word a tracker's release carries.
+
+    Read by the parser every tracker's release is read with, so a held ``BluRay`` and an offered one are
+    the same token for the ranking.
+
+    Args:
+        name: The file's name, or its path below the media folder.
+
+    Returns:
+        The source token, ``None`` when the name tells none (a renamed file).
+    """
+    return parse_title_quality(name)["source"]
 
 
 def compared_fields(held: HeldCopy) -> tuple[str, ...]:

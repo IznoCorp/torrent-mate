@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from personalscraper.acquire.desired import HeldCopy
-from personalscraper.api.tracker._quality import parse_title_quality
+from personalscraper.acquire.held_copy import source_named
 from personalscraper.app.library.copies import frame_size_name
 from personalscraper.app.library.listing import held_of, open_reader
 
@@ -161,7 +161,7 @@ def _source(file: IndexFile) -> str | None:
     Returns:
         The source token as the release parser reads it, ``None`` when the name tells none.
     """
-    return parse_title_quality(file.name)["source"]
+    return source_named(file.name)
 
 
 def _answers(folder: Path) -> bool:
