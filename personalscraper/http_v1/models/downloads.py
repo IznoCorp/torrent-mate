@@ -21,6 +21,7 @@ from personalscraper.app.trackers.obligations import CrossSeedOrigin, Obligation
 from personalscraper.app.trackers.removal import KeptBecause, Removal
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.acquisition_reads import ProviderIdsOrNull, ids_of
+from personalscraper.http_v1.models.cards import ReplacementWithheldModel
 
 #: The contract's nullable ``satisfiedBy``: written as the contract writes a nullable enum.
 _SatisfiedByOrNone = Annotated[
@@ -214,7 +215,7 @@ class DownloadModel(ContractModel):
         error_code: Why the client refuses it, as a closed code the interface words.
         ids: The medium's provider ids, ``None`` when unidentified.
         tracker: The tracker it runs on, ``None`` when it runs on none of the configured ones.
-        provenance: Where the entry comes from.
+        provenance: Where the entry comes from; ``seedOnly``, grabbed here then kept for seeding only: never filed.
         ratio: The entry's own ratio.
         deadline: When its obligation is met by seed time (epoch seconds).
         deadline_state: What the deadline is: dated (``deadline`` is the whole of what is owed),
@@ -234,6 +235,8 @@ class DownloadModel(ContractModel):
         poster: The medium's poster.
         folder: The staging folder held for it.
         cross_seed: The origin's cross-seed: ``None`` on a cross-seed's own entry.
+        replacement_withheld: Why the replacement of this dead download is held back, and since when (row 954);
+            ``None`` unless it still downloads and the last reswitch pass held it back.
     """
 
     info_hash: str
@@ -249,7 +252,7 @@ class DownloadModel(ContractModel):
     error_code: TorrentErrorCode | None
     ids: ProviderIdsOrNull
     tracker: str | None
-    provenance: Literal["downloaded", "crossSeed", "published", "draft"]
+    provenance: Literal["downloaded", "crossSeed", "seedOnly", "published", "draft"]
     ratio: float
     deadline: float | None
     deadline_state: Literal[
@@ -267,6 +270,7 @@ class DownloadModel(ContractModel):
     poster: str | None
     folder: str | None
     cross_seed: TorrentCrossSeedModel | None
+    replacement_withheld: ReplacementWithheldModel | None
 
     @classmethod
     def from_download(cls, download: Download) -> DownloadModel:
@@ -310,6 +314,7 @@ class DownloadModel(ContractModel):
             cross_seed=None
             if download.cross_seed is None
             else TorrentCrossSeedModel.model_validate(download.cross_seed, from_attributes=True),
+            replacement_withheld=ReplacementWithheldModel.from_record(download.replacement_withheld),
         )
 
 

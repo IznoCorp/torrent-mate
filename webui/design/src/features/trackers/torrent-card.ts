@@ -20,6 +20,7 @@ import { posterArtworkMarkup } from "../../ui/poster";
 import { swipeRowMarkup } from "../../ui/rows";
 import { escapeMarkup } from "../../ui/markup";
 import { svgIcon } from "../../lib/markup-text";
+import { withheldChip } from "../../lib/replacement-withheld";
 import type { LegendEntry } from "../../ui/legend";
 import { swipeAction, type ChipTone, type LegendTone } from "../../ui/variants";
 import { rateOf, sizeOf, written } from "../../lib/byte-size";
@@ -41,17 +42,20 @@ export const STATE_TONE: Readonly<Record<Download["state"], ChipTone>> = {
 };
 
 /**
- * The origin dot: the original grab, a cross-seed of the same files, a torrent
+ * The origin dot: the original grab, a cross-seed of the same files, a grab kept
+ * for seeding only and never filed (row 866), a torrent
  * this application created from them and published there — « publié par vous »,
  * its own colour (round 11 OPEN 5 = B) — or the same torrent while the tracker
  * only keeps it as a draft (K7-G18). Keyed by the value the card's
  * `data-origin` carries, each with the word the card says.
  */
 export const ORIGIN_MARK: Readonly<Record<Download["provenance"], {
-  value: string; tone: "info" | "waiting" | "upcoming" | "neutral"; word: string;
+  value: string; tone: "info" | "waiting" | "upcoming" | "neutral" | "success"; word: string; line?: string;
 }>> = {
   downloaded: { value: "origin", tone: "info", word: "origin" },
   crossSeed: { value: "cross", tone: "waiting", word: "crossSeed" },
+  // GRABBED HERE, THEN KEPT FOR SEEDING ONLY (row 866): never filed — its panel line says so whole.
+  seedOnly: { value: "seed-only", tone: "success", word: "seedOnly", line: "seedOnlyLine" },
   published: { value: "published", tone: "upcoming", word: "published" },
   draft: { value: "draft", tone: "neutral", word: "draft" },
 };
@@ -189,6 +193,13 @@ function marksOf(entry: Download, obligation: Obligation | undefined, breached: 
     // NO TRACKER, NO MARK: an entry on none of the configured ones names none.
     ...(entry.tracker === null ? [] : [{ label: entry.tracker, attributes: { "data-part": "torrents/tracker" } }]),
   ];
+  // A DEAD DOWNLOAD WHOSE REPLACEMENT THE RESWITCH HOLDS BACK says so (row 954): the cause and the date are the sheet's.
+  if (entry.replacementWithheld) {
+    marks.push({
+      label: withheldChip(), word: withheldChip(), tone: "warning",
+      attributes: { "data-part": "torrents/replacement-withheld" },
+    });
+  }
   if (running) {
     marks.push({ label: say("obligationOpen"), tone: "info", attributes: { "data-part": "torrents/obligation-open" } });
   }

@@ -180,6 +180,14 @@ def is_sample_filename(name: str) -> bool:
     return stem == "sample" or stem.endswith("-sample") or stem.endswith(".sample")
 
 
+#: A video named like a sample, a trailer or an extra is one only below this size: scene preview clips
+#: weigh 30-50 MB, and verify reads a video under 100 MB as a possible sample
+#: (``verify/checks/structure.py``). A full-size video whose title ends in « Sample »
+#: (``Show.S02E03.The.Sample.mkv``) is an episode (N-7); every destroying reader of such a name asks
+#: the size too, and keeps a file whose size it cannot read.
+SAMPLE_MAX_BYTES = 100 * 1024 * 1024
+
+
 def is_sample_path(path: Path) -> bool:
     """Check whether a path is (or is inside) a scene-release sample location.
 

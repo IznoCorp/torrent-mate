@@ -8,6 +8,11 @@ grabbed row holds any more.
 Beside the marks, the instant of the last pass that read the client connected (row 717, R1), one key of
 the ``watch_state`` key-value table: a mark counts only time such passes covered.
 
+Beside them, the downloads whose replacement the reswitch holds back (row 954, migration 046): one row per
+hash with the cause, when the run began and when the cause was last read. A row stays until the download is
+switched, moves, completes or leaves the client's list: a withholding dates the marks again, so the next pass
+reads the same download merely stalled.
+
 Reads are lock-free (WAL). Writes use ``BEGIN IMMEDIATE`` via the shared ``_write_tx`` context
 manager from :mod:`personalscraper.acquire.store`.
 """
@@ -15,7 +20,7 @@ manager from :mod:`personalscraper.acquire.store`.
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 
@@ -36,6 +41,40 @@ class StallMark:
     info_hash: str
     stalled_since: int
     progress: float
+
+
+@dataclass(frozen=True)
+class ReplacementWithheld:
+    """A grabbed download whose replacement the reswitch holds back (row 954).
+
+    Attributes:
+        info_hash: The torrent's info hash, lower-case.
+        reason: The ``WithheldBecause`` code of the latest pass that held it back.
+        since: Unix epoch seconds of the first pass that held it back, whatever the cause since.
+        read_at: Unix epoch seconds of the latest pass that held it back: when ``reason`` was last read.
+        progress: The progress (``0.0`` to ``1.0``) the download had when it was first held back.
+    """
+
+    info_hash: str
+    reason: str
+    since: int
+    read_at: int
+    progress: float
+
+    def stands_at(self, progress: float) -> bool:
+        """Tell whether the record still describes a download read at *progress*.
+
+        A reader serves the record only while this holds. The pass that deletes the record of a download that
+        finished or moved again may not have run yet (a record otherwise outlives the stall by a whole interval
+        between two passes), so the live progress decides, by the pass's own rule.
+
+        Args:
+            progress: The download's live progress, ``0.0`` to ``1.0``.
+
+        Returns:
+            ``True`` while the download is incomplete and not beyond the progress it was held back at.
+        """
+        return progress < 1.0 and progress <= self.progress
 
 
 class _StallWatchSubStore:
@@ -127,6 +166,67 @@ class _StallWatchSubStore:
                 (_READ_PASS_KEY, float(at)),
             )
 
+    def settle_withheld(
+        self, reason: str | None, standing: Mapping[str, float], dead: Collection[str], now: int
+    ) -> None:
+        """Settle the downloads held back after a pass, in ONE transaction (row 954).
+
+        A row stays while its download is still read stalled or broken, with no progress beyond what it had when
+        first held back: a pass that judges and reads it so changes nothing of it. A row whose download is not
+        among *standing* leaves (switched, moving, complete, gone from the client). A pass that holds back
+        (*reason*) dates every row left with its cause and writes a row for each of *dead* that has none, since
+        now. The delete and the writes touch this table alone, and a reader never sees it emptied between them.
+
+        Args:
+            reason: The ``WithheldBecause`` code of the pass, ``None`` when it held nothing back.
+            standing: Lower-case hash → progress, of every download this pass read incomplete and not healthy.
+            dead: Lower-case hashes this pass judged dead (read before a withholding dates the marks again).
+            now: Unix epoch seconds of the pass.
+        """
+        with self._write_tx(self._conn):
+            rows = {row[0]: row[1] for row in self._conn.execute("SELECT info_hash, progress FROM reswitch_withheld")}
+            for info_hash, held_at in rows.items():
+                if info_hash not in standing or standing[info_hash] > held_at:
+                    self._conn.execute("DELETE FROM reswitch_withheld WHERE info_hash = ?", (info_hash,))
+            if reason is None:
+                return
+            for info_hash in standing:
+                if info_hash in rows and standing[info_hash] <= rows[info_hash]:
+                    self._conn.execute(
+                        "UPDATE reswitch_withheld SET reason = ?, read_at = ? WHERE info_hash = ?",
+                        (reason, now, info_hash),
+                    )
+                elif info_hash in dead:
+                    self._conn.execute(
+                        "INSERT OR REPLACE INTO reswitch_withheld (info_hash, reason, since, read_at, progress) "
+                        "VALUES (?, ?, ?, ?, ?)",
+                        (info_hash, reason, now, now, standing[info_hash]),
+                    )
+
+    def withheld(self, info_hashes: Collection[str]) -> dict[str, ReplacementWithheld]:
+        """Read which of *info_hashes* the last pass held the replacement of back.
+
+        The caller keeps to what it serves: a record left behind for a download that finished or whose grab is
+        gone is the caller's to leave out (the pass that would clear it may not have run).
+
+        Args:
+            info_hashes: The hashes asked, in any letter case.
+
+        Returns:
+            Lower-case hash → its record; a hash held back by no pass is absent.
+        """
+        asked = {h.lower() for h in info_hashes}
+        if not asked:
+            return {}
+        rows = self._conn.execute("SELECT info_hash, reason, since, read_at, progress FROM reswitch_withheld")
+        return {
+            row[0]: ReplacementWithheld(
+                info_hash=row[0], reason=row[1], since=int(row[2]), read_at=int(row[3]), progress=float(row[4])
+            )
+            for row in rows
+            if row[0] in asked
+        }
+
     def prune(self, kept_hashes: Iterable[str]) -> int:
         """Delete the marks whose hash is not in *kept_hashes*.
 
@@ -144,4 +244,4 @@ class _StallWatchSubStore:
         return len(stale)
 
 
-__all__ = ["StallMark"]
+__all__ = ["ReplacementWithheld", "StallMark"]

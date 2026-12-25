@@ -538,6 +538,44 @@ def test_torrent_removed_then_added_back_completed_opens_one_new_tunnel(store: A
     assert reopened is not None and reopened.id != first
 
 
+def test_a_tunnel_closed_kept_for_seeding_stays_closed_while_marked_and_reopens_once_unmarked(
+    store: AppStore, world: _World
+) -> None:
+    """Row 866: while the torrent stays marked, ticks open nothing (no loop); the mark lifted, exactly one tunnel."""
+    first = _closed_on(store, "k", ClosureReason.KEPT_FOR_SEEDING)
+    client = _Client(_torrent("k", completed_at=1000, tags=[SEED_PURE]))
+
+    for tick in range(4):
+        world.watch.tick(client, 2000 + tick * 30)
+
+    assert _asked(store) == []
+    assert [tunnel.id for tunnel in store.tunnels.listed()] == [first]
+
+    client.torrents[0] = _torrent("k", completed_at=1000)  # ``seed unmark``: the triage takes it again
+    for tick in range(3):
+        world.watch.tick(client, 2200 + tick * 30)
+
+    assert _asked(store) == [("k" * 40, TunnelAction.START)]
+    reopened = store.tunnels.by_hash("k" * 40)
+    assert reopened is not None and reopened.id != first and reopened.state is TunnelState.QUEUED
+    assert len(store.tunnels.listed()) == 2
+
+
+def test_a_tunnel_closed_not_own_reopens_once_the_torrent_is_the_instances_again(
+    store: AppStore, world: _World
+) -> None:
+    """Row 866: a torrent back under this instance (its category, its tags) opens one new tunnel, not one per tick."""
+    first = _closed_on(store, "n", ClosureReason.NOT_OWN)
+    client = _Client(_torrent("n", completed_at=1000))
+
+    for tick in range(3):
+        world.watch.tick(client, 2000 + tick * 30)
+
+    assert _asked(store) == [("n" * 40, TunnelAction.START)]
+    reopened = store.tunnels.by_hash("n" * 40)
+    assert reopened is not None and reopened.id != first
+
+
 def test_a_superseded_hash_opens_no_new_tunnel(store: AppStore, world: _World, tmp_path: Path) -> None:
     """A later choice holds the place: the hash closed ``superseded`` is not back, whatever its content."""
     _closed_on(store, "s", ClosureReason.SUPERSEDED)

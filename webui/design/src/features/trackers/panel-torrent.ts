@@ -22,6 +22,7 @@ import { dayOf } from "./format";
 import { downloadsKey, entryKey, obligationsKey, type Download, type Obligation } from "./queries";
 import { ORIGIN_MARK, deadlineOf, episodeCode, errorOf, owedBy, sourcesOf, transferOf } from "./torrent-card";
 import { isSeeding } from "./cross-seed-state";
+import { withheldSentences } from "../../lib/replacement-withheld";
 import { stateOf } from "./obligation-state";
 import { messageOf } from "./obligation-outcome";
 import { ruleShownInWords } from "./rule-words";
@@ -186,7 +187,7 @@ export function factsOf(entry: Download, obligation: Obligation | undefined): Fa
     { c: say("name"), v: entry.name, dotted: true },
     { c: say("medium"), v: medium },
     ...(entry.tracker === null ? [] : [{ c: say("tracker"), v: entry.tracker }]),
-    { c: say("origin"), v: i18next.t(`screens.torrents.${ORIGIN_MARK[entry.provenance].word}`) },
+    { c: say("origin"), v: i18next.t(`screens.torrents.${ORIGIN_MARK[entry.provenance].line ?? ORIGIN_MARK[entry.provenance].word}`) },
     {
       c: say("state"),
       v: [i18next.t(`screens.torrents.states.${entry.state}`), errorOf(entry)].filter(Boolean).join(" — "),
@@ -289,6 +290,10 @@ function torrentPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
     blocs: [
       // THE OUTCOME LEADS: it is what the push sent the reader here to read.
       message === null ? null : { type: "obligationOutcome", message },
+      // A DEAD DOWNLOAD WHOSE REPLACEMENT IS HELD BACK says since when and why — the cause last read, with its date (row 954).
+      ...(entry.replacementWithheld
+        ? withheldSentences(entry.replacementWithheld, dayOf).map((text) => ({ type: "note" as const, text }))
+        : []),
       { type: "faits", lignes: factsOf(entry, owed) },
       path === null ? { type: "note", text: say("noFolder") } : null,
       // AN ORIGIN'S CROSS-SEED, tracker by tracker — never repeated on a cross-seed's own entry.

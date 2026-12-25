@@ -31,6 +31,7 @@ from personalscraper._fs_utils import name_variants
 from personalscraper.acquire.errors import AcquireCorruptError, AcquireLockError, AcquireMigrationError
 from personalscraper.acquire.store import _MIGRATION_LOCK_TIMEOUT_S, _OPEN_DB_ERROR_FACTORIES, refuse_if_quarantined
 from personalscraper.api.metadata._base import EpisodeInfo, MediaDetails
+from personalscraper.api.metadata.title_mode import TitleMode, title_mode
 from personalscraper.core.sqlite import apply_migrations, connect_read_only, db_lock, open_db
 from personalscraper.logger import get_logger
 
@@ -605,7 +606,10 @@ def _fetch_show(client: TvCatalogueClient, provider_id: str) -> tuple[str | None
         ``(status, episodes)``. Any provider error propagates: a show is replaced
         whole or not at all.
     """
-    details = client.get_tv(provider_id)
+    # The catalogue reads the show's status and seasons, never its title: a title the provider serves
+    # corrupted does not stop this show's refresh (the scrape, strict, still refuses to file it).
+    with title_mode(TitleMode.AS_SERVED):
+        details = client.get_tv(provider_id)
     episodes: dict[tuple[int, int], CatalogueEpisode] = {}
     for season in sorted({s.season_number for s in details.seasons or []}):
         for info in client.get_episodes(provider_id, season):

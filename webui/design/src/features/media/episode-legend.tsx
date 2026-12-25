@@ -1,7 +1,7 @@
 // The episode states' order, their tones, and the legend that says them.
 //
 // ONE VOCABULARY FOR EVERY DRAWING OF EPISODES. The follow sheet's seasons and
-// the media sheet's season list colour the same six states; the order, the
+// the media sheet's season list colour the same seven states; the order, the
 // dot's tone and the swatch's tone are said here once, and the legend both
 // draw names only the states present — an absent legend is a defect (order 57),
 // and a legend listing states the drawing does not use is noise.
@@ -11,7 +11,7 @@ import type { StatusTone } from "../../ui/variants";
 import { episodeStateLabel } from "./format";
 
 /** Lifecycle order, as the operator reads it. */
-export const EPISODE_ORDER = ["unverified", "announced", "pending", "to_grab", "acquiring", "in_library"] as const;
+export const EPISODE_ORDER = ["unverified", "announced", "pending", "to_grab", "acquiring", "kept", "in_library"] as const;
 
 /** One episode state. */
 export type EpisodeStateName = (typeof EPISODE_ORDER)[number];
@@ -23,6 +23,8 @@ export const EPISODE_SWATCH = {
   pending: "waiting",
   to_grab: "warning",
   acquiring: "info",
+  // GRABBED ON A TORRENT KEPT FOR SEEDING ONLY (row 866): nothing is in motion, nothing will be filed.
+  kept: "neutral",
   in_library: "success",
 } as const;
 
@@ -33,6 +35,7 @@ export const EPISODE_DOT: Record<EpisodeStateName, StatusTone> = {
   pending: "waiting",
   to_grab: "warning",
   acquiring: "info",
+  kept: "neutral",
   in_library: "success",
 };
 
