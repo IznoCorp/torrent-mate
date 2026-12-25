@@ -50,7 +50,7 @@ from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_all_wit
 from personalscraper.core.delete_permit import ALLOW, PermitDecision
 from personalscraper.core.media_types import TV_TRAILER_SUBFOLDER, VIDEO_EXTENSIONS
 from personalscraper.dispatch import _transfer
-from personalscraper.dispatch._identity import conflicting_ids, media_ref_from_nfo
+from personalscraper.dispatch._identity import conflicting_ids, media_ref_from_nfo, unverified_cause
 from personalscraper.dispatch._types import DispatchResult, EpisodeKey, ExistingCopyUnknown, FilingPrecedencePort
 from personalscraper.dispatch.disk_scanner import get_disk_status
 from personalscraper.dispatch.events import ItemDispatched
@@ -754,7 +754,9 @@ def _identity_conflict_reason(src: Path, dest: Path, spec: DispatchSpec) -> Step
 
     Returns:
         The reason naming the ids that differ when the two NFOs show them; when they show none, the
-        identity was unproven (an NFO unreadable or without id, no provider in common).
+        identity was unproven (an NFO unreadable or without id, no provider in common) and the reason
+        carries the ``cause`` when one can be told (a veto that is not about identity, a merge landing to check by
+        hand, carries none).
     """
     replacing = spec.existing_action == "replaced"
     code = (
@@ -763,8 +765,12 @@ def _identity_conflict_reason(src: Path, dest: Path, spec: DispatchSpec) -> Step
         else StepReasonCode.DISPATCH_MERGE_IDENTITY_CONFLICT
     )
     params: dict[str, ReasonParam] = {"name": src.name}
-    ids = conflicting_ids("movie" if replacing else "tvshow", src, dest)
+    media_type = "movie" if replacing else "tvshow"
+    ids = conflicting_ids(media_type, src, dest)
     if ids is None:
+        cause = unverified_cause(media_type, src, dest)
+        if cause is not None:
+            params["cause"] = cause.value
         return StepReason(StepReasonCode.DISPATCH_IDENTITY_UNVERIFIED, params)
     params["provider"], params["sourceId"], params["targetId"] = ids
     return StepReason(code, params)

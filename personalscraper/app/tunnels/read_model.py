@@ -50,6 +50,7 @@ from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acquisition.states import derive_episode_state
+from personalscraper.app.tunnels.blocks import step_reason_kept
 from personalscraper.app.tunnels.model import (
     BlockDetails,
     BlockReason,
@@ -67,6 +68,7 @@ from personalscraper.app.tunnels.model import (
     TunnelState,
 )
 from personalscraper.app.tunnels.repository import TunnelRepository
+from personalscraper.reports.reasons import StepReason
 
 __all__ = [
     "Acquisition",
@@ -950,6 +952,24 @@ def _carrying(token: LadderRung, steps: tuple[Stage, ...], kept_newer: tuple[Fil
             token, StageState.DONE, at=max(times, default=None), blocks=lifted, kept_newer=kept_newer, steps=steps
         )
     return Stage(token, StageState.PENDING, blocks=lifted, kept_newer=kept_newer, steps=steps)
+
+
+def _failed_reason(tunnel: Tunnel) -> StepReason | None:
+    """The failing step's own reason, as the block of its step error kept it (row 949).
+
+    Any rung's refusal may carry one (``RungRefused.step_reason``); the card words it with the reason's own sentence
+    instead of the bare step.
+
+    Args:
+        tunnel: The tunnel.
+
+    Returns:
+        The reason, or ``None`` for a tunnel not stopped on a step error, or whose block kept none that reads (a
+        record that is no JSON, a code the engine does not know): the step alone is then worded.
+    """
+    if tunnel.state is not TunnelState.BLOCKED or tunnel.block_reason is not BlockReason.STEP_ERROR:
+        return None
+    return step_reason_kept(tunnel.block_details)
 
 
 def _pending_shelf() -> Stage:
