@@ -2,7 +2,7 @@
 //
 // WHAT MAKES THIS NON-VACUOUS. Each case is a sentence or a control read on the produced descriptor: a typed cron had
 // no « Valider », an absent secret was told « on sait qu'elle est posée », and the note sent the person to a bar the
-// panel covers. The sentences are written out here, not read back from the catalogue.
+// panel covers. A secret's two notes are read from the catalogue by their keys, which are two different sentences.
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 import { producerFor, type PanelDescriptor } from "../../ui/panel/contract";
@@ -73,15 +73,19 @@ describe("a setting's panel", () => {
 });
 
 describe("a secret's panel", () => {
-  const POSED = "On sait qu'elle est posée"; // french-ok: the note of a secret that is set
+  /** The note of a secret that is set, and the note of one that is not, as the catalogue words them. */
+  const posed = () => i18next.t("panels.secret.neverReturned");
+  const absent = () => i18next.t("panels.secret.absentNote");
 
   it("says the value is posed only when it is", () => {
-    expect(notes("secret", "TMDB_API_KEY")).toContain(POSED);
+    expect(notes("secret", "TMDB_API_KEY")).toContain(posed());
+    expect(notes("secret", "TMDB_API_KEY")).not.toContain(absent());
   });
 
   it("says an absent secret is absent", () => {
     const said = notes("secret", "OMDB_API_KEY");
-    expect(said).not.toContain(POSED);
-    expect(said).toContain("Aucune valeur n'est posée"); // french-ok: the note of an absent secret
+    expect(posed()).not.toBe(absent());
+    expect(said).not.toContain(posed());
+    expect(said).toContain(absent());
   });
 });

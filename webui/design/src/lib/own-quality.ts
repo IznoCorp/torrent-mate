@@ -6,6 +6,7 @@
 // (`setAcquisitionQuality`), and the audio every follow accepts (`acquire.accepted_audio`, a configuration
 // setting written as Réglages writes any other).
 import { useQuery, type QueryClient } from "@tanstack/react-query";
+import i18next from "i18next";
 
 import { followKeyOf, followSegment } from "./follow-key";
 import { pendingEdits } from "./pending-edits-door";
@@ -126,14 +127,29 @@ export function useAcceptedAudio(): AcceptedAudio | null | undefined {
   return { identifier: `${setting.file}:${setting.key}`, value: (setting.raw as unknown[]).map(String) };
 }
 
-/** What a save of the default profile came to. */
-export type DefaultProfileSaved = { kind: "saved" } | { kind: "waiting" } | { kind: "refused"; words: string };
+/**
+ * What a save of the default profile came to.
+ *
+ * `waiting` is a write that left and is kept until the network is back; `conflict` is a file that moved on disk
+ * under the edit, which no further press resolves; `blocked` is an edit left unsent because another edit of the
+ * same file was refused.
+ */
+export type DefaultProfileSaved =
+  | { kind: "saved" }
+  | { kind: "waiting" }
+  | { kind: "conflict" }
+  | { kind: "blocked" }
+  | { kind: "refused"; words: string };
 
 /**
  * Saves the pending edit of the accepted audio — the write Réglages makes — and answers what came of it.
  *
- * THE ANSWER IS READ OFF THE EDITS THEMSELVES: a refusal the server gave is kept on the setting, an edit still
- * pending was not written (held offline, or the file moved under it), and an edit gone was written.
+ * THE ANSWER IS READ OFF THE EDITS THEMSELVES: a refusal the server gave is kept on the setting, an edit gone was
+ * written, and an edit still pending was not — because its file moved on disk (a conflict), because its write is
+ * kept until the network is back, or because another edit of the same file was refused and nothing was written.
+ *
+ * A SAVE THAT THROWS IS AN ANSWER TOO: the pending edits' save rethrows what is not a request's failure, and a
+ * screen left waiting on it would keep its button busy and say nothing.
  *
  * @param identifier The setting's `<file>:<key>`.
  * @returns What the save came to; « waiting » too when no feature owns the pending edits.
@@ -141,8 +157,36 @@ export type DefaultProfileSaved = { kind: "saved" } | { kind: "waiting" } | { ki
 export async function saveAcceptedAudio(identifier: string): Promise<DefaultProfileSaved> {
   const door = pendingEdits();
   if (door === undefined) return { kind: "waiting" };
-  await door.save();
+  try {
+    await door.save();
+  } catch (failure) {
+    return { kind: "refused", words: refusalWords(failure, "refusals.internal") };
+  }
   const refusal = door.refusal(identifier);
   if (refusal !== undefined) return { kind: "refused", words: failureWords(refusal) ?? refusalWords(refusal, "refusals.internal") };
-  return door.pending(identifier) === undefined ? { kind: "saved" } : { kind: "waiting" };
+  if (door.pending(identifier) === undefined) return { kind: "saved" };
+  if (door.conflicted(identifier)) return { kind: "conflict" };
+  return { kind: door.held(identifier) ? "waiting" : "blocked" };
+}
+
+// The sentence of each outcome that is not the server's own refusal.
+const DEFAULT_PROFILE_SAID = {
+  saved: "screens.profile.savedDefault",
+  waiting: "screens.profile.held",
+  conflict: "screens.profile.conflictDefault",
+  blocked: "screens.profile.blockedDefault",
+} as const;
+
+/**
+ * Says what a save of the default profile came to.
+ *
+ * @param answered The save's outcome.
+ * @returns The sentence the screen draws.
+ */
+export function defaultProfileSaid(answered: DefaultProfileSaved): string {
+  if (answered.kind === "refused") return answered.words;
+  const said = i18next.t(DEFAULT_PROFILE_SAID[answered.kind]);
+  // A WRITTEN FILE OWES A RESTART (`app/configuration/restart.py`): a supervisor's pass reads the configuration
+  // afresh, the web process keeps the one it started with. Réglages draws that banner; this screen says it.
+  return answered.kind === "saved" ? `${said} ${i18next.t("screens.profile.restartOwed")}` : said;
 }

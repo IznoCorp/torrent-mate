@@ -6,8 +6,8 @@
 // drives, which is where a naming convention quietly stops being one.
 //
 // WHAT THIS FILE DOES NOT READ: whether the router mounts what the table
-// names. That is `screen_addresses.py`, in a browser, and it must stay there —
-// a table can be right about a path the router does not serve.
+// names. That is read in a browser, on the application itself — a table can be
+// right about a path the router does not serve.
 import { describe, expect, it } from "vitest";
 import {
   addressOf,

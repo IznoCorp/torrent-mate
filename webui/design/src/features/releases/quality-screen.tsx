@@ -46,6 +46,7 @@ import { useRights } from "../../lib/account";
 import { isOwn } from "../../lib/rights";
 import { followKeyOf } from "../../lib/follow-key";
 import {
+  defaultProfileSaid,
   saveAcceptedAudio,
   saveOwnQuality,
   useAcceptedAudio,
@@ -222,8 +223,12 @@ function FollowProfile({ subject }: { subject: string }) {
   async function save(): Promise<void> {
     if (key === null) return;
     setSaving(true);
-    const answered = await saveOwnQuality(client, key, chosen);
-    setSaving(false);
+    let answered;
+    try {
+      answered = await saveOwnQuality(client, key, chosen);
+    } finally {
+      setSaving(false);
+    }
     const said =
       answered.kind === "saved"
         ? t("screens.profile.savedFollow", {
@@ -391,15 +396,18 @@ function DefaultProfile() {
   async function save(): Promise<void> {
     if (!setting || door === undefined) return;
     setSaving(true);
-    // THE SAME WRITE RÉGLAGES MAKES: the file's edits over the digest it was read at.
-    const answered = await saveAcceptedAudio(setting.identifier);
-    setSaving(false);
-    setOutcome(
-      answered.kind === "refused"
-        ? answered.words
-        : t(answered.kind === "saved" ? "screens.profile.savedDefault" : "screens.profile.held"),
-    );
+    try {
+      // THE SAME WRITE RÉGLAGES MAKES: the file's edits over the digest it was read at. Each outcome has its
+      // own sentence: a conflict is not a write that waits, and pressing again would never resolve it.
+      setOutcome(defaultProfileSaid(await saveAcceptedAudio(setting.identifier)));
+    } finally {
+      setSaving(false);
+    }
   }
+
+  // THE SAVE IS RÉGLAGES' OWN, so it writes every edit waiting there, in every file: the screen says so before
+  // the press rather than let its sentence speak of the profile alone.
+  const others = (door?.waiting() ?? 0) - (pending === undefined ? 0 : 1);
 
   return (
     <ProfileFrame id={GLOBAL_PROFILE} label="">
@@ -460,6 +468,12 @@ function DefaultProfile() {
           <span>{t("screens.profile.scopeAllFollows")}</span>
         </div>
       </div>
+
+      {setting && writable && door !== undefined && pending !== undefined && others > 0 ? (
+        <p className={ruleNote()} data-part="profile/others">
+          {t("screens.profile.othersToo", { count: others })}
+        </p>
+      ) : null}
 
       {setting && writable && door !== undefined ? (
         <SaveAction

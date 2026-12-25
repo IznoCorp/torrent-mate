@@ -23,6 +23,7 @@ const held = vi.hoisted(() => ({
   } | null,
   rights: true,
   pending: undefined as { value: unknown } | undefined,
+  waiting: 0,
 }));
 vi.mock("@tanstack/react-router", () => ({
   useParams: () => ({ name: route.name }),
@@ -57,6 +58,7 @@ vi.mock("../../lib/own-quality", () => ({
 vi.mock("../../lib/pending-edits-door", () => ({
   pendingEdits: () => ({
     pending: () => held.pending,
+    waiting: () => held.waiting,
     file: vi.fn(),
     save: vi.fn(),
     refusal: () => undefined,
@@ -116,6 +118,7 @@ beforeEach(() => {
   held.audio = { identifier: "acquire:acquire.accepted_audio", value: ["VF"] };
   held.rights = true;
   held.pending = undefined;
+  held.waiting = 0;
   releases.data = [];
 });
 
@@ -163,6 +166,36 @@ describe("the quality screen opened on the global profile", () => {
     expect(html).not.toContain("data-qaud");
     expect(html).not.toContain("data-save-profile");
     expect(text).toContain("Pistes acceptées : VF."); // french-ok: the read-only line
+  });
+});
+
+describe("« Enregistrer » on the global profile, beside other settings waiting", () => {
+  it("says how many other settings the same press writes", async () => {
+    route.name = "global";
+    held.pending = { value: ["VF", "VO"] };
+    held.waiting = 3;
+    const { text, html } = await readQualityScreen();
+    expect(html).toContain('data-part="profile/others"');
+    expect(text).toContain(i18next.t("screens.profile.othersToo", { count: 2 }));
+  });
+
+  it("says nothing of it when the audio is the only edit waiting", async () => {
+    route.name = "global";
+    held.pending = { value: ["VF", "VO"] };
+    held.waiting = 1;
+    expect((await readQualityScreen()).html).not.toContain('data-part="profile/others"');
+  });
+});
+
+describe("the hint under « no floor of mine »", () => {
+  it("is no longer than the hints that hold on one line at 320 px", async () => {
+    // The label's hint is drawn on one line and clipped past it: a hint longer than the floors' own is cut on
+    // a narrow phone, where it read « Le profil par défaut, ou le plancher d'un… ».
+    await i18next.changeLanguage("fr");
+    const longest = Math.max(
+      ...["hint720", "hint1080", "hint2160"].map((key) => i18next.t(`screens.profile.${key}`).length),
+    );
+    expect(i18next.t("screens.profile.noFloorHint").length).toBeLessThanOrEqual(longest);
   });
 });
 

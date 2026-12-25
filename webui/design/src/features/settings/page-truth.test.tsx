@@ -61,7 +61,7 @@ describe("the card « Classement des releases »", () => {
   });
 });
 
-describe("the Réglages search", () => {
+describe("the settings search", () => {
   it("finds a secret by its key, beside the settings", async () => {
     SETTINGS_STATE.q = "tmdb";
     const html = await page();

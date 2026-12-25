@@ -39,6 +39,10 @@ export type PendingEditsDoor = {
   /** The failure the last write of a setting earned — its status, its code and the
    * layer's words — until it is written again. */
   refusal: (identifier: string) => WriteRefusal | undefined;
+  /** Whether the last save found this setting's file moved on disk under its edits: nothing of it was written. */
+  conflicted: (identifier: string) => boolean;
+  /** Whether a write carrying this setting's edit left and is not answered: in flight, or kept offline. */
+  held: (identifier: string) => boolean;
   /** How many edits wait — the one answer the bar and the leave confirmation read. */
   waiting: () => number;
   /** Writes every waiting edit, as « Enregistrer » on the bar does. */

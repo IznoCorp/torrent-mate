@@ -117,6 +117,8 @@ fillPendingEditsDoor({
   refusal: (identifier) => SETTINGS_STATE.refused.get(identifier)
     ?? (SETTINGS_STATE.modifs.has(identifier)
       ? SETTINGS_STATE.refused.get(`${identifier.split(":")[0]}:`) : undefined),
+  conflicted: (identifier) => SETTINGS_STATE.conflictFiles.includes(identifier.split(":")[0]),
+  held: (identifier) => SETTINGS_STATE.sent.get(identifier.split(":")[0])?.values.has(identifier) === true,
   waiting: () => SETTINGS_STATE.modifs.size,
   save: () => settingsVerbs.save(),
   written: (file, over) => renewPins(file, over),

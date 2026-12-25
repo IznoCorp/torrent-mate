@@ -26,17 +26,22 @@ const client = { refetchQueries: vi.fn(() => Promise.resolve()) };
 const IDENTIFIER = "acquire:acquire.accepted_audio";
 
 /** A stand-in for the pending edits: one edit, and what its save does to it. */
-function door(after: { pending: boolean; refusal?: WriteRefusal }): PendingEditsDoor & { saves: number } {
+function door(after: {
+  pending: boolean; refusal?: WriteRefusal; conflicted?: boolean; held?: boolean; thrown?: unknown;
+}): PendingEditsDoor & { saves: number } {
   const state = { saved: false };
   const stand = {
     saves: 0,
     pending: () => (!state.saved || after.pending ? { value: ["VF", "VO"] } : undefined),
     file: vi.fn(),
     refusal: () => (state.saved ? after.refusal : undefined),
+    conflicted: () => state.saved && after.conflicted === true,
+    held: () => state.saved && after.held === true,
     waiting: () => 1,
     save: async () => {
       stand.saves += 1;
       state.saved = true;
+      if (after.thrown !== undefined) throw after.thrown;
     },
     drop: vi.fn(),
     written: async () => undefined,
@@ -103,11 +108,48 @@ describe("saving the default profile's accepted audio", () => {
     expect(stand.saves).toBe(1);
   });
 
-  it("says an edit still pending after the save is not written", async () => {
+  it("says a write kept until the network is back as waiting, never as saved", async () => {
+    const { saveAcceptedAudio } = await import("./own-quality");
+    fillPendingEditsDoor(door({ pending: true, held: true }));
+
+    expect(await saveAcceptedAudio(IDENTIFIER)).toEqual({ kind: "waiting" });
+  });
+
+  it("says a file moved on disk under the edit as a conflict, which waiting would never resolve", async () => {
+    const { saveAcceptedAudio } = await import("./own-quality");
+    fillPendingEditsDoor(door({ pending: true, conflicted: true }));
+
+    expect(await saveAcceptedAudio(IDENTIFIER)).toEqual({ kind: "conflict" });
+  });
+
+  it("says an edit left unsent beside a refused one as blocked, neither waiting nor a conflict", async () => {
     const { saveAcceptedAudio } = await import("./own-quality");
     fillPendingEditsDoor(door({ pending: true }));
 
-    expect(await saveAcceptedAudio(IDENTIFIER)).toEqual({ kind: "waiting" });
+    expect(await saveAcceptedAudio(IDENTIFIER)).toEqual({ kind: "blocked" });
+  });
+
+  it("answers a save that throws, so the screen's button is never left busy", async () => {
+    const { saveAcceptedAudio } = await import("./own-quality");
+    fillPendingEditsDoor(door({ pending: true, thrown: new TypeError("not a request's failure") }));
+
+    expect(await saveAcceptedAudio(IDENTIFIER)).toEqual({ kind: "refused", words: i18next.t("refusals.internal") });
+  });
+
+  it("gives each outcome its own sentence, and sends a conflict to where it is resolved", async () => {
+    const { defaultProfileSaid } = await import("./own-quality");
+    const said = (["saved", "waiting", "conflict", "blocked"] as const).map((kind) => defaultProfileSaid({ kind }));
+
+    expect(new Set(said).size).toBe(4);
+    expect(said[2]).toContain(i18next.t("navigation.pages.cfg"));
+    expect(said[3]).toContain(i18next.t("navigation.pages.cfg"));
+    expect(defaultProfileSaid({ kind: "refused", words: "the server's own words" })).toBe("the server's own words");
+  });
+
+  it("says the restart a saved default profile leaves owed", async () => {
+    const { defaultProfileSaid } = await import("./own-quality");
+
+    expect(defaultProfileSaid({ kind: "saved" })).toContain(i18next.t("screens.profile.restartOwed"));
   });
 
   it("says the configuration's refusal in its own words", async () => {

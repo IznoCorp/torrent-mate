@@ -21,9 +21,8 @@ A ROW THAT CARRIES NONE OF THE THREE IS A DEAD END, and that is what this rule
 refuses.
 
 WHAT IT DOES NOT READ, said before what it does: whether the path LANDS. That
-is `gallery.py`'s subject on the five it names and `screen_addresses.py`'s on
-the address. This rule reads REACHABILITY, on the surfaces those two do not
-cover — which is the half the clause map calls unproved.
+is `gallery.py`'s subject on the five it names. This rule reads REACHABILITY,
+on the surfaces it does not cover — which is the half the clause map calls unproved.
 
 AND IT READS THE ROWS THAT NAME A MEDIUM, never every row on the page. A
 section heading, a pill, a counter and a guidance sentence name no medium and

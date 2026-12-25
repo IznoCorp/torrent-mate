@@ -10,7 +10,7 @@ import { rendererFor } from "../../ui/panel/contract";
 import { SETTINGS_STATE } from "./state";
 
 const verbs = vi.hoisted(() => new Map<string, (value: string, element: HTMLElement) => void>());
-const LIST = { file: "acquire", key: "acquire.accepted_audio", type: "list", raw: ["VF"] };
+const LIST = { file: "acquire", key: "acquire.accepted_audio", type: "list", raw: ["VF"] as unknown[] };
 const IDENTIFIER = "acquire:acquire.accepted_audio";
 
 vi.mock("./queries", async (importOriginal) => ({
@@ -37,6 +37,7 @@ async function field(): Promise<string> {
 }
 
 beforeEach(async () => {
+  LIST.raw = ["VF"];
   SETTINGS_STATE.modifs.clear();
   SETTINGS_STATE.adding = null;
   await import("./verbs");
@@ -67,5 +68,24 @@ describe("« Ajouter » on a list setting", () => {
     addListItem(IDENTIFIER, " VOSTFR ");
     expect(SETTINGS_STATE.modifs.get(IDENTIFIER)).toEqual(["VF", "VOSTFR"]);
     expect(SETTINGS_STATE.adding).toBeNull();
+  });
+
+  it("files a number in a list of numbers the person has just emptied", async () => {
+    const { addListItem } = await import("./pending-edits");
+    LIST.raw = [10, 20];
+    SETTINGS_STATE.modifs.set(IDENTIFIER, []);
+
+    addListItem(IDENTIFIER, "5");
+
+    expect(SETTINGS_STATE.modifs.get(IDENTIFIER)).toEqual([5]);
+  });
+
+  it("keeps a typed text as text in a list of texts, emptied or not", async () => {
+    const { addListItem } = await import("./pending-edits");
+    SETTINGS_STATE.modifs.set(IDENTIFIER, []);
+
+    addListItem(IDENTIFIER, "5");
+
+    expect(SETTINGS_STATE.modifs.get(IDENTIFIER)).toEqual(["5"]);
   });
 });

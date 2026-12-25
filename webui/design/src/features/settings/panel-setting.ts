@@ -193,7 +193,7 @@ function settingPanel(identifier: string, cache: PanelCache): PanelDescriptor | 
    panel that offers it. It was the `data-cancelsetting` branch of
    `engine/legacy.js@c0a5062ac`, and it moved here because a producer owns the verbs its own surface carries
    (`frame-model.md` Part 12). Its rule was written FIRST, against the engine's
-   branch, and seen red under a mutation of it — `harness/settings.py`'s
+   branch, and seen red under a mutation of it — a harness rule since deleted, whose holds were
    « cancelling drops that edit », « and leaves every other edit standing »,
    « and the panel is gone ».
 
