@@ -35,6 +35,14 @@ if TYPE_CHECKING:
 log = get_logger("acquire.service")
 
 
+class GrabClaimLost(Exception):
+    """The row this grab claimed is no longer its claim: another writer moved or removed it.
+
+    Raised from the intent hook, so the orchestrator's contract holds (a raise there means the
+    add never runs): no torrent is handed to the client for a row the claim no longer covers.
+    """
+
+
 class GrabPassMixin(PassGatesMixin):
     """The grab pass: one available item in, one torrent added + recorded."""
 
@@ -155,12 +163,17 @@ class GrabPassMixin(PassGatesMixin):
             grab = partial(grab, release=release)
         if release_id is not None:
             grab = partial(grab, release_id=release_id)
-        outcome = grab(
-            current,
-            profile,
-            on_intent=lambda info_hash: self._record_grab_intent(wanted_id, info_hash),
-            exclude_hashes=tried,
-        )
+        try:
+            outcome = grab(
+                current,
+                profile,
+                on_intent=lambda info_hash: self._record_grab_intent(wanted_id, info_hash),
+                exclude_hashes=tried,
+            )
+        except GrabClaimLost:
+            # Another writer owns the row (a season want absorbed it, or it was deleted): the add never ran,
+            # and every status write below would be over the other writer's row.
+            return "skipped"
 
         if outcome.disposition == "success":
             return self._persist_success(current, outcome)
@@ -245,15 +258,18 @@ class GrabPassMixin(PassGatesMixin):
 
         Called by the orchestrator through its ``on_intent`` hook. A ``False``
         return from the store means the row is no longer a hash-less 'searching'
-        row — a concurrent runner reserved or completed it. That is logged and
-        NOT raised: the add still proceeds and ``mark_grabbed`` will persist the
-        client's hash, so the outcome is the pre-D2 behaviour rather than a lost
-        grab. A store EXCEPTION (lock) does propagate: the add must not run when
-        nothing recorded the intent.
+        row: a concurrent runner reserved or completed it, a season want absorbed
+        it, or it was deleted. The claim is lost, so :class:`GrabClaimLost` is raised
+        and the add does NOT run (the hook's contract): the torrent would be added
+        for a row somebody else now owns. A store EXCEPTION (lock) does propagate
+        likewise: the add must not run when nothing recorded the intent.
 
         Args:
             wanted_id: Rowid of the claimed ``wanted`` row.
             info_hash: Info-hash of the release about to be added.
+
+        Raises:
+            GrabClaimLost: When the store refuses the intent.
         """
         if not self._store.wanted.record_grab_intent(wanted_id, info_hash):
             log.warning(
@@ -261,6 +277,7 @@ class GrabPassMixin(PassGatesMixin):
                 wanted_id=wanted_id,
                 info_hash=info_hash,
             )
+            raise GrabClaimLost(wanted_id)
 
     def _release_grab_intent(self, wanted_id: int) -> None:
         """Give back the hash reserved for a grab that failed (D2).
@@ -320,7 +337,8 @@ class GrabPassMixin(PassGatesMixin):
                 ``tags``) and the ``found`` count of its re-search.
 
         Returns:
-            The ``"grabbed"`` outcome tag.
+            The ``"grabbed"`` outcome tag; ``"skipped"`` when the row was no longer this grab's claim
+            (the torrent's own records are written all the same).
 
         Raises:
             sqlite3.OperationalError: If a persist loses the DB lock — the emit
@@ -337,7 +355,14 @@ class GrabPassMixin(PassGatesMixin):
         # Persist FIRST — if this raises (lock), the emit below is skipped and the
         # re-grab on the next run emits exactly once.
         self._store.wanted.record_search_outcome(item.id, "grabbed", outcome.found)
-        self._store.wanted.mark_grabbed(item.id, info_hash)
+        confirmed = self._store.wanted.mark_grabbed(item.id, info_hash)
+        if not confirmed:
+            # The add succeeded but another writer owns the row now (a season want absorbed it during an add
+            # that reserved no intent, or it was deleted): its status stands. The TORRENT is in the client
+            # whoever owns the row, so everything that describes the torrent is still written below: its
+            # provenance (the filing follows it by hash) and its seed obligation (never a torrent in the
+            # client owing nothing). Nothing removes the torrent.
+            log.warning("acquire.service.grab_confirm_superseded", wanted_id=item.id, info_hash=info_hash)
         # Provenance seed (feature provenance / #30): record the grabbed identity so
         # the scrape can later resolve it DETERMINISTICALLY (via staging_path → hash →
         # this row → media_ref) instead of re-inferring it from the renamed folder.
@@ -391,7 +416,7 @@ class GrabPassMixin(PassGatesMixin):
                 tags=outcome.tags,
             )
         )
-        return "grabbed"
+        return "grabbed" if confirmed else "skipped"
 
     def _record_seed_obligation(self, info_hash: str, source_tracker: str) -> None:
         """Record the seeding obligation for a freshly grabbed torrent.
