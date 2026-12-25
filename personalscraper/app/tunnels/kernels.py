@@ -954,10 +954,16 @@ class EngineKernels:
                     and result.step_reason.code is StepReasonCode.DISPATCH_DESTINATION_REFUSED
                 ):
                     params["refusal"] = "outside_sandbox"
+                # THE STEP'S OWN REASON travels with the refusal (row 949): the page words it, not the raw line.
+                # A skip that gave none says the batch's own « filing failed ».
+                said = result.step_reason or StepReason(
+                    StepReasonCode.DISPATCH_FAILED, {"name": verified.media_path.name}
+                )
                 raise RungRefused(
                     f"dispatch {result.action}: {result.reason}",
                     code=RunErrorCode.DISPATCH_REFUSED,
                     params=params,
+                    step_reason=said,
                 )
             if result.destination is not None:
                 # The dispatch's template announced it already; said again for whatever filed without it, and

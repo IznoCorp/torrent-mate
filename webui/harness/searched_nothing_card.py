@@ -30,7 +30,8 @@ import json
 import os
 import pathlib
 
-from common import SETTLED, Journal, browser_channel, chrome_launch_args, fire_slots, open_desktop, open_page, card_of
+from common import (SETTLED, Journal, browser_channel, card_of, chrome_launch_args, fire_slots, open_desktop, open_page,
+                    ready)
 from playwright.async_api import async_playwright
 
 SOURCE = pathlib.Path(__file__).resolve().parents[1] / "design/src"
@@ -101,10 +102,17 @@ def day_in(days):
 
 
 async def go(page, journal, state):
-    """Asks for a named state and holds that it exists."""
+    """Asks for a named state, waits until the page says it has arrived, and holds that it exists.
+
+    THE FLOOR IS NOT THE ARRIVAL. A state that opens a panel draws the seasons only once the completeness query
+    answers; under a throttled CPU the read at `SETTLED` met the panel open and empty (row 890: `cells []`, `legend []`
+    at 390 and at 1440, shard 1/4 of run 51638526248). `ready` is the page saying that nothing is fetching, mutating
+    or moving any more, so every reading below is of the state, not of its first frame.
+    """
     answer = await page.evaluate(
         "(id)=>{try{window.__go(id);return null}catch(error){return String(error)}}", state)
     await page.wait_for_timeout(SETTLED)
+    await ready(page)
     journal.check(f"the named state {state} exists", answer is None, answer or "")
 
 

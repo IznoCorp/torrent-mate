@@ -137,7 +137,7 @@
       "no_disk_with_room": "{{name}} : aucun disque n'a la place ({{categorySaid}})",
       "replace_identity_conflict": "{{name}} : pas remplacé, l'identifiant {{provider}} diffère ({{sourceId}} contre {{targetId}})",
       "merge_identity_conflict": "{{name}} : pas fusionné, l'identifiant {{provider}} diffère ({{sourceId}} contre {{targetId}})",
-      "identity_unverified": "{{name}} : pas rangé, l'identité du dossier en place n'a pas pu être vérifiée",
+      "identity_unverified": "{{name}} : pas rangé, {{causeSaid}}",
       "existing_copy_unknown": "{{name}} : pas rangé, le disque {{disk}} n'a pas pu être lu et une copie existante s'y trouve peut-être",
       "aside_left": "{{name}} : pas rangé, le dossier {{aside}} mis de côté par un passage précédent est toujours là",
       "superseded": "{{name}} : écarté au profit de {{winner}}",
@@ -161,6 +161,14 @@
     "episodes_one": "{{count}} épisode",
     "episodes_other": "{{count}} épisodes",
     "nothing": "rien de neuf à écrire"
+  },
+  "identityCause": {
+    "old_style_nfo": "le fichier NFO du dossier déjà en place dans la médiathèque est d'un ancien format, sans identifiant lisible. Ouvrez sa fiche dans la médiathèque et touchez « Re-scraper les métadonnées » ; le rangement pourra ensuite être relancé.",
+    "no_id": "le dossier déjà en place dans la médiathèque n'a pas de fichier NFO lisible avec un identifiant (absent ou mal formé). Rien n'a été touché.",
+    "unreadable": "un fichier NFO n'a pas pu être lu (celui du dossier à ranger ou celui du dossier déjà en place). Rien n'a été touché ; ce qui l'empêche se règle en dehors de l'application.",
+    "staged_no_id": "le fichier NFO du dossier à ranger n'a pas d'identifiant lisible. Rien n'a été touché ; son identification est à refaire avant le rangement.",
+    "no_common_provider": "le dossier à ranger et celui déjà en place n'ont aucun identifiant fournisseur en commun, donc rien ne prouve que c'est le même titre. Rien n'a été touché.",
+    "unknown": "l'identité du dossier en place n'a pas pu être vérifiée"
   },
   "category": {
     "movies": "films",

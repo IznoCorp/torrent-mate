@@ -797,6 +797,23 @@ def idless_reason(nfo_status: NfoStatus | None, legacy_ids_conflict: bool = Fals
     return "no_provider_id"
 
 
+def nfo_metadata_for_dir(media_dir: Path, title: str, is_tvshow: bool) -> tuple[dict[str, Any], NfoStatus | None]:
+    """Resolve the NFO of a media dir by the scanner's own rule, for a caller outside the scanner (row 949).
+
+    The public name of :func:`_nfo_metadata_for_dir`: the dispatch asks which provider ids the scanner reads from
+    a folder in place, and must read the scanner's rule, never a copy of it.
+
+    Args:
+        media_dir: Path to the media directory.
+        title: Folder-name title (used to resolve the movie NFO filename).
+        is_tvshow: Whether the directory is a TV show.
+
+    Returns:
+        ``(metadata, nfo_status)``, as :func:`_nfo_metadata_for_dir`.
+    """
+    return _nfo_metadata_for_dir(media_dir, title, is_tvshow)
+
+
 def _nfo_metadata_for_dir(media_dir: Path, title: str, is_tvshow: bool) -> tuple[dict[str, Any], NfoStatus | None]:
     """Resolve the NFO for a media dir and return its metadata + DB status.
 

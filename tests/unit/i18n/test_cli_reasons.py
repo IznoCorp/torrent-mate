@@ -203,3 +203,32 @@ def test_the_composed_parameters_are_worded_as_the_interface_words_them(reason: 
     """A list, a count, a category and what a scrape found read as the interface reads them."""
     with use_language(Language.EN):
         assert reason_in_words(reason) == english
+
+
+_CAUSES = ["old_style_nfo", "no_id", "unreadable", "staged_no_id", "no_common_provider"]
+
+
+@pytest.mark.parametrize("cause", _CAUSES)
+@pytest.mark.parametrize("language", [Language.EN, Language.FR])
+def test_an_unproven_identity_words_its_cause_in_the_sentence(language: Language, cause: str) -> None:
+    """Row 949: ``identity_unverified`` says its ``cause`` in its own words, never the bare key."""
+    reason = StepReason(StepReasonCode.DISPATCH_IDENTITY_UNVERIFIED, {"name": "Dune (2021)", "cause": cause})
+
+    with use_language(language):
+        said = reason_in_words(reason)
+
+    wording = i18n.t(f"cli_reasons.identityCause.{cause}", language=language)
+    assert said.startswith("Dune (2021)")
+    assert said.endswith(wording)
+    assert "{{" not in said and cause not in said
+
+
+@pytest.mark.parametrize("params", [{"name": "Dune (2021)"}, {"name": "Dune (2021)", "cause": "no_such_cause"}])
+@pytest.mark.parametrize("language", [Language.EN, Language.FR])
+def test_a_reason_stored_without_its_cause_says_the_plain_fact(language: Language, params: dict[str, str]) -> None:
+    """Row 949: an ``identity_unverified`` reason stored before the cause existed holds no raw placeholder."""
+    with use_language(language):
+        said = reason_in_words(StepReason(StepReasonCode.DISPATCH_IDENTITY_UNVERIFIED, params))
+
+    assert "{{" not in said and "no_such_cause" not in said
+    assert said.endswith(i18n.t("cli_reasons.identityCause.unknown", language=language))

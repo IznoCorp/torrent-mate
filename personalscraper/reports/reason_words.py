@@ -20,6 +20,9 @@ NAMESPACE = "cli_reasons"
 #: The parameters whose value is a category id, worded when the catalogue knows it.
 _CATEGORY_PARAMS = frozenset({"category"})
 
+#: The parameter whose value names why an identity was unproven, worded under ``identityCause``.
+_CAUSE_PARAMS = frozenset({"cause"})
+
 #: Check names are the ids ``--check`` takes, so the command line says them as they come.
 _CHECK_PARAMS = frozenset({"check", "checks"})
 
@@ -36,6 +39,19 @@ def _error_class_in_words(value: object) -> str:
     cls = str(value) if value is not None else "Exception"
     key = f"{NAMESPACE}.errorClass.{cls}"
     return t(key) if has_text(key) else t(f"{NAMESPACE}.errorClass.unknown", errorClass=cls)
+
+
+def _cause_in_words(value: object) -> str:
+    """Word why an identity was unproven; a reason stored before the cause existed says the plain fact.
+
+    Args:
+        value: The ``cause`` parameter, or ``None`` when the reason carries none.
+
+    Returns:
+        The cause's words, or the ``unknown`` words for an absent or unrecognised cause.
+    """
+    key = f"{NAMESPACE}.identityCause.{value}"
+    return t(key) if value is not None and has_text(key) else t(f"{NAMESPACE}.identityCause.unknown")
 
 
 def _category_in_words(value: str) -> str:
@@ -89,6 +105,10 @@ def reason_in_words(reason: StepReason) -> str:
             values[f"{name}Said"] = _category_in_words(str(value))
         elif name in _CHECK_PARAMS:
             values[f"{name}Said"] = str(value)
+        elif name in _CAUSE_PARAMS:
+            values[f"{name}Said"] = _cause_in_words(value)
+    if reason.code is StepReasonCode.DISPATCH_IDENTITY_UNVERIFIED and "causeSaid" not in values:
+        values["causeSaid"] = _cause_in_words(None)
     if reason.code is StepReasonCode.SCRAPE_DETAILS_FAILED:
         values["errorClassSaid"] = _error_class_in_words(reason.params.get("errorClass"))
     if reason.code is StepReasonCode.SCRAPE_SCRAPED:
