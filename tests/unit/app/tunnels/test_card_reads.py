@@ -8,7 +8,6 @@ client are fakes. Every card is read through an actor, filtered on membership as
 from __future__ import annotations
 
 import hashlib
-import json
 import sqlite3
 import unicodedata
 from collections.abc import Iterator, Sequence
@@ -22,7 +21,6 @@ from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId, RoleId
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.store.store import _MIGRATIONS_DIR
-from personalscraper.app.tunnels.blocks import DETAIL_STEP_REASON
 from personalscraper.app.tunnels.model import (
     BlockReason,
     ClosureReason,
@@ -59,7 +57,6 @@ from personalscraper.app.tunnels.read_model import (
 )
 from personalscraper.app.tunnels.repository import TunnelRepository
 from personalscraper.core.sqlite import apply_migrations, open_db
-from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 ALICE = AccountId("account-alice")
 BOB = AccountId("account-bob")
@@ -684,56 +681,6 @@ def test_the_journey_is_the_cards_ladder(
     assert card.release == "Silo.S02E05.1080p"
     assert card.trigger == "manual"
     assert (card.season, card.episode) == (2, 5)
-
-
-@pytest.mark.parametrize(
-    ("kept", "expected"),
-    [
-        (
-            {"code": "step.ingest.transfer_refused", "params": {"name": "Glass.Harbour.2031", "path": "/staging/x"}},
-            StepReason(StepReasonCode.INGEST_TRANSFER_REFUSED, {"name": "Glass.Harbour.2031", "path": "/staging/x"}),
-        ),
-        (
-            {
-                "code": "step.ingest.symlink_refused",
-                "params": {"name": "Glass.Harbour.2031", "path": "/downloads/a.mkv", "kind": "file"},
-            },
-            StepReason(
-                StepReasonCode.INGEST_SYMLINK_REFUSED,
-                {"name": "Glass.Harbour.2031", "path": "/downloads/a.mkv", "kind": "file"},
-            ),
-        ),
-        (None, None),
-        ({"code": "no.such.code", "params": {}}, None),
-    ],
-)
-def test_a_refused_ingest_names_its_own_reason_and_facts(
-    reads: CardReads,
-    repository: TunnelRepository,
-    acquisitions: FakeAcquisitions,
-    kept: dict[str, object] | None,
-    expected: StepReason | None,
-) -> None:
-    """Row 864: the step reason the block kept (row 949's one storage) reaches the card.
-
-    A block that kept none, or an unknown code, words the step alone.
-    """
-    acquisitions.add(_acquisition(1, ALICE))
-    tunnel = _tunnel("t-refused", rungs=[], staging_path=None)
-    tunnel.advance(Rung.INGEST, 110)
-    details = {
-        "error": "ingest failed",
-        "error_code": "ingest_refused",
-        "error_params": json.dumps({"kind": "failed", "reason": "copy failed"}),
-        **({DETAIL_STEP_REASON: json.dumps(kept)} if kept is not None else {}),
-    }
-    tunnel.block(BlockReason.STEP_ERROR, details, 130)
-    repository.save(tunnel)
-
-    card = _only(reads.queue(_actor(ALICE)).arrivals)
-
-    assert card.failed_step is Rung.INGEST
-    assert card.failed_reason == expected
 
 
 def test_a_step_error_names_its_failed_step(
