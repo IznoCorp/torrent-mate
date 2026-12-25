@@ -5,11 +5,17 @@ application, or because the code shows it can lose a file, spend the operator's 
 seeding obligation. An entry leaves this file in the pull request that fixes it, with a regression
 test seen red. History: `git log -p -- BUGS.md`.
 
-Written on 2026-12-25 against `develop` at `b085e2bb0`. It replaces the register of the previous
-method and its dispatch record of 296 open rows: each row was checked in the code that day; 89 were
-already fixed and are gone, 43 were tooling or process and are gone, the rest is below. The number in
-brackets is the old row, kept only to find its history (`BUGS.md` at `b085e2bb0`). An entry read in
-the code and never seen on the application says « code ».
+Written on 2026-12-25 against `develop` at `b085e2bb0`, and brought to `efddeb257` late that day. It
+replaces the register of the previous method and its dispatch record of 296 open rows: each row was
+checked in the code that day; 89 were already fixed and are gone, 43 were tooling or process and are
+gone, the rest is below. The number in brackets is the old row, kept only to find its history
+(`BUGS.md` at `b085e2bb0`). An entry read in the code and never seen on the application says « code ».
+« [preprod reading] » marks a defect seen on the preprod's screens at phone width on 2026-12-25 (the
+preprod was at `5336d1d64`) and still true in the code at `efddeb257`.
+
+At `efddeb257` the entries of §§ 1 to 3 were each read again in the code. Those of § 4 were read
+again where a pull request merged on 2026-12-25 touched their module; the others stand as read that
+morning.
 
 A defect the operator or a tester reports enters here the same day, in their words.
 
@@ -21,12 +27,6 @@ Nothing known.
 
 | Defect | Where |
 | --- | --- |
-| A release can be grabbed twice when the tracker publishes no hash: the grab intent is skipped [708] | code: `acquire/orchestrator.py:1538` |
-| A torrent removed while its obligation is owed is never stamped broken: Trackers, the push and the journal never say it [1017] | code: `acquire/store.py:1629` has no caller |
-| An obligation whose tracker rules are not written is served « met » on the downloads list, and reads « free » to the reswitch, which then deletes a dead download's files [990, 989] | code: `app/trackers/downloads.py:532`, `acquire/_reswitch.py:813` |
-| A dispatch replacement over a known unmet obligation replaces anyway and stamps a breach [985] | code: `dispatch/_item.py:1233` |
-| Removing a tracker's torrent, and the sandbox purge, delete on a listing of their own scope, the journal written after [667] | code: `app/trackers/removal.py:181`, `:226`, `acquire/preprod_purge.py:307` |
-| Switching a tracker's cross-seed off with « stop running » releases obligations not yet met [672] | code: `app/trackers/cross_seed.py:338-367` |
 | A release named after a spin-off may be taken for the followed parent show [798] | not established: needs a test on a real pair of names |
 
 ## 3. Seen, or to be seen, on a main journey
@@ -34,12 +34,11 @@ Nothing known.
 | Journey | Defect | Where |
 | --- | --- | --- |
 | Add | A film the library holds cannot be replaced from the interface: the « + » screen says it is held and offers no act, where the product intent asks a confirmed replacement (DOIT-8) [1012] | no server operation replaces a held film; a server half sits in the draft torrent-mate#1524 |
-| Acquisition | A withheld replacement of a blocked download is said on no screen [954] | fix in torrent-mate#1494, open |
-| Acquisition | Two screens are still addressed by a title: with two media of one title the releases screen's take and the resolution screen's Plex answer reach the first; so does the media sheet's own « Re-scraper » button [736, 643] | `routes/releases.tsx:22` (`features/releases/verbs.ts` crosses the title to a key), `features/acquisition/plex-verbs.ts:62`, `features/media/media-details.tsx:132` |
-| Library | A medium whose id sits in two folders cannot be deleted from the screen [750] | code: `app/library/deleting.py:575` |
-| Library | A library rescrape would write double-encoded episode names (« lÃ¨vres ») [1007] | fix in torrent-mate#1516, open |
+| Acquisition | Two screens are still addressed by a title: with two media of one title the releases screen's take and the resolution screen's Plex answer reach the first; so does the media sheet's own « Re-scraper » button [736, 643] | `routes/releases.tsx:22` (`features/releases/verbs.ts` crosses the title to a key), `features/acquisition/plex-verbs.ts:62`, `features/media/media-details.tsx` |
+| Library | A medium whose id sits in two folders cannot be deleted from the screen [750] | code: `app/library/deleting.py:572` |
 | Library | A rescrape or restore refuses a real folder on a title or year differing only in form (« & » against « et », brackets) [962] | code: `scraper/_film_identity.py:44` |
 | Système | Its figures against Réglages and the library (counts, jobs active or not) [760] | to read on the application |
+| Notifications | A scheduled job that fails pushes nothing: « Pipeline en échec » is sent on a step error of the batch pipeline only, so a search, a detection or a health check that dies is said by no push [preprod reading] | code: `app/notifications/push_events.py:485`, sole emitter `pipeline.py:856` |
 | Sign-in | Plex sign-in on the preprod; an unconfigured server reads « ne répond pas » [741] | to play on the preprod |
 | Découvrir | Empty on the preprod: its overlay lists no recommendation source [944] | `~/.torrentmate/config-staging/providers.json5` |
 | Notifications | A push the health check sent is kept nowhere readable: « Avis » lists no push, and a full-disk warning leaves no trace once the disk is back over its floor (journeys of 2026-12-25) | needs a new read: `app/jobs/health_check.py:225-300` persists nothing a screen serves |
@@ -57,10 +56,10 @@ show key with no season · [834, 863, 670] audio and language tokens the ranking
 break · [994–998] quarantined-store and reswitch states said nowhere · [678] unknown hit-and-run count
 stored as 0 · [816] a cross-seed request fired while cross-seed is off · [reading of torrent-mate#1527]
 the sandbox purge journals and releases after the client's delete, with no intent row before it, and
-lists the whole client once per torrent it decides on (`acquire/preprod_purge.py:331`, `:338`) ·
+lists the whole client once per torrent it decides on (`acquire/preprod_purge.py:331`, `:339`) ·
 [reading of torrent-mate#1527] a release whose payload yields no hash is answered retryable
 `hash_underivable` with no bound: every pass fetches the same payload again
-(`acquire/orchestrator.py:1553`).
+(`acquire/orchestrator.py:1577`).
 
 Files and index: [690] an archive extraction overwrites a same-named file · [694] a film the sorter
 parked tells no screen · [699] the name cleaner eats title words · [725] a left ingest source is never
@@ -76,7 +75,10 @@ ask · [811, 813] two titles for one medium, no date
 on an announced film · [886] no refusal cause per request · [762] held English synopses · [987] the rescrape
 toast when the guard skips · [551, 554] « En file » kept in the
 browser only, no refetch on focus or reconnect · [765, 850, 864] panel and outbox follow-ups · [716] a
-stale comment.
+stale comment · [preprod reading] a finished download's rung reads « téléchargé fait » with no date
+before any tunnel carries it (`app/tunnels/read_model.py:2021`) · [preprod reading] two posters for
+one film: the library tile draws the folder's poster file, taken in the artwork language (English by
+default, `conf/models/scraper.py:38`), the torrent card the follow's French poster.
 
 Settings and accounts: [887, 909] no economy fields for a tracker without its block, defaults drawn as
 written values · [868] the delete permit reads the tracker rules once at start · [653] a
@@ -85,8 +87,13 @@ refused provider or tracker key said as an outage · [982] a failed first read o
 cached for the process's life · [976, 922, 919, 988, 849] obligation edge cases (panel without the
 wall clock, byte-exact hash, ratio before triage when `ingest.min_ratio` is above 0) · [914]
 a deletion veto no screen lifts · [917, 926] migration restore
-and numbering · [212] a dead push token on a real device.
+and numbering · [212] a dead push token on a real device · [preprod reading] Réglages › « Comment ils
+sont nommés » announces renaming patterns and the encoding of file names, where the rubric holds the
+transit's subfolders and the video, audio and subtitle norms (`app/configuration/catalogue.py:59`,
+`i18n/fr.json` `nommage.line`) · [preprod reading] a duration field's help says « format 72h » where
+the grammar takes s, m, h, d and w, and two delays carry no unit on their line
+(`timeout_per_tracker`, `circuit_breaker_cooldown`).
 
 ## 5. Not defects: not built
 
-Listed in `IMPLEMENTATION.md` § 5.
+Listed in `IMPLEMENTATION.md` § 5, with what the operator asked and is still owed.
