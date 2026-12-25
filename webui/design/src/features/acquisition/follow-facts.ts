@@ -36,7 +36,7 @@ import { followFraction, UNKNOWN_FRACTION } from "./follow-vocabulary";
 import { followKeyOf } from "../../lib/follow-key";
 import { failureInWords } from "../../lib/reasons";
 import { inFlightCards, ladderIdOf, liveCards, setAsideCards, todoCards } from "../../lib/arrival-slots";
-import { originLine, plexFoundNothing } from "./card-markup";
+import { originLine, plexFoundNothing, plexTitleSuspect } from "./card-markup";
 import { followOffered } from "./follow-offer";
 import { opensProfile } from "./todo-order";
 import { DECISIONS_QUERY, type Decisions } from "./decision-queries";
@@ -90,6 +90,8 @@ export type FollowFacts = {
   toProfile: boolean;
   /** In « À traiter », a Plex match to confirm or correct. */
   plexMatch: boolean;
+  /** Plex holds the right identifier under another title: the match is confirmed, never corrected. */
+  plexTitleSuspect: boolean;
   /** And Plex shows no item for the folder: nothing to confirm, corrected or checked again. */
   plexNotFound: boolean;
   /**
@@ -495,6 +497,7 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
     // THE SAME CARD, THE SAME ANSWERS: what « À traiter » offers at a card's
     // foot, its panel offers too (R43, one card, one behaviour).
     plexMatch: todo?.plexMatch !== undefined,
+    plexTitleSuspect: plexTitleSuspect(todo?.plexMatch),
     plexNotFound: nothingFound,
     tunnelError: answer
       ? answeringCards(todoCards(answer), subject).some((one) => one.failedStep !== undefined)

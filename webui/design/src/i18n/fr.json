@@ -2517,6 +2517,7 @@
         "unknown": "origine inconnue"
       },
       "plexMatch": "Plex l'a reconnu comme « {{title}} », pas comme ce titre.",
+      "plexTitleSuspect": "Plex a le bon identifiant, sous un autre titre : « {{title}} ». Confirmez si c'est bien ce média.",
       "plexNotFound": "Plex ne montre aucun élément pour ce dossier. Titre cherché : « {{title}} ».",
       "failedStep": "L'étape « {{step}} » a échoué.",
       "failedStepShort": "L'étape « {{step}} » a échoué : {{reason}}",

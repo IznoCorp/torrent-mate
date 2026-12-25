@@ -182,7 +182,8 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
     // The second answer « À traiter » offers at the card's foot.
     facts.plexNotFound && idOffered(facts.journeyId)
       ? { text: say("plexRecheck"), icone: icons.refresh, target: { "journey-requeue": follow.title, ...onJourney(facts) } }
-      : facts.plexMatch && !facts.plexNotFound && idOffered(facts.journeyId)
+      // NOT OVER THE RIGHT IDENTIFIER UNDER ANOTHER TITLE: there a correction changes nothing.
+      : facts.plexMatch && !facts.plexNotFound && !facts.plexTitleSuspect && idOffered(facts.journeyId)
       ? { text: say("plexCorrect"), icone: icons.search, target: { "plex-correct": follow.title, ...onJourney(facts) } }
       : null,
     // A filed medium is abandoned by its journey, a staged one in error by its folder.

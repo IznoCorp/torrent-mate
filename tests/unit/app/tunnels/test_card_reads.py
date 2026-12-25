@@ -793,16 +793,17 @@ def _batch_tunnel(tunnel_id: str, **fields: object) -> Tunnel:
     return _tunnel(tunnel_id, **values)
 
 
-def _carries_nothing(card: Card) -> bool:
+def _carries_nothing(card: Card, title: str = "Silo (2023)") -> bool:
     """Whether a staged folder's card carries no acquisition: its folder's name, no poster, nobody asking.
 
     Args:
         card: The card.
+        title: The title it reads: its folder's name, or its filed medium's once filed.
 
     Returns:
         Whether it is the card of a folder dropped by hand.
     """
-    return (card.title, card.poster, card.requesters, card.dropped_by_hand) == ("Silo (2023)", None, (), True)
+    return (card.title, card.poster, card.requesters, card.dropped_by_hand) == (title, None, (), True)
 
 
 def test_a_staged_folder_s_tunnel_carries_the_acquisitions_its_provenance_holds(
@@ -885,10 +886,11 @@ def test_a_staged_folder_with_no_medium_yet_carries_nothing(
 
 
 @pytest.mark.parametrize(
-    "fields",
+    ("fields", "title"),
     [
-        pytest.param({"folder_left_at": 560}, id="its-folder-left"),
-        pytest.param({"filed_path": "/disk/TV Shows/Silo (2023)"}, id="its-medium-filed"),
+        pytest.param({"folder_left_at": 560}, "Silo (2023)", id="its-folder-left"),
+        # Filed, it is titled by its medium, not by the name of the folder it left.
+        pytest.param({"filed_path": "/disk/TV Shows/Silo (2023)"}, "Silo", id="its-medium-filed"),
     ],
 )
 def test_a_tunnel_whose_folder_is_no_longer_its_own_carries_nothing(
@@ -897,6 +899,7 @@ def test_a_tunnel_whose_folder_is_no_longer_its_own_carries_nothing(
     acquisitions: FakeAcquisitions,
     folders: FakeFolders,
     fields: dict[str, object],
+    title: str,
 ) -> None:
     """Row 410 (review round 1): a later folder staged under the same name never lends its grabs to an old tunnel.
 
@@ -907,7 +910,7 @@ def test_a_tunnel_whose_folder_is_no_longer_its_own_carries_nothing(
     folders.held.append(StagedFolder(SILO_FOLDER, series=True))
     repository.save(_batch_tunnel("t-old", **fields))
 
-    assert _carries_nothing(_only(reads.queue(_actor(ALICE, Right.ACQUISITION_SEE_OTHERS)).arrivals))
+    assert _carries_nothing(_only(reads.queue(_actor(ALICE, Right.ACQUISITION_SEE_OTHERS)).arrivals), title)
 
 
 def test_a_tunnel_whose_folder_is_not_staged_carries_nothing(
@@ -2119,6 +2122,47 @@ def test_an_arrival_s_kind_comes_from_the_season_its_release_names(
     assert card.kind is kind
 
 
+@pytest.mark.parametrize(
+    ("filed_path", "title"),
+    [
+        ("/disk1/001-MOVIES/Nosferatu (1922)", "Nosferatu"),
+        ("/disk1/001-MOVIES/Blade Runner 2049 (2017)", "Blade Runner 2049"),
+        ("/disk1/001-MOVIES/Nosferatu", "Nosferatu"),
+        (None, "Nosferatu.1922.MULTi.1080p.BluRay-GRP"),
+    ],
+    ids=["title-and-year", "a-year-in-the-title", "no-year", "not-filed"],
+)
+def test_a_journey_no_acquisition_names_is_titled_by_its_filed_medium(
+    reads: CardReads, repository: TunnelRepository, filed_path: str | None, title: str
+) -> None:
+    """A tunnel naming no medium reads its filed folder's title once filed, its release's name only before.
+
+    A torrent added by hand has no acquisition: its card kept the release's name for its whole life, even once
+    its medium stood in the library under its own title.
+    """
+    fields: dict[str, object] = {"rung": Rung.PLEX, "state": TunnelState.RUNNING}
+    if filed_path is not None:
+        fields["filed_path"] = filed_path
+    repository.save(
+        _tunnel(
+            "t-hand",
+            wanted_id=None,
+            kind=None,
+            season=None,
+            episode=None,
+            media_key=None,
+            release_name="Nosferatu.1922.MULTi.1080p.BluRay-GRP",
+            staging_path="/staging/001-MOVIES/Nosferatu.1922.MULTi.1080p.BluRay-GRP",
+            **fields,
+        )
+    )
+
+    staging = reads.staging(_actor(OWNER, Right.ACQUISITION_SEE_OTHERS))
+
+    card = _only([card for card in (*staging.stuck, *staging.moving, *staging.settled) if card.journey_id == "t-hand"])
+    assert card.title == title
+
+
 def _superseded(tunnel_id: str, **fields: object) -> Tunnel:
     """Build a direct add's tunnel closed ``superseded`` at its filing, its folder still staged.
 
@@ -2246,6 +2290,31 @@ def test_a_superseded_folder_gone_from_the_staging_has_no_staging_card(
     staging = reads.staging(_actor(OWNER))
 
     assert (staging.stuck, staging.moving, staging.settled) == ((), (), ())
+
+
+def test_a_title_suspect_match_says_its_cause(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
+) -> None:
+    """Plex holds the right id under another title: the match says so, and a mismatch of ids does not.
+
+    The cause was kept in the block and never served: the card offered « Corriger » over a match whose
+    identifier is already the right one, which a correction cannot change.
+    """
+    acquisitions.add(_acquisition(1, ALICE))
+    acquisitions.add(_acquisition(2, ALICE, episode=6, grabbed_hash="b" * 40))
+    blocked = {"rung": Rung.PLEX, "state": TunnelState.BLOCKED, "block_reason": BlockReason.PLEX_MATCH}
+    match = {"match_title": "Silo (2023)", "match_key": "tvdb:403245"}
+    repository.save(_tunnel("t-suspect", **blocked, block_details={"cause": "title_suspect", **match}))
+    repository.save(
+        _tunnel(
+            "t-mismatch", info_hash="b" * 40, wanted_id=2, **blocked, block_details={"cause": "guid_mismatch", **match}
+        )
+    )
+
+    cards = {card.journey_id: card for card in reads.queue(_actor(ALICE)).arrivals}
+
+    assert cards["t-suspect"].plex_match == PlexMatch("Silo (2023)", "tvdb:403245", title_suspect=True)
+    assert cards["t-mismatch"].plex_match == PlexMatch("Silo (2023)", "tvdb:403245")
 
 
 _PENDING_MATCH = LiftedBlock(
