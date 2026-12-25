@@ -1,7 +1,7 @@
 """A step's reason, said in the reader's language for the command line.
 
 The interface words a :class:`~personalscraper.reports.reasons.StepReason` in
-``webui/design/src/features/system/reasons.ts``; this module does the same for the terminal,
+``webui/design/src/lib/reasons.ts``; this module does the same for the terminal,
 from the ``cli_reasons`` namespace, whose texts are the interface's ``reasons.*`` ones. A
 parameter that is a code (a category) or a list is worded first, under its own name with
 ``Said``, as the interface does, so one text reads in both catalogues.

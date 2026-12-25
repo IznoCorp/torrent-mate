@@ -55,9 +55,10 @@ event names ``acquire.store.*``.  Imports: ``core/``, ``conf/`` + stdlib only.
 
 from __future__ import annotations
 
+import os
 import sqlite3
 import time
-from collections.abc import Generator, Sequence
+from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Literal
@@ -126,6 +127,50 @@ _MIGRATION_LOCK_TIMEOUT_S = 10.0
 # external writer could orphan on a fresh acquire.db) and keep their bare core
 # markers, which still subclass the same hierarchy.
 _OPEN_DB_ERROR_FACTORIES = OpenDbErrorFactories(corrupt=AcquireCorruptError)
+
+
+def quarantine_files(db_path: Path) -> list[Path]:
+    """List the quarantined copies of *db_path* lying beside it, read from the directory alone.
+
+    ``open_db`` renames a corrupt store to ``<name>.corrupt-<unix_ts>``. While one stays, the store is a
+    standing unknown: an empty store opened in its place would hold none of the seed obligations.
+
+    The folder is listed explicitly: a glob swallows a listing failure and answers « none », and a
+    folder that cannot be listed cannot tell whether a quarantine file lies in it.
+
+    Args:
+        db_path: Path of ``acquire.db``.
+
+    Returns:
+        The quarantine files, sorted by name; empty when there is none, or no folder at all.
+
+    Raises:
+        OSError: The folder exists but cannot be listed; whether a quarantine file lies in it is unknown.
+    """
+    try:
+        names = os.listdir(db_path.parent)
+    except FileNotFoundError:
+        return []
+    prefix = f"{db_path.name}.corrupt-"
+    return sorted(db_path.parent / name for name in names if name.startswith(prefix))
+
+
+def refuse_if_quarantined(db_path: Path) -> None:
+    """Refuse to open *db_path* while a quarantined copy lies beside it (row 696).
+
+    Args:
+        db_path: Path of ``acquire.db``.
+
+    Raises:
+        AcquireCorruptError: A quarantine file of *db_path* exists, or its folder cannot be listed;
+            nothing is created or opened.
+    """
+    try:
+        quarantined = quarantine_files(db_path)
+    except OSError as exc:
+        raise AcquireCorruptError(db_path, db_path.parent, listing_error=exc) from exc
+    if quarantined:
+        raise AcquireCorruptError(db_path, quarantined[0])
 
 
 # ---------------------------------------------------------------------------
@@ -1609,7 +1654,11 @@ class _SeedSubStore:
         return len(self.mark_breached_rows_under(path, breached_at))
 
     def mark_breached_rows_under(
-        self, path: Path, breached_at: int, *, spare: frozenset[str] = frozenset()
+        self,
+        path: Path,
+        breached_at: int,
+        *,
+        owed: Callable[[SeedObligation], bool] | None = None,
     ) -> list[SeedObligation]:
         """Set ``breached_at`` on every active obligation under *path*, and return the rows marked.
 
@@ -1633,27 +1682,34 @@ class _SeedSubStore:
         Args:
             path: Absolute path whose active obligations should be breached.
             breached_at: Unix epoch seconds to stamp on ``breached_at``.
-            spare: Info hashes (lower case) whose rows are left unmarked: their torrent still seeds
-                its own files, elsewhere than *path* (row 884).
+            owed: Whether a candidate row is breached, asked of each row under *path* inside the write
+                transaction, so the row judged is the row marked; a row it answers ``False`` for (met, or
+                its torrent's files not broken) is left unmarked (row 1013). ``None`` marks every
+                candidate. Whatever it raises rolls the transaction back: nothing is marked.
 
         Returns:
             The obligations this call marked, as they stand once marked.
+
+        Raises:
+            Exception: Whatever *owed* or the store raises, once the transaction is rolled back.
         """
         self._conn.row_factory = sqlite3.Row
         with _write_tx(self._conn):
             candidates = self._conn.execute(
                 """
-                SELECT id, info_hash, dispatched_path FROM seed_obligation
+                SELECT id, info_hash, source_tracker, dispatched_path,
+                       min_seed_time_s, min_ratio, added_at,
+                       satisfied_at, breached_at, released_at, absent_since, seed_rule,
+                       satisfied_by, observed_ratio, observed_seed_time_s, observed_at
+                FROM seed_obligation
                 WHERE dispatched_path IS NOT NULL
                   AND released_at IS NULL
                   AND breached_at IS NULL
                 """
             ).fetchall()
-            ids = [
-                r["id"]
-                for r in candidates
-                if r["info_hash"].lower() not in spare and is_same_or_under(r["dispatched_path"], path)
-            ]
+            under = [r for r in candidates if is_same_or_under(r["dispatched_path"], path)]
+            # A row *owed* frees is no breach (row 1013): only the rows it holds breached are marked.
+            ids = [r["id"] for r in under if owed is None or owed(_row_to_seed(r))]
             if not ids:
                 return []
             marks = ", ".join("?" for _ in ids)
@@ -1826,7 +1882,7 @@ class ConcreteAcquireStore:
             RuntimeError: If the store has already been closed.
             AcquireLockError: If the brief migration lock cannot be acquired
                 within :data:`_MIGRATION_LOCK_TIMEOUT_S`.
-            AcquireCorruptError: If ``acquire.db`` is malformed.
+            AcquireCorruptError: If ``acquire.db`` is malformed, or a quarantined copy lies beside it.
             AcquireMigrationError: If a pending migration fails to apply.
         """
         if self._closed:
@@ -1842,6 +1898,7 @@ class ConcreteAcquireStore:
             timeout=_MIGRATION_LOCK_TIMEOUT_S,
             error_factory=AcquireLockError,
         ):
+            refuse_if_quarantined(self._db_path)
             conn = open_db(self._db_path, errors=_OPEN_DB_ERROR_FACTORIES)
             apply_migrations(conn, _MIGRATIONS_DIR, error_factory=AcquireMigrationError)
 

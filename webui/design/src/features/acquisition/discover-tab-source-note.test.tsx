@@ -8,11 +8,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
+import { momentOf } from "../../lib/clock";
 import type { Schemas } from "../../lib/contract-schemas";
 
 // WHAT EACH READ ANSWERS, per test: the deck's first page and the sources' last outcome.
 const reads = vi.hoisted(() => ({
-  suggestions: { suggestions: [] as unknown[], nextCursor: null },
+  suggestions: { suggestions: [] as unknown[], nextCursor: null, source: null as string | null },
   sources: [] as unknown[],
 }));
 vi.mock("@tanstack/react-query", async (importOriginal) => ({
@@ -51,7 +52,11 @@ const REFUSED_PART = 'data-part="discover/source-refused"';
  * @returns The tab's markup.
  */
 async function drawn(cards: number, outcome: Schemas["RecommendationSource"]["outcome"]): Promise<string> {
-  reads.suggestions = { suggestions: Array.from({ length: cards }, (_, i) => ({ position: i })), nextCursor: null };
+  reads.suggestions = {
+    suggestions: Array.from({ length: cards }, (_, i) => ({ position: i })),
+    nextCursor: null,
+    source: cards === 0 ? null : "trakt",
+  };
   reads.sources = [{ provider: "trakt", outcome, httpStatus: outcome === "refused" ? 403 : null, at: 1_786_347_600 }];
   const { DiscoverTab } = await import("./discover-tab");
   void i18next.changeLanguage("fr");
@@ -70,5 +75,42 @@ describe("an outage of the source, over the deck the tab reads", () => {
   it("leaves a refusal standing over either deck: it is said whatever the deck holds", async () => {
     expect(await drawn(0, "refused")).toContain(REFUSED_PART);
     expect(await drawn(3, "refused")).toContain(REFUSED_PART);
+  });
+});
+
+describe("the deck's feeder, as the tab hands it to the note (row 924)", () => {
+  const AT = 1_786_347_600;
+
+  /**
+   * Renders the tab over a deck of three cards fed by `source`, Trakt refusing and TMDB answering.
+   *
+   * @param source The provider the read says fed the deck.
+   * @returns The tab's markup, its apostrophes unescaped.
+   */
+  async function drawnFedBy(source: string): Promise<string> {
+    reads.suggestions = { suggestions: [{ position: 0 }, { position: 1 }, { position: 2 }], nextCursor: null, source };
+    reads.sources = [
+      { provider: "trakt", outcome: "refused", httpStatus: 403, at: AT },
+      { provider: "tmdb", outcome: "answered", httpStatus: null, at: AT },
+    ];
+    const { DiscoverTab } = await import("./discover-tab");
+    await i18next.changeLanguage("fr");
+    const html = renderToStaticMarkup(
+      createElement(QueryClientProvider, { client: new QueryClient() }, createElement(DiscoverTab)),
+    );
+    return html.replaceAll("&#x27;", "'");
+  }
+
+  const values = () => ({ provider: "Trakt", time: momentOf(AT), others: i18next.t("settings.labels.tmdb") });
+
+  it("says the other source fills the deck when the read says it fed it", async () => {
+    const html = await drawnFedBy("tmdb");
+    expect(html).toContain(i18next.t("discover.sourceRefusedOthers", values()));
+  });
+
+  it("does not when the read says the deck is the refusing source's own, though the other answered", async () => {
+    const html = await drawnFedBy("trakt");
+    expect(html).toContain(i18next.t("discover.sourceRefusedRestSeveral", values()));
+    expect(html).not.toContain(i18next.t("discover.sourceRefusedOthers", values()));
   });
 });

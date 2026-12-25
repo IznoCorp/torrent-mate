@@ -26,6 +26,7 @@ import { deckHTML, fillSug, mountDeck, sugFoot } from "./discover-feed";
 import { deckBody } from "./variants";
 import { headerSentence } from "./panel-discover-header";
 import { suggestionsQuery } from "./queries";
+import { DeckSource } from "./deck-source";
 import { SourceNote } from "./source-note";
 import { useRecommendationSources } from "../../lib/recommendation-sources";
 
@@ -46,11 +47,16 @@ export function DiscoverTab(): ReactElement {
   const read = useQuery(suggestionsQuery);
   // REFUSED AND HOLDING NOTHING: a refused REFETCH keeps the cache's data, which stays drawn.
   const refused = read.isError && read.data === undefined;
+  // THE SOURCE THE DECK CAME FROM IS NAMED OVER IT, in both modes (row 924): the server says which one fed it.
+  const deckSource = <DeckSource source={read.data?.source} />;
   // THE SOURCE'S LAST OUTCOME IS SAID ABOVE THE DECK, in every mode (row 916): `./source-note`. The feed's empty mark
   // and foot under it are drawn again when it lands (`installSuggestionsLookup`).
   const { data: sources = [] } = useRecommendationSources();
   // AN EMPTY DECK IS ONE THE READ ANSWERED WITH NO CARD: before the read lands, nothing is known to be empty.
-  const sourceNote = <SourceNote sources={sources} deckEmpty={read.data?.suggestions?.length === 0} />;
+  // THE NOTE NAMES THE DECK'S FEEDER, the source the server serves, never a source that merely answered (row 924).
+  const sourceNote = (
+    <SourceNote sources={sources} deckEmpty={read.data?.suggestions?.length === 0} source={read.data?.source} />
+  );
 
   // THE FRAGMENT FILLS WHAT THIS DRAWS, and it has to be asked AFTER the
   // drawing: `render()` calls the same verbs, but it calls them before React
@@ -130,7 +136,7 @@ export function DiscoverTab(): ReactElement {
                 ? t("screens.acquisition.headerUnavailable")
                 : state.phase === "loading" || read.data === undefined
                   ? t("screens.acquisition.headerLoading")
-                  : headerSentence(read.data.suggestions, state.sugGone as Set<number>)}
+                  : headerSentence(read.data, state.sugGone as Set<number>)}
             </span>
           </button>
         </div>
@@ -162,6 +168,7 @@ export function DiscoverTab(): ReactElement {
       <>
         {selector}
         {sourceNote}
+        {deckSource}
         <div className={`${body()} ${deckBody()}`} data-part="surface/body" data-region="discover/body"></div>
       </>
     );
@@ -171,6 +178,7 @@ export function DiscoverTab(): ReactElement {
     <>
       {selector}
       {sourceNote}
+      {deckSource}
       <div
         className={`${body()}${state.sugMode === "deck" ? ` ${deckBody()}` : ""}`}
         data-part="surface/body"

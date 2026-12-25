@@ -13,6 +13,7 @@ import type { Schemas } from "../../lib/contract-schemas";
 import { askedAt, sourceName, type RecommendationSource } from "../../lib/recommendation-sources";
 import type { FactRow } from "../../ui/fact-rows";
 import { factTone } from "./state-words";
+import { diskName } from "../../lib/reasons";
 
 type ServiceFact = Schemas["ServiceFact"];
 type DependencyFact = Schemas["DependencyFact"];
@@ -114,6 +115,9 @@ export function dependencyRow(fact: DependencyFact): FactRow {
   return componentRow(fact, label);
 }
 
+// A disk's name lives with the reasons that name disks; the system screen reads the same one.
+export { diskName };
+
 /** The tone each refresh outcome wears: a refusal and an outage alert, a source never asked is no fault yet. */
 const SOURCE_TONE: Record<RecommendationSource["outcome"], string> = {
   answered: "success",
@@ -139,16 +143,6 @@ export function sourceRow(source: RecommendationSource): FactRow {
     secondaryLine: source.at === null ? undefined : i18next.t("screens.system.source.lastTry", { time: askedAt(source) }),
   };
 }
-
-/**
- * A disk's name, the same wherever it is named: a configured disk as its
- * configuration names it, the two volumes the pipeline works in by their words.
- *
- * @param id The disk's id.
- * @returns The name.
- */
-export const diskName = (id: string): string =>
-  i18next.t(`screens.system.disk.${id}`, { defaultValue: id });
 
 /**
  * A command's words: a maintenance action's title, else a scheduled job's name,

@@ -27,6 +27,8 @@ import { currentRung, rungName } from "../../lib/current-rung";
 import { sizeOf } from "../../lib/byte-size";
 import type { Right, Rights } from "../../lib/rights";
 import { CLOSED_TONE, closureMarkup } from "./closure-markup";
+import type { Schemas } from "../../lib/contract-schemas";
+import { shortReasonInWords } from "../../lib/reasons";
 import type { TriggerHold } from "./trigger-wait";
 
 
@@ -90,6 +92,8 @@ export type MediumCard = {
   trigger?: "manual" | "automatic" | null;
   /** The pipeline step a tunnel error stopped on. */
   failedStep?: string;
+  /** That step's own reason and its facts, where its refusal said one (row 949). */
+  failedReason?: Schemas["StepReason"] | null;
   /** Its last search concluded and nothing is being grabbed: none found, or none passes the profile (row 585, 616). */
   foundNothing?: boolean;
   /** Releases exist and his profile rejects every one (with `foundNothing`): the card says it in words (row 616). */
@@ -406,6 +410,25 @@ export function cardBodyAddress(medium: Pick<MediumCard, "title" | "journeyId" |
 }
 
 /**
+ * What a card stopped on a failed step says: the step, and the step's own reason where it said one.
+ *
+ * THE CARD SAYS THE STEP AND A SHORT CAUSE, NEVER A WHOLE SENTENCE (row 949). The short cause comes from the `reasons`
+ * catalogue by the reason's code, never from a list of codes here. A reason the catalogue holds no short form for (or
+ * none served) leaves the step's own sentence alone: the whole sentence with its way out is said on the panels the card
+ * opens and on the run page, where the room is.
+ *
+ * @param step The pipeline step that failed.
+ * @param reason The step's own reason, if it served one.
+ * @returns The sentence.
+ */
+function failedStepSaid(step: string, reason: Schemas["StepReason"] | null | undefined): string {
+  const named = i18next.t(`screens.run.step.${step}`);
+  const short = reason ? shortReasonInWords(reason) : null;
+  if (short !== null) return i18next.t("surfaces.card.failedStepShort", { step: named, reason: short });
+  return i18next.t("surfaces.card.failedStep", { step: named });
+}
+
+/**
  * One medium's card.
  *
  * TWO DIFFERENT ABSENCES, never merged: `withoutPoster` says there is no artwork, a
@@ -474,8 +497,7 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
       // A STEP THAT FAILED says which step (B-671): a card of « À traiter » always
       // says its cause, never nothing — and the step outranks the bare token
       // `step_error` its rung carries (K4b-G8).
-      : medium.failedStep ? escapeMarkup(i18next.t("surfaces.card.failedStep", {
-        step: i18next.t(`screens.run.step.${medium.failedStep}`) }))
+      : medium.failedStep ? escapeMarkup(failedStepSaid(medium.failedStep, medium.failedReason))
       : onLadder?.reason ? escapeMarkup(onLadder.reason)
       // NO NEXT SEARCH IS PROMISED WHERE NONE IS SCHEDULED: the row's due date is only when the pass
       // would take it, and « à la prochaine passe » beside « Recherche automatique : arrêtée » was a lie.

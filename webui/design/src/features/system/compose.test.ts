@@ -23,7 +23,7 @@ import {
   serviceRow,
   sourceRow,
 } from "./compose";
-import { reasonInWords } from "./reasons";
+import { reasonInWords } from "../../lib/reasons";
 import { runLabel, whatItDid, whatRan } from "./run-list";
 
 await i18next.changeLanguage("fr");

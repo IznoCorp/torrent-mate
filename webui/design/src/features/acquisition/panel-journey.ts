@@ -20,6 +20,7 @@ import { dayOf, momentOf, runningSince, stampOf } from "../../lib/clock";
 import { currentRung } from "../../lib/current-rung";
 import { heldAcquisition, offeredActs } from "./act-rights";
 import { reassignAction } from "./reassign";
+import { requestDropAction } from "./request-drop";
 import { shelvedSteps } from "./shelved-steps";
 import { JOURNEY_ID, carriedId } from "../../lib/act-ids";
 import { followKeyOf } from "../../lib/follow-key";
@@ -35,6 +36,7 @@ import type { QueueCard } from "../../lib/engine-queue";
 import { DECISIONS_QUERY, type Decisions } from "./decision-queries";
 import { settledDecisionOf } from "./decision-block";
 import { heldIdentity, providerAddress } from "../../lib/held-identity";
+import { failureInWords } from "../../lib/reasons";
 
 
 /** One rung of a medium's ladder, as the contract answers it. */
@@ -402,6 +404,9 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
       // the block says itself nothing when the medium has none.
       identifiedDone(stages) ? { type: "decision", subject: title } : null,
       stages.length === 0 ? null : { type: "note", text: translate("panels.journey.provenanceNote") },
+      // A CARD STOPPED ON A FAILED STEP SAYS WHY IN FULL, once, above the acts that answer it (row 949): its card says the
+      // step and a short cause, the whole sentence with its way out is here — the same words the run page says.
+      own?.failedStep == null ? null : { type: "note", text: failureInWords(own.failedStep, own.failedReason) },
       {
         type: "actions",
         // OWN TUNNEL (§ 17): the tunnel's verbs are offered on an acquisition
@@ -447,6 +452,8 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
           }]),
           // « RÉAFFECTER… », to whoever holds the right (round 8 Q13 = A).
           heldRights().holds("acquisition.reassign") && reassignKey !== null ? reassignAction("card", title, reassignKey) : null,
+          // « ABANDONNER LA DEMANDE », where the person stands (row 1016): a one-off its asker may drop, nothing grabbed.
+          requestDropAction(own, title, heldRights().id),
         ], heldAcquisition(title), heldRights()),
       },
     ],

@@ -553,12 +553,17 @@ class SeedSubStore(Protocol):
         ...
 
     def mark_breached_rows_under(
-        self, path: Path, breached_at: int, *, spare: frozenset[str] = frozenset()
+        self,
+        path: Path,
+        breached_at: int,
+        *,
+        owed: Callable[[SeedObligation], bool] | None = None,
     ) -> list[SeedObligation]:
         """Breach every active obligation under *path*; return the rows this call marked.
 
         Same match and guards as :meth:`mark_breached_under`; a row already
-        breached is not marked, so not returned, nor is a row of a hash in *spare*.
+        breached is not marked, so not returned, nor is a row *owed* answers
+        ``False`` for (met, or its torrent's files not broken, row 1013).
         """
         ...
 
@@ -926,10 +931,14 @@ class CandidateSubStore(Protocol):
 
 @runtime_checkable
 class SuggestionSubStore(Protocol):
-    """Writer + reader for the ``suggestion`` deck (migration 028)."""
+    """Writer + reader for the ``suggestion`` deck (migration 028; ``details_at``, 045)."""
 
     def replace_deck(self, rows: Sequence[SuggestionRow], *, asked_seeds: Mapping[str, int] | None = None) -> None:
         """Replace the whole deck with *rows* and record *asked_seeds*' times, in one transaction."""
+        ...
+
+    def remember_seeds(self, asked_seeds: Mapping[str, int]) -> None:
+        """Record when seeds were answered for (``seed_key`` → unix time), the deck left as it is (row 924)."""
         ...
 
     def seeds_asked_at(self) -> dict[str, int]:
@@ -954,6 +963,20 @@ class SuggestionSubStore(Protocol):
 
     def holds(self, provider: str, provider_id: str, kind: str) -> bool:
         """Whether a row of the deck bears this title's identity."""
+        ...
+
+    def undetailed(self) -> list[SuggestionRow]:
+        """Return the rows TMDB has not answered for yet (``details_at`` NULL, migration 045), in deck order."""
+        ...
+
+    def set_details(
+        self, row_id: int, *, title: str, poster: str | None, external_ids: Mapping[str, str], details_at: int
+    ) -> None:
+        """Write one card's title, poster and ids as TMDB answered them, and when."""
+        ...
+
+    def source(self) -> str | None:
+        """Return the provider that fed the deck, ``None`` when it is empty."""
         ...
 
 

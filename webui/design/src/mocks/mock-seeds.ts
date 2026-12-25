@@ -39,6 +39,7 @@ import { poseNoSuggestionSource } from "./handlers/posed-no-source";
 import { poseSourceOutcome } from "./handlers/posed-source-outcome";
 import { poseSchedulerJobOff } from "./handlers/system";
 import { poseCompleteDownloads } from "./handlers/posed-arrival";
+import { poseNoStage } from "./handlers/posed-no-stage";
 import { poseClosedNeverLived, poseClosure, poseFiled, poseFiledByHand, poseKeptNewer, poseMediumBack } from "./handlers/posed-closure";
 import { sameItem } from "./handlers/same-item";
 import {
@@ -114,6 +115,8 @@ export type MockSeeds = {
   poseSearchRefusals: typeof poseSearchRefusals;
   /** Poses a follow's seasons from one on as not yet verified in Plex — a DERIVATION, never read: the backend serves each episode's state (row 611). */
   poseUnverifiedSeasons: typeof poseUnverifiedSeasons;
+  /** Lays one acquisition's journey with no stage — a DERIVATION, never read: the backend serves the stages its tunnel recorded, none here (row 758). */
+  poseNoStage: typeof poseNoStage;
   /** Poses downloads complete and in no tunnel — a DERIVATION, never read: the backend serves the ladder (row 403). */
   poseCompleteDownloads: typeof poseCompleteDownloads;
   /** The engine sees one acquisition's cause lifted and resumes it, with its live event (BK2). */
@@ -241,6 +244,7 @@ export const mockSeeds: MockSeeds = {
   poseSchedulerJobOff,
   poseLongCast,
   poseCompleteDownloads,
+  poseNoStage,
   liftBlock,
   liftCause,
   poseClosure,

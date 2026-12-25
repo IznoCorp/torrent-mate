@@ -24,8 +24,10 @@ async function noteOver(outcome: RecommendationSource["outcome"], deckEmpty: boo
   const sources: RecommendationSource[] = [
     { provider: "trakt", outcome, httpStatus: outcome === "refused" ? 403 : null, at: AT },
   ];
+  // AN OLDER DECK IS TRAKT'S OWN, fed before it refused; an empty deck has no feeder (the server serves null).
+  const source = deckEmpty ? null : "trakt";
   await i18next.changeLanguage("fr");
-  return renderToStaticMarkup(createElement(SourceNote, { sources, deckEmpty })).replaceAll("&#x27;", "'");
+  return renderToStaticMarkup(createElement(SourceNote, { sources, deckEmpty, source })).replaceAll("&#x27;", "'");
 }
 
 describe("the note over the discover deck", () => {
@@ -59,23 +61,25 @@ describe("the note over the discover deck", () => {
      * @param trakt Trakt's last outcome.
      * @param tmdb TMDB's last outcome.
      * @param deckEmpty Whether the deck holds no card.
+     * @param source The provider the server says fed the deck, null over an empty deck.
      * @returns The markup, its apostrophes unescaped.
      */
     async function noteOverTwo(
       trakt: RecommendationSource["outcome"],
       tmdb: RecommendationSource["outcome"],
       deckEmpty: boolean,
+      source: string | null = deckEmpty ? null : "tmdb",
     ): Promise<string> {
       const sources: RecommendationSource[] = [
         { provider: "trakt", outcome: trakt, httpStatus: trakt === "refused" ? 403 : null, at: AT },
         { provider: "tmdb", outcome: tmdb, httpStatus: null, at: AT },
       ];
       await i18next.changeLanguage("fr");
-      return renderToStaticMarkup(createElement(SourceNote, { sources, deckEmpty })).replaceAll("&#x27;", "'");
+      return renderToStaticMarkup(createElement(SourceNote, { sources, deckEmpty, source })).replaceAll("&#x27;", "'");
     }
 
-    it.each([true, false])("says the refusal as a warning, and that the other source fills the deck (deck empty: %s)", async (empty) => {
-      const html = await noteOverTwo("refused", "answered", empty);
+    it("says the refusal as a warning, and that the other source fills the deck it fed", async () => {
+      const html = await noteOverTwo("refused", "answered", false, "tmdb");
       const values = { provider: "Trakt", time: momentOf(AT), others: i18next.t("settings.labels.tmdb", { defaultValue: "tmdb" }) };
 
       expect(html).toContain('data-part="discover/source-refused"');
@@ -85,11 +89,61 @@ describe("the note over the discover deck", () => {
       expect(html).not.toContain('role="alert"');
     });
 
-    it("keeps the sentence of a source alone when the other did not answer either", async () => {
-      const html = await noteOverTwo("refused", "unreachable", true);
+    it.each(["unreachable", "never_asked"] as const)(
+      "never says « alone » when the other source gave nothing either (it is %s)",
+      async (tmdb) => {
+        const html = await noteOverTwo("refused", tmdb, true);
+        const values = { provider: "Trakt", time: momentOf(AT), others: i18next.t("settings.labels.tmdb", { defaultValue: "tmdb" }) };
 
-      expect(html).toContain(i18next.t("discover.sourceRefusedRest", { provider: "Trakt", time: momentOf(AT) }));
+        expect(html).toContain(i18next.t("discover.sourceRefusedLead", values));
+        expect(html).toContain(i18next.t("discover.sourceRefusedRestSeveral", values));
+        expect(html).not.toContain(i18next.t("discover.sourceRefusedRest", values));
+        expect(html).toContain('role="alert"');
+      },
+    );
+
+    // THE FEEDER, NEVER « ANSWERED » (review a1 of torrent-mate#1490): TMDB answered with nothing the deck can show,
+    // so the deck is still Trakt's older one, or empty; the note must not say the suggestions come from TMDB.
+    it("names the deck's feeder, never a source that answered with nothing to show", async () => {
+      const html = await noteOverTwo("refused", "answered", false, "trakt");
+      const values = { provider: "Trakt", time: momentOf(AT), others: i18next.t("settings.labels.tmdb", { defaultValue: "tmdb" }) };
+
+      expect(html).toContain(i18next.t("discover.sourceRefusedRestSeveral", values));
+      expect(html).not.toContain(i18next.t("discover.sourceRefusedOthers", values));
       expect(html).toContain('role="alert"');
+    });
+
+    // A FEEDER THAT FAILED TOO (row 924, auditor's ruling of 2026-12-25): the deck is TMDB's older one, and TMDB
+    // refused or was unreachable at the last refresh; « meanwhile the suggestions come from TMDB » promises a supply
+    // that stopped. A provider is the feeder only when its own last outcome is « answered ».
+    it.each(["unreachable", "refused", "never_asked"] as const)(
+      "never says the suggestions come from a feeder whose own last outcome is %s",
+      async (tmdb) => {
+        const html = await noteOverTwo("refused", tmdb, false, "tmdb");
+        const values = { provider: "Trakt", time: momentOf(AT), others: i18next.t("settings.labels.tmdb", { defaultValue: "tmdb" }) };
+
+        expect(html).toContain(i18next.t("discover.sourceRefusedLead", values));
+        expect(html).toContain(i18next.t("discover.sourceRefusedRestSeveral", values));
+        expect(html).not.toContain(i18next.t("discover.sourceRefusedOthers", values));
+        expect(html).toContain('role="alert"');
+      },
+    );
+
+    it("says no one feeds an empty deck, though the other source answered", async () => {
+      const html = await noteOverTwo("refused", "answered", true, null);
+      const values = { provider: "Trakt", time: momentOf(AT), others: i18next.t("settings.labels.tmdb", { defaultValue: "tmdb" }) };
+
+      expect(html).toContain(i18next.t("discover.sourceRefusedRestSeveral", values));
+      expect(html).not.toContain(i18next.t("discover.sourceRefusedOthers", values));
+    });
+
+    // EVERY CARD REJECTED: the page holds none, yet the server still names the source its stored rows came from.
+    it("says no one feeds a deck the reader emptied, though the server names its feeder", async () => {
+      const html = await noteOverTwo("refused", "answered", true, "tmdb");
+      const values = { provider: "Trakt", time: momentOf(AT), others: i18next.t("settings.labels.tmdb", { defaultValue: "tmdb" }) };
+
+      expect(html).toContain(i18next.t("discover.sourceRefusedRestSeveral", values));
+      expect(html).not.toContain(i18next.t("discover.sourceRefusedOthers", values));
     });
 
     it("says no outage of one source while another answered", async () => {

@@ -6,7 +6,7 @@ say more than the services hold, and the mapping is deliberate:
 
 * a string the contract requires and the engine may not know (a release's ``resolution``, ``source`` and
   ``language``, a result's ``overview``) is ``""``, never ``null``;
-* a suggestion's ``rating`` is a number the contract requires: ``0`` when none came with the title.
+* a suggestion's ``rating`` is ``null`` when none came with the title, never a ``0`` drawn as a value (row 940).
 """
 
 from __future__ import annotations
@@ -258,7 +258,7 @@ class SuggestionModel(ContractModel):
         title: The provider's title.
         year: The release or first-air year, ``None`` when the provider gives none.
         kind: ``movie`` or ``show``.
-        rating: The provider's rating, ``0`` when none came with the title.
+        rating: The provider's rating, ``None`` when none came with the title (row 940).
         why: The reason's code and parameters, which the interface words.
         ids: Its provider identity, ``None`` when it has none the library knows.
         poster: The poster's address, ``None`` when none is known.
@@ -269,7 +269,7 @@ class SuggestionModel(ContractModel):
     title: str
     year: int | None
     kind: Literal["movie", "show"]
-    rating: float
+    rating: float | None
     why: SuggestionReasonModel
     ids: ProviderIdsOrNull
     poster: str | None
@@ -290,7 +290,7 @@ class SuggestionModel(ContractModel):
             title=card.title,
             year=card.year,
             kind=card.kind,
-            rating=card.rating if card.rating is not None else 0.0,
+            rating=card.rating,
             why=SuggestionReasonModel(code=card.reason, titles=list(card.reason_titles), count=None),
             ids=ids_of(card.ids),
             poster=card.poster,
@@ -353,6 +353,18 @@ class RecommendationSourceModel(ContractModel):
         return cls(provider=fact.provider, outcome=fact.outcome, http_status=fact.http_status, at=fact.asked_at)
 
 
+class SuggestionTotalsModel(ContractModel):
+    """The contract's ``SuggestionTotals``: what there is to discover, by kind (row 939).
+
+    Attributes:
+        movies: The films the reader neither owns, follows nor rejected, over the whole deck.
+        shows: The shows, likewise.
+    """
+
+    movies: int
+    shows: int
+
+
 class SuggestionPageModel(ContractModel):
     """The contract's ``SuggestionPage``: one page of the suggestions deck.
 
@@ -360,16 +372,20 @@ class SuggestionPageModel(ContractModel):
         suggestions: The page's cards, in deck order.
         next_cursor: The ``cursor`` the next page is asked with, ``None`` once the deck has no more.
         unavailable: Why the deck cannot be refilled, on the deck's first page; absent otherwise.
+        source: The provider the deck was fed by (row 924), ``None`` when the deck holds no card.
+        totals: What there is to discover, by kind, counted over the deck, on the first page; absent otherwise.
     """
 
     suggestions: list[SuggestionModel]
     next_cursor: str | None
+    source: str | None
     unavailable: SuggestionsUnavailableModel | None = None
+    totals: SuggestionTotalsModel | None = None
 
     @model_serializer(mode="wrap")
     # NO RETURN ANNOTATION ON PURPOSE: one would replace the body's schema in the contract with a bare object.
     def _omit_absent_reason(self, handler: SerializerFunctionWrapHandler):  # type: ignore[no-untyped-def]
-        """Leave ``unavailable`` out of the body when the page has nothing to say of it.
+        """Leave ``unavailable`` and ``totals`` out of the body when the page has nothing to say of them.
 
         Args:
             handler: Pydantic's own serialisation of the model.
@@ -378,8 +394,9 @@ class SuggestionPageModel(ContractModel):
             The body, without ``unavailable`` when it is ``None``.
         """
         body = handler(self)
-        if body.get("unavailable") is None:
-            body.pop("unavailable", None)
+        for absent in ("unavailable", "totals"):
+            if body.get(absent) is None:
+                body.pop(absent, None)
         return body
 
     @classmethod
@@ -395,6 +412,7 @@ class SuggestionPageModel(ContractModel):
         return cls(
             suggestions=[SuggestionModel.from_card(card) for card in page.items],
             next_cursor=page.after,
+            source=page.source,
             unavailable=(
                 SuggestionsUnavailableModel(
                     reason="no_source",
@@ -405,6 +423,11 @@ class SuggestionPageModel(ContractModel):
                 )
                 if page.no_source
                 else None
+            ),
+            totals=(
+                None
+                if page.totals is None
+                else SuggestionTotalsModel(movies=page.totals.get("movie", 0), shows=page.totals.get("show", 0))
             ),
         )
 

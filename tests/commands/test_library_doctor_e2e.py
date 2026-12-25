@@ -83,6 +83,7 @@ def test_doctor_clean_db_overall_ok(tmp_path, test_config) -> None:
         "merkle_drift",
         "canonical_provider_populated",
         "phantom_paths",
+        "acquire_quarantine",
     }
     for name in expected:
         assert name in check_names, f"Check '{name}' missing from doctor output"
@@ -308,6 +309,21 @@ def test_doctor_corrupt_db_exits_gracefully(tmp_path, test_config) -> None:
     assert_no_python_traceback(result)
 
 
+def test_doctor_names_the_quarantined_acquire_store(tmp_path, test_config) -> None:
+    """A quarantine file beside the environment's acquire.db → the acquire_quarantine check FAILs (row 696)."""
+    db_path = make_synthetic_db(tmp_path)
+    cfg = make_test_config_with_db(test_config, db_path)
+    acquire_db = cfg.acquire.db_path
+    acquire_db.parent.mkdir(parents=True, exist_ok=True)
+    (acquire_db.parent / f"{acquire_db.name}.corrupt-1700000000").write_bytes(b"x")
+    with patch(_PATCH_LOAD_CONFIG, return_value=cfg):
+        result = run_cli(["--format", "json", "library-doctor"])
+    assert result.exit_code != 0
+    check = _get_check(json_from_result(result, source_attr="stdout"), "acquire_quarantine")
+    assert check is not None
+    assert check["status"] == "fail"
+
+
 # ── 6. Output ──
 
 
@@ -320,9 +336,10 @@ def test_doctor_json_schema_valid(tmp_path, test_config) -> None:
     assert result.exit_code == 0
     data = assert_json_schema(result, required_keys=["overall_status", "checks", "elapsed_s"])
     assert isinstance(data["checks"], list)
-    # 12 checks: the 11 core health checks (index_outbox_failed included) + the
-    # proactive nfo_missing check (lib-fold Phase 5, DESIGN decision #3).
-    assert len(data["checks"]) == 12
+    # 13 checks: the 11 core health checks (index_outbox_failed included) + the
+    # proactive nfo_missing check (lib-fold Phase 5, DESIGN decision #3) + the
+    # acquire store's quarantine (row 696).
+    assert len(data["checks"]) == 13
 
 
 def test_doctor_error_exits_nonzero(test_config) -> None:

@@ -5668,7 +5668,7 @@
       },
       "QueueCardModel": {
         "additionalProperties": false,
-        "description": "The contract's ``QueueCard``: one acquisition's card, on its ladder.\n\nAttributes:\n    journey_id: The tunnel's opaque id; ``None`` before a tunnel carries it.\n    acquisition_id: The wanted row's opaque id; ``None`` where the card names none.\n    media_id: The staged medium's staging id; ``None`` where no staging folder backs the card.\n    title: The medium's title, else the release's name.\n    secondary_line: Never served: the contract carries the maquette's pre-formatted line verbatim\n        (D-L08-5), and a server sends facts.\n    kind: ``movie`` or ``show``; ``None`` when nothing says it.\n    without_poster: True when no poster is known; left out when one is.\n    ids: The medium's provider identity, ``None`` before it is identified.\n    poster: The poster's address; ``None`` when none is known.\n    requester: The first who asked, and where, when anyone did.\n    ladder: The eight rungs.\n    failed_step: The pipeline step whose error stopped it; left out for a step error at the Plex check.\n    plex_match: Plex's match, while it waits for the operator.\n    dropped_by_hand: The folder was put in the staging by hand.\n    requesters: Who asked for it.\n    season: Its season, if any.\n    episode: Its episode, if any.\n    absorbed_by: The season's journey that carries it, if any.\n    trigger: Who launched the acquisition, when known.\n    release: The release it follows, once one is taken.\n    closure: The tunnel's closure, until the reader saw it.\n    found_nothing: Its last search concluded and nothing is being grabbed (no release is there yet, or the\n        profile rejects every one there is); left out otherwise.\n    all_filtered: Releases exist and none passes the quality profile (with ``found_nothing``); left out otherwise.\n    next_search_at: When its own cadence tier makes its next search due, epoch seconds; left out when\n        the row is not waiting on one.",
+        "description": "The contract's ``QueueCard``: one acquisition's card, on its ladder.\n\nAttributes:\n    journey_id: The tunnel's opaque id; ``None`` before a tunnel carries it.\n    acquisition_id: The wanted row's opaque id; ``None`` where the card names none.\n    media_id: The staged medium's staging id; ``None`` where no staging folder backs the card.\n    title: The medium's title, else the release's name.\n    secondary_line: Never served: the contract carries the maquette's pre-formatted line verbatim\n        (D-L08-5), and a server sends facts.\n    kind: ``movie`` or ``show``; ``None`` when nothing says it.\n    without_poster: True when no poster is known; left out when one is.\n    ids: The medium's provider identity, ``None`` before it is identified.\n    poster: The poster's address; ``None`` when none is known.\n    requester: The first who asked, and where, when anyone did.\n    ladder: The eight rungs.\n    failed_step: The pipeline step whose error stopped it; left out for a step error at the Plex check.\n    failed_reason: Why that step refused, in its own words, when it said so (a skipped dispatch's identity\n        veto names its cause); left out when the step said nothing, the card then names the step alone.\n    plex_match: Plex's match, while it waits for the operator.\n    dropped_by_hand: The folder was put in the staging by hand.\n    requesters: Who asked for it.\n    season: Its season, if any.\n    episode: Its episode, if any.\n    absorbed_by: The season's journey that carries it, if any.\n    trigger: Who launched the acquisition, when known.\n    release: The release it follows, once one is taken.\n    closure: The tunnel's closure, until the reader saw it.\n    found_nothing: Its last search concluded and nothing is being grabbed (no release is there yet, or the\n        profile rejects every one there is); left out otherwise.\n    all_filtered: Releases exist and none passes the quality profile (with ``found_nothing``); left out otherwise.\n    next_search_at: When its own cadence tier makes its next search due, epoch seconds; left out when\n        the row is not waiting on one.",
         "properties": {
           "absorbedBy": {
             "anyOf": [
@@ -5734,6 +5734,16 @@
               }
             ],
             "title": "Episode"
+          },
+          "failedReason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "failedStep": {
             "anyOf": [
@@ -6987,7 +6997,7 @@
       },
       "RunDetail": {
         "additionalProperties": false,
-        "description": "``readRun``'s answer (the contract's ``RunDetail``): one passage in full.\n\nAttributes:\n    run_uid: Its uid.\n    trigger: What started it, as a token.\n    dry_run: Whether it only previewed.\n    started_at: When it started.\n    ended_at: When it ended; ``None`` while it runs.\n    outcome: How it ended; ``None`` when the run says nothing known.\n    duration_s: How long it lasted, in seconds.\n    kind: ``pipeline`` or ``maintenance``.\n    command: A maintenance run's command.\n    steps: The steps as far as the run got.\n    error: The error as the run recorded it: an exception's text, a child's output, or the\n        English line of the log for a failure the engine composed.\n    error_code: The code of a failure the engine composed (a timeout), which the interface\n        words in the reader's language; ``None`` for an exception.\n    error_params: The facts that code's words name; ``None`` without a code.\n    options_json: What it was asked, as recorded.\n    output_tail: The tail of its raw output.\n    subject: For one medium's passage, its title.\n    journey_id: For one medium's passage, the journey it climbed: the id its card serves in ``journeyId``;\n        ``None`` for any other run, and for a passage whose request is gone.",
+        "description": "``readRun``'s answer (the contract's ``RunDetail``): one passage in full.\n\nAttributes:\n    run_uid: Its uid.\n    trigger: What started it, as a token.\n    dry_run: Whether it only previewed.\n    started_at: When it started.\n    ended_at: When it ended; ``None`` while it runs.\n    outcome: How it ended; ``None`` when the run says nothing known.\n    duration_s: How long it lasted, in seconds.\n    kind: ``pipeline`` or ``maintenance``.\n    command: A maintenance run's command.\n    steps: The steps as far as the run got.\n    error: The error as the run recorded it: an exception's text, a child's output, or the\n        English line of the log for a failure the engine composed.\n    error_code: The code of a failure the engine composed (a timeout), which the interface\n        words in the reader's language; ``None`` for an exception.\n    error_params: The facts that code's words name; ``None`` without a code.\n    options_json: What it was asked, as recorded.\n    output_tail: The tail of its raw output.\n    subject: For one medium's passage, its title.\n    failed_reason: The step's own reason for the failure, when the step said one; left out otherwise.\n    journey_id: For one medium's passage, the journey it climbed: the id its card serves in ``journeyId``;\n        ``None`` for any other run, and for a passage whose request is gone.",
         "properties": {
           "command": {
             "anyOf": [
@@ -7073,6 +7083,16 @@
               }
             ],
             "title": "Errorparams"
+          },
+          "failedReason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "journeyId": {
             "anyOf": [
@@ -8770,6 +8790,7 @@
           "step.dispatch.merge_landing_kept",
           "step.dispatch.folder_unlisted",
           "step.dispatch.existing_copy_unknown",
+          "step.dispatch.seed_obligations_unknown",
           "step.dispatch.aside_left",
           "step.dispatch.superseded",
           "step.dispatch.destination_refused",
@@ -8924,7 +8945,7 @@
       },
       "SuggestionModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Suggestion``: one card of the deck.\n\nAttributes:\n    id: The card's handle, which a rejection and its undo address it by.\n    title: The provider's title.\n    year: The release or first-air year, ``None`` when the provider gives none.\n    kind: ``movie`` or ``show``.\n    rating: The provider's rating, ``0`` when none came with the title.\n    why: The reason's code and parameters, which the interface words.\n    ids: Its provider identity, ``None`` when it has none the library knows.\n    poster: The poster's address, ``None`` when none is known.\n    poster_high_definition: The full-screen poster, ``None``: the deck keeps none.",
+        "description": "The contract's ``Suggestion``: one card of the deck.\n\nAttributes:\n    id: The card's handle, which a rejection and its undo address it by.\n    title: The provider's title.\n    year: The release or first-air year, ``None`` when the provider gives none.\n    kind: ``movie`` or ``show``.\n    rating: The provider's rating, ``None`` when none came with the title (row 940).\n    why: The reason's code and parameters, which the interface words.\n    ids: Its provider identity, ``None`` when it has none the library knows.\n    poster: The poster's address, ``None`` when none is known.\n    poster_high_definition: The full-screen poster, ``None``: the deck keeps none.",
         "properties": {
           "id": {
             "title": "Id",
@@ -8982,8 +9003,15 @@
             "title": "Posterhighdefinition"
           },
           "rating": {
-            "title": "Rating",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating"
           },
           "title": {
             "title": "Title",
@@ -9020,7 +9048,7 @@
       },
       "SuggestionPageModel": {
         "additionalProperties": false,
-        "description": "The contract's ``SuggestionPage``: one page of the suggestions deck.\n\nAttributes:\n    suggestions: The page's cards, in deck order.\n    next_cursor: The ``cursor`` the next page is asked with, ``None`` once the deck has no more.\n    unavailable: Why the deck cannot be refilled, on the deck's first page; absent otherwise.",
+        "description": "The contract's ``SuggestionPage``: one page of the suggestions deck.\n\nAttributes:\n    suggestions: The page's cards, in deck order.\n    next_cursor: The ``cursor`` the next page is asked with, ``None`` once the deck has no more.\n    unavailable: Why the deck cannot be refilled, on the deck's first page; absent otherwise.\n    source: The provider the deck was fed by (row 924), ``None`` when the deck holds no card.\n    totals: What there is to discover, by kind, counted over the deck, on the first page; absent otherwise.",
         "properties": {
           "nextCursor": {
             "anyOf": [
@@ -9033,12 +9061,33 @@
             ],
             "title": "Nextcursor"
           },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
           "suggestions": {
             "items": {
               "$ref": "#/components/schemas/SuggestionModel"
             },
             "title": "Suggestions",
             "type": "array"
+          },
+          "totals": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SuggestionTotalsModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "unavailable": {
             "anyOf": [
@@ -9053,7 +9102,8 @@
         },
         "required": [
           "suggestions",
-          "nextCursor"
+          "nextCursor",
+          "source"
         ],
         "title": "SuggestionPageModel",
         "type": "object"
@@ -9095,6 +9145,26 @@
           "count"
         ],
         "title": "SuggestionReasonModel",
+        "type": "object"
+      },
+      "SuggestionTotalsModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``SuggestionTotals``: what there is to discover, by kind (row 939).\n\nAttributes:\n    movies: The films the reader neither owns, follows nor rejected, over the whole deck.\n    shows: The shows, likewise.",
+        "properties": {
+          "movies": {
+            "title": "Movies",
+            "type": "integer"
+          },
+          "shows": {
+            "title": "Shows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "movies",
+          "shows"
+        ],
+        "title": "SuggestionTotalsModel",
         "type": "object"
       },
       "SuggestionsUnavailableModel": {

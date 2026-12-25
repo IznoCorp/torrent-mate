@@ -300,7 +300,9 @@ class SeedObligationRecorded(Event):
     Attributes:
         info_hash: Torrent info-hash (hex string).
         source_tracker: Tracker name (e.g. ``"c411"``).
-        min_seed_time_s: Minimum seed time in seconds (snapshot from economy config).
+        min_seed_time_s: Minimum seed time in seconds (snapshot from economy config); 0 for a row
+            whose rule is ``unknown`` (its tracker declares no economy, row 1015): nothing meets that
+            row, and the 0 is no duration owed — no push nor sentence renders it.
         dispatched_path: Absolute path of the dispatched media; ``None`` until move.
     """
 

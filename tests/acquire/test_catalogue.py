@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import threading
 from dataclasses import dataclass, field
@@ -392,6 +393,29 @@ class TestOpen:
         path.write_bytes(b"this is not a sqlite database" * 100)
         with pytest.raises(AcquireCorruptError):
             CatalogueStore(path).episodes("tvdb", "1")
+
+    def test_a_quarantined_database_raises_and_no_fresh_one_is_created(self, tmp_path: Path) -> None:
+        """A quarantine file beside acquire.db: the catalogue's open raises and creates nothing (row 696)."""
+        path = tmp_path / "acquire.db"
+        (tmp_path / "acquire.db.corrupt-1700000000").write_bytes(b"the corrupt store, moved aside")
+        with pytest.raises(AcquireCorruptError):
+            CatalogueStore(path).episodes("tvdb", "1")
+        assert not path.exists()
+
+    @pytest.mark.skipif(os.geteuid() == 0, reason="root reads every directory")
+    def test_a_folder_that_cannot_be_listed_raises_and_no_fresh_one_is_created(self, tmp_path: Path) -> None:
+        """The folder of acquire.db cannot be listed: the catalogue's open raises, creates nothing (row 696, a1 #1)."""
+        folder = tmp_path / "data"
+        folder.mkdir()
+        path = folder / "acquire.db"
+        (folder / "acquire.db.corrupt-1700000000").write_bytes(b"the corrupt store, moved aside")
+        folder.chmod(0o300)
+        try:
+            with pytest.raises(AcquireCorruptError, match="cannot be listed"):
+                CatalogueStore(path).episodes("tvdb", "1")
+        finally:
+            folder.chmod(0o700)
+        assert not path.exists()
 
     def test_the_lock_timeout_is_the_acquire_stores(self) -> None:
         """One migration-lock timeout for every opener of acquire.db."""

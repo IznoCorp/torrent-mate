@@ -6,11 +6,20 @@
 // category) or a list is worded first, under the same name with « Said ».
 import i18next from "i18next";
 
-import type { Schemas } from "../../lib/contract-schemas";
-import { diskName } from "./compose";
+import type { Schemas } from "./contract-schemas";
 
 type StepReason = Schemas["StepReason"];
 type RunDetail = Schemas["RunDetail"];
+
+/**
+ * A disk's name, the same wherever it is named: a configured disk as its
+ * configuration names it, the two volumes the pipeline works in by their words.
+ *
+ * @param id The disk's id.
+ * @returns The name.
+ */
+export const diskName = (id: string): string =>
+  i18next.t(`screens.system.disk.${id}`, { defaultValue: id });
 
 /** The code whose three counts make one list of what was found. */
 const SCRAPED = "step.scrape.scraped";
@@ -20,6 +29,12 @@ const DETAILS_FAILED = "step.scrape.details_failed";
 
 /** The code whose `cause` words the end of its sentence. */
 const IDENTITY_UNVERIFIED = "step.dispatch.identity_unverified";
+
+/**
+ * The code a sandbox's guard serves when it refuses a destination (row 718), whose sentence is the plain one the run
+ * page has always said (`screens.run.dispatchOutsideSandbox`), not the batch line's (which names the item).
+ */
+const DESTINATION_REFUSED = "step.dispatch.destination_refused";
 
 /** The parameters that name a code, and where its word lives. */
 const NAMED: Record<string, string> = {
@@ -91,6 +106,58 @@ export function reasonInWords(reason: StepReason): string {
 }
 
 /**
+ * One reason in words, only where the catalogue has words for its code.
+ *
+ * A CARD DRAWS WHAT IT IS SERVED: a code this build's `reasons` catalogue does not hold (a newer server's) would
+ * say the bare code, so the caller keeps its own sentence instead.
+ *
+ * A SANDBOX'S REFUSAL IS SAID PLAINLY (row 718): the folder panel, the journey panel and the run page all word a reason
+ * through here, and a page about one folder names no item, so the three say the run page's plain sentence, not the
+ * batch line `reasonInWords` gives (which names the item and stays the batch's).
+ *
+ * @param reason The code and its facts.
+ * @returns The sentence; `null` for a code the catalogue has no words for.
+ */
+export function knownReasonInWords(reason: StepReason): string | null {
+  if (reason.code === DESTINATION_REFUSED) return i18next.t("screens.run.dispatchOutsideSandbox");
+  return i18next.exists(`reasons.${reason.code}`) ? reasonInWords(reason) : null;
+}
+
+/**
+ * What a card's failed step says in full: the reason's whole sentence with its way out, else the step's own sentence.
+ *
+ * THE ONE WORDING OF THE WHOLE SENTENCE, for the folder panel and the journey panel (the card says a short cause) and
+ * which the run page's `runErrorInWords` words by the same `knownReasonInWords`: a reason this build has no words for
+ * says the step alone, never an empty line.
+ *
+ * @param step The pipeline step that failed.
+ * @param reason The step's own reason, if it served one.
+ * @returns The sentence.
+ */
+export function failureInWords(step: string, reason: StepReason | null | undefined): string {
+  const said = reason ? knownReasonInWords(reason) : null;
+  return said ?? i18next.t("surfaces.card.failedStep", { step: i18next.t(`screens.run.step.${step}`) });
+}
+
+/**
+ * One reason in a few words, only where the catalogue holds a short form for its code.
+ *
+ * A SMALL SURFACE (a card) SAYS THE CAUSE, NOT THE SENTENCE: the long sentence, with its name and its way out, is said
+ * on the two panels and the run page. A code's short forms live under `reasons.short.<code>`, one line per value of
+ * the reason's `cause`, and the line `unknown` says a reason served with no cause or a cause this build does not
+ * know. A short form carries no name, no way out and no full stop.
+ *
+ * @param reason The code and its facts.
+ * @returns The few words; `null` for a code the catalogue holds no short form for.
+ */
+export function shortReasonInWords(reason: StepReason): string | null {
+  const group = `reasons.short.${reason.code}`;
+  const cause = typeof reason.params.cause === "string" ? reason.params.cause : "";
+  if (cause !== "" && i18next.exists(`${group}.${cause}`)) return i18next.t(`${group}.${cause}`);
+  return i18next.exists(`${group}.unknown`) ? i18next.t(`${group}.unknown`) : null;
+}
+
+/**
  * The failure a passage recorded, in the reader's words.
  *
  * A FAILURE THE ENGINE COMPOSED (a timeout) ARRIVES AS A CODE AND ITS FACTS, worded under
@@ -100,16 +167,14 @@ export function reasonInWords(reason: StepReason): string {
  * @param run The passage.
  * @returns The failure in words; `null` when the passage recorded none.
  */
-export function runErrorInWords(run: Pick<RunDetail, "error" | "errorCode" | "errorParams">): string | null {
+export function runErrorInWords(run: Pick<RunDetail, "error" | "errorCode" | "errorParams" | "failedReason">): string | null {
   // A DESTINATION A SANDBOX'S GUARD REFUSED (row 718) is said plainly: the `reason` beside it is the guard's raw line.
   if (run.errorCode === "dispatch_refused" && run.errorParams?.refusal === "outside_sandbox")
     return i18next.t("screens.run.dispatchOutsideSandbox");
-  // A DISPATCH THAT SAID WHY (row 949) carries its step reason's code and facts beside the raw line: said as the
-  // batch passage says it, never as « refusé (skipped) : Replace blocked… ».
-  if (run.errorCode === "dispatch_refused" && typeof run.errorParams?.reasonCode === "string") {
-    const { reasonCode, action: _action, reason: _reason, refusal: _refusal, ...facts } = run.errorParams;
-    return reasonInWords({ code: String(reasonCode), params: facts } as StepReason);
-  }
+  // A FAILURE THAT SAID WHY (row 949) carries the step's own reason, typed: said as the batch passage says it, never
+  // as « refusé (skipped) : Replace blocked… ». A code this build has no words for keeps the code's own sentence.
+  const own = run.failedReason ? knownReasonInWords(run.failedReason) : null;
+  if (own !== null) return own;
   if (run.errorCode) return i18next.t(`screens.run.errors.${run.errorCode}`, { ...run.errorParams });
   return run.error ?? null;
 }

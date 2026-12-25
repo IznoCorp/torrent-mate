@@ -33,6 +33,7 @@ from personalscraper.app.tunnels.read_model import Card, CardRequester, Closure,
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.acquisition_reads import ProviderIdsOrNull, ids_of
 from personalscraper.http_v1.models.media import ProviderIdValue
+from personalscraper.http_v1.models.pipeline import StepReason
 from personalscraper.logger import get_logger
 
 log = get_logger("http_v1.models.cards")
@@ -299,6 +300,8 @@ class QueueCardModel(ContractModel):
         requester: The first who asked, and where, when anyone did.
         ladder: The eight rungs.
         failed_step: The pipeline step whose error stopped it; left out for a step error at the Plex check.
+        failed_reason: Why that step refused, in its own words, when it said so (a skipped dispatch's identity
+            veto names its cause); left out when the step said nothing, the card then names the step alone.
         plex_match: Plex's match, while it waits for the operator.
         dropped_by_hand: The folder was put in the staging by hand.
         requesters: Who asked for it.
@@ -327,6 +330,7 @@ class QueueCardModel(ContractModel):
     requester: RequesterModel | None = None
     ladder: list[JourneyStageModel] | None = None
     failed_step: _FailedStep | None = None
+    failed_reason: StepReason | None = None
     plex_match: PlexMatchModel | None = None
     dropped_by_hand: bool | None = None
     requesters: list[CardAccountModel] | None = None
@@ -374,6 +378,8 @@ class QueueCardModel(ContractModel):
             values["requester"] = RequesterModel(name=first.name, via=first.via.value)
         if card.failed_step is not None and card.failed_step.value in _FAILED_STEPS:
             values["failed_step"] = card.failed_step.value
+        if card.failed_reason is not None:
+            values["failed_reason"] = StepReason(code=card.failed_reason.code, params=card.failed_reason.params)
         if card.plex_match is not None:
             values["plex_match"] = PlexMatchModel.from_match(card.plex_match)
         if card.closure is not None:

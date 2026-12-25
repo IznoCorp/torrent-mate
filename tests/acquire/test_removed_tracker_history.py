@@ -33,7 +33,7 @@ for an unknown tracker name:
 - the dispatch-time writer degrades to a logged ``tracker-unresolved`` MISS
   instead of crashing when a live torrent still carries the removed tracker's
   tag;
-- the grab-time writer skips silently when the tracker has no config entry;
+- the grab-time writer records an ``unknown`` row when the tracker has no config entry (row 1015);
 - ``ratio_state``, ``cross_seed_history``, ``tracker_observation`` and
   ``tracker_health`` rows keyed on the removed tracker remain readable and inert;
 - an overlay and an ``.env`` still naming the removed tracker load, and the
@@ -311,8 +311,8 @@ def test_record_dispatch_degrades_to_a_logged_miss(
     assert "tracker-unresolved" in caplog.text
 
 
-def test_grab_obligation_writer_skips_the_removed_tracker(store: ConcreteAcquireStore, removed: str) -> None:
-    """The grab-time writer skips silently when the tracker has no config entry."""
+def test_grab_obligation_writer_records_the_removed_tracker_unknown(store: ConcreteAcquireStore, removed: str) -> None:
+    """The grab-time writer records an unknown row when the tracker has no config entry (row 1015: never free)."""
     config = MagicMock()
     config.acquire = AcquireConfig()
     config.tracker = TrackerConfig(
@@ -328,7 +328,9 @@ def test_grab_obligation_writer_skips_the_removed_tracker(store: ConcreteAcquire
 
     service._record_seed_obligation("beef" * 10, removed)  # must not raise
 
-    assert store.seed.find_active_by_hash("beef" * 10) is None
+    obligation = store.seed.find_active_by_hash("beef" * 10)
+    assert obligation is not None
+    assert (obligation.source_tracker, obligation.seed_rule, obligation.min_seed_time_s) == (removed, "unknown", 0)
 
 
 def test_historical_cross_seed_row_stays_readable_and_inert(store: ConcreteAcquireStore, removed: str) -> None:

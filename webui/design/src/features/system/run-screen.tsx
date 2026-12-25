@@ -20,7 +20,7 @@ import { useRun } from "./queries";
 import { leftBehindPointer } from "./run-left-behind";
 import { type AcquisitionQueue, useAcquisitionQueue } from "../../lib/queue";
 import { useUiState } from "../../lib/store-access";
-import { reasonInWords, runErrorInWords } from "./reasons";
+import { reasonInWords, runErrorInWords } from "../../lib/reasons";
 import { commandName } from "./compose";
 import { durationInWords, whenItRan } from "./run-list";
 import { useEngineDrawing } from "../../lib/engine-drawing";

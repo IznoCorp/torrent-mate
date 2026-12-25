@@ -369,6 +369,7 @@ class RunDetail(ContractModel):
         options_json: What it was asked, as recorded.
         output_tail: The tail of its raw output.
         subject: For one medium's passage, its title.
+        failed_reason: The step's own reason for the failure, when the step said one; left out otherwise.
         journey_id: For one medium's passage, the journey it climbed: the id its card serves in ``journeyId``;
             ``None`` for any other run, and for a passage whose request is gone.
     """
@@ -389,6 +390,7 @@ class RunDetail(ContractModel):
     options_json: str | None = None
     output_tail: str | None = None
     subject: str | None = None
+    failed_reason: StepReason | None = None
     journey_id: str | None = None
 
     @classmethod
@@ -419,6 +421,11 @@ class RunDetail(ContractModel):
                 "options_json": run.options_json,
                 "output_tail": run.output_tail,
                 "subject": run.subject,
+                "failed_reason": (
+                    None
+                    if run.failed_reason is None
+                    else {"code": run.failed_reason.code, "params": run.failed_reason.params}
+                ),
                 "journey_id": run.journey_id,
             }
         )

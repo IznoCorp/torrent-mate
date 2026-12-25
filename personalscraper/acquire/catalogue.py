@@ -29,7 +29,7 @@ from typing import Protocol
 
 from personalscraper._fs_utils import name_variants
 from personalscraper.acquire.errors import AcquireCorruptError, AcquireLockError, AcquireMigrationError
-from personalscraper.acquire.store import _MIGRATION_LOCK_TIMEOUT_S, _OPEN_DB_ERROR_FACTORIES
+from personalscraper.acquire.store import _MIGRATION_LOCK_TIMEOUT_S, _OPEN_DB_ERROR_FACTORIES, refuse_if_quarantined
 from personalscraper.api.metadata._base import EpisodeInfo, MediaDetails
 from personalscraper.api.metadata.title_mode import TitleMode, title_mode
 from personalscraper.core.sqlite import apply_migrations, connect_read_only, db_lock, open_db
@@ -118,7 +118,7 @@ class CatalogueStore:
         Raises:
             CatalogueReadOnlyError: On a read-only store, which never opens for writing.
             AcquireLockError: If the brief migration lock cannot be acquired.
-            AcquireCorruptError: If ``acquire.db`` is malformed.
+            AcquireCorruptError: If ``acquire.db`` is malformed, or a quarantined copy lies beside it.
             AcquireMigrationError: If a pending migration fails to apply.
         """
         if self._read_only:
@@ -126,6 +126,7 @@ class CatalogueStore:
         if self._conn is None:
             self._db_path.parent.mkdir(parents=True, exist_ok=True)
             with db_lock(self._db_path, timeout=_MIGRATION_LOCK_TIMEOUT_S, error_factory=AcquireLockError):
+                refuse_if_quarantined(self._db_path)
                 conn = open_db(self._db_path, errors=_OPEN_DB_ERROR_FACTORIES)
                 apply_migrations(conn, _MIGRATIONS_DIR, error_factory=AcquireMigrationError)
             self._conn = conn

@@ -225,11 +225,18 @@ class SuggestionPage:
         no_source: The recommenders that are no source, and why, when the deck has none to be refilled from;
             told on the deck's first page only (empty when it has one, on a later page, or when this service
             is not told).
+        source: The provider the deck was fed by (the first source that answered, row 924); ``None`` when the
+            deck holds no card.
+        totals: What there is to discover, by kind: every row of the deck the reader neither owns, follows nor
+            rejected, not the page's cards (row 939); on the first page only, ``None`` on a later one, whose
+            count would take again the rejections the reader made since.
     """
 
     items: tuple[SuggestedMedium, ...]
     after: str | None
     no_source: tuple[MissingSource, ...] = ()
+    source: str | None = None
+    totals: Mapping[FollowKind, int] | None = None
 
 
 def media_ref_of(provider: str, provider_id: str, external_ids: Mapping[str, str] | None = None) -> MediaRef | None:
@@ -407,27 +414,59 @@ class Suggestions:
         key = self._cursor_key()
         cursor = _cursor_of(after, key)
         kept: list[SuggestionRow] = []
+        totals: dict[FollowKind, int] | None = None
         with closing(self._open_store()) as store, closing(self._open_ownership()) as ownership:
-            while len(kept) < limit:
-                rows = store.suggestions.after(cursor, _BATCH)
-                if not rows:
-                    break
-                rejected = set(self._rejections.rejected(actor, [_key_of(r) for r in rows]))
-                for row in rows:
-                    cursor = row.id
-                    if _key_of(row) in rejected or _is_followed(store, row) or _is_owned(ownership, row):
-                        continue
-                    kept.append(row)
-                    if len(kept) == limit:
+            if after is None:
+                # THE FIRST PAGE READS THE DECK WHOLE, the reader's rejections asked ONCE for all of it: its cards
+                # and its totals are the same rows left, so the totals count exactly what paging to the end serves
+                # (row 939), and one answer never holds two readings of the rejections.
+                left = self._left(actor, store, ownership, _whole(store))
+                totals = {"movie": 0, "show": 0}
+                for row in left:
+                    totals[row.kind] += 1
+                kept = left[:limit]
+            else:
+                while len(kept) < limit:
+                    rows = store.suggestions.after(cursor, _BATCH)
+                    if not rows:
                         break
+                    for row in self._left(actor, store, ownership, rows):
+                        kept.append(row)
+                        if len(kept) == limit:
+                            break
+                    cursor = rows[-1].id
             titles = self._seed_titles(actor, store, kept)
+            source = store.suggestions.source()
         items = tuple(_medium_of(row, key, titles.get((row.reason, row.seed_key, row.kind))) for row in kept)
         # A page short of its limit read the deck to its end: nothing follows it.
         return SuggestionPage(
             items=items,
             after=items[-1].cursor if len(items) == limit else None,
             no_source=() if after is not None or self._sources_missing is None else self._sources_missing(),
+            source=source,
+            totals=totals,
         )
+
+    def _left(
+        self, actor: Actor, store: AcquireStore, ownership: OwnershipReader, rows: Sequence[SuggestionRow]
+    ) -> list[SuggestionRow]:
+        """The rows the reader neither owns, follows nor rejected, in deck order: what a page may serve.
+
+        Args:
+            actor: The reader, whose rejections alone count; asked once for all of ``rows``.
+            store: The acquire store, open.
+            ownership: The library's ownership, open.
+            rows: Rows of the deck, in deck order.
+
+        Returns:
+            The rows left.
+        """
+        rejected = set(self._rejections.rejected(actor, [_key_of(r) for r in rows]))
+        return [
+            row
+            for row in rows
+            if _key_of(row) not in rejected and not _is_followed(store, row) and not _is_owned(ownership, row)
+        ]
 
     @requires("rejectSuggestion")
     def reject(self, actor: Actor, suggestion_id: str) -> None:
@@ -522,6 +561,23 @@ class Suggestions:
         """
         follow = None if row.id is None else FollowRepository(store).get_by_id(FollowId(row.id))
         return follow is not None and follow.readable_by(actor, self._owner())
+
+
+def _whole(store: AcquireStore) -> list[SuggestionRow]:
+    """Read the deck whole, in deck order.
+
+    Args:
+        store: The acquire store, open.
+
+    Returns:
+        Every row of the deck.
+    """
+    rows: list[SuggestionRow] = []
+    cursor: int | None = None
+    while batch := store.suggestions.after(cursor, _BATCH):
+        rows.extend(batch)
+        cursor = batch[-1].id
+    return rows
 
 
 def _stands(row: FollowedSeries) -> bool:

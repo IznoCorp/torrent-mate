@@ -285,6 +285,7 @@
       "EpisodeFetcher": "Episodes",
       "ArtworkProvider": "Artwork",
       "VideoProvider": "Trailers",
+      "RecommendationProvider": "Recommendations",
       "bandwidth": "Bandwidth",
       "bonuses": "Bonuses",
       "circuit_breakers": "Cut-off",
@@ -2507,6 +2508,7 @@
       "plexMatch": "Plex recognised it as “{{title}}”, not as this title.",
       "plexNotFound": "Plex shows no item for this folder. Title searched: “{{title}}”.",
       "failedStep": "The “{{step}}” step failed.",
+      "failedStepShort": "The “{{step}}” step failed: {{reason}}",
       "closure": {
         "torrent_removed": "The torrent was removed from qBittorrent: this journey is closed.",
         "files_absent": "Its files have disappeared from qBittorrent's disk: this journey is closed.",
@@ -3065,6 +3067,18 @@
         "held": "Offline: the quarantine of “{{title}}” will go out when the network is back, the folder has not moved.",
         "failed": "The network did not answer: “{{title}}” was not quarantined."
       },
+      "requestDrop": {
+        "act": "Drop the request",
+        "heading": "Drop the request for “{{title}}”?",
+        "bodyBefore": "The request for ",
+        "bodyAfter": " is dropped: nothing was downloaded and nothing is deleted. It will not come back on its own: to take it up again, ask for the season again from its sheet.",
+        "confirm": "Drop the request",
+        "cancel": "Keep the request",
+        "done": "Request for “{{title}}” dropped: nothing was downloaded.",
+        "refused": "Dropping the request was refused: it goes on.",
+        "held": "Offline: dropping the request for “{{title}}” will go out when the network is back; it goes on until then.",
+        "failed": "The network did not answer: dropping the request for “{{title}}” is not confirmed."
+      },
       "deleteStaged": {
         "heading": "Delete “{{title}}” from disk?",
         "bodyBefore": "The folder ",
@@ -3306,8 +3320,10 @@
       "key_missing": "{{provider}}: \"{{secret}}\" is missing (see Secrets and access).",
       "not_configured": "{{provider}}: \"{{secret}}\" is set, but the provider is not listed for recommendations (providers.RecommendationProvider)."
     },
+    "deckSource": "Suggestions from {{provider}}.",
     "sourceRefusedLead": "{{provider}} refuses our key.",
     "sourceRefusedRest": "Suggestions come from {{provider}} alone. It refused the saved key at the last refresh ({{time}}): no suggestion will come until a valid key is saved in Settings › Secrets and access.",
+    "sourceRefusedRestSeveral": "{{provider}} refused the saved key at the last refresh ({{time}}) and no suggestion came from {{others}}: suggestions come back once a valid key is saved in Settings › Secrets and access, or as soon as another source answers.",
     "sourceRefusedOthers": "{{provider}} refused the saved key at the last refresh ({{time}}): meanwhile, suggestions come from {{others}}. Its own come back once a valid key is saved in Settings › Secrets and access.",
     "sourceUnreachable": "{{provider}} did not answer at the last refresh ({{time}}): suggestions come back when it answers.",
     "allSeenLead": "You have been through everything.",
@@ -3764,7 +3780,7 @@
       },
       "supervisor_down": {
         "title": "Supervisor stopped",
-        "body": "The supervisor is stopped, or refuses to start because its library is refused. See System."
+        "body": "The supervisor is stopped, or refuses to start because its library or its acquisition database is refused. See System."
       }
     },
     "account": {
@@ -3837,7 +3853,7 @@
         },
         "supervisor_down": {
           "label": "Supervisor stopped",
-          "description": "The supervisor is stopped, or refuses to start: its library is refused."
+          "description": "The supervisor is stopped, or refuses to start: its library or its acquisition database is refused."
         }
       },
       "account": {
@@ -3857,7 +3873,7 @@
     },
     "system": {
       "supervisor": {
-        "boot_refused": "The supervisor did not start: its library was refused and it stays stopped. The cause is in the server log."
+        "boot_refused": "The supervisor did not start: its library or its acquisition database was refused and it stays stopped. The cause is in the server log."
       }
     }
   },
@@ -4040,6 +4056,7 @@
         "merge_landing_kept": "{{name}}: not filed, {{path}} holds a leftover of an interrupted merge, possibly the only copy: to check by hand",
         "folder_unlisted": "{{name}}: not filed, {{path}} could not be read whole: what it holds is unknown",
         "existing_copy_unknown": "{{name}}: not filed, disk {{disk}} could not be read and an existing copy may live there",
+        "seed_obligations_unknown": "{{name}}: not filed, the sharing obligation of the folder in place could not be read",
         "aside_left": "{{name}}: not filed, the folder {{aside}} an earlier pass set aside is still there",
         "superseded": "{{name}}: set aside in favour of {{winner}}",
         "destination_refused": "{{name}}: not filed, its folder or its destination is outside this environment's folders",
@@ -4058,6 +4075,20 @@
       "staged_no_id": "the NFO file of the folder to file has no readable id. Nothing was touched; its identification must be redone before the filing.",
       "no_common_provider": "the folder to file and the one already in place have no provider id in common, so nothing proves they are the same title. Nothing was touched.",
       "unknown": "the identity of the folder in place could not be verified"
+    },
+    "short": {
+      "step": {
+        "dispatch": {
+          "identity_unverified": {
+            "old_style_nfo": "NFO file in place in an old format",
+            "no_id": "folder in place with no readable id",
+            "unreadable": "an NFO file could not be read",
+            "staged_no_id": "folder to file with no readable id",
+            "no_common_provider": "no id in common with the folder in place",
+            "unknown": "identity of the folder in place not verified"
+          }
+        }
+      }
     },
     "category": {
       "movies": "movies",

@@ -285,6 +285,7 @@
       "EpisodeFetcher": "Épisodes",
       "ArtworkProvider": "Illustrations",
       "VideoProvider": "Bandes-annonces",
+      "RecommendationProvider": "Suggestions",
       "bandwidth": "Débit",
       "bonuses": "Bonus",
       "circuit_breakers": "Coupure",
@@ -2507,6 +2508,7 @@
       "plexMatch": "Plex l'a reconnu comme « {{title}} », pas comme ce titre.",
       "plexNotFound": "Plex ne montre aucun élément pour ce dossier. Titre cherché : « {{title}} ».",
       "failedStep": "L'étape « {{step}} » a échoué.",
+      "failedStepShort": "L'étape « {{step}} » a échoué : {{reason}}",
       "closure": {
         "torrent_removed": "Le torrent a été retiré de qBittorrent : ce parcours est clos.",
         "files_absent": "Ses fichiers ont disparu du disque de qBittorrent : ce parcours est clos.",
@@ -3065,6 +3067,18 @@
         "held": "Hors connexion : la mise en quarantaine de « {{title}} » partira au retour du réseau, le dossier n'a pas bougé.",
         "failed": "Le réseau n'a pas répondu : « {{title}} » n'a pas été mis en quarantaine."
       },
+      "requestDrop": {
+        "act": "Abandonner la demande",
+        "heading": "Abandonner la demande de « {{title}} » ?",
+        "bodyBefore": "La demande de ",
+        "bodyAfter": " est abandonnée : rien n'a été téléchargé et rien n'est supprimé. Elle ne reviendra pas d'elle-même : pour la reprendre, redemandez la saison depuis sa fiche.",
+        "confirm": "Abandonner la demande",
+        "cancel": "Garder la demande",
+        "done": "Demande de « {{title}} » abandonnée : rien n'a été téléchargé.",
+        "refused": "L'abandon de la demande a été refusé : elle continue.",
+        "held": "Hors connexion : l'abandon de la demande de « {{title}} » partira au retour du réseau, elle continue d'ici là.",
+        "failed": "Le réseau n'a pas répondu : l'abandon de la demande de « {{title}} » n'est pas confirmé."
+      },
       "deleteStaged": {
         "heading": "Supprimer « {{title}} » du disque ?",
         "bodyBefore": "Le dossier ",
@@ -3306,8 +3320,10 @@
       "key_missing": "{{provider}} : il manque « {{secret}} » (voir Secrets et accès).",
       "not_configured": "{{provider}} : « {{secret}} » est en place, mais le fournisseur n'est pas listé dans les recommandations."
     },
+    "deckSource": "Suggestions proposées par {{provider}}.",
     "sourceRefusedLead": "{{provider}} refuse notre clé.",
     "sourceRefusedRest": "Les suggestions viennent de {{provider}} seul. Il a refusé la clé enregistrée au dernier rafraîchissement ({{time}}) : aucune suggestion n'arrivera tant qu'une clé valide n'est pas enregistrée dans Réglages › Secrets et accès.",
+    "sourceRefusedRestSeveral": "{{provider}} a refusé la clé enregistrée au dernier rafraîchissement ({{time}}) et aucune suggestion n'est venue de {{others}} : les suggestions reviendront quand une clé valide sera enregistrée dans Réglages › Secrets et accès, ou dès qu'une autre source répondra.",
     "sourceRefusedOthers": "{{provider}} a refusé la clé enregistrée au dernier rafraîchissement ({{time}}) : en attendant, les suggestions viennent de {{others}}. Les siennes reviendront quand une clé valide sera enregistrée dans Réglages › Secrets et accès.",
     "sourceUnreachable": "{{provider}} n'a pas répondu lors du dernier rafraîchissement ({{time}}) : les suggestions reviendront quand il répondra.",
     "allSeenLead": "Vous avez tout parcouru.",
@@ -3764,7 +3780,7 @@
       },
       "supervisor_down": {
         "title": "Superviseur arrêté",
-        "body": "Le superviseur est arrêté, ou il refuse de démarrer parce que sa bibliothèque est refusée. Voir Système."
+        "body": "Le superviseur est arrêté, ou il refuse de démarrer parce que sa bibliothèque ou sa base des acquisitions est refusée. Voir Système."
       }
     },
     "account": {
@@ -3837,7 +3853,7 @@
         },
         "supervisor_down": {
           "label": "Superviseur arrêté",
-          "description": "Le superviseur est arrêté, ou il refuse de démarrer : sa bibliothèque est refusée."
+          "description": "Le superviseur est arrêté, ou il refuse de démarrer : sa bibliothèque ou sa base des acquisitions est refusée."
         }
       },
       "account": {
@@ -3857,7 +3873,7 @@
     },
     "system": {
       "supervisor": {
-        "boot_refused": "Le superviseur n'a pas démarré : sa bibliothèque a été refusée et il reste arrêté. La cause est dans le journal du serveur."
+        "boot_refused": "Le superviseur n'a pas démarré : sa bibliothèque ou sa base des acquisitions a été refusée et il reste arrêté. La cause est dans le journal du serveur."
       }
     }
   },
@@ -4040,6 +4056,7 @@
         "merge_landing_kept": "{{name}} : pas rangé, {{path}} contient un reste d'une fusion interrompue, peut-être la seule copie : à vérifier à la main",
         "folder_unlisted": "{{name}} : pas rangé, {{path}} n'a pas pu être lu en entier : ce qu'il contient est inconnu",
         "existing_copy_unknown": "{{name}} : pas rangé, le disque {{disk}} n'a pas pu être lu et une copie existante s'y trouve peut-être",
+        "seed_obligations_unknown": "{{name}} : pas rangé, l'obligation de partage du dossier en place n'a pas pu être lue",
         "aside_left": "{{name}} : pas rangé, le dossier {{aside}} mis de côté par un passage précédent est toujours là",
         "superseded": "{{name}} : écarté au profit de {{winner}}",
         "destination_refused": "{{name}} : pas rangé, son dossier ou sa destination est hors des dossiers de cet environnement",
@@ -4058,6 +4075,20 @@
       "staged_no_id": "le fichier NFO du dossier à ranger n'a pas d'identifiant lisible. Rien n'a été touché ; son identification est à refaire avant le rangement.",
       "no_common_provider": "le dossier à ranger et celui déjà en place n'ont aucun identifiant fournisseur en commun, donc rien ne prouve que c'est le même titre. Rien n'a été touché.",
       "unknown": "l'identité du dossier en place n'a pas pu être vérifiée"
+    },
+    "short": {
+      "step": {
+        "dispatch": {
+          "identity_unverified": {
+            "old_style_nfo": "fiche NFO en place d'un ancien format",
+            "no_id": "dossier en place sans identifiant lisible",
+            "unreadable": "un fichier NFO n'a pas pu être lu",
+            "staged_no_id": "dossier à ranger sans identifiant lisible",
+            "no_common_provider": "aucun identifiant commun avec le dossier en place",
+            "unknown": "identité du dossier en place non vérifiée"
+          }
+        }
+      }
     },
     "category": {
       "movies": "films",
