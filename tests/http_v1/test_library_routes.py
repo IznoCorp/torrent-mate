@@ -40,6 +40,7 @@ from personalscraper.conf.models.api_config import TrackerEconomyConfig, Tracker
 from personalscraper.conf.models.config import Config
 from personalscraper.core.identity import MediaRef
 from personalscraper.http_v1.models.library import LibraryRow
+from personalscraper.indexer.library_view import UnidentifiedItem
 from tests.unit.app.library.world import FixtureIndex
 
 _FILM = LibraryEntry(
@@ -132,6 +133,10 @@ def asked(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, Any]]:
         )
         return LibraryPage(total=40, matching=2, loaded=38, items=(_FILM, _SHOW))
 
+    def read_unidentified(self: LibraryReads, actor: object) -> tuple[UnidentifiedItem, ...]:
+        """One folder no provider id names (not recorded in ``calls``: it rides beside every page)."""
+        return (UnidentifiedItem(7, "movie", "Home Video", "/disk1/films/Home Video"),)
+
     def read_categories(self: LibraryReads, actor: object) -> list[CategoryCount]:
         """Two leaves."""
         calls.append(("read_categories", None))
@@ -195,6 +200,7 @@ def asked(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, Any]]:
 
     for name, fake in (
         ("read_items", read_items),
+        ("read_unidentified", read_unidentified),
         ("read_categories", read_categories),
         ("read_recent", read_recent),
         ("read_incomplete", read_incomplete),
@@ -236,7 +242,14 @@ class TestReadLibraryItems:
         response = v1_client(rights=_READ).get("/library/items")
 
         assert response.status_code == 200
-        assert response.json() == {"total": 40, "matching": 2, "loaded": 38, "items": [_FILM_ITEM, _SHOW_ITEM]}
+        assert response.json() == {
+            "total": 40,
+            "matching": 2,
+            "loaded": 38,
+            "items": [_FILM_ITEM, _SHOW_ITEM],
+            # The folders no id names ride beside the page: they are on no listing.
+            "unidentified": [{"title": "Home Video", "kind": "movie", "path": "/disk1/films/Home Video"}],
+        }
         assert asked == [
             ("read_items", {"category": None, "sort": LibrarySort.RECENT, "reversed": False, "query": None, "page": 0})
         ]

@@ -938,13 +938,21 @@
                       "items": {
                         "$ref": "#/components/schemas/LibraryItem"
                       }
+                    },
+                    "unidentified": {
+                      "type": "array",
+                      "description": "the library folders no provider id names, whatever the page and the filter: they are on no listing (every LibraryItem is identified), so the library shows them apart, read-only, with their path",
+                      "items": {
+                        "$ref": "#/components/schemas/UnidentifiedFolder"
+                      }
                     }
                   },
                   "required": [
                     "items",
                     "total",
                     "loaded",
-                    "matching"
+                    "matching",
+                    "unidentified"
                   ]
                 }
               }
@@ -8990,6 +8998,34 @@
           "poster",
           "title",
           "year"
+        ]
+      },
+      "UnidentifiedFolder": {
+        "type": "object",
+        "description": "a library folder the index holds with no provider id: it has no sheet and no act, the library lists it apart with its path so that it can be identified on the disk",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "movie",
+              "show"
+            ]
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "its media folder as the index holds it, or null when none is recorded"
+          }
+        },
+        "required": [
+          "kind",
+          "path",
+          "title"
         ]
       },
       "LibraryItem": {

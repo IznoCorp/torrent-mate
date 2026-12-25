@@ -3454,7 +3454,7 @@
       },
       "LibraryItemsPage": {
         "additionalProperties": false,
-        "description": "``readLibraryItems``'s answer: one page and its three counts.\n\nAttributes:\n    total: The library's count when nothing filters, else ``matching``.\n    matching: How many entries the question matches.\n    loaded: How many entries the library holds, whatever is filtered.\n    items: The page's entries.",
+        "description": "``readLibraryItems``'s answer: one page, its three counts, and the folders no id names.\n\nAttributes:\n    total: The library's count when nothing filters, else ``matching``.\n    matching: How many entries the question matches.\n    loaded: How many entries the library holds, whatever is filtered.\n    items: The page's entries.\n    unidentified: The library folders holding no provider id, whatever the page and the filter:\n        they are on no listing, so they are served beside it.",
         "properties": {
           "items": {
             "items": {
@@ -3474,13 +3474,21 @@
           "total": {
             "title": "Total",
             "type": "integer"
+          },
+          "unidentified": {
+            "items": {
+              "$ref": "#/components/schemas/UnidentifiedFolder"
+            },
+            "title": "Unidentified",
+            "type": "array"
           }
         },
         "required": [
           "total",
           "matching",
           "loaded",
-          "items"
+          "items",
+          "unidentified"
         ],
         "title": "LibraryItemsPage",
         "type": "object"
@@ -9621,6 +9629,42 @@
           "language"
         ],
         "title": "TrailerModel",
+        "type": "object"
+      },
+      "UnidentifiedFolder": {
+        "additionalProperties": false,
+        "description": "One library folder no provider id names: shown apart, read-only (it has no sheet and no act).\n\nAttributes:\n    title: The title the index holds for it.\n    kind: ``movie`` or ``show``.\n    path: Its media folder, or ``None`` when the index records none.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "kind",
+          "path"
+        ],
+        "title": "UnidentifiedFolder",
         "type": "object"
       },
       "UpdateAccountBody": {

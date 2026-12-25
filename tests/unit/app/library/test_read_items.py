@@ -297,3 +297,24 @@ def test_a_held_show_with_a_provider_url_and_a_folder_poster_points_at_its_folde
     ).items
 
     assert entry.local_poster is True
+
+
+def test_a_folder_with_no_identity_is_listed_apart_with_its_path(world: World) -> None:
+    """A library row holding no provider id is on no listing: it is served apart, with its folder, read-only.
+
+    The System page counted it (« non identifiés ») and no screen showed which folder it was.
+    """
+    _movie(world, "Known", "100")
+    nameless = world.index.item("Home Video", year=None)
+    world.index.movie_file(nameless, "films/Home Video")
+    world.index.attribute(nameless, "dispatch_path", "/disk1/films/Home Video")
+    show = world.index.item("Nameless Show", kind="show")
+    world.index.movie_file(show, "series/Nameless Show")
+
+    found = world.library.read_unidentified(world.actor)
+
+    assert [(one.title, one.kind, one.folder) for one in found] == [
+        ("Home Video", "movie", "/disk1/films/Home Video"),
+        ("Nameless Show", "show", None),
+    ]
+    assert _titles(world) == ["Known"]

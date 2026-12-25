@@ -422,7 +422,9 @@ class DownloadsRead:
             ids=medium.ids,
             tracker=tracker,
             provenance=marks.get(info_hash)
-            or self._provenance(store, info_hash, origin=info_hash in cross_seed, copy=copy, grabbed=wanted is not None),
+            or self._provenance(
+                store, info_hash, origin=info_hash in cross_seed, copy=copy, grabbed=wanted is not None
+            ),
             ratio=item.ratio,
             deadline=self._deadline(item, obligations, owed.economies),
             deadline_state=deadline_state,

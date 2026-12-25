@@ -10,7 +10,7 @@ the library folder holds one, else the provider's URL, else null.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Annotated, Literal
 
 from pydantic import Field, WithJsonSchema
@@ -20,6 +20,7 @@ from personalscraper.app.library.identity import Provider, ref_key
 from personalscraper.app.library.reads import CategoryCount, IncompleteEntry, LibraryEntry, LibraryPage, Membership
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.media import ProviderIdValue, poster_of_medium
+from personalscraper.indexer.library_view import UnidentifiedItem
 
 #: The contract's ``LibraryIds``: its ``ProviderIds`` (a map of ids, each an integer or a
 #: string) with at least one id, written as the contract writes it, a one-member ``allOf``.
@@ -130,27 +131,57 @@ class LibraryItem(ContractModel):
         )
 
 
+class UnidentifiedFolder(ContractModel):
+    """One library folder no provider id names: shown apart, read-only (it has no sheet and no act).
+
+    Attributes:
+        title: The title the index holds for it.
+        kind: ``movie`` or ``show``.
+        path: Its media folder, or ``None`` when the index records none.
+    """
+
+    title: str
+    kind: Literal["movie", "show"]
+    path: str | None
+
+    @classmethod
+    def from_item(cls, item: UnidentifiedItem) -> UnidentifiedFolder:
+        """Map one row holding no provider id.
+
+        Args:
+            item: The index's row.
+
+        Returns:
+            The body.
+        """
+        return cls(title=item.title, kind="show" if item.kind == "show" else "movie", path=item.folder)
+
+
 class LibraryItemsPage(ContractModel):
-    """``readLibraryItems``'s answer: one page and its three counts.
+    """``readLibraryItems``'s answer: one page, its three counts, and the folders no id names.
 
     Attributes:
         total: The library's count when nothing filters, else ``matching``.
         matching: How many entries the question matches.
         loaded: How many entries the library holds, whatever is filtered.
         items: The page's entries.
+        unidentified: The library folders holding no provider id, whatever the page and the filter:
+            they are on no listing, so they are served beside it.
     """
 
     total: int
     matching: int
     loaded: int
     items: list[LibraryItem]
+    unidentified: list[UnidentifiedFolder]
 
     @classmethod
-    def from_page(cls, page: LibraryPage) -> LibraryItemsPage:
+    def from_page(cls, page: LibraryPage, unidentified: Sequence[UnidentifiedItem] = ()) -> LibraryItemsPage:
         """Map one page of the listing.
 
         Args:
             page: The service's page.
+            unidentified: The rows holding no provider id.
 
         Returns:
             The body.
@@ -160,6 +191,7 @@ class LibraryItemsPage(ContractModel):
             matching=page.matching,
             loaded=page.loaded,
             items=[LibraryItem.from_entry(entry) for entry in page.items],
+            unidentified=[UnidentifiedFolder.from_item(item) for item in unidentified],
         )
 
 

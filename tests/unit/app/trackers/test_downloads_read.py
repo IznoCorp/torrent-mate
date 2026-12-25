@@ -469,7 +469,7 @@ def test_a_cross_seed_entry_says_so(config: Config, stores: Stores, tunnels: Tun
 def test_a_grab_carrying_the_cross_seed_tag_reads_downloaded(
     config: Config, stores: Stores, tunnels: TunnelRepository
 ) -> None:
-    """A torrent this application grabbed is ``downloaded`` whatever its tag; a tagged entry no grab knows stays a cross-seed.
+    """A torrent this application grabbed is ``downloaded`` whatever its tag; a tagged one no grab knows is not.
 
     The tag marks what the ingest must not take again, and a grab kept for seeding carries it too: read by
     the tag alone, the grab's panel said « Cross-seed d'un torrent déjà présent ».

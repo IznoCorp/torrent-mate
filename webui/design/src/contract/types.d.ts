@@ -2147,6 +2147,14 @@ export interface components {
              */
             kind: "movie" | "show";
         };
+        /** @description a library folder the index holds with no provider id: it has no sheet and no act, the library lists it apart with its path so that it can be identified on the disk */
+        UnidentifiedFolder: {
+            title: string;
+            /** @enum {string} */
+            kind: "movie" | "show";
+            /** @description its media folder as the index holds it, or null when none is recorded */
+            path: string | null;
+        };
         LibraryItem: {
             title: string;
             /** @description the category identifier this item is filed under */
@@ -4480,6 +4488,8 @@ export interface operations {
                         /** @description how many titles the source really holds, whatever is being filtered for — distinct from `total`, which is the library's own count when nothing filters and the size of the result set when something does. The end mark says « you have reached the end of what there is », and a filtered count would make that a lie under every search */
                         loaded: number;
                         items: components["schemas"]["LibraryItem"][];
+                        /** @description the library folders no provider id names, whatever the page and the filter: they are on no listing (every LibraryItem is identified), so the library shows them apart, read-only, with their path */
+                        unidentified: components["schemas"]["UnidentifiedFolder"][];
                     };
                 };
             };

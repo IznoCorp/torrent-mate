@@ -34,7 +34,12 @@ export type LibraryPage = {
   /** What the source really holds, whatever is filtered for. */
   loaded: number;
   items: LibraryRow[];
+  /** The library folders no provider id names: on no listing, drawn apart and read-only. */
+  unidentified: UnidentifiedFolder[];
 };
+
+/** One library folder holding no provider id: its title, its kind and the path the index holds for it. */
+export type UnidentifiedFolder = Schemas["UnidentifiedFolder"];
 
 /**
  * The listing, one page at a time, in the order the interface asks for.
@@ -69,13 +74,14 @@ export function useLibraryListing(
       if (sort && sort !== RECENT) parameters.set("sort", sort);
       if (reversed) parameters.set("reversed", "1");
       const answer = await read<{
-        total: number; matching: number; loaded: number; items: LibraryRow[];
+        total: number; matching: number; loaded: number; items: LibraryRow[]; unidentified?: UnidentifiedFolder[];
       }>("/api/v1/library/items", parameters);
       return {
         total: answer.total,
         matching: answer.matching,
         loaded: answer.loaded,
         items: answer.items,
+        unidentified: answer.unidentified ?? [],
       } satisfies LibraryPage;
     },
     // THE NEXT PAGE EXISTS WHEN THE ROWS SO FAR ARE FEWER THAN WHAT THE

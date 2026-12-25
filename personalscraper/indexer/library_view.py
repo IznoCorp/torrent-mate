@@ -266,6 +266,23 @@ class IndexFigures:
 
 
 @dataclass(frozen=True)
+class UnidentifiedItem:
+    """One live row holding no provider id: on no listing, served apart.
+
+    Attributes:
+        item_id: Its primary key.
+        kind: ``"movie"`` or ``"show"``.
+        title: The title every screen says of it.
+        folder: Its media folder as the index holds it (``dispatch_path``), or ``None`` when none is recorded.
+    """
+
+    item_id: int
+    kind: str
+    title: str
+    folder: str | None
+
+
+@dataclass(frozen=True)
 class ListingPage:
     """One page of the listing, with its three counts.
 
@@ -706,6 +723,20 @@ class LibraryReader:
             f"SELECT {_COLUMNS} FROM media_item m WHERE {_LISTED_SQL} ORDER BY m.date_created DESC, m.id DESC"
         ).fetchall()
         return [_to_item(row) for row in rows]
+
+    def unidentified_items(self) -> list[UnidentifiedItem]:
+        """Read the live rows holding no provider id, the ones no listing serves.
+
+        Returns:
+            The rows, by sort title then id, each with the media folder the index holds for it.
+        """
+        rows = self._conn.execute(
+            f"SELECT m.id, m.kind, {_TITLE_SQL} AS title,"
+            " (SELECT a.value FROM item_attribute a WHERE a.item_id = m.id AND a.key = 'dispatch_path') AS folder"
+            f" FROM media_item m WHERE {_LIVE_SQL} AND NOT tm_has_ids(m.external_ids_json)"
+            " ORDER BY COALESCE(m.title_sort, m.title), m.id"
+        ).fetchall()
+        return [UnidentifiedItem(int(row[0]), str(row[1]), str(row[2]), row[3] or None) for row in rows]
 
     def category_counts(self) -> dict[str, int]:
         """Count the live, identified rows of each leaf category.
