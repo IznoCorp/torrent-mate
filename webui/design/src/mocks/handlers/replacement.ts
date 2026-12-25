@@ -1,0 +1,70 @@
+// `askReplacement`, as the layer answers it (row 1012).
+//
+// A VERB IS PROVED BY THE STATE IT CHANGES: the ask writes the film's follow, `replacing` raised, and
+// that is what « Suivis » reads back. A handler that acknowledged and moved nothing would let a
+// screen pass over a build that threw the answer away.
+//
+// WHAT THE LIBRARY HOLDS is what the search results seed says it holds (`owned`), by identity: the
+// dialog opens on such a result. Anything but a film is refused, as the server refuses it, and so is
+// a film no seeded result holds.
+import SEARCH_RESULTS from "../seeds/search-results.json";
+import { field, text } from "./shared";
+import { withAcquisitionFacts } from "./requesters";
+import { newFollow } from "./new-follow";
+import { claimRequest } from "../identity";
+import { mockState } from "../state";
+import { refused, type MockRequest } from "../router";
+import type { components } from "../../contract/types";
+
+type Follow = components["schemas"]["Follow"];
+
+const BAD_REQUEST = 400;
+const CONFLICT = 409;
+const FILM = "movie";
+const WAITING = "pending";
+const FILM_ONLY = "Only a film is replaced.";
+const NOT_HELD = "The library holds no film under this identity.";
+
+/**
+ * Whether a seeded search result names this film as held.
+ *
+ * @param provider The provider the id belongs to.
+ * @param providerId The id at that provider.
+ * @returns Its seeded result when the library holds it, else undefined.
+ */
+function heldFilm(provider: unknown, providerId: unknown) {
+  if (typeof provider !== "string" || providerId === undefined || providerId === null) return undefined;
+  return SEARCH_RESULTS.results.find((result) => result.kind === FILM && result.owned
+    && String((result.ids as Record<string, unknown>)[provider]) === String(providerId));
+}
+
+/**
+ * Asks the replacement of a held film: its follow, created or joined, carries `replacing`.
+ *
+ * @param request The request.
+ * @returns The film's follow, or the refusal the server answers.
+ */
+export function askReplacement(request: MockRequest): unknown {
+  if (field(request.body, "kind") !== FILM) {
+    return refused(BAD_REQUEST, FILM_ONLY, "replacement.film_only", { fields: ["kind"] });
+  }
+  const held = heldFilm(field(request.body, "provider"), field(request.body, "providerId"));
+  if (held === undefined) return refused(CONFLICT, NOT_HELD, "replacement.not_held");
+  const state = mockState();
+  const title = text(request.body, "title") || held.title;
+  const found = state.follows.find((follow) => follow.title === title);
+  // ASKED TWICE, IT IS THE SAME ASK: the follow it stands on, joined, still one.
+  if (found !== undefined) {
+    const replaced: Follow = { ...found, status: WAITING as Follow["status"], replacing: true };
+    state.follows = state.follows.map((follow) => (follow === found ? replaced : follow));
+    claimRequest(title, true);
+    return withAcquisitionFacts([replaced])[0];
+  }
+  const added: Follow = {
+    ...newFollow(title, FILM, held.year, held.ids as Follow["ids"], held.poster),
+    replacing: true,
+  };
+  state.follows = [added, ...state.follows];
+  claimRequest(title, false);
+  return withAcquisitionFacts([added])[0];
+}

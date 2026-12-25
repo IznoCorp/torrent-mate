@@ -23,6 +23,7 @@ from fastapi import APIRouter, Body, Depends, Path, Query
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.acquisition.model import AcquisitionKey
+from personalscraper.app.acquisition.refusals import refuse_film_only
 from personalscraper.app.errors import AppBadRequest, RefusalCode
 from personalscraper.app.library.identity import parse_media_ref
 from personalscraper.app.services import AppServices
@@ -30,6 +31,7 @@ from personalscraper.http_v1.contract import PROBLEM_RESPONSES
 from personalscraper.http_v1.deps import actor, services
 from personalscraper.http_v1.models.acquisition import (
     Acknowledgement,
+    AskReplacementBody,
     CreateFollowBody,
     FollowCompletenessModel,
     FollowModel,
@@ -169,6 +171,42 @@ def create_follow(
     """
     key, kind = _identity(body)
     view = app_services.acquisition.follows.create(signed_in, key, title=body.title, kind=kind, year=body.year)
+    return FollowModel.from_view(view, _now())
+
+
+@router.post(
+    "/acquisition/replacements",
+    operation_id="askReplacement",
+    response_model=FollowModel,
+    response_model_exclude_unset=True,
+    status_code=200,
+    responses=PROBLEM_RESPONSES,
+)
+def ask_replacement(
+    body: Annotated[AskReplacementBody, Body()],
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+) -> FollowModel:
+    """Replace a film the library holds: its follow asks it again, the copy held excluded (row 1012).
+
+    Args:
+        body: The film: its title, kind, year and its provider pair.
+        signed_in: The signed-in actor.
+        app_services: The application services.
+
+    Returns:
+        The film's follow as it now stands, ``replacing`` true.
+
+    Raises:
+        AppBadRequest: ``replacement.film_only`` naming ``kind`` for any kind but a film, nothing written.
+        AppConflict: ``replacement.not_held`` when the library holds no live film under the ids;
+            ``follow.ambiguous`` when two rows hold the key.
+        AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.
+    """
+    if body.kind != "movie":
+        raise refuse_film_only()
+    key = AcquisitionKey.of(parse_media_ref(body.provider, str(body.provider_id)), "movie")
+    view = app_services.acquisition.follows.ask_replacement(signed_in, key, title=body.title, year=body.year)
     return FollowModel.from_view(view, _now())
 
 

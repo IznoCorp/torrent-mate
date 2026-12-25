@@ -17,6 +17,7 @@ import json
 import time
 from collections.abc import Callable
 from contextlib import nullcontext
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -32,6 +33,7 @@ from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
 from personalscraper.app.acquisition import search as search_module
 from personalscraper.app.acquisition.follows import RefusalCause, SearchRefusals
+from personalscraper.app.acquisition.held_films import HeldFilm
 from personalscraper.app.supervisor.model import JobKind, RunTrigger, Settlement
 from personalscraper.conf.models.config import Config
 from personalscraper.core.identity import MediaRef
@@ -971,3 +973,105 @@ def test_the_readers_own_settings_are_its_own(v1_client: ClientFactory) -> None:
 
     assert (as_owner["ownPaused"], as_owner["paused"]) == (True, True)
     assert (as_admin["ownPaused"], as_admin["paused"]) == (False, True)
+
+
+# ── askReplacement (row 1012) ───────────────────────────────────────────────
+
+HEAT_REPLACEMENT: dict[str, Any] = {
+    "title": "Heat",
+    "kind": "movie",
+    "year": 1995,
+    "provider": "tmdb",
+    "providerId": 949,
+}
+
+
+class _HeldHeat:
+    """The library holds Heat, in one readable folder, and nothing else."""
+
+    def held(self, ref: MediaRef) -> HeldFilm | None:
+        """The held film under the ref.
+
+        Args:
+            ref: The film's ids.
+
+        Returns:
+            Heat's copy, else ``None``.
+        """
+        return HeldFilm(folders=(Path("/library/Heat (1995)"),), disk_readable=True) if ref.tmdb_id == 949 else None
+
+
+def _holding_heat(client: TestClient) -> TestClient:
+    """Make the client's library hold Heat.
+
+    Args:
+        client: A client of the composed services.
+
+    Returns:
+        The same client.
+    """
+    services: Any = client.app.state.services  # type: ignore[attr-defined]
+    services.acquisition.follows._held = _HeldHeat()  # noqa: SLF001 — the library index is the test's seam
+    return client
+
+
+def test_a_replacement_answers_the_films_follow_replacing(v1_client: ClientFactory) -> None:
+    """``askReplacement``: 200 and the film's follow, ``replacing`` true; « Suivis » reads it back."""
+    client = _holding_heat(v1_client(rights=MEMBER_WITH_QUALITY | {Right.LIBRARY_DELETE}))
+
+    response = client.post("/acquisition/replacements", json=HEAT_REPLACEMENT)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["replacing"] is True
+    assert set(response.json()) >= FOLLOW_REQUIRED
+    listed = client.get("/acquisition/followed").json()
+    assert [(one["title"], one.get("replacing")) for one in listed] == [("Heat", True)]
+
+
+def test_a_follow_with_no_replacement_leaves_replacing_out(v1_client: ClientFactory) -> None:
+    """A follow with no replacement asked carries no ``replacing`` key."""
+    client = v1_client()
+
+    assert "replacing" not in _follow(client, HEAT)
+
+
+def test_a_show_is_refused_a_replacement_and_nothing_is_written(v1_client: ClientFactory) -> None:
+    """CONDITION 4: a show's identity is 400 ``replacement.film_only`` naming ``kind``; no follow is written."""
+    client = _holding_heat(v1_client(rights=MEMBER_WITH_QUALITY | {Right.LIBRARY_DELETE}))
+
+    response = client.post("/acquisition/replacements", json=SILO)
+
+    assert response.status_code == 400
+    assert response.json()["code"] == "replacement.film_only"
+    assert response.json()["params"] == {"fields": ["kind"]}
+    assert _titles(client) == []
+
+
+def test_a_film_the_library_does_not_hold_is_a_409(v1_client: ClientFactory) -> None:
+    """No live file holds the film: 409 ``replacement.not_held``, nothing written."""
+    client = _holding_heat(v1_client(rights=MEMBER_WITH_QUALITY | {Right.LIBRARY_DELETE}))
+
+    response = client.post("/acquisition/replacements", json={**HEAT_REPLACEMENT, "providerId": 950})
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "replacement.not_held"
+    assert _titles(client) == []
+
+
+def test_a_replacement_without_library_delete_is_403_naming_it(v1_client: ClientFactory) -> None:
+    """Replacing deletes the copy held: the right is ``library.delete`` (auditor's Q1), whatever else is held."""
+    client = _holding_heat(v1_client(rights=MEMBER_WITH_QUALITY))
+
+    response = client.post("/acquisition/replacements", json=HEAT_REPLACEMENT)
+
+    assert response.status_code == 403
+    assert response.json()["code"] == "right.missing"
+    assert response.json()["params"]["rights"] == ["library.delete"]
+    assert _titles(client) == []
+
+
+def test_a_replacement_without_a_session_is_401(v1_client: ClientFactory) -> None:
+    """No session: 401 ``auth.required``."""
+    response = v1_client(role=None).post("/acquisition/replacements", json=HEAT_REPLACEMENT)
+
+    assert (response.status_code, response.json()["code"]) == (401, "auth.required")

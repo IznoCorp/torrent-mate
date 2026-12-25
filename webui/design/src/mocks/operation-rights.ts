@@ -114,6 +114,7 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   searchProviderById: "acquisition.request",
   readReleases: PILOT,
   createFollow: "acquisition.request",
+  askReplacement: "library.delete",
   updateFollow: "acquisition.follow",
   deleteFollow: "acquisition.follow",
   restoreFollow: "acquisition.follow",

@@ -91,6 +91,8 @@ REFUSAL_TITLES: Final[Mapping[RefusalCode, str]] = {
     RefusalCode.ACQUISITION_SEASON_UNKNOWN: "The episode list of that show is not known yet.",
     RefusalCode.FOLLOW_NOT_RESTORABLE: "Nothing removed under this acquisition key can be put back.",
     RefusalCode.FOLLOW_AMBIGUOUS: "Several follow rows hold this provider identity.",
+    RefusalCode.REPLACEMENT_FILM_ONLY: "Only a film is replaced.",
+    RefusalCode.REPLACEMENT_NOT_HELD: "The library holds no film under this identity.",
     RefusalCode.SUGGESTION_NOT_FOUND: "No suggestion answers this id.",
     RefusalCode.STAGING_NOT_IN_TUNNEL: "No tunnel carries this staged medium.",
     RefusalCode.STAGING_NOT_RECLASSIFIED: "This staged medium was never reclassified.",

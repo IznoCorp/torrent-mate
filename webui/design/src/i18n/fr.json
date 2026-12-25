@@ -3548,6 +3548,10 @@
       "not_restorable": "Rien de retiré sous ce titre : il n'y a rien à remettre.",
       "ambiguous": "Un même identifiant désigne plusieurs suivis : réglez le doublon avant de le modifier."
     },
+    "replacement": {
+      "film_only": "Seul un film se remplace : une série reçoit les épisodes qui lui manquent par son suivi.",
+      "not_held": "La médiathèque ne possède pas ce film : il n'y a rien à remplacer."
+    },
     "staging": {
       "not_in_tunnel": "Aucun traitement ne porte ce dossier : il n'y a rien à reprendre.",
       "not_reclassified": "Ce dossier n'a jamais été reclassé à la main : il n'y a nulle part où le remettre.",

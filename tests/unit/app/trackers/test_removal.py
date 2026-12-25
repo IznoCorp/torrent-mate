@@ -1381,3 +1381,57 @@ def test_a_pair_store_fault_does_not_undo_the_removal(
     assert result.removed == (_HASH_A,)
     assert _released(store, oid)[1] == "removedHere"
     assert len(seen) == 1
+
+
+def _replacing_film(store: ConcreteAcquireStore, info_hash: str) -> int:
+    """A film follow under a replacement (row 1012), its want holding *info_hash*.
+
+    Args:
+        store: The acquire store.
+        info_hash: The replacement's torrent.
+
+    Returns:
+        The follow's id.
+    """
+    ref = MediaRef(tmdb_id=603)
+    followed_id = follow_of(store, ref, "movie")
+    store.follow.set_replace_owned(followed_id)
+    wanted_id = store.wanted.add(
+        WantedItem(media_ref=ref, kind="movie", status="pending", enqueued_at=1, followed_id=followed_id)
+    )
+    assert store.wanted.mark_grabbed(wanted_id, info_hash)
+    return followed_id
+
+
+def test_removing_the_torrent_of_a_replacement_ends_it(
+    store: ConcreteAcquireStore,
+    journal: Journal,
+    events: tuple[EventBus, list[Event]],
+    tmp_path: Path,
+) -> None:
+    """END 3 (row 1012): the replacement's torrent removed, its follow's flag is lowered."""
+    followed_id = _replacing_film(store, _HASH_A)
+    client = FakeClient([_item(_HASH_A, _DOWNLOADS / "Release.2026.1080p", tags=["c411"])], files=_SAME_FILES)
+    bus, _ = events
+
+    _removal(client, store, bus, tmp_path).remove(_HASH_A, False, "account:1")
+
+    follow = store.follow.get(followed_id)
+    assert follow is not None and follow.replace_owned is False
+
+
+def test_removing_another_torrent_leaves_the_replacement(
+    store: ConcreteAcquireStore,
+    journal: Journal,
+    events: tuple[EventBus, list[Event]],
+    tmp_path: Path,
+) -> None:
+    """A torrent the replacement does not hold leaves its flag raised."""
+    followed_id = _replacing_film(store, _HASH_B)
+    client = FakeClient([_item(_HASH_A, _DOWNLOADS / "Other.Release", tags=["c411"])], files=_SAME_FILES)
+    bus, _ = events
+
+    _removal(client, store, bus, tmp_path).remove(_HASH_A, False, "account:1")
+
+    follow = store.follow.get(followed_id)
+    assert follow is not None and follow.replace_owned is True

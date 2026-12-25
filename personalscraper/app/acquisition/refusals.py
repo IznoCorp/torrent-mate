@@ -7,11 +7,13 @@ words may name; never a sentence (X4).
 from __future__ import annotations
 
 from personalscraper.app.acquisition.model import AcquisitionKey
-from personalscraper.app.errors import AppConflict, AppForbidden, AppNotFound, RefusalCode
+from personalscraper.app.errors import AppBadRequest, AppConflict, AppForbidden, AppNotFound, RefusalCode
 
 __all__ = [
     "refuse_ambiguous",
+    "refuse_film_only",
     "refuse_not_found",
+    "refuse_not_held",
     "refuse_not_requester",
     "refuse_not_restorable",
     "refuse_release_unavailable",
@@ -34,6 +36,33 @@ def refuse_not_found(key: AcquisitionKey) -> AppNotFound:
     """
     return AppNotFound(
         "No acquisition answers this key.", code=RefusalCode.ACQUISITION_NOT_FOUND, params={_KEY_PARAM: key.wire}
+    )
+
+
+def refuse_not_held(key: AcquisitionKey) -> AppConflict:
+    """A replacement asked of a film the library holds no live file of (row 1012).
+
+    Args:
+        key: The key asked.
+
+    Returns:
+        The ``409 replacement.not_held`` refusal.
+    """
+    return AppConflict(
+        "The library holds no film under this identity.",
+        code=RefusalCode.REPLACEMENT_NOT_HELD,
+        params={_KEY_PARAM: key.wire},
+    )
+
+
+def refuse_film_only() -> AppBadRequest:
+    """A replacement asked of anything but a film: a held show gets its missing episodes by its follow (row 1012).
+
+    Returns:
+        The ``400 replacement.film_only`` refusal, naming the field.
+    """
+    return AppBadRequest(
+        "Only a film is replaced.", code=RefusalCode.REPLACEMENT_FILM_ONLY, params={"fields": ["kind"]}
     )
 
 

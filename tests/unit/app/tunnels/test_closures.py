@@ -793,6 +793,27 @@ def test_an_unowned_medium_whose_torrent_left_closes_at_its_ingest_even_with_the
     assert _stored(store).closure_reason is ClosureReason.TORRENT_REMOVED
 
 
+def test_a_replacement_whose_torrent_left_is_not_owned_on_the_old_copy(
+    store: AppStore, acquire: ConcreteAcquireStore, config: Config, bus: EventBus
+) -> None:
+    """Row 1012: the library holds the old copy, the replacement's own release never landed: not owned.
+
+    The one predicate (``owned_for``): the ingest closes the tunnel ``torrent_removed``, never ``done`` on the
+    copy the replacement was asked to replace.
+    """
+    wanted_id = _grabbed(acquire)
+    row = acquire.wanted.get(wanted_id)
+    assert row is not None
+    acquire.follow.set_replace_owned(row.followed_id)
+    tunnel = _tunnel(wanted_id=wanted_id)
+    store.tunnels.save(tunnel)
+
+    assert library_owns(_lobe(acquire, owns=True), _stored(store)) is False  # type: ignore[arg-type]
+    kernels = _kernels(config, _client(completed=False, present=False), acquire=_lobe(acquire, owns=True))
+    assert _run_ingest(store, config, bus, kernels) is TunnelRunOutcome.CLOSED
+    assert _stored(store).closure_reason is ClosureReason.TORRENT_REMOVED
+
+
 def test_a_medium_owned_while_its_torrent_seeds_leaves_its_tunnel_on_its_way(
     store: AppStore, acquire: ConcreteAcquireStore, config: Config, bus: EventBus
 ) -> None:

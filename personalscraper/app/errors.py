@@ -85,6 +85,8 @@ class RefusalCode(StrEnum):
     ACQUISITION_SEASON_UNKNOWN = "acquisition.season_unknown"
     FOLLOW_NOT_RESTORABLE = "follow.not_restorable"
     FOLLOW_AMBIGUOUS = "follow.ambiguous"
+    REPLACEMENT_FILM_ONLY = "replacement.film_only"
+    REPLACEMENT_NOT_HELD = "replacement.not_held"
     SUGGESTION_NOT_FOUND = "suggestion.not_found"
     STAGING_NOT_IN_TUNNEL = "staging.not_in_tunnel"
     STAGING_NOT_RECLASSIFIED = "staging.not_reclassified"

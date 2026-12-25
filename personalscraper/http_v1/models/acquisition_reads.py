@@ -15,6 +15,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, SerializerFunctionWrapHandler, WithJsonSchema, field_validator, model_serializer
 
+from personalscraper.app.acquisition.owned_copy import OwnedCopy
 from personalscraper.app.acquisition.ranking import PreviewedRelease
 from personalscraper.app.acquisition.recommendation_sources import SourceFact, SourceState
 from personalscraper.app.acquisition.releases import ReleaseOffer
@@ -134,6 +135,50 @@ class ReleaseModel(ContractModel):
         )
 
 
+#: What filing a replacement does to the held copy's seeding; null when the obligations cannot be read (row 1012).
+_SeedDuty = Annotated[
+    Literal["none", "seedsElsewhere", "breaks", "unknown"] | None,
+    WithJsonSchema({"type": ["string", "null"], "enum": ["none", "seedsElsewhere", "breaks", "unknown", None]}),
+]
+
+
+class OwnedCopyModel(ContractModel):
+    """The contract's ``OwnedCopy``: the copy the library holds of a film, as the replacement dialog reads it.
+
+    Attributes:
+        seed_duty: What filing a replacement does to the held copy's torrent's seeding, from the filing's own
+            functions: ``none`` (nothing owed), ``seedsElsewhere`` (owed, the torrent seeds its own files),
+            ``breaks`` (owed, the client answered and the torrent's content is under the folder: the breach is
+            stamped), ``unknown`` (owed, the client does not answer); ``None`` when the obligations cannot be
+            read (the new version then waits in the staging).
+        seed_owed_until: When the seeding owed is met, epoch seconds, when an instant is known.
+        disk_readable: Every folder of the copy answers on its disk.
+        replacing: A replacement of the film is already asked and not ended.
+    """
+
+    seed_duty: _SeedDuty
+    seed_owed_until: int | None
+    disk_readable: bool
+    replacing: bool
+
+    @classmethod
+    def from_copy(cls, copy: OwnedCopy) -> OwnedCopyModel:
+        """Map one held copy.
+
+        Args:
+            copy: The service's held copy.
+
+        Returns:
+            The body.
+        """
+        return cls(
+            seed_duty=copy.seed_duty,  # type: ignore[arg-type]  # the authority's four tokens, the contract's enum
+            seed_owed_until=copy.seed_owed_until,
+            disk_readable=copy.disk_readable,
+            replacing=copy.replacing,
+        )
+
+
 class SearchResultModel(ContractModel):
     """The contract's ``SearchResult``: one medium a provider knows.
 
@@ -146,6 +191,7 @@ class SearchResultModel(ContractModel):
         followed: Whether a standing follow holds it.
         ids: Its provider identity, ``None`` when no sheet identifies it.
         poster: The poster's address, ``None`` when none is known.
+        owned_copy: The held copy of an owned film (row 1012); left out for a show or a film not held.
     """
 
     title: str
@@ -156,6 +202,23 @@ class SearchResultModel(ContractModel):
     followed: bool
     ids: ProviderIdsOrNull
     poster: str | None
+    owned_copy: OwnedCopyModel | None = None
+
+    @model_serializer(mode="wrap")
+    # NO RETURN ANNOTATION ON PURPOSE: one would replace the body's schema in the contract with a bare object.
+    def _omit_absent_copy(self, handler: SerializerFunctionWrapHandler):  # type: ignore[no-untyped-def]
+        """Leave ``ownedCopy`` out of the body for a result that names no held film.
+
+        Args:
+            handler: Pydantic's own serialisation of the model.
+
+        Returns:
+            The body, without ``ownedCopy`` when it is ``None``.
+        """
+        body = handler(self)
+        if body.get("ownedCopy") is None:
+            body.pop("ownedCopy", None)
+        return body
 
     @classmethod
     def from_medium(cls, medium: SearchedMedium) -> SearchResultModel:
@@ -183,6 +246,7 @@ class SearchResultModel(ContractModel):
             followed=medium.followed,
             ids=ids_of(ref),
             poster=medium.poster_url,
+            owned_copy=None if medium.owned_copy is None else OwnedCopyModel.from_copy(medium.owned_copy),
         )
 
 

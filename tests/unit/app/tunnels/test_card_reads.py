@@ -2569,3 +2569,20 @@ def test_a_tunnel_an_outage_stops_counts_in_its_one_card(
     reads = _outage_reads(repository, acquisitions, FakeTrackers([TrackerDown("c411", since=500)]))
 
     assert reads.queue(_actor(ALICE)).outages == (TrackerOutage(tracker="c411", since=500, waiting=1),)
+
+
+def test_a_replacement_s_card_says_so_from_the_ask_to_the_filing(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
+) -> None:
+    """Row 1012, condition 2: the acquisition's card, then its tunnel's, carry ``replacing``; another card does not."""
+    acquisitions.add(_acquisition(1, ALICE, status="pending", grabbed_hash=None, grabbed_at=None, replacing=True))
+    acquisitions.add(
+        _acquisition(2, ALICE, status="pending", episode=6, grabbed_hash=None, grabbed_at=None, last_search_at=None)
+    )
+
+    before = reads.queue(_actor(ALICE))
+
+    assert sorted((card.episode, card.replacing) for card in before.in_flight) == [(5, True), (6, False)]
+    repository.save(_tunnel("t-1"))
+    arrived = reads.queue(_actor(ALICE))
+    assert _only(arrived.arrivals).replacing is True

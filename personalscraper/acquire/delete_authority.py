@@ -35,6 +35,7 @@ from personalscraper.core.delete_permit import (
     ObligationState,
     ObligationsUnreadable,
     PermitDecision,
+    _Allow,
     veto,
 )
 from personalscraper.core.event_bus import current_run_uid
@@ -67,6 +68,30 @@ if TYPE_CHECKING:
 
 
 log = get_logger("acquire.delete_authority")
+
+#: Filing a replacement owes no seeding of the copy held: the permit allows (row 1012).
+SEED_DUTY_NONE: Final = "none"
+#: Seeding is owed and the torrent seeds its own files elsewhere: the filing breaks nothing.
+SEED_DUTY_ELSEWHERE: Final = "seedsElsewhere"
+#: Seeding is owed and the torrent's content is under the folder: the filing stamps the breach.
+SEED_DUTY_BREAKS: Final = "breaks"
+#: Seeding is owed and the client does not answer: whether the filing breaks it cannot be known.
+SEED_DUTY_UNKNOWN: Final = "unknown"
+
+
+@dataclass(frozen=True)
+class ReplacementSeedDuty:
+    """What filing a replacement over a held film does to its torrent's seeding (row 1012).
+
+    Attributes:
+        duty: :data:`SEED_DUTY_NONE`, :data:`SEED_DUTY_ELSEWHERE`, :data:`SEED_DUTY_BREAKS` or
+            :data:`SEED_DUTY_UNKNOWN`.
+        owed_until: When the seeding owed is met, epoch seconds; ``None`` when nothing is owed or no instant
+            can be named.
+    """
+
+    duty: str
+    owed_until: int | None
 
 
 @dataclass(frozen=True)
@@ -864,6 +889,75 @@ class DeleteAuthority:
                 )
             )
 
+    def replacement_seed_duty(self, folder: Path) -> ReplacementSeedDuty | None:
+        """Say what filing a replacement over a held film's *folder* will do to its seeding (row 1012).
+
+        Read from the very functions the filing calls, never a second judgement: the permit
+        (:meth:`may_delete`, over :func:`_owed`), then the breach's own reading (:meth:`_broken_by` over
+        the folder whole, a film's replace destroying it, and the rows :meth:`mark_breach` would stamp).
+        The filing stamps nothing exactly when the answer is not ``breaks``.
+
+        Args:
+            folder: The held film's library folder.
+
+        Returns:
+            ``none`` when the permit allows, or when every owed torrent is unlisted or another instance's
+            (the replacement breaks nothing); ``unknown`` when the client cannot answer (the filing stamps
+            nothing then); ``breaks`` when an owed row's hash is one the filing breaks (it stamps it);
+            ``seedsElsewhere`` when an owed torrent is listed and its content lies elsewhere. ``None`` when
+            the obligations cannot be read (the filing does not replace then).
+        """
+        try:
+            decision = self.may_delete(folder)
+        except ObligationsUnreadable as exc:
+            log.warning("acquire.replacement_seed_duty.unreadable", path=str(folder), error=str(exc))
+            return None
+        if isinstance(decision, _Allow):
+            return ReplacementSeedDuty(SEED_DUTY_NONE, None)
+        owed_until = decision.owed_until
+        assert self._store is not None  # may_delete raised otherwise
+        broken = self._broken_by(folder, (folder,))
+        if broken is None:
+            return ReplacementSeedDuty(SEED_DUTY_UNKNOWN, owed_until)
+        economies = self._economies_now()
+        now = int(time.time())
+        try:
+            # The rows mark_breach judges: active, not stamped yet, held owed by the one judge (row 1013).
+            owed = {
+                row.info_hash.lower()
+                for row in self._store.seed.find_active_under(folder)
+                if row.breached_at is None and _owed(row, economies, now)
+            }
+            if owed & broken:
+                return ReplacementSeedDuty(SEED_DUTY_BREAKS, owed_until)
+            listed = self._listed(owed)
+        except Exception as exc:  # noqa: BLE001 — mark_breach stamps nothing when its judgement raises
+            log.warning("acquire.replacement_seed_duty.judge_failed", path=str(folder), error=str(exc))
+            return ReplacementSeedDuty(SEED_DUTY_UNKNOWN, owed_until)
+        if listed is None:
+            return ReplacementSeedDuty(SEED_DUTY_UNKNOWN, owed_until)
+        return ReplacementSeedDuty(SEED_DUTY_ELSEWHERE if listed else SEED_DUTY_NONE, owed_until)
+
+    def _listed(self, hashes: set[str]) -> frozenset[str] | None:
+        """Return the hashes among *hashes* the client lists as this instance's, as :meth:`_broken_by` reads them.
+
+        Args:
+            hashes: The lower-case info hashes.
+
+        Returns:
+            The listed ones; ``None`` when the client cannot answer.
+        """
+        if not hashes:
+            return frozenset()
+        if self._torrent_client is None:
+            return None
+        try:
+            items, _foreign = lookup_scoped(self._torrent_client, hashes, self._scope)
+        except Exception as exc:  # noqa: BLE001 — unknown, as the breach reads it
+            log.warning("acquire.replacement_seed_duty.client_unanswered", error=str(exc))
+            return None
+        return frozenset(item.hash.lower() for item in items if item.hash.lower() in hashes)
+
     def _broken_by(self, path: Path, destroyed: tuple[Path, ...]) -> frozenset[str] | None:
         """Return the hashes under *path* whose torrent's files the filing breaks, as the client answers (row 1013).
 
@@ -1139,4 +1233,15 @@ def build_delete_authority(
     )
 
 
-__all__ = ["DeleteAuthority", "FilesReading", "StrictDeletePermit", "build_delete_authority", "obligation_state"]
+__all__ = [
+    "SEED_DUTY_BREAKS",
+    "SEED_DUTY_ELSEWHERE",
+    "SEED_DUTY_NONE",
+    "SEED_DUTY_UNKNOWN",
+    "DeleteAuthority",
+    "FilesReading",
+    "ReplacementSeedDuty",
+    "StrictDeletePermit",
+    "build_delete_authority",
+    "obligation_state",
+]
