@@ -1,8 +1,9 @@
 """Write the seed obligations no writer recorded: the back-fill of the sweep (row 873).
 
-A torrent the grab could not record (its tracker's economy block written after the grab, a grab-time
-write that failed) seeds with no obligation row, and the deletion authority, finding nothing under its
-folder, used to let it go. Each sweep pass gives such a torrent its row:
+A torrent no writer recorded (a grab-time write that failed, a torrent added by hand, a grab made
+before the writers recorded a tracker with no economy, row 1015) seeds with no obligation row, and the
+deletion authority, finding nothing under its folder, used to let it go. Each sweep pass gives such a
+torrent its row:
 
 - a completed torrent of this instance's client with no row (nor a row released in this life) gets one,
   its tracker resolved by :class:`~personalscraper.acquire.entry_tracker.EntryTracker` (tag, else
@@ -100,13 +101,45 @@ def held_row(
                 consequence="kept through its provenance, never free",
             )
         return None
-    economy = economies.get(tracker)
+    return obligation_row(
+        item.hash,
+        tracker,
+        economies.get(tracker),
+        added_at=int(item.added_on.timestamp()),
+        dispatched_path=dispatched_path,
+    )
+
+
+def obligation_row(
+    info_hash: str,
+    tracker: str,
+    economy: TrackerEconomyConfig | None,
+    *,
+    added_at: int,
+    dispatched_path: str | None,
+) -> SeedObligation:
+    """Build the obligation row a torrent owes its tracker: THE one builder of every writer (row 1015).
+
+    The row snapshots the economy's floors and the rule that meets them (:func:`written_rule`). A tracker
+    that declares no economy still gets its row: its rule is ``unknown`` and its floors 0, which nothing
+    meets until the sweep adopts the rule its tracker writes (operator ruling O-3 B: unknown is never free).
+
+    Args:
+        info_hash: The torrent's info hash.
+        tracker: The tracker it was taken from.
+        economy: That tracker's economy, ``None`` when it declares none.
+        added_at: When its seeding started, Unix epoch seconds.
+        dispatched_path: Where its media was filed, ``None`` before its dispatch.
+
+    Returns:
+        The row, not yet written.
+    """
     return SeedObligation(
-        info_hash=item.hash,
+        info_hash=info_hash,
         source_tracker=tracker,
         min_seed_time_s=economy.min_seed_time if economy else 0,
         min_ratio=economy.min_ratio if economy else 0.0,
-        added_at=int(item.added_on.timestamp()),
+        added_at=added_at,
         dispatched_path=dispatched_path,
         seed_rule=written_rule(economy),
     )

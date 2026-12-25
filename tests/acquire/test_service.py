@@ -1105,8 +1105,8 @@ def test_grab_without_economy_says_its_rules_are_not_written(
     assert [r.levelno for r in lines] == [logging.INFO]
 
 
-def test_grab_without_economy_records_nothing(store: ConcreteAcquireStore) -> None:
-    """Activation-only trackers (no economy block) stay obligation-free."""
+def test_grab_without_economy_records_an_unknown_row(store: ConcreteAcquireStore) -> None:
+    """Row 1015: a tracker with no economy block still owes: the grab writes ONE row, rule unknown, floors 0."""
     store.wanted.add(_available_item())
     chosen = _make_tracker_result(provider="c411")
     orch = MagicMock()
@@ -1119,8 +1119,8 @@ def test_grab_without_economy_records_nothing(store: ConcreteAcquireStore) -> No
 
     service.run(limit=10)
 
-    n = store._conn.execute("SELECT COUNT(*) FROM seed_obligation").fetchone()[0]
-    assert n == 0
+    rows = store._conn.execute("SELECT seed_rule, min_seed_time_s, min_ratio FROM seed_obligation").fetchall()
+    assert [tuple(r) for r in rows] == [("unknown", 0, 0.0)]
 
 
 def test_grab_obligation_not_duplicated(store: ConcreteAcquireStore) -> None:

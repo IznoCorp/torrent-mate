@@ -12,6 +12,7 @@ webui/design/src/features/acquisition/not-media-verb.ts
 webui/design/src/features/acquisition/plex-not-found-block.tsx
 webui/design/src/features/acquisition/plex-verbs.ts
 webui/design/src/features/acquisition/queries.ts
+webui/design/src/features/acquisition/request-drop.ts
 webui/design/src/features/library/delete-dialog.ts
 webui/design/src/features/library/queries.ts
 webui/design/src/features/maintenance/action-verbs.ts

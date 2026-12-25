@@ -252,8 +252,8 @@ def build_acquire_context(
     # Per-tracker seeding economy map (tracker_name → TrackerEconomyConfig) for
     # the dispatch-time obligation writer (DESIGN §7.2). Only trackers that
     # declare an explicit `economy` block participate; activation-only trackers
-    # (economy is None) are intentionally absent, so record_dispatch records an
-    # honest tracker-unresolved MISS for their torrents.
+    # (economy is None) are absent, so their torrents get the row whose rule is
+    # ``unknown`` (resolved through the entry resolver below, row 1015).
     economy = tracker_economies(config.tracker.providers)
     # Costs nothing at boot; refuses every deletion consult when store is None. The
     # torrent_client (read-only here) and economy feed record_dispatch's
