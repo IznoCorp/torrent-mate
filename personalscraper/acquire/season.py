@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from personalscraper.acquire.domain import OPEN_WANTED_STATUSES
+from personalscraper.acquire.domain import HOLD_REASONS, OPEN_WANTED_STATUSES
 from personalscraper.acquire.events import SeasonAbsorbedEpisodes
 from personalscraper.logger import get_logger
 
@@ -85,8 +85,17 @@ class SeasonRecovery:
         if cover is None or cover.id is None:
             return False
         moved = self._store.wanted.absorb_episodes(cover.id, (item.id,))
-        if moved == 0:
-            if item.grabbed_hash is not None:
+        if not moved:
+            if item.id in self._store.wanted.ids_with_grab_reason(HOLD_REASONS):
+                # Held for a person's pick, so the store leaves it live on purpose: not a miss, said at debug.
+                log.debug(
+                    "acquire.season.held_left_live",
+                    door=door,
+                    wanted_id=item.id,
+                    season=item.season,
+                    season_wanted_id=cover.id,
+                )
+            elif item.grabbed_hash is not None:
                 # The store pointed it instead: a row holding a torrent is reconciled, never absorbed.
                 log.info(
                     "acquire.season.pointed_on_pass",

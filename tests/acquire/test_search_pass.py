@@ -215,8 +215,9 @@ def _episode_item(
     season: int = 3,
     episode: int = 5,
     followed_id: int = 1,
+    attempts: int = 0,
 ) -> WantedItem:
-    """Minimal pending episode WantedItem for conversion tests."""
+    """Minimal pending episode WantedItem for conversion tests (``attempts``: searches already concluded)."""
     return WantedItem(
         media_ref=MediaRef(tvdb_id=tvdb_id),
         kind="episode",
@@ -225,6 +226,7 @@ def _episode_item(
         followed_id=followed_id,
         season=season,
         episode=episode,
+        attempts=attempts,
     )
 
 
@@ -262,18 +264,18 @@ def test_conversion_enqueues_season_when_pack_present(store: ConcreteAcquireStor
         )
     )
 
-    item = _episode_item()
+    item = _episode_item(attempts=1)
     store.wanted.add(item)
 
     # Seed the aired catalog so _aired_episodes_for_season returns live eps.
     store.aired.replace_for_followed(
         1,
         [
-            (3, 1, "E01", "2024-01-01"),
-            (3, 2, "E02", "2024-01-08"),
-            (3, 3, "E03", "2024-01-15"),
-            (3, 4, "E04", "2024-01-22"),
-            (3, 5, "E05", "2024-01-29"),
+            (3, 1, "E01", "2023-01-01"),
+            (3, 2, "E02", "2023-01-08"),
+            (3, 3, "E03", "2023-01-15"),
+            (3, 4, "E04", "2023-01-22"),
+            (3, 5, "E05", "2023-01-29"),
         ],
         now=1_700_000_000,
     )
@@ -337,20 +339,19 @@ def test_conversion_enqueues_season_when_pack_present(store: ConcreteAcquireStor
     assert len(absorbed_event.absorbed_ids) >= 1
 
 
-def test_conversion_with_empty_aired_cache_absorbs_triggering_episode(store: ConcreteAcquireStore) -> None:
-    """F12 REGRESSION: an empty aired cache must not leave the trigger spinning.
+def test_conversion_with_empty_aired_cache_never_converts(store: ConcreteAcquireStore) -> None:
+    """Row 713: unknown coverage is never treated as complete — an empty aired cache converts nothing.
 
-    Absorption iterates the aired-episode cache; when it is empty for the
-    follow, even the TRIGGERING episode (just claimed 'searching') used to
-    escape absorption and oscillate forever with a stale verdict. It must end
-    ``absorbed``, with its triggering verdict recorded.
+    F12 had the conversion absorb its TRIGGERING episode although the cache was empty. The one escalation
+    rule (``_may_escalate``) now asks « fully aired » of every caller, and an empty catalogue answers no:
+    the conversion is never reached, so the episode stays queued with the verdict of its own search.
     """
     from personalscraper.acquire.domain import FollowedSeries
 
     store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=99), title="Test Show", added_at=1))
     # NO aired cache seeded — _aired_episodes_for_season returns [].
 
-    ep_wid = store.wanted.add(_episode_item())
+    ep_wid = store.wanted.add(_episode_item(attempts=1))
 
     orch = MagicMock(spec=GrabOrchestrator)
     orch.search.return_value = SearchVerdict(
@@ -375,18 +376,12 @@ def test_conversion_with_empty_aired_cache_absorbs_triggering_episode(store: Con
 
     row = store.wanted.get(ep_wid)
     assert row is not None
-    assert row.status == "absorbed", f"triggering episode must be absorbed, got {row.status!r}"
-    # The triggering verdict was recorded BEFORE absorption — no stale verdict.
+    assert row.status == "pending", f"the episode stays queued, got {row.status!r}"
     assert row.last_search_outcome == "no_matching_episode"
     assert row.last_search_found == 0
-
-    season_item = store.wanted.find(followed_id=1, kind="season", season=3, episode=None)
-    assert season_item is not None and season_item.status == "pending"
-    assert row.absorbed_by == season_item.id
-
+    assert store.wanted.find(followed_id=1, kind="season", season=3, episode=None) is None
     absorbed_calls = [c for c in event_bus.emit.call_args_list if isinstance(c[0][0], SeasonAbsorbedEpisodes)]
-    assert len(absorbed_calls) == 1
-    assert absorbed_calls[0][0][0].absorbed_ids == (ep_wid,)
+    assert absorbed_calls == []
 
 
 def test_conversion_ignores_pack_of_another_season_year(store: ConcreteAcquireStore) -> None:
@@ -404,7 +399,7 @@ def test_conversion_ignores_pack_of_another_season_year(store: ConcreteAcquireSt
         [(1, 1, "E01", "2022-01-27"), (1, 3, "E03", "2022-02-10"), (1, 13, "E13", "2023-08-04")],
         now=1_700_000_000,
     )
-    ep_wid = store.wanted.add(_episode_item(season=1, episode=3))
+    ep_wid = store.wanted.add(_episode_item(season=1, episode=3, attempts=1))
 
     orch = MagicMock(spec=GrabOrchestrator)
     orch.search.return_value = SearchVerdict(
@@ -440,7 +435,7 @@ def test_conversion_refused_on_terminal_season_row_keeps_episodes_live(store: Co
     store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=99), title="Test Show", added_at=1))
     store.aired.replace_for_followed(
         1,
-        [(3, n, f"E0{n}", f"2024-01-{n:02d}") for n in range(1, 6)],
+        [(3, n, f"E0{n}", f"2023-01-{n:02d}") for n in range(1, 6)],
         now=1_700_000_000,
     )
 
@@ -460,7 +455,7 @@ def test_conversion_refused_on_terminal_season_row_keeps_episodes_live(store: Co
     store.wanted.absorb_episodes(season_wid, tuple(old_ep_ids))
     # ...then the season hit its cutoff: R6 fallback + fresh episode re-enqueues.
     assert store.wanted.fallback_season(season_wid) is True
-    fresh_ep_ids = [store.wanted.add(_episode_item(episode=n)) for n in range(1, 6)]
+    fresh_ep_ids = [store.wanted.add(_episode_item(episode=n, attempts=1)) for n in range(1, 6)]
 
     orch = MagicMock(spec=GrabOrchestrator)
     orch.search.return_value = SearchVerdict(
@@ -522,7 +517,7 @@ def test_conversion_reuses_live_season_row_over_stale_terminal_one(store: Concre
     store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=99), title="Test Show", added_at=1))
     store.aired.replace_for_followed(
         1,
-        [(3, n, f"E0{n}", f"2024-01-{n:02d}") for n in range(1, 6)],
+        [(3, n, f"E0{n}", f"2023-01-{n:02d}") for n in range(1, 6)],
         now=1_700_000_000,
     )
 
@@ -556,7 +551,7 @@ def test_conversion_reuses_live_season_row_over_stale_terminal_one(store: Concre
             episode=None,
         ),
     )
-    live_ep_wid = store.wanted.add(_episode_item(episode=5))
+    live_ep_wid = store.wanted.add(_episode_item(episode=5, attempts=1))
 
     orch = MagicMock(spec=GrabOrchestrator)
     orch.search.return_value = SearchVerdict(
@@ -620,8 +615,10 @@ def test_conversion_noop_when_no_pack_in_results(store: ConcreteAcquireStore) ->
         )
     )
 
-    item = _episode_item()
+    item = _episode_item(attempts=1)
     store.wanted.add(item)
+    # A fully aired season, so the escalation rule lets the episode ask for proof of a pack.
+    store.aired.replace_for_followed(1, [(3, n, f"E0{n}", f"2023-01-{n:02d}") for n in range(1, 6)], now=1_700_000_000)
 
     orch = MagicMock(spec=GrabOrchestrator)
     # A raw result that is NOT a season pack — an individual episode.

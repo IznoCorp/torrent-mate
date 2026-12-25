@@ -54,6 +54,8 @@ class StepReasonCode(StrEnum):
     SORT_SEED_ONLY = "step.sort.seed_only"  # name
     SORT_DESTINATION_REFUSED = "step.sort.destination_refused"  # name
     SORT_ALREADY_EXISTS = "step.sort.already_exists"  # name
+    SORT_MERGE_LANDING_KEPT = "step.sort.merge_landing_kept"  # name: the staged film in place holds a landing
+    SORT_FOLDER_UNLISTED = "step.sort.folder_unlisted"  # name: the staged film in place cannot be listed whole
     SORT_FAILED = "step.sort.failed"  # name, errorClass
 
     CLEAN_EXTRACTED = "step.clean.extracted"  # name
@@ -142,6 +144,8 @@ class StepReasonCode(StrEnum):
     DISPATCH_REPLACE_IDENTITY_CONFLICT = "step.dispatch.replace_identity_conflict"  # name, provider, sourceId, targetId
     DISPATCH_MERGE_IDENTITY_CONFLICT = "step.dispatch.merge_identity_conflict"  # name, provider, sourceId, targetId
     DISPATCH_IDENTITY_UNVERIFIED = "step.dispatch.identity_unverified"  # name, cause: an UnverifiedCause or none
+    DISPATCH_MERGE_LANDING_KEPT = "step.dispatch.merge_landing_kept"  # name, path: the folder holding a landing
+    DISPATCH_FOLDER_UNLISTED = "step.dispatch.folder_unlisted"  # name, path: a folder that cannot be listed whole
     DISPATCH_EXISTING_COPY_UNKNOWN = "step.dispatch.existing_copy_unknown"  # name, disk
     DISPATCH_ASIDE_LEFT = "step.dispatch.aside_left"  # name, aside
     DISPATCH_SUPERSEDED = "step.dispatch.superseded"  # name, winner
@@ -177,6 +181,8 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.INGEST_FAILED,
         StepReasonCode.SORT_DESTINATION_REFUSED,
         StepReasonCode.SORT_ALREADY_EXISTS,
+        StepReasonCode.SORT_MERGE_LANDING_KEPT,
+        StepReasonCode.SORT_FOLDER_UNLISTED,
         StepReasonCode.SORT_FAILED,
         StepReasonCode.CLEAN_EXTRACT_FAILED,
         StepReasonCode.CLEAN_EXTRACT_NO_VIDEO,
@@ -227,6 +233,8 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.DISPATCH_REPLACE_IDENTITY_CONFLICT,
         StepReasonCode.DISPATCH_MERGE_IDENTITY_CONFLICT,
         StepReasonCode.DISPATCH_IDENTITY_UNVERIFIED,
+        StepReasonCode.DISPATCH_MERGE_LANDING_KEPT,
+        StepReasonCode.DISPATCH_FOLDER_UNLISTED,
         StepReasonCode.DISPATCH_EXISTING_COPY_UNKNOWN,
         StepReasonCode.DISPATCH_ASIDE_LEFT,
         StepReasonCode.DISPATCH_DESTINATION_REFUSED,

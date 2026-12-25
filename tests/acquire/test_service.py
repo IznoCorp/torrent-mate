@@ -448,7 +448,7 @@ def test_high_attempts_never_abandons_in_the_grab_pass(store: ConcreteAcquireSto
     """
     rowid = store.wanted.add(_available_item())
     # Push attempts well past the retired cap via claim/reset cycles.
-    for _ in range(6):
+    for _ in range(7):
         store.wanted.claim_for_search(rowid, _PINNED_NOW - 7200)
         store.wanted.set_status(rowid, "pending")
     store.wanted.set_status(rowid, "available")
@@ -888,11 +888,11 @@ def test_run_isolates_db_lock_and_continues_batch(store: ConcreteAcquireStore) -
     real_wanted = store.wanted
     wanted_spy = MagicMock(wraps=real_wanted)
 
-    def _mark_grabbed(wanted_id: int, info_hash: str) -> None:
+    def _mark_grabbed(wanted_id: int, info_hash: str) -> bool:
         # Item 1 hits a DB lock; item 2 persists normally.
         if wanted_id == id1:
             raise sqlite3.OperationalError("database is locked")
-        real_wanted.mark_grabbed(wanted_id, info_hash)
+        return real_wanted.mark_grabbed(wanted_id, info_hash)
 
     wanted_spy.mark_grabbed.side_effect = _mark_grabbed
     spy_store = MagicMock()
@@ -962,7 +962,7 @@ def test_not_found_reverts_to_pending_and_never_abandons(store: ConcreteAcquireS
     """
     rowid = store.wanted.add(_available_item())
     # Push attempts well past the retired cap so an attempts-based abandon would fire.
-    for _ in range(6):
+    for _ in range(7):
         store.wanted.claim_for_search(rowid, _PINNED_NOW - 7200)
         store.wanted.set_status(rowid, "pending")
     store.wanted.set_status(rowid, "available")

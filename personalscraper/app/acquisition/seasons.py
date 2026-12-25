@@ -377,11 +377,10 @@ class SeasonAsk:
             for item in store.wanted.list_for_followed(follow_id, kind="episode")
             if item.id is not None and item.season == season and item.status in _TAKEN_IN
         ]
-        absorbed = tuple(
-            item.id for item in siblings if item.id and item.status != "grabbed" and item.grabbed_hash is None
+        # A person asking for the whole season has made the newer choice: a sibling held for a pick is taken too.
+        absorbed = store.wanted.absorb_episodes(
+            season_id, tuple(item.id for item in siblings if item.id), by_person=True
         )
-        if siblings:
-            store.wanted.absorb_episodes(season_id, tuple(item.id for item in siblings if item.id))
         return season_id, absorbed
 
     def _subject(self, store: AcquireStore, actor: Actor, key: AcquisitionKey, season: int, now: int) -> _Subject:

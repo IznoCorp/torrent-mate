@@ -19,7 +19,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from personalscraper.acquire.detect import DetectOutcome, DetectService, DetectStatus
-from personalscraper.acquire.domain import AiredEpisode, FollowedSeries, SeriesCatalog, WantedItem
+from personalscraper.acquire.domain import CHOSEN_RELEASE_GONE, AiredEpisode, FollowedSeries, SeriesCatalog, WantedItem
 from personalscraper.acquire.events import FilmAcquired, SeasonAbsorbedEpisodes, WantedEnqueued
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.conf.models.acquire import AcquireConfig, CadenceConfig
@@ -796,6 +796,49 @@ def test_season_detect_absorbs_episode_wanteds(store: ConcreteAcquireStore) -> N
             assert row.status == "done"  # reconcile closed these owned pre-inserted rows
         else:
             assert row.status == "absorbed"
+
+
+def test_season_detect_names_only_the_rows_it_absorbed(store: ConcreteAcquireStore) -> None:
+    """Row 713: a sibling held for a person's pick stays live, and the event does not name it."""
+    ref = MediaRef(tvdb_id=99)
+    fid = store.follow.add(FollowedSeries(media_ref=ref, title="Severance", added_at=1))
+    ids = [
+        store.wanted.add(
+            WantedItem(
+                media_ref=ref,
+                kind="episode",
+                status="pending",
+                enqueued_at=1,
+                followed_id=fid,
+                season=2,
+                episode=n,
+            )
+        )
+        for n in range(1, 7)
+    ]
+    held = ids[2]
+    store.wanted.record_grab_failure(held, CHOSEN_RELEASE_GONE, 1)
+    today = date(2024, 6, 15)
+    bus = EventBus()
+    absorbed_events: list[SeasonAbsorbedEpisodes] = []
+    bus.subscribe(SeasonAbsorbedEpisodes, absorbed_events.append)
+    svc = DetectService(
+        store=store,
+        ownership=_StubPerEpisodeOwnership(set()),
+        registry=MagicMock(),
+        event_bus=bus,
+        config=_config(),
+    )
+
+    with patch(
+        "personalscraper.acquire.detect.poll_catalog",
+        return_value=_catalogs(_aired_season(ref, 2, 6, today=today, last_days_ago=14)),
+    ):
+        svc.run(series=None, dry_run=False, today=today, now=100)
+
+    assert store.wanted.get(held).status == "pending", "the held row is still its person's to choose"  # type: ignore[union-attr]
+    (event,) = absorbed_events
+    assert sorted(event.absorbed_ids) == sorted(i for i in ids if i != held), "the event names what the store absorbed"
 
 
 def test_season_detect_boundary_exactly_7_days(store: ConcreteAcquireStore) -> None:
