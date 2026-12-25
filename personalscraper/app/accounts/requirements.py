@@ -98,6 +98,10 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         "readStagedMediaCopies": _ACQUISITION,
         "readStagingDestinations": _ACQUISITION,
         "readSuggestions": holds(Right.ACQUISITION_REQUEST),
+        # Découvrir, Système and Réglages each say a source refuses our key: any of their readers reads it (row 916).
+        "readRecommendationSources": AnyOf(
+            frozenset({Right.ACQUISITION_REQUEST, Right.SYSTEM_VIEW, Right.CONFIGURATION_VIEW})
+        ),
         "rejectSuggestion": holds(Right.ACQUISITION_REQUEST),
         "undoSuggestionRejection": holds(Right.ACQUISITION_REQUEST),
         "searchProviders": holds(Right.ACQUISITION_REQUEST),

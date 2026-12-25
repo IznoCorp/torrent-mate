@@ -110,12 +110,21 @@ def cached(address):
 
 SCHEDULERS_SOURCE = cached("/api/v1/maintenance/schedulers")
 
+# THE DEPENDENCIES BLOCK ENDS WITH THE RECOMMENDATION SOURCES (row 916): each one's last refresh outcome, drawn
+# under the dependencies as its own row. Its declared tone is its served outcome's, coded `source_<outcome>` so
+# `CODE_TONE` states it once like every other code; the dependencies stay first, as drawn. A null while the
+# dependencies are unread keeps the wait below honest; the sources may not have landed yet, and are then none.
+DEPENDENCIES_SOURCE = (
+    f"({cached('/api/v1/system/dependencies')} && [...{cached('/api/v1/system/dependencies')}, "
+    f"...({cached('/api/v1/acquisition/recommendation-sources')} ?? []).map((x) => ({{state: `source_${{x.outcome}}`}}))])"
+)
+
 BLOCKS = (
     ("Services", "services", "service", cached("/api/v1/system/services")),
     ("Planificateurs", "schedulers", "scheduler", SCHEDULERS_SOURCE),
     ("Disques", "disks", "disk", cached("/api/v1/maintenance/disks")),
     ("Index de la médiathèque", "index", "index row", cached("/api/v1/maintenance/index-health")),
-    ("Dépendances", "dependencies", "dependency", cached("/api/v1/system/dependencies")),
+    ("Dépendances", "dependencies", "dependency", DEPENDENCIES_SOURCE),
 )
 
 # TWO MORE LISTS CARRY A TONE, and no comparison against a declared field can
@@ -321,7 +330,10 @@ async def declared_tones(page, source):
 # quantity and declares its own.
 CODE_TONE = {"reachable": "success", "on_time": "success", "room": "success", "succeeded": "success",
              "none": "success", "nearly_full": "warning", "to_clean": "warning", "offline": "alert",
-             "late": "alert", "failed": "alert", "unknown": "neutral"}
+             "late": "alert", "failed": "alert", "unknown": "neutral",
+             # A recommendation source's last refresh outcome (row 916), as `features/system/compose.ts` tones it.
+             "source_answered": "success", "source_refused": "alert", "source_unreachable": "alert",
+             "source_never_asked": "neutral"}
 
 
 # WHAT « Système » DRAWS FOR EACH PROCESS THE MACHINE RUNS — the join, and the

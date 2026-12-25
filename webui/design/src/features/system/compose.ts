@@ -10,6 +10,7 @@ import { momentOf } from "../../lib/clock";
 import { sizeOf, written } from "../../lib/byte-size";
 import { scheduleInWords } from "../../lib/setting-words";
 import type { Schemas } from "../../lib/contract-schemas";
+import { askedAt, sourceName, type RecommendationSource } from "../../lib/recommendation-sources";
 import type { FactRow } from "../../ui/fact-rows";
 import { factTone } from "./state-words";
 
@@ -106,6 +107,32 @@ export function dependencyRow(fact: DependencyFact): FactRow {
     return { label, value: i18next.t("screens.system.signInOnly"), tone: "neutral" };
   }
   return componentRow(fact, label);
+}
+
+/** The tone each refresh outcome wears: a refusal and an outage alert, a source never asked is no fault yet. */
+const SOURCE_TONE: Record<RecommendationSource["outcome"], string> = {
+  answered: "success",
+  refused: "alert",
+  unreachable: "alert",
+  never_asked: "neutral",
+};
+
+/**
+ * A recommendation source's row, beside the dependencies: how the last suggestions refresh's ask of it ended.
+ *
+ * READ, NEVER DERIVED (row 916): the refresh tells a refusal of our key from an outage, the server serves it, and
+ * this row words the code. « Joignable » over a source that refuses every call would hide why Découvrir is empty.
+ *
+ * @param source The source, as the server serves it.
+ * @returns The row; its line says when it was last tried, in the reader's local time.
+ */
+export function sourceRow(source: RecommendationSource): FactRow {
+  return {
+    label: i18next.t("screens.system.source.label", { provider: sourceName(source) }),
+    value: i18next.t(`screens.system.source.${source.outcome}`),
+    tone: SOURCE_TONE[source.outcome],
+    secondaryLine: source.at === null ? undefined : i18next.t("screens.system.source.lastTry", { time: askedAt(source) }),
+  };
 }
 
 /**

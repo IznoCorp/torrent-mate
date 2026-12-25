@@ -49,6 +49,9 @@ WantedTrigger = Literal["manual", "automatic"]
 #: Why a title is suggested, as the CODE the interface words: it resembles one the library holds, or one
 #: an account follows (``suggestion.reason``).
 SuggestionReason = Literal["similar_to_owned", "similar_to_followed"]
+#: How the last suggestions refresh's ask of one recommendation source ended (``suggestion_source.outcome``):
+#: a call answered; none answered and one was refused (401, 403); none answered and none was refused (an outage).
+SourceOutcome = Literal["answered", "refused", "unreachable"]
 
 #: Why a seed obligation is met: the seed-time floor (judged first) or the ratio floor.
 SatisfiedBy = Literal["seedTime", "ratio"]
@@ -743,6 +746,24 @@ class SuggestionRow:
 
 
 @dataclass(frozen=True)
+class SourceOutcomeRow:
+    """How the last refresh's ask of one recommendation source ended (``suggestion_source``, migration 044).
+
+    Attributes:
+        provider: The recommendation source (``"trakt"``).
+        outcome: ``answered``, ``refused`` or ``unreachable``.
+        http_status: The refusal's status (401, 403) for ``refused``; the last status an outage came with for
+            ``unreachable``, ``None`` when none came (a timeout); ``None`` for ``answered``.
+        asked_at: Unix epoch seconds of the refresh.
+    """
+
+    provider: str
+    outcome: SourceOutcome
+    http_status: int | None
+    asked_at: int
+
+
+@dataclass(frozen=True)
 class TrackerObservation:
     """One reading of an account's figures, as the tracker published them (migration 029).
 
@@ -952,6 +973,8 @@ __all__ = [
     "SatisfiedBy",
     "SearchClaim",
     "SeedObligation",
+    "SourceOutcome",
+    "SourceOutcomeRow",
     "SuggestionReason",
     "SuggestionRow",
     "TrackerDisabledReason",

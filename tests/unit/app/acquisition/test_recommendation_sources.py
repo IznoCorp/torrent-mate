@@ -15,13 +15,20 @@ from typing import TYPE_CHECKING, cast
 
 import pytest
 
+from personalscraper.acquire.domain import SourceOutcomeRow
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.app.acquisition.recommendation_sources import (
+    RECOMMENDER_SECRETS,
     MissingSource,
+    RecommendationSources,
+    SourceFact,
     missing_sources,
     recommendation_sources_missing,
+    source_facts,
 )
 from personalscraper.app.acquisition.suggestions import Suggestions
+from personalscraper.app.configuration.secrets import NOT_OFFERED
+from personalscraper.conf.envfile import read_env_catalog
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.event_bus import EventBus
 from tests.unit.app.acquisition.test_suggestions import _actor, _Library, _NoTitles, _Rejections
@@ -101,3 +108,53 @@ def test_a_deck_read_carries_what_its_refresh_lacks(tmp_path: Path) -> None:
     )
 
     assert service.read(_actor(), None).no_source == gap
+
+
+_REFUSED = SourceOutcomeRow("trakt", "refused", 403, 1_800_000_000)
+
+
+def test_a_source_the_refresh_asks_is_served_with_what_it_stored() -> None:
+    """The stored outcome is served as it was derived: never derived again here (row 916)."""
+    assert source_facts(sources=("trakt",), stored={"trakt": _REFUSED}) == (
+        SourceFact("trakt", "refused", 403, 1_800_000_000),
+    )
+
+
+def test_a_source_no_refresh_asked_is_never_asked() -> None:
+    """No row: served never asked, with no status and no hour."""
+    assert source_facts(sources=("trakt",), stored={}) == (SourceFact("trakt", "never_asked", None, None),)
+
+
+def test_a_recommender_that_is_no_source_today_is_not_served_whatever_was_stored() -> None:
+    """A stale refusal of a provider taken off the list, or left without its key, says nothing."""
+    assert source_facts(sources=(), stored={"trakt": _REFUSED}) == ()
+
+
+def test_a_listed_recommender_without_its_key_is_not_served(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """The refresh asks only a listed AND keyed recommender: one without its key is the deck's ``no_source``."""
+    monkeypatch.delenv(TRAKT, raising=False)
+    config = SimpleNamespace(providers=SimpleNamespace(RecommendationProvider={"trakt": 1}))
+    store = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
+    store.suggestions.record_outcomes([_REFUSED])
+    store.close()
+    service = RecommendationSources(
+        config=cast("Config", config),
+        open_store=lambda: build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db")),
+    )
+
+    assert service.read(_actor()) == ()
+
+    monkeypatch.setenv(TRAKT, "present")
+
+    assert service.read(_actor()) == (SourceFact("trakt", "refused", 403, 1_800_000_000),)
+
+
+def test_the_key_a_refusing_source_needs_is_one_the_secrets_screen_writes() -> None:
+    """The deck sends the reader to the settings screen's secrets to save a valid key: that screen must write it.
+
+    The screen offers, and ``updateSecrets`` writes, every key of the example env catalogue but the ones never
+    offered; a sentence naming a screen that cannot set the key would be a defect (row 916).
+    """
+    offered = {key for key in read_env_catalog(Path(__file__).parents[4] / ".env.example") if key not in NOT_OFFERED}
+
+    assert set(RECOMMENDER_SECRETS.values()) <= offered

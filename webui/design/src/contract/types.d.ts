@@ -654,6 +654,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/acquisition/recommendation-sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How the last suggestions refresh's ask of each recommendation source ended
+         * @description The ONE fact Découvrir, Système and Réglages read to say that a source refuses our key, does not answer, or was never asked (row 916). Derived once, by the refresh; no screen derives it from an empty deck.
+         */
+        get: operations["readRecommendationSources"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/acquisition/suggestions/{suggestionId}/rejection": {
         parameters: {
             query?: never;
@@ -2316,6 +2336,20 @@ export interface components {
              * @enum {string}
              */
             cause: "key_missing" | "not_configured";
+        };
+        /** @description how the last suggestions refresh's ask of one recommendation source ended */
+        RecommendationSource: {
+            /** @description the source's name */
+            provider: string;
+            /**
+             * @description `answered`: a call answered; `refused`: none did and one was refused (401, 403) — the source refuses our key; `unreachable`: none did and none was refused (a timeout, a lost connection, a 5xx, a 429); `never_asked`: no refresh asked it
+             * @enum {string}
+             */
+            outcome: "answered" | "refused" | "unreachable" | "never_asked";
+            /** @description the refusal's status, or the outage's last one; null when none came or none applies */
+            httpStatus: number | null;
+            /** @description when the refresh asked it, epoch seconds; null when never asked */
+            at: number | null;
         };
         Release: {
             /** @description the candidate's handle: `grabForFollow` chooses a release by it, never by its name */
@@ -5297,6 +5331,32 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SuggestionPage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readRecommendationSources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description one entry per source the refresh asks today (listed under `RecommendationProvider` with its key set); a source not listed, or listed without its key, is absent (the deck's `unavailable` says what it lacks) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecommendationSource"][];
                 };
             };
             400: components["responses"]["Problem"];
