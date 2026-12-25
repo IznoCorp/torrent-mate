@@ -3065,6 +3065,18 @@
         "held": "Hors connexion : la mise en quarantaine de « {{title}} » partira au retour du réseau, le dossier n'a pas bougé.",
         "failed": "Le réseau n'a pas répondu : « {{title}} » n'a pas été mis en quarantaine."
       },
+      "requestDrop": {
+        "act": "Abandonner la demande",
+        "heading": "Abandonner la demande de « {{title}} » ?",
+        "bodyBefore": "La demande de ",
+        "bodyAfter": " est abandonnée : rien n'a été téléchargé et rien n'est supprimé. Elle ne reviendra pas d'elle-même : pour la reprendre, redemandez la saison depuis sa fiche.",
+        "confirm": "Abandonner la demande",
+        "cancel": "Garder la demande",
+        "done": "Demande de « {{title}} » abandonnée : rien n'a été téléchargé.",
+        "refused": "L'abandon de la demande a été refusé : elle continue.",
+        "held": "Hors connexion : l'abandon de la demande de « {{title}} » partira au retour du réseau, elle continue d'ici là.",
+        "failed": "Le réseau n'a pas répondu : la demande de « {{title}} » n'a pas été abandonnée."
+      },
       "deleteStaged": {
         "heading": "Supprimer « {{title}} » du disque ?",
         "bodyBefore": "Le dossier ",

@@ -135,6 +135,8 @@ export type FollowFacts = {
    * (`ladderIdOf`) — or null where no card serves one: the act is then not offered.
    */
   journey: string | null;
+  /** The card of « À traiter » or « En cours » the panel stands for, if any: a one-off's drop reads it (row 1016). */
+  acquisitionCard: QueueCard | undefined;
 };
 
 /**
@@ -495,6 +497,7 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
     // NO CARD: the journey its decision names, read by the medium's title until P3 keys decisions by id.
     journey: ladderCard !== undefined ? ladderIdOf(ladderCard)
       : subject.card === undefined ? decisionJourneyOf(cache.held<Decisions>(DECISIONS_QUERY.queryKey), title) : null,
+    acquisitionCard: acquisition,
     // ONE DERIVATION: the card's fraction, the header's, and the sum of the
     // season headers all read this computation.
     fraction: isFilm

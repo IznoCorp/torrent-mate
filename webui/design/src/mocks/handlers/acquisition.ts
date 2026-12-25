@@ -29,6 +29,7 @@ import { noSuggestionSource } from "./posed-no-source";
 import { deckPosedEmpty, sourceOutcomes } from "./posed-source-outcome";
 import { filteredCards, isSearchFiltered } from "./posed-search-filtered";
 import { stepErrorCards } from "./posed-step-error";
+import { dropOneOffRequest } from "./one-off-drop";
 import { askedFollows } from "./posed-asks";
 import { refusedFollows } from "./posed-refusals";
 
@@ -349,6 +350,8 @@ export function acquisitionRoutes(): MockRoute[] {
       (request) => {
         const state = mockState();
         const standing = followFor(request.parameters.followedId);
+        // A ONE-OFF REQUEST IS A FOLLOW OF SCOPE `request` on the server: its asker leaves it the same way (row 1016).
+        if (standing === undefined && dropOneOffRequest(request.parameters.followedId)) return { ok: true };
         if (standing === undefined) return refused(NOT_FOUND, NO_FOLLOW, "acquisition.not_found");
         const title = standing.title;
         // A FOLLOW OTHERS ASKED FOR TOO STAYS FOR THEM: the caller alone
