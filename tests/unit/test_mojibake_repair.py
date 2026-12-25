@@ -110,6 +110,16 @@ class TestCleanFrenchIsNeverJudgedNorChanged:
         assert tally == MojibakeTally(left=1)
         assert holds_double_encoding(text)
 
+    def test_a_repaired_overview_that_ends_clean_is_counted_by_segment_not_left(self) -> None:
+        """Clean French holding the pre-filter's marks beside a double-encoded accent: repaired, not left.
+
+        # mutant: the left count after the segment pass judged by the pre-filter.
+        """
+        clean = "Condamn\u00e9\u2026 " + _twice("\u00e9")
+        repaired, tally = repair_mojibake_tree({"overview": clean})
+        assert repaired == {"overview": "Condamn\u00e9\u2026 \u00e9"}
+        assert tally == MojibakeTally(segment=1)
+
     def test_the_same_text_as_an_overview_is_repaired_by_segment(self) -> None:
         """# mutant: the segment path not taken for an overview."""
         repaired, tally = repair_mojibake_tree({"overview": "Caf\u00e9 " + _twice("l\u00e8vres")})
