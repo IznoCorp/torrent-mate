@@ -279,13 +279,13 @@ def merge_transfer(source: Path, dest: Path, capability: FilesystemCapability) -
     )
 
 
-def _supersedes_payload(spec: DispatchSpec, source: Path, dest: Path) -> bool:
-    """Tell whether filing ``source`` over ``dest`` deletes or replaces media a seed may be owed.
+def _destroyed_payload(spec: DispatchSpec, source: Path, dest: Path) -> tuple[Path, ...]:
+    """Name the library paths filing ``source`` over ``dest`` deletes or replaces, where a seed may be owed.
 
-    A replace (a movie) supersedes the whole folder in place, so its payload is always superseded.
-    A merge supersedes only the episode videos it overwrites or purges (:func:`_classify_merge_impact`'s
-    ``"overwrite"``, the same reading that decides the ``overwrite`` journal row): a season added
-    beside the ones in place, or a sidecar rewritten, leaves every other season's payload as it was.
+    A replace (a movie) supersedes the whole folder in place: the folder is destroyed. A merge destroys
+    only the episode videos it overwrites or purges (:func:`_merge_impact`, the same reading that decides
+    the ``overwrite`` journal row): a season added beside the ones in place, or a sidecar rewritten,
+    destroys nothing. A breach is stamped only on a torrent whose content is one of these (row 1013).
 
     Args:
         spec: The family being dispatched.
@@ -293,11 +293,11 @@ def _supersedes_payload(spec: DispatchSpec, source: Path, dest: Path) -> bool:
         dest: Existing on-disk directory.
 
     Returns:
-        True when the filing deletes or replaces library content under ``dest``.
+        The destroyed paths; empty when the filing deletes or replaces no library content under ``dest``.
     """
     if spec.existing_action == "replaced":
-        return True
-    return _classify_merge_impact(source, dest) == "overwrite"
+        return (dest,)
+    return tuple(_merge_impact(source, dest)[0])
 
 
 def _adds_media(spec: DispatchSpec, source: Path, dest: Path, held: frozenset[EpisodeKey] = frozenset()) -> bool:
@@ -379,9 +379,8 @@ def _classify_merge_impact(source: Path, dest: Path) -> MergeImpact:
 
     ``"add-only"`` — nothing pre-existing is touched at all.
 
-    Reuses the same ``_extract_season_episode`` key parser the purge step uses,
-    so the two stay in lock-step, and :func:`_is_library_content` to decide what
-    counts as collected media rather than a re-downloadable asset.
+    The two destruction paths are read by :func:`_merge_impact`, the one walk
+    that also lists the files they destroy (row 1013).
 
     Args:
         source: Staging show directory (the new version).
@@ -391,13 +390,36 @@ def _classify_merge_impact(source: Path, dest: Path) -> MergeImpact:
         The merge impact: ``"overwrite"``, ``"metadata-refresh"`` or
         ``"add-only"``.
     """
+    destroyed, sidecar_rewritten = _merge_impact(source, dest)
+    if destroyed:
+        return "overwrite"
+    return "metadata-refresh" if sidecar_rewritten else "add-only"
+
+
+def _merge_impact(source: Path, dest: Path) -> tuple[list[Path], bool]:
+    """Walk what merging ``source`` into ``dest`` touches: the library files it destroys, and any sidecar.
+
+    Reuses the same ``_extract_season_episode`` key parser the purge step uses,
+    so the two stay in lock-step, and :func:`_is_library_content` to decide what
+    counts as collected media rather than a re-downloadable asset.
+
+    Args:
+        source: Staging show directory (the new version).
+        dest: Existing on-disk show directory.
+
+    Returns:
+        The on-disk library files the merge overwrites (same relative path) or purges (same
+        ``(season, episode)`` under another name), each once, and whether a pre-existing sidecar or
+        trailer is rewritten.
+    """
     # Lazy-import mirrors purge_episode_conflicts (avoids a package-init cycle
     # between dispatcher and scraper).
     from personalscraper.scraper.episode_manager import _extract_season_episode  # noqa: PLC0415
 
     if not dest.is_dir():
-        return "add-only"
+        return [], False
 
+    destroyed: dict[Path, None] = {}
     sidecar_rewritten = False
     for src_file in source.rglob("*"):
         if not src_file.is_file():
@@ -409,8 +431,9 @@ def _classify_merge_impact(source: Path, dest: Path) -> MergeImpact:
         # a metadata refresh.
         if (dest / rel).exists():
             if source_is_content:
-                return "overwrite"
-            sidecar_rewritten = True
+                destroyed[dest / rel] = None
+            else:
+                sidecar_rewritten = True
         if not source_is_content:
             # Rule (2) is about episode identity — only episode videos carry it.
             # A renamed sidecar is swept along with the episode it belongs to.
@@ -428,8 +451,8 @@ def _classify_merge_impact(source: Path, dest: Path) -> MergeImpact:
                 continue
             d_season, d_episode = _extract_season_episode(dest_file.name)
             if (d_season, d_episode) == (season, episode):
-                return "overwrite"
-    return "metadata-refresh" if sidecar_rewritten else "add-only"
+                destroyed[dest_file] = None
+    return list(destroyed), sidecar_rewritten
 
 
 #: The actions of a dispatch that filed its medium, whose records a filing precedence is handed.
@@ -1191,9 +1214,11 @@ def _dispatch_item_holding(
         #
         # A merge that brings only new episodes (and, at most, regenerated sidecars) deletes and
         # replaces nothing a seed owes: the seasons already in the folder are untouched, so their
-        # obligations are neither consulted nor breached (row 528).
+        # obligations are neither consulted nor breached (row 528). The breach names what the filing
+        # destroys: only a torrent whose content lies there is stamped (row 1013).
         decision: PermitDecision = ALLOW
-        supersedes = _supersedes_payload(spec, src, dest)
+        destroyed = _destroyed_payload(spec, src, dest)
+        supersedes = bool(destroyed)
         if supersedes:
             try:
                 decision = dispatcher._permit.may_delete(dest)
@@ -1207,7 +1232,7 @@ def _dispatch_item_holding(
                 log.warning("dispatch.permit_error", path=str(dest), error=str(exc), action=verb)
         if decision is not ALLOW:
             log.warning("acquire.hnr_risk", path=str(dest), reason=str(decision), action=verb)
-            dispatcher._recorder.mark_breach(dest)
+            dispatcher._recorder.mark_breach(dest, destroyed)
 
         # Write-before-move (DESIGN §7.2): record the obligation for the NEWLY
         # dispatched media BEFORE the FS move, so a crash mid-move never loses

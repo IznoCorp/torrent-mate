@@ -11,6 +11,7 @@ composition root. This ensures deleters never import acquire/.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -159,8 +160,8 @@ class SeedObligationRecorder(Protocol):
         """
         ...
 
-    def mark_breach(self, path: Path) -> None:
-        """Mark every active obligation under *path* as breached (DESIGN §7.3).
+    def mark_breach(self, path: Path, destroyed: Sequence[Path] | None = None) -> None:
+        """Mark as breached the active obligations under *path* the filing really breaks (DESIGN §7.3).
 
         Called by the dispatch flow when the "real media wins" rule deletes a
         live payload before its seed obligation is met. Implementations MUST be
@@ -168,7 +169,8 @@ class SeedObligationRecorder(Protocol):
         interrupted.
 
         Args:
-            path: Absolute path whose active obligations are breached.
+            path: Absolute path whose active obligations are considered.
+            destroyed: The paths the filing deletes or replaces under *path*; ``None`` is *path* whole.
         """
         ...
 
@@ -260,11 +262,12 @@ class AllowAllPermit:
         """
         return []
 
-    def mark_breach(self, path: Path) -> None:
+    def mark_breach(self, path: Path, destroyed: Sequence[Path] | None = None) -> None:
         """No-op breach marker — does nothing.
 
         Args:
             path: Ignored.
+            destroyed: Ignored.
         """
 
 
