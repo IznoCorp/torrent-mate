@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -292,9 +292,31 @@ def test_the_permit_vetoes_the_folder_of_a_grab_with_no_economy_with_no_owed_unt
     assert decision.owed_until is None  # type: ignore[union-attr]
 
 
-def test_the_unknown_row_adopts_the_economy_once_written_then_is_judged_normally(store: ConcreteAcquireStore) -> None:
-    """Its tracker's economy written: the row takes that rule and floors, owed below them, met beyond them."""
-    _service(store, MagicMock())._record_seed_obligation("b3b30003", _BARE)
+def _written_by_the_grab(store: ConcreteAcquireStore, tmp_path: Path, info_hash: str) -> None:
+    """Write *info_hash*'s row through the grab pass's writer."""
+    _service(store, MagicMock())._record_seed_obligation(info_hash, _BARE)
+
+
+def _written_by_the_crash_window(store: ConcreteAcquireStore, tmp_path: Path, info_hash: str) -> None:
+    """Write *info_hash*'s row through the crash window's writer."""
+    assert _authority(store, FakeClient([_held(info_hash)])).record_grab_obligation(info_hash) is True
+
+
+def _written_by_the_dispatch(store: ConcreteAcquireStore, tmp_path: Path, info_hash: str) -> None:
+    """Write *info_hash*'s row through the dispatch's writer."""
+    _dispatch(store, tmp_path, FakeClient([_held(info_hash)]))
+
+
+@pytest.mark.parametrize(
+    "write", [_written_by_the_grab, _written_by_the_crash_window, _written_by_the_dispatch], ids=lambda w: w.__name__
+)
+def test_the_unknown_row_adopts_the_economy_once_written_then_is_judged_normally(
+    store: ConcreteAcquireStore, tmp_path: Path, write: Callable[[ConcreteAcquireStore, Path, str], None]
+) -> None:
+    """Whichever writer wrote it, once its tracker's economy is written the row takes that rule and floors."""
+    write(store, tmp_path, "b3b30003")
+    [row] = _rows(store)
+    assert _terms(row) == (_BARE, "unknown", 0, 0.0)
     written = {**_ECONOMIES, _BARE: _ECONOMY}
 
     first = _sweep(store, FakeClient([_held("b3b30003", ratio=0.1, seeding_time_s=60)]), economies=written)
@@ -386,3 +408,16 @@ def test_the_dispatch_of_a_manual_torrent_writes_no_row(
     misses = [r.getMessage() for r in caplog.records if "acquire.record_dispatch.miss" in r.getMessage()]
     assert len(misses) == 1
     assert "tracker-unresolved" in misses[0]
+
+
+def test_the_dispatch_of_a_torrent_whose_grab_wrote_its_unknown_row_only_files_it(
+    store: ConcreteAcquireStore, tmp_path: Path
+) -> None:
+    """The grab wrote the unknown row: the dispatch gives it the filed path, writes no second row, keeps its rule."""
+    _service(store, MagicMock())._record_seed_obligation("d4d40004", _BARE)
+
+    dest = _dispatch(store, tmp_path, FakeClient([_held("d4d40004")]))
+
+    [row] = _rows(store)
+    assert _terms(row) == (_BARE, "unknown", 0, 0.0)
+    assert row["dispatched_path"] == str(dest)
