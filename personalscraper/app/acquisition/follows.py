@@ -976,7 +976,9 @@ class FollowService:
             title=row.title,
             kind=row.kind,
             year=row.year,
-            status=VERIFYING if follow.id in priming else status,
+            # A paused follow reads paused whatever is queued (row 894): no pass takes its rows, so a
+            # prime still queued for it verifies nothing, and « Vérification en cours » would hide the pause.
+            status=VERIFYING if follow.id in priming and status != PAUSED_STATUS else status,
             show_status=card.series_status if card is not None and row.kind == "show" else None,
             added_at=own.since if own is not None and own.since > 0 else row.added_at,
             next_air_date=next_air,

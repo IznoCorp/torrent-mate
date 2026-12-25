@@ -32,6 +32,7 @@ from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acquisition.follow_repository import FollowRepository
 from personalscraper.app.acquisition.follows import (
+    PAUSED_STATUS,
     AskCounts,
     FollowService,
     RefusalCause,
@@ -432,6 +433,16 @@ class TestReads:
         view = world.follows.create(actor(ALICE), SHOW, title="Breaking Bad", kind="show", year=2008)
 
         assert view.status == "verifying"
+
+    def test_a_paused_follow_reads_paused_while_its_prime_is_queued(self, world: FollowWorld) -> None:
+        """A prime verifies nothing of a paused follow (no pass takes its rows): its card says paused."""
+        world.follows.create(actor(ALICE), SHOW, title="Breaking Bad", kind="show", year=2008)
+
+        paused = world.follows.set_pause(actor(ALICE), SHOW, PAUSED_STATUS)
+        (listed,) = world.follows.read_follows(actor(ALICE))
+
+        assert world.primes(), "the prime is still queued: the test would check nothing without it"
+        assert (paused.status, listed.status) == (PAUSED_STATUS, PAUSED_STATUS)
 
     def test_a_request_row_is_no_follow(self, world: FollowWorld) -> None:
         """A one-off request is never listed among the follows."""
