@@ -244,7 +244,7 @@ describe("one medium's passage", () => {
   it("names the step it stayed blocked at, its one medium counted by the row's word", () => {
     expect(whatItDid(passage({}), say))
       // french-ok: the rendered line
-      .toBe("arrêté à l'étape « Vérification Plex » · 1 min 44");
+      .toBe("arrêté à l'étape « Vérification dans Plex » · 1 min 44");
     expect(passageOutcome(passage({}))).toEqual({ word: "screens.run.outcome.blocked", tone: "warning" });
     expect(say("screens.run.outcome.blocked")).toBe("bloqué"); // french-ok: the rendered word
   });

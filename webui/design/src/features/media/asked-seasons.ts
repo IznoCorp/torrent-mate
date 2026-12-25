@@ -21,9 +21,6 @@ import type { QueueCard } from "../../lib/engine-queue";
 import { useAcquisitionQueue, type AcquisitionQueue } from "../../lib/queue";
 import { useStoreContent } from "../../lib/store-access";
 
-// The contract's token for an acquisition the engine launched on its own.
-const AUTOMATIC = "automatic";
-
 // The ladder's first rung: a recovery standing there has only been asked for.
 const REQUESTED = "requested";
 
@@ -32,10 +29,10 @@ const SKIPPED = "skipped";
 
 /**
  * One season's live recovery: whether anyone asked for it — a tunnel of a torrent added
- * by hand carries no ask — who launched it, and the rung its card stands on past the ask.
+ * by hand carries no ask — and the rung its card stands on past the ask.
  */
 export type SeasonRecovery = {
-  asked: boolean; automatic: boolean; rung: string | null;
+  asked: boolean; rung: string | null;
   /** Its last search concluded and nothing is being grabbed: the row says that, not a rung it has not reached. */
   foundNothing?: boolean;
   /** The releases found all fail his profile: the row says that, never « rien trouvé » (row 616). */
@@ -80,7 +77,7 @@ export function askedSeasons(
     const standing = ladder.length > 0 ? ladder[currentRung(ladder, { foundNothing })].rung : REQUESTED;
     const asked = !ladder.some((rung) => rung.rung === REQUESTED && rung.state === SKIPPED);
     seasons.set(card.season, {
-      asked, automatic: card.trigger === AUTOMATIC, rung: standing === REQUESTED ? null : standing, foundNothing,
+      asked, rung: standing === REQUESTED ? null : standing, foundNothing,
       allFiltered: card.allFiltered === true,
     });
   }
