@@ -28,7 +28,13 @@ from personalscraper.conf.ids import TV_CATEGORY_IDS
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.sandbox_guard import assert_within_sandbox
 from personalscraper.core.event_bus import EventBus
-from personalscraper.core.media_types import SAMPLE_MAX_BYTES, TV_TRAILER_SUBFOLDER, VIDEO_EXTENSIONS, is_sample_path, is_trailer_filename
+from personalscraper.core.media_types import (
+    SAMPLE_MAX_BYTES,
+    TV_TRAILER_SUBFOLDER,
+    VIDEO_EXTENSIONS,
+    is_sample_path,
+    is_trailer_filename,
+)
 from personalscraper.core.sqlite._fs_probe import is_mounted
 from personalscraper.core.unread import Unread, UnreadReason
 from personalscraper.i18n import t
