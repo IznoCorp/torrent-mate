@@ -1206,6 +1206,101 @@ def test_a_season_whose_complete_pack_the_triage_keeps_waits_for_a_hand(
     assert arrived.blocked_since is None
 
 
+def test_a_season_pack_the_triage_keeps_is_one_card_not_one_per_absorbed_episode(
+    reads: CardReads, acquisitions: FakeAcquisitions, downloads: FakeDownloads
+) -> None:
+    """One pack kept is one card in « À traiter »: the season's, which says it for its episodes.
+
+    Each absorbed episode took the season's ladder, « arrivé » waiting for a hand: the screen drew one card per
+    episode beside the season's, and its badge counted them all, for one torrent to untag.
+    """
+    acquisitions.add(_acquisition(10, ALICE, kind=TunnelKind.SEASON, episode=None, grabbed_hash="c" * 40))
+    for wanted_id, episode in ((11, 1), (12, 2), (13, 3)):
+        acquisitions.add(
+            _acquisition(
+                wanted_id, ALICE, status="absorbed", absorbed_by=10, episode=episode, grabbed_hash=None, grabbed_at=None
+            )
+        )
+    downloads.torrents["c" * 40] = Download(progress=1.0, kept="seed_only", completed_at=1_700_000_900)
+
+    queue = reads.queue(_actor(ALICE))
+
+    assert _only(queue.blocked).wanted_id == 10
+    assert (queue.takeable, queue.in_flight, queue.arrivals) == ((), (), ())
+
+
+def test_an_episode_absorbed_by_a_pack_still_downloading_keeps_its_card(
+    reads: CardReads, acquisitions: FakeAcquisitions, downloads: FakeDownloads
+) -> None:
+    """Only a pack the triage keeps says it alone: a kept pack still downloading leaves its episodes in flight."""
+    acquisitions.add(_acquisition(10, ALICE, kind=TunnelKind.SEASON, episode=None, grabbed_hash="c" * 40))
+    acquisitions.add(_acquisition(11, ALICE, status="absorbed", absorbed_by=10, grabbed_hash=None, grabbed_at=None))
+    downloads.torrents["c" * 40] = Download(progress=0.4, kept="seed_only")
+
+    queue = reads.queue(_actor(ALICE))
+
+    assert queue.blocked == ()
+    assert [card.wanted_id for card in queue.in_flight] == [10, 11]
+
+
+def test_an_episode_absorbed_by_a_kept_pack_its_reader_cannot_see_keeps_its_card(
+    reads: CardReads, acquisitions: FakeAcquisitions, downloads: FakeDownloads
+) -> None:
+    """The season's card says it for its episodes only where the reader is served it: nothing is left unsaid."""
+    acquisitions.add(_acquisition(10, BOB, kind=TunnelKind.SEASON, episode=None, grabbed_hash="c" * 40))
+    acquisitions.add(_acquisition(11, ALICE, status="absorbed", absorbed_by=10, grabbed_hash=None, grabbed_at=None))
+    downloads.torrents["c" * 40] = Download(progress=1.0, kept="seed_only")
+
+    queue = reads.queue(_actor(ALICE))
+
+    assert queue.blocked == ()
+    assert _only(queue.in_flight).wanted_id == 11
+
+
+def test_a_journey_the_triage_closed_is_one_card_until_its_closure_is_seen(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions, downloads: FakeDownloads
+) -> None:
+    """A torrent marked after its tunnel opened: the closure card says it, alone, then the waiting card does.
+
+    The ingest closes the tunnel ``kept_for_seeding`` and the wanted row stays ``grabbed``: « Clos — à lire »
+    drew the closure and the card of the same download waiting for a hand, two cards for one medium.
+    """
+    acquisitions.add(_acquisition(1, ALICE))
+    downloads.torrents["a" * 40] = Download(progress=1.0, kept="seed_only")
+    closed = _tunnel("t-kept", rungs=_passed(Rung.INGEST), rung=Rung.INGEST)
+    closed.state = TunnelState.RUNNING
+    closed.close(ClosureReason.KEPT_FOR_SEEDING, None, 300)
+    repository.save(closed)
+
+    unseen = reads.queue(_actor(ALICE))
+
+    assert _only(unseen.arrivals).closure is not None
+    assert (unseen.takeable, unseen.blocked, unseen.in_flight) == ((), (), ())
+
+    repository.mark_seen(closed.id, ALICE, now=310)
+    seen = reads.queue(_actor(ALICE))
+
+    assert seen.arrivals == ()
+    assert _only(seen.blocked).wanted_id == 1
+
+
+def test_a_closure_of_an_older_torrent_does_not_hide_the_kept_download_grabbed_since(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions, downloads: FakeDownloads
+) -> None:
+    """The closure card is the closed torrent's: a release grabbed again since is another download, said too."""
+    acquisitions.add(_acquisition(1, ALICE, grabbed_hash="b" * 40))
+    downloads.torrents["b" * 40] = Download(progress=1.0, kept="seed_only")
+    closed = _tunnel("t-old", rungs=_passed(Rung.INGEST), rung=Rung.INGEST)
+    closed.state = TunnelState.RUNNING
+    closed.close(ClosureReason.TORRENT_REMOVED, None, 300)
+    repository.save(closed)
+
+    queue = reads.queue(_actor(ALICE))
+
+    assert _only(queue.arrivals).closure is not None
+    assert _only(queue.blocked).wanted_id == 1
+
+
 def test_a_kept_torrent_still_downloading_is_in_flight(
     reads: CardReads, acquisitions: FakeAcquisitions, downloads: FakeDownloads
 ) -> None:

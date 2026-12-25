@@ -6,6 +6,7 @@ import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -19,7 +20,8 @@ from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_st
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.tunnels.facts import AcquireFacts, AcquireTrackers, ProvenanceGrabDates, SharedTorrentClient
 from personalscraper.app.tunnels.model import TunnelKind
-from personalscraper.app.tunnels.read_model import CardRequester, Download, RequesterVia, TrackerDown
+from personalscraper.app.tunnels.read_model import CardRequester, Download, RequesterVia, StageWait, TrackerDown
+from personalscraper.conf.models.api_config import TorrentScope
 from personalscraper.conf.models.config import Config
 from personalscraper.core import ApiError
 from personalscraper.core.identity import MediaRef
@@ -730,6 +732,25 @@ class TestSharedTorrentClient:
 
         assert SharedTorrentClient(test_config.torrent).download(_HASH) == Download(progress=1.0)
         assert SharedTorrentClient(test_config.torrent).kept_of({_HASH}) == set()
+        assert client.whole_calls == 2
+
+    def test_a_sandbox_reads_another_instance_s_torrent_as_not_its_own(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Under a sandbox's scope, the whole read says ``not_own`` of a torrent another category files.
+
+        The scoped lookup answers nothing of it: read through it, the torrent is absent, its reason never
+        computed, and its card never reaches « À traiter ».
+        """
+        client = _ScopedClient()
+        _borrowing(monkeypatch, client)
+        scope = TorrentScope(category="tm-preprod", download_root=Path("/sandbox"), instance_tags=("tm-preprod",))
+        torrent: Any = SimpleNamespace(active_scope=lambda: scope)
+
+        held = SharedTorrentClient(torrent).download(_HASH)
+
+        assert held == Download(progress=1.0, kept="not_own")
+        assert held is not None
+        assert held.left_alone is StageWait.NOT_OWN
+        assert SharedTorrentClient(torrent).kept_of({_HASH}) == {_HASH}
         assert client.whole_calls == 2
 
     def test_the_kept_among_hashes_are_read_in_one_call(

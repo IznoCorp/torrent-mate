@@ -1355,7 +1355,9 @@ class CardReads:
 
         Returns:
             The buckets: each tunnel's card in ``arrivals`` (none for a tunnel at its end, nor for a
-            closure the reader saw), the acquisitions no open tunnel carries in K3's three.
+            closure the reader saw), the acquisitions no open tunnel carries in K3's three. A complete
+            download the triage keeps is one card: none for the episodes its pack absorbed beside the
+            season's, and none beside the closure card of the same torrent while that closure is to read.
         """
         tunnels = self._tunnels.listed()
         # A tunnel names its staged medium only while the staging still lists its own folder (row 106).
@@ -1363,6 +1365,8 @@ class CardReads:
         owners = staged_owners(tunnels, staged, self._staging_root)
         arrivals = []
         stopped: Counter[str] = Counter()
+        # The torrents a closure card of this reading already says (lowercase): one card for one download.
+        closure_said: set[str] = set()
         for tunnel in tunnels:
             if tunnel.state is TunnelState.DONE:
                 continue
@@ -1372,27 +1376,10 @@ class CardReads:
             if self._readable(actor, card):
                 arrivals.append(card)
                 stopped.update(_outage_of(tunnel))
-        carried = {tunnel.wanted_id for tunnel in tunnels if tunnel.state in _OPEN and tunnel.wanted_id is not None}
-        # A torrent some tunnel holds, in any state, is that tunnel's: open, it draws its own card; done, it is
-        # filed; closed, it is abandoned. None of them is a fallen-back season on its way (row 627).
-        tunneled = {tunnel.info_hash.lower() for tunnel in tunnels if tunnel.info_hash is not None}
-        buckets: dict[_Bucket, list[Card]] = {bucket: [] for bucket in _Bucket}
+                if tunnel.state is TunnelState.CLOSED and tunnel.info_hash is not None:
+                    closure_said.add(tunnel.info_hash.lower())
         down = tuple(self._trackers.unreachable_trackers()) if self._trackers is not None else ()
-        held: Counter[str] = Counter()
-        ordered = sorted(self._acquisitions.open_acquisitions(), key=lambda one: (one.enqueued_at, one.wanted_id))
-        for acquisition in ordered:
-            if acquisition.wanted_id in carried:
-                continue
-            bucket, download = self._placed(acquisition, tunneled, down)
-            if bucket is None:
-                continue
-            card = self._acquisition_card(acquisition, tunnels, down, download)
-            if self._readable(actor, card):
-                buckets[bucket].append(card)
-                # Counted only where its own card says it waits: a search running now, or an episode a
-                # season absorbed, keeps its last verdict on a card that does not wait (review 1215, 1).
-                if _waits_on_an_outage(card.ladder):
-                    held.update(one.tracker for one in _held_by(acquisition, down))
+        buckets, held = self._before_a_tunnel(actor, tunnels, closure_said, down)
         seen_all = actor.holds(Right.ACQUISITION_SEE_OTHERS)
         return Queue(
             takeable=tuple(buckets[_Bucket.TAKEABLE]),
@@ -1405,6 +1392,59 @@ class CardReads:
                 if held[one.tracker] or stopped[one.tracker] or seen_all
             ),
         )
+
+    def _before_a_tunnel(
+        self, actor: Actor, tunnels: Sequence[Tunnel], closure_said: set[str], down: Sequence[TrackerDown]
+    ) -> tuple[dict[_Bucket, list[Card]], Counter[str]]:
+        """Place the cards of the acquisitions no open tunnel carries, one card for one download.
+
+        A complete download the triage keeps (:meth:`_placed`) is said once: the episodes a kept pack absorbed
+        have no card beside their season's, and a row has none beside the closure card of its own torrent.
+
+        Args:
+            actor: The reader.
+            tunnels: Every tunnel, oldest first.
+            closure_said: The torrents, lowercase, a closure card this reader is served already says.
+            down: The trackers that do not answer now.
+
+        Returns:
+            The cards the reader may see, by bucket; and how many of them wait on each tracker down.
+        """
+        carried = {tunnel.wanted_id for tunnel in tunnels if tunnel.state in _OPEN and tunnel.wanted_id is not None}
+        # A torrent some tunnel holds, in any state, is that tunnel's: open, it draws its own card; done, it is
+        # filed; closed, it is abandoned. None of them is a fallen-back season on its way (row 627).
+        tunneled = {tunnel.info_hash.lower() for tunnel in tunnels if tunnel.info_hash is not None}
+        placed: list[tuple[Acquisition, _Bucket, Card]] = []
+        # The rows whose complete download the triage keeps and whose card this reader is served.
+        left_alone: set[int] = set()
+        ordered = sorted(self._acquisitions.open_acquisitions(), key=lambda one: (one.enqueued_at, one.wanted_id))
+        for acquisition in ordered:
+            if acquisition.wanted_id in carried:
+                continue
+            bucket, download = self._placed(acquisition, tunneled, down)
+            if bucket is None:
+                continue
+            kept = download is not None and download.left_alone is not None
+            if kept and acquisition.grabbed_hash is not None and acquisition.grabbed_hash.lower() in closure_said:
+                # The triage closed its journey and that closure is still to read: its card says it, alone.
+                continue
+            card = self._acquisition_card(acquisition, tunnels, down, download)
+            if self._readable(actor, card):
+                placed.append((acquisition, bucket, card))
+                if kept:
+                    left_alone.add(acquisition.wanted_id)
+        buckets: dict[_Bucket, list[Card]] = {bucket: [] for bucket in _Bucket}
+        held: Counter[str] = Counter()
+        for acquisition, bucket, card in placed:
+            if acquisition.status == _ABSORBED and acquisition.absorbed_by in left_alone:
+                # One pack kept is one card: the season's says it for the episodes it absorbed.
+                continue
+            buckets[bucket].append(card)
+            # Counted only where its own card says it waits: a search running now, or an episode a
+            # season absorbed, keeps its last verdict on a card that does not wait (review 1215, 1).
+            if _waits_on_an_outage(card.ladder):
+                held.update(one.tracker for one in _held_by(acquisition, down))
+        return buckets, held
 
     def _placed(
         self, acquisition: Acquisition, tunneled: set[str], down: Sequence[TrackerDown] = ()
