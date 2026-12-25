@@ -21,7 +21,7 @@ import type { DialogBlock } from "../../ui/dialog/contract";
 import type { Schemas } from "../../lib/contract-schemas";
 import { CATALOGUE_KEY, gesture, originOf, refresh, say } from "./cross-seed-gesture";
 import { isPublished } from "./publication-verbs";
-import { stateOf } from "./obligation-state";
+import { standsOpen, stateOf } from "./obligation-state";
 import { downloadsKey, obligationsKey, trackersKey } from "./queries";
 
 // The file the trackers' settings are kept in.
@@ -75,30 +75,39 @@ async function held(): Promise<[Schemas["Downloads"], Schemas["Obligations"]]> {
 }
 
 /**
- * The running obligations a set of cross-seed entries owes — what a stop would end.
+ * The standing obligations a set of cross-seed entries owes — what a stop would end, their rules written or not.
  *
  * @param entries The cross-seeds' own entry hashes.
  * @param obligations Every obligation.
  * @returns Those neither met, broken nor released.
  */
 export function runningOn(entries: readonly string[], obligations: Schemas["Obligation"][]): Schemas["Obligation"][] {
-  return obligations.filter((obligation) => entries.includes(obligation.infoHash) && stateOf(obligation) === "running");
+  return obligations.filter((obligation) => entries.includes(obligation.infoHash) && standsOpen(obligation));
 }
 
 /**
  * The paragraphs naming each running obligation a gesture would end « libérée » (M4).
  *
- * @param obligations The running obligations.
+ * @param obligations The standing obligations.
  * @returns One paragraph each.
  */
 export function obligationParagraphs(obligations: Schemas["Obligation"][]): DialogBlock[] {
-  return obligations.map((obligation) => ({
-    type: "paragraph",
-    runs: [
-      { text: say("obligation", { tracker: obligation.sourceTracker, title: obligation.title ?? "" }), strong: true },
-      { text: say("obligationBody") },
-    ],
-  }));
+  return obligations.map((obligation) => {
+    // RULES NOT WRITTEN (row 1019): the same words the Trackers say, no « en cours ».
+    const unwritten = stateOf(obligation) === "unknown";
+    return {
+      type: "paragraph",
+      runs: [
+        {
+          text: say(unwritten ? "obligationUnwritten" : "obligation", {
+            tracker: obligation.sourceTracker, title: obligation.title ?? "",
+          }),
+          strong: true,
+        },
+        { text: say(unwritten ? "obligationUnwrittenBody" : "obligationBody") },
+      ],
+    };
+  });
 }
 
 /**

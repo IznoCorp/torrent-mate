@@ -5,10 +5,10 @@ import i18next from "../../lib/unit-words";
 import DOWNLOADS from "../../mocks/seeds/downloads.json";
 import { dayOf } from "./format";
 import { messageOf } from "./obligation-outcome";
-import { stateOf } from "./obligation-state";
+import { standsOpen, stateOf } from "./obligation-state";
 import { factsOf, hoursSharedOf } from "./panel-torrent";
 import { alertOf, type Download, type Obligation } from "./queries";
-import { runningOn } from "./cross-seed-verbs";
+import { obligationParagraphs, runningOn } from "./cross-seed-verbs";
 import { openRemoveConfirm } from "./remove-verb";
 import { codesOf, torrentItemMarkup } from "./torrent-card";
 
@@ -202,5 +202,109 @@ describe("the removal's confirmation names the obligations it would end", () => 
     expect(said.includes(body)).toBe(named);
     expect(said.includes(i18next.t("verbs.trackers.remove.obligation", { tracker: "c411" }))).toBe(named);
     expect(said).not.toMatch(/libre|libérée/);
+  });
+});
+
+// ROW 1019: an obligation whose seed rule is UNKNOWN (its tracker's rules are not written) is served floors of 0
+// that mean nothing. The panel said « 0 h » and « en cours »; every printer now says what the Trackers say.
+describe("an obligation whose rules are not written", () => {
+  const WRITTEN_UNKNOWN = { seedRule: "unknown" as const, minimumRatio: 0, minimumSeedTimeSeconds: 0 };
+  // AS THE SERVER SERVES IT: floors 0, no ratio that frees it, nothing read yet, today's rule unread.
+  const unwritten: Obligation = {
+    ...running, ...WRITTEN_UNKNOWN, requiredRatio: null, ruleShown: "same", writtenRule: WRITTEN_UNKNOWN,
+    todayRule: null, observedRatio: null, accumulatedSeedTimeSeconds: null,
+  };
+  // The entry beside it, as the server serves it for such a row (`_deadline_state`): rules unwritten, no date.
+  const served: Download = { ...entry, deadlineState: "rulesUnwritten", rulesTracker: "c411", deadline: null };
+  const UNWRITTEN = i18next.t("screens.torrents.panel.obligationRulesUnwritten");
+  const RUNNING_WORDS = i18next.t("screens.torrents.panel.obligationRunning");
+  const line = (label: string, from: Obligation = unwritten): string | undefined =>
+    factsOf(served, from).find((fact) => fact.c === i18next.t(`screens.torrents.panel.${label}`))?.v;
+
+  // THE ORDER IS KEPT: a row the server closed is closed whatever rule it was owed under.
+  it.each([
+    ["owed, no rule", {}, "unknown"],
+    ["owed again after an older stamp", { metEarlierAt: 1790700000 }, "unknown"],
+    ["released", { releasedAt: 1790960000, releasedBy: "removedHere" as const }, "released"],
+    ["broken", { breachedAt: 1790950000 }, "broken"],
+    ["met, as the server judges it", { satisfiedBy: "ratio" as const }, "met"],
+  ])("%s reads %s", (_name, fields, state) => {
+    expect(stateOf({ ...unwritten, ...fields })).toBe(state);
+  });
+
+  it("is the only state a known rule never reaches", () => {
+    expect(stateOf({ ...running, seedRule: "time_only" })).toBe("running");
+    expect(stateOf({ ...running, seedRule: "time_or_ratio" })).toBe("running");
+  });
+
+  it("stands open as a running one does, and a closed one does not", () => {
+    expect(standsOpen(unwritten)).toBe(true);
+    expect(standsOpen(running)).toBe(true);
+    expect(standsOpen({ ...unwritten, releasedAt: 1790960000, releasedBy: "removedHere" })).toBe(false);
+    expect(standsOpen({ ...unwritten, breachedAt: 1790950000 })).toBe(false);
+    expect(standsOpen({ ...unwritten, satisfiedBy: "seedTime" })).toBe(false);
+  });
+
+  it("says « règles non renseignées » on the panel's lines, never « en cours » nor « 0 h »", () => {
+    const hours = i18next.t("screens.torrents.panel.hours", { hours: "0" });
+
+    expect(line("obligation")).toBe(UNWRITTEN);
+    expect(line("obligation")).not.toBe(RUNNING_WORDS);
+    expect(line("seedOwed")).toBe(UNWRITTEN);
+    expect(JSON.stringify(factsOf(served, unwritten))).not.toContain(hours);
+  });
+
+  it("draws no ratio line, even from a ratio the server should not have served", () => {
+    expect(line("ratioFrees", { ...unwritten, requiredRatio: 1.1 })).toBeUndefined();
+    expect(line("ratioFrees", { ...running, seedRule: "time_or_ratio" })).toBeDefined();
+  });
+
+  it("keeps what the torrent has done, said as it is read", () => {
+    expect(line("observed")).toBe(i18next.t("screens.torrents.panel.notObserved"));
+    expect(line("observed", { ...unwritten, observedRatio: 0.4, accumulatedSeedTimeSeconds: 3 * 3600 }))
+      .toBe(`${i18next.t("screens.torrents.panel.observedRatio", { ratio: "0,40" })} · ${
+        i18next.t("screens.torrents.panel.observedSeedTime", { hours: "3" })}`);
+  });
+
+  it("prints the deadline the server served — the rules unwritten — and no due date", () => {
+    expect(line("deadline")).toBe(i18next.t("screens.torrents.deadlineStates.rulesUnwritten", { tracker: "c411" }));
+    expect(line("deadline")).not.toContain(i18next.t("screens.torrents.deadline", { date: "" }).trim());
+  });
+
+  it("wears no « en cours » mark nor « terminée » one on its card, and its legend names neither", () => {
+    expect(marksOf(unwritten)).toEqual({ open: false, done: false });
+    const words = codesOf(served, unwritten, false).map((code) => code.word);
+
+    expect(words).not.toContain(i18next.t("screens.torrents.obligationOpen"));
+    expect(words).not.toContain(i18next.t("screens.torrents.obligationDone"));
+    expect(torrentItemMarkup(served, unwritten, false, () => undefined))
+      .toContain(i18next.t("screens.torrents.deadlineStates.rulesUnwritten", { tracker: "c411" }));
+  });
+
+  it("is not in the alert, which counts what is broken", () => {
+    expect(alertOf([], [entry], [unwritten]).breached.size).toBe(0);
+  });
+
+  it("names the cross-seed cut with the rules unwritten, never « en cours »", () => {
+    const [paragraph] = obligationParagraphs(runningOn([unwritten.infoHash], [unwritten]));
+    const said = JSON.stringify(paragraph);
+
+    expect(said).toContain(i18next.t("verbs.crossSeed.obligationUnwritten", { tracker: "c411", title: "" }));
+    expect(said).toContain(i18next.t("verbs.crossSeed.obligationUnwrittenBody"));
+    expect(said).not.toContain(i18next.t("verbs.crossSeed.obligationBody"));
+  });
+
+  it("is named by the removal's confirmation as kept for its unwritten rules, never as « en cours »", async () => {
+    shown.dialogs.length = 0;
+    shown.downloads = [{ ...served, tracker: null }];
+    shown.obligations = [unwritten];
+    openRemoveConfirm(served.infoHash, "");
+    await new Promise((done) => setTimeout(done, 0));
+    const said = JSON.stringify(shown.dialogs[0]);
+
+    expect(said).toContain(i18next.t("verbs.trackers.remove.obligationUnwritten", { tracker: "c411" }));
+    expect(said).toContain(i18next.t("verbs.trackers.remove.obligationUnwrittenBody"));
+    expect(said).not.toContain(i18next.t("verbs.trackers.remove.obligation", { tracker: "c411" }));
+    expect(said).not.toContain(i18next.t("verbs.trackers.remove.obligationBody"));
   });
 });

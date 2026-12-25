@@ -195,6 +195,28 @@ describe("a cross-seed confirmation names the obligations the server judges unme
   });
 });
 
+// ROW 1019: an obligation whose rules are not written is still named by the three gestures that would end it,
+// in the Trackers' words — never « en cours », nor a duration it does not owe.
+describe("a cross-seed confirmation says the rules unwritten of an obligation it ends", () => {
+  it("names it in the three dialogs, with the sentence of the unknown rule", async () => {
+    shown.downloads = [origin([pair({ state: "active", entryHash: "a".repeat(40) })])];
+    shown.obligations = [{
+      infoHash: "a".repeat(40), sourceTracker: "draupnirr.xyz", title: "Owed", seedRule: "unknown",
+      satisfiedAt: null, satisfiedBy: null, metEarlierAt: null, breachedAt: null, releasedAt: null,
+    }];
+
+    openCutConfirm(seeded.infoHash, "draupnirr.xyz");
+    openTitleConfirm(seeded.infoHash);
+    openSwitchConfirm("draupnirr.xyz");
+    await landed();
+
+    const unwritten = fr.verbs.crossSeed.obligationUnwritten.replace("{{tracker}}", "draupnirr.xyz").replace("{{title}}", "Owed");
+    expect(shown.dialogs.map((dialog) => JSON.stringify(dialog.body).includes(unwritten))).toEqual([true, true, true]);
+    expect(shown.dialogs.map((dialog) => JSON.stringify(dialog.body).includes(fr.verbs.crossSeed.obligationBody)))
+      .toEqual([false, false, false]);
+  });
+});
+
 describe("a cut says the torrent stays when it does", () => {
   it.each(["adopted", "entryShared"] as const)("says an entry that is %s stays in qBittorrent", async (kept) => {
     shown.downloads = [origin([pair({ state: "active", entryHash: "a".repeat(40), [kept]: true })])];

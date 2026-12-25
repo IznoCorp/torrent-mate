@@ -14,8 +14,11 @@
 // never « rompue »; then a meeting lost to a stricter rule (owed again); then a meeting.
 import type { Obligation } from "./queries";
 
-/** Where an obligation stands: still owed, met, broken in the torrent's presence, or released. */
-export type ObligationState = "running" | "met" | "broken" | "released";
+/**
+ * Where an obligation stands: still owed, owed under no rule that is written (`unknown`), met, broken in the
+ * torrent's presence, or released.
+ */
+export type ObligationState = "running" | "unknown" | "met" | "broken" | "released";
 
 /**
  * Where an obligation stands, as the server serves it.
@@ -23,8 +26,9 @@ export type ObligationState = "running" | "met" | "broken" | "released";
  * @param obligation The obligation an entry owes.
  * @returns `released` once it ended early; `met` when a dated meeting stands at or before a breach stamp;
  *   `broken` once a breach is stamped with no such meeting; `running` while it is owed (also when an older
- *   stamp met it under a looser rule); `met` once the binding rule holds it met, dated (`satisfiedAt`) or
- *   not (`satisfiedBy` alone).
+ *   stamp met it under a looser rule); `unknown` where it would be `running` but its tracker's rules are not
+ *   written (`seedRule` unknown): no duration is owed and nothing progresses, so no printer says one; `met`
+ *   once the binding rule holds it met, dated (`satisfiedAt`) or not (`satisfiedBy` alone).
  */
 export function stateOf(obligation: Obligation): ObligationState {
   if (obligation.releasedAt !== null) return "released";
@@ -34,8 +38,20 @@ export function stateOf(obligation: Obligation): ObligationState {
       obligation.satisfiedAt <= obligation.breachedAt;
     return metBefore ? "met" : "broken";
   }
-  if (obligation.metEarlierAt !== null) return "running";
-  return obligation.satisfiedAt !== null || obligation.satisfiedBy !== null
-    ? "met"
-    : "running";
+  const met = obligation.satisfiedAt !== null || obligation.satisfiedBy !== null;
+  if (met && obligation.metEarlierAt === null) return "met";
+  // UNKNOWN IS NEVER FREE, NOR A DURATION (row 1019): a row whose rules are not written is served floors of 0
+  // that mean nothing — « 0 h » and « en cours » would say a duration and a progress that do not exist.
+  return obligation.seedRule === "unknown" ? "unknown" : "running";
+}
+
+/**
+ * Whether an obligation still stands: nothing has closed it, whether or not its rules are written.
+ *
+ * @param obligation The obligation an entry owes.
+ * @returns True while it is `running` or `unknown` — what a removal or a cross-seed cut would close.
+ */
+export function standsOpen(obligation: Obligation): boolean {
+  const state = stateOf(obligation);
+  return state === "running" || state === "unknown";
 }
