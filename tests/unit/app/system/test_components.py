@@ -34,6 +34,7 @@ from personalscraper.app.system.components import (
 )
 from personalscraper.app.system.events import ServiceState, ServiceStateChanged
 from personalscraper.conf.environment import Environment
+from personalscraper.conf.models.api_config import TorrentClientEntry, TorrentConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.i18n import Language
 from personalscraper.push.dispatch import DispatchReport
@@ -468,7 +469,7 @@ def test_the_dependency_probes_ask_what_the_lift_probes_ask(monkeypatch: pytest.
     monkeypatch.setattr(components, "shared_torrent_client", session)
     config: Any = SimpleNamespace(
         web=SimpleNamespace(enabled=True, redis_url="redis://localhost/0"),
-        torrent=SimpleNamespace(active="qbittorrent", active_client_disabled=lambda: False),
+        torrent=SimpleNamespace(active="qbittorrent", client_off=lambda: False),
     )
     registry: Any = _Registry()
 
@@ -487,11 +488,27 @@ def test_the_dependency_probes_ask_what_the_lift_probes_ask(monkeypatch: pytest.
     assert asked == ["ping", "closed", "hashes"]
 
 
+def test_a_torrent_client_switched_off_is_asked_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The probe reads the ONE off rule on the real config: a disabled or absent client opens no session."""
+
+    def refused(config: object) -> Any:
+        raise AssertionError("a client that is off must not be asked")
+
+    monkeypatch.setattr(components, "shared_torrent_client", refused)
+    for torrent in (
+        TorrentConfig(active="qbit", clients={"qbit": TorrentClientEntry(enabled=False)}),
+        TorrentConfig(active="", clients={}),
+    ):
+        config: Any = SimpleNamespace(web=SimpleNamespace(enabled=False, redis_url=""), torrent=torrent)
+
+        assert dependency_probes(config, registry=None, plex=None)["qbittorrent"]() is None
+
+
 def test_a_dependency_not_configured_is_not_probed() -> None:
     """No web stream, no torrent client, no Plex token, no registry: nothing is known."""
     config: Any = SimpleNamespace(
         web=SimpleNamespace(enabled=False, redis_url="redis://localhost/0"),
-        torrent=SimpleNamespace(active="", active_client_disabled=lambda: False),
+        torrent=SimpleNamespace(active="", client_off=lambda: True),
     )
 
     probes = dependency_probes(config, registry=None, plex=None)

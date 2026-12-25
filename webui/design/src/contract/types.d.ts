@@ -456,7 +456,7 @@ export interface paths {
         };
         /**
          * The medium's cross-seed, tracker by tracker
-         * @description Demand C (L17's first drawing, taken over by L18, F25): for each origin torrent of the medium still in the client, its state on every other eligible tracker. Gated by `trackers.view`, the same right as the Trackers page it summarises (L18 DESIGN § 1.2), refused 403 to an account without it. Read once per visit of the sheet, never polled (R-L17-k); the stream's cross-seed events refresh it. Refused 503 `download.client_unavailable`, the download client does not answer. A medium with no torrent in the client answers an empty list, never a 404.
+         * @description Demand C (L17's first drawing, taken over by L18, F25): for each origin torrent of the medium still in the client, its state on every other eligible tracker. Gated by `trackers.view`, the same right as the Trackers page it summarises (L18 DESIGN § 1.2), refused 403 to an account without it. Read once per visit of the sheet, never polled (R-L17-k); the stream's cross-seed events refresh it. Refused 503 `download.client_unavailable`, the download client does not answer (an outage). A client the configuration switches off, or none configured, is no refusal: it answers 200 with no torrent and `clientOff` true. A medium with no torrent in the client answers an empty list, never a 404.
          */
         get: operations["readMediaCrossSeed"];
         put?: never;
@@ -2315,6 +2315,8 @@ export interface components {
             nextCursor: string | null;
             /** @description why the deck cannot be refilled, told on the deck's first page only and absent otherwise: no provider that recommends is able to run, so no refresh will ever add a card. The interface says so instead of promising suggestions */
             unavailable?: components["schemas"]["SuggestionsUnavailable"] | null;
+            /** @description the provider the deck was fed by — the first source, in priority order, that answered with a title (`trakt`, `tmdb`); null when the deck holds no card. The interface names it over the deck */
+            source: string | null;
             /** @description what there is to discover, by kind, counted over the whole deck the reader neither owns, follows nor rejected — not over the page; told on the deck's first page only and absent otherwise (row 939) */
             totals?: components["schemas"]["SuggestionTotals"] | null;
         };
@@ -3155,7 +3157,7 @@ export interface components {
         Downloads: {
             /** @description whether the client answered */
             clientAvailable: boolean;
-            /** @description whether nobody asked the client to answer: the active client is switched off or none is active, which is not an outage; false while it answers */
+            /** @description whether nobody asked the client to answer: the active client is switched off or none is configured, which is not an outage; false while it answers */
             clientOff: boolean;
             /** @description one per entry, never folded */
             downloads: components["schemas"]["Download"][];
@@ -3333,10 +3335,10 @@ export interface components {
         /** @description why a tracker is off: the operator's own choice, or a failure the engine switched it off for (a demand, T2) */
         TrackerDisabled: {
             /**
-             * @description who switched it off
+             * @description who switched it off: the operator, a failure, or `noClient` when the engine has no client for this tracker (its block in the configuration does nothing)
              * @enum {string}
              */
-            by: "operator" | "failure";
+            by: "operator" | "failure" | "noClient";
             /**
              * @description the failure's kind, or null when the operator switched it off
              * @enum {string|null}
@@ -3647,6 +3649,8 @@ export interface components {
         MediaCrossSeed: {
             /** @description every origin torrent of the medium still in the client; empty when none is */
             torrents: components["schemas"]["MediaCrossSeedOrigin"][];
+            /** @description whether nobody asked the client to answer: the active client is switched off or none is configured, so that no torrent is read; a state, not an outage (an outage is the 503 `download.client_unavailable`); false while it answers */
+            clientOff: boolean;
         };
         /** @description A TUNNEL CLOSED, said once (Q8, Q9; maquette-blocked § 1.5, § 1.6): present on the card until the account has seen it (`dismissClosure`). A DEMAND (BK3, BK4, BK5) */
         Closure: {
@@ -3685,7 +3689,7 @@ export interface components {
          *     - `system.run_failed` — right `system.view`; raised by `StepErrored` — a pipeline step failed; lands on `/system`
          *     - `system.disk_full` — right `system.view`; raised by `DiskFullWarning` — a disk under its free-space threshold; lands on `/system`
          *     - `system.service_down` — right `system.view`; raised by `CircuitBreakerOpened` — a provider or a service stopped answering — and by the health check's anomalies — a daemon or the pipeline not answering, errors in the log, a log it cannot read; lands on `/system`
-         *     - `system.supervisor_down` — right `system.view`; raised by the web's watch of the supervisor when it stops answering, and by the supervisor's refused boot (its library store refused for good, PM2 leaves it stopped), which the supervisor pushes itself just before it exits; lands on `/system`
+         *     - `system.supervisor_down` — right `system.view`; raised by the web's watch of the supervisor when it stops answering, and by the supervisor's refused boot (its library store or its acquisition store refused for good, PM2 leaves it stopped), which the supervisor pushes itself just before it exits; lands on `/system`
          *     - `account.sign_in` — no right: every account receives it; raised by `PlexSessionOpened` — a Plex sign-in opened a new session of the account (the operator's ruling Q4 A, 2026-10-06: a PIN confirmed by the wrong person signs THEM in); lands on `/account`, where the session can be ended
          * @enum {string}
          */
@@ -3742,7 +3746,7 @@ export interface components {
             current: boolean;
         };
         /**
-         * @description WHAT AN IN-APP NOTICE TELLS, as a code the interface words in the account's language — the same code its push carries (`PushCode`), save `system.supervisor.boot_refused`, whose push carries `system.supervisor_down`. Parameters: `device` for `account.sign_in.device`; none for `account.sign_in.unknown_device`; none for `system.supervisor.boot_refused`, raised for every Admin account when the supervisor's boot is refused for good (its library store is refused, PM2 leaves it stopped) — the cause is in the server log.
+         * @description WHAT AN IN-APP NOTICE TELLS, as a code the interface words in the account's language — the same code its push carries (`PushCode`), save `system.supervisor.boot_refused`, whose push carries `system.supervisor_down`. Parameters: `device` for `account.sign_in.device`; none for `account.sign_in.unknown_device`; none for `system.supervisor.boot_refused`, raised for every Admin account when the supervisor's boot is refused for good (its library store or its acquisition store is refused, PM2 leaves it stopped) — the cause is in the server log.
          * @enum {string}
          */
         NoticeCode: "account.sign_in.device" | "account.sign_in.unknown_device" | "system.supervisor.boot_refused";
@@ -3853,10 +3857,10 @@ export interface components {
             /** @description when it was last looked at, epoch seconds; null before the first look */
             checkedAt: number | null;
             /**
-             * @description `sign_in_only` for Plex where it serves the sign-in alone (`web.plex_sign_in_only`): the interface says so in place of a state; absent otherwise
+             * @description `sign_in_only` for Plex where it serves the sign-in alone (`web.plex_sign_in_only`), `disabled` for the torrent client the configuration switches off (`enabled: false` on the active one): the interface says so in place of a state; absent otherwise
              * @enum {string}
              */
-            restriction?: "sign_in_only";
+            restriction?: "sign_in_only" | "disabled";
         };
         /** @description One disk, as figures (K8-G1, DESIGN § 2.6). */
         DiskFact: {
@@ -3939,7 +3943,7 @@ export interface components {
          * @description why a step did what it did (K8-G8); the interface words each, with its parameters
          * @enum {string}
          */
-        StepReasonCode: "step.more" | "step.crashed" | "step.skipped" | "step.ingest.copied" | "step.ingest.moved" | "step.ingest.copied_obligation_unknown" | "step.ingest.orphan_entry" | "step.ingest.content_missing" | "step.ingest.all_content_missing" | "step.ingest.insufficient_space" | "step.ingest.client_removal_failed" | "step.ingest.transfer_failed" | "step.ingest.transfer_refused" | "step.ingest.symlink_refused" | "step.ingest.dest_collision" | "step.ingest.source_left" | "step.ingest.item_failed" | "step.ingest.aborted" | "step.ingest.no_torrent_client" | "step.ingest.client_locked_out" | "step.ingest.client_auth_refused" | "step.ingest.client_unreachable" | "step.ingest.failed" | "step.sort.moved" | "step.sort.would_move" | "step.sort.seed_pure" | "step.sort.not_own" | "step.sort.seed_only" | "step.sort.destination_refused" | "step.sort.already_exists" | "step.sort.failed" | "step.clean.extracted" | "step.clean.would_extract" | "step.clean.extract_failed" | "step.clean.extract_no_video" | "step.clean.sample_stripped" | "step.clean.would_strip_sample" | "step.clean.sample_strip_failed" | "step.clean.sample_dir_kept" | "step.clean.renamed" | "step.clean.would_rename" | "step.clean.rename_propagated" | "step.clean.would_propagate_rename" | "step.clean.merged" | "step.clean.merge_incomplete" | "step.clean.merge_identity_unverified" | "step.clean.rename_failed" | "step.clean.deduplicated" | "step.clean.dedup_failed" | "step.scrape.scraped" | "step.scrape.artwork_recovered" | "step.scrape.repaired" | "step.scrape.unmatched" | "step.scrape.queued_for_decision" | "step.scrape.already_done" | "step.scrape.no_category" | "step.scrape.skipped" | "step.scrape.match_failed" | "step.scrape.details_failed" | "step.scrape.providers_unavailable" | "step.scrape.rename_failed" | "step.scrape.nfo_failed" | "step.scrape.failed" | "step.scrape.merge_incomplete" | "step.scrape.video_rename_failed" | "step.scrape.orphan_video_kept" | "step.scrape.root_videos_kept" | "step.scrape.merge_identity_unverified" | "step.scrape.artwork_failed" | "step.scrape.artwork_recovery_failed" | "step.scrape.episode_nfo_failed" | "step.scrape.episode_nfo_unreadable" | "step.scrape.episode_exists" | "step.scrape.episodes_not_renamed" | "step.scrape.episodes_unmatched" | "step.scrape.episode_coverage_unknown" | "step.cleanup.removed" | "step.cleanup.would_remove" | "step.cleanup.remove_failed" | "step.enforce.name_sanitized" | "step.enforce.name_collision" | "step.enforce.ds_store_removed" | "step.enforce.resource_fork_removed" | "step.enforce.sanitize_failed" | "step.enforce.nfo_renamed" | "step.enforce.extra_nfo_removed" | "step.enforce.nfo_unreadable" | "step.enforce.duplicate_artwork_removed" | "step.enforce.orphan_episode_moved" | "step.enforce.episode_move_failed" | "step.enforce.empty_dir_removed" | "step.enforce.orphan_poster_removed" | "step.enforce.tvshow_nfo_missing" | "step.enforce.merge_landing_kept" | "step.enforce.collision_kept" | "step.enforce.incoherent" | "step.verify.valid" | "step.verify.fixed" | "step.verify.blocked" | "step.trailers.state_locked" | "step.trailers.state_write_failed" | "step.dispatch.moved" | "step.dispatch.merged" | "step.dispatch.replaced" | "step.dispatch.no_category" | "step.dispatch.illegal_names" | "step.dispatch.disk_full" | "step.dispatch.no_disk_with_room" | "step.dispatch.replace_identity_conflict" | "step.dispatch.merge_identity_conflict" | "step.dispatch.identity_unverified" | "step.dispatch.existing_copy_unknown" | "step.dispatch.aside_left" | "step.dispatch.superseded" | "step.dispatch.destination_refused" | "step.dispatch.failed" | "step.dispatch.orphans_cleaned" | "step.dispatch.would_clean_orphans" | "step.dispatch.merge_backup_left";
+        StepReasonCode: "step.more" | "step.crashed" | "step.skipped" | "step.ingest.copied" | "step.ingest.moved" | "step.ingest.copied_obligation_unknown" | "step.ingest.orphan_entry" | "step.ingest.content_missing" | "step.ingest.all_content_missing" | "step.ingest.insufficient_space" | "step.ingest.client_removal_failed" | "step.ingest.transfer_failed" | "step.ingest.transfer_refused" | "step.ingest.symlink_refused" | "step.ingest.dest_collision" | "step.ingest.source_left" | "step.ingest.item_failed" | "step.ingest.aborted" | "step.ingest.no_torrent_client" | "step.ingest.client_locked_out" | "step.ingest.client_auth_refused" | "step.ingest.client_unreachable" | "step.ingest.failed" | "step.sort.moved" | "step.sort.would_move" | "step.sort.seed_pure" | "step.sort.not_own" | "step.sort.seed_only" | "step.sort.destination_refused" | "step.sort.already_exists" | "step.sort.merge_landing_kept" | "step.sort.folder_unlisted" | "step.sort.failed" | "step.clean.extracted" | "step.clean.would_extract" | "step.clean.extract_failed" | "step.clean.extract_no_video" | "step.clean.sample_stripped" | "step.clean.would_strip_sample" | "step.clean.sample_strip_failed" | "step.clean.sample_dir_kept" | "step.clean.renamed" | "step.clean.would_rename" | "step.clean.rename_propagated" | "step.clean.would_propagate_rename" | "step.clean.merged" | "step.clean.merge_incomplete" | "step.clean.merge_identity_unverified" | "step.clean.rename_failed" | "step.clean.deduplicated" | "step.clean.dedup_failed" | "step.scrape.scraped" | "step.scrape.artwork_recovered" | "step.scrape.repaired" | "step.scrape.unmatched" | "step.scrape.queued_for_decision" | "step.scrape.already_done" | "step.scrape.no_category" | "step.scrape.skipped" | "step.scrape.match_failed" | "step.scrape.details_failed" | "step.scrape.providers_unavailable" | "step.scrape.rename_failed" | "step.scrape.nfo_failed" | "step.scrape.failed" | "step.scrape.merge_incomplete" | "step.scrape.video_rename_failed" | "step.scrape.orphan_video_kept" | "step.scrape.root_videos_kept" | "step.scrape.merge_identity_unverified" | "step.scrape.artwork_failed" | "step.scrape.artwork_recovery_failed" | "step.scrape.episode_nfo_failed" | "step.scrape.episode_nfo_unreadable" | "step.scrape.episode_exists" | "step.scrape.episodes_not_renamed" | "step.scrape.episodes_unmatched" | "step.scrape.episode_coverage_unknown" | "step.cleanup.removed" | "step.cleanup.would_remove" | "step.cleanup.remove_failed" | "step.enforce.name_sanitized" | "step.enforce.name_collision" | "step.enforce.ds_store_removed" | "step.enforce.resource_fork_removed" | "step.enforce.sanitize_failed" | "step.enforce.nfo_renamed" | "step.enforce.extra_nfo_removed" | "step.enforce.nfo_unreadable" | "step.enforce.duplicate_artwork_removed" | "step.enforce.orphan_episode_moved" | "step.enforce.episode_move_failed" | "step.enforce.empty_dir_removed" | "step.enforce.orphan_poster_removed" | "step.enforce.tvshow_nfo_missing" | "step.enforce.merge_landing_kept" | "step.enforce.collision_kept" | "step.enforce.incoherent" | "step.verify.valid" | "step.verify.fixed" | "step.verify.blocked" | "step.trailers.state_locked" | "step.trailers.state_write_failed" | "step.dispatch.moved" | "step.dispatch.merged" | "step.dispatch.replaced" | "step.dispatch.no_category" | "step.dispatch.illegal_names" | "step.dispatch.disk_full" | "step.dispatch.no_disk_with_room" | "step.dispatch.replace_identity_conflict" | "step.dispatch.merge_identity_conflict" | "step.dispatch.identity_unverified" | "step.dispatch.merge_landing_kept" | "step.dispatch.folder_unlisted" | "step.dispatch.existing_copy_unknown" | "step.dispatch.seed_obligations_unknown" | "step.dispatch.aside_left" | "step.dispatch.superseded" | "step.dispatch.destination_refused" | "step.dispatch.failed" | "step.dispatch.orphans_cleaned" | "step.dispatch.would_clean_orphans" | "step.dispatch.merge_backup_left";
         /** @description One reason of a step: a code and its facts. */
         StepReason: {
             code: components["schemas"]["StepReasonCode"];

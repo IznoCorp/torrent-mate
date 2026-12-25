@@ -17,7 +17,7 @@ import json
 import typer
 
 from personalscraper import cli_helpers
-from personalscraper.acquire.suggestions_refresh import DEFAULT_MAX_SEEDS
+from personalscraper.acquire.suggestions_refresh import DEFAULT_MAX_DETAILS, DEFAULT_MAX_SEEDS
 from personalscraper.app.jobs import suggestions as suggestions_job
 from personalscraper.cli_app import command_with_telemetry
 from personalscraper.cli_helpers import handle_cli_errors, per_step_boundary
@@ -42,10 +42,16 @@ def acquisition_suggestions_refresh(
         "--force",
         help=t("cli_acquisition.suggestions_refresh.force_help"),
     ),
+    max_details: int = typer.Option(
+        DEFAULT_MAX_DETAILS,
+        "--max-details",
+        min=0,
+        help=t("cli_acquisition.suggestions_refresh.max_details_help"),
+    ),
 ) -> None:
     """Rebuild the suggestions deck from the providers' recommendations, at most ``--max`` seeds.
 
-    Prints a JSON summary (asked, failed, stored, remaining, fresh). A provider failure on one
+    Prints a JSON summary (asked, failed, stored, remaining, fresh, details_remaining). A provider failure on one
     seed is counted and the run goes on; a run in which no provider answered leaves the previous
     deck as it was.
 
@@ -53,6 +59,7 @@ def acquisition_suggestions_refresh(
         ctx: Typer context carrying the loaded configuration.
         max_seeds: The most seeds asked in this run.
         force: Ask even when the deck was refreshed less than six days ago.
+        max_details: The most TMDB calls spent giving the cards their title and poster (rows 941, 942).
 
     Raises:
         typer.Exit: Code 1 when ``acquire.db_path`` or ``indexer.db_path`` is not configured, or when calls
@@ -73,6 +80,7 @@ def acquisition_suggestions_refresh(
             event_bus=EventBus(),
             row=run_rec,
             max_seeds=max_seeds,
+            max_details=max_details,
             force=force,
             step_boundary=per_step_boundary,
             index_factory=LibraryIndex,

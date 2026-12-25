@@ -23,6 +23,7 @@ from personalscraper.app.configuration.catalogue import (
 )
 from personalscraper.app.errors import AppForbidden
 from personalscraper.conf.environment import Environment
+from personalscraper.conf.models.api_config import MetadataPriorities
 from personalscraper.conf.models.config import Config
 
 from .conftest import EXAMPLE_DIR
@@ -245,3 +246,45 @@ def test_a_key_local_overrides_is_answered_as_it_applies(config_dir: Path, actor
     setting = _settings(_topics(config_dir, actor_with(Right.SYSTEM_VIEW)))["pipeline.tunnels.max_parallel"][1]
 
     assert (setting.file, setting.raw) == ("local", 5)
+
+
+_UNREAD_ORDERS = (
+    "metadata.priorities.movie_scraping",
+    "metadata.priorities.series_scraping",
+    "metadata.priorities.recommendations",
+    "metadata.priorities.notations",
+)
+
+
+def test_an_order_nothing_reads_is_not_served_as_a_setting_even_when_a_file_holds_it(
+    config_dir: Path, actor_with: Callable[..., Actor]
+) -> None:
+    """The settings page shows only what acts: the TV scraper reads ``episode_scraping``, nobody the four others."""
+    (config_dir / "metadata.json5").write_text(
+        """{
+  metadata: {
+    priorities: {
+      movie_scraping: { tmdb: 1 },
+      series_scraping: { tvdb: 1 },
+      episode_scraping: { tvdb: 1, tmdb: 2 },
+      recommendations: { trakt: 1 },
+      notations: { omdb: 1 },
+    },
+  },
+}
+""",
+        encoding="utf-8",
+    )
+
+    found = _settings(_topics(config_dir, actor_with(Right.CONFIGURATION_VIEW)))
+
+    # An order is served by its entries: ``episode_scraping.tvdb`` is one setting.
+    assert "metadata.priorities.episode_scraping.tvdb" in found
+    assert [key for key in found if key.startswith(tuple(f"{order}." for order in _UNREAD_ORDERS))] == []
+
+
+def test_a_configuration_still_holding_an_unread_order_loads(config_dir: Path) -> None:
+    """The field stays accepted and ignored: no deployed file is refused for the order it carries."""
+    held = MetadataPriorities.model_validate({"recommendations": {"trakt": 1}, "notations": {"omdb": 1}})
+
+    assert held.recommendations == {"trakt": 1}

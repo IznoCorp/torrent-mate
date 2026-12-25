@@ -345,12 +345,10 @@ class WantedItem:
         episode: Episode number (episodes only).
         criteria_json: Nullable JSON for search criteria (RP3a).
         last_search_at: Unix epoch seconds of last search attempt.
-        attempts: Number of tracker interactions — incremented by BOTH atomic
-            claims (``claim_for_search`` for a search-pass claim,
-            ``claim_for_grab`` for a grab-pass claim), since each one leads to a
-            tracker query. It is NOT a count of search-pass attempts alone, and
-            the grab pass deliberately applies no cap to it: capping there would
-            abandon a known-available item on its first flaky add.
+        attempts: Number of searches that CONCLUDED for this row: ``claim_for_search`` adds one, an
+            inconclusive search refunds it, and a grab claim (``claim_for_grab``) adds none, since
+            a grab is no search. It is the count the season escalation reads, and the grab pass
+            applies no cap to it.
         id: SQLite rowid — populated by ``list_pending()`` / ``get()`` /
             ``list_stale_searching()``; ``None`` for an as-yet-unpersisted item.
             The acquisition service needs it to call ``claim_for_search`` /
@@ -709,7 +707,7 @@ class WantedCandidate:
 
 @dataclass(frozen=True)
 class SuggestionRow:
-    """One title of the suggestions deck (``suggestion``, migration 028).
+    """One title of the suggestions deck (``suggestion``, migration 028; ``details_at``, 045).
 
     The deck is replaced wholesale by each refresh; a title is in it once, by
     ``(provider, provider_id, kind)``.
@@ -729,6 +727,8 @@ class SuggestionRow:
         external_ids: The other ids the provider gave the title beside ``provider_id``
             (``"imdb"`` / ``"tmdb"`` / ``"tvdb"`` → the id as text): a provider that names its titles
             by a slug is matched to the library and the follows by these. Empty when it gave none.
+        details_at: Unix epoch seconds TMDB answered for the card's title (in the configured metadata
+            language) and poster (migration 045); ``None`` while not done, for the next refresh to take.
     """
 
     provider: str
@@ -743,6 +743,7 @@ class SuggestionRow:
     refreshed_at: int
     id: int | None = None
     external_ids: dict[str, str] = field(default_factory=dict)
+    details_at: int | None = None
 
 
 @dataclass(frozen=True)

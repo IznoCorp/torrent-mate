@@ -114,3 +114,67 @@ def test_the_suggestions_job_asks_the_listed_recommender(
     assert result.code == 0
     assert [[p.provider_name for p in providers] for providers in asked] == [["trakt"]]
     assert warnings == []
+
+
+@pytest.mark.usefixtures("_trakt_keyed")
+def test_the_job_hands_both_sources_in_order_and_tmdb_to_read_the_cards(
+    test_config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Trakt then TMDB listed (row 924): both reach the refresh in that order, and TMDB reads the cards (941, 942)."""
+    monkeypatch.setenv("TMDB_API_KEY", "dummy-for-tests")
+    providers = test_config.providers.model_copy(update={"RecommendationProvider": {"trakt": 1, "tmdb": 2}})
+    config = test_config.model_copy(update={"providers": providers})
+    config.acquire.db_path = tmp_path / "acquire.db"
+    config.indexer.db_path = tmp_path / "library.db"
+    asked: list[tuple[list[str], object, object]] = []
+
+    def refresh(_store: object, _held: object, given: list[Any], **kwargs: object) -> SuggestionsRefreshReport:
+        cards = kwargs.get("cards")
+        names = [p.provider_name for p in given]
+        asked.append((names, getattr(cards, "provider_name", None), kwargs.get("max_details")))
+        return SuggestionsRefreshReport(details_remaining=3)
+
+    monkeypatch.setattr(suggestions, "refresh_suggestions", refresh)
+
+    @contextmanager
+    def boundary(_config: object, _settings: object, *, build_torrent_client: bool = False) -> Iterator[Any]:
+        registry = _full_registry(config)
+        try:
+            yield SimpleNamespace(provider_registry=registry, event_bus=EventBus())
+        finally:
+            registry.close()
+
+    index = MagicMock()
+    index.reader.return_value = nullcontext(SimpleNamespace(live_items=lambda: []))
+
+    result = suggestions.run(
+        config,
+        MagicMock(),
+        event_bus=EventBus(),
+        row=None,
+        step_boundary=boundary,
+        index_factory=lambda _path: index,
+        max_details=7,
+    )
+
+    assert result.code == 0
+    assert asked == [(["trakt", "tmdb"], "tmdb", 7)]
+    assert result.counts["details_remaining"] == 3
+
+
+def test_no_tmdb_in_the_registry_reads_no_card() -> None:
+    """TMDB not built (no key): the cards keep the source's title, the job does not fail."""
+    from personalscraper.api.metadata.registry import UnknownProviderError  # noqa: PLC0415
+
+    registry = MagicMock()
+    registry.get.side_effect = UnknownProviderError("tmdb")
+
+    assert suggestions._card_reader(registry) is None
+
+
+def test_a_tmdb_without_the_card_read_reads_no_card() -> None:
+    """A registry entry named tmdb that cannot read a card is not taken for one."""
+    registry = MagicMock()
+    registry.get.return_value = SimpleNamespace(provider_name="tmdb")
+
+    assert suggestions._card_reader(registry) is None

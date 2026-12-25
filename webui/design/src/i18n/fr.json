@@ -257,14 +257,10 @@
       "standup": "Spectacles",
       "theater": "Théâtre",
       "audiobooks": "Livres audio",
-      "movie_scraping": "Scrapage des films",
-      "series_scraping": "Scrapage des séries",
       "episode_scraping": "Scrapage des épisodes",
       "episode_scraping_policy": "Politique de scrapage des épisodes",
       "season_pack_policy": "Saisons en un seul fichier",
       "anime_rule": "Règle des animés",
-      "recommendations": "Ordre des recommandations",
-      "notations": "Notations",
       "spotlight": "Spotlight",
       "drift": "Dérive",
       "economy": "Obligations de partage",
@@ -289,6 +285,7 @@
       "EpisodeFetcher": "Épisodes",
       "ArtworkProvider": "Illustrations",
       "VideoProvider": "Bandes-annonces",
+      "RecommendationProvider": "Suggestions",
       "bandwidth": "Débit",
       "bonuses": "Bonus",
       "circuit_breakers": "Coupure",
@@ -555,6 +552,7 @@
       "legendBroken": "Obligations rompues, torrent parti",
       "legendFailure": "Désactivé par une panne",
       "legendOperator": "Désactivé par vous",
+      "legendNoClient": "Désactivé : aucun client",
       "panel": {
         "ratio": "Ratio",
         "trend": "Tendance",
@@ -574,6 +572,7 @@
       },
       "writeFailedLead": "Enregistrement impossible",
       "failureSince": "{{reason}} depuis le {{date}}",
+      "noClient": "TorrentMate n'a pas de client pour ce tracker : son bloc dans la configuration ne fait rien.",
       "policyLoading": "La politique de ce tracker est en cours de lecture."
     },
     "torrents": {
@@ -598,8 +597,8 @@
       "emptyFilteredBody": "D'autres trackers peuvent en avoir : « Tous les trackers » lève le filtre.",
       "clientUnavailable": "qBittorrent ne répond pas.",
       "clientUnavailableBody": "Ses torrents ne peuvent pas être lus pour l'instant ; ils reviennent dès qu'il répond.",
-      "clientOff": "Le client de torrents est inactif.",
-      "clientOffBody": "Aucun torrent n'est lu tant que la configuration le laisse inactif ; ils reviennent dès qu'il est actif.",
+      "clientOff": "Le client de torrents est désactivé ou n'est pas configuré.",
+      "clientOffBody": "Aucun torrent n'est lu tant que la configuration ne l'active pas ; ils reviennent dès qu'elle l'active.",
       "remove": "Retirer de qBittorrent",
       "states": {
         "downloading": "En téléchargement",
@@ -1179,6 +1178,7 @@
       "unknownNever": "jamais vérifié",
       "indexEveryCategory": "{{parts}} · toutes catégories",
       "signInOnly": "connexion uniquement",
+      "disabled": "désactivé",
       "disk": {
         "staging": "Staging",
         "downloads": "Téléchargements de qBittorrent"
@@ -3307,8 +3307,10 @@
       "key_missing": "{{provider}} : il manque « {{secret}} » (voir Secrets et accès).",
       "not_configured": "{{provider}} : « {{secret}} » est en place, mais le fournisseur n'est pas listé dans les recommandations."
     },
+    "deckSource": "Suggestions proposées par {{provider}}.",
     "sourceRefusedLead": "{{provider}} refuse notre clé.",
     "sourceRefusedRest": "Les suggestions viennent de {{provider}} seul. Il a refusé la clé enregistrée au dernier rafraîchissement ({{time}}) : aucune suggestion n'arrivera tant qu'une clé valide n'est pas enregistrée dans Réglages › Secrets et accès.",
+    "sourceRefusedRestSeveral": "{{provider}} a refusé la clé enregistrée au dernier rafraîchissement ({{time}}) et aucune suggestion n'est venue de {{others}} : les suggestions reviendront quand une clé valide sera enregistrée dans Réglages › Secrets et accès, ou dès qu'une autre source répondra.",
     "sourceRefusedOthers": "{{provider}} a refusé la clé enregistrée au dernier rafraîchissement ({{time}}) : en attendant, les suggestions viennent de {{others}}. Les siennes reviendront quand une clé valide sera enregistrée dans Réglages › Secrets et accès.",
     "sourceUnreachable": "{{provider}} n'a pas répondu lors du dernier rafraîchissement ({{time}}) : les suggestions reviendront quand il répondra.",
     "allSeenLead": "Vous avez tout parcouru.",
@@ -3765,7 +3767,7 @@
       },
       "supervisor_down": {
         "title": "Superviseur arrêté",
-        "body": "Le superviseur est arrêté, ou il refuse de démarrer parce que sa bibliothèque est refusée. Voir Système."
+        "body": "Le superviseur est arrêté, ou il refuse de démarrer parce que sa bibliothèque ou sa base des acquisitions est refusée. Voir Système."
       }
     },
     "account": {
@@ -3838,7 +3840,7 @@
         },
         "supervisor_down": {
           "label": "Superviseur arrêté",
-          "description": "Le superviseur est arrêté, ou il refuse de démarrer : sa bibliothèque est refusée."
+          "description": "Le superviseur est arrêté, ou il refuse de démarrer : sa bibliothèque ou sa base des acquisitions est refusée."
         }
       },
       "account": {
@@ -3858,7 +3860,7 @@
     },
     "system": {
       "supervisor": {
-        "boot_refused": "Le superviseur n'a pas démarré : sa bibliothèque a été refusée et il reste arrêté. La cause est dans le journal du serveur."
+        "boot_refused": "Le superviseur n'a pas démarré : sa bibliothèque ou sa base des acquisitions a été refusée et il reste arrêté. La cause est dans le journal du serveur."
       }
     }
   },
@@ -3930,6 +3932,8 @@
         "seed_only": "{{name}} : rien à ranger, seulement à partager",
         "destination_refused": "{{name}} : destination refusée",
         "already_exists": "{{name}} : déjà présent à destination",
+        "merge_landing_kept": "{{name}} : pas trié, le dossier déjà présent à destination contient un reste d'une fusion interrompue, peut-être la seule copie : à vérifier à la main",
+        "folder_unlisted": "{{name}} : pas trié, le dossier déjà présent à destination n'a pas pu être lu en entier : ce qu'il contient est inconnu",
         "failed": "{{name}} : tri échoué ({{errorClass}})"
       },
       "clean": {
@@ -4031,8 +4035,11 @@
         "no_disk_with_room": "{{name}} : aucun disque n'a la place ({{categorySaid}})",
         "replace_identity_conflict": "{{name}} : pas remplacé, l'identifiant {{provider}} diffère ({{sourceId}} contre {{targetId}})",
         "merge_identity_conflict": "{{name}} : pas fusionné, l'identifiant {{provider}} diffère ({{sourceId}} contre {{targetId}})",
-        "identity_unverified": "{{name}} : pas rangé, l'identité du dossier en place n'a pas pu être vérifiée",
+        "identity_unverified": "{{name}} : pas rangé, {{causeSaid}}",
+        "merge_landing_kept": "{{name}} : pas rangé, {{path}} contient un reste d'une fusion interrompue, peut-être la seule copie : à vérifier à la main",
+        "folder_unlisted": "{{name}} : pas rangé, {{path}} n'a pas pu être lu en entier : ce qu'il contient est inconnu",
         "existing_copy_unknown": "{{name}} : pas rangé, le disque {{disk}} n'a pas pu être lu et une copie existante s'y trouve peut-être",
+        "seed_obligations_unknown": "{{name}} : pas rangé, l'obligation de partage du dossier en place n'a pas pu être lue",
         "aside_left": "{{name}} : pas rangé, le dossier {{aside}} mis de côté par un passage précédent est toujours là",
         "superseded": "{{name}} : écarté au profit de {{winner}}",
         "destination_refused": "{{name}} : pas rangé, son dossier ou sa destination est hors des dossiers de cet environnement",
@@ -4043,6 +4050,14 @@
         "would_clean_orphans_other": "{{count}} restes temporaires seraient retirés",
         "merge_backup_left": "Sauvegarde de fusion laissée en place, à vérifier puis nettoyer à la main : {{path}}"
       }
+    },
+    "identityCause": {
+      "old_style_nfo": "le fichier NFO du dossier déjà en place dans la médiathèque est d'un ancien format, sans identifiant lisible. Ouvrez sa fiche dans la médiathèque et touchez « Re-scraper les métadonnées » ; le rangement pourra ensuite être relancé.",
+      "no_id": "le dossier déjà en place dans la médiathèque n'a pas de fichier NFO lisible avec un identifiant (absent ou mal formé). Rien n'a été touché.",
+      "unreadable": "un fichier NFO n'a pas pu être lu (celui du dossier à ranger ou celui du dossier déjà en place). Rien n'a été touché ; ce qui l'empêche se règle en dehors de l'application.",
+      "staged_no_id": "le fichier NFO du dossier à ranger n'a pas d'identifiant lisible. Rien n'a été touché ; son identification est à refaire avant le rangement.",
+      "no_common_provider": "le dossier à ranger et celui déjà en place n'ont aucun identifiant fournisseur en commun, donc rien ne prouve que c'est le même titre. Rien n'a été touché.",
+      "unknown": "l'identité du dossier en place n'a pas pu être vérifiée"
     },
     "category": {
       "movies": "films",

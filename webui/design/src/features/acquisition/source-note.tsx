@@ -7,8 +7,8 @@
 import type { ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  answeringOthers,
   askedAt,
+  providerName,
   refusingSource,
   sourceName,
   sourceNames,
@@ -23,27 +23,46 @@ import { sourceNoteBox } from "./variants";
  *
  * @param props.sources Each source's last outcome, as the server serves it.
  * @param props.deckEmpty Whether the deck holds no card: only then is an outage worth saying.
+ * @param props.source The provider the server says fed the deck (`SuggestionPage.source`), null over an empty deck.
  * @returns The note, or nothing while every source answered.
  */
 export function SourceNote({
   sources,
   deckEmpty,
+  source,
 }: {
   sources: readonly RecommendationSource[];
   deckEmpty: boolean;
+  source: string | null | undefined;
 }): ReactElement | null {
   const { t } = useTranslation();
   const refused = refusingSource(sources);
   if (refused !== undefined) {
-    // ANOTHER SOURCE ANSWERED (row 924's TMDB beside Trakt): the deck still fills, so « alone » and « no
-    // suggestion will come » would be false; the refusal is a warning that says where the deck comes from meanwhile.
-    const others = answeringOthers(sources, refused);
-    const values = { provider: sourceName(refused), time: askedAt(refused), others: sourceNames(others) };
+    // ANOTHER SOURCE FED THE DECK (row 924's TMDB beside Trakt): « alone » and « no suggestion will come » would be
+    // false; the refusal is a warning that says where the deck comes from meanwhile. THE FEEDER, NEVER « ANSWERED »:
+    // a source can answer with nothing the deck can show, and the deck stays the refusing source's older one, or
+    // empty; over an empty deck no sentence says the suggestions come from anyone. A FEEDER THAT FAILED TOO is no
+    // feeder: its deck is the older one it fed before, and « meanwhile the suggestions come from it » would promise a
+    // supply that stopped. It is the feeder only when its OWN last outcome is « answered ».
+    const feeds = (other: RecommendationSource): boolean =>
+      other.provider === source && other !== refused && other.outcome === "answered";
+    const feeder = !deckEmpty && source !== null && source !== undefined && sources.some(feeds) ? source : undefined;
+    // NO OTHER SOURCE FED IT BUT THE SOURCE IS NOT ALONE: « alone » is true of one source only; with several, the
+    // others that gave nothing to show (an outage, never asked, an answer with no title) are named instead.
+    const silentOthers = sources.filter((other) => other !== refused);
+    const others = feeder !== undefined ? providerName(feeder) : sourceNames(silentOthers);
+    const values = { provider: sourceName(refused), time: askedAt(refused), others };
+    const rest =
+      feeder !== undefined
+        ? "discover.sourceRefusedOthers"
+        : silentOthers.length > 0
+          ? "discover.sourceRefusedRestSeveral"
+          : "discover.sourceRefusedRest";
     return (
       <div className={sourceNoteBox()} data-part="discover/source-refused">
-        <SurfaceError tone={others.length > 0 ? "warning" : "danger"} part="notice">
+        <SurfaceError tone={feeder !== undefined ? "warning" : "danger"} part="notice">
           <b>{t("discover.sourceRefusedLead", values)}</b>{" "}
-          {t(others.length > 0 ? "discover.sourceRefusedOthers" : "discover.sourceRefusedRest", values)}
+          {t(rest, values)}
         </SurfaceError>
       </div>
     );

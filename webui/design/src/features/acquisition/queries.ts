@@ -117,6 +117,8 @@ export async function loadMoreSuggestions(): Promise<number> {
   suggestionsCache.setQueryData<Schemas["SuggestionPage"]>(suggestionsQuery.queryKey, {
     suggestions: [...(held?.suggestions ?? []), ...page.suggestions],
     nextCursor: page.nextCursor,
+    // THE SOURCE THAT FED THE DECK (row 924) is the last page's: every page of one deck says the same.
+    source: page.source,
     // WHAT THE DECK'S FIRST PAGE SAID OF ITSELF stays said: only that page carries it, and an append must not drop it.
     ...(held?.unavailable ? { unavailable: held.unavailable } : {}),
     // THE TOTALS ARE THE FIRST PAGE'S (row 939): a later page carries none, and the header takes this reading's

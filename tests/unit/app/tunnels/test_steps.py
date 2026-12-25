@@ -17,6 +17,7 @@ from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor import hold
 from personalscraper.app.supervisor.model import RunKind, RunOptions, RunRequest, RunTrigger, TunnelAction
+from personalscraper.app.tunnels.blocks import DETAIL_STEP_REASON, RungRefused
 from personalscraper.app.tunnels.events import TunnelBlocked, TunnelClosed, TunnelDone
 from personalscraper.app.tunnels.model import (
     BlockReason,
@@ -28,6 +29,7 @@ from personalscraper.app.tunnels.model import (
     TunnelId,
     TunnelState,
 )
+from personalscraper.app.tunnels.read_model import _failed_reason
 from personalscraper.app.tunnels.repository import TunnelRepository
 from personalscraper.app.tunnels.steps import (
     PlacementChanged,
@@ -40,6 +42,7 @@ from personalscraper.app.tunnels.steps import (
 )
 from personalscraper.core.event_bus import Event, EventBus
 from personalscraper.lock import acquire_tunnel_lock, any_tunnel_active, release_tunnel_lock, tunnel_locks_dir_for
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 #: The rungs these tunnels climb: every one but Plex, whose kernel is only there with a Plex token.
 _ENGINE_RUNGS = [rung for rung in Rung if rung is not Rung.PLEX]
@@ -70,6 +73,7 @@ class _Kernels:
         seen: What the store held for the tunnel while each kernel ran: its rung and that stay's state.
         locked: Whether a tunnel lock was live while each kernel ran.
         raises_on: The rung whose kernel raises, if any.
+        raises: What it raises; a ``RuntimeError`` by default.
     """
 
     def __init__(self, repository: TunnelRepository, staging: Path, data_dir: Path) -> None:
@@ -84,6 +88,7 @@ class _Kernels:
         self.seen: list[tuple[Rung | None, RungState]] = []
         self.locked: list[bool] = []
         self.raises_on: Rung | None = None
+        self.raises: Exception | None = None
         self._repository = repository
         self._staging = staging
         self._data_dir = data_dir
@@ -105,7 +110,7 @@ class _Kernels:
             self.locked.append(any_tunnel_active(tunnel_locks_dir_for(self._data_dir)))
             self.calls.append((rung, medium))
             if rung is self.raises_on:
-                raise RuntimeError(f"the {rung} kernel broke")
+                raise self.raises or RuntimeError(f"the {rung} kernel broke")
             moved = self._staging / rung.value
             moved.mkdir(parents=True, exist_ok=True)
             return moved
@@ -382,6 +387,54 @@ class TestAStepError:
         assert tunnel.rungs[-1].state is RungState.BLOCKED
         assert "the scrape kernel broke" in str(tunnel.block_details["error"])
         assert not any_tunnel_active(tunnel_locks_dir_for(data_dir)), "a blocked run left its lock behind"
+
+    def test_any_rungs_refusal_carrying_a_step_reason_is_stored_and_read_back(
+        self, store: AppStore, kernels: _Kernels, data_dir: Path
+    ) -> None:
+        """A scrape refusal that says why keeps its reason in the block's details, and the card's read-back gives it."""
+        _queued(store)
+        kernels.raises_on = Rung.SCRAPE
+        said = StepReason(StepReasonCode.SCRAPE_REPAIRED, {"name": "Dune (2021)"})
+        kernels.raises = RungRefused("scrape refused", step_reason=said)
+
+        run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir))
+
+        tunnel = _read(store)
+        assert DETAIL_STEP_REASON in tunnel.block_details
+        assert _failed_reason(tunnel) == said
+
+    def test_a_refusal_with_no_step_reason_keeps_none(self, store: AppStore, kernels: _Kernels, data_dir: Path) -> None:
+        """A refusal that gave no reason stores none: the card words the step alone."""
+        _queued(store)
+        kernels.raises_on = Rung.SCRAPE
+        kernels.raises = RungRefused("scrape refused")
+
+        run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir))
+
+        tunnel = _read(store)
+        assert DETAIL_STEP_REASON not in tunnel.block_details
+        assert _failed_reason(tunnel) is None
+
+    @pytest.mark.parametrize(
+        "kept",
+        [
+            '{"code": "step.no.such_code", "params": {}}',
+            "not json at all",
+            '{"params": {}}',
+            '{"code": "step.scrape.repaired", "params": 3}',
+        ],
+    )
+    def test_a_stored_reason_that_does_not_read_gives_none(
+        self, store: AppStore, kernels: _Kernels, data_dir: Path, kept: str
+    ) -> None:
+        """An unknown code or an unreadable record reads back as ``None``: the step alone is worded."""
+        _queued(store)
+        kernels.raises_on = Rung.SCRAPE
+        run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir))
+        tunnel = _read(store)
+        tunnel.block_details = {**tunnel.block_details, DETAIL_STEP_REASON: kept}
+
+        assert _failed_reason(tunnel) is None
 
 
 class TestAResume:

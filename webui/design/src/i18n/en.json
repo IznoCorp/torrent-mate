@@ -257,14 +257,10 @@
       "standup": "Stand-up",
       "theater": "Theater",
       "audiobooks": "Audiobooks",
-      "movie_scraping": "Movie scraping",
-      "series_scraping": "Series scraping",
       "episode_scraping": "Episode scraping",
       "episode_scraping_policy": "Episode scraping policy",
       "season_pack_policy": "Single-file seasons",
       "anime_rule": "Anime rule",
-      "recommendations": "Recommendation order",
-      "notations": "Ratings",
       "spotlight": "Spotlight",
       "drift": "Drift",
       "economy": "Sharing obligations",
@@ -289,6 +285,7 @@
       "EpisodeFetcher": "Episodes",
       "ArtworkProvider": "Artwork",
       "VideoProvider": "Trailers",
+      "RecommendationProvider": "Recommendations",
       "bandwidth": "Bandwidth",
       "bonuses": "Bonuses",
       "circuit_breakers": "Cut-off",
@@ -555,6 +552,7 @@
       "legendBroken": "Obligations breached, torrent gone",
       "legendFailure": "Disabled by a fault",
       "legendOperator": "Disabled by you",
+      "legendNoClient": "Disabled: no client",
       "panel": {
         "ratio": "Ratio",
         "trend": "Trend",
@@ -574,6 +572,7 @@
       },
       "writeFailedLead": "Unable to save",
       "failureSince": "{{reason}} since {{date}}",
+      "noClient": "TorrentMate has no client for this tracker: its block in the configuration does nothing.",
       "policyLoading": "This tracker's policy is being read."
     },
     "torrents": {
@@ -598,8 +597,8 @@
       "emptyFilteredBody": "Other trackers may have some: “All trackers” lifts the filter.",
       "clientUnavailable": "qBittorrent is not answering.",
       "clientUnavailableBody": "Its torrents cannot be read for now; they come back as soon as it answers.",
-      "clientOff": "The torrent client is inactive.",
-      "clientOffBody": "No torrent is read while the configuration leaves it inactive; they come back as soon as it is active.",
+      "clientOff": "The torrent client is disabled or not configured.",
+      "clientOffBody": "No torrent is read until the configuration enables it; they come back as soon as it does.",
       "remove": "Remove from qBittorrent",
       "states": {
         "downloading": "Downloading",
@@ -1179,6 +1178,7 @@
       "unknownNever": "never checked",
       "indexEveryCategory": "{{parts}} · every category",
       "signInOnly": "sign-in only",
+      "disabled": "disabled",
       "disk": {
         "staging": "Staging area",
         "downloads": "qBittorrent downloads"
@@ -3307,8 +3307,10 @@
       "key_missing": "{{provider}}: \"{{secret}}\" is missing (see Secrets and access).",
       "not_configured": "{{provider}}: \"{{secret}}\" is set, but the provider is not listed for recommendations (providers.RecommendationProvider)."
     },
+    "deckSource": "Suggestions from {{provider}}.",
     "sourceRefusedLead": "{{provider}} refuses our key.",
     "sourceRefusedRest": "Suggestions come from {{provider}} alone. It refused the saved key at the last refresh ({{time}}): no suggestion will come until a valid key is saved in Settings › Secrets and access.",
+    "sourceRefusedRestSeveral": "{{provider}} refused the saved key at the last refresh ({{time}}) and no suggestion came from {{others}}: suggestions come back once a valid key is saved in Settings › Secrets and access, or as soon as another source answers.",
     "sourceRefusedOthers": "{{provider}} refused the saved key at the last refresh ({{time}}): meanwhile, suggestions come from {{others}}. Its own come back once a valid key is saved in Settings › Secrets and access.",
     "sourceUnreachable": "{{provider}} did not answer at the last refresh ({{time}}): suggestions come back when it answers.",
     "allSeenLead": "You have been through everything.",
@@ -3765,7 +3767,7 @@
       },
       "supervisor_down": {
         "title": "Supervisor stopped",
-        "body": "The supervisor is stopped, or refuses to start because its library is refused. See System."
+        "body": "The supervisor is stopped, or refuses to start because its library or its acquisition database is refused. See System."
       }
     },
     "account": {
@@ -3838,7 +3840,7 @@
         },
         "supervisor_down": {
           "label": "Supervisor stopped",
-          "description": "The supervisor is stopped, or refuses to start: its library is refused."
+          "description": "The supervisor is stopped, or refuses to start: its library or its acquisition database is refused."
         }
       },
       "account": {
@@ -3858,7 +3860,7 @@
     },
     "system": {
       "supervisor": {
-        "boot_refused": "The supervisor did not start: its library was refused and it stays stopped. The cause is in the server log."
+        "boot_refused": "The supervisor did not start: its library or its acquisition database was refused and it stays stopped. The cause is in the server log."
       }
     }
   },
@@ -3930,6 +3932,8 @@
         "seed_only": "{{name}}: nothing to file, only to seed",
         "destination_refused": "{{name}}: destination refused",
         "already_exists": "{{name}}: already at the destination",
+        "merge_landing_kept": "{{name}}: not sorted, the folder already at the destination holds a leftover of an interrupted merge, possibly the only copy: to check by hand",
+        "folder_unlisted": "{{name}}: not sorted, the folder already at the destination could not be read whole: what it holds is unknown",
         "failed": "{{name}}: sorting failed ({{errorClass}})"
       },
       "clean": {
@@ -4031,8 +4035,11 @@
         "no_disk_with_room": "{{name}}: no disk has room ({{categorySaid}})",
         "replace_identity_conflict": "{{name}}: not replaced, the {{provider}} id differs ({{sourceId}} against {{targetId}})",
         "merge_identity_conflict": "{{name}}: not merged, the {{provider}} id differs ({{sourceId}} against {{targetId}})",
-        "identity_unverified": "{{name}}: not filed, the identity of the folder in place could not be verified",
+        "identity_unverified": "{{name}}: not filed, {{causeSaid}}",
+        "merge_landing_kept": "{{name}}: not filed, {{path}} holds a leftover of an interrupted merge, possibly the only copy: to check by hand",
+        "folder_unlisted": "{{name}}: not filed, {{path}} could not be read whole: what it holds is unknown",
         "existing_copy_unknown": "{{name}}: not filed, disk {{disk}} could not be read and an existing copy may live there",
+        "seed_obligations_unknown": "{{name}}: not filed, the sharing obligation of the folder in place could not be read",
         "aside_left": "{{name}}: not filed, the folder {{aside}} an earlier pass set aside is still there",
         "superseded": "{{name}}: set aside in favour of {{winner}}",
         "destination_refused": "{{name}}: not filed, its folder or its destination is outside this environment's folders",
@@ -4043,6 +4050,14 @@
         "would_clean_orphans_other": "{{count}} temporary leftovers would be removed",
         "merge_backup_left": "Merge backup left in place, to check then clean by hand: {{path}}"
       }
+    },
+    "identityCause": {
+      "old_style_nfo": "the NFO file of the folder already in the library is in an old format, with no readable id. Open its sheet in the library and tap « Rescrape the metadata »; the filing can then be run again.",
+      "no_id": "the folder already in the library has no readable NFO file with an id (missing or malformed). Nothing was touched.",
+      "unreadable": "an NFO file could not be read (the one of the folder to file or the one of the folder already in place). Nothing was touched; what prevents it is settled outside the application.",
+      "staged_no_id": "the NFO file of the folder to file has no readable id. Nothing was touched; its identification must be redone before the filing.",
+      "no_common_provider": "the folder to file and the one already in place have no provider id in common, so nothing proves they are the same title. Nothing was touched.",
+      "unknown": "the identity of the folder in place could not be verified"
     },
     "category": {
       "movies": "movies",

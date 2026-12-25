@@ -24,13 +24,9 @@
       trakt: { enabled: false },
     },
     priorities: {
-      movie_scraping: { tmdb: 1, tvdb: 2 },
-      series_scraping: { tvdb: 1, tmdb: 2 },
+      // Only the episodes' order is read (the TV scraper). The movie, series, recommendations and notations
+      // orders are accepted and ignored: nothing reads them, so they are not listed here.
       episode_scraping: { tvdb: 1, tmdb: 2 },
-      recommendations: { trakt: 1, omdb: 2 },
-      // imdb + rotten_tomatoes feed notations as info-only providers
-      // alongside the canonical sources. Lower numbers win on ties.
-      notations: { imdb: 1, rotten_tomatoes: 2, omdb: 3, trakt: 4 },
     },
     defaults: {
       language: "fr-FR",

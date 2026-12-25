@@ -736,30 +736,6 @@
       },
       {
         "file": "metadata",
-        "key": "metadata.priorities.movie_scraping.tmdb",
-        "type": "number",
-        "raw": 1
-      },
-      {
-        "file": "metadata",
-        "key": "metadata.priorities.movie_scraping.tvdb",
-        "type": "number",
-        "raw": 2
-      },
-      {
-        "file": "metadata",
-        "key": "metadata.priorities.series_scraping.tvdb",
-        "type": "number",
-        "raw": 1
-      },
-      {
-        "file": "metadata",
-        "key": "metadata.priorities.series_scraping.tmdb",
-        "type": "number",
-        "raw": 2
-      },
-      {
-        "file": "metadata",
         "key": "metadata.priorities.episode_scraping.tvdb",
         "type": "number",
         "raw": 1
@@ -767,30 +743,6 @@
       {
         "file": "metadata",
         "key": "metadata.priorities.episode_scraping.tmdb",
-        "type": "number",
-        "raw": 2
-      },
-      {
-        "file": "metadata",
-        "key": "metadata.priorities.recommendations.trakt",
-        "type": "number",
-        "raw": 1
-      },
-      {
-        "file": "metadata",
-        "key": "metadata.priorities.recommendations.omdb",
-        "type": "number",
-        "raw": 2
-      },
-      {
-        "file": "metadata",
-        "key": "metadata.priorities.notations.omdb",
-        "type": "number",
-        "raw": 1
-      },
-      {
-        "file": "metadata",
-        "key": "metadata.priorities.notations.trakt",
         "type": "number",
         "raw": 2
       },

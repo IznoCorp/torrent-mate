@@ -225,6 +225,8 @@ class SuggestionPage:
         no_source: The recommenders that are no source, and why, when the deck has none to be refilled from;
             told on the deck's first page only (empty when it has one, on a later page, or when this service
             is not told).
+        source: The provider the deck was fed by (the first source that answered, row 924); ``None`` when the
+            deck holds no card.
         totals: What there is to discover, by kind: every row of the deck the reader neither owns, follows nor
             rejected, not the page's cards (row 939); on the first page only, ``None`` on a later one, whose
             count would take again the rejections the reader made since.
@@ -233,6 +235,7 @@ class SuggestionPage:
     items: tuple[SuggestedMedium, ...]
     after: str | None
     no_source: tuple[MissingSource, ...] = ()
+    source: str | None = None
     totals: Mapping[FollowKind, int] | None = None
 
 
@@ -433,12 +436,14 @@ class Suggestions:
                             break
                     cursor = rows[-1].id
             titles = self._seed_titles(actor, store, kept)
+            source = store.suggestions.source()
         items = tuple(_medium_of(row, key, titles.get((row.reason, row.seed_key, row.kind))) for row in kept)
         # A page short of its limit read the deck to its end: nothing follows it.
         return SuggestionPage(
             items=items,
             after=items[-1].cursor if len(items) == limit else None,
             no_source=() if after is not None or self._sources_missing is None else self._sources_missing(),
+            source=source,
             totals=totals,
         )
 

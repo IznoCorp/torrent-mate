@@ -12,27 +12,36 @@ are asked per run. The seeds rotate: the store remembers when each was asked
 (``suggestion_seed``) and a run takes the seeds least recently asked first, the follows before the
 library among equals, so the seeds a run left over are the next run's first. A provider failure on
 one seed is counted and the run goes on (that seed is not marked asked, and is retried first); a
-run in which no provider answered leaves the previous deck and its date untouched, so an outage
+run in which no provider gave a title leaves the previous deck and its date untouched, so an outage
 neither empties the deck nor makes it look fresh. A title that two seeds recommend is stored once,
 for the first seed asked.
 
 Each provider is asked by the id it numbers titles with (TMDB's, TVDB's; IMDb's for Trakt and the
 rest): a seed holding no such id costs the provider no call and the run no slot.
 
-Each run that asks keeps, per source, how its calls ended (``suggestion_source``, row 916): a call answered; none
-did and one was refused (401, 403: the source refuses our key); none did and none was refused (an outage). It is
-derived here and only here; the screens read it served.
+The sources are asked in priority order and the deck is fed by the FIRST that answers with a title it can show
+(row 924): a source that refuses our key (401, 403) or does not answer leaves the turn to the next, and is never
+the reason a deck another source can fill stays empty. A TMDB show card is given its TVDB id before it is stored
+(the library knows most shows by it); a card whose ids could not be read is left out. Then the deck's cards take
+their title in the configured metadata language and their poster from TMDB by their TMDB id (rows 941, 942),
+stored with the instant TMDB answered (``details_at``), at most :data:`DEFAULT_MAX_DETAILS` calls a run.
+
+Each run that asks keeps, per source it asked, how its calls ended (``suggestion_source``, row 916): a call answered;
+none did and one was refused (401, 403: the source refuses our key); none did and none was refused (an outage). It is
+derived here and only here, written before the run returns whatever the deck became; the screens read it served.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final, Protocol
+from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING, Final, Protocol, runtime_checkable
+
+import requests
 
 from personalscraper.acquire.domain import FollowKind, SourceOutcomeRow, SuggestionReason, SuggestionRow
-from personalscraper.api._contracts import ApiError, MediaType
-from personalscraper.api.metadata._base import Recommendation
+from personalscraper.api._contracts import ApiError, CircuitOpenError, MediaType
+from personalscraper.api.metadata._base import Recommendation, TitleCard
 from personalscraper.core.identity import MediaRef
 from personalscraper.logger import get_logger
 
@@ -42,9 +51,12 @@ if TYPE_CHECKING:
 log = get_logger("acquire.suggestions_refresh")
 
 __all__ = [
+    "DEFAULT_MAX_DETAILS",
     "DEFAULT_MAX_SEEDS",
     "DEFAULT_MIN_INTERVAL_S",
+    "CardReader",
     "HeldTitle",
+    "IdsReader",
     "Recommender",
     "SuggestionsRefreshReport",
     "refresh_suggestions",
@@ -61,8 +73,30 @@ DEFAULT_MAX_SEEDS: Final[int] = 25
 #: The ``MediaRef`` field a provider numbers titles with; every other provider is asked by IMDb id.
 _NATIVE_ID: Final[dict[str, str]] = {"tmdb": "tmdb_id", "tvdb": "tvdb_id"}
 
-#: The statuses by which a source refuses our key: told apart from an outage (a timeout, a 5xx, a 429) (row 916).
+#: TMDB calls one run spends completing cards (a show's ids, a card's title and poster). It follows TMDB's own
+#: limit, not the deck's size: the client's limiter holds it at 40 a second, so a new deck of some five hundred
+#: cards completes in its own run (about 13 s) and the weekly refresh never leaves English titles for a week; it
+#: stays a bound, the cards past it taken by the next run (``details_remaining``).
+DEFAULT_MAX_DETAILS: Final[int] = 1000
+
+#: The statuses by which a source refuses our key: told apart from an outage (row 916), not asked again (row 924).
 _REFUSAL_STATUSES: Final[frozenset[int]] = frozenset({401, 403})
+
+#: TMDB's « no such id »: an answer, not an outage.
+_NOT_FOUND: Final[int] = 404
+
+#: TMDB's « too many requests »: the run asks it nothing more, the cards left wait for a later refresh.
+_TOO_MANY: Final[int] = 429
+
+#: The provider a card's title, poster and ids are read from, by its id there (rows 941, 942).
+_DETAILS_PROVIDER: Final[str] = "tmdb"
+
+#: What a TMDB completion call raises when TMDB or the way to it fails: an HTTP answer that is no success, an open
+#: circuit, a timeout or a lost connection. Anything else is a defect of ours, never taken for an outage.
+_TRANSPORT_FAILURES: Final = (ApiError, CircuitOpenError, requests.RequestException)
+
+#: The rows read at a time when the whole stored deck is read.
+_DECK_PAGE: Final[int] = 500
 
 
 class Recommender(Protocol):
@@ -83,6 +117,65 @@ class Recommender(Protocol):
         ...
 
 
+@runtime_checkable
+class IdsReader(Protocol):
+    """A source whose show cards are numbered by its own id alone and who gives a show's other ids (TMDB)."""
+
+    def get_external_ids(self, tv_id: str) -> dict[str, str]:
+        """Return the ids a show is known by elsewhere.
+
+        Args:
+            tv_id: The show's id at this source.
+
+        Returns:
+            ``"tvdb"`` / ``"imdb"`` → the id as text, for those it knows.
+        """
+        ...
+
+
+class CardReader(Protocol):
+    """Reads what a card shows of a title by its TMDB id: the title in the configured language, the poster."""
+
+    def get_title_card(self, tmdb_id: str, media_type: MediaType) -> TitleCard:
+        """Read one title.
+
+        Args:
+            tmdb_id: The title's TMDB id.
+            media_type: ``"movie"`` or ``"tv"``.
+
+        Returns:
+            Its title, poster and, for a show, ids.
+        """
+        ...
+
+
+class _Budget:
+    """The TMDB calls a run may still spend completing cards."""
+
+    def __init__(self, calls: int) -> None:
+        """Hold the bound.
+
+        Args:
+            calls: The most calls the run spends.
+        """
+        self._left = calls
+
+    def take(self) -> bool:
+        """Spend one call when one is left.
+
+        Returns:
+            Whether the call may be made.
+        """
+        if self._left <= 0:
+            return False
+        self._left -= 1
+        return True
+
+    def stop(self) -> None:
+        """Spend what is left: TMDB asked us to slow down (429), and hammering it would only prolong that."""
+        self._left = 0
+
+
 #: A title the library holds: its provider ids and its kind.
 type HeldTitle = tuple[MediaRef, FollowKind]
 
@@ -93,11 +186,13 @@ class SuggestionsRefreshReport:
 
     Attributes:
         asked: Provider calls that answered.
-        failed: Provider calls that failed (the run went on).
+        failed: Provider calls that failed (the run went on; a source that refused our key is asked once).
         stored: Titles the new deck holds; ``0`` when the deck was left as it was.
         remaining: Seeds not asked in this run because ``max_seeds`` was reached (they come first
             in the next run).
         fresh: Whether the run asked nobody because the deck is younger than the interval.
+        details_remaining: Cards holding a TMDB id whose title and poster TMDB has not answered for yet (the
+            run's bound reached, or a failed call): the next run takes them.
     """
 
     asked: int = 0
@@ -105,6 +200,7 @@ class SuggestionsRefreshReport:
     stored: int = 0
     remaining: int = 0
     fresh: bool = False
+    details_remaining: int = 0
 
 
 @dataclass(frozen=True)
@@ -122,57 +218,6 @@ class _Seed:
     kind: FollowKind
     reason: SuggestionReason
     key: str
-
-
-@dataclass
-class _Tally:
-    """How one source's calls of a run went, folded into its outcome (row 916).
-
-    Attributes:
-        answered: Whether a call answered.
-        refused: The status of the last refusal (401, 403), ``None`` when no call was refused.
-        status: The status of the last failure that came with one, ``None`` when none did.
-        asked: Whether the source was called at all.
-    """
-
-    answered: bool = False
-    refused: int | None = None
-    status: int | None = None
-    asked: bool = False
-
-    def failed(self, exc: Exception) -> None:
-        """Count one failed call.
-
-        Args:
-            exc: What the call raised: an :class:`ApiError` carries its status; anything else (a timeout, a lost
-                connection, an open circuit) came with none.
-        """
-        self.asked = True
-        if isinstance(exc, ApiError):
-            # STATUS 0 IS NO STATUS: an ApiError raised on a body that was no JSON (``trakt.py``) carries 0, and
-            # « HTTP 0 » is no answer the server gave; it is stored as none came.
-            self.status = exc.http_status or None
-            if exc.http_status in _REFUSAL_STATUSES:
-                self.refused = exc.http_status
-
-    def row(self, provider: str, now: int) -> SourceOutcomeRow:
-        """Fold the run's calls into the source's outcome.
-
-        A call that answered makes the source ``answered``; else one refusal makes it ``refused``, whatever else
-        failed beside it (a refusal mixed with timeouts is a refusal); else it is ``unreachable``.
-
-        Args:
-            provider: The source.
-            now: The refresh's unix time.
-
-        Returns:
-            The row the store keeps.
-        """
-        if self.answered:
-            return SourceOutcomeRow(provider, "answered", None, now)
-        if self.refused is not None:
-            return SourceOutcomeRow(provider, "refused", self.refused, now)
-        return SourceOutcomeRow(provider, "unreachable", self.status, now)
 
 
 def _identity(ref: MediaRef, kind: FollowKind) -> set[tuple[str, ...]]:
@@ -267,58 +312,83 @@ def refresh_suggestions(
     max_seeds: int,
     min_interval_s: int = DEFAULT_MIN_INTERVAL_S,
     force: bool = False,
+    cards: CardReader | None = None,
+    max_details: int = DEFAULT_MAX_DETAILS,
 ) -> SuggestionsRefreshReport:
-    """Rebuild the suggestions deck from the providers' recommendations, politely.
+    """Rebuild the suggestions deck from the first source that answers, politely, then complete its cards.
+
+    The sources are asked in priority order, each over the seeds alone; the first whose answers hold a title the
+    deck can show replaces the deck, and the ones after it are not asked (row 924). A source that refuses our key
+    (401, 403) is not asked again in the run. When no source gives a title, the previous deck and its date stand.
+    A seed whose ask failed keeps the cards the previous deck held for it from that source; a seed that answered
+    with nothing loses them (row 676).
+    The deck's cards then take their title in the configured metadata language and their poster from TMDB
+    (``cards``), at most ``max_details`` calls a run, the rest taken by the next run (rows 941, 942); that pass
+    runs on a fresh deck too.
 
     Args:
         store: The acquire store (the follows read, the deck written).
         library_titles: Reads the titles the library holds (through the indexer), most recently added first.
         providers: The recommending providers, in priority order; none means nothing is asked.
         now: Current unix time (stamped as ``refreshed_at``).
-        max_seeds: The most seeds asked in this run; the least recently asked go first.
-        min_interval_s: A deck refreshed less than this long ago is left alone.
+        max_seeds: The most seeds asked of one source in this run; the least recently asked go first.
+        min_interval_s: A deck refreshed less than this long ago is not asked again.
         force: Ask even when the deck is fresh.
+        cards: Reads a card's title, poster and ids from TMDB by its TMDB id; ``None`` completes nothing.
+        max_details: The most TMDB calls the run spends completing cards.
 
     Returns:
         The run's report.
+
+    Raises:
+        Exception: Whatever a TMDB completion call raised that is no transport failure (a defect of ours, a parser
+            that cannot read an answer), logged with its traceback: the run settles in error rather than retry it
+            at every card and every run (see :func:`_complete_ids` and :func:`_complete_details` for what stands).
     """
+    budget = _Budget(max_details)
     last = store.suggestions.refreshed_at()
     if not force and last is not None and now - last < min_interval_s:
-        return SuggestionsRefreshReport(fresh=True)
+        return SuggestionsRefreshReport(fresh=True, details_remaining=_complete_details(store, cards, now, budget))
     if not providers:
         # A WARNING, NOT AN INFO: a run that asked nobody must not read as a quiet success (dev audit D25). The run
         # itself stays a success (a weekly job red for good on an instance without Trakt would be a false defect);
         # the deck read tells the reader why it stays empty.
         log.warning("acquire.suggestions_refresh.no_provider")
-        return SuggestionsRefreshReport()
+        return SuggestionsRefreshReport(details_remaining=_complete_details(store, cards, now, budget))
 
-    answers: list[tuple[_Seed, list[SuggestionRow]]] = []
-    tallies = {p.provider_name: _Tally() for p in providers}
-    asked = failed = remaining = seeds_asked = 0
-    asked_seeds: dict[str, int] = {}
     last_asked = store.suggestions.seeds_asked_at()
     # Least recently asked first; the sort is stable, so seeds never asked keep the follows-first order.
-    for seed in sorted(_seeds(store, library_titles), key=lambda s: last_asked.get(s.key, -1)):
-        usable = [(p, media_id) for p in providers if (media_id := _native_id(p, seed.ref)) is not None]
-        if not usable:
-            continue  # no provider can be asked by this seed's ids: no call, no slot
-        if seeds_asked >= max_seeds:
-            remaining += 1
-            continue
-        seeds_asked += 1
-        answered, unanswered, rows = _ask_seed(usable, seed, now, tallies)
-        answers.append((seed, rows))
-        asked += answered
-        failed += unanswered
-        if answered:
-            asked_seeds[seed.key] = now
-
+    seeds = sorted(_seeds(store, library_titles), key=lambda s: last_asked.get(s.key, -1))
+    previous = {_identity_of(row): row for row in _deck(store)}
+    asked = failed = remaining = 0
+    answered_seeds: dict[str, int] = {}
+    tallies: dict[str, _Tally] = {}
+    for provider in providers:
+        source = _ask_source(provider, seeds, now, max_seeds)
+        tallies[provider.provider_name] = source.tally
+        asked += source.answered
+        failed += source.failed
+        remaining = source.remaining
+        answered_seeds.update(source.asked_seeds)
+        rows = _complete_ids(provider, [_carried(row, previous) for row in source.deck.values()], budget)
+        if not rows:
+            continue  # nothing this source gave can be shown: the next source is asked (row 924)
+        rows += _kept_for_failed_seeds(provider, source, previous, rows)
+        _record_outcomes(store, tallies, now)
+        store.suggestions.replace_deck(rows, asked_seeds=source.asked_seeds)
+        return SuggestionsRefreshReport(
+            asked=asked,
+            failed=failed,
+            stored=len(rows),
+            remaining=remaining,
+            details_remaining=_complete_details(store, cards, now, budget),
+        )
     _record_outcomes(store, tallies, now)
-    if asked == 0:
-        return SuggestionsRefreshReport(failed=failed, remaining=remaining)
-    deck = _interleaved(answers)
-    store.suggestions.replace_deck(deck, asked_seeds=asked_seeds)
-    return SuggestionsRefreshReport(asked=asked, failed=failed, stored=len(deck), remaining=remaining)
+    # THE DECK STANDS, THE SEEDS ANSWERED FOR MOVE ON: the next run asks the others rather than the same head again.
+    store.suggestions.remember_seeds(answered_seeds)
+    return SuggestionsRefreshReport(
+        asked=asked, failed=failed, remaining=remaining, details_remaining=_complete_details(store, cards, now, budget)
+    )
 
 
 def _record_outcomes(store: AcquireStore, tallies: dict[str, _Tally], now: int) -> None:
@@ -326,7 +396,9 @@ def _record_outcomes(store: AcquireStore, tallies: dict[str, _Tally], now: int) 
 
     Args:
         store: The acquire store.
-        tallies: Each provider's calls of the run; a provider no seed could be asked of is not written.
+        tallies: Each source the run reached, with its calls; a source no seed could be asked of is not written,
+            nor one never reached because an earlier source fed the deck: each keeps the row of the last run that
+            asked it.
         now: The refresh's unix time.
     """
     rows = [tally.row(provider, now) for provider, tally in tallies.items() if tally.asked]
@@ -338,75 +410,330 @@ def _record_outcomes(store: AcquireStore, tallies: dict[str, _Tally], now: int) 
         log.warning("acquire.suggestions_refresh.outcome_write_failed", exc_info=True)
 
 
-def _ask_seed(
-    usable: list[tuple[Recommender, str]],
-    seed: _Seed,
-    now: int,
-    tallies: dict[str, _Tally],
-) -> tuple[int, int, list[SuggestionRow]]:
-    """Ask every provider that can be asked about one seed and gather what they recommend.
+@dataclass
+class _Tally:
+    """How one source's calls of a run went, folded into its outcome (row 916).
+
+    Attributes:
+        answered: Whether a call answered.
+        refused: The status of the last refusal (401, 403), ``None`` when no call was refused.
+        status: The status of the last failure that came with one, ``None`` when none did.
+        asked: Whether the source was called at all.
+    """
+
+    answered: bool = False
+    refused: int | None = None
+    status: int | None = None
+    asked: bool = False
+
+    def failed(self, exc: Exception) -> None:
+        """Count one failed call.
+
+        Args:
+            exc: What the call raised: an :class:`ApiError` carries its status; anything else (a timeout, a lost
+                connection, an open circuit) came with none.
+        """
+        self.asked = True
+        if isinstance(exc, ApiError):
+            # STATUS 0 IS NO STATUS: an ApiError raised on a body that was no JSON (``trakt.py``) carries 0, and
+            # « HTTP 0 » is no answer the server gave; it is stored as none came.
+            self.status = exc.http_status or None
+            if exc.http_status in _REFUSAL_STATUSES:
+                self.refused = exc.http_status
+
+    def row(self, provider: str, now: int) -> SourceOutcomeRow:
+        """Fold the run's calls into the source's outcome.
+
+        A call that answered makes the source ``answered``; else one refusal makes it ``refused``, whatever else
+        failed beside it (a refusal mixed with timeouts is a refusal); else it is ``unreachable``.
+
+        Args:
+            provider: The source.
+            now: The refresh's unix time.
+
+        Returns:
+            The row the store keeps.
+        """
+        if self.answered:
+            return SourceOutcomeRow(provider, "answered", None, now)
+        if self.refused is not None:
+            return SourceOutcomeRow(provider, "refused", self.refused, now)
+        return SourceOutcomeRow(provider, "unreachable", self.status, now)
+
+
+@dataclass
+class _Source:
+    """What one source's ask over the seeds came to.
+
+    Attributes:
+        deck: The rows its answers give, by identity, the first seed's row kept for a title two recommend.
+        asked_seeds: The seeds it answered for, ``seed_key`` → the refresh's unix time.
+        answered: Its calls that answered.
+        failed: Its calls that failed.
+        remaining: Seeds it could be asked by and was not, ``max_seeds`` being reached.
+        tally: How its calls went (row 916).
+        failed_seeds: The seeds whose ask failed: what they recommend is not known this run (row 676).
+    """
+
+    deck: dict[tuple[str, str, str], SuggestionRow] = field(default_factory=dict)
+    asked_seeds: dict[str, int] = field(default_factory=dict)
+    answered: int = 0
+    failed: int = 0
+    remaining: int = 0
+    tally: _Tally = field(default_factory=_Tally)
+    failed_seeds: set[str] = field(default_factory=set)
+
+
+def _ask_source(provider: Recommender, seeds: Sequence[_Seed], now: int, max_seeds: int) -> _Source:
+    """Ask one source for the recommendations of at most ``max_seeds`` seeds; stop at its first refusal.
 
     Args:
-        usable: Each provider with the seed's id in its numbering.
-        seed: The seed.
+        provider: The source.
+        seeds: The seeds, the least recently asked first.
         now: The refresh's unix time.
-        tallies: Each provider's calls of the run, told how this one went.
+        max_seeds: The most seeds it is asked for.
 
     Returns:
-        ``(answered, failed, rows)``: the provider calls, and the seed's rows in the order the providers gave
-        them (a title already gathered for another seed is kept here too: :func:`_interleaved` keeps one).
+        What its answers give.
     """
-    media_type = MediaType.MOVIE if seed.kind == "movie" else MediaType.TV
-    answered = failed = 0
-    rows: list[SuggestionRow] = []
-    for provider, media_id in usable:
-        recommendations = _ask(provider, media_id, media_type, seed)
-        tally = tallies[provider.provider_name]
-        if isinstance(recommendations, Exception):
-            tally.failed(recommendations)
-            failed += 1
+    source = _Source()
+    seeds_asked = 0
+    for seed in seeds:
+        media_id = _native_id(provider, seed.ref)
+        if media_id is None:
+            continue  # this source cannot be asked by this seed's ids: no call, no slot
+        if seeds_asked >= max_seeds:
+            source.remaining += 1
             continue
-        tally.answered = tally.asked = True
-        answered += 1
+        seeds_asked += 1
+        media_type = MediaType.MOVIE if seed.kind == "movie" else MediaType.TV
+        recommendations = _ask(provider, media_id, media_type, seed)
+        if isinstance(recommendations, Exception):
+            source.tally.failed(recommendations)
+            source.failed += 1
+            source.failed_seeds.add(seed.key)
+            if isinstance(recommendations, ApiError) and recommendations.http_status in _REFUSAL_STATUSES:
+                # A REFUSED KEY IS REFUSED FOR EVERY SEED: asking the others costs calls and delays the next source.
+                log.warning(
+                    "acquire.suggestions_refresh.source_refused",
+                    provider=provider.provider_name,
+                    status=recommendations.http_status,
+                )
+                break
+            continue
+        source.tally.answered = source.tally.asked = True
+        source.answered += 1
+        source.asked_seeds[seed.key] = now
         for rec in recommendations:
             row = _row_of(rec, seed, now)
             if row is not None:
-                rows.append(row)
-    return answered, failed, rows
+                source.deck.setdefault(_identity_of(row), row)
+    return source
 
 
-def _interleaved(answers: list[tuple[_Seed, list[SuggestionRow]]]) -> list[SuggestionRow]:
-    """Lay the seeds' rows out in the order the deck shows them: round by round, never one seed's block (row 939).
+def _kept_for_failed_seeds(
+    provider: Recommender,
+    source: _Source,
+    previous: dict[tuple[str, str, str], SuggestionRow],
+    rows: list[SuggestionRow],
+) -> list[SuggestionRow]:
+    """Keep the previous deck's cards of this source's seeds whose ask failed (row 676).
 
-    The seeds are walked in the order they were asked, a film seed and a show seed alternating while both kinds
-    have seeds left, then the rest of the kind that has more. Each round takes from each seed, in that walk, its
-    next row not already laid out: a title two seeds answer is kept once, under the first seed that reaches it.
-    The same answers give the same order.
+    A failed ask says nothing of what the seed recommends, so its cards stand; a seed that answered with nothing
+    is a fact, and its cards go with the rest of the previous deck.
 
     Args:
-        answers: Each seed asked, in the order it was asked, with the rows it gathered.
+        provider: The source that replaces the deck.
+        source: What its ask came to.
+        previous: The previous deck, by identity, in deck order.
+        rows: The new deck's rows.
 
     Returns:
-        The deck, one row per ``(provider, provider_id, kind)``.
+        The previous rows to append after ``rows``, in their previous order, none already in ``rows``.
     """
-    films = [rows for seed, rows in answers if seed.kind == "movie"]
-    shows = [rows for seed, rows in answers if seed.kind != "movie"]
-    first, second = (films, shows) if answers and answers[0][0].kind == "movie" else (shows, films)
-    walk = [rows for pair in zip(first, second, strict=False) for rows in pair]
-    walk += first[len(second) :] + second[len(first) :]
-    queues = [iter(rows) for rows in walk]
-    deck: dict[tuple[str, str, str], SuggestionRow] = {}
-    while queues:
-        standing = []
-        for queue in queues:
-            for row in queue:
-                key = (row.provider, row.provider_id, row.kind)
-                if key not in deck:
-                    deck[key] = row
-                    standing.append(queue)
-                    break
-        queues = standing
-    return list(deck.values())
+    taken = {_identity_of(row) for row in rows}
+    return [
+        row
+        for identity, row in previous.items()
+        if row.provider == provider.provider_name and row.seed_key in source.failed_seeds and identity not in taken
+    ]
+
+
+def _identity_of(row: SuggestionRow) -> tuple[str, str, str]:
+    """Return a deck row's identity: ``(provider, provider_id, kind)``.
+
+    Args:
+        row: The row.
+
+    Returns:
+        The identity.
+    """
+    return (row.provider, row.provider_id, row.kind)
+
+
+def _deck(store: AcquireStore) -> list[SuggestionRow]:
+    """Read the whole stored deck, in deck order.
+
+    Args:
+        store: The acquire store.
+
+    Returns:
+        Every row of the deck.
+    """
+    rows: list[SuggestionRow] = []
+    cursor: int | None = None
+    while batch := store.suggestions.after(cursor, _DECK_PAGE):
+        rows.extend(batch)
+        cursor = batch[-1].id
+    return rows
+
+
+def _carried(row: SuggestionRow, previous: dict[tuple[str, str, str], SuggestionRow]) -> SuggestionRow:
+    """Carry what TMDB answered for a title the previous deck held over to the new row (rows 941, 942).
+
+    A weekly refresh thus pays TMDB only for the cards that are new; a title the previous deck held without
+    TMDB's answer stays to be completed.
+
+    Args:
+        row: The new row.
+        previous: The previous deck, by identity.
+
+    Returns:
+        The row, with the previous title, poster, ids and ``details_at`` when TMDB had answered for it.
+    """
+    before = previous.get(_identity_of(row))
+    if before is None:
+        return row
+    ids = {**before.external_ids, **row.external_ids}
+    if before.details_at is None:
+        return replace(row, external_ids=ids)
+    return replace(row, title=before.title, poster=before.poster, external_ids=ids, details_at=before.details_at)
+
+
+def _complete_ids(provider: Recommender, rows: list[SuggestionRow], budget: _Budget) -> list[SuggestionRow]:
+    """Complete a show card's ids before the library is asked whether it owns the show (row 924).
+
+    TMDB recommends by its own id alone, and the library knows many shows by their TVDB id only: a TMDB show card
+    with no TVDB id is asked its ids, once. A card whose ids could not be read is NOT stored, never shown as « not
+    owned » by guess; the others stand, so it never empties the deck nor fails the source. A source that gives the
+    ids with its titles (Trakt) has nothing to complete.
+
+    Args:
+        provider: The source that gave the rows.
+        rows: Its rows, in deck order.
+        budget: The run's TMDB calls left.
+
+    Returns:
+        The rows that can be stored, in deck order.
+
+    Raises:
+        Exception: What a call raised that is no transport failure (:data:`_TRANSPORT_FAILURES`), logged with its
+            traceback. Nothing is written before it: the previous deck stands as it was, and so do the sources'
+            last outcomes.
+    """
+    if not isinstance(provider, IdsReader):
+        return rows
+    kept: list[SuggestionRow] = []
+    for row in rows:
+        if row.kind != "show" or "tvdb" in row.external_ids:
+            kept.append(row)
+            continue
+        if not budget.take():
+            log.warning("acquire.suggestions_refresh.ids_incomplete", provider=row.provider, reason="bound")
+            continue
+        try:
+            ids = provider.get_external_ids(row.provider_id)
+        except _TRANSPORT_FAILURES as exc:  # one card nobody could check is left out, the deck stands
+            if isinstance(exc, ApiError) and exc.http_status == _TOO_MANY:
+                budget.stop()  # NO HAMMERING: the run asks TMDB nothing more
+            log.warning(
+                "acquire.suggestions_refresh.ids_incomplete",
+                provider=row.provider,
+                provider_id=row.provider_id,
+                error=str(exc),
+            )
+            continue
+        except Exception:
+            # A DEFECT IS NO OUTAGE: taken for one, it would drop this card from every deck at every run, unseen.
+            log.error("acquire.suggestions_refresh.ids_defect", provider_id=row.provider_id, exc_info=True)
+            raise
+        kept.append(replace(row, external_ids={**ids, **row.external_ids}))
+    return kept
+
+
+def _tmdb_id(row: SuggestionRow) -> str | None:
+    """Return the TMDB id a card is read by.
+
+    Args:
+        row: The card.
+
+    Returns:
+        Its TMDB id; ``None`` when it has none.
+    """
+    return row.provider_id if row.provider == _DETAILS_PROVIDER else row.external_ids.get(_DETAILS_PROVIDER)
+
+
+def _complete_details(store: AcquireStore, cards: CardReader | None, now: int, budget: _Budget) -> int:
+    """Give the deck's cards their title in the configured language and their poster, from TMDB (rows 941, 942).
+
+    Each card TMDB has not answered for yet and that holds a TMDB id is read once, within the run's bound, in deck
+    order. TMDB's answer is stored with its instant (``details_at``); a « not found » (404) is an answer too: the
+    provider's title stays and the card is not asked again. A failed call (an outage, a timeout, a 429, a 5xx)
+    leaves the card as it was, with the provider's title and no poster, for the next run to take again; a 429
+    also stops the run's calls, every card after it waiting too.
+
+    Args:
+        store: The acquire store.
+        cards: Reads a card from TMDB; ``None`` completes nothing.
+        now: The refresh's unix time.
+        budget: The run's TMDB calls left.
+
+    Returns:
+        The cards still to complete: holding a TMDB id, not answered for.
+
+    Raises:
+        Exception: What a call raised that is no transport failure (:data:`_TRANSPORT_FAILURES`), logged with its
+            traceback. The deck is already replaced by then: it stands, the cards completed before keep their
+            answer, and this card and every one after it wait, with the provider's title and no poster, for a
+            later run.
+    """
+    todo = [row for row in store.suggestions.undetailed() if _tmdb_id(row) is not None]
+    if cards is None:
+        return len(todo)
+    left = 0
+    for row in todo:
+        tmdb_id = _tmdb_id(row)
+        assert tmdb_id is not None and row.id is not None  # filtered above; a stored row has its key
+        if not budget.take():
+            left += 1
+            continue
+        media_type = MediaType.MOVIE if row.kind == "movie" else MediaType.TV
+        try:
+            card = cards.get_title_card(tmdb_id, media_type)
+        except ApiError as exc:
+            if exc.http_status != _NOT_FOUND:
+                log.warning("acquire.suggestions_refresh.details_failed", tmdb_id=tmdb_id, error=str(exc))
+                if exc.http_status == _TOO_MANY:
+                    budget.stop()  # NO HAMMERING: every card after this one waits for a later refresh
+                left += 1
+                continue
+            card = TitleCard(title="")  # TMDB knows no such id: an answer, the provider's title stays
+        except (CircuitOpenError, requests.RequestException) as exc:  # an outage leaves the card for the next run
+            log.warning("acquire.suggestions_refresh.details_failed", tmdb_id=tmdb_id, error=str(exc))
+            left += 1
+            continue
+        except Exception:
+            # A DEFECT IS NO OUTAGE: taken for one, it would spend a call on every card at every run, unseen.
+            log.error("acquire.suggestions_refresh.details_defect", tmdb_id=tmdb_id, exc_info=True)
+            raise
+        store.suggestions.set_details(
+            row.id,
+            title=card.title.strip() or row.title,
+            poster=card.poster or row.poster,
+            external_ids={**card.external_ids, **row.external_ids},
+            details_at=now,
+        )
+    return left
 
 
 def _ask(provider: Recommender, media_id: str, media_type: MediaType, seed: _Seed) -> list[Recommendation] | Exception:
@@ -453,9 +780,11 @@ def _row_of(rec: Recommendation, seed: _Seed, now: int) -> SuggestionRow | None:
         title=rec.title,
         year=rec.year,
         rating=None,
-        poster=None,
+        poster=rec.poster,
         reason=seed.reason,
         seed_key=seed.key,
         refreshed_at=now,
         external_ids=dict(rec.external_ids),
+        # TMDB's own recommendations come in the configured language with their poster: nothing to complete.
+        details_at=now if rec.provider == _DETAILS_PROVIDER else None,
     )

@@ -372,11 +372,13 @@ class SuggestionPageModel(ContractModel):
         suggestions: The page's cards, in deck order.
         next_cursor: The ``cursor`` the next page is asked with, ``None`` once the deck has no more.
         unavailable: Why the deck cannot be refilled, on the deck's first page; absent otherwise.
+        source: The provider the deck was fed by (row 924), ``None`` when the deck holds no card.
         totals: What there is to discover, by kind, counted over the deck, on the first page; absent otherwise.
     """
 
     suggestions: list[SuggestionModel]
     next_cursor: str | None
+    source: str | None
     unavailable: SuggestionsUnavailableModel | None = None
     totals: SuggestionTotalsModel | None = None
 
@@ -410,6 +412,7 @@ class SuggestionPageModel(ContractModel):
         return cls(
             suggestions=[SuggestionModel.from_card(card) for card in page.items],
             next_cursor=page.after,
+            source=page.source,
             unavailable=(
                 SuggestionsUnavailableModel(
                     reason="no_source",

@@ -658,6 +658,47 @@ def _deck(store: ConcreteAcquireStore, count: int) -> None:
 class TestReadSuggestions:
     """``GET /acquisition/suggestions``."""
 
+    def test_every_page_says_the_source_that_fed_the_deck(
+        self, v1_client: Callable[..., TestClient], acquire: ConcreteAcquireStore
+    ) -> None:
+        """Row 924: the deck's source on each page, ``null`` over an empty deck."""
+        client = v1_client(rights=_REQUEST)
+        assert client.get("/acquisition/suggestions").json()["source"] is None
+        _deck(acquire, 25)
+
+        first = client.get("/acquisition/suggestions").json()
+        second = client.get("/acquisition/suggestions", params={"cursor": first["nextCursor"]}).json()
+
+        assert (first["source"], second["source"]) == ("tmdb", "tmdb")
+
+    def test_serving_a_page_makes_no_provider_call(
+        self, v1_client: Callable[..., TestClient], acquire: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Rows 941, 942: titles and posters are read at refresh time and stored; a page read asks no provider."""
+        calls: list[str] = []
+        guarded = (
+            "personalscraper.api.metadata.tmdb.TMDBClient.get_title_card",
+            "personalscraper.api.metadata.tmdb.TMDBClient.get_recommendations",
+            "personalscraper.api.metadata.tmdb.TMDBClient.get_external_ids",
+            "personalscraper.api.metadata.trakt.TraktClient.get_recommendations",
+            "requests.Session.send",
+        )
+        for path in guarded:
+
+            def _refuse(*_args: object, _path: str = path, **_kwargs: object) -> object:
+                calls.append(_path)
+                raise AssertionError(f"a page read called {_path}")
+
+            monkeypatch.setattr(path, _refuse)
+        _deck(acquire, 25)
+        client = v1_client(rights=_REQUEST)
+
+        first = client.get("/acquisition/suggestions")
+        second = client.get("/acquisition/suggestions", params={"cursor": first.json()["nextCursor"]})
+
+        assert (first.status_code, second.status_code) == (200, 200)
+        assert calls == []
+
     def test_a_card_carries_the_contracts_fields(
         self, v1_client: Callable[..., TestClient], acquire: ConcreteAcquireStore
     ) -> None:
@@ -757,7 +798,7 @@ class TestReadSuggestions:
         past = client.get("/acquisition/suggestions", params={"cursor": first["nextCursor"]})
 
         assert first["nextCursor"] is not None
-        assert (past.status_code, past.json()) == (200, {"suggestions": [], "nextCursor": None})
+        assert (past.status_code, past.json()) == (200, {"suggestions": [], "nextCursor": None, "source": "tmdb"})
 
     def test_a_deck_with_no_source_to_be_refilled_from_says_so_and_why(
         self,
@@ -773,6 +814,7 @@ class TestReadSuggestions:
         """
         monkeypatch.setenv("OMDB_API_KEY", "present")
         monkeypatch.setenv("TRAKT_CLIENT_ID", "present")
+        monkeypatch.setenv("TMDB_API_KEY", "present")
         _deck(acquire, 25)
         client = v1_client(rights=_REQUEST)
 
@@ -783,6 +825,7 @@ class TestReadSuggestions:
             "reason": "no_source",
             "sources": [
                 {"provider": "trakt", "secret": "TRAKT_CLIENT_ID", "cause": "not_configured"},
+                {"provider": "tmdb", "secret": "TMDB_API_KEY", "cause": "not_configured"},
             ],
         }
         assert "unavailable" not in second

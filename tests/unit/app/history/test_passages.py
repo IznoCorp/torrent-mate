@@ -42,7 +42,7 @@ from personalscraper.app.supervisor.model import (
 )
 from personalscraper.app.supervisor.service import RunService
 from personalscraper.app.supervisor.supervisor import Supervisor
-from personalscraper.app.tunnels.blocks import RungBlocked, RungVanished
+from personalscraper.app.tunnels.blocks import RungBlocked, RungRefused, RungVanished
 from personalscraper.app.tunnels.model import BlockReason, ClosureReason, Rung, RungState, Tunnel, TunnelId
 from personalscraper.app.tunnels.plex import PlexMatchRung
 from personalscraper.app.tunnels.steps import RungKernel, RungWaiting
@@ -56,6 +56,7 @@ from personalscraper.dispatch.filing_signal import announce_filing_complete
 from personalscraper.http_v1.models.pipeline import RunDetail, StepCounts, StepTiming
 from personalscraper.indexer.db import ensure_library_schema
 from personalscraper.pipeline_history import PipelineRunWriter
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from tests.unit.app.supervisor.fakes import FakeWorkerLauncher
 
 _ADMIN = Actor.system(
@@ -465,6 +466,37 @@ def test_an_nfo_naming_no_id_fails_the_passage_with_a_code_the_interface_words(w
     assert detail is not None
     assert detail.error == "the NFO of Metropolis (1927) names no id to compare with Plex's match"
     assert (detail.error_code, detail.error_params) == (RunErrorCode.NFO_NO_ID, {"folder": "Metropolis (1927)"})
+
+
+def test_a_refusal_with_the_steps_own_reason_records_it_with_the_code(world: _World) -> None:
+    """Row 949: the dispatch's skip keeps its step reason; the run row carries its code and facts beside the line."""
+    world.tunnel(release_name="Dune")
+    kernels = _passes(world, Rung.INGEST)
+
+    def skipped(tunnel: Tunnel, medium: Path | None) -> Path | None:
+        raise RungRefused(
+            "dispatch skipped: Replace blocked: raw English",
+            code=RunErrorCode.DISPATCH_REFUSED,
+            params={"action": "skipped", "reason": "Replace blocked: raw English"},
+            step_reason=StepReason(
+                StepReasonCode.DISPATCH_IDENTITY_UNVERIFIED, {"name": "Dune (2021)", "cause": "no_id"}
+            ),
+        )
+
+    kernels[Rung.SORT] = skipped
+
+    uid = world.run(kernels)
+
+    detail = RunHistory(world.app_db, world.library_db).run(uid)
+    assert detail is not None
+    assert detail.error_code is RunErrorCode.DISPATCH_REFUSED
+    assert detail.error_params == {
+        "action": "skipped",
+        "reason": "Replace blocked: raw English",
+        "reasonCode": "step.dispatch.identity_unverified",
+        "name": "Dune (2021)",
+        "cause": "no_id",
+    }
 
 
 def test_a_killed_passage_ends_killed_on_its_step(world: _World) -> None:

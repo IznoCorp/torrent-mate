@@ -11,7 +11,7 @@ import type { Secret, Setting } from "./types";
 const row = (key: string, raw: unknown, type = "boolean"): Setting => ({ file: "metadata", key, type, raw }) as Setting;
 
 const OMDB_ENABLED = row("metadata.providers.omdb.enabled", true);
-const OMDB_PRIORITY = row("metadata.priorities.notations.omdb", 1, "number");
+const OMDB_PRIORITY = row("metadata.priorities.episode_scraping.omdb", 1, "number");
 const TMDB_ENABLED = row("metadata.providers.tmdb.enabled", true);
 const SETTINGS = [OMDB_ENABLED, OMDB_PRIORITY, TMDB_ENABLED, row("metadata.providers.trakt.enabled", false)];
 

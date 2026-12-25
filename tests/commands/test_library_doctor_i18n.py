@@ -24,7 +24,7 @@ from personalscraper.cli import app
 from personalscraper.cli_state import state
 from personalscraper.commands.library import doctor
 from personalscraper.commands.library.doctor import CheckResult, CheckStatus, DoctorReport
-from personalscraper.i18n import Language, use_language
+from personalscraper.i18n import Language, t, use_language
 
 runner = CliRunner()
 
@@ -113,6 +113,25 @@ def _import_error(check: Callable[..., CheckResult]) -> Callable[[], CheckResult
     def run() -> CheckResult:
         with patch.dict(sys.modules, {"personalscraper.indexer.reconcile": None}):
             return check(_memory())
+
+    return run
+
+
+def _french(key: str, **params: object) -> str:
+    """Word *key* from the French catalogue: the ``tests/`` ratchet of ``check-no-french.py`` counts French literals."""
+    with use_language(Language.FR):
+        return t(key, **params)
+
+
+def _quarantine(files: list[str] | None) -> Callable[[], CheckResult]:
+    """Return a runner of the acquire quarantine check; ``None`` = no acquire store configured."""
+
+    def run() -> CheckResult:
+        if files is None:
+            return doctor._check_acquire_quarantine(None)
+        found = [Path("/data") / name for name in files]
+        with patch("personalscraper.acquire.store.quarantine_files", return_value=found):
+            return doctor._check_acquire_quarantine(Path("/data/acquire-prod.db"))
 
     return run
 
@@ -433,6 +452,31 @@ CASES: list[Case] = [
             "2 chemin(s) fantôme(s) détecté(s) (chemins disparus du système de fichiers)",
             "ids de chemins (10 premiers) : [4, 5]",
         ),
+    ),
+    Case(
+        "acquire_quarantine_skip",
+        _quarantine(None),
+        CheckStatus.SKIP,
+        ("No acquisition database configured.", ""),
+        (_french("cli_library.doctor.acquire_quarantine.skip"), ""),
+    ),
+    Case(
+        "acquire_quarantine_ok",
+        _quarantine([]),
+        CheckStatus.OK,
+        ("No quarantined acquisition database.", ""),
+        (_french("cli_library.doctor.acquire_quarantine.ok"), ""),
+    ),
+    Case(
+        "acquire_quarantine_found",
+        _quarantine(["acquire-prod.db.corrupt-1700000000"]),
+        CheckStatus.FAIL,
+        (
+            "Acquisition database quarantined: acquire-prod.db.corrupt-1700000000. No new database is created "
+            "while it stays: move it aside or restore a backup.",
+            "",
+        ),
+        (_french("cli_library.doctor.acquire_quarantine.found", files="acquire-prod.db.corrupt-1700000000"), ""),
     ),
 ]
 

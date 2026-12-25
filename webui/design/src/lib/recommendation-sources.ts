@@ -48,18 +48,6 @@ export const refusingSource = (sources: readonly RecommendationSource[]): Recomm
   sources.find((source) => source.outcome === "refused");
 
 /**
- * The other sources whose last refresh answered: while one does, the deck still fills (row 924's second source).
- *
- * @param sources The sources the server served.
- * @param failed The source that refused or did not answer.
- * @returns Every other source whose last outcome is `answered`.
- */
-export const answeringOthers = (
-  sources: readonly RecommendationSource[],
-  failed: RecommendationSource,
-): RecommendationSource[] => sources.filter((source) => source !== failed && source.outcome === "answered");
-
-/**
  * Whether a source refused or did not answer and no other answered: only then is an empty deck the sources' doing.
  *
  * @param sources The sources the server served.
@@ -87,10 +75,18 @@ export const sourceNames = (sources: readonly RecommendationSource[]): string =>
 export const askedAt = (source: RecommendationSource): string => (source.at === null ? "" : momentOf(source.at));
 
 /**
+ * A provider's name, as Réglages names it.
+ *
+ * @param provider The provider's key (`trakt`, `tmdb`).
+ * @returns The name.
+ */
+export const providerName = (provider: string): string =>
+  i18next.t(`settings.labels.${provider}`, { defaultValue: provider });
+
+/**
  * A source's name, as Réglages names its provider.
  *
  * @param source The source.
  * @returns The name.
  */
-export const sourceName = (source: RecommendationSource): string =>
-  i18next.t(`settings.labels.${source.provider}`, { defaultValue: source.provider });
+export const sourceName = (source: RecommendationSource): string => providerName(source.provider);

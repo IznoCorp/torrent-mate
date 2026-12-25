@@ -123,7 +123,7 @@ def _season_row(store: ConcreteAcquireStore, fid: int, season: int, *, status: s
     )
 
 
-def _episode_row(store: ConcreteAcquireStore, fid: int, season: int, episode: int) -> int:
+def _episode_row(store: ConcreteAcquireStore, fid: int, season: int, episode: int, attempts: int = 0) -> int:
     """Insert a pending episode ``wanted`` row.
 
     Args:
@@ -131,6 +131,7 @@ def _episode_row(store: ConcreteAcquireStore, fid: int, season: int, episode: in
         fid: The follow's rowid.
         season: The season number.
         episode: The episode number.
+        attempts: Searches the row already concluded (the season escalation asks for a second).
 
     Returns:
         The episode row's rowid.
@@ -144,6 +145,7 @@ def _episode_row(store: ConcreteAcquireStore, fid: int, season: int, episode: in
             followed_id=fid,
             season=season,
             episode=episode,
+            attempts=attempts,
         )
     )
 
@@ -360,7 +362,7 @@ def test_absorb_points_a_grabbed_episode_at_the_season_without_restatusing_it(st
 
     transitioned = store.wanted.absorb_episodes(sid, (pending_id, grabbed_id, done_id))
 
-    assert transitioned == 1  # only the pending row changed status
+    assert transitioned == (pending_id,)  # only the pending row changed status
     pending = store.wanted.get(pending_id)
     assert pending is not None and pending.status == "absorbed" and pending.absorbed_by == sid
     grabbed = store.wanted.get(grabbed_id)
@@ -412,8 +414,8 @@ def test_detect_season_rule_writes_automatic(store: ConcreteAcquireStore) -> Non
 def test_search_conversion_writes_its_season_row_automatic(store: ConcreteAcquireStore) -> None:
     """The R2 conversion still absorbs, and its season row is ``automatic``."""
     fid = _follow(store)
-    eid = _episode_row(store, fid, 3, 5)
-    store.aired.replace_for_followed(fid, [(3, n, f"E{n}", f"2024-01-{n:02d}") for n in range(1, 6)], now=_ENQUEUED_AT)
+    eid = _episode_row(store, fid, 3, 5, attempts=1)
+    store.aired.replace_for_followed(fid, [(3, n, f"E{n}", f"2023-01-{n:02d}") for n in range(1, 6)], now=_ENQUEUED_AT)
     pack = TrackerResult(
         provider="c411",
         tracker_id="t99",
@@ -490,7 +492,7 @@ def test_absorb_points_a_live_row_holding_a_hash_without_absorbing_it(store: Con
     eid = _hash_bearing_searching_row(store, fid)
     sid = _season_row(store, fid, 2)
 
-    assert store.wanted.absorb_episodes(sid, (eid,)) == 0
+    assert store.wanted.absorb_episodes(sid, (eid,)) == ()
 
     row = store.wanted.get(eid)
     assert row is not None and row.status == "searching" and row.absorbed_by == sid
@@ -585,7 +587,7 @@ def _season_with_absorbed(store: ConcreteAcquireStore, *, status: str = "pending
     fid = _follow(store)
     episode_ids = [_episode_row(store, fid, 2, n) for n in (1, 2)]
     sid = _season_row(store, fid, 2, status=status)
-    assert store.wanted.absorb_episodes(sid, tuple(episode_ids)) == 2
+    assert len(store.wanted.absorb_episodes(sid, tuple(episode_ids))) == 2
     return fid, sid, episode_ids
 
 
@@ -671,8 +673,8 @@ def test_search_conversion_points_a_grabbed_sibling(store: ConcreteAcquireStore)
     fid = _follow(store)
     grabbed_id = _episode_row(store, fid, 3, 1)
     store.wanted.mark_grabbed(grabbed_id, "abcd1234")
-    eid = _episode_row(store, fid, 3, 5)
-    store.aired.replace_for_followed(fid, [(3, n, f"E{n}", f"2024-01-{n:02d}") for n in range(1, 6)], now=_ENQUEUED_AT)
+    eid = _episode_row(store, fid, 3, 5, attempts=1)
+    store.aired.replace_for_followed(fid, [(3, n, f"E{n}", f"2023-01-{n:02d}") for n in range(1, 6)], now=_ENQUEUED_AT)
     pack = TrackerResult(
         provider="c411",
         tracker_id="t99",
@@ -741,8 +743,8 @@ def test_detect_announces_each_enqueue_with_its_trigger(store: ConcreteAcquireSt
 def test_the_search_conversion_announces_its_season_with_its_trigger(store: ConcreteAcquireStore) -> None:
     """The conversion's ``WantedEnqueued(season)`` carries ``trigger='automatic'``."""
     fid = _follow(store)
-    _episode_row(store, fid, 3, 5)
-    store.aired.replace_for_followed(fid, [(3, n, f"E{n}", f"2024-01-{n:02d}") for n in range(1, 6)], now=_ENQUEUED_AT)
+    _episode_row(store, fid, 3, 5, attempts=1)
+    store.aired.replace_for_followed(fid, [(3, n, f"E{n}", f"2023-01-{n:02d}") for n in range(1, 6)], now=_ENQUEUED_AT)
     pack = TrackerResult(
         provider="c411",
         tracker_id="t99",

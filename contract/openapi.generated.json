@@ -1546,7 +1546,7 @@
       },
       "DependencyFact": {
         "additionalProperties": false,
-        "description": "One thing the engine depends on (the contract's ``DependencyFact``).\n\nAttributes:\n    id: Which one; the interface names it.\n    state: Whether it answers.\n    since: Since when, epoch seconds; ``None`` when never established.\n    checked_at: When it was last looked at; ``None`` before the first look.\n    restriction: ``\"sign_in_only\"`` for Plex where it serves the sign-in alone (``web.plex_sign_in_only``):\n        the interface says so instead of a state; absent otherwise.",
+        "description": "One thing the engine depends on (the contract's ``DependencyFact``).\n\nAttributes:\n    id: Which one; the interface names it.\n    state: Whether it answers.\n    since: Since when, epoch seconds; ``None`` when never established.\n    checked_at: When it was last looked at; ``None`` before the first look.\n    restriction: ``\"sign_in_only\"`` for Plex where it serves the sign-in alone (``web.plex_sign_in_only``),\n        ``\"disabled\"`` for the torrent client the configuration switches off: the interface says so instead of\n        a state; absent otherwise.",
         "properties": {
           "checkedAt": {
             "anyOf": [
@@ -1573,7 +1573,10 @@
           "restriction": {
             "anyOf": [
               {
-                "const": "sign_in_only",
+                "enum": [
+                  "sign_in_only",
+                  "disabled"
+                ],
                 "type": "string"
               },
               {
@@ -3837,8 +3840,12 @@
       },
       "MediaCrossSeedModel": {
         "additionalProperties": false,
-        "description": "The contract's ``MediaCrossSeed``: the media sheet's cross-seed block.\n\nAttributes:\n    torrents: The medium's origin torrents still in the client.",
+        "description": "The contract's ``MediaCrossSeed``: the media sheet's cross-seed block.\n\nAttributes:\n    torrents: The medium's origin torrents still in the client.\n    client_off: Whether nobody asked the torrent client to answer (the active client is switched off or\n        none is configured), so that no torrent is read; an outage is a refusal, never this.",
         "properties": {
+          "clientOff": {
+            "title": "Clientoff",
+            "type": "boolean"
+          },
           "torrents": {
             "items": {
               "$ref": "#/components/schemas/MediaCrossSeedOriginModel"
@@ -3848,7 +3855,8 @@
           }
         },
         "required": [
-          "torrents"
+          "torrents",
+          "clientOff"
         ],
         "title": "MediaCrossSeedModel",
         "type": "object"
@@ -8676,6 +8684,8 @@
           "step.sort.seed_only",
           "step.sort.destination_refused",
           "step.sort.already_exists",
+          "step.sort.merge_landing_kept",
+          "step.sort.folder_unlisted",
           "step.sort.failed",
           "step.clean.extracted",
           "step.clean.would_extract",
@@ -8757,7 +8767,10 @@
           "step.dispatch.replace_identity_conflict",
           "step.dispatch.merge_identity_conflict",
           "step.dispatch.identity_unverified",
+          "step.dispatch.merge_landing_kept",
+          "step.dispatch.folder_unlisted",
           "step.dispatch.existing_copy_unknown",
+          "step.dispatch.seed_obligations_unknown",
           "step.dispatch.aside_left",
           "step.dispatch.superseded",
           "step.dispatch.destination_refused",
@@ -9015,7 +9028,7 @@
       },
       "SuggestionPageModel": {
         "additionalProperties": false,
-        "description": "The contract's ``SuggestionPage``: one page of the suggestions deck.\n\nAttributes:\n    suggestions: The page's cards, in deck order.\n    next_cursor: The ``cursor`` the next page is asked with, ``None`` once the deck has no more.\n    unavailable: Why the deck cannot be refilled, on the deck's first page; absent otherwise.\n    totals: What there is to discover, by kind, counted over the deck, on the first page; absent otherwise.",
+        "description": "The contract's ``SuggestionPage``: one page of the suggestions deck.\n\nAttributes:\n    suggestions: The page's cards, in deck order.\n    next_cursor: The ``cursor`` the next page is asked with, ``None`` once the deck has no more.\n    unavailable: Why the deck cannot be refilled, on the deck's first page; absent otherwise.\n    source: The provider the deck was fed by (row 924), ``None`` when the deck holds no card.\n    totals: What there is to discover, by kind, counted over the deck, on the first page; absent otherwise.",
         "properties": {
           "nextCursor": {
             "anyOf": [
@@ -9027,6 +9040,17 @@
               }
             ],
             "title": "Nextcursor"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
           },
           "suggestions": {
             "items": {
@@ -9058,7 +9082,8 @@
         },
         "required": [
           "suggestions",
-          "nextCursor"
+          "nextCursor",
+          "source"
         ],
         "title": "SuggestionPageModel",
         "type": "object"
@@ -9327,12 +9352,13 @@
       },
       "TrackerDisabledModel": {
         "additionalProperties": false,
-        "description": "The contract's ``TrackerDisabled``: who switched a tracker off, and why.\n\nAttributes:\n    by: The operator or a failure.\n    reason: The failure's kind; ``None`` for the operator.\n    since: Since when it is off by failure (epoch seconds); ``None`` for the operator.",
+        "description": "The contract's ``TrackerDisabled``: who switched a tracker off, and why.\n\nAttributes:\n    by: The operator, a failure, or ``noClient``: the engine has no client for this tracker.\n    reason: The failure's kind; ``None`` otherwise.\n    since: Since when it is off by failure (epoch seconds); ``None`` otherwise.",
         "properties": {
           "by": {
             "enum": [
               "operator",
-              "failure"
+              "failure",
+              "noClient"
             ],
             "title": "By",
             "type": "string"
@@ -17917,7 +17943,7 @@
     },
     "/media/{provider}/{providerId}/cross-seed": {
       "get": {
-        "description": "The medium's torrents in the download client, each with its cross-seed tracker by tracker.\n\nArgs:\n    provider: The provider the id belongs to.\n    provider_id: The id at that provider.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    kind: ``movie`` or ``show`` when the caller knows what it asks.\n\nReturns:\n    The origins; none when no torrent carries the medium, never a 404.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming the field at fault (``provider`` or ``providerId``).\n    AppUnavailable: ``download.client_unavailable``, no download client answers.",
+        "description": "The medium's torrents in the download client, each with its cross-seed tracker by tracker.\n\nArgs:\n    provider: The provider the id belongs to.\n    provider_id: The id at that provider.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    kind: ``movie`` or ``show`` when the caller knows what it asks.\n\nReturns:\n    The origins; none when no torrent carries the medium, never a 404, and ``clientOff`` when the\n    active client is switched off or none is configured.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming the field at fault (``provider`` or ``providerId``).\n    AppUnavailable: ``download.client_unavailable``, the enabled download client does not answer.",
         "operationId": "readMediaCrossSeed",
         "parameters": [
           {
@@ -21522,7 +21548,7 @@
     },
     "/system/dependencies": {
       "get": {
-        "description": "What the engine depends on, and whether each answers.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The dependencies; each is ``unknown`` while the engine is down, and Plex says ``restriction`` when it serves\n    the sign-in alone.",
+        "description": "What the engine depends on, and whether each answers.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The dependencies; each is ``unknown`` while the engine is down, and Plex says ``restriction`` when it serves\n    the sign-in alone, and so does a torrent client the configuration switches off.",
         "operationId": "readDependencies",
         "responses": {
           "200": {
