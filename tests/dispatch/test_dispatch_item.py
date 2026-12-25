@@ -47,7 +47,7 @@ from personalscraper.conf import sandbox_guard
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.config import Settings
-from personalscraper.core.delete_permit import ALLOW, ObligationsUnreadable, PermitDecision, veto
+from personalscraper.core.delete_permit import ALLOW, FilingBreak, ObligationsUnreadable, PermitDecision, veto
 from personalscraper.core.event_bus import Event, EventBus
 from personalscraper.dispatch._item import (
     DispatchSpec,
@@ -838,14 +838,12 @@ def test_failed_supersede_closes_its_intent_row_as_failed(
 
 
 class _RecordingPermit:
-    """A permit returning a canned decision and recording breach marks."""
+    """A permit returning a canned decision and recording what a filing asks it."""
 
     def __init__(self, decision: PermitDecision, *, seeds_from_library: bool = False) -> None:
         self._decision = decision
         self._seeds_from_library = seeds_from_library
         self.asked: list[tuple[Path, tuple[Path, ...] | None]] = []
-        self.breaches: list[Path] = []
-        self.destroyed: list[tuple[Path, ...] | None] = []
 
     def may_delete(self, path: Path) -> PermitDecision:
         """Return the canned decision."""
@@ -855,15 +853,10 @@ class _RecordingPermit:
         """No-op recorder — announces nothing."""
         return []
 
-    def breaks_owed_seed(self, path: Path, destroyed: Sequence[Path] | None = None) -> bool:
+    def filing_break(self, path: Path, destroyed: Sequence[Path] | None = None) -> FilingBreak:
         """Record the question and answer whether the owed torrent seeds from the library's own files."""
         self.asked.append((path, None if destroyed is None else tuple(destroyed)))
-        return self._seeds_from_library
-
-    def mark_breach(self, path: Path, destroyed: Sequence[Path] | None = None) -> None:
-        """Record the breached path and what the filing destroys under it."""
-        self.breaches.append(path)
-        self.destroyed.append(None if destroyed is None else tuple(destroyed))
+        return FilingBreak.OWED if self._seeds_from_library else FilingBreak.NONE
 
 
 class _RaisingPermit(_RecordingPermit):
@@ -921,7 +914,6 @@ def test_unreadable_obligations_keep_the_folder_in_place(
     assert result.action == "skipped"
     assert result.step_reason == StepReason(StepReasonCode.DISPATCH_SEED_OBLIGATIONS_UNKNOWN, {"name": name})
     assert transfer.calls == []
-    assert permit.breaches == []
     assert source.is_dir()
 
 
@@ -964,7 +956,6 @@ def test_a_veto_over_the_files_the_owed_torrent_seeds_from_keeps_the_folder_in_p
     assert result.step_reason == StepReason(StepReasonCode.DISPATCH_SEED_OWED, {"name": name})
     assert permit.asked == [(existing, (existing,))]  # a film's replace destroys its whole folder (row 1013)
     assert transfer.calls == []
-    assert permit.breaches == []
     assert _overwrite_rows(char_config.app_db_path, existing) == []
     assert source.is_dir() and existing.is_dir()
 
@@ -1002,7 +993,6 @@ def test_a_veto_over_a_torrent_seeding_its_own_copy_supersedes_and_stamps_nothin
 
     assert result.action == "replaced"
     assert permit.asked == [(existing, (existing,))]  # a film's replace destroys its whole folder (row 1013)
-    assert permit.breaches == []  # the torrent keeps seeding its own files: nothing is broken
     assert len(transfer.calls) == 1  # supersede proceeded
     assert len(_overwrite_rows(char_config.app_db_path, existing)) == 1
 
@@ -1039,7 +1029,6 @@ def test_permit_error_is_fail_open_no_breach(
         index.close()
 
     assert result.action == "replaced"
-    assert permit.breaches == []  # fail-open consult never marks a breach
     assert len(transfer.calls) == 1
 
 
@@ -1066,12 +1055,9 @@ class _AnnouncingRecorder:
         """Return a single sentinel event to be emitted once the move succeeds."""
         return [_AcquiredMarker()]
 
-    def breaks_owed_seed(self, path: Path, destroyed: Sequence[Path] | None = None) -> bool:
+    def filing_break(self, path: Path, destroyed: Sequence[Path] | None = None) -> FilingBreak:
         """Know of no seed a filing would break."""
-        return False
-
-    def mark_breach(self, path: Path, destroyed: Sequence[Path] | None = None) -> None:
-        """No-op breach marker."""
+        return FilingBreak.NONE
 
 
 def test_acquired_events_from_recorder_flow_onto_the_bus(

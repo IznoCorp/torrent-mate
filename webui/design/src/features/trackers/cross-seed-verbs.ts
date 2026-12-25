@@ -33,6 +33,9 @@ export type SwitchWrite = "on" | "off" | "offStopped";
 /** The trackers whose switch was changed in this visit, and how: « pris en compte à la prochaine passe ». */
 export const switchedThisVisit = new Map<string, SwitchWrite>();
 
+/** What a save of a tracker setting answers: whether the file had moved, and the cross-seeds it kept seeding. */
+type SaveAnswer = { conflict: boolean; crossSeedsKeptSeeding: Schemas["CrossSeedsKeptSeeding"] };
+
 // The status message each write earns, as the cut, the search and the exclusion each have one.
 const SWITCH_DONE: Readonly<Record<SwitchWrite, string>> = {
   on: "switchOnDone",
@@ -121,9 +124,9 @@ export function obligationParagraphs(obligations: Schemas["Obligation"][]): Dial
  * @param key The setting's key.
  * @param value What it takes.
  * @param query The write's query string.
- * @returns Whether the write was taken.
+ * @returns The write's answer once taken, null when it was not (held offline, conflicted, refused).
  */
-async function writeTrackerSetting(key: string, value: boolean, query = ""): Promise<boolean> {
+async function writeTrackerSetting(key: string, value: boolean, query = ""): Promise<SaveAnswer | null> {
   try {
     const topics = await sharedQueryClient?.fetchQuery({
       queryKey: CATALOGUE_KEY,
@@ -131,23 +134,41 @@ async function writeTrackerSetting(key: string, value: boolean, query = ""): Pro
       staleTime: Number.POSITIVE_INFINITY,
     });
     const digest = topics?.flatMap((topic) => topic.files).find((file) => file.name === TRACKER_FILE)?.digest ?? "";
-    const answered = await send<{ conflict: boolean }>(
+    const answered = await send<SaveAnswer>(
       "PUT", `/api/v1/config/files/${TRACKER_FILE}${query}`, { edits: { [key]: value }, digest });
     if (answered === HELD) {
       toast?.show({ message: say("held") });
-      return false;
+      return null;
     }
-    if (!answered?.conflict) {
+    if (answered && !answered.conflict) {
       // An edit of this file waiting over the same version is not conflicted by this write.
       await pendingEdits()?.written(TRACKER_FILE, digest);
-      return true;
+      return answered;
     }
     toast?.show({ message: say("conflict") });
   } catch (failure) {
     toast?.show({ message: refusalWords(failure, "refusals.internal") });
   }
   await refresh();
-  return false;
+  return null;
+}
+
+/**
+ * What a switch turned off with its running pairs says once written: every one
+ * cut, or how many are kept seeding and why — one that still owes its seeding, or
+ * of which nothing says it does not, is never cut (unknown is never free).
+ *
+ * @param tracker The tracker's configured name.
+ * @param kept The running cross-seeds the write kept seeding, by why.
+ * @returns The status message.
+ */
+export function switchStoppedWords(tracker: string, kept: Schemas["CrossSeedsKeptSeeding"]): string {
+  if (kept.owed + kept.unknown === 0) return say(SWITCH_DONE.offStopped, { tracker });
+  return [
+    say("switchOffKeptDone", { tracker }),
+    ...(kept.owed > 0 ? [i18next.t("verbs.crossSeed.switchOffKeptOwed", { count: kept.owed })] : []),
+    ...(kept.unknown > 0 ? [i18next.t("verbs.crossSeed.switchOffKeptUnknown", { count: kept.unknown })] : []),
+  ].join(" ");
 }
 
 /**
@@ -160,11 +181,17 @@ async function writeTrackerSetting(key: string, value: boolean, query = ""): Pro
  */
 async function writeSwitch(tracker: string, on: boolean, stopRunning: boolean): Promise<void> {
   const query = stopRunning ? "?stopRunningCrossSeeds=true" : "";
-  if (!await writeTrackerSetting(`tracker.providers.${tracker}.cross_seed`, on, query)) return;
-  const write: SwitchWrite = on ? "on" : stopRunning ? "offStopped" : "off";
+  const answered = await writeTrackerSetting(`tracker.providers.${tracker}.cross_seed`, on, query);
+  if (!answered) return;
+  const kept = answered.crossSeedsKeptSeeding;
+  // SOME KEPT SEEDING: the tracker's row says « ceux en cours continuent », which is true of those.
+  const allStopped = stopRunning && kept.owed + kept.unknown === 0;
+  const write: SwitchWrite = on ? "on" : allStopped ? "offStopped" : "off";
   switchedThisVisit.set(tracker, write);
   await refresh();
-  toast?.show({ message: say(SWITCH_DONE[write], { tracker }) });
+  toast?.show({
+    message: !on && stopRunning ? switchStoppedWords(tracker, kept) : say(SWITCH_DONE[write], { tracker }),
+  });
 }
 
 /**

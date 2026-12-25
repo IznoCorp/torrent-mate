@@ -164,16 +164,32 @@ class SaveBody(ContractModel):
     digest: str
 
 
+class CrossSeedsKeptSeeding(ContractModel):
+    """The running cross-seeds a switch turned off with ``stopRunningCrossSeeds`` kept seeding, by why.
+
+    Attributes:
+        owed: How many still owe their seeding.
+        unknown: How many of which nothing says they owe nothing more: their tracker's seeding rules are
+            not written, or no obligation is recorded for them.
+    """
+
+    owed: int
+    unknown: int
+
+
 class SaveAnswer(ContractModel):
     """What a save answers.
 
     Attributes:
         restart_required: A running process holds something else than what is on disk.
         conflict: The file moved under the edit: nothing was written.
+        cross_seeds_kept_seeding: The running cross-seeds the save kept seeding; zeros when it stopped
+            every one, or was asked to stop none.
     """
 
     restart_required: bool
     conflict: bool
+    cross_seeds_kept_seeding: CrossSeedsKeptSeeding
 
     @classmethod
     def of(cls, outcome: SaveOutcome) -> SaveAnswer:
@@ -185,7 +201,11 @@ class SaveAnswer(ContractModel):
         Returns:
             The body.
         """
-        return cls(restart_required=outcome.restart_required, conflict=outcome.conflict)
+        return cls(
+            restart_required=outcome.restart_required,
+            conflict=outcome.conflict,
+            cross_seeds_kept_seeding=CrossSeedsKeptSeeding(owed=outcome.kept_owed, unknown=outcome.kept_unknown),
+        )
 
 
 class SecretModel(ContractModel):

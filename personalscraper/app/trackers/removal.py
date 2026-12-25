@@ -10,9 +10,11 @@ they are outside its own marked roots. In a shared client only this instance's e
 « another entry holds these files » is read on the WHOLE client, the other instances' entries included.
 The files' deletion is journaled before the call (the intent), then closed by the act's own row, or by an
 ``unknown:`` row when the client raised. Each obligation of the entries that left is released
-``removedHere`` at the gesture; one the judge holds owed is stamped broken first and announced, one whose
-rules are not written stays unknown, never stamped. The answer names the trackers whose obligation was
-still running. A cross-seed pair whose entry left is stopped ``removed``, without an exclusion.
+``removedHere`` at the gesture; one known owed (the entry completed its download, and its own ratio and
+seed time miss the rule) is stamped broken first and announced; one whose rules are not written stays
+unknown, one already met stays met, and a download never completed owes nothing: none is stamped. The
+answer names the trackers whose obligation was still running. A cross-seed pair whose entry left is
+stopped ``removed``, without an exclusion.
 """
 
 from __future__ import annotations
@@ -26,6 +28,7 @@ from typing import TYPE_CHECKING, Final, Literal, Protocol
 
 from personalscraper.acquire.entry_settlement import release_entry
 from personalscraper.acquire.file_footprint import FileFootprints, folded, is_rootless, overlaps
+from personalscraper.acquire.obligations import leaving_of
 from personalscraper.acquire.standing import tracker_economies
 from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, list_whole
 from personalscraper.app.errors import AppNotFound, AppUnavailable, RefusalCode
@@ -250,8 +253,10 @@ class DownloadRemoval:
                     event_bus=self._event_bus,
                     clock=self._clock,
                     economies=tracker_economies(self._config.tracker.providers),
-                    # The operator's removal ends a seeding still owed: the row says it was broken.
+                    # The operator's removal ends a seeding still owed: the row says it was broken, judged
+                    # on what the client said of the entry before it left.
                     breach_owed=True,
+                    leaving=leaving_of(item),
                 )
             )
 

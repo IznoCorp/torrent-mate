@@ -1298,6 +1298,26 @@
         "title": "CrossSeedUploadSettledModel",
         "type": "object"
       },
+      "CrossSeedsKeptSeeding": {
+        "additionalProperties": false,
+        "description": "The running cross-seeds a switch turned off with ``stopRunningCrossSeeds`` kept seeding, by why.\n\nAttributes:\n    owed: How many still owe their seeding.\n    unknown: How many of which nothing says they owe nothing more: their tracker's seeding rules are\n        not written, or no obligation is recorded for them.",
+        "properties": {
+          "owed": {
+            "title": "Owed",
+            "type": "integer"
+          },
+          "unknown": {
+            "title": "Unknown",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "owed",
+          "unknown"
+        ],
+        "title": "CrossSeedsKeptSeeding",
+        "type": "object"
+      },
       "DecisionCandidateModel": {
         "additionalProperties": false,
         "description": "The contract's ``DecisionCandidate``: one medium a decision offers, or a search found.\n\nAttributes:\n    title: Its title.\n    year: Its year; ``None`` where the provider names none.\n    provider: ``tmdb`` or ``tvdb``.\n    id: The provider's id.\n    score: The match score.\n    without_poster: True where the provider has no poster.\n    overview: Its overview, where the provider gives one.\n    poster: Its own poster's address, or ``None``.",
@@ -7418,11 +7438,14 @@
       },
       "SaveAnswer": {
         "additionalProperties": false,
-        "description": "What a save answers.\n\nAttributes:\n    restart_required: A running process holds something else than what is on disk.\n    conflict: The file moved under the edit: nothing was written.",
+        "description": "What a save answers.\n\nAttributes:\n    restart_required: A running process holds something else than what is on disk.\n    conflict: The file moved under the edit: nothing was written.\n    cross_seeds_kept_seeding: The running cross-seeds the save kept seeding; zeros when it stopped\n        every one, or was asked to stop none.",
         "properties": {
           "conflict": {
             "title": "Conflict",
             "type": "boolean"
+          },
+          "crossSeedsKeptSeeding": {
+            "$ref": "#/components/schemas/CrossSeedsKeptSeeding"
           },
           "restartRequired": {
             "title": "Restartrequired",
@@ -7431,7 +7454,8 @@
         },
         "required": [
           "restartRequired",
-          "conflict"
+          "conflict",
+          "crossSeedsKeptSeeding"
         ],
         "title": "SaveAnswer",
         "type": "object"
@@ -8806,6 +8830,8 @@
           "step.dispatch.existing_copy_unknown",
           "step.dispatch.seed_obligations_unknown",
           "step.dispatch.seed_owed",
+          "step.dispatch.seed_rules_unwritten",
+          "step.dispatch.seed_client_unread",
           "step.dispatch.aside_left",
           "step.dispatch.superseded",
           "step.dispatch.destination_refused",

@@ -1452,6 +1452,75 @@ def test_a_removal_over_a_met_obligation_stamps_nothing(
     assert breached == []
 
 
+def _breaches(bus: EventBus) -> list[SeedObligationBreached]:
+    """Collect every breach *bus* carries.
+
+    Args:
+        bus: The event bus.
+
+    Returns:
+        The list the breaches land in.
+    """
+    breached: list[SeedObligationBreached] = []
+    bus.subscribe(SeedObligationBreached, breached.append)
+    return breached
+
+
+def test_a_removal_of_a_torrent_that_never_completed_stamps_nothing(
+    store: ConcreteAcquireStore, journal: Journal, tmp_path: Path
+) -> None:
+    """A download given up before its end owes no seeding: no tracker counts it, so nothing is broken."""
+    owed = _obligation(store, _HASH_A, "c411")
+    downloading = replace(_item(_HASH_A, _DOWNLOADS / "Release", tags=["c411"]), progress=0.4, state="downloading")
+    bus = EventBus()
+    breached = _breaches(bus)
+
+    _removal(FakeClient([downloading]), store, bus, tmp_path).remove(_HASH_A, False, "account:1")
+
+    assert _released(store, owed) == (_NOW, "removedHere", None)
+    assert breached == []
+
+
+@pytest.mark.parametrize(
+    ("seeding_time_s", "ratio", "broken"),
+    [(_FLOOR_S, 0.0, False), (60, 1.2, False), (60, 0.2, True)],
+    ids=["seeded_its_time", "reached_its_ratio", "neither"],
+)
+def test_a_removal_judges_the_obligation_on_the_figures_the_client_gives(
+    store: ConcreteAcquireStore, journal: Journal, tmp_path: Path, seeding_time_s: int, ratio: float, broken: bool
+) -> None:
+    """The sweep has not stamped the row yet: the torrent's own seed time and ratio say whether it still owed."""
+    row = _obligation(store, _HASH_A, "c411")
+    seeded = replace(_item(_HASH_A, _DOWNLOADS / "Release", tags=["c411"]), seeding_time_s=seeding_time_s, ratio=ratio)
+    bus = EventBus()
+    breached = _breaches(bus)
+
+    _removal(FakeClient([seeded]), store, bus, tmp_path).remove(_HASH_A, False, "account:1")
+
+    assert _released(store, row) == (_NOW, "removedHere", _NOW if broken else None)
+    assert len(breached) == (1 if broken else 0)
+
+
+def test_a_removal_over_an_obligation_met_under_its_written_rule_stamps_nothing_once_the_rule_is_tightened(
+    store: ConcreteAcquireStore, journal: Journal, tmp_path: Path
+) -> None:
+    """Stamped met under an hour's floor; the tracker asks 72 h today: the row stays met, nothing is broken."""
+    met = store.seed.add(
+        SeedObligation(
+            info_hash=_HASH_A, source_tracker="c411", min_seed_time_s=3600, min_ratio=1.0, added_at=_NOW - 7200
+        )
+    )
+    store.seed.mark_satisfied(met, _NOW - 10, "seedTime")
+    seeded = replace(_item(_HASH_A, _DOWNLOADS / "Release", tags=["c411"]), seeding_time_s=3700)
+    bus = EventBus()
+    breached = _breaches(bus)
+
+    _removal(FakeClient([seeded]), store, bus, tmp_path).remove(_HASH_A, False, "account:1")
+
+    assert _released(store, met) == (_NOW, "removedHere", None)
+    assert breached == []
+
+
 class ScopedListingClient(FakeClient):
     """A shared client built scoped, as the real one is: its plain listings keep to its own category.
 

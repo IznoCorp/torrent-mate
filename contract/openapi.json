@@ -5383,10 +5383,14 @@
                     },
                     "conflict": {
                       "type": "boolean"
+                    },
+                    "crossSeedsKeptSeeding": {
+                      "$ref": "#/components/schemas/CrossSeedsKeptSeeding"
                     }
                   },
                   "required": [
                     "conflict",
+                    "crossSeedsKeptSeeding",
                     "restartRequired"
                   ]
                 }
@@ -5435,7 +5439,7 @@
             "schema": {
               "type": "boolean"
             },
-            "description": "L17 (round 9 Q5): when this write turns a tracker's `cross_seed` OFF, ALSO stop every pair running on it — each reads `stopped`, `stopCause: switch`, dated — in this SAME call. Absent or false, the switch cuts NEW cross-seeds only and every running pair keeps seeding (M6). Invented: no fixture exists for the cross-seed."
+            "description": "L17 (round 9 Q5): when this write turns a tracker's `cross_seed` OFF, ALSO stop every pair running on it whose cross-seed is known to owe nothing more — each reads `stopped`, `stopCause: switch`, dated — in this SAME call. A cross-seed whose seeding is still owed, or of which nothing says it is not, is kept seeding, its pair left `active`: the answer counts them in `crossSeedsKeptSeeding`. Absent or false, the switch cuts NEW cross-seeds only and every running pair keeps seeding (M6). Invented: no fixture exists for the cross-seed."
           },
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -13811,6 +13815,24 @@
           "delaySeconds"
         ]
       },
+      "CrossSeedsKeptSeeding": {
+        "type": "object",
+        "description": "the running cross-seeds a write turning a tracker's `cross_seed` off with `stopRunningCrossSeeds` did NOT stop, by why; both zero when every one was stopped, or none was asked to",
+        "properties": {
+          "owed": {
+            "type": "integer",
+            "description": "how many are kept seeding because their seeding is still owed"
+          },
+          "unknown": {
+            "type": "integer",
+            "description": "how many are kept seeding because nothing says they owe nothing more: their tracker's seeding rules are not written, or no obligation is recorded for them"
+          }
+        },
+        "required": [
+          "owed",
+          "unknown"
+        ]
+      },
       "CrossSeedOrigin": {
         "type": "object",
         "description": "the torrent a cross-seed's obligation is the copy of (demand D, § 19 point 2). invented: no fixture exists for the cross-seed (L17 DESIGN § 2.3)",
@@ -14978,6 +15000,8 @@
           "step.dispatch.existing_copy_unknown",
           "step.dispatch.seed_obligations_unknown",
           "step.dispatch.seed_owed",
+          "step.dispatch.seed_rules_unwritten",
+          "step.dispatch.seed_client_unread",
           "step.dispatch.aside_left",
           "step.dispatch.superseded",
           "step.dispatch.destination_refused",

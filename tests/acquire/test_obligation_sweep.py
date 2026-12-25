@@ -772,8 +772,17 @@ def _breach_bus() -> tuple[EventBus, list[Event]]:
     return bus, seen
 
 
-def _confirm_gone(store: ConcreteAcquireStore, bus: EventBus) -> None:
-    """Run the two passes that see a torrent gone, then confirm it."""
+def _confirm_gone(store: ConcreteAcquireStore, bus: EventBus, *, seen_seeding_s: int | None = 3600) -> None:
+    """Run the passes that see a torrent seed, then gone, then confirm it gone.
+
+    Args:
+        store: The acquire store.
+        bus: The bus the passes emit on.
+        seen_seeding_s: The seed time a first pass reads of the torrent (under the floor); ``None`` runs no
+            such pass: the torrent leaves before any pass held it.
+    """
+    if seen_seeding_s is not None:
+        _sweep(store, FakeClient([_item("aaaa", seeding_time_s=seen_seeding_s)]), now=_NOW - 60, bus=bus)
     empty = FakeClient([])
     _sweep(store, empty, now=_NOW, bus=bus)
     _sweep(store, empty, now=_NOW + _CONFIRM_S, bus=bus)
@@ -817,3 +826,38 @@ def test_a_torrent_confirmed_gone_once_met_is_not_stamped_broken(store: Concrete
 
     row = _row(store, oid)
     assert (row["breached_at"], row["released_at"]) == (None, _NOW + _CONFIRM_S)
+
+
+@pytest.mark.parametrize("seen_seeding_s", [None, 0])
+def test_a_torrent_gone_before_it_was_ever_seen_seeding_is_not_stamped_broken(
+    store: ConcreteAcquireStore, seen_seeding_s: int | None
+) -> None:
+    """No pass saw it seed (never held, or held while it downloaded): nothing says a tracker counts it broken."""
+    oid = _add(store)
+    bus, seen = _breach_bus()
+
+    _confirm_gone(store, bus, seen_seeding_s=seen_seeding_s)
+
+    row = _row(store, oid)
+    assert (row["breached_at"], row["released_at"]) == (None, _NOW + _CONFIRM_S)
+    assert [type(event) for event in seen] == [SeedObligationReleased]
+
+
+def test_a_torrent_gone_after_its_met_stamp_stays_met_under_a_rule_tightened_since(
+    store: ConcreteAcquireStore,
+) -> None:
+    """Met under the rule it was grabbed under: a floor raised afterwards never turns it into a broken one."""
+    oid = store.seed.add(
+        SeedObligation(info_hash="aaaa", source_tracker="c411", min_seed_time_s=3600, min_ratio=1.0, added_at=_NOW)
+    )
+    bus, seen = _breach_bus()
+    # Seeded an hour: met under the row's written floor, stamped by this pass; today's floor is 72 h.
+    _sweep(store, FakeClient([_item("aaaa", seeding_time_s=3600)]), now=_NOW - 60, bus=bus)
+    store.seed.mark_satisfied(oid, _NOW - 60, "seedTime")
+
+    _confirm_gone(store, bus, seen_seeding_s=None)
+
+    row = _row(store, oid)
+    assert row["satisfied_at"] == _NOW - 60
+    assert (row["breached_at"], row["released_at"]) == (None, _NOW + _CONFIRM_S)
+    assert [type(event) for event in seen] == [SeedObligationReleased]

@@ -29,7 +29,7 @@ from personalscraper.app.errors import AppBadRequest, AppConflict, AppForbidden,
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import CrossSeedJob, Lane, RunTrigger
 from personalscraper.app.supervisor.service import RunService
-from personalscraper.app.trackers.cross_seed import CrossSeedService, Cut, Exclusion, SearchAsked
+from personalscraper.app.trackers.cross_seed import CrossSeedService, Cut, Exclusion, KeptSeeding, SearchAsked
 from personalscraper.app.trackers.pairs import PairsRead
 from personalscraper.app.trackers.removal import DownloadNotFound
 from personalscraper.conf.models.acquire import AcquireConfig
@@ -1051,7 +1051,7 @@ def test_a_switch_turned_off_keeps_seeding_an_entry_that_owes_or_whose_rules_are
     assert _released(store, obligation) == (None, None, None)
     assert _pair(store, _ORIGIN, tracker).state == "active"
     assert seen == []
-    assert kept == (_ENTRY,)
+    assert kept == (KeptSeeding(owed=(_ENTRY,)) if tracker == "c411" else KeptSeeding(unknown=(_ENTRY,)))
 
 
 def test_a_switch_turned_off_removes_an_entry_whose_obligation_is_met(
@@ -1065,7 +1065,7 @@ def test_a_switch_turned_off_removes_an_entry_whose_obligation_is_met(
 
     kept = _service(client, tmp_path, bus, config=_ruled_config()).stop_switched_off(_SAVER, ["c411"])
 
-    assert kept == ()
+    assert kept == KeptSeeding()
     assert client.deletes == [(_ENTRY, False)]
     assert _released(store, obligation) == (_NOW, "removedHere", None)
     assert _pair(store, _ORIGIN, "c411").stop_cause == "switch"

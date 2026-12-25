@@ -24,7 +24,6 @@ from personalscraper.acquire import obligation_backfill
 from personalscraper.acquire.delete_authority import DeleteAuthority, build_delete_authority
 from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.entry_tracker import EntryTracker
-from personalscraper.acquire.events import SeedObligationBreached
 from personalscraper.acquire.obligation_backfill import UNRESOLVED_TRACKER
 from personalscraper.acquire.obligations import DEFAULT_SEED_RULE, ObligationSweepReport, sweep_obligations
 from personalscraper.acquire.service import AcquisitionService
@@ -37,7 +36,7 @@ from personalscraper.conf.models.api_config import (
     TrackerEconomyConfig,
     TrackerProviderConfig,
 )
-from personalscraper.core.delete_permit import ALLOW
+from personalscraper.core.delete_permit import ALLOW, FilingBreak
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 
@@ -655,26 +654,28 @@ class _FailingClient(FakeClient):
 
 
 @pytest.mark.parametrize(
-    ("case", "breached"),
+    ("case", "answer"),
     [
-        ("copy_replaced", False),
-        ("content_inside_the_folder", True),
-        ("missing_files", False),
-        ("missing_files_inside_the_folder", True),
-        ("client_error", False),
-        ("gone_from_the_client", False),
-        ("held_by_another_instance", False),
+        ("copy_replaced", FilingBreak.NONE),
+        ("content_inside_the_folder", FilingBreak.OWED),
+        ("missing_files", FilingBreak.NONE),
+        ("missing_files_inside_the_folder", FilingBreak.OWED),
+        ("client_error", FilingBreak.UNREADABLE),
+        ("gone_from_the_client", FilingBreak.UNREADABLE),
+        ("held_by_another_instance", FilingBreak.UNREADABLE),
+        ("no_content_path", FilingBreak.UNREADABLE),
     ],
 )
-def test_the_supersede_breaches_only_a_row_whose_torrent_no_longer_seeds_its_own_files(
-    store: ConcreteAcquireStore, tmp_path: Path, caplog: pytest.LogCaptureFixture, case: str, breached: bool
+def test_a_supersede_is_held_only_by_a_torrent_seeding_the_replaced_files_or_one_it_cannot_read(
+    store: ConcreteAcquireStore, tmp_path: Path, caplog: pytest.LogCaptureFixture, case: str, answer: FilingBreak
 ) -> None:
-    """Re-filed over its own folder: only a torrent whose files the filing breaks has its row breached (row 1013).
+    """Re-filed over its own folder: the filing goes on only when the owed torrent is known to seed elsewhere.
 
-    The library is a copy while seeding is owed. A torrent the client lists with its content in the folder,
-    in error or not, is breached; one whose content is elsewhere, even in error, is not; one the client
-    lists nowhere is not (the filing breaks nothing of a torrent that is not there, and one reading is no
-    proof it is gone), and is logged; a client that cannot answer breaches nothing (unknown is never a breach).
+    The library is a copy while seeding is owed (row 884). A torrent the client lists with its content in the
+    folder, in error or not, would be broken: the filing waits on it; one whose content is elsewhere, even
+    in error, is a copy replaced. One the client lists nowhere (one reading is no proof it is gone), one
+    another instance holds, one listed with no content path and a client that cannot answer are unknown,
+    and unknown is never free: the filing waits, and the log says why.
     """
     folder = _library_folder(tmp_path)
     store.seed.add(
@@ -690,8 +691,10 @@ def test_the_supersede_breaches_only_a_row_whose_torrent_no_longer_seeds_its_own
     item = _held("cece5555")
     inside = case in {"content_inside_the_folder", "missing_files_inside_the_folder", "held_by_another_instance"}
     if case == "held_by_another_instance":
-        item.category = "elsewhere"  # listed by the client, in another instance's category: not gone
+        item.category = "elsewhere"  # listed by the client, in another instance's category: not ours to read
     item.content_path = folder if inside else tmp_path / "downloads" / item.name
+    if case == "no_content_path":
+        item.content_path = None
     if case.startswith("missing_files"):
         item.error_code = TorrentErrorCode.MISSING_FILES
     items = [] if case == "gone_from_the_client" else [item]
@@ -704,20 +707,23 @@ def test_the_supersede_breaches_only_a_row_whose_torrent_no_longer_seeds_its_own
         event_bus=EventBus(),
     )
 
-    with caplog.at_level(logging.WARNING):
-        auth.mark_breach(folder)
+    with caplog.at_level(logging.INFO):
+        assert auth.filing_break(folder, (folder,)) is answer
 
-    assert (_rows(store)[0]["breached_at"] is not None) is breached
-    assert ("acquire.mark_breach.torrent_unlisted" in caplog.text) is (case == "gone_from_the_client")
+    assert _rows(store)[0]["breached_at"] is None
+    assert ("acquire.filing_break.torrent_unlisted" in caplog.text) is (case == "gone_from_the_client")
+    assert ("acquire.filing_break.torrent_foreign" in caplog.text) is (case == "held_by_another_instance")
+    assert ("acquire.filing_break.content_unknown" in caplog.text) is (case == "no_content_path")
+    assert ("acquire.supersede.copy_replaced" in caplog.text) is (answer is FilingBreak.NONE)
 
 
 @pytest.mark.parametrize(
     ("client", "reason"), [("unreachable", "client-error"), ("none", "no-client"), ("store", "store-error")]
 )
-def test_a_client_that_does_not_answer_breaches_nothing_and_says_so(
+def test_a_client_that_does_not_answer_holds_the_filing_and_says_so(
     store: ConcreteAcquireStore, tmp_path: Path, caplog: pytest.LogCaptureFixture, client: str, reason: str
 ) -> None:
-    """Row 1013: no answer from the client or the store read is unknown, never a breach: nothing stamped, logged."""
+    """No answer from the client or the store read is unknown, never free: the filing waits, logged with its why."""
     folder = _library_folder(tmp_path)
     store.seed.add(
         SeedObligation(
@@ -730,94 +736,24 @@ def test_a_client_that_does_not_answer_breaches_nothing_and_says_so(
         )
     )
     item = _held("cece5555")
-    item.content_path = folder
-    bus = EventBus()
-    seen: list[SeedObligationBreached] = []
-    bus.subscribe(SeedObligationBreached, seen.append)
+    item.content_path = tmp_path / "downloads" / item.name
     auth = DeleteAuthority(
         store=store,
         torrent_client={"unreachable": _FailingClient([item]), "none": None, "store": FakeClient([item])}[client],  # type: ignore[arg-type]
         economy=_ECONOMIES,
         scope=_SCOPE,
-        event_bus=bus,
+        event_bus=EventBus(),
     )
 
     real_read = store.seed.find_active_under
     failing_read = {"side_effect": RuntimeError("database is locked")} if client == "store" else {"wraps": real_read}
     with caplog.at_level(logging.WARNING), patch.object(store.seed, "find_active_under", **failing_read):
-        auth.mark_breach(folder)
+        answer = auth.filing_break(folder)
 
+    assert answer is FilingBreak.UNREADABLE
     assert _rows(store)[0]["breached_at"] is None
-    assert seen == []
-    assert "acquire.mark_breach.client_unanswered" in caplog.text
+    assert "acquire.filing_break.unreadable" in caplog.text
     assert reason in caplog.text
-
-
-def test_a_listed_torrent_with_no_content_path_is_not_breached_nor_called_a_copy(
-    store: ConcreteAcquireStore, tmp_path: Path, caplog: pytest.LogCaptureFixture
-) -> None:
-    """Row 1013: the client lists the torrent with no content path: where its files lie is unknown, never a breach."""
-    folder = _library_folder(tmp_path)
-    store.seed.add(
-        SeedObligation(
-            info_hash="cece5555",
-            source_tracker=_OWED,
-            min_seed_time_s=_FLOOR_S,
-            min_ratio=0.8,
-            added_at=_NOW,
-            dispatched_path=str(folder),
-        )
-    )
-    item = _held("cece5555")
-    item.content_path = None
-    auth = DeleteAuthority(
-        store=store,
-        torrent_client=FakeClient([item]),  # type: ignore[arg-type]
-        economy=_ECONOMIES,
-        scope=_SCOPE,
-        event_bus=EventBus(),
-    )
-
-    with caplog.at_level(logging.INFO):
-        auth.mark_breach(folder, (folder,))
-
-    assert _rows(store)[0]["breached_at"] is None
-    assert "acquire.mark_breach.content_unknown" in caplog.text
-    assert "acquire.supersede.copy_replaced" not in caplog.text
-
-
-def test_a_film_seeding_from_its_replaced_folder_is_breached_and_announced(
-    store: ConcreteAcquireStore, tmp_path: Path
-) -> None:
-    """Row 1013, the true case: the torrent seeds from the film folder the replace destroys: stamped, announced."""
-    folder = _library_folder(tmp_path)
-    store.seed.add(
-        SeedObligation(
-            info_hash="cece5555",
-            source_tracker=_OWED,
-            min_seed_time_s=_FLOOR_S,
-            min_ratio=0.8,
-            added_at=_NOW,
-            dispatched_path=str(folder),
-        )
-    )
-    item = _held("cece5555")
-    item.content_path = folder / "Invented Film (2031).mkv"
-    bus = EventBus()
-    seen: list[SeedObligationBreached] = []
-    bus.subscribe(SeedObligationBreached, seen.append)
-    auth = DeleteAuthority(
-        store=store,
-        torrent_client=FakeClient([item]),  # type: ignore[arg-type]
-        economy=_ECONOMIES,
-        scope=_SCOPE,
-        event_bus=bus,
-    )
-
-    auth.mark_breach(folder, (folder,))
-
-    assert _rows(store)[0]["breached_at"] is not None
-    assert [(event.info_hash, event.dispatched_path) for event in seen] == [("cece5555", str(folder))]
 
 
 # ═══════════════════════════════════════════════════════════════════════════

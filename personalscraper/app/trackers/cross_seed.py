@@ -17,7 +17,8 @@ A hand search only queues the engine's check in the cross-seed lane: no tracker 
 A tracker's ``cross_seed`` switch turned off with ``stopRunningCrossSeeds`` stops its running pairs as a
 cut does, cause ``switch``, with no exclusion: the switch back on makes them searchable. Only an entry
 known to owe nothing more leaves that way: one whose obligation is still owed, or whose rules are not
-written (unknown is never free), is kept seeding, its pair left running, and said.
+written (unknown is never free), is kept seeding, its pair left running, and said: the stop answers each
+entry kept with its why (:class:`KeptSeeding`), which the save serves.
 """
 
 from __future__ import annotations
@@ -57,7 +58,7 @@ if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
     from personalscraper.core.event_bus import EventBus
 
-__all__ = ["CrossSeedService", "Cut", "Exclusion", "SearchAsked"]
+__all__ = ["CrossSeedService", "Cut", "Exclusion", "KeptSeeding", "SearchAsked"]
 
 log = get_logger("app.trackers.cross_seed")
 
@@ -74,6 +75,20 @@ class Cut:
 
     removed: tuple[str, ...]
     released: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class KeptSeeding:
+    """The cross-seeds a switch turned off with its running pairs kept seeding, by why.
+
+    Attributes:
+        owed: The lower-case hash of each entry whose seeding is still owed, each once.
+        unknown: The lower-case hash of each entry of which nothing says it owes nothing more: its
+            tracker's seeding rules are not written, or no obligation is recorded for it.
+    """
+
+    owed: tuple[str, ...] = ()
+    unknown: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -338,7 +353,7 @@ class CrossSeedService:
             pass
 
     @requires("updateConfigurationFile")
-    def stop_switched_off(self, actor: Actor, trackers: Collection[str]) -> tuple[str, ...]:
+    def stop_switched_off(self, actor: Actor, trackers: Collection[str]) -> KeptSeeding:
         """Stop every running pair of the trackers whose switch was just turned off, fail-soft.
 
         Each entry that owes nothing more is removed without its files, its obligation released and the
@@ -353,9 +368,9 @@ class CrossSeedService:
             trackers: The trackers turned off.
 
         Returns:
-            The lower-case hash of each entry kept seeding because it still owes, or may.
+            Each entry kept seeding, under why it was: it still owes, or it may.
         """
-        kept: list[str] = []
+        kept: dict[str, list[str]] = {"owed": [], "unknown": []}
         try:
             with self._listed() as (client, entries), closing(self._open_store()) as store:
                 for tracker in trackers:
@@ -373,7 +388,7 @@ class CrossSeedService:
                                     entry=pair.entry_hash,
                                     obligation=owes,
                                 )
-                                kept.append(pair.entry_hash)
+                                kept[owes].append(pair.entry_hash)
                                 continue
                             self._stop_pair(client, entries, store, pair, "switch")
                         except Exception as exc:  # noqa: BLE001 — fail-soft: one pair never keeps the others
@@ -389,10 +404,11 @@ class CrossSeedService:
         log.info(
             "app.trackers.cross_seed.switched_off",
             trackers=sorted(trackers),
-            kept_seeding=len(kept),
+            kept_owed=len(set(kept["owed"])),
+            kept_unknown=len(set(kept["unknown"])),
             actor=actor.account_id,
         )
-        return tuple(dict.fromkeys(kept))
+        return KeptSeeding(owed=tuple(dict.fromkeys(kept["owed"])), unknown=tuple(dict.fromkeys(kept["unknown"])))
 
     def _still_owes(
         self, entries: dict[str, TorrentItem], store: AcquireStore, pair: CrossSeedPair

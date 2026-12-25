@@ -34,7 +34,7 @@ from personalscraper.api.torrent.qbittorrent import QBitClient
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.composition import build_app_context
 from personalscraper.app.trackers.cross_seed import CrossSeedService as GestureService
-from personalscraper.app.trackers.cross_seed import Cut
+from personalscraper.app.trackers.cross_seed import Cut, KeptSeeding
 from personalscraper.app.trackers.pairs import PairsRead
 from personalscraper.conf.loader import load_config_dir
 from personalscraper.conf.models.acquire import AcquireConfig
@@ -253,8 +253,8 @@ class TestAHashAlreadyHeld:
     ) -> None:
         """The engine added it: the operator's cut removes it without its files and nothing is owed any more.
 
-        The target declares no seeding rule, so its obligation is unknown: a switch turned off keeps the
-        entry seeding and its pair running (unknown is never free), and says which.
+        The entry has just been injected, so its seeding is still owed: a switch turned off keeps it
+        seeding and its pair running, and says which entry it kept and why.
         """
         scene, candidate, _ = _interrupted_scene(tmp_path, store)
         scene.service.check(_SOURCE_HASH)
@@ -268,7 +268,7 @@ class TestAHashAlreadyHeld:
 
         kept = gestures.stop_switched_off(_actor(Right.CONFIGURATION_WRITE), [_TARGET])
 
-        assert kept == (candidate,)
+        assert kept == KeptSeeding(owed=(candidate,))
         assert scene.client.deleted == []
         assert scene.obligations() == [(candidate, _TARGET)]
         pair = store.cross_seed_pairs.get(_SOURCE_HASH, _TARGET)
@@ -1036,11 +1036,11 @@ class TestTwoOriginsOneEntry:
             assert scene.obligations() == []
             return
 
-        # The target declares no seeding rule: the entry's obligation is unknown, so the switch keeps it
-        # seeding, and both pairs that run on it stay as they are.
+        # The entry's seeding is still owed: the switch keeps it seeding, and both pairs that run on it
+        # stay as they are.
         kept = gestures.stop_switched_off(_actor(Right.CONFIGURATION_WRITE), [_TARGET])
 
-        assert kept == (candidate,)
+        assert kept == KeptSeeding(owed=(candidate,))
         assert scene.client.deleted == []
         assert scene.obligations() == [(candidate, _TARGET)]
         states = [pair.state for pair in store.cross_seed_pairs.by_entry(candidate) if pair.tracker == _TARGET]
