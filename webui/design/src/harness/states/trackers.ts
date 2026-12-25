@@ -183,6 +183,20 @@ const RULE_CASES: RuleCase[] = [
     },
   ],
 ];
+// Row 1005: the invented entry's obligation as the server serves it in each shape that reads « en cours » or
+// « terminée », so the list card and the panel are read saying ONE state — invented figures (floor 1.0, 72 h
+// owed, 0.28 and 71.68 h read: the hours a card must floor, never round up to the due). The deadline a card is served beside it is `met` (no date) once met, else dated.
+type ObligationCase = [string, string, Partial<Schemas["Obligation"]>];
+const OBLIGATION_READ = {
+  ...STRICT_RULE, requiredRatio: 1.1, ruleShown: "today", writtenRule: LOOSE_RULE, todayRule: STRICT_RULE,
+  metEarlierAt: null, satisfiedAt: null, satisfiedBy: null, observedRatio: 0.28, accumulatedSeedTimeSeconds: 258048,
+} as const;
+const OBLIGATION_CASES: ObligationCase[] = [
+  ["owed", "en cours : rien n'est atteint", {}],
+  ["met-seed-time", "atteinte par le temps de partage, servie SANS date (satisfiedAt nul)", { satisfiedBy: "seedTime", accumulatedSeedTimeSeconds: 80 * 3600 }],
+  ["met-ratio", "atteinte par le ratio, servie SANS date (satisfiedAt nul)", { satisfiedBy: "ratio", observedRatio: 1.2, accumulatedSeedTimeSeconds: 50 * 3600 }],
+  ["met-earlier", "atteinte autrefois sous la règle écrite à l'ajout, due de nouveau", { metEarlierAt: 1790700000 }],
+];
 // How far a finger drags a card to rest it open on its right drawer.
 const SWIPE_TRAVEL = 160;
 
@@ -726,6 +740,30 @@ export function trackersStates(): NamedState[] {
         openTorrentPanel(INVENTED_HASH, INVENTED_TRACKER);
       },
     ]),
+    ...OBLIGATION_CASES.flatMap(([id, words, fields]): NamedState[] => {
+      // MET AS THE SERVER JUDGES IT: its deadline is `met`, undated; else it is dated.
+      const deadline = fields.satisfiedBy
+        ? { deadlineState: "met" as const, deadline: null }
+        : { deadlineState: "dated" as const, deadline: 1790860805 };
+      const pose = () => window.__mocks?.poseObligation({
+        infoHash: INVENTED_HASH, sourceTracker: INVENTED_TRACKER, hitAndRunCount: null, ...OBLIGATION_READ, ...fields,
+      });
+      return [
+        [
+          `torrent-card-obligation-${id}`,
+          `Torrents — la carte de l'entrée INVENTÉE, son obligation ${words}`,
+          () => inventedCard(deadline, pose),
+        ],
+        [
+          `torrent-panel-obligation-${id}`,
+          `Torrents — le panneau de l'entrée INVENTÉE, son obligation ${words}`,
+          () => {
+            inventedCard(deadline, pose);
+            openTorrentPanel(INVENTED_HASH, INVENTED_TRACKER);
+          },
+        ],
+      ];
+    }),
     [
       "torrent-card-long-name",
       "Torrents — un nom de 132 caractères, le plus long d'acquire.db, POSÉ sur President Curtis : entier, jamais coupé",
