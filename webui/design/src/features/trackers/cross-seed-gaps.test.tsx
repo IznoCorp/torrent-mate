@@ -171,6 +171,7 @@ describe("a cross-seed confirmation names the obligations the server judges unme
     ["running", {}, true],
     ["met by the seed time, with no satisfiedAt", { satisfiedBy: "seedTime" }, false],
     ["met earlier, owed again under today's rule", { metEarlierAt: 1790700000 }, true],
+    ["met, then stamped by a breach", { satisfiedAt: 1790900000, satisfiedBy: "ratio", breachedAt: 1790950000 }, false],
   ];
 
   it.each(CASES)("an obligation %s", async (_name, fields, named) => {

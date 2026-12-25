@@ -35,6 +35,12 @@ const SHAPES: [string, Partial<Obligation>, ReturnType<typeof stateOf>, string][
   ["met, arm unknown, dated", { satisfiedAt: 1790900000 }, "met", "obligationMet"],
   ["met earlier, owed again", { metEarlierAt: 1790700000 }, "running", "obligationMetEarlier"],
   ["broken", { breachedAt: 1790950000 }, "broken", "obligationBroken"],
+  // THE SERVER STAMPS A BREACH ON EVERY UNRELEASED ROW UNDER A REPLACED PATH, a met one included: a row met
+  // before (or at) the stamp is met, never « rompue »; met after it, or met undated, it is broken.
+  ["met, then stamped by a breach", { satisfiedAt: 1790900000, satisfiedBy: "ratio", breachedAt: 1790950000 }, "met", "obligationMetBy.ratio"],
+  ["met at the very instant of the breach", { satisfiedAt: 1790950000, satisfiedBy: "seedTime", breachedAt: 1790950000 }, "met", "obligationMetBy.seedTime"],
+  ["met after the breach", { satisfiedAt: 1790970000, satisfiedBy: "ratio", breachedAt: 1790950000 }, "broken", "obligationBroken"],
+  ["met undated, with a breach stamp", { satisfiedBy: "seedTime", breachedAt: 1790950000 }, "broken", "obligationBroken"],
   ["released", { releasedAt: 1790960000, releasedBy: "removedHere" }, "released", "obligationReleased"],
 ];
 
@@ -61,7 +67,11 @@ describe("the card and the panel say one state from one served fact", () => {
     expect(marks.open).toBe(state === "running");
     expect(marks.done).toBe(state === "met");
     expect(panelLine(obligation)).toBe(i18next.t(`screens.torrents.panel.${key}`, {
-      date: dayOf(obligation.releasedAt ?? obligation.breachedAt ?? obligation.metEarlierAt ?? obligation.satisfiedAt ?? 0),
+      date: dayOf(
+        state === "released" ? obligation.releasedAt!
+          : state === "broken" ? obligation.breachedAt!
+            : obligation.metEarlierAt ?? obligation.satisfiedAt ?? 0,
+      ),
     }));
   });
 
@@ -103,12 +113,19 @@ describe("what ends an obligation is what is running, as the card reads it", () 
     expect(runningOn([running.infoHash], [met])).toEqual([]);
   });
 
-  it("counts a broken obligation in alert whatever stamp it also carries, as the panel says it broken", () => {
-    const broken = { ...running, breachedAt: 1790950000, satisfiedAt: 1790900000, satisfiedBy: "ratio" as const };
+  // ROW 1005 (auditor E1): the server stamps a breach on every unreleased row under a replaced path, a met
+  // one included — such a row is met, so it is NOT in alert, its card says « terminée » and its dialogs are silent.
+  it("counts a breach in alert only where no dated meeting stands at or before it", () => {
+    const stamped = { ...running, satisfiedAt: 1790900000, satisfiedBy: "ratio" as const, breachedAt: 1790950000 };
+    const inAlert = (obligation: Obligation) => alertOf([], [entry], [obligation]).breached.size;
 
-    expect(stateOf(broken)).toBe("broken");
-    expect(alertOf([], [entry], [broken]).breached.size).toBe(1);
-    expect(alertOf([], [entry], [{ ...running, satisfiedBy: "seedTime" }]).breached.size).toBe(0);
+    expect(inAlert(stamped)).toBe(0);
+    expect(inAlert({ ...stamped, satisfiedAt: 1790950000 })).toBe(0);
+    expect(inAlert({ ...stamped, satisfiedAt: 1790970000 })).toBe(1);
+    expect(inAlert({ ...running, breachedAt: 1790950000 })).toBe(1);
+    expect(inAlert({ ...running, satisfiedBy: "seedTime" })).toBe(0);
+    expect(marksOf(stamped)).toEqual({ open: false, done: true });
+    expect(runningOn([running.infoHash], [stamped])).toEqual([]);
   });
 });
 
@@ -151,6 +168,7 @@ describe("the removal's confirmation names the obligations it would end", () => 
     ["running", {}, true],
     ["met by the seed time, with no satisfiedAt", { satisfiedBy: "seedTime" as const }, false],
     ["met earlier, owed again under today's rule", { metEarlierAt: 1790700000 }, true],
+    ["met, then stamped by a breach", { satisfiedAt: 1790900000, satisfiedBy: "ratio" as const, breachedAt: 1790950000 }, false],
   ])("an obligation %s", async (_name, fields, named) => {
     const said = await confirmation({ ...running, ...fields });
 
