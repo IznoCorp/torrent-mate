@@ -753,6 +753,20 @@ class _WantedSubStore:
                 (json.dumps([*existing, normalized]), wanted_id),
             )
 
+    def set_criteria(self, wanted_id: int, criteria_json: str | None) -> None:
+        """Write a row's search criteria (``criteria_json``), whole.
+
+        A replacement's ask writes the copy in place there (row 1012), on the want it opens, reopens or
+        keeps: the floor the search and the grab read. A missing row is a no-op.
+
+        Args:
+            wanted_id: Rowid of the ``wanted`` row.
+            criteria_json: The criteria, as :func:`~personalscraper.acquire.desired.source_criteria_to_json`
+                encodes them; ``None`` clears them.
+        """
+        with self._write_tx(self._conn):
+            self._conn.execute("UPDATE wanted SET criteria_json = ? WHERE id = ?", (criteria_json, wanted_id))
+
     def set_carried_grabbed_hash(self, wanted_id: int, info_hash: str) -> None:
         """Write the torrent a carried row already held: :meth:`add` writes none (a carried write).
 

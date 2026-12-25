@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
+from personalscraper.acquire.desired import HeldCopy
+from personalscraper.api.tracker._quality import parse_title_quality
 from personalscraper.app.library.copies import frame_size_name
 from personalscraper.app.library.listing import held_of, open_reader
 
@@ -35,12 +37,26 @@ class HeldFilm:
             confirmation shows; a folder on a disk not mounted is named all the same.
         quality: The frame size of its largest video file (``"1080p"``), ``None`` when its streams were
             never read.
+        source: The source that file's name tells (``"BluRay"``, ``"WEB-DL"``), ``None`` when it tells none
+            (a renamed file).
+        size_bytes: That file's indexed size, ``None`` with no file.
     """
 
     folders: tuple[Path, ...]
     disk_readable: bool
     names: tuple[str, ...] = ()
     quality: str | None = None
+    source: str | None = None
+    size_bytes: int | None = None
+
+    def facts(self) -> HeldCopy:
+        """What a replacement is compared with (row 1012): the copy's resolution, source and size.
+
+        Returns:
+            The facts the replacement's want carries; unknown (:attr:`HeldCopy.known` false) when the
+            copy's streams were never read.
+        """
+        return HeldCopy(resolution=self.quality, source=self.source, size_bytes=self.size_bytes)
 
 
 class HeldFilms(Protocol):
@@ -99,28 +115,53 @@ class IndexedFilms:
             copy.mounted and copy.mount_path and copy.spellings and _answers(Path(copy.mount_path) / copy.spellings[0])
             for copy in copies
         )
+        quality, source, size_bytes = _quality([file for copy in copies for file in copy.files])
         return HeldFilm(
             folders=paths,
             disk_readable=bool(readable),
             names=tuple(sorted({copy.folder for copy in copies})),
-            quality=_quality([file for copy in copies for file in copy.files]),
+            quality=quality,
+            source=source,
+            size_bytes=size_bytes,
         )
 
 
-def _quality(files: list[IndexFile]) -> str | None:
-    """The frame size of the largest file whose video stream was read.
+def _quality(files: list[IndexFile]) -> tuple[str | None, str | None, int | None]:
+    """The frame size, the source and the size of the copy's film file.
+
+    ONE FILE ANSWERS THE THREE: the facts a replacement is compared with describe one copy, never the
+    resolution of a file and the size of another. It is the largest file whose video stream was read, else
+    the largest file. The source is read from its name by the parser the trackers' releases are read with,
+    so a held ``BluRay`` and an offered one are the same word.
 
     Args:
         files: The copy's live files.
 
     Returns:
-        ``"2160p"``, ``"1080p"``, ``"720p"`` or ``"480p"``; ``None`` when no file has a measured video stream.
+        ``(frame size, source, size)``: the frame size is ``"2160p"``, ``"1080p"``, ``"720p"`` or ``"480p"``,
+        ``None`` when no file has a measured video stream; the source is ``None`` when the name tells none;
+        the size is ``None`` with no file.
     """
-    for file in sorted(files, key=lambda one: one.size_bytes, reverse=True):
+    largest_first = sorted(files, key=lambda one: one.size_bytes, reverse=True)
+    for file in largest_first:
         video = next((one for one in file.streams if one.kind == "video" and one.width and one.height), None)
         if video is not None and video.width and video.height:
-            return frame_size_name(video.width, video.height)
-    return None
+            return frame_size_name(video.width, video.height), _source(file), file.size_bytes
+    if not largest_first:
+        return None, None, None
+    return None, _source(largest_first[0]), largest_first[0].size_bytes
+
+
+def _source(file: IndexFile) -> str | None:
+    """The source a file's name tells.
+
+    Args:
+        file: The file.
+
+    Returns:
+        The source token as the release parser reads it, ``None`` when the name tells none.
+    """
+    return parse_title_quality(file.name)["source"]
 
 
 def _answers(folder: Path) -> bool:

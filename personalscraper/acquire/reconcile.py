@@ -501,6 +501,22 @@ def replacing(store: AcquireStore, followed_id: int) -> bool:
     return follow is not None and follow.replace_owned
 
 
+def release_landed(store: AcquireStore, info_hash: str | None) -> bool:
+    """Whether the release a want holds reached the library: the signal :func:`owned_for` closes a replacement on.
+
+    A replacement's ask reads it of the film's open want (row 1012): a want whose own release is already
+    filed is no want to run a replacement on, since the predicate would read it landed at once.
+
+    Args:
+        store: The acquire store.
+        info_hash: The want's ``grabbed_hash``, any letter case; ``None`` for a want holding none.
+
+    Returns:
+        True when the hash's journey is filed; ``False`` for no hash, no journey, or a read that failed.
+    """
+    return bool(info_hash) and _journey_reached_the_library(store, (info_hash or "").lower())
+
+
 def owned_for(store: AcquireStore, ownership: OwnershipChecker, row: WantedItem) -> bool:
     """THE one predicate « the library owns what this wanted row asks for » (row 1012).
 
@@ -1010,4 +1026,4 @@ def reconcile_wanted(
     return summary
 
 
-__all__ = ["ReconcileSummary", "VanishedReleases", "owned_for", "reconcile_wanted", "replacing"]
+__all__ = ["ReconcileSummary", "VanishedReleases", "owned_for", "reconcile_wanted", "release_landed", "replacing"]

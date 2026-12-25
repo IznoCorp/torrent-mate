@@ -144,7 +144,11 @@ class OwnedCopyReader:
             return None
 
     def _replacing(self, ref: MediaRef) -> bool:
-        """Whether a film follow under *ref* carries a replacement asked and not ended.
+        """Whether a STANDING film follow under *ref* carries a replacement asked and not ended.
+
+        The server's own test for refusing a second ask (``FollowService.ask_replacement``): a removed
+        follow keeps its flag while its torrent is in flight, and a new ask of it is accepted, so the
+        screen must not read « demandé » there.
 
         Args:
             ref: The film's provider ids.
@@ -158,7 +162,7 @@ class OwnedCopyReader:
         except Exception as exc:  # noqa: BLE001 — the dialog then reads no replacement asked
             log.warning("app.acquisition.owned_copy.follows_unread", error=type(exc).__name__)
             return False
-        return any(row.replace_owned for row in rows)
+        return any(row.replace_owned and row.removed_at is None for row in rows)
 
 
 @contextmanager

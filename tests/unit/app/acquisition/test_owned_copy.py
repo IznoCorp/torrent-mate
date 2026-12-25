@@ -183,6 +183,21 @@ class TestTheReader:
 
         assert copy is not None and copy.replacing is True
 
+    def test_a_removed_follow_carrying_the_flag_reads_no_replacement(self, store: ConcreteAcquireStore) -> None:
+        """``replacing`` is the standing follow's alone.
+
+        The follow was removed while its torrent is in flight: the server would accept a new ask, so the
+        screen must not read « demandé ».
+        """
+        followed = store.follow.add(FollowedSeries(media_ref=FILM, title="Film", added_at=1, kind="movie"))
+        store.follow.set_replace_owned(followed)
+        assert store.follow.mark_removed(followed, now=5)
+        reader = _reader(store, _Held(ONE), {ONE: ReplacementSeedDuty(SEED_DUTY_NONE, None)})
+
+        copy = reader.owned_copy(FILM)
+
+        assert copy is not None and copy.replacing is False
+
     def test_follows_that_cannot_be_read_read_no_replacement(self, store: ConcreteAcquireStore) -> None:
         """``acquire.db`` does not open for the flag: ``replacing`` false, the copy still read."""
 

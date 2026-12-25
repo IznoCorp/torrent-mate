@@ -49,6 +49,15 @@ describe("the acts of a film the library holds", () => {
     expect(markup(OWNED)).not.toContain("data-replacefilm");
   });
 
+  it("offers it to no account that may not read the provider search its act asks first", () => {
+    // The act reads the film by its id (`searchProviderById`, right acquisition.request) before it asks: offered
+    // on library.delete alone, the tap was answered 403 and the toast said the copy could not be read.
+    held.rights = ["library.delete", "library.rescrape"];
+    expect(markup(OWNED)).not.toContain("data-replacefilm");
+    held.rights = ["library.delete", "acquisition.request"];
+    expect(markup(OWNED)).toContain('data-replacefilm="438631"');
+  });
+
   it("offers it for no series, and for no film without a TMDB id", () => {
     expect(markup({ ...OWNED, isFilm: false, prov: { tvdb: 403245 } })).not.toContain("data-replacefilm");
     expect(markup({ ...OWNED, prov: { imdb: "tt1160419" } })).not.toContain("data-replacefilm");

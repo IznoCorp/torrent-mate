@@ -6588,7 +6588,8 @@
           "seeders",
           "not_video",
           "adult",
-          "identity"
+          "identity",
+          "not_better"
         ],
         "title": "RefusalCause",
         "type": "string"

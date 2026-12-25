@@ -369,6 +369,10 @@ class WantedSubStore(Protocol):
         """Remember *info_hash* as a release already grabbed-and-failed (idempotent, lowercase)."""
         ...
 
+    def set_criteria(self, wanted_id: int, criteria_json: str | None) -> None:
+        """Write a row's search criteria, whole (a replacement's held copy, row 1012)."""
+        ...
+
     def requeue_for_reswitch(self, wanted_id: int, failed_hash: str, now: int) -> bool:
         """Atomically append *failed_hash* to tried_hashes AND requeue the row, clock reset (reswitch #342)."""
         ...

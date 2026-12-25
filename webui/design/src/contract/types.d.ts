@@ -498,7 +498,7 @@ export interface paths {
         put?: never;
         /**
          * Replace a film the library holds
-         * @description The film's follow asks it again, the copy held excluded: ONE transaction creates, joins or revives the follow, raises its replacement flag, keeps its open want (else reopens the abandoned one, else writes a new one) and records the held copy's hashes as already tried, so the search never picks the copy in place. The copy held stays in the library until the new version is filed over it, by the filing's own rule for films (its permit, its seeding obligations, its journal). One replacement of a film at a time: asked while one stands, it is refused. A held copy on a disk not mounted is accepted (the library index answers).
+         * @description The film's follow asks it again, the copy held excluded: ONE transaction creates, joins or revives the follow, raises its replacement flag, keeps its open want (closed and replaced by a new one when its own release is the copy in place; else reopens the abandoned one, else writes a new one), records the held copy's hashes as already tried, so the search never picks the copy in place, and writes on the want the held copy's facts as the library knows them (resolution, source, size): the search and the grab take no release the operator's ranking does not score strictly above that copy, over those facts, and a search that finds none says so by the cause `not_better` of `Follow.searchRefusals`. A held copy whose resolution was never read (`OwnedCopy.quality` null) sets no such floor: the confirmation says it. The copy held stays in the library until the new version is filed over it, by the filing's own rule for films (its permit, its seeding obligations, its journal). One replacement of a film at a time: asked while one stands, it is refused. A held copy on a disk not mounted is accepted (the library index answers).
          */
         post: operations["askReplacement"];
         delete?: never;
@@ -2298,11 +2298,11 @@ export interface components {
             seedOwedUntil: number | null;
             /** @description every folder of the held copy answers on its disk; false when one sits on a disk not mounted (the replacement then waits in the staging for it) */
             diskReadable: boolean;
-            /** @description a replacement of this film is already asked and not ended */
+            /** @description a replacement of this film is already asked and not ended, on a standing follow: what `askReplacement` refuses a second ask on (a removed follow whose torrent is in flight reads false, a new ask of it is accepted) */
             replacing: boolean;
             /** @description the copy's media folders as the library names them (`<category>/<media folder>`): what the replacement replaces */
             folders: string[];
-            /** @description the frame size of the copy's largest video file (`2160p`, `1080p`, `720p`, `480p`); null when its streams were never read */
+            /** @description the frame size of the copy's largest video file (`2160p`, `1080p`, `720p`, `480p`); null when its streams were never read: the replacement is then compared with nothing, and the confirmation says so */
             quality: string | null;
         };
         SearchResult: {
@@ -3506,10 +3506,10 @@ export interface components {
             notSearched: number;
         };
         /**
-         * @description why a release was refused: `language`, no audio the profile accepts (French unless the profile lists another) (row 857); `title`, the release names another film than the one followed, a film only (row 970); `resolution`, under the profile's resolution floor, or of an unreadable resolution while the profile requires a known one; `stereo_3d`, a 3D encode the profile excludes; `seeders`, fewer seeders than the ranking's minimum; `not_video`, filed by its tracker under a category that is no video; `adult`, adult content; `identity`, the tracker attaches the id of another medium
+         * @description why a release was refused: `language`, no audio the profile accepts (French unless the profile lists another) (row 857); `title`, the release names another film than the one followed, a film only (row 970); `resolution`, under the profile's resolution floor, or of an unreadable resolution while the profile requires a known one; `stereo_3d`, a 3D encode the profile excludes; `seeders`, fewer seeders than the ranking's minimum; `not_video`, filed by its tracker under a category that is no video; `adult`, adult content; `identity`, the tracker attaches the id of another medium; `not_better`, a replacement's search only (row 1012): every filter kept the release and the operator's ranking does not score it strictly above the copy in place (a worse or an identical release never replaces a film)
          * @enum {string}
          */
-        RefusalCause: "language" | "title" | "resolution" | "stereo_3d" | "seeders" | "not_video" | "adult" | "identity";
+        RefusalCause: "language" | "title" | "resolution" | "stereo_3d" | "seeders" | "not_video" | "adult" | "identity" | "not_better";
         /** @description how many releases one demand of the quality profile refused */
         RefusalCount: {
             cause: components["schemas"]["RefusalCause"];

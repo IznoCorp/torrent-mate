@@ -39,11 +39,16 @@ from datetime import date
 from typing import TYPE_CHECKING, Literal
 
 from personalscraper.acquire.cadence import next_search_at
-from personalscraper.acquire.desired import cadence_from_json, effective_cadence
+from personalscraper.acquire.desired import (
+    cadence_from_json,
+    effective_cadence,
+    source_criteria_from_json,
+    source_criteria_to_json,
+)
 from personalscraper.acquire.domain import OPEN_WANTED_STATUSES, FollowedSeries, FollowKind, WantedItem
 from personalscraper.acquire.events import AcquisitionChanged, SeriesFollowed, SeriesUnfollowed, WantedAbandoned
 from personalscraper.acquire.metadata_enrich import FollowMetadata, enrich_follow_metadata
-from personalscraper.acquire.reconcile import owned_for
+from personalscraper.acquire.reconcile import owned_for, release_landed
 from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.accounts.events import AccountRightsChanged
@@ -449,9 +454,12 @@ class FollowService:
         """Replace a film the library holds: its follow asks it again, the copy held excluded (row 1012).
 
         ONE acquire transaction writes the whole ask: the follow created, joined or revived (``createFollow``'s
-        own rule), its replacement flag raised, its movie want open (the open one kept, an abandoned one
-        reopened, else a new manual one) and the held copy's hashes in its ``tried_hashes``, so the search never
-        picks the copy in place. Asked while a replacement of the film stands, it is refused: one replacement at
+        own rule), its replacement flag raised, its movie want open (the open one kept unless its own release
+        is the copy in place, an abandoned one reopened, else a new manual one), the held copy's hashes in its
+        ``tried_hashes``, so the search never picks the copy in place, and the held copy's facts (resolution,
+        source, size, as the library knows them) in its criteria, so the engine takes no release the ranking
+        does not score strictly above it. A copy whose resolution the library never read sets no floor: the
+        confirmation said so. Asked while a replacement of the film stands, it is refused: one replacement at
         a time. The flag lives until the replacement ends (the filing, the want abandoned, its torrent removed,
         its staged medium abandoned), never at the enqueue. The prime runs after the commit.
 
@@ -502,8 +510,14 @@ class FollowService:
                 follow = found.followed_by(actor.account_id, now, owner=owner)
             started = self._save(repository, follow)
             store.follow.set_replace_owned(int(follow.id))
-            want = self._replacement_want(store, key, int(follow.id), now)
             tried = sorted({one for folder in held.folders for one in store.seed.hashes_filed_under(folder)})
+            want = self._replacement_want(store, key, int(follow.id), now, held_hashes=frozenset(tried))
+            # THE REQUEST CARRIES THE COPY IN PLACE, as the library knows it now: the engine takes no release
+            # the ranking does not score strictly above it (``acquire/held_copy.py``). On the want kept or
+            # reopened as on a new one, its other criteria left as they are.
+            current = store.wanted.get(want)
+            criteria = source_criteria_from_json(None if current is None else current.criteria_json)
+            store.wanted.set_criteria(want, source_criteria_to_json(replace(criteria, held_copy=held.facts())))
             for info_hash in tried:
                 store.wanted.append_tried_hash(want, info_hash)
             row = repository.row(follow.id)
@@ -526,14 +540,22 @@ class FollowService:
         return self._after_write(actor, key, follow.id, started or (row is not None and row.active))
 
     @staticmethod
-    def _replacement_want(store: AcquireStore, key: AcquisitionKey, followed_id: int, now: int) -> int:
+    def _replacement_want(
+        store: AcquireStore, key: AcquisitionKey, followed_id: int, now: int, *, held_hashes: frozenset[str]
+    ) -> int:
         """The film follow's want a replacement runs on, inside the caller's transaction (row 1012).
+
+        An open want whose own release IS the copy in place (the film was just filed by this follow, the
+        sweep has not closed its want yet) is closed ``done`` here, and the replacement runs on another:
+        kept, the ownership predicate would read the replacement landed at the next sweep, with nothing
+        searched and nothing replaced.
 
         Args:
             store: The open store, its transaction open.
             key: The film's key.
             followed_id: The follow's row.
             now: Epoch seconds of the ask.
+            held_hashes: The lower-case hashes the library holds filed under the copy's folders.
 
         Returns:
             The open want kept as it is; else the abandoned one reopened with a fresh clock; else a new
@@ -547,7 +569,11 @@ class FollowService:
             statuses=tuple(sorted(OPEN_WANTED_STATUSES)),
         )
         if open_want is not None and open_want.id is not None:
-            return open_want.id
+            held_release = (open_want.grabbed_hash or "").lower()
+            if not (held_release in held_hashes or release_landed(store, held_release)):
+                return open_want.id
+            store.wanted.mark_done(open_want.id)
+            log.info("app.follows.replacement_closed_landed_want", followed_id=followed_id, wanted_id=open_want.id)
         abandoned = store.wanted.find(
             followed_id=followed_id, kind="movie", season=None, episode=None, statuses=("abandoned",)
         )

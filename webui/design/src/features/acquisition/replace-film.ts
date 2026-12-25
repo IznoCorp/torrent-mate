@@ -4,7 +4,9 @@
 // (DOIT-8). The confirmation says WHAT goes — the folder and its quality, as the server read them
 // (`SearchResult.ownedCopy`) — and WHEN: the copy in place stays until the new one is filed over it, by
 // the filing's own rule for films. Where the filing will wait (the copy in place still seeds from these
-// very files, or what it owes cannot be read) the confirmation says so, in the server's own answer.
+// very files, or what it owes cannot be read) the confirmation says so, in the server's own answer. It says
+// too WHAT may take its place: only a release the ranking scores above the copy in place, or, when the
+// copy's quality was never read, any release the profile keeps — which the person then confirms knowing.
 //
 // TWO EMITTERS, ONE CONFIRMATION. The « + » screen's result carries its position in the search; the sheet
 // of an owned film carries the film's identity and asks the provider search for it, which answers the
@@ -100,6 +102,7 @@ function confirmationBody(result: SearchResult): DialogBlock[] {
   const copy = result.ownedCopy;
   const folders = copy?.folders ?? [];
   const seeding = seedingWords(result);
+  const compared = copy?.quality != null;
   return [
     {
       type: "facts",
@@ -110,6 +113,12 @@ function confirmationBody(result: SearchResult): DialogBlock[] {
       ],
     },
     { type: "paragraph", runs: [{ text: say("searched") }, { text: say("staysUntilFiled"), strong: true }] },
+    // WHAT MAY TAKE ITS PLACE. The server compares every release with the copy in place, by the ranking, and
+    // takes none that is not scored above it. A copy whose quality it could not read is compared with nothing:
+    // said here, so the person confirms knowing the new version may be lower (no silent replacement).
+    compared
+      ? { type: "paragraph" as const, runs: [{ text: say("onlyBetter") }] }
+      : { type: "warning" as const, strong: say("uncompared.heading"), text: say("uncompared.text") },
     ...(seeding === undefined ? [] : [{ type: "warning" as const, strong: say("seed.heading"), text: seeding }]),
     ...(copy !== undefined && !copy.diskReadable
       ? [{ type: "warning" as const, strong: say("disk.heading"), text: say("disk.unreadable") }]

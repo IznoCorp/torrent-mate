@@ -119,3 +119,26 @@ def test_a_held_film_whose_streams_were_never_read_names_no_quality(index: Fixtu
     held = _films(index).held(FILM)
 
     assert held is not None and held.quality is None
+
+
+def test_a_held_film_says_the_source_its_file_names_and_its_size(index: FixtureIndex) -> None:
+    """What a replacement is compared with: the source the largest video's name tells, and its size."""
+    index.movie_file(index.item("Film", tmdb="603"), "films/Film (1999)")
+    index.conn.execute("UPDATE media_file SET filename = 'Film.1999.1080p.BluRay.x264.mkv', size_bytes = 9000000000")
+    index.conn.commit()
+
+    held = _films(index).held(FILM)
+
+    assert held is not None
+    assert (held.source, held.size_bytes) == ("BluRay", 9_000_000_000)
+
+
+def test_a_file_whose_name_tells_no_source_names_none(index: FixtureIndex) -> None:
+    """Unknown is not a source: a renamed file says nothing of where its release came from."""
+    index.movie_file(index.item("Film", tmdb="603"), "films/Film (1999)")
+    index.conn.execute("UPDATE media_file SET filename = 'Film (1999).mkv'")
+    index.conn.commit()
+
+    held = _films(index).held(FILM)
+
+    assert held is not None and held.source is None

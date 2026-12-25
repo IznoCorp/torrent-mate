@@ -153,6 +153,27 @@ describe("a film the library already holds, on the « + » screen", () => {
     expect(wordsOf(opened[0]!)).toContain(i18next.t("verbs.replacement.qualityUnread"));
   });
 
+  it("says that only a version ranked above the copy in place is taken", () => {
+    press(0);
+
+    const words = wordsOf(opened[0]!);
+    expect(words).toContain(i18next.t("verbs.replacement.onlyBetter"));
+    expect(words).not.toContain(i18next.t("verbs.replacement.uncompared.text"));
+  });
+
+  it("says that the new version is compared with nothing when the copy's quality is not known", () => {
+    // NO SILENT REPLACEMENT: the server sets no floor on a copy it could not describe, so the person confirms
+    // knowing the new version may be lower than, or the same as, the one in place.
+    held.results = [{ ...ownedFilm, ownedCopy: { ...COPY, quality: null } }];
+
+    press(0);
+
+    const words = wordsOf(opened[0]!);
+    expect(words).toContain(i18next.t("verbs.replacement.uncompared.heading"));
+    expect(words).toContain(i18next.t("verbs.replacement.uncompared.text"));
+    expect(words).not.toContain(i18next.t("verbs.replacement.onlyBetter"));
+  });
+
   it.each([
     ["waits", "verbs.replacement.seed.waits"],
     ["unknown", "verbs.replacement.seed.unknown"],

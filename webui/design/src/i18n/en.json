@@ -1696,6 +1696,10 @@
         "identity": {
           "anotherMedium_one": "{{count}} found, of another title",
           "anotherMedium_other": "{{count}} found, all of another title"
+        },
+        "not_better": {
+          "none_one": "{{count}} passes the profile, not better than the version in place",
+          "none_other": "{{count}} pass the profile, none better than the version in place"
         }
       },
       "notSearchedYet": "Not searched yet.",
@@ -3470,6 +3474,11 @@
       "qualityUnread": "not read",
       "searched": "A new version will be searched for and downloaded. ",
       "staysUntilFiled": "The version in place stays in your library until the new one is filed, which then replaces it.",
+      "onlyBetter": "Only a version your ranking scores above the one in place is taken: while there is none, nothing is downloaded or replaced.",
+      "uncompared": {
+        "heading": "Quality in place unknown.",
+        "text": "The quality of the version in place could not be read: the new version will not be compared with it. It is chosen by your profile and your ranking alone, and may be of lower or identical quality."
+      },
       "seed": {
         "heading": "Still seeding.",
         "waits": "The torrent of the version in place still seeds these files: the new version will wait for the end of that obligation before it is filed.",

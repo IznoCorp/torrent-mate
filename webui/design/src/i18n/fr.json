@@ -1696,6 +1696,10 @@
         "identity": {
           "anotherMedium_one": "{{count}} trouvée, d'un autre titre",
           "anotherMedium_other": "{{count}} trouvées, toutes d'un autre titre"
+        },
+        "not_better": {
+          "none_one": "{{count}} conforme au profil, pas meilleure que la version en place",
+          "none_other": "{{count}} conformes au profil, aucune meilleure que la version en place"
         }
       },
       "notSearchedYet": "Pas encore cherché.",
@@ -3470,6 +3474,11 @@
       "qualityUnread": "non lue",
       "searched": "Une nouvelle version sera recherchée et téléchargée. ",
       "staysUntilFiled": "La version en place reste dans votre médiathèque jusqu'au classement de la nouvelle, qui la remplacera alors.",
+      "onlyBetter": "Seule une version que votre classement note au-dessus de celle en place sera prise : tant qu'il n'y en a pas, rien n'est téléchargé ni remplacé.",
+      "uncompared": {
+        "heading": "Qualité en place inconnue.",
+        "text": "La qualité de la version en place n'a pas pu être lue : la nouvelle version ne lui sera pas comparée. Elle sera choisie par votre profil et votre classement seuls, et peut être de qualité inférieure ou identique."
+      },
       "seed": {
         "heading": "Partage en cours.",
         "waits": "Le torrent de la version en place partage encore ces fichiers : la nouvelle version attendra la fin de cette obligation avant d'être classée.",

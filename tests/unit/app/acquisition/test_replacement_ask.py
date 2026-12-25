@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 import pytest
 
+from personalscraper.acquire.desired import HeldCopy, held_copy_of
 from personalscraper.acquire.domain import SeedObligation, WantedItem
 from personalscraper.acquire.events import AcquisitionChanged, SeriesFollowed
 from personalscraper.app.acquisition.held_films import HeldFilm
@@ -188,6 +189,96 @@ class TestTheAsk:
 
         want = _want(world, followed_id)
         assert want.id == wid and want.enqueued_at == 5
+
+
+class TestTheHeldCopysFacts:
+    """The request carries what the library knows of the copy in place: the floor the engine reads."""
+
+    def test_the_want_carries_the_held_copys_facts(self, world: FollowWorld) -> None:
+        """Resolution, source and size are written in the want's criteria, in the ask's transaction."""
+        world.held_films.films["tmdb:603"] = HeldFilm(
+            folders=(FOLDER,), disk_readable=True, quality="1080p", source="WEB-DL", size_bytes=8_000_000_000
+        )
+
+        _ask(world)
+
+        want = _want(world, _follow_id(world))
+        assert held_copy_of(want.criteria_json) == HeldCopy(
+            resolution="1080p", source="WEB-DL", size_bytes=8_000_000_000
+        )
+
+    def test_a_copy_of_unknown_quality_is_carried_as_unknown(self, world: FollowWorld) -> None:
+        """No stream read: the want says so, and the engine sets no floor (the person confirmed knowing it)."""
+        _ask(world)
+
+        held = held_copy_of(_want(world, _follow_id(world)).criteria_json)
+        assert held is not None and held.known is False
+
+    def test_a_reopened_want_takes_the_facts(self, world: FollowWorld) -> None:
+        """An abandoned want reopened for the replacement carries the floor like a new one."""
+        world.held_films.films["tmdb:603"] = HeldFilm(folders=(FOLDER,), disk_readable=True, quality="2160p")
+        followed_id = world.legacy_follow(FILM.ref(), kind="movie", title="Film")
+        world.store.wanted.add(
+            WantedItem(media_ref=FILM.ref(), kind="movie", status="abandoned", enqueued_at=1, followed_id=followed_id)
+        )
+
+        _ask(world)
+
+        held = held_copy_of(_want(world, followed_id).criteria_json)
+        assert held is not None and held.resolution == "2160p"
+
+    def test_an_open_want_kept_takes_the_facts(self, world: FollowWorld) -> None:
+        """A want already waiting becomes the replacement's: it carries the floor from the ask on."""
+        world.held_films.films["tmdb:603"] = HeldFilm(folders=(FOLDER,), disk_readable=True, quality="720p")
+        followed_id = world.legacy_follow(FILM.ref(), kind="movie", title="Film")
+        world.store.wanted.add(
+            WantedItem(media_ref=FILM.ref(), kind="movie", status="pending", enqueued_at=5, followed_id=followed_id)
+        )
+
+        _ask(world)
+
+        held = held_copy_of(_want(world, followed_id).criteria_json)
+        assert held is not None and held.resolution == "720p"
+
+
+class TestAWantWhoseReleaseIsTheCopyInPlace:
+    """The film was just filed by its follow: its want is still open, holding the hash of the copy in place."""
+
+    def test_it_is_closed_and_a_new_want_runs_the_replacement(self, world: FollowWorld) -> None:
+        """Kept, the want would read « landed » at the next sweep: nothing searched, nothing replaced."""
+        followed_id = world.legacy_follow(FILM.ref(), kind="movie", title="Film")
+        first = world.store.wanted.add(
+            WantedItem(media_ref=FILM.ref(), kind="movie", status="pending", enqueued_at=1, followed_id=followed_id)
+        )
+        assert world.store.wanted.mark_grabbed(first, HELD_HASH)
+        world.store.provenance.upsert_grab(
+            HELD_HASH, followed_id=followed_id, media_ref=FILM.ref(), kind="movie", grabbed_at=1
+        )
+        world.store.provenance.set_dispatch(HELD_HASH, dispatch_path=str(FOLDER), dispatched_at=2)
+
+        _ask(world)
+
+        wants = {one.id: one for one in world.store.wanted.list_for_followed(followed_id, kind="movie")}
+        assert wants[first].status == "done"
+        (second,) = [one for wid, one in wants.items() if wid != first]
+        assert second.id is not None
+        fresh = world.store.wanted.get(second.id)
+        assert fresh is not None and fresh.status == "pending" and fresh.grabbed_hash is None
+        assert fresh.trigger == "manual" and fresh.tried_hashes == (HELD_HASH,)
+        assert world.row(followed_id).replace_owned is True
+
+    def test_a_want_whose_torrent_is_in_flight_is_kept(self, world: FollowWorld) -> None:
+        """A release still downloading is no copy in place: the want stays the replacement's."""
+        followed_id = world.legacy_follow(FILM.ref(), kind="movie", title="Film")
+        first = world.store.wanted.add(
+            WantedItem(media_ref=FILM.ref(), kind="movie", status="pending", enqueued_at=1, followed_id=followed_id)
+        )
+        assert world.store.wanted.mark_grabbed(first, "c" * 40)
+
+        _ask(world)
+
+        want = _want(world, followed_id)
+        assert want.id == first and want.status == "grabbed"
 
 
 class TestTheRead:
