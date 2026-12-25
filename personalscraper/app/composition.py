@@ -723,6 +723,7 @@ def _build_system_services(
     """
     from personalscraper.app.history.passages import (  # noqa: PLC0415 — the indexer loads on first use
         completed_steps,
+        passage_journey,
         running_passages,
         waiting_request,
     )
@@ -753,6 +754,7 @@ def _build_system_services(
             running=partial(running_passages, config, app_store),
             waiting=partial(waiting_request, app_store),
             completed=partial(completed_steps, app_store),
+            journey=partial(passage_journey, app_store),
         ),
     )
 

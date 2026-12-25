@@ -12,6 +12,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -44,9 +45,12 @@ sys.exit(1 if missing else 0)
 _STUB_WATCH = """import os, sys
 with open(os.environ["PM2_LOG"], "a") as log:
     log.write("watch " + " ".join(sys.argv[1:]) + "\\n")
+if sys.argv[1] in os.environ.get("WATCH_FAILS", "").split(","):
+    sys.exit(1)
 if sys.argv[1] == "pid":
     print(4242)
-sys.exit(1 if sys.argv[1] in os.environ.get("WATCH_FAILS", "").split(",") else 0)
+if sys.argv[1] == "data-dir":
+    print(os.environ["DATA_DIR"])
 """
 
 
@@ -72,6 +76,9 @@ def _run(
     web_env: dict[str, str] | None = None,
     fail_start: bool = False,
     watch_fails: str = "",
+    marker: bool = False,
+    marker_age_s: int = 0,
+    dangling_marker: bool = False,
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
     """Run the real script against a fake pm2 and a stub precondition check.
 
@@ -81,6 +88,9 @@ def _run(
         web_env: The staging web's stored env in `pm2 jlist`; ``None`` when unregistered.
         fail_start: Make `pm2 startOrRestart` fail.
         watch_fails: The supervisor watch's commands that fail (comma-separated).
+        marker: Put the supervisor-held marker in the data dir the stub watch names.
+        marker_age_s: How old the marker's mtime is made, in seconds.
+        dangling_marker: Make the marker a symbolic link to nothing (a hold whose target is gone).
 
     Returns:
         The completed run and the pm2 command lines it issued, in order.
@@ -98,7 +108,18 @@ def _run(
     jlist = tmp_path / "jlist.json"
     jlist.write_text(_jlist(web_env), encoding="utf-8")
     log = tmp_path / "pm2.log"
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    if marker:
+        held = data_dir / ".supervisor-held"
+        held.write_text("", encoding="utf-8")
+        if marker_age_s:
+            then = time.time() - marker_age_s
+            os.utime(held, (then, then))
+    if dangling_marker:
+        (data_dir / ".supervisor-held").symlink_to(data_dir / "nowhere")
     env = {
+        "DATA_DIR": str(data_dir),
         "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
         "HOME": str(tmp_path / "home"),
         "PM2_LOG": str(log),
@@ -229,6 +250,66 @@ def test_a_web_alone_asks_nothing_of_the_supervisor(tmp_path: Path) -> None:
     done, calls = _run(tmp_path, missing=("the preprod secrets file /h/.env does not exist",))
     assert done.returncode == 0, done.stderr
     assert not [c for c in calls if c.startswith("watch ")]
+
+
+def test_the_supervisor_held_marker_holds_the_supervisor_and_says_how_to_end_the_hold(tmp_path: Path) -> None:
+    """The marker: the web restarts as today, the supervisor is asked nothing, status 3 says « held »."""
+    done, calls = _run(tmp_path, marker=True)
+    assert done.returncode == 3, done.stderr
+    assert _started(calls) == {WEB}
+    assert not [c for c in calls if "personalscraper-preprod-watch" in c], calls
+    assert not [c for c in calls if c.startswith(("watch idle", "watch pid", "watch back"))], calls
+    marker = tmp_path / "data" / ".supervisor-held"
+    assert "PREPROD SUPERVISOR HELD" in done.stderr
+    assert f"rm {marker}" in done.stderr
+    assert "pm2 startOrRestart ecosystem.config.js --only personalscraper-preprod-watch --update-env" in done.stderr
+
+
+@pytest.mark.parametrize(("age_s", "said"), [(0, "0 d 0 h"), (3 * 86400 + 4 * 3600 + 120, "3 d 4 h 2 min")])
+def test_a_hold_says_how_old_its_marker_is(tmp_path: Path, age_s: int, said: str) -> None:
+    """A forgotten hold is seen at every deploy: the marker's age, from its mtime, is said."""
+    done, _ = _run(tmp_path, marker=True, marker_age_s=age_s)
+    assert done.returncode == 3, done.stderr
+    assert f"held for {said}" in done.stderr, done.stderr
+
+
+def test_a_marker_that_is_a_dangling_link_still_holds_the_supervisor(tmp_path: Path) -> None:
+    """A link to nothing is still a marker someone wrote: the hold stands, the supervisor is left alone."""
+    done, calls = _run(tmp_path, dangling_marker=True)
+    assert done.returncode == 3, done.stderr
+    assert _started(calls) == {WEB}
+    assert not [c for c in calls if c.startswith(("watch idle", "watch pid", "watch back"))], calls
+    assert not [c for c in calls if "personalscraper-preprod-watch" in c], calls
+
+
+def test_a_marker_whose_age_cannot_be_read_says_unknown(tmp_path: Path) -> None:
+    """A link to nothing has no mtime to read: the hold is said, its age is « unknown », the step ends held."""
+    done, _ = _run(tmp_path, dangling_marker=True)
+    assert done.returncode == 3, done.stderr
+    assert "held for unknown" in done.stderr, done.stderr
+
+
+def test_a_held_step_that_fails_to_start_the_web_is_a_failure_not_a_hold(tmp_path: Path) -> None:
+    """Status 1 wins over 3: the web did not start."""
+    done, _ = _run(tmp_path, marker=True, fail_start=True)
+    assert done.returncode == 1
+
+
+def test_without_the_marker_the_step_ends_0_and_starts_the_supervisor(tmp_path: Path) -> None:
+    """Nothing changes with no marker: status 0, the supervisor restarted."""
+    done, calls = _run(tmp_path)
+    assert done.returncode == 0, done.stderr
+    assert _started(calls) == _PREPROD_APP_NAMES
+    assert "HELD" not in done.stderr
+
+
+def test_a_data_dir_that_cannot_be_read_touches_no_supervisor(tmp_path: Path) -> None:
+    """The marker cannot be looked for: the supervisor is left alone (fail closed) and the step fails."""
+    done, calls = _run(tmp_path, watch_fails="data-dir")
+    assert done.returncode == 1
+    assert _started(calls) == {WEB}
+    assert not [c for c in calls if c.startswith(("watch idle", "watch pid", "watch back"))], calls
+    assert "data dir cannot be read" in done.stderr
 
 
 def test_the_staging_deploy_runs_this_step_with_its_venv() -> None:

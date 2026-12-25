@@ -167,6 +167,7 @@
     "reconcile_summary": "{{closed}} clos (en médiathèque), {{requeued}} remis en file (torrent disparu), {{confirmed}} confirmé(s) (récupérés après interruption).",
     "reconcile_fell_back": "{{seasons}} saison(s) repassée(s) en épisodes (pack incomplet).",
     "reconcile_blind": "ownership_unknown ({{reason}}) : cette passe de capture ne capture rien.",
+    "pass_refused": "grab_pass_refused ({{reason}}) : le périmètre torrent a refusé cette passe de capture, elle n'a rien capturé.",
     "reswitch_label": "Bascule :",
     "reswitch_summary": "{{reswitched}} release(s) bloquée(s) remplacée(s) (sur {{checked}} en cours).",
     "reswitch_withheld_all_broken": "tous les téléchargements en cours ont perdu leurs fichiers, le disque de téléchargement est sans doute absent ou plein. {{downloads}} téléchargement(s) laissé(s) intact(s), aucune release remplacée.",

@@ -44,7 +44,7 @@ import { flattenSettings, settingIdentifier, valueShown } from "./catalog";
 import { missingKeyOf, refusingProvider, refusingSecret } from "./provider-keys";
 import { askedAt, sourceName, useRecommendationSources, type RecommendationSource } from "../../lib/recommendation-sources";
 import { stoppedByMaster } from "./job-master";
-import { cannotRunNote, settingsRow } from "./variants";
+import { cannotRunNote, keyRefusedNote, settingsRow } from "./variants";
 import { guidance } from "../../ui/variants/layout";
 import { Breakable } from "../../ui/breakable";
 import { KEY_BREAKS, VALUE_BREAKS } from "./breaks";
@@ -101,7 +101,7 @@ function SettingRow({
         ) : null}
         {/* A PROVIDER THAT REFUSES OUR KEY says so, from the server's fact (row 916). */}
         {refused ? (
-          <span className={cannotRunNote()} data-part="setting/key-refused">
+          <span className={keyRefusedNote()} data-part="setting/key-refused">
             {t("screens.settings.keyRefused", { provider: sourceName(refused), time: askedAt(refused) })}
           </span>
         ) : null}

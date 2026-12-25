@@ -2,8 +2,9 @@
 
 The operator's Q5 = A: the row of a season whose whole recovery is launched says « Demandée » on the
 series sheet AND the follow sheet, followed or not, until the season reaches the library; Q17 = A: one
-mark at a time — « En file — pipeline en cours » while the ask waits, then « Demandée »; Q19: an
-automatic recovery is told apart lightly, « Demandée · auto » INSIDE the one chip.
+mark at a time — « En file — pipeline en cours » while the ask waits, then « Demandée ». RE-AIMED
+(operator, 2026-12-23, answer A of row 867, replacing Q19): who launched it is not drawn — no « auto »
+on the cards nor « Demandée · auto » on a season's sheet.
 
 WHAT IT HOLDS:
 
@@ -19,7 +20,7 @@ WHAT IT HOLDS:
                        follow's own status and acts say so — no « En attente de torrent », no
                        « Chercher maintenant », no « Aucune release conforme » on its Suivis card.
   R-season-recovery-g  the row's half: on the two automatic subjects the row's ONE chip reads
-                       « Demandée · auto » — never a second chip; on the manual subject no « auto ».
+                       « Demandée », as on the manual subject — no « auto » on any of them.
   R-season-recovery-h  the row's head (row 420): the mark and its rung never stand between the count
                        and the shortfall — the count and « N manquant(s) » share the line « Saison n »
                        opens, as on every season, and the mark leads the count on that line or takes
@@ -32,7 +33,6 @@ from common import PANEL_IN, SETTLED, Journal, open_desktop, open_page, browser_
 from playwright.async_api import async_playwright
 
 REQUESTED = "Demandée"  # french-ok: the row's mark, asserted as drawn
-AUTOMATIC = "Demandée · auto"  # french-ok: the automatic recovery's mark, asserted as drawn
 WAITING = "En file"  # french-ok: the queued mark's words, asserted as drawn
 PENDING = "En attente de torrent"  # french-ok: the follow's status while nothing is taken, asserted absent
 SEARCH_NOW = "Chercher maintenant"  # french-ok: the follow's search act, asserted absent
@@ -200,8 +200,8 @@ async def main():
 
         for state in ("season-row-requested-automatic-sheet", "season-row-requested-automatic-panel"):
             row = await at(page, state, "Silo", 3)
-            journal.check(f"R-g: at {state} the row's ONE chip reads « Demandée · auto »",
-                          row.get("asked") == [AUTOMATIC] and row.get("infoChips") == [AUTOMATIC], str(row))
+            journal.check(f"R-g: at {state} the row's ONE chip reads « Demandée », no « auto »",
+                          row.get("asked") == [REQUESTED] and row.get("infoChips") == [REQUESTED], str(row))
         row = await at(page, "season-row-requested-sheet", "Silo", 3)
         journal.check("R-g: a manual recovery's row carries no « auto »",
                       not any("auto" in chip for chip in row.get("infoChips", [])), str(row))

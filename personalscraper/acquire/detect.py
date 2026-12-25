@@ -567,6 +567,10 @@ class DetectService:
         carry, the original-title retry keeps the other, and the season and
         episode identity guards accept both. When the names agree, only
         ``original_title`` is written (VERBATIM rule: non-NULL means healed).
+        The add screen now posts the TRANSLATED title, so the stored one may be
+        the localized name already: ``original_title`` is then TVDB's default
+        name (``MediaDetails.default_title``) when it differs, so the retry
+        and the guards still know the name releases may carry.
         Fail-soft like every heal here: a failure logs and leaves the row NULL
         for the next run.
 
@@ -587,18 +591,23 @@ class DetectService:
                 log.info("acquire.detect.original_language_healed", followed_id=mf.id, original_language=language)
                 return
             localized = getattr(details, "title", None)
-            if isinstance(localized, str) and localized.strip() and localized != mf.title:
-                self._store.follow.set_titles(mf.id, title=localized, original_title=mf.title)
-            else:
+            if not (isinstance(localized, str) and localized.strip() and localized != mf.title):
                 localized = mf.title
+            # The name releases may carry: TVDB's default name when the stored title is already the
+            # localized one (the add screen posts it translated), else the stored title, as before.
+            default = getattr(details, "default_title", "")
+            original = default if isinstance(default, str) and default.strip() and default != localized else mf.title
+            if localized != mf.title:
+                self._store.follow.set_titles(mf.id, title=localized, original_title=original)
+            else:
                 self._store.follow.merge_metadata(
-                    mf.id, poster_url=None, overview=None, year=None, original_title=mf.title
+                    mf.id, poster_url=None, overview=None, year=None, original_title=original
                 )
             log.info(
                 "acquire.detect.tvdb_title_healed",
                 followed_id=mf.id,
                 title=localized,
-                original_title=mf.title,
+                original_title=original,
             )
         except Exception as exc:  # noqa: BLE001 — a nicety is never worth aborting detect
             log.warning(

@@ -12,11 +12,11 @@ import { recommendationSourcesQuery } from "../../lib/recommendation-sources";
 import { installSuggestionsLookup, suggestionsQuery } from "./queries";
 
 // THE PHASE AND THE VIEW are the test's to set: the redraw on landing waits for a ready deck.
-const ui = vi.hoisted(() => ({ phase: "ready", sugMode: "list" }));
+const ui = vi.hoisted(() => ({ phase: "ready", sugMode: "list", sugCount: 0 }));
 
 vi.mock("../../lib/store-access", () => ({
   store: {
-    read: () => ({ state: { sugGone: new Set<number>(), sugOrder: [], sugCount: 0, ...ui } }),
+    read: () => ({ state: { sugGone: new Set<number>(), sugOrder: [], ...ui } }),
     write: () => undefined,
     touch: () => undefined,
   },
@@ -27,7 +27,7 @@ vi.mock("../../lib/store-access", () => ({
 vi.hoisted(() => {
   (globalThis as { window?: unknown }).window = { addEventListener: () => undefined };
 });
-const { nothingLeftHTML, redrawFeed } = await import("./discover-feed");
+const { nothingLeftHTML, redrawFeed, sugFoot } = await import("./discover-feed");
 
 let client: QueryClient;
 
@@ -55,6 +55,7 @@ beforeEach(() => {
 afterEach(() => {
   ui.phase = "ready";
   ui.sugMode = "list";
+  ui.sugCount = 0;
   client.clear();
   vi.unstubAllGlobals();
 });
@@ -123,4 +124,39 @@ describe("the empty reserve of a deck whose source failed", () => {
       expect(nothingLeftHTML()).toContain(i18next.t("discover.emptyReserve"));
     },
   );
+});
+
+describe("the sample's foot at the end of a reserve a failed source still left", () => {
+  /**
+   * Draws the foot of a reserve read to its end, under a source that failed alone.
+   *
+   * @param cards How many cards the reserve holds, all of them drawn.
+   * @returns The foot's content.
+   */
+  function footAfter(cards: number): string {
+    const foot = { innerHTML: "" };
+    // READ TO ITS END BEFORE ANYTHING LANDS: a landing draws the feed again, and a feed not at its end arms a loader.
+    ui.sugCount = cards;
+    vi.stubGlobal("fetch", () => new Promise(() => undefined));
+    vi.stubGlobal("document", { querySelector: (selector: string) => (selector === "#sugload" ? foot : null) });
+    installSuggestionsLookup(client);
+    installSharedQueryClient(client);
+    client.setQueryData(suggestionsQuery.queryKey, {
+      suggestions: Array.from({ length: cards }, (_, i) => ({ position: i })),
+      nextCursor: null,
+    } as never);
+    client.setQueryData(recommendationSourcesQuery.queryKey, [
+      { provider: "trakt", outcome: "refused", httpStatus: 403, at: 1_786_347_600 },
+    ]);
+    sugFoot();
+    return foot.innerHTML;
+  }
+
+  it("stands over an older deck: the cards are there, the end mark says where they stop", () => {
+    expect(footAfter(2)).toContain(i18next.t("discover.endOfReserve", { loaded: 2 }));
+  });
+
+  it("is left out over an empty reserve: the note says why it is empty, and no reserve ends", () => {
+    expect(footAfter(0)).toBe("");
+  });
 });

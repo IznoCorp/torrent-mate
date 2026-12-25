@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Final, Literal, Protocol
 
 from personalscraper.acquire.entry_settlement import release_entry
 from personalscraper.acquire.file_footprint import FileFootprints, folded, is_rootless, overlaps
+from personalscraper.acquire.standing import tracker_economies
 from personalscraper.api.torrent import TORRENT_LISTING_ERRORS
 from personalscraper.app.errors import AppNotFound, AppUnavailable, RefusalCode
 from personalscraper.app.trackers.entries import own_entries
@@ -239,6 +240,7 @@ class DownloadRemoval:
                     store=self._store,
                     event_bus=self._event_bus,
                     clock=self._clock,
+                    economies=tracker_economies(self._config.tracker.providers),
                 )
             )
 

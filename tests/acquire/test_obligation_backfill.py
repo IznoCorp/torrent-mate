@@ -404,10 +404,11 @@ def test_an_absent_row_is_released_after_the_confirmation_window_and_the_folder_
 def test_a_back_fill_that_fails_leaves_the_sweep_marking_a_met_row(store: ConcreteAcquireStore) -> None:
     """The provenance read raises: logged and flagged, and the pass still judges the rows it holds."""
     store.seed.add(
-        SeedObligation(info_hash="baba1111", source_tracker=_OWED, min_seed_time_s=60, min_ratio=0.8, added_at=1)
+        SeedObligation(info_hash="baba1111", source_tracker=_OWED, min_seed_time_s=_FLOOR_S, min_ratio=0.8, added_at=1)
     )
     met = _held("baba1111")
-    met.seeding_time_s = 3_600
+    # At its tracker's floor today, which binds (row 960): a looser written floor would be raised to it.
+    met.seeding_time_s = _FLOOR_S
 
     with patch.object(store.seed, "unrecorded_dispatches", side_effect=sqlite3.OperationalError("database is locked")):
         report = _sweep(store, FakeClient([met]))

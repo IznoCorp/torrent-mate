@@ -666,7 +666,21 @@
         },
         "seedOwed": "Seed time owed",
         "ratioFrees": "Ratio that frees it",
-        "ratioFreesValue": "{{ratio}} = tracker minimum {{floor}} + margin {{margin}}",
+        "ratioFreesValue": "{{ratio}} = minimum of the rule applied {{floor}} + margin {{margin}}",
+        "ruleShown": "Rule applied",
+        "ruleShownToday": "the tracker's rule today ({{rule}}), stricter than the one written when added ({{written}})",
+        "ruleShownWritten": "the one written when added ({{rule}}), stricter than the tracker's rule today ({{today}})",
+        "ruleShownMixed": "the stricter of the two ({{rule}}) — written when added: {{written}}; tracker today: {{today}}",
+        "rule": {
+          "time_or_ratio": "ratio {{ratio}} or {{time}}",
+          "time_only": "{{time}}, no ratio",
+          "unknown": "rules not set"
+        },
+        "obligationMetEarlier": "Obligation running: it had been fulfilled on {{date}} under the rule written when added, it is not under today's.",
+        "obligationMetNowBy": {
+          "seedTime": "fulfilled, by seed time",
+          "ratio": "fulfilled, by ratio"
+        },
         "observed": "Torrent's reading",
         "hours": "{{hours}} h",
         "observedRatio": "{{ratio}} ratio",
@@ -819,7 +833,6 @@
       "unreadFeminine": "not read",
       "seasonWaitingOnPipeline": "Queued — pipeline running",
       "seasonRequested": "Requested",
-      "seasonRequestedAutomatic": "Requested · auto",
       "seasonOnItsWay": "On its way",
       "episodeState": {
         "in_library": "In the library",
@@ -1171,7 +1184,8 @@
         "staging": "Staging area",
         "downloads": "qBittorrent downloads"
       },
-      "diskSpace": "{{free}} free · {{total}} · {{percent}}% full",
+      "diskSpace": "{{free}} free of {{total}} · floor {{floor}}",
+      "diskSpaceNoTotal": "{{free}} free · floor {{floor}}",
       "diskUnmounted": "the volume is not mounted",
       "indexFact": {
         "items": "Library",
@@ -1311,7 +1325,7 @@
       "dryRun": "dry run",
       "steps": "Steps",
       "step": {
-        "ingest": "Arrival of downloads",
+        "ingest": "Copy to the sorting area",
         "sort": "Sorting by category",
         "clean": "Name cleanup",
         "scrape": "Identification",
@@ -1321,9 +1335,9 @@
         "trailers": "Trailers",
         "dispatch": "Shelving on the disks",
         "follow-detect": "Follow detection",
-        "search": "Search for releases",
+        "search": "Search on the trackers",
         "grab": "Grabbing",
-        "plex": "Plex check"
+        "plex": "Check in Plex"
       },
       "stepStatus": {
         "success": "done",
@@ -1397,6 +1411,7 @@
       "errorSubject": "this pass",
       "leftBehind": "What this pass left behind",
       "leftBehindLink": "See “To handle”",
+      "leftBehindCardLink": "See its card in “To handle”",
       "reasonsLost": "The detail was not kept for this pass."
     },
     "library": {
@@ -1566,6 +1581,10 @@
           "vfVostfr_other": "{{count}} found, none in French nor with French subtitles",
           "profile_one": "{{count}} found, none in the languages the profile accepts",
           "profile_other": "{{count}} found, none in the languages the profile accepts"
+        },
+        "title": {
+          "anotherFilm_one": "{{count}} found, of another film",
+          "anotherFilm_other": "{{count}} found, all of another film"
         }
       },
       "notSearchedYet": "Not searched yet.",
@@ -2463,8 +2482,6 @@
       "sheetOf": "Sheet for {{title}}",
       "folderActions": "Actions for the {{title}} folder",
       "folder": "Folder",
-      "automatic": "{{line}} · auto",
-      "automaticAlone": "auto",
       "freshTag": "New",
       "stages": [
         "grabbed",
@@ -2507,40 +2524,44 @@
       "retry": "Try again"
     },
     "ladder": {
-      "figure": "{{position}} of {{count}}",
+      "figure": "step {{position}} of {{count}}",
       "setAside": "Set aside by you, on {{day}}.",
       "rungs": {
         "requested": "requested",
-        "searched": "searched",
-        "grabbed": "grabbed",
-        "downloading": "downloading",
-        "arrived": "arrived",
+        "searched": "searched the trackers",
+        "grabbed": "release chosen",
+        "downloading": "downloaded",
+        "arrived": "copied to the sorting area",
         "identified": "identified",
-        "shelved": "shelved",
+        "shelved": "filed in the library",
         "verified": "verified in Plex"
       },
       "foundNothing": "nothing found",
       "allFiltered": "off profile",
       "rungsInProgress": {
         "requested": "requesting",
-        "searched": "searching",
-        "grabbed": "grabbing",
+        "searched": "searching the trackers",
+        "grabbed": "choosing the release",
         "downloading": "downloading",
-        "arrived": "arriving",
+        "arrived": "copying to the sorting area",
         "identified": "identifying",
-        "shelved": "shelving",
+        "shelved": "filing in the library",
         "verified": "verifying in Plex"
       },
       "steps": {
-        "sorted": "sorted",
-        "enriched": "enriched",
-        "shelved": "shelved",
-        "metadata": "metadata",
-        "posters": "posters retrieved",
-        "trailer": "trailer"
+        "sorted": "sorted by category",
+        "metadata": "metadata written",
+        "trailer": "trailer retrieved",
+        "shelved": "moved to a disk"
       },
+      "parts": {
+        "metadata": "metadata",
+        "posters": "posters"
+      },
+      "partsJoin": "{{first}} and {{second}}",
+      "partFailed": "failed — {{parts}}",
+      "partFailedCause": "failed — {{parts}}: {{cause}}",
       "step": "· {{name}}",
-      "subStep": "· · {{name}}",
       "doneUntimed": "done",
       "nowUntimed": "in progress",
       "nowSince_one": "running for {{count}} min",
@@ -3700,7 +3721,7 @@
     },
     "acquisition": {
       "arrived": {
-        "title": "Arrived in the library",
+        "title": "Filed in the library",
         "body": "{{title}} is available."
       },
       "to_handle": {
@@ -3715,7 +3736,15 @@
       },
       "disk_full": {
         "title": "Disk almost full",
-        "body": "{{disk}} is below its free-space threshold."
+        "body": "{{disk}} is below its free-space threshold.",
+        "followed": {
+          "title": "Disk almost full",
+          "body": "{{disk}} is below its free-space threshold: {{item}} is waiting for room."
+        },
+        "unreadable": {
+          "title": "Free space unreadable",
+          "body": "The free space of {{disk}} could not be read: {{item}} is waiting."
+        }
       },
       "service_down": {
         "title": "Service unreachable",
@@ -3789,8 +3818,8 @@
       },
       "acquisition": {
         "arrived": {
-          "label": "Arrivals",
-          "description": "A followed movie or episode arrives in the library."
+          "label": "Filed in the library",
+          "description": "A followed movie or episode is filed in the library."
         },
         "to_handle": {
           "label": "To handle",
@@ -3959,7 +3988,8 @@
         "episode_exists": "{{name}}: {{file}} already exists in {{destination}}",
         "episodes_not_renamed_one": "{{name}}: {{count}} episode not renamed",
         "episodes_not_renamed_other": "{{name}}: {{count}} episodes not renamed",
-        "episodes_unmatched": "{{name}}: episodes not recognised — {{filesSaid}}"
+        "episodes_unmatched": "{{name}}: episodes not recognised — {{filesSaid}}",
+        "episode_coverage_unknown": "{{name}}: file(s) kept under their name — the episodes they hold could not be read from that name: {{filesSaid}}"
       },
       "cleanup": {
         "removed": "Removed: {{path}}",

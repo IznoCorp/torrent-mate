@@ -102,8 +102,13 @@ def test_the_disks_are_figures_and_a_state(test_config: Config, index: Path, rea
     disks = response.json()
     assert [disk["id"] for disk in disks] == [disk.id for disk in test_config.disks] + ["staging"]
     for disk in disks:
-        assert set(disk) == {"id", "state", "freeBytes", "totalBytes"}
+        assert set(disk) == {"id", "state", "freeBytes", "totalBytes", "floorBytes"}
         assert disk["state"] in {"room", "nearly_full", "offline"}
+    # Row 905: each row serves the floor the engine holds it to, the staging's and the library disks' own key.
+    gib = 1024**3
+    assert [disk["floorBytes"] for disk in disks] == [
+        int(test_config.thresholds.min_free_space_disk_gb * gib) for _ in test_config.disks
+    ] + [int(test_config.thresholds.min_free_space_staging_gb * gib)]
 
 
 def test_the_index_health_is_figures(index: Path, reader: TestClient) -> None:

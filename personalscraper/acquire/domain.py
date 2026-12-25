@@ -488,6 +488,11 @@ class SeedObligation:
         seed_rule: The rule that meets it, snapshotted at its writing like the floors
             (:data:`SeedRuleName`); ``None`` when it was not recorded (a row written before the rule was),
             read through ``acquire.obligations.rule_of``.
+        satisfied_by: The arm the sweep stamped it met by; ``None`` when unmet, met before migration 029,
+            or not read.
+        observed_ratio: The torrent's own ratio at the last sweep that held it (nullable).
+        observed_seed_time_s: The torrent's own seed time at that sweep (nullable).
+        observed_at: When that sweep read them (nullable): no read, or a row the reprise carried.
     """
 
     info_hash: str
@@ -503,6 +508,10 @@ class SeedObligation:
     absent_since: int | None = None
     cross_seed_of: str | None = None
     seed_rule: SeedRuleName | None = None
+    satisfied_by: SatisfiedBy | None = None
+    observed_ratio: float | None = None
+    observed_seed_time_s: int | None = None
+    observed_at: int | None = None
 
     def __post_init__(self) -> None:
         """Enforce the non-negativity invariant on the seed-obligation floors.

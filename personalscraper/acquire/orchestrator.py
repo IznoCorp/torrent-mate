@@ -80,6 +80,7 @@ from personalscraper.acquire._resolve_walk import resolve_first_available
 from personalscraper.acquire.domain import CHOSEN_RELEASE_GONE, release_handle
 from personalscraper.acquire.events import GrabFailed, TrackerAuthFailed
 from personalscraper.acquire.film_year import FilmYearUnresolved
+from personalscraper.acquire.refusals import RefusalCause
 from personalscraper.api._contracts import ApiError, MediaType
 from personalscraper.api.torrent._base import TorrentLimits, category_refusal, in_sandbox, whole_hashes
 from personalscraper.api.torrent._contracts import GlobalRateLimiter, HeldCategoryReader, TorrentLimiter, TorrentLister
@@ -94,7 +95,6 @@ if TYPE_CHECKING:
 
     from personalscraper.acquire.desired import QualityProfile
     from personalscraper.acquire.domain import WantedItem
-    from personalscraper.acquire.refusals import RefusalCause
     from personalscraper.api.torrent._base import TorrentSource
     from personalscraper.api.torrent._contracts import TorrentAdder
     from personalscraper.api.tracker._base import TrackerResult
@@ -217,12 +217,15 @@ class _QueryAttempt:
             ``None`` and the empty list flows on to ``rank_candidates``).
         raw_hits: How many releases the tracker returned for the query, before
             any identity narrowing (``0`` when the query never got an answer).
+        identity_dropped: How many of them the film-identity filter dropped for naming another film
+            (row 970); ``0`` for every kind but a film.
     """
 
     hard_stop: _SearchChainResult | None = None
     empty_verdict: _SearchChainResult | None = None
     results: list[TrackerResult] = field(default_factory=list)
     raw_hits: int = 0
+    identity_dropped: int = 0
 
 
 #: High-level bucket a search verdict falls into. Kept as a named alias so the
@@ -754,6 +757,7 @@ class GrabOrchestrator:
         self._original_language_resolver = original_language_resolver
         self._accepted_audio = accepted_audio
         self._scope = scope
+        self._last_scope_refusal: str | None = None
         if isinstance(scope, ProductionScope):
             sandbox_categories = scope.sandbox_categories
         self._sandbox_categories = () if isinstance(scope, TorrentScope) else sandbox_categories
@@ -807,11 +811,13 @@ class GrabOrchestrator:
         that cannot be read refuses too. Nothing is created.
 
         Always ``True`` without a scope, without a client, or with a client that
-        defines no categories (see :func:`category_refusal`).
+        defines no categories (see :func:`category_refusal`). The refusal's reason is
+        kept for :attr:`scope_refusal`, so the pass can say why it did not run.
 
         Returns:
             ``True`` when the pass may proceed, ``False`` when it must be skipped.
         """
+        self._last_scope_refusal = None
         if not isinstance(self._scope, TorrentScope) or self._torrent_client is None:
             return True
         try:
@@ -827,7 +833,18 @@ class GrabOrchestrator:
             category=self._scope.category,
             error=error,
         )
+        self._last_scope_refusal = reason
         return False
+
+    @property
+    def scope_refusal(self) -> str | None:
+        """Why the last :meth:`scope_allows_grab` refused the pass.
+
+        Returns:
+            ``category_missing``, ``category_save_path`` or ``category_check_failed`` (the client could
+            not be read); ``None`` when the last check allowed the pass or none was made.
+        """
+        return self._last_scope_refusal
 
     # ------------------------------------------------------------------
     # Shared search→filter→rank chain
@@ -954,7 +971,9 @@ class GrabOrchestrator:
             # conforme »), never a wrong-movie grab. The filter gets EVERY
             # known title (#435): releases are commonly named in the original
             # language while the follow carries the localized display title.
-            results = filter_to_movie(results, [title, original_title], year)
+            narrowed = filter_to_movie(results, [title, original_title], year)
+            # What the filter dropped named another film: counted, so the refusal can say it (row 970).
+            return _QueryAttempt(results=narrowed, raw_hits=raw_hits, identity_dropped=len(results) - len(narrowed))
 
         return _QueryAttempt(results=results, raw_hits=raw_hits)
 
@@ -1155,8 +1174,9 @@ class GrabOrchestrator:
                 original_title=original_title,
                 year=year,
             )
-            # Which profile demand refused them, counted over what the identity filter kept:
-            # a release the identity filter dropped is in the raw count and in no cause.
+            # Which profile demand refused them, counted over what the identity filter kept; the
+            # releases the identity filter dropped for naming another film are the ``title`` cause,
+            # present only when there was one (row 970).
             refusals = screen(
                 results,
                 profile,
@@ -1164,6 +1184,8 @@ class GrabOrchestrator:
                 original_language=original_language,
                 accepted_audio=self._accepted_audio,
             ).refusals
+            if chosen.identity_dropped:
+                refusals = {RefusalCause.TITLE: chosen.identity_dropped, **refusals}
             return _SearchChainResult(
                 exit_path="all_filtered",
                 ranked=[],

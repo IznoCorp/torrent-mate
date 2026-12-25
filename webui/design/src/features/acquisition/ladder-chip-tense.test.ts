@@ -1,10 +1,12 @@
 // The acquisition card's ladder chip names its current rung in the present while the rung is not done —
-// to run, running, waiting, blocked or set aside (« 5 sur 8 · arrive », « 6 sur 8 · identification »,
-// blocked) — and in the past once it is done (« arrivé », « rangé »): operator, 2026-12-12, ruling A of
-// row 415, both parts.
+// to run, running, waiting, blocked or set aside (« étape 5 sur 8 · copie dans la zone de tri »,
+// « étape 6 sur 8 · identification », blocked) — and in the past once it is done (« copié dans la zone de
+// tri », « rangé dans la médiathèque »): operator, 2026-12-12, ruling A of row 415, both parts. The
+// names themselves say what happens (operator, 2026-12-23, answer A of row 867).
 //
 // WHAT MAKES THIS NON-VACUOUS. The card is rendered, not its helpers, and the chip's words are read from
-// the markup it draws: before the fix the chip read « arrivé » whatever the rung's state.
+// the markup it draws: before the fix the chip read « arrivé » whatever the rung's state, and the figure read
+// « 5 sur 8 » with no « étape » before it.
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 import { mediumCardMarkup, type MediumCard } from "./card-markup";
@@ -50,8 +52,33 @@ describe("the ladder chip's tense", () => {
   });
 
   it("names a rung to run, or running, in the present", () => {
-    expect(chipOf(cardAt(4, "pending"))).toBe("arrive");
-    expect(chipOf(cardAt(6, "now"))).toBe("rangement");
+    expect(chipOf(cardAt(4, "pending"))).toBe("copie dans la zone de tri"); // french-ok: the rendered words
+    expect(chipOf(cardAt(6, "now"))).toBe("rangement dans la médiathèque"); // french-ok: the rendered words
+  });
+
+  it("says « étape » before its figure, then the rung being done", () => {
+    const markup = mediumCardMarkup(cardAt(4, "now"));
+    const state = markup.replace(/<[^>]*>/g, "|").split("|").filter(Boolean);
+    expect(state.slice(state.indexOf("étape 5 sur 8"), state.indexOf("étape 5 sur 8") + 2)) // french-ok: the rendered words
+      .toEqual(["étape 5 sur 8", "copie dans la zone de tri"]); // french-ok: the rendered words
+  });
+
+  // THE FIGURE IS DRAWN AT THE STRIP'S END AND SAID BEFORE THE RUNG (auditor, 2026-12-24, option A of
+  // row 867's R47 red): the state line holds the chip and, hidden from sight, the figure a screen reader
+  // hears first; the drawn figure stands beside the dots it counts, hidden from a screen reader.
+  it("draws « étape 5 sur 8 » beside the strip, and says it before the rung", () => {
+    const markup = mediumCardMarkup(cardAt(4, "now"));
+    // No DOM in this suite: the markup is read as text, in document order.
+    const row = markup.slice(markup.indexOf('data-part="card/strip-row"'));
+    expect(row.indexOf('data-part="card/strip"')).toBeLessThan(row.indexOf('class="frac'));
+    const figure = "étape 5 sur 8"; // french-ok: the rendered words
+    expect(row).toMatch(new RegExp(`<span class="frac[^"]*" aria-hidden="true">${figure}</span></div>`));
+    const said = markup.indexOf(`data-part="card/figure-said">${figure}<`);
+    const chip = markup.indexOf('data-part="chip"');
+    expect(said).toBeGreaterThan(-1);
+    expect(said).toBeLessThan(chip);
+    expect(chip).toBeLessThan(markup.indexOf('data-part="card/strip-row"'));
+    expect(markup.match(/class="frac/g)).toHaveLength(1);
   });
 
   it("names a rung stopped, waiting or set aside in the present too: only a finished rung is past", () => {

@@ -8,6 +8,8 @@ import "../../ui/panel";
 import { rendererFor } from "../../ui/panel/contract";
 import { messageOf } from "./obligation-outcome";
 import { factsOf } from "./panel-torrent";
+import { ruleInWords } from "./rule-words";
+import { settingInWords } from "../../lib/setting-words";
 import { dayOf } from "./format";
 import { torrentItemMarkup } from "./torrent-card";
 import type { Download } from "./queries";
@@ -45,7 +47,9 @@ describe("what a torrent owes (row 836, L7)", () => {
     minimumRatio: 1, requiredRatio: 1.1, minimumSeedTimeSeconds: 72 * 3600,
     observedRatio: 0.84, accumulatedSeedTimeSeconds: 31 * 3600, hitAndRunCount: null,
     addedAt: 1790812800, satisfiedAt: null, satisfiedBy: null, breachedAt: null, releasedAt: null,
-    releasedBy: null, crossSeedOf: null,
+    releasedBy: null, crossSeedOf: null, seedRule: "time_or_ratio", ruleShown: "same",
+    writtenRule: { seedRule: "time_or_ratio", minimumRatio: 1, minimumSeedTimeSeconds: 72 * 3600 },
+    todayRule: { seedRule: "time_or_ratio", minimumRatio: 1, minimumSeedTimeSeconds: 72 * 3600 }, metEarlierAt: null,
   } as Parameters<typeof factsOf>[1];
   /** The value of one fact, by its label's key. */
   const value = (lines: ReturnType<typeof factsOf>, key: string) =>
@@ -83,6 +87,64 @@ describe("what a torrent owes (row 836, L7)", () => {
   it("says which arm met it", () => {
     const lines = factsOf(entry, { ...owed!, satisfiedAt: 1790900000, satisfiedBy: "seedTime" });
     expect(value(lines, "obligation")).toBe(i18next.t("screens.torrents.panel.obligationMetBy.seedTime", { date: dayOf(1790900000) }));
+  });
+
+  // ROW 960: a row is judged under the stricter of its written rule and today's; the panel says which.
+  const loose = { seedRule: "time_or_ratio" as const, minimumRatio: 0, minimumSeedTimeSeconds: 72 * 3600 };
+  const strict = { seedRule: "time_or_ratio" as const, minimumRatio: 1, minimumSeedTimeSeconds: 72 * 3600 };
+
+  it("says nothing of the rule where the written one and today's judge alike", () => {
+    expect(value(factsOf(entry, owed), "ruleShown")).toBeUndefined();
+  });
+
+  it("says today's rule binds, stricter than the written one, in the one rule formatter", () => {
+    const lines = factsOf(entry, { ...owed!, ruleShown: "today", writtenRule: loose, todayRule: strict });
+    expect(value(lines, "ruleShown")).toBe(i18next.t("screens.torrents.panel.ruleShownToday", {
+      rule: ruleInWords(strict), written: ruleInWords(loose),
+    }));
+    expect(ruleInWords(strict)).toBe(i18next.t("screens.torrents.panel.rule.time_or_ratio", {
+      ratio: settingInWords("float", 1, 1), time: settingInWords("duration", 72 * 3600),
+    }));
+  });
+
+  it("says the written rule binds when today's is looser, and both when each is stricter on one floor", () => {
+    const written = factsOf(entry, { ...owed!, ruleShown: "written", writtenRule: strict, todayRule: loose });
+    expect(value(written, "ruleShown")).toBe(i18next.t("screens.torrents.panel.ruleShownWritten", {
+      rule: ruleInWords(strict), today: ruleInWords(loose),
+    }));
+    const longer = { ...loose, minimumSeedTimeSeconds: 96 * 3600 };
+    const mixed = factsOf(entry, {
+      ...owed!, minimumSeedTimeSeconds: 96 * 3600, ruleShown: "mixed", writtenRule: longer, todayRule: strict,
+    });
+    const binding = { ...strict, minimumSeedTimeSeconds: 96 * 3600 };
+    expect(value(mixed, "ruleShown")).toBe(i18next.t("screens.torrents.panel.ruleShownMixed", {
+      rule: ruleInWords(binding), written: ruleInWords(longer), today: ruleInWords(strict),
+    }));
+  });
+
+  // The floor of « Ratio qui libère » is the BINDING rule's, never « the tracker's » when the written rule binds.
+  it.each([
+    ["today", loose, strict],
+    ["written", strict, { ...strict, minimumRatio: 0.5 }],
+    ["mixed", { ...loose, minimumSeedTimeSeconds: 96 * 3600 }, strict],
+  ] as const)("names the rule applied, never the tracker, for the ratio that frees a %s-bound row", (ruleShown, writtenRule, todayRule) => {
+    const lines = factsOf(entry, { ...owed!, ruleShown, writtenRule, todayRule });
+    const said = value(lines, "ratioFrees");
+    expect(said).toBe(i18next.t("screens.torrents.panel.ratioFreesValue", { ratio: "1,10", floor: "1,0", margin: "0,1" }));
+    expect(said).not.toMatch(/tracker/i);
+  });
+
+  it("says a row stamped met under the written rule is running again, with that date", () => {
+    const lines = factsOf(entry, { ...owed!, ruleShown: "today", writtenRule: loose, todayRule: strict, metEarlierAt: 1790900000 });
+    expect(value(lines, "obligation")).toBe(
+      i18next.t("screens.torrents.panel.obligationMetEarlier", { date: dayOf(1790900000) }),
+    );
+    expect(messageOf({ ...owed!, metEarlierAt: 1790900000 })).toBeNull();
+  });
+
+  it("says a row met only since today's rule bound it by the arm that holds, never the old date", () => {
+    const lines = factsOf(entry, { ...owed!, ruleShown: "today", writtenRule: loose, todayRule: strict, satisfiedBy: "ratio" });
+    expect(value(lines, "obligation")).toBe(i18next.t("screens.torrents.panel.obligationMetNowBy.ratio"));
   });
 
   it("never claims « none » for a torrent with no obligation row: both lines say the served state", () => {

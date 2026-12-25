@@ -95,7 +95,7 @@ const IDENTICAL_IN_BOTH_LANGUAGES: ReadonlySet<string> = new Set([
   "screens.library.rowLine", "screens.acquisition.followSort.az", "screens.acquisition.followSort.za",
   "screens.acquisition.nowSort.az", "screens.acquisition.nowSort.za",
   "screens.acquisition.emptyNoFollowsBodyPlus", "screens.maintenance.arrow", "screens.settings.arrow",
-  "surfaces.ladder.step", "surfaces.ladder.subStep", "settingValue.andMore", "panels.sort.ways.az.normal",
+  "surfaces.ladder.step", "settingValue.andMore", "panels.sort.ways.az.normal",
   "panels.sort.ways.az.inverse", "verbs.library.delete.videoFilesValue", "verbs.acquisition.searchAgain",
   "verbs.trackers.remove.bodyFiles", "verbs.library.delete.keptSeparator",
   // Words both languages spell alike.
@@ -109,7 +109,7 @@ const IDENTICAL_IN_BOTH_LANGUAGES: ReadonlySet<string> = new Set([
   "screens.system.pauseSentinel", "screens.run.step.scrape", "screens.library.lenses.anim",
   "screens.library.lenses.standup", "screens.library.lenses.anime", "screens.acquisition.swipePause",
   "screens.accountPage.transport", "screens.accountPage.notifications.heading", "screens.notFound.menuLink",
-  "surfaces.decision.heading", "surfaces.card.automatic", "surfaces.card.automaticAlone",
+  "surfaces.decision.heading",
   "navigation.groups.supervision",
   "navigation.groups.configuration", "navigation.drawerLabel", "panels.add.meta", "panels.add.metaNoYear",
 ]);

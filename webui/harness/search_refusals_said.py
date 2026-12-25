@@ -6,7 +6,11 @@ it, a search whose releases all lacked French audio and a search the trackers an
 « 0 candidat retenu » beside it. The server now serves the follow's `searchRefusals`: how many releases the search
 found, how many each cause refused, the audio the search accepted, and on a show the row and the hour.
 
-What this holds, on the seven named states of `harness/states/search-refusals.ts` (every title invented), at 390 px
+Row 970 adds the cause `title`: a release that names another film. A card says « toutes d'un autre film » where every
+release found is of another film, and counts what remains where the rest were refused for their audio (five found,
+three of another film: « 2 trouvées, aucune en français »).
+
+What this holds, on the nine named states of `harness/states/search-refusals.ts` (every title invented), at 390 px
 and as a desktop window:
 
 1. each card of « Suivis » says its ruled sentence, read from fr.json with its count;
@@ -31,12 +35,13 @@ SOURCE = pathlib.Path(__file__).resolve().parents[1] / "design/src"
 WORDS = json.loads((SOURCE / "i18n/fr.json").read_text(encoding="utf-8"))
 SCREEN = WORDS["screens"]["acquisition"]
 LANGUAGE = SCREEN["refused"]["language"]
+TITLE = SCREEN["refused"]["title"]
 SHOTS = os.environ.get("TM_SHOTS")
 
 
-def counted(key, count):
+def counted(key, count, sentences=LANGUAGE):
     """The ruled sentence of one key, in the plural form its count takes in French."""
-    return LANGUAGE[f"{key}_{'one' if count <= 1 else 'other'}"].replace("{{count}}", str(count))
+    return sentences[f"{key}_{'one' if count <= 1 else 'other'}"].replace("{{count}}", str(count))
 
 
 # Each card state: its follow, the sentence it says, and whether it offers the profile.
@@ -45,6 +50,9 @@ CARDS = (
     ("acq-refused-french-or-subtitles", "Pale Orchard", counted("vfVostfr", 1), True),
     ("acq-refused-profile-languages", "Northern Relay", counted("profile", 2), True),
     ("acq-nothing-on-trackers", "Empty Lantern", SCREEN["noReleaseOnTrackers"], False),
+    ("acq-refused-other-film", "Cobalt Meadow", counted("anotherFilm", 3, TITLE), False),
+    # Five found, three of another film: the two left are counted, and the profile is the way out of them.
+    ("acq-refused-other-film-and-language", "Amber Quay", counted("vf", 2), True),
     ("acq-refused-show-row", "Invented Lighthouse", counted("vf", 4), True),
 )
 # Each releases state: its follow and the sentence it says.

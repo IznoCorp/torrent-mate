@@ -149,8 +149,8 @@ def run(
         refresh: The catalogue refresh.
 
     Returns:
-        Code 0 with the report's figures; 1 when ``acquire.db_path`` or ``indexer.db_path`` is
-        not configured.
+        Code 0 with the report's figures; 1 with the same figures when every show tried failed, or
+        when ``acquire.db_path`` or ``indexer.db_path`` is not configured.
     """
     if config.acquire.db_path is None or config.indexer.db_path is None:
         return JobResult(1)
@@ -174,4 +174,6 @@ def run(
     }
     if row is not None:
         row.record_counts(counts)
-    return JobResult(0, counts)
+    # « Every show tried failed » is an outage (a provider down, a key refused), not a quiet run: code 1 closes the
+    # row ``error``. A skipped show (no client) was never tried, and one show refreshed is a run that worked.
+    return JobResult(1 if report.failed and not report.refreshed else 0, counts)

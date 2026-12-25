@@ -168,7 +168,10 @@ export const orphanKind = (prefix: string): string =>
   i18next.t(`screens.system.orphanPrefix.${prefix}`, { defaultValue: prefix });
 
 /**
- * One disk's row: its name, its state, and the room its figures say.
+ * One disk's row: its name, its state, and the room its figures say against the floor that state was read by.
+ *
+ * THE LINE STATES THE RULE BEHIND THE WORD (row 905): « de la place » at 97 % full said nothing of the floor the
+ * engine holds the disk to; the server serves that floor, and the line says it beside the free space.
  *
  * @param fact The disk.
  * @returns The row.
@@ -176,12 +179,12 @@ export const orphanKind = (prefix: string): string =>
 export function diskRow(fact: DiskFact): FactRow {
   let line: string | undefined;
   if (fact.state === "offline") line = i18next.t("screens.system.diskUnmounted");
-  else if (fact.freeBytes !== null && fact.totalBytes !== null && fact.totalBytes > 0) {
-    line = i18next.t("screens.system.diskSpace", {
-      free: sizeOf(fact.freeBytes),
-      total: sizeOf(fact.totalBytes),
-      percent: Math.round(100 * (1 - fact.freeBytes / fact.totalBytes)),
-    });
+  else if (fact.freeBytes !== null) {
+    const free = sizeOf(fact.freeBytes);
+    const floor = sizeOf(fact.floorBytes);
+    line = fact.totalBytes === null
+      ? i18next.t("screens.system.diskSpaceNoTotal", { free, floor })
+      : i18next.t("screens.system.diskSpace", { free, total: sizeOf(fact.totalBytes), floor });
   }
   return {
     label: diskName(fact.id),
