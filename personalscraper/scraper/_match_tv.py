@@ -601,7 +601,8 @@ def get_episode_titles(
 
     Both TMDB and TVDB now return typed ``SeasonDetails`` (via ``get_tv_season``
     / ``get_series_episodes``). Episode titles are taken directly from the API
-    response — TVDB v4 has no per-episode translation endpoint.
+    response; TVDB's are in the client's language, the untranslated ones filled from
+    the default list (``EpisodeInfo.title_fallback``).
 
     Args:
         match: MatchResult from match_tvshow() or match_movie().

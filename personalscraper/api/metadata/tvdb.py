@@ -20,9 +20,10 @@ import unicodedata
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, ClassVar
 
+import requests
 from rapidfuzz import fuzz
 
-from personalscraper.api._contracts import TVDB_BOOTSTRAP, ApiError, MediaType, ProviderName
+from personalscraper.api._contracts import TVDB_BOOTSTRAP, ApiError, CircuitOpenError, MediaType, ProviderName
 from personalscraper.api.metadata._base import (
     ArtworkItem,
     EpisodeInfo,
@@ -636,7 +637,14 @@ class TVDBClient(
         return self.get_series_episodes(int(series_id), season).episodes
 
     def get_series_episodes(self, series_id: int, season: int) -> SeasonDetails:
-        """Fetch episodes for a specific season.
+        """Fetch episodes for a specific season, titled in the client's language.
+
+        The default-language list (``/episodes/default``) is the reference of which episodes the
+        season holds and how they are numbered. The client's language (``/episodes/default/{lang}``)
+        only names them, matched by TVDB episode id (both lists carry the same ids); an episode it
+        does not name (``null``, or absent from it) keeps its default name, marked
+        ``title_fallback``. When the client's language fails (any transport failure) or answers no
+        episode of the season, every title is marked ``title_fallback``.
 
         Args:
             series_id: TVDB series ID.
@@ -644,21 +652,79 @@ class TVDBClient(
 
         Returns:
             SeasonDetails.
+
+        Raises:
+            ApiError: When the default-language list does not answer: the season fails, as before
+                this method asked the client's language, and no title is made up for it.
         """
-        all_episodes: list[dict[str, object]] = []
+        translated: list[dict[str, Any]] = []
+        unavailable: str | None = None
+        try:
+            _, translated = self._season_episode_pages(
+                f"/series/{series_id}/episodes/default/{self._tvdb_lang}", season
+            )
+        except (ApiError, CircuitOpenError, requests.RequestException) as exc:
+            unavailable = str(exc)
+        else:
+            if not translated:
+                # An answer holding no episode of this season (none at all, or none placed in a
+                # season) is read as the language unavailable, not as an empty season.
+                unavailable = "empty"
+        if unavailable is not None:
+            log.warning(
+                "tvdb_episodes_language_unavailable",
+                series_id=series_id,
+                season=season,
+                language=self._tvdb_lang,
+                error=unavailable,
+            )
+
+        raw, episodes = self._season_episode_pages(f"/series/{series_id}/episodes/default", season)
+        # An episode with no id cannot be matched: it keeps its default name, never another's.
+        translations = {ep["id"]: ep for ep in translated if ep.get("id") is not None}
+        fallback_ids: set[object] = set()
+        for ep in episodes:
+            translation = translations.get(ep.get("id"))
+            if translation is None or not str(translation.get("name") or "").strip():
+                fallback_ids.add(ep.get("id"))
+                continue
+            ep["name"] = translation["name"]
+            if translation.get("overview"):
+                ep["overview"] = translation["overview"]
+
+        raw["episodes"] = episodes
+        return parse_season_details(raw, "tvdb", str(series_id), season, fallback_ids=fallback_ids)
+
+    def _season_episode_pages(self, path: str, season: int) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        """Read every page of one season's episode list, keeping that season's episodes only.
+
+        The ``season`` query parameter is documented for the default-language endpoint alone:
+        a list that answers other seasons too (or the specials) must not hand their episodes,
+        whose numbers collide, to the asked season. An episode carrying no ``seasonNumber``
+        cannot be placed and is dropped: it is given to no season, so no file is named after it.
+
+        Args:
+            path: The episodes endpoint (default language or a translated one).
+            season: Season number.
+
+        Returns:
+            ``(last page's data, every page's episodes of the asked season)``.
+
+        Raises:
+            ApiError: Propagated from the transport.
+        """
+        all_episodes: list[dict[str, Any]] = []
         page = 0
         while True:
             params: dict[str, object] = {"season": season, "page": page}
-            raw = self._get_dict(f"/series/{series_id}/episodes/default", params=params)
-            episodes = raw.get("episodes", []) or []
-            all_episodes.extend(episodes)
+            raw = self._get_dict(path, params=params)
+            all_episodes.extend(
+                ep for ep in raw.get("episodes", []) or [] if isinstance(ep, dict) and ep.get("seasonNumber") == season
+            )
             links = raw.get("links", {}) or {}
             if not links.get("next"):
-                break
+                return raw, all_episodes
             page += 1
-
-        raw["episodes"] = all_episodes
-        return parse_season_details(raw, "tvdb", str(series_id), season)
 
     # -- Protocol: get_videos -----------------------------------------------
 
