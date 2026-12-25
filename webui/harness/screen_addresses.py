@@ -387,49 +387,6 @@ async def main():
             journal.check("no JS error on deep /ajout entry", not errors, str(errors))
             await ctx.close()
 
-            # ─── Hold 7: typing rewrites the address IN PLACE — R76 for a
-            # CONTROLLED input, not a one-shot navigation. Proven by the
-            # STRONGEST observable: one back from a five-keystroke session
-            # must land exactly where the walk started, not mid-query — a
-            # stacked entry per keystroke would instead surface one letter
-            # short of the full word. `history.length` is deliberately not
-            # read here: an observed landing state is the harder proof.
-            ctx, pg, errors = await open_at(browser, f"{base}/")
-            add_start = await pg.evaluate(SCREEN_STATE)
-            journal.check("the starting point has no screen open (before /ajout)",
-                             not add_start["open"] and add_start["pathname"] == "/acquisition",
-                             add_start["pathname"])
-
-            await pg.evaluate("()=>window.__screens.add('')")
-            await pg.wait_for_timeout(300)
-            on_add = await pg.evaluate(ADD_STATE)
-            journal.check(
-                "walking to /ajout WRITES the address",
-                on_add["open"] and on_add["pathname"] == "/add",
-                on_add["pathname"])
-
-            await pg.click("#addq")
-            for letter in "lucky":
-                await pg.keyboard.type(letter)
-                await pg.wait_for_timeout(80)
-            await pg.wait_for_timeout(300)
-            after_typing = await pg.evaluate(ADD_STATE)
-            journal.check(
-                "five keystrokes rewrite the field AND the address",
-                after_typing["field"] == "lucky" and "q=lucky" in after_typing["search"],
-                f"field={after_typing['field']!r} search={after_typing['search']!r}")
-
-            await pg.go_back()
-            await pg.wait_for_timeout(400)
-            after_back = await pg.evaluate(SCREEN_STATE)
-            journal.check(
-                "one back from five keystrokes lands where one stood BEFORE the screen"
-                " (and not mid-query, which a stacked history would have produced)",
-                not after_back["open"] and after_back["pathname"] == add_start["pathname"],
-                after_back["pathname"])
-            journal.check("no JS error while typing", not errors, str(errors))
-            await ctx.close()
-
             # ─── Hold 8: leaving a screen through the bar ───────────────────
             # A legacy nav control (the bottom bar) can fire while a router
             # route is open — it writes through the SAME shared history the

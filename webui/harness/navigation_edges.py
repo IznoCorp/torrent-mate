@@ -202,8 +202,10 @@ EDGES = [
 ]
 
 # The ids DESIGN § 1 classifies, so a row dropped from the table is a failure too.
+# L4 (the add footer's link, walked through the act of a film the library holds) left with that
+# act: its row is deleted, not owed.
 DESIGN_EDGES = [f"{family}{number}" for family, last in
-                (("N", 6), ("M", 7), ("P", 1), ("T", 5), ("L", 4), ("S", 7), ("Y", 5))
+                (("N", 6), ("M", 7), ("P", 1), ("T", 5), ("L", 3), ("S", 7), ("Y", 5))
                 for number in range(1, last + 1)]
 
 
