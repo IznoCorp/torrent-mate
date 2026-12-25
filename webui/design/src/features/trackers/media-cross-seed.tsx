@@ -20,7 +20,7 @@ import { Chip } from "../../ui/chip";
 import { factDetail, factList, factName, factRow, factRowBody, optionKind, sectionHeading, sheetFacts } from "../../ui/variants";
 import { CROSS_SEED_TONE, refusalSaid, stateWord, type CrossSeedPair } from "./cross-seed-state";
 import { orderedPairs } from "./panel-cross-seed";
-import { mediaCrossSeedKey } from "./queries";
+import { mediaCrossSeedKey, trackersKey, type Tracker } from "./queries";
 
 /**
  * One medium's cross-seed, read once per visit of its sheet (R-L17-k): no
@@ -39,6 +39,23 @@ function useMediaCrossSeed(provider: string, identifier: string, enabled: boolea
       mediaReadPath({ provider, id: identifier, ...(kind ? { kind } : {}) }, "cross-seed")),
     enabled,
   });
+}
+
+/**
+ * Whether the cross-seed engine is switched off, as the trackers' read says it.
+ *
+ * ONE FACT EVERY TRACKER'S SUMMARY CARRIES, the one the torrent's panel reads (`panel-cross-seed.tsx`).
+ *
+ * @param enabled Whether the account holds the right to read the trackers.
+ * @returns True when the read has landed and says the engine is off; false while unknown.
+ */
+function useEngineOff(enabled: boolean): boolean {
+  const { data } = useQuery({
+    queryKey: trackersKey,
+    queryFn: async () => read<Tracker[]>(trackersKey[0]),
+    enabled,
+  });
+  return Array.isArray(data) && data.some((one) => one.crossSeed?.engineEnabled === false);
 }
 
 /**
@@ -95,6 +112,10 @@ export function MediaCrossSeed(
   // OUTAGE; a client the configuration switched off is no refusal, the read says so itself (`clientOff`).
   const away = data === undefined && refusalCode(error) === "download.client_unavailable";
   const off = data?.clientOff === true;
+  // « PAS ENCORE CHERCHÉ » WITH THE ENGINE OFF IS NOT « NOT YET »: no search will come until it is
+  // switched on, and the torrent's panel says so over the same pairs.
+  const engineOff = useEngineOff(sees)
+    && (data?.torrents ?? []).some((origin) => origin.pairs.some((pair) => pair.state === "notSearched"));
   if (!sees || (!away && !off && (data === undefined || data.torrents.length === 0))) return null;
   return (
     <section className={sheetFacts()} data-part="media/cross-seed" aria-label={t("screens.crossSeed.media.heading")}>
@@ -105,6 +126,11 @@ export function MediaCrossSeed(
         <p className={factDetail()} data-part="media/cross-seed-client-unavailable" data-client={off ? "off" : "outage"}>
           {t(off ? "screens.torrents.clientOff" : "screens.torrents.clientUnavailable")}{" "}
           {t(off ? "screens.torrents.clientOffBody" : "screens.torrents.clientUnavailableBody")}
+        </p>
+      ) : null}
+      {engineOff ? (
+        <p className={factDetail()} data-part="media/cross-seed-engine-off">
+          {t("screens.crossSeed.switch.engineOff")}
         </p>
       ) : null}
       {data?.torrents.map((origin) => (

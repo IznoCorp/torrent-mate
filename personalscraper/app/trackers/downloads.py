@@ -344,6 +344,7 @@ class DownloadsRead:
                     deferrals,
                     cross_seed,
                     marks,
+                    copy=item.hash.lower() in origins,
                 )
                 for item in client.entries
                 # A copy whose origin left the client is read as what it holds itself.
@@ -378,6 +379,8 @@ class DownloadsRead:
         deferrals: dict[str, DownloadDeferral],
         cross_seed: dict[str, TorrentCrossSeed],
         marks: dict[str, Provenance],
+        *,
+        copy: bool = False,
     ) -> Download:
         """Build one entry's row.
 
@@ -390,6 +393,7 @@ class DownloadsRead:
             deferrals: The deferrals by hash.
             cross_seed: Each origin's cross-seed by hash; a hash absent is a cross-seed's own entry.
             marks: The entries a publication names, by hash.
+            copy: Whether a cross-seed pair names the entry as its copy.
 
         Returns:
             The row.
@@ -417,7 +421,8 @@ class DownloadsRead:
             error_code=item.error_code,
             ids=medium.ids,
             tracker=tracker,
-            provenance=marks.get(info_hash, "downloaded" if info_hash in cross_seed else "crossSeed"),
+            provenance=marks.get(info_hash)
+            or self._provenance(store, info_hash, origin=info_hash in cross_seed, copy=copy, grabbed=wanted is not None),
             ratio=item.ratio,
             deadline=self._deadline(item, obligations, owed.economies),
             deadline_state=deadline_state,
@@ -434,6 +439,34 @@ class DownloadsRead:
             folder=medium.folder,
             cross_seed=cross_seed.get(info_hash),
         )
+
+    @staticmethod
+    def _provenance(store: AcquireStore, info_hash: str, *, origin: bool, copy: bool, grabbed: bool) -> Provenance:
+        """Say where an entry no publication names comes from.
+
+        An origin is downloaded and a pair's copy is a cross-seed. An entry that is neither carries the
+        cross-seed tag, which a grab kept for seeding carries too (the tag is what the ingest reads to leave
+        an entry alone): it is a cross-seed only when no grab of this application brought it, so a grabbed
+        torrent never reads « cross-seed of a torrent already there ».
+
+        Args:
+            store: The open store.
+            info_hash: The entry's lower-case hash.
+            origin: Whether the entry is an origin (it has a cross-seed block of its own).
+            copy: Whether a cross-seed pair names it as its copy.
+            grabbed: Whether a wanted row names it as its grab.
+
+        Returns:
+            ``downloaded`` or ``crossSeed``.
+        """
+        if origin:
+            return "downloaded"
+        if copy:
+            return "crossSeed"
+        if grabbed:
+            return "downloaded"
+        record = store.provenance.by_hash(info_hash)
+        return "downloaded" if record is not None and record.grabbed_at is not None else "crossSeed"
 
     def _medium(self, store: AcquireStore, item: TorrentItem, wanted: WantedItem | None) -> _Medium:
         """Name the medium an entry carries: its wanted row's, else its tunnel's, else its name's.
