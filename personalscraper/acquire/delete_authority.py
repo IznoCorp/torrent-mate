@@ -26,8 +26,8 @@ from typing import TYPE_CHECKING, Final, Protocol
 
 from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.events import SeedObligationBreached, SeedObligationRecorded
-from personalscraper.acquire.obligation_backfill import UNRESOLVED_TRACKER, held_row
-from personalscraper.acquire.obligations import binding_rule, judge, rules_unwritten, written_rule
+from personalscraper.acquire.obligation_backfill import UNRESOLVED_TRACKER, held_row, obligation_row
+from personalscraper.acquire.obligations import binding_rule, judge, rules_unwritten
 from personalscraper.acquire.store import _SeedSubStore, quarantine_files
 from personalscraper.api.torrent._base import lookup_scoped, scoped
 from personalscraper.core.delete_permit import (
@@ -101,10 +101,11 @@ def obligation_state(
     (:func:`~personalscraper.acquire.obligations.judge`, row 960), or its obligation
     was released in this torrent's life, and no running cross-seed (the torrent its origin or its
     entry) nor open publication keeps its files. OWED: any unmet obligation row ([d95a32] point 8),
-    a running cross-seed, an open publication. Everything else is UNKNOWN — no row (a tracker whose
-    economy block is not written records none, operator ruling O-3 B; a failed grab-time write
-    leaves none), a row released before the torrent was added (an earlier life of the same hash,
-    [d95a32] point 5), a released row with no add time to tell the life by, an absent store, a
+    the ``unknown`` row a grab writes for a tracker whose economy block is not written included (met by
+    nothing, operator ruling O-3 B, row 1015), a running cross-seed, an open publication. Everything
+    else is UNKNOWN — no row (a failed grab-time write leaves none, a torrent added by hand has none
+    until the sweep's back-fill writes it), a row released before the torrent was added (an earlier
+    life of the same hash, [d95a32] point 5), a released row with no add time to tell the life by, an absent store, a
     lookup that failed. The economy model cannot declare « nothing owed » today, so a tracker's
     configuration never frees a torrent with no row. The tracker arm (rows 832, 647): a torrent whose
     tracker declares no economy block is UNKNOWN where its row alone would read FREE (a cross-seed's
@@ -367,13 +368,15 @@ class DeleteAuthority:
         - The matched item must be seeding (``client.is_seeding(item)`` — a
           CLIENT method taking the item, per :class:`TorrentStateInspector`);
           otherwise MISS ``not-seeding``.
-        - Resolves the source tracker by intersecting ``item.tags`` with the
-          configured ``economy`` keys (RP1 tag convention). No tag maps to a
-          configured economy → MISS ``tracker-unresolved`` (no global default
-          is invented — an honest MISS is correct per the coverage envelope).
+        - Resolves the source tracker (:meth:`_tracker_of`): a tag naming a
+          configured ``economy`` tracker (RP1 tag convention), else the tracker
+          the sweep's back-fill resolver names (a tag naming any configured
+          tracker, else the announce host). None → MISS ``tracker-unresolved``
+          (no tracker is invented — an honest MISS).
         - HIT: writes a :class:`SeedObligation` with ``info_hash=item.hash``,
-          the resolved tracker, the economy's ``min_seed_time`` / ``min_ratio``,
-          and ``dispatched_path=str(dispatched_dest)``. This is
+          the resolved tracker, the economy's ``min_seed_time`` / ``min_ratio``
+          (the rule ``unknown`` and floors 0 for a tracker that declares no
+          economy, row 1015), and ``dispatched_path=str(dispatched_dest)``. This is
           **write-before-move**: the caller invokes this BEFORE the FS move, so
           ``dispatched_dest`` does not yet exist — that is fine, the path is
           merely recorded. The store write is **fail-soft** (errors swallowed +
@@ -645,7 +648,7 @@ class DeleteAuthority:
             )
             return []
 
-        resolved = self._resolve_tracker(item)
+        resolved = self._tracker_of(item)
         if resolved is None:
             log.info(
                 "acquire.record_dispatch.miss",
@@ -665,14 +668,8 @@ class DeleteAuthority:
         # dispatched_path instead of inserting a duplicate.
         try:
             standing = self._store.seed.find_active_by_hash(item.hash)
-            fresh = SeedObligation(
-                info_hash=item.hash,
-                source_tracker=tracker_name,
-                min_seed_time_s=economy.min_seed_time,
-                min_ratio=economy.min_ratio,
-                added_at=int(time.time()),
-                dispatched_path=str(dispatched_dest),
-                seed_rule=written_rule(economy),
+            fresh = obligation_row(
+                item.hash, tracker_name, economy, added_at=int(time.time()), dispatched_path=str(dispatched_dest)
             )
             # Row 873: the sweep's back-fill may record the hash between the read and the write: the
             # insert checks again under the writer lock, and a row found then takes the filed path.
@@ -688,7 +685,7 @@ class DeleteAuthority:
             return []
 
         if standing is None:
-            self._announce_recorded(item.hash, tracker_name, economy.min_seed_time, str(dispatched_dest))
+            self._announce_recorded(item.hash, tracker_name, fresh.min_seed_time_s, str(dispatched_dest))
         elif standing.dispatched_path != str(dispatched_dest):
             self._announce_recorded(item.hash, standing.source_tracker, standing.min_seed_time_s, str(dispatched_dest))
         log.info(
@@ -709,10 +706,13 @@ class DeleteAuthority:
         the client.
 
         The ``wanted`` row carries no tracker column, so the tracker is resolved
-        the same way :meth:`record_dispatch` does it — from the torrent's own
-        tags intersected with the configured economy map (the acquisition flow
-        tags every torrent with its source tracker). An unresolvable tracker is
-        an honest MISS: no obligation is invented with made-up floors.
+        the same way :meth:`record_dispatch` does it (:meth:`_tracker_of`): from
+        the torrent's own tags (the acquisition flow tags every torrent with its
+        source tracker), else as the sweep's back-fill resolves it. A tracker
+        that declares no economy gets the row whose rule is ``unknown``, floors
+        0 (row 1015: a grab always writes its row, unknown is never free). An
+        unresolvable tracker is an honest MISS, said in one line: no tracker is
+        invented.
 
         Fail-soft throughout: a client error, a missing store or a store write
         failure returns ``False`` and never interrupts the sweep. Under a scope a
@@ -737,7 +737,7 @@ class DeleteAuthority:
             if item is None:
                 log.debug("acquire.record_grab_obligation.no_live_torrent", info_hash=info_hash)
                 return False
-            resolved = self._resolve_tracker(item)
+            resolved = self._tracker_of(item)
             if resolved is None:
                 log.info(
                     "acquire.record_grab_obligation.miss",
@@ -747,24 +747,17 @@ class DeleteAuthority:
                 )
                 return False
             tracker_name, economy = resolved
-            written = self._store.seed.add_if_absent(
-                SeedObligation(
-                    info_hash=item.hash,
-                    source_tracker=tracker_name,
-                    min_seed_time_s=economy.min_seed_time,
-                    min_ratio=economy.min_ratio,
-                    added_at=int(time.time()),
-                    dispatched_path=None,
-                    seed_rule=written_rule(economy),
-                )
-            )
+            row = obligation_row(item.hash, tracker_name, economy, added_at=int(time.time()), dispatched_path=None)
+            written = self._store.seed.add_if_absent(row)
             if written is None:
                 return False  # another writer recorded it since the read (row 873): one row per hash
         except Exception as exc:  # noqa: BLE001 — fail-soft: the sweep must survive
             log.warning("acquire.record_grab_obligation.failed", info_hash=info_hash, error=str(exc))
             return False
-        self._announce_recorded(item.hash, tracker_name, economy.min_seed_time, None)
-        log.info("acquire.record_grab_obligation.recorded", info_hash=info_hash, tracker=tracker_name)
+        self._announce_recorded(item.hash, tracker_name, row.min_seed_time_s, None)
+        log.info(
+            "acquire.record_grab_obligation.recorded", info_hash=info_hash, tracker=tracker_name, rule=row.seed_rule
+        )
         return True
 
     def _announce_recorded(
@@ -809,6 +802,28 @@ class DeleteAuthority:
             if economy is not None:
                 return tag, economy
         return None
+
+    def _tracker_of(self, item: TorrentItem) -> tuple[str, TrackerEconomyConfig | None] | None:
+        """Resolve the tracker an obligation row of *item* names, and that tracker's economy (row 1015).
+
+        A tag naming a configured economy tracker wins (:meth:`_resolve_tracker`). Otherwise the tracker the
+        sweep's back-fill resolver names (:meth:`EntryTracker.of`: a tag naming any configured tracker, else
+        the announce host), with its economy now — ``None`` when it declares none, so its row is written
+        with the rule ``unknown``. Built with no resolver, only the tag arm is read.
+
+        Args:
+            item: The torrent, as the client lists it.
+
+        Returns:
+            ``(tracker_name, economy or None)``, or ``None`` when no configured tracker is named.
+        """
+        resolved = self._resolve_tracker(item)
+        if resolved is not None:
+            return resolved
+        tracker = self._entry_tracker.of(item) if self._entry_tracker is not None else None
+        if tracker is None:
+            return None
+        return tracker, self._economies_now().get(tracker)
 
     def mark_breach(self, path: Path) -> None:
         """Mark every active obligation under *path* as breached (DESIGN §7.3), and announce each.
