@@ -15,6 +15,7 @@
 import i18next from "i18next";
 import { written } from "../../lib/byte-size";
 import { dayOf } from "./format";
+import { stateOf } from "./obligation-state";
 import type { Obligation } from "./queries";
 
 // The seconds in an hour: the floor is owed in seconds and said in hours.
@@ -36,14 +37,19 @@ export type ObligationOutcome =
  *
  * A release wins over a meeting: the torrent is gone, and that is the last
  * news about it — the meeting is kept as `metAt`, so the message can say the
- * release cost nothing.
+ * release cost nothing. Met is `stateOf`'s word and no other's: a breach with no
+ * dated meeting at or before it is `broken`, and has no outcome to lead with.
  *
  * @param obligation The obligation, when the entry owes one.
  * @returns The outcome, or null when it still runs (or none is owed).
  */
 export function outcomeOf(obligation: Obligation | undefined): ObligationOutcome | null {
   if (obligation === undefined) return null;
-  if (obligation.releasedAt !== null) {
+  // ONE JUDGEMENT (row 1005): the state is `stateOf`'s, never this reader's own test on a date — a breach
+  // met LATER is `broken`, and no green « Atteinte » lead is drawn over « rompue ». The dates below are only
+  // READ, once the state says there is one to read.
+  const state = stateOf(obligation);
+  if (state === "released" && obligation.releasedAt !== null) {
     return {
       outcome: "released",
       at: obligation.releasedAt,
@@ -51,7 +57,7 @@ export function outcomeOf(obligation: Obligation | undefined): ObligationOutcome
       metAt: obligation.satisfiedAt,
     };
   }
-  if (obligation.satisfiedAt !== null) {
+  if (state === "met" && obligation.satisfiedAt !== null) {
     return { outcome: "met", at: obligation.satisfiedAt, reason: obligation.satisfiedBy ?? "unknown" };
   }
   return null;

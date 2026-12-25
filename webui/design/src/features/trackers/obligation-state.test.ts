@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import i18next from "../../lib/unit-words";
 import DOWNLOADS from "../../mocks/seeds/downloads.json";
 import { dayOf } from "./format";
+import { messageOf } from "./obligation-outcome";
 import { stateOf } from "./obligation-state";
 import { factsOf, hoursSharedOf } from "./panel-torrent";
 import { alertOf, type Download, type Obligation } from "./queries";
@@ -73,6 +74,26 @@ describe("the card and the panel say one state from one served fact", () => {
             : obligation.metEarlierAt ?? obligation.satisfiedAt ?? 0,
       ),
     }));
+  });
+
+  // ROW 1005 (review a1, finding 1): the panel's lead block (« Atteinte le … ») is the same judgement — a
+  // breach met LATER is « rompue » on the card, in the line and in the lead, with no green lead over it.
+  it.each(SHAPES)("%s: the lead says no more than the state", (_name, fields, state) => {
+    const obligation = { ...running, ...fields };
+
+    expect(messageOf(obligation)?.outcome).toBe(
+      state === "released" ? "released" : state === "met" && obligation.satisfiedAt !== null ? "met" : undefined,
+    );
+  });
+
+  it("draws no « Atteinte » lead over a breach met later, and the card, line and alert say « rompue »", () => {
+    const late = { ...running, satisfiedAt: 1790970000, satisfiedBy: "ratio" as const, breachedAt: 1790950000 };
+
+    expect(messageOf(late)).toBeNull();
+    expect(stateOf(late)).toBe("broken");
+    expect(marksOf(late)).toEqual({ open: false, done: false });
+    expect(panelLine(late)).toBe(i18next.t("screens.torrents.panel.obligationBroken", { date: dayOf(late.breachedAt) }));
+    expect(alertOf([], [entry], [late]).breached.size).toBe(1);
   });
 
   it("never says « en cours » of a row met by the seed time, nor draws a due date for it", () => {
@@ -161,7 +182,7 @@ describe("the removal's confirmation names the obligations it would end", () => 
   };
   const body = i18next.t("verbs.trackers.remove.obligationBody");
 
-  // THE THREE CASES, BEFORE ROW 1005 → AFTER: running named → named; met by the seed time with no
+  // THE CASES, BEFORE ROW 1005 → AFTER: running named → named; met by the seed time with no
   // `satisfiedAt` named (« en cours », false) → silent; met earlier named → named. Never « libre », and never
   // silent for an obligation the server judges unmet.
   it.each([
@@ -169,6 +190,12 @@ describe("the removal's confirmation names the obligations it would end", () => 
     ["met by the seed time, with no satisfiedAt", { satisfiedBy: "seedTime" as const }, false],
     ["met earlier, owed again under today's rule", { metEarlierAt: 1790700000 }, true],
     ["met, then stamped by a breach", { satisfiedAt: 1790900000, satisfiedBy: "ratio" as const, breachedAt: 1790950000 }, false],
+    // REVIEW a1, finding 2: the states no dialog test posed. A broken, a released or a met-by-ratio obligation
+    // is not running: « Retirer » closes nothing, so it names nothing.
+    ["broken", { breachedAt: 1790950000 }, false],
+    ["released", { releasedAt: 1790960000, releasedBy: "removedHere" as const }, false],
+    ["met by the ratio, with no satisfiedAt", { satisfiedBy: "ratio" as const }, false],
+    ["met by the ratio, dated", { satisfiedAt: 1790900000, satisfiedBy: "ratio" as const }, false],
   ])("an obligation %s", async (_name, fields, named) => {
     const said = await confirmation({ ...running, ...fields });
 

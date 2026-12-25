@@ -51,6 +51,16 @@ describe("outcomeOf — what ended an obligation, and why", () => {
     })).toEqual({ outcome: "released", at: RELEASED_AT, reason: "removedHere", metAt: MET_AT });
   });
 
+  // ROW 1005 (review a1): ONE judgement, `stateOf`'s — a breach met later is broken, so it has no outcome.
+  it("says nothing of a breach met later, and a met outcome where a dated meeting stands at or before it", () => {
+    const breach = { ...RUNNING, breachedAt: RELEASED_AT, satisfiedBy: "ratio" as const };
+
+    expect(outcomeOf({ ...breach, satisfiedAt: RELEASED_AT + 1 })).toBeNull();
+    expect(outcomeOf({ ...breach, satisfiedAt: null })).toBeNull();
+    expect(outcomeOf({ ...breach, satisfiedAt: RELEASED_AT })).toEqual({ outcome: "met", at: RELEASED_AT, reason: "ratio" });
+    expect(messageOf({ ...breach, satisfiedAt: RELEASED_AT + 1 })).toBeNull();
+  });
+
   it("never blanks a why the layer did not give: it is said unknown", () => {
     expect(outcomeOf({ ...RUNNING, satisfiedAt: MET_AT })).toEqual({ outcome: "met", at: MET_AT, reason: "unknown" });
     expect(outcomeOf({ ...RUNNING, releasedAt: RELEASED_AT }))

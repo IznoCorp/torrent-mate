@@ -172,6 +172,11 @@ describe("a cross-seed confirmation names the obligations the server judges unme
     ["met by the seed time, with no satisfiedAt", { satisfiedBy: "seedTime" }, false],
     ["met earlier, owed again under today's rule", { metEarlierAt: 1790700000 }, true],
     ["met, then stamped by a breach", { satisfiedAt: 1790900000, satisfiedBy: "ratio", breachedAt: 1790950000 }, false],
+    // REVIEW a1, finding 2: a broken, a released and a met-by-ratio obligation is not running either.
+    ["broken", { breachedAt: 1790950000 }, false],
+    ["released", { releasedAt: 1790960000, releasedBy: "removedHere" }, false],
+    ["met by the ratio, with no satisfiedAt", { satisfiedBy: "ratio" }, false],
+    ["met by the ratio, dated", { satisfiedAt: 1790900000, satisfiedBy: "ratio" }, false],
   ];
 
   it.each(CASES)("an obligation %s", async (_name, fields, named) => {
