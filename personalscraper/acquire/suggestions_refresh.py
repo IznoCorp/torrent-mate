@@ -37,8 +37,10 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Final, Protocol, runtime_checkable
 
+import requests
+
 from personalscraper.acquire.domain import FollowKind, SourceOutcomeRow, SuggestionReason, SuggestionRow
-from personalscraper.api._contracts import ApiError, MediaType
+from personalscraper.api._contracts import ApiError, CircuitOpenError, MediaType
 from personalscraper.api.metadata._base import Recommendation, TitleCard
 from personalscraper.core.identity import MediaRef
 from personalscraper.logger import get_logger
@@ -88,6 +90,10 @@ _TOO_MANY: Final[int] = 429
 
 #: The provider a card's title, poster and ids are read from, by its id there (rows 941, 942).
 _DETAILS_PROVIDER: Final[str] = "tmdb"
+
+#: What a TMDB completion call raises when TMDB or the way to it fails: an HTTP answer that is no success, an open
+#: circuit, a timeout or a lost connection. Anything else is a defect of ours, never taken for an outage.
+_TRANSPORT_FAILURES: Final = (ApiError, CircuitOpenError, requests.RequestException)
 
 #: The rows read at a time when the whole stored deck is read.
 _DECK_PAGE: Final[int] = 500
@@ -333,6 +339,11 @@ def refresh_suggestions(
 
     Returns:
         The run's report.
+
+    Raises:
+        Exception: Whatever a TMDB completion call raised that is no transport failure (a defect of ours, a parser
+            that cannot read an answer), logged with its traceback: the run settles in error rather than retry it
+            at every card and every run (see :func:`_complete_ids` and :func:`_complete_details` for what stands).
     """
     budget = _Budget(max_details)
     last = store.suggestions.refreshed_at()
@@ -614,6 +625,11 @@ def _complete_ids(provider: Recommender, rows: list[SuggestionRow], budget: _Bud
 
     Returns:
         The rows that can be stored, in deck order.
+
+    Raises:
+        Exception: What a call raised that is no transport failure (:data:`_TRANSPORT_FAILURES`), logged with its
+            traceback. Nothing is written before it: the previous deck stands as it was, and so do the sources'
+            last outcomes.
     """
     if not isinstance(provider, IdsReader):
         return rows
@@ -627,7 +643,7 @@ def _complete_ids(provider: Recommender, rows: list[SuggestionRow], budget: _Bud
             continue
         try:
             ids = provider.get_external_ids(row.provider_id)
-        except Exception as exc:  # noqa: BLE001 — one card nobody could check is left out, the deck stands
+        except _TRANSPORT_FAILURES as exc:  # one card nobody could check is left out, the deck stands
             if isinstance(exc, ApiError) and exc.http_status == _TOO_MANY:
                 budget.stop()  # NO HAMMERING: the run asks TMDB nothing more
             log.warning(
@@ -637,6 +653,10 @@ def _complete_ids(provider: Recommender, rows: list[SuggestionRow], budget: _Bud
                 error=str(exc),
             )
             continue
+        except Exception:
+            # A DEFECT IS NO OUTAGE: taken for one, it would drop this card from every deck at every run, unseen.
+            log.error("acquire.suggestions_refresh.ids_defect", provider_id=row.provider_id, exc_info=True)
+            raise
         kept.append(replace(row, external_ids={**ids, **row.external_ids}))
     return kept
 
@@ -670,6 +690,12 @@ def _complete_details(store: AcquireStore, cards: CardReader | None, now: int, b
 
     Returns:
         The cards still to complete: holding a TMDB id, not answered for.
+
+    Raises:
+        Exception: What a call raised that is no transport failure (:data:`_TRANSPORT_FAILURES`), logged with its
+            traceback. The deck is already replaced by then: it stands, the cards completed before keep their
+            answer, and this card and every one after it wait, with the provider's title and no poster, for a
+            later run.
     """
     todo = [row for row in store.suggestions.undetailed() if _tmdb_id(row) is not None]
     if cards is None:
@@ -692,10 +718,14 @@ def _complete_details(store: AcquireStore, cards: CardReader | None, now: int, b
                 left += 1
                 continue
             card = TitleCard(title="")  # TMDB knows no such id: an answer, the provider's title stays
-        except Exception as exc:  # noqa: BLE001 — an outage leaves the card for the next run
+        except (CircuitOpenError, requests.RequestException) as exc:  # an outage leaves the card for the next run
             log.warning("acquire.suggestions_refresh.details_failed", tmdb_id=tmdb_id, error=str(exc))
             left += 1
             continue
+        except Exception:
+            # A DEFECT IS NO OUTAGE: taken for one, it would spend a call on every card at every run, unseen.
+            log.error("acquire.suggestions_refresh.details_defect", tmdb_id=tmdb_id, exc_info=True)
+            raise
         store.suggestions.set_details(
             row.id,
             title=card.title.strip() or row.title,

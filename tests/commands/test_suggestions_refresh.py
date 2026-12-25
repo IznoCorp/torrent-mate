@@ -597,6 +597,31 @@ class TestSources:
 
         assert [c[0] for c in provider.calls] == ["tt3", "tt1"]
 
+    def test_a_refusal_after_an_answer_still_stops_the_source(self, store: ConcreteAcquireStore) -> None:
+        """A answers, B is refused: C is never asked, an answer before the refusal does not lift the stop (row 924)."""
+        index = _FakeIndex([_item("show", f"S{i}", imdb=f"tt{i}") for i in (1, 2, 3)])
+        provider = _Raising({"tt2": _refused(403)}, answers={"tt1": [_rec("x", "X")], "tt3": [_rec("y", "Y")]})
+
+        report = refresh_suggestions(store, index, [provider], now=_NOW, max_seeds=10)
+
+        assert [r.provider_id for r in _deck(store)] == ["x"]
+        assert (report.asked, report.failed) == (1, 1)
+
+    def test_a_failed_seed_keeps_only_the_cards_the_feeding_source_gave_it(self, store: ConcreteAcquireStore) -> None:
+        """Trakt fed A's card; now Trakt refuses and TMDB fails on A, answers B: no Trakt card in TMDB's deck (row 676).
+
+        Kept beside TMDB's cards, Trakt's would make ``source()`` name one feeder for a deck fed by two.
+        """
+        index = _FakeIndex([_item("movie", "A", tmdb=1, imdb="tt1"), _item("movie", "B", tmdb=2, imdb="tt2")])
+        refresh_suggestions(store, index, [_Provider(answers={"tt1": [_rec("x", "X")]})], now=_NOW, max_seeds=10)
+        tmdb = _TmdbProvider(answers={"2": [_tmdb_rec("9", "Nine", MediaType.MOVIE)]})
+        tmdb.failing = {"1"}
+
+        refresh_suggestions(store, index, [_Refusing(), tmdb], now=_NOW + DEFAULT_MIN_INTERVAL_S + 1, max_seeds=10)
+
+        assert [(r.provider, r.provider_id) for r in _deck(store)] == [("tmdb", "9")]
+        assert store.suggestions.source() == "tmdb"
+
 
 class TestShowIds:
     """A TMDB show card's ids are completed before the owned check; a card whose completion fails is not stored."""
@@ -687,6 +712,33 @@ class TestShowIds:
 
         assert tmdb.ids_calls == ["8"]
         assert [r.provider_id for r in _deck(store)] == ["8"]
+
+    def test_a_defect_in_the_ids_completion_is_raised_with_its_traceback_and_the_previous_deck_stands(
+        self, store: ConcreteAcquireStore, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A parser bug is no outage: logged with its traceback, raised after one call; deck and outcomes stand."""
+        index = _FakeIndex([_item("show", "Held", tmdb=30)])
+        tmdb = _TmdbProvider(answers={"30": [_tmdb_rec("9", "Nine")]}, ids={"9": {"tvdb": "70009"}})
+        refresh_suggestions(store, index, [tmdb], now=_NOW, max_seeds=10)
+        outcomes = store.suggestions.outcomes()
+        tmdb.answers = {"30": [_tmdb_rec("7", "Seven"), _tmdb_rec("8", "Eight")]}
+
+        def defect(tv_id: int | str) -> dict[str, str]:
+            tmdb.ids_calls.append(str(tv_id))
+            raise TypeError("'NoneType' object is not subscriptable")
+
+        tmdb.get_external_ids = defect  # type: ignore[method-assign]
+        tmdb.ids_calls.clear()
+
+        with caplog.at_level("ERROR"), pytest.raises(TypeError):
+            refresh_suggestions(store, index, [tmdb], now=_NOW + DEFAULT_MIN_INTERVAL_S + 1, max_seeds=10)
+
+        assert tmdb.ids_calls == ["7"]
+        assert [r.provider_id for r in _deck(store)] == ["9"]
+        assert store.suggestions.refreshed_at() == _NOW
+        assert store.suggestions.outcomes() == outcomes
+        assert "acquire.suggestions_refresh.ids_defect" in caplog.text
+        assert "'exc_info': True" in caplog.text
 
 
 class TestDetails:
@@ -875,6 +927,55 @@ class TestDetails:
             _NOW + DEFAULT_MIN_INTERVAL_S + 1,
         )
 
+    def test_a_timeout_is_counted_among_the_cards_left(self, store: ConcreteAcquireStore) -> None:
+        """A card whose read timed out is still to complete, and the report says so."""
+        cards = _Cards(raises={"1": requests.exceptions.Timeout("read timed out")})
+
+        self._trakt_deck(store, 1, cards=cards)
+        report = refresh_suggestions(
+            store, _FakeIndex([_item("show", "Held", imdb="tt1")]), [], now=_NOW + 1, max_seeds=10, cards=cards
+        )
+
+        assert report.details_remaining == 1
+        assert len(cards.calls) == 2
+
+    def test_a_title_is_carried_onto_the_same_identity_only(self, store: ConcreteAcquireStore) -> None:
+        """The same Trakt id now names a film: the show's localized title is not carried onto it."""
+        cards = _Cards(cards={"1": TitleCard(title="Localized Show", poster="https://img/1.jpg")})
+        index = _FakeIndex([_item("show", "Held", imdb="tt1")])
+        provider = self._trakt_deck(store, 1, cards=cards)
+        provider.answers = {
+            "tt1": [_rec("slug-1", "Film Original", MediaType.MOVIE)],
+        }
+
+        refresh_suggestions(store, index, [provider], now=_NOW + DEFAULT_MIN_INTERVAL_S + 1, max_seeds=10, cards=cards)
+
+        (row,) = _deck(store)
+        assert (row.kind, row.title, row.poster, row.details_at) == ("movie", "Film Original", None, None)
+
+    def test_a_defect_in_the_details_completion_is_raised_with_its_traceback_after_the_deck_is_replaced(
+        self, store: ConcreteAcquireStore, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A parser bug is no outage: logged with its traceback and raised; the new deck stands, its cards wait.
+
+        The card before the defect keeps TMDB's answer; the faulty card and every one after it are asked no more
+        this run and stay to complete (``details_at`` NULL), so a later run takes them again.
+        """
+        cards = _Cards(raises={"2": KeyError("name")})
+
+        with caplog.at_level("ERROR"), pytest.raises(KeyError):
+            self._trakt_deck(store, 3, cards=cards)
+
+        assert [c[0] for c in cards.calls] == ["1", "2"]
+        assert [(r.provider_id, r.details_at) for r in _deck(store)] == [
+            ("slug-1", _NOW),
+            ("slug-2", None),
+            ("slug-3", None),
+        ]
+        assert store.suggestions.refreshed_at() == _NOW
+        assert "acquire.suggestions_refresh.details_defect" in caplog.text
+        assert "'exc_info': True" in caplog.text
+
 
 class _Raising:
     """A fake ``RecommendationProvider`` that raises, for each seed, the exception named for it."""
@@ -1042,6 +1143,46 @@ class TestSourceOutcomes:
             "tmdb": earlier,
         }
 
+    def test_the_outcomes_are_written_before_the_deck_is_replaced(
+        self, store: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The deck's write fails: the outcomes are already stored, the screens still learn how each source ended."""
+
+        def broken(rows: object, *, asked_seeds: object) -> None:
+            raise sqlite3.OperationalError("database is locked")
+
+        monkeypatch.setattr(store.suggestions, "replace_deck", broken)
+        index = _FakeIndex([_item("movie", "F", tmdb=1, imdb="tt1")])
+        tmdb = _TmdbProvider(answers={"1": [_tmdb_rec("9", "Nine", MediaType.MOVIE)]})
+
+        with pytest.raises(sqlite3.OperationalError):
+            refresh_suggestions(store, index, [_Refusing(), tmdb], now=_NOW, max_seeds=10)
+
+        assert store.suggestions.outcomes() == {
+            "trakt": SourceOutcomeRow("trakt", "refused", 403, _NOW),
+            "tmdb": SourceOutcomeRow("tmdb", "answered", None, _NOW),
+        }
+
+    def test_a_source_answering_nothing_showable_after_a_refusal_leaves_the_deck_to_its_feeder(
+        self, store: ConcreteAcquireStore
+    ) -> None:
+        """Trakt refuses, TMDB answers nothing to show: TMDB is « answered », the deck and its feeder stay Trakt's.
+
+        The screens read the deck's feeder (``source()``), not « answered », to say where the suggestions come from.
+        """
+        index = _FakeIndex([_item("movie", "F", tmdb=1, imdb="tt1")])
+        refresh_suggestions(store, index, [_Provider(answers={"tt1": [_rec("x", "X")]})], now=_NOW, max_seeds=10)
+        later = _NOW + DEFAULT_MIN_INTERVAL_S + 1
+
+        refresh_suggestions(store, index, [_Refusing(), _TmdbProvider()], now=later, max_seeds=10)
+
+        assert store.suggestions.outcomes() == {
+            "trakt": SourceOutcomeRow("trakt", "refused", 403, later),
+            "tmdb": SourceOutcomeRow("tmdb", "answered", None, later),
+        }
+        assert [(r.provider, r.provider_id) for r in _deck(store)] == [("trakt", "x")]
+        assert store.suggestions.source() == "trakt"
+
     @responses.activate
     def test_trakt_refusing_the_key_through_the_real_transport_is_stored_refused(
         self, store: ConcreteAcquireStore
@@ -1201,6 +1342,27 @@ class TestCommand:
 
         assert result.exit_code == 0, result.output  # type: ignore[attr-defined]
         assert row_ended_by == []
+
+    def test_a_defect_in_the_completion_closes_the_row_in_error(self, configured: Path, test_config) -> None:
+        """A TMDB completion that raises a defect ends the run in error: the row closes on it, the shell reads non-0."""
+        recommendation = Recommendation(
+            provider="trakt",
+            provider_id="slug",
+            title="Original",
+            year=2019,
+            media_type=MediaType.TV,
+            external_ids={"tmdb": "1", "tvdb": "70001"},
+        )
+        provider = _Provider(answers={"tt1": [recommendation]})
+        cards = _Cards(raises={"1": TypeError("unexpected body")})
+        row_ended_by: list[BaseException] = []
+
+        with patch("personalscraper.app.jobs.suggestions._card_reader", return_value=cards):
+            index = _FakeIndex([_item("show", "A", imdb="tt1")])
+            result = _invoke(provider, index, test_config=test_config, row_ended_by=row_ended_by)
+
+        assert result.exit_code != 0  # type: ignore[attr-defined]
+        assert [type(exc).__name__ for exc in row_ended_by] == ["TypeError"]
 
     def test_unconfigured_databases_exit_one(self, test_config) -> None:
         """No ``acquire.db_path`` / ``indexer.db_path``: a message and exit 1, as the catalogue's."""

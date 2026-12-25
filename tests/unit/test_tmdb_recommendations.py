@@ -38,11 +38,12 @@ _TV_PAGE: dict[str, Any] = {
 }
 
 
-def _client(answer: object) -> tuple[TMDBClient, MagicMock]:
+def _client(answer: object, language: str = "fr-FR") -> tuple[TMDBClient, MagicMock]:
     """Build a client over a fake transport answering ``answer``.
 
     Args:
         answer: What the transport's ``get`` returns, or the exception it raises.
+        language: The metadata language the client is configured with.
 
     Returns:
         The client and its transport.
@@ -52,7 +53,7 @@ def _client(answer: object) -> tuple[TMDBClient, MagicMock]:
         transport.get.side_effect = answer
     else:
         transport.get.return_value = answer
-    return TMDBClient(transport=transport, language="fr-FR"), transport
+    return TMDBClient(transport=transport, language=language), transport
 
 
 class TestGetRecommendations:
@@ -267,3 +268,23 @@ class TestParseTitleCard:
     def test_a_malformed_appended_block_gives_no_ids(self) -> None:
         """An ``external_ids`` that is no object gives no id, never an error."""
         assert parse_title_card({"name": "N", "external_ids": "junk"}, MediaType.TV).external_ids == {}
+
+
+class TestConfiguredLanguage:
+    """The language asked is the configured metadata language, never a constant (rows 924, 942)."""
+
+    #: A configured language that is not the client's default, so a constant « fr-FR » cannot pass for it.
+    _LANGUAGE = "de-DE"
+
+    def test_recommendations_are_asked_in_the_configured_language(self) -> None:
+        """A client configured in German asks TMDB's recommendations in German."""
+        client, transport = _client(_MOVIE_PAGE, language=self._LANGUAGE)
+        client.get_recommendations("603", MediaType.MOVIE)
+        assert transport.get.call_args.kwargs["params"]["language"] == self._LANGUAGE
+
+    @pytest.mark.parametrize("media_type", [MediaType.MOVIE, MediaType.TV])
+    def test_a_title_card_is_asked_in_the_configured_language(self, media_type: MediaType) -> None:
+        """A client configured in German asks a film's and a show's card in German."""
+        client, transport = _client(_TV_CARD, language=self._LANGUAGE)
+        client.get_title_card("201", media_type)
+        assert transport.get.call_args.kwargs["params"]["language"] == self._LANGUAGE

@@ -53,7 +53,10 @@ export function DiscoverTab(): ReactElement {
   // and foot under it are drawn again when it lands (`installSuggestionsLookup`).
   const { data: sources = [] } = useRecommendationSources();
   // AN EMPTY DECK IS ONE THE READ ANSWERED WITH NO CARD: before the read lands, nothing is known to be empty.
-  const sourceNote = <SourceNote sources={sources} deckEmpty={read.data?.suggestions?.length === 0} />;
+  // THE NOTE NAMES THE DECK'S FEEDER, the source the server serves, never a source that merely answered (row 924).
+  const sourceNote = (
+    <SourceNote sources={sources} deckEmpty={read.data?.suggestions?.length === 0} source={read.data?.source} />
+  );
 
   // THE FRAGMENT FILLS WHAT THIS DRAWS, and it has to be asked AFTER the
   // drawing: `render()` calls the same verbs, but it calls them before React

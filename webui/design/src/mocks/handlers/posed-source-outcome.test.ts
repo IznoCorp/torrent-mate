@@ -36,4 +36,15 @@ describe("a posed recommendation source outcome", () => {
     poseSourceOutcome("refused");
     expect(posedDeckSource()).toBeUndefined();
   });
+
+  it("serves TMDB after Trakt when a second source is posed, the older deck still Trakt's (row 924)", () => {
+    resetMockState();
+    poseSourceOutcome("refused", false, "answered");
+
+    expect(sourceOutcomes()).toEqual([
+      { provider: "trakt", outcome: "refused", httpStatus: 403, at: 1786347600 },
+      { provider: "tmdb", outcome: "answered", httpStatus: null, at: 1786347600 },
+    ]);
+    expect(posedDeckSource()).toBe("trakt");
+  });
 });

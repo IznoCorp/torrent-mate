@@ -17,10 +17,11 @@ import type { RecommendationSource } from "../../lib/recommendation-sources";
  *
  * @param outcome How the last refresh's ask ended.
  * @param emptyDeck Whether the deck holds no card, rather than an older deck.
+ * @param second How the same refresh's ask of TMDB ended; omitted, Trakt is the only source.
  */
-function pose(outcome: RecommendationSource["outcome"], emptyDeck = true): void {
+function pose(outcome: RecommendationSource["outcome"], emptyDeck = true, second?: RecommendationSource["outcome"]): void {
   window.__mocks?.reset();
-  window.__mocks?.poseSourceOutcome(outcome, emptyDeck);
+  window.__mocks?.poseSourceOutcome(outcome, emptyDeck, second);
   window.__queries?.removeQueries({ queryKey: suggestionsQuery.queryKey });
   window.__queries?.removeQueries({ queryKey: recommendationSourcesQuery.queryKey });
 }
@@ -37,6 +38,12 @@ export function sourceRefusedStates(): NamedState[] {
       "Découvrir — Trakt refuse notre clé au-dessus d'un ancien deck : la note est au-dessus de la première carte",
       () => {
         pose("refused", false);
+        applyState({ page: "discover", phase: "ready" });
+      }],
+    ["discover-source-refused-second-empty",
+      "Découvrir — Trakt refuse notre clé, TMDB a répondu sans rien à montrer, l'ancien deck de Trakt reste : la note ne dit pas que les suggestions viennent de TMDB",
+      () => {
+        pose("refused", false, "answered");
         applyState({ page: "discover", phase: "ready" });
       }],
     ["discover-source-unreachable",

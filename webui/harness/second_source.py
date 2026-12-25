@@ -10,7 +10,10 @@ WHAT IS READ, at 390 px and on a 1440 px desktop:
    once, above the surface's body, and stays inside the window's width;
 2. `discover-no-source`: a deck no source fed carries no such line;
 3. `discover-source-refused-old-deck` (row 916's note over an older deck): the line names the source the note says
-   refuses our key, the one whose earlier refresh filled that deck, never another source.
+   refuses our key, the one whose earlier refresh filled that deck, never another source;
+4. `discover-source-refused-second-empty`: Trakt refuses, TMDB answered with nothing the deck can show, and Trakt's
+   older deck stays: the note says no suggestion came from TMDB (`sourceRefusedRestSeveral`), never that the
+   suggestions come from it, and the line still names Trakt.
 
 `TM_SHOTS` names a folder the captures are written to, one per reading.
 
@@ -35,6 +38,22 @@ UNFED = "discover-no-source"
 # An older deck kept under a refusal, the note naming the refusing source, and the line that must name it too.
 KEPT = "discover-source-refused-old-deck"
 KEPT_LINE = WORDS["discover"]["deckSource"].replace("{{provider}}", WORDS["settings"]["labels"]["trakt"])
+# The same older deck, TMDB having answered with nothing to show: the note's sentence, from the reader's own hour on
+# (the words before it are the same in both), for the one it must say and the one it must not.
+SECOND_EMPTY = "discover-source-refused-second-empty"
+NAMES = {"provider": WORDS["settings"]["labels"]["trakt"], "others": WORDS["settings"]["labels"]["tmdb"]}
+
+
+def worded(key):
+    """The note's sentence `key` with Trakt and TMDB named, from where the reader's own hour ends."""
+    text = WORDS["discover"][key]
+    for name, value in NAMES.items():
+        text = text.replace("{{" + name + "}}", value)
+    return text.split("({{time}})")[1].strip()
+
+
+SEVERAL, OTHERS = worded("sourceRefusedRestSeveral"), worded("sourceRefusedOthers")
+NOTE_TEXT = """() => document.querySelector('[data-part="discover/source-refused"]')?.textContent ?? ''"""
 # How long a surface is given to say what a read it asked for brought back.
 ARRIVES = 6000
 # Every source line on the page, with where it stands against the window and the surface's body.
@@ -76,6 +95,14 @@ async def read(page, journal, frame):
     journal.check(f"{frame}, {KEPT}: the line names the refusing source, « {KEPT_LINE} »",
                   [one["text"] for one in lines] == [KEPT_LINE], str(lines))
     await shoot(page, f"{KEPT}-source-{frame}")
+    await go(page, journal, SECOND_EMPTY)
+    lines = await read_lines(page, SECOND_EMPTY)
+    note = await page.evaluate(NOTE_TEXT)
+    journal.check(f"{frame}, {SECOND_EMPTY}: the note says « …{SEVERAL[:40]}… »", SEVERAL in note, note)
+    journal.check(f"{frame}, {SECOND_EMPTY}: never « …{OTHERS[:40]}… »", OTHERS not in note, note)
+    journal.check(f"{frame}, {SECOND_EMPTY}: the line still names Trakt, « {KEPT_LINE} »",
+                  [one["text"] for one in lines] == [KEPT_LINE], str(lines))
+    await shoot(page, f"{SECOND_EMPTY}-source-{frame}")
 
 
 async def main():
