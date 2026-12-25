@@ -34,6 +34,7 @@ import { followsQuery, incompleteShowsQuery } from "./queries";
 import type { Follow, FollowSubject } from "./types";
 import { followFraction, UNKNOWN_FRACTION } from "./follow-vocabulary";
 import { followKeyOf } from "../../lib/follow-key";
+import { failureInWords } from "../../lib/reasons";
 import { inFlightCards, ladderIdOf, liveCards, setAsideCards, todoCards } from "../../lib/arrival-slots";
 import { originLine, plexFoundNothing } from "./card-markup";
 import { followOffered } from "./follow-offer";
@@ -96,6 +97,12 @@ export type FollowFacts = {
    * EVERY card there answering to the subject, never the first one: their order says nothing.
    */
   tunnelError: boolean;
+  /**
+   * What that failed step says in full (row 949): the reason's whole sentence with its way out, else the step's own
+   * sentence; null where no card answering to the subject stopped on a step. The panel the card's body opens says it,
+   * once, above its acts — the card says the step and a short cause.
+   */
+  failure: string | null;
   /**
    * The staged medium of each card the panel acts on (row 106) — the card in error « Abandonner »
    * quarantines, the card set aside « Supprimer » deletes, the card « Résoudre » continues: the
@@ -207,6 +214,21 @@ export function decisionJourneyOf(decisions: Decisions | undefined, title: strin
   if (!Array.isArray(decisions?.pending) || !Array.isArray(decisions?.settled)) return null;
   const pending = decisions.pending.find((decision) => decision.title === title || decision.folder === title);
   return (pending ?? settledDecisionOf(decisions, { title }))?.journeyId ?? null;
+}
+
+/**
+ * What a card stopped on a failed step says in full, for the panel its body opens.
+ *
+ * Args:
+ *     answer: The queue as it answered, if it has.
+ *     subject: What the panel is about.
+ *
+ * Returns:
+ *     The reason's whole sentence, else the step's own; null where no answering card stopped on a step.
+ */
+function failureOf(answer: AcquisitionQueue | undefined, subject: MediumTarget): string | null {
+  const stopped = answer ? answeringCards(todoCards(answer), subject).find((one) => one.failedStep !== undefined) : undefined;
+  return stopped?.failedStep === undefined ? null : failureInWords(stopped.failedStep, stopped.failedReason);
 }
 
 /**
@@ -471,6 +493,7 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
     tunnelError: answer
       ? answeringCards(todoCards(answer), subject).some((one) => one.failedStep !== undefined)
       : false,
+    failure: failureOf(answer, subject),
     // OVER EVERY ANSWERING CARD, in error or not: beside a card of another folder, the panel names
     // none, so « Abandonner » opened from that other card moves no folder.
     errorMedium: answer ? oneMediumOf(todoCards(answer), subject) : null,

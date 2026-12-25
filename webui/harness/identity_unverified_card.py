@@ -11,9 +11,9 @@ THE CARD SAYS THE STEP AND A SHORT CAUSE; THE WHOLE SENTENCE WITH ITS WAY OUT IS
 2. `acq-todo-identity-staged-no-id`: the card says the same line for the folder to file, and offers « Relancer » and
    « Abandonner » only (a third foot, « Re-scraper ce passage », made the card taller than R47 allows its poster, and
    wrapped at 390 px beside the two others);
-3. the BODY of each of those two cards opens the journey panel, which says the whole sentence with its way out, once,
-   directly above the panel's acts, « Re-scraper ce passage » among them; the panel of a card with no failed step says
-   no failed step;
+3. the BODY of each of those two cards opens its folder panel, and « Voir le parcours » there opens the journey panel;
+   each says the whole sentence with its way out, once, above its acts (the journey panel's with « Re-scraper ce
+   passage » among them); the panel of a card with no failed step says no failed step;
 4. `run-detail-dispatch-identity-unverified`: the run page says the whole sentence in French, by the reason's typed
    `failedReason`, with the way out the old-style NFO has (the folder's sheet, « Re-scraper les métadonnées »), never
    the guard's English line.
@@ -51,6 +51,7 @@ RESCRAPE_FOOT = WORDS["panels"]["journey"]["rescrape"]
 # The opening of the sentence a card stopped on a failed step says (« L'étape « … » a échoué »): none of it on a card
 # that stopped on no step.
 STEP_SAID = SURFACES["card"]["failedStep"].split("{{step}}")[0]
+SEE_JOURNEY = WORDS["panels"]["follow"]["seeJourney"]
 SHOTS = os.environ.get("TM_SHOTS")
 
 # One card of « À traiter », by its title: its sentence and each foot.
@@ -89,6 +90,26 @@ OPEN_PLAIN_PANEL = """(stepSaid) => {
   const body = card?.querySelector('[data-part="card/body"][data-panel]') ?? null;
   body?.click();
   return body !== null;
+}"""
+# The folder panel's act that opens the journey panel, tapped by its label.
+SEE_JOURNEY_TAP = """(label) => {
+  const act = [...document.querySelectorAll('#sheet [data-part="sheet/action"]')].find(one => one.textContent.trim() === label);
+  act?.click();
+  return act !== undefined;
+}"""
+# The open panel scrolled to its end, then where the sentence and the first act stand against the window: the capture
+# shows both, or the check says which is out of view.
+PANEL_IN_VIEW = """([start, label]) => {
+  const sheet = document.querySelector('#sheet');
+  for (const node of sheet.querySelectorAll('*')) if (node.scrollHeight > node.clientHeight + 1) node.scrollTop = node.scrollHeight;
+  const note = [...sheet.querySelectorAll('*')].filter(node => node.children.length === 0 && node.textContent.trim().startsWith(start)).pop();
+  const acts = [...sheet.querySelectorAll('[data-part="sheet/action"]')];
+  const act = acts.find(one => one.textContent.trim() === label) ?? acts[0];
+  const inside = node => node !== undefined && node !== null && (() => {
+    const box = node.getBoundingClientRect();
+    return box.top >= 0 && box.bottom <= window.innerHeight;
+  })();
+  return { note: inside(note), act: inside(act) };
 }"""
 # The open panel: its text, its acts in order, and where the sentence stands among them.
 PANEL_READ = """() => {
@@ -160,15 +181,10 @@ async def read_old_style_remedy(page, journal):
     )
 
 
-async def read_panel(page, journal, cause):
-    """Holds the journey panel the card's body opens: the whole sentence, once, above the acts, the rescrape among them."""
-    opened = await page.evaluate(OPEN_PANEL, FILM)
-    journal.check(f"the body of « {FILM} » opens its journey panel", opened, "")
-    if not opened:
-        return
-    await page.wait_for_timeout(700)
+async def read_panel(page, journal, cause, name, rescrape):
+    """Holds a panel: the whole sentence, once, above the acts; the rescrape among them where the panel is the journey's."""
     panel = await page.evaluate(PANEL_READ)
-    journal.check("the panel is open", panel is not None, "")
+    journal.check(f"the {name} panel is open", panel is not None, "")
     if panel is None:
         return
     sentence = said(cause, FILM).rstrip(".")
@@ -178,12 +194,37 @@ async def read_panel(page, journal, cause):
     journal.check(
         "directly above the acts: before the first of them", 0 <= where < panel["firstActionAt"], str(panel["actions"])
     )
-    journal.check(f"the act « {RESCRAPE_FOOT} » is in the panel", RESCRAPE_FOOT in panel["actions"], str(panel["actions"]))
+    journal.check(
+        f"the act « {RESCRAPE_FOOT} » is {'in' if rescrape else 'not in'} the {name} panel",
+        (RESCRAPE_FOOT in panel["actions"]) == rescrape,
+        str(panel["actions"]),
+    )
+    view = await page.evaluate(PANEL_IN_VIEW, [sentence[:40], RESCRAPE_FOOT if rescrape else None])
+    journal.check(f"the sentence is in view of the {name} panel once scrolled to its end", view["note"], str(view))
+    journal.check(f"and so is its act « {RESCRAPE_FOOT if rescrape else 'first'} »", view["act"], str(view))
     journal.check(
         "and no line of it is empty or the guard's English line",
         RAW not in panel["text"] and "{{" not in panel["text"],
         panel["text"],
     )
+
+
+async def read_panels(page, journal, cause, size, state):
+    """Taps the card's body, holds the folder panel it opens, then « Voir le parcours » and holds the journey panel."""
+    opened = await page.evaluate(OPEN_PANEL, FILM)
+    journal.check(f"the body of « {FILM} » opens its folder panel", opened, "")
+    if not opened:
+        return
+    await page.wait_for_timeout(700)
+    await read_panel(page, journal, cause, "folder", False)
+    await shoot_view(page, f"panel-folder-{state}-{size}")
+    went = await page.evaluate(SEE_JOURNEY_TAP, SEE_JOURNEY)
+    journal.check(f"« {SEE_JOURNEY} » is offered by the folder panel", went, "")
+    if went:
+        await page.wait_for_timeout(900)
+        await read_panel(page, journal, cause, "journey", True)
+        await shoot_view(page, f"panel-journey-{state}-{size}")
+    await close_sheet(page)
 
 
 async def close_sheet(page):
@@ -244,18 +285,14 @@ async def readings(page, journal, size):
     await read_card(page, journal, "old_style_nfo", [ACQUISITION["todoRequeueFoot"], ACQUISITION["abandonFoot"]])
     await read_old_style_remedy(page, journal)
     await shoot(page, f"todo-identity-old-style-{size}")
-    await read_panel(page, journal, "old_style_nfo")
-    await shoot_view(page, f"panel-identity-old-style-{size}")
-    await close_sheet(page)
+    await read_panels(page, journal, "old_style_nfo", size, "old-style")
     await go(page, journal, "acq-todo-identity-staged-no-id")
     await page.evaluate(DISMISS_HINT, HINT)
     feet = [ACQUISITION["todoRequeueFoot"], ACQUISITION["abandonFoot"]]
     await read_card(page, journal, "staged_no_id", feet)
     await read_old_style_remedy(page, journal)
     await shoot(page, f"todo-identity-staged-no-id-{size}")
-    await read_panel(page, journal, "staged_no_id")
-    await shoot_view(page, f"panel-identity-staged-no-id-{size}")
-    await close_sheet(page)
+    await read_panels(page, journal, "staged_no_id", size, "staged-no-id")
     await go(page, journal, "acq-todo-loaded")
     await page.evaluate(DISMISS_HINT, HINT)
     await read_plain_panel(page, journal)
