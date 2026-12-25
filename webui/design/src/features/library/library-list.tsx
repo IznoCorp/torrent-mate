@@ -261,15 +261,20 @@ export function LibraryList(): ReactElement {
     }
   }
 
+  // THE FOLDERS NO ID NAMES, ABOVE THE LISTING that cannot hold them: served beside every page,
+  // read off the first. Under the listing they sat past `#libload`, the sentinel that loads the
+  // next page each time it nears the screen — reached after the whole library, so in practice
+  // never. Over the whole library only: a search, a category and « Récents » each narrow the
+  // identified rows, and none of them is a question about these folders.
+  const whole = !recent && String(state.q ?? "") === "" && ["", "all"].includes(String(state.libCat ?? ""));
+
   return (
     <>
+      {whole ? <UnidentifiedFolders folders={listing.data?.pages[0]?.unidentified ?? []} /> : null}
       {items}
       <div id="libload" className={loadFooter()} ref={footRef}>
         {foot}
       </div>
-      {/* THE FOLDERS NO ID NAMES, under the listing that cannot hold them: served beside every
-          page, read off the first. Not under « Récents », which is a lens on what arrived. */}
-      {recent ? null : <UnidentifiedFolders folders={listing.data?.pages[0]?.unidentified ?? []} />}
     </>
   );
 }

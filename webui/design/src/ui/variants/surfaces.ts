@@ -345,10 +345,17 @@ export const factRowBody = cva(
   },
 );
 
-/** A fact's name. With no value to report, it reads as absent. */
-export const factName = cva("fn text-3 [overflow-wrap:anywhere]", {
-  variants: { empty: { true: "text-muted-foreground font-medium", false: "font-semibold" } },
-  defaultVariants: { empty: false },
+/**
+ * A fact's name. With no value to report, it reads as absent.
+ * `wraps` is for the one kind of name that holds no space — a folder as the disk spells it: it
+ * breaks inside a token rather than run past the row at 390. Every other name wraps at its words.
+ */
+export const factName = cva("fn text-3", {
+  variants: {
+    empty: { true: "text-muted-foreground font-medium", false: "font-semibold" },
+    wraps: { true: "[overflow-wrap:anywhere]", false: "" },
+  },
+  defaultVariants: { empty: false, wraps: false },
 });
 
 /** A fact's value. A step that stopped the run says so in the danger tone. */

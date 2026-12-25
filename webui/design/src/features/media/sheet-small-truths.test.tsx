@@ -13,7 +13,9 @@ import i18next from "../../i18n";
 import fr from "../../i18n/fr.json";
 import { accountsQuery } from "../../lib/account";
 import type { PanelCache } from "../../ui/panel/contract";
+import { FactRows } from "../../ui/fact-rows";
 import { factName, sheetMeta } from "../../ui/variants";
+import { journalRow } from "../maintenance/compose";
 import { reassignOffered } from "../acquisition/reassign";
 import { MediaLibraryFacts } from "./media-library-facts";
 
@@ -68,8 +70,16 @@ describe("a long name with no space", () => {
     expect(sheetMeta()).toContain("[overflow-wrap:anywhere]");
   });
 
-  it("breaks inside a fact row's name, where the Maintenance journal prints a folder", () => {
-    expect(factName()).toContain("[overflow-wrap:anywhere]");
+  it("breaks inside a fact row's name only where the row asks it: the Maintenance journal's folder", () => {
+    const journal = journalRow({ at: Date.parse("2026-12-01T10:00:00Z") / 1000, op: "delete", path: "/medias/movies/A.Very.Long.Folder.Name.2020.MULTi.1080p", title: null, actor: "disk-clean", runUid: null });
+    const html = renderToStaticMarkup(createElement("ol", null, createElement(FactRows, { rows: [journal] })));
+    expect(html).toMatch(/class="[^"]*\[overflow-wrap:anywhere\][^"]*" data-part="flux\/name"/);
+  });
+
+  it("leaves every other fact row's name as it was: accounts, roles, trackers, ranking", () => {
+    expect(factName()).not.toContain("[overflow-wrap:anywhere]");
+    const html = renderToStaticMarkup(createElement("ol", null, createElement(FactRows, { rows: [{ label: "Disk", value: "1" }] })));
+    expect(html).not.toMatch(/class="[^"]*\[overflow-wrap:anywhere\][^"]*" data-part="flux\/name"/);
   });
 });
 

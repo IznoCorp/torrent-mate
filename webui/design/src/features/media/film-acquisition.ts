@@ -3,7 +3,8 @@
 // A film added, then un-followed while its download runs, has no follow and is not in the library
 // yet: its sheet read « Dans votre médiathèque non », « Suivi inactif », and offered « Ajouter »
 // over the running acquisition. Its card is live in the queue, and it is the medium's by its
-// title or by a provider id it shares with it — the test the season rows use (`askedSeasons`).
+// title or by a provider id it shares with it — the test the season rows use (`askedSeasons`) —
+// and by its kind: a series' card is never a film's.
 import { liveCards } from "../../lib/arrival-slots";
 import type { QueueCard } from "../../lib/engine-queue";
 import { useAcquisitionQueue, type AcquisitionQueue } from "../../lib/queue";
@@ -26,7 +27,12 @@ export function ofMedium(card: QueueCard, title: string, ids: Record<string, unk
 }
 
 /**
- * The live card of a medium that has no season: a film's acquisition, on its way or stopped for a hand.
+ * The live card of a film: its acquisition, on its way or stopped for a hand.
+ *
+ * NEVER A SERIES' CARD. A series' folder card has no season either, a provider numbers films and
+ * series apart (the same `tmdb` number names one of each) and two media may share a title: read
+ * without its kind, such a card made the film's sheet say « en cours » and withdrew « Ajouter ».
+ * A card nothing says the kind of (a folder no acquisition asked for) stays eligible.
  *
  * @param queue The queue as the server answered it.
  * @param title The medium, as the queue names it.
@@ -37,7 +43,8 @@ export function liveCardOf(
   queue: AcquisitionQueue | undefined, title: string, ids?: Record<string, unknown>,
 ): QueueCard | null {
   if (queue === undefined) return null;
-  return liveCards(queue).find((card) => ofMedium(card, title, ids) && card.season == null) ?? null;
+  return liveCards(queue)
+    .find((card) => card.kind !== "show" && card.season == null && ofMedium(card, title, ids)) ?? null;
 }
 
 /**

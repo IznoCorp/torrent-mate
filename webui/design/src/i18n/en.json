@@ -1436,7 +1436,6 @@
       "clearLabel": "Clear",
       "listLabel": "List",
       "gridLabel": "Grid",
-      "unidentifiedTitle": "Folders with no identity",
       "unidentifiedHeading_one": "No identity · {{count}} folder",
       "unidentifiedHeading_other": "No identity · {{count}} folders",
       "unidentifiedNote": "These folders are in the library with no provider identifier: they have no sheet and no action here. Their path finds them on the disk.",

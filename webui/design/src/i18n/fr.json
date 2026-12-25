@@ -1436,7 +1436,6 @@
       "clearLabel": "Effacer",
       "listLabel": "Liste",
       "gridLabel": "Grille",
-      "unidentifiedTitle": "Dossiers sans identité",
       "unidentifiedHeading_one": "Sans identité · {{count}} dossier",
       "unidentifiedHeading_other": "Sans identité · {{count}} dossiers",
       "unidentifiedNote": "Ces dossiers sont dans la médiathèque sans identifiant de fournisseur : ils n'ont ni fiche ni action ici. Leur chemin permet de les retrouver sur le disque.",

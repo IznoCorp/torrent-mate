@@ -389,7 +389,9 @@ export function AddScreen() {
                   <button
                     key={recent}
                     className={suggestionChip()}
-                    onClick={() => search(recent)}
+                    // THROUGH THE HELD SEARCH: a tap within the pause of a keystroke drops the search
+                    // the typing still owes, which would otherwise land after it and undo the tap.
+                    onClick={() => paused.submit(recent, search)}
                   >
                     {recent}
                   </button>

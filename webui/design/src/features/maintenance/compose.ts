@@ -80,6 +80,8 @@ function opWords(row: DeletionJournal["rows"][number]): string {
 export function journalRow(row: DeletionJournal["rows"][number]): FactRow {
   return {
     label: subjectOf(row),
+    // A FOLDER AS THE DISK SPELLS IT, often with no space: it breaks inside a token at 390.
+    labelWraps: true,
     value: dayStampOf(row.at),
     secondaryLine: [
       opWords(row),
