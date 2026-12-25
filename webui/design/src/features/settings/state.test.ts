@@ -48,7 +48,7 @@ describe("typedValue", () => {
 describe("a text a setting cannot hold", () => {
   const schedule = { file: "schedules", key: "schedules.jobs.search.cron", type: "schedule", raw: "40 3 * * *" } as never;
 
-  it.each(["tous les jours", "40 3 * *", "40 3 * * * *", "a b c d e", "40 3 * * lundi"])("refuses « %s » as a schedule", async (typed) => {
+  it.each(["every day", "40 3 * *", "40 3 * * * *", "a b c d e", "40 3 * * monday"])("refuses « %s » as a schedule", async (typed) => {
     const { refusedText } = await import("./state");
     expect(refusedText(schedule, typed)).toBe("settings.field.scheduleRefused");
   });
@@ -61,6 +61,6 @@ describe("a text a setting cannot hold", () => {
   it("refuses nothing of an emptied schedule, nor of another type's text", async () => {
     const { refusedText } = await import("./state");
     expect(refusedText(schedule, "  ")).toBeNull();
-    expect(refusedText({ file: "paths", key: "paths.staging", type: "path", raw: "/x" } as never, "n'importe quoi")).toBeNull(); // french-ok: any text typed in a field
+    expect(refusedText({ file: "paths", key: "paths.staging", type: "path", raw: "/x" } as never, "anything at all")).toBeNull();
   });
 });

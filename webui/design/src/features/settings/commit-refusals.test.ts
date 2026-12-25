@@ -73,7 +73,7 @@ describe("the commit button of a setting's panel", () => {
   });
 
   it("refuses a schedule nobody can read, says why, and files nothing", () => {
-    shown.fields.set("field/input|schedules:schedules.jobs.search.cron", { value: "tous les jours à 3 h" }); // french-ok: what a person types
+    shown.fields.set("field/input|schedules:schedules.jobs.search.cron", { value: "every day at three" });
 
     shown.verbs.get("commitsetting")!("schedules:schedules.jobs.search.cron", {} as HTMLElement);
 

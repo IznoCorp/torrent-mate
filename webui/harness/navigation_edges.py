@@ -134,7 +134,7 @@ EDGES = [
     {"edge": "L7", "walk": [SPACE_DEFERRAL, "tap:[data-acqtab=todo]", 'tap:#view [data-go="sys"]'],
      "stops": [HOME_STOP], "emits": ["features/acquisition/card-markup.ts:go=SYSTEM_PAGE"]},
     {"edge": "L2", "start": "nimportequoi", "walk": ['tap:[data-go="acq"]'],
-     "stops": [("/nimportequoi", "404", False)], "emits": ["app/not-found.tsx:go=acq"]},
+     "stops": [("/nimportequoi", "404", False)], "emits": ["app/not-found.tsx:go=entry.id"]},
     {"edge": "L3", "walk": ["bar:lib", "tap:[data-lens=inc]", "press:#view [data-panel]",
                             "tap:#sheet [data-complete]"],
      "stops": [(LIBRARY, "lib", False, True)], "emits": ["features/acquisition/verbs.ts:followLink=acq"]},
