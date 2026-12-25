@@ -1071,3 +1071,30 @@ def test_poll_catalog_never_hands_a_provider_an_id_of_another_namespace_nor_a_tv
     poll_catalog([_follow(MediaRef(tvdb_id=468000))], _registry([tmdb], [tmdb]), today=today)
     tmdb.get_tv.assert_not_called()
     tmdb.get_episodes.assert_not_called()
+
+
+def test_a_poll_over_three_shows_one_unreadable_reads_all_three() -> None:
+    """The poll reads a followed show's seasons, never its title: it asks TVDB in the ``AS_SERVED`` mode.
+
+    A real ``TVDBClient`` over a scripted transport; the middle show's title is served corrupted with no clean
+    translation, which the strict getters refuse. Three catalogues come back, the unreadable show's episode in
+    its own; the same client asked afterwards, outside the poll, still refuses that show.
+
+    # mutant: the ``AS_SERVED`` mode dropped around the TVDB ``get_tv`` of the poll (two catalogues).
+    """
+    from personalscraper.acquire.airing import poll_catalog
+    from personalscraper.api.metadata.tvdb import ProviderTitleUnreadableError
+    from tests._tvdb_titles import SHOW_IDS, UNREADABLE_ID, scripted_tvdb_client
+
+    client = scripted_tvdb_client()
+    registry = _make_registry(client, client)  # type: ignore[arg-type]
+    followed = [_make_series(show, f"Show {show}") for show in SHOW_IDS]
+
+    catalogs = poll_catalog(followed, registry, today=date(2026, 12, 25))
+
+    assert [catalog.media_ref.tvdb_id for catalog in catalogs] == list(SHOW_IDS)
+    unreadable = catalogs[1]
+    assert [(ep.season, ep.episode) for ep in unreadable.episodes] == [(1, 1)]
+    assert unreadable.series_status == "Continuing"
+    with pytest.raises(ProviderTitleUnreadableError):
+        client.get_tv(UNREADABLE_ID)

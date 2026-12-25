@@ -29,6 +29,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Literal, Protocol
 
+from personalscraper.api.metadata.title_mode import TitleMode, title_mode
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.acquisition.search_cache import SEARCH_CACHE, SearchResultCache
@@ -384,7 +385,10 @@ class ProviderSearch:
         if call is None:
             raise _unavailable(provider, LookupError(f"no client able to {method}"))
         try:
-            details = call(provider_id)
+            # A search result is shown, never filed: a title the provider serves corrupted is shown as
+            # served rather than answered as the provider being down.
+            with title_mode(TitleMode.AS_SERVED):
+                details = call(provider_id)
         except ApiError as exc:
             if exc.http_status == _NOT_FOUND:
                 return None

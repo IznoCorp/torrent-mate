@@ -466,6 +466,39 @@ def test_a_cross_seed_entry_says_so(config: Config, stores: Stores, tunnels: Tun
     assert [row.provenance for row in rows] == ["crossSeed", "downloaded"]
 
 
+def test_a_grab_kept_for_seeding_says_so_not_cross_seed(
+    config: Config, stores: Stores, tunnels: TunnelRepository
+) -> None:
+    """Row 866: grabbed here then marked kept for seeding, it is ``seedOnly`` (never filed), not a cross-seed."""
+    followed = stores.follow("Glass Harbour", ref=MediaRef(tmdb_id=900001))
+    stores.grabbed(HASH_A, followed, ref=MediaRef(tmdb_id=900001))
+    client = FakeClient(
+        [entry(HASH_A, tags=[SEED_PURE]), entry(HASH_B, tags=[SEED_PURE]), entry(HASH_D, tags=["c411"])]
+    )
+
+    rows = _read(config, stores, tunnels, client).downloads
+
+    assert [(row.info_hash, row.provenance) for row in rows] == [
+        (HASH_A, "seedOnly"),
+        (HASH_B, "crossSeed"),
+        (HASH_D, "downloaded"),
+    ]
+
+
+def test_a_sandboxs_grab_kept_for_seeding_says_so_on_its_own_tag(
+    test_config: Config, stores: Stores, tunnels: TunnelRepository
+) -> None:
+    """Row 866, as the preprod saw it: a scoped instance's ``seed mark`` writes ``seed-only``, read ``seedOnly``."""
+    config = config_with(test_config, SCOPED_TORRENT_CONFIG)
+    followed = stores.follow("Glass Harbour", ref=MediaRef(tmdb_id=900001))
+    stores.grabbed(HASH_A, followed, ref=MediaRef(tmdb_id=900001))
+    client = FakeClient([entry(HASH_A, category=SCOPE.category, tags=[*SCOPE.instance_tags, SEED_ONLY])])
+
+    rows = _read(config, stores, tunnels, client).downloads
+
+    assert [(row.info_hash, row.provenance) for row in rows] == [(HASH_A, "seedOnly")]
+
+
 def test_the_deadline_is_the_seed_time_still_owed(config: Config, stores: Stores, tunnels: TunnelRepository) -> None:
     """``now + (floor - seeded)`` while unmet; none when nothing is owed or it is met."""
     stores.obligation(HASH_A)

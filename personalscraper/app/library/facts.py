@@ -21,6 +21,7 @@ from enum import StrEnum
 from typing import Final, Literal, Protocol, runtime_checkable
 
 from personalscraper.api.metadata import MediaDetails
+from personalscraper.api.metadata.title_mode import TitleMode, title_mode
 from personalscraper.app.errors import AppNotFound, AppUnavailable, RefusalCode
 from personalscraper.core import ApiError
 from personalscraper.indexer.library_view import fold
@@ -468,7 +469,10 @@ def fetch_details(
     for attempt in tries:
         call = client.get_tv if attempt == "show" else client.get_movie
         try:
-            return call(provider_id), attempt
+            # A sheet is shown, never filed: a title the provider serves corrupted is shown as served
+            # rather than answered as the provider being down.
+            with title_mode(TitleMode.AS_SERVED):
+                return call(provider_id), attempt
         except ApiError as exc:
             if exc.http_status != _NOT_FOUND:
                 raise _refuse_unavailable(provider, exc) from exc

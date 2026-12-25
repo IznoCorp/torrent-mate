@@ -74,7 +74,7 @@
       "no_category": "{{name}} : aucune catégorie",
       "skipped": "{{name}} : laissé de côté ({{action}})",
       "match_failed": "{{name}} : la recherche de correspondance a échoué ({{errorClass}})",
-      "details_failed": "{{name}} : les informations n'ont pas pu être lues ({{errorClass}})",
+      "details_failed": "{{name}} : {{errorClassSaid}}",
       "providers_unavailable": "{{name}} : les sources d'information ne répondent pas",
       "rename_failed": "{{name}} : renommage échoué ({{errorClass}})",
       "nfo_failed": "{{name}} : fiche non écrite ({{errorClass}})",
@@ -155,6 +155,10 @@
       "would_clean_orphans_other": "{{count}} restes temporaires seraient retirés",
       "merge_backup_left": "Sauvegarde de fusion laissée en place, à vérifier puis nettoyer à la main : {{path}}"
     }
+  },
+  "errorClass": {
+    "ProviderTitleUnreadableError": "le titre fourni par le fournisseur est corrompu : le média n'a pas été traité plutôt que rangé sous un nom abîmé. Si l'autre fournisseur le connaît, le choisir à la main avec son identifiant le traitera.",
+    "unknown": "les informations n'ont pas pu être lues ({{errorClass}})"
   },
   "found": {
     "nfo": "fiche écrite",

@@ -1,45 +1,86 @@
-# TorrentMate — what is particular to this project
+# TorrentMate — how the work is done
 
-The generic method lives in the skills: `implement:*` (feature → phase → check → close, and the
-pull request), `orchestrator:*` (dispatching agents), `pr-review-toolkit:review-pr` (the lot's
-reading), `github:*`. This page holds only what is TorrentMate's, and it is the whole of the
-project's method. A finding of an audit, a reading or a bug is fixed in the product, not made a
-rule. The aim, in his words: « Seul 35 % du temps produit le code. C'est inacceptable ! »
-— « Alléger les gardes et faire avancer le dev. » — « Il faut arrêter de chercher la perfection, et
-chercher l'efficacité. »
+This page is the whole of the project's method. It was rewritten on 2026-12-25, when the operator
+ended the orchestrator-and-auditor method that had run the build until then: « Ne garde pas les
+plans et la méthodologie de tes prédécesseurs. […] elle a produit plus de mal que de bien. Tu dois
+avoir ta propre analyse, ton propre plan, ta propre méthodologie […] finir le travail, rendre l'App
+fonctionnelle, corrigé et sans bug le plus rapidement possible ». What that method cost, in his words:
+« une méthodologie chronophage qui ne produisez moins qu'elle passé son temps en relecture,
+corrections et attente de validation ».
+
+## The aim
+
+`develop` and the preprod stable, every main journey working end to end, so that he can test the
+preprod and then decide the switchover of production to v1. Nothing else is a goal: no register to
+keep, no reading to owe, no rule to add.
 
 ## Authority — his words
 
-- `docs/reference/product-intent.md` (constitution), `operator-method.md` § 1 (principles) and
-  § 3 (decisions), the lots' `DESIGN.md`: his, amended by him alone. A web PR cites the §§ it serves.
-- The maquette (`webui/design/`) is the v1 frontend, developed together with its backend
-  (product-intent § 15); what is in it is validated, the existing is the reference, new work conforms
-  to it.
-- He decides the functional; everything else goes on without him: decide, merge, deploy `develop` to `main`.
-  `staging` follows `develop` at each green `develop`, without his word (his 2026-12-23: « Donne moi la manip à faire pour que ça ne bloque plus jamais, on ajoute une permission définitive, tu dois être autonome là dessus ! » and
-  « Tu corrige tout par la voie la plus rapide possible et tu arrête de me demandé mon mot pour déployer ! »). Deploying to `prod`, the switchover, stays his: it moves on his word only. His
-  feedback corrects what was expected; it enters the lot in flight, whichever lot caused it.
+- `docs/reference/product-intent.md` (constitution) and `operator-method.md` § 1 and § 3 are his,
+  amended by him alone. Where `operator-method.md` describes the orchestrator, the auditor, review
+  rounds or a dispatch record, his words of 2026-12-25 above replace it; his rulings on the PRODUCT
+  stand (never lose a file, French-only releases, the ratio, the preprod kept coherent).
+- The maquette (`webui/design/`) is the v1 frontend, developed together with its backend; what is in
+  it is validated.
+- He decides the functional. Everything else goes on without him: decide, merge, deploy `develop` to
+  `main` and to the preprod. Deploying to `prod`, the switchover, moves on his word only.
+- A question to him is rare, explains itself fully, and never blocks the work that does not depend
+  on it.
 
-## Lots here
+## The method
 
-- Order and done-when: the frontend's in `docs/reference/frontend-architecture.md` § 4, the backend's
-  (K0–K9) in `docs/reference/backend-brief.md` § 6. Where it stands, front AND back: `IMPLEMENTATION.md`,
-  rewritten by the orchestrator at each deployment of `develop` to `main`, not at each PR (a file every PR touched
-  would conflict them all); no CI check holds it. A phase is one surface. `CLAUDE.md` names the two
-  gates the skills run.
-- Push at every commit: tm-design shows him the work in flight (`develop` plus the lot), and he
-  accepts its false bugs.
-- A lot's PRs target `develop` and merge as soon as their CI is green — that is what puts them on
-  tm-design. `main` and `staging` then follow each green `develop` (« The flow's scripts ») and wait
-  for no lot. A lot is done when its gates are green and ONE independent reader has looked at the
-  lot's screens at 390 px on tm-design, in one round, every major fixed: that reading closes the
-  lot's rows, it moves no branch. His own trial
-  may come long after; what it finds is noted and fixed in whichever lot is in flight.
+1. **The running application is the truth.** A defect exists when it was seen on the application
+   (a journey played, a screen read, a log) or when the code shows it can lose a file, spend his
+   ratio or break a seeding obligation. Reading code to find more defects is not work to do while
+   a journey is broken.
+2. **The journeys.** The product is done when these work end to end on the preprod; each is played
+   for real on dev first (`IMPLEMENTATION.md` holds their state):
+   sign-in (password, Plex) · add a film: search, download, filing, Plex · follow a show and receive
+   its episodes · Acquisition's three tabs tell the truth · library: browse, sheet, delete ·
+   trackers, ratio and seeding obligations · settings (quality profile, ranking, trackers) ·
+   Système and Maintenance · notifications · accounts.
+3. **One list.** `BUGS.md` holds what is known broken, by gravity; a fixed entry leaves it in the
+   pull request that fixes it. `IMPLEMENTATION.md` says where the product stands and what comes
+   next. There is no other register: no dispatch record, no row per finding, no entry kept open for
+   « a reading owed ».
+4. **Few pull requests, large, by area of the application.** One agent, one area, one pull request
+   into `develop`, with a regression test seen red for each defect fixed. Never one pull request per
+   defect, never a chain of small follow-ups.
+5. **CI is the gate.** A pull request merges when its checks are green (about a quarter of an hour;
+   nobody waits in front of it). An independent reading before merge is asked ONLY for a diff that
+   can delete or overwrite a file, or that writes seeding obligations; one round, real defects only.
+6. **The harness is not extended.** Its rules read the mock, never the real server. No new rule, no
+   new named state, no time spent on a flaky rule: a rule that fails on an intended change or at
+   random is deleted in the pull request that meets it. The interface is checked on the real
+   application, by the journeys.
+7. **Agents.** The session doing the work decides alone how many agents it starts and for what;
+   there is no orchestrator, auditor, coordinator round or review session to wait for. A delegated
+   job comes back with what was changed and what was seen, and the session that delegated it answers
+   for it.
+
+## The environments
+
+| Environment | Role | Rule |
+| --- | --- | --- |
+| dev (`tm-design`, `develop`) | the workshop | agents test here; what a test leaves behind is removed by who made it |
+| preprod (`tm-staging`, `staging`) | his, to test | deployed after each green group of merges; no agent test runs on it; it holds nothing he did not put there, save what its deployment needs |
+| prod (`tm`, `prod`) | what works today (v0) | untouched until his word; a production fix is a hotfix cut from `prod` |
+
+The preprod is told « ready to test » only after its screens were read at phone width after the
+deployment, and never by the hour of a deployment.
+
+## His ratio
+
+dev and the preprod download on his real tracker accounts. No agent starts a download without his
+accord, with one standing allowance (2026-12-25): tiny test releases, 1 to 2 GB in all. Before a
+test, read the sandbox's active follows and pending requests; after it, remove the follow and leave
+the torrent seeding until its obligation is met. An application is never switched off, capped or
+paused to contain a test.
 
 ## The flow's scripts
 
 `feature → develop → main → staging → prod` (`docs/features/git-flow/DESIGN.md`). Every step run by
-hand is a plain script any session runs — the orchestrator or any agent — from any clone, with `gh`
+hand is a plain script any session runs from any clone, with `gh`
 signed in (his 10-01: « des scripts à lancer au besoin que l'orchestrateur ou tout autre agent peut
 également appelé »). Each refuses with one line saying why, pushes nothing with `--dry-run`, and never
 forces.
@@ -66,9 +107,9 @@ squash-merged keeps its `rebase --onto`.
 
 | Gate | What | Time |
 | --- | --- | --- |
-| Phase | `make lint` · maquette `npm run typecheck && npm test` · pytest of the touched modules | 1–2 min |
+| Before a push | `make lint` · maquette `npm run typecheck && npm test` · pytest of the touched modules | 1–2 min |
 | Push (hook) | ruff, mypy | < 1 min |
-| Lot close | `make check`: lint, the cheap guards, frontend (typecheck, eslint, vitest, build, OpenAPI and contract-type drift) | ~2 min |
+| Before a pull request | `make check`: lint, the cheap guards, frontend (typecheck, eslint, vitest, build, OpenAPI and contract-type drift) | ~2 min |
 | CI | lint, mypy, pytest, guards + no-French, frontend, pip-audit, licenses, gitleaks; on a pull request touching the maquette, every harness rule in four shards; all of it again on `develop` after every merge | 1–20 min |
 
 A pull request runs only the Python tests in relation with its diff, plus the cheap pins
@@ -84,19 +125,15 @@ read: the first deployable commit is the squash of the pull request that brought
 the gate does not stand in its way.
 
 The pytest and the harness run on GitHub, not on the machine that also serves production. A
-rule broken by an intended change is updated or deleted in the same lot. A new rule, guard or check
-comes only from a defect that reached him or the product; rigour comes back when one shows it (09-12).
+new guard or check comes only from a defect that reached him or the product (09-12).
 
-## Bugs
+## Defects
 
-- Every defect he or a tester (TM Bugs) reports is a row in `BUGS.md` the same day, with their words and its
-  dispatch row. Its fix carries a regression test seen red and repairs the family (09-28): the cause is fixed, no instrument is built for it.
-- At each deployment of `develop` to `main` the orchestrator rewrites `IMPLEMENTATION.md` and re-reads the whole `BUGS.md`
-  table against `dispatch-record.sh summary --open` (`BUGS.md` rule 6 gives the three figures and the rows left
-  out of the count).
-- The review archive (`~/dev/review-archive`, a private git repository): at each lot close and each
-  deployment of `develop` to `main` the orchestrator commits and pushes it, and `git -C ~/dev/review-archive status --short | wc -l`
-  reads 0 after it. A file its `.gitignore` keeps out is never force-added.
+- A defect he or a tester (TM Bugs) reports enters `BUGS.md` the same day, in their words.
+- A fix carries a regression test seen red before it, and repairs the cause; no instrument is built
+  for one defect.
+- `BUGS.md` and `IMPLEMENTATION.md` are updated by the pull request that changes what they say, or
+  by one docs pull request after a group of merges; no check holds them.
 
 ## Code
 
@@ -105,9 +142,7 @@ comes only from a defect that reached him or the product; rigour comes back when
 - No backward compatibility (09-29). A route change ⇒ `make openapi`, commit the generated files.
 - Conventional Commits, no version prefix, no AI attribution (`hooks/commit-msg`). A PR leaves
   `__version__` alone; the version rises once per release (`scripts/promote.sh release`).
-- No date or hour is written from memory: briefs and memories are named by their subject,
-  state-journal lines carry no hour, a dispatch record's `opened` is left to its script; git and
-  file times give the rest.
+- No date or hour is written from memory; git and file times give them.
 
 ## The machine
 
