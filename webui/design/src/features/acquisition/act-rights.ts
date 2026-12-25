@@ -52,6 +52,9 @@ const ACTS: Readonly<Record<string, Asked>> = {
   // off the requesters, which is its own to do.
   pause: { ...FOLLOW, sole: true },
   remove: FOLLOW,
+  // « ABANDONNER LA DEMANDE » LEAVES A ONE-OFF REQUEST (the follow's leave, `acquisition.follow`): the server refuses any
+  // caller who did not ask for it, a pilot of every acquisition included — `request-drop.ts` draws it for its asker.
+  "request-drop": { rights: ["acquisition.follow"] },
   rescrape: { rights: ["library.rescrape"] },
   del: { rights: ["library.delete"] },
 };

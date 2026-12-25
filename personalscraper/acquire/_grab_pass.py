@@ -17,9 +17,9 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from personalscraper.acquire._pass_gates import PassGatesMixin
-from personalscraper.acquire.domain import CHOSEN_RELEASE_FAILED, CHOSEN_RELEASE_GONE, SeedObligation
+from personalscraper.acquire.domain import CHOSEN_RELEASE_FAILED, CHOSEN_RELEASE_GONE
 from personalscraper.acquire.events import GrabSucceeded, SeedObligationRecorded
-from personalscraper.acquire.obligations import written_rule
+from personalscraper.acquire.obligation_backfill import obligation_row
 from personalscraper.acquire.season import SeasonRecovery
 from personalscraper.logger import get_logger
 
@@ -392,7 +392,8 @@ class GrabPassMixin(PassGatesMixin):
         # Seed obligation at GRAB time (2026-07-15): the dispatch-time
         # name+size correlation can never match a renamed/aggregated TV show
         # folder, so TV grabs left the seed_obligation table empty. Here the
-        # identity is fully known (hash + tracker + economy floors); the
+        # identity is fully known (hash + tracker + economy floors, the rule
+        # ``unknown`` when the tracker declares none, row 1015); the
         # dispatched_path is backfilled by record_dispatch when its
         # correlation hits. Fail-soft — an obligation write must never break
         # the grab persistence/emit contract.
@@ -419,13 +420,14 @@ class GrabPassMixin(PassGatesMixin):
         return "grabbed" if confirmed else "skipped"
 
     def _record_seed_obligation(self, info_hash: str, source_tracker: str) -> None:
-        """Record the seeding obligation for a freshly grabbed torrent.
+        """Record the seeding obligation for a freshly grabbed torrent: a grab ALWAYS writes its row (row 1015).
 
-        Records none when the tracker declares no ``economy`` block (its rules are not
-        written: no floors are invented, operator ruling O-3 B) and says so in one info
-        line; nor when an active obligation for this hash already exists (stale-recovery
-        re-grabs are idempotent). The row snapshots the floors AND the rule that meets
-        them (``seed_rule``, migration 041).
+        The row snapshots the floors AND the rule that meets them (``seed_rule``, migration 041), built by
+        the one builder (:func:`~personalscraper.acquire.obligation_backfill.obligation_row`). A tracker that
+        declares no ``economy`` block (or is no longer configured) still gets its row, with the rule
+        ``unknown`` and floors 0: its rules are not written, and unknown is never free (operator ruling O-3
+        B); one info line says so, with no duration. Nothing is written when an active obligation for this
+        hash already exists (stale-recovery re-grabs are idempotent).
 
         Args:
             info_hash: The grabbed torrent's info-hash.
@@ -433,38 +435,28 @@ class GrabPassMixin(PassGatesMixin):
         """
         provider = self._config.tracker.providers.get(source_tracker)
         economy = getattr(provider, "economy", None) if provider is not None else None
-        if economy is None:
-            log.info("acquire.grab.obligation_rules_not_written", info_hash=info_hash, tracker=source_tracker)
-            return
         # One write transaction checks and inserts: the sweep's back-fill may list a torrent that
         # completes at once and record it between a read and a write here (row 873).
-        written = self._store.seed.add_if_absent(
-            SeedObligation(
-                info_hash=info_hash,
-                source_tracker=source_tracker,
-                min_seed_time_s=economy.min_seed_time,
-                min_ratio=economy.min_ratio,
-                added_at=int(time.time()),
-                dispatched_path=None,
-                seed_rule=written_rule(economy),
-            )
-        )
-        if written is None:
+        row = obligation_row(info_hash, source_tracker, economy, added_at=int(time.time()), dispatched_path=None)
+        if self._store.seed.add_if_absent(row) is None:
             return
         self._event_bus.emit(
             SeedObligationRecorded(
                 info_hash=info_hash,
                 source_tracker=source_tracker,
-                min_seed_time_s=economy.min_seed_time,
+                min_seed_time_s=row.min_seed_time_s,
                 dispatched_path=None,
             )
         )
+        if economy is None:
+            log.info("acquire.grab.obligation_rules_not_written", info_hash=info_hash, tracker=source_tracker)
+            return
         log.info(
             "acquire.grab.obligation_recorded",
             info_hash=info_hash,
             tracker=source_tracker,
-            min_seed_time_s=economy.min_seed_time,
-            min_ratio=economy.min_ratio,
+            min_seed_time_s=row.min_seed_time_s,
+            min_ratio=row.min_ratio,
         )
 
 

@@ -267,6 +267,99 @@ class TestRead:
         assert _titles(service.read(_actor(), None).items) == ["1", "2"]
 
 
+class TestTotals:
+    """What there is to discover, by kind, beside the first page (row 939)."""
+
+    def test_the_first_page_counts_the_whole_deck_left_to_discover_by_kind(
+        self, store: ConcreteAcquireStore, tmp_path: Path
+    ) -> None:
+        """Not the page's cards: every row of the deck the reader neither owns, follows nor rejected."""
+        store.suggestions.replace_deck(
+            [_row("tmdb", str(i), "movie") for i in range(30)] + [_row("tmdb", str(100 + i)) for i in range(7)]
+        )
+        rejections = _Rejections({"account-requester": {("tmdb", "100", "show")}})
+        service, _ = _service(tmp_path, _Library(movie_tmdb={0, 1}), rejections=rejections)
+
+        page = service.read(_actor(), None, limit=5)
+
+        assert len(page.items) == 5
+        assert page.totals == {"movie": 28, "show": 6}
+
+    def test_the_totals_are_what_paging_to_the_end_serves(self, store: ConcreteAcquireStore, tmp_path: Path) -> None:
+        """Same filters as the cards, by kind: owned, followed and rejected rows left out of both alike."""
+        store.suggestions.replace_deck([_row("tmdb", str(i), "movie" if i % 3 else "show") for i in range(130)])
+        store.follow.add(FollowedSeries(media_ref=MediaRef(tmdb_id=4), title="Followed", added_at=1, kind="movie"))
+        rejections = _Rejections({"account-requester": {("tmdb", "9", "show"), ("tmdb", "10", "movie")}})
+        service, _ = _service(tmp_path, _Library(movie_tmdb={1, 2}, show_tmdb={3}), rejections=rejections)
+
+        page = service.read(_actor(), None, limit=7)
+        served = list(page.items)
+        while page.after is not None:
+            page = service.read(_actor(), page.after, limit=7)
+            served.extend(page.items)
+
+        first = service.read(_actor(), None, limit=7)
+        assert first.totals == {
+            "movie": sum(1 for card in served if card.kind == "movie"),
+            "show": sum(1 for card in served if card.kind == "show"),
+        }
+        assert sum(first.totals.values()) == 130 - 6
+
+    def test_a_first_page_asks_the_rejections_once(self, store: ConcreteAcquireStore, tmp_path: Path) -> None:
+        """Its cards and its totals read the same rejections: one ask, not two that could disagree."""
+        store.suggestions.replace_deck([_row("tmdb", str(i)) for i in range(130)])
+        rejections = _Rejections({})
+        service, _ = _service(tmp_path, rejections=rejections)
+
+        service.read(_actor(), None, limit=5)
+
+        assert rejections.asked_by == ["account-requester"]
+
+    def test_a_later_page_carries_no_totals(self, store: ConcreteAcquireStore, tmp_path: Path) -> None:
+        """The first page's totals stand for the reading; a later one would count the rejections made since twice."""
+        store.suggestions.replace_deck([_row("tmdb", str(i)) for i in range(6)])
+        service, _ = _service(tmp_path)
+        first = service.read(_actor(), None, limit=3)
+
+        assert service.read(_actor(), first.after, limit=3).totals is None
+
+    def test_a_deck_holding_both_sources_rows_is_counted_whole_once(
+        self, store: ConcreteAcquireStore, tmp_path: Path
+    ) -> None:
+        """Rows 939 and 924: every row is counted once, whichever source gave it, never the feeder's alone.
+
+        Trakt's rows (slugs, the ids beside) and TMDB's alternate, films and shows; an owned Trakt film leaves by its
+        ids, a rejected TMDB show by its key. The totals are what paging to the end serves.
+        """
+        rows: list[SuggestionRow] = []
+        for i in range(30):
+            kind: Literal["movie", "show"] = "movie" if i % 2 else "show"
+            rows.append(_row("trakt", f"slug-{i}", kind, external_ids={"tmdb": str(500 + i)}))
+            rows.append(_row("tmdb", str(i), kind))
+        store.suggestions.replace_deck(rows)
+        rejections = _Rejections({"account-requester": {("tmdb", "0", "show")}})
+        service, _ = _service(tmp_path, _Library(movie_tmdb={501}), rejections=rejections)
+
+        page = service.read(_actor(), None, limit=7)
+        served = list(page.items)
+        while page.after is not None:
+            page = service.read(_actor(), page.after, limit=7)
+            served.extend(page.items)
+
+        first = service.read(_actor(), None, limit=7)
+        assert first.totals == {"movie": 29, "show": 29}
+        assert first.totals == {
+            "movie": sum(1 for card in served if card.kind == "movie"),
+            "show": sum(1 for card in served if card.kind == "show"),
+        }
+
+    def test_an_empty_deck_counts_nothing(self, store: ConcreteAcquireStore, tmp_path: Path) -> None:
+        """No refresh ever ran: both kinds at zero."""
+        service, _ = _service(tmp_path)
+
+        assert service.read(_actor(), None).totals == {"movie": 0, "show": 0}
+
+
 class TestRejectionSeam:
     """The seam the rejection store plugs into once O-9 is ruled."""
 

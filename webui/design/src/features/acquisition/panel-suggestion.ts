@@ -40,7 +40,10 @@ function suggestionPanel(position: string, cache: PanelCache): PanelDescriptor |
   const isFilm = suggestion.kind === "movie";
   return {
     title: suggestion.title,
-    meta: translate("panels.suggestion.metaRating", { facts: factsLine(suggestion), rating: suggestion.rating }),
+    // NO RATING CAME, NONE IS SAID (row 940).
+    meta: suggestion.rating === null
+      ? factsLine(suggestion)
+      : translate("panels.suggestion.metaRating", { facts: factsLine(suggestion), rating: suggestion.rating }),
     blocs: [
       { type: "note", text: reasonSegments(suggestion.why) },
       {

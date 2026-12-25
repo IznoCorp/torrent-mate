@@ -121,6 +121,9 @@ export async function loadMoreSuggestions(): Promise<number> {
     source: page.source,
     // WHAT THE DECK'S FIRST PAGE SAID OF ITSELF stays said: only that page carries it, and an append must not drop it.
     ...(held?.unavailable ? { unavailable: held.unavailable } : {}),
+    // THE TOTALS ARE THE FIRST PAGE'S (row 939): a later page carries none, and the header takes this reading's
+    // rejections off them.
+    ...(held?.totals ? { totals: held.totals } : !held && page.totals ? { totals: page.totals } : {}),
   });
   return page.suggestions.length;
 }
@@ -161,6 +164,7 @@ export function installSuggestionsLookup(queryClient: QueryClient): void {
   });
   suggestions = () =>
     queryClient.getQueryData<Schemas["SuggestionPage"]>(suggestionsQuery.queryKey)?.suggestions ?? [];
+  suggestionTotals = () => queryClient.getQueryData<Schemas["SuggestionPage"]>(suggestionsQuery.queryKey)?.totals ?? null;
   // AND IT IS ASKED FOR, because nothing else will. Every other read in this
   // file belongs to a component that subscribes; the deck belongs to the
   // engine, and a seam over a cache nobody filled answers empty for ever.
@@ -497,11 +501,15 @@ declare global {
     };
     /** The discover deck's cards, read synchronously by the dying engine. */
     __suggestions?: () => Schemas["Suggestion"][];
+    /** The deck's totals by kind, as its first page served them (row 939); null when none came. */
+    __suggestionTotals?: () => Schemas["SuggestionTotals"] | null;
   }
 }
 
 /** The discover deck's cards, read synchronously — filled at install. */
 export let suggestions: Window["__suggestions"];
+/** The deck's totals by kind, read synchronously — filled at install. */
+export let suggestionTotals: Window["__suggestionTotals"];
 /** The deck's reserve, asked for again — filled at install. */
 export let refillSuggestions: (() => void) | undefined;
 /** The follows, asked for again — filled at install. */
