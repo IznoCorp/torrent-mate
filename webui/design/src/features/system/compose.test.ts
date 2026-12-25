@@ -55,6 +55,17 @@ describe("a service and a dependency", () => {
     expect(i18next.t("screens.system.signInOnly", { lng: "en" })).toBe("sign-in only");
   });
 
+  it("says « désactivé » for a torrent client the configuration switched off, never « inconnu »", () => {
+    const row = dependencyRow({ id: "qbittorrent", state: "unknown", since: null, checkedAt: null, restriction: "disabled" });
+    expect(row).toEqual({ label: "qBittorrent", value: "désactivé", tone: "neutral" }); // french-ok: the rendered words
+    expect(i18next.t("screens.system.disabled", { lng: "en" })).toBe("disabled");
+  });
+
+  it("still says « inconnu » for a client that is on and says nothing", () => {
+    const row = dependencyRow({ id: "qbittorrent", state: "unknown", since: null, checkedAt: null });
+    expect(row).toMatchObject({ label: "qBittorrent", value: "inconnu" }); // french-ok: the rendered words
+  });
+
   it("keeps the state of a dependency with no restriction", () => {
     expect(dependencyRow({ id: "plex", state: "reachable", since: SINCE, checkedAt: SINCE })).toMatchObject(
       { value: "joignable", tone: "success" }, // french-ok: the rendered words

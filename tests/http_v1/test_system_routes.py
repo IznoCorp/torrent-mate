@@ -20,6 +20,7 @@ from personalscraper.app.build_info import BUILD_INFO, BuildInfo, read_build_com
 from personalscraper.app.composition import build_app_services
 from personalscraper.app.services import AppServices
 from personalscraper.app.store.component_repository import Component, ComponentKind, ComponentState
+from personalscraper.conf.models.api_config import TorrentClientEntry, TorrentConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.app_store import ensure_app_schema
@@ -267,6 +268,10 @@ def test_plex_is_said_sign_in_only_where_it_serves_nothing_else(
 ) -> None:
     """``web.plex_sign_in_only`` with a token: Plex says ``restriction`` and no state, whatever its row says."""
     reader = reader_with_token
+    # A torrent client that is on: the test config has none, which Système now says « disabled ».
+    monkeypatch.setattr(
+        test_config, "torrent", TorrentConfig(active="qbit", clients={"qbit": TorrentClientEntry(enabled=True)})
+    )
     monkeypatch.setattr(test_config.web, "plex_sign_in_only", True)
     store = _services_of(reader).app_store
     store.components.save(Component(ComponentKind.DEPENDENCY, "plex", ComponentState.REACHABLE, 10.0, 20.0))
@@ -299,6 +304,63 @@ def test_plex_is_not_said_sign_in_only_without_a_token(
     assert response.status_code == 200
     plex = {fact["id"]: fact for fact in response.json()}["plex"]
     assert "restriction" not in plex
+
+
+def test_a_torrent_client_switched_off_is_said_disabled_never_unknown(
+    test_config: Config, reader: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A configured client with ``enabled: false`` says ``restriction: disabled``, whatever its old row says."""
+    monkeypatch.setattr(
+        test_config, "torrent", TorrentConfig(active="qbit", clients={"qbit": TorrentClientEntry(enabled=False)})
+    )
+    store = _services_of(reader).app_store
+    store.components.save(Component(ComponentKind.DEPENDENCY, "qbittorrent", ComponentState.REACHABLE, 10.0, 20.0))
+
+    response = reader.get("/system/dependencies")
+
+    assert response.status_code == 200
+    facts = {fact["id"]: fact for fact in response.json()}
+    assert facts["qbittorrent"] == {
+        "id": "qbittorrent",
+        "state": "unknown",
+        "since": None,
+        "checkedAt": None,
+        "restriction": "disabled",
+    }
+    assert all("restriction" not in fact for key, fact in facts.items() if key != "qbittorrent")
+
+
+def test_a_torrent_client_never_configured_is_said_disabled_as_a_switched_off_one(
+    test_config: Config, reader: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No active client at all is the same off state as a disabled one (``client_off``): never « unknown »."""
+    monkeypatch.setattr(test_config, "torrent", TorrentConfig(active="", clients={}))
+
+    response = reader.get("/system/dependencies")
+
+    assert response.status_code == 200
+    qbittorrent = {fact["id"]: fact for fact in response.json()}["qbittorrent"]
+    assert qbittorrent == {
+        "id": "qbittorrent",
+        "state": "unknown",
+        "since": None,
+        "checkedAt": None,
+        "restriction": "disabled",
+    }
+
+
+def test_a_torrent_client_switched_on_that_is_silent_stays_unknown_without_restriction(
+    test_config: Config, reader: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Configured and enabled but never looked at: ``unknown``, and no restriction is claimed."""
+    monkeypatch.setattr(
+        test_config, "torrent", TorrentConfig(active="qbit", clients={"qbit": TorrentClientEntry(enabled=True)})
+    )
+
+    response = reader.get("/system/dependencies")
+
+    qbittorrent = {fact["id"]: fact for fact in response.json()}["qbittorrent"]
+    assert qbittorrent == {"id": "qbittorrent", "state": "unknown", "since": None, "checkedAt": None}
 
 
 def test_the_errors_of_the_week(test_config: Config, reader: TestClient) -> None:

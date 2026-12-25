@@ -291,14 +291,15 @@ def read_media_cross_seed(
         kind: ``movie`` or ``show`` when the caller knows what it asks.
 
     Returns:
-        The origins; none when no torrent carries the medium, never a 404.
+        The origins; none when no torrent carries the medium, never a 404, and ``clientOff`` when the
+        active client is switched off or none is configured.
 
     Raises:
         AppBadRequest: ``request.invalid`` naming the field at fault (``provider`` or ``providerId``).
-        AppUnavailable: ``download.client_unavailable``, no download client answers.
+        AppUnavailable: ``download.client_unavailable``, the enabled download client does not answer.
     """
     ref = parse_media_ref(provider.value, provider_id)
-    return MediaCrossSeedModel.from_origins(app_services.trackers.downloads.read_media_cross_seed(signed_in, ref, kind))
+    return MediaCrossSeedModel.from_sheet(app_services.trackers.downloads.read_media_cross_seed(signed_in, ref, kind))
 
 
 @router.post(

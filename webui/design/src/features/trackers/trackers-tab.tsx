@@ -57,6 +57,16 @@ export function failureSentence(tracker: Tracker): string | null {
 }
 
 /**
+ * Why a tracker with no client is off.
+ *
+ * @param tracker The tracker, as its own answer carries it.
+ * @returns The sentence, or null unless the engine has no client for it.
+ */
+export function noClientSentence(tracker: Tracker): string | null {
+  return tracker.disabled?.by === "noClient" ? i18next.t("screens.trackers.noClient") : null;
+}
+
+/**
  * Why a tracker's ratio is unknown, in the operator's words (DOIT-2: every « nothing » has its reason shown).
  *
  * @param tracker The tracker, as its own answer carries it.
@@ -82,7 +92,7 @@ export function rosterMarks(tracker: Tracker, alert: Alert): RosterMark[] {
     marks.push({
       tone: byFailure ? "danger" : "neutral",
       label: say("disabledByOperator"),
-      word: say(byFailure ? "legendFailure" : "legendOperator"),
+      word: say(byFailure ? "legendFailure" : tracker.disabled.by === "noClient" ? "legendNoClient" : "legendOperator"),
       part: "trackers/disabled",
     });
   }
@@ -181,6 +191,9 @@ function TrackerRow({ tracker, alert, settings }: {
         ) : null}
         {failureSentence(tracker) === null ? null : (
           <span className={factDetail()} data-part="trackers/failure">{failureSentence(tracker)}</span>
+        )}
+        {noClientSentence(tracker) === null ? null : (
+          <span className={factDetail()} data-part="trackers/no-client">{noClientSentence(tracker)}</span>
         )}
         {/* ITS CROSS-SEED AT REST, on its own line of the body's grid, never beside the ratio (S1). */}
         <span className={factDetail()} data-part="trackers/cross-seed"

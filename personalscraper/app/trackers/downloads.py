@@ -317,8 +317,7 @@ class DownloadsRead:
         with closing(self._open_store()) as store:
             quota = self._quota(store)
             if client is None:
-                torrent = self._config.torrent
-                client_off = not torrent.active or torrent.active_client_disabled()
+                client_off = self._config.torrent.client_off()
                 return Downloads(client_available=False, downloads=(), cross_seed_quota=quota, client_off=client_off)
             deferrals = self._deferrals(client.entries)
             wanted = wanted_by_hash(store, [item.hash for item in client.entries])
