@@ -66,6 +66,7 @@ __all__ = [
     "MediumFiles",
     "SeasonFacts",
     "SeasonsFacts",
+    "UnidentifiedItem",
 ]
 
 #: Rows the « recently added » strip carries.
