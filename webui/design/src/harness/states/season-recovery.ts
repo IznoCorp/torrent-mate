@@ -18,6 +18,8 @@ const SERIES = "Silo";
 const SEASON = 3;
 const ONE_OFF = "Les aventures de Tintin";
 const ONE_OFF_SEASON = 3;
+// The one-off season as its journey seed names it.
+const ONE_OFF_ITEM = "S03";
 // The season pack the dense world's releases hold, by its name.
 const SEASON_PACK = "Silo.S03.MULTi.1080p.WEB-DL.DDP5.1.H264-FRATERNITY";
 // The season pack the dense world's releases hold, its line's tail once arrived.
@@ -257,6 +259,21 @@ export function seasonRecoveryStates(): NamedState[] {
       "Récupération de saison — une saison d'une série non suivie, demandée une fois",
       () => {
         void ask(ONE_OFF, ONE_OFF_SEASON).then(now);
+      },
+    ],
+    // ── Row 1016 — a one-off asked, nothing grabbed: its asker may drop it ──
+    [
+      "acq-card-request-pending",
+      "En cours — une saison demandée une fois, rien d'attrapé : la carte offre « Abandonner la demande »",
+      () => {
+        void ask(ONE_OFF, ONE_OFF_SEASON).then(now);
+      },
+    ],
+    [
+      "sheet-journey-request-pending",
+      "Parcours d'une saison demandée une fois, rien d'attrapé : « Abandonner la demande » où la personne se tient",
+      () => {
+        void ask(ONE_OFF, ONE_OFF_SEASON).then(() => journey(`${ONE_OFF}|${ONE_OFF_ITEM}`));
       },
     ],
     [

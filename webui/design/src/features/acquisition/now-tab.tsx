@@ -7,6 +7,7 @@ import { mediumCardMarkup } from "./card-markup";
 import { inFlightCards } from "../../lib/arrival-slots";
 import type { QueueCard } from "../../lib/engine-queue";
 import { followOffered } from "./follow-offer";
+import { requestDropFoot } from "./request-drop";
 import { useFollows, useTriggerOff } from "./queries";
 import { splitOnTrigger } from "./trigger-wait";
 import { useAcquisitionQueue } from "../../lib/queue";
@@ -73,23 +74,25 @@ export function NowTab(): ReactElement {
   const inflight = orderNow(onTheirWay, nowFilterInForce(state), nowSortInForce(state), String(state[NOW_SEARCH_KEY] ?? ""));
   const { flying, waiting } = splitOnTrigger(inflight, off);
   // « Suivre », PROPOSED on an arrived series nobody follows (ruling 1). A card that waits says why.
-  const cardOf = (card: QueueCard, reason?: string) =>
-    mediumCardMarkup(
+  // « Abandonner la demande » on a one-off its asker may still drop, nothing grabbed (row 1016).
+  const cardOf = (card: QueueCard, reason?: string) => {
+    const feet = [
+      followOffered(card, follows ?? [])
+        ? {
+            label: t("screens.acquisition.followFoot"),
+            attributes: {
+              "data-follow": card.title,
+              "data-follow-ids": JSON.stringify(card.ids),
+            },
+          }
+        : undefined,
+      requestDropFoot(card, card.title, rights.id),
+    ].filter((foot) => foot !== undefined);
+    return mediumCardMarkup(
       reason === undefined ? card : { ...card, reason },
-      offeredFeet(
-        followOffered(card, follows ?? [])
-          ? {
-              label: t("screens.acquisition.followFoot"),
-              attributes: {
-                "data-follow": card.title,
-                "data-follow-ids": JSON.stringify(card.ids),
-              },
-            }
-          : undefined,
-        card,
-        rights,
-      ),
+      offeredFeet(feet.length === 0 ? undefined : feet.length === 1 ? feet[0] : feet, card, rights),
     );
+  };
 
   return (
     <>

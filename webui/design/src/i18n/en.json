@@ -3067,6 +3067,18 @@
         "held": "Offline: the quarantine of “{{title}}” will go out when the network is back, the folder has not moved.",
         "failed": "The network did not answer: “{{title}}” was not quarantined."
       },
+      "requestDrop": {
+        "act": "Drop the request",
+        "heading": "Drop the request for “{{title}}”?",
+        "bodyBefore": "The request for ",
+        "bodyAfter": " is dropped: nothing was downloaded and nothing is deleted. It will not come back on its own: to take it up again, ask for the season again from its sheet.",
+        "confirm": "Drop the request",
+        "cancel": "Keep the request",
+        "done": "Request for “{{title}}” dropped: nothing was downloaded.",
+        "refused": "Dropping the request was refused: it goes on.",
+        "held": "Offline: dropping the request for “{{title}}” will go out when the network is back; it goes on until then.",
+        "failed": "The network did not answer: dropping the request for “{{title}}” is not confirmed."
+      },
       "deleteStaged": {
         "heading": "Delete “{{title}}” from disk?",
         "bodyBefore": "The folder ",

@@ -57,6 +57,8 @@ CARD_STATES = [
     # posed by this state alone: its panel must offer each of them.
     "acq-card-plex-not-found",
     "acq-now-loaded",
+    # A one-off asked, nothing grabbed: its two feet (« Suivre », « Abandonner la demande ») are its panel's too.
+    "acq-card-request-pending",
     "acq-follows-list",
     "acq-follows-group",
     "lib-list",
