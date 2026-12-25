@@ -22,7 +22,7 @@
 //
 // THE ENGINE LOST A BRANCH BY IT (D5). The `data-rescrape` branch of
 // `engine/legacy.js@c0a5062ac` was deleted, not duplicated.
-import { asMediaKind, heldIdentity, mediaReadPath, providerAddress } from "../../lib/held-identity";
+import { asMediaKind, heldIdentity, mediaReadPath, providerAddress, type ProviderAddress } from "../../lib/held-identity";
 import i18next from "i18next";
 import type { QueryClient } from "@tanstack/react-query";
 import { HELD, send } from "../../lib/query-client";
@@ -63,17 +63,19 @@ const inFlight = new Set<string>();
  *
  * Args:
  *     client: The cache both surfaces read.
- *     title: The medium, as the surfaces know it — by title.
+ *     title: The medium, as the surfaces know it — by title: the words said of it.
+ *     carried: The provider identity the tapped act carried beside its verb. The medium is addressed by it; an
+ *         act that carried none (the sheet's own button) is addressed by what the cache holds under the title.
  */
-async function rescrapeMedia(client: QueryClient, title: string): Promise<void> {
+async function rescrapeMedia(client: QueryClient, title: string, carried: ProviderAddress | null = null): Promise<void> {
   const say = (key: string, values?: Record<string, unknown>) =>
     i18next.t(`verbs.media.${key}`, values ?? {});
   // §11's explicit case, honoured rather than worked around: a medium with no
   // provider identity has no sheet and no address, so there is nothing to ask
   // about. It is SAID — a verb that answered silence would be the defect this
   // file exists to end, wearing a different cause.
-  const held = heldIdentity(title.normalize("NFC"));
-  const identity = providerAddress(held?.ids, held?.kind);
+  const held = carried === null ? heldIdentity(title.normalize("NFC")) : null;
+  const identity = carried ?? providerAddress(held?.ids, held?.kind);
   if (identity === null) {
     toast?.show({ message: say("rescrapeUnidentified", { title }) });
     return;
@@ -159,7 +161,14 @@ export function installMediaVerbs(client: QueryClient): void {
     const saying = episodeSaying(cell);
     if (saying) popover?.open(cell, saying);
   });
-  registerVerb("rescrape", (title) => {
-    void rescrapeMedia(client, title);
+  // THE ACT'S OWN IDENTITY FIRST: the follow panel's button names its medium's provider and identifier beside the
+  // verb, as a poster does, so two media of one title are never told apart by which the cache answers first.
+  registerVerb("rescrape", (title, cell) => {
+    const provider = cell?.getAttribute?.("data-provider");
+    const identifier = cell?.getAttribute?.("data-provider-id");
+    const kind = asMediaKind(cell?.getAttribute?.("data-kind"));
+    void rescrapeMedia(client, title, provider && identifier
+      ? { provider, id: identifier, ...(kind === null ? {} : { kind }) }
+      : null);
   });
 }

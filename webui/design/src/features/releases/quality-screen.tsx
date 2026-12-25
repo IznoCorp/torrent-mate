@@ -1,306 +1,132 @@
 // design/src/features/releases/quality-screen.tsx
-// The pilot screen: legacy `openProfil(titre)` (the per-title quality-profile
-// screen — resolution floor, required audio, two locks; NOT the account page
-// at `?page=profil`, which stays legacy) reborn as a real route and a final
-// component. Markup is TRANSPLANTED, not translated: every tag and class
-// below is the one `refonte.html@60530dbd8`'s BLOCK 2 CSS already targets
-// (`.screen`, `.screen.open`, `.screen .port`, `.qgroup`, `.opt`, …), so the
-// same stylesheet applies unchanged and the rule harness measures the same
-// geometry.
+// The quality-profile screen (NOT the account page at `?page=profil`). The frame's tags and classes are the ones
+// the stylesheet already targets (`.screen`, `.screen .port`, `.qgroup`, `.opt`, …).
+//
+// IT OFFERS WHAT THE SERVER HOLDS, AND NOTHING ELSE. A follow's profile is one field per requester: the
+// resolution floor (`setAcquisitionQuality`). The default profile, opened at `/quality/global`, is one
+// configuration setting: the audio a release must carry (`acquire.accepted_audio`). The screen used to draw a
+// floor, three audio tracks and two locks over the browser's own state, and « Enregistrer » only said
+// « Profil enregistré »: nothing was sent, and the search read none of it.
+//
+// « ENREGISTRER » SENDS, AND THE ANSWER IS SAID: the follow as the server answered it, with the floor in force;
+// the configuration's own refusal; or that the write is held.
+import { useState, type ReactNode } from "react";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import { useParams } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useReleases } from "./queries";
 import { Icon } from "../../ui/icon";
 import { type Release, type Resolution } from "../../features/releases/types";
-import { useUiState, writeUiState } from "../../lib/store-access";
-import { actionButton, backAction, body, factsPanel, keyValueRow, option, optionKind, optionLabel, optionList, optionMark, qualityHint, ruleNote, screen, screenBar, scrollport, sectionHeading, settingRow, sheetActions, screenBarNote } from "../../ui/variants";
-import { Switch } from "../../ui/switch";
+import { useStoreContent } from "../../lib/store-access";
+import {
+  actionButton,
+  backAction,
+  body,
+  factsPanel,
+  keyValueRow,
+  option,
+  optionKind,
+  optionLabel,
+  optionList,
+  optionMark,
+  qualityHint,
+  ruleNote,
+  screen,
+  screenBar,
+  scrollport,
+  sectionHeading,
+  sheetActions,
+  screenBarNote,
+} from "../../ui/variants";
 import { qualityGroup } from "../../features/releases/variants";
-import { bridge } from "../../lib/shell-doors";
+import { bridge, toast } from "../../lib/shell-doors";
 import { baseTitle } from "../../lib/titles";
-import { sharedQueryClient } from "../../lib/query-client";
 import { useRights } from "../../lib/account";
 import { isOwn } from "../../lib/rights";
-import { setOwnQuality, useFollowOf } from "../../lib/own-quality";
+import { followKeyOf } from "../../lib/follow-key";
+import {
+  saveAcceptedAudio,
+  saveOwnQuality,
+  useAcceptedAudio,
+  useFollowAt,
+} from "../../lib/own-quality";
+import { pendingEdits } from "../../lib/pending-edits-door";
 
 // The id the GLOBAL profile is opened under (`/quality/global`): the filter that holds for every follow. It is an
 // address, not a name — the header says « profil par défaut », in the operator's words.
 const GLOBAL_PROFILE = "global";
 
-// The resolution floors a follow may set, lowest first.
+// The resolution floors a follow may set, lowest first: the contract's `setAcquisitionQuality` enum.
 const RESOLUTIONS: Resolution[] = ["720p", "1080p", "2160p"];
 
-// The audio tracks a follow may require. Each KEY is a contract value the
-// ranking profile carries; the sentence describing it is the interface's
-// (`screens.profile.audioOptions`).
+// The audio tiers the default profile may accept: the values `acquire.accepted_audio` takes. The sentence
+// describing each is the interface's (`screens.profile.audioOptions`).
 const AUDIO_OPTIONS = ["VF", "VOSTFR", "VO"];
 
-// The field names are the legacy state's own — `state.profil` is written and
-// read by the engine under these exact keys.
-type QualityProfile = {
-  min_resolution: Resolution | null;
-  required_audio: string[];
-  exclude_3d: boolean;
-  require_known_resolution: boolean;
-};
+// A medium's key, as a follow's operations take it: `<provider>:<providerId>`.
+const FOLLOW_KEY = /^[a-z]+:[^:\s]+$/;
 
-// `retenus`: transplanted verbatim from `openProfil` — the SAME filter over
-// the SAME mock release list, so the count on screen matches what the
-// legacy screen showed for the same profile.
-function countKept(profile: QualityProfile, releases: Release[]): number {
+/**
+ * How many of a medium's listed releases a floor keeps.
+ *
+ * @param floor The floor, or null for none.
+ * @param releases The releases on record for the medium.
+ * @returns The count of releases at or above the floor.
+ */
+function countKept(floor: Resolution | null, releases: Release[]): number {
   const order: Record<string, number> = { "720p": 0, "1080p": 1, "2160p": 2 };
-  return releases.filter((release) => {
-    if (
-      profile.min_resolution &&
-      order[release.resolution] < order[profile.min_resolution]
-    )
-      return false;
-    if (profile.required_audio.length) {
-      const tier =
-        release.language === "VOSTFR"
-          ? "VOSTFR"
-          : release.language === "VO"
-            ? "VO"
-            : "VF";
-      if (!profile.required_audio.includes(tier)) return false;
-    }
-    return true;
-  }).length;
+  return releases.filter(
+    (release) => floor === null || order[release.resolution] >= order[floor],
+  ).length;
 }
 
-export function QualityScreen() {
-  const { name: raw } = useParams({ from: "/quality/$name" });
-  // Defensive: `__screens.profil` already normalises on write, but an entry
-  // reached by a typed/bookmarked URL did not necessarily go through it.
-  const id = raw.normalize("NFC");
-  // THE GLOBAL PROFILE IS NO TITLE: it has no releases of its own, no follow, and its scope is every follow.
-  const title = id === GLOBAL_PROFILE ? "" : id;
-  const state = useUiState();
-  const profile = state.profile as QualityProfile;
+/**
+ * The screen's frame: its bar, its way back, and the body a profile draws.
+ *
+ * @param props.id The address the screen is opened at.
+ * @param props.label What the bar names: a medium's title, or nothing for the default profile.
+ * @param props.children The profile's body.
+ */
+function ProfileFrame({
+  id,
+  label,
+  children,
+}: {
+  id: string;
+  label: string;
+  children: ReactNode;
+}) {
   const { icons } = useEngineDrawing();
   const { t } = useTranslation();
-  // FROM THE CACHE (invariant 4). THE TITLE'S RELEASES, not every release: the
-  // profile is opened for one medium, and « kept out of » a list holding every
-  // other title's releases counted what this medium was never offered.
-  const { data: listed } = useReleases(title ? baseTitle(title) : "");
-  const RELEASES = listed ?? [];
-  const kept = countKept(profile, RELEASES);
-  // WHAT IS IN FORCE is the server's: the highest floor among the requesters
-  // whose role holds the right — never this screen's own guess.
-  const rights = useRights();
-  const follow = useFollowOf(title);
-  const settable = follow !== undefined && rights.holds("acquisition.quality.own") && isOwn(follow, rights);
-
-  function writeProfile(patch: Partial<QualityProfile>): void {
-    writeUiState({ profile: { ...profile, ...patch } });
-  }
-
-  function pickResolution(reso: Resolution | null): void {
-    writeProfile({ min_resolution: reso });
-    // THE FLOOR IS THE ACCOUNT'S OWN ON THIS ACQUISITION (round 10 Q6): written
-    // to the server under `acquisition.quality.own`, on a follow it asked for.
-    if (settable && sharedQueryClient !== undefined) void setOwnQuality(sharedQueryClient, title, reso);
-  }
-
-  function toggleAudio(key: string): void {
-    const required = profile.required_audio.includes(key)
-      ? profile.required_audio.filter((value) => value !== key)
-      : [...profile.required_audio, key];
-    writeProfile({ required_audio: required });
-  }
-
-  function toggleLock(key: "exclude_3d" | "require_known_resolution"): void {
-    writeProfile({ [key]: !profile[key] });
-  }
-
   return (
     <section
       className={screen({ open: true })}
       data-part="screen"
       data-open=""
       data-key={`profile:${id}`}
-      aria-label={title || t("screens.profile.defaultProfile")}
+      aria-label={label || t("screens.profile.defaultProfile")}
     >
       <div className={screenBar()} data-part="screen/bar">
-        <button className={backAction()} data-part="screen/back" onClick={() => bridge.back()}>
+        <button
+          className={backAction()}
+          data-part="screen/back"
+          onClick={() => bridge.back()}
+        >
           <Icon paths={icons.left} />
           {t("screens.profile.back")}
         </button>
         <span className={screenBarNote()}>
-          {title ? baseTitle(title) : t("screens.profile.defaultProfile")}
+          {label || t("screens.profile.defaultProfile")}
         </span>
       </div>
       <div className={scrollport()} data-part="viewport">
-        <div className={body()} data-part="surface/body" data-region="screen-profile/body">
-          <div className="note" data-part="note">
-            <b>{t("screens.profile.noteTitle")}</b>{" "}
-            {t("screens.profile.noteBefore")}{" "}
-            <em>{t("screens.profile.noteEmphasis")}</em>{" "}
-            {t("screens.profile.noteAfterEmphasis")} <code>QualityProfile</code>{" "}
-            {t("screens.profile.noteAfterCode")}{" "}
-            <code>/config ?tab=classement</code>.
-          </div>
-
-          <p className={qualityHint()}>
-            {t("screens.profile.leadBefore")}{" "}
-            <b>{t("screens.profile.leadEmphasis")}</b>{" "}
-            {t("screens.profile.leadAfter")}
-          </p>
-
-          {follow ? (
-            <p className={qualityHint()} data-part="quality/in-force">
-              {t("screens.profile.inForce", { floor: follow.quality ?? t("screens.profile.inForceDefault") })}
-            </p>
-          ) : null}
-
-          <div className={qualityGroup()}>
-            <h2 className={sectionHeading()} data-part="heading">{t("screens.profile.minResolution")}</h2>
-            <p className={qualityHint()}>{t("screens.profile.minResolutionHint")}</p>
-            <p className={optionKind()}>{t("screens.profile.singleChoice")}</p>
-            <div
-              className={optionList()}
-              data-part="option/list"
-              role="radiogroup"
-              aria-label={t("screens.profile.minResolution")}
-            >
-              <button
-                className={`${option()} radio`}
-                data-part="option"
-                role="radio"
-                aria-checked={profile.min_resolution === null}
-                data-qres=""
-                onClick={() => pickResolution(null)}
-              >
-                <span className={optionMark({ kind: "radio" })} />
-                <span className={optionLabel()}>
-                  {t("screens.profile.noFloor")}
-                  <small>{t("screens.profile.noFloorHint")}</small>
-                </span>
-              </button>
-              {RESOLUTIONS.map((reso) => (
-                <button
-                  key={reso}
-                  className={`${option()} radio`}
-                  data-part="option"
-                  role="radio"
-                  aria-checked={profile.min_resolution === reso}
-                  data-qres={reso}
-                  onClick={() => pickResolution(reso)}
-                >
-                  <span className={optionMark({ kind: "radio" })} />
-                  <span className={optionLabel()}>
-                    {reso} {t("screens.profile.orBetter")}
-                    <small>
-                      {reso === "720p"
-                        ? t("screens.profile.hint720")
-                        : reso === "1080p"
-                          ? t("screens.profile.hint1080")
-                          : t("screens.profile.hint2160")}
-                    </small>
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className={qualityGroup()}>
-            <h2 className={sectionHeading()} data-part="heading">{t("screens.profile.audioTracks")}</h2>
-            <p className={qualityHint()}>
-              {t("screens.profile.audioHintBefore")}{" "}
-              <b>{t("screens.profile.audioHintEmphasis")}</b>{" "}
-              {t("screens.profile.audioHintAfter")}
-            </p>
-            <p className={optionKind()}>
-              {t("screens.profile.multiChoice")}
-              {profile.required_audio.length === 0
-                ? ` — ${t("screens.profile.noneChecked")}`
-                : ""}
-            </p>
-            <div className={optionList()} data-part="option/list">
-              {AUDIO_OPTIONS.map((key) => (
-                <button
-                  key={key}
-                  className={`${option()} check`}
-                  data-part="option"
-                  role="checkbox"
-                  aria-checked={profile.required_audio.includes(key)}
-                  data-qaud={key}
-                  onClick={() => toggleAudio(key)}
-                >
-                  <span className={optionMark({ kind: "check" })} />
-                  <span className={optionLabel()}>
-                    {key}
-                    <small>{t(`screens.profile.audioOptions.${key}`)}</small>
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className={qualityGroup()}>
-            <h2 className={sectionHeading()} data-part="heading">{t("screens.profile.twoLocks")}</h2>
-            <div className={factsPanel()} data-part="panel">
-              <div className={`${keyValueRow()} ${settingRow()}`} data-part="key-value">
-                <span>
-                  {t("screens.profile.exclude3d")}
-                  <br />
-                  <span className={qualityHint()}>
-                    {t("screens.profile.exclude3dHint")}
-                  </span>
-                </span>
-                <Switch
-                  checked={profile.exclude_3d}
-                  label={t("screens.profile.exclude3d")}
-                  data-part="switch"
-                  data-qflag="exclude_3d"
-                  onClick={() => toggleLock("exclude_3d")}
-                />
-              </div>
-              <div className={`${keyValueRow()} ${settingRow()}`} data-part="key-value">
-                <span>
-                  {t("screens.profile.requireKnownResolution")}
-                  <br />
-                  <span className={qualityHint()}>
-                    {t("screens.profile.requireKnownResolutionHint")}
-                  </span>
-                </span>
-                <Switch
-                  checked={profile.require_known_resolution}
-                  label={t("screens.profile.requireKnownResolution")}
-                  data-part="switch"
-                  data-qflag="require_known_resolution"
-                  onClick={() => toggleLock("require_known_resolution")}
-                />
-              </div>
-            </div>
-          </div>
-
-          <div className={factsPanel()} data-part="panel">
-            <div className={keyValueRow()} data-part="key-value">
-              <span>{t("screens.profile.candidatesKept")}</span>
-              {/* NO FRACTION OVER AN EMPTY LIST (row 786 g): « 0 sur 0 » read as « the search found nothing » beside
-                  a card saying releases exist and none passes the profile — the list holds the candidates kept on
-                  record, and an empty one counts nothing. A read still out prints no figure at all (§ 13).
-              */}
-              <span data-part="profile/kept">
-                {listed === undefined ? "" : RELEASES.length === 0 ? t("screens.profile.noCandidates") : (
-                  <>
-                    {kept} {t("screens.profile.outOf")} {RELEASES.length}
-                  </>
-                )}
-              </span>
-            </div>
-            <div className={keyValueRow()} data-part="key-value">
-              <span>{t("screens.profile.scope")}</span>
-              <span>
-                {title
-                  ? t("screens.profile.scopeThisFollow")
-                  : t("screens.profile.scopeAllFollows")}
-              </span>
-            </div>
-          </div>
-
+        <div
+          className={body()}
+          data-part="surface/body"
+          data-region="screen-profile/body"
+        >
+          {children}
           <button
             className={actionButton({ kind: "cardFoot" })}
             data-part="card/foot"
@@ -309,22 +135,352 @@ export function QualityScreen() {
             <Icon paths={icons.sort} />
             {t("screens.profile.rankingWeights")}
           </button>
-
-          <p className={ruleNote()}>{t("screens.profile.rulenote")}</p>
-
-          <div className={sheetActions()} data-part="sheet/actions">
-            <button
-              className={actionButton({ kind: "panelAction", tone: "primary" })}
-              data-part="sheet/action"
-              data-tone="primary"
-              data-toast={t("screens.profile.saveToast")}
-            >
-              <Icon paths={icons.check} />
-              {t("screens.profile.save")}
-            </button>
-          </div>
         </div>
       </div>
     </section>
+  );
+}
+
+/**
+ * « Enregistrer », and what the server answered to the last press.
+ *
+ * @param props.offered Whether there is something to send.
+ * @param props.saving Whether a write is under way.
+ * @param props.outcome The last answer, in words, or null.
+ * @param props.onSave The write.
+ */
+function SaveAction({
+  offered,
+  saving,
+  outcome,
+  onSave,
+}: {
+  offered: boolean;
+  saving: boolean;
+  outcome: string | null;
+  onSave: () => void;
+}) {
+  const { icons } = useEngineDrawing();
+  const { t } = useTranslation();
+  return (
+    <>
+      {outcome === null ? null : (
+        <p className={ruleNote()} role="status" data-part="profile/outcome">
+          {outcome}
+        </p>
+      )}
+      <div className={sheetActions()} data-part="sheet/actions">
+        <button
+          className={actionButton({ kind: "panelAction", tone: "primary" })}
+          data-part="sheet/action"
+          data-tone="primary"
+          data-save-profile=""
+          disabled={!offered || saving}
+          aria-busy={saving || undefined}
+          onClick={onSave}
+        >
+          <Icon paths={icons.check} />
+          {t("screens.profile.save")}
+        </button>
+      </div>
+    </>
+  );
+}
+
+/**
+ * One follow's profile: the caller's own resolution floor.
+ *
+ * @param props.subject The address: the follow's key, or a title one follow carries.
+ */
+function FollowProfile({ subject }: { subject: string }) {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  const rights = useRights();
+  const { follow, ambiguous, read: followsRead } = useFollowAt(subject);
+  const key = follow === undefined ? null : followKeyOf(follow);
+  // A KEY NAMES NO MEDIUM TO A READER: the bar says the follow's title, and nothing until it is read.
+  const title = follow?.title ?? (FOLLOW_KEY.test(subject) ? "" : subject);
+  // WHAT IS IN FORCE is the server's: the highest floor among the requesters whose role holds the right.
+  const settable =
+    follow !== undefined &&
+    key !== null &&
+    rights.holds("acquisition.quality.own") &&
+    isOwn(follow, rights);
+  const stored = (follow?.ownQuality ?? null) as Resolution | null;
+  // THE CHOICE IS A DRAFT until « Enregistrer »: undefined while nothing was picked, and the stored floor is drawn.
+  const [draft, setDraft] = useState<Resolution | null | undefined>(undefined);
+  const [saving, setSaving] = useState(false);
+  const [outcome, setOutcome] = useState<string | null>(null);
+  const chosen = draft === undefined ? stored : draft;
+  // FROM THE CACHE (invariant 4). THE MEDIUM'S RELEASES, not every release: the count is of what this medium was offered.
+  const { data: listed } = useReleases(
+    title ? baseTitle(title) : "",
+    title ? [] : null,
+  );
+  const releases = listed ?? [];
+
+  async function save(): Promise<void> {
+    if (key === null) return;
+    setSaving(true);
+    const answered = await saveOwnQuality(client, key, chosen);
+    setSaving(false);
+    const said =
+      answered.kind === "saved"
+        ? t("screens.profile.savedFollow", {
+            floor:
+              answered.follow.quality ?? t("screens.profile.inForceDefault"),
+          })
+        : answered.kind === "held"
+          ? t("screens.profile.held")
+          : answered.words;
+    if (answered.kind === "saved") setDraft(undefined);
+    setOutcome(said);
+    toast?.show({ message: said });
+  }
+
+  return (
+    <ProfileFrame id={subject} label={title ? baseTitle(title) : ""}>
+      <p className={qualityHint()}>
+        {t("screens.profile.leadBefore")}{" "}
+        <b>{t("screens.profile.leadEmphasis")}</b>{" "}
+        {t("screens.profile.leadAfter")}
+      </p>
+      <p className={qualityHint()}>{t("screens.profile.followNote")}</p>
+
+      {follow ? (
+        <p className={qualityHint()} data-part="quality/in-force">
+          {t("screens.profile.inForce", {
+            floor: follow.quality ?? t("screens.profile.inForceDefault"),
+          })}
+        </p>
+      ) : null}
+
+      {settable ? (
+        <div className={qualityGroup()}>
+          <h2 className={sectionHeading()} data-part="heading">
+            {t("screens.profile.minResolution")}
+          </h2>
+          <p className={qualityHint()}>
+            {t("screens.profile.minResolutionHint")}
+          </p>
+          <p className={optionKind()}>{t("screens.profile.singleChoice")}</p>
+          <div
+            className={optionList()}
+            data-part="option/list"
+            role="radiogroup"
+            aria-label={t("screens.profile.minResolution")}
+          >
+            <button
+              className={`${option()} radio`}
+              data-part="option"
+              role="radio"
+              aria-checked={chosen === null}
+              data-qres=""
+              onClick={() => setDraft(null)}
+            >
+              <span className={optionMark({ kind: "radio" })} />
+              <span className={optionLabel()}>
+                {t("screens.profile.noFloor")}
+                <small>{t("screens.profile.noFloorHint")}</small>
+              </span>
+            </button>
+            {RESOLUTIONS.map((reso) => (
+              <button
+                key={reso}
+                className={`${option()} radio`}
+                data-part="option"
+                role="radio"
+                aria-checked={chosen === reso}
+                data-qres={reso}
+                onClick={() => setDraft(reso)}
+              >
+                <span className={optionMark({ kind: "radio" })} />
+                <span className={optionLabel()}>
+                  {reso} {t("screens.profile.orBetter")}
+                  <small>
+                    {reso === "720p"
+                      ? t("screens.profile.hint720")
+                      : reso === "1080p"
+                        ? t("screens.profile.hint1080")
+                        : t("screens.profile.hint2160")}
+                  </small>
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : !followsRead ? null : (
+        // NO CONTROL WHERE NOTHING CAN BE SENT: the reason is said instead.
+        <p className={ruleNote()} data-part="profile/not-settable">
+          {t(
+            ambiguous
+              ? "screens.profile.ambiguous"
+              : follow === undefined
+                ? "screens.profile.notFollowed"
+                : "screens.profile.notOwn",
+          )}
+        </p>
+      )}
+
+      <div className={factsPanel()} data-part="panel">
+        <div className={keyValueRow()} data-part="key-value">
+          <span>{t("screens.profile.candidatesKept")}</span>
+          {/* NO FRACTION OVER AN EMPTY LIST (row 786 g): « 0 sur 0 » read as « the search found nothing » beside
+              a card saying releases exist and none passes the profile — the list holds the candidates kept on
+              record, and an empty one counts nothing. A read still out prints no figure at all (§ 13).
+          */}
+          <span data-part="profile/kept">
+            {listed === undefined ? (
+              ""
+            ) : releases.length === 0 ? (
+              t("screens.profile.noCandidates")
+            ) : (
+              <>
+                {countKept(chosen, releases)} {t("screens.profile.outOf")}{" "}
+                {releases.length}
+              </>
+            )}
+          </span>
+        </div>
+        <div className={keyValueRow()} data-part="key-value">
+          <span>{t("screens.profile.scope")}</span>
+          <span>{t("screens.profile.scopeThisFollow")}</span>
+        </div>
+      </div>
+
+      <p className={ruleNote()}>{t("screens.profile.rulenote")}</p>
+
+      {settable ? (
+        <SaveAction
+          offered={chosen !== stored}
+          saving={saving}
+          outcome={outcome}
+          onSave={() => void save()}
+        />
+      ) : null}
+    </ProfileFrame>
+  );
+}
+
+/** The default profile: the audio a release must carry, for every follow. */
+function DefaultProfile() {
+  const { t } = useTranslation();
+  // THE PENDING EDITS ARE RÉGLAGES' OWN TABLE, mutated in place: the store's version is what redraws their readers.
+  useStoreContent((content) => content.version);
+  const setting = useAcceptedAudio();
+  const writable = useRights().holds("configuration.write");
+  const [saving, setSaving] = useState(false);
+  const [outcome, setOutcome] = useState<string | null>(null);
+  const door = pendingEdits();
+  const pending = setting ? door?.pending(setting.identifier) : undefined;
+  const accepted = Array.isArray(pending?.value)
+    ? (pending.value as unknown[]).map(String)
+    : (setting?.value ?? []);
+
+  function toggle(tier: string): void {
+    if (!setting || door === undefined) return;
+    const next = AUDIO_OPTIONS.filter((one) =>
+      one === tier ? !accepted.includes(one) : accepted.includes(one),
+    );
+    // THE SETTING HOLDS AT LEAST ONE TIER: the last one checked is not unchecked.
+    if (next.length === 0) return;
+    setOutcome(null);
+    door.file(setting.identifier, next);
+  }
+
+  async function save(): Promise<void> {
+    if (!setting || door === undefined) return;
+    setSaving(true);
+    // THE SAME WRITE RÉGLAGES MAKES: the file's edits over the digest it was read at.
+    const answered = await saveAcceptedAudio(setting.identifier);
+    setSaving(false);
+    setOutcome(
+      answered.kind === "refused"
+        ? answered.words
+        : t(answered.kind === "saved" ? "screens.profile.savedDefault" : "screens.profile.held"),
+    );
+  }
+
+  return (
+    <ProfileFrame id={GLOBAL_PROFILE} label="">
+      <p className={qualityHint()}>
+        {t("screens.profile.leadBefore")}{" "}
+        <b>{t("screens.profile.leadEmphasis")}</b>{" "}
+        {t("screens.profile.leadAfter")}
+      </p>
+      <p className={qualityHint()}>{t("screens.profile.defaultNote")}</p>
+
+      {setting === undefined ? null : setting === null ? (
+        <p className={ruleNote()} data-part="profile/not-settable">
+          {t("screens.profile.unread")}
+        </p>
+      ) : !writable || door === undefined ? (
+        // READ-ONLY: what is accepted is said, and no control is drawn.
+        <p className={ruleNote()} data-part="profile/not-settable">
+          {t("screens.profile.acceptedNow", { audio: accepted.join(", ") })}{" "}
+          {t("screens.profile.readOnlyDefault")}
+        </p>
+      ) : (
+        <div className={qualityGroup()}>
+          <h2 className={sectionHeading()} data-part="heading">
+            {t("screens.profile.audioTracks")}
+          </h2>
+          <p className={qualityHint()}>{t("screens.profile.audioHint")}</p>
+          <p className={optionKind()}>{t("screens.profile.multiChoice")}</p>
+          <div className={optionList()} data-part="option/list">
+            {AUDIO_OPTIONS.map((tier) => {
+              const checked = accepted.includes(tier);
+              return (
+                <button
+                  key={tier}
+                  className={`${option()} check`}
+                  data-part="option"
+                  role="checkbox"
+                  aria-checked={checked}
+                  // The only tier checked stays checked: the setting holds at least one.
+                  disabled={checked && accepted.length === 1}
+                  data-qaud={tier}
+                  onClick={() => toggle(tier)}
+                >
+                  <span className={optionMark({ kind: "check" })} />
+                  <span className={optionLabel()}>
+                    {tier}
+                    <small>{t(`screens.profile.audioOptions.${tier}`)}</small>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      <div className={factsPanel()} data-part="panel">
+        <div className={keyValueRow()} data-part="key-value">
+          <span>{t("screens.profile.scope")}</span>
+          <span>{t("screens.profile.scopeAllFollows")}</span>
+        </div>
+      </div>
+
+      {setting && writable && door !== undefined ? (
+        <SaveAction
+          offered={pending !== undefined}
+          saving={saving}
+          outcome={outcome}
+          onSave={() => void save()}
+        />
+      ) : null}
+    </ProfileFrame>
+  );
+}
+
+export function QualityScreen() {
+  const { name: raw } = useParams({ from: "/quality/$name" });
+  // Defensive: the door normalises on write, but an entry reached by a typed or bookmarked URL did not go through it.
+  const id = raw.normalize("NFC");
+  // THE GLOBAL PROFILE IS NO MEDIUM: it has no releases of its own, no follow, and its scope is every follow.
+  return id === GLOBAL_PROFILE ? (
+    <DefaultProfile />
+  ) : (
+    <FollowProfile subject={id} />
   );
 }

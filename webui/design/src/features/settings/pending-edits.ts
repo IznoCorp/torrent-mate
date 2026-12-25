@@ -48,6 +48,30 @@ export function sameValue(first: unknown, second: unknown): boolean {
 }
 
 /**
+ * Files the value typed in a list setting's new row, at the list's end.
+ *
+ * AN EMPTY ROW IS NOT A VALUE: nothing is filed for it, and the row stays open. A list of numbers takes a number.
+ *
+ * Args:
+ *     identifier: The list setting's `<file>:<key>`.
+ *     text: What the row holds.
+ *
+ * Returns:
+ *     True when a value was filed.
+ */
+export function addListItem(identifier: string, text: string): boolean {
+  const setting = heldSettings().find((one) => settingIdentifier(one) === identifier);
+  const typed = text.trim();
+  if (setting === undefined || typed === "") return false;
+  const drawn = rawValue(setting);
+  const items = Array.isArray(drawn) ? [...(drawn as unknown[])] : [];
+  const numeric = items.length > 0 && items.every((item) => typeof item === "number") && !Number.isNaN(Number(typed));
+  SETTINGS_STATE.adding = null;
+  changeSetting(identifier, [...items, numeric ? Number(typed) : typed]);
+  return true;
+}
+
+/**
  * Files a pending edit, and has the interface draw it.
  *
  * A value equal to the file's is not a pending change: it is no change, and

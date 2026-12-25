@@ -32,6 +32,7 @@ import { useAcquisitionQueue } from "../../lib/queue";
 import { useStoreContent } from "../../lib/store-access";
 import { liveCards, tabHolding } from "../../lib/arrival-slots";
 import { useFollowOf } from "../../lib/own-quality";
+import { followKeyOf } from "../../lib/follow-key";
 import { refusalSentence } from "../../lib/follow-outcome";
 
 /**
@@ -224,6 +225,8 @@ export function ReleasesScreen() {
               className={`${actionButton({ kind: "cardFoot" })} mt-5`}
               data-part="card/foot"
               data-profile={title}
+              // THE PROFILE IS THE FOLLOW'S, opened at its key (never at a title two media may share).
+              data-follow-key={follow === undefined ? undefined : followKeyOf(follow) ?? undefined}
             >
               {t("screens.releases.openProfile")}
             </button>

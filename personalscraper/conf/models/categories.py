@@ -4,9 +4,11 @@ Includes: category config, pattern-based classification rules, genre mappings,
 and the special anime detection rule.
 """
 
+import re
 from typing import Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
+from pydantic_core import PydanticCustomError
 
 from personalscraper.conf.ids import default_label
 from personalscraper.conf.models._base import _StrictModel
@@ -98,6 +100,33 @@ class CategoryRule(_StrictModel):
     )
 
     category: str = Field(..., description="Resulting category_id when this rule matches.")
+
+    @field_validator("path_regex", "title_regex")
+    @classmethod
+    def _pattern_compiles(cls, value: str | None) -> str | None:
+        """Refuse a regex that does not compile.
+
+        The classifier runs ``re.search`` on these patterns: one that cannot compile used to load and
+        raise at the first classification, long after the save that wrote it.
+
+        Args:
+            value: The pattern as written, or ``None`` when the rule matches on another field.
+
+        Returns:
+            The pattern, unchanged.
+
+        Raises:
+            PydanticCustomError: ``invalid_pattern`` when the pattern does not compile. The type is the
+                code a refused save carries; the message never quotes the pattern.
+        """
+        if value:
+            try:
+                re.compile(value)
+            except re.error as error:
+                raise PydanticCustomError(
+                    "invalid_pattern", "The pattern is not a valid regular expression."
+                ) from error
+        return value
 
     @model_validator(mode="after")
     def _exactly_one_pattern(self) -> "CategoryRule":

@@ -26,7 +26,8 @@ import { useGrabNextSearch, useTriggerOff } from "./queries";
 import { triggerHolds } from "./trigger-wait";
 import { Disclosure } from "../../ui/disclosure";
 import { STAGED_MEDIUM, carriedMedium, useAcquisitionQueue, useStaging } from "../../lib/queue";
-import { JOURNEY_ID, carriedId, idOffered } from "../../lib/act-ids";
+import { FOLLOW_KEY, JOURNEY_ID, carriedId, idOffered } from "../../lib/act-ids";
+import { followKeyOf } from "../../lib/follow-key";
 import { type QueueCard } from "../../lib/engine-queue";
 import { useUiState } from "../../lib/store-access";
 import { body, emptyNote, foldedCards, section as sectionClass } from "../../ui/variants";
@@ -135,7 +136,7 @@ export function TodoTab(): ReactElement {
         : closureFoot(card);
     // NO FOLDER TO RESOLVE, EVERY RELEASE REJECTED: his profile is the way out, the releases screen lists none (row 615).
     if (opensProfile(card))
-      return offeredFeet({ label: t("screens.releases.openProfile"), attributes: { "data-profile": card.title } },
+      return offeredFeet({ label: t("screens.releases.openProfile"), attributes: { "data-profile": card.title, [`data-${FOLLOW_KEY}`]: carriedId(followKeyOf(card)) } },
         card, rights);
     if (cause === "resolve")
       return offeredFeet({ label: t("screens.acquisition.blockedFoot"), attributes: { "data-resolution": card.title, ...onFolder(card) } },

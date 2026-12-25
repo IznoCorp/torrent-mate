@@ -41,6 +41,8 @@ export type SettingsState = {
   sent: Map<string, SentWrite>;
   /** The save under way, if any: there is one at a time. */
   saving: Promise<void> | null;
+  /** The list setting whose panel holds an empty row being typed, if any: the row is no pending edit. */
+  adding: string | null;
   /** Per setting, the failure its last write earned — its status and the layer's
    * words — kept until it is written again. */
   refused: Map<string, WriteRefusal>;

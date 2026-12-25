@@ -18,6 +18,7 @@ export const SETTINGS_STATE: SettingsState = {
   refused: new Map(),
   sent: new Map(),
   saving: null,
+  adding: null,
 };
 
 // HOW A FILE IS NAMED is `lib/setting-files`'s answer: other features name one too.

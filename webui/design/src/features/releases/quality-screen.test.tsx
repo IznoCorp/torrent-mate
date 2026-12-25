@@ -1,40 +1,123 @@
-// The quality screen's header over the GLOBAL profile: it names the profile in the operator's words, never its raw id.
+// The quality screen draws what the server holds — a follow's floor, the default profile's audio — and nothing else.
 //
-// WHAT THIS HOLDS: Réglages' ranking screen and the global filter share this screen; the filter is opened under the id
-// `global` and the header printed it (dev audit D21), and the « this follow only » line beside it was wrong too — the
-// global profile applies to every follow. The sentences are written out here, not read back from the catalogue.
+// WHAT THIS HOLDS. The screen drew a floor, three audio tracks and two locks over the browser's own state, and its
+// « Enregistrer » carried a sentence (« Profil enregistré ») and no act (BUGS.md, settings, old rows 651 and 859). A
+// follow's screen now holds its floor alone, the default profile its accepted audio alone, each read from the
+// server's answer; a medium nothing can be sent for has no control. The sentences are written out here, not read back
+// from the catalogue.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 
 const route = vi.hoisted(() => ({ name: "global" }));
 // What the releases read answers: the candidates on record for the title, or nothing while it is out.
 const releases = vi.hoisted(() => ({ data: [] as unknown[] | undefined }));
-vi.mock("@tanstack/react-router", () => ({ useParams: () => ({ name: route.name }) }));
+// What the follows' read and the catalogue answer, and what the account may do.
+const held = vi.hoisted(() => ({
+  follow: undefined as Record<string, unknown> | undefined,
+  ambiguous: false,
+  audio: { identifier: "acquire:acquire.accepted_audio", value: ["VF"] } as {
+    identifier: string;
+    value: string[];
+  } | null,
+  rights: true,
+  pending: undefined as { value: unknown } | undefined,
+}));
+vi.mock("@tanstack/react-router", () => ({
+  useParams: () => ({ name: route.name }),
+}));
+vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({}) }));
 vi.mock("./queries", () => ({ useReleases: () => ({ data: releases.data }) }));
-vi.mock("../../lib/engine-drawing", () => ({ useEngineDrawing: () => ({ icons: {} }) }));
+vi.mock("../../lib/engine-drawing", () => ({
+  useEngineDrawing: () => ({ icons: {} }),
+}));
 vi.mock("../../ui/icon", () => ({ Icon: () => null }));
 vi.mock("../../lib/store-access", () => ({
-  useUiState: () => ({
-    scen: "",
-    profile: { min_resolution: null, required_audio: [], exclude_3d: false, require_known_resolution: false },
-  }),
+  useUiState: () => ({ scen: "" }),
+  useStoreContent: () => 0,
   writeUiState: vi.fn(),
 }));
-vi.mock("../../lib/shell-doors", () => ({ bridge: { back: vi.fn() } }));
-vi.mock("../../lib/own-quality", () => ({ useFollowOf: () => undefined, setOwnQuality: vi.fn() }));
-vi.mock("../../lib/account", () => ({ useRights: () => ({ forbidden: [], holds: () => true }) }));
+vi.mock("../../lib/shell-doors", () => ({
+  bridge: { back: vi.fn() },
+  toast: { show: vi.fn() },
+}));
+vi.mock("../../lib/own-quality", () => ({
+  useFollowOf: () => held.follow,
+  useFollowAt: () => ({
+    follow: held.follow,
+    ambiguous: held.ambiguous,
+    read: true,
+  }),
+  useAcceptedAudio: () => held.audio,
+  saveOwnQuality: vi.fn(),
+  setOwnQuality: vi.fn(),
+  saveAcceptedAudio: vi.fn(),
+}));
+vi.mock("../../lib/pending-edits-door", () => ({
+  pendingEdits: () => ({
+    pending: () => held.pending,
+    file: vi.fn(),
+    save: vi.fn(),
+    refusal: () => undefined,
+  }),
+}));
+vi.mock("../../lib/account", () => ({
+  useRights: () => ({ forbidden: [], holds: () => held.rights }),
+}));
+vi.mock("../../lib/rights", () => ({ isOwn: () => true }));
 vi.mock("../../lib/query-client", () => ({ sharedQueryClient: undefined }));
 
-/** The screen's bar note and its scope line, as the reader sees them. */
-async function readQualityScreen(): Promise<{ note: string; text: string }> {
+/** The screen as the reader sees it: its bar note, its text, and its markup. */
+async function readQualityScreen(): Promise<{
+  note: string;
+  text: string;
+  html: string;
+}> {
   await i18next.changeLanguage("fr");
   const { QualityScreen } = await import("./quality-screen");
   const html = renderToStaticMarkup(createElement(QualityScreen));
-  const note = html.match(/<span class="[^"]*">([^<]*)<\/span><\/div><div[^>]*data-part="viewport"/)?.[1] ?? "";
-  return { note, text: html.replace(/<[^>]*>/g, "").replace(/\s+/g, " ") };
+  const note =
+    html.match(
+      /<span class="[^"]*">([^<]*)<\/span><\/div><div[^>]*data-part="viewport"/,
+    )?.[1] ?? "";
+  return {
+    note,
+    text: html
+      .replace(/<[^>]*>/g, "")
+      .replace(/&#x27;/g, "'")
+      .replace(/\s+/g, " "),
+    html,
+  };
 }
+
+/** The options drawn checked, by the attribute that names each. */
+const checked = (html: string, attribute: string) =>
+  [
+    ...html.matchAll(
+      new RegExp(
+        `<button[^>]*aria-checked="true"[^>]*${attribute}="([^"]*)"`,
+        "g",
+      ),
+    ),
+  ].map((match) => match[1]);
+
+const DUNE = {
+  title: "Dune",
+  kind: "movie",
+  ids: { tmdb: 438631 },
+  ownQuality: "1080p",
+  quality: "2160p",
+};
+
+beforeEach(() => {
+  held.follow = undefined;
+  held.ambiguous = false;
+  held.audio = { identifier: "acquire:acquire.accepted_audio", value: ["VF"] };
+  held.rights = true;
+  held.pending = undefined;
+  releases.data = [];
+});
 
 describe("the quality screen opened on the global profile", () => {
   it("names the profile « profil par défaut », not its id", async () => {
@@ -45,11 +128,100 @@ describe("the quality screen opened on the global profile", () => {
     expect(text).not.toContain("ce suivi seulement"); // french-ok: the per-follow scope line it must not show
   });
 
-  it("still names a follow's own profile by its title", async () => {
-    route.name = "Dune";
+  it("draws the accepted audio the configuration holds, and no control the server cannot store", async () => {
+    route.name = "global";
+    held.audio = {
+      identifier: "acquire:acquire.accepted_audio",
+      value: ["VF", "VOSTFR"],
+    };
+    const { html } = await readQualityScreen();
+
+    expect(checked(html, "data-qaud")).toEqual(["VF", "VOSTFR"]);
+    // NO FLOOR AND NO LOCK: the default profile has no such field on the server.
+    expect(html).not.toContain("data-qres");
+    expect(html).not.toContain("data-qflag");
+  });
+
+  it("draws the edit waiting to be saved, and offers the save only then", async () => {
+    route.name = "global";
+    const idle = (await readQualityScreen()).html;
+    expect(idle).toMatch(/<button[^>]*data-save-profile=""[^>]*disabled=""/);
+
+    held.pending = { value: ["VO"] };
+    const { html } = await readQualityScreen();
+    expect(checked(html, "data-qaud")).toEqual(["VO"]);
+    expect(html).not.toMatch(
+      /<button[^>]*data-save-profile=""[^>]*disabled=""/,
+    );
+  });
+
+  it("draws no control for a role that does not write the configuration", async () => {
+    route.name = "global";
+    held.rights = false;
+    const { html, text } = await readQualityScreen();
+
+    expect(html).not.toContain("data-qaud");
+    expect(html).not.toContain("data-save-profile");
+    expect(text).toContain("Pistes acceptées : VF."); // french-ok: the read-only line
+  });
+});
+
+describe("the quality screen opened on a follow", () => {
+  it("is addressed by the follow's key and names it by its title", async () => {
+    route.name = "tmdb:438631";
+    held.follow = DUNE;
     const { note, text } = await readQualityScreen();
+
     expect(note).toBe("Dune");
     expect(text).toContain("ce suivi seulement"); // french-ok: the per-follow scope line
+    expect(text).not.toContain("tmdb:438631");
+  });
+
+  it("draws the caller's own floor as the server holds it, and the floor in force", async () => {
+    route.name = "tmdb:438631";
+    held.follow = DUNE;
+    const { html, text } = await readQualityScreen();
+
+    expect(checked(html, "data-qres")).toEqual(["1080p"]);
+    expect(text).toContain("En vigueur : 2160p"); // french-ok: the floor in force
+  });
+
+  it("draws no audio track and no lock: a follow stores a floor alone", async () => {
+    route.name = "tmdb:438631";
+    held.follow = DUNE;
+    const { html, text } = await readQualityScreen();
+
+    expect(html).not.toContain("data-qaud");
+    expect(html).not.toContain("data-qflag");
+    expect(text).not.toContain("Deux verrous"); // french-ok: the heading of the two switches nothing stored
+  });
+
+  it("carries an act on « Enregistrer », never a sentence", async () => {
+    route.name = "tmdb:438631";
+    held.follow = DUNE;
+    const { html } = await readQualityScreen();
+
+    expect(html).toContain("data-save-profile");
+    expect(html).not.toContain("data-toast");
+    expect(html).not.toContain("Profil enregistré"); // french-ok: the sentence said over nothing sent
+  });
+
+  it("draws no control for a medium nothing follows", async () => {
+    route.name = "Dune";
+    const { html, text } = await readQualityScreen();
+
+    expect(html).not.toContain("data-qres");
+    expect(html).not.toContain("data-save-profile");
+    expect(text).toContain("de plancher à régler"); // french-ok: the reason no floor is offered
+  });
+
+  it("picks no follow when several carry the title it was opened at", async () => {
+    route.name = "Dune";
+    held.ambiguous = true;
+    const { html, text } = await readQualityScreen();
+
+    expect(html).not.toContain("data-qres");
+    expect(text).toContain("Plusieurs suivis portent ce titre"); // french-ok: the reason no floor is offered
   });
 });
 
@@ -70,13 +242,16 @@ describe("the quality screen's count of kept candidates", () => {
     expect(text).not.toContain("0 sur 0"); // french-ok: the fraction it must not print
   });
 
-  it("keeps the fraction over a list that holds candidates", async () => {
-    route.name = "Dune";
-    releases.data = [{ resolution: "1080p", language: "VF" }, { resolution: "720p", language: "VO" }];
+  it("counts the candidates at or above the floor the server holds", async () => {
+    route.name = "tmdb:438631";
+    held.follow = DUNE;
+    releases.data = [
+      { resolution: "1080p", language: "VF" },
+      { resolution: "720p", language: "VO" },
+    ];
     const { text } = await readQualityScreen();
-    expect(text).toContain(`${LABEL}2 sur 2`); // french-ok: the rendered fraction
+    expect(text).toContain(`${LABEL}1 sur 2`); // french-ok: the rendered fraction
     expect(text).not.toContain(NONE);
-    releases.data = [];
   });
 
   it("prints no figure while the read is out", async () => {
@@ -85,6 +260,5 @@ describe("the quality screen's count of kept candidates", () => {
     const { text } = await readQualityScreen();
     expect(text).not.toContain(NONE);
     expect(text).not.toMatch(/\d sur \d/); // french-ok: the fraction's shape
-    releases.data = [];
   });
 });

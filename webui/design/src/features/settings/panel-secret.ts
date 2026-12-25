@@ -65,7 +65,12 @@ function secretPanel(key: string, cache: PanelCache): PanelDescriptor | null {
       : ["warning", translate("panels.secret.absent")],
     blocs: [
       // The chip closes the identity just above: the note keeps the panel's block gap from it.
-      { type: "note", text: translate("panels.secret.neverReturned"), spacedAbove: true },
+      // WHAT THE NOTE KNOWS IS WHAT THE LAYER ANSWERED: « posée » is said of a key that is, never of an absent one.
+      {
+        type: "note",
+        text: translate(secret.defined ? "panels.secret.neverReturned" : "panels.secret.absentNote"),
+        spacedAbove: true,
+      },
       // WHERE THE NEW KEY IS TYPED. Without it « Remplacer la valeur » had
       // nothing to replace the value WITH, which is half of why it was a
       // sentence and not an act (B-334).

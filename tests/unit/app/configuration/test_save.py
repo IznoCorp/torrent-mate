@@ -14,12 +14,16 @@ from typing import Any
 import json5
 import pytest
 
+from personalscraper.acquire._filters import apply_hard_filters
+from personalscraper.acquire.desired import QualityProfile
 from personalscraper.acquire.domain import CrossSeedPair, SeedObligation
 from personalscraper.acquire.events import SeedObligationReleased, TorrentRemoved, TrackerReenabled
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.acquire.title_ids import AcquireTitleIds
 from personalscraper.api.torrent._errors import TorrentUnreachableError
+from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.api.tracker._errors import TrackerAuthError
+from personalscraper.api.tracker._quality import parse_title_quality
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.configuration import save as save_module
@@ -37,6 +41,7 @@ from personalscraper.conf.json5_edit import Json5EditRefused
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import Event, EventBus
+from personalscraper.core.units import ByteSize
 from tests.unit.app.trackers.read_fixtures import FakeClient, NoTunnels, entry
 
 #: A value that must appear in no answer, no log and no file the save writes.
@@ -302,6 +307,36 @@ def test_a_file_the_editor_cannot_place_is_rewritten_and_logged(
     assert "configuration_comments_not_kept" in caplog.text
 
 
+def test_the_default_profile_s_audio_saved_is_what_the_search_filters_on(rig: Rig, writer: Actor) -> None:
+    """The quality screen's default profile saves ``acquire.accepted_audio``; the hard filter keeps by that list.
+
+    The key the screen writes is the one ``build_acquire_services`` hands the orchestrator
+    (``accepted_audio=frozenset(config.acquire.accepted_audio)``): a release with French subtitles only is
+    refused under the example's list and kept under the saved one.
+    """
+    title = "Quiet.Harbour.2021.VOSTFR.1080p.WEB-NOGRP"
+    subtitled = TrackerResult(
+        provider="c411",
+        tracker_id="quiet",
+        title=title,
+        size=ByteSize(8_000_000_000),
+        seeders=20,
+        leechers=0,
+        resolution="1080p",
+        language=parse_title_quality(title)["language"],
+    )
+
+    def kept() -> list[TrackerResult]:
+        accepted = frozenset(AcquireConfig.model_validate(rig.values("acquire")["acquire"]).accepted_audio)
+        return apply_hard_filters([subtitled], QualityProfile(), None, original_language="en", accepted_audio=accepted)
+
+    assert kept() == []
+
+    rig.save.update(writer, "acquire", {"acquire.accepted_audio": ["VF", "VOSTFR"]}, rig.digest("acquire"))
+
+    assert kept() == [subtitled]
+
+
 def test_a_rewrite_the_loader_would_refuse_is_written_as_plain_json(rig: Rig, writer: Actor) -> None:
     """NUL then a digit is dumped by JSON5 as an escape it refuses: the file written still loads."""
     value = "\x001 "
@@ -381,6 +416,21 @@ def test_an_invalid_value_is_refused_with_its_key(rig: Rig, writer: Actor) -> No
     assert refused.value.code is RefusalCode.CONFIGURATION_INVALID
     assert refused.value.params == {"keys": ["thresholds.min_free_space_disk_gb"], "codes": ["float_parsing"]}
     assert CANARY not in refused.value.detail
+    assert rig.snapshot() == before
+
+
+@pytest.mark.parametrize("field", ["path_regex", "title_regex"])
+def test_a_category_rule_pattern_that_does_not_compile_is_refused(rig: Rig, writer: Actor, field: str) -> None:
+    """A rule whose regex cannot compile is refused at the save, typed, instead of raising at classification."""
+    before = rig.snapshot()
+    rules = [{field: "([unclosed", "category": "movies"}]
+
+    with pytest.raises(AppValidationError) as refused:
+        rig.save.update(writer, "categories", {"category_rules": rules}, rig.digest("categories"))
+
+    assert refused.value.code is RefusalCode.CONFIGURATION_INVALID
+    assert refused.value.params == {"keys": [f"category_rules.0.{field}"], "codes": ["invalid_pattern"]}
+    assert "unclosed" not in refused.value.detail
     assert rig.snapshot() == before
 
 

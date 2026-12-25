@@ -165,7 +165,7 @@ export function FollowsTab(): ReactElement {
     return swipeRowMarkup(
       // EVERY RELEASE REFUSED FOR ITS AUDIO: his profile is the way out, one tap away (row 857).
       mediumCardMarkup(descriptorOf(follow, showStatus), follow.status === "pending" && refusedOnLanguage(follow)
-        ? offeredFeet({ label: t("screens.releases.openProfile"), attributes: { "data-profile": follow.title } }, follow, rights)
+        ? offeredFeet({ label: t("screens.releases.openProfile"), attributes: { "data-profile": follow.title, [`data-${FOLLOW_KEY}`]: carriedId(followKeyOf(follow)) } }, follow, rights)
         : undefined),
       keyed("pause", `<button class="${swipeAction({ tone: "pause" })}" data-part="swipe/action" data-action="pause" data-swipeact="pause" data-pause="${title}" data-${FOLLOW_KEY}="${key}">${svgIcon(paused ? icons.play : icons.x)}${t(pauseLabel)}</button>`)
         + keyed("remove", `<button class="${swipeAction({ tone: "remove" })}" data-part="swipe/action" data-action="remove" data-swipeact="remove" data-remove="${title}" data-${FOLLOW_KEY}="${key}">${svgIcon(icons.trash)}${t("screens.acquisition.swipeRemove")}</button>`),

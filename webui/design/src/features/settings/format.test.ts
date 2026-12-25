@@ -158,3 +158,16 @@ describe("a duration in words (row 836, L15)", () => {
     expect(settingInWords("duration", "soon")).toBe("soon");
   });
 });
+
+// ONE WORDING FOR ZERO: a duration of nothing read « 0 heure » when the file wrote « 0h » and « 0 seconde » when it
+// wrote whole seconds — one value, two sentences.
+describe("a zero duration", () => {
+  it.each([0, "0s", "0m", "0h", "0d", "0w"])("says %s the one way", (written) => {
+    expect(settingInWords("duration", written)).toBe("0 seconde"); // french-ok: the one wording of a zero duration
+  });
+
+  it("keeps a real duration in its own unit", () => {
+    expect(settingInWords("duration", "72h")).toBe("72 heures"); // french-ok: the rendered duration
+    expect(settingInWords("duration", 3600)).toBe("1 heure"); // french-ok: the rendered duration
+  });
+});

@@ -12,7 +12,8 @@
 // above it.
 import { useTranslation } from "react-i18next";
 import type { Setting } from "./types";
-import { changeSetting, rawValue } from "./pending-edits";
+import { addListItem, changeSetting, rawValue } from "./pending-edits";
+import { SETTINGS_STATE } from "./state";
 import { fileName, typedValue } from "./state";
 import { settingIdentifier } from "./catalog";
 import { useEngineDrawing } from "../../lib/engine-drawing";
@@ -109,10 +110,36 @@ function FieldBlock({
         ) : (
           <p className={ruleNote()}>{t("settings.field.emptyList")}</p>
         )}
-        <button className={listAdd()} data-part="field/list-add" data-addfield={id}>
-          <Icon paths={icons.plus} />
-          {t("settings.field.add")}
-        </button>
+        {SETTINGS_STATE.adding === id ? (
+          // THE NEW ROW IS A FIELD THE PERSON TYPES, filed on the native `change` as the single field is (and by
+          // « Valider », for a keyboard that does not blur). Empty, it files nothing.
+          <input
+            key={`${id}:new`}
+            className={fieldInput({ mono: false })}
+            data-part="field/list-input"
+            data-field={id}
+            type="text"
+            autoCapitalize="off"
+            autoCorrect="off"
+            autoComplete="off"
+            defaultValue=""
+            placeholder={t("settings.field.newItemPlaceholder")}
+            aria-label={t("settings.field.newItemAria")}
+            ref={(element) => {
+              if (!element) return;
+              const commit = () => {
+                if (addListItem(id, element.value)) panel.produce("setting", id);
+              };
+              element.addEventListener("change", commit);
+              return () => element.removeEventListener("change", commit);
+            }}
+          />
+        ) : (
+          <button className={listAdd()} data-part="field/list-add" data-addfield={id}>
+            <Icon paths={icons.plus} />
+            {t("settings.field.add")}
+          </button>
+        )}
       </div>
     );
   }

@@ -111,7 +111,9 @@ function durationInWords(value: unknown): string {
   }
   const written = WRITTEN_DURATION.exec(String(value).trim());
   if (written === null) return String(value);
-  return say(`duration.${written[2].toLowerCase()}`, { count: Number(written[1]) });
+  const count = Number(written[1]);
+  // ZERO HAS ONE WORDING, whatever unit the file wrote it in: « 0h » is the nothing whole seconds say « 0 seconde ».
+  return say(`duration.${count === 0 ? "s" : written[2].toLowerCase()}`, { count });
 }
 
 /**

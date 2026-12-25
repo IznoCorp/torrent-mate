@@ -20,12 +20,14 @@ from unittest.mock import patch
 
 import pytest
 
+from personalscraper.acquire._filters import apply_hard_filters
 from personalscraper.acquire._requester_store import _RequesterSubStore
 from personalscraper.acquire.cadence import Cadence, CadenceTier
 from personalscraper.acquire.catalogue import CatalogueEpisode, CatalogueStore
-from personalscraper.acquire.desired import cadence_to_json
+from personalscraper.acquire.desired import cadence_to_json, quality_profile_from_json
 from personalscraper.acquire.domain import FollowRequester
 from personalscraper.acquire.events import AcquisitionChanged, SeriesFollowed, SeriesUnfollowed
+from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.events import AccountRightsChanged, RightsChangeCause
 from personalscraper.app.accounts.ids import AccountId
@@ -43,6 +45,7 @@ from personalscraper.app.errors import AppForbidden, AppNotFound, AppRefusal, Re
 from personalscraper.app.supervisor.model import RunTrigger
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from personalscraper.core.units import ByteSize
 from tests.conftest import LoggedEvents
 from tests.unit.app.acquisition.follow_world import (
     ALICE,
@@ -283,6 +286,34 @@ class TestSettings:
             BOB: True,
         }
         assert world.row(row).active is False
+
+    def test_the_floor_saved_is_the_one_the_search_filters_on(self, world: FollowWorld) -> None:
+        """``setAcquisitionQuality`` writes the profile the hard filters read: a release under the floor is refused."""
+        row = _create(world, ALICE)
+
+        def release(resolution: str) -> TrackerResult:
+            return TrackerResult(
+                provider="c411",
+                tracker_id=resolution,
+                title=f"Le.Verger.Bleu.2020.{resolution}.BluRay.x264-NOGRP",
+                size=ByteSize(8_000_000_000),
+                seeders=20,
+                leechers=0,
+                resolution=resolution,
+                language=None,
+            )
+
+        candidates = [release("720p"), release("1080p")]
+
+        def kept() -> list[TrackerResult]:
+            profile = quality_profile_from_json(world.row(row).quality_profile_json)
+            return apply_hard_filters(candidates, profile, None, original_language="fr")
+
+        assert kept() == candidates
+
+        world.follows.set_quality(actor(ALICE), SHOW, QualityFloor.P1080)
+
+        assert kept() == candidates[1:]
 
     def test_a_role_losing_the_quality_right_is_reprojected(self, world: FollowWorld) -> None:
         """``AccountRightsChanged``: the floor of a requester whose role lost the right stops counting."""
