@@ -52,6 +52,24 @@ const LONG_NAME =
   "Stuart.Fails.to.Save.the.Universe.S01E07.Spoiler.Dexys.Midnight.Runners.Get.a.Royalty.Payment.MULTi.1080p.WEB.SDR.EAC3.5.1.x265-BYOR";
 // A seconds' day, to date what the client added.
 const DAY = 86400;
+// Row 954: A DEAD DOWNLOAD whose replacement the reswitch holds back — every incomplete download stalled together,
+// the run begun two days ago, the cause last read ten minutes ago. Dated against the reader's clock, as the server does.
+const WITHHELD_SINCE_DAYS = 2;
+const WITHHELD_READ_MINUTES_AGO = 10;
+const MINUTE = 60;
+
+/** The record the server serves for a download whose replacement is held back. */
+function heldBack(): Schemas["ReplacementWithheld"] {
+  const now = Math.floor(Date.now() / 1000);
+  return { reason: "all_stalled", since: now - WITHHELD_SINCE_DAYS * DAY, readAt: now - WITHHELD_READ_MINUTES_AGO * MINUTE };
+}
+/** The invented entry as a dead download: stalled part-way, its replacement held back. */
+const DEAD_DOWNLOAD = (): Partial<Schemas["Download"]> => ({
+  state: "stalled", progress: 0.34, deadlineState: "met", replacementWithheld: heldBack(),
+});
+// An invented release name of 132 characters, to hold the chip beside a name that fills the card.
+const LONG_INVENTED_NAME =
+  "Harbor.Lights.S01E03.The.Night.Shift.Keeps.Its.Own.Counsels.While.The.Lighthouse.Keeper.Learned.MULTi.1080p.WEB.EAC3.5.1.x265-NOBODY";
 // THE CLIENT'S FIGURES, COMPOSED: its one read was never taken, so a state that
 // needs them poses them — President Curtis complete, sent at its own ratio.
 const SEEDING_SIZE = 803859794;
@@ -830,6 +848,29 @@ export function trackersStates(): NamedState[] {
       "torrent-card-stalled",
       "Torrents — une entrée bloquée, état POSÉ sur President Curtis",
       () => oneCard(SEEDING_ENTRY, { state: "stalled" }),
+    ],
+    [
+      "torrents-replacement-withheld",
+      "Torrents — la liste entière, une entrée INVENTÉE (Harbor Lights sur rivertrack) bloquée, son remplacement suspendu par le passage de reswitch : seule sa carte porte la puce « Remplacement suspendu »",
+      () => {
+        window.__mocks?.reset();
+        dropReads();
+        window.__mocks?.poseEntry(SEEDING_ENTRY, { ...INVENTED, ...DEAD_DOWNLOAD() });
+        applyState({ page: "trackers", trackersTab: "torrents", phase: "ready" });
+      },
+    ],
+    [
+      "torrent-card-replacement-withheld-long-name",
+      "Torrents — la même entrée INVENTÉE sous un nom de 132 caractères : la puce et le nom entier tiennent à 390 px",
+      () => inventedCard({ ...DEAD_DOWNLOAD(), name: LONG_INVENTED_NAME }),
+    ],
+    [
+      "torrent-panel-replacement-withheld",
+      "Torrents — le panneau de l'entrée INVENTÉE : depuis quand le remplacement est suspendu, puis la cause constatée et sa date",
+      () => {
+        inventedCard(DEAD_DOWNLOAD());
+        openTorrentPanel(INVENTED_HASH, INVENTED_TRACKER);
+      },
     ],
     [
       "torrent-card-paused",

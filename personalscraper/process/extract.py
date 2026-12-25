@@ -33,6 +33,7 @@ from pathlib import Path
 from personalscraper.core.destruction_port import DestructionPort
 from personalscraper.core.media_types import (
     SAMPLE_DIR_NAMES,
+    SAMPLE_MAX_BYTES,
     VIDEO_EXTENSIONS,
     is_sample_filename,
     is_sample_path,
@@ -49,10 +50,8 @@ log = get_logger("process.extract")
 # New-style multi-volume RAR entry/continuation: ``name.partNN.rar``.
 _PART_RAR_RE = re.compile(r"\.part(\d+)\.rar$", re.IGNORECASE)
 
-#: A file named like a sample clip is one only below this size: scene preview clips weigh 30-50 MB, and
-#: verify reads a video under 100 MB as a possible sample (``verify/checks/structure.py``). A full-size
-#: video whose title ends in « Sample » (``Show.S02E03.The.Sample.mkv``) is an episode (N-7).
-_SAMPLE_MAX_BYTES = 100 * 1024 * 1024
+#: The size under which a file named like a sample clip is one (:data:`SAMPLE_MAX_BYTES`).
+_SAMPLE_MAX_BYTES = SAMPLE_MAX_BYTES
 
 #: Who the destructive journal names for a removal of this step.
 _JOURNAL_ACTOR = "clean"

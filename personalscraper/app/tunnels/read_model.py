@@ -43,7 +43,7 @@ from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from os import PathLike
 from pathlib import PurePath, PurePosixPath
-from typing import Final, Protocol
+from typing import TYPE_CHECKING, Final, Protocol
 
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
@@ -69,6 +69,9 @@ from personalscraper.app.tunnels.model import (
 )
 from personalscraper.app.tunnels.repository import TunnelRepository
 from personalscraper.reports.reasons import StepReason
+
+if TYPE_CHECKING:
+    from personalscraper.acquire._stall_watch import ReplacementWithheld
 
 __all__ = [
     "Acquisition",
@@ -196,6 +199,8 @@ class Acquisition:
         dispatched: Whether the provenance of its grabbed torrent says the release was filed (row 627).
         owned: Whether the library holds a live file of the film or episode it asks for, as « Suivis » reads it
             (row 891); ``False`` for a season, or when the library could not be read.
+        replacement_withheld: Why the last reswitch pass held back the replacement of its grabbed download, and
+            since when (row 954); ``None`` unless its row is ``grabbed`` and a pass held that hash back.
     """
 
     wanted_id: int
@@ -219,6 +224,7 @@ class Acquisition:
     poster: str | None = None
     dispatched: bool = False
     owned: bool = False
+    replacement_withheld: ReplacementWithheld | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -385,6 +391,8 @@ class Stage:
         blocks: The blocks it went through and the engine lifted, oldest first.
         kept_newer: On « rangé », the units a pack's filing left to a later choice.
         steps: The steps it carries, in order (« rangé », « enrichi »).
+        replacement_withheld: On « téléchargement » while it runs: why the reswitch holds back the replacement of
+            this download judged dead, and since when (row 954); ``None`` on every other rung and download.
     """
 
     rung: LadderRung
@@ -397,6 +405,7 @@ class Stage:
     blocks: tuple[LiftedBlock, ...] = ()
     kept_newer: tuple[FilingUnit, ...] = ()
     steps: tuple[Stage, ...] = ()
+    replacement_withheld: ReplacementWithheld | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1956,7 +1965,12 @@ class CardReads:
                 download = self._downloads.download(acquisition.grabbed_hash)
             if download is not None:
                 state = StageState.DONE if download.progress >= 1.0 else StageState.NOW
-                downloading = Stage(LadderRung.DOWNLOADING, state)
+                # Said only while it stands still: a record left for a download that finished or moved again is
+                # never served (row 954).
+                held = acquisition.replacement_withheld
+                if held is not None and not held.stands_at(download.progress):
+                    held = None
+                downloading = Stage(LadderRung.DOWNLOADING, state, replacement_withheld=held)
         return (
             Stage(LadderRung.REQUESTED, StageState.DONE, at=acquisition.enqueued_at),
             searched,

@@ -2629,6 +2629,28 @@
       },
       "liftWithoutThreshold": "It resumes on its own once this ratio reaches it."
     },
+    "withheld": {
+      "chip": "Replacement suspended",
+      "since": "Replacement suspended since {{since}}",
+      "cause": "Cause found on {{readAt}}: {{cause}}",
+      "causes": {
+        "all_broken": "every download in progress is in error: the cause is probably shared (disk, folder)",
+        "all_stalled": "every download in progress is stalled: the cause is probably shared; it will be replaced as soon as another one moves",
+        "marks_unreadable": "the stall tracking could not be read or written",
+        "download_root_absent": "the download folder is missing",
+        "download_root_unknown": "the client does not report its download folder",
+        "download_root_unmounted": "the download folder is on a volume that is not mounted",
+        "free_space_unreadable": "the disk's free space could not be read",
+        "disk_full": "the download disk is full",
+        "client_disconnected": "qBittorrent has lost its network connection",
+        "connection_unreadable": "qBittorrent's connection could not be read",
+        "connection_unknown": "qBittorrent's connection is in an unknown state",
+        "client_idle": "qBittorrent is transferring nothing",
+        "transfer_unreadable": "qBittorrent's transfer rate could not be read",
+        "pass_gap": "the previous pass is too old: the stall delay starts over from zero",
+        "unknown": "unknown cause"
+      }
+    },
     "clock": {
       "timeOfDay": "{{hour}}:{{minute}}",
       "dayAndTime": "{{day}} at {{time}}",

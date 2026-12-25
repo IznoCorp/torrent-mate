@@ -111,7 +111,10 @@ def test_library_repair_commands_journal_their_deletions_and_overwrites(tmp_path
     assert sorted((str(r["op"]), str(r["path"]), str(r["actor"])) for r in list_recent(config.app_db_path)) == sorted(
         (op, str(path), "maintenance")
         for op, path in (
+            # The rescrape journals its intent before each overwrite, then the act: two rows a sheet.
             ("metadata-refresh", show / "tvshow.nfo"),
+            ("metadata-refresh", show / "tvshow.nfo"),
+            ("metadata-refresh", season / "S01E02 - Two.nfo"),
             ("metadata-refresh", season / "S01E02 - Two.nfo"),
             ("delete", season / "Show.S01E01.nfo"),
             ("delete", season / "Show.S01E01-thumb.jpg"),
