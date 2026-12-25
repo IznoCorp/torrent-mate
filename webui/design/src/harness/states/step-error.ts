@@ -44,10 +44,10 @@ export function stepErrorStates(): NamedState[] {
         applyState({ page: "acq", acqTab: "todo", scen: "loaded", phase: "ready" });
       }],
     ["acq-todo-identity-old-style",
-      "À traiter — « Fast Charlie », pas rangé parce que le fichier NFO du dossier déjà en place est d'un ancien format : la carte dit la cause et le chemin (la fiche, « Re-scraper les métadonnées »), et offre « Relancer » et « Abandonner »",
+      "À traiter — « Fast Charlie », pas rangé parce que le fichier NFO du dossier déjà en place est d'un ancien format : la carte dit l'étape et la cause en quelques mots, et offre « Relancer » et « Abandonner » (la phrase entière et son chemin sont dans les panneaux et sur la page du passage)",
       identityUnverified("old_style_nfo")],
     ["acq-todo-identity-staged-no-id",
-      "À traiter — « Fast Charlie », pas rangé parce que le fichier NFO du dossier à ranger n'a pas d'identifiant lisible : la carte dit la cause et offre « Relancer », « Re-scraper ce passage » et « Abandonner »",
+      "À traiter — « Fast Charlie », pas rangé parce que le fichier NFO du dossier à ranger n'a pas d'identifiant lisible : la carte dit l'étape et la cause en quelques mots, et offre « Relancer » et « Abandonner » (la phrase entière et « Re-scraper ce passage » sont dans les panneaux)",
       identityUnverified("staged_no_id")],
   ];
 }
