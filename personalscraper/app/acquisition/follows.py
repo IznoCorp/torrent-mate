@@ -41,7 +41,7 @@ from typing import TYPE_CHECKING, Literal
 from personalscraper.acquire.cadence import next_search_at
 from personalscraper.acquire.desired import cadence_from_json, effective_cadence
 from personalscraper.acquire.domain import FollowedSeries, FollowKind
-from personalscraper.acquire.events import AcquisitionChanged, SeriesFollowed, SeriesUnfollowed
+from personalscraper.acquire.events import AcquisitionChanged, SeriesFollowed, SeriesUnfollowed, WantedAbandoned
 from personalscraper.acquire.metadata_enrich import FollowMetadata, enrich_follow_metadata
 from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
 from personalscraper.app.accounts.authorise import requires
@@ -122,6 +122,10 @@ _ALL_FILTERED = "all_filtered"
 #: (an outage, a broken key, an API error) says nothing about what the trackers hold. Kept equal to the queue
 #: card's own reading (``read_model._NOT_FOUND_OUTCOMES`` and ``_FILTERED_OUTCOME``), which a test pins.
 _CONCLUDED_OUTCOMES = frozenset({"no_candidates", "no_matching_episode", "no_matching_season", _ALL_FILTERED})
+
+#: The outcomes of a search that stores what refused its releases (row 857): the concluded ones, and a dead swarm,
+#: which concludes nothing about what can be taken yet read and counted the releases the seeders minimum dropped.
+_REFUSAL_OUTCOMES = _CONCLUDED_OUTCOMES | {"no_seeders"}
 
 #: The episode states the card counts as « in motion » (an absorbed episode's season carries it).
 _ACQUIRING = frozenset({"acquiring", "absorbed"})
@@ -458,9 +462,12 @@ class FollowService:
     def remove(self, actor: Actor, key: AcquisitionKey) -> None:
         """The actor leaves the follow; the last one leaving removes it, softly (§ 2.5).
 
-        A removed follow keeps its row, its history and its open wanted rows, which the pause gate
-        skips and the queue lists no more unless they hold a torrent; ``restore`` brings it back as
-        it was. Leaving a one-off request publishes ``AcquisitionChanged``.
+        A removed follow keeps its row and its history. Its asks that hold no torrent are closed
+        ``abandoned`` (row 921): kept open they were skipped by every pass and listed on no screen. A
+        row holding a torrent, or one a pass is working on, goes on: its download is in flight and the
+        queue still lists it. ``restore`` brings the follow back, and the next detection asks again
+        what is still missing. Leaving a one-off request publishes ``AcquisitionChanged``, and each ask
+        closed publishes ``WantedAbandoned`` (reason ``follow_removed``).
 
         Args:
             actor: Who leaves; needs ``acquisition.follow``.
@@ -477,17 +484,24 @@ class FollowService:
             follow = self._standing(repository, key)
             left = follow.without_requester(actor.account_id, now, owner=self._owner())
             self._save(repository, left)
+            # In the removal's own transaction: a removed follow never stands with an ask no pass takes.
+            closed = store.wanted.abandon_untaken(follow.id) if left.removed_at is not None else []
             row = repository.row(follow.id)
         if row is not None:
             if follow.scope is Scope.FOLLOW:
                 self._bus.emit(SeriesUnfollowed(media_ref=row.media_ref))
             else:  # a one-off request is no follow, but its card names who asks
                 self._announce_changed(row.media_ref)
+        # After the commit, like the events above: each closed row leaves the queue aloud, so a screen
+        # holding the queue open hears it as it does of a row any other path gives up.
+        for item in closed:
+            self._bus.emit(WantedAbandoned(media_ref=item.media_ref, reason="follow_removed"))
         log.info(
             "app.follows.requester_removed",
             followed_id=follow.id,
             account_id=actor.account_id,
             removed=left.removed_at is not None,
+            asks_closed=len(closed),
         )
 
     @requires("restoreFollow")
@@ -967,7 +981,9 @@ class FollowService:
             title=row.title,
             kind=row.kind,
             year=row.year,
-            status=VERIFYING if follow.id in priming else status,
+            # A paused follow reads paused whatever is queued (row 894): no pass takes its rows, so a
+            # prime still queued for it verifies nothing, and « Vérification en cours » would hide the pause.
+            status=VERIFYING if follow.id in priming and status != PAUSED_STATUS else status,
             show_status=card.series_status if card is not None and row.kind == "show" else None,
             added_at=own.since if own is not None and own.since > 0 else row.added_at,
             next_air_date=next_air,
@@ -1124,8 +1140,9 @@ class FollowService:
     def _search_refusals(self, store: AcquireStore, row: FollowedSeries) -> RefusedSearch | None:
         """What the latest concluded search of a waiting row found and why it kept none (row 857).
 
-        Only a row still waiting on a search speaks, and only one whose last search concluded: the refusal is
-        cleared by every pass that does not conclude, so a stored one always describes the row's last search.
+        Only a row still waiting on a search speaks, and only one whose last search read releases and kept none
+        (it concluded, or met a dead swarm): the refusal is cleared by every pass that reads none, so a stored one
+        always describes the row's last search.
         Of several, the one searched last speaks: the card says one sentence.
 
         Args:
@@ -1140,7 +1157,7 @@ class FollowService:
             for kind in _ROW_KINDS
             for item in self._rows(store, row, kind)
             if item.status == _WAITING_ON_SEARCH
-            and item.last_search_outcome in _CONCLUDED_OUTCOMES
+            and item.last_search_outcome in _REFUSAL_OUTCOMES
             and item.last_search_refusals is not None
         ]
         latest = max(stored, key=lambda item: (item.last_search_at or 0, item.id or 0), default=None)
@@ -1209,7 +1226,14 @@ class FollowService:
         cadence = effective_cadence(cadence_from_json(row.cadence_json), self._cadence)
         now = int(self._clock())
         return min(
-            next_search_at(cadence, now=now, enqueued_at=item.enqueued_at, last_search_at=item.last_search_at)
+            next_search_at(
+                cadence,
+                now=now,
+                enqueued_at=item.enqueued_at,
+                last_search_at=item.last_search_at,
+                last_outcome=item.last_search_outcome,
+                outage_streak=item.outage_streak,
+            )
             for item in waiting
         )
 

@@ -282,6 +282,8 @@ class AcquireFacts:
             now=int(self._clock()),
             enqueued_at=item.enqueued_at,
             last_search_at=item.last_search_at,
+            last_outcome=item.last_search_outcome,
+            outage_streak=item.outage_streak,
         )
 
     def _requesters(self, store: AcquireStore, follow: FollowedSeries | None) -> tuple[CardRequester, ...]:

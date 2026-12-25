@@ -1029,6 +1029,37 @@ def test_record_search_outcome_persists_and_get_returns(store: ConcreteAcquireSt
     assert fetched.last_search_found == 0
 
 
+def test_record_search_outcome_counts_the_outages_in_a_row(store: ConcreteAcquireStore) -> None:
+    """Each search an outage ended adds one to the row's streak; a search a tracker answered ends it."""
+    wid = store.wanted.add(
+        WantedItem(
+            media_ref=MediaRef(tvdb_id=103),
+            kind="episode",
+            status="pending",
+            enqueued_at=1_700_000_500,
+            season=2,
+            episode=3,
+            followed_id=follow_of(store, MediaRef(tvdb_id=103), "episode"),
+        )
+    )
+
+    def streak() -> int:
+        fetched = store.wanted.get(wid)
+        assert fetched is not None
+        return fetched.outage_streak
+
+    assert streak() == 0
+    for expected, outcome in enumerate(("trackers_unavailable", "circuit_open", "search_api_error"), start=1):
+        store.wanted.record_search_outcome(wid, outcome, None)
+        assert streak() == expected
+    assert [row.outage_streak for row in store.wanted.list_pending() if row.id == wid] == [3]
+    store.wanted.record_search_outcome(wid, "trackers_degraded", None)
+    assert streak() == 0, "a healthy tracker answered: the outage is over for this row"
+    store.wanted.record_search_outcome(wid, "trackers_unavailable", None)
+    store.wanted.record_search_outcome(wid, "no_candidates", 0)
+    assert streak() == 0
+
+
 def test_record_search_outcome_found_none_round_trips_none(store: ConcreteAcquireStore) -> None:
     """found=None round-trips None (not 0): outage ≠ empty result."""
     item = WantedItem(

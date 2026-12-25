@@ -184,6 +184,8 @@ def wanted(row: Row, follow_ref: MediaRef | None, follow_kind: str) -> Write:
             tried_hashes=decode_tried_hashes(row["tried_hashes_json"]),
             # A season row left behind (the library holds it) leaves its episodes pointing at none.
             absorbed_by=None if absorbed_by is None else destinations.seasons.get(absorbed_by),
+            # v0's row, with v0's status: a closed one stands for what it closed (``WantedItem.carried``).
+            carried=True,
         )
         carried = carry_wanted(destinations.open_acquire, follow_ref, follow_kind, item)
         if item.kind == "season":

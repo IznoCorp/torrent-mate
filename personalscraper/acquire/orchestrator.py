@@ -1195,7 +1195,30 @@ class GrabOrchestrator:
                 accepted_audio=accepted_audio,
             )
         if not ranked:
-            return _SearchChainResult(exit_path="no_seeders", ranked=[], top=None)
+            # A dead swarm says so, with its count (row 857): the releases the hard filters kept and the
+            # seeders minimum dropped, beside what the hard filters refused. Counted before the dedup, like
+            # every other cause, so the counts add up to what the trackers returned.
+            screened = screen(
+                results,
+                profile,
+                media_ref,
+                original_language=original_language,
+                accepted_audio=self._accepted_audio,
+            )
+            starved = sum(1 for survivor in screened.survivors if survivor.seeders < self._ranking.min_seeders)
+            refusals = dict(screened.refusals)
+            if starved:
+                refusals[RefusalCause.SEEDERS] = starved
+            if chosen.identity_dropped:
+                refusals = {RefusalCause.TITLE: chosen.identity_dropped, **refusals}
+            return _SearchChainResult(
+                exit_path="no_seeders",
+                ranked=[],
+                top=None,
+                raw_count=chosen.raw_hits,
+                refusals=refusals,
+                accepted_audio=accepted_audio,
+            )
 
         return _SearchChainResult(
             exit_path="available",
@@ -1311,8 +1334,9 @@ class GrabOrchestrator:
             found=found,
             chosen=chosen,
             ranked=tuple(result.ranked),
-            # Only a concluded search states what the trackers returned (panne ≠ absence).
-            raw_count=result.raw_count if found is not None else None,
+            # Only a search the trackers answered states what they returned (panne ≠ absence): a concluded
+            # one, and a dead swarm, whose releases were read and counted though none can be taken.
+            raw_count=result.raw_count if found is not None or outcome == "no_seeders" else None,
             refusals=dict(result.refusals),
             accepted_audio=result.accepted_audio,
             raw_results=raw_results,

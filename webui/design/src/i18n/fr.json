@@ -1671,6 +1671,30 @@
         "title": {
           "anotherFilm_one": "{{count}} trouvée, d'un autre film",
           "anotherFilm_other": "{{count}} trouvées, toutes d'un autre film"
+        },
+        "resolution": {
+          "belowProfile_one": "{{count}} trouvée, pas à la résolution demandée par le profil",
+          "belowProfile_other": "{{count}} trouvées, aucune à la résolution demandée par le profil"
+        },
+        "stereo_3d": {
+          "only_one": "{{count}} trouvée, en 3D",
+          "only_other": "{{count}} trouvées, toutes en 3D"
+        },
+        "seeders": {
+          "tooFew_one": "{{count}} trouvée, sans assez de sources",
+          "tooFew_other": "{{count}} trouvées, aucune avec assez de sources"
+        },
+        "not_video": {
+          "only_one": "{{count}} trouvée, qui n'est pas une vidéo",
+          "only_other": "{{count}} trouvées, aucune n'est une vidéo"
+        },
+        "adult": {
+          "only_one": "{{count}} trouvée, pour adultes",
+          "only_other": "{{count}} trouvées, toutes pour adultes"
+        },
+        "identity": {
+          "anotherMedium_one": "{{count}} trouvée, d'un autre titre",
+          "anotherMedium_other": "{{count}} trouvées, toutes d'un autre titre"
         }
       },
       "notSearchedYet": "Pas encore cherché.",
@@ -4060,6 +4084,7 @@
         "aborted_one": "Arrivée interrompue après {{count}} élément ({{errorClass}})",
         "aborted_other": "Arrivée interrompue après {{count}} éléments ({{errorClass}})",
         "no_torrent_client": "Aucun client de torrents n'est configuré",
+        "client_off": "Le client de torrents est désactivé : aucun téléchargement à récupérer",
         "client_locked_out": "Le client de torrents a verrouillé l'accès",
         "client_auth_refused": "Le client de torrents a refusé la connexion (code {{status}})",
         "client_unreachable": "Le client de torrents ne répond pas",

@@ -2733,6 +2733,86 @@ def test_a_tunnel_an_outage_stops_counts_in_its_one_card(
     assert reads.queue(_actor(ALICE)).outages == (TrackerOutage(tracker="c411", since=500, waiting=1),)
 
 
+@pytest.mark.parametrize(
+    ("outcome", "found", "found_nothing"),
+    [("no_candidates", 0, True), ("no_matching_season", 0, True), ("no_seeders", None, False)],
+)
+def test_a_one_off_request_waiting_on_its_next_search_keeps_a_card(
+    reads: CardReads, acquisitions: FakeAcquisitions, outcome: str, found: int | None, found_nothing: bool
+) -> None:
+    """Row 1016: a one-off request is on no other screen, so its waiting row is served, to be seen and dropped.
+
+    A follow whose search found nothing is read on « Suivis »; a one-off request is no follow and « Suivis »
+    never lists it: with no card it could be neither seen nor abandoned. It is served in flight, saying what
+    its last search found and when the next one runs.
+
+    Args:
+        reads: The reads.
+        acquisitions: K3's acquisitions.
+        outcome: The last search's outcome.
+        found: The takeable candidates it counted.
+        found_nothing: Whether the card says the search found nothing.
+    """
+    asked_once = (CardRequester(ALICE, str(ALICE), RequesterVia.REQUEST),)
+    acquisitions.add(
+        _acquisition(
+            1,
+            kind=TunnelKind.SEASON,
+            season=2,
+            status="pending",
+            grabbed_hash=None,
+            grabbed_at=None,
+            requesters=asked_once,
+            last_search_at=400,
+            last_search_outcome=outcome,
+            last_search_found=found,
+            next_search_at=999,
+        )
+    )
+
+    queue = reads.queue(_actor(ALICE))
+
+    assert (queue.takeable, queue.blocked) == ((), ())
+    (card,) = queue.in_flight
+    assert (card.wanted_id, card.journey_id, card.requesters) == (1, None, asked_once)
+    assert (card.found_nothing, card.next_search_at) == (found_nothing, 999)
+    assert all(stage.state is StageState.PENDING for stage in card.ladder if stage.rung not in _BEFORE_THE_GRAB), (
+        "nothing was taken: the request can be dropped"
+    )
+
+
+@pytest.mark.parametrize("via", [RequesterVia.FOLLOW, RequesterVia.REQUEST_REMOVED, RequesterVia.FOLLOW_REMOVED])
+def test_a_follows_or_a_removed_requests_waiting_row_still_has_no_card(
+    reads: CardReads, acquisitions: FakeAcquisitions, via: RequesterVia
+) -> None:
+    """Only a standing one-off request keeps its card: a follow's row is read on « Suivis », a removed one nowhere.
+
+    Args:
+        reads: The reads.
+        acquisitions: K3's acquisitions.
+        via: How the row's requester asked.
+    """
+    acquisitions.add(
+        _acquisition(
+            1,
+            status="pending",
+            grabbed_hash=None,
+            grabbed_at=None,
+            requesters=(CardRequester(ALICE, str(ALICE), via),),
+            last_search_outcome="no_candidates",
+            last_search_found=0,
+        )
+    )
+
+    queue = reads.queue(_actor(ALICE))
+
+    assert (queue.takeable, queue.blocked, queue.in_flight) == ((), (), ())
+
+
+#: The rungs a request reaches before anything is taken.
+_BEFORE_THE_GRAB = (LadderRung.REQUESTED, LadderRung.SEARCHED)
+
+
 # --- Row 954: the rung of a download whose replacement the reswitch holds back says so ----------------------------
 
 _HELD_BACK = ReplacementWithheld(info_hash="d" * 40, reason="all_stalled", since=100, read_at=300, progress=0.4)

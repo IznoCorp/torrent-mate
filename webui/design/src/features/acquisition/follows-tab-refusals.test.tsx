@@ -9,7 +9,11 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
-import { REFUSED_SHOW_SEARCHED_AT, refusedFollow, type RefusedFollow } from "../../mocks/handlers/posed-refusals";
+import {
+  REFUSED_SHOW_SEARCHED_AT,
+  refusedFollow,
+  type RefusedFollow,
+} from "../../mocks/handlers/posed-refusals";
 import { momentOf } from "../../lib/clock";
 import type { Follow } from "./types";
 
@@ -22,24 +26,45 @@ vi.mock("./queries", async (importOriginal) => ({
   useGrabNextSearch: () => ({ data: null }),
 }));
 vi.mock("../../lib/store-access", () => ({
-  useUiState: () => ({ phase: "ready", scen: "", followMode: "list", pill: "tout", filter: "" }),
+  useUiState: () => ({
+    phase: "ready",
+    scen: "",
+    followMode: "list",
+    pill: "tout",
+    filter: "",
+  }),
   useStoreContent: () => 0,
 }));
 vi.mock("../../lib/account", async (importOriginal) => {
-  const rights = { known: true, id: "a", forbidden: [], holds: () => true, holdsAny: () => true };
-  return { ...(await importOriginal<typeof import("../../lib/account")>()), useRights: () => rights, heldRights: () => rights };
+  const rights = {
+    known: true,
+    id: "a",
+    forbidden: [],
+    holds: () => true,
+    holdsAny: () => true,
+  };
+  return {
+    ...(await importOriginal<typeof import("../../lib/account")>()),
+    useRights: () => rights,
+    heldRights: () => rights,
+  };
 });
 
 /** The tab's markup with the follow a named state poses, or the follow given, alone. */
 async function markupOf(which: RefusedFollow | Follow): Promise<string> {
   const { FollowsTab } = await import("./follows-tab");
-  held.follows = [typeof which === "string" ? refusedFollow(which) : which] satisfies Follow[];
+  held.follows = [
+    typeof which === "string" ? refusedFollow(which) : which,
+  ] satisfies Follow[];
   return renderToStaticMarkup(createElement(FollowsTab));
 }
 
 /** The tab's visible text with the follow a named state poses, or the follow given, whitespace folded. */
 async function textOf(which: RefusedFollow | Follow): Promise<string> {
-  return (await markupOf(which)).replace(/<[^>]*>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
+  return (await markupOf(which))
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&#x27;/g, "'")
+    .replace(/\s+/g, " ");
 }
 
 beforeAll(async () => {
@@ -77,7 +102,9 @@ describe("a follow's card whose last search kept nothing", () => {
   });
 
   it("offers the quality profile where every release found was refused for its audio", async () => {
-    expect(await markupOf("frenchOnly")).toContain('data-profile="Quiet Harbour"');
+    expect(await markupOf("frenchOnly")).toContain(
+      'data-profile="Quiet Harbour"',
+    );
   });
 
   it("offers no profile where the trackers returned nothing: the profile is not the way out", async () => {
@@ -89,7 +116,11 @@ describe("a follow's card whose last search kept nothing", () => {
     // not refuse them all, so the card must not say « aucune en français ».
     const partly = {
       ...refusedFollow("frenchOnly"),
-      searchRefusals: { rawCount: 3, causes: [{ cause: "language" as const, count: 2 }], acceptedAudio: ["VF" as const] },
+      searchRefusals: {
+        rawCount: 3,
+        causes: [{ cause: "language" as const, count: 2 }],
+        acceptedAudio: ["VF" as const],
+      },
     } satisfies Follow;
     const text = await textOf(partly);
     expect(text).toContain("Aucune release conforme au profil."); // french-ok: today's sentence, noConformRelease
@@ -106,7 +137,11 @@ describe("a follow's card whose last search kept nothing", () => {
   it("says the singular where one release found is of another film", async () => {
     const one = {
       ...refusedFollow("otherFilm"),
-      searchRefusals: { rawCount: 1, causes: [{ cause: "title" as const, count: 1 }], acceptedAudio: ["VF" as const] },
+      searchRefusals: {
+        rawCount: 1,
+        causes: [{ cause: "title" as const, count: 1 }],
+        acceptedAudio: ["VF" as const],
+      },
     } satisfies Follow;
     // french-ok: the ruled sentence, refused.title.anotherFilm_one
     expect(await textOf(one)).toContain("1 trouvée, d'un autre film.");
@@ -117,7 +152,9 @@ describe("a follow's card whose last search kept nothing", () => {
     const text = await textOf("otherFilmAndLanguage");
     expect(text).toContain("2 trouvées, aucune en français."); // french-ok: the ruled sentence, refused.language.vf_other
     expect(text).not.toContain("5 trouvées"); // french-ok: the count it must not say
-    expect(await markupOf("otherFilmAndLanguage")).toContain('data-profile="Amber Quay"');
+    expect(await markupOf("otherFilmAndLanguage")).toContain(
+      'data-profile="Amber Quay"',
+    );
   });
 
   it("keeps today's sentence where the title and the language together leave a release unexplained (row 970)", async () => {
@@ -126,7 +163,10 @@ describe("a follow's card whose last search kept nothing", () => {
       ...refusedFollow("otherFilmAndLanguage"),
       searchRefusals: {
         rawCount: 5,
-        causes: [{ cause: "title" as const, count: 1 }, { cause: "language" as const, count: 2 }],
+        causes: [
+          { cause: "title" as const, count: 1 },
+          { cause: "language" as const, count: 2 },
+        ],
         acceptedAudio: ["VF" as const],
       },
     } satisfies Follow;
@@ -136,11 +176,84 @@ describe("a follow's card whose last search kept nothing", () => {
     expect(await markupOf(unexplained)).not.toContain("data-profile=");
   });
 
+  /** A film follow whose last search read `rawCount` releases, refused as `causes` say. */
+  const refusedFor = (
+    rawCount: number,
+    causes: NonNullable<Follow["searchRefusals"]>["causes"],
+    more: Partial<Follow> = {},
+  ): Follow => ({
+    ...refusedFollow("frenchOnly"),
+    searchRefusals: { rawCount, causes, acceptedAudio: ["VF"] },
+    ...more,
+  });
+
+  it("says every release found is under the resolution the profile asks for, and offers the profile", async () => {
+    const floor = refusedFor(2, [{ cause: "resolution", count: 2 }]);
+    // french-ok: the sentence, refused.resolution.belowProfile_other
+    expect(await textOf(floor)).toContain("2 trouvées, aucune à la résolution demandée par le profil.");
+    expect(await markupOf(floor)).toContain('data-profile="Quiet Harbour"');
+  });
+
+  it("says the one release found is in 3D, and offers the profile that excludes it", async () => {
+    const stereo = refusedFor(1, [{ cause: "stereo_3d", count: 1 }]);
+    expect(await textOf(stereo)).toContain("1 trouvée, en 3D."); // french-ok: the sentence, refused.stereo_3d.only_one
+    expect(await markupOf(stereo)).toContain('data-profile="Quiet Harbour"');
+  });
+
+  it("says a dead swarm with its count, never « n'a rien conclu », and offers no profile", async () => {
+    // The seeders minimum is no demand of the quality profile: the search read three releases and none can be served.
+    const starved = refusedFor(3, [{ cause: "seeders", count: 3 }], {
+      allFiltered: false,
+      searchInconclusive: true,
+    });
+    const text = await textOf(starved);
+    expect(text).toContain("3 trouvées, aucune avec assez de sources."); // french-ok: the sentence, refused.seeders.tooFew_other
+    expect(text).not.toContain("La dernière recherche n'a rien conclu."); // french-ok: the sentence it replaces
+    expect(await markupOf(starved)).not.toContain("data-profile=");
+  });
+
+  it.each([
+    // french-ok: the sentence, refused.not_video.only_other
+    ["not_video", "2 trouvées, aucune n'est une vidéo."],
+    ["adult", "2 trouvées, toutes pour adultes."], // french-ok: the sentence, refused.adult.only_other
+    ["identity", "2 trouvées, toutes d'un autre titre."], // french-ok: the sentence, refused.identity.anotherMedium_other
+  ] as const)(
+    "says the cause %s where it refused every release found",
+    async (cause, sentence) => {
+      const refused = refusedFor(2, [{ cause, count: 2 }]);
+      expect(await textOf(refused)).toContain(sentence);
+      expect(await markupOf(refused)).not.toContain("data-profile=");
+    },
+  );
+
+  it("counts what the floor refused once the other films are set aside", async () => {
+    const rest = refusedFor(5, [
+      { cause: "title", count: 3 },
+      { cause: "resolution", count: 2 },
+    ]);
+    // french-ok: the sentence, refused.resolution.belowProfile_other
+    expect(await textOf(rest)).toContain("2 trouvées, aucune à la résolution demandée par le profil.");
+  });
+
+  it("keeps today's sentence where two demands of the profile share the releases found", async () => {
+    const shared = refusedFor(5, [
+      { cause: "language", count: 3 },
+      { cause: "resolution", count: 2 },
+    ]);
+    const text = await textOf(shared);
+    expect(text).toContain("Aucune release conforme au profil."); // french-ok: today's sentence, noConformRelease
+    expect(text).not.toContain("trouvées"); // french-ok: the sentences it must not say
+  });
+
   it("says today's sentence where the server names a cause this client does not know (row 970)", async () => {
     // A later server may name another cause: the client counts nothing it cannot word, and the card keeps its sentence.
     const unknown = {
       ...refusedFollow("otherFilm"),
-      searchRefusals: { rawCount: 3, causes: [{ cause: "mystery" as never, count: 3 }], acceptedAudio: ["VF" as const] },
+      searchRefusals: {
+        rawCount: 3,
+        causes: [{ cause: "mystery" as never, count: 3 }],
+        acceptedAudio: ["VF" as const],
+      },
     } satisfies Follow;
     const text = await textOf(unknown);
     expect(text).toContain("Aucune release conforme au profil."); // french-ok: today's sentence, noConformRelease
@@ -148,4 +261,3 @@ describe("a follow's card whose last search kept nothing", () => {
     expect(await markupOf(unknown)).not.toContain("data-profile=");
   });
 });
-

@@ -42,6 +42,7 @@ class StepReasonCode(StrEnum):
     INGEST_ITEM_FAILED = "step.ingest.item_failed"  # name, errorClass
     INGEST_ABORTED = "step.ingest.aborted"  # count, errorClass
     INGEST_NO_TORRENT_CLIENT = "step.ingest.no_torrent_client"
+    INGEST_CLIENT_OFF = "step.ingest.client_off"  # no client is asked to answer: a state, nothing to ingest
     INGEST_CLIENT_LOCKED_OUT = "step.ingest.client_locked_out"
     INGEST_CLIENT_AUTH_REFUSED = "step.ingest.client_auth_refused"  # status: the HTTP status
     INGEST_CLIENT_UNREACHABLE = "step.ingest.client_unreachable"

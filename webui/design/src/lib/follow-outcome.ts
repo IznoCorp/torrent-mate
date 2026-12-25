@@ -19,6 +19,22 @@ const LANGUAGE_CAUSE = "language";
 const TITLE_CAUSE = "title";
 
 /**
+ * The sentence of each cause that says one thing whatever the profile accepts, by its cause as the server names it.
+ * The language is worded apart (its sentence names the accepted set), and so is the title (it is set aside first).
+ */
+const CAUSE_SENTENCES: Readonly<Record<string, string>> = {
+  resolution: "screens.acquisition.refused.resolution.belowProfile",
+  stereo_3d: "screens.acquisition.refused.stereo_3d.only",
+  seeders: "screens.acquisition.refused.seeders.tooFew",
+  not_video: "screens.acquisition.refused.not_video.only",
+  adult: "screens.acquisition.refused.adult.only",
+  identity: "screens.acquisition.refused.identity.anotherMedium",
+};
+
+/** The causes that are demands of the quality profile: where one refused every release, the profile is the way out. */
+const PROFILE_CAUSES: readonly string[] = [LANGUAGE_CAUSE, "resolution", "stereo_3d"];
+
+/**
  * How many releases one cause refused.
  *
  * @param refusals What the search stored.
@@ -47,9 +63,10 @@ function rowCode(season: number, episode: number | undefined): string {
  *
  * Nothing found on the trackers says so; every release of another film says so (row 970); every release refused for
  * its audio says how many and which set the profile accepted (French alone, French or French subtitles, any other
- * set). Where some are of another film and the rest are all refused for their audio, the rest are counted: five
- * found, three of another film, two without French says « 2 trouvées, aucune en français ». Any other mix says
- * nothing here: the card keeps today's sentence.
+ * set); every release refused by one other filter (the resolution floor, the 3D exclusion, the seeders minimum, the
+ * tracker's category or identifier) says that one. Where some are of another film and the rest are all refused by
+ * one cause, the rest are counted: five found, three of another film, two without French says « 2 trouvées, aucune
+ * en français ». Any other mix says nothing here: the card keeps today's sentence.
  *
  * @param refusals What the search stored.
  * @param t The translation function.
@@ -61,8 +78,12 @@ export function refusalVerdict(refusals: SearchRefusals, t: TFunction): string |
   if (ofAnotherFilm === refusals.rawCount) {
     return t("screens.acquisition.refused.title.anotherFilm", { count: ofAnotherFilm });
   }
-  if (!refusedOnLanguage({ searchRefusals: refusals })) return null;
   const count = refusals.rawCount - ofAnotherFilm;
+  const cause = soleCause(refusals);
+  if (cause === null) return null;
+  const worded = CAUSE_SENTENCES[cause];
+  if (worded !== undefined) return t(worded, { count });
+  if (cause !== LANGUAGE_CAUSE) return null;
   const accepted = [...refusals.acceptedAudio].sort().join(",");
   if (accepted === "VF") return t("screens.acquisition.refused.language.vf", { count });
   if (accepted === "VF,VOSTFR") return t("screens.acquisition.refused.language.vfVostfr", { count });
@@ -91,19 +112,32 @@ export function refusalSentence(follow: Pick<Follow, "searchRefusals">, t: TFunc
 }
 
 /**
- * Whether the follow's last search found releases and refused every one of the wanted film for its audio — the
- * profile is then the way out, as a link: nothing found on the trackers, nor a release of another film, is no matter
- * of the profile.
+ * The one cause that accounts for every release found, those of another film set aside.
+ *
+ * @param refusals What the search stored.
+ * @returns The cause as the server names it; null when nothing is left once the other films are set aside, or when
+ *   no single cause refused all that is left.
+ */
+function soleCause(refusals: SearchRefusals): string | null {
+  const rest = refusals.rawCount - countOf(refusals, TITLE_CAUSE);
+  if (rest <= 0) return null;
+  return refusals.causes.find((one) => one.cause !== TITLE_CAUSE && one.count === rest)?.cause ?? null;
+}
+
+/**
+ * Whether the follow's last search found releases and one demand of the quality profile refused every one of the
+ * wanted film (its audio, its resolution, a 3D encode) — the profile is then the way out, as a link: nothing found on
+ * the trackers, a release of another film, a dead swarm or a category is no matter of the profile.
  *
  * @param follow The follow.
- * @returns True when the language accounts for every release found, those of another film set aside, and at least
- *   one is left.
+ * @returns True when one demand of the profile accounts for every release found, those of another film set aside,
+ *   and at least one is left.
  */
-export function refusedOnLanguage(follow: Pick<Follow, "searchRefusals">): boolean {
+export function refusedByProfile(follow: Pick<Follow, "searchRefusals">): boolean {
   const refusals = follow.searchRefusals;
   if (refusals === undefined || refusals.rawCount === 0) return false;
-  const refusedForAudio = countOf(refusals, LANGUAGE_CAUSE);
-  return refusedForAudio > 0 && refusedForAudio === refusals.rawCount - countOf(refusals, TITLE_CAUSE);
+  const cause = soleCause(refusals);
+  return cause !== null && PROFILE_CAUSES.includes(cause);
 }
 
 /**
@@ -112,7 +146,8 @@ export function refusedOnLanguage(follow: Pick<Follow, "searchRefusals">): boole
  * Releases exist and the profile rejects them all (`allFiltered`) wins; then a search that concluded nothing about
  * what the trackers hold (`searchInconclusive`: an outage, a broken key — never « rien trouvé »); then a search that
  * found nothing; else it was not searched yet. Where the server says what refused the releases, or that the trackers
- * returned none, that sentence stands in for the bare one.
+ * returned none, that sentence stands in for the bare one — for an inconclusive search too: the server serves a
+ * refusal there only for a dead swarm, whose releases it read and counted.
  *
  * @param follow The pending follow.
  * @param t The translation function.
@@ -123,7 +158,7 @@ export function outcomeSentence(follow: Follow, t: TFunction): string {
   const verdict = refusalSentence(follow, t);
   const refused = verdict === null ? null : t("screens.acquisition.verdictSentence", { verdict });
   if (follow.allFiltered === true) return refused ?? t("screens.acquisition.noConformRelease");
-  if (follow.searchInconclusive === true) return t("screens.acquisition.searchInconclusive");
+  if (follow.searchInconclusive === true) return refused ?? t("screens.acquisition.searchInconclusive");
   if (follow.searches > 0) return refused ?? t("surfaces.card.searchVerdictBare");
   return t("screens.acquisition.notSearchedYet");
 }

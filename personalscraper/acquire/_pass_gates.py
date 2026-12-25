@@ -157,6 +157,10 @@ class PassGatesMixin:
         # Episodes left implicit: the cutoff path re-enqueues the WHOLE aired
         # season, ownership unchecked (Option B above).
         fallback = fall_back_to_episodes(self._store, item, now=now, event_bus=self._event_bus)
+        if fallback.kept:
+            # No episode to hand the request to: the season row lives on and is searched as a season, at
+            # the coldest tier like any other row past the cutoff.
+            return "proceed"
         log.info(
             "acquire.service.season_fallback",
             wanted_id=item.id,
@@ -202,7 +206,14 @@ class PassGatesMixin:
         # --- CADENCE CHECK (DESIGN §7) ---
         # Not yet due for its tier interval → stays 'pending' and is re-listed
         # next run. No claim, no attempts increment.
-        if not is_due_by_cadence(cadence, now=now, enqueued_at=item.enqueued_at, last_search_at=item.last_search_at):
+        if not is_due_by_cadence(
+            cadence,
+            now=now,
+            enqueued_at=item.enqueued_at,
+            last_search_at=item.last_search_at,
+            last_outcome=item.last_search_outcome,
+            outage_streak=item.outage_streak,
+        ):
             log.debug("acquire.service.cadence_not_due", wanted_id=wanted_id)
             return "skipped"
 

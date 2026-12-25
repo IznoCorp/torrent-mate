@@ -279,8 +279,7 @@ class Screened:
 
     Attributes:
         survivors: The results every filter kept, in their order.
-        refusals: How many results each profile demand refused; a result dropped by a
-            filter that names no cause yet is in no count.
+        refusals: How many results each filter refused, under its cause.
     """
 
     survivors: list[TrackerResult]
@@ -385,8 +384,7 @@ def refusal_of(
         accepted_audio: The overlay's accepted audio, for a profile that lists none.
 
     Returns:
-        The cause; ``None`` when the release is kept, or refused by a filter that names
-        no cause yet.
+        The cause; ``None`` when the release is kept.
     """
     return _screen_one(result, profile, media_ref, original_language, accepted_audio)[1]
 
@@ -409,7 +407,7 @@ def _screen_one(
 
     Returns:
         ``(kept, cause)``: the cause of the first filter that refuses it, ``None`` when
-        that filter names none yet or the release is kept.
+        the release is kept.
     """
     if (
         media_ref is not None
@@ -418,15 +416,15 @@ def _screen_one(
         and r.tmdb_id != media_ref.tmdb_id
     ):
         log.debug("acquire.filter.tmdb_mismatch", title=r.title, result_tmdb=r.tmdb_id, wanted_tmdb=media_ref.tmdb_id)
-        return False, None
+        return False, RefusalCause.IDENTITY
     if not _passes_video_category(r):
         log.debug("acquire.filter.non_video_category_dropped", title=r.title, category=r.category, provider=r.provider)
-        return False, None
+        return False, RefusalCause.NOT_VIDEO
     if not _passes_not_adult(r):
         # info, not debug: the operator must be able to see that an adult
         # release was offered for one of their wanted items.
         log.info("acquire.filter.adult_dropped", title=r.title, category=r.category, provider=r.provider)
-        return False, None
+        return False, RefusalCause.ADULT
     if not _passes_resolution(r, profile):
         log.debug(
             "acquire.filter.resolution_dropped",
@@ -434,10 +432,10 @@ def _screen_one(
             resolution=r.resolution,
             min_resolution=profile.min_resolution,
         )
-        return False, None
+        return False, RefusalCause.RESOLUTION
     if not _passes_not_3d(r, profile):
         log.debug("acquire.filter.stereo_3d_dropped", title=r.title)
-        return False, None
+        return False, RefusalCause.STEREO_3D
     if not _passes_audio(r, profile, original_language, accepted_audio):
         log.debug(
             "acquire.filter.audio_dropped",

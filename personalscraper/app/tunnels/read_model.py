@@ -1226,15 +1226,21 @@ def _bucket_of(acquisition: Acquisition, down: Sequence[TrackerDown] = ()) -> _B
     key waits on the tracker's settings), and « À traiter » carries every block that asks for one (the
     operator's amended ruling, operator-method.md « Environnements et back-end »).
 
+    A ONE-OFF REQUEST keeps its card where a follow's row has none (row 1016): « Suivis » says what a follow's
+    search found, and never lists a request, so a request on which nothing moves was on no screen at all and
+    could be neither seen nor abandoned. Its waiting row is in flight, saying what its last search found and
+    when the next one runs.
+
     Args:
         acquisition: The acquisition.
         down: The trackers that do not answer.
 
     Returns:
-        Its bucket; ``None`` for a row at its end, owned, or on which nothing moves.
+        Its bucket; ``None`` for a row at its end, owned, or a follow's on which nothing moves.
     """
     if acquisition.status in _ENDED_STATUSES:
         return None
+    unmoving = None if not _asked_once(acquisition) else _Bucket.IN_FLIGHT
     state = derive_episode_state(
         owned=acquisition.owned,
         wanted_status=acquisition.status,
@@ -1242,11 +1248,26 @@ def _bucket_of(acquisition: Acquisition, down: Sequence[TrackerDown] = ()) -> _B
         last_search_found=acquisition.last_search_found,
     )
     if state == "pending" and acquisition.last_search_outcome in _NOT_FOUND_OUTCOMES:
-        return None
+        return unmoving
     inconclusive = state == "unverified" and acquisition.last_search_outcome is not None
     if inconclusive and acquisition.status != _SEARCHING and not _held_by(acquisition, down):
-        return None
+        return unmoving
     return _BUCKET_OF_STATE.get(state)
+
+
+def _asked_once(acquisition: Acquisition) -> bool:
+    """Whether an acquisition is a standing one-off request's: every requester asked it once, none follows.
+
+    A removed request reads ``requestRemoved`` and is none: its rows are closed by the removal. A row
+    nobody asked for is the owner's, asking as its follow's scope does (``AcquireFacts._requesters``).
+
+    Args:
+        acquisition: The acquisition.
+
+    Returns:
+        True when it has requesters and each asked as a one-off request.
+    """
+    return bool(acquisition.requesters) and all(one.via is RequesterVia.REQUEST for one in acquisition.requesters)
 
 
 class CardReads:

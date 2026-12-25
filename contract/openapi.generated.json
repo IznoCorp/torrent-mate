@@ -6452,7 +6452,13 @@
         "description": "Why a release was refused: a demand of the quality profile, or the identity of the wanted film.",
         "enum": [
           "language",
-          "title"
+          "title",
+          "resolution",
+          "stereo_3d",
+          "seeders",
+          "not_video",
+          "adult",
+          "identity"
         ],
         "title": "RefusalCause",
         "type": "string"
@@ -8823,6 +8829,7 @@
           "step.ingest.item_failed",
           "step.ingest.aborted",
           "step.ingest.no_torrent_client",
+          "step.ingest.client_off",
           "step.ingest.client_locked_out",
           "step.ingest.client_auth_refused",
           "step.ingest.client_unreachable",

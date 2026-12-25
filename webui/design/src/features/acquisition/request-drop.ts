@@ -2,8 +2,8 @@
 //
 // A season asked once from a sheet (a follow of scope `request`) had no way out before it grabbed: its card offered
 // « Suivre » alone, its panel and its journey no cancel. The way out is the server's EXISTING `deleteFollow`: the
-// caller leaves the request, and the last one leaving removes it softly — its pending want is kept but skipped by
-// every search and grab pass, and the queue lists its card no more (`app/acquisition/follows.py`, `remove`). NOTHING
+// caller leaves the request, and the last one leaving removes it softly — its want that holds no torrent is closed
+// (`abandoned`), so no pass takes it and the queue lists its card no more (`app/acquisition/follows.py`, `remove`). NOTHING
 // IS DOWNLOADED AND NOTHING IS DELETED, and a one-off is never restored (`restoreFollow` refuses it): the request
 // comes back only when the season is asked again. The confirmation says exactly that, and only it calls the operation.
 //
