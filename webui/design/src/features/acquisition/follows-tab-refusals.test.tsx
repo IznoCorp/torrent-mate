@@ -81,16 +81,12 @@ describe("a follow's card whose last search kept nothing", () => {
 
   it("acq-refused-french-or-subtitles: says one was found, in the singular, neither French nor VOSTFR", async () => {
     // french-ok: the ruled sentence, refused.language.vfVostfr_one
-    expect(await textOf("frenchOrSubtitles")).toContain(
-      "1 trouvée, aucune en français ni en VOSTFR",
-    );
+    expect(await textOf("frenchOrSubtitles")).toContain("1 trouvée, aucune en français ni en VOSTFR");
   });
 
   it("acq-refused-profile-languages: says none is in the languages the profile accepts", async () => {
     // french-ok: the ruled sentence, refused.language.profile_other
-    expect(await textOf("profileSet")).toContain(
-      "2 trouvées, aucune dans les langues acceptées par le profil",
-    );
+    expect(await textOf("profileSet")).toContain("2 trouvées, aucune dans les langues acceptées par le profil");
   });
 
   it("acq-nothing-on-trackers: says the trackers returned nothing, never « rien trouvé »", async () => {
@@ -102,9 +98,7 @@ describe("a follow's card whose last search kept nothing", () => {
   it("acq-refused-show-row: on a show, names the row searched and its hour", async () => {
     const moment = momentOf(REFUSED_SHOW_SEARCHED_AT);
     // french-ok: the ruled prefix and sentence, lastRefusedSearch and refused.language.vf_other
-    expect(await textOf("showRow")).toContain(
-      `Dernière recherche, S02E03, ${moment} : 4 trouvées, aucune en français`,
-    );
+    expect(await textOf("showRow")).toContain(`Dernière recherche, S02E03, ${moment} : 4 trouvées, aucune en français`);
   });
 
   it("offers the quality profile where every release found was refused for its audio", async () => {
@@ -136,9 +130,7 @@ describe("a follow's card whose last search kept nothing", () => {
 
   it("acq-refused-other-film: says every release found is of another film, and offers no profile (row 970)", async () => {
     // french-ok: the ruled sentence, refused.title.anotherFilm_other, ended as a sentence before the next one
-    expect(await textOf("otherFilm")).toContain(
-      "3 trouvées, toutes d'un autre film.",
-    );
+    expect(await textOf("otherFilm")).toContain("3 trouvées, toutes d'un autre film.");
     expect(await markupOf("otherFilm")).not.toContain("data-profile=");
   });
 
@@ -198,9 +190,7 @@ describe("a follow's card whose last search kept nothing", () => {
   it("says every release found is under the resolution the profile asks for, and offers the profile", async () => {
     const floor = refusedFor(2, [{ cause: "resolution", count: 2 }]);
     // french-ok: the sentence, refused.resolution.belowProfile_other
-    expect(await textOf(floor)).toContain(
-      "2 trouvées, aucune à la résolution demandée par le profil.",
-    );
+    expect(await textOf(floor)).toContain("2 trouvées, aucune à la résolution demandée par le profil.");
     expect(await markupOf(floor)).toContain('data-profile="Quiet Harbour"');
   });
 
@@ -223,7 +213,8 @@ describe("a follow's card whose last search kept nothing", () => {
   });
 
   it.each([
-    ["not_video", "2 trouvées, aucune n'est une vidéo."], // french-ok: the sentence, refused.not_video.only_other
+    // french-ok: the sentence, refused.not_video.only_other
+    ["not_video", "2 trouvées, aucune n'est une vidéo."],
     ["adult", "2 trouvées, toutes pour adultes."], // french-ok: the sentence, refused.adult.only_other
     ["identity", "2 trouvées, toutes d'un autre titre."], // french-ok: the sentence, refused.identity.anotherMedium_other
   ] as const)(
@@ -241,9 +232,7 @@ describe("a follow's card whose last search kept nothing", () => {
       { cause: "resolution", count: 2 },
     ]);
     // french-ok: the sentence, refused.resolution.belowProfile_other
-    expect(await textOf(rest)).toContain(
-      "2 trouvées, aucune à la résolution demandée par le profil.",
-    );
+    expect(await textOf(rest)).toContain("2 trouvées, aucune à la résolution demandée par le profil.");
   });
 
   it("keeps today's sentence where two demands of the profile share the releases found", async () => {
