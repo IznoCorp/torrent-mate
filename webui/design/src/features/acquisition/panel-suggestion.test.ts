@@ -1,0 +1,47 @@
+// A suggestion's panel says a rating only when one came (row 940).
+//
+// WHAT MAKES THIS NON-VACUOUS. The server serves `null` for a suggestion no provider rated, and the panel's meta used to
+// print the unknown as a value. The meta is read through the descriptor the producer builds from a cache holding the
+// reserve, so a branch that hands a null to the rating sentence fails here by the words the panel says.
+import { describe, expect, it } from "vitest";
+import i18next from "../../i18n";
+import type { Schemas } from "../../lib/contract-schemas";
+import { producerFor } from "../../ui/panel/contract";
+import { factsLine } from "./suggestion-words";
+import "./panel-suggestion";
+
+/**
+ * The suggestion's panel meta, asked the way the panel engine asks for it.
+ *
+ * @param rating The provider's rating, or null when none came.
+ * @returns The meta line, and the facts it opens with.
+ */
+function metaOf(rating: number | null): { meta: unknown; facts: string } {
+  const suggestion = { id: "s1", title: "Silo", year: 2023, kind: "show",
+    why: { code: "similar_to_owned", titles: [], count: null }, rating } as unknown as Schemas["Suggestion"];
+  const cache = { held: () => ({ suggestions: [suggestion], nextCursor: null }) } as never;
+  const descriptor = producerFor("suggestion")?.("0", cache);
+  if (!descriptor) throw new Error("the suggestion panel has no descriptor");
+  return { meta: descriptor.meta, facts: factsLine(suggestion) };
+}
+
+describe("the suggestion panel's meta (row 940)", () => {
+  it("says no rating for a suggestion with none, and says it when one came", async () => {
+    await i18next.changeLanguage("fr");
+
+    const unrated = metaOf(null);
+    expect(unrated.meta).toBe(unrated.facts);
+    expect(String(unrated.meta)).not.toContain("null");
+
+    const rated = metaOf(7.5);
+    expect(rated.meta).toBe(i18next.t("panels.suggestion.metaRating", { facts: rated.facts, rating: 7.5 }));
+    expect(String(rated.meta)).toContain("7.5");
+  });
+
+  it("draws a real zero as a rating, not as a missing one", async () => {
+    await i18next.changeLanguage("fr");
+
+    const zero = metaOf(0);
+    expect(zero.meta).toBe(i18next.t("panels.suggestion.metaRating", { facts: zero.facts, rating: 0 }));
+  });
+});

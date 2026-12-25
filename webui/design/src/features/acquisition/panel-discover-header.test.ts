@@ -45,6 +45,13 @@ describe("the discover header", () => {
     expect(headerSentence(page, new Set([0, 1]))).toBe(said(4, 9));
   });
 
+  it("never says a negative figure when a reading rejected more than the totals count", async () => {
+    await i18next.changeLanguage("fr");
+    const page = { suggestions: [card("movie"), card("show")], nextCursor: null, totals: { movies: 0, shows: 0 } };
+
+    expect(headerSentence(page, new Set([0, 1]))).toBe(said(0, 0));
+  });
+
   it("says no number when no totals came", async () => {
     await i18next.changeLanguage("fr");
     const page = { suggestions: [card("movie")], nextCursor: null };

@@ -66,3 +66,11 @@ describe("a suggestion with no rating (row 940)", () => {
     expect(deckCard(rated(7.5), 0, 0)).toContain(`7.5${i18next.t("discover.onTmdb")}`);
   });
 });
+
+describe("a suggestion with a real zero rating (row 940)", () => {
+  it("draws the zero on the slide: only a missing rating is hidden", async () => {
+    await i18next.changeLanguage("fr");
+
+    expect(deckCard(rated(0), 0, 0)).toContain(`0${i18next.t("discover.onTmdb")}`);
+  });
+});

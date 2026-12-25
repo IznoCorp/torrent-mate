@@ -9,7 +9,7 @@ import { accountQuery } from "../../lib/account";
 import { followReserve, isReplaced, onReserveReplaced, remapPositions } from "./reserve-positions";
 import i18next from "../../i18n";
 import { headerSentence } from "./panel-discover-header";
-import { installSuggestionsLookup, suggestionsQuery } from "./queries";
+import { installSuggestionsLookup, loadMoreSuggestions, suggestionsQuery } from "./queries";
 
 const held = vi.hoisted(() => ({
   state: { sugGone: new Set<number>(), sugOrder: null as number[] | null },
@@ -219,5 +219,35 @@ describe("the discover header across a re-read of the first page (row 939)", () 
 
     expect(spent()).toEqual([2]);
     expect(header()).toBe(said(4, 10));
+  });
+});
+
+describe("the discover header across a load more (row 939)", () => {
+  type Kind = "movie" | "show";
+  const card = (id: string, kind: Kind) => ({ id, kind });
+  const said = (series: number, films: number) => {
+    const say = (key: string, values: Record<string, unknown>) => i18next.t(`screens.acquisition.${key}`, values);
+    return say("headerCount", { series: say("headerSeries", { count: series }), films: say("headerFilms", { count: films }) });
+  };
+
+  it("keeps the first page's totals when a later page, which carries none, is appended", async () => {
+    await i18next.changeLanguage("fr");
+    // The deck's own first read is left unanswered; the first page is then published as it would have landed.
+    vi.stubGlobal("fetch", () => new Promise(() => undefined));
+    installSuggestionsLookup(client);
+    client.setQueryData(suggestionsQuery.queryKey, {
+      suggestions: [card("m1", "movie"), card("s1", "show")],
+      nextCursor: "next",
+      totals: { movies: 10, shows: 5 },
+    } as never);
+    // THE LATER PAGE CARRIES NO TOTALS: only the first page does.
+    vi.stubGlobal("fetch", async () => Response.json({ suggestions: [card("m2", "movie")], nextCursor: null }));
+
+    expect(await loadMoreSuggestions()).toBe(1);
+
+    const page = client.getQueryData<Parameters<typeof headerSentence>[0]>(suggestionsQuery.queryKey);
+    expect(page?.suggestions).toHaveLength(3);
+    expect(page?.totals).toEqual({ movies: 10, shows: 5 });
+    expect(headerSentence(page, new Set())).toBe(said(5, 10));
   });
 });
