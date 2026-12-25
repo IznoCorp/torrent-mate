@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import sqlite3
 import threading
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -54,6 +55,7 @@ from personalscraper.dispatch._item import (
     _classify_merge_impact,
     _dispatch_item,
     _dispatch_item_holding,
+    _merge_impact,
     canonical_name_from_destination,
 )
 from personalscraper.dispatch._types import DispatchResult
@@ -841,6 +843,7 @@ class _RecordingPermit:
     def __init__(self, decision: PermitDecision) -> None:
         self._decision = decision
         self.breaches: list[Path] = []
+        self.destroyed: list[tuple[Path, ...] | None] = []
 
     def may_delete(self, path: Path) -> PermitDecision:
         """Return the canned decision."""
@@ -850,9 +853,10 @@ class _RecordingPermit:
         """No-op recorder — announces nothing."""
         return []
 
-    def mark_breach(self, path: Path) -> None:
-        """Record the breached path."""
+    def mark_breach(self, path: Path, destroyed: Sequence[Path] | None = None) -> None:
+        """Record the breached path and what the filing destroys under it."""
         self.breaches.append(path)
+        self.destroyed.append(None if destroyed is None else tuple(destroyed))
 
 
 class _RaisingPermit(_RecordingPermit):
@@ -947,6 +951,7 @@ def test_permit_veto_marks_breach_but_supersede_proceeds(
 
     assert result.action == "replaced"
     assert permit.breaches == [existing]  # breach recorded on the destroyed target
+    assert permit.destroyed == [(existing,)]  # a film's replace destroys its whole folder (row 1013)
     assert len(transfer.calls) == 1  # supersede proceeded anyway
     assert len(_overwrite_rows(char_config.app_db_path, existing)) == 1
 
@@ -1010,7 +1015,7 @@ class _AnnouncingRecorder:
         """Return a single sentinel event to be emitted once the move succeeds."""
         return [_AcquiredMarker()]
 
-    def mark_breach(self, path: Path) -> None:
+    def mark_breach(self, path: Path, destroyed: Sequence[Path] | None = None) -> None:
         """No-op breach marker."""
 
 
@@ -1089,6 +1094,25 @@ def test_merge_impact_add_only_is_not_destruction(tmp_path: Path) -> None:
     source = _make_media_dir(tmp_path / "src", "Show", {"Saison 01/S04E07 - NEW.mkv": b"y" * 8})
     dest = _make_media_dir(tmp_path / "dst", "Show", {"Saison 01/S04E06 - OLD.mkv": b"x" * 8})
     assert _classify_merge_impact(source, dest) == "add-only"
+
+
+def test_merge_impact_lists_exactly_the_files_the_merge_destroys(tmp_path: Path) -> None:
+    """Row 1013: the overwritten video (no episode key) and the purged rename are named; the rest is not."""
+    source = _make_media_dir(
+        tmp_path / "src",
+        "Show",
+        {"Extras/Making of.mkv": b"y", "Saison 01/S04E06 - NEW.mkv": b"y", "Saison 02/S02E01.mkv": b"y"},
+    )
+    dest = _make_media_dir(
+        tmp_path / "dst",
+        "Show",
+        {"Extras/Making of.mkv": b"x", "Saison 01/S04E06 - OLD.mkv": b"x", "Saison 01/S04E07.mkv": b"x"},
+    )
+
+    destroyed, sidecar_rewritten = _merge_impact(source, dest)
+
+    assert sorted(destroyed) == sorted([dest / "Extras" / "Making of.mkv", dest / "Saison 01" / "S04E06 - OLD.mkv"])
+    assert sidecar_rewritten is False
 
 
 def test_merge_impact_missing_dest_is_not_destruction(tmp_path: Path) -> None:
