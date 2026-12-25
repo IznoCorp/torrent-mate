@@ -19,6 +19,7 @@ const reads = vi.hoisted(() => ({
   failed: false,
   queueFailed: false,
   follows: [] as unknown[],
+  queue: undefined as { inFlight: unknown[]; arrivals: unknown[]; blocked: unknown[] } | undefined,
   followsRead: true,
   title: "Dune",
 }));
@@ -38,7 +39,7 @@ vi.mock("../../lib/engine-drawing", () => ({
 }));
 vi.mock("../../ui/icon", () => ({ Icon: () => null }));
 vi.mock("../../lib/queue", () => ({
-  useAcquisitionQueue: () => ({ data: undefined, isError: reads.queueFailed }),
+  useAcquisitionQueue: () => ({ data: reads.queue, isError: reads.queueFailed }),
 }));
 vi.mock("../../lib/store-access", () => ({
   useStoreContent: () => ({ state: { scen: "" } }),
@@ -64,6 +65,7 @@ const SOUGHT = { title: "Dune", kind: "movie", status: "pending" };
 beforeEach(() => {
   reads.title = "Dune";
   reads.follows = [SOUGHT];
+  reads.queue = undefined;
   reads.followsRead = true;
 });
 
@@ -186,6 +188,25 @@ describe("the release list of a title nothing is sought under", () => {
     const text = await screenText();
     expect(text).toContain(i18next.t("screens.releases.nothingSought"));
     expect(text).not.toContain(COUNT());
+  });
+
+  // A ONE-OFF REQUEST is never among the follows, nor is another account's follow for an account that does not
+  // see the others': no follow carries the title while the queue holds its open items.
+  it("does not say it while the queue holds an open item of the title no follow lists", async () => {
+    reads.follows = [];
+    reads.queue = { inFlight: [], arrivals: [], blocked: [{ title: "Dune", season: 2, acquisitionId: "a-1" }] };
+    reads.releases = [];
+    const text = await screenText();
+    expect(text).not.toContain(i18next.t("screens.releases.nothingSought"));
+    expect(text).toContain(COUNT());
+    expect(text).toContain(i18next.t("screens.releases.openProfile"));
+  });
+
+  it("says it when the queue answered and holds nothing of the title", async () => {
+    reads.follows = [];
+    reads.queue = { inFlight: [], arrivals: [], blocked: [{ title: "Silo", season: 2, acquisitionId: "a-2" }] };
+    reads.releases = [];
+    expect(await screenText()).toContain(i18next.t("screens.releases.nothingSought"));
   });
 
   it("does not say it before the follows were read", async () => {

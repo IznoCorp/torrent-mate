@@ -40,6 +40,11 @@ describe("a panel's action buttons across a re-production", () => {
     expect(keysOf([null, COMMIT, CANCEL])[0]).toBe(keysOf([null, COMMIT, null])[0]);
   });
 
+  it("draws another button for an act renewed at the same place, under the same verb", () => {
+    expect(keysOf([{ ...COMMIT, renewal: 1 }])[0]).not.toBe(keysOf([{ ...COMMIT, renewal: 0 }])[0]);
+    expect(keysOf([{ ...COMMIT, renewal: 1 }])[0]).toBe(keysOf([{ ...COMMIT, renewal: 1 }])[0]);
+  });
+
   it("gives two acts of one verb their own buttons", () => {
     const keys = keysOf([{ text: "a", target: { go: "x" } }, { text: "b", target: { go: "y" } }]);
 

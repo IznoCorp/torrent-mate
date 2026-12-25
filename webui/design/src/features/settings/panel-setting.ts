@@ -23,8 +23,9 @@ import { dialog, panel, toast, redraw, icons } from "../../lib/shell-doors";
 import { settingLabels, settingNote } from "./labels";
 import { settingInWords } from "../../lib/setting-words";
 import { refusalWords } from "../../lib/refusal";
-import { addListItem, changeSetting, sameValue } from "./pending-edits";
-import { SETTINGS_STATE, fileName, refusedText, typedValue } from "./state";
+import { addListItem, sameValue } from "./pending-edits";
+import { SETTINGS_STATE, fileName } from "./state";
+import { commitRenewal, fileTypedText } from "./typed-commit";
 
 // THE ICONS COME THROUGH THE ENGINE'S DRAWING SLICE, not by importing
 // `app/icons.ts`, and it is invariant 8 that decides. `app/icons.ts` is outside
@@ -174,6 +175,8 @@ function settingPanel(identifier: string, cache: PanelCache): PanelDescriptor | 
                 icone: icons.check,
                 ton: "primary",
                 target: { commitsetting: identifier },
+                // ANOTHER BUTTON AFTER EACH REFUSED TEXT (`typed-commit.ts`): one refusal for one gesture.
+                renewal: commitRenewal(),
               },
           changed
             ? {
@@ -244,7 +247,9 @@ type SettingsVerbs = {
 
    IT RE-PRODUCES THE PANEL, as the native path does: the pending chip, the two
    value lines and the bottom bar all read the edit, and a file that landed
-   without the surface moving is the species this wave exists to end. */
+   without the surface moving is the species this wave exists to end. A text
+   refused re-produces it too, with another commit button (`typed-commit.ts`).
+*/
 function commitEdit(identifier: string): void {
   // A LIST'S NEW ROW is filed at the list's end; left empty, it files nothing and stays open.
   const row = document.querySelector<HTMLInputElement>(
@@ -262,13 +267,7 @@ function commitEdit(identifier: string): void {
     (sharedQueryClient?.getQueryData<SettingsTopic[]>(settingsQuery.queryKey))
       ?? []).find((one) => settingIdentifier(one) === identifier);
   if (setting === undefined) return;
-  const refusal = refusedText(setting, field.value);
-  if (refusal !== null) {
-    toast?.show({ message: i18next.t(refusal) });
-    return;
-  }
-  changeSetting(identifier, typedValue(setting, field.value));
-  panel.produce("setting", identifier);
+  fileTypedText(setting, identifier, field.value);
 }
 
 /* RELOADING after a conflict — the only honest verb. The editor's copy is

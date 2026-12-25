@@ -40,6 +40,11 @@ export type Action = {
   /** The mention follows the label, centred with it, instead of standing at the button's far end. */
   mentionBeside?: boolean;
   infobulle?: string;
+  /**
+   * Another number is another button, at the same place and under the same verb: the producer changes it
+   * when the act a press began must not be ended by that press's click on the panel it re-produced.
+   */
+  renewal?: number;
 };
 
 /**

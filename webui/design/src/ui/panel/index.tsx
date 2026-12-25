@@ -115,9 +115,11 @@ function PanelActionButton({ action }: { action: Action | null | undefined }) {
    native `change` fires on the blur the press causes) may hold another act at the same place: keyed by the
    index, the very button under the finger became that other act and the click ran it — « Valider » on a
    list's new row turned into « Annuler la modification ». Another verb is another button: the one pressed
-   leaves the document and its click lands nowhere. */
+   leaves the document and its click lands nowhere. So is the same verb RENEWED by its producer
+   (`Action.renewal`): a refusal said on the blur is not said again by the click of the same press.
+*/
 function actionKey(action: Action, index: number): string {
-  return `${Object.keys(action.target ?? {}).sort().join("+")}:${index}`;
+  return `${Object.keys(action.target ?? {}).sort().join("+")}:${index}${action.renewal ? `:${action.renewal}` : ""}`;
 }
 
 function ActionsBlock({

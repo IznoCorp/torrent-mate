@@ -480,6 +480,8 @@ class _FollowSubStore:
               active = 1,
               scope = 'follow',
               removed_at = NULL,
+              -- A row that stands holds no ask of the removal it comes back from (migration 048).
+              left_ask_json = NULL,
               title = ?,
               replace_owned = MAX(replace_owned, ?),
               original_title = COALESCE(?, original_title),
@@ -734,7 +736,8 @@ class _FollowSubStore:
 
         Writes ``removed_at`` and ``active = 0`` together (the projection of DESIGN § 2.4
         for a removed row), in one transaction. The row, its wanted rows and its history
-        stay. A row already removed keeps its first stamp.
+        stay. A row already removed keeps its first stamp. The row this call removes keeps no
+        requester's ask (``left_ask_json``): only ``save_follow`` is given one to keep.
 
         Args:
             followed_id: Rowid of the ``followed_series`` row.
@@ -746,7 +749,8 @@ class _FollowSubStore:
         """
         with _write_tx(self._conn):
             cursor = self._conn.execute(
-                "UPDATE followed_series SET removed_at = ?, active = 0 WHERE id = ? AND removed_at IS NULL",
+                "UPDATE followed_series SET removed_at = ?, active = 0, left_ask_json = NULL "
+                "WHERE id = ? AND removed_at IS NULL",
                 (now, followed_id),
             )
         return cursor.rowcount > 0
@@ -773,7 +777,7 @@ class _FollowSubStore:
         with _write_tx(self._conn):
             cursor = self._conn.execute(
                 f"""
-                UPDATE followed_series SET removed_at = ?, active = 0
+                UPDATE followed_series SET removed_at = ?, active = 0, left_ask_json = NULL
                 WHERE id = ? AND scope = 'request' AND removed_at IS NULL
                   AND NOT EXISTS (
                     SELECT 1 FROM wanted
@@ -792,14 +796,16 @@ class _FollowSubStore:
         """Make an existing row a standing follow again: active, scope ``follow``, not removed.
 
         The row keeps its id, its wanted rows and its history. Used by ``follow add`` on a
-        medium whose row is inactive, a one-off request or removed.
+        medium whose row is inactive, a one-off request or removed. The ask a removal kept
+        (``left_ask_json``) goes: a standing row holds none.
 
         Args:
             followed_id: Rowid of the ``followed_series`` row.
         """
         with _write_tx(self._conn):
             self._conn.execute(
-                "UPDATE followed_series SET active = 1, scope = 'follow', removed_at = NULL WHERE id = ?",
+                "UPDATE followed_series SET active = 1, scope = 'follow', removed_at = NULL, left_ask_json = NULL "
+                "WHERE id = ?",
                 (followed_id,),
             )
 
@@ -887,9 +893,12 @@ class _FollowSubStore:
                 (followed_id,),
             )
             if self._conn.execute("SELECT 1 FROM wanted WHERE followed_id = ? LIMIT 1", (followed_id,)).fetchone():
-                # A closed row keeps its follow: removed, not deleted (the first stamp is kept).
+                # A closed row keeps its follow: removed, not deleted (the first stamp is kept). A row
+                # this call removes keeps no ask (none is left here); one already removed keeps the ask
+                # its own removal kept, which « Annuler » still hands back.
                 self._conn.execute(
-                    "UPDATE followed_series SET removed_at = COALESCE(removed_at, ?), active = 0 WHERE id = ?",
+                    "UPDATE followed_series SET removed_at = COALESCE(removed_at, ?), active = 0, "
+                    "left_ask_json = CASE WHEN removed_at IS NULL THEN NULL ELSE left_ask_json END WHERE id = ?",
                     (int(time.time()), followed_id),
                 )
             else:

@@ -94,12 +94,15 @@ export function ReleasesScreen() {
   const follow = useFollowOf(baseTitle(title));
   const refused = answered?.length === 0 && follow !== undefined ? refusalSentence(follow, t) : null;
   // NOTHING IS SOUGHT UNDER THIS TITLE: no standing follow carries it (the list is then never asked of the
-  // server), or its follow wants nothing and no item of it is open. The emptiness is not the profile's doing, and
-  // « 0 candidat retenu par le profil de qualité » with « Élargir le profil… » blamed it. Said only once the
-  // follows were read: a follow not read yet is not a follow that does not exist.
+  // server), or its follow wants nothing — and, either way, the queue holds nothing of it. The emptiness is not
+  // the profile's doing, and « 0 candidat retenu par le profil de qualité » with « Élargir le profil… » blamed
+  // it. Said only once the follows were read: a follow not read yet is not a follow that does not exist.
+  // THE QUEUE IS READ BEFORE THE FOLLOWS ARE BELIEVED: a one-off request is never among the follows, nor is
+  // another account's follow for an account that does not see the others', while their cards are in the queue.
   const followsRead = useFollowsRead();
-  const idle = answered?.length === 0 && refused === null && followsRead
-    && (follow === undefined || (nothingSought(follow.status) && (items === null || items.length === 0)));
+  const acquiring = queue !== undefined && liveCards(queue).some((card) => card.title === baseTitle(title));
+  const idle = answered?.length === 0 && refused === null && followsRead && !acquiring
+    && (follow === undefined || nothingSought(follow.status));
 
   return (
     <section
