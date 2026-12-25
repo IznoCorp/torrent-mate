@@ -875,12 +875,15 @@ class _FollowSubStore:
             )
 
     def end_replacements_of(self, hashes: Sequence[str]) -> list[int]:
-        """Lower the replacement authorisation of the follows whose want holds one of *hashes* (row 1012).
+        """Lower the replacement authorisation of the follows whose OPEN want holds one of *hashes* (row 1012).
 
         The torrent of a replacement removed from the client, or its staged medium abandoned: the
-        replacement ends with it. Only a film follow carries the flag; one raised on any other follow
-        (``REPLACE_FLAG_ORPHAN``) is lowered alike, lowering ends nothing that runs. Written inside the
-        caller's transaction when one is open.
+        replacement ends with it. The replacement's want is the follow's open one, and it alone is
+        read: a closed row of the same follow keeps the hash of the release it once took (the copy in
+        place, when this follow acquired it; a want given up), and removing THAT torrent ends nothing.
+        Only a film follow carries the flag; one raised on any other follow (``REPLACE_FLAG_ORPHAN``)
+        is lowered alike, lowering ends nothing that runs. Written inside the caller's transaction
+        when one is open.
 
         Args:
             hashes: The info hashes, any letter case.
@@ -892,14 +895,16 @@ class _FollowSubStore:
         if not wanted:
             return []
         marks = ", ".join("?" for _ in wanted)
+        open_statuses = tuple(sorted(OPEN_WANTED_STATUSES))
         with _write_tx(self._conn):
             rows = self._conn.execute(
                 f"""
                 SELECT DISTINCT f.id FROM followed_series AS f
                 JOIN wanted AS w ON w.followed_id = f.id
                 WHERE f.replace_owned = 1 AND lower(w.grabbed_hash) IN ({marks})
+                  AND w.status IN ({", ".join("?" for _ in open_statuses)})
                 """,  # noqa: S608 — placeholders only
-                wanted,
+                (*wanted, *open_statuses),
             ).fetchall()
             ids = [int(row[0]) for row in rows]
             if ids:

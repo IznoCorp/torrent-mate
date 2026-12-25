@@ -1659,6 +1659,34 @@ def test_removing_the_torrent_of_a_replacement_ends_it(
     assert follow is not None and follow.replace_owned is False
 
 
+def test_removing_the_old_copys_torrent_leaves_the_replacement(
+    store: ConcreteAcquireStore,
+    journal: Journal,
+    events: tuple[EventBus, list[Event]],
+    tmp_path: Path,
+) -> None:
+    """The copy in place was acquired by the same follow: removing ITS torrent ends no replacement.
+
+    The follow's closed want still holds the old torrent's hash; the replacement runs on the open want.
+    """
+    ref = MediaRef(tmdb_id=603)
+    followed_id = follow_of(store, ref, "movie")
+    first = store.wanted.add(
+        WantedItem(media_ref=ref, kind="movie", status="pending", enqueued_at=1, followed_id=followed_id)
+    )
+    assert store.wanted.mark_grabbed(first, _HASH_A)
+    assert store.wanted.mark_done(first)
+    store.follow.set_replace_owned(followed_id)
+    store.wanted.add(WantedItem(media_ref=ref, kind="movie", status="pending", enqueued_at=2, followed_id=followed_id))
+    client = FakeClient([_item(_HASH_A, _DOWNLOADS / "Release.2026.1080p", tags=["c411"])], files=_SAME_FILES)
+    bus, _ = events
+
+    _removal(client, store, bus, tmp_path).remove(_HASH_A, False, "account:1")
+
+    follow = store.follow.get(followed_id)
+    assert follow is not None and follow.replace_owned is True
+
+
 def test_removing_another_torrent_leaves_the_replacement(
     store: ConcreteAcquireStore,
     journal: Journal,

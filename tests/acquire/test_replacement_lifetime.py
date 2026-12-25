@@ -276,6 +276,39 @@ class TestEndReplacementsOf:
         assert _flag(store, fid) is False
         assert _flag(store, other) is True
 
+    def test_a_closed_want_holding_the_hash_ends_nothing(self, store: ConcreteAcquireStore) -> None:
+        """The OLD copy's torrent, held by the follow's closed want, is no torrent of the replacement.
+
+        The film was first acquired by this very follow: its ``done`` want keeps the hash of the copy in
+        place. The replacement runs on a second, open want. Removing the old torrent must leave it running.
+        """
+        old_hash = "a" * 40
+        fid = store.follow.add(FollowedSeries(media_ref=REF, title="Film", added_at=1, kind="movie"))
+        first = store.wanted.add(
+            WantedItem(media_ref=REF, kind="movie", status="pending", enqueued_at=1, followed_id=fid)
+        )
+        assert store.wanted.mark_grabbed(first, old_hash)
+        assert store.wanted.mark_done(first)
+        store.follow.set_replace_owned(fid)
+        second = store.wanted.add(
+            WantedItem(media_ref=REF, kind="movie", status="pending", enqueued_at=2, followed_id=fid)
+        )
+        assert store.wanted.mark_grabbed(second, NEW_HASH)
+
+        assert store.follow.end_replacements_of([old_hash]) == []
+        assert _flag(store, fid) is True
+
+        assert store.follow.end_replacements_of([NEW_HASH]) == [fid]
+        assert _flag(store, fid) is False
+
+    def test_an_abandoned_want_holding_the_hash_ends_nothing(self, store: ConcreteAcquireStore) -> None:
+        """A want given up keeps its hash: a later replacement of the film is not ended by that torrent."""
+        fid, wid = _replacing(store)
+        store.wanted.set_status(wid, "abandoned")
+
+        assert store.follow.end_replacements_of([NEW_HASH]) == []
+        assert _flag(store, fid) is True
+
     def test_no_hash_lowers_nothing(self, store: ConcreteAcquireStore) -> None:
         """An empty list touches nothing."""
         fid, _wid = _replacing(store)

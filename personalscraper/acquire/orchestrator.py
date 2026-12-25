@@ -77,9 +77,11 @@ from personalscraper.acquire._filters import (
 )
 from personalscraper.acquire._query import build_search_query, build_spaced_search_query
 from personalscraper.acquire._resolve_walk import resolve_first_available
+from personalscraper.acquire.desired import held_copy_of
 from personalscraper.acquire.domain import CHOSEN_RELEASE_GONE, release_handle
 from personalscraper.acquire.events import GrabFailed, TrackerAuthFailed
 from personalscraper.acquire.film_year import FilmYearUnresolved
+from personalscraper.acquire.held_copy import above_held
 from personalscraper.acquire.refusals import RefusalCause
 from personalscraper.api._contracts import ApiError, MediaType
 from personalscraper.api.torrent._base import TorrentLimits, category_refusal, in_sandbox, whole_hashes
@@ -1220,6 +1222,33 @@ class GrabOrchestrator:
                 accepted_audio=accepted_audio,
             )
 
+        # A REPLACEMENT TAKES ONLY WHAT IS BETTER THAN THE COPY IN PLACE (row 1012): its want carries the held
+        # copy's facts, and a release the ranking does not score strictly above that copy is refused here,
+        # for the search and for the grab alike. Nothing better: the search concluded, with its cause.
+        ranked, not_better = self._above_held(item, ranked)
+        if not ranked:
+            log.info("acquire.search.nothing_above_held", kind=item.kind, raw_hits=chosen.raw_hits, refused=not_better)
+            refusals = dict(
+                screen(
+                    results,
+                    profile,
+                    media_ref,
+                    original_language=original_language,
+                    accepted_audio=self._accepted_audio,
+                ).refusals
+            )
+            refusals[RefusalCause.NOT_BETTER] = not_better
+            if chosen.identity_dropped:
+                refusals = {RefusalCause.TITLE: chosen.identity_dropped, **refusals}
+            return _SearchChainResult(
+                exit_path="all_filtered",
+                ranked=[],
+                top=None,
+                raw_count=chosen.raw_hits,
+                refusals=refusals,
+                accepted_audio=accepted_audio,
+            )
+
         return _SearchChainResult(
             exit_path="available",
             ranked=ranked,
@@ -1228,6 +1257,24 @@ class GrabOrchestrator:
             raw_count=chosen.raw_hits,
             accepted_audio=accepted_audio,
         )
+
+    def _above_held(
+        self, item: WantedItem, ranked: list[tuple[TrackerResult, int]]
+    ) -> tuple[list[tuple[TrackerResult, int]], int]:
+        """Keep, of a replacement's ranked releases, those scored strictly above the copy in place (row 1012).
+
+        Args:
+            item: The wanted item; its criteria name the held copy when it is a replacement's.
+            ranked: The ranked ``(release, score)`` pairs.
+
+        Returns:
+            ``(kept, refused)``; every pair and ``0`` for a want that replaces nothing, or whose held copy
+            the library could not describe (the person confirmed knowing it).
+        """
+        held = held_copy_of(item.criteria_json)
+        if held is None:
+            return ranked, 0
+        return above_held(ranked, held, self._ranking, media_kind=item.kind)
 
     def _original_language_of(self, item: WantedItem) -> str | None:
         """Read the medium's original language through the resolver, when one is wired.
@@ -1474,6 +1521,8 @@ class GrabOrchestrator:
                     original_language=self._original_language_of(item),
                     accepted_audio=self._accepted_audio,
                 )
+                # A person's pick meets the replacement's floor as the engine's own choice does (row 1012).
+                ranked, _not_better = self._above_held(item, ranked)
             else:
                 # Only the release a person named, by its exact name: the dedup already keeps one ranked
                 # representative per release across trackers, and any other name is a substitute.
