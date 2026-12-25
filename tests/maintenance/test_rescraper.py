@@ -479,6 +479,19 @@ class TestDetectNeedsAdditional:
 
         assert needs_episodes is False
 
+    def test_a_full_size_video_named_as_a_sample_is_an_episode(self, tmp_path: Path) -> None:
+        """A name alone makes no sample: at the threshold or over, the video is an unrenamed episode."""
+        from personalscraper.maintenance import rescraper
+
+        show = tmp_path / "Show (2024)"
+        (show / "Saison 01").mkdir(parents=True)
+        (show / "Saison 01" / "Show.The.Sample.mkv").write_bytes(b"\x00" * 100)
+
+        with patch.object(rescraper, "SAMPLE_MAX_BYTES", 100):
+            _, _, needs_episodes = rescraper._detect_needs(show, "tvshow", None)
+
+        assert needs_episodes is True
+
     def test_tvshow_with_named_episodes_no_rename(self, tmp_path: Path) -> None:
         """Files matching SxxExx don't trigger needs_episodes."""
         from personalscraper.maintenance.rescraper import _detect_needs

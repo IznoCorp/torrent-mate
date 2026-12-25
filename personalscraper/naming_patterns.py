@@ -177,8 +177,6 @@ def _build_dir_regex(pattern: str) -> "re.Pattern[str]":
     return re.compile(f"^{regex_str}$")
 
 
-#: The hidden name a merge lands a replacing item under, beside what it replaces, before the final rename
-#: (``scraper.rename_service._merge_dirs``). A landing an interrupted merge left may hold the only copy.
 #: A ``WxH`` token: its width and its height.
 _FRAME_SIZE_RE = re.compile(r"(\d+)x(\d+)")
 #: The smallest height a frame size has: three digits (``576``). A ``1x02`` marker has fewer.
@@ -208,6 +206,8 @@ def is_frame_size(token: str) -> bool:
     return height >= _MIN_FRAME_HEIGHT and 6 * height <= 5 * width and 2 * width <= 5 * height
 
 
+#: The hidden name a merge lands a replacing item under, beside what it replaces, before the final rename
+#: (``scraper.rename_service._merge_dirs``). A landing an interrupted merge left may hold the only copy.
 MERGE_LANDING_PREFIX = ".merging-"
 
 

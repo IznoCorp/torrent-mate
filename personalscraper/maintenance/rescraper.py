@@ -28,7 +28,7 @@ from personalscraper.conf.ids import TV_CATEGORY_IDS
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.sandbox_guard import assert_within_sandbox
 from personalscraper.core.event_bus import EventBus
-from personalscraper.core.media_types import TV_TRAILER_SUBFOLDER, VIDEO_EXTENSIONS, is_sample_path, is_trailer_filename
+from personalscraper.core.media_types import SAMPLE_MAX_BYTES, TV_TRAILER_SUBFOLDER, VIDEO_EXTENSIONS, is_sample_path, is_trailer_filename
 from personalscraper.core.sqlite._fs_probe import is_mounted
 from personalscraper.core.unread import Unread, UnreadReason
 from personalscraper.i18n import t
@@ -397,6 +397,24 @@ def _find_largest_video(media_dir: Path) -> Path | None:
 _NFO_REFRESH_DETAIL = "library-rescrape: NFO regenerated over the previous one"
 
 
+def _is_sample_sized(video: Path) -> bool:
+    """Tell whether a video weighs under the sample threshold.
+
+    A name alone does not make a sample (``Show.S02E03.The.Sample.mkv`` is an episode): the size
+    decides, and a size that cannot be read means the file is treated as an episode.
+
+    Args:
+        video: The video file.
+
+    Returns:
+        True when its size was read and is under :data:`SAMPLE_MAX_BYTES`.
+    """
+    try:
+        return video.stat().st_size < SAMPLE_MAX_BYTES
+    except OSError:
+        return False
+
+
 def _is_no_episode_video(video: Path, show_dir: Path) -> bool:
     """Tell whether a show's video is one the episode pass has nothing to do with.
 
@@ -416,7 +434,7 @@ def _is_no_episode_video(video: Path, show_dir: Path) -> bool:
     return (
         is_apple_double(video.name)
         or is_trailer_filename(video.name)
-        or is_sample_path(relative)
+        or (is_sample_path(relative) and _is_sample_sized(video))
         or any(part.casefold() == TV_TRAILER_SUBFOLDER.casefold() for part in relative.parts[:-1])
     )
 

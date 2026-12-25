@@ -489,7 +489,10 @@ _MAX_BARE_SPAN = 60
 #: ``[Ee]\d+`` also finds a full ``SxxEyy``. An ``E`` that ends a word (a release group, ``-FLEE2``,
 #: ``-ZONE7``) is no marker: a letter before it refuses it. The ``NxM`` arm starts at the head of its
 #: number, so a search resumed inside one (``19|20x1080``) reads no tail of it.
-_FURTHER_MARKER_RE = re.compile(r"(?<![A-Za-z])[Ee]\d+|(?<!\d)\d+x\d+")
+# A letter-glued ``E`` with two digits or more (``S01E01andE02``) stays a marker: reading a double
+# episode as its first half would let a merge send the second half to the backup. Only a single digit
+# after a word (``-FLEE2``, ``-ZONE7``) is taken for a release group; a false unknown is the safe side.
+_FURTHER_MARKER_RE = re.compile(r"(?<![A-Za-z])[Ee]\d+|[Ee]\d{2,}|(?<!\d)\d+x\d+")
 #: The bare ``NxM`` marker the scraper's fallback reads (``1x04``), a frame size included: each match is
 #: asked :func:`personalscraper.naming_patterns.is_frame_size` before it counts.
 _BARE_MARKER_RE = re.compile(r"(?<!\d)\d+x\d+")

@@ -236,3 +236,9 @@ def test_the_root_duplicate_removal_reads_a_resolution_as_no_marker(tmp_path: Pa
     """An older ``Show.S01E04.1920x1080`` goes as an older ``Show.S01E04.720p`` does. Before: kept."""
     assert _older_removed(tmp_path / "plain", "Show.S01E04.720p.mkv") is True
     assert _older_removed(tmp_path / "frame", "Show.S01E04.1920x1080.mkv") is True
+
+
+@pytest.mark.parametrize("name", ["Show.S01E01andE02.mkv", "Show.S01E01etE02.mkv"])
+def test_a_double_episode_glued_to_a_word_stays_unknown(name: str) -> None:
+    """Read as its first episode alone, a merge would send the second one to the backup."""
+    assert _covered_episodes(name) is None
