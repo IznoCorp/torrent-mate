@@ -124,8 +124,9 @@ class RungVanished(RungRefused):
     Being a refusal still, it reads as one wherever a refusal is expected.
 
     Attributes:
-        reason: ``torrent_removed`` (the torrent left the client) or ``files_absent`` (its files left a
-            volume still mounted).
+        reason: ``torrent_removed`` (the torrent left the client), ``files_absent`` (its files left a
+            volume still mounted), or the triage's ``kept_for_seeding`` and ``not_own`` (the ingest skips the
+            torrent for good: nothing will ever come to file).
     """
 
     def __init__(self, reason: ClosureReason, message: str) -> None:

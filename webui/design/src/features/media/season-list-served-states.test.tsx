@@ -95,4 +95,11 @@ describe("SeasonList's episode states on a followed show", () => {
     // held stays held, the rest is « non vérifié » until the server answers.
     expect(await drawnStates(false, true)).toEqual(["unverified", "in_library", "unverified", "unverified"]);
   });
+
+  it("says an episode grabbed on a torrent kept for seeding only as its own state, never « en cours » (row 866)", () => {
+    const kept: FollowCompleteness = { ...ANSWER, seasons: [{ ...ANSWER.seasons[0], episodes: [
+      { episode: 1, state: "in_library" }, { episode: 2, state: "acquiring", kept: true }, { episode: 3, state: "acquiring" },
+    ] }] };
+    expect(servedEpisodeStates(kept)?.[1]).toEqual({ 1: "in_library", 2: "kept", 3: "acquiring" });
+  });
 });

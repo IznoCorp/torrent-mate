@@ -126,11 +126,18 @@ _JUDGEMENTS = frozenset({BlockReason.IDENTITY_PENDING, BlockReason.PLEX_MATCH, B
 
 
 class ClosureReason(StrEnum):
-    """Why a tunnel closed without filing (DESIGN § 2.6, § 2.8)."""
+    """Why a tunnel closed without filing (DESIGN § 2.6, § 2.8).
+
+    ``kept_for_seeding`` and ``not_own`` are the triage's (``triage_skip_reason``): the torrent is kept for
+    seeding only (``seed_only``, ``seed_pure``), or it is no longer this instance's (``not_own``). Its ingest
+    skips it for good, so the tunnel closes instead of blocking on a step error nothing lifts.
+    """
 
     TORRENT_REMOVED = "torrent_removed"
     FILES_ABSENT = "files_absent"
     SUPERSEDED = "superseded"
+    KEPT_FOR_SEEDING = "kept_for_seeding"
+    NOT_OWN = "not_own"
 
 
 #: The states of a tunnel still on its rungs: neither closed nor done.
