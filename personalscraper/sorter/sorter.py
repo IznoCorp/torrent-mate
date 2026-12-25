@@ -467,7 +467,9 @@ class Sorter:
                 episode=episode,
                 status="skipped",
                 message=REPLACE_UNLISTED if landings is None else REPLACE_MERGE_LANDING,
-                code=StepReasonCode.SORT_ALREADY_EXISTS,
+                code=(
+                    StepReasonCode.SORT_FOLDER_UNLISTED if landings is None else StepReasonCode.SORT_MERGE_LANDING_KEPT
+                ),
             )
 
         if self.dry_run:

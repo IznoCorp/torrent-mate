@@ -11,7 +11,7 @@ import math
 from pathlib import Path
 from typing import Final
 
-from pydantic import ConfigDict, Field, field_validator, model_validator
+from pydantic import ConfigDict, Field, JsonValue, field_validator, model_validator
 
 from personalscraper.conf.models._base import _StrictModel
 from personalscraper.conf.models._duration import parse_duration
@@ -66,17 +66,23 @@ class MetadataProviderConfig(_StrictModel):
     enabled: bool = True
 
 
+#: Marks an accepted field that no code reads: the settings catalogue leaves it out, so that Réglages never shows
+#: an order that changes nothing. The field stays in its model, a file still holding it is not refused.
+_UNREAD: Final[dict[str, JsonValue]] = {"unread": True}
+
+
 class MetadataPriorities(_StrictModel):
     """Per-use-case provider priority ordering.
 
-    Each field maps provider name → priority (lower = higher priority).
+    Each field maps provider name → priority (lower = higher priority). Only ``episode_scraping`` is read (by the
+    TV scraper); the others are accepted and ignored, which is why the settings catalogue does not list them.
     """
 
-    movie_scraping: dict[str, int] = Field(default_factory=dict)
-    series_scraping: dict[str, int] = Field(default_factory=dict)
+    movie_scraping: dict[str, int] = Field(default_factory=dict, json_schema_extra=_UNREAD)
+    series_scraping: dict[str, int] = Field(default_factory=dict, json_schema_extra=_UNREAD)
     episode_scraping: dict[str, int] = Field(default_factory=dict)
-    recommendations: dict[str, int] = Field(default_factory=dict)
-    notations: dict[str, int] = Field(default_factory=dict)
+    recommendations: dict[str, int] = Field(default_factory=dict, json_schema_extra=_UNREAD)
+    notations: dict[str, int] = Field(default_factory=dict, json_schema_extra=_UNREAD)
 
 
 class MetadataDefaults(_StrictModel):
@@ -529,6 +535,18 @@ class TorrentConfig(_StrictModel):
         """
         entry = self.clients.get(self.active)
         return entry is not None and not entry.enabled
+
+    def client_off(self) -> bool:
+        """Tell whether nobody asked a torrent client to answer.
+
+        The one rule behind « off, not an outage » for the downloads read and the media sheet's
+        cross-seed read: no client is active at all, or the active one is switched off. An enabled
+        client that does not answer is an outage, never this.
+
+        Returns:
+            True when ``active`` is empty or names a configured client whose ``enabled`` is false.
+        """
+        return not self.active or self.active_client_disabled()
 
 
 # ---------------------------------------------------------------------------

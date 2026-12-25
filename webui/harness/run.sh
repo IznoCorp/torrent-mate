@@ -119,6 +119,11 @@ if [ -n "${TM_HARNESS_LOG_DIR:-}" ]; then
   mkdir -p "$TM_HARNESS_LOG_DIR"
   KEEP_LOGS=1
 fi
+# The folder the rules that shoot write their captures to (`TM_SHOTS`): none of them makes it, and a capture
+# written to a folder that is not there is a rule that fails.
+if [ -n "${TM_SHOTS:-}" ]; then
+  mkdir -p "$TM_SHOTS"
+fi
 
 cleanup() {
   python3 "$HERE/served_copy.py" --release "$$"

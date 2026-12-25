@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, cast
 
 from personalscraper._fs_utils import name_key
 from personalscraper.logger import get_logger
-from personalscraper.naming_patterns import SEASON_DIR_RE, NamingPatterns
+from personalscraper.naming_patterns import SEASON_DIR_RE, NamingPatterns, is_merge_landing
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -230,6 +230,10 @@ class ExistingValidatorMixin:
                 continue
             if is_sample_path(f):
                 continue
+            if is_merge_landing(f):
+                # An interrupted merge's landing may hold the only copy: said, never deduplicated (wave 3, W3).
+                log.warning("repair_merge_landing_kept", path=str(f))
+                continue
             m = _SXXEXX_RE.search(f.stem)
             if not m:
                 continue
@@ -297,6 +301,8 @@ class ExistingValidatorMixin:
             allow_synthetic_rename = (
                 _cfg is None or _cfg.metadata.episode_scraping_policy.allow_synthetic_rename_on_unmatched
             )
+            # Built before the moves: it reads which root copy is filed, and under what name.
+            root_moved = _build_root_moved_map(root_new, root_api_episodes, show_dir, self.patterns)
             for (s_num, e_num), candidates in root_new.items():
                 if _dedup_and_move_root_episode(
                     show_dir,
@@ -311,7 +317,6 @@ class ExistingValidatorMixin:
                 ):
                     repaired = True
 
-            root_moved = _build_root_moved_map(root_new, root_api_episodes, show_dir, self.patterns)
             if root_moved and not self.dry_run:
                 self._generate_episode_nfos(root_moved, show_dir, show_data)
         except (OSError, ConnectionError, TimeoutError, ValueError, KeyError) as e:
@@ -543,6 +548,9 @@ class ExistingValidatorMixin:
         expected_nfo = sanitize_filename(title) + ".nfo"
 
         for nfo in movie_dir.glob("*.nfo"):
+            if is_merge_landing(nfo):
+                log.warning("repair_merge_landing_kept", path=str(nfo))
+                continue
             # Compared by name key: HFS+ lists every name NFD while the title is NFC,
             # and the movie's own NFO must not read as a residual.
             if name_key(nfo.name) != name_key(expected_nfo):
@@ -594,6 +602,9 @@ class ExistingValidatorMixin:
 
         # 1. Remove residual NFOs at root (keep tvshow.nfo)
         for nfo in show_dir.glob("*.nfo"):
+            if is_merge_landing(nfo):
+                log.warning("repair_merge_landing_kept", path=str(nfo))
+                continue
             if nfo.name != "tvshow.nfo":
                 if not self.dry_run:
                     try:

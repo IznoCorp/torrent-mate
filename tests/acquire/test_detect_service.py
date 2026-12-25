@@ -19,7 +19,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from personalscraper.acquire.detect import DetectOutcome, DetectService, DetectStatus
-from personalscraper.acquire.domain import AiredEpisode, FollowedSeries, SeriesCatalog, WantedItem
+from personalscraper.acquire.domain import CHOSEN_RELEASE_GONE, AiredEpisode, FollowedSeries, SeriesCatalog, WantedItem
 from personalscraper.acquire.events import FilmAcquired, SeasonAbsorbedEpisodes, WantedEnqueued
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.conf.models.acquire import AcquireConfig, CadenceConfig
@@ -798,6 +798,49 @@ def test_season_detect_absorbs_episode_wanteds(store: ConcreteAcquireStore) -> N
             assert row.status == "absorbed"
 
 
+def test_season_detect_names_only_the_rows_it_absorbed(store: ConcreteAcquireStore) -> None:
+    """Row 713: a sibling held for a person's pick stays live, and the event does not name it."""
+    ref = MediaRef(tvdb_id=99)
+    fid = store.follow.add(FollowedSeries(media_ref=ref, title="Severance", added_at=1))
+    ids = [
+        store.wanted.add(
+            WantedItem(
+                media_ref=ref,
+                kind="episode",
+                status="pending",
+                enqueued_at=1,
+                followed_id=fid,
+                season=2,
+                episode=n,
+            )
+        )
+        for n in range(1, 7)
+    ]
+    held = ids[2]
+    store.wanted.record_grab_failure(held, CHOSEN_RELEASE_GONE, 1)
+    today = date(2024, 6, 15)
+    bus = EventBus()
+    absorbed_events: list[SeasonAbsorbedEpisodes] = []
+    bus.subscribe(SeasonAbsorbedEpisodes, absorbed_events.append)
+    svc = DetectService(
+        store=store,
+        ownership=_StubPerEpisodeOwnership(set()),
+        registry=MagicMock(),
+        event_bus=bus,
+        config=_config(),
+    )
+
+    with patch(
+        "personalscraper.acquire.detect.poll_catalog",
+        return_value=_catalogs(_aired_season(ref, 2, 6, today=today, last_days_ago=14)),
+    ):
+        svc.run(series=None, dry_run=False, today=today, now=100)
+
+    assert store.wanted.get(held).status == "pending", "the held row is still its person's to choose"  # type: ignore[union-attr]
+    (event,) = absorbed_events
+    assert sorted(event.absorbed_ids) == sorted(i for i in ids if i != held), "the event names what the store absorbed"
+
+
 def test_season_detect_boundary_exactly_7_days(store: ConcreteAcquireStore) -> None:
     """R1 boundary: last ep aired exactly 7 days ago → enqueue."""
     ref = MediaRef(tvdb_id=99)
@@ -1288,14 +1331,18 @@ _REAL_SEASON_ONE_PACK = "One.Punch.Man.2015.S01.OAV.MULTI.VFF.1080p.BluRay.EAC3.
 class _FakeTvdb:
     """TVDB stand-in answering ``get_tv`` with a localized title, and the original language when given."""
 
-    def __init__(self, title: str, original_language: str | None = None) -> None:
+    def __init__(self, title: str, original_language: str | None = None, default_title: str | None = None) -> None:
         self._title = title
         self._original_language = original_language
+        self._default_title = default_title
         self.tv_calls: list[int] = []
 
     def get_tv(self, tv_id: int) -> SimpleNamespace:
         self.tv_calls.append(tv_id)
-        return SimpleNamespace(title=self._title, original_title="", original_language=self._original_language)
+        answer = SimpleNamespace(title=self._title, original_title="", original_language=self._original_language)
+        if self._default_title is not None:
+            answer.default_title = self._default_title
+        return answer
 
 
 def _registry_with_tvdb(tvdb: _FakeTvdb) -> MagicMock:
@@ -1389,6 +1436,164 @@ def test_detect_heal_of_tvdb_only_show_with_same_name_keeps_title(store: Concret
     assert healed.title == "The Rookie"
     assert healed.original_title == "The Rookie"
     assert tvdb.tv_calls == [350665], "a healed row is never refetched"
+
+
+def _detect_once(store: ConcreteAcquireStore, tvdb: object) -> None:
+    """Run one detect pass over the store with TVDB as the only provider."""
+    service = DetectService(
+        store=store,
+        ownership=_StubOwnership(set()),
+        registry=_registry_with_tvdb(tvdb),  # type: ignore[arg-type]  # a duck-typed fake
+        event_bus=EventBus(),
+        config=_config(),
+    )
+    with patch("personalscraper.acquire.detect.poll_catalog", return_value=[]):
+        service.run(series=None, dry_run=False, today=date(2024, 1, 1), now=100)
+
+
+def test_detect_heal_keeps_the_default_name_when_the_stored_title_is_already_translated(
+    store: ConcreteAcquireStore,
+) -> None:
+    """The add screen posts the translated title: the heal then keeps TVDB's default name as the original."""
+    fid = store.follow.add(
+        FollowedSeries(media_ref=MediaRef(tvdb_id=900001), title="Kadrin Lowlands", added_at=1, kind="show")
+    )
+    _detect_once(store, _FakeTvdb("Kadrin Lowlands", default_title="Kadrin Vale"))
+    healed = store.follow.get(fid)
+    assert healed is not None
+    assert healed.title == "Kadrin Lowlands"
+    assert healed.original_title == "Kadrin Vale"
+
+
+def test_detect_heal_keeps_the_default_name_when_the_translation_differs_from_the_posted_title(
+    store: ConcreteAcquireStore,
+) -> None:
+    """A posted translated title that TVDB's by-id name differs from: the default name, not the posted one, is kept."""
+    fid = store.follow.add(
+        FollowedSeries(media_ref=MediaRef(tvdb_id=900001), title="Kadrin Lowlands", added_at=1, kind="show")
+    )
+    _detect_once(store, _FakeTvdb("Kadrin Lowland Chronicles", default_title="Kadrin Vale"))
+    healed = store.follow.get(fid)
+    assert healed is not None
+    assert healed.title == "Kadrin Lowland Chronicles"
+    assert healed.original_title == "Kadrin Vale"
+
+
+def test_detect_heal_with_the_default_name_posted_is_unchanged(store: ConcreteAcquireStore) -> None:
+    """A follow stored under the default name (the old card) heals as before: it becomes the original title."""
+    fid = store.follow.add(
+        FollowedSeries(media_ref=MediaRef(tvdb_id=900001), title="Kadrin Vale", added_at=1, kind="show")
+    )
+    _detect_once(store, _FakeTvdb("Kadrin Lowlands", default_title="Kadrin Vale"))
+    healed = store.follow.get(fid)
+    assert healed is not None
+    assert (healed.title, healed.original_title) == ("Kadrin Lowlands", "Kadrin Vale")
+
+
+def test_a_failed_heal_is_retried_by_the_next_detect_and_ends_with_the_default_name(
+    store: ConcreteAcquireStore,
+) -> None:
+    """A heal TVDB could not answer leaves ``original_title`` NULL, and the next detect pass heals it.
+
+    The window is a delay, not a wrong grab: the row is never marked healed by a failure.
+    """
+
+    class _DownThenUp(_FakeTvdb):
+        """TVDB failing on its first by-id call, answering from the second."""
+
+        def get_tv(self, tv_id: int) -> SimpleNamespace:
+            if not self.tv_calls:
+                self.tv_calls.append(tv_id)
+                raise RuntimeError("TVDB is down")
+            return super().get_tv(tv_id)
+
+    fid = store.follow.add(
+        FollowedSeries(media_ref=MediaRef(tvdb_id=900001), title="Kadrin Lowlands", added_at=1, kind="show")
+    )
+    tvdb = _DownThenUp("Kadrin Lowlands", default_title="Kadrin Vale")
+
+    _detect_once(store, tvdb)
+    first = store.follow.get(fid)
+    assert first is not None
+    assert (first.title, first.original_title) == ("Kadrin Lowlands", None), "a failed heal writes nothing"
+
+    _detect_once(store, tvdb)
+    second = store.follow.get(fid)
+    assert second is not None
+    assert (second.title, second.original_title) == ("Kadrin Lowlands", "Kadrin Vale")
+    assert len(tvdb.tv_calls) == 2, "asked again by the next pass, then never again once healed"
+
+
+def test_a_show_added_in_its_translated_title_is_still_found_by_its_default_name(
+    store: ConcreteAcquireStore,
+) -> None:
+    """The whole chain, invented names: search card → posted title → heal → the season guard of the search pass.
+
+    A TVDB search card with a ``fra`` translation shows the translated title on the add screen, the
+    follow is stored under it, the heal reads TVDB's by-id answer and the search pass's season guard
+    then accepts a release named by the default name and refuses one of another show.
+    """
+    from personalscraper.acquire._filters import filter_to_season
+    from personalscraper.api.metadata.tvdb import TVDBClient
+    from personalscraper.api.tracker._base import TrackerResult
+    from personalscraper.app.acquisition.search import _medium_of
+    from personalscraper.core.units import ByteSize
+    from personalscraper.scraper.search_ranking import rank_search_results
+
+    transport = MagicMock()
+    client = TVDBClient.__new__(TVDBClient)
+    client._api_key = "fake"  # type: ignore[attr-defined]
+    client._tvdb_lang = "fra"  # type: ignore[attr-defined]
+    client._language = "fr-FR"  # type: ignore[attr-defined]
+    client._transport = transport  # type: ignore[attr-defined]
+
+    # The add screen: the search card, ranked and shown.
+    card = {
+        "tvdb_id": "900001",
+        "name": "Kadrin Vale",
+        "type": "series",
+        "year": "2021",
+        "translations": {"eng": "Kadrin Vale", "fra": "Kadrin Lowlands"},
+    }
+    transport.get.return_value = {"status": "success", "data": [card]}
+    ranked = rank_search_results("kadrin", client.search_series("kadrin"), kind="tv", now_year=2026)
+    posted_title = _medium_of(ranked[0]).title
+    assert posted_title == "Kadrin Lowlands"
+
+    # createFollow stores the posted title verbatim (TVDB id only, no original title yet).
+    fid = store.follow.add(
+        FollowedSeries(media_ref=MediaRef(tvdb_id=900001), title=posted_title, added_at=1, kind="show")
+    )
+
+    # The prime's detect heals it through the real client: extended (default name) then the fra translation.
+    transport.get.side_effect = [
+        {"status": "success", "data": {"id": 900001, "name": "Kadrin Vale", "overview": ""}},
+        {"status": "success", "data": {"name": "Kadrin Lowlands", "language": "fra"}},
+    ]
+    _detect_once(store, client)
+    healed = store.follow.get(fid)
+    assert healed is not None
+    assert (healed.title, healed.original_title) == ("Kadrin Lowlands", "Kadrin Vale")
+
+    def release(name: str, info_hash: str) -> TrackerResult:
+        return TrackerResult(
+            provider="tracker-a",
+            tracker_id=name,
+            title=name,
+            size=ByteSize(10_000_000_000),
+            seeders=10,
+            leechers=0,
+            resolution="1080p",
+            info_hash=info_hash,
+            download_url="https://tracker.test/torrent/1",
+        )
+
+    by_default_name = release("Kadrin.Vale.2021.S01.MULTI.1080p.WEB.x264-GRP", "a" * 40)
+    other_show = release("Zorvak.Reach.2021.S01.MULTI.1080p.WEB.x264-GRP", "b" * 40)
+    kept = filter_to_season(
+        [by_default_name, other_show], 1, expected_count=10, titles=[healed.title, healed.original_title]
+    )
+    assert kept == [by_default_name]
 
 
 def test_detect_heals_the_original_language_of_a_tvdb_only_show(store: ConcreteAcquireStore) -> None:

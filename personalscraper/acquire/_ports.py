@@ -61,6 +61,7 @@ from personalscraper.acquire.domain import (
     SearchClaim,
     SeedObligation,
     SeedRuleName,
+    SourceOutcomeRow,
     SuggestionRow,
     TrackerDisabledReason,
     TrackerHealthRow,
@@ -193,6 +194,10 @@ class WantedSubStore(Protocol):
         """Transition the ``status`` column of a ``wanted`` row."""
         ...
 
+    def set_status_from(self, wanted_id: int, status: WantedStatus, *, expected: WantedStatus) -> bool:
+        """Transition a row's ``status`` only while it holds *expected*; return whether it wrote."""
+        ...
+
     def list_pending(self) -> list[WantedItem]:
         """Return all ``wanted`` rows with ``status='pending'`` (partial-index path)."""
         ...
@@ -315,8 +320,12 @@ class WantedSubStore(Protocol):
         """Return the rows of any status holding one of *hashes* (any letter case), oldest first."""
         ...
 
-    def mark_grabbed(self, wanted_id: int, info_hash: str) -> None:
-        """Persist ``status='grabbed'`` + ``info_hash`` — the confirmation half of the two-phase claim (D2)."""
+    def mark_grabbed(self, wanted_id: int, info_hash: str) -> bool:
+        """Persist ``status='grabbed'`` + ``info_hash`` over a live row — the confirmation half of the claim (D2).
+
+        Returns:
+            Whether the row was written; ``False`` when it no longer holds the claim (or is gone).
+        """
         ...
 
     def mark_done_by_hash(self, info_hash: str) -> list[WantedItem]:
@@ -404,17 +413,22 @@ class WantedSubStore(Protocol):
         """
         ...
 
-    def absorb_episodes(self, season_wanted_id: int, episode_ids: tuple[int, ...]) -> int:
+    def absorb_episodes(
+        self, season_wanted_id: int, episode_ids: tuple[int, ...], *, by_person: bool = False
+    ) -> tuple[int, ...]:
         """Transition episode wanteds to ``absorbed``, linking them to the season row.
 
-        Called when a season wanted absorbs its live episode siblings (R5).
+        Called when a season wanted absorbs its live episode siblings (R5). A row holding a
+        torrent is only pointed; a row held for a person's choice is left alone unless
+        ``by_person`` (the person's own season ask).
 
         Args:
             season_wanted_id: Rowid of the absorbing season ``wanted`` row.
             episode_ids: Rowids of the episode rows to absorb.
+            by_person: ``True`` for a person's own season ask, which takes a held row too.
 
         Returns:
-            Number of rows actually transitioned.
+            The rowids actually transitioned to ``absorbed``.
         """
         ...
 
@@ -456,8 +470,8 @@ class SeedSubStore(Protocol):
         """Return the first active obligation carrying *info_hash*, or ``None``."""
         ...
 
-    def find_unmet_by_hash(self, info_hash: str) -> SeedObligation | None:
-        """Return an active obligation carrying *info_hash* that is not met, or ``None``."""
+    def list_active_by_hash(self, info_hash: str) -> list[SeedObligation]:
+        """Return every active obligation carrying *info_hash*, met or not, oldest first."""
         ...
 
     def find_released_by_hash(self, info_hash: str) -> SeedObligation | None:
@@ -922,10 +936,14 @@ class CandidateSubStore(Protocol):
 
 @runtime_checkable
 class SuggestionSubStore(Protocol):
-    """Writer + reader for the ``suggestion`` deck (migration 028)."""
+    """Writer + reader for the ``suggestion`` deck (migration 028; ``details_at``, 045)."""
 
     def replace_deck(self, rows: Sequence[SuggestionRow], *, asked_seeds: Mapping[str, int] | None = None) -> None:
         """Replace the whole deck with *rows* and record *asked_seeds*' times, in one transaction."""
+        ...
+
+    def remember_seeds(self, asked_seeds: Mapping[str, int]) -> None:
+        """Record when seeds were answered for (``seed_key`` → unix time), the deck left as it is (row 924)."""
         ...
 
     def seeds_asked_at(self) -> dict[str, int]:
@@ -940,8 +958,30 @@ class SuggestionSubStore(Protocol):
         """Return when the deck was last refreshed, ``None`` when it is empty."""
         ...
 
+    def record_outcomes(self, rows: Sequence[SourceOutcomeRow]) -> None:
+        """Write how the refresh's ask of each source ended (migration 044); a source not named keeps its row."""
+        ...
+
+    def outcomes(self) -> dict[str, SourceOutcomeRow]:
+        """Return how the last refresh that asked each source ended; a source never asked is absent."""
+        ...
+
     def holds(self, provider: str, provider_id: str, kind: str) -> bool:
         """Whether a row of the deck bears this title's identity."""
+        ...
+
+    def undetailed(self) -> list[SuggestionRow]:
+        """Return the rows TMDB has not answered for yet (``details_at`` NULL, migration 045), in deck order."""
+        ...
+
+    def set_details(
+        self, row_id: int, *, title: str, poster: str | None, external_ids: Mapping[str, str], details_at: int
+    ) -> None:
+        """Write one card's title, poster and ids as TMDB answered them, and when."""
+        ...
+
+    def source(self) -> str | None:
+        """Return the provider that fed the deck, ``None`` when it is empty."""
         ...
 
 

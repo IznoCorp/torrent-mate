@@ -40,6 +40,7 @@ from personalscraper.app.system.reads import SystemReads
 from personalscraper.app.tunnels.kernels import EngineKernels
 from personalscraper.app.tunnels.model import Rung
 from personalscraper.conf.environment import Environment
+from personalscraper.conf.models.api_config import TorrentClientEntry, TorrentConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.web import WebConfig
 from personalscraper.config import Settings
@@ -312,13 +313,18 @@ def _reads(config: Config, tmp_path: Path, *, token: bool = True) -> tuple[Syste
     """The system reads over *config* and an empty ``app.db``.
 
     Args:
-        config: The configuration.
+        config: The configuration (copied with an enabled torrent client).
         tmp_path: A directory.
         token: Whether a ``PLEX_TOKEN`` is set (the door has its server).
 
     Returns:
         ``(reads, store)``; the caller closes the store.
     """
+    # A torrent client that is on: the test config has none, which the dependencies page now says « disabled », and
+    # these tests ask whether Plex alone carries a restriction.
+    config = config.model_copy(
+        update={"torrent": TorrentConfig(active="qbit", clients={"qbit": TorrentClientEntry(enabled=True)})}
+    )
     store = AppStore(tmp_path / "app.db")
     reads = SystemReads(
         config, store, library_db=tmp_path / "library.db", environment=Environment.PROD, plex_token_set=token

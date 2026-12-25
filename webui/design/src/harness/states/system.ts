@@ -74,6 +74,15 @@ export function systemStates(): NamedState[] {
       () => applyState({ page: "sys", phase: "ready", fault: false }),
     ],
     [
+      "system-client-off",
+      "Système — le client de torrents est désactivé ou non configuré : il le dit, il n'est pas « inconnu » (clientOff POSÉ)",
+      () => {
+        window.__mocks?.reset();
+        window.__mocks?.setClientOff(true);
+        applyState({ page: "sys", phase: "ready", fault: false });
+      },
+    ],
+    [
       "system-outage",
       "Système — une panne (simulée)",
       () => applyState({ page: "sys", phase: "ready", fault: true }),
@@ -380,6 +389,26 @@ export function systemStates(): NamedState[] {
       () => {
         window.__mocks?.reset();
         window.__mocks?.setRunPlexEndedAfter("blocked", LATE_SUBJECT);
+        openRun();
+      },
+    ],
+    [
+      "run-detail-left-card",
+      "Un passage dont la vérification Plex a échoué : « Ce que ce passage a laissé » montre sa carte dans « À traiter »",
+      () => {
+        window.__mocks?.reset();
+        window.__mocks?.setRunPlexEndedAfter("failed", LATE_SUBJECT);
+        window.__mocks?.setRunJourney(true);
+        openRun();
+      },
+    ],
+    [
+      "run-detail-left-card-gone",
+      "Un passage dont la carte n'est plus dans « À traiter » : aucun lien vers elle, le lien vers l'onglet reste",
+      () => {
+        window.__mocks?.reset();
+        window.__mocks?.setRunPlexEndedAfter("failed", LATE_SUBJECT);
+        window.__mocks?.setRunJourney(false);
         openRun();
       },
     ],

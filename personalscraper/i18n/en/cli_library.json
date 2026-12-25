@@ -142,6 +142,12 @@
     "db_path_not_configured": "indexer.db_path is not configured"
   },
   "doctor": {
+    "acquire_quarantine": {
+      "ok": "No quarantined acquisition database.",
+      "found": "Acquisition database quarantined: {{files}}. No new database is created while it stays: move it aside or restore a backup.",
+      "skip": "No acquisition database configured.",
+      "unlistable": "The acquisition database's folder ({{folder}}) cannot be read: whether a database lies quarantined there is unknown. No database is opened or created while it stays unreadable: make it readable."
+    },
     "canonical": {
       "table_missing": "media_item table missing (pre-migration DB)",
       "empty": "No media_item rows — library is empty",

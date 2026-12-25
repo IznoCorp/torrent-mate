@@ -158,6 +158,49 @@ const RATIO_RULES: [string, string, Schemas["Obligation"]["seedRule"], number | 
   ["time-or-ratio", "un ratio la libère : la ligne dit sa marge", "time_or_ratio", 1.1],
   ["time-only", "le temps seul la libère : aucune ligne de ratio", "time_only", null],
 ];
+// Row 960: the invented entry's obligation judged under the stricter of the rule written on it and its
+// tracker's today — invented figures. Each case: its id part, its words, the binding floors, the rule shown,
+// the written and today's rules, and what the sweep stamped and read.
+type RuleCase = [string, string, Partial<Schemas["Obligation"]>];
+const LOOSE_RULE = { seedRule: "time_or_ratio", minimumRatio: 0, minimumSeedTimeSeconds: 72 * 3600 } as const;
+const STRICT_RULE = { seedRule: "time_or_ratio", minimumRatio: 1, minimumSeedTimeSeconds: 72 * 3600 } as const;
+const HALF_RULE = { ...STRICT_RULE, minimumRatio: 0.5 } as const;
+const LONG_LOOSE_RULE = { ...LOOSE_RULE, minimumSeedTimeSeconds: 96 * 3600 } as const;
+const RULE_CASES: RuleCase[] = [
+  [
+    "today-stricter",
+    "atteinte autrefois sous la règle écrite à l'ajout (ratio 0,0), en cours sous celle d'aujourd'hui (ratio 1,0)",
+    {
+      ...STRICT_RULE, requiredRatio: 1.1, ruleShown: "today", writtenRule: LOOSE_RULE, todayRule: STRICT_RULE,
+      metEarlierAt: 1790700000, observedRatio: 0.36, accumulatedSeedTimeSeconds: 46 * 3600,
+    },
+  ],
+  [
+    "written-stricter",
+    "la règle écrite à l'ajout (ratio 1,0) plus stricte que celle d'aujourd'hui (ratio 0,5)",
+    {
+      ...STRICT_RULE, requiredRatio: 1.1, ruleShown: "written", writtenRule: STRICT_RULE, todayRule: HALF_RULE,
+      metEarlierAt: null, observedRatio: 0.6, accumulatedSeedTimeSeconds: 40 * 3600,
+    },
+  ],
+  [
+    "mixed",
+    "chacune plus stricte sur un plancher : 96 h écrites à l'ajout, ratio 1,0 aujourd'hui",
+    {
+      ...STRICT_RULE, minimumSeedTimeSeconds: 96 * 3600, requiredRatio: 1.1, ruleShown: "mixed",
+      writtenRule: LONG_LOOSE_RULE, todayRule: STRICT_RULE, metEarlierAt: null, observedRatio: 0.6,
+      accumulatedSeedTimeSeconds: 40 * 3600,
+    },
+  ],
+  [
+    "met-since",
+    "atteinte depuis sous la règle d'aujourd'hui, par le ratio, sans l'ancienne date",
+    {
+      ...STRICT_RULE, requiredRatio: 1.1, ruleShown: "today", writtenRule: LOOSE_RULE, todayRule: STRICT_RULE,
+      metEarlierAt: null, satisfiedAt: null, satisfiedBy: "ratio", observedRatio: 1.2, accumulatedSeedTimeSeconds: 50 * 3600,
+    },
+  ],
+];
 // How far a finger drags a card to rest it open on its right drawer.
 const SWIPE_TRAVEL = 160;
 
@@ -689,6 +732,18 @@ export function trackersStates(): NamedState[] {
         openTorrentPanel(INVENTED_HASH, INVENTED_TRACKER);
       },
     ]),
+    ...RULE_CASES.map(([id, words, fields]): NamedState => [
+      `torrent-panel-rule-${id}`,
+      `Torrents — le panneau de l'entrée INVENTÉE, la règle appliquée : ${words}`,
+      () => {
+        // A row met since today's rule bound it reads « met » on its card, as the server serves it.
+        const deadline = fields.satisfiedBy ? { deadlineState: "met" as const, deadline: null } : { deadlineState: "dated" as const, deadline: 1790860805 };
+        inventedCard(deadline, () => window.__mocks?.poseObligation({
+          infoHash: INVENTED_HASH, sourceTracker: INVENTED_TRACKER, hitAndRunCount: null, ...fields,
+        }));
+        openTorrentPanel(INVENTED_HASH, INVENTED_TRACKER);
+      },
+    ]),
     [
       "torrent-card-long-name",
       "Torrents — un nom de 132 caractères, le plus long d'acquire.db, POSÉ sur President Curtis : entier, jamais coupé",
@@ -939,8 +994,18 @@ export function trackersStates(): NamedState[] {
       },
     ],
     [
+      "trackers-no-client",
+      "Trackers — un bloc de la configuration pour un tracker sans client : il est listé, désactivé, et dit pourquoi (POSÉ sur lacale)",
+      () => {
+        window.__mocks?.reset();
+        dropReads();
+        window.__mocks?.poseNoClient("lacale");
+        applyState({ page: "trackers", trackersTab: "trackers", phase: "ready" });
+      },
+    ],
+    [
       "torrents-client-off",
-      "Torrents — le client de torrents est inactif par la configuration (clientOff vrai, POSÉ)",
+      "Torrents — le client de torrents est désactivé ou non configuré (clientOff vrai, POSÉ)",
       () => {
         window.__mocks?.reset();
         dropReads();

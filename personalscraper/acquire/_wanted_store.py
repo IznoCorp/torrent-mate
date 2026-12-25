@@ -128,6 +128,27 @@ class _WantedSubStore:
                 (status, wanted_id),
             )
 
+    def set_status_from(self, wanted_id: int, status: WantedStatus, *, expected: WantedStatus) -> bool:
+        """Transition a ``wanted`` row's ``status`` only while it still holds *expected*.
+
+        For a writer that claimed the row and wrote nothing for a while (the search pass over its
+        tracker I/O): another writer may have closed it meanwhile, and its status stands.
+
+        Args:
+            wanted_id: Rowid of the ``wanted`` row.
+            status: Target status (one of the CHECK-constrained enum values).
+            expected: The status the caller claimed the row in.
+
+        Returns:
+            Whether the row was written; ``False`` when it no longer holds *expected* (or is gone).
+        """
+        with self._write_tx(self._conn):
+            cur = self._conn.execute(
+                "UPDATE wanted SET status = ? WHERE id = ? AND status = ?",
+                (status, wanted_id, expected),
+            )
+            return cur.rowcount == 1
+
     def _list_wanted_by_status(self, status: str, order_by: str) -> list[WantedItem]:
         """Return ``wanted`` rows with *status*, ordered by *order_by*.
 
@@ -254,8 +275,9 @@ class _WantedSubStore:
         only ever claims a queued item, the grab pass only ever claims an item a
         search already concluded takeable. One ``UPDATE`` inside a single
         ``BEGIN IMMEDIATE`` transaction is the SINGLE serialisation point for
-        concurrent grabbers; ``attempts + 1`` and ``last_search_at = now`` are
-        stamped atomically (``attempts`` counts every tracker interaction).
+        concurrent grabbers; ``last_search_at = now`` is stamped atomically.
+        ``attempts`` is NOT touched: it counts the SEARCHES that concluded (the one
+        figure the season escalation reads), and a grab claim is no search pass.
 
         The claim also CLEARS the previous attempt's failure columns: a new
         attempt supersedes the old verdict, and this one will write its own.
@@ -275,7 +297,6 @@ class _WantedSubStore:
                 """
                 UPDATE wanted
                 SET status = 'searching',
-                    attempts = attempts + 1,
                     last_search_at = ?,
                     last_grab_reason = CASE WHEN last_grab_reason IN (?, ?) THEN last_grab_reason END,
                     last_grab_at = CASE WHEN last_grab_reason IN (?, ?) THEN last_grab_at END
@@ -498,8 +519,8 @@ class _WantedSubStore:
         ).fetchall()
         return [_row_to_wanted(row) for row in rows]
 
-    def mark_grabbed(self, wanted_id: int, info_hash: str) -> None:
-        """Persist ``status='grabbed'`` AND the ``info_hash`` (idempotence guard).
+    def mark_grabbed(self, wanted_id: int, info_hash: str) -> bool:
+        """Persist ``status='grabbed'`` AND the ``info_hash`` over the claim the caller holds.
 
         Since D2 this is the CONFIRMATION half of the two-phase claim: the
         hash was already reserved by :meth:`record_grab_intent` before the add,
@@ -510,20 +531,31 @@ class _WantedSubStore:
         NOT double-emit ``GrabSucceeded`` on re-run: the re-run sees the
         persisted hash / grabbed status and short-circuits (DESIGN §7).
 
+        Compare-and-set, in the shape of :meth:`set_status_from` (the rowcount is read): only a
+        row still LIVE and unconfirmed ('pending', 'searching', 'available') is written. Another
+        writer may have moved it during the add (a season want absorbing it, a closure, a
+        deletion), and its status stands. The expected set is the live one, not the claim alone,
+        because the claim is the production path while a recovered row ('pending') may still be
+        confirmed against the torrent the client holds.
+
         Args:
             wanted_id: Rowid of the ``wanted`` row.
             info_hash: Torrent info-hash returned by ``TorrentAdder.add()``.
+
+        Returns:
+            Whether the row was written; ``False`` when another writer moved it off the live statuses (or it is gone).
         """
         with self._write_tx(self._conn):
-            self._conn.execute(
+            cur = self._conn.execute(
                 """
                 UPDATE wanted
                 SET status = 'grabbed', grabbed_hash = ?,
                     last_grab_reason = NULL, last_grab_at = NULL
-                WHERE id = ?
+                WHERE id = ? AND status IN ('pending', 'searching', 'available')
                 """,
                 (info_hash, wanted_id),
             )
+            return cur.rowcount == 1
 
     def mark_done_by_hash(self, info_hash: str) -> list[WantedItem]:
         """Close every OPEN row carrying *info_hash* — return what closed.
@@ -785,7 +817,9 @@ class _WantedSubStore:
             )
             return cur.rowcount == 1
 
-    def absorb_episodes(self, season_wanted_id: int, episode_ids: tuple[int, ...]) -> int:
+    def absorb_episodes(
+        self, season_wanted_id: int, episode_ids: tuple[int, ...], *, by_person: bool = False
+    ) -> tuple[int, ...]:
         """Transition episode wanteds to ``absorbed``, linking them to the season row.
 
         Called when a season wanted absorbs its live episode siblings (R5).
@@ -798,32 +832,51 @@ class _WantedSubStore:
         as it is. It only receives ``absorbed_by``, the pointer its card follows
         to the season.
 
+        A row HELD for a person's own choice (``last_grab_reason`` in
+        :data:`~personalscraper.acquire.domain.HOLD_REASONS`) is not absorbed either: the
+        engine's season want never stands in for the choice a person has to make again. A
+        PERSON asking for the whole season has made the newer choice, so ``by_person=True``
+        (the manual ask alone) absorbs a held row as any other. Every engine door that absorbs
+        (detect, the R2/D1 conversion, the passes' SR3 door) goes through here without it,
+        so the rule lives once.
+
+        The store is the one place that knows which rows it moved, so it answers with their ids:
+        a caller never rebuilds that list by its own rule (a held row it counted would be named
+        absorbed while it stays live).
+
         Args:
             season_wanted_id: Rowid of the absorbing season ``wanted`` row.
             episode_ids: Rowids of the episode rows to absorb.
+            by_person: ``True`` when a person's own season ask absorbs, so a held row is taken too.
 
         Returns:
-            Number of rows actually transitioned to ``absorbed`` (may be less
-            than len(episode_ids) if some were already absorbed/closed, or hold
-            a torrent — a pointed row is not counted).
+            The rowids actually transitioned to ``absorbed``, ascending (fewer than ``episode_ids``
+            when some were already absorbed/closed, hold a torrent, or are held: a pointed row is
+            not in it).
         """
         if not episode_ids:
-            return 0
+            return ()
         placeholders = ", ".join("?" for _ in episode_ids)
+        hold_clause = ""
+        hold_params: tuple[str, ...] = ()
+        if not by_person:
+            hold_marks = ", ".join("?" for _ in _HOLD)
+            hold_clause = f" AND (last_grab_reason IS NULL OR last_grab_reason NOT IN ({hold_marks}))"
+            hold_params = tuple(_HOLD)
         with self._write_tx(self._conn):
-            cur = self._conn.execute(
+            moved = self._conn.execute(
                 f"UPDATE wanted SET status = 'absorbed', absorbed_by = ? "
                 f"WHERE id IN ({placeholders}) AND status IN ('pending', 'searching', 'available') "
-                f"AND grabbed_hash IS NULL",
-                (season_wanted_id, *episode_ids),
-            )
+                f"AND grabbed_hash IS NULL{hold_clause} RETURNING id",
+                (season_wanted_id, *episode_ids, *hold_params),
+            ).fetchall()
             self._conn.execute(
                 f"UPDATE wanted SET absorbed_by = ? WHERE id IN ({placeholders}) "
                 f"AND (status = 'grabbed' OR (status IN ('pending', 'searching', 'available') "
                 f"AND grabbed_hash IS NOT NULL))",
                 (season_wanted_id, *episode_ids),
             )
-            return cur.rowcount
+            return tuple(sorted(row[0] for row in moved))
 
     def fallback_season(self, season_wanted_id: int) -> bool:
         """Transition a season row to ``fallback_episodes`` — the cutoff path (R6).

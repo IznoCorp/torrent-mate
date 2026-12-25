@@ -502,6 +502,32 @@ def test_a_follow_serves_what_refused_its_last_search(v1_client: ClientFactory, 
     }
 
 
+def test_a_follow_serves_the_title_cause_beside_the_language_one(v1_client: ClientFactory, test_config: Config) -> None:
+    """Row 970: a release dropped for naming another film reaches the wire as the cause ``title``."""
+    client = v1_client()
+    _follow(client)
+    _, searched_at = _wait_on_a_search(test_config, SILO["providerId"], searched_ago=3_600, outcome="all_filtered")
+    store = build_acquire_store(test_config.acquire)
+    try:
+        (followed,) = store.follow.find_all_by_ref(MediaRef(tvdb_id=SILO["providerId"]), kind="show")
+        assert followed.id is not None
+        (row,) = store.wanted.list_for_followed(followed.id, kind="season")
+        assert row.id is not None
+        refused = SearchRefusals(
+            raw=5, causes={RefusalCause.TITLE: 3, RefusalCause.LANGUAGE: 2}, accepted_audio=("VF",)
+        )
+        store.wanted.record_search_outcome(row.id, "all_filtered", 0, refusals=refused)
+    finally:
+        store.close()
+
+    served = client.get("/acquisition/followed").json()[0]
+
+    assert served["searchRefusals"]["causes"] == [
+        {"cause": "title", "count": 3},
+        {"cause": "language", "count": 2},
+    ]
+
+
 def test_the_follows_are_listed_with_the_contracts_shape(v1_client: ClientFactory) -> None:
     """``readFollows``: 200, an array of ``Follow``."""
     client = v1_client()

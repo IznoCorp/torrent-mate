@@ -501,11 +501,33 @@ export function acquisitionStates(): NamedState[] {
     ],
     ...decisionStates(),
     [
+      "sheet-journey-no-stage",
+      "Feuille de parcours — un parcours dont aucune étape n'est enregistrée : la feuille le dit, sans barre vide (rangée 758)",
+      () => {
+        window.__mocks?.reset();
+        // THE JOURNEY OF AN ACQUISITION ITS TUNNEL RECORDED NOTHING FOR (the rehearsal's finding 7): « Furious », the
+        // one the plain journey state opens, laid with an empty list instead of its eight rungs.
+        window.__mocks?.poseNoStage("Furious");
+        applyState({ page: "acq", scen: "loaded", phase: "ready" });
+        void ladderOf("Furious").then((id) => window.__panel.produce("ladder", id)).catch(quietWhenCancelled);
+      },
+    ],
+    [
       "sheet-journey-enriched-unfolded",
-      "Feuille de parcours — « enrichi » déplié : métadonnées, posters, bande-annonce",
+      "Feuille de parcours — sous « rangé dans la médiathèque », ses quatre lignes : métadonnées faites, affiches en cours",
       () => {
         window.__mocks?.reset();
         window.__mocks?.placeInEnrichment("President Curtis");
+        applyState({ page: "acq", scen: "loaded", phase: "ready" });
+        void ladderOf("President Curtis").then((id) => window.__panel.produce("ladder", id)).catch(quietWhenCancelled);
+      },
+    ],
+    [
+      "sheet-journey-posters-failed",
+      "Feuille de parcours — les affiches en échec : « métadonnées écrites » le dit, avec sa cause",
+      () => {
+        window.__mocks?.reset();
+        window.__mocks?.placeInEnrichment("President Curtis", { postersFailed: true });
         applyState({ page: "acq", scen: "loaded", phase: "ready" });
         void ladderOf("President Curtis").then((id) => window.__panel.produce("ladder", id)).catch(quietWhenCancelled);
       },

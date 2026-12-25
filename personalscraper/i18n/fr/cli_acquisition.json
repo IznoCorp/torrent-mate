@@ -167,6 +167,7 @@
     "reconcile_summary": "{{closed}} clos (en médiathèque), {{requeued}} remis en file (torrent disparu), {{confirmed}} confirmé(s) (récupérés après interruption).",
     "reconcile_fell_back": "{{seasons}} saison(s) repassée(s) en épisodes (pack incomplet).",
     "reconcile_blind": "ownership_unknown ({{reason}}) : cette passe de capture ne capture rien.",
+    "pass_refused": "grab_pass_refused ({{reason}}) : le périmètre torrent a refusé cette passe de capture, elle n'a rien capturé.",
     "reswitch_label": "Bascule :",
     "reswitch_summary": "{{reswitched}} release(s) bloquée(s) remplacée(s) (sur {{checked}} en cours).",
     "reswitch_withheld_all_broken": "tous les téléchargements en cours ont perdu leurs fichiers, le disque de téléchargement est sans doute absent ou plein. {{downloads}} téléchargement(s) laissé(s) intact(s), aucune release remplacée.",
@@ -314,6 +315,7 @@
   "suggestions_refresh": {
     "command_help": "Reconstruit le paquet de suggestions : des titres à suivre, tirés des recommandations des fournisseurs à partir des titres que les suivis et la bibliothèque contiennent.\n\nPoli : un paquet rafraîchi il y a moins de six jours n'est pas redemandé (--force le lève), et --max borne les titres de départ interrogés en une exécution ; les moins récemment interrogés passent en premier, donc les autres sont les premiers de la suivante. L'échec d'un fournisseur sur un titre est compté et l'exécution continue ; quand aucun fournisseur ne répond, le paquet précédent reste. Affiche un résumé JSON. Conçu pour tourner sous `personalscraper schedule` (chaque semaine).",
     "max_help": "Le nombre maximal de titres de départ (de la bibliothèque ou suivis) soumis aux fournisseurs en une exécution.",
+    "max_details_help": "Le nombre maximal d'appels à TMDB que ce passage consacre à donner aux suggestions leur titre dans la langue configurée et leur affiche ; les autres sont repris au passage suivant.",
     "force_help": "Interroger les fournisseurs même si le paquet a été rafraîchi il y a moins de six jours.",
     "db_paths_not_configured": "acquire.db_path et indexer.db_path doivent être tous deux configurés.",
     "no_provider": "Aucun fournisseur de recommandations n'est configuré (providers.RecommendationProvider) : rien n'a été demandé."

@@ -37,7 +37,7 @@ from personalscraper.app.trackers.downloads import (
     Downloads,
     DownloadState,
 )
-from personalscraper.app.trackers.obligations import CrossSeedOrigin, Obligation
+from personalscraper.app.trackers.obligations import CrossSeedOrigin, Obligation, ObligationRule
 from personalscraper.app.trackers.service import DownloadService
 from personalscraper.conf.models.api_config import TrackerEconomyConfig, TrackerProviderConfig
 from personalscraper.conf.models.config import Config
@@ -552,6 +552,11 @@ class TestReadObligations:
                     # A row recording no rule, whose tracker declares no economy here: its rules are not written.
                     "seedRule": "unknown",
                     "minimumSeedTimeSeconds": FLOOR_S,
+                    # No economy today: nothing to compare the written rule with (row 960).
+                    "ruleShown": "same",
+                    "writtenRule": {"seedRule": "unknown", "minimumRatio": 1.0, "minimumSeedTimeSeconds": FLOOR_S},
+                    "todayRule": None,
+                    "metEarlierAt": None,
                     "observedRatio": None,
                     "accumulatedSeedTimeSeconds": None,
                     "hitAndRunCount": None,
@@ -859,6 +864,12 @@ class TestServedWhole:
             required_ratio=1.1,
             seed_rule="time_only",
             minimum_seed_time_seconds=FLOOR_S,
+            rule_shown="mixed",
+            written_rule=ObligationRule(
+                seed_rule="time_or_ratio", minimum_ratio=0.5, minimum_seed_time_seconds=FLOOR_S
+            ),
+            today_rule=ObligationRule(seed_rule="time_only", minimum_ratio=1.0, minimum_seed_time_seconds=FLOOR_S),
+            met_earlier_at=NOW - 600,
             observed_ratio=1.3,
             accumulated_seed_time_s=FLOOR_S + 5,
             hit_and_run_count=2,
@@ -886,6 +897,14 @@ class TestServedWhole:
                     "requiredRatio": 1.1,
                     "seedRule": "time_only",
                     "minimumSeedTimeSeconds": FLOOR_S,
+                    "ruleShown": "mixed",
+                    "writtenRule": {
+                        "seedRule": "time_or_ratio",
+                        "minimumRatio": 0.5,
+                        "minimumSeedTimeSeconds": FLOOR_S,
+                    },
+                    "todayRule": {"seedRule": "time_only", "minimumRatio": 1.0, "minimumSeedTimeSeconds": FLOOR_S},
+                    "metEarlierAt": NOW - 600,
                     "observedRatio": 1.3,
                     "accumulatedSeedTimeSeconds": FLOOR_S + 5,
                     "hitAndRunCount": 2,

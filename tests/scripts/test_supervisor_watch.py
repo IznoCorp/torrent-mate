@@ -234,3 +234,35 @@ def test_an_app_pm2_does_not_hold_and_a_listing_that_is_none(tmp_path: Path) -> 
     assert watch.standing("[]", "a", tmp_path) == "not held"
     assert watch.standing("[PM2][ERROR] connect EPERM", "a", tmp_path) is None
     assert watch.standing("", "a", tmp_path) is None
+
+
+_ECOSYSTEM = json.dumps(
+    {
+        "apps": [
+            {"name": "web", "env": {"PERSONALSCRAPER_ENV": "staging"}},
+            {"name": "watch", "args": "supervise", "env": {"PERSONALSCRAPER_ENV": "staging"}},
+            {"name": "other", "args": "supervise", "env": {"PERSONALSCRAPER_ENV": "prod"}},
+        ]
+    }
+)
+
+
+def test_the_declared_apps_name_the_supervisor_first_and_may_leave_it_out() -> None:
+    """The hold excuses the supervisor alone: the other apps of the environment stay declared."""
+    watch = _load()
+    assert watch.declared_apps(_ECOSYSTEM, "staging") == ["watch", "web"]
+    assert watch.declared_apps(_ECOSYSTEM, "staging", without_supervisor=True) == ["web"]
+
+
+def test_the_data_dir_is_the_overlays_own(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`data-dir` prints the ``paths.data_dir`` the overlay's loader resolves, nothing more."""
+    from tests.scripts.test_deploy_scripts import Deploy
+
+    layout = Deploy(tmp_path, branch="staging", environment="staging", supervisor="personalscraper-preprod-watch")
+    monkeypatch.setenv("PERSONALSCRAPER_ENV", "staging")
+    monkeypatch.setenv("PERSONALSCRAPER_CONFIG", str(layout.home / ".torrentmate" / "config-staging"))
+    assert _load().main(["data-dir"]) == 0
+    # The loader logs on stdout: the path is the last line.
+    assert capsys.readouterr().out.strip().splitlines()[-1] == str(layout.data)

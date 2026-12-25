@@ -49,6 +49,9 @@ WantedTrigger = Literal["manual", "automatic"]
 #: Why a title is suggested, as the CODE the interface words: it resembles one the library holds, or one
 #: an account follows (``suggestion.reason``).
 SuggestionReason = Literal["similar_to_owned", "similar_to_followed"]
+#: How the last suggestions refresh's ask of one recommendation source ended (``suggestion_source.outcome``):
+#: a call answered; none answered and one was refused (401, 403); none answered and none was refused (an outage).
+SourceOutcome = Literal["answered", "refused", "unreachable"]
 
 #: Why a seed obligation is met: the seed-time floor (judged first) or the ratio floor.
 SatisfiedBy = Literal["seedTime", "ratio"]
@@ -342,12 +345,10 @@ class WantedItem:
         episode: Episode number (episodes only).
         criteria_json: Nullable JSON for search criteria (RP3a).
         last_search_at: Unix epoch seconds of last search attempt.
-        attempts: Number of tracker interactions — incremented by BOTH atomic
-            claims (``claim_for_search`` for a search-pass claim,
-            ``claim_for_grab`` for a grab-pass claim), since each one leads to a
-            tracker query. It is NOT a count of search-pass attempts alone, and
-            the grab pass deliberately applies no cap to it: capping there would
-            abandon a known-available item on its first flaky add.
+        attempts: Number of searches that CONCLUDED for this row: ``claim_for_search`` adds one, an
+            inconclusive search refunds it, and a grab claim (``claim_for_grab``) adds none, since
+            a grab is no search. It is the count the season escalation reads, and the grab pass
+            applies no cap to it.
         id: SQLite rowid — populated by ``list_pending()`` / ``get()`` /
             ``list_stale_searching()``; ``None`` for an as-yet-unpersisted item.
             The acquisition service needs it to call ``claim_for_search`` /
@@ -485,6 +486,11 @@ class SeedObligation:
         seed_rule: The rule that meets it, snapshotted at its writing like the floors
             (:data:`SeedRuleName`); ``None`` when it was not recorded (a row written before the rule was),
             read through ``acquire.obligations.rule_of``.
+        satisfied_by: The arm the sweep stamped it met by; ``None`` when unmet, met before migration 029,
+            or not read.
+        observed_ratio: The torrent's own ratio at the last sweep that held it (nullable).
+        observed_seed_time_s: The torrent's own seed time at that sweep (nullable).
+        observed_at: When that sweep read them (nullable): no read, or a row the reprise carried.
     """
 
     info_hash: str
@@ -500,6 +506,10 @@ class SeedObligation:
     absent_since: int | None = None
     cross_seed_of: str | None = None
     seed_rule: SeedRuleName | None = None
+    satisfied_by: SatisfiedBy | None = None
+    observed_ratio: float | None = None
+    observed_seed_time_s: int | None = None
+    observed_at: int | None = None
 
     def __post_init__(self) -> None:
         """Enforce the non-negativity invariant on the seed-obligation floors.
@@ -697,7 +707,7 @@ class WantedCandidate:
 
 @dataclass(frozen=True)
 class SuggestionRow:
-    """One title of the suggestions deck (``suggestion``, migration 028).
+    """One title of the suggestions deck (``suggestion``, migration 028; ``details_at``, 045).
 
     The deck is replaced wholesale by each refresh; a title is in it once, by
     ``(provider, provider_id, kind)``.
@@ -717,6 +727,8 @@ class SuggestionRow:
         external_ids: The other ids the provider gave the title beside ``provider_id``
             (``"imdb"`` / ``"tmdb"`` / ``"tvdb"`` → the id as text): a provider that names its titles
             by a slug is matched to the library and the follows by these. Empty when it gave none.
+        details_at: Unix epoch seconds TMDB answered for the card's title (in the configured metadata
+            language) and poster (migration 045); ``None`` while not done, for the next refresh to take.
     """
 
     provider: str
@@ -731,6 +743,25 @@ class SuggestionRow:
     refreshed_at: int
     id: int | None = None
     external_ids: dict[str, str] = field(default_factory=dict)
+    details_at: int | None = None
+
+
+@dataclass(frozen=True)
+class SourceOutcomeRow:
+    """How the last refresh's ask of one recommendation source ended (``suggestion_source``, migration 044).
+
+    Attributes:
+        provider: The recommendation source (``"trakt"``).
+        outcome: ``answered``, ``refused`` or ``unreachable``.
+        http_status: The refusal's status (401, 403) for ``refused``; the last status an outage came with for
+            ``unreachable``, ``None`` when none came (a timeout); ``None`` for ``answered``.
+        asked_at: Unix epoch seconds of the refresh.
+    """
+
+    provider: str
+    outcome: SourceOutcome
+    http_status: int | None
+    asked_at: int
 
 
 @dataclass(frozen=True)
@@ -943,6 +974,8 @@ __all__ = [
     "SatisfiedBy",
     "SearchClaim",
     "SeedObligation",
+    "SourceOutcome",
+    "SourceOutcomeRow",
     "SuggestionReason",
     "SuggestionRow",
     "TrackerDisabledReason",

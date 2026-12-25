@@ -41,9 +41,10 @@ import { settingLabel } from "../../features/settings/labels";
 import { backAction, emptyNote, factsPanel, loadError, loadErrorAction, qualityHint, searchClear, searchField, searchInput, sectionHeading } from "../../ui/variants";
 import { SettingsBanners } from "./banners";
 import { flattenSettings, settingIdentifier, valueShown } from "./catalog";
-import { missingKeyOf } from "./provider-keys";
+import { missingKeyOf, refusingProvider, refusingSecret } from "./provider-keys";
+import { askedAt, sourceName, useRecommendationSources, type RecommendationSource } from "../../lib/recommendation-sources";
 import { stoppedByMaster } from "./job-master";
-import { cannotRunNote, settingsRow } from "./variants";
+import { cannotRunNote, keyRefusedNote, settingsRow } from "./variants";
 import { guidance } from "../../ui/variants/layout";
 import { Breakable } from "../../ui/breakable";
 import { KEY_BREAKS, VALUE_BREAKS } from "./breaks";
@@ -56,12 +57,15 @@ function SettingRow({
   setting,
   withFile,
   lacks,
+  refused,
   stopped,
 }: {
   setting: Setting;
   withFile?: boolean;
   /** The key of a secret the setting's provider needs and does not have, when it does not. */
   lacks?: string | null;
+  /** The recommendation source the setting's provider is, when its last refresh refused our key (row 916). */
+  refused?: RecommendationSource;
   /** Whether the setting shows a scheduled job as running while the schedules are stopped as a whole. */
   stopped?: boolean;
 }): ReactElement {
@@ -93,6 +97,12 @@ function SettingRow({
         {lacks ? (
           <span className={cannotRunNote()} data-part="setting/cannot-run">
             {t("screens.settings.cannotRun", { secret: t(`settings.secrets.${lacks}`, { defaultValue: lacks }) })}
+          </span>
+        ) : null}
+        {/* A PROVIDER THAT REFUSES OUR KEY says so, from the server's fact (row 916). */}
+        {refused ? (
+          <span className={keyRefusedNote()} data-part="setting/key-refused">
+            {t("screens.settings.keyRefused", { provider: sourceName(refused), time: askedAt(refused) })}
           </span>
         ) : null}
         {/* DOIT-2 AGAIN: a job shown « actif » under schedules stopped as a whole says it does not run. */}
@@ -166,6 +176,16 @@ function useMissingKeys(): (setting: Setting) => string | null {
 }
 
 /**
+ * What answers, for a setting, which recommendation source refusing our key its row names — from the server's fact.
+ *
+ * @returns A function from a setting to the refusing source, or undefined.
+ */
+function useRefusedSources(): (setting: Setting) => RecommendationSource | undefined {
+  const { data: sources = [] } = useRecommendationSources();
+  return (setting) => refusingProvider(setting, sources);
+}
+
+/**
  * What answers, for a setting, whether it shows a scheduled job as running under schedules stopped as a whole.
  *
  * @returns A function from a setting to whether its row must say the job does not run.
@@ -180,6 +200,7 @@ function TopicView({ topic }: { topic: SettingsTopic }): ReactElement {
   const { t } = useTranslation();
   const { icons } = useEngineDrawing();
   const lacks = useMissingKeys();
+  const refused = useRefusedSources();
   const stopped = useStoppedJobs();
   const byFile = new Map<string, Setting[]>();
   // EACH SETTING CARRIES ITS RUBRIC, as the search's rows do: its label reads the rubric's files.
@@ -212,7 +233,7 @@ function TopicView({ topic }: { topic: SettingsTopic }): ReactElement {
           </h2>
           <div className={factsPanel()} data-part="panel">
             {settings.map((setting) => (
-              <SettingRow key={setting.key} setting={setting} lacks={lacks(setting)} stopped={stopped(setting)} />
+              <SettingRow key={setting.key} setting={setting} lacks={lacks(setting)} refused={refused(setting)} stopped={stopped(setting)} />
             ))}
           </div>
         </Fragment>
@@ -235,7 +256,9 @@ export function SettingsPage(): ReactElement | null {
   // FROM THE CACHE (invariant 4). A secret's VALUE is never read back — the
   // layer answers which keys exist and whether each is defined.
   const { data: SECRETS = [] } = useSecrets();
+  const { data: SOURCES = [] } = useRecommendationSources();
   const lacks = useMissingKeys();
+  const refused = useRefusedSources();
   const stopped = useStoppedJobs();
   if (SETTINGS_STATE.topic === "secrets") {
     return (
@@ -264,10 +287,15 @@ export function SettingsPage(): ReactElement | null {
                 <span className="rf" data-part="setting/origin">{secret.key}</span>
               </span>
               <span className="rv" data-part="setting/value">
-                <Chip
-                  tone={secret.defined ? "success" : "warning"}
-                  label={secret.defined ? t("screens.settings.secretSet") : t("screens.settings.secretUnset")}
-                />
+                {/* A KEY THE SOURCE REFUSES is not « définie » alone: the server says the last refresh was refused (row 916). */}
+                {secret.defined && refusingSecret(secret.key, SOURCES) ? (
+                  <Chip tone="danger" label={t("screens.settings.secretRefused")} />
+                ) : (
+                  <Chip
+                    tone={secret.defined ? "success" : "warning"}
+                    label={secret.defined ? t("screens.settings.secretSet") : t("screens.settings.secretUnset")}
+                  />
+                )}
               </span>
             </button>
           ))}
@@ -337,6 +365,7 @@ export function SettingsPage(): ReactElement | null {
                   setting={setting}
                   withFile
                   lacks={lacks(setting)}
+                  refused={refused(setting)}
                   stopped={stopped(setting)}
                 />
               ))}

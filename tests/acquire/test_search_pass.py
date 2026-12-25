@@ -27,6 +27,7 @@ from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.units import ByteSize
 from tests._follows import seeded
+from tests.conftest import LoggedEvents
 
 # ---------------------------------------------------------------------------
 # Reuse the house patterns from test_service.py.
@@ -214,8 +215,9 @@ def _episode_item(
     season: int = 3,
     episode: int = 5,
     followed_id: int = 1,
+    attempts: int = 0,
 ) -> WantedItem:
-    """Minimal pending episode WantedItem for conversion tests."""
+    """Minimal pending episode WantedItem for conversion tests (``attempts``: searches already concluded)."""
     return WantedItem(
         media_ref=MediaRef(tvdb_id=tvdb_id),
         kind="episode",
@@ -224,6 +226,7 @@ def _episode_item(
         followed_id=followed_id,
         season=season,
         episode=episode,
+        attempts=attempts,
     )
 
 
@@ -261,18 +264,18 @@ def test_conversion_enqueues_season_when_pack_present(store: ConcreteAcquireStor
         )
     )
 
-    item = _episode_item()
+    item = _episode_item(attempts=1)
     store.wanted.add(item)
 
     # Seed the aired catalog so _aired_episodes_for_season returns live eps.
     store.aired.replace_for_followed(
         1,
         [
-            (3, 1, "E01", "2024-01-01"),
-            (3, 2, "E02", "2024-01-08"),
-            (3, 3, "E03", "2024-01-15"),
-            (3, 4, "E04", "2024-01-22"),
-            (3, 5, "E05", "2024-01-29"),
+            (3, 1, "E01", "2023-01-01"),
+            (3, 2, "E02", "2023-01-08"),
+            (3, 3, "E03", "2023-01-15"),
+            (3, 4, "E04", "2023-01-22"),
+            (3, 5, "E05", "2023-01-29"),
         ],
         now=1_700_000_000,
     )
@@ -336,20 +339,19 @@ def test_conversion_enqueues_season_when_pack_present(store: ConcreteAcquireStor
     assert len(absorbed_event.absorbed_ids) >= 1
 
 
-def test_conversion_with_empty_aired_cache_absorbs_triggering_episode(store: ConcreteAcquireStore) -> None:
-    """F12 REGRESSION: an empty aired cache must not leave the trigger spinning.
+def test_conversion_with_empty_aired_cache_never_converts(store: ConcreteAcquireStore) -> None:
+    """Row 713: unknown coverage is never treated as complete — an empty aired cache converts nothing.
 
-    Absorption iterates the aired-episode cache; when it is empty for the
-    follow, even the TRIGGERING episode (just claimed 'searching') used to
-    escape absorption and oscillate forever with a stale verdict. It must end
-    ``absorbed``, with its triggering verdict recorded.
+    F12 had the conversion absorb its TRIGGERING episode although the cache was empty. The one escalation
+    rule (``_may_escalate``) now asks « fully aired » of every caller, and an empty catalogue answers no:
+    the conversion is never reached, so the episode stays queued with the verdict of its own search.
     """
     from personalscraper.acquire.domain import FollowedSeries
 
     store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=99), title="Test Show", added_at=1))
     # NO aired cache seeded — _aired_episodes_for_season returns [].
 
-    ep_wid = store.wanted.add(_episode_item())
+    ep_wid = store.wanted.add(_episode_item(attempts=1))
 
     orch = MagicMock(spec=GrabOrchestrator)
     orch.search.return_value = SearchVerdict(
@@ -374,18 +376,12 @@ def test_conversion_with_empty_aired_cache_absorbs_triggering_episode(store: Con
 
     row = store.wanted.get(ep_wid)
     assert row is not None
-    assert row.status == "absorbed", f"triggering episode must be absorbed, got {row.status!r}"
-    # The triggering verdict was recorded BEFORE absorption — no stale verdict.
+    assert row.status == "pending", f"the episode stays queued, got {row.status!r}"
     assert row.last_search_outcome == "no_matching_episode"
     assert row.last_search_found == 0
-
-    season_item = store.wanted.find(followed_id=1, kind="season", season=3, episode=None)
-    assert season_item is not None and season_item.status == "pending"
-    assert row.absorbed_by == season_item.id
-
+    assert store.wanted.find(followed_id=1, kind="season", season=3, episode=None) is None
     absorbed_calls = [c for c in event_bus.emit.call_args_list if isinstance(c[0][0], SeasonAbsorbedEpisodes)]
-    assert len(absorbed_calls) == 1
-    assert absorbed_calls[0][0][0].absorbed_ids == (ep_wid,)
+    assert absorbed_calls == []
 
 
 def test_conversion_ignores_pack_of_another_season_year(store: ConcreteAcquireStore) -> None:
@@ -403,7 +399,7 @@ def test_conversion_ignores_pack_of_another_season_year(store: ConcreteAcquireSt
         [(1, 1, "E01", "2022-01-27"), (1, 3, "E03", "2022-02-10"), (1, 13, "E13", "2023-08-04")],
         now=1_700_000_000,
     )
-    ep_wid = store.wanted.add(_episode_item(season=1, episode=3))
+    ep_wid = store.wanted.add(_episode_item(season=1, episode=3, attempts=1))
 
     orch = MagicMock(spec=GrabOrchestrator)
     orch.search.return_value = SearchVerdict(
@@ -439,7 +435,7 @@ def test_conversion_refused_on_terminal_season_row_keeps_episodes_live(store: Co
     store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=99), title="Test Show", added_at=1))
     store.aired.replace_for_followed(
         1,
-        [(3, n, f"E0{n}", f"2024-01-{n:02d}") for n in range(1, 6)],
+        [(3, n, f"E0{n}", f"2023-01-{n:02d}") for n in range(1, 6)],
         now=1_700_000_000,
     )
 
@@ -459,7 +455,7 @@ def test_conversion_refused_on_terminal_season_row_keeps_episodes_live(store: Co
     store.wanted.absorb_episodes(season_wid, tuple(old_ep_ids))
     # ...then the season hit its cutoff: R6 fallback + fresh episode re-enqueues.
     assert store.wanted.fallback_season(season_wid) is True
-    fresh_ep_ids = [store.wanted.add(_episode_item(episode=n)) for n in range(1, 6)]
+    fresh_ep_ids = [store.wanted.add(_episode_item(episode=n, attempts=1)) for n in range(1, 6)]
 
     orch = MagicMock(spec=GrabOrchestrator)
     orch.search.return_value = SearchVerdict(
@@ -521,7 +517,7 @@ def test_conversion_reuses_live_season_row_over_stale_terminal_one(store: Concre
     store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=99), title="Test Show", added_at=1))
     store.aired.replace_for_followed(
         1,
-        [(3, n, f"E0{n}", f"2024-01-{n:02d}") for n in range(1, 6)],
+        [(3, n, f"E0{n}", f"2023-01-{n:02d}") for n in range(1, 6)],
         now=1_700_000_000,
     )
 
@@ -555,7 +551,7 @@ def test_conversion_reuses_live_season_row_over_stale_terminal_one(store: Concre
             episode=None,
         ),
     )
-    live_ep_wid = store.wanted.add(_episode_item(episode=5))
+    live_ep_wid = store.wanted.add(_episode_item(episode=5, attempts=1))
 
     orch = MagicMock(spec=GrabOrchestrator)
     orch.search.return_value = SearchVerdict(
@@ -619,8 +615,10 @@ def test_conversion_noop_when_no_pack_in_results(store: ConcreteAcquireStore) ->
         )
     )
 
-    item = _episode_item()
+    item = _episode_item(attempts=1)
     store.wanted.add(item)
+    # A fully aired season, so the escalation rule lets the episode ask for proof of a pack.
+    store.aired.replace_for_followed(1, [(3, n, f"E0{n}", f"2023-01-{n:02d}") for n in range(1, 6)], now=1_700_000_000)
 
     orch = MagicMock(spec=GrabOrchestrator)
     # A raw result that is NOT a season pack — an individual episode.
@@ -655,3 +653,68 @@ def test_conversion_noop_when_no_pack_in_results(store: ConcreteAcquireStore) ->
     # No SeasonAbsorbedEpisodes should have been emitted.
     absorbed_calls = [c for c in event_bus.emit.call_args_list if isinstance(c[0][0], SeasonAbsorbedEpisodes)]
     assert len(absorbed_calls) == 0, "no absorption when no pack"
+
+
+# ---------------------------------------------------------------------------
+# V-5 of row 667 (row 938): the status write after the tracker I/O writes only over the
+# status the pass claimed. Another writer may close the row while the search waits on the
+# trackers: (1) the pipeline's reconciliation closes it done, (2) a season ask absorbs it,
+# (3) a season ask reviving a removed follow abandons it. Case 3 has no later step that
+# abandons the row again; cases 1 and 2 are undone later, and are pinned here all the same.
+# ---------------------------------------------------------------------------
+
+
+def _closed_during_the_search(
+    store: ConcreteAcquireStore, closed_to: str, verdict: SearchVerdict
+) -> tuple[AcquisitionService, int]:
+    """A service whose search sees the row closed by another writer before it answers.
+
+    Args:
+        store: The store.
+        closed_to: The status the other writer leaves the row in.
+        verdict: What the search answers afterwards.
+
+    Returns:
+        The service and the row's id.
+    """
+    seeded(store)
+    wanted_id = store.wanted.add(_pending_item())
+
+    def search(*_args: object, **_kwargs: object) -> SearchVerdict:
+        store.wanted.set_status(wanted_id, closed_to)  # type: ignore[arg-type]
+        return verdict
+
+    orch = MagicMock(spec=GrabOrchestrator)
+    orch.search.side_effect = search
+    return _service(store, orch), wanted_id
+
+
+_AVAILABLE = SearchVerdict(disposition="available", outcome="available", found=3, chosen=_takeable_result())
+_NOTHING = SearchVerdict(disposition="not_found", outcome="not_found", found=0)
+
+
+@pytest.mark.parametrize(
+    ("closed_to", "verdict"),
+    [
+        ("abandoned", _AVAILABLE),  # case 3: never written available over abandoned
+        ("abandoned", _NOTHING),  # case 3, the other write: never pending over abandoned
+        ("done", _AVAILABLE),  # case 1
+        ("absorbed", _AVAILABLE),  # case 2
+    ],
+    ids=["case-3-available", "case-3-pending", "case-1-done", "case-2-absorbed"],
+)
+def test_a_row_closed_during_the_search_stays_closed(
+    store: ConcreteAcquireStore, logged_events: LoggedEvents, closed_to: str, verdict: SearchVerdict
+) -> None:
+    """The pass writes its status only over ``searching``; it says so and counts the row skipped."""
+    service, wanted_id = _closed_during_the_search(store, closed_to, verdict)
+
+    with logged_events() as logs:
+        summary = service.run_search()
+
+    row = store.wanted.get(wanted_id)
+    assert row is not None and row.status == closed_to
+    assert (summary.available, summary.waiting, summary.skipped) == (0, 0, 1)
+    [line] = [e for e in logs if e["event"] == "acquire.service.search_status_superseded"]
+    written = "available" if verdict.disposition == "available" else "pending"
+    assert (line["wanted_id"], line["status"]) == (wanted_id, written)

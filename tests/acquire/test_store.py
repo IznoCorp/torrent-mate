@@ -19,6 +19,7 @@ Covers:
 
 from __future__ import annotations
 
+import os
 import sqlite3
 from collections.abc import Iterator
 from dataclasses import replace
@@ -1118,7 +1119,7 @@ def test_add_wanted_item_with_status_available_round_trips(store: ConcreteAcquir
 
 
 def test_claim_for_grab_claims_an_available_row_and_stamps_it(store: ConcreteAcquireStore) -> None:
-    """claim_for_grab wins on an 'available' row and stamps attempts + last_search_at."""
+    """claim_for_grab wins on an 'available' row and stamps last_search_at, never attempts."""
     wid = store.wanted.add(
         WantedItem(
             media_ref=MediaRef(tvdb_id=201),
@@ -1136,7 +1137,7 @@ def test_claim_for_grab_claims_an_available_row_and_stamps_it(store: ConcreteAcq
     claimed = store.wanted.get(wid)
     assert claimed is not None
     assert claimed.status == "searching"
-    assert claimed.attempts == 1
+    assert claimed.attempts == 0, "a grab claim is no search: it never feeds the counter the escalation reads"
     assert claimed.last_search_at == 1_700_000_900
     # The claim never touches the search pass's verdict.
     assert claimed.last_search_outcome == "available"
@@ -1195,7 +1196,7 @@ def test_claim_for_grab_second_concurrent_claim_loses(tmp_path: Path) -> None:
         item = store1.wanted.get(wid)
         assert item is not None
         assert item.status == "searching"
-        assert item.attempts == 1, "the loser is a no-op — attempts stamped exactly once"
+        assert item.attempts == 0, "a grab claim stamps no attempt, the loser's no-op included"
     finally:
         store1.close()
         store2.close()
@@ -1536,6 +1537,70 @@ def test_wanted_kind_check_is_live(store: ConcreteAcquireStore, tmp_path: Path) 
         raw.close()
 
 
+@pytest.mark.parametrize("fresh_store_beside", [False, True], ids=["no-store", "fresh-store-beside"])
+def test_a_quarantined_store_is_never_replaced_by_a_fresh_one(tmp_path: Path, fresh_store_beside: bool) -> None:
+    """A quarantine file beside acquire.db: every open raises, and no fresh database is created (row 696).
+
+    An empty store holds no obligation, and every deleter would read it as « nothing owed ». The
+    quarantine stays a standing unknown until a hand moves the file aside or restores a backup.
+
+    Design: docs/reference/storage.md#acquire-store-quarantine
+    Contract: While a ``<db>.corrupt-*`` file sits beside acquire.db, every writable open raises
+    AcquireCorruptError and no database is created.
+    """
+    db = tmp_path / "acquire.db"
+    if fresh_store_beside:
+        # The empty, schema-complete store an earlier code created after the quarantine.
+        earlier = ConcreteAcquireStore(db)
+        _ = earlier.seed
+        earlier.close()
+    quarantine = tmp_path / "acquire.db.corrupt-1700000000"
+    quarantine.write_bytes(b"the corrupt store, moved aside")
+
+    store = ConcreteAcquireStore(db)
+    try:
+        with pytest.raises(AcquireCorruptError) as raised:
+            _ = store.seed
+    finally:
+        store.close()
+
+    assert raised.value.quarantine_path == quarantine
+    assert "no database is created" in str(raised.value)
+    assert db.exists() is fresh_store_beside
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every directory")
+@pytest.mark.parametrize("quarantined", [True, False], ids=["quarantine-beside", "nothing-beside"])
+def test_a_directory_that_cannot_be_listed_is_an_unknown_and_no_fresh_store_is_created(
+    tmp_path: Path, quarantined: bool
+) -> None:
+    """The store's folder cannot be listed: the open raises, and no fresh database is created (row 696, a1 #1).
+
+    A folder that cannot be listed cannot tell whether a quarantine file lies in it; an empty store
+    opened there would answer « nothing owed » to every deleter.
+
+    Design: docs/reference/storage.md#acquire-store-quarantine
+    Contract: While the folder of acquire.db cannot be listed, every writable open raises
+    AcquireCorruptError and no database is created.
+    """
+    folder = tmp_path / "data"
+    folder.mkdir()
+    db = folder / "acquire.db"
+    if quarantined:
+        (folder / "acquire.db.corrupt-1700000000").write_bytes(b"the corrupt store, moved aside")
+
+    store = ConcreteAcquireStore(db)
+    folder.chmod(0o300)
+    try:
+        with pytest.raises(AcquireCorruptError, match="cannot be listed"):
+            _ = store.seed
+    finally:
+        folder.chmod(0o700)
+        store.close()
+
+    assert not db.exists()
+
+
 # ---------------------------------------------------------------------------
 # Error isinstance hierarchy
 # ---------------------------------------------------------------------------
@@ -1706,8 +1771,8 @@ def test_absorb_episodes_transitions_status(store: ConcreteAcquireStore) -> None
         )
     )
 
-    count = store.wanted.absorb_episodes(season_wid, (ep1, ep2, ep3))
-    assert count == 3
+    absorbed = store.wanted.absorb_episodes(season_wid, (ep1, ep2, ep3))
+    assert absorbed == (ep1, ep2, ep3), "the store answers with the ids it absorbed"
 
     for eid in (ep1, ep2, ep3):
         row = store.wanted.get(eid)
@@ -1717,8 +1782,8 @@ def test_absorb_episodes_transitions_status(store: ConcreteAcquireStore) -> None
 
 
 def test_absorb_episodes_empty_ids_returns_zero(store: ConcreteAcquireStore) -> None:
-    """absorb_episodes() with empty tuple returns 0 without error."""
-    assert store.wanted.absorb_episodes(1, ()) == 0
+    """absorb_episodes() with empty tuple returns no id without error."""
+    assert store.wanted.absorb_episodes(1, ()) == ()
 
 
 def test_absorb_episodes_skips_already_closed(store: ConcreteAcquireStore) -> None:
@@ -1747,8 +1812,8 @@ def test_absorb_episodes_skips_already_closed(store: ConcreteAcquireStore) -> No
         )
     )
 
-    count = store.wanted.absorb_episodes(season_wid, (done_ep,))
-    assert count == 0  # already closed, not absorbed
+    absorbed = store.wanted.absorb_episodes(season_wid, (done_ep,))
+    assert absorbed == ()  # already closed, not absorbed
     row = store.wanted.get(done_ep)
     assert row is not None and row.status == "done"
 
@@ -1917,3 +1982,18 @@ def test_follow_merge_metadata_original_title_additive(store: ConcreteAcquireSto
     fetched = store.follow.get(row_id)
     assert fetched is not None
     assert fetched.original_title == "Before I Go to Sleep", "a None original_title must not erase the stored one"
+
+
+@pytest.mark.parametrize(("held", "wrote"), [("searching", True), ("abandoned", False)])
+def test_set_status_from_writes_only_over_the_status_named(store: ConcreteAcquireStore, held: str, wrote: bool) -> None:
+    """``set_status_from`` writes only over the status it names, and says whether it wrote."""
+    seeded(store)
+    wanted_id = store.wanted.add(
+        WantedItem(media_ref=MediaRef(tvdb_id=7), kind="movie", status="pending", enqueued_at=1, followed_id=1)
+    )
+    store.wanted.set_status(wanted_id, held)  # type: ignore[arg-type]
+
+    assert store.wanted.set_status_from(wanted_id, "available", expected="searching") is wrote
+
+    row = store.wanted.get(wanted_id)
+    assert row is not None and row.status == ("available" if wrote else held)

@@ -48,7 +48,7 @@ const WITH_PRECISION: Readonly<Record<string, string>> = {
 
 describe("settingInWords", () => {
   it("has a corpus, and says every field of it", () => {
-    expect(FIELDS.length).toBe(190);
+    expect(FIELDS.length).toBe(182); // 190 less the eight entries of the four unread orders (row 808)
     for (const field of FIELDS) {
       const words = settingInWords(field.type, field.raw, field.precision);
       expect(words, field.key).not.toBe("");

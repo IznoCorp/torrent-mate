@@ -80,7 +80,12 @@ export const chip = cva(
           "upcoming [--chip-background:color-mix(in_oklab,var(--color-upcoming)_20%,transparent)] [--chip-foreground:var(--color-upcoming-text)]",
         neutral: "neutral",
       },
+      // A CHIP THAT MAY WRAP, for a state said in a sentence (a passage's late failure with its hour, row 906): at
+      // 320px it would be cut on one line. It wraps inside its row with corners a two-line chip can carry; the
+      // `.chip` in the selector outweighs the base's `whitespace-nowrap` and `rounded-full`, whatever their order.
+      wraps: { true: "[&.chip]:whitespace-normal [&.chip]:rounded-3 [&.chip]:text-left", false: "" },
     },
+    defaultVariants: { wraps: false },
   },
 );
 
@@ -332,8 +337,11 @@ export const factRowBody = cva(
     // taller than its words: they sit in its middle, and an empty sub-line takes no line.
     variants: {
       withTarget: { true: "min-h-[44px] content-center [&>.fs:empty]:hidden cursor-pointer hover:bg-muted", false: "" },
+      // A VALUE THAT MAY WRAP (a wrapping chip, row 906) takes at most 60% of the line, so the name keeps its column;
+      // `.fw` in the selector outweighs the base's tracks, whatever their order.
+      valueWraps: { true: "[&.fw]:grid-cols-[minmax(0,1fr)_fit-content(60%)]", false: "" },
     },
-    defaultVariants: { withTarget: false },
+    defaultVariants: { withTarget: false, valueWraps: false },
   },
 );
 

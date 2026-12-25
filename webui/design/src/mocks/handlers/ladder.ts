@@ -144,12 +144,20 @@ function laid(seeded: Rung, state: RungState): Rung {
  * when it ended, a running one since when, one not reached « à venir ». A step
  * drawn with no time at all read « — » for all three alike.
  *
+ * WITH ITS POSTERS FAILED on demand: the posters stopped on an unreachable provider, which the
+ * sheet's metadata line names (row 867, the auditor's safeguard).
+ *
  * @param subject The medium.
+ * @param options `postersFailed`: the posters failed instead of running.
  */
-export function placeInEnrichment(subject: string): void {
+export function placeInEnrichment(subject: string, options: { postersFailed?: boolean } = {}): void {
   delete mockState().journeyStages[subject];
   const ladder = ladderOf(subject, { current: rungIndex("shelved"), state: RUNNING_NOW });
   const enrichment = structuredClone(JOURNEY_ENRICHMENT as Rung);
+  if (options.postersFailed === true) {
+    const posters = enrichment.steps?.find((step) => step.rung === "enriched")?.steps?.find((part) => part.rung === "posters");
+    if (posters !== undefined) Object.assign(posters, { state: "blocked", reason: "provider_unreachable" });
+  }
   runningOnReaderClock(enrichment, ENRICHMENT_MOMENT);
   ladder[rungIndex("shelved")] = enrichment;
 }

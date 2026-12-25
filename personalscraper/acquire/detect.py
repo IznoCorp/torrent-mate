@@ -567,6 +567,10 @@ class DetectService:
         carry, the original-title retry keeps the other, and the season and
         episode identity guards accept both. When the names agree, only
         ``original_title`` is written (VERBATIM rule: non-NULL means healed).
+        The add screen now posts the TRANSLATED title, so the stored one may be
+        the localized name already: ``original_title`` is then TVDB's default
+        name (``MediaDetails.default_title``) when it differs, so the retry
+        and the guards still know the name releases may carry.
         Fail-soft like every heal here: a failure logs and leaves the row NULL
         for the next run.
 
@@ -587,18 +591,23 @@ class DetectService:
                 log.info("acquire.detect.original_language_healed", followed_id=mf.id, original_language=language)
                 return
             localized = getattr(details, "title", None)
-            if isinstance(localized, str) and localized.strip() and localized != mf.title:
-                self._store.follow.set_titles(mf.id, title=localized, original_title=mf.title)
-            else:
+            if not (isinstance(localized, str) and localized.strip() and localized != mf.title):
                 localized = mf.title
+            # The name releases may carry: TVDB's default name when the stored title is already the
+            # localized one (the add screen posts it translated), else the stored title, as before.
+            default = getattr(details, "default_title", "")
+            original = default if isinstance(default, str) and default.strip() and default != localized else mf.title
+            if localized != mf.title:
+                self._store.follow.set_titles(mf.id, title=localized, original_title=original)
+            else:
                 self._store.follow.merge_metadata(
-                    mf.id, poster_url=None, overview=None, year=None, original_title=mf.title
+                    mf.id, poster_url=None, overview=None, year=None, original_title=original
                 )
             log.info(
                 "acquire.detect.tvdb_title_healed",
                 followed_id=mf.id,
                 title=localized,
-                original_title=mf.title,
+                original_title=original,
             )
         except Exception as exc:  # noqa: BLE001 — a nicety is never worth aborting detect
             log.warning(
@@ -1124,8 +1133,8 @@ class DetectService:
             # --- R5: Absorb live episode wanteds for this season ---
             # A sibling already holding a torrent (grabbed, or live with a hash)
             # is not absorbed: it runs to its end and only receives the season
-            # pointer (SR2 under Q9). The event names the absorbed rows alone.
-            absorbed_ids: list[int] = []
+            # pointer (SR2 under Q9).
+            live_ids: list[int] = []
             pointed_ids: list[int] = []
             for ep in eps:
                 ep_wanted = self._store.wanted.find(
@@ -1138,12 +1147,16 @@ class DetectService:
                     continue
                 live = ep_wanted.status in ("pending", "searching", "available")
                 if live and ep_wanted.grabbed_hash is None:
-                    absorbed_ids.append(ep_wanted.id)
+                    live_ids.append(ep_wanted.id)
                 elif live or ep_wanted.status == "grabbed":
                     pointed_ids.append(ep_wanted.id)
 
-            if absorbed_ids or pointed_ids:
-                self._store.wanted.absorb_episodes(season_wid, (*absorbed_ids, *pointed_ids))
+            # The event names what the STORE absorbed: a sibling held for a person's choice is left live by it.
+            absorbed_ids = (
+                self._store.wanted.absorb_episodes(season_wid, (*live_ids, *pointed_ids))
+                if live_ids or pointed_ids
+                else ()
+            )
             if pointed_ids:
                 log.info(
                     "acquire.detect.season_pointed_grabbed",
@@ -1156,7 +1169,7 @@ class DetectService:
                         season_wanted_id=season_wid,
                         media_ref=fs.media_ref,
                         season=season_num,
-                        absorbed_ids=tuple(absorbed_ids),
+                        absorbed_ids=absorbed_ids,
                     )
                 )
                 log.info(

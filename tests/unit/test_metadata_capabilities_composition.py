@@ -71,8 +71,8 @@ def _declares(cls: type, protocol: type[Protocol]) -> bool:
 
 # ---------------------------------------------------------------------------
 # TMDBClient — composes Searchable, MovieDetailsProvider, TvDetailsProvider,
-# EpisodeFetcher, ArtworkProvider, KeywordProvider, VideoProvider.
-# Deliberately omits IDValidator, RecommendationProvider, RatingProvider.
+# EpisodeFetcher, ArtworkProvider, KeywordProvider, VideoProvider,
+# RecommendationProvider (row 924). Deliberately omits IDValidator, RatingProvider.
 # ---------------------------------------------------------------------------
 
 
@@ -86,6 +86,7 @@ def _declares(cls: type, protocol: type[Protocol]) -> bool:
         ArtworkProvider,
         KeywordProvider,
         VideoProvider,
+        RecommendationProvider,
     ],
 )
 def test_tmdb_client_satisfies_capability(protocol: type[Protocol]) -> None:
@@ -98,9 +99,9 @@ def test_tmdb_client_does_not_declare_id_validator() -> None:
     assert not _declares(TMDBClient, IDValidator)
 
 
-def test_tmdb_client_does_not_declare_recommendation_provider() -> None:
-    """``TMDBClient`` does not inherit :class:`RecommendationProvider` (no real impl)."""
-    assert not _declares(TMDBClient, RecommendationProvider)
+def test_tmdb_client_declares_recommendation_provider() -> None:
+    """``TMDBClient`` inherits :class:`RecommendationProvider`: the suggestions deck's second source (row 924)."""
+    assert _declares(TMDBClient, RecommendationProvider)
 
 
 def test_tmdb_client_does_not_declare_rating_provider() -> None:

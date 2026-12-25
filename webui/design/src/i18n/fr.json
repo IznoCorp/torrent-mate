@@ -257,14 +257,10 @@
       "standup": "Spectacles",
       "theater": "Théâtre",
       "audiobooks": "Livres audio",
-      "movie_scraping": "Scrapage des films",
-      "series_scraping": "Scrapage des séries",
       "episode_scraping": "Scrapage des épisodes",
       "episode_scraping_policy": "Politique de scrapage des épisodes",
       "season_pack_policy": "Saisons en un seul fichier",
       "anime_rule": "Règle des animés",
-      "recommendations": "Ordre des recommandations",
-      "notations": "Notations",
       "spotlight": "Spotlight",
       "drift": "Dérive",
       "economy": "Obligations de partage",
@@ -289,6 +285,7 @@
       "EpisodeFetcher": "Épisodes",
       "ArtworkProvider": "Illustrations",
       "VideoProvider": "Bandes-annonces",
+      "RecommendationProvider": "Suggestions",
       "bandwidth": "Débit",
       "bonuses": "Bonus",
       "circuit_breakers": "Coupure",
@@ -555,6 +552,7 @@
       "legendBroken": "Obligations rompues, torrent parti",
       "legendFailure": "Désactivé par une panne",
       "legendOperator": "Désactivé par vous",
+      "legendNoClient": "Désactivé : aucun client",
       "panel": {
         "ratio": "Ratio",
         "trend": "Tendance",
@@ -574,6 +572,7 @@
       },
       "writeFailedLead": "Enregistrement impossible",
       "failureSince": "{{reason}} depuis le {{date}}",
+      "noClient": "TorrentMate n'a pas de client pour ce tracker : son bloc dans la configuration ne fait rien.",
       "policyLoading": "La politique de ce tracker est en cours de lecture."
     },
     "torrents": {
@@ -598,8 +597,8 @@
       "emptyFilteredBody": "D'autres trackers peuvent en avoir : « Tous les trackers » lève le filtre.",
       "clientUnavailable": "qBittorrent ne répond pas.",
       "clientUnavailableBody": "Ses torrents ne peuvent pas être lus pour l'instant ; ils reviennent dès qu'il répond.",
-      "clientOff": "Le client de torrents est inactif.",
-      "clientOffBody": "Aucun torrent n'est lu tant que la configuration le laisse inactif ; ils reviennent dès qu'il est actif.",
+      "clientOff": "Le client de torrents est désactivé ou n'est pas configuré.",
+      "clientOffBody": "Aucun torrent n'est lu tant que la configuration ne l'active pas ; ils reviennent dès qu'elle l'active.",
       "remove": "Retirer de qBittorrent",
       "states": {
         "downloading": "En téléchargement",
@@ -665,7 +664,21 @@
         },
         "seedOwed": "Partage dû",
         "ratioFrees": "Ratio qui libère",
-        "ratioFreesValue": "{{ratio}} = minimum du tracker {{floor}} + marge {{margin}}",
+        "ratioFreesValue": "{{ratio}} = minimum de la règle appliquée {{floor}} + marge {{margin}}",
+        "ruleShown": "Règle appliquée",
+        "ruleShownToday": "celle du tracker aujourd'hui ({{rule}}), plus stricte que celle écrite à l'ajout ({{written}})",
+        "ruleShownWritten": "celle écrite à l'ajout ({{rule}}), plus stricte que celle du tracker aujourd'hui ({{today}})",
+        "ruleShownMixed": "la plus stricte des deux ({{rule}}) — écrite à l'ajout : {{written}} ; tracker aujourd'hui : {{today}}",
+        "rule": {
+          "time_or_ratio": "ratio {{ratio}} ou {{time}}",
+          "time_only": "{{time}}, sans ratio",
+          "unknown": "règles non renseignées"
+        },
+        "obligationMetEarlier": "Obligation en cours : elle avait été atteinte le {{date}} sous la règle écrite à l'ajout, elle ne l'est pas sous celle d'aujourd'hui.",
+        "obligationMetNowBy": {
+          "seedTime": "terminée, par le temps de partage",
+          "ratio": "terminée, par le ratio"
+        },
         "observed": "Relevé du torrent",
         "hours": "{{hours}} h",
         "observedRatio": "ratio {{ratio}}",
@@ -818,7 +831,6 @@
       "unreadFeminine": "non lue",
       "seasonWaitingOnPipeline": "En file — pipeline en cours",
       "seasonRequested": "Demandée",
-      "seasonRequestedAutomatic": "Demandée · auto",
       "seasonOnItsWay": "En route",
       "episodeState": {
         "in_library": "En médiathèque",
@@ -1047,6 +1059,14 @@
       "toMaintenance": "Réparer ce que l'index signale se fait depuis Maintenance. ",
       "toMaintenanceLink": "Maintenance →",
       "dependencies": "Dépendances",
+      "source": {
+        "label": "{{provider}} (suggestions)",
+        "answered": "répond",
+        "refused": "refuse notre clé",
+        "unreachable": "ne répond pas",
+        "never_asked": "jamais interrogé",
+        "lastTry": "dernier essai {{time}}"
+      },
       "downSince": "ne répond pas depuis {{time}}",
       "unavailableLabel": "État",
       "unavailable": "indisponible",
@@ -1158,11 +1178,13 @@
       "unknownNever": "jamais vérifié",
       "indexEveryCategory": "{{parts}} · toutes catégories",
       "signInOnly": "connexion uniquement",
+      "disabled": "désactivé",
       "disk": {
         "staging": "Staging",
         "downloads": "Téléchargements de qBittorrent"
       },
-      "diskSpace": "{{free}} libres · {{total}} · rempli à {{percent}} %",
+      "diskSpace": "{{free}} libres sur {{total}} · seuil {{floor}}",
+      "diskSpaceNoTotal": "{{free}} libres · seuil {{floor}}",
       "diskUnmounted": "le volume n'est pas monté",
       "indexFact": {
         "items": "Médiathèque",
@@ -1302,7 +1324,7 @@
       "dryRun": "à blanc",
       "steps": "Étapes",
       "step": {
-        "ingest": "Arrivée des téléchargements",
+        "ingest": "Copie dans la zone de tri",
         "sort": "Tri par catégorie",
         "clean": "Nettoyage des noms",
         "scrape": "Identification",
@@ -1312,9 +1334,9 @@
         "trailers": "Bandes-annonces",
         "dispatch": "Rangement sur les disques",
         "follow-detect": "Détection des suivis",
-        "search": "Recherche des sorties",
+        "search": "Recherche sur les trackers",
         "grab": "Récupération",
-        "plex": "Vérification Plex"
+        "plex": "Vérification dans Plex"
       },
       "stepStatus": {
         "success": "faite",
@@ -1388,6 +1410,7 @@
       "errorSubject": "ce passage",
       "leftBehind": "Ce que ce passage a laissé",
       "leftBehindLink": "Voir « À traiter »",
+      "leftBehindCardLink": "Voir sa carte dans « À traiter »",
       "reasonsLost": "Le détail n'a pas été conservé pour ce passage."
     },
     "library": {
@@ -1557,6 +1580,10 @@
           "vfVostfr_other": "{{count}} trouvées, aucune en français ni en VOSTFR",
           "profile_one": "{{count}} trouvée, aucune dans les langues acceptées par le profil",
           "profile_other": "{{count}} trouvées, aucune dans les langues acceptées par le profil"
+        },
+        "title": {
+          "anotherFilm_one": "{{count}} trouvée, d'un autre film",
+          "anotherFilm_other": "{{count}} trouvées, toutes d'un autre film"
         }
       },
       "notSearchedYet": "Pas encore cherché.",
@@ -2113,7 +2140,9 @@
       "secretsHint": "On voit qu'une clé est posée, jamais ce qu'elle vaut.",
       "secretSet": "définie",
       "secretUnset": "absente",
+      "secretRefused": "refusée",
       "cannotRun": "Ne peut pas tourner : il manque « {{secret}} » (voir Secrets et accès).",
+      "keyRefused": "{{provider}} refuse cette clé (dernier essai {{time}}).",
       "stoppedByMaster": "Ne tourne pas : tous les passages programmés sont arrêtés.",
       "secretsNoteLead": "Écrire seulement ce qu'on a tapé.",
       "secretsNoteRest": " Un champ laissé vide n'efface rien : seule une clé réellement saisie part vers le serveur, sinon ouvrir cet écran et l'enregistrer suffirait à tout effacer.",
@@ -2452,8 +2481,6 @@
       "sheetOf": "Fiche de {{title}}",
       "folderActions": "Actions pour le dossier {{title}}",
       "folder": "Dossier",
-      "automatic": "{{line}} · auto",
-      "automaticAlone": "auto",
       "freshTag": "Nouveau",
       "stages": [
         "pris",
@@ -2496,40 +2523,44 @@
       "retry": "Réessayer"
     },
     "ladder": {
-      "figure": "{{position}} sur {{count}}",
+      "figure": "étape {{position}} sur {{count}}",
       "setAside": "Mis de côté par vous, le {{day}}.",
       "rungs": {
         "requested": "demandé",
-        "searched": "cherché",
-        "grabbed": "attrapé",
-        "downloading": "téléchargement",
-        "arrived": "arrivé",
+        "searched": "cherché sur les trackers",
+        "grabbed": "release choisie",
+        "downloading": "téléchargé",
+        "arrived": "copié dans la zone de tri",
         "identified": "identifié",
-        "shelved": "rangé",
+        "shelved": "rangé dans la médiathèque",
         "verified": "vérifié dans Plex"
       },
       "foundNothing": "rien trouvé",
       "allFiltered": "hors profil",
       "rungsInProgress": {
         "requested": "demande",
-        "searched": "recherche",
-        "grabbed": "attrape",
+        "searched": "recherche sur les trackers",
+        "grabbed": "choix de la release",
         "downloading": "téléchargement",
-        "arrived": "arrive",
+        "arrived": "copie dans la zone de tri",
         "identified": "identification",
-        "shelved": "rangement",
+        "shelved": "rangement dans la médiathèque",
         "verified": "vérification dans Plex"
       },
       "steps": {
-        "sorted": "trié",
-        "enriched": "enrichi",
-        "shelved": "rangé",
-        "metadata": "métadonnées",
-        "posters": "posters récupérés",
-        "trailer": "bande-annonce"
+        "sorted": "trié par catégorie",
+        "metadata": "métadonnées écrites",
+        "trailer": "bande-annonce récupérée",
+        "shelved": "déplacé sur un disque"
       },
+      "parts": {
+        "metadata": "métadonnées",
+        "posters": "affiches"
+      },
+      "partsJoin": "{{first}} et {{second}}",
+      "partFailed": "en échec — {{parts}}",
+      "partFailedCause": "en échec — {{parts}} : {{cause}}",
       "step": "· {{name}}",
-      "subStep": "· · {{name}}",
       "doneUntimed": "fait",
       "nowUntimed": "en cours",
       "nowSince_one": "en cours depuis {{count}} min",
@@ -3298,6 +3329,12 @@
       "key_missing": "{{provider}} : il manque « {{secret}} » (voir Secrets et accès).",
       "not_configured": "{{provider}} : « {{secret}} » est en place, mais le fournisseur n'est pas listé dans les recommandations."
     },
+    "deckSource": "Suggestions proposées par {{provider}}.",
+    "sourceRefusedLead": "{{provider}} refuse notre clé.",
+    "sourceRefusedRest": "Les suggestions viennent de {{provider}} seul. Il a refusé la clé enregistrée au dernier rafraîchissement ({{time}}) : aucune suggestion n'arrivera tant qu'une clé valide n'est pas enregistrée dans Réglages › Secrets et accès.",
+    "sourceRefusedRestSeveral": "{{provider}} a refusé la clé enregistrée au dernier rafraîchissement ({{time}}) et aucune suggestion n'est venue de {{others}} : les suggestions reviendront quand une clé valide sera enregistrée dans Réglages › Secrets et accès, ou dès qu'une autre source répondra.",
+    "sourceRefusedOthers": "{{provider}} a refusé la clé enregistrée au dernier rafraîchissement ({{time}}) : en attendant, les suggestions viennent de {{others}}. Les siennes reviendront quand une clé valide sera enregistrée dans Réglages › Secrets et accès.",
+    "sourceUnreachable": "{{provider}} n'a pas répondu lors du dernier rafraîchissement ({{time}}) : les suggestions reviendront quand il répondra.",
     "allSeenLead": "Vous avez tout parcouru.",
     "allSeenRest": "Les {{count}} suggestions du lot ont été vues. La réserve en garde d'autres.",
     "allSeenRestList": "Les {{count}} suggestions chargées ont été vues — d'autres attendent d'être chargées.",
@@ -3705,7 +3742,7 @@
     },
     "acquisition": {
       "arrived": {
-        "title": "Arrivé dans la médiathèque",
+        "title": "Rangé dans la médiathèque",
         "body": "{{title}} est disponible."
       },
       "to_handle": {
@@ -3720,7 +3757,15 @@
       },
       "disk_full": {
         "title": "Disque presque plein",
-        "body": "{{disk}} est sous son seuil d'espace libre."
+        "body": "{{disk}} est sous son seuil d'espace libre.",
+        "followed": {
+          "title": "Disque presque plein",
+          "body": "{{disk}} est sous son seuil d'espace libre : {{item}} attend de la place."
+        },
+        "unreadable": {
+          "title": "Espace libre illisible",
+          "body": "L'espace libre de {{disk}} n'a pas pu être lu : {{item}} attend."
+        }
       },
       "service_down": {
         "title": "Service injoignable",
@@ -3744,7 +3789,7 @@
       },
       "supervisor_down": {
         "title": "Superviseur arrêté",
-        "body": "Le superviseur est arrêté, ou il refuse de démarrer parce que sa bibliothèque est refusée. Voir Système."
+        "body": "Le superviseur est arrêté, ou il refuse de démarrer parce que sa bibliothèque ou sa base des acquisitions est refusée. Voir Système."
       }
     },
     "account": {
@@ -3794,8 +3839,8 @@
       },
       "acquisition": {
         "arrived": {
-          "label": "Arrivées",
-          "description": "Un film ou un épisode suivi arrive dans la médiathèque."
+          "label": "Rangés dans la médiathèque",
+          "description": "Un film ou un épisode suivi est rangé dans la médiathèque."
         },
         "to_handle": {
           "label": "À traiter",
@@ -3817,7 +3862,7 @@
         },
         "supervisor_down": {
           "label": "Superviseur arrêté",
-          "description": "Le superviseur est arrêté, ou il refuse de démarrer : sa bibliothèque est refusée."
+          "description": "Le superviseur est arrêté, ou il refuse de démarrer : sa bibliothèque ou sa base des acquisitions est refusée."
         }
       },
       "account": {
@@ -3837,7 +3882,7 @@
     },
     "system": {
       "supervisor": {
-        "boot_refused": "Le superviseur n'a pas démarré : sa bibliothèque a été refusée et il reste arrêté. La cause est dans le journal du serveur."
+        "boot_refused": "Le superviseur n'a pas démarré : sa bibliothèque ou sa base des acquisitions a été refusée et il reste arrêté. La cause est dans le journal du serveur."
       }
     }
   },
@@ -3909,6 +3954,8 @@
         "seed_only": "{{name}} : rien à ranger, seulement à partager",
         "destination_refused": "{{name}} : destination refusée",
         "already_exists": "{{name}} : déjà présent à destination",
+        "merge_landing_kept": "{{name}} : pas trié, le dossier déjà présent à destination contient un reste d'une fusion interrompue, peut-être la seule copie : à vérifier à la main",
+        "folder_unlisted": "{{name}} : pas trié, le dossier déjà présent à destination n'a pas pu être lu en entier : ce qu'il contient est inconnu",
         "failed": "{{name}} : tri échoué ({{errorClass}})"
       },
       "clean": {
@@ -3964,7 +4011,8 @@
         "episode_exists": "{{name}} : {{file}} existe déjà dans {{destination}}",
         "episodes_not_renamed_one": "{{name}} : {{count}} épisode non renommé",
         "episodes_not_renamed_other": "{{name}} : {{count}} épisodes non renommés",
-        "episodes_unmatched": "{{name}} : épisodes non reconnus — {{filesSaid}}"
+        "episodes_unmatched": "{{name}} : épisodes non reconnus — {{filesSaid}}",
+        "episode_coverage_unknown": "{{name}} : fichier(s) gardé(s) sous leur nom — les épisodes qu'ils contiennent n'ont pas pu être lus dans ce nom : {{filesSaid}}"
       },
       "cleanup": {
         "removed": "Retiré : {{path}}",
@@ -4009,8 +4057,11 @@
         "no_disk_with_room": "{{name}} : aucun disque n'a la place ({{categorySaid}})",
         "replace_identity_conflict": "{{name}} : pas remplacé, l'identifiant {{provider}} diffère ({{sourceId}} contre {{targetId}})",
         "merge_identity_conflict": "{{name}} : pas fusionné, l'identifiant {{provider}} diffère ({{sourceId}} contre {{targetId}})",
-        "identity_unverified": "{{name}} : pas rangé, l'identité du dossier en place n'a pas pu être vérifiée",
+        "identity_unverified": "{{name}} : pas rangé, {{causeSaid}}",
+        "merge_landing_kept": "{{name}} : pas rangé, {{path}} contient un reste d'une fusion interrompue, peut-être la seule copie : à vérifier à la main",
+        "folder_unlisted": "{{name}} : pas rangé, {{path}} n'a pas pu être lu en entier : ce qu'il contient est inconnu",
         "existing_copy_unknown": "{{name}} : pas rangé, le disque {{disk}} n'a pas pu être lu et une copie existante s'y trouve peut-être",
+        "seed_obligations_unknown": "{{name}} : pas rangé, l'obligation de partage du dossier en place n'a pas pu être lue",
         "aside_left": "{{name}} : pas rangé, le dossier {{aside}} mis de côté par un passage précédent est toujours là",
         "superseded": "{{name}} : écarté au profit de {{winner}}",
         "destination_refused": "{{name}} : pas rangé, son dossier ou sa destination est hors des dossiers de cet environnement",
@@ -4021,6 +4072,14 @@
         "would_clean_orphans_other": "{{count}} restes temporaires seraient retirés",
         "merge_backup_left": "Sauvegarde de fusion laissée en place, à vérifier puis nettoyer à la main : {{path}}"
       }
+    },
+    "identityCause": {
+      "old_style_nfo": "le fichier NFO du dossier déjà en place dans la médiathèque est d'un ancien format, sans identifiant lisible. Ouvrez sa fiche dans la médiathèque et touchez « Re-scraper les métadonnées » ; le rangement pourra ensuite être relancé.",
+      "no_id": "le dossier déjà en place dans la médiathèque n'a pas de fichier NFO lisible avec un identifiant (absent ou mal formé). Rien n'a été touché.",
+      "unreadable": "un fichier NFO n'a pas pu être lu (celui du dossier à ranger ou celui du dossier déjà en place). Rien n'a été touché ; ce qui l'empêche se règle en dehors de l'application.",
+      "staged_no_id": "le fichier NFO du dossier à ranger n'a pas d'identifiant lisible. Rien n'a été touché ; son identification est à refaire avant le rangement.",
+      "no_common_provider": "le dossier à ranger et celui déjà en place n'ont aucun identifiant fournisseur en commun, donc rien ne prouve que c'est le même titre. Rien n'a été touché.",
+      "unknown": "l'identité du dossier en place n'a pas pu être vérifiée"
     },
     "category": {
       "movies": "films",

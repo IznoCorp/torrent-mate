@@ -231,7 +231,7 @@ The scan modes, the drift policy and the budgets are in [`indexer.md`](indexer.m
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `metadata.providers.<name>.enabled` | bool | true | Switches a metadata provider (`tmdb`, `tvdb`, `omdb`, `imdb`, `rotten_tomatoes`, `trakt`). The template enables TMDB and TVDB only. |
-| `metadata.priorities.<use>` | map name → int | `{}` | The order of the providers for `movie_scraping`, `series_scraping`, `episode_scraping`, `recommendations` and `notations`; lower wins. |
+| `metadata.priorities.episode_scraping` | map name → int | `{}` | The order of the providers an episode is fetched from; lower wins. The only order any code reads: `movie_scraping`, `series_scraping`, `recommendations` and `notations` are still accepted in a file but ignored, and the settings page does not list them (the recommendation sources are `providers.RecommendationProvider`). |
 | `metadata.defaults.language`, `.fallback_language`, `.prefer_local_title` | string, string, bool | `fr-FR`, `en-US`, true | The language defaults of the providers. |
 | `metadata.episode_scraping_policy.lock_to_series_provider` | bool | true | An episode is scraped from the provider that owns the series. |
 | `metadata.episode_scraping_policy.allow_synthetic_rename_on_unmatched` | bool | false | Rename an episode no provider matched to a synthetic title. |
@@ -271,7 +271,7 @@ How the scopes keep the environments apart is [`operations.md`](operations.md#th
 | `tracker.providers.<name>.economy.min_seed_time` | duration | required | `"72h"` and the like (`s`, `m`, `h`, `d`, `w`), or integer seconds. |
 | `tracker.providers.<name>.economy.hit_and_run_grace` | duration | 0 | The grace after a download before a hit-and-run counts. |
 | `tracker.providers.<name>.economy.alert_threshold` | float or null | 1.2 | A ratio alert under this value; null switches it off. Absent applies 1.2, also with no economy block. |
-| `tracker.priority` | list | `[]` | The order the trackers are searched and preferred. |
+| `tracker.priority` | list | `[]` | The order the trackers are searched and preferred. An enabled tracker the list leaves out is searched after the listed ones, in the file's order of `providers`, and the boot logs one line naming them (`tracker_unlisted_in_priority`); only `enabled: false` switches a tracker off. |
 | `tracker.priority_by_media_type` | map `movie`/`tv` → list | `{}` | A different order for one media type. |
 | `tracker.max_total_results` | int | 50 | The results kept across all trackers. |
 | `tracker.max_per_tracker` | int | 30 | The results kept per tracker. |

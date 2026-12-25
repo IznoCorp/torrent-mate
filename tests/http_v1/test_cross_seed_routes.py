@@ -36,7 +36,12 @@ from personalscraper.app.supervisor.model import CrossSeedAct, CrossSeedJob, Lan
 from personalscraper.app.trackers import sheet_medium
 from personalscraper.app.trackers.publication import UploadService
 from personalscraper.app.tunnels.model import Tunnel, TunnelId, TunnelKind
-from personalscraper.conf.models.api_config import TrackerConfig, TrackerProviderConfig
+from personalscraper.conf.models.api_config import (
+    TorrentClientEntry,
+    TorrentConfig,
+    TrackerConfig,
+    TrackerProviderConfig,
+)
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.watch_seed import CrossSeedConfig
 from personalscraper.config import Settings
@@ -690,7 +695,8 @@ class TestReadMediaCrossSeed:
                     "pairs": _origin_row(client)["pairs"],
                     "titleExcluded": False,
                 }
-            ]
+            ],
+            "clientOff": False,
         }
         assert [pair["tracker"] for pair in response.json()["torrents"][0]["pairs"]] == ["v3x"]
 
@@ -700,17 +706,61 @@ class TestReadMediaCrossSeed:
         """200 and no torrent, never a 404."""
         response = v1_client(rights=VIEW).get("/media/tvdb/81189/cross-seed")
 
-        assert (response.status_code, response.json()) == (200, {"torrents": []})
+        assert (response.status_code, response.json()) == (200, {"torrents": [], "clientOff": False})
 
-    @pytest.mark.parametrize("client", [None, UnreachableClient([])], ids=["not_configured", "unreachable"])
-    def test_without_a_client_that_answers_it_is_503(
+    def test_an_enabled_client_that_does_not_answer_is_503(
         self,
-        client: FakeClient | None,
         v1_client: Callable[..., TestClient],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """503 ``download.client_unavailable``."""
-        _lend(monkeypatch, client)
+        """503 ``download.client_unavailable``: an outage."""
+        _lend(monkeypatch, UnreachableClient([]))
+
+        response = v1_client(rights=VIEW).get("/media/tmdb/603/cross-seed")
+
+        assert _refusal(response) == (503, "download.client_unavailable")
+
+    def test_a_client_never_configured_is_served_off_never_a_503(
+        self,
+        v1_client: Callable[..., TestClient],
+        test_config: Config,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """No client is active: nobody asked one to answer, the same off state as a disabled client."""
+        monkeypatch.setattr(test_config, "torrent", TorrentConfig(active=""))
+        _lend(monkeypatch, None)
+
+        response = v1_client(rights=VIEW).get("/media/tmdb/603/cross-seed")
+
+        assert (response.status_code, response.json()) == (200, {"torrents": [], "clientOff": True})
+
+    def test_a_client_switched_off_by_the_configuration_is_served_off_never_a_503(
+        self,
+        v1_client: Callable[..., TestClient],
+        test_config: Config,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A disabled active client is a state: 200, no torrent, ``clientOff`` true."""
+        monkeypatch.setattr(
+            test_config, "torrent", TorrentConfig(active="qbit", clients={"qbit": TorrentClientEntry(enabled=False)})
+        )
+        _lend(monkeypatch, None)
+
+        response = v1_client(rights=VIEW).get("/media/tmdb/603/cross-seed")
+
+        assert (response.status_code, response.json()) == (200, {"torrents": [], "clientOff": True})
+
+    def test_a_client_switched_on_that_does_not_answer_is_still_503(
+        self,
+        v1_client: Callable[..., TestClient],
+        test_config: Config,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """An outage is not an off state: the refusal stays."""
+        monkeypatch.setattr(
+            test_config, "torrent", TorrentConfig(active="qbit", clients={"qbit": TorrentClientEntry(enabled=True)})
+        )
+        _lend(monkeypatch, UnreachableClient([]))
 
         response = v1_client(rights=VIEW).get("/media/tmdb/603/cross-seed")
 

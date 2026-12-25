@@ -8,7 +8,7 @@ grabbed row holds any more.
 Beside the marks, the instant of the last pass that read the client connected (row 717, R1), one key of
 the ``watch_state`` key-value table: a mark counts only time such passes covered.
 
-Beside them, the downloads whose replacement the reswitch holds back (row 954, migration 044): one row per
+Beside them, the downloads whose replacement the reswitch holds back (row 954, migration 046): one row per
 hash with the cause, when the run began and when the cause was last read. A row stays until the download is
 switched, moves, completes or leaves the client's list: a withholding dates the marks again, so the next pass
 reads the same download merely stalled.

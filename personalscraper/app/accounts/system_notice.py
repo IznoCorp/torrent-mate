@@ -5,9 +5,10 @@ account's language) raised by the machine, not by an account's own act. It is ad
 Admin accounts, the ones who can act on it.
 
 The refused supervisor boot is the first: when the library store is refused for good (a failed
-script, a store newer than the code, a corrupt store, a bad path) the supervisor exits and PM2
-leaves it stopped, so the log event is read by nobody. The notice is written in ``app.db``, which
-the refusal does not touch, and so reaches the Admins without the library it failed to open.
+script, a store newer than the code, a corrupt store, a bad path), or the acquire store lies beside
+a quarantined copy of itself, the supervisor exits and PM2 leaves it stopped, so the log event is
+read by nobody. The notice is written in ``app.db``, which the refusal does not touch, and so reaches
+the Admins without the store it refused.
 
 A push goes out too (the operator's ruling O6: the signal is FCM and the application): the type
 ``system.supervisor_down`` is gated by ``system.view`` like the other ``system.*`` types, so every
@@ -33,8 +34,9 @@ from personalscraper.push.dispatch import PushChannel
 
 log = get_logger("app.accounts.system_notice")
 
-#: What the notice tells: the supervisor did not start, its library store was refused for good. No
-#: parameter: the reason is in the server log (``supervisor.library_migration_failed``).
+#: What the notice tells: the supervisor did not start, its library or acquire store was refused for good.
+#: No parameter: the reason is in the server log (``supervisor.library_migration_failed``,
+#: ``supervisor.acquire_quarantined``).
 BOOT_REFUSED_CODE: Final = "system.supervisor.boot_refused"
 
 #: The push type an account switches (the contract's ``NotificationType``, right ``system.view``);

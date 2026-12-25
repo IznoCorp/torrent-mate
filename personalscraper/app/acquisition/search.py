@@ -125,7 +125,7 @@ class SearchedMedium:
     Attributes:
         provider: ``"tmdb"`` or ``"tvdb"``.
         provider_id: The provider's numeric id (``0`` when it ever returns a non-numeric one).
-        title: The provider's title.
+        title: The provider's title in the client's language when it holds one (``display_title``), else its title.
         year: The release or first-air year, or ``None``.
         kind: ``"movie"`` or ``"tv"``, read off the candidate's own media type.
         poster_url: The poster URL, or ``None``.
@@ -622,7 +622,7 @@ def _medium_of(candidate: RankedResult) -> SearchedMedium:
     return SearchedMedium(
         provider=result.provider,
         provider_id=provider_id,
-        title=result.title,
+        title=result.display_title or result.title,
         year=result.year,
         kind="tv" if str(result.media_type) == "tv" else "movie",
         poster_url=result.poster_url or None,

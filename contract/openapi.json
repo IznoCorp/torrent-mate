@@ -1737,7 +1737,7 @@
         "operationId": "readMediaCrossSeed",
         "x-rights": "trackers.view",
         "summary": "The medium's cross-seed, tracker by tracker",
-        "description": "Demand C (L17's first drawing, taken over by L18, F25): for each origin torrent of the medium still in the client, its state on every other eligible tracker. Gated by `trackers.view`, the same right as the Trackers page it summarises (L18 DESIGN § 1.2), refused 403 to an account without it. Read once per visit of the sheet, never polled (R-L17-k); the stream's cross-seed events refresh it. Refused 503 `download.client_unavailable`, the download client does not answer. A medium with no torrent in the client answers an empty list, never a 404.",
+        "description": "Demand C (L17's first drawing, taken over by L18, F25): for each origin torrent of the medium still in the client, its state on every other eligible tracker. Gated by `trackers.view`, the same right as the Trackers page it summarises (L18 DESIGN § 1.2), refused 403 to an account without it. Read once per visit of the sheet, never polled (R-L17-k); the stream's cross-seed events refresh it. Refused 503 `download.client_unavailable`, the download client does not answer (an outage). A client the configuration switches off, or none configured, is no refusal: it answers 200 with no torrent and `clientOff` true. A medium with no torrent in the client answers an empty list, never a 404.",
         "tags": [
           "media",
           "trackers"
@@ -2846,6 +2846,54 @@
           "SUGGESTIONS"
         ],
         "description": "The deck, minus what the library owns, what is followed, and what the SIGNED-IN ACCOUNT rejected (`rejectSuggestion`): another account's rejection hides nothing from it."
+      }
+    },
+    "/acquisition/recommendation-sources": {
+      "get": {
+        "operationId": "readRecommendationSources",
+        "x-rights": [
+          "acquisition.request",
+          "system.view",
+          "configuration.view"
+        ],
+        "summary": "How the last suggestions refresh's ask of each recommendation source ended",
+        "tags": [
+          "acquisition"
+        ],
+        "responses": {
+          "200": {
+            "description": "one entry per source the refresh asks today (listed under `RecommendationProvider` with its key set); a source not listed, or listed without its key, is absent (the deck's `unavailable` says what it lacks)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RecommendationSource"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "description": "The ONE fact Découvrir, Système and Réglages read to say that a source refuses our key, does not answer, or was never asked (row 916). Derived once, by the refresh; no screen derives it from an empty deck."
       }
     },
     "/acquisition/suggestions/{suggestionId}/rejection": {
@@ -9477,10 +9525,18 @@
               }
             ],
             "description": "why the deck cannot be refilled, told on the deck's first page only and absent otherwise: no provider that recommends is able to run, so no refresh will ever add a card. The interface says so instead of promising suggestions"
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the provider the deck was fed by — the first source, in priority order, that answered with a title (`trakt`, `tmdb`); null when the deck holds no card. The interface names it over the deck"
           }
         },
         "required": [
           "nextCursor",
+          "source",
           "suggestions"
         ]
       },
@@ -9534,6 +9590,46 @@
           "provider",
           "secret"
         ]
+      },
+      "RecommendationSource": {
+        "type": "object",
+        "description": "how the last suggestions refresh's ask of one recommendation source ended",
+        "required": [
+          "provider",
+          "outcome",
+          "httpStatus",
+          "at"
+        ],
+        "properties": {
+          "provider": {
+            "type": "string",
+            "description": "the source's name"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "answered",
+              "refused",
+              "unreachable",
+              "never_asked"
+            ],
+            "description": "`answered`: a call answered; `refused`: none did and one was refused (401, 403) — the source refuses our key; `unreachable`: none did and none was refused (a timeout, a lost connection, a 5xx, a 429); `never_asked`: no refresh asked it"
+          },
+          "httpStatus": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "the refusal's status, or the outage's last one; null when none came or none applies"
+          },
+          "at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "when the refresh asked it, epoch seconds; null when never asked"
+          }
+        }
       },
       "Release": {
         "type": "object",
@@ -10952,6 +11048,13 @@
             "type": "boolean",
             "description": "it ended after the run was recorded as ended: one medium's Plex check that settled after its passage, its status and end read from its tunnel. Absent or false for every other step"
           },
+          "endedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ISO 8601, UTC: when the step ended; null when it recorded no end. Served on the list too, so its line says the hour of a step that ended after the run (row 906)"
+          },
           "successCount": {
             "type": [
               "integer",
@@ -11328,6 +11431,13 @@
               "null"
             ],
             "description": "for one medium's passage, its title; null otherwise"
+          },
+          "journeyId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "for one medium's passage, the journey it climbed: the id its card serves in `journeyId`, by which the page points at that card in « À traiter » (row 906); null for any other run, and for a passage whose request is gone"
           }
         },
         "required": [
@@ -11685,7 +11795,7 @@
           },
           "minimumRatio": {
             "type": "number",
-            "description": "the ratio floor owed, read from the tracker's economy when the grab happened"
+            "description": "the ratio floor owed: the BINDING one, the higher of the floor written on the row when the grab happened (`writtenRule`) and its tracker's today (`todayRule`) — a row is never read met under a floor lower than today's rule, nor today's under one lower than the row's (row 960)"
           },
           "requiredRatio": {
             "type": [
@@ -11701,7 +11811,34 @@
           },
           "minimumSeedTimeSeconds": {
             "type": "integer",
-            "description": "the seed time owed, in seconds"
+            "description": "the seed time owed, in seconds: the binding one, the higher of the written and today's"
+          },
+          "ruleShown": {
+            "type": "string",
+            "enum": ["same", "today", "written", "mixed"],
+            "description": "which rule the floors and `seedRule` above are (row 960): `same`, the rule written on the row judges as its tracker's today; `today`, today's is the stricter; `written`, the written one is; `mixed`, each is stricter on one floor and the binding rule takes the stricter of each. The panel says it beside the floors whenever it is not `same`"
+          },
+          "writtenRule": {
+            "$ref": "#/components/schemas/ObligationRule",
+            "description": "the rule written on the row when it was added (an audit, never rewritten); its kind read from the tracker's economy now when the row recorded none"
+          },
+          "todayRule": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ObligationRule"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its tracker's rule today; null when none is read beside the row (the tracker declares no economy, or the obligation is released or broken: a done act is never judged again)"
+          },
+          "metEarlierAt": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "when the sweep stamped it met under the written rule, Unix-epoch seconds, for an obligation the binding rule owes again (its torrent's figures miss today's stricter rule, or are not read any more); null otherwise. The panel says it is still running, and why"
           },
           "observedRatio": {
             "type": [
@@ -11733,7 +11870,7 @@
               "number",
               "null"
             ],
-            "description": "when it was met, Unix-epoch seconds, or null"
+            "description": "when it was met, Unix-epoch seconds, while the sweep's stamp holds under the binding rule; null when it is not met, and for an obligation met only since a stricter rule bound it (its old stamp is no date of that)"
           },
           "satisfiedBy": {
             "type": [
@@ -11745,7 +11882,7 @@
               "ratio",
               null
             ],
-            "description": "which arm of the rule met it (operator, 2026-10-03, O4): `seedTime`, the seconds really seeded reached `minimumSeedTimeSeconds`; `ratio`, the torrent's ratio reached `requiredRatio`. Null exactly when `satisfiedAt` is null. What the torrent's in-app message says as its why"
+            "description": "which arm of the rule met it (operator, 2026-10-03, O4): `seedTime`, the seconds really seeded reached `minimumSeedTimeSeconds`; `ratio`, the torrent's ratio reached `requiredRatio`. Null when it is not met. Beside a null `satisfiedAt` it names the arm the binding rule is met by now, the old stamp dating a looser rule (row 960). What the torrent's in-app message says as its why"
           },
           "breachedAt": {
             "type": [
@@ -11794,17 +11931,41 @@
           "hitAndRunCount",
           "infoHash",
           "minimumRatio",
+          "metEarlierAt",
           "minimumSeedTimeSeconds",
           "observedRatio",
           "releasedAt",
           "releasedBy",
           "requiredRatio",
+          "ruleShown",
           "satisfiedAt",
           "satisfiedBy",
           "seedRule",
           "sourceTracker",
-          "title"
+          "title",
+          "todayRule",
+          "writtenRule"
         ]
+      },
+      "ObligationRule": {
+        "type": "object",
+        "description": "one rule a seeding obligation may be judged under (row 960): the one written on its row, or its tracker's today",
+        "properties": {
+          "seedRule": {
+            "type": "string",
+            "enum": ["time_or_ratio", "time_only", "unknown"],
+            "description": "what meets it, as `Obligation.seedRule` says it"
+          },
+          "minimumRatio": {
+            "type": "number",
+            "description": "its per-torrent ratio floor, the margin not added"
+          },
+          "minimumSeedTimeSeconds": {
+            "type": "integer",
+            "description": "its seed-time floor, in seconds"
+          }
+        },
+        "required": ["minimumRatio", "minimumSeedTimeSeconds", "seedRule"]
       },
       "Obligations": {
         "type": "object",
@@ -12174,7 +12335,7 @@
           },
           "clientOff": {
             "type": "boolean",
-            "description": "whether nobody asked the client to answer: the active client is switched off or none is active, which is not an outage; false while it answers"
+            "description": "whether nobody asked the client to answer: the active client is switched off or none is configured, which is not an outage; false while it answers"
           },
           "downloads": {
             "type": "array",
@@ -12712,9 +12873,10 @@
             "type": "string",
             "enum": [
               "operator",
-              "failure"
+              "failure",
+              "noClient"
             ],
-            "description": "who switched it off"
+            "description": "who switched it off: the operator, a failure, or `noClient` when the engine has no client for this tracker (its block in the configuration does nothing)"
           },
           "reason": {
             "type": [
@@ -13010,9 +13172,10 @@
       "RefusalCause": {
         "type": "string",
         "enum": [
-          "language"
+          "language",
+          "title"
         ],
-        "description": "a demand of the quality profile that refused a release: `language`, no audio the profile accepts (French unless the profile lists another) (row 857)"
+        "description": "why a release was refused: `language`, no audio the profile accepts (French unless the profile lists another) (row 857); `title`, the release names another film than the one followed, a film only (row 970)"
       },
       "RefusalCount": {
         "type": "object",
@@ -13743,9 +13906,14 @@
               "$ref": "#/components/schemas/MediaCrossSeedOrigin"
             },
             "description": "every origin torrent of the medium still in the client; empty when none is"
+          },
+          "clientOff": {
+            "type": "boolean",
+            "description": "whether nobody asked the client to answer: the active client is switched off or none is configured, so that no torrent is read; a state, not an outage (an outage is the 503 `download.client_unavailable`); false while it answers"
           }
         },
         "required": [
+          "clientOff",
           "torrents"
         ]
       },
@@ -13824,7 +13992,7 @@
           "system.supervisor_down",
           "account.sign_in"
         ],
-        "description": "ONE FCM NOTIFICATION TYPE — the unit a reader switches on or off (the operator, 2026-10-03: « des canaux de notification, de façon à pouvoir couper les notifications FCM de certains types tout en gardant les autres »). Each type: the right an account must hold to receive it, the event that raises it, where its tap lands.\n\n- `obligation.met` — right `trackers.view`; raised by `SeedObligationSatisfied` (K0 P8, written by the obligation sweep), carrying `satisfied_by`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`\n- `obligation.released` — right `trackers.view`; raised by `SeedObligationReleased` — a new event: the sweep's confirmed absence (`goneFromClient`) or `removeDownload` (`removedHere`), carrying `released_by`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`\n- `obligation.breached` — right `trackers.view`; raised by `SeedObligationBreached`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`\n- `tracker.ratio_low` — right `trackers.view`; raised by `RatioMeasured` under the tracker's `economy.alert_threshold` (§ 18, Q10; the trigger and its hysteresis are K5's); lands on `/trackers?list=trackers`\n- `tracker.disabled` — right `trackers.view`; raised by `TrackerDisabled` (E7) — the engine switched a tracker off for a failure (a refused identifier, an unreachable host), once, at the switch; never `TrackerAuthFailed`, which fires on every grab that is refused and never says « switched off »; never the operator's own switch; lands on `/trackers?list=trackers`\n- `crossseed.failed` — right `trackers.view`; raised by `CrossSeedSearched`, when a pair enters a failure of the two FAILURE families only (OPEN 8 = A), not again while it stays there — never a mismatch, never « sans correspondance »; and by `CrossSeedRejected` with `creation_failed` or `publish_failed`, once per publication; lands on `/trackers?panel=torrent:<infoHash>:<tracker> (the origin entry)`\n- `acquisition.arrived` — right `acquisition.follow`; raised by `ItemDispatched` of a filing that added media to the library — a film or a show filed new, or a show merged with an episode it did not hold — once per medium and run, named by its filed folder; never a film replacing its own filed copy, a merge of episodes already there, a re-scrape or a scan; lands on `/media/<provider>/<providerId>?kind=<kind>`, or `/media` when the medium's NFO names no id\n- `acquisition.to_handle` — right `acquisition.todo.view`; meant for an acquisition entering « À traiter » — it waits on an operator's decision (an identification, a release to choose); no code sends it yet, so the served switches leave it out until its sender exists; lands on `/acquisition?tab=todo`\n- `system.run_failed` — right `system.view`; raised by `StepErrored` — a pipeline step failed; lands on `/system`\n- `system.disk_full` — right `system.view`; raised by `DiskFullWarning` — a disk under its free-space threshold; lands on `/system`\n- `system.service_down` — right `system.view`; raised by `CircuitBreakerOpened` — a provider or a service stopped answering — and by the health check's anomalies — a daemon or the pipeline not answering, errors in the log, a log it cannot read; lands on `/system`\n- `system.supervisor_down` — right `system.view`; raised by the web's watch of the supervisor when it stops answering, and by the supervisor's refused boot (its library store refused for good, PM2 leaves it stopped), which the supervisor pushes itself just before it exits; lands on `/system`\n- `account.sign_in` — no right: every account receives it; raised by `PlexSessionOpened` — a Plex sign-in opened a new session of the account (the operator's ruling Q4 A, 2026-10-06: a PIN confirmed by the wrong person signs THEM in); lands on `/account`, where the session can be ended",
+        "description": "ONE FCM NOTIFICATION TYPE — the unit a reader switches on or off (the operator, 2026-10-03: « des canaux de notification, de façon à pouvoir couper les notifications FCM de certains types tout en gardant les autres »). Each type: the right an account must hold to receive it, the event that raises it, where its tap lands.\n\n- `obligation.met` — right `trackers.view`; raised by `SeedObligationSatisfied` (K0 P8, written by the obligation sweep), carrying `satisfied_by`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`\n- `obligation.released` — right `trackers.view`; raised by `SeedObligationReleased` — a new event: the sweep's confirmed absence (`goneFromClient`) or `removeDownload` (`removedHere`), carrying `released_by`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`\n- `obligation.breached` — right `trackers.view`; raised by `SeedObligationBreached`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`\n- `tracker.ratio_low` — right `trackers.view`; raised by `RatioMeasured` under the tracker's `economy.alert_threshold` (§ 18, Q10; the trigger and its hysteresis are K5's); lands on `/trackers?list=trackers`\n- `tracker.disabled` — right `trackers.view`; raised by `TrackerDisabled` (E7) — the engine switched a tracker off for a failure (a refused identifier, an unreachable host), once, at the switch; never `TrackerAuthFailed`, which fires on every grab that is refused and never says « switched off »; never the operator's own switch; lands on `/trackers?list=trackers`\n- `crossseed.failed` — right `trackers.view`; raised by `CrossSeedSearched`, when a pair enters a failure of the two FAILURE families only (OPEN 8 = A), not again while it stays there — never a mismatch, never « sans correspondance »; and by `CrossSeedRejected` with `creation_failed` or `publish_failed`, once per publication; lands on `/trackers?panel=torrent:<infoHash>:<tracker> (the origin entry)`\n- `acquisition.arrived` — right `acquisition.follow`; raised by `ItemDispatched` of a filing that added media to the library — a film or a show filed new, or a show merged with an episode it did not hold — once per medium and run, named by its filed folder; never a film replacing its own filed copy, a merge of episodes already there, a re-scrape or a scan; lands on `/media/<provider>/<providerId>?kind=<kind>`, or `/media` when the medium's NFO names no id\n- `acquisition.to_handle` — right `acquisition.todo.view`; meant for an acquisition entering « À traiter » — it waits on an operator's decision (an identification, a release to choose); no code sends it yet, so the served switches leave it out until its sender exists; lands on `/acquisition?tab=todo`\n- `system.run_failed` — right `system.view`; raised by `StepErrored` — a pipeline step failed; lands on `/system`\n- `system.disk_full` — right `system.view`; raised by `DiskFullWarning` — a disk under its free-space threshold; lands on `/system`\n- `system.service_down` — right `system.view`; raised by `CircuitBreakerOpened` — a provider or a service stopped answering — and by the health check's anomalies — a daemon or the pipeline not answering, errors in the log, a log it cannot read; lands on `/system`\n- `system.supervisor_down` — right `system.view`; raised by the web's watch of the supervisor when it stops answering, and by the supervisor's refused boot (its library store or its acquisition store refused for good, PM2 leaves it stopped), which the supervisor pushes itself just before it exits; lands on `/system`\n- `account.sign_in` — no right: every account receives it; raised by `PlexSessionOpened` — a Plex sign-in opened a new session of the account (the operator's ruling Q4 A, 2026-10-06: a PIN confirmed by the wrong person signs THEM in); lands on `/account`, where the session can be ended",
         "x-rights": {
           "obligation.met": "trackers.view",
           "obligation.released": "trackers.view",
@@ -14004,7 +14172,7 @@
           "account.sign_in.unknown_device",
           "system.supervisor.boot_refused"
         ],
-        "description": "WHAT AN IN-APP NOTICE TELLS, as a code the interface words in the account's language — the same code its push carries (`PushCode`), save `system.supervisor.boot_refused`, whose push carries `system.supervisor_down`. Parameters: `device` for `account.sign_in.device`; none for `account.sign_in.unknown_device`; none for `system.supervisor.boot_refused`, raised for every Admin account when the supervisor's boot is refused for good (its library store is refused, PM2 leaves it stopped) — the cause is in the server log."
+        "description": "WHAT AN IN-APP NOTICE TELLS, as a code the interface words in the account's language — the same code its push carries (`PushCode`), save `system.supervisor.boot_refused`, whose push carries `system.supervisor_down`. Parameters: `device` for `account.sign_in.device`; none for `account.sign_in.unknown_device`; none for `system.supervisor.boot_refused`, raised for every Admin account when the supervisor's boot is refused for good (its library store or its acquisition store is refused, PM2 leaves it stopped) — the cause is in the server log."
       },
       "Notice": {
         "type": "object",
@@ -14064,6 +14232,8 @@
           "acquisition.to_handle",
           "system.run_failed",
           "system.disk_full",
+          "system.disk_full.followed",
+          "system.disk_full.unreadable",
           "system.service_down",
           "system.service_down.log_errors",
           "system.service_down.log_unreadable",
@@ -14073,7 +14243,7 @@
           "account.sign_in.device",
           "account.sign_in.unknown_device"
         ],
-        "description": "THE CODE A PUSH CARRIES (`webpush.data.code`, fcm-api.md « Message shape ») — never a sentence: the device's worker words it from the `push` namespace of the catalogue `webpush.data.language` names — the RECIPIENT ACCOUNT's `Language`, filled by the server per account (FG-2 A); absent or unknown, the worker words it in English (OPEN-2 B). A code is its NotificationType, or the type and one variant segment (`obligation.met.seed_time`): the variant carries the why the message says, the type is what the reader switches. A variant the worker holds no words for is worded by its type's own line, where the type has one. `crossseed.failed.<reason>` names the pair's failure; the bare `crossseed.failed` is the line of a reason a device does not know. Parameters, all strings or numbers, never words: `title` (the medium's title as the engine composes it) and `tracker` for every `obligation.*`, `tracker.*` and `crossseed.failed` code; `title` for `acquisition.*`; `disk` for `system.disk_full`; `service` for `system.service_down`; `count` (the error lines the health check found in the log, within its lookback window) for `system.service_down.log_errors`, none for `system.service_down.log_unreadable` (the health check could not read the log); `disk` (the configured ids of the library disks the mount probe refuses, joined by a comma) for `system.service_down.disk_unmounted` (one disk) and `system.service_down.disks_unmounted` (several); `step` for `system.run_failed`; none for `system.supervisor_down`; `device` for `account.sign_in.device` (the browser and system the session's user agent names, « Firefox · macOS »), none for `account.sign_in.unknown_device`."
+        "description": "THE CODE A PUSH CARRIES (`webpush.data.code`, fcm-api.md « Message shape ») — never a sentence: the device's worker words it from the `push` namespace of the catalogue `webpush.data.language` names — the RECIPIENT ACCOUNT's `Language`, filled by the server per account (FG-2 A); absent or unknown, the worker words it in English (OPEN-2 B). A code is its NotificationType, or the type and one variant segment (`obligation.met.seed_time`): the variant carries the why the message says, the type is what the reader switches. A variant the worker holds no words for is worded by its type's own line, where the type has one. `crossseed.failed.<reason>` names the pair's failure; the bare `crossseed.failed` is the line of a reason a device does not know. Parameters, all strings or numbers, never words: `title` (the medium's title as the engine composes it) and `tracker` for every `obligation.*`, `tracker.*` and `crossseed.failed` code; `title` for `acquisition.*`; `disk` for `system.disk_full`; `disk` and `item` (the followed download that waits for room, as the engine names it: the follow's title with its season and episode, else the release) for `system.disk_full.followed` (the free space read under the floor that download needs) and `system.disk_full.unreadable` (the free space could not be read: no figure is said, the disk is not known to be full); `service` for `system.service_down`; `count` (the error lines the health check found in the log, within its lookback window) for `system.service_down.log_errors`, none for `system.service_down.log_unreadable` (the health check could not read the log); `disk` (the configured ids of the library disks the mount probe refuses, joined by a comma) for `system.service_down.disk_unmounted` (one disk) and `system.service_down.disks_unmounted` (several); `step` for `system.run_failed`; none for `system.supervisor_down`; `device` for `account.sign_in.device` (the browser and system the session's user agent names, « Firefox · macOS »), none for `account.sign_in.unknown_device`."
       },
       "RefusalCode": {
         "type": "string",
@@ -14433,9 +14603,10 @@
           "restriction": {
             "type": "string",
             "enum": [
-              "sign_in_only"
+              "sign_in_only",
+              "disabled"
             ],
-            "description": "`sign_in_only` for Plex where it serves the sign-in alone (`web.plex_sign_in_only`): the interface says so in place of a state; absent otherwise"
+            "description": "`sign_in_only` for Plex where it serves the sign-in alone (`web.plex_sign_in_only`), `disabled` for the torrent client the configuration switches off (`enabled: false` on the active one): the interface says so in place of a state; absent otherwise"
           }
         },
         "required": [
@@ -14475,9 +14646,14 @@
               "null"
             ],
             "description": "null when the disk cannot be read"
+          },
+          "floorBytes": {
+            "type": "integer",
+            "description": "the free space under which the engine files nothing on this disk: the staging's floor for `staging`, the library disks' floor for the others, the value its `state` was decided against (row 905)"
           }
         },
         "required": [
+          "floorBytes",
           "freeBytes",
           "id",
           "state",
@@ -14728,6 +14904,8 @@
           "step.sort.seed_only",
           "step.sort.destination_refused",
           "step.sort.already_exists",
+          "step.sort.merge_landing_kept",
+          "step.sort.folder_unlisted",
           "step.sort.failed",
           "step.clean.extracted",
           "step.clean.would_extract",
@@ -14773,6 +14951,7 @@
           "step.scrape.episode_exists",
           "step.scrape.episodes_not_renamed",
           "step.scrape.episodes_unmatched",
+          "step.scrape.episode_coverage_unknown",
           "step.cleanup.removed",
           "step.cleanup.would_remove",
           "step.cleanup.remove_failed",
@@ -14808,7 +14987,10 @@
           "step.dispatch.replace_identity_conflict",
           "step.dispatch.merge_identity_conflict",
           "step.dispatch.identity_unverified",
+          "step.dispatch.merge_landing_kept",
+          "step.dispatch.folder_unlisted",
           "step.dispatch.existing_copy_unknown",
+          "step.dispatch.seed_obligations_unknown",
           "step.dispatch.aside_left",
           "step.dispatch.superseded",
           "step.dispatch.destination_refused",

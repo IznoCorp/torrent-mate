@@ -202,7 +202,7 @@ class TestAcquisition:
                 WantedItem(
                     media_ref=MediaRef(tvdb_id=81189),
                     kind="episode",
-                    status="grabbed",
+                    status="pending",
                     enqueued_at=20,
                     followed_id=followed,
                     season=1,
@@ -340,7 +340,7 @@ class TestAcquisition:
                     WantedItem(
                         media_ref=MediaRef(tvdb_id=81189),
                         kind="season",
-                        status="grabbed",
+                        status="pending",
                         enqueued_at=20,
                         followed_id=followed,
                         season=season,
@@ -393,7 +393,7 @@ class TestAcquisition:
                     WantedItem(
                         media_ref=MediaRef(tvdb_id=81189),
                         kind="season",
-                        status="fallback_episodes",
+                        status="pending",
                         enqueued_at=20,
                         followed_id=followed,
                         season=number,
@@ -401,8 +401,10 @@ class TestAcquisition:
                 )
                 for number, name in enumerate(("holding", "empty"), start=1)
             }
+            # The guarded mark_grabbed refuses a settled row: grab it live, then settle both.
             store.wanted.mark_grabbed(ids["holding"], _HASH)
             store.wanted.set_status(ids["holding"], "fallback_episodes")
+            store.wanted.set_status(ids["empty"], "fallback_episodes")
 
         listed = [one.wanted_id for one in _facts(test_config).open_acquisitions()]
 
@@ -417,7 +419,8 @@ class TestAcquisition:
                     WantedItem(
                         media_ref=MediaRef(tvdb_id=81189),
                         kind="episode",
-                        status=status,  # type: ignore[arg-type]
+                        # mark_grabbed below grabs the row: the store refuses a row seeded already grabbed.
+                        status="pending" if status == "grabbed" else status,  # type: ignore[arg-type]
                         enqueued_at=20,
                         followed_id=followed,
                         season=1,
@@ -445,7 +448,8 @@ class TestAcquisition:
                     WantedItem(
                         media_ref=MediaRef(tvdb_id=81189),
                         kind="episode",
-                        status=status,  # type: ignore[arg-type]
+                        # mark_grabbed below grabs the row: the store refuses a row seeded already grabbed.
+                        status="pending" if status == "grabbed" else status,  # type: ignore[arg-type]
                         enqueued_at=20,
                         followed_id=followed,
                         season=1,
@@ -556,7 +560,7 @@ class TestAcquisition:
                     WantedItem(
                         media_ref=MediaRef(tvdb_id=81189),
                         kind="season",
-                        status="grabbed",
+                        status="pending",
                         enqueued_at=20,
                         followed_id=followed,
                         season=season,

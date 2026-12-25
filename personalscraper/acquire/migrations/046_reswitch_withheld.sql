@@ -1,4 +1,4 @@
--- 044: which grabbed downloads the reswitch holds back the replacement of, why, and since when (row 954).
+-- 046: which grabbed downloads the reswitch holds back the replacement of, why, and since when (row 954).
 --
 -- A pass that judged a download dead and still switched nothing (every incomplete grab stalled together, a
 -- client that reads disconnected, a download folder absent…) said so on its console line and in the log, and on
@@ -24,7 +24,7 @@ CREATE TABLE reswitch_withheld (
     progress  REAL NOT NULL
 );
 
-INSERT OR IGNORE INTO schema_version(version) VALUES (44);
-PRAGMA user_version = 44;
+INSERT OR IGNORE INTO schema_version(version) VALUES (46);
+PRAGMA user_version = 46;
 
 COMMIT;

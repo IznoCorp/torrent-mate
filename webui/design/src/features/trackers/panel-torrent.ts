@@ -24,6 +24,7 @@ import { ORIGIN_MARK, deadlineOf, episodeCode, errorOf, owedBy, sourcesOf, trans
 import { isSeeding } from "./cross-seed-state";
 import { withheldSentences } from "../../lib/replacement-withheld";
 import { messageOf } from "./obligation-outcome";
+import { ruleShownInWords } from "./rule-words";
 // The cross-seed block an origin's panel draws, declared to the panel as it evaluates.
 import "./panel-cross-seed";
 // The obligation's outcome, the message that leads the panel.
@@ -69,10 +70,14 @@ function obligationOf(obligation: Obligation | undefined, state?: Download["dead
   if (obligation === undefined) return say((state && UNBOUND_OBLIGATION[state]) ?? "obligationUnknown");
   if (obligation.releasedAt !== null) return say("obligationReleased", { date: dayOf(obligation.releasedAt) });
   if (obligation.breachedAt !== null) return say("obligationBroken", { date: dayOf(obligation.breachedAt) });
+  // STAMPED UNDER A LOOSER RULE THAN TODAY'S (row 960): owed again, and the panel says why.
+  if (obligation.metEarlierAt !== null) return say("obligationMetEarlier", { date: dayOf(obligation.metEarlierAt) });
   if (obligation.satisfiedAt !== null)
     return obligation.satisfiedBy === null
       ? say("obligationMet", { date: dayOf(obligation.satisfiedAt) })
       : say(`obligationMetBy.${obligation.satisfiedBy}`, { date: dayOf(obligation.satisfiedAt) });
+  // MET SINCE A STRICTER RULE BOUND IT: by the arm that holds today, never the old stamp's date.
+  if (obligation.satisfiedBy !== null) return say(`obligationMetNowBy.${obligation.satisfiedBy}`);
   return say("obligationRunning");
 }
 
@@ -97,8 +102,9 @@ function floorWritten(value: number): string {
 }
 
 /**
- * The ratio that frees an obligation, with what makes it: the tracker's minimum plus the margin, from the
- * served figures (« 1,10 = minimum du tracker 1,0 + marge 0,1 »).
+ * The ratio that frees an obligation, with what makes it: the minimum of the rule applied (the binding
+ * floor, which is the written rule's where that binds) plus the margin, from the served figures
+ * (« 1,10 = minimum de la règle appliquée 1,0 + marge 0,1 »).
  *
  * @param obligation The obligation.
  * @param required The ratio that frees it, served.
@@ -113,8 +119,9 @@ function ratioFrees(obligation: Obligation, required: number): string {
 }
 
 /**
- * What an obligation OWES and what the torrent has done towards it (row 836, L7): the seed time owed, the ratio
- * that frees it, and the torrent's own ratio and seed time as the sweep last read them.
+ * What an obligation OWES and what the torrent has done towards it (row 836, L7): which rule binds it when the
+ * written one and today's differ (row 960), the seed time owed, the ratio that frees it, and the torrent's own
+ * ratio and seed time as the sweep last read them.
  *
  * THE RATIO LINE IS DRAWN ONLY WHERE A RATIO FREES IT (row 907): a time-only or unknown rule is served no
  * `requiredRatio`, and a figure that frees nothing is never said. Where drawn, it says its margin.
@@ -128,7 +135,10 @@ function owedLines(obligation: Obligation): FactLine[] {
     obligation.accumulatedSeedTimeSeconds === null ? null
       : say("observedSeedTime", { hours: written(obligation.accumulatedSeedTimeSeconds / SECONDS_PER_HOUR, 0) }),
   ].filter((part): part is string => part !== null);
+  // WHICH RULE THE FLOORS ARE (row 960), said only where the written rule and today's differ.
+  const shown = ruleShownInWords(obligation);
   return [
+    ...(shown === null ? [] : [{ c: say("ruleShown"), v: shown }]),
     { c: say("seedOwed"), v: hoursOf(obligation.minimumSeedTimeSeconds) },
     ...(obligation.requiredRatio === null ? [] : [{ c: say("ratioFrees"), v: ratioFrees(obligation, obligation.requiredRatio) }]),
     { c: say("observed"), v: observed.length === 0 ? say("notObserved") : observed.join(" · ") },

@@ -17,7 +17,7 @@ from personalscraper.app.trackers.downloads import (
     DownloadState,
     TorrentErrorCode,
 )
-from personalscraper.app.trackers.obligations import CrossSeedOrigin, Obligation
+from personalscraper.app.trackers.obligations import CrossSeedOrigin, Obligation, ObligationRule
 from personalscraper.app.trackers.removal import KeptBecause, Removal
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.acquisition_reads import ProviderIdsOrNull, ids_of
@@ -404,6 +404,36 @@ class CrossSeedOriginModel(ContractModel):
         return cls(info_hash=origin.info_hash, title=origin.title, media=ids_of(origin.media))
 
 
+class ObligationRuleModel(ContractModel):
+    """The contract's ``ObligationRule``: one rule an obligation may be judged under (row 960).
+
+    Attributes:
+        seed_rule: What meets it: by seed time or ratio, by seed time only, or ``unknown``.
+        minimum_ratio: Its per-torrent ratio floor, the margin not added.
+        minimum_seed_time_seconds: Its seed-time floor.
+    """
+
+    seed_rule: Literal["time_or_ratio", "time_only", "unknown"]
+    minimum_ratio: float
+    minimum_seed_time_seconds: int
+
+    @classmethod
+    def from_rule(cls, rule: ObligationRule) -> ObligationRuleModel:
+        """Map one rule.
+
+        Args:
+            rule: The read model's rule.
+
+        Returns:
+            The body.
+        """
+        return cls(
+            seed_rule=rule.seed_rule,
+            minimum_ratio=rule.minimum_ratio,
+            minimum_seed_time_seconds=rule.minimum_seed_time_seconds,
+        )
+
+
 class ObligationModel(ContractModel):
     """The contract's ``Obligation``: one seeding obligation.
 
@@ -412,18 +442,22 @@ class ObligationModel(ContractModel):
         source_tracker: Who it is owed to.
         title: The composed title.
         dispatched_path: Where the dispatch put the files.
-        minimum_ratio: The ratio floor owed.
+        minimum_ratio: The ratio floor owed: the binding one, the higher of the written floor and today's.
         required_ratio: The ratio that meets it: the floor plus the margin; ``None`` unless ``seed_rule``
             is ``time_or_ratio``, no ratio meeting it then.
-        seed_rule: The rule that meets it: by seed time or ratio, by seed time only, or ``unknown``
+        seed_rule: The binding rule: by seed time or ratio, by seed time only, or ``unknown``
             (its tracker's rules are not written: nothing meets it).
-        minimum_seed_time_seconds: The seed time owed.
+        minimum_seed_time_seconds: The binding seed time owed.
+        rule_shown: Which rule the floors are: ``same``, ``today``, ``written`` or ``mixed``.
+        written_rule: The rule written on the row when it was added.
+        today_rule: Its tracker's rule today, ``None`` when none is read beside it.
+        met_earlier_at: When it was stamped met under the written rule, for a row owed again.
         observed_ratio: The torrent's own ratio at the last sweep.
         accumulated_seed_time_seconds: The torrent's own seed time at the last sweep.
         hit_and_run_count: The tracker account's count.
         added_at: When it began (epoch seconds).
-        satisfied_at: When it was met.
-        satisfied_by: Which arm met it.
+        satisfied_at: When it was met, while that stamp holds under the binding rule.
+        satisfied_by: Which arm meets it.
         breached_at: When it was broken.
         released_at: When it ended early.
         released_by: How it ended.
@@ -438,6 +472,10 @@ class ObligationModel(ContractModel):
     required_ratio: float | None
     seed_rule: Literal["time_or_ratio", "time_only", "unknown"]
     minimum_seed_time_seconds: int
+    rule_shown: Literal["same", "today", "written", "mixed"]
+    written_rule: ObligationRuleModel
+    today_rule: ObligationRuleModel | None
+    met_earlier_at: float | None
     observed_ratio: float | None
     accumulated_seed_time_seconds: int | None
     hit_and_run_count: int | None
@@ -469,6 +507,10 @@ class ObligationModel(ContractModel):
             required_ratio=obligation.required_ratio,
             seed_rule=obligation.seed_rule,
             minimum_seed_time_seconds=obligation.minimum_seed_time_seconds,
+            rule_shown=obligation.rule_shown,
+            written_rule=ObligationRuleModel.from_rule(obligation.written_rule),
+            today_rule=None if obligation.today_rule is None else ObligationRuleModel.from_rule(obligation.today_rule),
+            met_earlier_at=obligation.met_earlier_at,
             observed_ratio=obligation.observed_ratio,
             accumulated_seed_time_seconds=obligation.accumulated_seed_time_s,
             hit_and_run_count=obligation.hit_and_run_count,

@@ -35,7 +35,8 @@ import { guidance } from "../../ui/variants/layout";
 import { Markup } from "../../ui/markup";
 import { FactRows, type FactRow } from "../../ui/fact-rows";
 import { TopicRow } from "../../ui/topic-row";
-import { dependencyRow, diskRow, errorRows, indexRow, schedulerRow, serviceRow } from "./compose";
+import { dependencyRow, diskRow, errorRows, indexRow, schedulerRow, serviceRow, sourceRow } from "./compose";
+import { useRecommendationSources } from "../../lib/recommendation-sources";
 
 /**
  * A read's lines, composed once per answer.
@@ -83,6 +84,8 @@ export const SystemPage = memo(function SystemPage(): ReactElement | null {
   const disks = useDisks();
   const index = useIndexHealth();
   const dependencies = useDependencies();
+  // THE RECOMMENDATION SOURCES, beside the dependencies: a source that refuses our key is named so (row 916).
+  const sources = useRecommendationSources();
   // The errors are an OBJECT, not a list: nothing is drawn of them before they
   // are read, and « aucune » is never said over an unread tally.
   const errors = useSystemErrors();
@@ -97,6 +100,7 @@ export const SystemPage = memo(function SystemPage(): ReactElement | null {
     disks: useLines(disks, (facts) => facts.map(diskRow), t),
     index: useLines(index, (facts) => facts.map(indexRow), t),
     dependencies: useLines(dependencies, (facts) => facts.map(dependencyRow), t),
+    sources: useLines(sources, (facts) => facts.map(sourceRow), t),
     errors: useLines(errors, errorRows, t),
   };
   // WHY THE PAGE FAILED is the first of its six reads that a server refused: the surface names one
@@ -185,7 +189,7 @@ export const SystemPage = memo(function SystemPage(): ReactElement | null {
       <h2 className={sectionHeading()} data-part="heading" data-section="dependencies" tabIndex={-1}>
         {t("screens.system.dependencies")}
       </h2>
-      {factsOf(dependencies, "dependencies", lines.dependencies)}
+      {factsOf(dependencies, "dependencies", [...lines.dependencies, ...lines.sources])}
 
       <h2 className={sectionHeading()} data-part="heading">{t("screens.system.codeErrors")}</h2>
       {factsOf(errors, "errors", lines.errors)}

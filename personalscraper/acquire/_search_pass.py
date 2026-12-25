@@ -18,10 +18,10 @@ from __future__ import annotations
 import sqlite3
 import time
 from datetime import date
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from personalscraper.acquire._pass_gates import PassGatesMixin
-from personalscraper.acquire.domain import OPEN_WANTED_STATUSES, WantedCandidate, WantedItem
+from personalscraper.acquire.domain import HOLD_REASONS, OPEN_WANTED_STATUSES, WantedCandidate, WantedItem
 from personalscraper.acquire.events import (
     SeasonAbsorbedEpisodes,
     SeasonEscalatedAfterEpisodeFailures,
@@ -38,6 +38,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.cadence import Cadence
     from personalscraper.acquire.desired import QualityProfile
+    from personalscraper.acquire.domain import WantedStatus
     from personalscraper.acquire.orchestrator import GrabOrchestrator, SearchVerdict
     from personalscraper.acquire.service import _SearchItemOutcome
     from personalscraper.api.tracker._base import TrackerResult
@@ -189,95 +190,30 @@ class SearchPassMixin(PassGatesMixin):
         tried = frozenset(self._store.wanted.list_tried_hashes(wanted_id))
         verdict = self._orchestrator.search(current, profile, exclude_hashes=tried)
 
-        # R2: episode→season conversion — when filter_to_episode zeroed the
-        # results but a whole-season pack is present in the raw results, enqueue
-        # a season wanted and absorb the episode (+ live siblings). The season
-        # row is enqueued pending, so the next pass evaluates it cleanly.
-        if (
-            verdict.outcome == "no_matching_episode"
-            and current.kind == "episode"
-            and current.season is not None
-            and verdict.raw_results is not None
-        ):
-            from personalscraper.acquire.orchestrator import filter_to_season, season_year_window
-
-            # F4 — verify pack coverage against the aired-episode count; an
-            # empty cache yields None and the filter rejects episode-marker
-            # releases conservatively. The same cache gives the season's year
-            # window: a pack of another season must not spawn a season wanted
-            # (prod audit 2026-12-12).
-            expected_count = len(self._aired_episodes_for_season(current.followed_id, current.season)) or None
-            year_window = season_year_window(self._store.aired.list_for_followed(current.followed_id), current.season)
-            # Series-identity guard: the raw results of an episode search can
-            # carry a WRONG show's season pack, and the season row this
-            # conversion mints would re-run the search — guard the conversion
-            # itself so a wrong-show pack never spawns a season wanted.
-            season_packs = filter_to_season(
-                list(verdict.raw_results),
-                current.season,
-                expected_count=expected_count,
-                titles=self._follow_titles(current.followed_id),
-                year_window=year_window,
-            )
-            if season_packs:
-                # Record the triggering verdict BEFORE the conversion absorbs
-                # the row (verdict-before-status, the #320 order): an absorbed
-                # episode must still state WHY its own search concluded
-                # (review F12). ``found`` is 0 — 'no_matching_episode' is a
-                # concluded not_found, never an outage.
+        # Episode → season escalation (R2 and D1). ONE rule says whether this episode MAY escalate
+        # (:meth:`_may_escalate`); only the proof that a covering pack exists differs by how the search
+        # concluded, and it is asked only once the rule said yes.
+        if self._may_escalate(current, verdict, now):
+            proof = self._season_pack_proof(current, verdict, profile, season_probed)
+            if proof is not None:
+                # Verdict BEFORE status (the #320 order): an absorbed episode must still state WHY its own
+                # search concluded (review F12). ``found`` is 0 — both outcomes are concluded not_found,
+                # never an outage.
                 self._store.wanted.record_search_outcome(wanted_id, verdict.outcome, 0, refusals=_refusals_of(verdict))
                 self._store_candidates(current, verdict)
-                converted = self._enqueue_season_from_conversion(current, now)
-                if converted is not None:
-                    # The episode row is absorbed into the season row (R5); the
-                    # season is enqueued/reused pending.
-                    # _enqueue_season_from_conversion emits WantedEnqueued (if
-                    # new) and SeasonAbsorbedEpisodes.
-                    return "waiting"
-                # Conversion refused (terminal season row — post-R6 fallback):
-                # fall through to the ordinary verdict path so the episode row
-                # records its verdict and stays live.
-
-        # --- D1: starvation escalation ---
-        # R2 above only fires when the EPISODE query returned something
-        # (``no_matching_episode``). When the trackers carry no per-episode release
-        # at all the search exits earlier on ``no_candidates`` and R2 is
-        # unreachable — which is exactly the case where the season pack IS the
-        # answer (American Dad! S15E21: episode query raw=0, season query 4 packs,
-        # 17 fruitless attempts over 20 days).
-        #
-        # Armed by evidence rather than by the calendar, so it deliberately bypasses
-        # the DETECT gates ``last_air >= 7 days`` and ``owned <= total/2`` — both
-        # provably blocking on the real cases, the latter anti-correlated with the
-        # need (the more episodes you own, the more it forbids the pack).
-        if (
-            verdict.outcome in _STARVATION_OUTCOMES
-            and current.kind == "episode"
-            and current.season is not None
-            and current.attempts >= _STARVATION_THRESHOLD
-        ):
-            key = (current.followed_id, current.season)
-            if key not in season_probed:
-                season_probed.add(key)
-                if self._season_fully_aired(
-                    current.followed_id, current.season, date.fromtimestamp(now)
-                ) and self._probe_season_pack(current, profile):
-                    starved_id = current.id
-                    # Verdict BEFORE status (the #320 order): an absorbed episode
-                    # must still state WHY its own search concluded.
-                    self._store.wanted.record_search_outcome(
-                        wanted_id, verdict.outcome, 0, refusals=_refusals_of(verdict)
-                    )
-                    self._store_candidates(current, verdict)
-                    season_wid = self._enqueue_season_from_conversion(current, now)
-                    if season_wid is not None:
+                season_wid = self._enqueue_season_from_conversion(current, now)
+                # ``None``: terminal season row (post-R6 fallback) — the conversion is refused and the
+                # episode falls through to the ordinary verdict path, staying live.
+                if season_wid is not None:
+                    if proof == "probe":
+                        assert current.season is not None  # _may_escalate
                         self._event_bus.emit(
                             SeasonEscalatedAfterEpisodeFailures(
                                 season_wanted_id=season_wid,
                                 media_ref=current.media_ref,
                                 season=current.season,
                                 trigger_outcome=verdict.outcome,
-                                starved_episode_ids=(starved_id,) if starved_id is not None else (),
+                                starved_episode_ids=(wanted_id,),
                             ),
                         )
                         log.info(
@@ -288,9 +224,91 @@ class SearchPassMixin(PassGatesMixin):
                             trigger=verdict.outcome,
                             attempts=current.attempts,
                         )
-                        return "waiting"
+                    return "waiting"
 
         return self._apply_search_verdict(current, verdict)
+
+    def _may_escalate(self, item: WantedItem, verdict: SearchVerdict, now: int) -> bool:
+        """Answer the ONE rule — may this episode escalate to its season? — that R2 and D1 both ask.
+
+        Armed by evidence rather than by the calendar, so it deliberately bypasses the DETECT gates
+        ``last_air >= 7 days`` and ``owned <= total/2`` (both blocked the real cases, the latter is
+        anti-correlated with the need). It asks, in order, and every answer must be yes:
+
+        1. the search concluded a MISS (:data:`_STARVATION_OUTCOMES`): the trackers answered and carried
+           nothing takeable for this episode;
+        2. it is the episode's second concluded search (:data:`_STARVATION_THRESHOLD`; ``item.attempts``
+           is read after the claim, so it includes this one): a single miss can be an unlucky tracker
+           moment, and ``attempts`` counts concluded searches only (inconclusive ones are refunded, a
+           grab claim adds none);
+        3. the season is fully aired (:meth:`_season_fully_aired`): a pack seen while the season runs is
+           a pack in progress;
+        4. the row is not HELD for a person's choice: the engine's season want never replaces it.
+
+        Args:
+            item: The claimed item, as re-read after the claim.
+            verdict: What the search concluded for it.
+            now: Unix epoch seconds (the reference day for « fully aired »).
+
+        Returns:
+            True when the episode may escalate; the proof that a pack exists is asked after.
+        """
+        if item.kind != "episode" or item.season is None:  # the second clause only narrows the type
+            return False
+        if verdict.outcome not in _STARVATION_OUTCOMES:
+            return False
+        if item.attempts < _STARVATION_THRESHOLD:
+            return False
+        if not self._season_fully_aired(item.followed_id, item.season, date.fromtimestamp(now)):
+            return False
+        return item.id not in self._store.wanted.ids_with_grab_reason(HOLD_REASONS)
+
+    def _season_pack_proof(
+        self,
+        item: WantedItem,
+        verdict: SearchVerdict,
+        profile: QualityProfile,
+        season_probed: set[tuple[int, int]],
+    ) -> Literal["raw", "probe"] | None:
+        """Prove that a covering season pack exists, for an episode the rule let escalate.
+
+        Two proofs, the free one first. ``"raw"`` (R2): the episode search returned releases the episode
+        filter dropped, and one of them is a whole-season pack (no tracker call). ``"probe"`` (D1): one
+        season-scoped search per (follow, season) per pass concluded ``available`` (the memo keeps ten
+        starved siblings from firing ten identical queries).
+
+        Args:
+            item: The episode that may escalate (``item.season`` is not None).
+            verdict: Its concluded miss.
+            profile: The effective quality profile (the probe applies it).
+            season_probed: Per-pass memo of the (follow, season) pairs already probed.
+
+        Returns:
+            Which proof held, or ``None`` when no pack covers the season.
+        """
+        assert item.season is not None  # _may_escalate
+        if verdict.raw_results:  # only a « no matching episode » verdict carries the results the filter dropped
+            from personalscraper.acquire.orchestrator import filter_to_season, season_year_window
+
+            # F4 — verify pack coverage against the aired-episode count; an empty cache yields None and the
+            # filter rejects episode-marker releases conservatively. The same cache gives the season's year
+            # window: a pack of another season must not spawn a season wanted (prod audit 2026-12-12).
+            expected_count = len(self._aired_episodes_for_season(item.followed_id, item.season)) or None
+            year_window = season_year_window(self._store.aired.list_for_followed(item.followed_id), item.season)
+            # Series-identity guard: the raw results of an episode search can carry a WRONG show's season pack.
+            if filter_to_season(
+                list(verdict.raw_results),
+                item.season,
+                expected_count=expected_count,
+                titles=self._follow_titles(item.followed_id),
+                year_window=year_window,
+            ):
+                return "raw"
+        key = (item.followed_id, item.season)
+        if key in season_probed:
+            return None
+        season_probed.add(key)
+        return "probe" if self._probe_season_pack(item, profile) else None
 
     def _apply_search_verdict(self, item: WantedItem, verdict: SearchVerdict) -> _SearchItemOutcome:
         """Persist ONE :class:`SearchVerdict` — verdict first, then status.
@@ -347,12 +365,17 @@ class SearchPassMixin(PassGatesMixin):
         if found is not None:
             self._store_candidates(item, verdict)
 
+        # Only over the claim: another writer may have closed the row during the tracker I/O (the
+        # pipeline's reconciliation, a season ask absorbing it or abandoning a removed follow's rows),
+        # and its status stands (V-5 of row 667).
+        written: WantedStatus = "available" if status == "available" else "pending"
+        if not self._store.wanted.set_status_from(wanted_id, written, expected="searching"):
+            log.info("acquire.service.search_status_superseded", wanted_id=wanted_id, status=written)
+            return "skipped"
+
         if status == "available":
-            self._store.wanted.set_status(wanted_id, "available")
             log.info("acquire.service.search_available", wanted_id=wanted_id, found=found)
             return "available"
-
-        self._store.wanted.set_status(wanted_id, "pending")
 
         # A search that never concluded gives back the attempt claim_for_search
         # consumed BEFORE the verdict was known, so ``attempts`` keeps meaning
@@ -547,7 +570,7 @@ class SearchPassMixin(PassGatesMixin):
         # and the status-agnostic find would return that dead shadow (review F1).
         # A sibling already holding a torrent (grabbed, or live with a hash) is
         # not absorbed: it runs to its end and only receives the season pointer
-        # (SR2 under Q9). The event names the absorbed rows alone.
+        # (SR2 under Q9).
         live_episode_ids: list[int] = []
         pointed_ids: list[int] = []
         for ep_num in self._aired_episodes_for_season(fid, season_num):
@@ -588,19 +611,20 @@ class SearchPassMixin(PassGatesMixin):
                 season_wanted_id=season_wid,
                 pointed_count=len(pointed_ids),
             )
-        if live_episode_ids:
-            self._store.wanted.absorb_episodes(season_wid, tuple(live_episode_ids))
+        # The event names what the STORE absorbed: a sibling held for a person's choice is left live by it.
+        absorbed_ids = self._store.wanted.absorb_episodes(season_wid, tuple(live_episode_ids))
+        if absorbed_ids:
             self._event_bus.emit(
                 SeasonAbsorbedEpisodes(
                     season_wanted_id=season_wid,
                     media_ref=episode_item.media_ref,
                     season=season_num,
-                    absorbed_ids=tuple(live_episode_ids),
+                    absorbed_ids=absorbed_ids,
                 ),
             )
             log.info(
                 "acquire.service.season_conversion_absorbed",
-                episode_count=len(live_episode_ids),
+                episode_count=len(absorbed_ids),
             )
 
         return season_wid

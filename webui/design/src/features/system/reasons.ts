@@ -15,6 +15,9 @@ type RunDetail = Schemas["RunDetail"];
 /** The code whose three counts make one list of what was found. */
 const SCRAPED = "step.scrape.scraped";
 
+/** The code whose `cause` words the end of its sentence. */
+const IDENTITY_UNVERIFIED = "step.dispatch.identity_unverified";
+
 /** The parameters that name a code, and where its word lives. */
 const NAMED: Record<string, string> = {
   check: "checks",
@@ -64,6 +67,13 @@ export function reasonInWords(reason: StepReason): string {
     if (said !== undefined) values[`${name}Said`] = said;
   }
   if (reason.code === SCRAPED) values.found = found(reason.params);
+  // A REASON STORED BEFORE ITS CAUSE EXISTED (or one this build does not know) says the plain fact, never a bare
+  // placeholder.
+  if (reason.code === IDENTITY_UNVERIFIED) {
+    const cause = typeof reason.params.cause === "string" ? reason.params.cause : "";
+    const known = cause !== "" && i18next.exists(`reasons.identityCause.${cause}`);
+    values.causeSaid = i18next.t(`reasons.identityCause.${known ? cause : "unknown"}`);
+  }
   // A DISK IS NAMED AS SYSTÈME NAMES IT, never by its id where it has a name.
   if (typeof reason.params.disk === "string") values.disk = diskName(reason.params.disk);
   if (Array.isArray(reason.params.disks)) values.disksSaid = reason.params.disks.map(diskName).join(", ");
@@ -84,6 +94,12 @@ export function runErrorInWords(run: Pick<RunDetail, "error" | "errorCode" | "er
   // A DESTINATION A SANDBOX'S GUARD REFUSED (row 718) is said plainly: the `reason` beside it is the guard's raw line.
   if (run.errorCode === "dispatch_refused" && run.errorParams?.refusal === "outside_sandbox")
     return i18next.t("screens.run.dispatchOutsideSandbox");
+  // A DISPATCH THAT SAID WHY (row 949) carries its step reason's code and facts beside the raw line: said as the
+  // batch passage says it, never as « refusé (skipped) : Replace blocked… ».
+  if (run.errorCode === "dispatch_refused" && typeof run.errorParams?.reasonCode === "string") {
+    const { reasonCode, action: _action, reason: _reason, refusal: _refusal, ...facts } = run.errorParams;
+    return reasonInWords({ code: String(reasonCode), params: facts } as StepReason);
+  }
   if (run.errorCode) return i18next.t(`screens.run.errors.${run.errorCode}`, { ...run.errorParams });
   return run.error ?? null;
 }

@@ -16,6 +16,7 @@ from typing import Annotated, Literal
 from pydantic import Field, SerializerFunctionWrapHandler, WithJsonSchema, field_validator, model_serializer
 
 from personalscraper.app.acquisition.ranking import PreviewedRelease
+from personalscraper.app.acquisition.recommendation_sources import SourceFact, SourceState
 from personalscraper.app.acquisition.releases import ReleaseOffer
 from personalscraper.app.acquisition.search import SearchedMedium, SearchPage
 from personalscraper.app.acquisition.suggestions import SuggestedMedium, SuggestionPage
@@ -323,6 +324,35 @@ class SuggestionsUnavailableModel(ContractModel):
     sources: list[MissingSourceModel]
 
 
+class RecommendationSourceModel(ContractModel):
+    """The contract's ``RecommendationSource``: how the last suggestions refresh's ask of one source ended (row 916).
+
+    Attributes:
+        provider: The source's name.
+        outcome: ``answered``, ``refused`` (it refuses our key: 401, 403), ``unreachable`` (a timeout, a 5xx, a 429)
+            or ``never_asked``.
+        http_status: The refusal's status, or the outage's last one; ``None`` when none came or none applies.
+        at: When the refresh asked it, epoch seconds; ``None`` when never asked.
+    """
+
+    provider: str
+    outcome: SourceState
+    http_status: int | None
+    at: int | None
+
+    @classmethod
+    def of(cls, fact: SourceFact) -> RecommendationSourceModel:
+        """Map one source's fact.
+
+        Args:
+            fact: The service's fact.
+
+        Returns:
+            The body.
+        """
+        return cls(provider=fact.provider, outcome=fact.outcome, http_status=fact.http_status, at=fact.asked_at)
+
+
 class SuggestionPageModel(ContractModel):
     """The contract's ``SuggestionPage``: one page of the suggestions deck.
 
@@ -330,10 +360,12 @@ class SuggestionPageModel(ContractModel):
         suggestions: The page's cards, in deck order.
         next_cursor: The ``cursor`` the next page is asked with, ``None`` once the deck has no more.
         unavailable: Why the deck cannot be refilled, on the deck's first page; absent otherwise.
+        source: The provider the deck was fed by (row 924), ``None`` when the deck holds no card.
     """
 
     suggestions: list[SuggestionModel]
     next_cursor: str | None
+    source: str | None
     unavailable: SuggestionsUnavailableModel | None = None
 
     @model_serializer(mode="wrap")
@@ -365,6 +397,7 @@ class SuggestionPageModel(ContractModel):
         return cls(
             suggestions=[SuggestionModel.from_card(card) for card in page.items],
             next_cursor=page.after,
+            source=page.source,
             unavailable=(
                 SuggestionsUnavailableModel(
                     reason="no_source",

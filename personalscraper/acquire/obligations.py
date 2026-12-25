@@ -4,7 +4,7 @@ One pass asks the torrent client ONCE about every unreleased obligation
 (``released_at`` NULL, met or not):
 
 * a torrent the client still holds, whose floor is reached under the row's own rule
-  (:func:`rule_of`, then :func:`met_by`: a ``time_only`` row is never met by ratio, an
+  (:func:`judge`, under the stricter of its written rule and today's: a ``time_only`` row is never met by ratio, an
   ``unknown`` one never at all), gets ``satisfied_at`` and ``satisfied_by``, the arm that was met (an obligation already
   satisfied is never re-stamped); the torrent's own ratio and seeding time are kept as
   ``observed_*`` on every pass that reads it (O-12);
@@ -33,7 +33,7 @@ Import direction: acquire/ only; the client arrives through the narrow
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Protocol, cast
+from typing import TYPE_CHECKING, Literal, Protocol, cast
 
 from personalscraper.acquire.events import SeedObligationReleased, SeedObligationSatisfied
 from personalscraper.api.torrent._base import lookup_scoped
@@ -147,29 +147,6 @@ def rules_unwritten(obligation: SeedObligation, economies: Mapping[str, TrackerE
     return obligation.source_tracker not in economies or rule_of(obligation, economies) == "unknown"
 
 
-def met_under(
-    obligation: SeedObligation, item: TorrentItem, rule: SeedRule, economies: Mapping[str, TrackerEconomyConfig]
-) -> SatisfiedBy | None:
-    """Say which arm *obligation* is met by under its own rule (:func:`rule_of`).
-
-    Args:
-        obligation: The obligation, carrying its snapshot floors and rule.
-        item: The client's view of the torrent.
-        rule: The margins of « met » (see :class:`SeedRule`).
-        economies: Each tracker's economy now.
-
-    Returns:
-        ``None`` for an ``unknown`` row (nothing meets a rule that is not written); for a
-        ``time_only`` row, :func:`met_by` with the ratio arm off; else :func:`met_by`.
-    """
-    kind = rule_of(obligation, economies)
-    if kind == "unknown":
-        return None
-    if kind == "time_only":
-        rule = replace(rule, count_ratio=False)
-    return met_by(obligation, item, rule)
-
-
 def _adopt_written_rules(
     store: AcquireStore, obligation: SeedObligation, economies: Mapping[str, TrackerEconomyConfig]
 ) -> SeedObligation:
@@ -215,41 +192,268 @@ def _adopt_written_rules(
     return adopted
 
 
-def met_by(obligation: SeedObligation, item: TorrentItem, rule: SeedRule) -> SatisfiedBy | None:
-    """Say which arm of the rule *obligation* is met by, from what the client reports for *item*.
+#: How strict each rule is: nothing meets ``unknown``, seed time alone is stricter than seed time or ratio.
+_STRICTNESS: dict[SeedRuleName, int] = {"time_or_ratio": 0, "time_only": 1, "unknown": 2}
 
-    Seed time is judged first: a torrent that clears both arms is met ``"seedTime"``.
+#: Which rule a row is judged under, as the panel says it (row 960): the written one and today's are the same,
+#: today's is the stricter, the written one is, or each is stricter on one floor (the max per floor mixes them).
+RuleShown = Literal["same", "today", "written", "mixed"]
+
+
+@dataclass(frozen=True)
+class RuleTerms:
+    """One rule: what meets it, and its floors.
+
+    Attributes:
+        seed_rule: What meets it (:data:`~personalscraper.acquire.domain.SeedRuleName`).
+        min_seed_time_s: The seed-time floor, in seconds.
+        min_ratio: The per-torrent ratio floor (the margin not added).
+    """
+
+    seed_rule: SeedRuleName
+    min_seed_time_s: int
+    min_ratio: float
+
+
+@dataclass(frozen=True)
+class BindingRule:
+    """The rule a row is judged under: the STRICTER of the one written on it and its tracker's today (row 960).
+
+    Attributes:
+        binding: The rule that judges: per floor the higher, and the stricter kind.
+        written: The rule written on the row (its kind read from today's economy when the row records none).
+        today: The tracker's rule today; ``None`` when it declares no economy, or the row is not judged again.
+        shown: Which of them the binding rule is (:data:`RuleShown`).
+    """
+
+    binding: RuleTerms
+    written: RuleTerms
+    today: RuleTerms | None
+    shown: RuleShown
+
+
+@dataclass(frozen=True)
+class Figures:
+    """What the torrent has done: its own ratio and seed time, as the client reports them.
+
+    Attributes:
+        ratio: The torrent's ratio; ``None`` when not read.
+        seeding_time_s: The seconds it has seeded; ``None`` when not read.
+    """
+
+    ratio: float | None
+    seeding_time_s: int | None
+
+
+@dataclass(frozen=True)
+class Verdict:
+    """Whether a row is met: THE one answer every reader that frees files or says « met » takes (row 960).
+
+    Attributes:
+        met: The row owes nothing more.
+        by: The arm that holds: the stamp's while it stands, else the one today's rule is met by; ``None`` when
+            unmet, met by the wall clock, or stamped with no cause recorded.
+        stamp_holds: Met, and the sweep's stamp (``satisfied_at``) stands as the moment it was met.
+        met_earlier: Stamped met under the rule written on the row, owed under the binding one.
+        unwritten: The row's rules are not written (:func:`rules_unwritten`): it frees nothing.
+        rule: The rule it was judged under.
+    """
+
+    met: bool
+    by: SatisfiedBy | None
+    stamp_holds: bool
+    met_earlier: bool
+    unwritten: bool
+    rule: BindingRule
+
+
+def _stricter(left: SeedRuleName, right: SeedRuleName) -> SeedRuleName:
+    """Return the stricter of two rules.
 
     Args:
-        obligation: The obligation, carrying its snapshot floors.
-        item: The client's view of the torrent.
-        rule: The reading of « met » (see :class:`SeedRule`).
+        left: One rule.
+        right: The other.
 
     Returns:
-        ``"seedTime"`` when ``item.seeding_time_s >= min_seed_time_s + grace_s`` (``None`` seeding
-        time never counts), else ``"ratio"`` when ``rule.count_ratio`` and
-        ``item.ratio >= min_ratio + rule.ratio_margin``, else ``None``.
+        The one fewer things meet; *left* on a tie.
     """
-    seeded = item.seeding_time_s
-    if seeded is not None and seeded >= obligation.min_seed_time_s + rule.grace_s:
+    return right if _STRICTNESS[right] > _STRICTNESS[left] else left
+
+
+def _compared(terms: RuleTerms, kind: SeedRuleName) -> tuple[int, int, float | None]:
+    """The parts of *terms* that judge under a rule of *kind*: a ratio floor no ratio meets is no part.
+
+    Args:
+        terms: A rule.
+        kind: The binding rule's kind.
+
+    Returns:
+        Its strictness, seed-time floor, and ratio floor (``None`` unless *kind* counts the ratio).
+    """
+    return _STRICTNESS[terms.seed_rule], terms.min_seed_time_s, terms.min_ratio if kind == "time_or_ratio" else None
+
+
+def _shown(written: RuleTerms, today: RuleTerms, binding: RuleTerms) -> RuleShown:
+    """Say which rule *binding* is.
+
+    Args:
+        written: The rule written on the row.
+        today: The tracker's rule today.
+        binding: Their stricter, floor by floor.
+
+    Returns:
+        ``same`` when the two judge alike, else ``today``, ``written`` or ``mixed``.
+    """
+    kind = binding.seed_rule
+    said, now, held = _compared(written, kind), _compared(today, kind), _compared(binding, kind)
+    if said == now:
+        return "same"
+    if held == now:
+        return "today"
+    return "written" if held == said else "mixed"
+
+
+def binding_rule(obligation: SeedObligation, economies: Mapping[str, TrackerEconomyConfig] | None) -> BindingRule:
+    """Read the rule *obligation* is judged under: the stricter of its written one and today's (row 960).
+
+    The row keeps the floors it was written with (an audit); its tracker's rule today is read beside them, and
+    the higher of each floor and the stricter kind judge: a row is never read met under a floor lower than
+    today's rule, nor today's under one lower than the row's. A row that records no rule takes today's kind
+    (:func:`rule_of`). A released or breached row is a done act, never judged again: its written rule stands.
+
+    Args:
+        obligation: The row.
+        economies: Each tracker's economy now; ``None`` for a reader that reads none (its rule stays the row's).
+
+    Returns:
+        The binding rule; ``shown`` is ``same`` whenever no rule of today is read beside the row's, or the
+        binding one is ``unknown`` (the screens say the rules are not written).
+    """
+    today_economy = None if economies is None else economies.get(obligation.source_tracker)
+    written_kind = obligation.seed_rule or (written_rule(today_economy) if economies is not None else "time_or_ratio")
+    written = RuleTerms(written_kind, obligation.min_seed_time_s, obligation.min_ratio)
+    done = obligation.released_at is not None or obligation.breached_at is not None
+    if economies is None or done:
+        return BindingRule(written, written, None, "same")
+    if today_economy is None:
+        # No economy today: the rules are not written (operator ruling O-3 B), nothing meets the row.
+        return BindingRule(replace(written, seed_rule="unknown"), written, None, "same")
+    today = RuleTerms(written_rule(today_economy), today_economy.min_seed_time, today_economy.min_ratio)
+    binding = RuleTerms(
+        _stricter(written.seed_rule, today.seed_rule),
+        max(written.min_seed_time_s, today.min_seed_time_s),
+        max(written.min_ratio, today.min_ratio),
+    )
+    shown: RuleShown = "same" if binding.seed_rule == "unknown" else _shown(written, today, binding)
+    return BindingRule(binding, written, today, shown)
+
+
+def _arm(terms: RuleTerms, figures: Figures, margins: SeedRule) -> SatisfiedBy | None:
+    """Say which arm of *terms* the figures meet; seed time is judged first.
+
+    Args:
+        terms: The rule.
+        figures: What the torrent has done.
+        margins: The margins of « met » (see :class:`SeedRule`).
+
+    Returns:
+        ``"seedTime"`` when the seconds seeded reach the floor plus the grace (``None`` never does), else
+        ``"ratio"`` when the rule and the margins count the ratio and it reaches the floor plus the margin,
+        else ``None``. An ``unknown`` rule is met by nothing.
+    """
+    if terms.seed_rule == "unknown":
+        return None
+    seeded = figures.seeding_time_s
+    if seeded is not None and seeded >= terms.min_seed_time_s + margins.grace_s:
         return "seedTime"
-    if rule.count_ratio and item.ratio >= obligation.min_ratio + rule.ratio_margin:
+    counts = margins.count_ratio and terms.seed_rule == "time_or_ratio"
+    if counts and figures.ratio is not None and figures.ratio >= terms.min_ratio + margins.ratio_margin:
         return "ratio"
     return None
 
 
-def is_met(obligation: SeedObligation, item: TorrentItem, rule: SeedRule) -> bool:
-    """Say whether *obligation* is met by what the client reports for *item*.
+def _stamp_holds(obligation: SeedObligation, rule: BindingRule) -> bool:
+    """Say whether the sweep's stamp proves the row met under the binding rule too.
 
     Args:
-        obligation: The obligation, carrying its snapshot floors.
-        item: The client's view of the torrent.
-        rule: The reading of « met » (see :class:`SeedRule`).
+        obligation: A stamped row.
+        rule: Its binding rule.
 
     Returns:
-        ``True`` when :func:`met_by` names an arm.
+        For a stamp by seed time, whether the written seed-time floor is no lower than the binding one; by
+        ratio, whether the binding rule counts the ratio and the written ratio floor is no lower; with no
+        cause recorded (met before migration 029), whether the binding rule is the written one.
     """
-    return met_by(obligation, item, rule) is not None
+    binding, written = rule.binding, rule.written
+    if obligation.satisfied_by == "seedTime":
+        return written.min_seed_time_s >= binding.min_seed_time_s
+    if obligation.satisfied_by == "ratio":
+        return binding.seed_rule == "time_or_ratio" and written.min_ratio >= binding.min_ratio
+    return binding == written
+
+
+def _observed(obligation: SeedObligation) -> Figures | None:
+    """The torrent's figures as the sweep last read them, when they still say what it does.
+
+    Args:
+        obligation: The row.
+
+    Returns:
+        ``None`` when the sweep never read them (a row the reprise carried) or the torrent has since left the
+        client (``absent_since``): stale figures prove nothing, and the row can then only keep.
+    """
+    if obligation.observed_at is None or obligation.absent_since is not None:
+        return None
+    return Figures(obligation.observed_ratio, obligation.observed_seed_time_s)
+
+
+def judge(
+    obligation: SeedObligation,
+    economies: Mapping[str, TrackerEconomyConfig] | None,
+    *,
+    figures: Figures | None = None,
+    now: int | None = None,
+    margins: SeedRule = DEFAULT_SEED_RULE,
+) -> Verdict:
+    """Say whether *obligation* is met: THE one judgement of a row (row 960), the sweep's and every reader's.
+
+    * A row whose rules are not written (:func:`rules_unwritten`) frees nothing; its stamp is said as it is,
+      and each reader keeps on ``unwritten``.
+    * A released or breached row, or one read with no economy, is not judged again: its stamp stands, and an
+      unstamped one is met only by the wall clock on its written seed-time floor (when *now* is given).
+    * A stamped row is met while its stamp holds under the binding rule (:func:`_stamp_holds`); otherwise it is
+      judged again on *figures*, or the sweep's last fresh reading of them, under the binding rule, and owed
+      when they miss it or are stale (``met_earlier``).
+    * An unstamped row is met when *figures* (the sweep's live reading) meet the binding rule, or, with no
+      figures and *now* given, when the binding seed-time floor has elapsed since it was written (K5 O-13).
+
+    Args:
+        obligation: The row.
+        economies: Each tracker's economy now; ``None`` reads the row's own rule alone.
+        figures: What the client reports of the torrent now; ``None`` reads the row's last observation.
+        now: Unix epoch seconds for the wall-clock arm; ``None`` reads no wall clock.
+        margins: The margins of « met » (see :class:`SeedRule`).
+
+    Returns:
+        The :class:`Verdict`.
+    """
+    rule = binding_rule(obligation, economies)
+    stamped = obligation.satisfied_at is not None
+    if economies is not None and rules_unwritten(obligation, economies):
+        by = obligation.satisfied_by if stamped else None
+        return Verdict(stamped, by, stamped, met_earlier=False, unwritten=True, rule=rule)
+    # A released or breached row, and a reader that reads no economy, keep the written rule: no rule of today.
+    rejudged = rule.today is not None
+    if stamped and (not rejudged or _stamp_holds(obligation, rule)):
+        return Verdict(True, obligation.satisfied_by, True, met_earlier=False, unwritten=False, rule=rule)
+    seen = figures if figures is not None else (_observed(obligation) if stamped else None)
+    arm = None if seen is None else _arm(rule.binding, seen, margins)
+    if stamped:
+        return Verdict(arm is not None, arm, False, met_earlier=arm is None, unwritten=False, rule=rule)
+    if arm is None and figures is None and now is not None:
+        elapsed = now - obligation.added_at >= rule.binding.min_seed_time_s
+        return Verdict(elapsed, None, False, met_earlier=False, unwritten=False, rule=rule)
+    return Verdict(arm is not None, arm, False, met_earlier=False, unwritten=False, rule=rule)
 
 
 @dataclass(frozen=True)
@@ -384,7 +588,7 @@ def sweep_obligations(
         store: The acquire store (``store.seed`` and ``store.cross_seed_pairs`` are read and written).
         client: A torrent client answering ``get_by_hashes``.
         now: Unix epoch seconds stamped on every write of this pass.
-        rule: The margins of « met »; each row is read under its own rule (:func:`met_under`).
+        rule: The margins of « met »; each row is judged by :func:`judge`.
         event_bus: Bus the ``SeedObligationSatisfied`` / ``SeedObligationReleased``
             events are emitted on, one per write that changed a row.
         confirm_absent_after_s: How long a torrent must stay absent before its
@@ -458,9 +662,15 @@ def sweep_obligations(
             # report a seeding time leaves the previous read: 0 would be a false figure.
             if item.seeding_time_s is not None:
                 store.seed.record_observed(obligation.id, item.ratio, item.seeding_time_s, now)
-            # An unmet row is judged under the rule and floors it holds once adoption had its say.
+            # An unmet row is judged under the rule and floors it holds once adoption had its say, and under
+            # today's rule where it is stricter (row 960); a stamped row is never stamped again.
             by = (
-                met_under(_adopt_written_rules(store, obligation, economies), item, rule, economies)
+                judge(
+                    _adopt_written_rules(store, obligation, economies),
+                    economies,
+                    figures=Figures(item.ratio, item.seeding_time_s),
+                    margins=rule,
+                ).by
                 if obligation.satisfied_at is None
                 else None
             )

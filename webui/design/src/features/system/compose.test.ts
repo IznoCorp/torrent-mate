@@ -21,6 +21,7 @@ import {
   orphanKind,
   schedulerRow,
   serviceRow,
+  sourceRow,
 } from "./compose";
 import { reasonInWords } from "./reasons";
 import { runLabel, whatItDid, whatRan } from "./run-list";
@@ -54,6 +55,17 @@ describe("a service and a dependency", () => {
     expect(i18next.t("screens.system.signInOnly", { lng: "en" })).toBe("sign-in only");
   });
 
+  it("says « désactivé » for a torrent client the configuration switched off, never « inconnu »", () => {
+    const row = dependencyRow({ id: "qbittorrent", state: "unknown", since: null, checkedAt: null, restriction: "disabled" });
+    expect(row).toEqual({ label: "qBittorrent", value: "désactivé", tone: "neutral" }); // french-ok: the rendered words
+    expect(i18next.t("screens.system.disabled", { lng: "en" })).toBe("disabled");
+  });
+
+  it("still says « inconnu » for a client that is on and says nothing", () => {
+    const row = dependencyRow({ id: "qbittorrent", state: "unknown", since: null, checkedAt: null });
+    expect(row).toMatchObject({ label: "qBittorrent", value: "inconnu" }); // french-ok: the rendered words
+  });
+
   it("keeps the state of a dependency with no restriction", () => {
     expect(dependencyRow({ id: "plex", state: "reachable", since: SINCE, checkedAt: SINCE })).toMatchObject(
       { value: "joignable", tone: "success" }, // french-ok: the rendered words
@@ -68,14 +80,25 @@ describe("a service and a dependency", () => {
 });
 
 describe("a disk", () => {
-  it("composes the free space, the size and the fill from the byte counts", () => {
-    const row = diskRow({ id: "Disk2", state: "nearly_full", freeBytes: 335e9, totalBytes: 4.1e12 });
+  it("says a library disk's free space of its size, against the library disks' floor (row 905)", () => {
+    const row = diskRow({ id: "Disk2", state: "nearly_full", freeBytes: 335e9, totalBytes: 4.1e12, floorBytes: 400e9 });
     expect(row).toMatchObject({ label: "Disk2", value: "bientôt plein", tone: "warning" }); // french-ok: the rendered words
-    expect(flat(row.secondaryLine)).toBe("335 Go libres · 4,1 To · rempli à 92 %"); // french-ok: the rendered line
+    expect(flat(row.secondaryLine)).toBe("335 Go libres sur 4,1 To · seuil 400 Go"); // french-ok: the rendered line
+  });
+
+  it("says the staging's own floor, not the library disks' (row 905)", () => {
+    const row = diskRow({ id: "staging", state: "room", freeBytes: 34e9, totalBytes: 1e12, floorBytes: 20e9 });
+    expect(row.value).toBe("de la place"); // french-ok: the rendered words
+    expect(flat(row.secondaryLine)).toBe("34 Go libres sur 1,0 To · seuil 20 Go"); // french-ok: the rendered line
+  });
+
+  it("says the free space and the floor alone when the size is not served", () => {
+    const row = diskRow({ id: "Disk1", state: "room", freeBytes: 34e9, totalBytes: null, floorBytes: 20e9 });
+    expect(flat(row.secondaryLine)).toBe("34 Go libres · seuil 20 Go"); // french-ok: the rendered line
   });
 
   it("says a volume that is not mounted, and invents no figure for it", () => {
-    const row = diskRow({ id: "downloads", state: "offline", freeBytes: null, totalBytes: null });
+    const row = diskRow({ id: "downloads", state: "offline", freeBytes: null, totalBytes: null, floorBytes: 400e9 });
     expect(row.label).toBe("Téléchargements de qBittorrent"); // french-ok: the rendered words
     expect(row.secondaryLine).toBe("le volume n'est pas monté"); // french-ok: the rendered words
   });
@@ -232,7 +255,7 @@ describe("one medium's passage", () => {
   it("names the step it stayed blocked at, its one medium counted by the row's word", () => {
     expect(whatItDid(passage({}), say))
       // french-ok: the rendered line
-      .toBe("arrêté à l'étape « Vérification Plex » · 1 min 44");
+      .toBe("arrêté à l'étape « Vérification dans Plex » · 1 min 44");
     expect(passageOutcome(passage({}))).toEqual({ word: "screens.run.outcome.blocked", tone: "warning" });
     expect(say("screens.run.outcome.blocked")).toBe("bloqué"); // french-ok: the rendered word
   });
@@ -298,7 +321,7 @@ describe("what the review asked of the system page's lines", () => {
 
   it("names a disk in a reason as the system page names it", () => {
     expect(reasonInWords({ code: "step.dispatch.moved", params: { name: "Silo", disk: "downloads" } }))
-      .toContain(diskRow({ id: "downloads", state: "room", freeBytes: null, totalBytes: null }).label);
+      .toContain(diskRow({ id: "downloads", state: "room", freeBytes: null, totalBytes: null, floorBytes: 400e9 }).label);
   });
 
   it("seeds each dispatch reason on a disk the disks read answers", () => {
@@ -356,5 +379,34 @@ describe("one case for command names", () => {
       const name = commandName(id);
       expect(name.charAt(0)).toBe(name.charAt(0).toUpperCase());
     }
+  });
+});
+
+describe("a recommendation source's row (row 916)", () => {
+  const AT = 1_786_347_600;
+
+  it("says the source refuses our key, in alert, and when it was last tried", () => {
+    expect(sourceRow({ provider: "trakt", outcome: "refused", httpStatus: 403, at: AT })).toEqual({
+      label: "Trakt (suggestions)",
+      value: "refuse notre clé", // french-ok: the rendered words
+      tone: "alert",
+      secondaryLine: `dernier essai ${momentOf(AT)}`,
+    });
+  });
+
+  it.each([
+    ["answered", "répond", "success"], // french-ok: the rendered words
+    ["unreachable", "ne répond pas", "alert"], // french-ok: the rendered words
+  ] as const)("words %s from the served code", (outcome, value, tone) => {
+    expect(sourceRow({ provider: "trakt", outcome, httpStatus: null, at: AT })).toMatchObject({ value, tone });
+  });
+
+  it("carries no last try for a source never asked", () => {
+    expect(sourceRow({ provider: "trakt", outcome: "never_asked", httpStatus: null, at: null })).toEqual({
+      label: "Trakt (suggestions)",
+      value: "jamais interrogé", // french-ok: the rendered words
+      tone: "neutral",
+      secondaryLine: undefined,
+    });
   });
 });

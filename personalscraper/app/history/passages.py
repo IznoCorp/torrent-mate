@@ -29,7 +29,7 @@ from personalscraper.app.history.run_reader import PipelineStepRecord, RunRow
 from personalscraper.app.supervisor.acquisition_execution import PASS_COMMANDS
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.model import Lane, MaintenanceJob, RequestState, RunKind, RunRequest, Settlement
-from personalscraper.app.tunnels.blocks import DETAIL_ERROR_CODE, DETAIL_ERROR_PARAMS
+from personalscraper.app.tunnels.blocks import DETAIL_ERROR_CODE, DETAIL_ERROR_PARAMS, step_reason_facts
 from personalscraper.app.tunnels.model import (
     BlockDetails,
     BlockReason,
@@ -241,6 +241,8 @@ def _line(config: Config, store: AppStore, request: RunRequest, before: int) -> 
                 # Set when the engine composed the message: the row records the code its words are keyed by.
                 code = str(details[DETAIL_ERROR_CODE]) if DETAIL_ERROR_CODE in details else None
                 params = json.loads(str(details.get(DETAIL_ERROR_PARAMS) or "{}")) if code else {}
+                # The step's own reason, when it said why: the page words it, no longer the raw English line.
+                params = {**step_reason_facts(details), **params} if code else params
             step.update(status="error" if failed else "blocked", counts={"blocked": 1})
         else:
             step.update(status=_UNFINISHED)
@@ -327,6 +329,24 @@ def completed_steps(store: AppStore, row: RunRow) -> RunRow:
         return row
     steps = tuple(_completed(tunnel, step, row.ended_at) for step in row.steps)
     return dataclasses.replace(row, steps=steps)
+
+
+def passage_journey(store: AppStore, row: RunRow) -> str | None:
+    """The journey one medium's passage climbed: the id its card serves in ``journeyId`` (row 906).
+
+    Args:
+        store: The environment's ``app.db``.
+        row: A run, recorded or climbing.
+
+    Returns:
+        The tunnel's id; ``None`` for a run that is no passage, and for a passage whose request is gone.
+    """
+    if row.command != TUNNEL_COMMAND:
+        return None
+    request = store.runs.get(RunUid(row.run_uid))
+    if request is None or request.kind is not RunKind.TUNNEL:
+        return None
+    return str(request.tunnel_job.tunnel_id)
 
 
 def _completed(tunnel: Tunnel, step: PipelineStepRecord, run_ended_at: float | None) -> PipelineStepRecord:

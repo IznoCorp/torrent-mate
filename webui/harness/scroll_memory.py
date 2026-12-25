@@ -327,6 +327,14 @@ async def hold(journal):
                  if (whileOpen < 20) return { after: null, why: "page too short" };
                  window.__bridge.back();
                  await wait(700);
+                 // THE DRAWER'S CLOSING IS WAITED FOR ON THE PAGE, after the floor above, never ended by it
+                 // (row 890). Its visibility steps to hidden when its own transition ends, a moment that
+                 // moves with the device: under a CPU throttled twenty-fold it came after the 700 ms, and
+                 // this read « closed: False » over a drawer that was closing. The floor is kept, so a late
+                 // wrong restore is still caught; the page's word is what the read waits for.
+                 const until = performance.now() + 5000;
+                 while (visible() && performance.now() < until)
+                   await new Promise((frame) => requestAnimationFrame(frame));
                  return { whileOpen, layered, after: port().scrollTop,
                           closed: !visible(),
                           why: "" };
