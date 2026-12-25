@@ -3,8 +3,9 @@
 // request by `deleteFollow`, addressed by the key the act carried, then reads the queue again — or says it is held,
 // refused, or failed, and throws nothing.
 //
-// EACH CASE FALLS ON ITS NAMED MUTANT of `request-drop.ts`: the tunnel guard, the sole-requester guard, the `via`
-// test, the grab test, the right in `act-rights.ts`, the address, the refetch, and each of the four answers.
+// EACH CASE FALLS ON ITS NAMED MUTANT of `request-drop.ts`: the tunnel guard, the empty-requesters guard, the
+// sole-requester guard, the `via` test, the grab test, the right in `act-rights.ts`, the address, the refetch, and each
+// of the four answers.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../lib/unit-words";
 import type { DialogDescriptor } from "../../ui/dialog/contract";
@@ -12,9 +13,14 @@ import { rightsOf, type Right } from "../../lib/rights";
 import type { Schemas } from "../../lib/contract-schemas";
 
 // THE RUNNER'S OWN PROCESS, typed by what is used of it: the app's types carry no Node.
-const runner = (globalThis as unknown as {
-  process: { on: (event: string, listener: (reason: unknown) => void) => void; off: (event: string, listener: (reason: unknown) => void) => void };
-}).process;
+const runner = (
+  globalThis as unknown as {
+    process: {
+      on: (event: string, listener: (reason: unknown) => void) => void;
+      off: (event: string, listener: (reason: unknown) => void) => void;
+    };
+  }
+).process;
 
 const opened: DialogDescriptor[] = [];
 const said: string[] = [];
@@ -32,10 +38,12 @@ vi.mock("../../lib/query-client", () => ({
     if (refusal !== null) throw refusal;
     return answer;
   },
-  isRequestFailure: (failure: unknown) => typeof failure === "object" && failure !== null && "status" in failure,
+  isRequestFailure: (failure: unknown) =>
+    typeof failure === "object" && failure !== null && "status" in failure,
   sharedQueryClient: {
     getQueriesData: () => [],
-    invalidateQueries: async (filters: unknown) => void invalidated.push(filters),
+    invalidateQueries: async (filters: unknown) =>
+      void invalidated.push(filters),
   },
 }));
 vi.mock("../../lib/shell-doors", () => ({
@@ -47,10 +55,14 @@ vi.mock("../../lib/shell-doors", () => ({
 // THE TAP, AS `lib/verbs` HANDS IT: the verb's value and the element it was read on.
 const verbs = new Map<string, (value: string, element: HTMLElement) => void>();
 vi.mock("../../lib/verbs", () => ({
-  registerVerb: (name: string, act: (value: string, element: HTMLElement) => void) => void verbs.set(name, act),
+  registerVerb: (
+    name: string,
+    act: (value: string, element: HTMLElement) => void,
+  ) => void verbs.set(name, act),
 }));
 
-const { droppableRequestKey, requestDropAction, requestDropFoot } = await import("./request-drop");
+const { droppableRequestKey, requestDropAction, requestDropFoot } =
+  await import("./request-drop");
 const { offeredFeet } = await import("./act-rights");
 
 /** The signed-in account. */
@@ -82,8 +94,22 @@ const ADDRESS = "DELETE /api/v1/acquisition/followed/tvdb%3A123";
  * @returns The account's rights.
  */
 function holding(rights: Right[]) {
-  const role = { id: "r", name: "r", kind: "ordinary", rights } as Schemas["Role"];
-  return rightsOf({ id: ME, name: "me", email: "me@example.invalid", avatar: "", role, signInKind: "plex", language: "en", forbiddenWrites: [] });
+  const role = {
+    id: "r",
+    name: "r",
+    kind: "ordinary",
+    rights,
+  } as Schemas["Role"];
+  return rightsOf({
+    id: ME,
+    name: "me",
+    email: "me@example.invalid",
+    avatar: "",
+    role,
+    signInKind: "plex",
+    language: "en",
+    forbiddenWrites: [],
+  });
 }
 
 describe("which card offers « Abandonner la demande »", () => {
@@ -92,21 +118,41 @@ describe("which card offers « Abandonner la demande »", () => {
   });
 
   it("reads the card's first asker where its requesters carry no `via` (an older answer)", () => {
-    expect(droppableRequestKey({ ...ONE_OFF, requesters: [{ id: ME }] }, ME)).toBe(KEY);
+    expect(
+      droppableRequestKey({ ...ONE_OFF, requesters: [{ id: ME }] }, ME),
+    ).toBe(KEY);
   });
 
   it("not a card a tunnel carries (mutant: the journey guard dropped)", () => {
-    expect(droppableRequestKey({ ...ONE_OFF, journeyId: "j-1" }, ME)).toBeNull();
+    expect(
+      droppableRequestKey({ ...ONE_OFF, journeyId: "j-1" }, ME),
+    ).toBeNull();
   });
 
   it("not once the grab is reached (mutant: the grab test dropped)", () => {
-    const grabbed = ONE_OFF.ladder.map((rung) => (rung.rung === "grabbed" ? { ...rung, state: "done" } : rung));
+    const grabbed = ONE_OFF.ladder.map((rung) =>
+      rung.rung === "grabbed" ? { ...rung, state: "done" } : rung,
+    );
     expect(droppableRequestKey({ ...ONE_OFF, ladder: grabbed }, ME)).toBeNull();
   });
 
   it("not where another account asked too (mutant: the sole-requester guard dropped)", () => {
-    expect(droppableRequestKey({ ...ONE_OFF, requesters: [...ONE_OFF.requesters, { id: "other", via: "request" }] }, ME))
-      .toBeNull();
+    expect(
+      droppableRequestKey(
+        {
+          ...ONE_OFF,
+          requesters: [...ONE_OFF.requesters, { id: "other", via: "request" }],
+        },
+        ME,
+      ),
+    ).toBeNull();
+  });
+
+  it("not on a card that names no requester, and throws nothing (mutant: the empty-requesters guard dropped)", () => {
+    expect(droppableRequestKey({ ...ONE_OFF, requesters: [] }, ME)).toBeNull();
+    expect(
+      droppableRequestKey({ ...ONE_OFF, requesters: undefined }, ME),
+    ).toBeNull();
   });
 
   it("not for an account that did not ask for it", () => {
@@ -114,20 +160,42 @@ describe("which card offers « Abandonner la demande »", () => {
   });
 
   it("not on a follow's card (mutant: the `via` test dropped)", () => {
-    expect(droppableRequestKey({ ...ONE_OFF, requester: { via: "follow" }, requesters: [{ id: ME, via: "follow" }] }, ME))
-      .toBeNull();
+    expect(
+      droppableRequestKey(
+        {
+          ...ONE_OFF,
+          requester: { via: "follow" },
+          requesters: [{ id: ME, via: "follow" }],
+        },
+        ME,
+      ),
+    ).toBeNull();
   });
 
   it("the card's foot and the panel's act carry the verb and the key, the same on both", () => {
-    expect(requestDropFoot(ONE_OFF, "Show", ME)?.attributes).toEqual({ "data-request-drop": "Show", "data-follow-key": KEY });
-    expect(requestDropAction(ONE_OFF, "Show", ME)?.target).toEqual({ "request-drop": "Show", "follow-key": KEY });
+    expect(requestDropFoot(ONE_OFF, "Show", ME)?.attributes).toEqual({
+      "data-request-drop": "Show",
+      "data-follow-key": KEY,
+    });
+    expect(requestDropAction(ONE_OFF, "Show", ME)?.target).toEqual({
+      "request-drop": "Show",
+      "follow-key": KEY,
+    });
     expect(requestDropAction(undefined, "Show", ME)).toBeNull();
   });
 
   it("is offered with `acquisition.follow`, and absent without it (mutant: the right dropped from `act-rights.ts`)", () => {
     const foot = requestDropFoot(ONE_OFF, "Show", ME);
-    expect(offeredFeet(foot, ONE_OFF, holding(["acquisition.follow"]))).toEqual(foot);
-    expect(offeredFeet(foot, ONE_OFF, holding(["acquisition.request", "acquisition.pilot.any"]))).toBeUndefined();
+    expect(offeredFeet(foot, ONE_OFF, holding(["acquisition.follow"]))).toEqual(
+      foot,
+    );
+    expect(
+      offeredFeet(
+        foot,
+        ONE_OFF,
+        holding(["acquisition.request", "acquisition.pilot.any"]),
+      ),
+    ).toBeUndefined();
   });
 });
 
@@ -137,7 +205,9 @@ describe("which card offers « Abandonner la demande »", () => {
  * @param key The key the act carries; null when it carries none.
  */
 function tap(key: string | null): void {
-  verbs.get("request-drop")?.("Show", { dataset: key === null ? {} : { followKey: key } } as unknown as HTMLElement);
+  verbs.get("request-drop")?.("Show", {
+    dataset: key === null ? {} : { followKey: key },
+  } as unknown as HTMLElement);
 }
 
 /**
@@ -173,7 +243,9 @@ describe("dropping the request", () => {
   it("asks nothing before the confirmation, which names the request", () => {
     tap(KEY);
     expect(addressed).toEqual([]);
-    expect(opened[0]?.heading).toBe(i18next.t("verbs.acquisition.requestDrop.heading", { title: "Show" }));
+    expect(opened[0]?.heading).toBe(
+      i18next.t("verbs.acquisition.requestDrop.heading", { title: "Show" }),
+    );
   });
 
   it("leaves the request by `deleteFollow`, addressed by the key the act carried (mutant: another address)", async () => {
@@ -183,13 +255,22 @@ describe("dropping the request", () => {
 
   it("reads the queue and the follows again, closes the sheet, and says it (mutant: the refetch dropped)", async () => {
     await confirm();
-    expect(invalidated).toEqual([{ queryKey: ["/api/v1/acquisition/to-handle"] }, { queryKey: ["/api/v1/acquisition/followed"] }]);
+    expect(invalidated).toEqual([
+      { queryKey: ["/api/v1/acquisition/to-handle"] },
+      { queryKey: ["/api/v1/acquisition/followed"] },
+    ]);
     expect(closed).toBe(1);
-    expect(said).toEqual([i18next.t("verbs.acquisition.requestDrop.done", { title: "Show" })]);
+    expect(said).toEqual([
+      i18next.t("verbs.acquisition.requestDrop.done", { title: "Show" }),
+    ]);
   });
 
   it("says the server's refusal in its own words, reads nothing again, and lets nothing escape", async () => {
-    refusal = { status: 403, title: "not a requester", code: "acquisition.not_requester" };
+    refusal = {
+      status: 403,
+      title: "not a requester",
+      code: "acquisition.not_requester",
+    };
     await confirm();
     expect(escaped).toEqual([]);
     expect(said).toEqual([i18next.t("refusals.acquisition.not_requester")]);
@@ -199,7 +280,9 @@ describe("dropping the request", () => {
   it("says the leave is held, never done, when the outbox keeps it", async () => {
     answer = Symbol.for("test-held");
     await confirm();
-    expect(said).toEqual([i18next.t("verbs.acquisition.requestDrop.held", { title: "Show" })]);
+    expect(said).toEqual([
+      i18next.t("verbs.acquisition.requestDrop.held", { title: "Show" }),
+    ]);
     expect(invalidated).toEqual([]);
     expect(closed).toBe(0);
   });
@@ -208,7 +291,9 @@ describe("dropping the request", () => {
     refusal = new TypeError("network down");
     await confirm();
     expect(escaped).toEqual([]);
-    expect(said).toEqual([i18next.t("verbs.acquisition.requestDrop.failed", { title: "Show" })]);
+    expect(said).toEqual([
+      i18next.t("verbs.acquisition.requestDrop.failed", { title: "Show" }),
+    ]);
     expect(invalidated).toEqual([
       { queryKey: ["/api/v1/acquisition/to-handle"], refetchType: "none" },
       { queryKey: ["/api/v1/acquisition/followed"], refetchType: "none" },
@@ -218,6 +303,8 @@ describe("dropping the request", () => {
   it("refuses an act that carried no key, and asks nothing", async () => {
     await confirm(null);
     expect(addressed).toEqual([]);
-    expect(said).toEqual([i18next.t("verbs.acquisition.requestDrop.refused", { title: "Show" })]);
+    expect(said).toEqual([
+      i18next.t("verbs.acquisition.requestDrop.refused", { title: "Show" }),
+    ]);
   });
 });

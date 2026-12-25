@@ -3075,7 +3075,7 @@
         "done": "Request for “{{title}}” dropped: nothing was downloaded.",
         "refused": "Dropping the request was refused: it goes on.",
         "held": "Offline: dropping the request for “{{title}}” will go out when the network is back; it goes on until then.",
-        "failed": "The network did not answer: the request for “{{title}}” was not dropped."
+        "failed": "The network did not answer: dropping the request for “{{title}}” is not confirmed."
       },
       "deleteStaged": {
         "heading": "Delete “{{title}}” from disk?",

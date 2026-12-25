@@ -3075,7 +3075,7 @@
         "done": "Demande de « {{title}} » abandonnée : rien n'a été téléchargé.",
         "refused": "L'abandon de la demande a été refusé : elle continue.",
         "held": "Hors connexion : l'abandon de la demande de « {{title}} » partira au retour du réseau, elle continue d'ici là.",
-        "failed": "Le réseau n'a pas répondu : la demande de « {{title}} » n'a pas été abandonnée."
+        "failed": "Le réseau n'a pas répondu : l'abandon de la demande de « {{title}} » n'est pas confirmé."
       },
       "deleteStaged": {
         "heading": "Supprimer « {{title}} » du disque ?",
