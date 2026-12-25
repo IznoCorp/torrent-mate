@@ -439,9 +439,11 @@ client.
 | tracker authentication (401, 403) | terminal | `searching` → `abandoned` | `WantedAbandoned('auth_failed:…')` |
 
 **Atomic claims.** The service never reads then writes. `claim_for_search` is one `UPDATE … WHERE status='pending'`
-inside `BEGIN IMMEDIATE`, true only when one row changed. `mark_grabbed` persists the status and the hash together, so
-a rerun finding the same hash returns without emitting `GrabSucceeded` again, which closes the window between `add()`
-and the status write. Every failure branch moves the row out of `searching`; a row stuck there for over an hour (a
+inside `BEGIN IMMEDIATE`, true only when one row changed. `mark_grabbed` persists the status and the hash together and
+is itself a compare-and-set over a live row (`pending`, `searching`, `available`): it answers whether it wrote, and a row
+absorbed or deleted meanwhile stays as it is (the torrent it added still gets its provenance and seed obligation). The
+grab's intent hook raises `GrabClaimLost` when the claim is lost, so the add never runs. A rerun finding the same hash
+returns without emitting `GrabSucceeded` again, which closes the window between `add()` and the status write. Every failure branch moves the row out of `searching`; a row stuck there for over an hour (a
 process killed mid-grab) is folded into the next run. There is no attempts cap: `attempts` counts cadence-paced
 searches, and the 30-day cutoff, applied at both passes, ages a permanently unavailable item out.
 
