@@ -20,7 +20,7 @@ import { dayOf, volumeOf } from "./format";
 import { ratioOf } from "../../lib/tracker-figures";
 import { momentOf } from "../../lib/clock";
 import { trackersKey, type Setting, type Tracker } from "./queries";
-import { failureSentence, ratioReasonWords } from "./trackers-tab";
+import { failureSentence, noClientSentence, ratioReasonWords } from "./trackers-tab";
 import { isOn } from "./activation";
 import { switchedThisVisit } from "./cross-seed-verbs";
 import "./panel-cross-seed";
@@ -91,10 +91,10 @@ function say(key: string, values: Record<string, unknown> = {}): string {
  */
 function stateOf(tracker: Tracker): string {
   if (tracker.disabled === null) return say("panel.active");
-  const failure = failureSentence(tracker);
-  return failure === null
+  const why = failureSentence(tracker) ?? noClientSentence(tracker);
+  return why === null
     ? say("disabledByOperator")
-    : say("panel.stateWithReason", { state: say("disabledByOperator"), reason: failure });
+    : say("panel.stateWithReason", { state: say("disabledByOperator"), reason: why });
 }
 
 /**

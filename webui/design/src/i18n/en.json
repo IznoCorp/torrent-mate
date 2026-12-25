@@ -257,14 +257,10 @@
       "standup": "Stand-up",
       "theater": "Theater",
       "audiobooks": "Audiobooks",
-      "movie_scraping": "Movie scraping",
-      "series_scraping": "Series scraping",
       "episode_scraping": "Episode scraping",
       "episode_scraping_policy": "Episode scraping policy",
       "season_pack_policy": "Single-file seasons",
       "anime_rule": "Anime rule",
-      "recommendations": "Recommendation order",
-      "notations": "Ratings",
       "spotlight": "Spotlight",
       "drift": "Drift",
       "economy": "Sharing obligations",
@@ -555,6 +551,7 @@
       "legendBroken": "Obligations breached, torrent gone",
       "legendFailure": "Disabled by a fault",
       "legendOperator": "Disabled by you",
+      "legendNoClient": "Disabled: no client",
       "panel": {
         "ratio": "Ratio",
         "trend": "Trend",
@@ -574,6 +571,7 @@
       },
       "writeFailedLead": "Unable to save",
       "failureSince": "{{reason}} since {{date}}",
+      "noClient": "TorrentMate has no client for this tracker: its block in the configuration does nothing.",
       "policyLoading": "This tracker's policy is being read."
     },
     "torrents": {
@@ -598,8 +596,8 @@
       "emptyFilteredBody": "Other trackers may have some: “All trackers” lifts the filter.",
       "clientUnavailable": "qBittorrent is not answering.",
       "clientUnavailableBody": "Its torrents cannot be read for now; they come back as soon as it answers.",
-      "clientOff": "The torrent client is inactive.",
-      "clientOffBody": "No torrent is read while the configuration leaves it inactive; they come back as soon as it is active.",
+      "clientOff": "The torrent client is disabled or not configured.",
+      "clientOffBody": "No torrent is read until the configuration enables it; they come back as soon as it does.",
       "remove": "Remove from qBittorrent",
       "states": {
         "downloading": "Downloading",
@@ -1179,6 +1177,7 @@
       "unknownNever": "never checked",
       "indexEveryCategory": "{{parts}} · every category",
       "signInOnly": "sign-in only",
+      "disabled": "disabled",
       "disk": {
         "staging": "Staging area",
         "downloads": "qBittorrent downloads"

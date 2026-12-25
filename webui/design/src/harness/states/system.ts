@@ -74,6 +74,15 @@ export function systemStates(): NamedState[] {
       () => applyState({ page: "sys", phase: "ready", fault: false }),
     ],
     [
+      "system-client-off",
+      "Système — le client de torrents est désactivé ou non configuré : il le dit, il n'est pas « inconnu » (clientOff POSÉ)",
+      () => {
+        window.__mocks?.reset();
+        window.__mocks?.setClientOff(true);
+        applyState({ page: "sys", phase: "ready", fault: false });
+      },
+    ],
+    [
       "system-outage",
       "Système — une panne (simulée)",
       () => applyState({ page: "sys", phase: "ready", fault: true }),

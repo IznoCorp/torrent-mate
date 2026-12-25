@@ -120,12 +120,13 @@ class Disablement:
     """Why a tracker is off (the contract's ``TrackerDisabled``).
 
     Attributes:
-        by: ``"operator"`` (the setting is off) or ``"failure"`` (the engine switched it off).
-        reason: The failure's kind, ``None`` for the operator.
-        since: Unix epoch seconds it has been off by failure, ``None`` for the operator.
+        by: ``"operator"`` (the setting is off), ``"failure"`` (the engine switched it off) or ``"noClient"``
+            (the engine has no client for this tracker: its configuration block does nothing).
+        reason: The failure's kind, ``None`` otherwise.
+        since: Unix epoch seconds it has been off by failure, ``None`` otherwise.
     """
 
-    by: Literal["operator", "failure"]
+    by: Literal["operator", "failure", "noClient"]
     reason: TrackerDisabledReason | None
     since: int | None
 
