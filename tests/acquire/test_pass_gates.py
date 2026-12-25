@@ -374,3 +374,63 @@ def test_a_search_an_outage_left_inconclusive_is_retried_before_its_tier(
     assert orchestrator.search.call_count == searched
     after = store.wanted.get(wid)
     assert after is not None and after.status == "pending"
+
+
+def test_a_season_fallback_that_requeues_nothing_leaves_its_season_row(store: ConcreteAcquireStore) -> None:
+    """No aired episode known for the season: the season row is not closed over nothing, and nothing is announced."""
+    store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=99), title="Test Show", added_at=1))
+    # The cache holds another season only: the fallback of season 3 has no episode to queue.
+    store.aired.replace_for_followed(1, [(2, 1, "E01", "2024-01-01")], now=_NOW)
+    season_wid = store.wanted.add(_season_item())
+    config = MagicMock()
+    config.acquire = AcquireConfig()
+    event_bus = MagicMock()
+    orchestrator = MagicMock()
+    orchestrator.search.return_value = SearchVerdict(disposition="not_found", outcome="no_candidates", found=0)
+    svc = AcquisitionService(
+        store=store,  # type: ignore[arg-type]
+        orchestrator=orchestrator,
+        event_bus=event_bus,  # type: ignore[arg-type]
+        config=config,
+    )
+
+    with patch("personalscraper.acquire.service.time.time", return_value=_NOW):
+        svc.run_search()
+
+    after = store.wanted.get(season_wid)
+    assert after is not None and after.status == "pending", "the season is still asked"
+    assert [i for i in store.wanted.list_pending() if i.kind == "episode"] == []
+    assert not [c for c in event_bus.emit.call_args_list if isinstance(c[0][0], SeasonFellBackToEpisodes)]
+    assert orchestrator.search.call_count == 1, "it goes on being searched as a season"
+
+
+def test_a_season_fallback_whose_episodes_all_hold_an_open_row_still_closes(store: ConcreteAcquireStore) -> None:
+    """A re-run after a crash queues nothing new, yet the request is carried by its open episode rows."""
+    store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=99), title="Test Show", added_at=1))
+    store.aired.replace_for_followed(1, [(3, 1, "E01", "2024-01-01")], now=_NOW)
+    store.wanted.add(
+        WantedItem(
+            media_ref=MediaRef(tvdb_id=99),
+            kind="episode",
+            status="grabbed",
+            enqueued_at=1,
+            followed_id=1,
+            season=3,
+            episode=1,
+        )
+    )
+    season_wid = store.wanted.add(_season_item())
+    config = MagicMock()
+    config.acquire = AcquireConfig()
+    svc = AcquisitionService(
+        store=store,  # type: ignore[arg-type]
+        orchestrator=MagicMock(),
+        event_bus=MagicMock(),  # type: ignore[arg-type]
+        config=config,
+    )
+
+    with patch("personalscraper.acquire.service.time.time", return_value=_NOW):
+        svc.run_search()
+
+    after = store.wanted.get(season_wid)
+    assert after is not None and after.status == "fallback_episodes"

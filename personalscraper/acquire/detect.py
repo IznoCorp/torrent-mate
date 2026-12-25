@@ -91,6 +91,9 @@ _DEDUP_STATUSES = frozenset(
     {"pending", "searching", "available", "grabbed", "abandoned", "absorbed", "fallback_episodes"}
 )
 _MOVIE_DEDUP_STATUSES = _DEDUP_STATUSES
+#: How long a reading shorter than the aired cache is refused: past it, the provider's shorter catalogue
+#: is a correction and not a truncated answer.
+_SHORTER_READING_GRACE_S = 7 * 86_400
 #: The dedup statuses an episode row holds on its own account (``absorbed`` speaks for its season row).
 _EPISODE_OWN_DEDUP_STATUSES = _DEDUP_STATUSES - {"absorbed"}
 
@@ -639,9 +642,47 @@ class DetectService:
                 )
         for fid, episodes in aired_by_id.items():
             try:
+                if self._shorter_reading_kept(fid, episodes, now=now):
+                    continue
                 self._store.aired.replace_for_followed(fid, episodes, now=now)
             except Exception as exc:  # noqa: BLE001 — cache is best-effort enrichment
                 log.warning("acquire.detect.aired_cache_failed", followed_id=fid, error=str(exc))
+
+    def _shorter_reading_kept(
+        self, followed_id: int, episodes: list[tuple[int, int, str | None, str]], *, now: int
+    ) -> bool:
+        """Say whether a reading holds fewer episodes than the cache, which then stays as it is.
+
+        Every season answered, yet with fewer episodes than the last reading: a provider that
+        truncates an answer raises nothing, and replacing the cache whole by it makes the season
+        fallback and the completeness read a season that lost its episodes. The cache is kept and
+        the reading logged. A real correction is believed in the end: a cache that no reading has
+        matched for :data:`_SHORTER_READING_GRACE_S` gives way (every replacement re-stamps it).
+
+        Args:
+            followed_id: The follow's rowid.
+            episodes: The reading, ``(season, episode, title, air_date)`` tuples.
+            now: Unix epoch seconds.
+
+        Returns:
+            ``True`` when the cache is kept and nothing must be written this pass.
+        """
+        cached = self._store.aired.list_for_followed(followed_id)
+        read = len({(season, episode) for season, episode, _title, _air_date in episodes})
+        if read >= len(cached):
+            return False
+        if now - max(row.updated_at for row in cached) >= _SHORTER_READING_GRACE_S:
+            log.warning(
+                "acquire.detect.aired_cache_shorter_reading_taken",
+                followed_id=followed_id,
+                cached=len(cached),
+                read=read,
+            )
+            return False
+        log.warning(
+            "acquire.detect.aired_cache_shorter_reading_kept", followed_id=followed_id, cached=len(cached), read=read
+        )
+        return True
 
     def _standing_episode_row(self, followed_id: int, season: int, episode: int) -> WantedItem | None:
         """Return the wanted row that still speaks for an episode the library does not hold, or ``None``.

@@ -157,6 +157,10 @@ class PassGatesMixin:
         # Episodes left implicit: the cutoff path re-enqueues the WHOLE aired
         # season, ownership unchecked (Option B above).
         fallback = fall_back_to_episodes(self._store, item, now=now, event_bus=self._event_bus)
+        if fallback.kept:
+            # No episode to hand the request to: the season row lives on and is searched as a season, at
+            # the coldest tier like any other row past the cutoff.
+            return "proceed"
         log.info(
             "acquire.service.season_fallback",
             wanted_id=item.id,

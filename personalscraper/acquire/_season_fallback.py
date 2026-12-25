@@ -30,12 +30,16 @@ from typing import TYPE_CHECKING
 
 from personalscraper.acquire.domain import OPEN_WANTED_STATUSES, WantedItem
 from personalscraper.acquire.events import SeasonFellBackToEpisodes
+from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.core.event_bus import EventBus
+
+
+log = get_logger("acquire.season_fallback")
 
 
 @dataclass(frozen=True)
@@ -50,10 +54,13 @@ class SeasonFallback:
         claimed: Whether THIS call transitioned the season row. ``False`` means
             a concurrent pass won the guarded UPDATE; nothing was announced.
         reenqueued: Episode rows actually created by this call.
+        kept: Whether the season row was left as it is because no episode carries its request on:
+            nothing was queued and none of its episodes holds an open row (row 727).
     """
 
     claimed: bool
     reenqueued: int
+    kept: bool = False
 
 
 def fall_back_to_episodes(
@@ -86,6 +93,11 @@ def fall_back_to_episodes(
     A row that already holds a terminal/absorbed status DOES get a fresh one:
     absorption is irreversible by design, so the fallback re-mints it.
 
+    A fallback with no episode to hand the request to closes nothing: when it
+    queues no row and none of the season's episodes holds an open one (the aired
+    cache knows no episode of the season), a terminal season row would end the
+    request in silence. The season row is then left as it is and logged.
+
     Args:
         store: The acquire store.
         item: The season ``wanted`` row (``id``, ``followed_id`` and ``season``
@@ -114,6 +126,14 @@ def fall_back_to_episodes(
         episode_numbers = sorted(set(episodes))
 
     reenqueued = _reenqueue_episodes(store, item, episode_numbers, now=now)
+    if reenqueued == 0 and not _carried_by_an_open_episode(store, item, episode_numbers):
+        log.warning(
+            "acquire.season_fallback.nothing_to_requeue",
+            wanted_id=season_wanted_id,
+            followed_id=followed_id,
+            season=season_number,
+        )
+        return SeasonFallback(claimed=False, reenqueued=0, kept=True)
 
     # The CLAIM, and the whole reason it is read: ``fallback_season`` is guarded
     # in SQL on kind + open status, so of two passes racing on one row exactly
@@ -132,6 +152,27 @@ def fall_back_to_episodes(
         ),
     )
     return SeasonFallback(claimed=True, reenqueued=reenqueued)
+
+
+def _carried_by_an_open_episode(store: AcquireStore, item: WantedItem, episode_numbers: Iterable[int]) -> bool:
+    """Say whether one of the season's episodes already holds an OPEN row.
+
+    Args:
+        store: The acquire store.
+        item: The season ``wanted`` row (``followed_id`` and ``season`` non-None).
+        episode_numbers: The episode numbers the fallback was to re-queue.
+
+    Returns:
+        ``True`` when at least one of them is being searched or downloaded on its own.
+    """
+    open_statuses = tuple(sorted(OPEN_WANTED_STATUSES))
+    return any(
+        store.wanted.find(
+            followed_id=item.followed_id, kind="episode", season=item.season, episode=number, statuses=open_statuses
+        )
+        is not None
+        for number in episode_numbers
+    )
 
 
 def _reenqueue_episodes(store: AcquireStore, item: WantedItem, episode_numbers: Iterable[int], *, now: int) -> int:
