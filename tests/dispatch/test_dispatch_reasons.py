@@ -287,15 +287,36 @@ def test_an_unproven_show_identity_names_its_cause(
     ]
 
 
-def test_a_veto_that_is_not_about_identity_claims_no_cause(
+def test_a_merge_landing_veto_says_its_own_code_never_an_identity_cause(
     dispatcher: Dispatcher, source: Path, existing: Path
 ) -> None:
-    """A merge landing in place vetoes while both NFOs agree: no cause is claimed, never ``no_id`` (row 949)."""
+    """A merge landing in place vetoes while both NFOs agree: the landing's own code, never ``no_id`` (row 949).
+
+    The guard's veto carries its own reason (a GuardVeto), answered before the ids and the cause are read.
+    """
     nfo = '<movie><uniqueid type="tmdb">11</uniqueid></movie>'
     (source / "Dune.nfo").write_text(nfo)
     (existing / "Dune.nfo").write_text(nfo)
     (existing / ".merging-Dune.mkv").write_bytes(b"landing")
     spec = _spec(existing_action="replaced", transfer_fn=MagicMock(), identity_guard=_replace_guard)
+
+    assert _filed(dispatcher, source, spec) == [
+        StepReason(StepReasonCode.DISPATCH_MERGE_LANDING_KEPT, {"name": _NAME, "path": str(existing)})
+    ]
+
+
+def test_a_plain_veto_over_two_provable_sides_claims_no_cause(
+    dispatcher: Dispatcher, source: Path, existing: Path
+) -> None:
+    """A veto without its own reason, both NFOs agreeing: unverified with the name alone, no cause claimed (row 949).
+
+    No real guard vetoes two provable sides with a plain refusal any more (the landing and unlisted vetoes carry their
+    own reason): a stand-in guard drives the branch that writes the cause only when one is told.
+    """
+    nfo = '<movie><uniqueid type="tmdb">11</uniqueid></movie>'
+    (source / "Dune.nfo").write_text(nfo)
+    (existing / "Dune.nfo").write_text(nfo)
+    spec = _spec(existing_action="replaced", transfer_fn=MagicMock(), identity_guard=lambda _src, _dest: "refused")
 
     assert _filed(dispatcher, source, spec) == [
         StepReason(StepReasonCode.DISPATCH_IDENTITY_UNVERIFIED, {"name": _NAME})
@@ -354,3 +375,20 @@ def test_swept_orphans_are_counted_first(
 
     assert report.details == []
     assert report.reasons == [StepReason(code, {"count": 2})]
+
+
+@pytest.mark.parametrize("copier", ["deepcopy", "pickle"])
+def test_a_guard_veto_keeps_its_text_and_reason_through_a_copy(copier: str) -> None:
+    """A deep copy (``dataclasses.asdict`` makes one) or a pickle of a guard's veto keeps both parts (row 933)."""
+    import copy
+    import pickle
+
+    from personalscraper.dispatch._types import GuardVeto
+
+    reason = StepReason(StepReasonCode.DISPATCH_FOLDER_UNLISTED, {"name": "Invented Show (2024)", "path": "/disk/x"})
+    veto = GuardVeto("Not merged: /disk/x cannot be listed whole, what it holds is unknown", reason)
+
+    copied = copy.deepcopy(veto) if copier == "deepcopy" else pickle.loads(pickle.dumps(veto))
+
+    assert isinstance(copied, GuardVeto)
+    assert (str(copied), copied.step_reason) == (str(veto), reason)

@@ -28,7 +28,7 @@ import json
 import os
 import pathlib
 
-from common import SETTLED, Journal, browser_channel, chrome_launch_args, open_desktop, open_page
+from common import SETTLED, Journal, browser_channel, chrome_launch_args, open_desktop, open_page, ready
 from playwright.async_api import async_playwright
 
 SOURCE = pathlib.Path(__file__).resolve().parents[1] / "design/src"
@@ -78,10 +78,17 @@ RELEASES_TEXT = """() => {
 
 
 async def go(page, journal, state):
-    """Asks for a named state and holds that it exists."""
+    """Asks for a named state, waits until the page says it has arrived, and holds that it exists.
+
+    THE FLOOR IS NOT THE ARRIVAL. A releases screen says « Recherche des releases… » until the queue it waits on
+    answers; under a throttled CPU the read at `SETTLED` met that line instead of the sentence the rule holds
+    (row 1004: `releases-nothing-on-trackers` at 390, shard 1/4 of run 51661658568). `ready` is the page saying that
+    nothing is fetching, mutating or moving any more, so every reading below is of the state, not of its first frame.
+    """
     answer = await page.evaluate(
         "(id)=>{try{window.__go(id);return null}catch(error){return String(error)}}", state)
     await page.wait_for_timeout(SETTLED)
+    await ready(page)
     journal.check(f"the named state {state} exists", answer is None, answer or "")
 
 
