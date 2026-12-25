@@ -2446,10 +2446,10 @@ export interface components {
              */
             kind?: "movie" | "show" | null;
             /**
-             * @description what did it, as a code. The engine stores some with the account that asked (`web:<account>`, `cli:<account>`): the server serves the code without that suffix
+             * @description what did it, as a code: a step of the pipeline (`clean`, `scrape`, `cleanup`, `sort`, `dispatch`, `crash-recovery` for what an interrupted filing left), the reswitch of a release, a maintenance action, the disk clean, the preprod purge, the interface, or a command typed by hand (`cli`, also said of a value no writer of the engine records). The engine stores some with the account that asked (`web:<account>`, `cli:<account>`): the server serves the code without that suffix
              * @enum {string}
              */
-            actor: "cli" | "dispatch" | "disk-clean" | "maintenance" | "preprod-purge" | "web";
+            actor: "clean" | "cleanup" | "cli" | "crash-recovery" | "dispatch" | "disk-clean" | "maintenance" | "preprod-purge" | "reswitch" | "scrape" | "sort" | "web";
             runUid: string | null;
         };
         DeletionJournal: {
@@ -2781,15 +2781,15 @@ export interface components {
          */
         DecisionRoute: "pick" | "search_override";
         /**
-         * @description How a run ended, or that it has not. `running` is a real answer: a run the history lists while it is still going. `queued` is another, answered for one run read by its uid between the ask and a worker taking it (the history's list never holds it).
+         * @description How a run ended, or that it has not. `incomplete` is a run that did not fail and did not do all it was asked: a repair that deferred items, a scan that left a requested disk unread; it carries no error. `running` is a real answer: a run the history lists while it is still going. `queued` is another, answered for one run read by its uid between the ask and a worker taking it (the history's list never holds it).
          * @enum {string}
          */
-        RunOutcome: "success" | "error" | "killed" | "running" | "paused" | "queued";
+        RunOutcome: "success" | "error" | "killed" | "incomplete" | "running" | "paused" | "queued";
         /**
-         * @description WHY A RUN FAILED when the engine itself says so, as a closed code the interface words in the account's language (`screens.run.errors.<code>`) with its facts (`RunDetail.errorParams`): `queue_timeout`, `pipeline.lock` stayed held past the wait (`seconds`); `requeue_timeout`, the lock stayed busy through the retries (`seconds`); `step_timeout`, a step overran its ceiling and was killed (`step`, `seconds`); `nfo_no_id`, the Plex check of a filed folder found no provider id in its NFO (`folder`); the tunnel's other refusals: `no_filed_folder`, `no_torrent_client` and `no_medium` (no fact), `torrent_not_completed` (`hash`), `ingest_refused` (`kind`, `reason`), `sort_refused` (`status`, `detail`), `clean_failed` and `enforce_failed` (`problems`), `scrape_failed` (`error`), `verify_blocked` and `verify_blocked_at_dispatch` (`status`, `checks`), `dispatch_refused` (`action`, `reason`, and `refusal`: `outside_sandbox` when a sandbox's guard refused the destination). An exception's text and a child's output are not codes: they stay in `error`, verbatim.
+         * @description WHY A RUN FAILED when the engine itself says so, as a closed code the interface words in the account's language (`screens.run.errors.<code>`) with its facts (`RunDetail.errorParams`): `queue_timeout`, `pipeline.lock` stayed held past the wait (`seconds`); `requeue_timeout`, the lock stayed busy through the retries (`seconds`); `step_timeout`, a step overran its ceiling and was killed (`step`, `seconds`); `nfo_no_id`, the Plex check of a filed folder found no provider id in its NFO (`folder`); the tunnel's other refusals: `no_filed_folder`, `no_torrent_client` and `no_medium` (no fact), `torrent_not_completed` (`hash`), `ingest_refused` (`kind`, `reason`), `sort_refused` (`status`, `detail`), `clean_failed` and `enforce_failed` (`problems`), `scrape_failed` (`error`), `verify_blocked` and `verify_blocked_at_dispatch` (`status`, `checks`), `dispatch_refused` (`action`, `reason`, and `refusal`: `outside_sandbox` when a sandbox's guard refused the destination). A job the worker runs in its own process: `job_failed`, its body answered a failing exit code (`code`); `config_invalid`, the providers' configuration refused to load; `engine_error`, any other exception (`kind`, its class); `health_anomalies`, the health check found something (`count`, and whichever it found of `services`, those that do not answer, `disks`, those not mounted, `log_errors`, the error lines of the log, `log_unreadable`). For these four the technical text (the exception's, the anomaly lines) stays in `error`, which the interface shows as a detail under the code's words. A maintenance command's output is not a code: it stays in `error`, verbatim.
          * @enum {string}
          */
-        RunErrorCode: "queue_timeout" | "requeue_timeout" | "step_timeout" | "nfo_no_id" | "no_filed_folder" | "no_torrent_client" | "torrent_not_completed" | "ingest_refused" | "sort_refused" | "clean_failed" | "scrape_failed" | "enforce_failed" | "verify_blocked" | "verify_blocked_at_dispatch" | "dispatch_refused" | "no_medium";
+        RunErrorCode: "queue_timeout" | "requeue_timeout" | "step_timeout" | "nfo_no_id" | "no_filed_folder" | "no_torrent_client" | "torrent_not_completed" | "ingest_refused" | "sort_refused" | "clean_failed" | "scrape_failed" | "enforce_failed" | "verify_blocked" | "verify_blocked_at_dispatch" | "dispatch_refused" | "no_medium" | "job_failed" | "config_invalid" | "engine_error" | "health_anomalies";
         /** @description One step of a run, as a LIST row needs it: its name, its status and its counts. */
         StepCounts: {
             name: string;
@@ -6481,6 +6481,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    /** @description preview the action without modifying anything. Absent, the run is the preview when the action has one (a read-only action, which has none, runs); a real run is asked by `false`, never by an empty body, and a writing action with no preview answers `request.invalid` when no mode is named */
                     dryRun?: boolean;
                 };
             };

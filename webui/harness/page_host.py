@@ -767,8 +767,8 @@ async def main():
         # levers, « Mettre tout en pause » and « Reprendre », the same
         # delegation on a page that stays. The bar's third hold, a pass queued
         # behind a maintenance run, was its own operation's, which no surface
-        # sends any more — Système's `levers-queued` (levers.py) holds the queued
-        # pass.
+        # sends any more — Système's `levers-queued` is the queued pass, which no
+        # rule holds since levers.py was deleted.
         # The world reset: this block runs after the settings taps, which
         # leave a scenario and a mutated world behind. RE-AIMED OUT LOUD: the
         # Arrivées page's own crossref hold died with the page.

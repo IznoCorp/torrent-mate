@@ -1122,11 +1122,20 @@
       "automaticTrigger": "Automatic processing of downloads",
       "turnTriggerOn": "Turn on automatic processing",
       "turnTriggerOff": "Turn off automatic processing",
+      "turnTriggerOffConfirm": {
+        "heading": "Turn off automatic processing?",
+        "body": "Finished downloads will no longer open a pass by themselves: they will wait until you turn it back on or start a pass by hand.",
+        "confirm": "Turn off",
+        "cancel": "Cancel"
+      },
       "automaticTriggerDown": "Stopped by a technical fault: it is not answering.",
       "automaticTriggerOff": "Finished downloads no longer open a pass by themselves.",
       "automaticTriggerConfigOff": "Stopped by the configuration: it is turned back on from the configuration, not from here.",
       "watchIdle": "New-release detection: never run.",
       "watchLast": "Last check: {{when}} —",
+      "watchLastAt": "Last check: {{when}}.",
+      "watchLastFailed": "Last check: {{when}} — it failed.",
+      "watchLastKilled": "Last check: {{when}} — it was interrupted.",
       "detectedCount_one": "{{count}} new film or episode to search for",
       "detectedCount_other": "{{count}} new films or episodes to search for",
       "watchRunning": "In progress…",
@@ -1192,6 +1201,7 @@
       },
       "diskSpace": "{{free}} free of {{total}} · floor {{floor}}",
       "diskSpaceNoTotal": "{{free}} free · floor {{floor}}",
+      "diskFloor": "{{figure}} GB",
       "diskUnmounted": "the volume is not mounted",
       "indexFact": {
         "items": "Library",
@@ -1245,6 +1255,7 @@
       },
       "lastPass": "last whole pass: {{when}}",
       "lastPassFailed": "last pass failed: {{when}}",
+      "lastPassIncomplete": "last pass incomplete: {{when}}",
       "noPassYet": "last pass: none, the first is to come",
       "noPassOff": "last pass: none",
       "schedulerOffBy": {
@@ -1321,6 +1332,7 @@
         "killed": "interrupted",
         "paused": "paused",
         "queued": "waiting",
+        "incomplete": "incomplete",
         "blocked": "blocked",
         "lateFailure": "succeeded, then {{step}} failed",
         "lateFailureAt": "succeeded, then {{step}} failed, {{time}}",
@@ -1352,7 +1364,8 @@
         "running": "Step in progress",
         "unknown": "—",
         "blocked": "blocked",
-        "unfinished": "not finished"
+        "unfinished": "not finished",
+        "incomplete": "incomplete"
       },
       "endedAfterRun": {
         "success": "finished after the run, {{time}}",
@@ -1385,6 +1398,44 @@
         "waiting": "waiting",
         "grabbed": "grabbed",
         "rc": "exit code",
+        "skipped_covered": "covered by a requested season",
+        "unverified": "searches not concluded (tracker unreachable)",
+        "abandoned": "seasons taken episode by episode",
+        "skipped": "left as they were",
+        "absorbed": "episodes covered by a requested season",
+        "fell_back_to_episodes": "incomplete seasons, missing episodes queued",
+        "retried": "to retry",
+        "requeued_missing": "queued again, torrent gone from the client",
+        "confirmed_grabbed": "downloads confirmed",
+        "requeued": "queued again",
+        "anomalies": "anomalies found",
+        "items_scanned": "media examined",
+        "items_updated": "media completed",
+        "items_skipped": "media passed over",
+        "items_failed": "media failed",
+        "ids_added_count": "ids added",
+        "ratings_added_count": "ratings added",
+        "open": "open obligations",
+        "satisfied": "obligations met",
+        "marked_absent": "torrents missing from the client",
+        "released": "obligations released",
+        "backfilled": "obligations rebuilt",
+        "written_absent": "obligations rebuilt, torrent missing",
+        "backfill_skipped": "torrents with no possible obligation",
+        "backfill_error": "rebuild failed",
+        "refreshed": "refreshed",
+        "failed": "failed",
+        "remaining": "remaining",
+        "kept": "kept",
+        "purged": "purged",
+        "stored": "stored",
+        "fresh": "already up to date",
+        "details_remaining": "sheets left to complete",
+        "artwork_downloaded": "artwork downloaded",
+        "artwork_recovered": "artwork recovered",
+        "fixed": "fixed",
+        "errors": "errors",
+        "rescraped": "identified again",
         "asked": "asked",
         "blocked_one": "{{count}} blocked",
         "blocked_other": "{{count}} blocked"
@@ -1408,8 +1459,22 @@
         "verify_blocked": "Verification blocked ({{status}}): {{checks}}",
         "verify_blocked_at_dispatch": "Verification blocked just before filing ({{status}}): {{checks}}",
         "dispatch_refused": "Filing on the disks refused ({{action}}): {{reason}}",
-        "no_medium": "This run has no medium in the staging yet: it cannot go further."
+        "no_medium": "This run has no medium in the staging yet: it cannot go further.",
+        "job_failed": "The job stopped on an error (exit code {{code}}).",
+        "config_invalid": "The metadata providers' configuration is invalid: the job could not start. Fix it, then run it again.",
+        "engine_error": "The engine met an unexpected error.",
+        "health_anomalies": "The health check found anomalies."
       },
+      "health": {
+        "found_one": "The health check found {{count}} anomaly.",
+        "found_other": "The health check found {{count}} anomalies.",
+        "services": "Not answering: {{services}}.",
+        "disks": "Disk not mounted: {{disks}}.",
+        "log_errors_one": "{{count}} error in the application's log.",
+        "log_errors_other": "{{count}} errors in the application's log.",
+        "log_unreadable": "The application's log could not be read."
+      },
+      "errorDetail": "Technical detail",
       "rawLog": "Raw log",
       "noLog": "Output not kept for this pass.",
       "notFound": "This pass does not exist or is no longer recorded.",
@@ -1815,6 +1880,7 @@
         },
         "notices": {
           "heading": "Notices",
+          "holds": "This list keeps the sign-ins to your account and, for an administrator, a refused start of the engine. The notifications sent to your devices (full disk, pipeline, acquisitions) are not listed here.",
           "loading": "Reading your notices…",
           "loadFailed": "Your notices cannot be read right now.",
           "held": "Offline: the mark will go through when the network is back.",
@@ -1986,6 +2052,10 @@
         "preprod-purge": "by the preprod purge",
         "scrape": "by identification",
         "reswitch": "by the release switch",
+        "clean": "by the name cleaning",
+        "cleanup": "by the leftovers cleanup",
+        "sort": "by the sort",
+        "crash-recovery": "by the recovery of an interrupted filing",
         "web": "from the interface",
         "cli": "from the command line"
       },
@@ -1996,7 +2066,7 @@
         },
         "library-index": {
           "title": "Index the library",
-          "description": "Runs a full or quick scan of the disks and updates the index."
+          "description": "Walks every disk in full and updates the index."
         },
         "library-init-canonical": {
           "title": "Initialise the canonical provider",
@@ -2047,8 +2117,8 @@
           "description": "Produces re-download recommendations (codec, size, priority)."
         },
         "library-rescrape": {
-          "title": "Re-scrape items",
-          "description": "Targeted re-scrape of items through TMDB/TVDB (NFO, artwork, episodes)."
+          "title": "Identify the whole library again",
+          "description": "Identifies every medium of the library again through TMDB and TVDB: NFO sheets, artwork and episodes."
         },
         "library-report": {
           "title": "Library report",
@@ -2088,7 +2158,7 @@
         },
         "library-catalogue-refresh": {
           "title": "Refresh the aired catalogue",
-          "description": "Fills the aired-episode catalogue of the shows that are due (TVDB / TMDB), at most --max."
+          "description": "Fills the aired-episode catalogue of the shows that are due (TVDB / TMDB), fifty shows at most per run."
         },
         "library-idless": {
           "title": "Media with no provider id",
@@ -2820,6 +2890,7 @@
         "success": "Done.",
         "successDry": "Done as a blank run: nothing was modified.",
         "error": "Failed.",
+        "incomplete": "Ended without handling everything: part of it was deferred. Run it again for the rest.",
         "killed": "Interrupted before the end.",
         "paused": "Paused.",
         "wroteNothing": "The command wrote nothing.",

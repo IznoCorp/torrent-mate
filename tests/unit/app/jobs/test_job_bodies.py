@@ -10,6 +10,7 @@ import ast
 import json
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, nullcontext
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -433,3 +434,32 @@ def test_seed_purge_outside_the_preprod_gives_2(
 
     assert (result.code, result.counts, asked, len(refusals)) == (2, {}, [], 1)
     purge.assert_not_called()
+
+
+@pytest.mark.usefixtures("library_disks_mounted")
+def test_a_health_check_that_found_something_says_what(test_config: Config, tmp_path: Path) -> None:
+    """A dead daemon and error lines in the log: the result carries the code, the facts and the anomaly lines."""
+    stamp = datetime.now().isoformat()
+    (tmp_path / "personalscraper.json").write_text(
+        "".join(json.dumps({"level": "error", "event": f"boom_{n}", "timestamp": stamp}) + "\n" for n in range(3))
+    )
+    with patch("subprocess.run", return_value=MagicMock(stdout="[]")), patch.object(health_check, "LOGS_DIR", tmp_path):
+        result = health_check.run(test_config, None, event_bus=EventBus(), row=None, no_alert=True)
+
+    assert result.code == 1
+    assert result.error_code == "health_anomalies"
+    assert result.error_params == {"count": 2, "services": "torrentmate-supervisor", "log_errors": 3}
+    assert result.error is not None
+    assert "torrentmate-supervisor: not registered in PM2" in result.error
+    assert "3 error log line(s)" in result.error
+
+
+def test_an_index_scan_that_did_not_read_everything_is_incomplete(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The scan's exit 4 is its word for « incomplete », which the job hands on."""
+    from personalscraper.indexer import cli as indexer_cli
+
+    monkeypatch.setattr(indexer_cli, "library_index_command", lambda **_kwargs: 4)
+
+    result = index.run(None, None, event_bus=EventBus(), row=None)
+
+    assert (result.code, result.incomplete) == (4, True)

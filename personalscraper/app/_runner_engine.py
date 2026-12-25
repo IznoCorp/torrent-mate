@@ -64,6 +64,10 @@ OUTCOME_ERROR = "error"
 #: Outcome string used when the runner is killed via SIGTERM.
 OUTCOME_KILLED = "killed"
 
+#: Outcome string of a command that ended without failing and without doing all it was asked: a scan
+#: that could not read a disk, a repair that deferred items. It is neither a success nor a failure.
+OUTCOME_INCOMPLETE = "incomplete"
+
 #: Exit code used after a SIGTERM-initiated shutdown (128 + SIGTERM).
 SIGTERM_EXIT_CODE = 143
 
@@ -532,6 +536,9 @@ class RunnerSpec:
         env: The child's whole environment; ``None`` (default) inherits the runner's.
         on_spawn: Optional hook run with each step's child once it is in ``child``,
             so a stop asked before there was one reaches it.
+        incomplete_codes: The exit codes by which the command says it ended without failing and
+            without doing all it was asked (it deferred, or could not read everything): the run is
+            finalized ``incomplete``, never ``error``. Empty (default): every non-zero code fails.
     """
 
     writer: PipelineRunWriter
@@ -553,6 +560,7 @@ class RunnerSpec:
     on_success: Callable[[], None] | None = None
     env: Mapping[str, str] | None = None
     on_spawn: Callable[[subprocess.Popen[str]], None] | None = None
+    incomplete_codes: frozenset[int] = frozenset()
 
 
 def _run_step(spec: RunnerSpec, step_argv: list[str], label: str, attempt: int, seq: int) -> tuple[int, int]:
@@ -676,12 +684,27 @@ def _run_step(spec: RunnerSpec, step_argv: list[str], label: str, attempt: int, 
     # chain reported one opaque outcome and the failing step was only
     # identifiable from the output tail — which the 2000-char slice
     # below can truncate away entirely.
-    record_step(spec, label, step_started, OUTCOME_SUCCESS if rc == 0 else OUTCOME_ERROR, rc=rc)
+    record_step(spec, label, step_started, _outcome_of_code(spec, rc), rc=rc)
     return rc, seq
 
 
+def _outcome_of_code(spec: RunnerSpec, rc: int) -> str:
+    """The outcome an exit code earns: success, incomplete for a code the command says so by, else error.
+
+    Args:
+        spec: The fully-resolved :class:`RunnerSpec`.
+        rc: The exit code.
+
+    Returns:
+        The outcome string.
+    """
+    if rc == 0:
+        return OUTCOME_SUCCESS
+    return OUTCOME_INCOMPLETE if rc in spec.incomplete_codes else OUTCOME_ERROR
+
+
 def _finalize_outcome(spec: RunnerSpec, rc: int, failed_label: str, seq: int) -> None:
-    """Finalize the run row from the last exit code: success, or error with its tail.
+    """Finalize the run row from the last exit code: success, incomplete, or error with its tail.
 
     Args:
         spec: The fully-resolved :class:`RunnerSpec`.
@@ -697,6 +720,13 @@ def _finalize_outcome(spec: RunnerSpec, rc: int, failed_label: str, seq: int) ->
         log.info(spec.event_prefix + "_completed", run_uid=run_uid, rc=rc, lines=seq, **spec.log_context)
         if spec.on_success is not None:
             spec.on_success()
+    elif rc in spec.incomplete_codes:
+        # The command deferred or could not read everything: it did not fail, and a run that reads
+        # « failed » sends its reader looking for an error that does not exist.
+        writer.finalize(run_uid, OUTCOME_INCOMPLETE, output_tail=output_tail)
+        log.warning(
+            spec.event_prefix + "_incomplete", run_uid=run_uid, rc=rc, step=failed_label, lines=seq, **spec.log_context
+        )
     else:
         # On failure, capture the last portion of output as the error context,
         # PREFIXED with which step failed and with what code. The prefix comes

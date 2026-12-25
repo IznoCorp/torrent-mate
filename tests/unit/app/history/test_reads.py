@@ -562,3 +562,86 @@ def test_a_run_stored_with_terminal_escapes_is_read_without_them(db_path: Path) 
 
     assert detail is not None
     assert detail.output_tail == "17:50 [info] indexer.cli.status"
+
+
+def test_the_latest_successful_pass_of_a_quiet_job_is_listed_the_older_ones_are_not(db_path: Path) -> None:
+    """The pass the schedulers name as a quiet job's last is in the list: the two agree (row 810)."""
+    _row(db_path, "check-old", started_at=1000.0, kind="maintenance", command="health-check")
+    _row(db_path, "check-last", started_at=1001.0, kind="maintenance", command="health-check")
+    _row(db_path, "sweep-bad", started_at=1002.0, kind="maintenance", command="seed-sweep", outcome="error")
+    _row(db_path, "sweep-last", started_at=1003.0, kind="maintenance", command="seed-sweep")
+
+    history = RunHistory(db_path)
+    page = history.page()
+
+    assert [run.run_uid for run in page.runs] == ["sweep-last", "sweep-bad", "check-last"]
+    assert page.total == 3
+    with history._runs.reader() as reader:
+        assert {reader.last_run_of(command).run_uid for command in ("health-check", "seed-sweep")} == {  # type: ignore[union-attr]
+            "check-last",
+            "sweep-last",
+        }
+
+
+def test_an_acquisition_pass_asked_for_a_follow_names_that_follow(db_path: Path) -> None:
+    """A pass records the follow's id, never a title: the list and the run say the follow's title (row 848)."""
+    _row(db_path, "prime", started_at=1000.0, kind="maintenance", command="grab", options_json='{"followed_id":7}')
+    _row(db_path, "gone", started_at=1001.0, kind="maintenance", command="grab", options_json='{"followed_id":8}')
+    _row(db_path, "whole", started_at=1002.0, kind="maintenance", command="grab")
+    asked: list[frozenset[int]] = []
+
+    def titles(ids: frozenset[int]) -> dict[int, str]:
+        """The title of follow 7 alone; follow 8 was removed.
+
+        Args:
+            ids: The follows asked.
+
+        Returns:
+            The titles.
+        """
+        asked.append(ids)
+        return {7: "Les Grues de Marbre"} if 7 in ids else {}
+
+    history = RunHistory(db_path, follow_titles=titles)
+
+    assert [(run.run_uid, run.subject) for run in history.page().runs] == [
+        ("whole", None),
+        ("gone", None),
+        ("prime", "Les Grues de Marbre"),
+    ]
+    assert asked == [frozenset({7, 8})]
+    detail = history.run("prime")
+    assert detail is not None and detail.subject == "Les Grues de Marbre"
+
+
+def test_follow_titles_that_cannot_be_read_leave_the_pass_listed_without_a_subject(db_path: Path) -> None:
+    """A run is never refused for its subject."""
+    _row(db_path, "prime", started_at=1000.0, kind="maintenance", command="grab", options_json='{"followed_id":7}')
+
+    def broken(_ids: frozenset[int]) -> dict[int, str]:
+        raise sqlite3.OperationalError("acquire.db is locked")
+
+    page = RunHistory(db_path, follow_titles=broken).page()
+
+    assert [(run.run_uid, run.subject) for run in page.runs] == [("prime", None)]
+    assert page.degraded is False
+
+
+def test_a_run_that_only_deferred_is_served_incomplete_never_failed(db_path: Path) -> None:
+    """``incomplete`` is an outcome of its own (row 824): the list, one run, and no failed step."""
+    _row(
+        db_path,
+        "repair",
+        started_at=1000.0,
+        kind="maintenance",
+        command="library-repair",
+        outcome="incomplete",
+        steps=[{"name": "library-repair", "status": "incomplete", "counts": {"rc": 4}}],
+    )
+    history = RunHistory(db_path)
+
+    (listed,) = history.page().runs
+    detail = history.run("repair")
+
+    assert (listed.outcome, listed.failed_step) == ("incomplete", None)
+    assert detail is not None and (detail.outcome, detail.error) == ("incomplete", None)

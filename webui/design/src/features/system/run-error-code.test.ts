@@ -19,8 +19,11 @@ import { RunBody } from "./run-screen";
 type Run = Schemas["RunDetail"];
 type Code = NonNullable<Run["errorCode"]>;
 
+/** The health check's code: worded from its findings, one sentence each, in a suite of its own below. */
+const HEALTH = "health_anomalies";
+
 /** Every code of the contract's closed set: a code added there and missing here fails the typecheck. */
-const CODES: Record<Code, Record<string, string | number>> = {
+const CODES: Record<Exclude<Code, typeof HEALTH>, Record<string, string | number>> = {
   queue_timeout: { seconds: 1800 },
   requeue_timeout: { seconds: 1800 },
   step_timeout: { step: "library-gc --older-than-days 30", seconds: 600 },
@@ -37,7 +40,18 @@ const CODES: Record<Code, Record<string, string | number>> = {
   verify_blocked_at_dispatch: { status: "blocked", checks: "no_empty_dirs" },
   dispatch_refused: { action: "skipped", reason: "disk full" },
   no_medium: {},
+  job_failed: { code: 1 },
+  config_invalid: {},
+  engine_error: {},
 };
+
+/** The codes whose engine text is kept as a detail under their words. */
+const DETAILED: Code[] = ["config_invalid", "engine_error", HEALTH];
+
+/** The technical detail the passage's screen draws under the failure, as text. */
+const detailOf = (extra: Partial<Run>): string | undefined =>
+  renderToStaticMarkup(createElement(RunBody, { run: run(extra) }))
+    .match(/data-part="run\/error-detail"[^>]*>(.*?)<\/pre>/s)?.[1];
 
 const LOG_LINE = "Timed out: an English line of the log";
 
@@ -59,7 +73,7 @@ describe.each([
   ["fr", FR],
   ["en", EN],
 ] as const)("a failure the engine composed, read in %s", (language, catalogue) => {
-  it.each(Object.keys(CODES) as Code[])("words %s from its facts, never from the line of the log", (code) => {
+  it.each(Object.keys(CODES) as (keyof typeof CODES)[])("words %s from its facts, never from the line of the log", (code) => {
     speak(language);
     const words = catalogue.screens.run.errors[code];
     expect(words, `${language} words of ${code}`).toBeTruthy();
@@ -83,17 +97,60 @@ describe.each([
   });
 });
 
+describe("a job that failed in the worker (the Run page drew « RegistryConfigError — … » and « the job exited 1 »)", () => {
+  it("words an exception by its code and keeps its text as a detail, never as the failure", () => {
+    speak("fr");
+    const raw = "RegistryConfigError — provider config is invalid:\n  [missing_key] section=metadata provider=tmdb";
+    expect(failureOf({ error: raw, errorCode: "config_invalid", errorParams: {} })).toBe(FR.screens.run.errors.config_invalid);
+    expect(detailOf({ error: raw, errorCode: "config_invalid", errorParams: {} })).toBe(raw);
+    expect(failureOf({ error: "the body broke", errorCode: "engine_error", errorParams: { kind: "RuntimeError" } }))
+      .toBe(FR.screens.run.errors.engine_error);
+  });
+
+  it("words a bare exit code, with no detail: « the job exited 1 » says nothing more", () => {
+    speak("fr");
+    const failed = { error: "the job exited 1", errorCode: "job_failed" as const, errorParams: { code: 1 } };
+    expect(failureOf(failed)).toBe(FR.screens.run.errors.job_failed.replace("{{code}}", "1"));
+    expect(detailOf(failed)).toBeUndefined();
+  });
+
+  it("says what a failed health check found, one sentence per finding", () => {
+    speak("fr");
+    const lines = "torrentmate-supervisor: not registered in PM2\nlibrary disk not mounted: Disk2";
+    const found = {
+      error: lines, errorCode: HEALTH as Code,
+      errorParams: { count: 3, services: "torrentmate-supervisor", disks: "Disk2", log_errors: 4 },
+    };
+    const health = FR.screens.run.health;
+    expect(failureOf(found)).toBe([
+      health.found_other.replace("{{count}}", "3"),
+      health.services.replace("{{services}}", "torrentmate-supervisor"),
+      health.disks.replace("{{disks}}", "Disk2"),
+      health.log_errors_other.replace("{{count}}", "4"),
+    ].join(" "));
+    expect(detailOf(found)).toBe(lines);
+  });
+
+  it("draws no detail for a code whose words carry its facts", () => {
+    expect(detailOf({ error: LOG_LINE, errorCode: "step_timeout", errorParams: { step: "x", seconds: 1 } })).toBeUndefined();
+    expect(DETAILED).toHaveLength(3);
+  });
+});
+
 describe("the two catalogues", () => {
   it("hold words for exactly the contract's codes", () => {
-    const codes = Object.keys(CODES).sort();
+    const codes = [...Object.keys(CODES), HEALTH].sort();
     expect(Object.keys(FR.screens.run.errors).sort()).toEqual(codes);
     expect(Object.keys(EN.screens.run.errors).sort()).toEqual(codes);
   });
 
   it("name the same facts for a code in both languages", () => {
     const facts = (words: string) => [...words.matchAll(/\{\{(\w+)\}\}/g)].map((one) => one[1]).sort();
-    for (const code of Object.keys(CODES) as Code[]) {
+    for (const code of Object.keys(CODES) as (keyof typeof CODES)[]) {
       expect(facts(FR.screens.run.errors[code]), code).toEqual(facts(EN.screens.run.errors[code]));
+    }
+    for (const word of Object.keys(FR.screens.run.health) as (keyof typeof FR.screens.run.health)[]) {
+      expect(facts(FR.screens.run.health[word]), word).toEqual(facts(EN.screens.run.health[word]));
     }
   });
 });

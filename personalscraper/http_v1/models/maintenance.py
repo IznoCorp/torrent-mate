@@ -309,7 +309,20 @@ class JournalRow(ContractModel):
     path: str
     title: str | None
     kind: Literal["movie", "show", None] = None
-    actor: Literal["cli", "dispatch", "disk-clean", "maintenance", "preprod-purge", "web"]
+    actor: Literal[
+        "clean",
+        "cleanup",
+        "cli",
+        "crash-recovery",
+        "dispatch",
+        "disk-clean",
+        "maintenance",
+        "preprod-purge",
+        "reswitch",
+        "scrape",
+        "sort",
+        "web",
+    ]
     run_uid: str | None
 
 

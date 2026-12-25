@@ -166,6 +166,23 @@ export function commandName(id: string): string {
 export const orphanKind = (prefix: string): string =>
   i18next.t(`screens.system.orphanPrefix.${prefix}`, { defaultValue: prefix });
 
+/** The bytes of one unit of the two floor settings: the engine reads them in binary gigabytes. */
+const FLOOR_UNIT = 1024 ** 3;
+
+/**
+ * A disk's floor, as the person wrote it in the settings.
+ *
+ * ONE FIGURE ON BOTH SCREENS. The setting reads « 100 » and « 20 »; the served floor is that figure in the
+ * engine's binary unit, and written like any size it came out « 107 Go » and « 21 Go », two figures for one rule.
+ *
+ * @param floorBytes The served floor.
+ * @returns The figure of the setting, with its unit.
+ */
+function floorAsSet(floorBytes: number): string {
+  const set = floorBytes / FLOOR_UNIT;
+  return i18next.t("screens.system.diskFloor", { figure: written(set, Number.isInteger(set) ? 0 : 1) });
+}
+
 /**
  * One disk's row: its name, its state, and the room its figures say against the floor that state was read by.
  *
@@ -180,7 +197,7 @@ export function diskRow(fact: DiskFact): FactRow {
   if (fact.state === "offline") line = i18next.t("screens.system.diskUnmounted");
   else if (fact.freeBytes !== null) {
     const free = sizeOf(fact.freeBytes);
-    const floor = sizeOf(fact.floorBytes);
+    const floor = floorAsSet(fact.floorBytes);
     line = fact.totalBytes === null
       ? i18next.t("screens.system.diskSpaceNoTotal", { free, floor })
       : i18next.t("screens.system.diskSpace", { free, total: sizeOf(fact.totalBytes), floor });
@@ -281,7 +298,9 @@ function lastPass(fact: SchedulerFact, now: number): string {
     : momentOf(fact.lastAt);
   const key = fact.lastOutcome === "error" || fact.lastOutcome === "killed"
     ? "screens.system.lastPassFailed"
-    : "screens.system.lastPass";
+    : fact.lastOutcome === "incomplete"
+      ? "screens.system.lastPassIncomplete"
+      : "screens.system.lastPass";
   return i18next.t(key, { when });
 }
 

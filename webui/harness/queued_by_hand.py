@@ -21,7 +21,7 @@ asked. Where the bar's holds went: « Lancer » drawn inactive while its pass ru
 and a finger on it asking nothing, died with the button; a second pass answered
 409 and a pass queued behind a maintenance run were holds on the bar's own
 operation, which no surface sends any more — the queued pass is Système's
-`levers-queued`, held by levers.py.
+`levers-queued`, which no rule holds since levers.py was deleted.
 
 WHAT IS READ, in the order a person does it:
 

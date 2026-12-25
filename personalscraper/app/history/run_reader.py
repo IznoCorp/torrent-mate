@@ -350,7 +350,9 @@ class RunHistoryReader:
     ) -> tuple[tuple[RunRow, ...], int]:
         """Read one page of the history and how many runs it is a page of, in one statement.
 
-        A successful run of a quiet command is in neither; a quiet run that failed, or still runs, is in both.
+        A successful run of a quiet command is in neither, save the newest run of that command that wrote
+        for real: it is the one the schedulers name as the job's last pass (:meth:`last_run_of`), so the
+        list holds it. A quiet run that failed, or still runs, is in both.
         A run is placed by its start, a tunnel's passage by its filing.
 
         Args:
@@ -358,7 +360,7 @@ class RunHistoryReader:
             ascending: Oldest first instead of newest first.
             limit: The most rows.
             offset: How many to skip.
-            quiet_commands: The commands whose successful runs are left out.
+            quiet_commands: The commands whose successful runs are left out, save the latest of each.
 
         Returns:
             The page's runs and the total of the listed ones.
@@ -368,14 +370,21 @@ class RunHistoryReader:
         # A tunnel's passage is dated by its filing: its row is written settled, and two seasons of one
         # show opened together are filed one after the other (row 414 D22).
         at = "COALESCE(CASE WHEN command = 'tunnel' THEN ended_at END, started_at)"
+        marks = ", ".join("?" for _ in quiet)
+        # The newest real run of each quiet command, as ``last_run_of`` orders them.
+        newest = "ROW_NUMBER() OVER (PARTITION BY command ORDER BY started_at DESC, id DESC)"
+        latest = (
+            f"SELECT id FROM (SELECT id, {newest} AS place FROM pipeline_run"  # noqa: S608 — placeholders only
+            f" WHERE dry_run = 0 AND COALESCE(command, '') IN ({marks})) WHERE place = 1"
+        )
         # The count joins the page, so a page past the end still answers the total.
         rows = self._conn.execute(
             f"WITH listed AS (SELECT {_RUN_COLUMNS}, {at} AS listed_at FROM pipeline_run WHERE (? IS NULL OR kind = ?)"  # noqa: S608 — fixed column names
-            f" AND NOT (outcome IS 'success' AND COALESCE(command, '') IN ({', '.join('?' for _ in quiet)})))"
+            f" AND NOT (outcome IS 'success' AND COALESCE(command, '') IN ({marks}) AND id NOT IN ({latest})))"
             " SELECT counted.total, page.* FROM (SELECT COUNT(*) AS total FROM listed) counted"
             f" LEFT JOIN (SELECT * FROM listed ORDER BY listed_at {way}, id {way} LIMIT ? OFFSET ?) page ON 1"
             f" ORDER BY page.listed_at {way}, page.id {way}",
-            (kind, kind, *quiet, limit, offset),
+            (kind, kind, *quiet, *quiet, limit, offset),
         ).fetchall()
         return tuple(_run_row(row) for row in rows if row["id"] is not None), int(rows[0]["total"])
 

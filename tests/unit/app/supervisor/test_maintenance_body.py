@@ -211,6 +211,30 @@ class TestTheChild:
         assert (row["trigger"], row["dry_run"], row["options_json"]) == ("web", 0, "{}")
         assert "the command's output" in row["output_tail"]
 
+    @pytest.mark.parametrize(
+        ("action", "outcome", "code"), [("library-repair", "incomplete", 0), ("library-gc", "error", 1)]
+    )
+    def test_a_repair_that_only_deferred_is_incomplete_never_failed(
+        self, store: AppStore, config: Config, monkeypatch: pytest.MonkeyPatch, action: str, outcome: str, code: int
+    ) -> None:
+        """Exit 4 is the repair's and the scan's word for « deferred » (row 824); any other action's is a failure."""
+        _script(
+            monkeypatch,
+            """
+            import sys
+            print("2 items deferred")
+            sys.exit(4)
+            """,
+        )
+        monkeypatch.setattr(execution, "_refusal", lambda *_args, **_kwargs: None)
+        request = _running(store, action, dry_run=False)
+
+        assert _run(store, config, request) == code
+
+        row = _row(config, request.uid)
+        assert row["outcome"] == outcome
+        assert (row["error"] is None) is (outcome == "incomplete")
+
     def test_the_child_is_told_its_uid_and_no_lock_parent(
         self, store: AppStore, config: Config, monkeypatch: pytest.MonkeyPatch
     ) -> None:

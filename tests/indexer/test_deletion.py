@@ -467,3 +467,19 @@ def test_a_failed_removal_whose_remains_cannot_be_listed_is_told_partial(
 
     assert res.outcome is DeleteOutcome.PARTIAL
     assert str(spies.journal[-1]["detail"]).startswith(PARTIAL_PREFIX)
+
+
+def test_the_journal_detail_names_who_deleted_in_no_french_sentence(tmp_path: Path, spies: _Spies) -> None:
+    """A deletion asked from the library's page was journaled « Nettoyage disque — … » (row 778)."""
+    from personalscraper.indexer.destructive_journal import INTENT_PREFIX
+
+    folder = _folder(tmp_path)
+    db_path = _journal_db(tmp_path)
+
+    delete_media_folder(
+        folder, db_path=db_path, journal=spies.journal_for(db_path), actor="web:account-1", label="media tmdb/603"
+    )
+
+    done, intent = list_recent(db_path)
+    assert done["detail"] == "web:account-1: media tmdb/603"
+    assert intent["detail"] == f"{INTENT_PREFIX}web:account-1: media tmdb/603"

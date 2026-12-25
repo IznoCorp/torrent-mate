@@ -4,7 +4,8 @@
 :mod:`~personalscraper.app.history.run_reader`; ``library.db`` is read only for the display titles
 of the media the runs name.
 A page costs one statement, whatever its length. The quiet jobs' successful passes are left out of the
-list (O-5) and stay readable as the last pass of their schedule.
+list (O-5), save the latest of each: it is the pass the schedulers name as the job's last, and a list
+that did not hold it disagreed with them.
 
 A list that cannot be read answers ``degraded``, never a short list passing for a whole one; one run
 that cannot be read is refused, never « not found ».
@@ -46,7 +47,7 @@ from personalscraper.reports.reasons import StepReasonCode as StepReasonCode
 
 log = get_logger("app.history.reads")
 
-#: The commands whose successful runs the list leaves out: those of the quiet jobs.
+#: The commands whose successful runs the list leaves out, save the latest: those of the quiet jobs.
 QUIET_COMMANDS: Final[frozenset[str]] = frozenset(
     SCHEDULED_JOBS[job].command for job, spec in JOBS.items() if spec.quiet
 )
@@ -62,11 +63,16 @@ _MAINTENANCE: Final = "maintenance"
 
 
 class RunOutcome(StrEnum):
-    """How a run ended, or that it has not (the contract's ``RunOutcome``)."""
+    """How a run ended, or that it has not (the contract's ``RunOutcome``).
+
+    ``incomplete`` is a run that did not fail and did not do all it was asked: it deferred items, or
+    could not read a disk.
+    """
 
     SUCCESS = "success"
     ERROR = "error"
     KILLED = "killed"
+    INCOMPLETE = "incomplete"
     RUNNING = "running"
     PAUSED = "paused"
     QUEUED = "queued"
@@ -97,7 +103,8 @@ class RunSummary:
         steps: Each step's name, status and counts.
         failed_step: The first step in error; ``None`` when none failed.
         blocked_count: How many media the run blocked.
-        subject: For one medium's passage, its title; ``None`` otherwise.
+        subject: For one medium's passage, its title; for an acquisition pass asked for one follow,
+            that follow's title; ``None`` otherwise.
         season: For one medium's passage, the season its release carries; ``None`` otherwise.
         release: For one medium's passage, its release's name; ``None`` otherwise.
     """
@@ -279,6 +286,19 @@ def _subject(options_json: str | None) -> str | None:
     return subject if isinstance(subject, str) else None
 
 
+def _followed_id(options_json: str | None) -> int | None:
+    """The follow an acquisition pass was asked for, from the options its row was written with.
+
+    Args:
+        options_json: The column.
+
+    Returns:
+        The follow's id; ``None`` for a pass over the whole queue, and for any other run.
+    """
+    followed = _option(options_json, "followed_id", int)
+    return followed if isinstance(followed, int) else None
+
+
 def _release(options_json: str | None) -> str | None:
     """The release name of one medium's passage.
 
@@ -340,12 +360,31 @@ def _duration(row: RunRow) -> float | None:
     return row.ended_at - row.started_at
 
 
-def _summary(row: RunRow, titles: Mapping[str, str]) -> RunSummary:
+def _subject_of(row: RunRow, titles: Mapping[str, str], follows: Mapping[int, str]) -> str | None:
+    """What a run was about: the medium of a passage, or the follow an acquisition pass was asked for.
+
+    Args:
+        row: The run.
+        titles: The display title of each folder name a subject may be (:func:`_display_titles`).
+        follows: The title of each follow a run names.
+
+    Returns:
+        The title; ``None`` for a run about no one medium.
+    """
+    subject = _titled(_subject(row.options_json), titles)
+    if subject is not None:
+        return subject
+    followed = _followed_id(row.options_json)
+    return None if followed is None else follows.get(followed)
+
+
+def _summary(row: RunRow, titles: Mapping[str, str], follows: Mapping[int, str]) -> RunSummary:
     """One row as the list answers it.
 
     Args:
         row: The run.
         titles: The display title of each folder name a subject may be (:func:`_display_titles`).
+        follows: The title of each follow a run names.
 
     Returns:
         The summary.
@@ -363,10 +402,22 @@ def _summary(row: RunRow, titles: Mapping[str, str]) -> RunSummary:
         steps=row.steps,
         failed_step=failed_step(row.steps),
         blocked_count=sum((step.counts or {}).get("blocked", 0) for step in row.steps),
-        subject=_titled(_subject(row.options_json), titles),
+        subject=_subject_of(row, titles, follows),
         season=_season(row.options_json),
         release=_release(row.options_json),
     )
+
+
+def _no_follow_titles(ids: frozenset[int]) -> dict[int, str]:
+    """No follow's title: the source of a history read with no ``acquire.db``.
+
+    Args:
+        ids: The follows asked.
+
+    Returns:
+        Nothing.
+    """
+    return {}
 
 
 def _nothing_waiting(run_uid: str) -> RunRow | None:
@@ -425,6 +476,7 @@ class RunHistory:
         waiting: Callable[[str], RunRow | None] = _nothing_waiting,
         completed: Callable[[RunRow], RunRow] = _as_stored,
         journey: Callable[[RunRow], str | None] = _no_journey,
+        follow_titles: Callable[[frozenset[int]], Mapping[int, str]] = _no_follow_titles,
     ) -> None:
         """Name the stores; nothing is opened yet.
 
@@ -437,6 +489,8 @@ class RunHistory:
             completed: A row with the steps it recorded unfinished read from how they ended since (row 882):
                 the list and one run read through it alike.
             journey: The journey one medium's passage climbed (row 906); read for one run only.
+            follow_titles: The title of each follow, by id: an acquisition pass asked for one follow
+                records the follow's id, never a title.
         """
         self._runs = RunHistoryIndex(app_db)
         self._index = None if library_db is None else LibraryIndex(library_db)
@@ -444,6 +498,7 @@ class RunHistory:
         self._waiting = waiting
         self._completed = completed
         self._journey = journey
+        self._follow_titles = follow_titles
 
     def page(
         self,
@@ -494,9 +549,30 @@ class RunHistory:
             tail = running[start : start + limit - len(rows)]
         listed = (*head, *(self._complete(row) for row in rows), *tail)
         titles = self._display_titles({_subject(row.options_json) for row in listed})
+        follows = self._follows_of(listed)
         return HistoryPage(
-            runs=tuple(_summary(row, titles) for row in listed), total=total + len(running), degraded=degraded
+            runs=tuple(_summary(row, titles, follows) for row in listed), total=total + len(running), degraded=degraded
         )
+
+    def _follows_of(self, rows: tuple[RunRow, ...]) -> Mapping[int, str]:
+        """Read the title of the follows the runs name; none when they cannot be read.
+
+        A run is never refused for its subject: an unreadable ``acquire.db`` leaves the pass with none.
+
+        Args:
+            rows: The runs read.
+
+        Returns:
+            ``{follow id: title}`` for the follows that still exist.
+        """
+        ids = frozenset(followed for row in rows if (followed := _followed_id(row.options_json)) is not None)
+        if not ids:
+            return {}
+        try:
+            return self._follow_titles(ids)
+        except Exception:  # ``acquire.db`` unread: the passes are listed without their subject
+            log.warning("app.history.follow_titles_unreadable", exc_info=True)
+            return {}
 
     def _complete(self, row: RunRow) -> RunRow:
         """A recorded row with its unfinished steps read from how they ended; as recorded when that cannot be read.
@@ -592,7 +668,7 @@ class RunHistory:
             error_params=facts,
             options_json=row.options_json,
             output_tail=None if row.output_tail is None else strip_ansi(row.output_tail),
-            subject=_titled(_subject(row.options_json), self._display_titles({_subject(row.options_json)})),
+            subject=_subject_of(row, self._display_titles({_subject(row.options_json)}), self._follows_of((row,))),
             failed_reason=failed_reason,
             journey_id=self._journey_of(row),
         )

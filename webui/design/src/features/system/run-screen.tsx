@@ -20,7 +20,7 @@ import { useRun } from "./queries";
 import { leftBehindPointer } from "./run-left-behind";
 import { type AcquisitionQueue, useAcquisitionQueue } from "../../lib/queue";
 import { useUiState } from "../../lib/store-access";
-import { reasonInWords, runErrorInWords } from "../../lib/reasons";
+import { reasonInWords, runErrorDetail, runErrorInWords } from "../../lib/reasons";
 import { commandName } from "./compose";
 import { durationInWords, whenItRan } from "./run-list";
 import { useEngineDrawing } from "../../lib/engine-drawing";
@@ -152,16 +152,23 @@ function reasonsLost(step: StepTiming): boolean {
 /** The statuses a step that ended after its passage is said in, each with its own sentence. */
 const LATE_STATUSES = new Set(["success", FAILED, BLOCKED]);
 
+/** The kind of the only run that handles media: a pipeline passage. */
+const PIPELINE = "pipeline";
+
 /**
  * Whether a passage left something « À traiter » holds: a step blocked or failed, or a medium counted blocked.
  *
  * DRAWN ON A SERVED FACT ONLY (row 882): « Ce que ce passage a laissé » over a passage that left nothing led to an
  * empty tab.
  *
- * @param run The passage.
- * @returns True when one of its steps says so.
+ * ONLY A PIPELINE PASSAGE LEAVES SOMETHING. A job (the health check, the seed sweep) and a maintenance command
+ * handle no medium: a failed one pointed at « À traiter » as if it had left a card there.
+ *
+ * @param run The run.
+ * @returns True when it is a pipeline passage and one of its steps says so.
  */
-export function leftSomething(run: Pick<RunDetail, "steps">): boolean {
+export function leftSomething(run: Pick<RunDetail, "steps" | "kind">): boolean {
+  if (run.kind !== PIPELINE) return false;
   return run.steps.some((step) => step.status === FAILED || step.status === BLOCKED || (step.counts?.[BLOCKED] ?? 0) > 0);
 }
 
@@ -173,6 +180,7 @@ const STEP_TONE: Record<string, ChipTone> = {
   skipped: "neutral",
   blocked: "warning",
   unfinished: "neutral",
+  incomplete: "warning",
 };
 
 /**
@@ -261,6 +269,7 @@ export function RunBody({ run, queue }: { run: RunDetail; queue?: AcquisitionQue
       : [];
   const duration = durationInWords(run.durationS, t);
   const failure = runErrorInWords(run);
+  const detail = runErrorDetail(run);
   const ended = passageOutcome(run) ?? { word: outcomeWord(run.outcome), tone: OUTCOME_TONE[RUNNING] };
   return (
     <>
@@ -305,6 +314,13 @@ export function RunBody({ run, queue }: { run: RunDetail; queue?: AcquisitionQue
           <p className={runError()} data-part="run/error">
             {failure}
           </p>
+          {/* THE ENGINE'S OWN TEXT IS A DETAIL, folded under the words: it helps whoever repairs, and is no
+              sentence to meet first. Drawn for the codes whose text says more than their words do. */}
+          {detail !== null ? (
+            <Disclosure summary={<span data-part="run/error-detail-toggle">{t("screens.run.errorDetail")}</span>}>
+              <pre className={runLog()} data-part="run/error-detail" tabIndex={0}>{detail}</pre>
+            </Disclosure>
+          ) : null}
         </div>
       ) : null}
 
