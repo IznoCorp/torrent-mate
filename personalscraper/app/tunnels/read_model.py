@@ -43,9 +43,8 @@ from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from os import PathLike
 from pathlib import PurePath, PurePosixPath
-from typing import Final, Protocol
+from typing import TYPE_CHECKING, Final, Protocol
 
-from personalscraper.acquire._stall_watch import ReplacementWithheld
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.accounts.ids import AccountId
@@ -70,6 +69,9 @@ from personalscraper.app.tunnels.model import (
 )
 from personalscraper.app.tunnels.repository import TunnelRepository
 from personalscraper.reports.reasons import StepReason
+
+if TYPE_CHECKING:
+    from personalscraper.acquire._stall_watch import ReplacementWithheld
 
 __all__ = [
     "Acquisition",

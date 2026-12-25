@@ -22,11 +22,10 @@ A block's details are named as the engine writes them (``tracker``, ``threshold`
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Annotated, Any, Final, Literal, get_args
+from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, get_args
 
 from pydantic import ValidationError, WithJsonSchema
 
-from personalscraper.acquire._stall_watch import ReplacementWithheld
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppBadRequest
 from personalscraper.app.tunnels.model import BlockDetails, FilingUnit, LiftedBlock, TunnelKind
@@ -35,6 +34,9 @@ from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.acquisition_reads import ProviderIdsOrNull, ids_of
 from personalscraper.http_v1.models.media import ProviderIdValue
 from personalscraper.logger import get_logger
+
+if TYPE_CHECKING:
+    from personalscraper.acquire._stall_watch import ReplacementWithheld
 
 log = get_logger("http_v1.models.cards")
 
