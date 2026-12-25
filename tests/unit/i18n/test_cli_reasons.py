@@ -167,6 +167,21 @@ def test_a_name_with_brackets_is_printed_as_it_is() -> None:
             "X: identified — nothing new to write",
         ),
         (
+            StepReason(
+                StepReasonCode.SCRAPE_DETAILS_FAILED, {"name": "X", "errorClass": "ProviderTitleUnreadableError"}
+            ),
+            "X: the provider's title is corrupted: the medium was not processed rather than filed under a "
+            "damaged name. If the other provider knows it, choosing it by hand with that provider's id processes it.",
+        ),
+        (
+            StepReason(StepReasonCode.SCRAPE_DETAILS_FAILED, {"name": "X", "errorClass": "ReadTimeout"}),
+            "X: the details could not be read (ReadTimeout)",
+        ),
+        (
+            StepReason(StepReasonCode.SCRAPE_DETAILS_FAILED, {"name": "X"}),
+            "X: the details could not be read (Exception)",
+        ),
+        (
             StepReason(StepReasonCode.DISPATCH_NO_DISK_WITH_ROOM, {"name": "X", "category": "tv_shows"}),
             "X: no disk has room (TV shows)",
         ),

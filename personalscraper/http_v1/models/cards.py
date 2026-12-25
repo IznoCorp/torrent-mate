@@ -22,7 +22,7 @@ A block's details are named as the engine writes them (``tracker``, ``threshold`
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Annotated, Any, Final, Literal, get_args
+from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, get_args
 
 from pydantic import ValidationError, WithJsonSchema
 
@@ -35,6 +35,9 @@ from personalscraper.http_v1.models.acquisition_reads import ProviderIdsOrNull, 
 from personalscraper.http_v1.models.media import ProviderIdValue
 from personalscraper.http_v1.models.pipeline import StepReason
 from personalscraper.logger import get_logger
+
+if TYPE_CHECKING:
+    from personalscraper.acquire._stall_watch import ReplacementWithheld
 
 log = get_logger("http_v1.models.cards")
 
@@ -111,6 +114,57 @@ class LiftedBlockModel(ContractModel):
         return cls(reason=block.reason.value, since=block.blocked_at, resumed_at=block.resumed_at)
 
 
+#: The contract's ``ReplacementWithheld.reason``: the codes of a pass that holds the replacement of a dead download
+#: back (``WithheldBecause``), save ``client_unavailable``, which reads no download and records none (row 954).
+_WithheldReason = Literal[
+    "all_broken",
+    "all_stalled",
+    "marks_unreadable",
+    "download_root_absent",
+    "download_root_unknown",
+    "download_root_unmounted",
+    "free_space_unreadable",
+    "disk_full",
+    "client_disconnected",
+    "connection_unreadable",
+    "connection_unknown",
+    "client_idle",
+    "transfer_unreadable",
+    "pass_gap",
+]
+
+
+class ReplacementWithheldModel(ContractModel):
+    """The contract's ``ReplacementWithheld``: a dead download whose replacement the reswitch holds back (row 954).
+
+    Attributes:
+        reason: The cause the last pass read.
+        since: When the unbroken run of passes that held this download back began, epoch seconds.
+        read_at: When the last of them read that cause, epoch seconds.
+    """
+
+    reason: _WithheldReason
+    since: float
+    read_at: float
+
+    @classmethod
+    def from_record(cls, record: ReplacementWithheld | None) -> ReplacementWithheldModel | None:
+        """Map the store's record; one whose cause the contract does not name is left unsaid, logged.
+
+        Args:
+            record: The record, or ``None`` when no pass holds the download back.
+
+        Returns:
+            The body, or ``None``.
+        """
+        if record is None:
+            return None
+        if record.reason not in get_args(_WithheldReason):
+            log.error("http_v1.cards.withheld_reason_unspellable", reason=record.reason)
+            return None
+        return cls.model_validate({"reason": record.reason, "since": record.since, "readAt": record.read_at})
+
+
 class JourneyStageModel(ContractModel):
     """The contract's ``JourneyStage``: one rung of a ladder, or one step a rung carries.
 
@@ -128,6 +182,8 @@ class JourneyStageModel(ContractModel):
         blocks: The blocks the engine lifted on it, oldest first.
         kept_newer: On « rangé », the episodes a pack's filing left to a later choice (``S03E07``).
         steps: The steps it carries, in order.
+        replacement_withheld: On « downloading » while it runs: why the replacement of this dead download is held
+            back, and since when (row 954); ``None`` otherwise.
     """
 
     rung: Literal[
@@ -157,6 +213,7 @@ class JourneyStageModel(ContractModel):
     blocks: list[LiftedBlockModel] | None = None
     kept_newer: list[str] | None = None
     steps: list[JourneyStageModel] | None = None
+    replacement_withheld: ReplacementWithheldModel | None = None
 
     @classmethod
     def from_stage(cls, stage: Stage) -> JourneyStageModel:
@@ -181,6 +238,8 @@ class JourneyStageModel(ContractModel):
             values["kept_newer"] = [_episode_label(unit) for unit in stage.kept_newer]
         if stage.steps:
             values["steps"] = [cls.from_stage(step) for step in stage.steps]
+        if stage.replacement_withheld is not None:
+            values["replacement_withheld"] = ReplacementWithheldModel.from_record(stage.replacement_withheld)
         return cls(**values)
 
 
@@ -188,14 +247,15 @@ class ClosureModel(ContractModel):
     """The contract's ``Closure``: a tunnel closed without filing.
 
     Attributes:
-        reason: Why.
+        reason: Why; ``kept_for_seeding`` and ``not_own`` are the triage's: the torrent is kept for seeding
+            only, or no longer this instance's, and will not be filed.
         at: When, epoch seconds.
         winner: For ``superseded``, the release line in place.
         folder_gone: For ``files_absent``, the medium's staging folder left the disk (not the torrent's
             content from the client's); served only when true.
     """
 
-    reason: Literal["torrent_removed", "files_absent", "superseded"]
+    reason: Literal["torrent_removed", "files_absent", "superseded", "kept_for_seeding", "not_own"]
     at: float
     winner: str | None
     folder_gone: bool | None = None

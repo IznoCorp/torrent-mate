@@ -25,6 +25,7 @@ import { richTextMarkup } from "./rich-text";
 import { originRow, footRow } from "./variants";
 import { currentRung, rungName } from "../../lib/current-rung";
 import { sizeOf } from "../../lib/byte-size";
+import { withheldSince } from "../../lib/replacement-withheld";
 import type { Right, Rights } from "../../lib/rights";
 import { CLOSED_TONE, closureMarkup } from "./closure-markup";
 import type { Schemas } from "../../lib/contract-schemas";
@@ -47,6 +48,8 @@ type Rung = {
   size?: number | null;
   /** Who lifts a stopped rung: the engine (`auto`) or his hand — the engine's word (BK1). */
   resumes?: "auto" | "hand" | null;
+  /** On « téléchargement », why and since when the reswitch holds the dead download's replacement back (row 954). */
+  replacementWithheld?: Schemas["ReplacementWithheld"] | null;
 };
 /** A medium as an acquisition list holds one, in the engine's field names. */
 export type MediumCard = {
@@ -307,6 +310,17 @@ function chipLabel(name: string, reason: string | undefined, nothingFound: boole
   return i18next.t(nothingFound ? "surfaces.ladder.notFound" : "surfaces.ladder.toConfirm", { rung: name });
 }
 
+/**
+ * What a card says of a dead download whose replacement the reswitch holds back — since when; the cause is its
+ * journey's to say (row 954).
+ *
+ * @param rung The rung the card stands on.
+ * @returns The sentence, or undefined where nothing is held back.
+ */
+function withheldLine(rung: Rung): string | undefined {
+  return rung.replacementWithheld ? withheldSince(rung.replacementWithheld, dayAside) : undefined;
+}
+
 function ladderMarkup(ladder: Rung[], nothingFound: boolean, searchNothing: boolean, filtered: boolean) {
   const current = currentRung(ladder, { foundNothing: searchNothing });
   const strip: StripCell[] = ladder.map((rung) => ({ state: rung.state }));
@@ -327,7 +341,7 @@ function ladderMarkup(ladder: Rung[], nothingFound: boolean, searchNothing: bool
     // — a ratio deferral naming its tracker and THAT tracker's own threshold.
     // A TRACKER WITH NO THRESHOLD OF ITS OWN is said to have none — never an
     // invented « 0 ».
-    reason: reason === undefined ? undefined : causeSentence(ladder[current]),
+    reason: reason === undefined ? withheldLine(ladder[current]) : causeSentence(ladder[current]),
     fraction: i18next.t("surfaces.ladder.figure", { position: current + 1, count: ladder.length }),
     chip: {
       tone: reason === TO_CONFIRM ? AWAITING_ANSWER_TONE : searchNothing ? RUNG_TONE.pending : RUNG_TONE[ladder[current].state],

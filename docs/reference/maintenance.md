@@ -40,10 +40,12 @@ the per-item `details` and `errors`, and `unread` (the disks and folders the pas
 **Orphan detection is conservative.**
 
 - A folder is an orphan only when every file of its whole subtree, at every depth, is read as *residue*: an NFO,
-  artwork (`jpg`, `png`, `tbn`, …), subtitles (`srt`, `sub`, `idx`, …), text, a junk file, or a video named as a trailer.
+  artwork (`jpg`, `png`, `tbn`, …), subtitles (`srt`, `sub`, `idx`, …), text, a junk file, or a video named as a trailer
+  AND weighing under 100 MB (the sample threshold of the clean step).
   A video is named as a trailer when its stem is `trailer`, `teaser`, `sample` or `extra`, or ends on one of them after
   `-`, `.`, `_` or a space (`Film-trailer.mp4`, `sample.mkv`); a marker inside a word counts for nothing
-  (`Extraction.mkv` is a film). No size is read: a short film is still a film.
+  (`Extraction.mkv` is a film). The name alone never decides: a film titled « Extra », an episode whose title ends in
+  « Trailer », weighs a film and keeps its folder, and a video whose size cannot be read keeps it too.
 - Any other file keeps the folder: a film split in `CD1/`, a `BDMV/` or `VIDEO_TS/` structure, a disc image (`.iso`),
   episodes in a release-named sub-folder.
 - A category whose content is not video (`audiobooks`) is never scanned in this mode.

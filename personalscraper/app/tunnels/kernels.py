@@ -64,7 +64,7 @@ from personalscraper.conf.plex_scope import library_settings
 from personalscraper.core.ownership import OWNERSHIP_UNKNOWN
 from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.core.sqlite import is_mounted
-from personalscraper.ingest.outcome import DeferralReason
+from personalscraper.ingest.outcome import DeferralReason, OutcomeKind
 from personalscraper.logger import get_logger
 from personalscraper.reports.reasons import PROBLEM_CODES, StepReason, StepReasonCode
 
@@ -111,6 +111,13 @@ _DISPATCHABLE: Final = frozenset({"valid", "fixed"})
 
 #: The reason a refused dispatch's sentence names when the dispatch gave none, so the words never read « None ».
 _NO_REASON: Final = "unspecified"
+
+#: The triage's skip reasons (``triage_skip_reason``) an ingest returns, by the closure each ends its tunnel on.
+_TRIAGE_CLOSURES: Final = {
+    "seed_only": ClosureReason.KEPT_FOR_SEEDING,
+    "seed_pure": ClosureReason.KEPT_FOR_SEEDING,
+    "not_own": ClosureReason.NOT_OWN,
+}
 
 
 class FilingRecords(FiledReleases, Protocol):
@@ -320,11 +327,12 @@ class EngineKernels:
             RungBlocked: The client does not answer (``client_unreachable``), or the ingest was
                 deferred on a cause that can lift (its ratio, its content's absent volume, the
                 staging's room).
-            RungVanished: The torrent left the client (``torrent_removed``), or its files left a
-                volume still mounted (``files_absent``).
+            RungVanished: The torrent left the client (``torrent_removed``), its files left a
+                volume still mounted (``files_absent``), or the triage leaves it alone for good: kept for
+                seeding only (``kept_for_seeding``) or no longer this instance's (``not_own``).
             RungOwned: The torrent left the client and the library owns the medium.
             RungRefused: No client, the torrent not completed in the client, or its ingest
-                deferred on no such cause, skipped or failed.
+                deferred on no such cause, skipped or failed (a failure names the ingest's own reason).
             SandboxGuardError: In a sandbox, the ingest directory is outside its marked, mounted
                 roots; nothing is created. A no-op in prod.
         """
@@ -332,7 +340,6 @@ class EngineKernels:
         from personalscraper.conf.sandbox_guard import assert_within_sandbox  # noqa: PLC0415
         from personalscraper.conf.staging import find_ingest_dir, staging_path  # noqa: PLC0415
         from personalscraper.ingest.ingest import IngestContext, ingest_one  # noqa: PLC0415
-        from personalscraper.ingest.outcome import OutcomeKind  # noqa: PLC0415
         from personalscraper.ingest.tracker import IngestTracker  # noqa: PLC0415
 
         if tunnel.info_hash is None:
@@ -371,6 +378,11 @@ class EngineKernels:
             outcome = ingest_one(torrent, context)
         except TorrentUnreachableError as exc:
             raise self._client_unreachable(exc) from exc
+        triaged = _TRIAGE_CLOSURES.get(str(outcome.reason)) if outcome.kind is OutcomeKind.SKIPPED else None
+        if triaged is not None:
+            # The triage leaves this torrent alone for good (kept for seeding, or no longer this instance's):
+            # nothing will ever pass the ingest, so the tunnel closes on why instead of blocking on a step error.
+            raise RungVanished(triaged, f"ingest skipped by the triage: {outcome.reason}")
         if outcome.dest is not None and outcome.kind in (OutcomeKind.TRANSFERRED, OutcomeKind.SKIPPED):
             return outcome.dest
         if outcome.kind is OutcomeKind.SKIPPED and outcome.reason == "already_ingested" and medium is not None:
@@ -381,6 +393,7 @@ class EngineKernels:
             f"ingest {outcome.kind}: {outcome.reason}",
             code=RunErrorCode.INGEST_REFUSED,
             params={"kind": str(outcome.kind), "reason": str(outcome.reason or outcome.kind)},
+            step_reason=_ingest_step_reason(outcome, context.tally.report.reasons),
         )
 
     def _client_unreachable(self, error: Exception) -> RungBlocked:
@@ -1263,6 +1276,26 @@ def _no_response_names() -> frozenset[str]:
         names.add(root.__name__)
         roots.extend(root.__subclasses__())
     return frozenset(names)
+
+
+def _ingest_step_reason(outcome: IngestOutcome, reasons: list[StepReason]) -> StepReason | None:
+    """The ingest's own reason a refusal carries beside its code, for a failure that recorded one (row 864).
+
+    A failed ingest records why in its tally (``step.ingest.transfer_refused`` with the path refused,
+    ``step.ingest.symlink_refused``, ``step.ingest.dest_collision`` with the paths that differ,
+    ``step.ingest.transfer_failed``): the refusal carries it as its step reason (row 949's one storage), so the
+    card and the passage word it with the reason's own sentence rather than the bare outcome.
+
+    Args:
+        outcome: What the ingest returned.
+        reasons: The reasons the ingest recorded in its tally, in order.
+
+    Returns:
+        A failure's last recorded reason; ``None`` for any other outcome, or a failure that recorded none.
+    """
+    if outcome.kind is OutcomeKind.FAILED and reasons:
+        return reasons[-1]
+    return None
 
 
 def _problems(reasons: list[StepReason]) -> str:

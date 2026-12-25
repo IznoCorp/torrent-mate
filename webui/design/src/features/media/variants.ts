@@ -297,6 +297,7 @@ export const episodeRow = cva(
         pending: "pending",
         to_grab: "to_grab",
         acquiring: "acquiring",
+        kept: "kept",
         in_library: "in_library",
       },
     },
@@ -317,6 +318,7 @@ export const episodeNumber = cva(
         pending: "text-waiting-text",
         to_grab: "text-warning-text",
         acquiring: "text-info-text",
+        kept: "text-muted-foreground",
         in_library: "text-success-text",
       },
     },
@@ -359,6 +361,7 @@ export const episodeCell = cva(
         pending: "pending [border:0] [background:color-mix(in_oklab,var(--color-waiting)_20%,transparent)] text-waiting-text",
         to_grab: "to_grab [border:0] [background:color-mix(in_oklab,var(--color-warning)_20%,transparent)] text-warning-text",
         acquiring: "acquiring [border:0] [background:color-mix(in_oklab,var(--color-info)_20%,transparent)] text-info-text",
+        kept: "kept [border:0] [background:color-mix(in_oklab,var(--color-neutral-signal)_20%,transparent)] text-muted-foreground",
         in_library: "in_library [border:0] [background:color-mix(in_oklab,var(--color-success)_20%,transparent)] text-success-text",
       },
     },
@@ -366,7 +369,7 @@ export const episodeCell = cva(
 );
 
 /** An episode's state, as the matrix, the rows and the legend all name it. */
-export type EpisodeState = "unverified" | "announced" | "pending" | "to_grab" | "acquiring" | "in_library";
+export type EpisodeState = "unverified" | "announced" | "pending" | "to_grab" | "acquiring" | "kept" | "in_library";
 
 /** A section heading of the sheet, a step above what it names. */
 export const sheetHeadingPlace = cva("mb-3");

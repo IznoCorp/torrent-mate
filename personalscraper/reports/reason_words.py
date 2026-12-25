@@ -27,6 +27,20 @@ _CAUSE_PARAMS = frozenset({"cause"})
 _CHECK_PARAMS = frozenset({"check", "checks"})
 
 
+def _error_class_in_words(value: object) -> str:
+    """Word the cause of a failed details read: an exception class the catalogue knows, else the plain fact.
+
+    Args:
+        value: The ``errorClass`` parameter, or ``None`` when the reason carries none.
+
+    Returns:
+        The class's own words when the catalogue holds them, else the generic sentence naming the class.
+    """
+    cls = str(value) if value is not None else "Exception"
+    key = f"{NAMESPACE}.errorClass.{cls}"
+    return t(key) if has_text(key) else t(f"{NAMESPACE}.errorClass.unknown", errorClass=cls)
+
+
 def _cause_in_words(value: object) -> str:
     """Word why an identity was unproven; a reason stored before the cause existed says the plain fact.
 
@@ -95,6 +109,8 @@ def reason_in_words(reason: StepReason) -> str:
             values[f"{name}Said"] = _cause_in_words(value)
     if reason.code is StepReasonCode.DISPATCH_IDENTITY_UNVERIFIED and "causeSaid" not in values:
         values["causeSaid"] = _cause_in_words(None)
+    if reason.code is StepReasonCode.SCRAPE_DETAILS_FAILED:
+        values["errorClassSaid"] = _error_class_in_words(reason.params.get("errorClass"))
     if reason.code is StepReasonCode.SCRAPE_SCRAPED:
         values["found"] = _found_in_words(reason.params)
     return t_code(NAMESPACE, reason.code, **values)

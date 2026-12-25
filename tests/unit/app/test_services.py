@@ -471,3 +471,23 @@ def test_a_plex_correction_reaches_the_server_with_a_token(test_config: Config) 
         services.close()
 
     match.assert_called_once_with("42", candidate)
+
+
+def test_the_follow_sheet_reads_what_the_active_client_keeps(test_config: Config) -> None:
+    """Row 866: the follow's completeness is handed the active client's ``kept_of``; no active client, none."""
+    from personalscraper.app.tunnels.facts import SharedTorrentClient
+    from personalscraper.conf.models.api_config import TorrentClientEntry, TorrentConfig
+
+    test_config = test_config.model_copy(
+        update={"torrent": TorrentConfig(active="qbittorrent", clients={"qbittorrent": TorrentClientEntry()})}
+    )
+    services = build_app_services(test_config, Settings(_env_file=None), event_bus=EventBus())  # type: ignore[call-arg]
+    kept = services.acquisition.completeness._kept
+    services.close()
+    assert test_config.torrent.active and not test_config.torrent.active_client_disabled()
+    assert getattr(kept, "__func__", None) is SharedTorrentClient.kept_of
+
+    test_config = test_config.model_copy(update={"torrent": TorrentConfig()})
+    services = build_app_services(test_config, Settings(_env_file=None), event_bus=EventBus())  # type: ignore[call-arg]
+    assert services.acquisition.completeness._kept is None
+    services.close()

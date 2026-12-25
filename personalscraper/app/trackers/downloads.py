@@ -29,6 +29,7 @@ from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
+    from personalscraper.acquire._stall_watch import ReplacementWithheld
     from personalscraper.acquire.domain import SeedObligation, WantedItem
     from personalscraper.api.torrent._base import TorrentItem
     from personalscraper.app.trackers.pairs import PairsRead, TorrentCrossSeed
@@ -54,7 +55,7 @@ log = get_logger("app.trackers.downloads")
 type DownloadKind = Literal["movie", "episode", "season"]
 
 #: Where an entry comes from (the contract's ``Download.provenance``).
-type Provenance = Literal["downloaded", "crossSeed", "published", "draft"]
+type Provenance = Literal["downloaded", "crossSeed", "seedOnly", "published", "draft"]
 
 #: What an entry's deadline is (the contract's ``Download.deadlineState``): dated; owed with no
 #: obligation recorded yet; a tracker's seeding rules not written, or not known (no configured
@@ -142,7 +143,9 @@ class Download:
         ids: The medium's provider ids, ``None`` when unidentified.
         tracker: The tracker it runs on, ``None`` when it runs on none of the configured ones.
         provenance: ``"published"``, built here and taken by its tracker; ``"draft"``, the same while
-            the tracker only keeps it as a draft; else ``"downloaded"`` or ``"crossSeed"``.
+            the tracker only keeps it as a draft; ``"seedOnly"``, grabbed here then kept for seeding only (its
+            triage tag, no cross-seed pair naming it): it will not be filed; else ``"downloaded"`` or
+            ``"crossSeed"``.
         ratio: The entry's own ratio, the client's.
         deadline: When its obligation is met by seed time, ``None`` when none is owed or it is met.
         deadline_state: What the deadline is (:data:`DeadlineState`): ``dated`` only when
@@ -160,6 +163,9 @@ class Download:
         poster: The medium's poster, ``None`` when none is held.
         folder: The staging folder the engine holds for it, ``None`` when none.
         cross_seed: The origin's cross-seed, tracker by tracker; ``None`` on a cross-seed's own entry.
+        replacement_withheld: Why the reswitch holds back the replacement of this download judged dead, and since
+            when (row 954); ``None`` unless the download is incomplete and not beyond the progress it was held back
+            at, its grab still exists, and the last pass held it back.
     """
 
     info_hash: str
@@ -191,6 +197,7 @@ class Download:
     poster: str | None
     folder: str | None
     cross_seed: TorrentCrossSeed | None = None
+    replacement_withheld: ReplacementWithheld | None = None
 
 
 @dataclass(frozen=True)
@@ -333,6 +340,14 @@ class DownloadsRead:
                     released.add(obligation.info_hash.lower())
             cross_seed = self._pairs.read(self._switches(), store, client.entries)
             marks = _publication_marks(store)
+            # An entry the cross-seed read leaves out for its tag alone (no pair names it), which an acquisition
+            # grabbed itself: a download kept for seeding (``seed mark``), never a cross-seed (row 866).
+            for info_hash in held:
+                if info_hash not in cross_seed and info_hash not in origins and info_hash in wanted:
+                    marks.setdefault(info_hash, "seedOnly")
+            # Only a download whose grab still exists is read, and it is served only while it stands still: neither
+            # finished nor beyond the progress it was held back at (row 954).
+            held_back = store.stall_watch.withheld([hash_ for hash_, row in wanted.items() if row.status == "grabbed"])
             economies = tracker_economies(self._config.tracker.providers)
             rows = tuple(
                 self._download(
@@ -344,6 +359,7 @@ class DownloadsRead:
                     deferrals,
                     cross_seed,
                     marks,
+                    held_back,
                     copy=item.hash.lower() in origins,
                 )
                 for item in client.entries
@@ -379,6 +395,7 @@ class DownloadsRead:
         deferrals: dict[str, DownloadDeferral],
         cross_seed: dict[str, TorrentCrossSeed],
         marks: dict[str, Provenance],
+        held_back: dict[str, ReplacementWithheld],
         *,
         copy: bool = False,
     ) -> Download:
@@ -393,6 +410,7 @@ class DownloadsRead:
             deferrals: The deferrals by hash.
             cross_seed: Each origin's cross-seed by hash; a hash absent is a cross-seed's own entry.
             marks: The entries a publication names, by hash.
+            held_back: The grabbed downloads the last reswitch pass held the replacement of back, by hash.
             copy: Whether a cross-seed pair names the entry as its copy.
 
         Returns:
@@ -405,6 +423,7 @@ class DownloadsRead:
         deadline_state, rules_tracker = self._deadline_state(
             item, tracker, obligations, released=info_hash in owed.released, economies=owed.economies
         )
+        withheld = held_back.get(info_hash)
         return Download(
             info_hash=info_hash,
             name=item.name,
@@ -440,6 +459,7 @@ class DownloadsRead:
             poster=medium.poster,
             folder=medium.folder,
             cross_seed=cross_seed.get(info_hash),
+            replacement_withheld=withheld if withheld is not None and withheld.stands_at(item.progress) else None,
         )
 
     @staticmethod

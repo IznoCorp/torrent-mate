@@ -2740,6 +2740,8 @@ export interface components {
             keptNewer?: string[];
             /** @description the pipeline steps this rung merges, in order — carried by « rangé » alone */
             steps?: components["schemas"]["JourneyStage"][];
+            /** @description on « downloading » while it runs, when the reswitch judged this download dead and holds its replacement back: why, since when, and when the cause was last read (row 954). Absent on every other rung, and on a download no pass holds back */
+            replacementWithheld?: components["schemas"]["ReplacementWithheld"];
         };
         /**
          * @description WHY A RUNG IS STOPPED OR WAITS, as a token (K4b-G8) — the interface words it. The engine's three deferral causes of a finished torrent not taken in (DOIT-2): `ratio_below_threshold`, `insufficient_space`, `content_missing` (the volume where the client downloaded it absent — DECIDED 4); the external blocks Q7 adds (maquette-blocked § 1.2): `library_full`, `tracker_unreachable`, `provider_unreachable`, `plex_unreachable`, `client_unreachable` — the eight lift on their own; the three that wait on a judgement: `identity_pending` (a decision to settle), `plex_match` (a Plex match to confirm), `step_error` (a step that failed, `QueueCard.failedStep`); and `queued`, a rung merely waiting its turn behind a maintenance run or the supervisor's bound, which nobody lifts (resumes null); and `medium_held`, a rung waiting for the media folder a sibling tunnel holds while it files the same medium (another season of the show), which nobody lifts either (resumes null): it climbs on once that filing ends (row 419).
@@ -3117,10 +3119,10 @@ export interface components {
             /** @description the tracker this entry is active on, or null when it runs on none of the configured trackers */
             tracker: string | null;
             /**
-             * @description where this entry comes from: `downloaded`, the torrent's origin grab; `crossSeed`, a cross-seed of the same files found on this tracker; `published`, a torrent this application created from the same files and published on this tracker (round 11 OPEN 5 = B, « publié par vous »); `draft`, the same torrent while the tracker only keeps it as a draft (K7-G18). Its ratio is computed like any entry's, on its own size
+             * @description where this entry comes from: `downloaded`, the torrent's origin grab; `crossSeed`, a cross-seed of the same files found on this tracker; `seedOnly`, a torrent grabbed here then kept for seeding only (its triage tag, no cross-seed naming it): it is never filed (row 866); `published`, a torrent this application created from the same files and published on this tracker (round 11 OPEN 5 = B, « publié par vous »); `draft`, the same torrent while the tracker only keeps it as a draft (K7-G18). Its ratio is computed like any entry's, on its own size
              * @enum {string}
              */
-            provenance: "downloaded" | "crossSeed" | "published" | "draft";
+            provenance: "downloaded" | "crossSeed" | "seedOnly" | "published" | "draft";
             /** @description the entry's ratio on THIS tracker, computed on the torrent's own size — so a cross-seed never divides by zero */
             ratio: number;
             /** @description when the obligation on this entry is met by seed time, Unix-epoch seconds, or null when none is owed */
@@ -3154,6 +3156,20 @@ export interface components {
             folder: string | null;
             /** @description on an ORIGIN entry, its cross-seed tracker by tracker; null on a cross-seed's own entry (its origin's row carries it) */
             crossSeed: components["schemas"]["TorrentCrossSeed"] | null;
+            /** @description when the reswitch judged this download dead and holds its replacement back: why, since when, and when the cause was last read (row 954); null unless the download is still downloading, its grab still exists and the last pass held it back */
+            replacementWithheld: components["schemas"]["ReplacementWithheld"] | null;
+        };
+        /** @description A DEAD DOWNLOAD WHOSE REPLACEMENT IS HELD BACK (row 954): the reswitch judged it dead and a pass switched nothing. The server derives it once; the interface words the cause and says the dates */
+        ReplacementWithheld: {
+            /**
+             * @description the cause the latest pass read, as a token the interface words: `all_stalled` and `all_broken`, every incomplete download stalled or broken together; `download_root_absent`, `download_root_unknown`, `download_root_unmounted`, `free_space_unreadable`, `disk_full`, the folder or the disk it writes to; `client_disconnected`, `connection_unreadable`, `connection_unknown`, `client_idle`, `transfer_unreadable`, the client's connection or transfers; `pass_gap`, the previous pass too old; `marks_unreadable`, the stall records could not be read or written
+             * @enum {string}
+             */
+            reason: "all_broken" | "all_stalled" | "marks_unreadable" | "download_root_absent" | "download_root_unknown" | "download_root_unmounted" | "free_space_unreadable" | "disk_full" | "client_disconnected" | "connection_unreadable" | "connection_unknown" | "client_idle" | "transfer_unreadable" | "pass_gap";
+            /** @description when the unbroken run of passes that held this download back began, epoch seconds, whatever their cause */
+            since: number;
+            /** @description when the latest of them read `reason`, epoch seconds */
+            readAt: number;
         };
         /** @description WHY A FINISHED TORRENT IS NOT TAKEN IN (K5-G1): the engine's three deferral causes of DOIT-2, as the journey's ladder says them (`JourneyStage.reason`, `tracker`, `minimumRatio`) — the interface words them */
         DownloadDeferral: {
@@ -3383,6 +3399,8 @@ export interface components {
             /** @enum {string} */
             state: "announced" | "in_library" | "to_grab" | "acquiring" | "pending" | "unverified" | "absorbed";
             lastSearchOutcome?: string | null;
+            /** @description acquiring on a torrent the instance keeps for seeding only (or no longer its own): it will never be filed, and its grabbed row is never searched again — the sheet says « gardé pour le partage seul » (row 866). Served only when true */
+            kept?: boolean;
         };
         SeasonCompleteness: {
             season: number;
@@ -3669,10 +3687,10 @@ export interface components {
         /** @description A TUNNEL CLOSED, said once (Q8, Q9; maquette-blocked § 1.5, § 1.6): present on the card until the account has seen it (`dismissClosure`). A DEMAND (BK3, BK4, BK5) */
         Closure: {
             /**
-             * @description why it closed: the torrent removed from the client, its files gone from a volume still present, or a later-chosen release in place
+             * @description why it closed: the torrent removed from the client, its files gone from a volume still present, a later-chosen release in place, or the instance's own triage leaving the torrent alone for good: `kept_for_seeding` (kept for seeding only) or `not_own` (no longer this instance's), never filed (row 866)
              * @enum {string}
              */
-            reason: "torrent_removed" | "files_absent" | "superseded";
+            reason: "torrent_removed" | "files_absent" | "superseded" | "kept_for_seeding" | "not_own";
             /** @description when it closed, epoch seconds */
             at: number;
             /** @description for `superseded`, the release line of the file in place */

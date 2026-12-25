@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from personalscraper.acquire._stall_watch import ReplacementWithheld
 from personalscraper.app.accounts.actor import Actor, RoleKind
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId, RoleId
@@ -938,6 +939,69 @@ def test_a_done_tunnel_has_no_card_but_keeps_its_journey(
     assert {stage.state for stage in ladder} == {StageState.DONE}
 
 
+@pytest.mark.parametrize(
+    "reason", [ClosureReason.KEPT_FOR_SEEDING, ClosureReason.NOT_OWN, ClosureReason.TORRENT_REMOVED]
+)
+def test_a_closed_journey_reads_no_rung_to_come(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions, reason: ClosureReason
+) -> None:
+    """Row 866 (c): closed at its ingest, every rung after the one it stopped on is not applicable."""
+    acquisitions.add(_acquisition(1, ALICE))
+    closed = _tunnel("t-closed", rungs=[], staging_path=None)
+    closed.advance(Rung.INGEST, 110)
+    closed.close(reason, None, 120)
+    repository.save(closed)
+
+    card = _only(reads.queue(_actor(ALICE)).arrivals)
+    found = _ended_journey(reads, closed)
+
+    assert card.closure is not None and card.closure.reason is reason
+    assert [token for token, stage in found.items() if stage.state is StageState.PENDING] == [LadderRung.ARRIVED]
+    for token in (LadderRung.REQUESTED, LadderRung.GRABBED, LadderRung.DOWNLOADING):
+        assert found[token].state is StageState.DONE, token
+    # Where it stopped: its card stands there (« 5 sur 8 »); the sheet words it not applicable, never « à venir ».
+    assert found[LadderRung.ARRIVED].state is StageState.PENDING
+    for token in (
+        LadderRung.IDENTIFIED,
+        LadderRung.SORTED,
+        LadderRung.ENRICHED,
+        LadderRung.METADATA,
+        LadderRung.POSTERS,
+        LadderRung.TRAILER,
+        LadderRung.SHELVED,
+        LadderRung.VERIFIED,
+    ):
+        assert found[token].state is StageState.SKIPPED, token
+
+
+def test_a_journey_closed_under_a_block_keeps_its_block_named(reads: CardReads, repository: TunnelRepository) -> None:
+    """Closed while blocked: the rung its block was named on stays blocked, the rest not applicable."""
+    closed = _tunnel("t-closed", rungs=[], staging_path=None)
+    closed.advance(Rung.INGEST, 110)
+    closed.block(BlockReason.CLIENT_UNREACHABLE, {"client": "qbittorrent"}, 115)
+    closed.close(ClosureReason.TORRENT_REMOVED, None, 120)
+    repository.save(closed)
+
+    found = _ended_journey(reads, closed)
+
+    assert found[LadderRung.ARRIVED].state is StageState.BLOCKED
+    assert found[LadderRung.IDENTIFIED].state is StageState.SKIPPED
+
+
+def test_a_done_tunnel_serves_no_failed_step(reads: CardReads, repository: TunnelRepository) -> None:
+    """Abandoned under a step error, the tunnel keeps its block (``Tunnel.done``); its card names no failing step."""
+    tunnel = _tunnel("t-abandoned", rungs=[], staging_path=None)
+    tunnel.advance(Rung.INGEST, 100)
+    tunnel.block(BlockReason.STEP_ERROR, {"error": "ingest failed"}, 110)
+    tunnel.done(150)
+    repository.save(tunnel)
+    assert tunnel.failed_step is Rung.INGEST, "the model keeps it: the passage words the blocked stay from it"
+
+    card = reads._tunnel_card(tunnel, owners={})  # noqa: SLF001 — no route serves a done tunnel's card today
+
+    assert card.failed_step is None
+
+
 def test_a_tunnel_abandoned_while_blocked_at_identification_reads_no_rung_after_it_done(
     reads: CardReads, repository: TunnelRepository
 ) -> None:
@@ -961,8 +1025,9 @@ def test_a_tunnel_abandoned_while_blocked_at_identification_reads_no_rung_after_
     # How it ended: set aside on the rung it stood on, when it ended; nothing after it passed.
     assert by_token[LadderRung.IDENTIFIED].state is StageState.ASIDE
     assert by_token[LadderRung.IDENTIFIED].at == 150
-    assert by_token[LadderRung.SHELVED].state is StageState.PENDING
-    assert by_token[LadderRung.VERIFIED].state is StageState.PENDING
+    # Ended, it goes no further: what it never reached is not applicable, never « à venir » (row 866).
+    assert by_token[LadderRung.SHELVED].state is StageState.SKIPPED
+    assert by_token[LadderRung.VERIFIED].state is StageState.SKIPPED
 
 
 def _ended_journey(reads: CardReads, tunnel: Tunnel) -> dict[LadderRung, Stage]:
@@ -1003,7 +1068,7 @@ def test_a_tunnel_ended_standing_on_clean_does_not_read_sorted_done(
 
     assert found[LadderRung.SORTED].state is StageState.ASIDE
     assert found[LadderRung.SORTED].at == 150
-    assert found[LadderRung.IDENTIFIED].state is StageState.PENDING
+    assert found[LadderRung.IDENTIFIED].state is StageState.SKIPPED
 
 
 def test_a_filed_tunnel_ended_on_its_scrape_keeps_its_filing_done(
@@ -1023,7 +1088,7 @@ def test_a_filed_tunnel_ended_on_its_scrape_keeps_its_filing_done(
         assert found[token].state is StageState.DONE, token
         assert found[token].at is None, token
     assert found[LadderRung.IDENTIFIED].state is StageState.ASIDE
-    assert found[LadderRung.VERIFIED].state is StageState.PENDING
+    assert found[LadderRung.VERIFIED].state is StageState.SKIPPED
 
 
 def test_a_filed_tunnel_ended_queued_on_plex_reads_verified_aside(
@@ -1085,6 +1150,34 @@ def test_the_acquisitions_before_a_tunnel_fill_the_three_k3_buckets(
     assert downloading.journey_id is None
     never_searched = queue.in_flight[0]
     assert _rung(never_searched.ladder, LadderRung.SEARCHED).state is StageState.PENDING
+
+
+@pytest.mark.parametrize("kept", ["seed_only", "seed_pure", "not_own"])
+def test_a_grabbed_row_whose_torrent_the_triage_keeps_is_not_in_flight(
+    reads: CardReads, acquisitions: FakeAcquisitions, downloads: FakeDownloads, kept: str
+) -> None:
+    """Row 866 (a): its torrent kept for seeding (or no longer this instance's), no tunnel will ever carry it."""
+    acquisitions.add(_acquisition(1, ALICE, episode=5, grabbed_hash="k" * 40))
+    acquisitions.add(_acquisition(2, ALICE, episode=6, grabbed_hash="d" * 40))
+    downloads.torrents["k" * 40] = Download(progress=1.0, kept=kept)
+    downloads.torrents["d" * 40] = Download(progress=1.0)
+
+    queue = reads.queue(_actor(ALICE))
+
+    assert [card.wanted_id for card in queue.in_flight] == [2]
+    assert (queue.takeable, queue.blocked, queue.arrivals) == ((), (), ())
+
+
+def test_a_season_whose_pack_the_triage_keeps_is_not_in_flight(
+    reads: CardReads, acquisitions: FakeAcquisitions, downloads: FakeDownloads
+) -> None:
+    """Row 866 (a): a season fallen back on a pack kept for seeding is on its way nowhere either."""
+    acquisitions.add(
+        _acquisition(1, ALICE, kind=TunnelKind.SEASON, status="fallback_episodes", episode=None, grabbed_hash="e" * 40)
+    )
+    downloads.torrents["e" * 40] = Download(progress=1.0, kept="seed_only")
+
+    assert reads.queue(_actor(ALICE)).in_flight == ()
 
 
 def test_a_season_fallen_back_to_episodes_is_in_flight_while_the_client_holds_its_torrent(
@@ -2638,3 +2731,59 @@ def test_a_tunnel_an_outage_stops_counts_in_its_one_card(
     reads = _outage_reads(repository, acquisitions, FakeTrackers([TrackerDown("c411", since=500)]))
 
     assert reads.queue(_actor(ALICE)).outages == (TrackerOutage(tracker="c411", since=500, waiting=1),)
+
+
+# --- Row 954: the rung of a download whose replacement the reswitch holds back says so ----------------------------
+
+_HELD_BACK = ReplacementWithheld(info_hash="d" * 40, reason="all_stalled", since=100, read_at=300, progress=0.4)
+
+
+def _downloading_rung(reads: CardReads) -> Stage:
+    """The « téléchargement » rung of the only card in flight."""
+    return _rung(_only(reads.queue(_actor(ALICE)).in_flight).ladder, LadderRung.DOWNLOADING)
+
+
+def test_a_download_held_back_says_why_and_since_when_on_its_rung(
+    reads: CardReads, acquisitions: FakeAcquisitions, downloads: FakeDownloads
+) -> None:
+    """The card in « En vol » and the journey read one ladder: its running rung carries the cause and the start."""
+    acquisitions.add(_acquisition(1, ALICE, grabbed_hash="d" * 40, replacement_withheld=_HELD_BACK))
+    downloads.torrents["d" * 40] = Download(progress=0.4)
+
+    rung = _downloading_rung(reads)
+
+    assert rung.state is StageState.NOW
+    assert rung.replacement_withheld == _HELD_BACK
+
+
+def test_a_finished_download_does_not_carry_the_record_a_pass_left(
+    reads: CardReads, acquisitions: FakeAcquisitions, downloads: FakeDownloads
+) -> None:
+    """A record left behind for a download that finished is never served (the auditor's condition b)."""
+    acquisitions.add(_acquisition(1, ALICE, grabbed_hash="d" * 40, replacement_withheld=_HELD_BACK))
+    downloads.torrents["d" * 40] = Download(progress=1.0)
+
+    assert _downloading_rung(reads).replacement_withheld is None
+
+
+def test_a_download_moving_again_does_not_carry_the_record_a_pass_left(
+    reads: CardReads, acquisitions: FakeAcquisitions, downloads: FakeDownloads
+) -> None:
+    """A download beyond the progress it was held back at moves again: its record waits for a pass, unserved."""
+    acquisitions.add(_acquisition(1, ALICE, grabbed_hash="d" * 40, replacement_withheld=_HELD_BACK))
+    downloads.torrents["d" * 40] = Download(progress=0.6)
+
+    rung = _downloading_rung(reads)
+
+    assert rung.state is StageState.NOW
+    assert rung.replacement_withheld is None
+
+
+def test_a_download_no_pass_held_back_carries_nothing_on_its_rung(
+    reads: CardReads, acquisitions: FakeAcquisitions, downloads: FakeDownloads
+) -> None:
+    """Unknown is not « held back »."""
+    acquisitions.add(_acquisition(1, ALICE, grabbed_hash="d" * 40))
+    downloads.torrents["d" * 40] = Download(progress=0.4)
+
+    assert _downloading_rung(reads).replacement_withheld is None

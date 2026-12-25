@@ -53,13 +53,16 @@ log = get_logger("library.disk_cleaner")
 # releases, not audiobook collections.
 # Note: core.media_types stores extensions WITHOUT leading dot (e.g. "mkv").
 # Callers must use ``path.suffix.lower().lstrip(".")`` when comparing.
+from personalscraper.core.media_types import SAMPLE_MAX_BYTES  # noqa: E402
 from personalscraper.core.media_types import VIDEO_EXTENSIONS as _VIDEO_EXTENSIONS  # noqa: E402
 from personalscraper.text_utils import JUNK_FILE_NAMES as _JUNK_FILES  # noqa: E402
 
-# Filename markers that demote a video file to "trailer / extra" status — matched
-# case-insensitively against the WHOLE stem or its final token only (``movie-trailer``,
-# ``sample``), never inside a word: « Extraction.mkv » is a film. No size is read: a short
-# film or a low-bitrate episode is still the folder's film (row 662, auditor ruling Q2).
+# Filename markers of a trailer / sample / extra video — matched case-insensitively against the
+# WHOLE stem or its final token only (``movie-trailer``, ``sample``), never inside a word:
+# « Extraction.mkv » is a film. The name alone never makes a video residue: it is one only when
+# its name says so AND it weighs under ``SAMPLE_MAX_BYTES`` (:func:`_is_residue`). A film titled
+# « Extra » or « The Sample », an episode whose title ends in « Trailer », is the folder's medium,
+# and a folder holding it is no orphan; a size that cannot be read keeps the file.
 _TRAILER_MARKERS: frozenset[str] = frozenset({"trailer", "teaser", "sample", "extra"})
 
 # What separates the final token of a stem from the rest: ``-``, ``.``, ``_`` or a space.
@@ -67,7 +70,7 @@ _STEM_TOKEN_SEPARATORS = re.compile(r"[-._ ]")
 
 # The kinds a lost medium leaves behind, by extension (without the dot): its NFO, its artwork,
 # its subtitles, text. A folder is an orphan only when every file of its subtree is one of these,
-# a junk file, or a trailer / sample video (:func:`_looks_like_main_video`); any other kind keeps
+# a junk file, or a small trailer / sample video (:func:`_is_residue`); any other kind keeps
 # it (row 697): a disc image, a DVD or Blu-ray structure, a film split in ``CD1/``.
 _RESIDUE_EXTENSIONS: frozenset[str] = frozenset(
     {"nfo", "jpg", "jpeg", "png", "gif", "webp", "bmp", "tbn", "srt", "sub", "idx", "ass", "ssa", "vtt", "sup", "txt"}
@@ -366,14 +369,14 @@ def _has_main_video(directory: Path) -> bool:
 
     Every entry is read, at every depth: a file is residue when it is a junk file, its
     extension is one of :data:`_RESIDUE_EXTENSIONS`, or it is a video named as a trailer /
-    sample / extra (:func:`_looks_like_main_video`; its size is never read). Any other file
-    (a film, an episode in a release-named folder, a disc image, a ``VIDEO_TS`` or ``BDMV``
-    structure) keeps the folder (row 697).
+    sample / extra AND under the sample size (:func:`_is_residue`). Any other file (a film, a
+    full-size video whatever its name, an episode in a release-named folder, a disc image, a
+    ``VIDEO_TS`` or ``BDMV`` structure) keeps the folder (row 697).
 
     It returns True on the first entry that is not residue, and on any OSError listing a
-    folder or reading the type of an entry (a macFUSE ghost dirent): a folder holding
-    something it cannot read is never an orphan. A symbolic link is judged by its name and
-    never followed: removing it removes nothing it points to.
+    folder or reading the type or the size of an entry (a macFUSE ghost dirent): a folder
+    holding something it cannot read is never an orphan. A symbolic link is judged by its name
+    and its own size, never followed: removing it removes nothing it points to.
 
     Args:
         directory: Absolute path to the release / show root to inspect.
@@ -400,17 +403,28 @@ def _has_main_video(directory: Path) -> bool:
 
 
 def _is_residue(path: Path) -> bool:
-    """Return True if *path* is named as what a lost medium leaves behind.
+    """Return True if *path* is what a lost medium leaves behind.
 
     Args:
-        path: A file's path; nothing is read from the disk.
+        path: A file's path. Only a video named as a trailer / sample / extra is read from the
+            disk, for its size.
 
     Returns:
-        True for a junk file, a :data:`_RESIDUE_EXTENSIONS` file, or a trailer / sample video.
+        True for a junk file, a :data:`_RESIDUE_EXTENSIONS` file, or a video that is named as a
+        trailer / sample / extra AND weighs under
+        :data:`~personalscraper.core.media_types.SAMPLE_MAX_BYTES`. False for any other video,
+        and for one whose size cannot be read: an unknown is kept.
     """
-    if path.name in _JUNK_FILES or path.suffix.lower().lstrip(".") in _RESIDUE_EXTENSIONS:
+    extension = path.suffix.lower().lstrip(".")
+    if path.name in _JUNK_FILES or extension in _RESIDUE_EXTENSIONS:
         return True
-    return path.suffix.lower().lstrip(".") in _VIDEO_EXTENSIONS and not _looks_like_main_video(path)
+    if extension not in _VIDEO_EXTENSIONS or _looks_like_main_video(path):
+        return False
+    try:
+        # Never followed, as the entry's type is read: a link's own size is a clip's.
+        return path.stat(follow_symlinks=False).st_size < SAMPLE_MAX_BYTES
+    except OSError:
+        return False
 
 
 def _looks_like_main_video(path: Path) -> bool:
