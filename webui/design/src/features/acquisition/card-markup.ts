@@ -28,7 +28,7 @@ import { sizeOf } from "../../lib/byte-size";
 import type { Right, Rights } from "../../lib/rights";
 import { CLOSED_TONE, closureMarkup } from "./closure-markup";
 import type { Schemas } from "../../lib/contract-schemas";
-import { knownReasonInWords } from "../../lib/reasons";
+import { knownReasonInWords, shortReasonInWords } from "../../lib/reasons";
 import type { TriggerHold } from "./trigger-wait";
 
 
@@ -413,15 +413,19 @@ export function cardBodyAddress(medium: Pick<MediumCard, "title" | "journeyId" |
  * What a card stopped on a failed step says: the step, and the step's own reason where it said one.
  *
  * ANY SERVED REASON IS WORDED FROM THE `reasons` CATALOGUE, by its code, never by a list of codes here: a reason
- * of a step this build has no words for keeps the step's sentence alone (row 949).
+ * of a step this build has no words for keeps the step's sentence alone (row 949). THE CARD SAYS THE STEP AND A
+ * SHORT CAUSE where the catalogue holds a short form for the reason; the whole sentence with its way out is said once,
+ * on the run page. A reason with no short form keeps its whole sentence.
  *
  * @param step The pipeline step that failed.
  * @param reason The step's own reason, if it served one.
  * @returns The sentence.
  */
 function failedStepSaid(step: string, reason: Schemas["StepReason"] | null | undefined): string {
-  const said = reason ? knownReasonInWords(reason) : null;
   const named = i18next.t(`screens.run.step.${step}`);
+  const short = reason ? shortReasonInWords(reason) : null;
+  if (short !== null) return i18next.t("surfaces.card.failedStepShort", { step: named, reason: short });
+  const said = reason ? knownReasonInWords(reason) : null;
   // The reason's sentence ends its own full stop: the catalogue's text adds none after it.
   return said === null
     ? i18next.t("surfaces.card.failedStep", { step: named })

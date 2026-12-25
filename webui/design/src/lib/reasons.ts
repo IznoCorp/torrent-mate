@@ -103,6 +103,24 @@ export function knownReasonInWords(reason: StepReason): string | null {
 }
 
 /**
+ * One reason in a few words, only where the catalogue holds a short form for its code.
+ *
+ * A SMALL SURFACE (a card) SAYS THE CAUSE, NOT THE SENTENCE: the long sentence, with its name and its way out, is said
+ * once, on the run page. A code's short forms live under `reasons.short.<code>`, one line per value of the reason's
+ * `cause`, and the line `unknown` says a reason served with no cause or a cause this build does not know. A short
+ * form carries no name, no way out and no full stop.
+ *
+ * @param reason The code and its facts.
+ * @returns The few words; `null` for a code the catalogue holds no short form for.
+ */
+export function shortReasonInWords(reason: StepReason): string | null {
+  const group = `reasons.short.${reason.code}`;
+  const cause = typeof reason.params.cause === "string" ? reason.params.cause : "";
+  if (cause !== "" && i18next.exists(`${group}.${cause}`)) return i18next.t(`${group}.${cause}`);
+  return i18next.exists(`${group}.unknown`) ? i18next.t(`${group}.unknown`) : null;
+}
+
+/**
  * The failure a passage recorded, in the reader's words.
  *
  * A FAILURE THE ENGINE COMPOSED (a timeout) ARRIVES AS A CODE AND ITS FACTS, worded under

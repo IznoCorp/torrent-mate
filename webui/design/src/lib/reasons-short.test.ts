@@ -1,0 +1,68 @@
+// A reason has a SHORT form for a small surface: a few words of cause, never the whole sentence (row 949).
+//
+// WHAT MAKES THIS NON-VACUOUS. The expected words are typed here, not read back from the catalogue, so a short form
+// moved onto another cause, or a long sentence put where a short one belongs, goes red. Mutants:
+//   M1 `shortReasonInWords` ignores `cause` (always `unknown`)   → « says each cause in its own few words ».
+//   M2 `shortReasonInWords` falls back to `unknown` for a code with no short group (never `null`)
+//                                                                → « holds no short form for a code that has none ».
+//   M3 a cause this build does not know is returned as the raw cause (no fall back to `unknown`)
+//                                                                → « falls back to the plain short fact ».
+import { beforeEach, describe, expect, it } from "vitest";
+import i18next from "./unit-words";
+import { reasonInWords, shortReasonInWords } from "./reasons";
+
+const UNVERIFIED = "step.dispatch.identity_unverified";
+const NAME = "Dune (2021)";
+
+/** The auditor's wording of each cause, in French. */
+const SHORT: Record<string, string> = {
+  old_style_nfo: "fiche NFO en place d'un ancien format",
+  no_id: "dossier en place sans identifiant lisible",
+  unreadable: "un fichier NFO n'a pas pu être lu",
+  staged_no_id: "dossier à ranger sans identifiant lisible",
+  no_common_provider: "aucun identifiant commun avec le dossier en place",
+};
+
+beforeEach(async () => {
+  await i18next.changeLanguage("fr");
+});
+
+describe("the short form of a reason", () => {
+  it.each(Object.entries(SHORT))("says each cause in its own few words: %s", (cause, words) => {
+    expect(shortReasonInWords({ code: UNVERIFIED, params: { name: NAME, cause } })).toBe(words);
+  });
+
+  it("falls back to the plain short fact for a reason with no cause, or a cause this build does not know", () => {
+    const plain = "identité du dossier en place non vérifiée";
+    expect(shortReasonInWords({ code: UNVERIFIED, params: { name: NAME } })).toBe(plain);
+    expect(shortReasonInWords({ code: UNVERIFIED, params: { name: NAME, cause: "from_a_newer_server" } })).toBe(plain);
+  });
+
+  it("holds no short form for a code that has none, so its whole sentence is kept", () => {
+    expect(shortReasonInWords({ code: "step.scrape.repaired", params: { name: NAME } })).toBeNull();
+    expect(shortReasonInWords({ code: "step.dispatch.no_such_code" as never, params: {} })).toBeNull();
+  });
+
+  it.each(["fr", "en"])("is a few words, with no name, no way out and no full stop (%s)", async (language) => {
+    await i18next.changeLanguage(language);
+    for (const cause of [...Object.keys(SHORT), "unknown"]) {
+      const said = shortReasonInWords({ code: UNVERIFIED, params: { name: NAME, cause } }) ?? "";
+      expect(said, cause).not.toBe("");
+      expect(said.length, cause).toBeLessThanOrEqual(60);
+      expect(said, cause).not.toMatch(/\.$/);
+      expect(said, cause).not.toContain("{{");
+      // A short form claims no more than the cause proves, and offers no act: the whole sentence is the run page's.
+      expect(said, cause).not.toContain(i18next.t("screens.media.rescrape"));
+    }
+  });
+
+  it("never reads the unproven identity as « sans identifiant »", () => {
+    expect(shortReasonInWords({ code: UNVERIFIED, params: { name: NAME } })).not.toContain("sans identifiant");
+  });
+
+  it("leaves the whole sentence of every reason as it was", () => {
+    expect(reasonInWords({ code: UNVERIFIED, params: { name: NAME, cause: "staged_no_id" } })).toBe(
+      `${NAME} : pas rangé, ${i18next.t("reasons.identityCause.staged_no_id")}`,
+    );
+  });
+});

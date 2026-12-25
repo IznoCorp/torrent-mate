@@ -1,9 +1,10 @@
 // A card stopped on a failed step says the step's own reason, and offers the way out its cause allows (row 949).
 //
 // WHAT MAKES THIS NON-VACUOUS. The tab is rendered over cards served as the server serves them. Before row 949 the
-// card said « L'étape … a échoué. » whatever the step had said: the first case reads the reason's own sentence and
-// goes red on it. The reason is worded from the catalogue by its code (any code, so one a later row adds draws with
-// no change here), and a code the catalogue lacks keeps today's sentence. « Re-scraper ce passage » is offered for
+// card said « L'étape … a échoué. » whatever the step had said: the first case reads the reason's own short cause and
+// goes red on it. THE CARD SAYS THE STEP AND A SHORT CAUSE (the whole sentence with its way out is the run page's):
+// a reason with a short form in the catalogue takes it; any other reason is worded whole from the catalogue by its
+// code (so a code a later row adds draws with no change here), and a code the catalogue lacks keeps today's sentence. « Re-scraper ce passage » is offered for
 // a folder to file whose own NFO names no id, on its card's own journey, and for no other cause.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -94,23 +95,23 @@ const rescrapeFeet = (markup: string): string[] => markup.match(/<[a-z][^>]*\sda
 
 describe("a card stopped on a dispatch that said why", () => {
   it.each(["old_style_nfo", "no_id", "unreadable", "staged_no_id", "no_common_provider"])(
-    "says the cause %s in words, after the step", async (cause) => {
+    "says the step and the SHORT cause %s, never the whole sentence", async (cause) => {
       const text = textOf(await drawn(card({ code: UNVERIFIED, params: { name: TITLE, cause } }, "tunnel-1")));
-      const said = i18next.t(`reasons.identityCause.${cause}`);
-      const reason = i18next.t("reasons.step.dispatch.identity_unverified", { name: TITLE, causeSaid: said });
-      expect(text).toContain(i18next.t("surfaces.card.failedStepWith", {
-        step: i18next.t("screens.run.step.dispatch"), reason: reason.replace(/\.$/, ""),
+      const short = i18next.t(`reasons.short.step.dispatch.identity_unverified.${cause}`);
+      expect(text).toContain(i18next.t("surfaces.card.failedStepShort", {
+        step: i18next.t("screens.run.step.dispatch"), reason: short,
       }));
+      // THE WHOLE SENTENCE, ITS NAME AND ITS WAY OUT ARE THE RUN PAGE'S: the card repeats none of them.
+      expect(text).not.toContain(i18next.t(`reasons.identityCause.${cause}`));
+      expect(text).not.toContain(i18next.t("reasons.step.dispatch.identity_unverified", { name: TITLE, causeSaid: "" }).trim());
       expect(text).not.toContain("{{");
     });
 
-  it("says the plain fact for a reason served with no cause, never a placeholder", async () => {
+  it("says the plain short fact for a reason served with no cause, never a placeholder", async () => {
     const text = textOf(await drawn(card({ code: UNVERIFIED, params: { name: TITLE } }, "tunnel-1")));
-    const reason = i18next.t("reasons.step.dispatch.identity_unverified", {
-      name: TITLE, causeSaid: i18next.t("reasons.identityCause.unknown"),
-    });
-    expect(text).toContain(i18next.t("surfaces.card.failedStepWith", {
-      step: i18next.t("screens.run.step.dispatch"), reason: reason.replace(/\.$/, ""),
+    expect(text).toContain(i18next.t("surfaces.card.failedStepShort", {
+      step: i18next.t("screens.run.step.dispatch"),
+      reason: i18next.t("reasons.short.step.dispatch.identity_unverified.unknown"),
     }));
     expect(text).not.toContain("{{");
   });

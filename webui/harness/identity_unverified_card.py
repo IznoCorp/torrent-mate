@@ -3,19 +3,22 @@
 The dispatch said « {{name}} : pas rangé, l'identité du dossier en place n'a pas pu être vérifiée »: a fact with no
 way out. The reason now carries its cause, held here on named states at 390 and 1440 px:
 
-1. `acq-todo-identity-old-style`: the card of « À traiter » says the old-style NFO of the folder in place and the
-   way out the sentence names (the folder's sheet in the library, « Re-scraper les métadonnées »), and offers
-   « Relancer » and « Abandonner » — no « Re-scraper ce passage », which would not lift this cause;
-2. `acq-todo-identity-staged-no-id`: the card says the NFO of the folder to file has no readable id and offers
-   « Relancer », « Re-scraper ce passage » and « Abandonner »: the passage's own rescrape is its way out;
-3. `run-detail-dispatch-identity-unverified`: the run page says the cause in French, by the reason's typed
-   `failedReason`, never the guard's English line.
+THE CARD SAYS THE STEP AND A SHORT CAUSE; THE WHOLE SENTENCE WITH ITS WAY OUT IS SAID ON THE RUN PAGE, once.
+
+1. `acq-todo-identity-old-style`: the card of « À traiter » says « L'étape … a échoué : <the short cause> » (no name,
+   no way out, no full stop) and offers « Relancer » and « Abandonner » — no « Re-scraper ce passage », which would
+   not lift this cause;
+2. `acq-todo-identity-staged-no-id`: the card says the same line for the folder to file, and offers « Relancer »,
+   « Re-scraper ce passage » and « Abandonner »: the passage's own rescrape is its way out;
+3. `run-detail-dispatch-identity-unverified`: the run page says the whole sentence in French, by the reason's typed
+   `failedReason`, with the way out the old-style NFO has (the folder's sheet, « Re-scraper les métadonnées »), never
+   the guard's English line.
 
 The same three readings are held at 1440 px, out of the phone frame. `TM_SHOTS` names a folder the captures are
 written to, one per state and width.
 
-Red before the fix: the card says « L'étape « Rangement » a échoué. » alone and the run page says the dispatch was
-refused with the guard's raw English reason.
+Red before the fix: the card says the whole sentence (about 300 characters, the title again), taller than the bound of
+R47, and the run page says the dispatch was refused with the guard's raw English reason.
 """
 
 import asyncio
@@ -63,9 +66,16 @@ RUN_ERROR = "()=>document.querySelector('[data-part=\"run/error\"]')?.textConten
 
 
 def said(cause, name):
-    """The sentence the catalogue words for a cause, as the interface renders it, without its closing full stop."""
+    """The whole sentence the catalogue words for a cause, as the run page renders it, without its closing full stop."""
     sentence = REASONS["step"]["dispatch"]["identity_unverified"]
     return sentence.replace("{{name}}", name).replace("{{causeSaid}}", REASONS["identityCause"][cause])
+
+
+def short(cause):
+    """The line the card says for a cause: the step and the short cause, as the interface renders it."""
+    step = SCREENS["run"]["step"]["dispatch"]
+    line = SURFACES["card"]["failedStepShort"]
+    return line.replace("{{step}}", step).replace("{{reason}}", REASONS["short"]["step"]["dispatch"]["identity_unverified"][cause])
 
 
 async def read_card(page, journal, cause, feet):
@@ -75,15 +85,12 @@ async def read_card(page, journal, cause, feet):
     if card is None:
         return
     journal.check("on one card: the pose moved no seeded card beside it", card["cards"] == 1, str(card))
-    sentence = said(cause, FILM)
+    line = short(cause)
+    journal.check(f"it says the step and the short cause {cause} — « {line} »", card["reason"] == line, card["reason"])
     journal.check(
-        f"it says the cause {cause} in words — « {sentence[:60]}… »",
-        sentence.rstrip(".") in card["reason"],
-        card["reason"],
-    )
-    journal.check(
-        "and never the old fact with no way out, nor the guard's English line",
-        RAW not in card["reason"] and (cause == "unknown" or REASONS["identityCause"]["unknown"] not in card["reason"]),
+        "and neither the whole sentence, nor its title again, nor the old fact with no way out, nor the guard's line",
+        said(cause, FILM) not in card["reason"] and FILM not in card["reason"] and RAW not in card["reason"]
+        and REASONS["identityCause"]["unknown"] not in card["reason"],
         card["reason"],
     )
     journal.check(f"its feet are {feet}", card["feet"] == feet, str(card))
@@ -95,14 +102,12 @@ async def read_card(page, journal, cause, feet):
 
 
 async def read_old_style_remedy(page, journal):
-    """Holds that the only cause naming a remedy names the one a screen offers, and that no foot of the card pretends to it."""
+    """Holds that the card names no remedy and offers no foot that pretends to one: the remedy is the run page's."""
     card = await page.evaluate(TODO_CARD, FILM)
     if card is None:
         return
     named = "Re-scraper les métadonnées"
-    journal.check(
-        f"the sentence names « {named} », the act of the folder's sheet", named in card["reason"], card["reason"]
-    )
+    journal.check(f"the card names no « {named} » (the whole sentence says it)", named not in card["reason"], card["reason"])
     journal.check(
         f"and the card offers no « {RESCRAPE_FOOT} », which would not lift it", card["rescrape"] == 0, str(card)
     )
@@ -112,7 +117,9 @@ async def read_run(page, journal):
     """Holds the run page of a skipped filing: the cause in French, never the guard's English line."""
     text = await page.evaluate(RUN_ERROR) or ""
     expected = said("old_style_nfo", FOLDER)
-    journal.check(f"the run says its cause — « {expected[:60]}… »", expected.rstrip(".") in text, text)
+    journal.check(f"the run says its whole cause — « {expected[:60]}… »", expected.rstrip(".") in text, text)
+    named = "Re-scraper les métadonnées"
+    journal.check(f"and the way out of an old-style NFO — « {named} »", named in text, text)
     page_text = await page.evaluate("()=>document.body.innerText")
     journal.check(f"the guard's English line — « {RAW} » — is nowhere on the screen", RAW not in page_text, text)
 
