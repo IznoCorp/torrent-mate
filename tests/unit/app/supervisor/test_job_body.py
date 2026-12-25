@@ -280,7 +280,7 @@ def test_an_exception_closes_its_row_with_a_code_and_keeps_its_text(
     store: AppStore, config: Config, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An invalid providers' configuration and any other exception are coded; the text stays in ``error``."""
-    from personalscraper.api.metadata.registry._errors import RegistryConfigError
+    from personalscraper.api.metadata.registry import RegistryConfigError
 
     def invalid(*_: object, **__: object) -> JobResult:
         raise RegistryConfigError([])
@@ -300,6 +300,21 @@ def test_an_exception_closes_its_row_with_a_code_and_keeps_its_text(
     row, _steps = _row(config, crashed)
     assert (row["error_code"], json.loads(row["error_params"])) == ("engine_error", {"kind": "RuntimeError"})
     assert row["error"] == "the body broke"
+
+
+def test_a_rescrape_the_engine_refused_is_a_failed_task_never_an_unexpected_error(config: Config) -> None:
+    """A rescrape that refuses on purpose raises its exit code: the row words that, not a broken engine."""
+    from personalscraper.app.supervisor.execution import _RescrapeFailed
+
+    uid = "0f0f0f0f-0000-4000-8000-000000000001"
+    run_row = worker.request_run_row(uid)  # type: ignore[arg-type] — a uid's text
+
+    with pytest.raises(_RescrapeFailed), run_row(config, "library-rescrape"):
+        raise _RescrapeFailed(1)
+
+    row, _steps = _row(config, uid)
+    assert (row["outcome"], row["error_code"]) == ("error", "job_failed")
+    assert json.loads(row["error_params"]) == {"code": 1}
 
 
 def test_a_scan_that_left_a_disk_unread_is_incomplete_and_its_request_is_done(

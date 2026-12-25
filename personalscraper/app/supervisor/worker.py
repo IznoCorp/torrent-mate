@@ -559,12 +559,17 @@ def _failure_code(exc: BaseException) -> tuple[RunErrorCode | None, Mapping[str,
     Returns:
         The code and its facts; ``(None, None)`` for what is no failure of the engine (a kill, an exit).
     """
-    from personalscraper.api.metadata.registry._errors import RegistryConfigError  # noqa: PLC0415
+    from personalscraper.api.metadata.registry import RegistryConfigError  # noqa: PLC0415
 
     if isinstance(exc, _JobFailed):
         return exc.code, exc.params
     if isinstance(exc, RegistryConfigError):
         return RunErrorCode.CONFIG_INVALID, {}
+    # A body that refused on purpose raises its exit code (the rescrape's ``_RescrapeFailed``): it said why in
+    # its output, and it is a failed task, never an error the engine did not expect.
+    exit_code = getattr(exc, "exit_code", None)
+    if isinstance(exc, Exception) and isinstance(exit_code, int) and not isinstance(exit_code, bool):
+        return RunErrorCode.JOB_FAILED, {"code": exit_code}
     if isinstance(exc, Exception):
         return RunErrorCode.ENGINE_ERROR, {"kind": type(exc).__name__}
     return None, None

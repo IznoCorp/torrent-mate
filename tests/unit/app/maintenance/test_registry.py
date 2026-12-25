@@ -302,3 +302,16 @@ def test_registry_module_holds_no_french_literal() -> None:
     registry = (ROOT / "personalscraper/app/maintenance/registry.py").resolve()
     lines = [line for path, line in nofrench_backend.backend_french_literals(ROOT) if path.resolve() == registry]
     assert lines == [], f"French literals left in registry.py at lines {lines}"
+
+
+def test_the_defaults_the_interface_words_as_facts_are_still_the_registry_s() -> None:
+    """The screen states two defaults as facts: a whole scan of every disk, fifty series a launch.
+
+    The descriptions of ``library-index`` and ``library-catalogue-refresh`` (``screens.maintenance.actions`` of
+    the interface's ``fr.json`` and ``en.json``) say them in words. A default that moves makes those words
+    untrue: reword both languages in the change that moves it, then this test.
+    """
+    defaults = {(action.id, option.name): option.default for action in REGISTRY for option in action.options}
+
+    assert defaults[("library-index", "mode")] == "full"
+    assert defaults[("library-catalogue-refresh", "max")] == 50

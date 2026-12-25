@@ -47,6 +47,21 @@ describe("what the review asked of the layer", () => {
       .toMatchObject({ held: true, holder: "maintenance", command: "library-clean" });
   });
 
+  it("takes a mode nobody named as the preview, as the contract says: an empty body never runs for real", () => {
+    // An action that offers a preview: nothing is held.
+    expect(call("POST", "/maintenance/actions/library-clean/run", "", {}).payload.state).toBe("queued");
+    expect(call("POST", "/maintenance/actions/library-repair/run").payload.state).toBe("queued");
+    expect(call("GET", "/maintenance/locks").payload.pipelineLock.held).toBe(false);
+    // A writing action with no preview: its real run must be asked.
+    const refusal = call("POST", "/maintenance/actions/library-verify/run", "", {});
+    expect([refusal.status, refusal.payload.code]).toEqual([400, "request.invalid"]);
+    expect(call("GET", "/maintenance/locks").payload.pipelineLock.held).toBe(false);
+    // A read-only action has nothing to preview and writes nothing: it runs.
+    call("POST", "/maintenance/actions/library-status/run", "", {});
+    expect(call("GET", "/maintenance/locks").payload.pipelineLock)
+      .toMatchObject({ held: true, command: "library-status" });
+  });
+
   it("forgets a stopped command: the next holder of the lock is not named after it", () => {
     call("POST", "/maintenance/actions/library-clean/run", "", { dryRun: false });
     call("POST", "/pipeline/kill");

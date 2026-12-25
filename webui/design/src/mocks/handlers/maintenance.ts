@@ -25,6 +25,9 @@ const JOURNAL_PAGE = 50;
 // Why an action nobody holds is refused, in the problem body's own words.
 const UNKNOWN_ACTION = "no maintenance action carries that identifier";
 
+// Why a writing action with no preview is refused when no mode is named, in the problem body's own words.
+const NO_PREVIEW = "the action has no dry run: its real run must be asked";
+
 /**
  * One page of the journal, newest first, its total the whole journal's.
  *
@@ -55,7 +58,14 @@ export function maintenanceRoutes(): MockRoute[] {
         // THE ANSWER IS ALWAYS « queued », as the server's: an ask is queued and
         // never started in the request. A DRY run changes nothing, including the
         // machine's state: that is the whole of what a blank run means.
-        if (field(request.body, "dryRun") === true) {
+        // A MODE NOBODY NAMED IS THE PREVIEW, as the server's: an empty body never obtains a real run. A
+        // read-only action has nothing to preview and writes nothing, so it runs; a writing one with no
+        // preview is refused until its real run is asked.
+        const asked = field(request.body, "dryRun");
+        if (typeof asked !== "boolean" && !known.dryRun && known.risk !== "ro") {
+          return refused(400, NO_PREVIEW, "request.invalid");
+        }
+        if (typeof asked === "boolean" ? asked : known.dryRun) {
           // WHAT A DELETING COMMAND'S TRIAL NAMED is recorded: it opens the real run.
           return { state: QUEUED, uid: known.risk === "destructive" ? recordMaintenanceRun(known.id, true) : null };
         }

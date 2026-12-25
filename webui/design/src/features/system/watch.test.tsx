@@ -49,13 +49,16 @@ const job = (extra: object = {}) => [
   { id: "follow-detect", lastAt: Date.parse(STARTED) / 1000, lastOutcome: "success", lastRunUid: "r", ...extra },
 ];
 
-/** The visible text of the block, in French. */
-async function block(): Promise<string> {
+/** The block as drawn, in French: its markup and its visible text. */
+async function drawn(): Promise<{ html: string; text: string }> {
   await i18next.changeLanguage("fr");
   const { WatchBlock } = await import("./watch");
   const html = renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(WatchBlock)));
-  return html.replace(/<[^>]*>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
+  return { html, text: html.replace(/<[^>]*>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ") };
 }
+
+/** The visible text of the block, in French. */
+const block = async (): Promise<string> => (await drawn()).text;
 
 describe("the veille's line", () => {
   it("says nothing new and how many were already owned, at rest, never « détectés »", async () => {
@@ -128,6 +131,39 @@ describe("the veille's last check, at rest", () => {
     held.read = [];
     expect(await block()).toContain("Rien de nouveau, 196 déjà possédés"); // french-ok: the rendered line
     expect(held.read).toEqual([undefined, "run-of-last-month"]);
+  });
+
+  it.each([
+    ["not read yet", undefined],
+    ["read", "running"],
+  ])("says a check still running runs, its run %s, never a finished check that found nothing", async (_read, outcome) => {
+    held.launched = undefined;
+    // A pass nobody launched from this screen (the night's, another tab's): it has counted nothing yet.
+    held.run = outcome === undefined ? undefined : detection({}, { outcome, endedAt: null, durationS: null, steps: [] });
+    held.schedulers = job({ lastOutcome: "running" });
+    const { html, text } = await drawn();
+    expect(text).toContain("En cours"); // french-ok: the rendered line
+    expect(text).not.toContain("Dernière vérification"); // french-ok: the rendered line
+    expect(text).not.toContain("Rien de nouveau"); // french-ok: the rendered line
+    expect(html).toContain('data-part="levers/live-dot"');
+  });
+
+  it("dates the pass once it has finished, the schedulers' answer still naming it running", async () => {
+    held.launched = undefined;
+    held.run = detection(OWNED);
+    held.schedulers = job({ lastOutcome: "running" });
+    const text = await block();
+    expect(text).toContain("Dernière vérification"); // french-ok: the rendered line
+    expect(text).toContain("Rien de nouveau, 196 déjà possédés"); // french-ok: the rendered line
+  });
+
+  it("says a pass that ended badly as such, the schedulers' answer still naming it running", async () => {
+    held.launched = undefined;
+    held.run = detection(NEW, { outcome: "error" });
+    held.schedulers = job({ lastOutcome: "running" });
+    const text = await block();
+    expect(text).toContain("elle a échoué"); // french-ok: the rendered line
+    expect(text).not.toContain("à chercher"); // french-ok: the rendered line
   });
 
   it("says « jamais lancée » only when the job never ran", async () => {
