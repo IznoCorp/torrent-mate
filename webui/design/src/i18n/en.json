@@ -3767,7 +3767,7 @@
       },
       "supervisor_down": {
         "title": "Supervisor stopped",
-        "body": "The supervisor is stopped, or refuses to start because its library is refused. See System."
+        "body": "The supervisor is stopped, or refuses to start because its library or its acquisition database is refused. See System."
       }
     },
     "account": {
@@ -3840,7 +3840,7 @@
         },
         "supervisor_down": {
           "label": "Supervisor stopped",
-          "description": "The supervisor is stopped, or refuses to start: its library is refused."
+          "description": "The supervisor is stopped, or refuses to start: its library or its acquisition database is refused."
         }
       },
       "account": {
@@ -3860,7 +3860,7 @@
     },
     "system": {
       "supervisor": {
-        "boot_refused": "The supervisor did not start: its library was refused and it stays stopped. The cause is in the server log."
+        "boot_refused": "The supervisor did not start: its library or its acquisition database was refused and it stays stopped. The cause is in the server log."
       }
     }
   },
@@ -4039,6 +4039,7 @@
         "merge_landing_kept": "{{name}}: not filed, {{path}} holds a leftover of an interrupted merge, possibly the only copy: to check by hand",
         "folder_unlisted": "{{name}}: not filed, {{path}} could not be read whole: what it holds is unknown",
         "existing_copy_unknown": "{{name}}: not filed, disk {{disk}} could not be read and an existing copy may live there",
+        "seed_obligations_unknown": "{{name}}: not filed, the sharing obligation of the folder in place could not be read",
         "aside_left": "{{name}}: not filed, the folder {{aside}} an earlier pass set aside is still there",
         "superseded": "{{name}}: set aside in favour of {{winner}}",
         "destination_refused": "{{name}}: not filed, its folder or its destination is outside this environment's folders",
