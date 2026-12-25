@@ -26,6 +26,7 @@ MUTATING = ("post", "put", "patch", "delete")
 DESTROYING = frozenset(
     {
         "abandonJourney",
+        "askReplacement",
         "continueStagedMedia",
         "cutCrossSeed",
         "deleteFollow",
