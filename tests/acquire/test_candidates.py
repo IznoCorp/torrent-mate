@@ -108,7 +108,14 @@ def _follow(store: ConcreteAcquireStore) -> int:
     return store.follow.add(FollowedSeries(media_ref=_REF, title="Severance", added_at=1))
 
 
-def _add(store: ConcreteAcquireStore, *, kind: str, season: int | None = None, episode: int | None = None) -> int:
+def _add(
+    store: ConcreteAcquireStore,
+    *,
+    kind: str,
+    season: int | None = None,
+    episode: int | None = None,
+    attempts: int = 0,
+) -> int:
     """Insert a pending wanted row of a followed show.
 
     Args:
@@ -116,6 +123,7 @@ def _add(store: ConcreteAcquireStore, *, kind: str, season: int | None = None, e
         kind: ``"episode"`` or ``"season"``.
         season: The season number.
         episode: The episode number.
+        attempts: Searches the row already concluded (the season escalation asks for a second).
 
     Returns:
         The row's rowid.
@@ -130,6 +138,7 @@ def _add(store: ConcreteAcquireStore, *, kind: str, season: int | None = None, e
             followed_id=fid,
             season=season,
             episode=episode,
+            attempts=attempts,
         )
     )
 
@@ -492,7 +501,7 @@ def _season_pack() -> TrackerResult:
 
 def test_the_r2_conversion_clears_the_absorbed_rows_candidates(store: ConcreteAcquireStore) -> None:
     """R2: the episode search found only a pack in the raw results, the episode is absorbed, its set cleared."""
-    wid = _add(store, kind="episode", season=2, episode=5)
+    wid = _add(store, kind="episode", season=2, episode=5, attempts=1)
     _seed_aired(store, season=2, count=5)
     _seed_previous(store, wid)
 
