@@ -39,6 +39,8 @@ FILM = "Fast Charlie"
 FOLDER = "Le Phare des Sables (1962)"
 # A foot whose label broke over more lines than this is squeezed: the touch floor is 44 px, two lines fit in 60.
 TALLEST_FOOT = 60
+# R47 lets a poster lose 40 % of its artwork at most: on a 2:3 poster the card is at most 1.5 / 0.6 = 2.5 poster widths tall.
+CROP_BOUND = 2.5
 # The raw English line of the guard, which no screen shows.
 RAW = "Replace blocked"
 RESCRAPE_FOOT = WORDS["panels"]["journey"]["rescrape"]
@@ -59,6 +61,8 @@ TODO_CARD = """(title) => {
       return { width: Math.round(box.width), height: Math.round(box.height), left: Math.round(box.left), right: Math.round(box.right) };
     }),
     cardRight: Math.round(card.getBoundingClientRect().right),
+    cardHeight: Math.round(card.getBoundingClientRect().height),
+    poster: Math.round(card.querySelector('[data-part="card/poster"]')?.getBoundingClientRect().width ?? 0),
     rescrape: card.querySelectorAll('[data-journey-rescrape]').length,
   };
 }"""
@@ -94,6 +98,13 @@ async def read_card(page, journal, cause, feet):
         card["reason"],
     )
     journal.check(f"its feet are {feet}", card["feet"] == feet, str(card))
+    print(f"  R949    {cause}: card {card['cardHeight']} px, poster {card['poster']} px, feet {card['boxes']}")
+    journal.check(
+        f"the card is no taller than R47's bound ({CROP_BOUND} poster widths) — {card['cardHeight']} px for a poster "
+        f"{card['poster']} px wide",
+        card["cardHeight"] <= CROP_BOUND * card["poster"],
+        str(card),
+    )
     journal.check(
         f"no foot is squeezed — none taller than {TALLEST_FOOT} px, none past the card's edge",
         all(box["height"] <= TALLEST_FOOT and box["right"] <= card["cardRight"] for box in card["boxes"]),
