@@ -49,6 +49,21 @@ export function waitsOnAnOutage(card: QueueCard): boolean {
   return (card.ladder ?? []).some((rung) => rung.reason === TRACKER_OUTAGE);
 }
 
+// The triage's reasons a complete download is left alone by (the contract's `BlockReason`).
+const TRIAGE_WAITS: ReadonlySet<string> = new Set(["kept_for_seeding", "not_own"]);
+
+/**
+ * Whether a card's download is complete and will never be taken: « arrivé » waits on the triage, its torrent
+ * marked for seeding only or not this instance's. No journey opens on it until a hand lifts the mark; the
+ * card is read in « À traiter », and its film's sheet never says « en cours ».
+ *
+ * @param card A card of any list of the queue's answer.
+ * @returns True when a rung of its ladder waits on the triage.
+ */
+export function leftByTheTriage(card: Pick<QueueCard, "ladder">): boolean {
+  return (card.ladder ?? []).some((rung) => rung.state === "waiting" && TRIAGE_WAITS.has(rung.reason ?? ""));
+}
+
 /** One tracker's outage, as the queue serves it (the contract's `TrackerOutage`). */
 export type TrackerOutage = components["schemas"]["TrackerOutage"];
 

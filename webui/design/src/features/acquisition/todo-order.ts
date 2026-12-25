@@ -8,7 +8,7 @@
 // newest first inside each group. The filter keeps one cause; the sort may also
 // order every card by its time alone.
 import type { QueueCard } from "../../lib/engine-queue";
-import type { TrackerOutage } from "../../lib/arrival-slots";
+import { leftByTheTriage, type TrackerOutage } from "../../lib/arrival-slots";
 import type { TriggerHold } from "./trigger-wait";
 import { titleMatches } from "./title-search";
 
@@ -67,6 +67,9 @@ function stoppedRung(card: QueueCard) {
  */
 export function causeOf(card: QueueCard): TodoCause {
   if (card.closure != null) return "closed";
+  // A DOWNLOAD COMPLETE THE TRIAGE LEAVES ALONE is read as a journey the triage closed is (row 866): no folder
+  // stands behind it, so « Résoudre » would open an identity pick over nothing. Its words say what lifts it.
+  if (leftByTheTriage(card)) return "closed";
   if (card.plexMatch !== undefined) return "plex";
   if (card.failedStep !== undefined) return "step";
   const rung = stoppedRung(card);

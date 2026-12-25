@@ -25,6 +25,7 @@ export function MediaDetails({
   identified,
   metadataRefreshedAt,
   acquiring = false,
+  acquisitionLeft = false,
   acquisitionPanel = null,
 }: {
   title: string;
@@ -47,6 +48,8 @@ export function MediaDetails({
   metadataRefreshedAt: string | null;
   /** Whether an acquisition of this film is live: « Ajouter » is then a second ask over a running download. */
   acquiring?: boolean;
+  /** Whether that acquisition's download is complete and will never be filed as it stands: the act says so. */
+  acquisitionLeft?: boolean;
   /** The panel address of that live card, or null when the card serves no id to address it by. */
   acquisitionPanel?: string | null;
 }) {
@@ -172,7 +175,7 @@ export function MediaDetails({
           acquisitionPanel !== null ? (
             <button className={actionButton({ kind: "panelAction" })} data-part="sheet/action" data-panel={acquisitionPanel}>
               <Icon paths={icons.right} />
-              {t("screens.media.seeAcquisition")}
+              {t(acquisitionLeft ? "screens.media.seeAcquisitionNotFiled" : "screens.media.seeAcquisition")}
             </button>
           ) : null
         ) : followed ? (

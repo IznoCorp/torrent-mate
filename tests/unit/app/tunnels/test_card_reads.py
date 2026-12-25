@@ -1152,32 +1152,196 @@ def test_the_acquisitions_before_a_tunnel_fill_the_three_k3_buckets(
     assert _rung(never_searched.ladder, LadderRung.SEARCHED).state is StageState.PENDING
 
 
-@pytest.mark.parametrize("kept", ["seed_only", "seed_pure", "not_own"])
-def test_a_grabbed_row_whose_torrent_the_triage_keeps_is_not_in_flight(
-    reads: CardReads, acquisitions: FakeAcquisitions, downloads: FakeDownloads, kept: str
+@pytest.mark.parametrize(
+    ("kept", "reason"),
+    [
+        ("seed_only", StageWait.KEPT_FOR_SEEDING),
+        ("seed_pure", StageWait.KEPT_FOR_SEEDING),
+        ("not_own", StageWait.NOT_OWN),
+    ],
+)
+def test_a_complete_download_the_triage_keeps_waits_at_arrived_for_a_hand(
+    reads: CardReads, acquisitions: FakeAcquisitions, downloads: FakeDownloads, kept: str, reason: StageWait
 ) -> None:
-    """Row 866 (a): its torrent kept for seeding (or no longer this instance's), no tunnel will ever carry it."""
+    """A download complete that the arrival watch will never take says so, where a person can act on it.
+
+    Seen on the preprod (the film « Avatar 5 »): the wanted row ``grabbed``, the download complete, no tunnel.
+    Its card stood under « En vol » at « étape 5 sur 8 » with no reason, then on no screen at all (row 866):
+    its request stayed open for ever and nothing said why. It waits at « arrivé », its reason named, in
+    « À traiter »; « téléchargé » is dated by the client.
+    """
     acquisitions.add(_acquisition(1, ALICE, episode=5, grabbed_hash="k" * 40))
     acquisitions.add(_acquisition(2, ALICE, episode=6, grabbed_hash="d" * 40))
-    downloads.torrents["k" * 40] = Download(progress=1.0, kept=kept)
+    downloads.torrents["k" * 40] = Download(progress=1.0, kept=kept, completed_at=1_700_000_900)
     downloads.torrents["d" * 40] = Download(progress=1.0)
 
     queue = reads.queue(_actor(ALICE))
 
     assert [card.wanted_id for card in queue.in_flight] == [2]
-    assert (queue.takeable, queue.blocked, queue.arrivals) == ((), (), ())
+    assert (queue.takeable, queue.arrivals) == ((), ())
+    card = _only(queue.blocked)
+    assert card.wanted_id == 1
+    downloaded = _rung(card.ladder, LadderRung.DOWNLOADING)
+    assert (downloaded.state, downloaded.at) == (StageState.DONE, 1_700_000_900)
+    arrived = _rung(card.ladder, LadderRung.ARRIVED)
+    assert (arrived.state, arrived.reason, arrived.resumes) == (StageState.WAITING, reason, Resumes.HAND)
+    assert arrived.blocked_since == 1_700_000_900
+    assert _rung(card.ladder, LadderRung.IDENTIFIED).state is StageState.PENDING
 
 
-def test_a_season_whose_pack_the_triage_keeps_is_not_in_flight(
+def test_a_season_whose_complete_pack_the_triage_keeps_waits_for_a_hand(
     reads: CardReads, acquisitions: FakeAcquisitions, downloads: FakeDownloads
 ) -> None:
-    """Row 866 (a): a season fallen back on a pack kept for seeding is on its way nowhere either."""
+    """A season fallen back on a pack kept for seeding waits at « arrivé » too, never on no screen."""
     acquisitions.add(
         _acquisition(1, ALICE, kind=TunnelKind.SEASON, status="fallback_episodes", episode=None, grabbed_hash="e" * 40)
     )
     downloads.torrents["e" * 40] = Download(progress=1.0, kept="seed_only")
 
-    assert reads.queue(_actor(ALICE)).in_flight == ()
+    queue = reads.queue(_actor(ALICE))
+
+    assert queue.in_flight == ()
+    arrived = _rung(_only(queue.blocked).ladder, LadderRung.ARRIVED)
+    assert (arrived.state, arrived.reason) == (StageState.WAITING, StageWait.KEPT_FOR_SEEDING)
+    assert arrived.blocked_since is None
+
+
+def test_a_season_pack_the_triage_keeps_is_one_card_not_one_per_absorbed_episode(
+    reads: CardReads, acquisitions: FakeAcquisitions, downloads: FakeDownloads
+) -> None:
+    """One pack kept is one card in « À traiter »: the season's, which says it for its episodes.
+
+    Each absorbed episode took the season's ladder, « arrivé » waiting for a hand: the screen drew one card per
+    episode beside the season's, and its badge counted them all, for one torrent to untag.
+    """
+    acquisitions.add(_acquisition(10, ALICE, kind=TunnelKind.SEASON, episode=None, grabbed_hash="c" * 40))
+    for wanted_id, episode in ((11, 1), (12, 2), (13, 3)):
+        acquisitions.add(
+            _acquisition(
+                wanted_id, ALICE, status="absorbed", absorbed_by=10, episode=episode, grabbed_hash=None, grabbed_at=None
+            )
+        )
+    downloads.torrents["c" * 40] = Download(progress=1.0, kept="seed_only", completed_at=1_700_000_900)
+
+    queue = reads.queue(_actor(ALICE))
+
+    assert _only(queue.blocked).wanted_id == 10
+    assert (queue.takeable, queue.in_flight, queue.arrivals) == ((), (), ())
+
+
+def test_an_episode_absorbed_by_a_pack_still_downloading_keeps_its_card(
+    reads: CardReads, acquisitions: FakeAcquisitions, downloads: FakeDownloads
+) -> None:
+    """Only a pack the triage keeps says it alone: a kept pack still downloading leaves its episodes in flight."""
+    acquisitions.add(_acquisition(10, ALICE, kind=TunnelKind.SEASON, episode=None, grabbed_hash="c" * 40))
+    acquisitions.add(_acquisition(11, ALICE, status="absorbed", absorbed_by=10, grabbed_hash=None, grabbed_at=None))
+    downloads.torrents["c" * 40] = Download(progress=0.4, kept="seed_only")
+
+    queue = reads.queue(_actor(ALICE))
+
+    assert queue.blocked == ()
+    assert [card.wanted_id for card in queue.in_flight] == [10, 11]
+
+
+def test_an_episode_absorbed_by_a_kept_pack_its_reader_cannot_see_keeps_its_card(
+    reads: CardReads, acquisitions: FakeAcquisitions, downloads: FakeDownloads
+) -> None:
+    """The season's card says it for its episodes only where the reader is served it: nothing is left unsaid."""
+    acquisitions.add(_acquisition(10, BOB, kind=TunnelKind.SEASON, episode=None, grabbed_hash="c" * 40))
+    acquisitions.add(_acquisition(11, ALICE, status="absorbed", absorbed_by=10, grabbed_hash=None, grabbed_at=None))
+    downloads.torrents["c" * 40] = Download(progress=1.0, kept="seed_only")
+
+    queue = reads.queue(_actor(ALICE))
+
+    assert queue.blocked == ()
+    assert _only(queue.in_flight).wanted_id == 11
+
+
+def test_a_journey_the_triage_closed_is_one_card_until_its_closure_is_seen(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions, downloads: FakeDownloads
+) -> None:
+    """A torrent marked after its tunnel opened: the closure card says it, alone, then the waiting card does.
+
+    The ingest closes the tunnel ``kept_for_seeding`` and the wanted row stays ``grabbed``: « Clos — à lire »
+    drew the closure and the card of the same download waiting for a hand, two cards for one medium.
+    """
+    acquisitions.add(_acquisition(1, ALICE))
+    downloads.torrents["a" * 40] = Download(progress=1.0, kept="seed_only")
+    closed = _tunnel("t-kept", rungs=_passed(Rung.INGEST), rung=Rung.INGEST)
+    closed.state = TunnelState.RUNNING
+    closed.close(ClosureReason.KEPT_FOR_SEEDING, None, 300)
+    repository.save(closed)
+
+    unseen = reads.queue(_actor(ALICE))
+
+    assert _only(unseen.arrivals).closure is not None
+    assert (unseen.takeable, unseen.blocked, unseen.in_flight) == ((), (), ())
+
+    repository.mark_seen(closed.id, ALICE, now=310)
+    seen = reads.queue(_actor(ALICE))
+
+    assert seen.arrivals == ()
+    assert _only(seen.blocked).wanted_id == 1
+
+
+def test_a_closure_of_an_older_torrent_does_not_hide_the_kept_download_grabbed_since(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions, downloads: FakeDownloads
+) -> None:
+    """The closure card is the closed torrent's: a release grabbed again since is another download, said too."""
+    acquisitions.add(_acquisition(1, ALICE, grabbed_hash="b" * 40))
+    downloads.torrents["b" * 40] = Download(progress=1.0, kept="seed_only")
+    closed = _tunnel("t-old", rungs=_passed(Rung.INGEST), rung=Rung.INGEST)
+    closed.state = TunnelState.RUNNING
+    closed.close(ClosureReason.TORRENT_REMOVED, None, 300)
+    repository.save(closed)
+
+    queue = reads.queue(_actor(ALICE))
+
+    assert _only(queue.arrivals).closure is not None
+    assert _only(queue.blocked).wanted_id == 1
+
+
+def test_a_kept_torrent_still_downloading_is_in_flight(
+    reads: CardReads, acquisitions: FakeAcquisitions, downloads: FakeDownloads
+) -> None:
+    """A torrent marked while it downloads is on its way until it is complete: nothing arrived yet."""
+    acquisitions.add(_acquisition(1, ALICE, episode=5, grabbed_hash="k" * 40))
+    downloads.torrents["k" * 40] = Download(progress=0.4, kept="seed_only")
+
+    queue = reads.queue(_actor(ALICE))
+
+    assert queue.blocked == ()
+    card = _only(queue.in_flight)
+    assert _rung(card.ladder, LadderRung.DOWNLOADING).state is StageState.NOW
+    assert _rung(card.ladder, LadderRung.ARRIVED) == Stage(LadderRung.ARRIVED, StageState.PENDING)
+
+
+def test_a_kept_download_of_a_medium_the_library_holds_has_no_card(
+    reads: CardReads, acquisitions: FakeAcquisitions, downloads: FakeDownloads
+) -> None:
+    """The library holds it: nothing waits for a hand, its follow says « À jour »."""
+    acquisitions.add(_acquisition(1, ALICE, episode=5, grabbed_hash="k" * 40, owned=True))
+    downloads.torrents["k" * 40] = Download(progress=1.0, kept="seed_only")
+
+    queue = reads.queue(_actor(ALICE))
+
+    assert (queue.takeable, queue.blocked, queue.in_flight, queue.arrivals) == ((), (), (), ())
+
+
+def test_a_complete_download_is_dated_by_the_client(
+    reads: CardReads, acquisitions: FakeAcquisitions, downloads: FakeDownloads
+) -> None:
+    """« téléchargé fait » carries the client's completion date when the client gives one."""
+    acquisitions.add(_acquisition(1, ALICE, episode=5, grabbed_hash="d" * 40))
+    acquisitions.add(_acquisition(2, ALICE, episode=6, grabbed_hash="e" * 40))
+    downloads.torrents["d" * 40] = Download(progress=1.0, completed_at=1_700_000_900)
+    downloads.torrents["e" * 40] = Download(progress=1.0)
+
+    dated, undated = reads.queue(_actor(ALICE)).in_flight
+
+    assert _rung(dated.ladder, LadderRung.DOWNLOADING).at == 1_700_000_900
+    assert _rung(undated.ladder, LadderRung.DOWNLOADING).at is None
+    assert _rung(dated.ladder, LadderRung.ARRIVED) == Stage(LadderRung.ARRIVED, StageState.PENDING)
 
 
 def test_a_season_fallen_back_to_episodes_is_in_flight_while_the_client_holds_its_torrent(

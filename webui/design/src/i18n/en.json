@@ -770,6 +770,8 @@
       "acquisition": "Download",
       "acquisitionInFlight": "in progress",
       "seeAcquisition": "See the acquisition in progress",
+      "acquisitionNotFiled": "downloaded, not shelved",
+      "seeAcquisitionNotFiled": "See why it is not shelved",
       "episodesNotDetailed": "Episodes not detailed for this season.",
       "seasonUpcoming": "upcoming",
       "upcomingEpisodes": "{{count}} upcoming · from {{date}}",
@@ -2711,7 +2713,9 @@
         "plex_unreachable": "Plex is not answering: the match cannot be verified.",
         "client_unreachable": "qBittorrent is not answering: the download is no longer tracked.",
         "identity_pending": "Identification is waiting for your choice: the scrape cannot decide alone.",
-        "step_error": "A step failed: only a relaunch or an abandon unblocks it."
+        "step_error": "A step failed: only a relaunch or an abandon unblocks it.",
+        "kept_for_seeding": "Downloaded, but kept for seeding only: it will not be shelved while its torrent carries that tag in qBittorrent.",
+        "not_own": "Downloaded, but its torrent is not filed under this instance in qBittorrent: it will not be shelved until it is."
       },
       "lifts": {
         "ratio_below_threshold": "It resumes on its own once this ratio reaches {{minimum}}.",
@@ -2741,7 +2745,9 @@
         "plex_match": "Plex match to confirm",
         "step_error": "step failed",
         "queued": "waiting its turn",
-        "medium_held": "media folder held by another season"
+        "medium_held": "media folder held by another season",
+        "kept_for_seeding": "torrent kept for seeding only",
+        "not_own": "torrent outside this instance"
       },
       "liftWithoutThreshold": "It resumes on its own once this ratio reaches it."
     },

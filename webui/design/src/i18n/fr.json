@@ -770,6 +770,8 @@
       "acquisition": "Acquisition",
       "acquisitionInFlight": "en cours",
       "seeAcquisition": "Voir l'acquisition en cours",
+      "acquisitionNotFiled": "téléchargée, non rangée",
+      "seeAcquisitionNotFiled": "Voir pourquoi elle n'est pas rangée",
       "episodesNotDetailed": "Épisodes non détaillés pour cette saison.",
       "seasonUpcoming": "à venir",
       "upcomingEpisodes": "{{count}} à venir · dès le {{date}}",
@@ -2711,7 +2713,9 @@
         "plex_unreachable": "Plex ne répond pas : le match ne peut pas être vérifié.",
         "client_unreachable": "qBittorrent ne répond pas : le téléchargement n'est plus suivi.",
         "identity_pending": "L'identification attend votre choix : le scrape ne peut pas décider seul.",
-        "step_error": "Une étape a échoué : seule une relance ou un abandon la débloque."
+        "step_error": "Une étape a échoué : seule une relance ou un abandon la débloque.",
+        "kept_for_seeding": "Téléchargé, mais gardé pour le partage seul : il ne sera pas rangé tant que son torrent porte cette étiquette dans qBittorrent.",
+        "not_own": "Téléchargé, mais son torrent n'est pas classé pour cette instance dans qBittorrent : il ne sera pas rangé tant qu'il ne l'est pas."
       },
       "lifts": {
         "ratio_below_threshold": "Il repart seul dès que ce ratio atteint {{minimum}}.",
@@ -2741,7 +2745,9 @@
         "plex_match": "match Plex à confirmer",
         "step_error": "étape en échec",
         "queued": "en attente de son tour",
-        "medium_held": "dossier du média occupé par une autre saison"
+        "medium_held": "dossier du média occupé par une autre saison",
+        "kept_for_seeding": "torrent gardé pour le partage seul",
+        "not_own": "torrent hors de cette instance"
       },
       "liftWithoutThreshold": "Il repart seul dès que ce ratio l'atteint."
     },

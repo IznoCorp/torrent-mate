@@ -494,14 +494,48 @@ class SharedTorrentClient:
             Its download; ``None`` when the client does not hold it or does not answer.
         """
         try:
-            held = self.get_by_hashes({info_hash})
+            held = self._read_whole({info_hash})
         except ApiError:
             return None
         progress = getattr(held[0], "progress", None) if held else None
         if not isinstance(progress, int | float):
             return None
         kept = triage_skip_reason(held[0], self._torrent.active_scope())  # type: ignore[arg-type]  # a client item
-        return Download(progress=float(progress), kept=kept)
+        completed_at = getattr(held[0], "completion_on", None)
+        return Download(
+            progress=float(progress),
+            kept=kept,
+            completed_at=int(completed_at) if isinstance(completed_at, int | float) and completed_at > 0 else None,
+        )
+
+    def _read_whole(self, hashes: set[str]) -> Sequence[object]:
+        """Answer the torrents among *hashes* the client holds, whoever's they are: for reading, never acting.
+
+        A scoped client's own lookup leaves out a torrent filed under another instance's category, which then
+        read as absent: its triage reason (``not_own``) could never be said.
+
+        Args:
+            hashes: The hashes asked.
+
+        Returns:
+            One torrent per hash held, the other instances' included.
+
+        Raises:
+            ApiError: The client is not configured, or does not answer.
+        """
+        try:
+            with shared_torrent_client(self._torrent) as client:
+                if client is None:
+                    raise ApiError(provider=_NO_CLIENT, http_status=0, message="no client configured")
+                # Looked up on the class: a mock answers any attribute, a real client declares it.
+                whole = getattr(type(client), "get_by_hashes_whole", None)
+                if callable(whole):
+                    return list(whole(client, hashes))
+                return list(client.get_by_hashes(hashes))
+        except ApiError:
+            raise
+        except TORRENT_LISTING_ERRORS as exc:
+            raise ApiError(provider=_NO_CLIENT, http_status=0, message=type(exc).__name__) from exc
 
     def kept_of(self, hashes: Collection[str]) -> set[str]:
         """Of *hashes*, those the client holds and the instance's own triage leaves alone (row 866), in one call.
@@ -513,7 +547,7 @@ class SharedTorrentClient:
             The kept hashes, lowercase; none when the client does not answer (fail-soft: nothing is said kept).
         """
         try:
-            held = self.get_by_hashes(set(hashes))
+            held = self._read_whole(set(hashes))
         except ApiError:
             return set()
         scope = self._torrent.active_scope()
