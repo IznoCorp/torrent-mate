@@ -3152,7 +3152,9 @@
                   "plex_match",
                   "step_error",
                   "queued",
-                  "medium_held"
+                  "medium_held",
+                  "kept_for_seeding",
+                  "not_own"
                 ],
                 "type": "string"
               },
@@ -3708,7 +3710,9 @@
               "plex_match",
               "step_error",
               "queued",
-              "medium_held"
+              "medium_held",
+              "kept_for_seeding",
+              "not_own"
             ],
             "title": "Reason",
             "type": "string"

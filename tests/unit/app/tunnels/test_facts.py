@@ -606,15 +606,19 @@ class TestAcquisition:
 class _Client:
     """A torrent client holding one torrent, or failing."""
 
-    def __init__(self, error: Exception | None = None, tags: list[str] | None = None) -> None:
+    def __init__(
+        self, error: Exception | None = None, tags: list[str] | None = None, completion_on: int | None = None
+    ) -> None:
         """Hold the failure, if any.
 
         Args:
             error: What every call raises; ``None`` answers.
             tags: The held torrent's tags.
+            completion_on: When the held torrent completed, as the client dates it.
         """
         self._error = error
         self._tags = tags or []
+        self._completion_on = completion_on
         self.calls = 0
 
     def get_by_hashes(self, hashes: set[str]) -> list[Any]:
@@ -632,7 +636,41 @@ class _Client:
         self.calls += 1
         if self._error is not None:
             raise self._error
-        return [SimpleNamespace(hash=_HASH, progress=0.5, tags=self._tags, category=None)] if _HASH in hashes else []
+        held = SimpleNamespace(
+            hash=_HASH, progress=0.5, tags=self._tags, category=None, completion_on=self._completion_on
+        )
+        return [held] if _HASH in hashes else []
+
+
+class _ScopedClient:
+    """A scoped torrent client: its own lookup answers nothing of a torrent another instance files."""
+
+    def __init__(self) -> None:
+        """Count the whole-client reads."""
+        self.whole_calls = 0
+
+    def get_by_hashes(self, hashes: set[str]) -> list[Any]:
+        """Answer nothing: the torrent is not this instance's.
+
+        Args:
+            hashes: The hashes asked.
+
+        Returns:
+            None of them.
+        """
+        return []
+
+    def get_by_hashes_whole(self, hashes: set[str]) -> list[Any]:
+        """Answer the torrent, whoever's it is.
+
+        Args:
+            hashes: The hashes asked.
+
+        Returns:
+            The torrent held, complete.
+        """
+        self.whole_calls += 1
+        return [SimpleNamespace(hash=_HASH, progress=1.0, tags=[], category="other")] if _HASH in hashes else []
 
 
 def _borrowing(monkeypatch: pytest.MonkeyPatch, client: object | None) -> None:
@@ -668,6 +706,31 @@ class TestSharedTorrentClient:
 
         assert SharedTorrentClient(test_config.torrent).download(_HASH) == Download(progress=0.5, kept="seed_pure")
         assert client.calls == 1
+
+    def test_a_complete_torrent_carries_the_client_s_completion_date(
+        self, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """« téléchargé » is dated by the client when it gives a date, and undated otherwise."""
+        _borrowing(monkeypatch, _Client(completion_on=1_700_000_900))
+
+        assert SharedTorrentClient(test_config.torrent).download(_HASH) == Download(
+            progress=0.5, completed_at=1_700_000_900
+        )
+
+    def test_a_torrent_filed_under_another_instance_is_read_and_not_taken_for_absent(
+        self, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A scoped client's own lookup leaves another instance's torrent out: the card reads the whole client.
+
+        Read as absent, a download complete under another category drew « téléchargement » not reached for
+        ever, and its triage reason (``not_own``) was never said.
+        """
+        client = _ScopedClient()
+        _borrowing(monkeypatch, client)
+
+        assert SharedTorrentClient(test_config.torrent).download(_HASH) == Download(progress=1.0)
+        assert SharedTorrentClient(test_config.torrent).kept_of({_HASH}) == set()
+        assert client.whole_calls == 2
 
     def test_the_kept_among_hashes_are_read_in_one_call(
         self, test_config: Config, monkeypatch: pytest.MonkeyPatch

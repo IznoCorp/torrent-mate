@@ -138,9 +138,25 @@ class StageWait(StrEnum):
 
     ``medium_held``: the tunnel was refused at its media folder's lock, which a sibling tunnel holds while
     it files the same medium (a season of the same show); it climbs again once that filing ends.
+
+    ``kept_for_seeding`` and ``not_own`` are the triage's (``triage_skip_reason``), on « arrivé » of an
+    acquisition no tunnel carries: its download is complete and the arrival watch will never take it, its
+    torrent marked for seeding only (``seed_only``, ``seed_pure``) or not this instance's (``not_own``). A
+    hand lifts them in the client (the mark removed, the torrent filed back under the instance): the arrival
+    watch then takes it.
     """
 
     MEDIUM_HELD = "medium_held"
+    KEPT_FOR_SEEDING = "kept_for_seeding"
+    NOT_OWN = "not_own"
+
+
+#: The triage's skip reasons (``triage_skip_reason``), by what « arrivé » waits on while one stands.
+_WAIT_OF_KEPT: Final = {
+    "seed_only": StageWait.KEPT_FOR_SEEDING,
+    "seed_pure": StageWait.KEPT_FOR_SEEDING,
+    "not_own": StageWait.NOT_OWN,
+}
 
 
 class RequesterVia(StrEnum):
@@ -235,10 +251,24 @@ class Download:
         progress: The fraction downloaded, ``0.0`` to ``1.0``.
         kept: Why the instance's own triage leaves it alone (``triage_skip_reason``: ``seed_only``,
             ``seed_pure``, ``not_own``), ``None`` when it takes it: a torrent kept is never filed.
+        completed_at: When its download completed, as the client dates it; ``None`` while it downloads, or
+            when the client gives no date.
     """
 
     progress: float
     kept: str | None = None
+    completed_at: int | None = None
+
+    @property
+    def left_alone(self) -> StageWait | None:
+        """Why a complete download will never arrive: the triage keeps its torrent.
+
+        Returns:
+            What « arrivé » waits on; ``None`` while it downloads, or when the triage takes it.
+        """
+        if self.progress < 1.0 or self.kept is None:
+            return None
+        return _WAIT_OF_KEPT.get(self.kept, StageWait.KEPT_FOR_SEEDING)
 
 
 class AcquisitionFacts(Protocol):
@@ -1381,8 +1411,11 @@ class CardReads:
     ) -> tuple[_Bucket | None, Download | None]:
         """Place an acquisition no open tunnel carries in its bucket, its torrent read once.
 
-        A row whose torrent the triage keeps (kept for seeding, or no longer this instance's) is in none: no
-        tunnel will ever carry it, nothing is in flight (row 866), and Trackers → Torrents says it is kept.
+        A row whose download is complete and whose torrent the triage keeps (kept for seeding, or not this
+        instance's) is blocked: no tunnel will ever carry it, so nothing is in flight (row 866), yet its request
+        stays open until a hand lifts the mark in the client. « À traiter » carries it, its reason on « arrivé »
+        (:meth:`_acquisition_ladder`); on no screen, the film's sheet offered to ask for it again. A row the
+        library already holds, or at its end with no torrent left, keeps no card.
 
         Args:
             acquisition: The acquisition.
@@ -1393,11 +1426,11 @@ class CardReads:
             Its bucket, ``None`` for none; and its torrent as the client holds it (:meth:`_held_download`).
         """
         download = self._held_download(acquisition)
-        if download is not None and download.kept is not None:
-            return None, download
         bucket = _bucket_of(acquisition, down)
         if bucket is None and self._holds_a_live_fallback(acquisition, tunneled, download):
             bucket = _Bucket.IN_FLIGHT
+        if bucket is not None and download is not None and download.left_alone is not None:
+            bucket = _Bucket.BLOCKED
         return bucket, download
 
     def _held_download(self, acquisition: Acquisition) -> Download | None:
@@ -1994,7 +2027,8 @@ class CardReads:
             download: Its grabbed torrent, when the caller read it (:meth:`_held_download`); read here otherwise.
 
         Returns:
-            The ladder, « arrivé » and after not reached.
+            The ladder, « arrivé » and after not reached; « arrivé » waiting for a hand, its reason named, when
+            the download is complete and the triage keeps its torrent (the arrival watch never takes it).
         """
         grabbed = acquisition.status in (_GRABBED, _FALLBACK)  # a fallen-back season still holds its pack
         holding = _held_by(acquisition, down)
@@ -2014,17 +2048,33 @@ class CardReads:
         else:
             searched = Stage(LadderRung.SEARCHED, StageState.PENDING)
         downloading = Stage(LadderRung.DOWNLOADING, StageState.PENDING)
+        arrived = Stage(LadderRung.ARRIVED, StageState.PENDING)
         if grabbed and acquisition.grabbed_hash is not None:
             if download is None:
                 download = self._downloads.download(acquisition.grabbed_hash)
             if download is not None:
-                state = StageState.DONE if download.progress >= 1.0 else StageState.NOW
+                complete = download.progress >= 1.0
                 # Said only while it stands still: a record left for a download that finished or moved again is
                 # never served (row 954).
                 held = acquisition.replacement_withheld
                 if held is not None and not held.stands_at(download.progress):
                     held = None
-                downloading = Stage(LadderRung.DOWNLOADING, state, replacement_withheld=held)
+                downloading = Stage(
+                    LadderRung.DOWNLOADING,
+                    StageState.DONE if complete else StageState.NOW,
+                    at=download.completed_at if complete else None,
+                    replacement_withheld=held,
+                )
+                waits_on = download.left_alone
+                if waits_on is not None:
+                    # No tunnel will open on it until a hand lifts the mark in the client.
+                    arrived = Stage(
+                        LadderRung.ARRIVED,
+                        StageState.WAITING,
+                        reason=waits_on,
+                        resumes=Resumes.HAND,
+                        blocked_since=download.completed_at,
+                    )
         return (
             Stage(LadderRung.REQUESTED, StageState.DONE, at=acquisition.enqueued_at),
             searched,
@@ -2032,7 +2082,7 @@ class CardReads:
             if grabbed
             else Stage(LadderRung.GRABBED, StageState.PENDING),
             downloading,
-            Stage(LadderRung.ARRIVED, StageState.PENDING),
+            arrived,
             Stage(LadderRung.IDENTIFIED, StageState.PENDING),
             _pending_shelf(),
             Stage(LadderRung.VERIFIED, StageState.PENDING),
