@@ -164,6 +164,16 @@ class TestNextSearch:
         assert acquisition is not None
         assert acquisition.next_search_at == 650
 
+    def test_a_row_an_outage_left_unsearched_is_due_one_hot_interval_later(self, test_config: Config) -> None:
+        """A search the trackers did not answer is retried 10 s later (the hot tier), not 500 s later."""
+        with _store(test_config) as store:
+            wanted = self._waiting(store, last_search_outcome="search_api_error")
+
+        acquisition = _facts(test_config, cadence=_CADENCE, clock=lambda: 200).acquisition(wanted)
+
+        assert acquisition is not None
+        assert acquisition.next_search_at == 160
+
     def test_the_follows_own_cadence_outranks_the_global_policy(self, test_config: Config) -> None:
         """A follow holding its own tiers is searched by them."""
         own = Cadence(tiers=(CadenceTier(1000, 60),), cutoff_s=1000)

@@ -202,7 +202,13 @@ class PassGatesMixin:
         # --- CADENCE CHECK (DESIGN §7) ---
         # Not yet due for its tier interval → stays 'pending' and is re-listed
         # next run. No claim, no attempts increment.
-        if not is_due_by_cadence(cadence, now=now, enqueued_at=item.enqueued_at, last_search_at=item.last_search_at):
+        if not is_due_by_cadence(
+            cadence,
+            now=now,
+            enqueued_at=item.enqueued_at,
+            last_search_at=item.last_search_at,
+            last_outcome=item.last_search_outcome,
+        ):
             log.debug("acquire.service.cadence_not_due", wanted_id=wanted_id)
             return "skipped"
 

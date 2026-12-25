@@ -429,6 +429,15 @@ class TestNextSearch:
 
         assert view.next_search_at == NOW - 3_600 + 7 * 86_400
 
+    def test_a_row_an_outage_left_unsearched_is_named_one_hot_interval_later(self, world: FollowWorld) -> None:
+        """The served hour says the truth: an outage is retried an hour later here, not a day."""
+        row = _create(world, ALICE)
+        world.searched_row(row, 1, last_search_at=NOW - 600, outcome="trackers_degraded")
+
+        (view,) = world.follows.read_follows(actor(ALICE))
+
+        assert view.next_search_at == NOW - 600 + 3_600
+
     def test_a_row_the_pass_never_took_is_due_at_the_next_pass(self, world: FollowWorld) -> None:
         """Nothing is later than the next pass for a row never searched: no date is named."""
         row = _create(world, ALICE)

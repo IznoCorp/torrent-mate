@@ -249,7 +249,13 @@ def _run_dry(
         # episodes); any other item is searched at the coldest tier, never abandoned.
         if item.kind == "season" and is_past_cutoff(cadence, now=now, enqueued_at=item.enqueued_at):
             would_fall_back.append(label)
-        elif not is_due_by_cadence(cadence, now=now, enqueued_at=item.enqueued_at, last_search_at=item.last_search_at):
+        elif not is_due_by_cadence(
+            cadence,
+            now=now,
+            enqueued_at=item.enqueued_at,
+            last_search_at=item.last_search_at,
+            last_outcome=item.last_search_outcome,
+        ):
             would_skip.append(label)
         else:
             would_search.append(label)

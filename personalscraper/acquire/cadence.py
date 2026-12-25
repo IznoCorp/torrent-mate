@@ -11,6 +11,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+#: The search outcomes an OUTAGE leaves (the trackers or the search API did not answer): the search said
+#: nothing about the medium, so it is retried one hot interval later instead of a whole tier later. A dead
+#: swarm (``no_seeders``) and a refused key (``tracker_auth``) are inconclusive too but are no outage:
+#: asking again sooner changes neither, and a refused key asked every pass is how an account gets banned.
+OUTAGE_OUTCOMES: frozenset[str] = frozenset(
+    {"trackers_unavailable", "trackers_degraded", "circuit_open", "search_api_error"}
+)
+
 
 @dataclass(frozen=True)
 class CadenceTier:
@@ -100,6 +108,7 @@ def is_due_by_cadence(
     now: int,
     enqueued_at: int,
     last_search_at: int | None,
+    last_outcome: str | None = None,
 ) -> bool:
     """Return True iff the item should be (re)searched at ``now``.
 
@@ -111,28 +120,27 @@ def is_due_by_cadence(
     (slowest/Cold) tier's interval: a request is never abandoned for its age
     (operator, 2026-12-12), only paused or removed by the operator.
 
+    A search an outage left inconclusive (``last_outcome`` in
+    :data:`OUTAGE_OUTCOMES`) said nothing about the medium: it is due one
+    hot-tier interval after it, whatever the item's tier, so an outage costs
+    hours and never a day or a week. Never sooner: the trackers are not hammered.
+
     Args:
         cadence: The effective cadence policy for this item.
         now: Current unix epoch seconds (injected — no hidden clock).
         enqueued_at: Unix epoch seconds when the item was enqueued (age origin).
         last_search_at: Unix epoch seconds of the last search attempt, or None
             if never searched (None → due now).
+        last_outcome: The named outcome of the last search, or None.
 
     Returns:
         True iff the item is due for a (re)search.
     """
-    age = now - enqueued_at
-    # Select the first tier whose max_age_s > age (i.e. age < max_age_s).
-    # When age is beyond the last tier (age >= tiers[-1].max_age_s, past the
-    # cutoff included), fall back to the last (slowest/Cold) tier and keep
-    # searching at that cadence for as long as the follow is active.
-    tier: CadenceTier = next((t for t in cadence.tiers if age < t.max_age_s), cadence.tiers[-1])
-
     if last_search_at is None:
         # Never searched → due now (within the window).
         return True
 
-    return (now - last_search_at) >= tier.interval_s
+    return (now - last_search_at) >= _interval_s(cadence, now - enqueued_at, last_outcome)
 
 
 #: Human temperature names for tier positions (Hot → Warm → Cold); any tier
@@ -159,6 +167,28 @@ def _tier_index_for_age(cadence: Cadence, age: int) -> int:
     return len(cadence.tiers) - 1
 
 
+def _interval_s(cadence: Cadence, age: int, last_outcome: str | None) -> int:
+    """Return the gap to keep after the last search of an item of the given age.
+
+    The governing tier's interval (the last, slowest tier beyond every
+    ``max_age_s``, cutoff included: a request is searched for as long as its
+    follow is active), or the hot tier's when the last search met an outage and
+    that is shorter.
+
+    Args:
+        cadence: The effective cadence policy.
+        age: The item's age in seconds (``now - enqueued_at``).
+        last_outcome: The named outcome of the last search, or ``None``.
+
+    Returns:
+        The gap in seconds.
+    """
+    interval = cadence.tiers[_tier_index_for_age(cadence, age)].interval_s
+    if last_outcome in OUTAGE_OUTCOMES:
+        return min(interval, cadence.tiers[0].interval_s)
+    return interval
+
+
 def tier_name(cadence: Cadence, *, now: int, enqueued_at: int) -> str:
     """Return the temperature name of the tier governing an item.
 
@@ -183,26 +213,28 @@ def next_search_at(
     now: int,
     enqueued_at: int,
     last_search_at: int | None,
+    last_outcome: str | None = None,
 ) -> int:
     """Return the unix epoch at which an item next becomes due.
 
     A never-searched item is due immediately (``now``). Otherwise the next-due is
     ``last_search_at + interval`` for the current tier (which may already be in
-    the past, meaning "due now").
+    the past, meaning "due now"), or one hot-tier interval when the last search
+    met an outage: the same gap :func:`is_due_by_cadence` keeps.
 
     Args:
         cadence: The effective cadence policy.
         now: Current unix epoch seconds.
         enqueued_at: Unix epoch seconds when the item was enqueued.
         last_search_at: Unix epoch seconds of the last search, or ``None``.
+        last_outcome: The named outcome of the last search, or ``None``.
 
     Returns:
         The next-due unix epoch.
     """
     if last_search_at is None:
         return now
-    tier = cadence.tiers[_tier_index_for_age(cadence, now - enqueued_at)]
-    return last_search_at + tier.interval_s
+    return last_search_at + _interval_s(cadence, now - enqueued_at, last_outcome)
 
 
 def is_past_cutoff(cadence: Cadence, *, now: int, enqueued_at: int) -> bool:
@@ -220,6 +252,7 @@ def is_past_cutoff(cadence: Cadence, *, now: int, enqueued_at: int) -> bool:
 
 
 __all__ = [
+    "OUTAGE_OUTCOMES",
     "TIER_NAMES",
     "Cadence",
     "CadenceTier",

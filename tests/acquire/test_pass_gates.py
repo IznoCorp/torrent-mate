@@ -335,3 +335,42 @@ def test_an_episode_past_cutoff_keeps_being_searched(store: ConcreteAcquireStore
     after = store.wanted.get(wid)
     assert after is not None and after.status == "pending"
     assert orchestrator.search.call_count == 1
+
+
+@pytest.mark.parametrize(("outcome", "searched"), [("trackers_degraded", 1), ("no_candidates", 0)])
+def test_a_search_an_outage_left_inconclusive_is_retried_before_its_tier(
+    store: ConcreteAcquireStore, outcome: str, searched: int
+) -> None:
+    """A warm-tier row searched three hours ago is searched again after an outage, not after a real « nothing »."""
+    store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=99), title="Test Show", added_at=1))
+    wid = store.wanted.add(
+        WantedItem(
+            media_ref=MediaRef(tvdb_id=99),
+            kind="episode",
+            status="pending",
+            enqueued_at=_NOW - 5 * 86400,  # warm tier: a day between two searches
+            last_search_at=_NOW - 3 * 3600,
+            last_search_outcome=outcome,
+            followed_id=1,
+            season=3,
+            episode=5,
+            attempts=0,
+        )
+    )
+    config = MagicMock()
+    config.acquire = AcquireConfig()
+    orchestrator = MagicMock()
+    orchestrator.search.return_value = SearchVerdict(disposition="not_found", outcome="no_candidates", found=0)
+    svc = AcquisitionService(
+        store=store,  # type: ignore[arg-type]
+        orchestrator=orchestrator,
+        event_bus=MagicMock(),  # type: ignore[arg-type]
+        config=config,
+    )
+
+    with patch("personalscraper.acquire.service.time.time", return_value=_NOW):
+        svc.run_search()
+
+    assert orchestrator.search.call_count == searched
+    after = store.wanted.get(wid)
+    assert after is not None and after.status == "pending"

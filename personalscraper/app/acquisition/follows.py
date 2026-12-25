@@ -1209,7 +1209,13 @@ class FollowService:
         cadence = effective_cadence(cadence_from_json(row.cadence_json), self._cadence)
         now = int(self._clock())
         return min(
-            next_search_at(cadence, now=now, enqueued_at=item.enqueued_at, last_search_at=item.last_search_at)
+            next_search_at(
+                cadence,
+                now=now,
+                enqueued_at=item.enqueued_at,
+                last_search_at=item.last_search_at,
+                last_outcome=item.last_search_outcome,
+            )
             for item in waiting
         )
 

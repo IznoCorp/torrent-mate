@@ -483,3 +483,56 @@ def test_next_search_at_past_cutoff_uses_the_cold_interval():
 
     enqueued = NOW - COLD_MAX  # age = cutoff
     assert next_search_at(_canon(), now=NOW, enqueued_at=enqueued, last_search_at=NOW - 100) == NOW - 100 + COLD_S
+
+
+# ---------------------------------------------------------------------------
+# A search an outage left inconclusive is retried soon, never a whole tier later
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("outcome", ["trackers_unavailable", "trackers_degraded", "circuit_open", "search_api_error"])
+def test_an_outage_is_retried_after_the_hot_interval_whatever_the_tier(outcome: str) -> None:
+    """A cold-tier row whose last search met an outage is due one hot interval later, not seven days."""
+    from personalscraper.acquire.cadence import is_due_by_cadence, next_search_at
+
+    enqueued = NOW - (WARM_MAX + 1)  # cold tier: seven days between two searches
+    last = NOW - HOT_S
+
+    assert is_due_by_cadence(_canon(), now=NOW, enqueued_at=enqueued, last_search_at=last, last_outcome=outcome)
+    assert (
+        next_search_at(_canon(), now=NOW, enqueued_at=enqueued, last_search_at=last, last_outcome=outcome)
+        == last + HOT_S
+    )
+
+
+def test_an_outage_is_not_hammered_inside_the_hot_interval() -> None:
+    """The retry is bounded: nothing is due before one hot interval has passed."""
+    from personalscraper.acquire.cadence import is_due_by_cadence
+
+    enqueued = NOW - (WARM_MAX + 1)
+    assert not is_due_by_cadence(
+        _canon(), now=NOW, enqueued_at=enqueued, last_search_at=NOW - HOT_S + 1, last_outcome="trackers_degraded"
+    )
+
+
+@pytest.mark.parametrize("outcome", [None, "no_candidates", "all_filtered", "no_seeders", "tracker_auth"])
+def test_a_concluded_or_refused_search_keeps_its_tier(outcome: str | None) -> None:
+    """A search that concluded, a dead swarm and a refused key wait their tier: retrying sooner changes nothing."""
+    from personalscraper.acquire.cadence import is_due_by_cadence, next_search_at
+
+    enqueued = NOW - (WARM_MAX + 1)
+    last = NOW - HOT_S
+
+    assert not is_due_by_cadence(_canon(), now=NOW, enqueued_at=enqueued, last_search_at=last, last_outcome=outcome)
+    assert (
+        next_search_at(_canon(), now=NOW, enqueued_at=enqueued, last_search_at=last, last_outcome=outcome)
+        == last + COLD_S
+    )
+
+
+def test_the_outcomes_retried_soon_are_all_inconclusive() -> None:
+    """Only a search that did not conclude is retried ahead of its tier."""
+    from personalscraper.acquire.cadence import OUTAGE_OUTCOMES
+    from personalscraper.acquire.orchestrator import INCONCLUSIVE_OUTCOMES
+
+    assert OUTAGE_OUTCOMES < INCONCLUSIVE_OUTCOMES
