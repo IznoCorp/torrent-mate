@@ -49,4 +49,12 @@ describe("the registered block over a failed read of the launched run", () => {
     held.run = { isError: false, error: undefined, data: { outcome: "success", dryRun: false, outputTail: "ok" } };
     expect(drawn()).toContain("Terminée"); // french-ok: the rendered words
   });
+
+  it("says a run that only deferred ended without handling everything, never « Échouée » (row 824)", () => {
+    held.run = { isError: false, error: undefined, data: { outcome: "incomplete", dryRun: false, outputTail: "2 deferred", error: null } };
+    const html = drawn();
+    expect(html).toContain("Terminée sans tout traiter"); // french-ok: the rendered words
+    expect(html).not.toContain("Échouée"); // french-ok: the rendered words
+    expect(html).not.toContain("maintenance/outcome-error");
+  });
 });

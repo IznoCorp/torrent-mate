@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol
 
 from personalscraper.core.event_bus import Event, EventBus
+from personalscraper.core.run_history_port import RunErrorCode
 
 if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
@@ -22,10 +23,21 @@ class JobResult:
     Attributes:
         code: The exit code the command raises; ``0`` on success.
         counts: The job's figures, as its run row records them; empty when it states none.
+        incomplete: The job ended without failing and without doing all it was asked (a scan that left
+            a disk unread): its run closes ``incomplete``, never ``error``.
+        error_code: Why it failed, as a code the interface words; ``None`` when the job says only its
+            exit code.
+        error_params: The facts that code's words name.
+        error: The technical lines of the failure (the anomalies found, in the log's English), kept
+            beside the code as a detail; ``None`` when the job states none.
     """
 
     code: int
     counts: dict[str, int] = field(default_factory=dict)
+    incomplete: bool = False
+    error_code: RunErrorCode | None = None
+    error_params: Mapping[str, str | int] = field(default_factory=dict)
+    error: str | None = None
 
 
 class JobBoundary(Protocol):

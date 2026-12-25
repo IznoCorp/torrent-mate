@@ -1419,3 +1419,25 @@ def test_a_journal_actor_no_writer_of_the_application_names_is_a_command_line_on
     rows = _reads(config, store, clock).deletion_journal().rows
 
     assert [row.actor for row in rows] == ["cli", "web"]
+
+
+def test_the_journal_names_the_engine_s_own_actors_never_the_command_line(
+    config: Config, store: AppStore, clock: _Clock
+) -> None:
+    """A removal by the scrape step or the reswitch was served ``cli`` (rows 1009, 838): each writer keeps its code."""
+    actors = ["scrape", "reswitch", "clean", "cleanup", "sort", "crash-recovery", "web:account-1", "typed-by-hand"]
+    for index, actor in enumerate(actors):
+        _journal(config, 1000.0 + index, f"/medias/{index}", actor=actor)
+
+    rows = _reads(config, store, clock).deletion_journal().rows
+
+    assert [row.actor for row in reversed(rows)] == [
+        "scrape",
+        "reswitch",
+        "clean",
+        "cleanup",
+        "sort",
+        "crash-recovery",
+        "web",
+        "cli",
+    ]

@@ -2912,11 +2912,17 @@
         "properties": {
           "actor": {
             "enum": [
+              "clean",
+              "cleanup",
               "cli",
+              "crash-recovery",
               "dispatch",
               "disk-clean",
               "maintenance",
               "preprod-purge",
+              "reswitch",
+              "scrape",
+              "sort",
               "web"
             ],
             "title": "Actor",
@@ -6957,12 +6963,18 @@
       },
       "RunActionBody": {
         "additionalProperties": false,
-        "description": "``runMaintenanceAction``'s body.\n\nAttributes:\n    dry_run: Preview the action without modifying anything; absent, the run is real.",
+        "description": "``runMaintenanceAction``'s body.\n\nAttributes:\n    dry_run: Preview the action without modifying anything. Absent, the run is the preview when\n        the action has one; a real run is asked by ``false``, never by saying nothing.",
         "properties": {
           "dryRun": {
-            "default": false,
-            "title": "Dryrun",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dryrun"
           }
         },
         "title": "RunActionBody",
@@ -7188,7 +7200,7 @@
         "type": "object"
       },
       "RunErrorCode": {
-        "description": "Why a run failed when the engine itself says so: a closed set the interface words.\n\nIt is the contract's ``RunDetail.errorCode``.\n\nAn exception's text and a child's output tail are not codes: they stay in ``error`` verbatim.\nEach code travels with its facts (``error_params``), so the interface words them in the\nreader's language. ``NFO_NO_ID`` is a tunnel's Plex check refused for want of an id in the filed\nfolder's NFO (``folder``).\n\nThe tunnel's other refusals, each raised by the rung's kernel with its facts: ``NO_FILED_FOLDER``,\n``NO_TORRENT_CLIENT``, ``NO_MEDIUM`` (none), ``TORRENT_NOT_COMPLETED`` (``hash``), ``INGEST_REFUSED``\n(``kind``, ``reason``), ``SORT_REFUSED`` (``status``, ``detail``), ``CLEAN_FAILED`` and\n``ENFORCE_FAILED`` (``problems``), ``SCRAPE_FAILED`` (``error``), ``VERIFY_BLOCKED`` and\n``VERIFY_BLOCKED_AT_DISPATCH`` (``status``, ``checks``), ``DISPATCH_REFUSED`` (``action``, ``reason``,\nand ``refusal``: ``outside_sandbox`` when a sandbox's guard refused the destination).",
+        "description": "Why a run failed when the engine itself says so: a closed set the interface words.\n\nIt is the contract's ``RunDetail.errorCode``.\n\nAn exception's text and a child's output tail are not codes: they stay in ``error`` verbatim.\nEach code travels with its facts (``error_params``), so the interface words them in the\nreader's language. ``NFO_NO_ID`` is a tunnel's Plex check refused for want of an id in the filed\nfolder's NFO (``folder``).\n\nThe tunnel's other refusals, each raised by the rung's kernel with its facts: ``NO_FILED_FOLDER``,\n``NO_TORRENT_CLIENT``, ``NO_MEDIUM`` (none), ``TORRENT_NOT_COMPLETED`` (``hash``), ``INGEST_REFUSED``\n(``kind``, ``reason``), ``SORT_REFUSED`` (``status``, ``detail``), ``CLEAN_FAILED`` and\n``ENFORCE_FAILED`` (``problems``), ``SCRAPE_FAILED`` (``error``), ``VERIFY_BLOCKED`` and\n``VERIFY_BLOCKED_AT_DISPATCH`` (``status``, ``checks``), ``DISPATCH_REFUSED`` (``action``, ``reason``,\nand ``refusal``: ``outside_sandbox`` when a sandbox's guard refused the destination).\n\nA job the worker runs in its own process: ``JOB_FAILED`` when its body answered a failing exit code\n(``code``), ``CONFIG_INVALID`` when the providers' configuration refused to load, ``ENGINE_ERROR`` for\nany other exception (``kind``, its class), ``HEALTH_ANOMALIES`` when the health check found something\n(``count``, and whichever of ``services``, ``disks``, ``log_errors``, ``log_unreadable`` it found). The\nexception's text and the anomaly lines stay in ``error``, which the interface shows as a detail.",
         "enum": [
           "queue_timeout",
           "requeue_timeout",
@@ -7205,7 +7217,11 @@
           "verify_blocked",
           "verify_blocked_at_dispatch",
           "dispatch_refused",
-          "no_medium"
+          "no_medium",
+          "job_failed",
+          "config_invalid",
+          "engine_error",
+          "health_anomalies"
         ],
         "title": "RunErrorCode",
         "type": "string"
@@ -7249,11 +7265,12 @@
         "type": "string"
       },
       "RunOutcome": {
-        "description": "How a run ended, or that it has not (the contract's ``RunOutcome``).",
+        "description": "How a run ended, or that it has not (the contract's ``RunOutcome``).\n\n``incomplete`` is a run that did not fail and did not do all it was asked: it deferred items, or\ncould not read a disk.",
         "enum": [
           "success",
           "error",
           "killed",
+          "incomplete",
           "running",
           "paused",
           "queued"

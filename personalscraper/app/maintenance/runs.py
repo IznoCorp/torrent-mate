@@ -124,7 +124,7 @@ class MaintenanceRuns:
         actor: Actor,
         action: str,
         *,
-        dry_run: bool,
+        dry_run: bool | None,
         options: Mapping[str, str | int | bool] | None = None,
         trigger: RunTrigger = RunTrigger.WEB,
     ) -> RunAsked:
@@ -134,7 +134,8 @@ class MaintenanceRuns:
             actor: Who asks; needs the right to pilot the pipeline, and to delete from the library for
                 a destructive action run for real.
             action: The action's id.
-            dry_run: Preview the action without modifying anything.
+            dry_run: Preview the action without modifying anything; ``None`` (nobody named a mode) is the
+                preview when the action has one, and the run itself for a read-only action.
             options: The action's own options a hand command typed; the interface sends none.
             trigger: What the ask comes from: the interface by default, ``cli`` for a hand command.
 
@@ -144,7 +145,8 @@ class MaintenanceRuns:
         Raises:
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
             AppNotFound: ``maintenance.action_unknown``.
-            AppBadRequest: ``request.invalid``, a dry run of an action that has none.
+            AppBadRequest: ``request.invalid``, a dry run of an action that has none, or no mode named for
+                a writing action that has none.
             AppConflict: ``maintenance.duplicate`` or ``maintenance.dry_run_first``.
             AppUnavailable: ``maintenance.journal_unavailable``, or ``library.unavailable`` when the
                 runs' history cannot be read.
@@ -152,6 +154,14 @@ class MaintenanceRuns:
         listed = CATALOGUE.get(action)
         if listed is None:
             raise AppNotFound("No maintenance action carries that id.", code=RefusalCode.MAINTENANCE_ACTION_UNKNOWN)
+        if dry_run is None:
+            # A mode nobody named is the preview: a real run is asked, never obtained by an empty body.
+            # A read-only action has nothing to preview and writes nothing, so it runs.
+            if not listed.dry_run and listed.risk is not ActionRisk.RO:
+                raise AppBadRequest(
+                    "The action has no dry run: its real run must be asked.", code=RefusalCode.REQUEST_INVALID
+                )
+            dry_run = listed.dry_run
         if dry_run and not listed.dry_run:
             raise AppBadRequest("The action has no dry run.", code=RefusalCode.REQUEST_INVALID)
         if listed.risk is ActionRisk.DESTRUCTIVE and not dry_run:

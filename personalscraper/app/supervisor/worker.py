@@ -45,7 +45,7 @@ import signal
 import sys
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import closing, contextmanager, suppress
 from dataclasses import dataclass, field
 from functools import partial
@@ -55,6 +55,7 @@ from typing import TYPE_CHECKING, Any, Final, Protocol
 
 from rich.console import Console
 
+from personalscraper.app._runner_engine import OUTCOME_INCOMPLETE
 from personalscraper.app.acquisition.runner import grab_options_json, prime_options_json
 from personalscraper.app.history.passages import mark_passage_start
 from personalscraper.app.maintenance.execution import ActionKilled, run_action
@@ -96,6 +97,7 @@ from personalscraper.conf.isolation import EnvironmentIsolationError, assert_pro
 from personalscraper.conf.loader import load_config
 from personalscraper.conf.models.schedules import JobId
 from personalscraper.config import get_settings
+from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.lock import release_tunnel_locks_of, tunnel_locks_dir_for
 from personalscraper.logger import configure_logging, get_logger
 from personalscraper.pipeline_history import PipelineRunWriter
@@ -513,8 +515,59 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
             )
 
 
-class _PassFailed(Exception):
+class _JobFailed(Exception):
+    """A job or a pass exited non-zero: raised inside its row so the row closes ``error``, with its code.
+
+    Attributes:
+        code: Why it failed, as the code the interface words.
+        params: The facts that code's words name.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: RunErrorCode = RunErrorCode.JOB_FAILED,
+        params: Mapping[str, str | int] | None = None,
+    ) -> None:
+        """Keep the failure's code beside its text.
+
+        Args:
+            message: The technical text, recorded in the row's ``error``.
+            code: The code; a bare exit code is ``JOB_FAILED``.
+            params: Its facts.
+        """
+        super().__init__(message)
+        self.code = code
+        self.params = dict(params or {})
+
+
+class _PassFailed(_JobFailed):
     """A pass exited non-zero: raised inside its row so the row closes ``error``."""
+
+
+class _JobIncomplete(Exception):
+    """A job ended without failing and without doing all it was asked: its row closes ``incomplete``."""
+
+
+def _failure_code(exc: BaseException) -> tuple[RunErrorCode | None, Mapping[str, str | int] | None]:
+    """The code a row's failure is recorded under, so that no screen prints an exception's raw text alone.
+
+    Args:
+        exc: What left the row's block.
+
+    Returns:
+        The code and its facts; ``(None, None)`` for what is no failure of the engine (a kill, an exit).
+    """
+    from personalscraper.api.metadata.registry._errors import RegistryConfigError  # noqa: PLC0415
+
+    if isinstance(exc, _JobFailed):
+        return exc.code, exc.params
+    if isinstance(exc, RegistryConfigError):
+        return RunErrorCode.CONFIG_INVALID, {}
+    if isinstance(exc, Exception):
+        return RunErrorCode.ENGINE_ERROR, {"kind": type(exc).__name__}
+    return None, None
 
 
 def acquisition_body(opener: EngineOpener = open_engine) -> Body:
@@ -559,7 +612,7 @@ def acquisition_body(opener: EngineOpener = open_engine) -> Body:
             with opener(config, settings, job) as engine:
                 code = run_acquisition_job(job, engine, run_uid=request.uid, record=_record)
             if code:
-                raise _PassFailed(f"the pass exited {code}")
+                raise _PassFailed(f"the pass exited {code}", params={"code": code})
         return code
 
     return run_acquisition
@@ -778,10 +831,6 @@ def _run_maintenance(config: Config, settings: Settings, request: RunRequest, st
     return _run_maintenance_action(config, request, job, on_child=lambda pid: store.runs.record_child(request.uid, pid))
 
 
-class _JobFailed(Exception):
-    """A scheduled job exited non-zero: raised inside its row so the row closes ``error``."""
-
-
 def _run_job(config: Config, settings: Settings, request: RunRequest) -> int:
     """Run a ``job`` request: a scheduled job's body, or a dry or read-only maintenance action.
 
@@ -804,13 +853,24 @@ def _run_job(config: Config, settings: Settings, request: RunRequest) -> int:
     code = FAILED_EXIT
     run_row = request_run_row(request.uid, trigger=request.trigger)
     # ``suppress`` is outermost: the row sees the failure and closes ``error`` before it is swallowed.
-    with suppress(_JobFailed), run_row(config, body.command) as recorder:
+    with suppress(_JobFailed, _JobIncomplete), run_row(config, body.command) as recorder:
         result = body.run(config, settings)
-        code = FAILED_EXIT if result.code else 0
+        # A job that deferred did not fail: the request settles as done, its row says ``incomplete``.
+        failed = bool(result.code) and not result.incomplete
+        code = FAILED_EXIT if failed else 0
         if recorder is not None and result.counts:
-            recorder.record_counts(result.counts, status="error" if result.code else "success")
-        if result.code:
-            raise _JobFailed(f"the job exited {result.code}")
+            status = OUTCOME_INCOMPLETE if result.incomplete else "error" if failed else "success"
+            recorder.record_counts(result.counts, status=status)
+        if result.incomplete:
+            raise _JobIncomplete
+        if failed:
+            if result.error_code is not None:
+                raise _JobFailed(
+                    result.error or f"the job exited {result.code}",
+                    code=result.error_code,
+                    params=result.error_params,
+                )
+            raise _JobFailed(f"the job exited {result.code}", params={"code": result.code})
     return code
 
 
@@ -943,7 +1003,8 @@ def request_run_row(
     The CLI's row factory cannot serve here: with ``PERSONALSCRAPER_RUN_UID`` set it believes a web
     runner reserved and finalizes the row, and writes neither. The worker has no such runner, so it
     owns the row: inserted ``maintenance`` under the uid, finalized ``success``, or ``error`` when an
-    exception leaves the block (the rescrape raises one on failure precisely so).
+    exception leaves the block (the rescrape raises one on failure precisely so), with the code the
+    interface words it by (:func:`_failure_code`); a job that only deferred closes ``incomplete``.
 
     Args:
         uid: The request's uid, the row's.
@@ -981,8 +1042,18 @@ def request_run_row(
         )
         try:
             yield _RequestRunRecorder(writer, uid, command)
+        except _JobIncomplete:
+            writer.finalize(uid, OUTCOME_INCOMPLETE)
+            raise
         except BaseException as exc:
-            writer.finalize(uid, "error", error=str(exc) or type(exc).__name__)
+            error_code, error_params = _failure_code(exc)
+            writer.finalize(
+                uid,
+                "error",
+                error=str(exc) or type(exc).__name__,
+                error_code=error_code,
+                error_params=error_params,
+            )
             raise
         writer.finalize(uid, "success")
 

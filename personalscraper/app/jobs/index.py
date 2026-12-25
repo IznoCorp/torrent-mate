@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from personalscraper.app.jobs.base import JobResult
 from personalscraper.core.event_bus import EventBus, current_correlation_id
+from personalscraper.core.run_history_port import INCOMPLETE_EXIT
 
 if TYPE_CHECKING:
     from personalscraper.app.supervisor.execution import RunRecorder
@@ -53,7 +54,8 @@ def run(
         rebuild: Quarantine a corrupt database and rebuild it.
 
     Returns:
-        The scan's code, with no counts.
+        The scan's code, with no counts; ``incomplete`` when the scan says it did not read all it was
+        asked to, which is no failure.
     """
     from personalscraper.app.notifications.wiring import (  # noqa: PLC0415 — loads only when a scan runs
         AttachedRelay,
@@ -86,4 +88,4 @@ def run(
     finally:
         push_relay.close()
         current_correlation_id.reset(token)
-    return JobResult(code)
+    return JobResult(code, incomplete=code == INCOMPLETE_EXIT)

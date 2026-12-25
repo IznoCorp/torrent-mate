@@ -480,3 +480,40 @@ class TestPerStepBookkeeping:
             engine.run_spawn_stream(spec)
         assert exc.value.code == 0
         assert _row(db_path, "run-bookfail")["outcome"] == "success"
+
+
+class TestIncompleteExit:
+    """A command that deferred did not fail (row 824)."""
+
+    def test_a_code_the_command_says_incomplete_by_closes_the_run_incomplete(self, tmp_path: Path) -> None:
+        """Exit 4 of a repair that deferred: ``incomplete``, no error text, the step ``incomplete`` too."""
+        db_path = tmp_path / "app.db"
+        _create_db(db_path)
+        proc = _fake_popen(["2 deferred\n"], returncode=4)
+        spec = _spec(db_path, "run-deferred", ["x"], incomplete_codes=frozenset({4}))
+        with (
+            patch("personalscraper.app._runner_engine.subprocess.Popen", return_value=proc),
+            pytest.raises(SystemExit) as exc,
+        ):
+            engine.run_spawn_stream(spec)
+        assert exc.value.code == 4
+        row = _row(db_path, "run-deferred")
+        assert row is not None
+        assert (row["outcome"], row["error"]) == ("incomplete", None)
+        assert "2 deferred" in row["output_tail"]
+        assert [(step["status"], step["counts"]) for step in _steps(db_path, "run-deferred")] == [
+            ("incomplete", {"rc": 4})
+        ]
+
+    def test_the_same_code_of_a_command_that_names_none_still_fails(self, tmp_path: Path) -> None:
+        """Without the command's word, exit 4 is a failure like any other."""
+        db_path = tmp_path / "app.db"
+        _create_db(db_path)
+        proc = _fake_popen(["boom\n"], returncode=4)
+        with (
+            patch("personalscraper.app._runner_engine.subprocess.Popen", return_value=proc),
+            pytest.raises(SystemExit),
+        ):
+            engine.run_spawn_stream(_spec(db_path, "run-failed", ["x"]))
+        row = _row(db_path, "run-failed")
+        assert row is not None and row["outcome"] == "error"

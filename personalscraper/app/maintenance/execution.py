@@ -34,7 +34,7 @@ from personalscraper.app._runner_engine import (
 from personalscraper.app.maintenance.actions import CATALOGUE, ActionRisk, CatalogueAction, dry_run_succeeded
 from personalscraper.app.maintenance.registry import MaintenanceAction, canonical_options_json
 from personalscraper.app.supervisor.model import Lane
-from personalscraper.core.run_history_port import RunHistoryUnavailable
+from personalscraper.core.run_history_port import INCOMPLETE_EXIT, RunHistoryUnavailable
 from personalscraper.logger import TRIAL_ENV, get_logger
 from personalscraper.pipeline_history import PipelineRunWriter
 
@@ -42,6 +42,13 @@ if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
 
 log = get_logger("app.maintenance.execution")
+
+#: The exit codes by which an action's command says it deferred or could not read everything, per
+#: action: such a run is ``incomplete``, never ``error`` (a repair that deferred items did not fail).
+_INCOMPLETE_CODES: Final[dict[str, frozenset[int]]] = {
+    "library-index": frozenset({INCOMPLETE_EXIT}),
+    "library-repair": frozenset({INCOMPLETE_EXIT}),
+}
 
 #: Seconds a stopped child is given to end after its SIGTERM before its group is SIGKILLed.
 KILL_GRACE_S: Final = 10.0
@@ -377,7 +384,8 @@ def run_action(
             (the worker records it on the request, which a worker killed outright leaves behind).
 
     Returns:
-        0 when the command succeeded; 1 otherwise (it failed or it was refused).
+        0 when the command succeeded, or ended ``incomplete`` (it deferred); 1 otherwise (it failed
+        or it was refused).
 
     Raises:
         ActionKilled: A SIGTERM stopped the action.
@@ -408,6 +416,7 @@ def run_action(
         # A forced colour would put escape sequences in what the operator reads.
         env.pop("FORCE_COLOR", None)
     child: dict[str, subprocess.Popen[str]] = {}
+    incomplete = _INCOMPLETE_CODES.get(action.id, frozenset())
 
     # A dry run's output is the list a real deletion is confirmed on: a tail of it would pass for the whole.
     ring = RingBuffer(None if dry_run else RING_BUFFER_BYTES)
@@ -431,12 +440,14 @@ def run_action(
                     log_context={"command": action.id},
                     env=env,
                     on_spawn=switch.spawned,
+                    incomplete_codes=incomplete,
                 )
             )
         except SystemExit as exit_:
             # The engine ends a detached runner by exiting; here its code is the action's. A child's
-            # own code is never handed on: its 3 would read as the worker's items held.
-            return 0 if exit_.code == 0 else 1
+            # own code is never handed on: its 3 would read as the worker's items held. A run that
+            # deferred is done as far as its request goes: its row says ``incomplete``.
+            return 0 if exit_.code == 0 or exit_.code in incomplete else 1
         except ActionKilled:
             _stop_child(child["proc"])
             writer.finalize(run_uid, OUTCOME_KILLED, output_tail=ring.to_str())

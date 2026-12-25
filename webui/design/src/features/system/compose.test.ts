@@ -31,6 +31,8 @@ await i18next.changeLanguage("fr");
 const SINCE = Date.parse("2026-08-10T07:36:00Z") / 1000;
 const say = i18next.t.bind(i18next) as unknown as Parameters<typeof whatItDid>[1];
 const AGO_3_DAYS = 3 * 86400 + 60;
+/** The unit the two floor settings are read in by the engine: a binary gigabyte. */
+const GIB = 1024 ** 3;
 /** A figure's narrow spaces, flattened to the plain one an expectation is written with. */
 const flat = (text: string | undefined) => (text ?? "").replace(/\s/g, " ");
 
@@ -81,20 +83,28 @@ describe("a service and a dependency", () => {
 
 describe("a disk", () => {
   it("says a library disk's free space of its size, against the library disks' floor (row 905)", () => {
-    const row = diskRow({ id: "Disk2", state: "nearly_full", freeBytes: 335e9, totalBytes: 4.1e12, floorBytes: 400e9 });
+    const row = diskRow({ id: "Disk2", state: "nearly_full", freeBytes: 335e9, totalBytes: 4.1e12, floorBytes: 400 * GIB });
     expect(row).toMatchObject({ label: "Disk2", value: "bientôt plein", tone: "warning" }); // french-ok: the rendered words
     expect(flat(row.secondaryLine)).toBe("335 Go libres sur 4,1 To · seuil 400 Go"); // french-ok: the rendered line
   });
 
   it("says the staging's own floor, not the library disks' (row 905)", () => {
-    const row = diskRow({ id: "staging", state: "room", freeBytes: 34e9, totalBytes: 1e12, floorBytes: 20e9 });
+    const row = diskRow({ id: "staging", state: "room", freeBytes: 34e9, totalBytes: 1e12, floorBytes: 20 * GIB });
     expect(row.value).toBe("de la place"); // french-ok: the rendered words
     expect(flat(row.secondaryLine)).toBe("34 Go libres sur 1,0 To · seuil 20 Go"); // french-ok: the rendered line
   });
 
   it("says the free space and the floor alone when the size is not served", () => {
-    const row = diskRow({ id: "Disk1", state: "room", freeBytes: 34e9, totalBytes: null, floorBytes: 20e9 });
+    const row = diskRow({ id: "Disk1", state: "room", freeBytes: 34e9, totalBytes: null, floorBytes: 20 * GIB });
     expect(flat(row.secondaryLine)).toBe("34 Go libres · seuil 20 Go"); // french-ok: the rendered line
+  });
+
+  it("prints the floor as the person set it, never the engine's unit rewritten (« seuil 107 Go » for 100)", () => {
+    const set = (gigabytes: number) =>
+      flat(diskRow({ id: "Disk1", state: "room", freeBytes: 500e9, totalBytes: null, floorBytes: Math.round(gigabytes * GIB) }).secondaryLine);
+    expect(set(100)).toBe("500 Go libres · seuil 100 Go"); // french-ok: the rendered line
+    expect(set(20)).toBe("500 Go libres · seuil 20 Go"); // french-ok: the rendered line
+    expect(set(2.5)).toBe("500 Go libres · seuil 2,5 Go"); // french-ok: the rendered line
   });
 
   it("says a volume that is not mounted, and invents no figure for it", () => {
@@ -155,6 +165,9 @@ describe("a scheduled job", () => {
       .toBe("à 03 h 20 et 15 h 20 · dernier passage entier : il y a 3 jours"); // french-ok: the rendered line
     expect(schedulerRow(job({ lastOutcome: "error" })).secondaryLine)
       .toContain("dernier passage en échec : "); // french-ok: the rendered words
+    // A PASS THAT ONLY DEFERRED did not fail, and is not a whole pass either.
+    expect(schedulerRow(job({ lastOutcome: "incomplete" })).secondaryLine)
+      .toContain("dernier passage incomplet : "); // french-ok: the rendered words
   });
 
   it("says a job switched off is disabled, with the switch that did it and no hours", () => {

@@ -53,9 +53,6 @@ A defect the operator or a tester reports enters here the same day, in their wor
 | Library | A library rescrape would write double-encoded episode names (« lÃ¨vres ») [1007] | fix in torrent-mate#1516, open |
 | Library | A rescrape or restore refuses a real folder on a title or year differing only in form (« & » against « et », brackets) [962] | code: `scraper/_film_identity.py:44` |
 | Library | A library folder with no identity is counted and shown nowhere [749] | code: no read serves it |
-| Maintenance | A run that only deferred reads « Échouée » [824] | code: `app/_runner_engine.py:695` |
-| Maintenance | The journal says « en ligne de commande » for a removal made by the scrape step or the reswitch [1009, 838] | code: `app/system/reads.py:102`, `:456` |
-| Système | « Détection des nouveautés : jamais lancée » is read from the first history page only [651] | `features/system/watch.tsx:83` |
 | Système | Its figures against Réglages and the library (counts, jobs active or not) [760] | to read on the application |
 | Ingest | Every run counts one error when the torrent client is switched off [1003] | code: `ingest/ingest.py:1238` |
 | Sign-in | Plex sign-in on the preprod; an unconfigured server reads « ne répond pas » [741] | to play on the preprod |
@@ -81,16 +78,14 @@ new, small or copied disk · [799, 800, 953, 963] unreadable NFO rewritten, jour
 
 Screens and words: [889] a journey titled by its release name · [894, 895] « Vérification en cours »
 over a paused follow, « À jour » beside a pending ask · [811, 813] two titles for one medium, no date
-on an announced film · [886] no refusal cause per request · [762] a raw action id on a Maintenance
-panel, held English synopses · [778] the journal says « Nettoyage disque » for a screen deletion ·
-[810] quiet jobs missing from Exécutions · [848] no subject on an acquisition run · [987] the rescrape
+on an announced film · [886] no refusal cause per request · [762] held English synopses · [987] the rescrape
 toast when the guard skips · [1010] a long folder name at 390 · [551, 554] « En file » kept in the
 browser only, no refetch on focus or reconnect · [765, 850, 864] panel and outbox follow-ups · [716] a
 stale comment.
 
 Settings and accounts: [887, 909] no economy fields for a tracker without its block, defaults drawn as
 written values · [868] the delete permit reads the tracker rules once at start · [668] an invalid
-category pattern accepted · [679] an empty body on a maintenance run asks the real run · [653] a
+category pattern accepted · [653] a
 password change keeps sessions open, a requester reads every requester's decisions · [947, 948, 888] a
 refused provider or tracker key said as an outage · [982] a failed first read of a sentence catalogue
 cached for the process's life · [976, 922, 919, 988, 849] obligation edge cases (panel without the

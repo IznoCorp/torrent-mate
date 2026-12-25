@@ -11,6 +11,9 @@ from typing import TYPE_CHECKING
 import typer
 
 from personalscraper.core.event_bus import EventBus
+
+# Kept under this module's name: the scan and the repair commands, and their tests, read it here.
+from personalscraper.core.run_history_port import INCOMPLETE_EXIT as INCOMPLETE_EXIT
 from personalscraper.i18n import t
 from personalscraper.indexer import cli as indexer_cli
 from personalscraper.indexer.failures import failure_words
@@ -22,10 +25,6 @@ if TYPE_CHECKING:
     from personalscraper.indexer.scanner import ScanRunResult
 
 log = get_logger("indexer.cli")
-
-
-#: Exit code of a run that did not read what it was asked to (:func:`incomplete_run_exit`).
-INCOMPLETE_EXIT = 4
 
 
 def incomplete_run_exit(result: ScanRunResult) -> int:

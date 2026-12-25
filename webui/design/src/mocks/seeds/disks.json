@@ -4,34 +4,34 @@
     "state": "room",
     "freeBytes": 1800000000000,
     "totalBytes": 15000000000000,
-    "floorBytes": 400000000000
+    "floorBytes": 429496729600
   },
   {
     "id": "Disk2",
     "state": "nearly_full",
     "freeBytes": 335000000000,
     "totalBytes": 4100000000000,
-    "floorBytes": 400000000000
+    "floorBytes": 429496729600
   },
   {
     "id": "Disk3",
     "state": "room",
     "freeBytes": 906000000000,
     "totalBytes": 4100000000000,
-    "floorBytes": 400000000000
+    "floorBytes": 429496729600
   },
   {
     "id": "Disk4",
     "state": "room",
     "freeBytes": 730000000000,
     "totalBytes": 3100000000000,
-    "floorBytes": 400000000000
+    "floorBytes": 429496729600
   },
   {
     "id": "staging",
     "state": "room",
     "freeBytes": 412000000000,
     "totalBytes": 1000000000000,
-    "floorBytes": 20000000000
+    "floorBytes": 21474836480
   }
 ]
