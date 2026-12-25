@@ -33,7 +33,7 @@ Nothing known.
 
 | Journey | Defect | Where |
 | --- | --- | --- |
-| Add | « Remplacer » on a film the library holds says « remplacement en file » and sends nothing [1012] | `features/acquisition/add-verbs.ts:203`; a server half sits in the draft torrent-mate#1524 |
+| Add | A film the library holds cannot be replaced from the interface: the « + » screen says it is held and offers no act, where the product intent asks a confirmed replacement (DOIT-8) [1012] | no server operation replaces a held film; a server half sits in the draft torrent-mate#1524 |
 | Follow | An episode of a followed show, acquired then deleted, is never asked again [1018] | code: `acquire/detect.py:855` |
 | Follow | A search a tracker outage left inconclusive waits its whole tier (a day, seven days) before the next try [1014] | code: `acquire/cadence.py:97` |
 | Follow | A catalogue that comes back shorter than the cache is taken as whole, and a season can be abandoned in silence [727] | code: `acquire/_season_fallback.py:110` |
@@ -41,12 +41,10 @@ Nothing known.
 | Acquisition | A download kept for seeding whose follow was removed stays « En cours » [866] | fix in torrent-mate#1460, open |
 | Acquisition | A withheld replacement of a blocked download is said on no screen [954] | fix in torrent-mate#1494, open |
 | Acquisition | A pending one-off request with no card cannot be cancelled [1016] | code: `app/tunnels/read_model.py` |
-| Acquisition | A title-suspect Plex card offers a « Corriger » that changes nothing [721] | code: `app/tunnels/plex.py:255` |
 | Acquisition | Two screens are still addressed by a title: with two media of one title the releases screen's take and the resolution screen's Plex answer reach the first; so does the media sheet's own « Re-scraper » button [736, 643] | `routes/releases.tsx:22` (`features/releases/verbs.ts` crosses the title to a key), `features/acquisition/plex-verbs.ts:62`, `features/media/media-details.tsx:132` |
 | Library | A medium whose id sits in two folders cannot be deleted from the screen [750] | code: `app/library/deleting.py:575` |
 | Library | A library rescrape would write double-encoded episode names (« lÃ¨vres ») [1007] | fix in torrent-mate#1516, open |
 | Library | A rescrape or restore refuses a real folder on a title or year differing only in form (« & » against « et », brackets) [962] | code: `scraper/_film_identity.py:44` |
-| Library | A library folder with no identity is counted and shown nowhere [749] | code: no read serves it |
 | Système | Its figures against Réglages and the library (counts, jobs active or not) [760] | to read on the application |
 | Ingest | Every run counts one error when the torrent client is switched off [1003] | code: `ingest/ingest.py:1238` |
 | Sign-in | Plex sign-in on the preprod; an unconfigured server reads « ne répond pas » [741] | to play on the preprod |
@@ -75,10 +73,10 @@ seasons in `enforce/structure_validator.py:307` · [728, 804, 815, 951, 752, 789
 new, small or copied disk · [799, 800, 953, 963] unreadable NFO rewritten, journal write swallowed,
 `chmod` through a link, non-atomic `.bak`.
 
-Screens and words: [889] a journey titled by its release name · [894, 895] « Vérification en cours »
+Screens and words: [894, 895] « Vérification en cours »
 over a paused follow, « À jour » beside a pending ask · [811, 813] two titles for one medium, no date
 on an announced film · [886] no refusal cause per request · [762] held English synopses · [987] the rescrape
-toast when the guard skips · [1010] a long folder name at 390 · [551, 554] « En file » kept in the
+toast when the guard skips · [551, 554] « En file » kept in the
 browser only, no refetch on focus or reconnect · [765, 850, 864] panel and outbox follow-ups · [716] a
 stale comment.
 

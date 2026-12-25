@@ -79,7 +79,9 @@ def read_library_items(
             reversed_=reversed_ is not None,
             query=query,
             page=page,
-        )
+        ),
+        # On no listing, so beside every page of it: the library shows them apart, read-only.
+        app_services.library.read_unidentified(signed_in),
     )
 
 

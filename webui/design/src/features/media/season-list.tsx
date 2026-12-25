@@ -277,12 +277,17 @@ export function SeasonList({
               ""
             )}
           </>
-        ) : row.aired === 0 || row.aired === null ? (
+        ) : row.aired === 0 ? (
           // A SEASON WITH NOTHING AIRED IS THE SEASONS READ'S OWN ANSWER, and
           // that read has landed: a skeleton over it would be waiting for a
           // thing already known — the same defect with its sign turned round.
           // It precedes the sheet's flight deliberately.
           <NoInfo>{t("screens.media.seasonAnnounced")}</NoInfo>
+        ) : row.aired === null ? (
+          // AN AIRED COUNT NOBODY HOLDS IS NOT ZERO: a show never catalogued serves
+          // null, and « aucun épisode diffusé » over it denies episodes that may all
+          // have aired.
+          <NoInfo>{t("screens.media.seasonAiredUnknown")}</NoInfo>
         ) : sheetInFlight ? (
           <p className={`${noInfo()} ${noInfoPlace()}`}><SkeletonLine width="half" /></p>
         ) : (

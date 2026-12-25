@@ -2147,6 +2147,14 @@ export interface components {
              */
             kind: "movie" | "show";
         };
+        /** @description a library folder the index holds with no provider id: it has no sheet and no act, the library lists it apart with its path so that it can be identified on the disk */
+        UnidentifiedFolder: {
+            title: string;
+            /** @enum {string} */
+            kind: "movie" | "show";
+            /** @description its media folder as the index holds it, or null when none is recorded */
+            path: string | null;
+        };
         LibraryItem: {
             title: string;
             /** @description the category identifier this item is filed under */
@@ -2996,6 +3004,8 @@ export interface components {
             title: string;
             /** @description false when Plex shows no item for the filed folder after the wait: nothing was matched, `title` is the title HELD, the one looked for, and there is nothing to confirm. Absent or true: `title` and `ids` are Plex's match */
             found?: boolean;
+            /** @description true when Plex's item carries the identifier held under ANOTHER TITLE: the match is the right one, a correction would change nothing, and the card offers « Confirmer » alone. Absent otherwise (a match on another identifier, or nothing found) */
+            titleSuspect?: boolean;
             ids?: components["schemas"]["ProviderIds"] | null;
         };
         /** @description a seeding obligation a grab owes the tracker it came from — the backend's `ObligationItem`, field for field; its three terminal instants are the MARKS a torrent's own row carries, never a second list */
@@ -4503,6 +4513,8 @@ export interface operations {
                         /** @description how many titles the source really holds, whatever is being filtered for — distinct from `total`, which is the library's own count when nothing filters and the size of the result set when something does. The end mark says « you have reached the end of what there is », and a filtered count would make that a lie under every search */
                         loaded: number;
                         items: components["schemas"]["LibraryItem"][];
+                        /** @description the library folders no provider id names, whatever the page and the filter: they are on no listing (every LibraryItem is identified), so the library shows them apart, read-only, with their path */
+                        unidentified: components["schemas"]["UnidentifiedFolder"][];
                     };
                 };
             };

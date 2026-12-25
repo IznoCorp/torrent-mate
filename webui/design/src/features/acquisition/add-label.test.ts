@@ -21,10 +21,10 @@ beforeEach(() => {
 });
 
 describe("addVerb", () => {
-  it("says the act a film and a series take, with an ellipsis for what is held", () => {
+  it("says the act a film and a series take, with no ellipsis: no act asks a question", () => {
     expect(addVerb(film)).toBe("Ajouter"); // french-ok: the engine's own output, asserted
     expect(addVerb(series)).toBe("Suivre"); // french-ok: the engine's own output, asserted
-    expect(addVerb(ownedFilm)).toBe("Ajouter…"); // french-ok: the engine's own output, asserted
+    expect(addVerb(ownedFilm)).toBe("Ajouter"); // french-ok: the engine's own output, asserted
   });
 
   it("says what was done once it is, for that result and no other", () => {
@@ -32,7 +32,7 @@ describe("addVerb", () => {
     markAdded(series);
     expect(addVerb(film)).toBe("✓ Ajouté"); // french-ok: the engine's own output, asserted
     expect(addVerb(series)).toBe("✓ Suivi"); // french-ok: the engine's own output, asserted
-    expect(addVerb(ownedFilm)).toBe("Ajouter…"); // french-ok: the engine's own output, asserted
+    expect(addVerb(ownedFilm)).toBe("Ajouter"); // french-ok: the engine's own output, asserted
   });
 
   it("keeps a film and a series apart when they carry the same identifiers", () => {
@@ -47,7 +47,7 @@ describe("addVerb", () => {
     expect(addVerb(film)).toBe("Ajouter"); // french-ok: the engine's own output, asserted
   });
 
-  it("associates, and never with an ellipsis, in the identify mode", () => {
+  it("associates in the identify mode", () => {
     setVisitMode("identify");
     expect(addVerb(ownedFilm)).toBe("Associer"); // french-ok: the engine's own output, asserted
     markAdded(series);

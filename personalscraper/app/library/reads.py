@@ -44,7 +44,14 @@ from personalscraper.app.library.listing import (
 )
 from personalscraper.app.library.sheets import MediaSheets
 from personalscraper.core.identity import MediaRef
-from personalscraper.indexer.library_view import LIBRARY_PAGE_SIZE, IndexItem, LibraryIndex, ListingOrder, matches
+from personalscraper.indexer.library_view import (
+    LIBRARY_PAGE_SIZE,
+    IndexItem,
+    LibraryIndex,
+    ListingOrder,
+    UnidentifiedItem,
+    matches,
+)
 
 __all__ = [
     "LIBRARY_PAGE_SIZE",
@@ -59,6 +66,7 @@ __all__ = [
     "MediumFiles",
     "SeasonFacts",
     "SeasonsFacts",
+    "UnidentifiedItem",
 ]
 
 #: Rows the « recently added » strip carries.
@@ -266,6 +274,22 @@ class LibraryReads:
         return date.fromtimestamp(self._clock())
 
     # ------------------------------------------------------------------ reads
+
+    @requires("readLibraryItems")
+    def read_unidentified(self, actor: Actor) -> tuple[UnidentifiedItem, ...]:
+        """Read the library folders no provider id names: on no listing, shown apart and read-only.
+
+        Args:
+            actor: Who reads; authorised by ``@requires`` (``library.read``).
+
+        Returns:
+            The folders, by title, each with the path the index holds for it.
+
+        Raises:
+            AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.
+        """
+        with open_reader(self._index) as reader:
+            return tuple(reader.unidentified_items())
 
     @requires("readLibraryItems")
     def read_items(

@@ -149,6 +149,19 @@ class FixtureIndex:
             (release_id, path_id, name, 5 if deleted else None),
         )
 
+    def attribute(self, item_id: int, key: str, value: str) -> None:
+        """Write one ``item_attribute`` of a row.
+
+        Args:
+            item_id: The row.
+            key: The attribute's key (``dispatch_path``, …).
+            value: Its value.
+        """
+        self.conn.execute(
+            "INSERT OR REPLACE INTO item_attribute (item_id, key, value) VALUES (?, ?, ?)", (item_id, key, value)
+        )
+        self.conn.commit()
+
     def movie_file(self, item_id: int, folder: str = "films/X", *, deleted: bool = False, disk: int = 1) -> None:
         """Give a movie row one file.
 
