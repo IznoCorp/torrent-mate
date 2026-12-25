@@ -659,6 +659,69 @@ class TestSources:
         assert [(r.provider, r.provider_id) for r in _deck(store)] == [("tmdb", "9")]
         assert store.suggestions.source() == "tmdb"
 
+    @pytest.mark.parametrize("trakt", [_Refusing, _Provider], ids=["refused", "answering-nothing"])
+    def test_the_next_source_s_deck_interleaves_its_seeds_as_the_first_s_would(
+        self, store: ConcreteAcquireStore, trakt: type[_Provider]
+    ) -> None:
+        """Rows 939 and 924: the source that feeds the deck lays it out round by round, whichever it is.
+
+        Trakt refuses the key, or answers every seed with nothing: TMDB feeds the deck, one queue per seed it
+        answered, in the same walk as the first source's (film A, show C, film B) and with the same dedupe (``2``,
+        which A and B both answer, is B's: its first card, round one). Trakt's empty answer changes nothing of it.
+        """
+        index = _FakeIndex(
+            [
+                _item("movie", "A", tmdb=1, imdb="tt1"),
+                _item("movie", "BB", tmdb=2, imdb="tt2"),
+                _item("show", "CCC", tmdb=3, imdb="tt3"),
+            ]
+        )
+        film = MediaType.MOVIE
+        tmdb = _TmdbProvider(
+            answers={
+                "1": [_tmdb_rec("1", "A1", film), _tmdb_rec("2", "A2", film), _tmdb_rec("3", "A3", film)],
+                "2": [_tmdb_rec("2", "A2", film), _tmdb_rec("4", "B1", film)],
+                "3": [_tmdb_rec("5", "C1"), _tmdb_rec("6", "C2")],
+            }
+        )
+
+        refresh_suggestions(store, index, [trakt(), tmdb], now=_NOW, max_seeds=10)
+
+        assert [(r.provider, r.provider_id, r.seed_key) for r in _deck(store)] == [
+            ("tmdb", "1", "tmdb:1"),
+            ("tmdb", "5", "tmdb:3"),
+            ("tmdb", "2", "tmdb:2"),
+            ("tmdb", "3", "tmdb:1"),
+            ("tmdb", "6", "tmdb:3"),
+            ("tmdb", "4", "tmdb:2"),
+        ]
+        assert store.suggestions.source() == "tmdb"
+
+    def test_a_title_both_sources_answer_is_kept_once_under_the_source_that_feeds_the_deck(
+        self, store: ConcreteAcquireStore
+    ) -> None:
+        """Trakt answers: its deck is interleaved and alone; TMDB, which answers the same titles, is not asked.
+
+        The deck never mixes two sources' answers (row 924: one feeder, the one ``source()`` names), so a title
+        both recommend is Trakt's card, once. The show seed is asked first, so the walk starts with a show.
+        """
+        index = _FakeIndex([_item("show", "CC", tmdb=2, imdb="tt2"), _item("movie", "A", tmdb=1, imdb="tt1")])
+        film = MediaType.MOVIE
+        trakt = _Provider(
+            answers={"tt1": [_rec("x", "X", film), _rec("y", "Y", film)], "tt2": [_rec("s", "S"), _rec("t", "T")]}
+        )
+        tmdb = _TmdbProvider(answers={"1": [_tmdb_rec("9", "X", film)], "2": [_tmdb_rec("8", "S")]})
+
+        refresh_suggestions(store, index, [trakt, tmdb], now=_NOW, max_seeds=10)
+
+        assert [(r.provider, r.provider_id) for r in _deck(store)] == [
+            ("trakt", "s"),
+            ("trakt", "x"),
+            ("trakt", "t"),
+            ("trakt", "y"),
+        ]
+        assert tmdb.calls == []
+
 
 class TestShowIds:
     """A TMDB show card's ids are completed before the owned check; a card whose completion fails is not stored."""
