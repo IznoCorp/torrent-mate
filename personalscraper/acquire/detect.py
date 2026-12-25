@@ -84,10 +84,15 @@ def _attempt_rank(follow: FollowedSeries) -> tuple[bool, int]:
     return (stamp is not None, stamp or 0)
 
 
-#: The statuses of a film's wanted row that count as « already wanted »: every one but ``done``.
-_MOVIE_DEDUP_STATUSES = frozenset(
+#: The statuses of a wanted row that count as « already wanted »: every one but ``done``. A ``done`` row
+#: closed on the library's own answer (``mark_done`` is written only when the library owns the medium), so
+#: once the library answers « not owned » it is history: the medium was acquired, then removed.
+_DEDUP_STATUSES = frozenset(
     {"pending", "searching", "available", "grabbed", "abandoned", "absorbed", "fallback_episodes"}
 )
+_MOVIE_DEDUP_STATUSES = _DEDUP_STATUSES
+#: The dedup statuses an episode row holds on its own account (``absorbed`` speaks for its season row).
+_EPISODE_OWN_DEDUP_STATUSES = _DEDUP_STATUSES - {"absorbed"}
 
 
 class DetectStatus(str, Enum):
@@ -638,6 +643,41 @@ class DetectService:
             except Exception as exc:  # noqa: BLE001 — cache is best-effort enrichment
                 log.warning("acquire.detect.aired_cache_failed", followed_id=fid, error=str(exc))
 
+    def _standing_episode_row(self, followed_id: int, season: int, episode: int) -> WantedItem | None:
+        """Return the wanted row that still speaks for an episode the library does not hold, or ``None``.
+
+        A ``done`` row never does: it closed on the library's own answer, so an episode that reads
+        « not owned » afterwards was acquired, then removed, and is asked again. An ``absorbed`` row
+        speaks for the season row that absorbed it: it stands while that season row is anything but
+        ``done`` (a ``done`` season was held whole, so its absorbed episodes are history too).
+
+        Args:
+            followed_id: The follow's rowid.
+            season: Season number.
+            episode: Episode number.
+
+        Returns:
+            The oldest standing row, or ``None`` when the episode has no row or only history.
+        """
+        wanted = self._store.wanted
+        own = wanted.find(
+            followed_id=followed_id,
+            kind="episode",
+            season=season,
+            episode=episode,
+            statuses=tuple(sorted(_EPISODE_OWN_DEDUP_STATUSES)),
+        )
+        if own is not None:
+            return own
+        for row in wanted.list_for_followed(followed_id, kind="episode"):
+            if row.season != season or row.episode != episode or row.status != "absorbed":
+                continue
+            absorber = wanted.get(row.absorbed_by) if row.absorbed_by is not None else None
+            # An absorber that cannot be read is no proof of history: the row keeps standing.
+            if absorber is None or absorber.status != "done":
+                return row
+        return None
+
     def _abandoned_to_reopen(
         self,
         existing: WantedItem | None,
@@ -852,7 +892,9 @@ class DetectService:
         # ``abandoned`` aired-but-unowned episode of an active follow is
         # resurrected to pending whatever its age (operator, 2026-12-12: only
         # pausing or removing the follow stops a request).
-        existing = self._store.wanted.find(followed_id=fs.id, kind="episode", season=ep.season, episode=ep.episode)
+        # A ``done`` row is history once the library has answered « not owned » (the episode was
+        # acquired, then deleted): like the film's, it does not stop a new ask.
+        existing = self._standing_episode_row(fs.id, ep.season, ep.episode)
         # SR3 — while a season wanted is open, no episode of that season goes on
         # its own: neither a new row nor a resurrected one. A live row stays a
         # duplicate (the passes absorb it); only a write is refused here.
@@ -1054,11 +1096,14 @@ class DetectService:
             # (d) Dedup: one live season wanted per follow+season. An abandoned
             # one is reopened (operator, 2026-12-12: only pausing or removing
             # the follow stops a request).
+            # A ``done`` season row closed on a season the library held whole: with half of it or more
+            # gone since, it is history and does not stop a new ask.
             existing = self._store.wanted.find(
                 followed_id=followed_id,
                 kind="season",
                 season=season_num,
                 episode=None,
+                statuses=tuple(sorted(_DEDUP_STATUSES)),
             )
             reopen = self._abandoned_to_reopen(
                 existing, followed_id=followed_id, kind="season", season=season_num, episode=None
