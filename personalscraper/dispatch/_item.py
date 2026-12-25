@@ -47,7 +47,7 @@ from typing import TYPE_CHECKING, Literal
 
 from personalscraper.conf import resolver
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_all_within_sandbox
-from personalscraper.core.delete_permit import ALLOW, ObligationsUnreadable, PermitDecision
+from personalscraper.core.delete_permit import ALLOW, FilingBreak, ObligationsUnreadable, PermitDecision
 from personalscraper.core.media_types import TV_TRAILER_SUBFOLDER, VIDEO_EXTENSIONS
 from personalscraper.dispatch import _transfer
 from personalscraper.dispatch._identity import conflicting_ids, media_ref_from_nfo, unverified_cause
@@ -455,6 +455,31 @@ def _merge_impact(source: Path, dest: Path) -> tuple[list[Path], bool]:
                 destroyed[dest_file] = None
     return list(destroyed), sidecar_rewritten
 
+
+#: What a filing held by a veto waits on, by what it would break: the log event, the words of the result's
+#: reason, and its code. A torrent whose seeding state is not recorded is the folder's obligation unread.
+_SEED_WAITS: dict[FilingBreak, tuple[str, str, StepReasonCode]] = {
+    FilingBreak.OWED: (
+        "dispatch.seed_owed_waits",
+        "still seeds an owed torrent from its files",
+        StepReasonCode.DISPATCH_SEED_OWED,
+    ),
+    FilingBreak.RULES_UNWRITTEN: (
+        "dispatch.seed_rules_unwritten_waits",
+        "seeds from its files a torrent whose tracker's rules are not written",
+        StepReasonCode.DISPATCH_SEED_RULES_UNWRITTEN,
+    ),
+    FilingBreak.STATE_UNRECORDED: (
+        "dispatch.seed_unknown_waits",
+        "seeds from its files a torrent whose seeding state is not recorded",
+        StepReasonCode.DISPATCH_SEED_OBLIGATIONS_UNKNOWN,
+    ),
+    FilingBreak.UNREADABLE: (
+        "dispatch.seed_unknown_waits",
+        "may still seed an owed torrent from its files, the download client could not be read",
+        StepReasonCode.DISPATCH_SEED_CLIENT_UNREAD,
+    ),
+}
 
 #: The actions of a dispatch that filed its medium, whose records a filing precedence is handed.
 _FILED_ACTIONS = frozenset({"moved", "replaced", "merged"})
@@ -1199,12 +1224,17 @@ def _dispatch_item_holding(
                 return result
 
         # Three-state seedtime-aware policy (DESIGN §7.3): the supersede deletes
-        # OLD on-disk content. If a live seed obligation on it is unmet, the new
-        # real media still wins (O3) — but the breach is recorded, never silent.
+        # OLD on-disk content. A live seed obligation on it unmet (a VETO) is one of two
+        # cases. The torrent seeds its own copy elsewhere (the usual one: the ingest copies
+        # a torrent that is not free): the library is a copy, the filing breaks nothing and
+        # goes on, nothing stamped. The torrent seeds from the very files the filing would
+        # destroy: the filing waits, nothing destroyed and nothing stamped, the staged
+        # medium stays in staging and is filed by a later run once the seeding is met (or,
+        # for a tracker whose rules are not written, once they are or the torrent leaves).
+        # Where the torrent seeds from cannot be read: the filing waits as well.
         #
         # F2: the consult is fail-open. A permit whose may_delete raises must NOT
-        # crash the dispatch — treat the error as ALLOW and do NOT mark_breach on
-        # an errored consult (a breach is only recorded on a positive VETO). Save the
+        # crash the dispatch — treat the error as ALLOW. Save the
         # typed unknown (row 696): a permit that says it cannot read what the folder's
         # seeding owes keeps the folder in place — unknown ⇒ keep — and the staged medium
         # stays in staging (a batch run meets it again; a tunnel refuses its rung).
@@ -1228,8 +1258,17 @@ def _dispatch_item_holding(
             except Exception as exc:
                 log.warning("dispatch.permit_error", path=str(dest), error=str(exc), action=verb)
         if decision is not ALLOW:
-            log.warning("acquire.hnr_risk", path=str(dest), reason=str(decision), action=verb)
-            dispatcher._recorder.mark_breach(dest, destroyed)
+            # After a veto the filing goes on only on the known fact that nothing it destroys is seeded
+            # from: unknown is never free (the client unread, a torrent it does not list), it waits too.
+            broken = dispatcher._recorder.filing_break(dest, destroyed)
+            if broken is not FilingBreak.NONE:
+                event, why, code = _SEED_WAITS[broken]
+                log.warning(event, path=str(dest), reason=str(decision), action=verb)
+                result.action = "skipped"
+                result.reason = f"{dest.name} {why}, cannot {verb}"
+                result.step_reason = StepReason(code, {"name": src.name})
+                return result
+            log.info("dispatch.supersede_over_copy", path=str(dest), reason=str(decision), action=verb)
 
         # Write-before-move (DESIGN §7.2): record the obligation for the NEWLY
         # dispatched media BEFORE the FS move, so a crash mid-move never loses

@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import shutil
 import sqlite3
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,7 @@ import json5
 import pytest
 from fastapi.testclient import TestClient
 
+from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.api.tracker._errors import TrackerAuthError
 from personalscraper.app import torrent_session
@@ -29,6 +31,7 @@ from personalscraper.app.services import AppServices
 from personalscraper.conf.environment import StoreName, store_path
 from personalscraper.conf.models.config import Config
 from tests.unit.app.trackers.read_fixtures import (
+    FLOOR_S,
     HASH_A,
     HASH_B,
     NOW,
@@ -392,7 +395,10 @@ class TestSave:
         """The key is written over the version read."""
         response = _save(client_for(_WRITE), "thresholds", {_FREE_SPACE: 42}, _digest(config_dir, "thresholds"))
 
-        assert (response.status_code, response.json()) == (200, {"conflict": False, "restartRequired": False})
+        assert (response.status_code, response.json()) == (
+            200,
+            {"conflict": False, "restartRequired": False, "crossSeedsKeptSeeding": {"owed": 0, "unknown": 0}},
+        )
         assert _values(config_dir, "thresholds")["thresholds"]["min_free_space_disk_gb"] == 42
 
     def test_a_save_keeps_the_comments_of_the_file(
@@ -418,7 +424,11 @@ class TestSave:
 
         response = _save(client, "thresholds", {_FREE_SPACE: 42}, _digest(config_dir, "thresholds"))
 
-        assert response.json() == {"conflict": False, "restartRequired": True}
+        assert response.json() == {
+            "conflict": False,
+            "restartRequired": True,
+            "crossSeedsKeptSeeding": {"owed": 0, "unknown": 0},
+        }
         assert [event.file for event in announced] == ["thresholds"]
 
     def test_a_file_that_moved_is_a_conflict(self, client_for: Callable[..., TestClient], config_dir: Path) -> None:
@@ -546,17 +556,36 @@ class TestStopRunningCrossSeeds:
         return config_with(test_config)
 
     @staticmethod
-    def _seed(config: Config, tracker: str = "c411") -> None:
+    def _seed(config: Config, tracker: str = "c411", *, seeding: str = "met") -> None:
         """Write one cross-seed running on a tracker.
+
+        A switch turned off removes only an entry known to owe nothing more: one still owed, or
+        unknown, is kept seeding.
 
         Args:
             config: Names ``acquire.db``.
             tracker: The tracker.
+            seeding: ``met`` (its obligation stamped met), ``owed`` (written now, nothing seeded) or
+                ``unrecorded`` (no obligation row at all).
         """
         store = build_acquire_store(config.acquire)
         try:
             store.cross_seed_pairs.write_outcome(
                 HASH_A, tracker, state="active", at=NOW, via="search", entry_hash=HASH_B
+            )
+            if seeding == "unrecorded":
+                return
+            met = seeding == "met"
+            store.seed.add(
+                SeedObligation(
+                    info_hash=HASH_B,
+                    source_tracker=tracker,
+                    min_seed_time_s=FLOOR_S,
+                    min_ratio=1.0,
+                    added_at=NOW - 2 * FLOOR_S if met else int(time.time()),
+                    satisfied_at=NOW - FLOOR_S if met else None,
+                    satisfied_by="seedTime" if met else None,
+                )
             )
         finally:
             store.close()
@@ -628,6 +657,32 @@ class TestStopRunningCrossSeeds:
         assert _values(config_dir, "tracker")["tracker"]["providers"]["c411"]["cross_seed"] is False
         assert client.deletes == [(HASH_B, False)]
         assert self._stop_cause(test_config) == ("stopped", "switch")
+        assert response.json()["crossSeedsKeptSeeding"] == {"owed": 0, "unknown": 0}
+
+    @pytest.mark.parametrize(
+        ("seeding", "kept"),
+        [("owed", {"owed": 1, "unknown": 0}), ("unrecorded", {"owed": 0, "unknown": 1})],
+    )
+    def test_a_cross_seed_kept_seeding_is_said_on_the_answer(
+        self,
+        client_for: Callable[..., TestClient],
+        config_dir: Path,
+        test_config: Config,
+        monkeypatch: pytest.MonkeyPatch,
+        seeding: str,
+        kept: dict[str, int],
+    ) -> None:
+        """200: the switch is off, the entry that still owes (or may) stays, and the answer counts it with its why."""
+        self._seed(test_config, seeding=seeding)
+        client = _DeletingClient()
+
+        response = self._switch_off(monkeypatch, client_for(_WRITE), config_dir, client)
+
+        assert response.status_code == 200
+        assert _values(config_dir, "tracker")["tracker"]["providers"]["c411"]["cross_seed"] is False
+        assert client.deletes == []
+        assert self._stop_cause(test_config) == ("active", None)
+        assert response.json()["crossSeedsKeptSeeding"] == kept
 
     def test_a_tracker_dropped_since_the_start_keeps_its_cross_seeds(
         self,
@@ -814,6 +869,14 @@ class TestSwitchesReadAgain:
         saved = _save(client, "tracker", switch, _digest(config_dir, "tracker"))
         engine = _save(client, "watch_seed", {"cross_seed.enabled": True}, _digest(config_dir, "watch_seed"))
 
-        assert saved.json() == {"conflict": False, "restartRequired": False}
-        assert engine.json() == {"conflict": False, "restartRequired": False}
+        assert saved.json() == {
+            "conflict": False,
+            "restartRequired": False,
+            "crossSeedsKeptSeeding": {"owed": 0, "unknown": 0},
+        }
+        assert engine.json() == {
+            "conflict": False,
+            "restartRequired": False,
+            "crossSeedsKeptSeeding": {"owed": 0, "unknown": 0},
+        }
         assert (c411()["enabled"], c411()["engineEnabled"]) == (True, True)

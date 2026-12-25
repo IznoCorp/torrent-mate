@@ -73,10 +73,30 @@ class FakeClient:
             delete_errors: Per-hash errors ``delete`` raises.
         """
         self.items = items
+        self.foreign: list[TorrentItem] = []
+        self.whole_error: Exception | None = None
         self.list_error = list_error
         self.delete_errors = delete_errors or {}
         self.calls: list[str] = []
         self.deleted: list[tuple[str, bool]] = []
+
+    def get_all_hashes(self) -> set[str]:
+        """Return the hashes of the scope's own torrents, as a scoped client lists them."""
+        return {item.hash for item in self.items}
+
+    def get_by_hashes(self, hashes: set[str]) -> list[TorrentItem]:
+        """Return the scope's own torrents among *hashes*."""
+        return [item for item in self.items if item.hash in hashes]
+
+    def get_all_hashes_whole(self) -> set[str]:
+        """Return every hash of the shared client, the other instances' included (or raise)."""
+        if self.whole_error is not None:
+            raise self.whole_error
+        return {item.hash for item in [*self.items, *self.foreign]}
+
+    def get_by_hashes_whole(self, hashes: set[str]) -> list[TorrentItem]:
+        """Return the torrents among *hashes*, whoever's."""
+        return [item for item in [*self.items, *self.foreign] if item.hash in hashes]
 
     def get_completed(self) -> list[TorrentItem]:
         """Record the call; raise the configured error or return the torrents."""
@@ -902,3 +922,40 @@ def test_a_released_obligation_purges_only_the_life_it_was_released_in(
 
     assert decisions[0].verdict is verdict
     assert client.deleted == ([("aaaa", True)] if verdict is PurgeVerdict.PURGED else [])
+
+
+# -- kept: an entry of another instance holds the files (the whole client is read) ----------------
+
+
+def test_files_an_entry_of_another_instance_holds_are_kept(
+    roots: Roots, mounted: None, staging: Callable[[], None], store: ConcreteAcquireStore, run: Run
+) -> None:
+    """Production seeds the same files from its own entry: the preprod's met torrent stays, with them."""
+    config = _config(roots)
+    oid = _oblige(store, "aaaa", met=True)
+    mine = _item(roots, "aaaa")
+    client = FakeClient([mine])
+    client.foreign = [_item(roots, "prod", category="", tags=[], content_path=mine.content_path)]
+    staging()
+
+    decisions = run(store, client, config)
+
+    assert _verdicts(decisions) == {"aaaa": PurgeVerdict.KEPT_HELD_ELSEWHERE}
+    assert client.deleted == [] and run.journal == []
+    assert _released_at(store, oid) is None
+
+
+def test_a_whole_listing_that_fails_keeps_the_files(
+    roots: Roots, mounted: None, staging: Callable[[], None], store: ConcreteAcquireStore, run: Run
+) -> None:
+    """Whether another entry holds the files cannot be read: nothing is deleted on a doubt."""
+    config = _config(roots)
+    _oblige(store, "aaaa", met=True)
+    client = FakeClient([_item(roots, "aaaa")])
+    client.whole_error = ConnectionError("the client stopped answering")
+    staging()
+
+    decisions = run(store, client, config)
+
+    assert _verdicts(decisions) == {"aaaa": PurgeVerdict.KEPT_CLIENT_ERROR}
+    assert client.deleted == []

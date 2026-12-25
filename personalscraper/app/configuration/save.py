@@ -17,7 +17,8 @@
 
 With ``stopRunningCrossSeeds``, a save that turns a tracker's ``cross_seed`` off reads the download
 client before step 6, writing nothing when it does not answer, and stops that tracker's running
-cross-seeds once the file is written (K6 DESIGN § 2.8).
+cross-seeds once the file is written (K6 DESIGN § 2.8). A cross-seed that still owes its seeding, or of
+which nothing says it does not, is kept seeding: the answer counts those kept, by why.
 
 A refusal names keys and codes, never a value.
 """
@@ -55,6 +56,7 @@ from personalscraper.app.configuration.files import (
 )
 from personalscraper.app.errors import AppNotFound, AppValidationError, RefusalCode
 from personalscraper.app.trackers.activation import TrackerActivation
+from personalscraper.app.trackers.cross_seed import KeptSeeding
 from personalscraper.app.trackers.health import TrackerHealth
 from personalscraper.conf.config_git import commit_config_dir, ensure_config_repo, first_committed_text
 from personalscraper.conf.isolation import EnvironmentIsolationError
@@ -109,10 +111,16 @@ class SaveOutcome:
     Attributes:
         conflict: The file is no longer what the caller read: nothing was written.
         restart_required: A running process holds something else than what is on disk.
+        kept_owed: How many running cross-seeds a switch turned off with ``stopRunningCrossSeeds`` kept
+            seeding because their seeding is still owed.
+        kept_unknown: How many it kept because nothing says they owe nothing more (their tracker's
+            seeding rules are not written, or no obligation is recorded for them).
     """
 
     conflict: bool
     restart_required: bool
+    kept_owed: int = 0
+    kept_unknown: int = 0
 
 
 @dataclass(frozen=True)
@@ -560,13 +568,18 @@ class ConfigurationSave:
             # Only now: none was refused, and the switch is written.
             for tracker in answering:
                 self._health.lift(tracker)
-            if switched_off:
-                self._cross_seeds.stop_switched_off(actor, switched_off)
+            # What still owes its seeding, or may, is kept seeding: the answer says how many, and why.
+            kept = self._cross_seeds.stop_switched_off(actor, switched_off) if switched_off else KeptSeeding()
             if not changed:
                 return SaveOutcome(conflict=False, restart_required=self._restart_owed())
         log.info("configuration_saved", file=target.stem, keys=sorted(edits), account=actor.account_id)
         self._bus.emit(ConfigurationChanged(file=target.stem))
-        return SaveOutcome(conflict=False, restart_required=self._restart_owed())
+        return SaveOutcome(
+            conflict=False,
+            restart_required=self._restart_owed(),
+            kept_owed=len(kept.owed),
+            kept_unknown=len(kept.unknown),
+        )
 
     def _overlays(self) -> list[str]:
         """List the overlays the master declares.

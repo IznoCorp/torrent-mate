@@ -8,6 +8,7 @@ from personalscraper.core.delete_permit import (
     ALLOW,
     AllowAllPermit,
     DeletePermit,
+    FilingBreak,
 )
 
 
@@ -47,10 +48,10 @@ def test_allow_all_permit_record_dispatch_is_noop(tmp_path: Path) -> None:
     )
 
 
-def test_allow_all_permit_mark_breach_is_noop(tmp_path: Path) -> None:
-    """AllowAllPermit.mark_breach is a no-op that never raises."""
+def test_allow_all_permit_knows_of_no_seed_a_filing_would_break(tmp_path: Path) -> None:
+    """AllowAllPermit never vetoes, so no filing over its folders breaks a seed it knows of."""
     permit = AllowAllPermit()
-    permit.mark_breach(tmp_path / "library" / "x.mkv")
+    assert permit.filing_break(tmp_path / "library" / "x.mkv") is FilingBreak.NONE
 
 
 def test_allow_all_permit_implements_recorder_protocol() -> None:

@@ -15,7 +15,10 @@ again.
 A hand search only queues the engine's check in the cross-seed lane: no tracker is called here.
 
 A tracker's ``cross_seed`` switch turned off with ``stopRunningCrossSeeds`` stops its running pairs as a
-cut does, cause ``switch``, with no exclusion: the switch back on makes them searchable.
+cut does, cause ``switch``, with no exclusion: the switch back on makes them searchable. Only an entry
+known to owe nothing more leaves that way: one whose obligation is still owed, or whose rules are not
+written (unknown is never free), is kept seeding, its pair left running, and said: the stop answers each
+entry kept with its why (:class:`KeptSeeding`), which the save serves.
 """
 
 from __future__ import annotations
@@ -25,11 +28,12 @@ from collections.abc import Callable, Collection, Iterator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from personalscraper.acquire.cross_seed_reach import trackers_for_release
 from personalscraper.acquire.entry_settlement import release_entry, release_obligations
 from personalscraper.acquire.events import CrossSeedExclusionChanged
+from personalscraper.acquire.obligations import judge
 from personalscraper.acquire.standing import tracker_economies
 from personalscraper.api.torrent import TORRENT_LISTING_ERRORS
 from personalscraper.app.accounts.authorise import requires
@@ -54,7 +58,7 @@ if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
     from personalscraper.core.event_bus import EventBus
 
-__all__ = ["CrossSeedService", "Cut", "Exclusion", "SearchAsked"]
+__all__ = ["CrossSeedService", "Cut", "Exclusion", "KeptSeeding", "SearchAsked"]
 
 log = get_logger("app.trackers.cross_seed")
 
@@ -71,6 +75,20 @@ class Cut:
 
     removed: tuple[str, ...]
     released: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class KeptSeeding:
+    """The cross-seeds a switch turned off with its running pairs kept seeding, by why.
+
+    Attributes:
+        owed: The lower-case hash of each entry whose seeding is still owed, each once.
+        unknown: The lower-case hash of each entry of which nothing says it owes nothing more: its
+            tracker's seeding rules are not written, or no obligation is recorded for it.
+    """
+
+    owed: tuple[str, ...] = ()
+    unknown: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -335,18 +353,24 @@ class CrossSeedService:
             pass
 
     @requires("updateConfigurationFile")
-    def stop_switched_off(self, actor: Actor, trackers: Collection[str]) -> None:
+    def stop_switched_off(self, actor: Actor, trackers: Collection[str]) -> KeptSeeding:
         """Stop every running pair of the trackers whose switch was just turned off, fail-soft.
 
-        Each entry is removed without its files, its obligation released and the pair stopped ``switch``,
-        with no exclusion; an adopted entry stays, and only its pair stops. An entry two of those pairs
-        hold leaves with the last of them. The switch is written by now, so nothing here refuses: a pair
-        whose entry the client does not remove stays ``active``, which is true, and is logged.
+        Each entry that owes nothing more is removed without its files, its obligation released and the
+        pair stopped ``switch``, with no exclusion; an adopted entry stays, and only its pair stops. An
+        entry two of those pairs hold leaves with the last of them. An entry whose obligation is still
+        owed, or unknown (:meth:`_still_owes`), is kept seeding: its pair stays ``active``, which is true,
+        and it is logged and returned. The switch is written by now, so nothing here refuses: a pair
+        whose entry the client does not remove stays ``active`` too, and is logged.
 
         Args:
             actor: Who saves; needs ``configuration.write``.
             trackers: The trackers turned off.
+
+        Returns:
+            Each entry kept seeding, under why it was: it still owes, or it may.
         """
+        kept: dict[str, list[str]] = {"owed": [], "unknown": []}
         try:
             with self._listed() as (client, entries), closing(self._open_store()) as store:
                 for tracker in trackers:
@@ -354,6 +378,18 @@ class CrossSeedService:
                         if pair.state != "active":
                             continue
                         try:
+                            owes = self._still_owes(entries, store, pair)
+                            if owes is not None and pair.entry_hash is not None:
+                                # Removing it would end a seeding that is owed, or that nothing says is not.
+                                log.warning(
+                                    "app.trackers.cross_seed.switch_kept_seeding",
+                                    info_hash=pair.source_hash,
+                                    tracker=tracker,
+                                    entry=pair.entry_hash,
+                                    obligation=owes,
+                                )
+                                kept[owes].append(pair.entry_hash)
+                                continue
                             self._stop_pair(client, entries, store, pair, "switch")
                         except Exception as exc:  # noqa: BLE001 — fail-soft: one pair never keeps the others
                             # The type only: a connection error's text carries the client's URL.
@@ -365,7 +401,47 @@ class CrossSeedService:
                             )
         except Exception as exc:  # noqa: BLE001 — fail-soft: the switch is written
             log.error("app.trackers.cross_seed.switch_stop_failed", trackers=sorted(trackers), error=type(exc).__name__)
-        log.info("app.trackers.cross_seed.switched_off", trackers=sorted(trackers), actor=actor.account_id)
+        log.info(
+            "app.trackers.cross_seed.switched_off",
+            trackers=sorted(trackers),
+            kept_owed=len(set(kept["owed"])),
+            kept_unknown=len(set(kept["unknown"])),
+            actor=actor.account_id,
+        )
+        return KeptSeeding(owed=tuple(dict.fromkeys(kept["owed"])), unknown=tuple(dict.fromkeys(kept["unknown"])))
+
+    def _still_owes(
+        self, entries: dict[str, TorrentItem], store: AcquireStore, pair: CrossSeedPair
+    ) -> Literal["owed", "unknown"] | None:
+        """Say whether the entry a switch would remove still owes its seeding, by the one judge.
+
+        Read only for an entry the switch would end up removing (the engine's own, in the client): every
+        running pair of it is then left as it is, the one another pair holds it with included. Free only
+        on a known fact: the entry has unreleased obligation rows and
+        the judge (``acquire.obligations.judge``, under today's rules, the wall clock on the binding seed
+        floor included) holds every one of them met under written rules. A row whose rules are not
+        written, and an entry with no row at all, are unknown: never free.
+
+        Args:
+            entries: This instance's entries of the client, by lower-case hash.
+            store: The open acquire store.
+            pair: A running pair.
+
+        Returns:
+            ``"owed"``, ``"unknown"``, or ``None`` when the entry owes nothing more or would not be removed.
+        """
+        entry = None if pair.adopted else pair.entry_hash
+        if entry is None or entry not in entries:
+            return None
+        economies = tracker_economies(self._config.tracker.providers)
+        now = int(self._clock())
+        rows = [row for row in store.seed.list_unreleased() if row.info_hash.lower() == entry]
+        verdicts = [judge(row, economies, now=now) for row in rows if row.breached_at is None]
+        if any(not verdict.unwritten and not verdict.met for verdict in verdicts):
+            return "owed"
+        if not verdicts or any(verdict.unwritten for verdict in verdicts):
+            return "unknown"
+        return None
 
     def _searchable(
         self, config: Config, store: AcquireStore, item: TorrentItem, read: TorrentCrossSeed

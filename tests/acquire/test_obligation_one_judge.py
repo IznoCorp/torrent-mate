@@ -19,6 +19,7 @@ JUDGE = ("acquire/obligations.py", "judge")
 #: (module, enclosing function) → why it may test the stamp itself.
 ALLOWED = {
     ("acquire/obligations.py", "sweep_obligations"): "a write guard: the sweep never stamps a row twice",
+    ("acquire/obligations.py", "owed_now"): "a write guard: a row stamped met is never stamped broken afterwards",
     ("acquire/store.py", "mark_satisfied"): "a write guard: the stamp is written once, never moved",
     ("acquire/store.py", "adopt_rule"): "a write guard: a rule is adopted only on a row never stamped",
     ("acquire/store.py", "find_by_dispatched_path"): "no production caller (tests only): it decides nothing",

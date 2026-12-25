@@ -10,7 +10,7 @@ import { messageOf } from "./obligation-outcome";
 import { standsOpen, stateOf } from "./obligation-state";
 import { factsOf, hoursSharedOf } from "./panel-torrent";
 import { alertOf, type Download, type Obligation } from "./queries";
-import { obligationParagraphs, runningOn } from "./cross-seed-verbs";
+import { obligationParagraphs, runningOn, switchStoppedWords } from "./cross-seed-verbs";
 import { openRemoveConfirm } from "./remove-verb";
 import { codesOf, torrentItemMarkup } from "./torrent-card";
 
@@ -321,5 +321,31 @@ describe("an obligation whose rules are not written", () => {
     expect(said).toContain(i18next.t("verbs.trackers.remove.obligationUnwrittenBody"));
     expect(said).not.toContain(i18next.t("verbs.trackers.remove.obligation", { tracker: "c411" }));
     expect(said).not.toContain(i18next.t("verbs.trackers.remove.obligationBody"));
+  });
+});
+
+// A SWITCH TURNED OFF WITH ITS RUNNING PAIRS never cuts a cross-seed that still owes its seeding, or of
+// which nothing says it does not: the save's answer counts those kept, and the status message says them.
+describe("a switch turned off with its running cross-seeds", () => {
+  it("says every one was cut when the save kept none seeding", () => {
+    expect(switchStoppedWords("c411", { owed: 0, unknown: 0 }))
+      .toBe(i18next.t("verbs.crossSeed.switchOffStoppedDone", { tracker: "c411" }));
+  });
+
+  it("says how many are kept seeding, and why, when the save kept some", () => {
+    const said = switchStoppedWords("c411", { owed: 2, unknown: 1 });
+
+    expect(said).not.toContain(i18next.t("verbs.crossSeed.switchOffStoppedDone", { tracker: "c411" }));
+    expect(said).toContain(i18next.t("verbs.crossSeed.switchOffKeptDone", { tracker: "c411" }));
+    expect(said).toContain(i18next.t("verbs.crossSeed.switchOffKeptOwed", { count: 2 }));
+    expect(said).toContain(i18next.t("verbs.crossSeed.switchOffKeptUnknown", { count: 1 }));
+    expect(said).toMatch(/2 cross-seeds.*1 cross-seed /);
+  });
+
+  it("names only the reason that holds", () => {
+    const said = switchStoppedWords("c411", { owed: 1, unknown: 0 });
+
+    expect(said).toContain(i18next.t("verbs.crossSeed.switchOffKeptOwed", { count: 1 }));
+    expect(said).not.toContain(i18next.t("verbs.crossSeed.switchOffKeptUnknown", { count: 1 }));
   });
 });

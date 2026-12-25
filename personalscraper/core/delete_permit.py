@@ -160,19 +160,44 @@ class SeedObligationRecorder(Protocol):
         """
         ...
 
-    def mark_breach(self, path: Path, destroyed: Sequence[Path] | None = None) -> None:
-        """Mark as breached the active obligations under *path* the filing really breaks (DESIGN §7.3).
+    def filing_break(self, path: Path, destroyed: Sequence[Path] | None = None) -> FilingBreak:
+        """Say what a filing over *path* would break of the seeding its veto protects.
 
-        Called by the dispatch flow when the "real media wins" rule deletes a
-        live payload before its seed obligation is met. Implementations MUST be
-        fail-soft: any write error is swallowed and logged; the caller is never
-        interrupted.
+        Asked by the dispatch flow after a veto, before anything is destroyed: the filing goes on only on
+        :attr:`FilingBreak.NONE`, the positively known fact that every torrent the veto counts seeds its
+        own copy elsewhere (the library is a copy). Anything else waits, and unknown is never free: a
+        client that cannot be read is :attr:`FilingBreak.UNREADABLE`. Implementations MUST NOT raise.
 
         Args:
-            path: Absolute path whose active obligations are considered.
+            path: Absolute path whose vetoing obligations are considered.
             destroyed: The paths the filing deletes or replaces under *path*; ``None`` is *path* whole.
+
+        Returns:
+            What the filing would break.
         """
         ...
+
+
+class FilingBreak(StrEnum):
+    """What a filing over a vetoed folder would break of the seeding the veto protects.
+
+    Attributes:
+        NONE: Known: every torrent the veto counts seeds from files the filing does not touch.
+        OWED: A torrent whose seeding is owed, its rules written, seeds from files the filing destroys:
+            the wait ends by itself once the seeding is met.
+        RULES_UNWRITTEN: A torrent whose tracker's rules are not written seeds from files the filing
+            destroys: nothing meets it, the wait ends only when the rules are written or the torrent leaves.
+        STATE_UNRECORDED: A torrent filed there whose seeding no obligation row records seeds from files
+            the filing destroys.
+        UNREADABLE: The client could not be read (no client, a listing that raised, a torrent it lists
+            nowhere or with no content path), or the store could not: where the torrents seed from is unknown.
+    """
+
+    NONE = "none"
+    OWED = "owed"
+    RULES_UNWRITTEN = "rules_unwritten"
+    STATE_UNRECORDED = "state_unrecorded"
+    UNREADABLE = "unreadable"
 
 
 class ObligationState(StrEnum):
@@ -262,19 +287,24 @@ class AllowAllPermit:
         """
         return []
 
-    def mark_breach(self, path: Path, destroyed: Sequence[Path] | None = None) -> None:
-        """No-op breach marker — does nothing.
+    def filing_break(self, path: Path, destroyed: Sequence[Path] | None = None) -> FilingBreak:
+        """Know of no seed, so of none a filing would break: this permit never vetoes.
 
         Args:
             path: Ignored.
             destroyed: Ignored.
+
+        Returns:
+            Always :attr:`FilingBreak.NONE`.
         """
+        return FilingBreak.NONE
 
 
 __all__ = [
     "ALLOW",
     "AllowAllPermit",
     "DeletePermit",
+    "FilingBreak",
     "ObligationState",
     "ObligationsUnreadable",
     "PermitDecision",

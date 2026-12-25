@@ -1,4 +1,4 @@
-"""Tests for DeleteAuthority.record_dispatch + mark_breach (real torrent API).
+"""Tests for DeleteAuthority.record_dispatch (real torrent API).
 
 These tests mock the REAL ``TorrentItem`` shape (``.hash`` / ``.name`` /
 ``.size_bytes`` / ``.tags``) and the REAL client surface
@@ -11,13 +11,12 @@ pass ``make check`` while hiding a real bug (repo memory:
 
 Covers DESIGN §7.2 (HIT / MISS with miss-reason no-live-torrent | not-seeding |
 name+size-ambiguous | tracker-unresolved; write-before-move; lock-free
-fail-soft) and §7.3 (mark_breach on unmet at dispatch).
+fail-soft).
 """
 
 from __future__ import annotations
 
 import sqlite3
-import time
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -422,52 +421,6 @@ def test_record_dispatch_stat_error_on_missing_file(store: ConcreteAcquireStore,
     auth.record_dispatch(staging_source=staging, dispatched_dest=dest)
 
     assert _read_rows(tmp_path / "acquire.db") == []
-
-
-# ═══════════════════════════════════════════════════════════════════════════
-# mark_breach (DESIGN §7.3)
-# ═══════════════════════════════════════════════════════════════════════════
-
-
-def test_mark_breach_stamps_descendant_obligation(store: ConcreteAcquireStore, tmp_path: Path) -> None:
-    """mark_breach(D) stamps breached_at on an active obligation under D/x.mkv."""
-    dest_dir = tmp_path / "D"
-    child = dest_dir / "x.mkv"
-    ob = SeedObligation(
-        info_hash="breach1",
-        source_tracker="c411",
-        min_seed_time_s=999999,
-        min_ratio=1.0,
-        added_at=int(time.time()),
-        dispatched_path=str(child),
-    )
-    store.seed.add(ob)
-
-    # The client answers and lists the torrent seeding from the folder the filing destroys.
-    client = MagicMock()
-    client.get_by_hashes.return_value = [SimpleNamespace(hash="breach1", content_path=child, error_code=None)]
-    auth = build_delete_authority(store=store, torrent_client=client, event_bus=EventBus())
-    auth.mark_breach(dest_dir)
-
-    found = store.seed.find_by_dispatched_path(child)
-    assert found is not None
-    assert found.breached_at is not None
-
-
-def test_mark_breach_no_store_is_noop(tmp_path: Path) -> None:
-    """mark_breach on a no-store authority is a silent no-op (never raises)."""
-    auth = build_delete_authority(store=None, event_bus=EventBus())
-    auth.mark_breach(tmp_path / "D")
-
-
-def test_mark_breach_fail_soft_on_store_error(store: ConcreteAcquireStore, tmp_path: Path) -> None:
-    """mark_breach swallows store write errors (fail-soft)."""
-    auth = build_delete_authority(store=store, event_bus=EventBus())
-    from unittest.mock import patch
-
-    with patch.object(store.seed, "mark_breached_rows_under", side_effect=RuntimeError("db locked")):
-        # Must NOT raise.
-        auth.mark_breach(tmp_path / "D")
 
 
 # ═══════════════════════════════════════════════════════════════════════════

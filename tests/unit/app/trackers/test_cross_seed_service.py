@@ -29,7 +29,7 @@ from personalscraper.app.errors import AppBadRequest, AppConflict, AppForbidden,
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import CrossSeedJob, Lane, RunTrigger
 from personalscraper.app.supervisor.service import RunService
-from personalscraper.app.trackers.cross_seed import CrossSeedService, Cut, Exclusion, SearchAsked
+from personalscraper.app.trackers.cross_seed import CrossSeedService, Cut, Exclusion, KeptSeeding, SearchAsked
 from personalscraper.app.trackers.pairs import PairsRead
 from personalscraper.app.trackers.removal import DownloadNotFound
 from personalscraper.conf.models.acquire import AcquireConfig
@@ -1016,3 +1016,56 @@ def test_a_title_kept_after_a_failed_cut_is_published(store: ConcreteAcquireStor
         _service(client, tmp_path, bus).exclude(_CONTROL, _ORIGIN, None)
 
     assert seen == [(_ORIGIN, None)]
+
+
+# -- a switch turned off with its running pairs: what still owes its seeding stays -----------------------------
+
+_SAVER = _actor(Right.CONFIGURATION_WRITE)
+
+
+def _ruled_config() -> Config:
+    """Return a configuration where ``c411`` declares its seeding rules and ``draupnirr`` declares none."""
+    economy = TrackerEconomyConfig(target_ratio=1.0, min_seed_time=_FLOOR_S)
+    return Config.model_construct(
+        tracker=TrackerConfig(
+            providers={
+                "c411": TrackerProviderConfig(enabled=True, economy=economy),
+                "draupnirr": TrackerProviderConfig(enabled=True),
+            }
+        )
+    )
+
+
+@pytest.mark.parametrize("tracker", ["c411", "draupnirr"], ids=["owed", "rules-unwritten"])
+def test_a_switch_turned_off_keeps_seeding_an_entry_that_owes_or_whose_rules_are_unknown(
+    store: ConcreteAcquireStore, events: tuple[EventBus, list[Event]], tmp_path: Path, tracker: str
+) -> None:
+    """The cross-seed still owes its seeding, or nothing says what it owes: it is kept, and said."""
+    client = FakeClient(_ORIGIN, _ENTRY)
+    obligation = _running(store, _ORIGIN, tracker, _ENTRY)
+    bus, seen = events
+
+    kept = _service(client, tmp_path, bus, config=_ruled_config()).stop_switched_off(_SAVER, [tracker])
+
+    assert client.deletes == []
+    assert _released(store, obligation) == (None, None, None)
+    assert _pair(store, _ORIGIN, tracker).state == "active"
+    assert seen == []
+    assert kept == (KeptSeeding(owed=(_ENTRY,)) if tracker == "c411" else KeptSeeding(unknown=(_ENTRY,)))
+
+
+def test_a_switch_turned_off_removes_an_entry_whose_obligation_is_met(
+    store: ConcreteAcquireStore, events: tuple[EventBus, list[Event]], tmp_path: Path
+) -> None:
+    """Nothing is owed any more: the entry leaves without its files, and its pair stops ``switch``."""
+    client = FakeClient(_ORIGIN, _ENTRY)
+    obligation = _running(store, _ORIGIN, "c411", _ENTRY)
+    store.seed.mark_satisfied(obligation, _NOW - 10, "seedTime")
+    bus, _seen = events
+
+    kept = _service(client, tmp_path, bus, config=_ruled_config()).stop_switched_off(_SAVER, ["c411"])
+
+    assert kept == KeptSeeding()
+    assert client.deletes == [(_ENTRY, False)]
+    assert _released(store, obligation) == (_NOW, "removedHere", None)
+    assert _pair(store, _ORIGIN, "c411").stop_cause == "switch"

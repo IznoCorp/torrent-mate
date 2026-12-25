@@ -25,13 +25,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol
 
 from personalscraper.acquire.domain import SeedObligation
-from personalscraper.acquire.events import SeedObligationBreached, SeedObligationRecorded
+from personalscraper.acquire.events import SeedObligationRecorded
 from personalscraper.acquire.obligation_backfill import UNRESOLVED_TRACKER, held_row, obligation_row
 from personalscraper.acquire.obligations import binding_rule, judge, rules_unwritten
 from personalscraper.acquire.store import _SeedSubStore, quarantine_files
 from personalscraper.api.torrent._base import lookup_scoped, scoped
 from personalscraper.core.delete_permit import (
     ALLOW,
+    FilingBreak,
     ObligationState,
     ObligationsUnreadable,
     PermitDecision,
@@ -121,8 +122,8 @@ def obligation_state(
         rule_unknown: Whether the torrent's tracker declares no economy
             (:meth:`~personalscraper.acquire.entry_tracker.EntryTracker.rule_unknown`). Required: no
             reader decides on a default.
-        economies: Each tracker's economy now, for the row's arm; ``None`` reads no row arm (the
-            reswitch only, untouched here: its reading stays today's, A2/A3 open).
+        economies: Each tracker's economy now, for the row's arm; ``None`` reads no row arm (no
+            production reader passes it: the reswitch judges through :meth:`DeleteAuthority.files_reading`).
 
     Returns:
         The reading; its ``obligation`` is the row it was read from.
@@ -201,7 +202,7 @@ class DeleteAuthority:
         _economy: Mapping of tracker name → TrackerEconomyConfig used to
             resolve the source tracker from the torrent's tags and snapshot
             the min_seed_time / min_ratio into the obligation, or None.
-        _event_bus: The bus an obligation created, or breached, is announced on.
+        _event_bus: The bus an obligation created is announced on.
         _unreadable: Why the store could not be opened, once a consult met that, or None.
     """
 
@@ -227,7 +228,7 @@ class DeleteAuthority:
             scope: The instance's scope in a shared client — ``record_dispatch``
                 then correlates only the torrents of its category; ``None`` =
                 the whole client.
-            event_bus: The bus ``SeedObligationRecorded`` and ``SeedObligationBreached`` are emitted on.
+            event_bus: The bus ``SeedObligationRecorded`` is emitted on.
             entry_tracker: The resolver of a torrent's tracker, for the tracker arm of
                 :meth:`obligation_state`; ``None`` cannot read that arm, so :meth:`obligation_state`
                 never answers FREE (a met or released row reads UNKNOWN: the ingest copies).
@@ -255,6 +256,21 @@ class DeleteAuthority:
         Returns:
             OWED, FREE or UNKNOWN.
         """
+        return self.files_reading(torrent).state
+
+    def files_reading(self, torrent: TorrentItem) -> FilesReading:
+        """Read what is known of the seed *torrent*'s files owe, with what it was read from.
+
+        The whole reading :meth:`obligation_state` answers the state of, under this authority's own
+        economies and tracker resolver: the reswitch of a dead grab judges its files with it, so a
+        deletion is never decided on other rules than the permit's.
+
+        Args:
+            torrent: The torrent, as the client lists it.
+
+        Returns:
+            The reading (:func:`obligation_state`).
+        """
         # Built with no resolver, the tracker arm cannot be read: what the row alone would free is
         # UNKNOWN (copied), never FREE.
         rule_unknown = self._entry_tracker is None or self._entry_tracker.rule_unknown(torrent)
@@ -264,7 +280,7 @@ class DeleteAuthority:
             added_on=torrent.added_on,
             rule_unknown=rule_unknown,
             economies=self._economies_now(),
-        ).state
+        )
 
     def _economies_now(self) -> Mapping[str, TrackerEconomyConfig]:
         """The economy map the row's arm of « unknown » reads; none held reads every row unknown.
@@ -825,111 +841,80 @@ class DeleteAuthority:
             return None
         return tracker, self._economies_now().get(tracker)
 
-    def mark_breach(self, path: Path, destroyed: Sequence[Path] | None = None) -> None:
-        """Mark as breached the obligations under *path* the filing really breaks (DESIGN §7.3), and announce each.
+    def filing_break(self, path: Path, destroyed: Sequence[Path] | None = None) -> FilingBreak:
+        """Say what a filing over *path* would break of the seeding its veto protects.
 
-        Called by the dispatch flow when the "real media wins" rule deletes a
-        live payload before its seed obligation is met. A row is stamped only when
-        both hold (row 1013, auditor ruling on row 985): the one judge holds it
-        owed at this instant (:func:`_owed`, the veto's own reading), and the
-        client answered and its torrent's files are broken by the filing
-        (:meth:`_broken_by`). A met row beside it, a torrent seeding its own files
-        elsewhere (the library is a copy), a season the merge does not touch, and
-        anything while the client cannot answer are left as they are: a stamped
-        row is a done act, no longer owed, so a false stamp would free a torrent
-        that still owes its seeding. Delegates to
-        :meth:`_SeedSubStore.mark_breached_rows_under` (boundary-safe descendant
-        match), then emits one ``SeedObligationBreached`` per row it marked
-        (emit-after-persist; none when a re-run marks nothing). **Fail-soft**: a
-        missing store is a silent no-op and any store write or judgement error is
-        swallowed + logged, marking and announcing nothing — the caller is never
-        interrupted.
+        Asked after a veto, before the act, so the filing can wait instead. The torrents judged are the
+        veto's own (:func:`_vetoing`): the owed rows under *path*, the path-less owed rows the provenance
+        files there, and the torrents filed there whose seeding no row records. Each is looked up in the
+        client: one whose content lies in or over a destroyed path seeds from the very files the filing
+        destroys, and holds it; one whose content is elsewhere seeds its own copy (the library is a copy
+        while seeding is owed, the ingest copies a torrent that is not free, row 884) and holds nothing.
 
-        Args:
-            path: The library folder the filing supersedes; its active obligations are considered.
-            destroyed: The paths the filing deletes or replaces under *path* (a film's folder, a merge's
-                overwritten or purged episodes); ``None`` is *path* whole.
-        """
-        if self._store is None:
-            log.debug("acquire.mark_breach.noop", reason="no-store", path=str(path))
-            return
-        broken = self._broken_by(path, (path,) if destroyed is None else tuple(destroyed))
-        if broken is None:
-            return
-        economies = self._economies_now()
-        now = int(time.time())
-        try:
-            # A row is breached only when its torrent's files are broken AND the one judge holds it owed now (row
-            # 1013): a met row owed nothing, and a row whose rules are not written is owed (unknown is never free).
-            marked = self._store.seed.mark_breached_rows_under(
-                path,
-                now,
-                owed=lambda obligation: obligation.info_hash.lower() in broken and _owed(obligation, economies, now),
-            )
-        except Exception as exc:  # noqa: BLE001 — fail-soft store write
-            log.warning("acquire.mark_breach.failed", path=str(path), error=str(exc))
-            return
-        log.info("acquire.mark_breach.done", path=str(path), count=len(marked))
-        for obligation in marked:
-            self._event_bus.emit(
-                SeedObligationBreached(
-                    info_hash=obligation.info_hash,
-                    source_tracker=obligation.source_tracker,
-                    dispatched_path=obligation.dispatched_path,
-                )
-            )
-
-    def _broken_by(self, path: Path, destroyed: tuple[Path, ...]) -> frozenset[str] | None:
-        """Return the hashes under *path* whose torrent's files the filing breaks, as the client answers (row 1013).
-
-        The client must answer. A torrent it lists (in error or not) is broken only when its content path
-        lies inside a destroyed path, or holds one (a season folder whose episode is overwritten): the
-        library is a copy while seeding is owed (the ingest copies a torrent that is not free, row 884),
-        so a torrent whose content is elsewhere keeps seeding its own files. A torrent it lists nowhere is
-        never stamped: the filing breaks nothing of a torrent that is not there, and one reading is no
-        proof it is gone (a client restarting answers before its torrents are loaded, the reason the sweep
-        waits ``confirm_absent_after_s``); it is logged ``acquire.mark_breach.torrent_unlisted``. A torrent
-        held by another instance, or listed with no content path, is not known broken.
+        Unknown is never free (operator ruling O-3 B): no store, a store read or a listing that raised, no
+        client, a torrent the client lists nowhere (one reading is no proof it is gone: a client restarting
+        answers before its torrents are loaded), one held by another instance, and one listed with no
+        content path all answer :attr:`FilingBreak.UNREADABLE`, each with a warning. Never raises.
 
         Args:
             path: The library folder the filing supersedes.
-            destroyed: The paths the filing deletes or replaces under it.
+            destroyed: The paths the filing deletes or replaces under *path* (a film's folder, a merge's
+                overwritten or purged episodes); ``None`` is *path* whole.
 
         Returns:
-            The lower-case info hashes whose rows may be stamped; ``None`` when the client cannot answer
-            (no client, a listing or store read that raised): unknown is never a breach, nothing is stamped.
+            :attr:`FilingBreak.NONE` only when every torrent the veto counts is known to seed elsewhere;
+            else the first that holds of ``RULES_UNWRITTEN``, ``OWED``, ``STATE_UNRECORDED``, ``UNREADABLE``.
         """
-        assert self._store is not None  # guarded by the caller
+        if self._store is None:
+            log.warning("acquire.filing_break.unreadable", path=str(path), reason="no-store")
+            return FilingBreak.UNREADABLE
+        gone = (path,) if destroyed is None else tuple(destroyed)
+        try:
+            held = _vetoing(self._store.seed, path, self._economies_now(), int(time.time()))
+        except Exception as exc:  # noqa: BLE001 — never raises into the filing; unknown waits
+            log.warning("acquire.filing_break.unreadable", path=str(path), reason="store-error", error=str(exc))
+            return FilingBreak.UNREADABLE
+        if not held:
+            return FilingBreak.NONE
         if self._torrent_client is None:
-            log.warning("acquire.mark_breach.client_unanswered", path=str(path), reason="no-client")
-            return None
+            log.warning("acquire.filing_break.unreadable", path=str(path), reason="no-client")
+            return FilingBreak.UNREADABLE
         try:
-            hashes = {row.info_hash.lower() for row in self._store.seed.find_active_under(path)}
-        except Exception as exc:  # noqa: BLE001 — unknown is never a breach: nothing is stamped
-            log.warning("acquire.mark_breach.client_unanswered", path=str(path), reason="store-error", error=str(exc))
-            return None
-        if not hashes:
-            return frozenset()
-        try:
-            items, foreign = lookup_scoped(self._torrent_client, hashes, self._scope)
-        except Exception as exc:  # noqa: BLE001 — unknown is never a breach: nothing is stamped
-            log.warning("acquire.mark_breach.client_unanswered", path=str(path), reason="client-error", error=str(exc))
-            return None
-        listed = {item.hash.lower(): item for item in items if item.hash.lower() in hashes}
-        broken: set[str] = set()
-        for info_hash, item in sorted(listed.items()):
-            if not item.content_path:
-                log.info("acquire.mark_breach.content_unknown", path=str(path), info_hash=info_hash)
+            items, foreign = lookup_scoped(self._torrent_client, set(held), self._scope)
+        except Exception as exc:  # noqa: BLE001 — never raises into the filing; unknown waits
+            # The type only: a connection error's text carries the client's URL.
+            log.warning(
+                "acquire.filing_break.unreadable", path=str(path), reason="client-error", error=type(exc).__name__
+            )
+            return FilingBreak.UNREADABLE
+        listed = {item.hash.lower(): item for item in items}
+        found: set[FilingBreak] = set()
+        for info_hash, kind in sorted(held.items()):
+            item = listed.get(info_hash)
+            if item is None:
+                event = "torrent_foreign" if info_hash in foreign else "torrent_unlisted"
+                log.warning(f"acquire.filing_break.{event}", path=str(path), info_hash=info_hash)
+                found.add(FilingBreak.UNREADABLE)
+            elif not item.content_path:
+                log.warning("acquire.filing_break.content_unknown", path=str(path), info_hash=info_hash)
+                found.add(FilingBreak.UNREADABLE)
             elif any(
-                is_same_or_under(item.content_path, gone) or is_same_or_under(gone, item.content_path)
-                for gone in destroyed
+                is_same_or_under(item.content_path, one) or is_same_or_under(one, item.content_path) for one in gone
             ):
-                broken.add(info_hash)
+                found.add(kind)
             else:
                 log.info("acquire.supersede.copy_replaced", path=str(path), info_hash=info_hash)
-        for info_hash in sorted(hashes - listed.keys() - foreign):
-            log.warning("acquire.mark_breach.torrent_unlisted", path=str(path), info_hash=info_hash)
-        return frozenset(broken)
+        return next((kind for kind in _BREAK_ORDER if kind in found), FilingBreak.NONE)
+
+
+#: Which break a filing is told of when several hold: what only the operator can end first, then the debt
+#: that ends by itself, then what is not known.
+_BREAK_ORDER: Final = (
+    FilingBreak.RULES_UNWRITTEN,
+    FilingBreak.OWED,
+    FilingBreak.STATE_UNRECORDED,
+    FilingBreak.UNREADABLE,
+)
 
 
 def _owed(obligation: SeedObligation, economies: Mapping[str, TrackerEconomyConfig], now: int) -> bool:
@@ -940,8 +925,8 @@ def _owed(obligation: SeedObligation, economies: Mapping[str, TrackerEconomyConf
     it keeps its files, whatever the sweep or the wall clock say — unknown is never free (operator
     ruling O-3 B). Else the sweep's stamp holds only under a rule no looser than today's, a stale
     reading keeps the row owed, and a row the sweep has not judged yet falls back to the wall clock on
-    the binding seed floor (K5 O-13). The veto (:func:`_decide`) and the breach it leads to
-    (:meth:`DeleteAuthority.mark_breach`, row 1013) read the same answer.
+    the binding seed floor (K5 O-13). The veto (:func:`_decide`) and the wait a filing takes on it
+    (:meth:`DeleteAuthority.filing_break`) read the same answer.
 
     Args:
         obligation: The row.
@@ -984,32 +969,8 @@ def _decide(seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEcon
         ALLOW if permitted, veto(reason) if a live unmet obligation exists or a filed torrent's
         seeding state is not recorded.
     """
-    # A row with no path names no folder, but the provenance files its torrent here: it is judged as any
-    # row (row 934, DA-4). The two lists are disjoint, one needs a path and the other has none.
-    obligations = [*seed.find_active_under(path), *seed.pathless_filed_under(path)]
     now = int(time.time())
-    unmet: list[SeedObligation] = []
-
-    for obligation in obligations:
-        # Path-exists guard: a stale obligation (crash before move,
-        # dispatched_path for a file that was never created) is inert. Asked in any Unicode spelling
-        # (row 879): a disk that keeps the other form's bytes still holds the folder.
-        dp = obligation.dispatched_path
-        if dp is not None and not exists_in_any_form(dp):
-            log.debug(
-                "acquire.delete_authority.stale_obligation_inert",
-                path=str(path),
-                info_hash=obligation.info_hash,
-            )
-            continue
-
-        if _owed(obligation, economies, now):
-            unmet.append(obligation)
-
-    # Row 873: the back-fill's absent row names no tracker (its torrent gone before any was read): its
-    # state is unrecorded, which speaks only after every known debt.
-    unrecorded = [one.info_hash for one in unmet if one.source_tracker == UNRESOLVED_TRACKER]
-    unmet = [one for one in unmet if one.source_tracker != UNRESOLVED_TRACKER]
+    unmet, unrecorded = _owed_under(seed, path, economies, now)
     if not unmet:
         return _unrecorded_or_allow(seed, path, unrecorded)
 
@@ -1047,6 +1008,81 @@ def _decide(seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEcon
         min_seed_time_s=owed_s[id(first)],
     )
     return veto(reason, owed_until=max(one.added_at + owed_s[id(one)] for one in unmet))
+
+
+def _owed_under(
+    seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEconomyConfig], now: int
+) -> tuple[list[SeedObligation], list[str]]:
+    """Read the rows that keep *path*: THE rows the veto counts, and the wait a filing takes on it.
+
+    The active rows under *path* and the unreleased path-less ones whose torrent the provenance files there
+    (row 934, DA-4: a row with no path names no folder, but it is judged as any row; the two lists are
+    disjoint, one needs a path and the other has none). A row whose ``dispatched_path`` no longer exists
+    is inert (a crash before the move); the others are kept when owed (:func:`_owed`).
+
+    Args:
+        seed: The ``seed_obligation`` sub-store to read.
+        path: Absolute path about to be deleted or filed over.
+        economies: Each tracker's economy now.
+        now: Unix epoch seconds for the wall-clock arm.
+
+    Returns:
+        The owed rows that name a tracker, in the store's order, and the hashes of the owed rows that name
+        none (the back-fill's absent row, row 873: its torrent's state is unrecorded).
+    """
+    unmet: list[SeedObligation] = []
+    for obligation in (*seed.find_active_under(path), *seed.pathless_filed_under(path)):
+        # Path-exists guard: a stale obligation (crash before move,
+        # dispatched_path for a file that was never created) is inert. Asked in any Unicode spelling
+        # (row 879): a disk that keeps the other form's bytes still holds the folder.
+        dp = obligation.dispatched_path
+        if dp is not None and not exists_in_any_form(dp):
+            log.debug(
+                "acquire.delete_authority.stale_obligation_inert",
+                path=str(path),
+                info_hash=obligation.info_hash,
+            )
+            continue
+        if _owed(obligation, economies, now):
+            unmet.append(obligation)
+    # Row 873: the back-fill's absent row names no tracker (its torrent gone before any was read): its
+    # state is unrecorded, which speaks only after every known debt.
+    unrecorded = [one.info_hash for one in unmet if one.source_tracker == UNRESOLVED_TRACKER]
+    return [one for one in unmet if one.source_tracker != UNRESOLVED_TRACKER], unrecorded
+
+
+def _vetoing(
+    seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEconomyConfig], now: int
+) -> dict[str, FilingBreak]:
+    """Name every torrent that keeps *path* from being filed over, and why: the veto's rows, hash by hash.
+
+    The same rows as :func:`_decide` (:func:`_owed_under`), and the torrents filed under *path* that no
+    row records (:meth:`_SeedSubStore.unrecorded_under`), which veto it too (:func:`_unrecorded_or_allow`).
+
+    Args:
+        seed: The ``seed_obligation`` sub-store to read.
+        path: The folder a filing supersedes.
+        economies: Each tracker's economy now.
+        now: Unix epoch seconds for the wall-clock arm.
+
+    Returns:
+        Lower-case info hash → ``OWED`` (rules written), ``RULES_UNWRITTEN`` or ``STATE_UNRECORDED``; a
+        torrent with several rows takes the first of ``RULES_UNWRITTEN``, ``OWED``, ``STATE_UNRECORDED``.
+
+    Raises:
+        Exception: Whatever the store raises.
+    """
+    unmet, unrecorded = _owed_under(seed, path, economies, now)
+    held: dict[str, FilingBreak] = {}
+    for info_hash in (*unrecorded, *seed.unrecorded_under(path)):
+        held[info_hash.lower()] = FilingBreak.STATE_UNRECORDED
+    for one in unmet:
+        if not rules_unwritten(one, economies):
+            held[one.info_hash.lower()] = FilingBreak.OWED
+    for one in unmet:
+        if rules_unwritten(one, economies):
+            held[one.info_hash.lower()] = FilingBreak.RULES_UNWRITTEN
+    return held
 
 
 def _unrecorded_or_allow(seed: _SeedSubStore, path: Path, unrecorded: list[str]) -> PermitDecision:
@@ -1156,7 +1192,7 @@ def build_delete_authority(
             TorrentStateInspector) for dispatch-time correlation, or None.
         economy: Tracker-name → TrackerEconomyConfig map, or None.
         scope: The instance's scope in a shared client, or None for the whole client.
-        event_bus: The bus a breach is announced on.
+        event_bus: The bus an obligation created is announced on.
         entry_tracker: The resolver of a torrent's tracker (the tracker arm of ``obligation_state``).
 
     Returns:

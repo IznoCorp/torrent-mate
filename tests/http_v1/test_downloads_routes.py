@@ -46,7 +46,7 @@ from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.event_bus import Event, EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.tags import SEED_PURE
-from personalscraper.indexer.destructive_journal import list_recent
+from personalscraper.indexer.destructive_journal import INTENT_PREFIX, list_recent
 from tests.unit.app.trackers.read_fixtures import (
     FLOOR_S,
     HASH_A,
@@ -610,7 +610,8 @@ class TestRemoveDownload:
         """
         client = DeletingClient(
             [
-                entry(HASH_A, tags=["c411"], content_path=content),
+                # THE ORIGIN HAS SEEDED AN HOUR at a ratio under its floor: what the removal judges it on.
+                entry(HASH_A, tags=["c411"], content_path=content, ratio=0.2, seeding_time_s=3_600),
                 entry(HASH_B, tags=[SEED_PURE], tracker_url="https://v3x.example/announce", content_path=content),
                 entry(HASH_C, content_path=content.parent / "Other.Release"),
             ],
@@ -626,7 +627,7 @@ class TestRemoveDownload:
         store: ConcreteAcquireStore,
         client_holds: DeletingClient,
     ) -> None:
-        """The sibling leaves too; each running obligation reads ``removedHere``, none breached."""
+        """The sibling leaves too; the obligation still owed reads ``removedHere`` and is stamped broken."""
         _owe(store, HASH_A)
         client = v1_client(rights=CONTROL)
 
@@ -640,7 +641,8 @@ class TestRemoveDownload:
         [obligation] = client.get("/acquisition/obligations").json()["items"]
         assert obligation["releasedBy"] == "removedHere"
         assert obligation["releasedAt"] is not None
-        assert obligation["breachedAt"] is None
+        # Removed while its seeding was still owed: the break is stamped, never silent.
+        assert obligation["breachedAt"] is not None
 
     def test_files_under_a_library_disk_are_kept_and_named(
         self,
@@ -761,9 +763,10 @@ class TestRemoveDownload:
 
         assert response.status_code == 200, response.text
         assert sorted(e.info_hash for e in seen if isinstance(e, TorrentRemoved)) == [HASH_A, HASH_B]
-        assert [(row["op"], row["path"], row["actor"]) for row in list_recent(journal_db)] == [
-            ("delete", str(content), f"web:{account}")
-        ]
+        rows = list_recent(journal_db)
+        # The intent row is written before the files are deleted, the act's own row after.
+        assert {(row["op"], row["path"], row["actor"]) for row in rows} == {("delete", str(content), f"web:{account}")}
+        assert sorted(str(row["detail"]).startswith(INTENT_PREFIX) for row in rows) == [False, True]
 
 
 class TestServedWhole:

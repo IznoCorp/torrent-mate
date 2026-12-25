@@ -132,7 +132,9 @@ export function configurationRoutes(): MockRoute[] {
       // `conflict` is a DIAL, raised by a rule that then reads what it raised;
       // `movedFiles` is a property of the FILE, seeded, so a HAND with no dial
       // reaches B-299's banner simply by saving a setting that lives in it.
-      const conflict = { restartRequired: held.restartRequired, conflict: true };
+      // THE MOCK STOPS EVERY RUNNING PAIR: none is kept seeding, so both counts read zero.
+      const keptSeeding = { owed: 0, unknown: 0 };
+      const conflict = { restartRequired: held.restartRequired, conflict: true, crossSeedsKeptSeeding: keptSeeding };
       if (held.conflict || held.movedFiles.includes(file)) return conflict;
       if (content !== undefined && settings.length === 0) {
         // A WHOLE VALUE under a key of the file's own content, as the ranking editor writes.
@@ -156,7 +158,7 @@ export function configurationRoutes(): MockRoute[] {
       // stop in the SAME call the switch is written by, never a second one.
       if (request.query.get("stopRunningCrossSeeds") === "true") stopRunningCrossSeeds(edits);
       held.restartRequired = true;
-      return { restartRequired: held.restartRequired, conflict: false };
+      return { restartRequired: held.restartRequired, conflict: false, crossSeedsKeptSeeding: keptSeeding };
     }),
     route("restartWeb", POST, "/config/restart-web", () => {
       const held = mockState();

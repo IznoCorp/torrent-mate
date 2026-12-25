@@ -98,7 +98,14 @@ the reasons are in [`storage.md`](storage.md#capability-table).
   `.merge_backup/` already there: an earlier merge's, which may hold the only copy of a library episode.
 - **The template.** `_dispatch_item` serves both families: it finds the existing folder, gates on free space and on the
   destination's capability (including its illegal-name check), consults the seed-obligation permit (a file a tracker
-  still requires to be seeded is not destroyed), refuses a positive identity conflict, transfers with the family's
+  still requires to be seeded is not destroyed: a filing over the very files an owed torrent seeds from waits,
+  `step.dispatch.seed_owed`, and is filed by a later run once the seeding is met; a torrent seeding its own copy
+  elsewhere does not hold the filing. The torrents asked are the veto's own: the owed rows under the folder, the
+  path-less rows the provenance files there, and the torrents filed there that no row records. The filing goes on
+  only when each is known to seed elsewhere: it waits `step.dispatch.seed_rules_unwritten` on a torrent whose
+  tracker's rules are not written, a wait that ends once they are written or the torrent leaves;
+  `step.dispatch.seed_client_unread` when the client cannot be read, lists the torrent nowhere or with no content
+  path; `step.dispatch.seed_obligations_unknown` on a filed torrent with no row), refuses a positive identity conflict, transfers with the family's
   strategy, writes the index and the outbox through, and emits `ItemDispatched`. A destruction (an overwrite, a purge) is
   journalled by the template: an intent row (`intent: …`) before the transfer, then the act's row from the strategy's
   `TransferOutcome`, or a `failed: …` / `nothing destroyed: …` row when the act destroyed nothing. An intent with no

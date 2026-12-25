@@ -4,15 +4,16 @@ Covers the per-site deletion policy + write-before-move obligation recording
 applied at the dispatch deletion sites (``_movie.dispatch_movie`` replace branch,
 ``_tv.dispatch_tvshow`` merge branch):
 
-- VETO state: an unmet seed obligation on the OLD on-disk content does NOT skip
-  the dispatch (real media wins, O3) but is recorded — ``mark_breach`` is called
-  with the dest and an ``acquire.hnr_risk`` warning is logged.
-- ALLOW state: the replace/merge proceeds with no breach side effects.
+- VETO state: an unmet seed obligation on the OLD on-disk content is asked what the filing would
+  break (``filing_break``). The torrent seeds its own copy elsewhere: the replace/merge proceeds, the
+  library is a copy. It seeds from the files the filing destroys, or where it seeds from cannot be read:
+  the filing waits, with its reason, and nothing is destroyed nor stamped.
+- ALLOW state: the replace/merge proceeds.
 - Write-before-move: ``record_dispatch`` is invoked with the staging source +
   dispatched dest BEFORE the filesystem move (DESIGN §7.2).
-- dry-run: no acquire-db side effects (no ``record_dispatch`` / ``mark_breach``).
+- dry-run: no acquire-db side effects (no ``record_dispatch``).
 - New-media branch: ``record_dispatch`` is still called (the new media may seed)
-  but no permit consult / ``mark_breach`` (no pre-existing library content).
+  but no permit consult (no pre-existing library content).
 """
 
 import logging
@@ -33,12 +34,14 @@ from personalscraper.conf import ids as CID
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.api_config import TrackerEconomyConfig
 from personalscraper.conf.models.disks import DiskConfig
-from personalscraper.core.delete_permit import ALLOW, PermitDecision, veto
+from personalscraper.core.delete_permit import ALLOW, FilingBreak, PermitDecision, veto
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.identity import MediaRef
 from personalscraper.dispatch import _item, _movie, _tv
 from personalscraper.dispatch.disk_scanner import DiskStatus
 from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from tests._provider_ids import same_identity, seed_entry
 
 
@@ -201,16 +204,43 @@ def _seed_existing_show(dispatcher: Dispatcher, tmp_path: Path) -> tuple[Path, P
 class TestMovieThreeState:
     """Three-state policy on the movie replace branch."""
 
-    def test_veto_still_replaces_and_records_breach(
+    def test_a_veto_over_a_torrent_seeding_from_the_folder_waits_and_destroys_nothing(
+        self,
+        test_config: object,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The owed torrent seeds from the very files a replace destroys: the replace waits, with its reason."""
+        permit = _StubPermit(veto("seedtime not met"))
+        recorder = MagicMock()
+        recorder.filing_break.return_value = FilingBreak.OWED
+        d = _make_dispatcher(test_config, tmp_path, permit=permit, recorder=recorder)
+        staging_dir, existing_dir = _seed_existing_movie(d, tmp_path)
+        replace_mock = MagicMock(return_value=True)
+        monkeypatch.setattr(_movie, "replace", replace_mock)
+        monkeypatch.setattr(_item, "get_disk_status", lambda c: _disk_status(c.id, c.path, CID.MOVIES, 500.0))
+
+        result = d.dispatch_movie(staging_dir, CID.MOVIES)
+
+        assert result.action == "skipped"
+        assert result.step_reason == StepReason(StepReasonCode.DISPATCH_SEED_OWED, {"name": staging_dir.name})
+        recorder.filing_break.assert_called_once_with(existing_dir, (existing_dir,))
+        # Nothing destroyed, nothing stamped, nothing recorded for a filing that did not happen.
+        replace_mock.assert_not_called()
+        recorder.record_dispatch.assert_not_called()
+        assert staging_dir.is_dir() and existing_dir.is_dir()
+
+    def test_a_veto_over_a_torrent_seeding_its_own_copy_replaces_and_stamps_nothing(
         self,
         test_config: object,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
-        """VETO on the old content: replace PROCEEDS + breach marked + hnr_risk logged."""
+        """VETO on the old content, the torrent seeding elsewhere: the replace proceeds, no breach, no alarm."""
         permit = _StubPermit(veto("seedtime not met"))
         recorder = MagicMock()
+        recorder.filing_break.return_value = FilingBreak.NONE
         d = _make_dispatcher(test_config, tmp_path, permit=permit, recorder=recorder)
         staging_dir, existing_dir = _seed_existing_movie(d, tmp_path)
 
@@ -225,13 +255,12 @@ class TestMovieThreeState:
         with caplog.at_level("WARNING"):
             result = d.dispatch_movie(staging_dir, CID.MOVIES)
 
-        # Real media wins — the replace still happened, NOT skipped.
+        # The library is a copy: the replace happens, NOT skipped.
         assert result.action == "replaced"
         replace_mock.assert_called_once()
-        # Breach recorded against the existing (deleted) on-disk path, the whole folder destroyed.
-        recorder.mark_breach.assert_called_once_with(existing_dir, (existing_dir,))
-        # Never silent — the hnr_risk warning is emitted.
-        assert "acquire.hnr_risk" in caplog.text
+        # The torrent keeps seeding its own files: nothing is broken, so nothing is stamped nor alarmed.
+        recorder.filing_break.assert_called_once_with(existing_dir, (existing_dir,))
+        assert "acquire.hnr_risk" not in caplog.text
 
     def test_allow_replaces_without_breach(
         self,
@@ -257,7 +286,6 @@ class TestMovieThreeState:
             result = d.dispatch_movie(staging_dir, CID.MOVIES)
 
         assert result.action == "replaced"
-        recorder.mark_breach.assert_not_called()
         assert "acquire.hnr_risk" not in caplog.text
 
     def test_dispatch_movie_emits_film_acquired_returned_by_recorder(
@@ -371,7 +399,7 @@ class TestMovieThreeState:
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """dry-run: no record_dispatch / mark_breach side effects."""
+        """dry-run: no record_dispatch side effect."""
         permit = _StubPermit(veto("seedtime not met"))
         recorder = MagicMock()
         d = _make_dispatcher(test_config, tmp_path, permit=permit, recorder=recorder, dry_run=True)
@@ -390,7 +418,6 @@ class TestMovieThreeState:
         assert result.action == "replaced"  # dry-run still reports the action
         replace_mock.assert_not_called()
         recorder.record_dispatch.assert_not_called()
-        recorder.mark_breach.assert_not_called()
 
     @pytest.mark.usefixtures("config_disks_present")
     def test_new_media_records_but_no_consult(
@@ -422,7 +449,6 @@ class TestMovieThreeState:
         recorder.record_dispatch.assert_called_once()
         # No old library content on the new-media branch — never consult/breach.
         assert permit.consulted == []
-        recorder.mark_breach.assert_not_called()
 
 
 # ---------------------------------------------------------------------------
@@ -433,16 +459,43 @@ class TestMovieThreeState:
 class TestTvThreeState:
     """Three-state policy on the TV merge branch."""
 
-    def test_veto_still_merges_and_records_breach(
+    def test_a_veto_over_a_torrent_seeding_from_the_episode_waits_and_destroys_nothing(
+        self,
+        test_config: object,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The owed torrent seeds from the episode a merge overwrites: the merge waits, with its reason."""
+        permit = _StubPermit(veto("min_ratio not met"))
+        recorder = MagicMock()
+        recorder.filing_break.return_value = FilingBreak.OWED
+        d = _make_dispatcher(test_config, tmp_path, permit=permit, recorder=recorder)
+        staging_dir, existing_dir = _seed_existing_show(d, tmp_path)
+        merge_mock = MagicMock(return_value=True)
+        monkeypatch.setattr(_tv, "merge", merge_mock)
+        monkeypatch.setattr(_item, "get_disk_status", lambda c: _disk_status(c.id, c.path, CID.TV_SHOWS, 500.0))
+
+        result = d.dispatch_tvshow(staging_dir, CID.TV_SHOWS)
+
+        assert result.action == "skipped"
+        assert result.step_reason == StepReason(StepReasonCode.DISPATCH_SEED_OWED, {"name": staging_dir.name})
+        recorder.filing_break.assert_called_once_with(
+            existing_dir, (existing_dir / "Season 01" / "Fallout S01E01.mkv",)
+        )
+        merge_mock.assert_not_called()
+        recorder.record_dispatch.assert_not_called()
+
+    def test_a_veto_over_a_torrent_seeding_its_own_copy_merges_and_stamps_nothing(
         self,
         test_config: object,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
-        """VETO on the old content: merge PROCEEDS + breach marked + hnr_risk logged."""
+        """VETO on the old content, the torrent seeding elsewhere: the merge proceeds, no breach, no alarm."""
         permit = _StubPermit(veto("min_ratio not met"))
         recorder = MagicMock()
+        recorder.filing_break.return_value = FilingBreak.NONE
         d = _make_dispatcher(test_config, tmp_path, permit=permit, recorder=recorder)
         staging_dir, existing_dir = _seed_existing_show(d, tmp_path)
 
@@ -459,9 +512,12 @@ class TestTvThreeState:
 
         assert result.action == "merged"
         merge_mock.assert_called_once()
-        # The merge destroys the one episode it overwrites, not the show folder (row 1013).
-        recorder.mark_breach.assert_called_once_with(existing_dir, (existing_dir / "Season 01" / "Fallout S01E01.mkv",))
-        assert "acquire.hnr_risk" in caplog.text
+        # The merge destroys the one episode it overwrites, not the show folder (row 1013); the torrent seeds
+        # its own copy, so nothing is broken: no stamp, no alarm.
+        recorder.filing_break.assert_called_once_with(
+            existing_dir, (existing_dir / "Season 01" / "Fallout S01E01.mkv",)
+        )
+        assert "acquire.hnr_risk" not in caplog.text
 
     def test_allow_merges_without_breach(
         self,
@@ -487,7 +543,6 @@ class TestTvThreeState:
             result = d.dispatch_tvshow(staging_dir, CID.TV_SHOWS)
 
         assert result.action == "merged"
-        recorder.mark_breach.assert_not_called()
         assert "acquire.hnr_risk" not in caplog.text
 
     def test_record_dispatch_called_before_move(
@@ -530,7 +585,7 @@ class TestTvThreeState:
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """dry-run: no record_dispatch / mark_breach side effects."""
+        """dry-run: no record_dispatch side effect."""
         permit = _StubPermit(veto("min_ratio not met"))
         recorder = MagicMock()
         d = _make_dispatcher(test_config, tmp_path, permit=permit, recorder=recorder, dry_run=True)
@@ -549,7 +604,6 @@ class TestTvThreeState:
         assert result.action == "merged"
         merge_mock.assert_not_called()
         recorder.record_dispatch.assert_not_called()
-        recorder.mark_breach.assert_not_called()
 
 
 # ---------------------------------------------------------------------------
@@ -597,24 +651,43 @@ class _ListingClient:
         return [item for item in self.items if item.hash.lower() in {h.lower() for h in hashes}]
 
 
-def _seeding(info_hash: str, content_path: Path) -> TorrentItem:
+class _UnansweringClient:
+    """A torrent client that cannot be read: every listing raises."""
+
+    def get_by_hashes(self, hashes: set[str]) -> list[TorrentItem]:
+        """Refuse to answer.
+
+        Args:
+            hashes: The info hashes asked.
+
+        Raises:
+            ConnectionError: Always.
+        """
+        raise ConnectionError("the client does not answer")
+
+
+def _seeding(info_hash: str, content_path: Path | None) -> TorrentItem:
     """A completed torrent seeding from *content_path*.
 
     Args:
         info_hash: Its hash.
-        content_path: Where its files lie.
+        content_path: Where its files lie; ``None`` for a torrent the client lists with no content path.
 
     Returns:
         The torrent as the client lists it.
     """
     return TorrentItem(
         hash=info_hash,
-        name=content_path.name,
+        name=content_path.name if content_path is not None else info_hash,
         size_bytes=16,
         progress=1.0,
         state="uploading",
         content_path=content_path,
     )
+
+
+#: The rules of the tracker the rows here are owed to, written: a row of it is owed, not unknown.
+_WRITTEN = {"c411": TrackerEconomyConfig(target_ratio=2.0, min_seed_time=999_999, min_ratio=1.0)}
 
 
 class TestTvMergeBreachScope:
@@ -636,7 +709,10 @@ class TestTvMergeBreachScope:
         *,
         beside: tuple[SeedObligation, ...] = (),
         economy: dict[str, TrackerEconomyConfig] | None = None,
-        contents: dict[str, str] | None = None,
+        contents: dict[str, str | None] | None = None,
+        client: object | None = None,
+        pathless: tuple[SeedObligation, ...] = (),
+        filed: tuple[str, ...] = (),
     ) -> tuple[str, list[SeedObligationBreached]]:
         """Merge a staged show into ``Fallout (2024)`` (S01E01 on disk, S01 under an unmet obligation).
 
@@ -650,7 +726,11 @@ class TestTvMergeBreachScope:
                 replaced by it).
             economy: The trackers' economies the permit reads; ``None`` reads none.
             contents: Each torrent the client lists, by hash, with its content path relative to the show
-                folder; ``None`` lists S01's torrent seeding ``Season 01`` from the library.
+                folder (``None`` for a torrent listed with no content path); ``None`` lists S01's torrent
+                seeding ``Season 01`` from the library.
+            client: The torrent client the authority reads, in place of the one *contents* builds.
+            pathless: Further obligations recorded with no ``dispatched_path``.
+            filed: The hashes the provenance files in the show folder.
 
         Returns:
             The dispatch result's action and the breaches announced on the bus.
@@ -671,6 +751,13 @@ class TestTvMergeBreachScope:
         )
         for obligation in beside:
             store.seed.add(replace(obligation, dispatched_path=str(existing_dir)))
+        for obligation in pathless:
+            store.seed.add(replace(obligation, dispatched_path=None))
+        for info_hash in filed:
+            store.provenance.upsert_grab(
+                info_hash, followed_id=None, media_ref=MediaRef(tvdb_id=1), kind="season", grabbed_at=1
+            )
+            store.provenance.set_dispatch(info_hash, dispatch_path=str(existing_dir), dispatched_at=2)
         staging_dir = tmp_path / "staging" / folder
         for rel, content in staged.items():
             (staging_dir / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -681,10 +768,18 @@ class TestTvMergeBreachScope:
         breaches: list[SeedObligationBreached] = []
         bus.subscribe(SeedObligationBreached, breaches.append)
         listed = {"s01hash": "Season 01"} if contents is None else contents
-        client = _ListingClient(
-            [_seeding(info_hash, existing_dir / relative) for info_hash, relative in listed.items()]
+        listing = _ListingClient(
+            [
+                _seeding(info_hash, existing_dir / relative if relative is not None else None)
+                for info_hash, relative in listed.items()
+            ]
         )
-        authority = build_delete_authority(store=store, torrent_client=client, economy=economy, event_bus=bus)
+        authority = build_delete_authority(
+            store=store,
+            torrent_client=listing if client is None else client,  # type: ignore[arg-type]
+            economy=economy,
+            event_bus=bus,
+        )
         d = _make_dispatcher(test_config, tmp_path, permit=authority, recorder=authority)
         seed_entry(
             d.index,
@@ -694,7 +789,33 @@ class TestTvMergeBreachScope:
         monkeypatch.setattr(_item, "get_disk_status", lambda c: _disk_status(c.id, c.path, CID.TV_SHOWS, 500.0))
 
         result = d.dispatch_tvshow(staging_dir, CID.TV_SHOWS)
+        self.reason = result.step_reason.code.value if result.step_reason is not None else None
         return result.action, breaches
+
+    def _dispatch_again(
+        self,
+        test_config: object,
+        tmp_path: Path,
+        store: ConcreteAcquireStore,
+        economy: dict[str, TrackerEconomyConfig],
+    ) -> str:
+        """File the staged show :meth:`_merge` left in staging a second time, over the same folder.
+
+        Args:
+            test_config: The synthetic ``Config`` fixture.
+            tmp_path: Pytest temp dir.
+            store: The real acquire store.
+            economy: The trackers' economies the permit reads.
+
+        Returns:
+            The second dispatch result's action.
+        """
+        folder = "Fallout (2024)"
+        existing_dir = tmp_path / "drive_a" / "cat_tv_shows" / folder
+        client = _ListingClient([_seeding("s01hash", existing_dir / "Season 01")])
+        authority = build_delete_authority(store=store, torrent_client=client, economy=economy, event_bus=EventBus())
+        d = _make_dispatcher(test_config, tmp_path, permit=authority, recorder=authority)
+        return d.dispatch_tvshow(tmp_path / "staging" / folder, CID.TV_SHOWS).action
 
     def test_a_new_season_breaches_no_obligation_of_the_seasons_in_place(
         self,
@@ -735,45 +856,85 @@ class TestTvMergeBreachScope:
         assert breaches == []
         assert [row.breached_at for row in acquire_store.seed.list_open()] == [None]
 
-    def test_replacing_an_episode_under_an_unmet_obligation_still_breaches_it(
+    def test_replacing_an_episode_its_owed_torrent_seeds_from_waits_and_breaches_nothing(
         self,
         test_config: object,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
         acquire_store: ConcreteAcquireStore,
     ) -> None:
-        """The staged S01E01 overwrites the one on disk: the obligation is breached and announced once."""
+        """The staged S01E01 would overwrite the file S01's torrent seeds: the merge waits, nothing is stamped."""
         action, breaches = self._merge(
             test_config, tmp_path, monkeypatch, acquire_store, {"Season 01/Fallout S01E01.mkv": "new"}
         )
 
-        assert action == "merged"
-        assert [event.info_hash for event in breaches] == ["s01hash"]
-        assert [row.breached_at is not None for row in acquire_store.seed.list_open()] == [True]
+        assert action == "skipped"
+        assert breaches == []
+        assert [row.breached_at for row in acquire_store.seed.list_open()] == [None]
+        _tv.merge.assert_not_called()  # type: ignore[attr-defined]
 
-    def test_an_episode_renamed_by_a_rescrape_still_breaches_the_obligation(
+    def test_replacing_an_episode_whose_owed_torrent_seeds_its_own_copy_merges_and_breaches_nothing(
         self,
         test_config: object,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
         acquire_store: ConcreteAcquireStore,
     ) -> None:
-        """Same ``(season, episode)`` under another filename is purged by the merge: that is a supersede."""
+        """S01's torrent seeds from the download folder: the library is a copy, replaced with no breach."""
+        action, breaches = self._merge(
+            test_config,
+            tmp_path,
+            monkeypatch,
+            acquire_store,
+            {"Season 01/Fallout S01E01.mkv": "new"},
+            contents={"s01hash": str(tmp_path / "downloads" / "Fallout.S01")},
+        )
+
+        assert action == "merged"
+        assert breaches == []
+        assert [row.breached_at for row in acquire_store.seed.list_open()] == [None]
+
+    def test_the_merge_goes_through_by_itself_once_the_obligation_is_met(
+        self,
+        test_config: object,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        acquire_store: ConcreteAcquireStore,
+    ) -> None:
+        """Nothing is to be done by hand: the next filing of the same medium, the seeding done, merges."""
+        staged = {"Season 01/Fallout S01E01.mkv": "new"}
+        economy = {"c411": TrackerEconomyConfig(target_ratio=2.0, min_seed_time=999_999, min_ratio=1.0)}
+        first, _ = self._merge(test_config, tmp_path, monkeypatch, acquire_store, staged, economy=economy)
+        [row] = acquire_store.seed.list_unreleased()
+        assert row.id is not None and acquire_store.seed.mark_satisfied(row.id, int(time.time()), "seedTime")
+
+        again = self._dispatch_again(test_config, tmp_path, acquire_store, economy)
+
+        assert (first, again) == ("skipped", "merged")
+
+    def test_an_episode_renamed_by_a_rescrape_waits_as_a_supersede_does(
+        self,
+        test_config: object,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        acquire_store: ConcreteAcquireStore,
+    ) -> None:
+        """Same ``(season, episode)`` under another filename would be purged by the merge: that is a supersede."""
         action, breaches = self._merge(
             test_config, tmp_path, monkeypatch, acquire_store, {"Season 01/Fallout S01E01 - Title.mkv": "new"}
         )
 
-        assert action == "merged"
-        assert [event.info_hash for event in breaches] == ["s01hash"]
+        assert action == "skipped"
+        assert breaches == []
 
-    def test_a_veto_breaches_only_the_owed_row_never_the_met_one_beside_it(
+    def test_a_veto_waits_on_the_owed_row_and_stamps_neither_it_nor_the_met_one_beside_it(
         self,
         test_config: object,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
         acquire_store: ConcreteAcquireStore,
     ) -> None:
-        """Row 1013: S01 owed and an earlier season met, one folder: the veto stamps and announces S01 alone."""
+        """Row 1013: S01 owed and an earlier season met, one folder: the merge waits on S01, nothing is stamped."""
         met = SeedObligation(
             info_hash="metHash",
             source_tracker="c411",
@@ -794,19 +955,19 @@ class TestTvMergeBreachScope:
             contents={"s01hash": "Season 01", "metHash": "Season 01"},
         )
 
-        assert action == "merged"
-        assert [event.info_hash for event in breaches] == ["s01hash"]
+        assert action == "skipped"
+        assert breaches == []
         stamped = {row.info_hash: row.breached_at is not None for row in acquire_store.seed.list_open()}
-        assert stamped == {"s01hash": True, "metHash": False}
+        assert stamped == {"s01hash": False, "metHash": False}
 
-    def test_an_owed_season_the_merge_does_not_touch_is_never_breached(
+    def test_an_owed_season_the_merge_does_not_touch_is_never_breached_nor_waited_on(
         self,
         test_config: object,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
         acquire_store: ConcreteAcquireStore,
     ) -> None:
-        """Season 1's episode overwritten, season 2 owed beside it on the same folder: season 2 keeps its row."""
+        """Season 1 seeds its own copy, season 2 seeds a season the merge leaves alone: merged, no row stamped."""
         season_two = SeedObligation(
             info_hash="s02hash",
             source_tracker="c411",
@@ -823,15 +984,15 @@ class TestTvMergeBreachScope:
             acquire_store,
             {"Season 01/Fallout S01E01.mkv": "new"},
             beside=(season_two,),
-            contents={"s01hash": "Season 01", "s02hash": "Season 02"},
+            contents={"s01hash": str(tmp_path / "downloads" / "Fallout.S01"), "s02hash": "Season 02"},
         )
 
         assert action == "merged"
-        assert [event.info_hash for event in breaches] == ["s01hash"]
+        assert breaches == []
         stamped = {row.info_hash: row.breached_at is not None for row in acquire_store.seed.list_open()}
-        assert stamped == {"s01hash": True, "s02hash": False}
+        assert stamped == {"s01hash": False, "s02hash": False}
 
-    def test_an_owed_season_whose_torrent_the_client_lists_nowhere_is_never_breached(
+    def test_an_owed_season_whose_torrent_the_client_lists_nowhere_keeps_the_merge_waiting(
         self,
         test_config: object,
         tmp_path: Path,
@@ -839,7 +1000,7 @@ class TestTvMergeBreachScope:
         acquire_store: ConcreteAcquireStore,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
-        """Season 2's torrent is absent from one listing: the merge breaks nothing of it, so it keeps its row."""
+        """Season 2's torrent is absent from one listing: where it seeds from is unknown, and unknown is never free."""
         season_two = SeedObligation(
             info_hash="s02hash",
             source_tracker="c411",
@@ -857,15 +1018,130 @@ class TestTvMergeBreachScope:
                 acquire_store,
                 {"Season 01/Fallout S01E01.mkv": "new"},
                 beside=(season_two,),
-                contents={"s01hash": "Season 01"},
+                economy=_WRITTEN,
+                contents={"s01hash": str(tmp_path / "downloads" / "Fallout.S01")},
             )
 
-        assert action == "merged"
-        assert [event.info_hash for event in breaches] == ["s01hash"]
-        stamped = {row.info_hash: row.breached_at is not None for row in acquire_store.seed.list_open()}
-        assert stamped == {"s01hash": True, "s02hash": False}
-        assert "acquire.mark_breach.torrent_unlisted" in caplog.text
+        assert (action, self.reason) == ("skipped", "step.dispatch.seed_client_unread")
+        assert breaches == []
+        _tv.merge.assert_not_called()  # type: ignore[attr-defined]
+        assert "acquire.filing_break.torrent_unlisted" in caplog.text
         assert "s02hash" in caplog.text
+        assert "dispatch.seed_unknown_waits" in caplog.text
+
+    def test_a_veto_while_the_client_cannot_be_read_keeps_the_merge_waiting(
+        self,
+        test_config: object,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        acquire_store: ConcreteAcquireStore,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """The client raises: nothing says the owed torrent seeds elsewhere, so the seeded files are not destroyed."""
+        with caplog.at_level(logging.WARNING):
+            action, breaches = self._merge(
+                test_config,
+                tmp_path,
+                monkeypatch,
+                acquire_store,
+                {"Season 01/Fallout S01E01.mkv": "new"},
+                economy=_WRITTEN,
+                client=_UnansweringClient(),
+            )
+
+        assert (action, self.reason) == ("skipped", "step.dispatch.seed_client_unread")
+        assert breaches == []
+        _tv.merge.assert_not_called()  # type: ignore[attr-defined]
+        assert "dispatch.seed_unknown_waits" in caplog.text
+
+    def test_a_veto_over_a_torrent_listed_with_no_content_path_keeps_the_merge_waiting(
+        self,
+        test_config: object,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        acquire_store: ConcreteAcquireStore,
+    ) -> None:
+        """The client lists the owed torrent and does not say where its files lie: unknown, the merge waits."""
+        action, _breaches = self._merge(
+            test_config,
+            tmp_path,
+            monkeypatch,
+            acquire_store,
+            {"Season 01/Fallout S01E01.mkv": "new"},
+            economy=_WRITTEN,
+            contents={"s01hash": None},
+        )
+
+        assert (action, self.reason) == ("skipped", "step.dispatch.seed_client_unread")
+        _tv.merge.assert_not_called()  # type: ignore[attr-defined]
+
+    def test_a_path_less_owed_row_the_provenance_files_here_keeps_the_merge_waiting(
+        self,
+        test_config: object,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        acquire_store: ConcreteAcquireStore,
+    ) -> None:
+        """The veto counts a row with no path whose torrent is filed here: the wait judges that row too."""
+        pack = SeedObligation(
+            info_hash="packhash",
+            source_tracker="c411",
+            min_seed_time_s=999_999,
+            min_ratio=1.0,
+            added_at=int(time.time()),
+        )
+
+        action, _breaches = self._merge(
+            test_config,
+            tmp_path,
+            monkeypatch,
+            acquire_store,
+            {"Season 01/Fallout S01E01.mkv": "new"},
+            economy=_WRITTEN,
+            pathless=(pack,),
+            filed=("packhash",),
+            contents={"s01hash": str(tmp_path / "downloads" / "Fallout.S01"), "packhash": "Season 01"},
+        )
+
+        assert (action, self.reason) == ("skipped", "step.dispatch.seed_owed")
+        _tv.merge.assert_not_called()  # type: ignore[attr-defined]
+
+    def test_a_filed_torrent_with_no_row_seeding_the_replaced_files_keeps_the_merge_waiting(
+        self,
+        test_config: object,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        acquire_store: ConcreteAcquireStore,
+    ) -> None:
+        """A torrent filed here whose seeding no row records seeds the very episode: unknown, the merge waits."""
+        action, _breaches = self._merge(
+            test_config,
+            tmp_path,
+            monkeypatch,
+            acquire_store,
+            {"Season 01/Fallout S01E01.mkv": "new"},
+            economy=_WRITTEN,
+            filed=("norowhash",),
+            contents={"s01hash": str(tmp_path / "downloads" / "Fallout.S01"), "norowhash": "Season 01"},
+        )
+
+        assert (action, self.reason) == ("skipped", "step.dispatch.seed_obligations_unknown")
+        _tv.merge.assert_not_called()  # type: ignore[attr-defined]
+
+    def test_a_wait_on_a_row_whose_rules_are_not_written_says_so(
+        self,
+        test_config: object,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        acquire_store: ConcreteAcquireStore,
+    ) -> None:
+        """No economy written for the tracker: the wait never ends by itself, and its reason does not say it will."""
+        action, _breaches = self._merge(
+            test_config, tmp_path, monkeypatch, acquire_store, {"Season 01/Fallout S01E01.mkv": "new"}, economy={}
+        )
+
+        assert (action, self.reason) == ("skipped", "step.dispatch.seed_rules_unwritten")
+        _tv.merge.assert_not_called()  # type: ignore[attr-defined]
 
 
 # ---------------------------------------------------------------------------
@@ -891,10 +1167,9 @@ class _RaisingPermit:
 class TestDispatchPermitConsultFailOpen:
     """F2: a raising permit consult must NOT crash dispatch (DESIGN §7.3 / §9).
 
-    The replace/merge proceeds (real media wins), ``dispatch.permit_error`` is
-    logged, and ``mark_breach`` is NOT called (a breach is only recorded on a
-    positive VETO, never on an errored consult). Pre-fix the RuntimeError
-    propagated out of the deletion site and crashed the dispatch.
+    The replace/merge proceeds (real media wins) and ``dispatch.permit_error`` is
+    logged. Pre-fix the RuntimeError propagated out of the deletion site and
+    crashed the dispatch.
     """
 
     def test_movie_replace_raising_permit_proceeds_no_crash(
@@ -924,7 +1199,6 @@ class TestDispatchPermitConsultFailOpen:
         assert result.action == "replaced"
         replace_mock.assert_called_once()
         # Errored consult → NOT a breach.
-        recorder.mark_breach.assert_not_called()
         assert "dispatch.permit_error" in caplog.text
 
     def test_tv_merge_raising_permit_proceeds_no_crash(
@@ -952,5 +1226,4 @@ class TestDispatchPermitConsultFailOpen:
 
         assert result.action == "merged"
         merge_mock.assert_called_once()
-        recorder.mark_breach.assert_not_called()
         assert "dispatch.permit_error" in caplog.text

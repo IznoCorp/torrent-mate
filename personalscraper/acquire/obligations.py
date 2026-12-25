@@ -16,14 +16,18 @@ One pass asks the torrent client ONCE about every unreleased obligation
   anything, because a FALSE release lets the disk cleaner delete files a
   torrent still seeds (``DeleteAuthority`` stops vetoing a released row). A cross-seed
   pair running that torrent is excluded and stopped (``gone``) with the release: what was
-  removed outside the application does not come back by itself;
+  removed outside the application does not come back by itself. A row known owed when the torrent
+  left (:func:`owed_now`: a pass saw it seed, it was never stamped met, and the wall clock misses its
+  floor) is stamped broken with that release and announced (``SeedObligationBreached``): seeding
+  stopped while it was owed. A row whose rules are not written, and one no pass ever saw seeding (its
+  download may never have completed), are unknown, never stamped;
 * a running pair whose entry has no unreleased obligation is looked up in the same call
   and confirmed gone the same way, on its own ``absent_since``. An entry with an
   obligation is timed by the obligation alone;
 * a client error ends the pass with no write (fail-soft, logged).
 
 Pure of any clock: the caller passes ``now``. After each write that changed a row
-it emits ``SeedObligationSatisfied`` / ``SeedObligationReleased`` on the bus (never
+it emits ``SeedObligationSatisfied`` / ``SeedObligationBreached`` / ``SeedObligationReleased`` on the bus (never
 before the write, never for a pass that wrote nothing).
 
 Import direction: acquire/ only; the client arrives through the narrow
@@ -35,7 +39,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal, Protocol, cast
 
-from personalscraper.acquire.events import SeedObligationReleased, SeedObligationSatisfied
+from personalscraper.acquire.events import SeedObligationBreached, SeedObligationReleased, SeedObligationSatisfied
 from personalscraper.api.torrent._base import lookup_scoped
 from personalscraper.logger import get_logger
 
@@ -457,6 +461,95 @@ def judge(
 
 
 @dataclass(frozen=True)
+class Leaving:
+    """What the client said of a torrent at the moment the application removed it.
+
+    Attributes:
+        completed: Whether its download ever completed; a tracker counts no seeding owed on one that did not.
+        figures: Its own ratio and seed time then.
+    """
+
+    completed: bool
+    figures: Figures
+
+
+def leaving_of(item: TorrentItem) -> Leaving:
+    """Read what the client says of *item*, the entry a removal is about to take out.
+
+    Args:
+        item: The entry, as the client lists it.
+
+    Returns:
+        Whether its download completed (its progress is whole, or the client dates its completion), and
+        its ratio and seed time.
+    """
+    completed = item.progress >= 1.0 or item.completion_on is not None
+    return Leaving(completed=completed, figures=Figures(item.ratio, item.seeding_time_s))
+
+
+def _seen_seeding(obligation: SeedObligation) -> bool:
+    """Say whether a sweep ever read *obligation*'s torrent with a seed time above zero.
+
+    Args:
+        obligation: The row.
+
+    Returns:
+        ``False`` for a row no pass observed, or observed only while its torrent had not seeded (it was
+        still downloading): nothing then says its download ever completed.
+    """
+    return obligation.observed_at is not None and (obligation.observed_seed_time_s or 0) > 0
+
+
+def owed_now(
+    obligation: SeedObligation,
+    economies: Mapping[str, TrackerEconomyConfig],
+    now: int,
+    *,
+    leaving: Leaving | None = None,
+) -> bool:
+    """Say whether *obligation* is KNOWN owed at *now*: what a tracker counts broken when the torrent leaves.
+
+    The answer a breach is stamped on. ``True`` only when every one of these holds:
+
+    * the row is open, not broken already, and its rules are written (unknown is never stamped broken);
+    * the sweep never stamped it met: a met row stays met, whatever rule its tracker has written since (a
+      rule tightened afterwards binds what is kept, :func:`judge`, never what was broken);
+    * its download completed. With *leaving*, the client says so; with none (the torrent is already gone),
+      a sweep must have read it seeding (:func:`_seen_seeding`) — a download given up owes no seeding;
+    * its figures miss the binding rule: *leaving*'s own ratio and seed time when the removal has them,
+      else, or when the client reports no seed time, the wall clock on the binding seed floor
+      (:func:`judge`, K5 O-13).
+
+    Args:
+        obligation: The row.
+        economies: Each tracker's economy now (``acquire.standing.tracker_economies``).
+        now: Unix epoch seconds for the wall-clock arm: when the torrent stopped seeding.
+        leaving: What the client said of the torrent as it was removed; ``None`` when nobody read it then.
+
+    Returns:
+        ``True`` only for an open row positively known unmet on a torrent known to have seeded or completed.
+    """
+    if obligation.released_at is not None or obligation.breached_at is not None:
+        return False
+    if obligation.satisfied_at is not None:
+        return False
+    if leaving is None:
+        if not _seen_seeding(obligation):
+            return False
+        verdict = judge(obligation, economies, now=now)
+        return not verdict.unwritten and not verdict.met
+    if not leaving.completed:
+        return False
+    verdict = judge(obligation, economies, figures=leaving.figures)
+    if verdict.unwritten or verdict.met:
+        return False
+    if leaving.figures.seeding_time_s is None:
+        # No seed time reported: the wall clock stands for it, as for a row the sweep has not judged.
+        return not judge(obligation, economies, now=now).met
+    return True
+
+
+@dataclass(frozen=True)
 class ObligationSweepReport:
     """What one sweep pass did.
 
@@ -684,6 +777,20 @@ def sweep_obligations(
         elif obligation.absent_since is None:
             marked_absent += store.seed.mark_absent(obligation.id, now)
         elif now - obligation.absent_since >= confirm_absent_after_s:
+            # The torrent is confirmed gone. Owed at the moment it left (the wall clock read up to the first
+            # pass that missed it), its obligation was broken: stamped before the release closes the row, so
+            # Trackers, the push and the journal say so. Unknown rules, a row never seen seeding and a row
+            # already met are never stamped.
+            broken = owed_now(obligation, economies, obligation.absent_since)
+            if broken:
+                store.seed.mark_breached(obligation.id, now)
+                event_bus.emit(
+                    SeedObligationBreached(
+                        info_hash=obligation.info_hash,
+                        source_tracker=obligation.source_tracker,
+                        dispatched_path=obligation.dispatched_path,
+                    )
+                )
             if store.seed.release(obligation.id, now, "goneFromClient"):
                 released += 1
                 # Before the event: whoever reads on hearing it sees the pair stopped.

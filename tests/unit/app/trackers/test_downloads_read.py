@@ -651,6 +651,26 @@ def test_the_missing_rules_are_named_on_the_rows_tracker_not_the_entrys(
     ]
 
 
+def test_a_stamped_row_whose_rules_are_unwritten_is_never_served_met(
+    config: Config, stores: Stores, tunnels: TunnelRepository
+) -> None:
+    """A stamp proves nothing once the rules are not written: unknown is served, never « met »."""
+    cross_seed = stores.obligation(HASH_A, UNRULED, seed_rule="unknown")
+    stores.seeding.seed.mark_satisfied(cross_seed, NOW, "seedTime")
+    gone = stores.obligation(HASH_B, "gonetrack", seed_rule="time_or_ratio")
+    stores.seeding.seed.mark_satisfied(gone, NOW, "seedTime")
+    client = FakeClient(
+        [entry(HASH_A, tags=[UNRULED], seeding_time_s=1_000), entry(HASH_B, tags=[RULED], seeding_time_s=1_000)]
+    )
+
+    rows = _read(_ruled_config(config), stores, tunnels, client).downloads
+
+    assert [(row.deadline, row.deadline_state, row.rules_tracker) for row in rows] == [
+        (None, "rulesUnwritten", UNRULED),
+        (None, "rulesUnknown", None),
+    ]
+
+
 def test_a_met_obligation_is_met_and_a_broken_one_breached(
     config: Config, stores: Stores, tunnels: TunnelRepository
 ) -> None:

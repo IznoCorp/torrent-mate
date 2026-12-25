@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 from personalscraper.acquire.domain import SeedObligation, WantedItem
-from personalscraper.acquire.events import SeedObligationReleased, TorrentRemoved
+from personalscraper.acquire.events import SeedObligationBreached, SeedObligationReleased, TorrentRemoved
 from personalscraper.acquire.obligations import DEFAULT_CONFIRM_ABSENT_AFTER_S
 from personalscraper.acquire.reconcile import reconcile_wanted
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
@@ -40,7 +40,12 @@ from personalscraper.core.event_bus import Event, EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.sqlite import apply_migrations
 from personalscraper.core.tags import SEED_PURE
-from personalscraper.indexer.destructive_journal import AppDestructionJournal, list_recent
+from personalscraper.indexer.destructive_journal import (
+    INTENT_PREFIX,
+    UNKNOWN_PREFIX,
+    AppDestructionJournal,
+    list_recent,
+)
 from tests._follows import follow_of
 from tests.fixtures.torrent_scope import SCOPED_TORRENT_CONFIG, UNSCOPED_TORRENT_CONFIG
 from tests.fixtures.torrent_scope import torrent as scoped_torrent
@@ -275,7 +280,8 @@ def test_the_shared_files_go_once_and_are_journaled_once(
     _removal(client, store, bus, tmp_path).remove(_HASH_A, True, "account:1")
 
     assert client.deletes == [(_HASH_B, False), (_HASH_A, True)]
-    rows = journal()
+    # The act's own row, once; the intent written before the call is its own row.
+    rows = [row for row in journal() if not str(row["detail"]).startswith(INTENT_PREFIX)]
     assert [(row["op"], row["path"], row["actor"]) for row in rows] == [("delete", str(shared), "account:1")]
 
 
@@ -381,13 +387,17 @@ def test_an_entry_with_no_known_location_keeps_its_files(
     assert client.deletes == [(_HASH_A, False)]
 
 
-def test_each_running_obligation_is_released_removed_here_and_none_is_breached(
+def test_each_running_obligation_is_released_removed_here_and_only_the_owed_one_is_breached(
     store: ConcreteAcquireStore,
     journal: Journal,
     events: tuple[EventBus, list[Event]],
     tmp_path: Path,
 ) -> None:
-    """The siblings' running obligations close ``removedHere`` at the gesture; ``released_on`` names their trackers."""
+    """The siblings' running obligations close ``removedHere`` at the gesture; ``released_on`` names their trackers.
+
+    The one known owed (``c411`` declares its rules) is stamped broken; ``draupnirr`` declares none, so its row
+    is unknown and stays unstamped.
+    """
     shared = _DOWNLOADS / "Release.2026.1080p"
     client = FakeClient(
         [_item(_HASH_A, shared, tags=["c411"]), _item(_HASH_B, shared, tags=[SEED_PURE])], files=_SAME_FILES
@@ -400,7 +410,7 @@ def test_each_running_obligation_is_released_removed_here_and_none_is_breached(
     result = _removal(client, store, bus, tmp_path).remove(_HASH_A, True, "account:1")
 
     assert sorted(result.released_on) == ["c411", "draupnirr"]
-    assert _released(store, on_a) == (_NOW, "removedHere", None)
+    assert _released(store, on_a) == (_NOW, "removedHere", _NOW)
     assert _released(store, on_b) == (_NOW, "removedHere", None)
     assert _released(store, elsewhere) == (None, None, None)
 
@@ -700,7 +710,8 @@ def test_files_outside_the_library_are_deleted_and_journaled(
 
     assert result.files_kept == ()
     assert client.deletes == [(_HASH_A, True)]
-    assert [(row["op"], row["path"]) for row in journal()] == [("delete", str(release))]
+    acts = [row for row in journal() if not str(row["detail"]).startswith(INTENT_PREFIX)]
+    assert [(row["op"], row["path"]) for row in acts] == [("delete", str(release))]
 
 
 class _OwnsNothing:
@@ -1381,3 +1392,230 @@ def test_a_pair_store_fault_does_not_undo_the_removal(
     assert result.removed == (_HASH_A,)
     assert _released(store, oid)[1] == "removedHere"
     assert len(seen) == 1
+
+
+# -- A removal says what it breaks, reads the whole client, and writes its intent first ------------------------
+
+
+def test_a_removal_over_an_owed_obligation_stamps_it_broken_and_says_so(
+    store: ConcreteAcquireStore,
+    journal: Journal,
+    tmp_path: Path,
+) -> None:
+    """The torrent leaves while it still owes its seeding: the row is broken, and the breach is announced."""
+    owed = _obligation(store, _HASH_A, "c411")
+    client = FakeClient([_item(_HASH_A, _DOWNLOADS / "Release", tags=["c411"])])
+    bus = EventBus()
+    breached: list[SeedObligationBreached] = []
+    bus.subscribe(SeedObligationBreached, breached.append)
+
+    _removal(client, store, bus, tmp_path).remove(_HASH_A, False, "account:1")
+
+    assert _released(store, owed) == (_NOW, "removedHere", _NOW)
+    assert [(event.info_hash, event.source_tracker) for event in breached] == [(_HASH_A, "c411")]
+
+
+def test_a_removal_over_an_obligation_whose_rules_are_not_written_stamps_nothing(
+    store: ConcreteAcquireStore,
+    journal: Journal,
+    tmp_path: Path,
+) -> None:
+    """Unknown stays unknown: nothing says what ``draupnirr`` is owed, so nothing says it was broken."""
+    unknown = _obligation(store, _HASH_A, "draupnirr")
+    client = FakeClient([_item(_HASH_A, _DOWNLOADS / "Release", tags=["draupnirr"])])
+    bus = EventBus()
+    breached: list[SeedObligationBreached] = []
+    bus.subscribe(SeedObligationBreached, breached.append)
+
+    _removal(client, store, bus, tmp_path).remove(_HASH_A, False, "account:1")
+
+    assert _released(store, unknown) == (_NOW, "removedHere", None)
+    assert breached == []
+
+
+def test_a_removal_over_a_met_obligation_stamps_nothing(
+    store: ConcreteAcquireStore,
+    journal: Journal,
+    tmp_path: Path,
+) -> None:
+    """A met obligation owed nothing: its removal breaks nothing."""
+    met = _obligation(store, _HASH_A, "c411")
+    store.seed.mark_satisfied(met, _NOW - 10, "seedTime")
+    client = FakeClient([_item(_HASH_A, _DOWNLOADS / "Release", tags=["c411"])])
+    bus = EventBus()
+    breached: list[SeedObligationBreached] = []
+    bus.subscribe(SeedObligationBreached, breached.append)
+
+    _removal(client, store, bus, tmp_path).remove(_HASH_A, False, "account:1")
+
+    assert _released(store, met) == (_NOW, "removedHere", None)
+    assert breached == []
+
+
+def _breaches(bus: EventBus) -> list[SeedObligationBreached]:
+    """Collect every breach *bus* carries.
+
+    Args:
+        bus: The event bus.
+
+    Returns:
+        The list the breaches land in.
+    """
+    breached: list[SeedObligationBreached] = []
+    bus.subscribe(SeedObligationBreached, breached.append)
+    return breached
+
+
+def test_a_removal_of_a_torrent_that_never_completed_stamps_nothing(
+    store: ConcreteAcquireStore, journal: Journal, tmp_path: Path
+) -> None:
+    """A download given up before its end owes no seeding: no tracker counts it, so nothing is broken."""
+    owed = _obligation(store, _HASH_A, "c411")
+    downloading = replace(_item(_HASH_A, _DOWNLOADS / "Release", tags=["c411"]), progress=0.4, state="downloading")
+    bus = EventBus()
+    breached = _breaches(bus)
+
+    _removal(FakeClient([downloading]), store, bus, tmp_path).remove(_HASH_A, False, "account:1")
+
+    assert _released(store, owed) == (_NOW, "removedHere", None)
+    assert breached == []
+
+
+@pytest.mark.parametrize(
+    ("seeding_time_s", "ratio", "broken"),
+    [(_FLOOR_S, 0.0, False), (60, 1.2, False), (60, 0.2, True)],
+    ids=["seeded_its_time", "reached_its_ratio", "neither"],
+)
+def test_a_removal_judges_the_obligation_on_the_figures_the_client_gives(
+    store: ConcreteAcquireStore, journal: Journal, tmp_path: Path, seeding_time_s: int, ratio: float, broken: bool
+) -> None:
+    """The sweep has not stamped the row yet: the torrent's own seed time and ratio say whether it still owed."""
+    row = _obligation(store, _HASH_A, "c411")
+    seeded = replace(_item(_HASH_A, _DOWNLOADS / "Release", tags=["c411"]), seeding_time_s=seeding_time_s, ratio=ratio)
+    bus = EventBus()
+    breached = _breaches(bus)
+
+    _removal(FakeClient([seeded]), store, bus, tmp_path).remove(_HASH_A, False, "account:1")
+
+    assert _released(store, row) == (_NOW, "removedHere", _NOW if broken else None)
+    assert len(breached) == (1 if broken else 0)
+
+
+def test_a_removal_over_an_obligation_met_under_its_written_rule_stamps_nothing_once_the_rule_is_tightened(
+    store: ConcreteAcquireStore, journal: Journal, tmp_path: Path
+) -> None:
+    """Stamped met under an hour's floor; the tracker asks 72 h today: the row stays met, nothing is broken."""
+    met = store.seed.add(
+        SeedObligation(
+            info_hash=_HASH_A, source_tracker="c411", min_seed_time_s=3600, min_ratio=1.0, added_at=_NOW - 7200
+        )
+    )
+    store.seed.mark_satisfied(met, _NOW - 10, "seedTime")
+    seeded = replace(_item(_HASH_A, _DOWNLOADS / "Release", tags=["c411"]), seeding_time_s=3700)
+    bus = EventBus()
+    breached = _breaches(bus)
+
+    _removal(FakeClient([seeded]), store, bus, tmp_path).remove(_HASH_A, False, "account:1")
+
+    assert _released(store, met) == (_NOW, "removedHere", None)
+    assert breached == []
+
+
+class ScopedListingClient(FakeClient):
+    """A shared client built scoped, as the real one is: its plain listings keep to its own category.
+
+    The other instances' entries are reached only through the ``_whole`` twins (``QBitClient``'s), so a
+    guard that reads the plain listing where it means the whole client is caught.
+    """
+
+    def get_all_hashes(self) -> set[str]:
+        """Return this instance's hashes alone."""
+        return {item.hash for item in self.items if item.category == "tm-preprod"}
+
+    def get_by_hashes(self, hashes: set[str]) -> list[TorrentItem]:
+        """Return this instance's entries among *hashes*."""
+        return [item for item in self.items if item.hash in hashes and item.category == "tm-preprod"]
+
+    def get_all_hashes_whole(self) -> set[str]:
+        """Return every hash of the client, whoever's."""
+        return {item.hash for item in self.items}
+
+    def get_by_hashes_whole(self, hashes: set[str]) -> list[TorrentItem]:
+        """Return the entries among *hashes*, whoever's."""
+        return [item for item in self.items if item.hash in hashes]
+
+
+def test_files_another_instance_holds_stay_though_the_scoped_client_does_not_list_its_entry(
+    store: ConcreteAcquireStore,
+    journal: Journal,
+    events: tuple[EventBus, list[Event]],
+    tmp_path: Path,
+) -> None:
+    """« Another entry holds these files » is read on the whole client, not on the instance's own listing."""
+    shared = _DOWNLOADS / "Release.2026.1080p"
+    client = ScopedListingClient(
+        [
+            replace(scoped_torrent(_HASH_A, "tm-preprod"), content_path=shared),
+            replace(scoped_torrent(_HASH_B, None), content_path=shared),
+        ]
+    )
+    bus, _ = events
+
+    result = _scoped_removal(client, store, bus, tmp_path).remove(_HASH_A, True, "account:1")
+
+    assert client.deletes == [(_HASH_A, False)]
+    assert result.files_kept == (_HASH_A,)
+    assert result.files_kept_because == ("shared",)
+
+
+class JournalReadingClient(FakeClient):
+    """A fake client that reads the destructive journal at the moment it is asked to delete files."""
+
+    def __init__(self, items: list[TorrentItem], read: Journal, *, failing: bool = False) -> None:
+        """Hold the entries and the journal's reader.
+
+        Args:
+            items: The torrents the client holds.
+            read: Reads the journal's rows.
+            failing: Whether the delete raises, as a client that stopped answering does.
+        """
+        super().__init__(items)
+        self._read = read
+        self._failing = failing
+        self.journal_at_delete: list[str | None] = []
+
+    def delete(self, hash: str, *, delete_files: bool = False) -> None:
+        """Note what the journal holds, then delete or fail."""
+        if delete_files:
+            self.journal_at_delete = [str(row["detail"]) for row in self._read()]
+        if self._failing:
+            raise ConnectionError("the client stopped answering")
+        super().delete(hash, delete_files=delete_files)
+
+
+def test_the_intent_row_precedes_the_delete_of_the_files(
+    store: ConcreteAcquireStore, journal: Journal, tmp_path: Path
+) -> None:
+    """A stop during the client's delete must leave a trace: the intent is in the journal before the call."""
+    release = _DOWNLOADS / "Release.2026.1080p"
+    client = JournalReadingClient([_item(_HASH_A, release, tags=["c411"])], journal)
+
+    _removal(client, store, EventBus(), tmp_path).remove(_HASH_A, True, "account:1")
+
+    assert len(client.journal_at_delete) == 1 and client.journal_at_delete[0].startswith(INTENT_PREFIX)
+    closing = [str(row["detail"]) for row in journal() if not str(row["detail"]).startswith(INTENT_PREFIX)]
+    assert len(closing) == 1 and not closing[0].startswith(UNKNOWN_PREFIX)
+
+
+def test_a_delete_of_the_files_that_raised_closes_its_intent_unknown(
+    store: ConcreteAcquireStore, journal: Journal, tmp_path: Path
+) -> None:
+    """The client may have acted before it raised: the journal says the outcome is not known."""
+    release = _DOWNLOADS / "Release.2026.1080p"
+    client = JournalReadingClient([_item(_HASH_A, release, tags=["c411"])], journal, failing=True)
+
+    with pytest.raises(ConnectionError):
+        _removal(client, store, EventBus(), tmp_path).remove(_HASH_A, True, "account:1")
+
+    details = sorted(str(row["detail"]) for row in journal())
+    assert [detail.split(": ", 1)[0] for detail in details] == ["intent", "unknown"]

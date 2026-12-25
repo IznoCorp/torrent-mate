@@ -2128,3 +2128,65 @@ def test_rank_season_media_kind_uses_season_tiers() -> None:
     assert scored_season[0][1] == 5
     assert scored_season[0][0].title == "Show.S01.Complete.1080p"
     assert scored_season[1][1] == 0
+
+
+# ---------------------------------------------------------------------------
+# The intent is written even when the tracker publishes no hash
+# ---------------------------------------------------------------------------
+
+#: The hash a magnet carries: what the client will report for it.
+_PAYLOAD_HASH = "0123456789abcdef0123456789abcdef01234567"
+
+
+def _unpublished_hash_orchestrator() -> tuple[GrabOrchestrator, MagicMock]:
+    """Build an orchestrator whose one candidate comes from a tracker that publishes no info-hash."""
+    chosen = TrackerResult(
+        provider="digitalcore",
+        tracker_id="7",
+        title="Some Show 2024 MULTi 1080p WEB x265-GRP",
+        size=ByteSize(3_000_000_000),
+        seeders=42,
+        leechers=1,
+        resolution="1080p",
+        info_hash=None,
+        download_url="/torrents/7/download",
+    )
+    registry = MagicMock()
+    registry.search_candidates.return_value = SearchOutcome(results=[chosen], trackers_queried=1, trackers_errored=0)
+    registry.transports.return_value = {"digitalcore": MagicMock()}
+    torrent_client = MagicMock(spec=TorrentAdder)
+    orchestrator = GrabOrchestrator(
+        tracker_registry=registry,
+        torrent_client=torrent_client,
+        event_bus=EventBus(),
+        ranking=RankingConfig(min_seeders=0),
+        bandwidth=BandwidthConfig(),
+    )
+    return orchestrator, torrent_client
+
+
+def test_the_intent_is_written_with_the_payloads_hash_when_the_tracker_publishes_none() -> None:
+    """A stop between the add and the status write must find an intent: else the release is grabbed twice."""
+    orchestrator, torrent_client = _unpublished_hash_orchestrator()
+    order: list[str] = []
+    torrent_client.add.side_effect = lambda *a, **kw: (order.append("add"), _PAYLOAD_HASH)[1]
+    source = TorrentSource.from_magnet(f"magnet:?xt=urn:btih:{_PAYLOAD_HASH}")
+
+    with patch(_RESOLVE, return_value=source):
+        outcome = orchestrator.grab(_make_wanted(), QualityProfile(), on_intent=lambda h: order.append(f"intent:{h}"))
+
+    assert outcome.disposition == "success"
+    assert order == [f"intent:{_PAYLOAD_HASH}", "add"]
+
+
+def test_a_release_with_no_hash_to_reserve_is_not_added() -> None:
+    """Neither the tracker nor the payload gives a hash: nothing can record the add, so it does not run."""
+    orchestrator, torrent_client = _unpublished_hash_orchestrator()
+    intents: list[str] = []
+
+    with patch(_RESOLVE, return_value=TorrentSource.from_magnet("magnet:?dn=no-hash")):
+        outcome = orchestrator.grab(_make_wanted(), QualityProfile(), on_intent=intents.append)
+
+    assert (outcome.disposition, outcome.reason) == ("retryable", "hash_underivable")
+    assert intents == []
+    torrent_client.add.assert_not_called()

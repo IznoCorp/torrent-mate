@@ -64,7 +64,12 @@ client read · [732] a short client outage before a pass · [706] season airing 
 unreadable search · [855] a marked torrent reswitched like another · [839] releases read empty for a
 show key with no season · [834, 863, 670] audio and language tokens the ranking misses, ties with no
 break · [994–998] quarantined-store and reswitch states said nowhere · [678] unknown hit-and-run count
-stored as 0 · [816] a cross-seed request fired while cross-seed is off.
+stored as 0 · [816] a cross-seed request fired while cross-seed is off · [reading of torrent-mate#1527]
+the sandbox purge journals and releases after the client's delete, with no intent row before it, and
+lists the whole client once per torrent it decides on (`acquire/preprod_purge.py:331`, `:338`) ·
+[reading of torrent-mate#1527] a release whose payload yields no hash is answered retryable
+`hash_underivable` with no bound: every pass fetches the same payload again
+(`acquire/orchestrator.py:1553`).
 
 Files and index: [690] an archive extraction overwrites a same-named file · [694] a film the sorter
 parked tells no screen · [699] the name cleaner eats title words · [725] a left ingest source is never

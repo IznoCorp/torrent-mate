@@ -91,7 +91,7 @@ from __future__ import annotations
 
 import os
 import shutil
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Protocol
@@ -789,6 +789,7 @@ def reswitch_stalled(
     dead_after_s: float = DEFAULT_DEAD_AFTER_S,
     dead_swarm_min_age_s: float = DEAD_SWARM_MIN_AGE_S,
     journal: ReswitchJournal | None = None,
+    files_reading: Callable[[TorrentItem], FilesReading] | None = None,
 ) -> ReswitchSummary:
     """Switch every dead-stalled grabbed release for a fresh one (reswitch #342).
 
@@ -811,6 +812,10 @@ def reswitch_stalled(
         journal: Traces the destruction of the files: the intent BEFORE the delete, the act's row or
             the ``unknown:`` row after it. ``None``, or a journal that does not answer, keeps the files:
             nothing is removed untraced.
+        files_reading: Reads what the files of a dead grab owe, under the delete permit's own economies
+            and tracker resolver (:meth:`DeleteAuthority.files_reading`). ``None`` (no authority wired)
+            reads the store with no tracker's rules known: nothing is then read free, so only a known
+            unmet obligation lets the files go.
 
     Returns:
         A :class:`ReswitchSummary` with the checked / reswitched counts, why the pass switched nothing
@@ -892,8 +897,13 @@ def reswitch_stalled(
         try:
             # The obligation and the listing are read BEFORE anything is written (R4): one that raises leaves the
             # row grabbed, its hash unburnt, the torrent in the client.
-            # Today's reading, untouched (A2/A3 open): no tracker arm, no row arm.
-            reading = obligation_state(store, info_hash, added_on=item.added_on, rule_unknown=False, economies=None)
+            # Judged with the delete permit's own rules: a stamped row whose rules are not written reads
+            # UNKNOWN, never FREE, and keeps the files (said ``obligation_unknown``).
+            reading = (
+                files_reading(item)
+                if files_reading is not None
+                else obligation_state(store, info_hash, added_on=item.added_on, rule_unknown=True, economies={})
+            )
             kept_because = _keeps_files(torrent_client, item, reading)
             # Atomic append-hash + requeue before the delete — a delete failure afterwards can
             # never leave the hash unrecorded (which would loop back onto it). The
