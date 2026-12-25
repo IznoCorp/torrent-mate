@@ -435,11 +435,14 @@ class PlexMatch:
         title: The matched medium's title; when nothing was found, the title held, the one looked for.
         media_key: Its key, when the match names one.
         found: ``False`` when Plex showed no item for the filed folder: nothing was matched.
+        title_suspect: ``True`` when Plex's item carries the identifier held and another title: the
+            match is the right one, there is nothing a correction would change, only to confirm.
     """
 
     title: str
     media_key: str | None = None
     found: bool = True
+    title_suspect: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -576,6 +579,8 @@ _MATCH_KEY: Final = "match_key"
 _HELD_TITLE: Final = "held_title"
 _CAUSE: Final = "cause"
 _CAUSE_NOT_FOUND: Final = "not_found"
+#: The cause of a ``plex_match`` block whose item holds the right identifier under another title (``plex.py``).
+_CAUSE_TITLE_SUSPECT: Final = "title_suspect"
 
 #: The wanted statuses with no card: the row is at its end, or its season's episodes carry it.
 _ENDED_STATUSES: Final = frozenset({"done", "abandoned", "fallback_episodes"})
@@ -713,6 +718,30 @@ def superseded_holds(tunnels: Sequence[Tunnel], staging_root: PurePath) -> dict[
         for media_id, tunnel in latest.items()
         if tunnel.closure_reason is ClosureReason.SUPERSEDED and tunnel.folder_left_at is None
     }
+
+
+#: A library media folder's name, ``Title (Year)``: the title is what stands before the year.
+_FILED_FOLDER: Final = re.compile(r"^(?P<title>.*\S)\s+\((?:19|20)\d{2}\)$")
+
+
+def _filed_title(filed_path: str | None) -> str | None:
+    """The title of the medium a tunnel filed, read off its library folder's name.
+
+    The dispatch names a media folder ``Title (Year)``; a folder with no year is its own title.
+
+    Args:
+        filed_path: The media folder the dispatch filed into, ``None`` while nothing is filed.
+
+    Returns:
+        The title, NFC; ``None`` while nothing is filed or when the path names no folder.
+    """
+    if filed_path is None:
+        return None
+    name = unicodedata.normalize("NFC", PurePosixPath(filed_path).name).strip()
+    if not name:
+        return None
+    found = _FILED_FOLDER.match(name)
+    return found.group("title") if found is not None else name
 
 
 def named_staged_media(
@@ -1197,15 +1226,21 @@ def _bucket_of(acquisition: Acquisition, down: Sequence[TrackerDown] = ()) -> _B
     key waits on the tracker's settings), and « À traiter » carries every block that asks for one (the
     operator's amended ruling, operator-method.md « Environnements et back-end »).
 
+    A ONE-OFF REQUEST keeps its card where a follow's row has none (row 1016): « Suivis » says what a follow's
+    search found, and never lists a request, so a request on which nothing moves was on no screen at all and
+    could be neither seen nor abandoned. Its waiting row is in flight, saying what its last search found and
+    when the next one runs.
+
     Args:
         acquisition: The acquisition.
         down: The trackers that do not answer.
 
     Returns:
-        Its bucket; ``None`` for a row at its end, owned, or on which nothing moves.
+        Its bucket; ``None`` for a row at its end, owned, or a follow's on which nothing moves.
     """
     if acquisition.status in _ENDED_STATUSES:
         return None
+    unmoving = None if not _asked_once(acquisition) else _Bucket.IN_FLIGHT
     state = derive_episode_state(
         owned=acquisition.owned,
         wanted_status=acquisition.status,
@@ -1213,11 +1248,26 @@ def _bucket_of(acquisition: Acquisition, down: Sequence[TrackerDown] = ()) -> _B
         last_search_found=acquisition.last_search_found,
     )
     if state == "pending" and acquisition.last_search_outcome in _NOT_FOUND_OUTCOMES:
-        return None
+        return unmoving
     inconclusive = state == "unverified" and acquisition.last_search_outcome is not None
     if inconclusive and acquisition.status != _SEARCHING and not _held_by(acquisition, down):
-        return None
+        return unmoving
     return _BUCKET_OF_STATE.get(state)
+
+
+def _asked_once(acquisition: Acquisition) -> bool:
+    """Whether an acquisition is a standing one-off request's: every requester asked it once, none follows.
+
+    A removed request reads ``requestRemoved`` and is none: its rows are closed by the removal. A row
+    nobody asked for is the owner's, asking as its follow's scope does (``AcquireFacts._requesters``).
+
+    Args:
+        acquisition: The acquisition.
+
+    Returns:
+        True when it has requesters and each asked as a one-off request.
+    """
+    return bool(acquisition.requesters) and all(one.via is RequesterVia.REQUEST for one in acquisition.requesters)
 
 
 class CardReads:
@@ -1563,7 +1613,9 @@ class CardReads:
         title = (
             named.title
             if named is not None
-            else tunnel.release_name
+            # A journey no acquisition names: its medium's own title once filed, the release's only before.
+            else _filed_title(tunnel.filed_path)
+            or tunnel.release_name
             or (PurePosixPath(tunnel.staging_path).name if tunnel.staging_path else None)
             or tunnel.id
         )
@@ -1737,7 +1789,9 @@ class CardReads:
         if not isinstance(title, str):
             return None
         key = details.get(_MATCH_KEY)
-        return PlexMatch(title, key if isinstance(key, str) else None)
+        return PlexMatch(
+            title, key if isinstance(key, str) else None, title_suspect=details.get(_CAUSE) == _CAUSE_TITLE_SUSPECT
+        )
 
     def _tunnel_ladder(
         self, tunnel: Tunnel, acquisition: Acquisition | None, carried: Sequence[Acquisition] = ()

@@ -231,7 +231,11 @@ def test_a_followed_season_whose_absorb_fails_leaves_no_season_row(world: Follow
 
 
 def test_a_removed_follow_asked_one_season_gives_up_its_other_seasons(world: FollowWorld) -> None:
-    """Revived as a request of season 2: season 1's open rows are abandoned, its grabbed one left to run."""
+    """Revived as a request of season 2: season 1's waiting rows stay closed, its grabbed one left to run.
+
+    The removal closed every waiting row that held no torrent (row 921), season 2's episode among them: the
+    season row asked now carries that season, and the closed episode row is not taken back on its own.
+    """
     _hold_show(world)
     row = _followed(world)
     first_season = world.season_row(row, 1)
@@ -247,15 +251,18 @@ def test_a_removed_follow_asked_one_season_gives_up_its_other_seasons(world: Fol
     assert world.requesters(row) == {BOB: ("request", None, False)}
     assert (world.status(first_season), world.status(first_episode)) == ("abandoned", "abandoned")
     assert world.status(first_grabbed) == "grabbed"
-    assert world.status(second_episode) == "absorbed"
+    assert world.status(second_episode) == "abandoned"
     assert (asked.reused, asked.queued) == (False, True)
 
 
 def test_a_removed_follow_whose_season_is_still_open_is_reused_and_primed(world: FollowWorld) -> None:
-    """The kept season row answers ``reused``; the ask turned the row back on, so it is primed all the same."""
+    """The kept season row answers ``reused``; the ask turned the row back on, so it is primed all the same.
+
+    A removal keeps only the rows in flight (row 921): the season row is one a search is running on.
+    """
     _hold_show(world)
     row = _followed(world)
-    world.season_row(row, 2)
+    world.season_row(row, 2, status="searching")
     world.follows.remove(actor(ALICE), SHOW)
     world.settle_all()
 
@@ -324,11 +331,15 @@ def test_an_asked_season_names_only_the_rows_the_store_absorbed(world: FollowWor
 
 
 def test_a_revived_request_announces_the_rows_it_gives_up(world: FollowWorld) -> None:
-    """Each row abandoned outside the asked season leaves the queue: ``WantedAbandoned``."""
+    """Each row abandoned outside the asked season leaves the queue: ``WantedAbandoned``.
+
+    The removal already closed the waiting rows (row 921); the two given up here are those a search was
+    running on when the follow was removed, which the removal leaves.
+    """
     _hold_show(world)
     row = _followed(world)
-    world.season_row(row, 1)
-    world.episode(row, 1, 5, "available")
+    world.season_row(row, 1, status="searching")
+    world.episode(row, 1, 5, "searching")
     world.follows.remove(actor(ALICE), SHOW)
     abandoned: list[WantedAbandoned] = []
     world.bus.subscribe(WantedAbandoned, abandoned.append)

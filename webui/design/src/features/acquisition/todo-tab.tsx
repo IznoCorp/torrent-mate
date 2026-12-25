@@ -16,7 +16,7 @@ import type { ReactElement } from "react";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import { offeredFeet } from "./act-rights";
 import { useRights } from "../../lib/account";
-import { blockDoor, mediumCardMarkup, onSchedule, outageCardMarkup, plexFoundNothing, triggerHoldCardMarkup } from "./card-markup";
+import { blockDoor, mediumCardMarkup, onSchedule, outageCardMarkup, plexFoundNothing, plexTitleSuspect, triggerHoldCardMarkup } from "./card-markup";
 import { closureFoot } from "./closure-markup";
 import { outageCards, setAsideCards, todoCards } from "../../lib/arrival-slots";
 import { causeOf, opensProfile, orderTodoItems } from "./todo-order";
@@ -118,6 +118,12 @@ export function TodoTab(): ReactElement {
         ...ofJourney(card, { label: t("screens.acquisition.plexCorrectFoot"), solid: true, attributes: { "data-plex-correct": card.title, ...onJourney(card) } }),
         ...ofJourney(card, { label: t("screens.acquisition.plexRecheckFoot"), attributes: { "data-journey-requeue": card.title, ...onJourney(card) } }),
         ...ofJourney(card, { label: t("screens.acquisition.abandonFoot"), attributes: { "data-plex-abandon": card.title, ...onJourney(card) } }),
+      ], card, rights);
+    // THE RIGHT IDENTIFIER UNDER ANOTHER TITLE is confirmed and nothing else: « Corriger » re-matches Plex
+    // on the identifier it already holds, and changed nothing.
+    if (cause === "plex" && plexTitleSuspect(card.plexMatch))
+      return offeredFeet([
+        ...ofJourney(card, { label: t("screens.acquisition.plexConfirmFoot"), solid: true, attributes: { "data-plex-confirm": card.title, ...onJourney(card) } }),
       ], card, rights);
     // A MATCH TO CONFIRM is answered on the match itself, never by an identity pick.
     if (cause === "plex")

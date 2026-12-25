@@ -2957,11 +2957,17 @@
         "properties": {
           "actor": {
             "enum": [
+              "clean",
+              "cleanup",
               "cli",
+              "crash-recovery",
               "dispatch",
               "disk-clean",
               "maintenance",
               "preprod-purge",
+              "reswitch",
+              "scrape",
+              "sort",
               "web"
             ],
             "title": "Actor",
@@ -3509,7 +3515,7 @@
       },
       "LibraryItemsPage": {
         "additionalProperties": false,
-        "description": "``readLibraryItems``'s answer: one page and its three counts.\n\nAttributes:\n    total: The library's count when nothing filters, else ``matching``.\n    matching: How many entries the question matches.\n    loaded: How many entries the library holds, whatever is filtered.\n    items: The page's entries.",
+        "description": "``readLibraryItems``'s answer: one page, its three counts, and the folders no id names.\n\nAttributes:\n    total: The library's count when nothing filters, else ``matching``.\n    matching: How many entries the question matches.\n    loaded: How many entries the library holds, whatever is filtered.\n    items: The page's entries.\n    unidentified: The library folders holding no provider id, whatever the page and the filter:\n        they are on no listing, so they are served beside it.",
         "properties": {
           "items": {
             "items": {
@@ -3529,13 +3535,21 @@
           "total": {
             "title": "Total",
             "type": "integer"
+          },
+          "unidentified": {
+            "items": {
+              "$ref": "#/components/schemas/UnidentifiedFolder"
+            },
+            "title": "Unidentified",
+            "type": "array"
           }
         },
         "required": [
           "total",
           "matching",
           "loaded",
-          "items"
+          "items",
+          "unidentified"
         ],
         "title": "LibraryItemsPage",
         "type": "object"
@@ -5297,7 +5311,7 @@
       },
       "PlexMatchModel": {
         "additionalProperties": false,
-        "description": "The contract's ``PlexMatch``: the medium Plex matched a filed folder to.\n\nAttributes:\n    title: Its title; the title held when nothing was found.\n    ids: Its provider identity, ``None`` when the match names no key the providers know.\n    found: ``False`` when Plex showed no item for the filed folder; left out otherwise.",
+        "description": "The contract's ``PlexMatch``: the medium Plex matched a filed folder to.\n\nAttributes:\n    title: Its title; the title held when nothing was found.\n    ids: Its provider identity, ``None`` when the match names no key the providers know.\n    found: ``False`` when Plex showed no item for the filed folder; left out otherwise.\n    title_suspect: ``True`` when Plex holds the identifier held under another title: the match is\n        the right one, to confirm, and no correction would change it; left out otherwise.",
         "properties": {
           "found": {
             "default": true,
@@ -5328,6 +5342,11 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "titleSuspect": {
+            "default": false,
+            "title": "Titlesuspect",
+            "type": "boolean"
           }
         },
         "required": [
@@ -6433,7 +6452,13 @@
         "description": "Why a release was refused: a demand of the quality profile, or the identity of the wanted film.",
         "enum": [
           "language",
-          "title"
+          "title",
+          "resolution",
+          "stereo_3d",
+          "seeders",
+          "not_video",
+          "adult",
+          "identity"
         ],
         "title": "RefusalCause",
         "type": "string"
@@ -7053,12 +7078,18 @@
       },
       "RunActionBody": {
         "additionalProperties": false,
-        "description": "``runMaintenanceAction``'s body.\n\nAttributes:\n    dry_run: Preview the action without modifying anything; absent, the run is real.",
+        "description": "``runMaintenanceAction``'s body.\n\nAttributes:\n    dry_run: Preview the action without modifying anything. Absent, the run is the preview when\n        the action has one; a real run is asked by ``false``, never by saying nothing.",
         "properties": {
           "dryRun": {
-            "default": false,
-            "title": "Dryrun",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dryrun"
           }
         },
         "title": "RunActionBody",
@@ -7284,7 +7315,7 @@
         "type": "object"
       },
       "RunErrorCode": {
-        "description": "Why a run failed when the engine itself says so: a closed set the interface words.\n\nIt is the contract's ``RunDetail.errorCode``.\n\nAn exception's text and a child's output tail are not codes: they stay in ``error`` verbatim.\nEach code travels with its facts (``error_params``), so the interface words them in the\nreader's language. ``NFO_NO_ID`` is a tunnel's Plex check refused for want of an id in the filed\nfolder's NFO (``folder``).\n\nThe tunnel's other refusals, each raised by the rung's kernel with its facts: ``NO_FILED_FOLDER``,\n``NO_TORRENT_CLIENT``, ``NO_MEDIUM`` (none), ``TORRENT_NOT_COMPLETED`` (``hash``), ``INGEST_REFUSED``\n(``kind``, ``reason``), ``SORT_REFUSED`` (``status``, ``detail``), ``CLEAN_FAILED`` and\n``ENFORCE_FAILED`` (``problems``), ``SCRAPE_FAILED`` (``error``), ``VERIFY_BLOCKED`` and\n``VERIFY_BLOCKED_AT_DISPATCH`` (``status``, ``checks``), ``DISPATCH_REFUSED`` (``action``, ``reason``,\nand ``refusal``: ``outside_sandbox`` when a sandbox's guard refused the destination).",
+        "description": "Why a run failed when the engine itself says so: a closed set the interface words.\n\nIt is the contract's ``RunDetail.errorCode``.\n\nAn exception's text and a child's output tail are not codes: they stay in ``error`` verbatim.\nEach code travels with its facts (``error_params``), so the interface words them in the\nreader's language. ``NFO_NO_ID`` is a tunnel's Plex check refused for want of an id in the filed\nfolder's NFO (``folder``).\n\nThe tunnel's other refusals, each raised by the rung's kernel with its facts: ``NO_FILED_FOLDER``,\n``NO_TORRENT_CLIENT``, ``NO_MEDIUM`` (none), ``TORRENT_NOT_COMPLETED`` (``hash``), ``INGEST_REFUSED``\n(``kind``, ``reason``), ``SORT_REFUSED`` (``status``, ``detail``), ``CLEAN_FAILED`` and\n``ENFORCE_FAILED`` (``problems``), ``SCRAPE_FAILED`` (``error``), ``VERIFY_BLOCKED`` and\n``VERIFY_BLOCKED_AT_DISPATCH`` (``status``, ``checks``), ``DISPATCH_REFUSED`` (``action``, ``reason``,\nand ``refusal``: ``outside_sandbox`` when a sandbox's guard refused the destination).\n\nA job the worker runs in its own process: ``JOB_FAILED`` when its body answered a failing exit code\n(``code``), ``CONFIG_INVALID`` when the providers' configuration refused to load, ``ENGINE_ERROR`` for\nany other exception (``kind``, its class), ``HEALTH_ANOMALIES`` when the health check found something\n(``count``, and whichever of ``services``, ``disks``, ``log_errors``, ``log_unreadable`` it found). The\nexception's text and the anomaly lines stay in ``error``, which the interface shows as a detail.",
         "enum": [
           "queue_timeout",
           "requeue_timeout",
@@ -7301,7 +7332,11 @@
           "verify_blocked",
           "verify_blocked_at_dispatch",
           "dispatch_refused",
-          "no_medium"
+          "no_medium",
+          "job_failed",
+          "config_invalid",
+          "engine_error",
+          "health_anomalies"
         ],
         "title": "RunErrorCode",
         "type": "string"
@@ -7345,11 +7380,12 @@
         "type": "string"
       },
       "RunOutcome": {
-        "description": "How a run ended, or that it has not (the contract's ``RunOutcome``).",
+        "description": "How a run ended, or that it has not (the contract's ``RunOutcome``).\n\n``incomplete`` is a run that did not fail and did not do all it was asked: it deferred items, or\ncould not read a disk.",
         "enum": [
           "success",
           "error",
           "killed",
+          "incomplete",
           "running",
           "paused",
           "queued"
@@ -8793,6 +8829,7 @@
           "step.ingest.item_failed",
           "step.ingest.aborted",
           "step.ingest.no_torrent_client",
+          "step.ingest.client_off",
           "step.ingest.client_locked_out",
           "step.ingest.client_auth_refused",
           "step.ingest.client_unreachable",
@@ -9719,6 +9756,42 @@
           "language"
         ],
         "title": "TrailerModel",
+        "type": "object"
+      },
+      "UnidentifiedFolder": {
+        "additionalProperties": false,
+        "description": "One library folder no provider id names: shown apart, read-only (it has no sheet and no act).\n\nAttributes:\n    title: The title the index holds for it.\n    kind: ``movie`` or ``show``.\n    path: Its media folder, or ``None`` when the index records none.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "kind",
+          "path"
+        ],
+        "title": "UnidentifiedFolder",
         "type": "object"
       },
       "UpdateAccountBody": {

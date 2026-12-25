@@ -39,6 +39,8 @@ import { bridge } from "../../lib/shell-doors";
 import { catalogueSeasons } from "../../lib/media-sheet";
 import { followOf, followStanding } from "./follow-of";
 import { DecisionBlock } from "../acquisition/decision-block";
+import { cardPanelAddress } from "../acquisition/card-markup";
+import { useLiveCard } from "./film-acquisition";
 
 /**
  * What the route hands the screen, owned by other features, so they compose in
@@ -214,6 +216,13 @@ export function MediaScreen({ readFollows, crossSeed, kind }: MediaScreenPropert
     .slice()
     .sort((slice, index) => index.number - slice.number);
   const prov = sheet?.ids ?? {};
+  // A FILM NOT HELD WHOSE ACQUISITION IS LIVE says so and leads to its card: found by the
+  // medium's key, as the season rows find theirs — a removed follow leaves the download running.
+  const liveCard = useLiveCard(title, { [provider]: id, ...prov });
+  const acquisition = isFilm === true && ownershipKnown && !owns ? liveCard : null;
+  // ADDRESSED BY AN ID THE CARD SERVES, never its title (two cards may share one).
+  const acquisitionPanel = acquisition !== null && (acquisition.journeyId != null || acquisition.acquisitionId != null)
+    ? cardPanelAddress(acquisition) : null;
   // THE HEADER NAMES THE MEDIUM, NEVER ITS ADDRESS (row 532, D9). `/media/tmdb/14337` is
   // the route's own plumbing and tells a reader nothing; the title is what the tap carried
   // at frame one and what the sheet then served. Before either, the bar says nothing rather
@@ -311,6 +320,7 @@ export function MediaScreen({ readFollows, crossSeed, kind }: MediaScreenPropert
             sheet={sheet}
             isFilm={isFilm}
             owns={owns}
+            acquiring={acquisition !== null}
             followed={followed}
             standing={standing}
             followTitle={followTitle}
@@ -337,7 +347,7 @@ export function MediaScreen({ readFollows, crossSeed, kind }: MediaScreenPropert
               S1, § 13): found here by the medium's provider ids. */}
           <DecisionBlock subject={{ title, ids: prov }} />
 
-          <MediaDetails title={title} isFilm={isFilm} owns={owns} followed={followed} standing={standing} prov={prov} inFlight={inFlight} identified={identified} metadataRefreshedAt={sheet?.metadataRefreshedAt ?? null} />
+          <MediaDetails title={title} isFilm={isFilm} owns={owns} followed={followed} standing={standing} prov={prov} inFlight={inFlight} identified={identified} metadataRefreshedAt={sheet?.metadataRefreshedAt ?? null} acquiring={acquisition !== null} acquisitionPanel={acquisitionPanel} />
 
           {/* BELOW THE SHEET'S OWN CONTENT, the medium's cross-seed (§ 19) —
               the trackers feature's block, for whoever may see the trackers. */}

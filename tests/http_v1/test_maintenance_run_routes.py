@@ -20,7 +20,7 @@ from fastapi.testclient import TestClient
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
-from personalscraper.app.maintenance.actions import CATALOGUE
+from personalscraper.app.maintenance.actions import CATALOGUE, ActionRisk
 from personalscraper.app.services import AppServices
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.model import (
@@ -174,8 +174,8 @@ class TestAskARun:
 
     @pytest.mark.parametrize(
         ("dry_run", "kind", "asked"),
-        [(False, RunKind.MAINTENANCE, False), (True, RunKind.JOB, True), (None, RunKind.MAINTENANCE, False)],
-        ids=["real", "dry", "empty-body-is-real"],
+        [(False, RunKind.MAINTENANCE, False), (True, RunKind.JOB, True), (None, RunKind.JOB, True)],
+        ids=["real", "dry", "empty-body-is-the-preview"],
     )
     def test_it_answers_the_queued_request(
         self, v1_client: Callable[..., TestClient], dry_run: bool | None, kind: RunKind, asked: bool
@@ -305,6 +305,21 @@ class TestRefusals:
         refused = self._refused(v1_client(rights=_PILOT), "library-verify", dry_run=True)
 
         assert refused == (400, "request.invalid")
+
+    def test_an_empty_body_never_runs_a_writing_action_that_has_no_preview(
+        self, v1_client: Callable[..., TestClient]
+    ) -> None:
+        """No mode named: a read-only action runs, a writing one with no dry run is refused, never run for real."""
+        client = v1_client(rights=_PILOT)
+        writing = next(a.id for a in CATALOGUE.values() if not a.dry_run and a.risk is not ActionRisk.RO)
+        read_only = next(a.id for a in CATALOGUE.values() if not a.dry_run and a.risk is ActionRisk.RO)
+
+        refused = _run(client, writing)
+
+        assert (refused.status_code, refused.json()["code"]) == (400, "request.invalid")
+        assert _queued(client) == ()
+        assert _run(client, read_only).status_code == 200
+        assert [request.asked_job for request in _queued(client)] == [MaintenanceJob(read_only, False)]
 
     def test_a_body_naming_something_else(self, v1_client: Callable[..., TestClient]) -> None:
         """400 ``request.invalid``: a misspelt ``dryRun`` never runs for real."""

@@ -1,5 +1,4 @@
-// THE ADD SCREEN'S VERBS: a search result's act, and the replacement it may
-// ask to confirm.
+// THE ADD SCREEN'S VERBS: a search result's act.
 //
 // THE ACT CARRIES THE LIST POSITION, not the title: a search can return the
 // same title twice — « Star Wars : The Clone Wars » is both a film and a series
@@ -7,7 +6,7 @@
 import i18next from "i18next";
 import { registerVerb } from "../../lib/verbs";
 import { queueActions, type Identity } from "../../lib/queue";
-import { bridge, dialog, panel, toast, redraw } from "../../lib/shell-doors";
+import { bridge, panel, toast, redraw } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
 import { addressSeam } from "../../lib/addresses";
 import { entriesAbovePage } from "../../lib/navigation-entry";
@@ -18,6 +17,7 @@ import { identifying, markAdded, forgetAdded } from "./add-visit";
 import { answerMatch, heldMatch } from "./plex-verbs";
 import { resolveMedium } from "./resolution-verbs";
 import { idQuery, type IdProvider } from "./id-examples";
+import { replacesHeld } from "./add-held";
 import { read } from "../../lib/query-client";
 import type { SearchResult, SearchResults } from "./types";
 
@@ -90,36 +90,6 @@ function identityOf(result: SearchResult): Identity | undefined {
 }
 
 /**
- * Asks before an acquisition replaces a medium already in the library.
- *
- * Args:
- *     index: The result's position, carried by the confirmation's own act.
- *     title: The result's title.
- *     isMovie: Whether the result is a film, which names it in the question.
- */
-function askBeforeReplace(index: number, title: string, isMovie: boolean): void {
-  const say = (key: string, options?: Record<string, string>) =>
-    i18next.t(`verbs.acquisition.${key}`, options);
-  dialog?.open({
-    heading: say("replaceHeading", { title }),
-    body: [
-      {
-        type: "paragraph",
-        runs: [
-          { text: say(isMovie ? "replaceMovieOwned" : "replaceMediumOwned") },
-          { text: say("replaceEmphasis"), strong: true },
-          { text: say("replaceAfter") },
-        ],
-      },
-    ],
-    actions: [
-      { text: say("replace"), tone: "danger", target: { "data-confirmadd": String(index) } },
-      { text: say("replaceCancel"), tone: "ghost", dismiss: true },
-    ],
-  });
-}
-
-/**
  * Follows a result, marking it added before the layer answers and taking the
  * mark back if the layer refuses.
  *
@@ -153,8 +123,7 @@ export type IdOutcome = { kind: "added" } | { kind: "missing" } | { kind: "owned
  *
  * The provider search is asked for the identifier; the medium it answers is followed
  * as a tapped result is — or identifies the folder, when the screen was opened
- * for one. A medium already owned is not replaced from here: a replacement is
- * confirmed on its own row, which a search by its title draws.
+ * for one. A film already owned is not added again: nothing replaces a held film.
  *
  * Args:
  *     provider: The source chosen.
@@ -171,7 +140,7 @@ export async function addById(provider: IdProvider, id: string): Promise<IdOutco
     identify(result);
     return { kind: "added" };
   }
-  if (result.owned) return { kind: "owned", title: result.title };
+  if (replacesHeld(result)) return { kind: "owned", title: result.title };
   followResult(result);
   return { kind: "added" };
 }
@@ -186,19 +155,12 @@ registerVerb("add", (value) => {
     identify(result);
     return;
   }
+  // A FILM THE LIBRARY HOLDS IS NOT ADDED AGAIN: no operation replaces a held film, and the
+  // confirmation that stood here said « remplacement en file » and sent nothing. Its panel
+  // offers no act (`panel-add.ts`); this refusal holds for an act reached any other way.
+  if (replacesHeld(result)) return;
   // The act lives in the result's panel, which must not stay open behind
-  // what comes next — the confirmation, or the list redrawn in place.
+  // the list redrawn in place.
   panel.close();
-  if (result.owned) {
-    askBeforeReplace(index, result.title, result.kind === "movie");
-    return;
-  }
   followResult(result);
-});
-registerVerb("confirmadd", (value) => {
-  const result = searchResults?.().results[Number(value)];
-  if (result !== undefined) markAdded(result);
-  store.touch();
-  dialog?.close();
-  toast?.show({ message: i18next.t("verbs.acquisition.replacementQueued") });
 });

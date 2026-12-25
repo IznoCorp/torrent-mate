@@ -139,4 +139,15 @@ describe("« Ce que ce passage a laissé »", () => {
     expect(leftSomething(passage({ counts: { blocked: 1 } }))).toBe(true);
     expect(page(passage({ status: "blocked" }))).toContain(say("screens.run.leftBehind"));
   });
+
+  it("is never drawn for a failed job or command: only a pipeline passage handles a medium", () => {
+    const job: Schemas["RunDetail"] = {
+      ...passage({}), kind: "maintenance", command: "health-check", outcome: "error", subject: null,
+      steps: [{ name: "health-check", status: "error", startedAt: null, endedAt: RUN_END, counts: { anomalies: 2 }, reasons: [] }],
+    };
+    expect(leftSomething(job)).toBe(false);
+    expect(page(job)).not.toContain(say("screens.run.leftBehind"));
+    // The same steps on a pipeline passage do leave something: the kind is what decides.
+    expect(leftSomething({ ...job, kind: "pipeline" })).toBe(true);
+  });
 });

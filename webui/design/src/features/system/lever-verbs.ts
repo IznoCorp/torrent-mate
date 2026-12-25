@@ -11,7 +11,8 @@
 // the one B-371 is, one page away.
 import { registerVerb } from "../../lib/verbs";
 import { HELD, send, sharedQueryClient } from "../../lib/query-client";
-import { panel } from "../../lib/shell-doors";
+import i18next from "i18next";
+import { dialog, panel } from "../../lib/shell-doors";
 
 /** The reads a lever moves, so what is on screen follows what was asked. */
 const PIPELINE = ["/api/v1/pipeline/status"];
@@ -19,6 +20,9 @@ const LOCKS = ["/api/v1/maintenance/locks"];
 
 /** What the automatic trigger's control carries when it would turn it on. */
 const ON = "on";
+
+/** The automatic trigger's switch. */
+const WATCHER = "/api/v1/pipeline/watcher";
 
 /**
  * Asks the server, then re-reads what the section draws.
@@ -48,8 +52,20 @@ registerVerb("pipeline-resume", () => {
 // current state and flipped it would be deciding from a copy of the truth it is
 // about to change. The markup says what the press MEANS; the server says what
 // is true afterwards.
+//
+// TURNING IT OFF IS A STOPPING ACT, and is confirmed like the others: once off, finished downloads wait and
+// nothing says so on the screen the person goes back to. Turning it on stops nothing and is sent at once.
 registerVerb("watcher", (value) => {
-  void ask("/api/v1/pipeline/watcher", { enabled: value === ON });
+  if (value === ON) return void ask(WATCHER, { enabled: true });
+  const say = (word: string) => i18next.t(`screens.system.turnTriggerOffConfirm.${word}`);
+  dialog?.open({
+    heading: say("heading"),
+    body: [{ type: "paragraph", runs: [{ text: say("body") }] }],
+    actions: [
+      { text: say("confirm"), tone: "danger", run: () => void ask(WATCHER, { enabled: false }) },
+      { text: say("cancel"), tone: "ghost", dismiss: true },
+    ],
+  });
 });
 
 // THE BOUND IS A PATH, NOT A CONTROL (the operator's ruling): a setting is

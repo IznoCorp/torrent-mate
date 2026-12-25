@@ -766,6 +766,10 @@
       "episodeAria": "Épisode {{n}} — {{etat}}",
       "beyondEpisode": "Au-delà de l'épisode {{n}}, le fournisseur ne dit pas combien la saison en compte.",
       "seasonAnnounced": "Saison annoncée : aucun épisode diffusé pour l'instant.",
+      "seasonAiredUnknown": "Diffusion inconnue : le nombre d'épisodes diffusés de cette saison n'a pas encore été lu.",
+      "acquisition": "Acquisition",
+      "acquisitionInFlight": "en cours",
+      "seeAcquisition": "Voir l'acquisition en cours",
       "episodesNotDetailed": "Épisodes non détaillés pour cette saison.",
       "seasonUpcoming": "à venir",
       "upcomingEpisodes": "{{count}} à venir · dès le {{date}}",
@@ -808,6 +812,7 @@
       "ownedPlural": "Possédés",
       "apart": "Hors catalogue ou sans date",
       "completeness": "Complétude",
+      "underOnePercent": "moins de 1 %",
       "information": "Informations",
       "metadataRefreshed": "Métadonnées rafraîchies",
       "metadataRefreshedValue": "10 août, 04 h 12",
@@ -952,8 +957,14 @@
       "filteredOn": "· filtré sur « {{kind}} »",
       "mostRelevant": "les plus pertinents d'abord.",
       "emptyTitle": "Cherchez un titre.",
-      "emptyBody": "Vos recherches récentes sont au-dessus. La recherche part à la validation.",
-      "emptyBodyNoRecent": "La recherche part à la validation.",
+      "emptyBody": "Vos recherches récentes sont au-dessus. La recherche part dès que vous cessez de taper, ou à la validation.",
+      "emptyBodyNoRecent": "La recherche part dès que vous cessez de taper, ou à la validation.",
+      "searchSubject": "La recherche",
+      "noResultTitle": "Aucun résultat pour « {{query}} ».",
+      "noResultBody": "Vérifiez l'orthographe, essayez le titre original, ou ajoutez le média par son identifiant ci-dessous.",
+      "noResultBodyKind": "Rien de ce type sous ce titre : essayez « Tout », le titre original, ou l'identifiant ci-dessous.",
+      "showMore_one": "Afficher le résultat suivant",
+      "showMore_other": "Afficher les {{count}} résultats suivants",
       "byIdIdentify": "Ou identifier par identifiant fournisseur",
       "byIdAdd": "Ou ajouter par identifiant",
       "idAria": "Identifiant {{prov}}",
@@ -963,7 +974,7 @@
       "idExample": "Ex. : {{id}}",
       "idWaiting": "« Ajouter » s'active dès qu'un identifiant {{prov}} est saisi.",
       "idMissing": "Aucun média trouvé pour l'identifiant {{prov}} « {{typed}} ».",
-      "idOwned": "« {{title}} » est déjà dans votre médiathèque : cherchez-le par son titre pour le remplacer.",
+      "idOwned": "« {{title}} » est déjà dans votre médiathèque.",
       "add": "Ajouter",
       "media": "média",
       "mediaPlural": "médias",
@@ -1122,11 +1133,20 @@
       "automaticTrigger": "Traitement automatique des téléchargements",
       "turnTriggerOn": "Activer le traitement automatique",
       "turnTriggerOff": "Désactiver le traitement automatique",
+      "turnTriggerOffConfirm": {
+        "heading": "Désactiver le traitement automatique ?",
+        "body": "Les téléchargements terminés n'ouvriront plus de passage tout seuls : ils attendront que vous le réactiviez ou que vous lanciez un passage à la main.",
+        "confirm": "Désactiver",
+        "cancel": "Annuler"
+      },
       "automaticTriggerDown": "Arrêté par une panne technique : il ne répond pas.",
       "automaticTriggerOff": "Les téléchargements terminés n'ouvrent plus de passage tout seuls.",
       "automaticTriggerConfigOff": "Arrêté par la configuration : il se rallume depuis la configuration, pas d'ici.",
       "watchIdle": "Détection des nouveautés : jamais lancée.",
       "watchLast": "Dernière vérification : {{when}} —",
+      "watchLastAt": "Dernière vérification : {{when}}.",
+      "watchLastFailed": "Dernière vérification : {{when}} — elle a échoué.",
+      "watchLastKilled": "Dernière vérification : {{when}} — elle a été interrompue.",
       "detectedCount_one": "{{count}} nouveau film ou épisode à chercher",
       "detectedCount_other": "{{count}} nouveaux films ou épisodes à chercher",
       "watchRunning": "En cours…",
@@ -1192,6 +1212,7 @@
       },
       "diskSpace": "{{free}} libres sur {{total}} · seuil {{floor}}",
       "diskSpaceNoTotal": "{{free}} libres · seuil {{floor}}",
+      "diskFloor": "{{figure}} Go",
       "diskUnmounted": "le volume n'est pas monté",
       "indexFact": {
         "items": "Médiathèque",
@@ -1245,6 +1266,7 @@
       },
       "lastPass": "dernier passage entier : {{when}}",
       "lastPassFailed": "dernier passage en échec : {{when}}",
+      "lastPassIncomplete": "dernier passage incomplet : {{when}}",
       "noPassYet": "dernier passage : aucun, le premier est à venir",
       "noPassOff": "dernier passage : aucun",
       "schedulerOffBy": {
@@ -1321,6 +1343,7 @@
         "killed": "interrompu",
         "paused": "en pause",
         "queued": "en attente",
+        "incomplete": "incomplet",
         "blocked": "bloqué",
         "lateFailure": "réussi, puis {{step}} a échoué",
         "lateFailureAt": "réussi, puis {{step}} a échoué, {{time}}",
@@ -1352,7 +1375,8 @@
         "running": "Étape en cours",
         "unknown": "—",
         "blocked": "bloquée",
-        "unfinished": "non terminée"
+        "unfinished": "non terminée",
+        "incomplete": "incomplète"
       },
       "endedAfterRun": {
         "success": "terminée après le passage, {{time}}",
@@ -1386,6 +1410,44 @@
         "grabbed": "récupérés",
         "asked": "demandés",
         "rc": "code de sortie",
+        "skipped_covered": "couverts par une saison demandée",
+        "unverified": "recherches non abouties (tracker injoignable)",
+        "abandoned": "saisons reprises épisode par épisode",
+        "skipped": "laissés tels quels",
+        "absorbed": "épisodes couverts par une saison demandée",
+        "fell_back_to_episodes": "saisons incomplètes, épisodes manquants remis en file",
+        "retried": "à retenter",
+        "requeued_missing": "remis en file, torrent disparu du client",
+        "confirmed_grabbed": "téléchargements confirmés",
+        "requeued": "remis en file",
+        "anomalies": "anomalies relevées",
+        "items_scanned": "médias examinés",
+        "items_updated": "médias complétés",
+        "items_skipped": "médias passés",
+        "items_failed": "médias en échec",
+        "ids_added_count": "identifiants ajoutés",
+        "ratings_added_count": "notes ajoutées",
+        "open": "obligations ouvertes",
+        "satisfied": "obligations remplies",
+        "marked_absent": "torrents absents du client",
+        "released": "obligations levées",
+        "backfilled": "obligations reconstituées",
+        "written_absent": "obligations reconstituées, torrent absent",
+        "backfill_skipped": "torrents sans obligation possible",
+        "backfill_error": "reconstitution en échec",
+        "refreshed": "rafraîchis",
+        "failed": "en échec",
+        "remaining": "restants",
+        "kept": "conservés",
+        "purged": "purgés",
+        "stored": "enregistrés",
+        "fresh": "déjà à jour",
+        "details_remaining": "fiches restant à compléter",
+        "artwork_downloaded": "visuels téléchargés",
+        "artwork_recovered": "visuels récupérés",
+        "fixed": "corrigés",
+        "errors": "erreurs",
+        "rescraped": "identifiés à nouveau",
         "blocked_one": "{{count}} bloqué",
         "blocked_other": "{{count}} bloqués"
       },
@@ -1408,8 +1470,22 @@
         "verify_blocked": "Vérification bloquée ({{status}}) : {{checks}}",
         "verify_blocked_at_dispatch": "Vérification bloquée juste avant le rangement ({{status}}) : {{checks}}",
         "dispatch_refused": "Rangement sur les disques refusé ({{action}}) : {{reason}}",
-        "no_medium": "Ce passage n'a pas encore de média dans la zone de tri : impossible d'aller plus loin."
+        "no_medium": "Ce passage n'a pas encore de média dans la zone de tri : impossible d'aller plus loin.",
+        "job_failed": "La tâche s'est arrêtée sur une erreur (code de sortie {{code}}).",
+        "config_invalid": "La configuration des fournisseurs de métadonnées est invalide : la tâche n'a pas pu démarrer. Corrigez-la, puis relancez.",
+        "engine_error": "Le moteur a rencontré une erreur inattendue.",
+        "health_anomalies": "Le contrôle de santé a relevé des anomalies."
       },
+      "health": {
+        "found_one": "Le contrôle de santé a relevé {{count}} anomalie.",
+        "found_other": "Le contrôle de santé a relevé {{count}} anomalies.",
+        "services": "Ne répond pas : {{services}}.",
+        "disks": "Disque non monté : {{disks}}.",
+        "log_errors_one": "{{count}} erreur dans le journal de l'application.",
+        "log_errors_other": "{{count}} erreurs dans le journal de l'application.",
+        "log_unreadable": "Le journal de l'application n'a pas pu être lu."
+      },
+      "errorDetail": "Détail technique",
       "rawLog": "Journal brut",
       "noLog": "Sortie non conservée pour ce passage.",
       "notFound": "Ce passage n'existe pas ou n'est plus enregistré.",
@@ -1429,6 +1505,10 @@
       "clearLabel": "Effacer",
       "listLabel": "Liste",
       "gridLabel": "Grille",
+      "unidentifiedHeading_one": "Sans identité · {{count}} dossier",
+      "unidentifiedHeading_other": "Sans identité · {{count}} dossiers",
+      "unidentifiedNote": "Ces dossiers sont dans la médiathèque sans identifiant de fournisseur : ils n'ont ni fiche ni action ici. Leur chemin permet de les retrouver sur le disque.",
+      "unidentifiedNoPath": "chemin non enregistré",
       "incompleteTitle": "Séries incomplètes",
       "incompleteNoteLead": "Une seule dérivation par question (§13).",
       "incompleteNoteMiddle": " La fraction affichée ici lit le même calcul que la fiche et que les en-têtes de saison. Une saison dont le nombre d'épisodes est inconnu affiche ",
@@ -1591,6 +1671,30 @@
         "title": {
           "anotherFilm_one": "{{count}} trouvée, d'un autre film",
           "anotherFilm_other": "{{count}} trouvées, toutes d'un autre film"
+        },
+        "resolution": {
+          "belowProfile_one": "{{count}} trouvée, pas à la résolution demandée par le profil",
+          "belowProfile_other": "{{count}} trouvées, aucune à la résolution demandée par le profil"
+        },
+        "stereo_3d": {
+          "only_one": "{{count}} trouvée, en 3D",
+          "only_other": "{{count}} trouvées, toutes en 3D"
+        },
+        "seeders": {
+          "tooFew_one": "{{count}} trouvée, sans assez de sources",
+          "tooFew_other": "{{count}} trouvées, aucune avec assez de sources"
+        },
+        "not_video": {
+          "only_one": "{{count}} trouvée, qui n'est pas une vidéo",
+          "only_other": "{{count}} trouvées, aucune n'est une vidéo"
+        },
+        "adult": {
+          "only_one": "{{count}} trouvée, pour adultes",
+          "only_other": "{{count}} trouvées, toutes pour adultes"
+        },
+        "identity": {
+          "anotherMedium_one": "{{count}} trouvée, d'un autre titre",
+          "anotherMedium_other": "{{count}} trouvées, toutes d'un autre titre"
         }
       },
       "notSearchedYet": "Pas encore cherché.",
@@ -1815,6 +1919,7 @@
         },
         "notices": {
           "heading": "Avis",
+          "holds": "Cette liste garde les connexions à votre compte et, pour un administrateur, un démarrage refusé du moteur. Les notifications envoyées sur vos appareils (disque plein, pipeline, acquisitions) n'y sont pas listées.",
           "loading": "Lecture de vos avis…",
           "loadFailed": "Vos avis ne peuvent pas être lus pour le moment.",
           "held": "Hors connexion : le marquage partira au retour du réseau.",
@@ -1986,6 +2091,10 @@
         "preprod-purge": "par la purge de la préproduction",
         "scrape": "par l'identification",
         "reswitch": "par le changement de release",
+        "clean": "par le nettoyage des noms",
+        "cleanup": "par le nettoyage des restes",
+        "sort": "par le tri",
+        "crash-recovery": "par la reprise d'un rangement interrompu",
         "web": "depuis l'interface",
         "cli": "en ligne de commande"
       },
@@ -1996,7 +2105,7 @@
         },
         "library-index": {
           "title": "Indexer la médiathèque",
-          "description": "Lance une analyse complète ou rapide des disques et met à jour l'index."
+          "description": "Parcourt tous les disques en entier et met à jour l'index."
         },
         "library-init-canonical": {
           "title": "Initialiser le fournisseur de référence",
@@ -2047,8 +2156,8 @@
           "description": "Génère des recommandations de re-téléchargement (codec, taille, priorité)."
         },
         "library-rescrape": {
-          "title": "Nouvelle identification d'éléments",
-          "description": "Nouvelle identification ciblée d'éléments auprès de TMDB et TVDB (NFO, visuels, épisodes)."
+          "title": "Identifier à nouveau toute la médiathèque",
+          "description": "Refait l'identification de chaque média de la médiathèque auprès de TMDB et TVDB : fiches NFO, visuels et épisodes."
         },
         "library-report": {
           "title": "Rapport de la médiathèque",
@@ -2088,7 +2197,7 @@
         },
         "library-catalogue-refresh": {
           "title": "Rafraîchir le catalogue diffusé",
-          "description": "Remplit le catalogue des épisodes diffusés des séries dues (TVDB / TMDB), dans la limite demandée."
+          "description": "Remplit le catalogue des épisodes diffusés des séries dues (TVDB / TMDB), cinquante séries au plus par lancement."
         },
         "library-idless": {
           "title": "Médias sans identifiant fournisseur",
@@ -2517,6 +2626,7 @@
         "unknown": "origine inconnue"
       },
       "plexMatch": "Plex l'a reconnu comme « {{title}} », pas comme ce titre.",
+      "plexTitleSuspect": "Plex a le bon identifiant, sous un autre titre : « {{title}} ». Confirmez si c'est bien ce média.",
       "plexNotFound": "Plex ne montre aucun élément pour ce dossier. Titre cherché : « {{title}} ».",
       "failedStep": "L'étape « {{step}} » a échoué.",
       "failedStepShort": "L'étape « {{step}} » a échoué : {{reason}}",
@@ -2820,6 +2930,7 @@
         "success": "Terminée.",
         "successDry": "Terminée à blanc : rien n'a été modifié.",
         "error": "Échouée.",
+        "incomplete": "Terminée sans tout traiter : une partie a été reportée. Relancez-la pour la suite.",
         "killed": "Interrompue avant la fin.",
         "paused": "En pause.",
         "wroteNothing": "La commande n'a rien écrit.",
@@ -2937,9 +3048,7 @@
     "add": {
       "meta": "{{year}} · {{kind}} · TMDB",
       "metaNoYear": "{{kind}} · TMDB",
-      "ownedBefore": "Déjà en médiathèque — l'acquisition ",
-      "ownedEmphasis": "remplacera",
-      "ownedAfter": " la version en place.",
+      "ownedFilm": "Ce film est déjà dans votre médiathèque.",
       "seeSheet": "Voir la fiche"
     },
     "follow": {
@@ -2990,7 +3099,7 @@
     "reassign": {
       "act": "Réaffecter…",
       "title": "Réaffecter « {{title}} »",
-      "note": "La demande de {{name}} passe au compte choisi. Seuls les comptes qui voient cette acquisition sont proposés.",
+      "note": "Demandé par {{name}} : la demande passe au compte choisi. Seuls les comptes qui voient cette acquisition sont proposés.",
       "empty": "Aucun autre compte ne voit cette acquisition."
     }
   },
@@ -3071,14 +3180,6 @@
       "identified": "« {{target}} » identifié comme « {{title}} » — le scrape reprend, aucun suivi créé.",
       "identifyRefused": "« {{target}} » n'a pas pu être identifié : le serveur a refusé, le dossier reste à traiter.",
       "continuedNotIdentified": "« {{target}} » reprend sans identification : aucune décision n'attendait ce dossier, « {{title}} » n'a pas été appliqué.",
-      "replaceHeading": "Remplacer « {{title}} » ?",
-      "replaceMovieOwned": "Ce film est déjà en médiathèque. L'acquisition ",
-      "replaceMediumOwned": "Ce média est déjà en médiathèque. L'acquisition ",
-      "replaceEmphasis": "remplacera",
-      "replaceAfter": " la version en place par celle qui sera récupérée.",
-      "replace": "Remplacer",
-      "replaceCancel": "Annuler",
-      "replacementQueued": "Ajouté — la version en place sera remplacée une fois la nouvelle récupérée.",
       "searchAgain": "{{label}} — {{title}}",
       "plexConfirmed": "Match Plex confirmé : {{title}}",
       "reclassified": "« {{title}} » rangé dans « {{destination}} » — il quitte les acquisitions.",
@@ -3983,6 +4084,7 @@
         "aborted_one": "Arrivée interrompue après {{count}} élément ({{errorClass}})",
         "aborted_other": "Arrivée interrompue après {{count}} éléments ({{errorClass}})",
         "no_torrent_client": "Aucun client de torrents n'est configuré",
+        "client_off": "Le client de torrents est désactivé : aucun téléchargement à récupérer",
         "client_locked_out": "Le client de torrents a verrouillé l'accès",
         "client_auth_refused": "Le client de torrents a refusé la connexion (code {{status}})",
         "client_unreachable": "Le client de torrents ne répond pas",

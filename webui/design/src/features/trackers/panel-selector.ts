@@ -47,14 +47,18 @@ function selectorPanel(_subject: string, cache: PanelCache): PanelDescriptor | n
 }
 
 /**
- * What the roster says of a tracker switched off: off by you, or off and why.
+ * What the roster says of a tracker switched off: off by you, off for lack of a client, or off and why.
+ *
+ * THE THREE CAUSES THE TRACKER'S OWN PANEL SAYS (`trackers-tab.tsx`): read as « failure or not », a
+ * tracker no client serves said « Désactivé par vous » here against « Désactivé : aucun client » there.
  *
  * @param tracker The tracker, as its own answer carries it.
  * @returns The words, or null while it is on.
  */
-function offWord(tracker: Tracker): string | null {
+export function offWord(tracker: Tracker): string | null {
   const off = tracker.disabled;
   if (off === null) return null;
+  if (off.by === "noClient") return i18next.t("screens.trackers.legendNoClient");
   if (off.by !== "failure") return i18next.t("screens.trackers.legendOperator");
   return i18next.t("screens.trackers.panel.stateWithReason", {
     state: i18next.t("screens.trackers.disabledByOperator"),

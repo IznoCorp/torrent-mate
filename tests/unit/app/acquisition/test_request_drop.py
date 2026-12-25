@@ -1,15 +1,16 @@
 """A one-off request dropped by its only requester (`deleteFollow`) is neither searched, grabbed, polled nor listed.
 
 « Abandonner la demande » (row 1016) is drawn on the existing ``deleteFollow``: ``FollowService.remove`` takes the
-caller off the requesters and the last one leaving removes the request softly. Its open wanted rows are KEPT, and the
-pause gate both passes share skips them (``AcquisitionService._build_queue``: ``if fs is not None and not fs.active``),
-since the projection writes ``active = 0`` for a removed follow (``FollowRepository``'s save). This holds the whole
-path for a scope-``request`` follow, through the service the route calls, on one ``pending`` season want and one
-``available`` one:
+caller off the requesters and the last one leaving removes the request softly. Its waiting wanted rows that hold no
+torrent are closed ``abandoned`` by the removal (row 921); one a pass is working on is left, and the pause gate both
+passes share skips it (``AcquisitionService._build_queue``: ``if fs is not None and not fs.active``), since the
+projection writes ``active = 0`` for a removed follow (``FollowRepository``'s save). This holds the whole path for a
+scope-``request`` follow, through the service the route calls, on one ``pending`` season want and one ``available``
+one:
 
 - before the removal, the search pass searches the pending want and the grab pass grabs the available one (the
   control: the checks below are not vacuous);
-- after it, the search pass and the grab pass each take nothing of it, the rows keep their status;
+- after it, the search pass and the grab pass each take nothing of it, the rows are closed;
 - detect's ``list_requests`` no longer polls it;
 - the queue's read (``AcquireFacts.open_acquisitions``) no longer lists either want.
 """
@@ -130,7 +131,7 @@ def test_before_the_drop_the_passes_take_the_one_off(world: FollowWorld) -> None
 
 
 def test_the_dropped_one_off_is_neither_searched_grabbed_polled_nor_listed(world: FollowWorld) -> None:
-    """Its only requester leaves it: no pass takes it, detect polls it no more, the queue lists neither want."""
+    """Its only requester leaves it: its wants are closed, no pass takes one, detect polls it no more, no card."""
     row, pending, available = _one_off(world)
 
     world.follows.remove(actor(ALICE), SHOW)
@@ -140,8 +141,10 @@ def test_the_dropped_one_off_is_neither_searched_grabbed_polled_nor_listed(world
 
     orch.search.assert_not_called()
     orch.grab.assert_not_called()
-    assert (searched.skipped, grabbed.skipped) == (1, 1)
-    assert (world.status(pending), world.status(available)) == ("pending", "available")
+    # The removal closes the wants that hold no torrent (row 921): no pass even lists them, where each
+    # used to skip one open row, kept for ever and shown on no screen.
+    assert (searched.skipped, grabbed.skipped) == (0, 0)
+    assert (world.status(pending), world.status(available)) == ("abandoned", "abandoned")
     assert world.row(row).removed_at is not None
     assert world.store.follow.list_requests() == []
     assert not {pending, available} & _listed(world)

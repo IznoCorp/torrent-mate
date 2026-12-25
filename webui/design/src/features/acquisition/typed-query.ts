@@ -62,3 +62,48 @@ export function hearQuery(state: TypedQuery, query: string): TypedQuery {
   }
   return { typed: query, heard: query, wrote: [] };
 }
+
+/** How long the field waits after a keystroke before it asks: a pause in typing, not every letter. */
+export const SEARCH_PAUSE_MS = 400;
+
+/** The search a typing field owes: asked once the typing pauses, or at once on validation. */
+export interface PausedSearch {
+  /** A keystroke: the search of this text is owed after the pause, replacing the one owed before. */
+  type(value: string, ask: (value: string) => void): void;
+  /** A validation (« Chercher », Enter): the search is asked now and nothing stays owed. */
+  submit(value: string, ask: (value: string) => void): void;
+  /** The screen closed: what is owed is dropped. */
+  drop(): void;
+}
+
+/**
+ * The search of a field being typed into, held until the typing pauses.
+ *
+ * EVERY KEYSTROKE ASKED THE PROVIDERS: « star wars » was nine searches, eight of them for a
+ * word nobody meant, under a note saying the search leaves at validation. One search is
+ * asked per pause, and a validation asks without waiting.
+ *
+ * @param pause The pause, in milliseconds.
+ * @returns The held search.
+ */
+export function pausedSearch(pause: number = SEARCH_PAUSE_MS): PausedSearch {
+  let owed: ReturnType<typeof setTimeout> | undefined;
+  const drop = (): void => {
+    if (owed !== undefined) clearTimeout(owed);
+    owed = undefined;
+  };
+  return {
+    type(value, ask) {
+      drop();
+      owed = setTimeout(() => {
+        owed = undefined;
+        ask(value);
+      }, pause);
+    },
+    submit(value, ask) {
+      drop();
+      ask(value);
+    },
+    drop,
+  };
+}

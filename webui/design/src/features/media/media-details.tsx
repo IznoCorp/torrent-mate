@@ -24,6 +24,8 @@ export function MediaDetails({
   inFlight,
   identified,
   metadataRefreshedAt,
+  acquiring = false,
+  acquisitionPanel = null,
 }: {
   title: string;
   /** True for a film, false for a series, null while the kind is in flight. */
@@ -43,6 +45,10 @@ export function MediaDetails({
    * constant the row showed before this field existed.
    */
   metadataRefreshedAt: string | null;
+  /** Whether an acquisition of this film is live: « Ajouter » is then a second ask over a running download. */
+  acquiring?: boolean;
+  /** The panel address of that live card, or null when the card serves no id to address it by. */
+  acquisitionPanel?: string | null;
 }) {
   const { icons } = useEngineDrawing();
   const { t } = useTranslation();
@@ -159,6 +165,16 @@ export function MediaDetails({
           ) : (
             <NoInfo>{t("screens.media.followWaitsForKind")}</NoInfo>
           )
+        ) : acquiring ? (
+          // THE ACQUISITION IS RUNNING: the act is to go and see it, never to ask again. The
+          // address is the card's own (`cardPanelAddress`), opened by the delegation every card
+          // uses; a card serving no id yet has no address, and no act is drawn.
+          acquisitionPanel !== null ? (
+            <button className={actionButton({ kind: "panelAction" })} data-part="sheet/action" data-panel={acquisitionPanel}>
+              <Icon paths={icons.right} />
+              {t("screens.media.seeAcquisition")}
+            </button>
+          ) : null
         ) : followed ? (
           <button className={actionButton({ kind: "add", tone: "done" })} data-part="media/add" disabled>
             <Icon paths={icons.check} />

@@ -149,6 +149,9 @@ def _row_to_wanted(row: sqlite3.Row) -> WantedItem:
     trigger = cast(WantedTrigger | None, row["trigger"]) if "trigger" in row.keys() else None
     # The refusals of the last search (migration 042), optional the same way.
     refusals_blob = row["last_search_refusals_json"] if "last_search_refusals_json" in row.keys() else None
+    # The outages in a row (migration 047), optional the same way.
+    outage_streak = int(row["outage_streak"]) if "outage_streak" in row.keys() else 0
+    carried = bool(row["carried"]) if "carried" in row.keys() else False
     return WantedItem(
         media_ref=_media_ref_from_json(row["media_ref_json"]),
         # kind/status are CHECK-constrained columns; cast the raw string to the
@@ -170,6 +173,8 @@ def _row_to_wanted(row: sqlite3.Row) -> WantedItem:
         absorbed_by=absorbed_by,
         trigger=trigger,
         last_search_refusals=SearchRefusals.from_json(refusals_blob),
+        outage_streak=outage_streak,
+        carried=carried,
     )
 
 

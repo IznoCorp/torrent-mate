@@ -405,6 +405,15 @@ class WantedItem:
         last_search_refusals: What the last concluded search found and which profile
             demand refused it (row 857), or ``None``: never searched, a search that did
             not conclude, or a row read by a SELECT that does not fetch the column.
+        outage_streak: How many searches in a row an outage ended (no tracker answered), the last
+            one included; ``0`` once a tracker answered, and for a row read by a SELECT that does
+            not read the column. It bounds the retries the cadence grants after an outage
+            (:data:`personalscraper.acquire.cadence.MAX_OUTAGE_RETRIES`).
+        carried: The row was written by the reprise from v0's store, with the status v0 left it
+            in. A closed row v0 left stands for what it closed whatever the library holds: v0's
+            history is not judged against v1's index, so the switchover asks again nothing v0 had
+            ended. ``False`` for every row v1 writes, and for a row read by a SELECT that does not
+            read the column.
         trigger: What put the row in the queue: ``"manual"`` (a person's ask) or
             ``"automatic"`` (detect, the search conversions). ``None`` is an honest
             "unknown": every row written before migration 027, and v0's frozen season
@@ -429,6 +438,8 @@ class WantedItem:
     absorbed_by: int | None = None
     trigger: WantedTrigger | None = None
     last_search_refusals: SearchRefusals | None = None
+    outage_streak: int = 0
+    carried: bool = False
 
     def __post_init__(self) -> None:
         """Validate kind, status and trigger values.

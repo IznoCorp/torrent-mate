@@ -36,6 +36,7 @@ from personalscraper.app.supervisor.model import RunKind, RunRequest, RunTrigger
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.schedules import JobId
 from personalscraper.core.app_store import ensure_app_schema
+from personalscraper.core.run_history_port import RunErrorCode
 
 _INDEX_FULL = {"mode": "full", "no_budget": True, "wait_for_lock": 600}
 _INDEX_ENRICH = {"mode": "enrich", "budget": 1800, "wait_for_lock": 0}
@@ -238,3 +239,92 @@ def test_seed_purge_outside_the_preprod_is_refused_by_its_body(store: AppStore, 
     assert code == 1
     row, steps = _row(config, uid)
     assert (row["outcome"], row["error"], steps) == ("error", "the job exited 2", [])
+
+
+def test_a_failed_job_carries_the_code_the_interface_words(
+    store: AppStore, config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """« the job exited 1 » alone was the Run page's whole failure: the row carries ``job_failed`` and the code."""
+    _stub(monkeypatch, seed_sweep, JobResult(1))
+
+    _, uid = _run(store, config, "seed-sweep")
+
+    row, _steps = _row(config, uid)
+    assert (row["outcome"], row["error_code"], json.loads(row["error_params"])) == ("error", "job_failed", {"code": 1})
+
+
+def test_a_failed_health_check_says_what_it_found(
+    store: AppStore, config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The check's failed run names its findings, with the anomaly lines kept as the technical text."""
+    found = JobResult(
+        1,
+        {"anomalies": 2},
+        error_code=RunErrorCode.HEALTH_ANOMALIES,
+        error_params={"count": 2, "services": "torrentmate-supervisor", "disks": "Disk2"},
+        error="torrentmate-supervisor: not registered in PM2\nlibrary disk not mounted: Disk2",
+    )
+    _stub(monkeypatch, health_check, found)
+
+    code, uid = _run(store, config, "health-check")
+
+    row, steps = _row(config, uid)
+    assert code == 1
+    assert (row["outcome"], row["error_code"]) == ("error", "health_anomalies")
+    assert json.loads(row["error_params"]) == {"count": 2, "services": "torrentmate-supervisor", "disks": "Disk2"}
+    assert row["error"] == "torrentmate-supervisor: not registered in PM2\nlibrary disk not mounted: Disk2"
+    assert [(step["status"], step["counts"]) for step in steps] == [("error", {"anomalies": 2})]
+
+
+def test_an_exception_closes_its_row_with_a_code_and_keeps_its_text(
+    store: AppStore, config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An invalid providers' configuration and any other exception are coded; the text stays in ``error``."""
+    from personalscraper.api.metadata.registry import RegistryConfigError
+
+    def invalid(*_: object, **__: object) -> JobResult:
+        raise RegistryConfigError([])
+
+    def broken(*_: object, **__: object) -> JobResult:
+        raise RuntimeError("the body broke")
+
+    monkeypatch.setattr(suggestions, "run", invalid)
+    monkeypatch.setattr(seed_sweep, "run", broken)
+
+    _, refused = _run(store, config, "suggestions-refresh")
+    _, crashed = _run(store, config, "seed-sweep")
+
+    row, _steps = _row(config, refused)
+    assert (row["error_code"], json.loads(row["error_params"])) == ("config_invalid", {})
+    assert row["error"].startswith("RegistryConfigError")
+    row, _steps = _row(config, crashed)
+    assert (row["error_code"], json.loads(row["error_params"])) == ("engine_error", {"kind": "RuntimeError"})
+    assert row["error"] == "the body broke"
+
+
+def test_a_rescrape_the_engine_refused_is_a_failed_task_never_an_unexpected_error(config: Config) -> None:
+    """A rescrape that refuses on purpose raises its exit code: the row words that, not a broken engine."""
+    from personalscraper.app.supervisor.execution import _RescrapeFailed
+
+    uid = "0f0f0f0f-0000-4000-8000-000000000001"
+    run_row = worker.request_run_row(uid)  # type: ignore[arg-type] — a uid's text
+
+    with pytest.raises(_RescrapeFailed), run_row(config, "library-rescrape"):
+        raise _RescrapeFailed(1)
+
+    row, _steps = _row(config, uid)
+    assert (row["outcome"], row["error_code"]) == ("error", "job_failed")
+    assert json.loads(row["error_params"]) == {"code": 1}
+
+
+def test_a_scan_that_left_a_disk_unread_is_incomplete_and_its_request_is_done(
+    store: AppStore, config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Exit 4 of the scheduled scan is no failure (row 824): the row says ``incomplete``, the worker exits 0."""
+    _stub(monkeypatch, index, JobResult(4, incomplete=True))
+
+    code, uid = _run(store, config, "index-full")
+
+    row, _steps = _row(config, uid)
+    assert code == 0
+    assert (row["outcome"], row["error"], row["error_code"]) == ("incomplete", None, None)

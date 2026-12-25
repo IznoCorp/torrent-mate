@@ -87,7 +87,8 @@ function maintenancePanel(
   return {
     address: "action:" + identifier,
     title: words.title,
-    identifier: action.id,
+    // THE COMMAND'S RAW ID IS NOT DRAWN: the title and the description say what it is, and `library-gc` under
+    // them is the engine's name for it, not the reader's.
     meta: words.description,
     puce: [riskPip(action.risk), riskLabel(action.risk)],
     blocs: [

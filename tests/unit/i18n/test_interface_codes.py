@@ -174,6 +174,12 @@ def test_every_run_trigger_has_a_word(language: str, trigger: RunTrigger) -> Non
 _REFUSAL_SENTENCES = {
     RefusalCause.LANGUAGE: ("vf", "vfVostfr", "profile"),
     RefusalCause.TITLE: ("anotherFilm",),
+    RefusalCause.RESOLUTION: ("belowProfile",),
+    RefusalCause.STEREO_3D: ("only",),
+    RefusalCause.SEEDERS: ("tooFew",),
+    RefusalCause.NOT_VIDEO: ("only",),
+    RefusalCause.ADULT: ("only",),
+    RefusalCause.IDENTITY: ("anotherMedium",),
 }
 
 

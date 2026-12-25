@@ -1235,6 +1235,13 @@ def run_ingest(
     # rather than built inline. None when no torrent client is configured
     # (DESIGN D9) — surface a clear error instead of silently doing nothing.
     client = torrent_client
+    if client is None and config.torrent.client_off():
+        # Nobody asked a client to answer (none active, or the active one switched off): the
+        # composition builds none on purpose. That is a state of the configuration, said as
+        # one — an error here was counted by every run for as long as the client stayed off.
+        log.info("ingest_torrent_client_off")
+        report.reasons.append(StepReason(StepReasonCode.INGEST_CLIENT_OFF))
+        return report
     if client is None:
         log.warning(
             "ingest_no_torrent_client",

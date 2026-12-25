@@ -304,7 +304,9 @@ def delete_media_folder(
         log.warning("library_clean_journal_unreachable", label=label, path=str(path))
         return DeleteResult(DeleteOutcome.FAILED, size_bytes=size, error=JOURNAL_UNREACHABLE)
     before = _entries(path)
-    detail = f"Nettoyage disque — {label}"  # french-ok: journal detail stored verbatim in destructive_op
+    # The detail names who deletes, as its row's actor does: a deletion asked from the library's page
+    # was recorded as a disk clean (row 778).
+    detail = f"{actor}: {label}"
     # §7 / Star City, R-5: the intent row goes BEFORE the first unlink, so a removal that stops part-way
     # is never untraced.
     journal.record(op=OP_DELETE, path=path, actor=actor, detail=f"{INTENT_PREFIX}{detail}", run_uid=run_uid)

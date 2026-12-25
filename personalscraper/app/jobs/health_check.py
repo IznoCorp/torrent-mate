@@ -22,6 +22,7 @@ from personalscraper.app.notifications.wiring import attach_push_relay, push_hea
 from personalscraper.app.system.components import service_apps
 from personalscraper.conf.environment import Environment, current_environment
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.core.sqlite import is_mounted
 from personalscraper.dispatch.disk_full import signal_full_disks
 from personalscraper.logger import LOGS_DIR, get_logger
@@ -279,7 +280,8 @@ def run(
         on_report: Told the anomaly lines (empty when healthy), before anything is pushed.
 
     Returns:
-        Code 0 when healthy, 1 when anything was found, with the number of findings.
+        Code 0 when healthy, 1 when anything was found, with the number of findings and, then, what
+        was found: the run's error code, its facts and the anomaly lines.
     """
     if detect is None:
         assert config is not None
@@ -316,4 +318,42 @@ def run(
         _push(config, settings, anomalies)
     if row is not None:
         row.record_counts(counts)
-    return JobResult(1 if anomalies else 0, counts)
+    if not anomalies:
+        return JobResult(0, counts)
+    return JobResult(
+        1,
+        counts,
+        error_code=RunErrorCode.HEALTH_ANOMALIES,
+        error_params=found_in_facts(anomalies),
+        error="\n".join(anomalies),
+    )
+
+
+def found_in_facts(anomalies: list[str]) -> dict[str, str | int]:
+    """What a check found, as the facts its failed run is worded from.
+
+    A failed run that carried a counter alone said that something was wrong and not what: the reader
+    had to open the log. Each kind of finding is one fact, absent when the check did not find it.
+
+    Args:
+        anomalies: The run's anomaly lines.
+
+    Returns:
+        ``count`` (the findings), and whichever of ``services`` (those that do not answer, joined by a
+        comma), ``disks`` (those not mounted), ``log_errors`` (the error lines of the log) and
+        ``log_unreadable`` (``1``) the check found.
+    """
+    found = [line for line in anomalies if isinstance(line, _Anomaly)]
+    facts: dict[str, str | int] = {"count": len(found)}
+    services = [str(line.params["service"]) for line in found if line.code == _SERVICE_DOWN]
+    if services:
+        facts["services"] = ", ".join(services)
+    disks = [str(line.params["disk"]) for line in found if line.code in (_DISK_UNMOUNTED, _DISKS_UNMOUNTED)]
+    if disks:
+        facts["disks"] = ", ".join(disks)
+    log_errors = sum(int(line.params["count"]) for line in found if line.code == _LOG_ERRORS)
+    if log_errors:
+        facts["log_errors"] = log_errors
+    if any(line.code == _LOG_UNREADABLE for line in found):
+        facts["log_unreadable"] = 1
+    return facts

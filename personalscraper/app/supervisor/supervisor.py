@@ -165,6 +165,8 @@ _ROW_SETTLEMENTS: Final[dict[str, Settlement]] = {
     "success": Settlement.SUCCESS,
     "error": Settlement.ERROR,
     "killed": Settlement.KILLED,
+    # A run that deferred ended and did not fail: its request is done.
+    "incomplete": Settlement.SUCCESS,
 }
 
 

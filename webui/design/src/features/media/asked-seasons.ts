@@ -16,6 +16,7 @@
 // name. Matched by the title alone, the row offered « Récupérer la saison N » while
 // that season was dispatching. Its card is the medium's by its served identity.
 import { liveCards } from "../../lib/arrival-slots";
+import { ofMedium } from "./film-acquisition";
 import { currentRung } from "../../lib/current-rung";
 import type { QueueCard } from "../../lib/engine-queue";
 import { useAcquisitionQueue, type AcquisitionQueue } from "../../lib/queue";
@@ -38,22 +39,6 @@ export type SeasonRecovery = {
   /** The releases found all fail his profile: the row says that, never « rien trouvé » (row 616). */
   allFiltered?: boolean;
 };
-
-/**
- * Whether a card is the medium's: by its title, else by a provider id it shares with the medium.
- *
- * @param card A live card.
- * @param title The medium, as the queue names it.
- * @param ids The medium's provider identity, when known.
- * @returns True when it is.
- */
-function ofMedium(card: QueueCard, title: string, ids: Record<string, unknown> | undefined): boolean {
-  if (card.title === title) return true;
-  const own = card.ids as Record<string, unknown> | null | undefined;
-  if (own == null || ids == null) return false;
-  return Object.entries(own).some(([provider, value]) => value != null
-    && ids[provider] != null && String(ids[provider]) === String(value));
-}
 
 /**
  * The seasons of one medium a whole-season recovery is live for.

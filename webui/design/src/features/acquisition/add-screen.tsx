@@ -39,12 +39,12 @@ import { useTranslation } from "react-i18next";
 // no top-level side effect that could observe shell.tsx mid-evaluation.
 import { Icon } from "../../ui/icon";
 import { go } from "../../lib/navigate";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { store, useStoreContent, useUiState, writeUiState } from "../../lib/store-access";
-import { useProviderSearch } from "./search-queries";
+import { gathered, kindAsked, SEARCH_PAGE, useProviderSearch } from "./search-queries";
 import { actionButton, backAction, emptyNote, resultCount, screen, screenBar, scrollport, searchField, searchInput, section, viewSwitch, viewSwitchButton } from "../../ui/variants";
 import { Disclosure } from "../../ui/disclosure";
-import { SurfaceError } from "../../ui/state-surfaces";
+import { SkeletonLine, SurfaceError } from "../../ui/state-surfaces";
 import { AddFooter } from "./add-footer";
 import {
   addForm,
@@ -71,7 +71,7 @@ import { mediumCardMarkup } from "./card-markup";
 import { addVerb, resultLine } from "./add-label";
 import { addedCount, beginVisit, isAdded, setVisitMode } from "./add-visit";
 import { addById, type IdOutcome } from "./add-verbs";
-import { hearQuery, openTypedQuery, typeInto } from "./typed-query";
+import { hearQuery, openTypedQuery, pausedSearch, typeInto } from "./typed-query";
 import { ID_EXAMPLES, validId, type IdProvider } from "./id-examples";
 
 type Mode = "follow" | "identify";
@@ -99,6 +99,10 @@ export function AddScreen() {
   const heardField = hearQuery(field, query);
   if (heardField !== field) setField(heardField);
   const typed = heardField.typed;
+  // THE SEARCH LEAVES WHEN THE TYPING PAUSES, or at once on a validation: what is owed is
+  // dropped with the screen, so a search never lands on a page that has left.
+  const [paused] = useState(() => pausedSearch());
+  useEffect(() => () => paused.drop(), [paused]);
 
   // A FRESH VISIT PER OPENING, begun before the first row is drawn (B-340). What
   // it adds is recorded by the add verbs, which announce it with `store.touch()`
@@ -175,13 +179,13 @@ export function AddScreen() {
   // oracle measures at rest — which is where the answer is.
   // THE ROUTER'S OWN `q`: typing updates the address through `go()`, so any
   // other copy would answer for what the screen was opened with.
-  const { data: SEARCH } = useProviderSearch(q ?? "");
-  const filtered = (SEARCH?.results ?? [])
-    .map((r, i) => ({ r, i }))
-    .filter(
-      ({ r }) =>
-        addKind === "Tout" || (addKind === "Films") === (r.kind === "movie"),
-    );
+  // THE KIND IS THE SERVER'S FILTER: the switch asks for films or for shows, and the total and
+  // the pages are that kind's. The positions a row's panel names are positions in this list,
+  // the one `searchResults()` reads back for the act.
+  const searchRead = useProviderSearch(q ?? "", kindAsked(addKind));
+  const SEARCH = searchRead.data === undefined ? undefined : gathered(searchRead.data.pages);
+  const filtered = (SEARCH?.results ?? []).map((r, i) => ({ r, i }));
+  const total = SEARCH?.total ?? 0;
   const rows = filtered
     .map(({ r, i }) => {
       const done = isAdded(r);
@@ -271,14 +275,10 @@ export function AddScreen() {
               onChange={(event) => {
                 const value = event.target.value;
                 setField((now) => typeInto(now, value));
-                go({
-                  to: "/add",
-                  search: {
-                    q: value || undefined,
-                    mode: identify ? "identify" : undefined,
-                  },
-                  replace: true,
-                });
+                paused.type(value, search);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") paused.submit(typed, search);
               }}
             />
           </div>
@@ -314,12 +314,33 @@ export function AddScreen() {
                 </button>
               ))}
             </div>
-            <button className={actionButton({ kind: "submit" })} onClick={() => search(query)}>
+            <button className={actionButton({ kind: "submit" })} onClick={() => paused.submit(typed, search)}>
               {t("screens.add.search")}
             </button>
           </div>
         </div>
-        {hasQuery ? (
+        {hasQuery && searchRead.isError ? (
+          // A SEARCH THAT FAILED IS NOT A SEARCH THAT FOUND NOTHING: it says why and asks again.
+          <SurfaceError
+            subject={t("screens.add.searchSubject")}
+            failure={searchRead.error}
+            onRetry={() => void searchRead.refetch()}
+          />
+        ) : hasQuery && SEARCH === undefined ? (
+          // STILL OUT: a count of zero here would be an answer nobody gave.
+          <p className={resultCount()} data-part="result/count" aria-busy="true">
+            <SkeletonLine width="half" />
+          </p>
+        ) : hasQuery && filtered.length === 0 ? (
+          // NOTHING FOUND IS SAID, with the way on — « 0 résultat affiché sur 0 trouvé » over
+          // an empty list said it in figures and offered nothing.
+          <div className={emptyNotePlace()}>
+            <div className={emptyNote()} data-part="empty-state" data-empty="search">
+              <b>{t("screens.add.noResultTitle", { query })}</b>
+              {t(addKind === "Tout" ? "screens.add.noResultBody" : "screens.add.noResultBodyKind")}
+            </div>
+          </div>
+        ) : hasQuery ? (
           <>
             <p className={resultCount()} data-part="result/count">
               <b>{filtered.length}</b>{" "}
@@ -329,8 +350,8 @@ export function AddScreen() {
               {filtered.length > 1
                 ? t("screens.add.shownPlural")
                 : t("screens.add.shown")}{" "}
-              {t("screens.add.outOf")} <b>{SEARCH?.total ?? 0}</b>{" "}
-              {(SEARCH?.total ?? 0) > 1
+              {t("screens.add.outOf")} <b>{total}</b>{" "}
+              {total > 1
                 ? t("screens.add.foundPlural")
                 : t("screens.add.found")}
               {addKind !== "Tout"
@@ -344,6 +365,19 @@ export function AddScreen() {
               data-part="result/list"
               html={rows}
             />
+            {/* THE OTHERS ARE ONE TAP AWAY: the next page of the same search, added under this one. */}
+            {searchRead.hasNextPage ? (
+              <div className={emptyNotePlace()}>
+                <button
+                  className={actionButton({ kind: "panelAction" })}
+                  data-part="result/more"
+                  disabled={searchRead.isFetchingNextPage}
+                  onClick={() => void searchRead.fetchNextPage()}
+                >
+                  {t("screens.add.showMore", { count: Math.min(total - filtered.length, SEARCH_PAGE) })}
+                </button>
+              </div>
+            ) : null}
           </>
         ) : (
           <>
@@ -355,7 +389,9 @@ export function AddScreen() {
                   <button
                     key={recent}
                     className={suggestionChip()}
-                    onClick={() => search(recent)}
+                    // THROUGH THE HELD SEARCH: a tap within the pause of a keystroke drops the search
+                    // the typing still owes, which would otherwise land after it and undo the tap.
+                    onClick={() => paused.submit(recent, search)}
                   >
                     {recent}
                   </button>

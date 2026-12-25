@@ -140,6 +140,8 @@ function listing(request: MockRequest): unknown {
     // set when something does. Answering 1 861 over a search for two rows made
     // the count describe the library rather than the answer.
     total: filtered ? rows.length : LIBRARY_TOTAL,
+    // The sample library holds no folder without an identity.
+    unidentified: [],
     items: rows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((row) => ({
       ...row,
       // Where the ENGINE attaches it: a library row carries its synopsis on the

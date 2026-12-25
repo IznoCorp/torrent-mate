@@ -23,6 +23,7 @@
       "aborted_one": "Arrivée interrompue après {{count}} élément ({{errorClass}})",
       "aborted_other": "Arrivée interrompue après {{count}} éléments ({{errorClass}})",
       "no_torrent_client": "Aucun client de torrents n'est configuré",
+      "client_off": "Le client de torrents est désactivé : aucun téléchargement à récupérer",
       "client_locked_out": "Le client de torrents a verrouillé l'accès",
       "client_auth_refused": "Le client de torrents a refusé la connexion (code {{status}})",
       "client_unreachable": "Le client de torrents ne répond pas",

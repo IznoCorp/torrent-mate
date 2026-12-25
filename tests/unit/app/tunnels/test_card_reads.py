@@ -794,16 +794,17 @@ def _batch_tunnel(tunnel_id: str, **fields: object) -> Tunnel:
     return _tunnel(tunnel_id, **values)
 
 
-def _carries_nothing(card: Card) -> bool:
+def _carries_nothing(card: Card, title: str = "Silo (2023)") -> bool:
     """Whether a staged folder's card carries no acquisition: its folder's name, no poster, nobody asking.
 
     Args:
         card: The card.
+        title: The title it reads: its folder's name, or its filed medium's once filed.
 
     Returns:
         Whether it is the card of a folder dropped by hand.
     """
-    return (card.title, card.poster, card.requesters, card.dropped_by_hand) == ("Silo (2023)", None, (), True)
+    return (card.title, card.poster, card.requesters, card.dropped_by_hand) == (title, None, (), True)
 
 
 def test_a_staged_folder_s_tunnel_carries_the_acquisitions_its_provenance_holds(
@@ -886,10 +887,11 @@ def test_a_staged_folder_with_no_medium_yet_carries_nothing(
 
 
 @pytest.mark.parametrize(
-    "fields",
+    ("fields", "title"),
     [
-        pytest.param({"folder_left_at": 560}, id="its-folder-left"),
-        pytest.param({"filed_path": "/disk/TV Shows/Silo (2023)"}, id="its-medium-filed"),
+        pytest.param({"folder_left_at": 560}, "Silo (2023)", id="its-folder-left"),
+        # Filed, it is titled by its medium, not by the name of the folder it left.
+        pytest.param({"filed_path": "/disk/TV Shows/Silo (2023)"}, "Silo", id="its-medium-filed"),
     ],
 )
 def test_a_tunnel_whose_folder_is_no_longer_its_own_carries_nothing(
@@ -898,6 +900,7 @@ def test_a_tunnel_whose_folder_is_no_longer_its_own_carries_nothing(
     acquisitions: FakeAcquisitions,
     folders: FakeFolders,
     fields: dict[str, object],
+    title: str,
 ) -> None:
     """Row 410 (review round 1): a later folder staged under the same name never lends its grabs to an old tunnel.
 
@@ -908,7 +911,7 @@ def test_a_tunnel_whose_folder_is_no_longer_its_own_carries_nothing(
     folders.held.append(StagedFolder(SILO_FOLDER, series=True))
     repository.save(_batch_tunnel("t-old", **fields))
 
-    assert _carries_nothing(_only(reads.queue(_actor(ALICE, Right.ACQUISITION_SEE_OTHERS)).arrivals))
+    assert _carries_nothing(_only(reads.queue(_actor(ALICE, Right.ACQUISITION_SEE_OTHERS)).arrivals), title)
 
 
 def test_a_tunnel_whose_folder_is_not_staged_carries_nothing(
@@ -2212,6 +2215,47 @@ def test_an_arrival_s_kind_comes_from_the_season_its_release_names(
     assert card.kind is kind
 
 
+@pytest.mark.parametrize(
+    ("filed_path", "title"),
+    [
+        ("/disk1/001-MOVIES/Nosferatu (1922)", "Nosferatu"),
+        ("/disk1/001-MOVIES/Blade Runner 2049 (2017)", "Blade Runner 2049"),
+        ("/disk1/001-MOVIES/Nosferatu", "Nosferatu"),
+        (None, "Nosferatu.1922.MULTi.1080p.BluRay-GRP"),
+    ],
+    ids=["title-and-year", "a-year-in-the-title", "no-year", "not-filed"],
+)
+def test_a_journey_no_acquisition_names_is_titled_by_its_filed_medium(
+    reads: CardReads, repository: TunnelRepository, filed_path: str | None, title: str
+) -> None:
+    """A tunnel naming no medium reads its filed folder's title once filed, its release's name only before.
+
+    A torrent added by hand has no acquisition: its card kept the release's name for its whole life, even once
+    its medium stood in the library under its own title.
+    """
+    fields: dict[str, object] = {"rung": Rung.PLEX, "state": TunnelState.RUNNING}
+    if filed_path is not None:
+        fields["filed_path"] = filed_path
+    repository.save(
+        _tunnel(
+            "t-hand",
+            wanted_id=None,
+            kind=None,
+            season=None,
+            episode=None,
+            media_key=None,
+            release_name="Nosferatu.1922.MULTi.1080p.BluRay-GRP",
+            staging_path="/staging/001-MOVIES/Nosferatu.1922.MULTi.1080p.BluRay-GRP",
+            **fields,
+        )
+    )
+
+    staging = reads.staging(_actor(OWNER, Right.ACQUISITION_SEE_OTHERS))
+
+    card = _only([card for card in (*staging.stuck, *staging.moving, *staging.settled) if card.journey_id == "t-hand"])
+    assert card.title == title
+
+
 def _superseded(tunnel_id: str, **fields: object) -> Tunnel:
     """Build a direct add's tunnel closed ``superseded`` at its filing, its folder still staged.
 
@@ -2339,6 +2383,31 @@ def test_a_superseded_folder_gone_from_the_staging_has_no_staging_card(
     staging = reads.staging(_actor(OWNER))
 
     assert (staging.stuck, staging.moving, staging.settled) == ((), (), ())
+
+
+def test_a_title_suspect_match_says_its_cause(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
+) -> None:
+    """Plex holds the right id under another title: the match says so, and a mismatch of ids does not.
+
+    The cause was kept in the block and never served: the card offered « Corriger » over a match whose
+    identifier is already the right one, which a correction cannot change.
+    """
+    acquisitions.add(_acquisition(1, ALICE))
+    acquisitions.add(_acquisition(2, ALICE, episode=6, grabbed_hash="b" * 40))
+    blocked = {"rung": Rung.PLEX, "state": TunnelState.BLOCKED, "block_reason": BlockReason.PLEX_MATCH}
+    match = {"match_title": "Silo (2023)", "match_key": "tvdb:403245"}
+    repository.save(_tunnel("t-suspect", **blocked, block_details={"cause": "title_suspect", **match}))
+    repository.save(
+        _tunnel(
+            "t-mismatch", info_hash="b" * 40, wanted_id=2, **blocked, block_details={"cause": "guid_mismatch", **match}
+        )
+    )
+
+    cards = {card.journey_id: card for card in reads.queue(_actor(ALICE)).arrivals}
+
+    assert cards["t-suspect"].plex_match == PlexMatch("Silo (2023)", "tvdb:403245", title_suspect=True)
+    assert cards["t-mismatch"].plex_match == PlexMatch("Silo (2023)", "tvdb:403245")
 
 
 _PENDING_MATCH = LiftedBlock(
@@ -2662,6 +2731,86 @@ def test_a_tunnel_an_outage_stops_counts_in_its_one_card(
     reads = _outage_reads(repository, acquisitions, FakeTrackers([TrackerDown("c411", since=500)]))
 
     assert reads.queue(_actor(ALICE)).outages == (TrackerOutage(tracker="c411", since=500, waiting=1),)
+
+
+@pytest.mark.parametrize(
+    ("outcome", "found", "found_nothing"),
+    [("no_candidates", 0, True), ("no_matching_season", 0, True), ("no_seeders", None, False)],
+)
+def test_a_one_off_request_waiting_on_its_next_search_keeps_a_card(
+    reads: CardReads, acquisitions: FakeAcquisitions, outcome: str, found: int | None, found_nothing: bool
+) -> None:
+    """Row 1016: a one-off request is on no other screen, so its waiting row is served, to be seen and dropped.
+
+    A follow whose search found nothing is read on « Suivis »; a one-off request is no follow and « Suivis »
+    never lists it: with no card it could be neither seen nor abandoned. It is served in flight, saying what
+    its last search found and when the next one runs.
+
+    Args:
+        reads: The reads.
+        acquisitions: K3's acquisitions.
+        outcome: The last search's outcome.
+        found: The takeable candidates it counted.
+        found_nothing: Whether the card says the search found nothing.
+    """
+    asked_once = (CardRequester(ALICE, str(ALICE), RequesterVia.REQUEST),)
+    acquisitions.add(
+        _acquisition(
+            1,
+            kind=TunnelKind.SEASON,
+            season=2,
+            status="pending",
+            grabbed_hash=None,
+            grabbed_at=None,
+            requesters=asked_once,
+            last_search_at=400,
+            last_search_outcome=outcome,
+            last_search_found=found,
+            next_search_at=999,
+        )
+    )
+
+    queue = reads.queue(_actor(ALICE))
+
+    assert (queue.takeable, queue.blocked) == ((), ())
+    (card,) = queue.in_flight
+    assert (card.wanted_id, card.journey_id, card.requesters) == (1, None, asked_once)
+    assert (card.found_nothing, card.next_search_at) == (found_nothing, 999)
+    assert all(stage.state is StageState.PENDING for stage in card.ladder if stage.rung not in _BEFORE_THE_GRAB), (
+        "nothing was taken: the request can be dropped"
+    )
+
+
+@pytest.mark.parametrize("via", [RequesterVia.FOLLOW, RequesterVia.REQUEST_REMOVED, RequesterVia.FOLLOW_REMOVED])
+def test_a_follows_or_a_removed_requests_waiting_row_still_has_no_card(
+    reads: CardReads, acquisitions: FakeAcquisitions, via: RequesterVia
+) -> None:
+    """Only a standing one-off request keeps its card: a follow's row is read on « Suivis », a removed one nowhere.
+
+    Args:
+        reads: The reads.
+        acquisitions: K3's acquisitions.
+        via: How the row's requester asked.
+    """
+    acquisitions.add(
+        _acquisition(
+            1,
+            status="pending",
+            grabbed_hash=None,
+            grabbed_at=None,
+            requesters=(CardRequester(ALICE, str(ALICE), via),),
+            last_search_outcome="no_candidates",
+            last_search_found=0,
+        )
+    )
+
+    queue = reads.queue(_actor(ALICE))
+
+    assert (queue.takeable, queue.blocked, queue.in_flight) == ((), (), ())
+
+
+#: The rungs a request reaches before anything is taken.
+_BEFORE_THE_GRAB = (LadderRung.REQUESTED, LadderRung.SEARCHED)
 
 
 # --- Row 954: the rung of a download whose replacement the reswitch holds back says so ----------------------------

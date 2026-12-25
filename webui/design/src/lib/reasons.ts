@@ -175,6 +175,51 @@ export function runErrorInWords(run: Pick<RunDetail, "error" | "errorCode" | "er
   // as « refusé (skipped) : Replace blocked… ». A code this build has no words for keeps the code's own sentence.
   const own = run.failedReason ? knownReasonInWords(run.failedReason) : null;
   if (own !== null) return own;
+  if (run.errorCode === HEALTH_ANOMALIES) return healthInWords(run.errorParams ?? {});
   if (run.errorCode) return i18next.t(`screens.run.errors.${run.errorCode}`, { ...run.errorParams });
   return run.error ?? null;
+}
+
+/** The code of a health check that found something. */
+const HEALTH_ANOMALIES = "health_anomalies";
+
+/** What a health check can find, in the order it is said: each a fact of the run, absent when not found. */
+const HEALTH_FINDINGS = ["services", "disks", "log_errors", "log_unreadable"] as const;
+
+/**
+ * What a failed health check found, in sentences.
+ *
+ * THE RUN SAYS WHAT WAS WRONG, not only that something was: a failed check that carried a counter alone sent its
+ * reader to the log.
+ *
+ * @param facts The run's facts: `count`, and whichever of the findings the check made.
+ * @returns How many anomalies, then one sentence per kind found.
+ */
+function healthInWords(facts: NonNullable<RunDetail["errorParams"]>): string {
+  const count = Number(facts.count);
+  const said = [
+    Number.isFinite(count) && count > 0
+      ? i18next.t("screens.run.health.found", { count })
+      : i18next.t(`screens.run.errors.${HEALTH_ANOMALIES}`),
+  ];
+  for (const finding of HEALTH_FINDINGS) {
+    const fact = facts[finding];
+    if (fact === undefined || fact === null) continue;
+    said.push(i18next.t(`screens.run.health.${finding}`, typeof fact === "number" ? { count: fact } : { [finding]: fact }));
+  }
+  return said.join(" ");
+}
+
+/** The codes whose technical text says more than their words: it is kept as a detail under them. */
+const DETAILED_CODES: ReadonlySet<string> = new Set(["engine_error", "config_invalid", HEALTH_ANOMALIES]);
+
+/**
+ * The engine's own text of a failure, when the words drawn above it are a code's and the text adds to them.
+ *
+ * @param run The passage.
+ * @returns The text, as recorded; `null` when the failure is already that text, or the code keeps none worth showing.
+ */
+export function runErrorDetail(run: Pick<RunDetail, "error" | "errorCode">): string | null {
+  if (!run.errorCode || !DETAILED_CODES.has(run.errorCode)) return null;
+  return run.error ? run.error : null;
 }

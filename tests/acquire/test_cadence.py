@@ -483,3 +483,82 @@ def test_next_search_at_past_cutoff_uses_the_cold_interval():
 
     enqueued = NOW - COLD_MAX  # age = cutoff
     assert next_search_at(_canon(), now=NOW, enqueued_at=enqueued, last_search_at=NOW - 100) == NOW - 100 + COLD_S
+
+
+# ---------------------------------------------------------------------------
+# A search an outage left inconclusive is retried soon, never a whole tier later
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("outcome", ["trackers_unavailable", "circuit_open", "search_api_error"])
+def test_an_outage_is_retried_after_the_hot_interval_whatever_the_tier(outcome: str) -> None:
+    """A cold-tier row whose last search met an outage is due one hot interval later, not seven days."""
+    from personalscraper.acquire.cadence import is_due_by_cadence, next_search_at
+
+    enqueued = NOW - (WARM_MAX + 1)  # cold tier: seven days between two searches
+    last = NOW - HOT_S
+
+    assert is_due_by_cadence(_canon(), now=NOW, enqueued_at=enqueued, last_search_at=last, last_outcome=outcome)
+    assert (
+        next_search_at(_canon(), now=NOW, enqueued_at=enqueued, last_search_at=last, last_outcome=outcome)
+        == last + HOT_S
+    )
+
+
+def test_an_outage_is_not_hammered_inside_the_hot_interval() -> None:
+    """The retry is bounded: nothing is due before one hot interval has passed."""
+    from personalscraper.acquire.cadence import is_due_by_cadence
+
+    enqueued = NOW - (WARM_MAX + 1)
+    assert not is_due_by_cadence(
+        _canon(), now=NOW, enqueued_at=enqueued, last_search_at=NOW - HOT_S + 1, last_outcome="trackers_unavailable"
+    )
+
+
+@pytest.mark.parametrize(("streak", "gap"), [(1, HOT_S), (2, HOT_S), (3, HOT_S), (4, COLD_S), (60, COLD_S)])
+def test_an_outage_that_lasts_is_retried_soon_three_times_then_at_its_tier(streak: int, gap: int) -> None:
+    """The outage retry is bounded in number: past three in a row the row waits its tier until a search concludes."""
+    from personalscraper.acquire.cadence import MAX_OUTAGE_RETRIES, is_due_by_cadence, next_search_at
+
+    enqueued = NOW - (WARM_MAX + 1)  # cold tier
+    last = NOW - HOT_S
+    facts = {"now": NOW, "enqueued_at": enqueued, "last_search_at": last, "last_outcome": "trackers_unavailable"}
+
+    assert MAX_OUTAGE_RETRIES == 3
+    assert next_search_at(_canon(), outage_streak=streak, **facts) == last + gap
+    assert is_due_by_cadence(_canon(), outage_streak=streak, **facts) is (gap == HOT_S)
+
+
+def test_a_search_a_healthy_tracker_answered_keeps_its_tier() -> None:
+    """One tracker failing while another answered « nothing » is no outage of the search: no retry ahead of the tier."""
+    from personalscraper.acquire.cadence import is_due_by_cadence, next_search_at
+
+    enqueued = NOW - (WARM_MAX + 1)
+    last = NOW - HOT_S
+    facts = {"now": NOW, "enqueued_at": enqueued, "last_search_at": last, "last_outcome": "trackers_degraded"}
+
+    assert not is_due_by_cadence(_canon(), outage_streak=1, **facts)
+    assert next_search_at(_canon(), outage_streak=1, **facts) == last + COLD_S
+
+
+@pytest.mark.parametrize("outcome", [None, "no_candidates", "all_filtered", "no_seeders", "tracker_auth"])
+def test_a_concluded_or_refused_search_keeps_its_tier(outcome: str | None) -> None:
+    """A search that concluded, a dead swarm and a refused key wait their tier: retrying sooner changes nothing."""
+    from personalscraper.acquire.cadence import is_due_by_cadence, next_search_at
+
+    enqueued = NOW - (WARM_MAX + 1)
+    last = NOW - HOT_S
+
+    assert not is_due_by_cadence(_canon(), now=NOW, enqueued_at=enqueued, last_search_at=last, last_outcome=outcome)
+    assert (
+        next_search_at(_canon(), now=NOW, enqueued_at=enqueued, last_search_at=last, last_outcome=outcome)
+        == last + COLD_S
+    )
+
+
+def test_the_outcomes_retried_soon_are_all_inconclusive() -> None:
+    """Only a search that did not conclude is retried ahead of its tier."""
+    from personalscraper.acquire.cadence import OUTAGE_OUTCOMES
+    from personalscraper.acquire.orchestrator import INCONCLUSIVE_OUTCOMES
+
+    assert OUTAGE_OUTCOMES < INCONCLUSIVE_OUTCOMES

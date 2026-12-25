@@ -42,6 +42,12 @@ class RunErrorCode(StrEnum):
     ``ENFORCE_FAILED`` (``problems``), ``SCRAPE_FAILED`` (``error``), ``VERIFY_BLOCKED`` and
     ``VERIFY_BLOCKED_AT_DISPATCH`` (``status``, ``checks``), ``DISPATCH_REFUSED`` (``action``, ``reason``,
     and ``refusal``: ``outside_sandbox`` when a sandbox's guard refused the destination).
+
+    A job the worker runs in its own process: ``JOB_FAILED`` when its body answered a failing exit code
+    (``code``), ``CONFIG_INVALID`` when the providers' configuration refused to load, ``ENGINE_ERROR`` for
+    any other exception (``kind``, its class), ``HEALTH_ANOMALIES`` when the health check found something
+    (``count``, and whichever of ``services``, ``disks``, ``log_errors``, ``log_unreadable`` it found). The
+    exception's text and the anomaly lines stay in ``error``, which the interface shows as a detail.
     """
 
     QUEUE_TIMEOUT = "queue_timeout"
@@ -60,6 +66,15 @@ class RunErrorCode(StrEnum):
     VERIFY_BLOCKED_AT_DISPATCH = "verify_blocked_at_dispatch"
     DISPATCH_REFUSED = "dispatch_refused"
     NO_MEDIUM = "no_medium"
+    JOB_FAILED = "job_failed"
+    CONFIG_INVALID = "config_invalid"
+    ENGINE_ERROR = "engine_error"
+    HEALTH_ANOMALIES = "health_anomalies"
+
+
+#: The exit code by which a command says it ended without failing and without doing all it was asked:
+#: a scan that left a requested disk unread, a repair that deferred items. Such a run is ``incomplete``.
+INCOMPLETE_EXIT = 4
 
 
 class RunHistoryPort(Protocol):

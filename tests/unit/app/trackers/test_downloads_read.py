@@ -466,6 +466,22 @@ def test_a_cross_seed_entry_says_so(config: Config, stores: Stores, tunnels: Tun
     assert [row.provenance for row in rows] == ["crossSeed", "downloaded"]
 
 
+def test_a_grab_carrying_the_cross_seed_tag_reads_downloaded(
+    config: Config, stores: Stores, tunnels: TunnelRepository
+) -> None:
+    """A torrent this application grabbed is ``downloaded`` whatever its tag; a tagged one no grab knows is not.
+
+    The tag marks what the ingest must not take again, and a grab kept for seeding carries it too: read by
+    the tag alone, the grab's panel said « Cross-seed d'un torrent déjà présent ».
+    """
+    stores.seeding.provenance.upsert_grab(HASH_A, followed_id=None, media_ref=None, kind="movie", grabbed_at=NOW)
+    client = FakeClient([entry(HASH_A, tags=[SEED_PURE]), entry(HASH_B, tags=[SEED_PURE])])
+
+    rows = _read(config, stores, tunnels, client).downloads
+
+    assert [row.provenance for row in rows] == ["downloaded", "crossSeed"]
+
+
 def test_a_grab_kept_for_seeding_says_so_not_cross_seed(
     config: Config, stores: Stores, tunnels: TunnelRepository
 ) -> None:

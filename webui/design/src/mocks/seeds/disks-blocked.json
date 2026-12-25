@@ -4,13 +4,13 @@
     "state": "nearly_full",
     "freeBytes": 3000000000,
     "totalBytes": 1000000000000,
-    "floorBytes": 20000000000
+    "floorBytes": 21474836480
   },
   "content_missing": {
     "id": "downloads",
     "state": "offline",
     "freeBytes": null,
     "totalBytes": null,
-    "floorBytes": 400000000000
+    "floorBytes": 429496729600
   }
 }

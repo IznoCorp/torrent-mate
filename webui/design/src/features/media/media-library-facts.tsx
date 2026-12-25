@@ -14,7 +14,7 @@ import type { ServedEpisodeStates } from "./episode-states";
 import type { CatalogSeason, MediaSheetFields } from "./sheet-fields";
 import { factKey, factsPanel, keyValueRow, sectionHeading } from "../../ui/variants";
 import { Chip } from "../../ui/chip";
-import { STANDING_CHIP, type FollowStanding } from "./follow-of";
+import { type FollowStanding } from "./follow-of";
 import { wholly, type MediaFiles } from "../../lib/media-files";
 import { catalogueWords, knownCatalogue } from "../../lib/media-sheet";
 
@@ -45,8 +45,8 @@ export function MediaLibraryFacts({
   owns,
   ownershipKnown,
   inFlight,
+  acquiring = false,
   followed,
-  standing,
   followTitle,
   seasons,
   owned,
@@ -92,8 +92,13 @@ export function MediaLibraryFacts({
    * not own, replaced by « non » a moment later.
    */
   ownershipKnown: boolean;
+  /**
+   * Whether an acquisition of this film is live (its card stands in « En cours » or « À traiter »): the
+   * block then says so under « non », which alone read as « nothing is happening ».
+   */
+  acquiring?: boolean;
   followed: boolean;
-  /** Where the follow stands — a paused follow reads « en pause », as in Suivis. */
+  /** Where the follow stands: read by « Informations », which prints « Suivi » once for the whole sheet. */
   standing: FollowStanding;
   /** The title the season act addresses — see `SeasonList`. */
   followTitle: string;
@@ -183,14 +188,14 @@ export function MediaLibraryFacts({
               <span>{t("screens.media.inLibrary")}</span>
               <span><Chip tone="neutral" label={t("screens.media.no")} /></span>
             </div>
-            <div className={keyValueRow()} data-part="key-value">
-              <span>{t("screens.media.follow")}</span>
-              {/* THE APP'S ONE ON/OFF PAIR, « actif / inactif », as Système says it —
-                  and « en pause » for a paused follow, as Suivis says it (D12). */}
-              <span>
-                <Chip tone={STANDING_CHIP[standing].tone} label={t(STANDING_CHIP[standing].word)} />
-              </span>
-            </div>
+            {/* « SUIVI » IS NOT PRINTED HERE: « Informations » says it, once for the sheet. What
+                this block owes is what is on its way to the library. */}
+            {acquiring ? (
+              <div className={keyValueRow()} data-part="key-value" data-line="acquisition">
+                <span>{t("screens.media.acquisition")}</span>
+                <span><Chip tone="info" label={t("screens.media.acquisitionInFlight")} /></span>
+              </div>
+            ) : null}
             {known !== null ? (
               <div className={keyValueRow()} data-part="key-value" data-line="catalogue">
                 <span>{`${t("screens.media.catalogue")} ${isFilm ? "" : t("screens.media.catalogueKnown")}`}</span>
@@ -259,7 +264,10 @@ export function MediaLibraryFacts({
                     value it qualifies. */}
                 {pct === null && seasonsInFlight ? <SkeletonLine width="short" /> : (
                   <Chip tone={pct === 100 ? "success" : pct === null ? "neutral" : "warning"}
-                    label={pct === null ? t("screens.media.unknownFeminine") : pct + " %"} />
+                    // THE PERCENTAGE IS FLOORED (row 801), so 2 held of 300 aired is 0: « 0 % »
+                    // beside « Possédés 2 » denied what the row above it had just counted.
+                    label={pct === null ? t("screens.media.unknownFeminine")
+                      : pct === 0 && own > 0 ? t("screens.media.underOnePercent") : pct + " %"} />
                 )}
               </span>
             </div>

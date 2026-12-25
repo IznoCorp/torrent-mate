@@ -13,9 +13,9 @@ import type { SearchResult } from "./types";
  * The label of a search result's act, before and after it is done.
  *
  * A film is added and a series followed; in the identify mode both are
- * associated. Once done the label says so with a check. A result the library
- * already holds carries an ellipsis before it is done: the act opens a question
- * — it will replace something held — rather than happening on the spot.
+ * associated. Once done the label says so with a check. No ellipsis: the act
+ * happens on the spot, and a held film — the one case that would have asked a
+ * question — is offered no act at all (`replacesHeld`).
  *
  * @param result The search result.
  * @returns The label.
@@ -27,8 +27,7 @@ export function addVerb(result: SearchResult): string {
   if (isAdded(result)) {
     return say(identify ? "associated" : film ? "added" : "followed");
   }
-  const label = say(identify ? "associate" : film ? "add" : "follow");
-  return result.owned && !identify ? `${label}…` : label;
+  return say(identify ? "associate" : film ? "add" : "follow");
 }
 
 /**

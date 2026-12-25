@@ -140,7 +140,7 @@ export function SessionsSection(): ReactElement {
  *
  * @returns The block, in the state the read and the mark are in.
  */
-function NoticesList(): ReactElement {
+export function NoticesList(): ReactElement {
   const { t } = useTranslation();
   const client = useQueryClient();
   const notices = useNotices();
@@ -176,6 +176,9 @@ function NoticesList(): ReactElement {
   return (
     <div className={`${noticesSection({ state })} ${section()}`} data-part="profile/notices" data-state={state} data-unread={unread.length}>
       <h3 className={sectionHeading()} data-part="heading">{t(`${WORDS}.notices.heading`)}</h3>
+      {/* WHAT THE LIST HOLDS, said: the pushes sent to the devices are not kept in it, and a reader who received
+          « disque plein » looked for it here. */}
+      <p className={qualityHint()} data-part="profile/notices-holds">{t(`${WORDS}.notices.holds`)}</p>
       {state === "loading" ? (
         <p className={qualityHint()} role="status" data-part="profile/notices-loading">{t(`${WORDS}.notices.loading`)}</p>
       ) : null}

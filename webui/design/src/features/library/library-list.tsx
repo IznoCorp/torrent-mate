@@ -16,6 +16,7 @@ import { EmptyLibrary } from "./library-empty";
 import { readsTheMocksSample } from "../../lib/mock-sample";
 import { endMark, loadError, loadErrorAction, loadFooter, posterGrid, section, skeleton } from "../../ui/variants";
 import { libraryRowMarkup, libraryTileMarkup } from "./library-rows";
+import { UnidentifiedFolders } from "./unidentified-folders";
 
 // The list, its footer, and the sentinel that loads the next page. The FOOTER
 // is the sentinel — the legacy's own arrangement, kept: an observer watching a
@@ -260,8 +261,16 @@ export function LibraryList(): ReactElement {
     }
   }
 
+  // THE FOLDERS NO ID NAMES, ABOVE THE LISTING that cannot hold them: served beside every page,
+  // read off the first. Under the listing they sat past `#libload`, the sentinel that loads the
+  // next page each time it nears the screen — reached after the whole library, so in practice
+  // never. Over the whole library only: a search, a category and « Récents » each narrow the
+  // identified rows, and none of them is a question about these folders.
+  const whole = !recent && String(state.q ?? "") === "" && ["", "all"].includes(String(state.libCat ?? ""));
+
   return (
     <>
+      {whole ? <UnidentifiedFolders folders={listing.data?.pages[0]?.unidentified ?? []} /> : null}
       {items}
       <div id="libload" className={loadFooter()} ref={footRef}>
         {foot}

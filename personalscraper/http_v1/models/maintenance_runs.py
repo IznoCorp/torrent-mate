@@ -65,7 +65,8 @@ class RunActionBody(ContractModel):
     """``runMaintenanceAction``'s body.
 
     Attributes:
-        dry_run: Preview the action without modifying anything; absent, the run is real.
+        dry_run: Preview the action without modifying anything. Absent, the run is the preview when
+            the action has one; a real run is asked by ``false``, never by saying nothing.
     """
 
-    dry_run: bool = False
+    dry_run: bool | None = None

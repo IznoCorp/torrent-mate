@@ -73,7 +73,7 @@ export type MediumCard = {
    * The match Plex made, when it waits for the operator's confirmation — or, `found` false, the title
    * held and searched, Plex showing no item for the folder.
    */
-  plexMatch?: { title: string; found?: boolean };
+  plexMatch?: { title: string; found?: boolean; titleSuspect?: boolean };
   /** Who asked for it, and where: a follow of theirs, or a direct add. */
   requester?: { name: string; via: string };
   /** EVERY account that asked for it (round 9 Q16), each with where IT asked — the line names them all. */
@@ -152,6 +152,17 @@ const SYSTEM_PAGE = "sys";
  */
 export function plexFoundNothing(match: { found?: boolean } | null | undefined): boolean {
   return match?.found === false;
+}
+
+/**
+ * Whether Plex holds the identifier the library holds under another title (contract
+ * `PlexMatch.titleSuspect`): the match is the right one, so there is nothing to correct — only to confirm.
+ *
+ * @param match The card's Plex match, if it carries one.
+ * @returns True when the match differs by its title alone.
+ */
+export function plexTitleSuspect(match: { titleSuspect?: boolean } | null | undefined): boolean {
+  return match?.titleSuspect === true;
 }
 
 /** A door: its words, the right that opens the page it lands on, where it lands. */
@@ -502,7 +513,9 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
     reason: medium.closure
       ? closureMarkup(medium.closure)
       : medium.plexMatch
-      ? escapeMarkup(i18next.t(nothingFound ? "surfaces.card.plexNotFound" : "surfaces.card.plexMatch",
+      ? escapeMarkup(i18next.t(
+        nothingFound ? "surfaces.card.plexNotFound"
+          : plexTitleSuspect(medium.plexMatch) ? "surfaces.card.plexTitleSuspect" : "surfaces.card.plexMatch",
         { title: medium.plexMatch.title }))
       : onLadder?.setAside
       ? escapeMarkup(onLadder.setAside)

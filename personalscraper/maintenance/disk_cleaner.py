@@ -330,7 +330,7 @@ def _delete_file(
         )
         log.warning("library_clean_journal_unreachable", label=label, path=str(path))
         return
-    detail = f"Nettoyage disque — {label}"  # french-ok: journal detail stored verbatim in destructive_op
+    detail = f"disk-clean: {label}"
     # §7 / Star City, R-5: the intent row goes BEFORE the unlink, the act's row or a failed row after it.
     journal.record(op=OP_DELETE, path=path, actor="disk-clean", detail=f"{INTENT_PREFIX}{detail}", run_uid=run_uid)
     try:

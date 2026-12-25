@@ -36,6 +36,7 @@ describe("a row of the deletion journal", () => {
     expect(journalRow({ at: AT, op: "metadata-refresh", path: "/medias/series/Silo (2023)", title: "Silo (2023)", actor: "dispatch", runUid: null }))
       .toEqual({
         label: "Silo (2023)",
+        labelWraps: true,
         value: dayStampOf(AT),
         secondaryLine: "métadonnées et visuels régénérés, aucun épisode écrasé · par le pipeline", // french-ok: the rendered line
       });

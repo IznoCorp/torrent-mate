@@ -41,7 +41,7 @@
     "cron": "0 3 * * *",
     "lastAt": 1786323600,
     "lastOutcome": "success",
-    "lastRunUid": "a-follow-detect",
+    "lastRunUid": "43c48209ec6d40fabed66d9ba1226eb8",
     "nextAt": 1786410000,
     "state": "on_time",
     "command": "follow-detect",

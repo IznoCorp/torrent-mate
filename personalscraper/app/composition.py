@@ -755,8 +755,26 @@ def _build_system_services(
             waiting=partial(waiting_request, app_store),
             completed=partial(completed_steps, app_store),
             journey=partial(passage_journey, app_store),
+            follow_titles=partial(_follow_titles, config),
         ),
     )
+
+
+def _follow_titles(config: Config, ids: frozenset[int]) -> dict[int, str]:
+    """Read the title of each follow a run names, from ``acquire.db``, opened for this call.
+
+    Args:
+        config: The typed configuration; ``acquire.db_path`` is resolved.
+        ids: The follows.
+
+    Returns:
+        ``{follow id: title}`` for those that exist and carry a title.
+    """
+    from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — the acquisition tree loads here
+    from personalscraper.app.trackers.media import follow_title  # noqa: PLC0415 — idem
+
+    with closing(build_acquire_store(config.acquire)) as store:
+        return {followed: title for followed in ids if (title := follow_title(store, followed)) is not None}
 
 
 def _build_configuration_services(

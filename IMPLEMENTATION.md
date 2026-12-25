@@ -56,8 +56,8 @@ traces say, which is not a proof.
    goes first.
 5. The harness is deleted (`webui/harness/`, 323 files, about 85 000 lines, and `harness-full.yml`),
    once the mocks the unit tests share with it are told apart: after his test of the preprod, his
-   word of 2026-12-25 (« note le pour pas l'oublier »). Until then no time goes into it; `harness-full` is still a required check of `develop` and
-   `prod` (the branch rulesets), which only the operator removes.
+   word of 2026-12-25 (« note le pour pas l'oublier »). Until then no time goes into it; `harness-full` is no longer a required check of `develop`
+   nor of `prod` (removed from both branch rulesets on 2026-12-25, on the operator's answer).
 6. The switchover, on his word: `scripts/` and `personalscraper/app/reprise/` hold the tool; its
    checklist is `docs/reference/operations.md`.
 

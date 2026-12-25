@@ -1,7 +1,6 @@
 // A command that cannot run now says why, where its button is, and offers no run (K8-G4).
 //
-// THE ID IS DRAWN AS THE LIST DRAWS IT, in the mono face: the panel hands it as an identifier,
-// never as a subtitle in the reading face.
+// THE COMMAND'S RAW ID IS NOT DRAWN ON ITS PANEL (row 762): its title and its description say what it is.
 //
 // WHAT MAKES THIS NON-VACUOUS. The producer is driven over the two codes the contract allows
 // and over a command that can run: the sentence and the disabled button must appear for the
@@ -12,7 +11,6 @@ import { describe, expect, it, vi } from "vitest";
 import i18next from "../../lib/unit-words";
 import { PanelContent } from "../../ui/panel";
 import { producerFor } from "../../ui/panel/contract";
-import { factKey } from "../../ui/variants";
 import "./panel-action";
 
 await i18next.changeLanguage("fr");
@@ -55,13 +53,15 @@ describe("a command that cannot run now", () => {
 });
 
 describe("a command's id", () => {
-  it("is drawn as an identifier, the face the list gives it", () => {
+  it("is not drawn under the panel's title, neither as an identifier nor as a subtitle", () => {
     const action = { id: "library-gc", group: "fix", risk: "write", long: true, dryRun: true, unavailable: null };
     const panel = producerFor("action")!("library-gc", { held: () => [action] } as never)!;
-    expect(panel.identifier).toBe("library-gc");
+    expect(panel.identifier).toBeUndefined();
     expect(panel.subtitle).toBeUndefined();
     const html = renderToStaticMarkup(createElement(PanelContent, { descriptor: { ...panel, blocs: [] } }));
-    expect(html).toContain(`<code class="${factKey()}" data-part="sheet/identifier">library-gc</code>`);
+    expect(html).not.toContain("sheet/identifier");
+    expect(html).not.toContain(">library-gc<");
+    expect(html).toContain(i18next.t("screens.maintenance.actions.library-gc.title"));
   });
 });
 

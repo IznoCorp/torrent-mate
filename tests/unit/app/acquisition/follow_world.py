@@ -371,6 +371,7 @@ class FollowWorld:
         last_search_at: int | None,
         status: str = "pending",
         outcome: str | None = None,
+        outage_streak: int = 0,
     ) -> int:
         """Write one season row a search pass already visited, enqueued five days before ``NOW``.
 
@@ -380,6 +381,7 @@ class FollowWorld:
             last_search_at: When it was last searched; ``None`` for a row the pass never took.
             status: Its status.
             outcome: The named verdict of its last search, ``None`` for none.
+            outage_streak: How many searches in a row an outage ended.
 
         Returns:
             Its row.
@@ -392,6 +394,7 @@ class FollowWorld:
                 enqueued_at=NOW - 5 * 86_400,
                 last_search_at=last_search_at,
                 last_search_outcome=outcome,
+                outage_streak=outage_streak,
                 followed_id=followed_id,
                 season=season,
                 episode=None,

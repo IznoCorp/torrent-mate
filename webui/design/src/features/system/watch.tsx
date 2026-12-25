@@ -12,16 +12,29 @@ import { actionButton } from "../../ui/variants/controls";
 import { guidance, liveDot, liveStrip } from "../../ui/variants";
 import { useLaunchedWatch, useWatchRun } from "./watch-run";
 import { detectionFigures, detectionWords, type DetectionCounts } from "./detection-words";
-import { usePipelineHistory } from "./queries";
+import { useSchedulers } from "./queries";
 import { whenItRan } from "./run-list";
+import { momentOf } from "../../lib/clock";
 import type { ReactElement } from "react";
 import type { TFunction } from "i18next";
 
 /** What a step of a run carries when it counted something. */
 type Counts = DetectionCounts & { available?: number; grabbed?: number };
 
-/** The command a veille runs, as the history records it. */
-const DETECTION_COMMAND = "follow-detect";
+/** The job a veille is, as the schedulers name it. */
+const DETECTION_JOB = "follow-detect";
+
+/** The words of a last check that did not end well, by how it ended. */
+const ENDED_BADLY: Record<string, string> = {
+  error: "screens.system.watchLastFailed",
+  killed: "screens.system.watchLastKilled",
+};
+
+/** The words of a pass that has not ended, by where it stands. */
+const NOT_ENDED: Record<string, string> = {
+  queued: "screens.system.watchQueued",
+  running: "screens.system.watchRunning",
+};
 
 /** The sentences a veille's found, owned-only and empty cases are said in. */
 const WORDS = { found: "screens.system.detectedCount", owned: "screens.system.watchNothingOwned", nothing: "screens.system.watchNothing" };
@@ -78,23 +91,43 @@ export function WatchBlock(): ReactElement {
   const { t } = useTranslation();
   const launched = useLaunchedWatch();
   const { data: run } = useWatchRun(launched?.runUid);
-  // AT REST, THE LAST VEILLE THE HISTORY HOLDS — not a key of this interface's
-  // own, which knew only what was launched from this screen since it opened.
-  const { data: history } = usePipelineHistory();
-  const last = history?.runs.find(
-    (one) => one.command === DETECTION_COMMAND && one.outcome !== "running",
-  );
+  // AT REST, THE LAST VEILLE THE SERVER NAMES — the job's last pass, a fact it serves whatever the history's
+  // first page holds: read from that page, a check older than fifty runs read « jamais lancée ».
+  const { data: schedulers } = useSchedulers();
+  const job = schedulers?.find((one) => one.id === DETECTION_JOB);
+  const failed = job?.lastOutcome != null && job.lastOutcome in ENDED_BADLY;
+  // ITS FIGURES ARE THE RUN'S, read by the uid the job names; a check that failed found nothing to count.
+  const { data: last } = useWatchRun(launched === undefined && !failed ? job?.lastRunUid ?? undefined : undefined);
+  // WHERE THE LAST PASS STANDS: the run's own answer once it is read, the schedulers' before. The job's last
+  // pass is its newest one WHATEVER ITS OUTCOME, so a pass nobody launched from this screen (the night's,
+  // another tab's) is named while it still runs: it is said running, and « Dernière vérification » dates only
+  // a pass that has ended, with what it found.
+  const standing = job?.lastAt == null ? undefined : last?.outcome ?? job.lastOutcome ?? undefined;
+  const endedBadly = standing ? ENDED_BADLY[standing] : undefined;
+  const notEnded = standing ? NOT_ENDED[standing] : undefined;
+  const live = !launched?.failed && (run?.outcome ?? standing) === "running";
 
   return (
     <div data-part="levers/watch">
       {/* WHILE A VEILLE RUNS, the line is the live strip Découvrir draws: its dot
           is seen, and it says the run is going now. */}
-      <div className={run?.outcome === "running" ? liveStrip() : guidance()} data-part="levers/figures">
+      <div className={live ? liveStrip() : guidance()} data-part="levers/figures">
         {launched?.failed ? (
           t("screens.system.watchFailed")
         ) : run === undefined ? (
-          history === undefined ? null : last === undefined ? (
+          schedulers === undefined ? null : job === undefined || job.lastAt === null ? (
             t("screens.system.watchIdle")
+          ) : endedBadly !== undefined ? (
+            // A FAILED CHECK IS SAID FAILED, never worded as a check that found something.
+            t(endedBadly, { when: momentOf(job.lastAt) })
+          ) : notEnded !== undefined ? (
+            // A CHECK THAT HAS NOT ENDED HAS FOUND NOTHING YET: no date of a « last » check, no figure.
+            <>
+              {live ? <span className={liveDot()} data-part="levers/live-dot" /> : null}
+              {t(notEnded)}
+            </>
+          ) : last === undefined ? (
+            t("screens.system.watchLastAt", { when: momentOf(job.lastAt) })
           ) : (
             lastCheck(last, t)
           )

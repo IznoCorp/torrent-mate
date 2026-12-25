@@ -24,6 +24,7 @@ import type { SearchResult } from "./types";
 import { identifying, isAdded } from "./add-visit";
 import { searchResults } from "./search-queries";
 import { addVerb, resultLine } from "./add-label";
+import { replacesHeld } from "./add-held";
 
 /**
  * Builds a search result's descriptor.
@@ -42,29 +43,20 @@ function addPanel(position: string, cache: PanelCache): PanelDescriptor | null {
   const translate = i18next.t.bind(i18next);
   const identifyingFolder = identifying();
   const done = isAdded(result);
+  const held = !identifyingFolder && replacesHeld(result);
   return {
     title: result.title,
     meta: resultLine(result),
     blocs: [
-      // DOIT-8's FIRST HALF, and the second is the confirmation the act raises:
-      // a film the library already owns is announced as a REPLACEMENT before
-      // anything is asked for. In « identify » mode there is nothing to
-      // replace — the result is being ATTACHED to a folder already in hand —
-      // so the sentence would be false rather than merely redundant.
-      result.owned && !identifyingFolder
-        ? {
-            type: "note",
-            text: [
-              translate("panels.add.ownedBefore"),
-              { e: translate("panels.add.ownedEmphasis") },
-              translate("panels.add.ownedAfter"),
-            ],
-          }
-        : null,
+      // A FILM THE LIBRARY HOLDS IS SAID HELD, and no act is offered over it: no operation
+      // replaces a held film, and the note that stood here promised a replacement the
+      // confirmation then never sent. In « identify » mode the result is being ATTACHED to a
+      // folder already in hand, so nothing is withheld.
+      held ? { type: "note", text: translate("panels.add.ownedFilm") } : null,
       {
         type: "actions",
         actions: [
-          {
+          ...(held ? [] : [{
             // ONE DERIVATION: the add SCREEN draws the same word on its own
             // rows, so `addVerb` answers both (§13).
             text: addVerb(result),
@@ -76,7 +68,7 @@ function addPanel(position: string, cache: PanelCache): PanelDescriptor | null {
             ton: "primary",
             desactive: done,
             target: { add: position },
-          },
+          }]),
           {
             text: translate("panels.add.seeSheet"),
             icone: icons.eye,
