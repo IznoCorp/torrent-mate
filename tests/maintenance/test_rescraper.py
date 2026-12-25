@@ -340,6 +340,48 @@ class TestRescrapeItem:
         tmdb.get_tv.assert_not_called()  # never feed a TVDB id to tmdb.get_tv
         assert result.tmdb_id is None  # TVDB-only: no cross-ref tmdb
 
+    def test_a_show_whose_title_is_served_corrupted_is_refused_with_its_reason(self, tmp_path: Path) -> None:
+        """The rescrape asks TVDB strict: the show is unread, nothing written, the error names the refusal.
+
+        A real ``TVDBClient`` over a scripted transport serves the show's title corrupted with no clean translation.
+
+        # mutant: ``AS_SERVED`` made the default mode (the show would be rescraped under the corrupted title).
+        """
+        from personalscraper.core.unread import Unread, UnreadReason
+        from personalscraper.maintenance.rescraper import _rescrape_item
+        from personalscraper.naming_patterns import NamingPatterns
+        from personalscraper.scraper.confidence import MatchResult
+        from tests._tvdb_titles import UNREADABLE_ID, scripted_tvdb_client
+
+        show = tmp_path / "Some Show (2020)"
+        (show / "Saison 01").mkdir(parents=True)
+        (show / "Saison 01" / "S01E01 - Ep.mkv").write_bytes(b"\x00" * 1000)
+        match = MatchResult(api_id=UNREADABLE_ID, api_title="Some Show", api_year=2020, confidence=0.99, source="tvdb")
+        unread: list[Unread] = []
+
+        with patch("personalscraper.maintenance.rescraper.match_tvshow", return_value=match):
+            result = _rescrape_item(
+                media_dir=show,
+                media_type="tvshow",
+                disk="Disk1",
+                category="tv_shows",
+                title="Some Show",
+                year=2020,
+                registry=_mock_registry(tmdb=MagicMock(), tvdb=scripted_tvdb_client()),
+                nfo_gen=MagicMock(),
+                artwork_dl=MagicMock(),
+                patterns=NamingPatterns(),
+                only="nfo",
+                interactive=False,
+                dry_run=True,
+                unread=unread,
+            )
+
+        assert result is not None
+        assert result.actions_taken == []
+        assert len(result.errors) == 1 and f"series/{UNREADABLE_ID} is corrupted" in result.errors[0]
+        assert unread == [Unread(str(show), UnreadReason.CATALOGUE)]
+
 
 class TestRescrapeLibraryConfig:
     """Tests for config-backed library rescraper wiring."""

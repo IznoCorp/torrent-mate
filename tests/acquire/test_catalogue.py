@@ -19,13 +19,16 @@ from personalscraper.acquire.catalogue import (
     CatalogueStore,
     ProviderClients,
     aired_by_season,
+    fill_missing_catalogue,
     refresh_catalogue,
 )
 from personalscraper.acquire.errors import AcquireCorruptError
 from personalscraper.api._contracts import ApiError
 from personalscraper.api.metadata._base import EpisodeInfo, MediaDetails, SeasonInfo
+from personalscraper.api.metadata.tvdb import ProviderTitleUnreadableError
 from personalscraper.core.sqlite import SqliteSchemaNewerError, apply_migrations
 from tests._store_chains import ACQUIRE_CHAIN, chain_upto
+from tests._tvdb_titles import SHOW_IDS, UNREADABLE_ID, scripted_tvdb_client
 
 MIGRATIONS_DIR = Path(__file__).parent.parent.parent / "personalscraper" / "acquire" / "migrations"
 NOW = 1_800_000_000.0
@@ -496,3 +499,48 @@ class TestReadOnly:
         reader.close()
         assert path.read_bytes() == garbage
         assert [p.name for p in tmp_path.iterdir()] == ["acquire.db"]
+
+
+class TestAnUnreadableTitleNeverStopsTheCatalogue:
+    """The catalogue reads a show's status and seasons, never its title: it asks TVDB in the ``AS_SERVED`` mode.
+
+    The client is a real ``TVDBClient`` over a scripted transport; the middle show's title is served corrupted
+    with no clean translation, which the strict getters refuse.
+    """
+
+    def _library(self) -> sqlite3.Connection:
+        """Three library shows, keyed by their TVDB ids."""
+        return _index([("tvdb", {"tvdb": str(show)}) for show in SHOW_IDS])
+
+    def test_a_refresh_over_three_shows_one_unreadable_completes_all_three(self, store: CatalogueStore) -> None:
+        """Three refreshed, none failed, each show's episodes stored.
+
+        # mutant: the ``AS_SERVED`` mode dropped around ``get_tv`` in ``_fetch_show`` (the show fails, 2 refreshed).
+        """
+        clients = ProviderClients(tvdb=scripted_tvdb_client(), tmdb=None)
+
+        report = refresh_catalogue(store, self._library(), clients, now=NOW, max_shows=10)
+
+        assert (report.refreshed, report.failed) == (3, 0)
+        for show in SHOW_IDS:
+            assert store.episodes("tvdb", str(show)) == [_ep(1, 1, "2020-01-06", "Pilot")]
+
+    def test_the_filing_fill_completes_all_three(self, store: CatalogueStore) -> None:
+        """The filing's fill shares the read: the unreadable show is stored too. # mutant: as above."""
+        clients = ProviderClients(tvdb=scripted_tvdb_client(), tmdb=None)
+
+        report = fill_missing_catalogue(store, self._library(), clients, now=NOW, max_shows=10)
+
+        assert (report.refreshed, report.failed) == (3, 0)
+        assert store.episodes("tvdb", str(UNREADABLE_ID)) == [_ep(1, 1, "2020-01-06", "Pilot")]
+
+    def test_the_mode_ends_with_the_read_and_the_getter_stays_strict(self, store: CatalogueStore) -> None:
+        """After the refresh, the same client asked outside a reader refuses the show with its reason.
+
+        # mutant: the mode not restored after its block, or ``AS_SERVED`` made the default (no refusal).
+        """
+        client = scripted_tvdb_client()
+        refresh_catalogue(store, self._library(), ProviderClients(tvdb=client, tmdb=None), now=NOW, max_shows=10)
+
+        with pytest.raises(ProviderTitleUnreadableError, match=f"series/{UNREADABLE_ID}"):
+            client.get_tv(UNREADABLE_ID)

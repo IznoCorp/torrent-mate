@@ -17,6 +17,7 @@ import pytest
 import requests
 
 from personalscraper.api._contracts import CircuitOpenError
+from personalscraper.api.metadata.title_mode import TitleMode, title_mode
 from personalscraper.api.metadata.tvdb import ProviderTitleUnreadableError
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper._shared import ScrapeResult
@@ -24,6 +25,7 @@ from personalscraper.scraper._writeback import recover_artwork
 from personalscraper.scraper.confidence import MatchResult
 from personalscraper.scraper.run import _build_scrape_report
 from personalscraper.scraper.scraper import Scraper
+from tests._tvdb_titles import UNREADABLE_ID, UNREADABLE_TITLE, scripted_tvdb_client
 from tests.scraper.test_movie_service_extra import (  # noqa: F401 — fixtures
     _match,
     _patch_transport,
@@ -183,6 +185,33 @@ def test_forced_show_details_refused_for_a_corrupted_title_name_that_cause(scrap
 
     with patch.object(scraper._registry.get("tvdb"), "get_series", side_effect=refusal):
         result = scraper.scrape_tvshow_forced(show_dir, "tvdb", 4242)
+
+    assert result.action == "error"
+    assert _reasons(result) == [
+        StepReason(
+            StepReasonCode.SCRAPE_DETAILS_FAILED,
+            {"name": show_dir.name, "errorClass": "ProviderTitleUnreadableError"},
+        )
+    ]
+
+
+def test_a_show_whose_title_is_served_corrupted_is_refused_after_a_reader_read_it(
+    scraper: Scraper, tmp_path: Path
+) -> None:
+    """The scraper asks TVDB strict, even right after a reader read the same show in the ``AS_SERVED`` mode.
+
+    A real ``TVDBClient`` over a scripted transport serves the show's title corrupted with no clean translation.
+
+    # mutant: ``AS_SERVED`` made the default mode, or left set after the reader's block (the show is scraped).
+    """
+    show_dir = tmp_path / "Some Show (2020)"
+    show_dir.mkdir()
+    client = scripted_tvdb_client()
+    with title_mode(TitleMode.AS_SERVED):
+        assert client.get_tv(UNREADABLE_ID).title == UNREADABLE_TITLE
+
+    with patch.object(scraper._registry.get("tvdb"), "get_series", side_effect=client.get_series):
+        result = scraper.scrape_tvshow_forced(show_dir, "tvdb", UNREADABLE_ID)
 
     assert result.action == "error"
     assert _reasons(result) == [

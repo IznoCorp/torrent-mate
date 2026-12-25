@@ -51,6 +51,7 @@ from personalscraper.api.metadata._tvdb_parsers import (
     parse_videos,
     unwrap,
 )
+from personalscraper.api.metadata.title_mode import TitleMode, current_title_mode
 from personalscraper.api.transport._auth import BearerAuth, NoAuth
 from personalscraper.api.transport._http import HttpTransport
 from personalscraper.api.transport._policy import (
@@ -88,7 +89,9 @@ class ProviderTitleUnreadableError(ApiError):
     provider served is clean (the translated one was set aside, the default one is marked): the
     title would name the item's folder and its sheet, so the item is not scraped rather than filed
     under a corrupted name. The scrape reports it as ``details_failed`` with this class as its cause
-    (``errorClass``), which the catalogues word.
+    (``errorClass``), which the catalogues word. It is the default
+    (:attr:`~personalscraper.api.metadata.title_mode.TitleMode.STRICT`); a reader whose answer names
+    nothing opts out with :attr:`~personalscraper.api.metadata.title_mode.TitleMode.AS_SERVED`.
     """
 
 
@@ -511,7 +514,9 @@ class TVDBClient(
 
         The title names the item's folder and its sheet: it is never filed corrupted. A translated
         title that kept the marks was set aside by :meth:`_apply_translation`, so what remains here
-        is the default-language title.
+        is the default-language title. A reader that named the mode
+        :attr:`~personalscraper.api.metadata.title_mode.TitleMode.AS_SERVED` gets it as served,
+        with a warning: its answer names no folder, no file and no NFO title.
 
         Args:
             details: The parsed details, with the translation overlaid when it was clean.
@@ -519,10 +524,13 @@ class TVDBClient(
             record_id: The provider's id of the record.
 
         Raises:
-            ProviderTitleUnreadableError: When ``details.title`` holds the marks.
+            ProviderTitleUnreadableError: When ``details.title`` holds the marks, in the strict mode.
         """
         if holds_double_encoding(details.title):
-            log.warning("tvdb_title_unreadable", kind=kind, record_id=record_id)
+            mode = current_title_mode()
+            log.warning("tvdb_title_unreadable", kind=kind, record_id=record_id, mode=mode.value)
+            if mode is TitleMode.AS_SERVED:
+                return
             raise ProviderTitleUnreadableError(
                 provider="tvdb",
                 http_status=0,
