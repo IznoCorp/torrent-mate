@@ -1,24 +1,25 @@
-"""R411 — the ladder's words, and « enrichi » unfolded (L24, DOIT-1, OPEN 5 = B).
+"""R411 — the ladder's words, and the four lines under « rangé dans la médiathèque » (row 867).
 
-The operator, 2026-09-29, « B »: on the journey sheet « enrichi » unfolds into
-what the enrichment fetched — the metadata, the posters, the trailer — each with
-its own state; the card's ladder keeps its eight rungs (round 5 Q4).
+RE-AIMED (operator, 2026-12-23, answer A of row 867, replacing L24 OPEN 5 = B): under « rangé dans la
+médiathèque » the journey sheet draws four flat lines, in his words — trié par catégorie · métadonnées
+écrites · bande-annonce récupérée · déplacé sur un disque. « enrichi » and its three parts are no longer
+drawn; the metadata line merges the metadata and the posters the journey read serves (the auditor's
+safeguard): done only when both are done, in error while either failed — naming the one that failed —
+and in progress while either runs. The card's ladder keeps its eight rungs.
 
 WHAT IS READ:
 
-  1. `sheet-journey-enriched-unfolded`: right under « · enrichi » stand its
-     three parts, in the seed's order, each spelled from the ladder's one
-     vocabulary (`surfaces.ladder`), each with the state the medium's own
-     journey read holds for it;
-  2. every line of that sheet is a word of that vocabulary — a rung, a step or
-     a part — never one typed elsewhere;
-  3. on « En cours » (`acq-card-rungs`), every card's fraction counts the
-     eight rungs and its chip names a rung — the unfold is the sheet's alone;
-  4. every step of « rangé » and every part of « enrichi » says its state in
-     words, as the rungs do: a done one its time, a running one « en cours
-     depuis … », one not reached « à venir » — never « — » for all three.
-     RE-AIMED (reader, 2026-10-01): « — » stood for done, running and never
-     reached alike.
+  1. `sheet-journey-enriched-unfolded`: right under « rangé dans la médiathèque » stand its four lines, in
+     the operator's order, each spelled from the ladder's one vocabulary (`surfaces.ladder`);
+  2. the metadata line's state is the merge of the metadata and the posters the journey read holds (the
+     posters run there: it reads in progress, never done), and the trailer's line its own;
+  3. every line says its state in words: a done one its time, a running one « en cours depuis … », one
+     not reached « à venir » — never « — » for all three;
+  4. `sheet-journey-posters-failed`: the posters failed, the metadata line reads in error and names
+     « affiches » with its cause — a failed poster fetch is never hidden behind a done metadata;
+  5. every line of the sheet is a word of that vocabulary — a rung or a step — never one typed elsewhere;
+  6. on « En cours » (`acq-card-rungs`), every card's figure counts the eight rungs and its chip names a
+     rung — the four lines are the sheet's alone.
 """
 import asyncio
 import json
@@ -37,20 +38,42 @@ SUBJECT = "President Curtis"
 PIP = {"done": "success", "now": "info", "waiting": "waiting", "blocked": "danger",
        "aside": "neutral", "skipped": "neutral", "pending": "neutral"}
 RUNG_COUNT = len(LADDER["rungs"])
+# The four lines under « rangé », in the operator's order, by their keys.
+LINES = ["sorted", "metadata", "trailer", "shelved"]
+# The parts the metadata line merges.
+MERGED = ("metadata", "posters")
+# The state a merged line takes when none of its parts failed, the first present winning.
+MERGE_ORDER = ("now", "waiting", "aside", "pending", "skipped")
 
 
 def step_word(token):
-    """A step's line, as the vocabulary spells it."""
+    """A line under « rangé », as the vocabulary spells it.
+
+    Args:
+        token: The step's key.
+
+    Returns:
+        The line's name.
+    """
     return LADDER["step"].replace("{{name}}", LADDER["steps"][token])
 
 
-def part_word(token):
-    """A part of « enrichi »'s line, as the vocabulary spells it."""
-    return LADDER["subStep"].replace("{{name}}", LADDER["steps"][token])
+def merged_state(parts):
+    """The metadata line's state, from the served metadata and posters (the auditor's safeguard).
+
+    Args:
+        parts: The served parts of the enrichment.
+
+    Returns:
+        The state the metadata line must show.
+    """
+    states = [part["state"] for part in parts if part["rung"] in MERGED]
+    if "blocked" in states:
+        return "blocked"
+    return next((state for state in MERGE_ORDER if state in states), "done")
 
 
-VOCABULARY = ({*LADDER["rungs"].values()} | {step_word(token) for token in LADDER["steps"]}
-              | {part_word(token) for token in LADDER["steps"]})
+VOCABULARY = {*LADDER["rungs"].values()} | {step_word(token) for token in LADDER["steps"]}
 
 # THE JOURNEY READ IS CACHED BY THE ID THE SHEET IS ADDRESSED BY (served-state P2), read off the served card.
 SHEET = """async (subject) => ({
@@ -65,8 +88,27 @@ CARDS = """() => [...document.querySelectorAll('#view [data-part="card"]')].map(
   chips: [...card.querySelectorAll('[data-part="chip"]')].map((chip) => chip.textContent.trim())}))"""
 
 
+def under_shelved(seen):
+    """The rows drawn right under « rangé dans la médiathèque », and the served steps of that rung.
+
+    Args:
+        seen: The sheet's rows and the journey read, as `SHEET` returns them.
+
+    Returns:
+        The four rows under the rung (fewer when absent), the served steps, and the enrichment's parts.
+    """
+    shelved = next((stage for stage in seen["stages"] if stage["rung"] == "shelved"), {})
+    steps = shelved.get("steps", [])
+    enriched = next((step for step in steps if step["rung"] == "enriched"), {})
+    names = [row["name"] for row in seen["rows"]]
+    rung = LADDER["rungs"]["shelved"]
+    at = names.index(rung) if rung in names else -1
+    drawn = seen["rows"][at + 1:at + 1 + len(LINES)] if at >= 0 else []
+    return drawn, steps, enriched.get("steps", [])
+
+
 async def main():
-    journal = Journal("R411 — the ladder's words, and « enrichi » unfolded")
+    journal = Journal("R411 — the ladder's words, and the four lines under « rangé dans la médiathèque »")
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(channel=browser_channel(), args=chrome_launch_args())
         context, page = await open_page(browser)
@@ -74,31 +116,27 @@ async def main():
         page.on("pageerror", lambda error: errors.append(str(error)))
 
         seen = await read_at(page, "sheet-journey-enriched-unfolded", SHEET, SUBJECT, wait=PANEL_IN + SETTLED)
-        shelved = next((stage for stage in seen["stages"] if stage["rung"] == "shelved"), {})
-        enriched = next((step for step in shelved.get("steps", []) if step["rung"] == "enriched"), {})
-        parts = enriched.get("steps", [])
-        journal.check("the journey read holds « enrichi »'s three parts", len(parts) == 3, str(parts))
-        names = [row["name"] for row in seen["rows"]]
-        at = names.index(step_word("enriched")) if step_word("enriched") in names else -1
-        drawn = seen["rows"][at + 1:at + 1 + len(parts)] if at >= 0 else []
-        journal.check("right under « enrichi », its parts, each spelled from the one vocabulary",
-                      [row["name"] for row in drawn] == [part_word(part["rung"]) for part in parts],
+        drawn, steps, parts = under_shelved(seen)
+        journal.check("the journey read holds the metadata, the posters and the trailer",
+                      sorted(part["rung"] for part in parts) == ["metadata", "posters", "trailer"], str(parts))
+        journal.check("right under « rangé dans la médiathèque », its four lines in the operator's order",
+                      [row["name"] for row in drawn] == [step_word(token) for token in LINES],
                       str([row["name"] for row in drawn]))
-        journal.check("each part with the state its journey holds",
-                      len(drawn) == len(parts) and all(row["tone"] == PIP[part["state"]] for row, part in zip(drawn, parts)),
-                      str([(row["tone"], part["state"]) for row, part in zip(drawn, parts)]))
-        upcoming = LADDER["upcoming"]
-        begun = [row for row, part in zip(drawn, parts) if part["state"] != "pending" and row.get("value") == upcoming]
-        journal.check("a part begun never reads « not yet »", begun == [], str(begun))
-        journal.check("the parts are not all at one state — each says its own",
-                      len({part["state"] for part in parts}) > 1, str([part["state"] for part in parts]))
-        # 4. Each step and part says its state in words, the interface wording the
-        # epochs served (K4b-G3): « en cours depuis » is the catalogue's lead.
+        served = {step["rung"]: step["state"] for step in steps}
+        trailer = next((part["state"] for part in parts if part["rung"] == "trailer"), None)
+        wanted = {"sorted": served.get("sorted"), "metadata": merged_state(parts),
+                  "trailer": trailer, "shelved": served.get("shelved")}
+        journal.check("the metadata line merges the metadata and the posters: in progress while the posters run",
+                      len(drawn) == len(LINES) and wanted["metadata"] == "now"
+                      and drawn[1]["tone"] == PIP["now"], str((wanted["metadata"], drawn[1:2])))
+        journal.check("each line with the state its journey holds",
+                      len(drawn) == len(LINES)
+                      and all(row["tone"] == PIP[wanted[token]] for row, token in zip(drawn, LINES)),
+                      str([(row["tone"], wanted[token]) for row, token in zip(drawn, LINES)]))
+        # 3. Each line says its state in words, the interface wording the epochs served (K4b-G3):
+        # « en cours depuis » is the catalogue's lead.
         running = running_lead(WORDS)
-        steps = shelved.get("steps", [])
-        lines = [(step_word(step["rung"]), step["state"]) for step in steps] + [
-            (part_word(part["rung"]), part["state"]) for part in parts]
-        by_name = {row["name"]: row["value"] for row in seen["rows"]}
+        upcoming = LADDER["upcoming"]
 
         def says(state, value):
             """Whether a line's value says its state in words."""
@@ -108,21 +146,35 @@ async def main():
                 return (value or "").startswith(running)
             return value == upcoming
 
-        mute = [(name, state, by_name.get(name)) for name, state in lines if not says(state, by_name.get(name))]
-        journal.check("every step and part says its state in words — a time, « en cours depuis … », « à venir »",
-                      lines and mute == [], str(mute))
-        stray = [name for name in names if name not in VOCABULARY]
-        stray = [name for name in stray if name not in BLOCK_ROWS]
+        mute = [(row["name"], wanted[token], row["value"]) for row, token in zip(drawn, LINES)
+                if not says(wanted[token], row["value"])]
+        journal.check("every line says its state in words — a time, « en cours depuis … », « à venir »",
+                      len(drawn) == len(LINES) and mute == [], str(mute))
+        names = [row["name"] for row in seen["rows"]]
+        stray = [name for name in names if name not in VOCABULARY and name not in BLOCK_ROWS]
         journal.check("every ladder line of the sheet is a word of the one vocabulary", stray == [], str(stray))
+
+        # 4. THE POSTERS FAILED: the metadata line reads in error and names them, with their cause.
+        failed = await read_at(page, "sheet-journey-posters-failed", SHEET, SUBJECT, wait=PANEL_IN + SETTLED)
+        drawn, _, parts = under_shelved(failed)
+        posters = next((part for part in parts if part["rung"] == "posters"), {})
+        said = LADDER["partFailedCause"].replace("{{parts}}", LADDER["parts"]["posters"]).replace(
+            "{{cause}}", LADDER["causeShort"].get(posters.get("reason", ""), ""))
+        metadata = next((row for row in drawn if row["name"] == step_word("metadata")), {})
+        journal.check("the journey read holds posters failed beside a done metadata",
+                      posters.get("state") == "blocked"
+                      and any(part["rung"] == "metadata" and part["state"] == "done" for part in parts), str(parts))
+        journal.check(f"the metadata line reads in error and says « {said} »",
+                      metadata.get("tone") == PIP["blocked"] and metadata.get("value") == said, str(metadata))
 
         cards = await read_at(page, "acq-card-rungs", CARDS)
         counted = LADDER["figure"].split("{{position}}")[1].replace("{{count}}", str(RUNG_COUNT))
         fractions = [card for card in cards if counted not in card["text"]]
-        journal.check(f"every card on « En cours » counts the {RUNG_COUNT} rungs, never the parts",
+        journal.check(f"every card on « En cours » counts the {RUNG_COUNT} rungs, never the lines",
                       cards and fractions == [], str([card["text"][:60] for card in fractions]))
         # A chip names the rung in the present until it is done, then in the past (ruling A of row 415).
         rungs = set(LADDER["rungs"].values()) | set(LADDER["rungsInProgress"].values())
-        journal.check("every card names a rung, never a step nor a part",
+        journal.check("every card names a rung, never a step",
                       all(any(chip in rungs for chip in card["chips"]) for card in cards),
                       str([card["chips"] for card in cards]))
 

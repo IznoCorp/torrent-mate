@@ -50,8 +50,10 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from tests._doubles.idle_wal import leave_wal_database, refuse_idle_wal_read_only
 
-#: c411 declares its economy: the permit and the shared predicate read a row through it (row 832).
-_ECONOMIES = {"c411": TrackerEconomyConfig(target_ratio=2.0, min_seed_time=259_200)}
+#: c411 declares its economy: the permit and the shared predicate read a row through it (row 832). Its
+#: floors today are no stricter than any row's here (no seed time, ratio 1.0), so each row's written floor
+#: binds (row 960); the tests of a stricter rule today pose their own economy.
+_ECONOMIES = {"c411": TrackerEconomyConfig(target_ratio=2.0, min_seed_time=0, min_ratio=1.0)}
 
 
 @pytest.fixture

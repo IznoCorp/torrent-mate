@@ -242,6 +242,32 @@ def follow_segment(title):
     """The path segment one seeded medium's key travels in."""
     return quote(follow_key(title), safe="")
 
+
+def fire_slots(sentence, clock, header, served=None):
+    """The sentences a follow's card must not say: « next search at <hour> » for each hour the run drew.
+
+    The hour of a fire is never typed in a rule (row 957): a literal checks one sentence, and the day the fixture's
+    fire moves it checks none. The hours are the ones the page draws — those of its cadence header, and the fire the
+    status served when the caller read it.
+
+    Args:
+        sentence: The catalogue's next-search sentence, with its `{{at}}` placeholder.
+        clock: The catalogue's time-of-day template, with `{{hour}}` and `{{minute}}`.
+        header: The text of the cadence header the page draws.
+        served: The time of day of the fire the status served, as the page words it, or None.
+
+    Returns:
+        One sentence per distinct hour, in the order drawn; empty when the header draws no hour and none was served.
+    """
+    before, rest = clock.split("{{hour}}")
+    between, after = rest.split("{{minute}}")
+    pattern = re.compile(
+        f"(?<!\\d){re.escape(before)}\\d{{1,2}}{re.escape(between)}\\d{{2}}{re.escape(after)}(?!\\d)")
+    hours = [match.group(0) for match in pattern.finditer(header)]
+    if served:
+        hours.append(served)
+    return [sentence.replace("{{at}}", hour) for hour in dict.fromkeys(hours)]
+
 # THE DESIGN'S SOURCES, and it is a LIST because the design stopped being one
 # file. A rule that greps « the design » must grep all of them.
 #

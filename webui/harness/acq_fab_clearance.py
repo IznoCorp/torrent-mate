@@ -17,6 +17,12 @@ What this holds, at 390 px:
    ends on a card that carries it), the last « Résoudre » is entirely visible, does not intersect the
    « + », and a tap at its centre lands on « Résoudre » (`elementFromPoint`).
 
+4. (row 867, control round c4, finding 2) at the same full scroll, the last card's WHOLE foot stands
+   above the tab bar: its strip row — the dots and the ladder's figure « étape n sur 8 » at the row's end —
+   and its action buttons end above the bar's top, none meets the « + », and a tap at the figure's centre
+   lands on the figure, not on the « + ». On « En cours » the last card carries that strip row, so the hold
+   is never vacuous there.
+
 Red on 08a2d8516: the folds' cards touch (gap 0 against 8 px), and the last card
 ends 32 px above the bar while the « + » reaches 68 px above it.
 """
@@ -84,7 +90,21 @@ BOTTOM = """() => {
     const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
     tapped = hit && (hit === resolve || resolve.contains(hit)) ? "resolve" : (hit && hit.closest('#fab') ? "fab" : String(hit && hit.tagName));
   }
-  return { fab: fab && !fab.hidden ? box(fab) : null, last: last ? box(last) : null,
+  // THE LAST CARD'S TAIL (row 867): the strip row, the figure drawn at its end and the foot's buttons,
+  // against the tab bar the page reserves room for, and what a tap at the figure's centre would hit.
+  const bar = document.querySelector('[data-part="shell/tab-bar"]');
+  const row = last ? last.querySelector('[data-part="card/strip-row"], [data-part="card/strip"]') : null;
+  const figure = last ? last.querySelector('[data-part="card/strip-row"] > .frac') : null;
+  const feet = last ? [...last.querySelectorAll('[data-part="card/foot"]')] : [];
+  let figureHit = null;
+  if (figure) {
+    const r = figure.getBoundingClientRect();
+    const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+    figureHit = hit && (hit === figure || figure.contains(hit)) ? "figure" : (hit && hit.closest('#fab') ? "fab" : String(hit && hit.tagName));
+  }
+  const tail = { bar: bar ? box(bar) : null, row: row ? box(row) : null, figure: figure ? box(figure) : null,
+                 feet: feet.map(box), figureHit };
+  return { fab: fab && !fab.hidden ? box(fab) : null, last: last ? box(last) : null, tail,
            resolve: resolve ? box(resolve) : null, tapped, lastResolve,
            scrolls: document.querySelector('#port').scrollHeight > document.querySelector('#port').clientHeight, count: cards.length, view: window.innerHeight };
 }"""
@@ -217,6 +237,19 @@ async def main():
                           not meets(reading["last"], reading["fab"]) and reading["last"]["bottom"] <= reading["fab"]["top"] + 0.5
                           or reading["last"]["right"] <= reading["fab"]["left"],
                           f"card bottom {reading['last']['bottom']}, « + » top {reading['fab']['top']}")
+            tail = reading["tail"]
+            if tail["bar"] is not None and (tail["row"] is not None or tail["feet"]):
+                parts = [("strip row", tail["row"]), ("figure", tail["figure"]), *[("foot", box) for box in tail["feet"]]]
+                parts = [(name, box) for name, box in parts if box is not None]
+                journal.check(f"« {label} »: the last card's strip row, figure and foot stand above the tab bar, off the « + »",
+                              all(box["bottom"] <= tail["bar"]["top"] + 0.5 and not meets(box, reading["fab"])
+                                  for _, box in parts) and tail["figureHit"] in (None, "figure"),
+                              f"bar top {tail['bar']['top']}, « + » {reading['fab']}, " +
+                              ", ".join(f"{name} {box['top']:.1f}→{box['bottom']:.1f}" for name, box in parts) +
+                              f", a tap on the figure → {tail['figureHit']}")
+            if state == "acq-now-loaded":
+                journal.check("« En cours »: the last card carries a strip row with its figure, so the hold above reads something",
+                              tail["row"] is not None and tail["figure"] is not None, str(tail))
             if state == MANY_RESOLVE:
                 ended_on_resolve = reading["lastResolve"]
                 journal.check("the « Résoudre » list is long enough to scroll", reading["scrolls"], str(reading["last"]))

@@ -169,11 +169,19 @@ def test_every_run_trigger_has_a_word(language: str, trigger: RunTrigger) -> Non
     assert _said(language, f"screens.system.trigger.{trigger.value}"), f"{trigger.value} has no word in {language}"
 
 
+#: The sentences each cause says, by the key it is worded under: the language is said once per accepted set
+#: (row 857); a release of another film is said alone (row 970).
+_REFUSAL_SENTENCES = {
+    RefusalCause.LANGUAGE: ("vf", "vfVostfr", "profile"),
+    RefusalCause.TITLE: ("anotherFilm",),
+}
+
+
 @pytest.mark.parametrize("language", _LANGUAGES)
 @pytest.mark.parametrize("cause", list(RefusalCause), ids=str)
 def test_every_search_refusal_cause_has_its_count_sentences(language: str, cause: RefusalCause) -> None:
-    """A cause a search names (row 857) has its count sentence for each accepted set, in both plural forms."""
-    for accepted in ("vf", "vfVostfr", "profile"):
+    """A cause a search names (row 857, 970) has its count sentences, in both plural forms."""
+    for accepted in _REFUSAL_SENTENCES[cause]:
         for form in ("one", "other"):
             key = f"screens.acquisition.refused.{cause.value}.{accepted}_{form}"
             assert _said(language, key), f"{key} has no word in {language}"

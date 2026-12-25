@@ -15,6 +15,19 @@ type SearchRefusals = NonNullable<Follow["searchRefusals"]>;
 /** The cause a search names when no release carried the audio it accepts. */
 const LANGUAGE_CAUSE = "language";
 
+/** The cause a search names for a release that names another film (row 970). */
+const TITLE_CAUSE = "title";
+
+/**
+ * How many releases one cause refused.
+ *
+ * @param refusals What the search stored.
+ * @param cause The cause.
+ * @returns Its count, 0 when the search names none.
+ */
+const countOf = (refusals: SearchRefusals, cause: string): number =>
+  refusals.causes.find((one) => one.cause === cause)?.count ?? 0;
+
 /** Two digits, as a season or an episode is numbered in a release name. */
 const twoDigits = (value: number): string => String(value).padStart(2, "0");
 
@@ -32,9 +45,11 @@ function rowCode(season: number, episode: number | undefined): string {
 /**
  * What a concluded search that kept nothing says, when one cause accounts for every release found.
  *
- * Nothing found on the trackers says so; every release refused for its audio says how many and which set the
- * profile accepted (French alone, French or French subtitles, any other set). Any other mix says nothing here: the
- * card keeps today's sentence.
+ * Nothing found on the trackers says so; every release of another film says so (row 970); every release refused for
+ * its audio says how many and which set the profile accepted (French alone, French or French subtitles, any other
+ * set). Where some are of another film and the rest are all refused for their audio, the rest are counted: five
+ * found, three of another film, two without French says « 2 trouvées, aucune en français ». Any other mix says
+ * nothing here: the card keeps today's sentence.
  *
  * @param refusals What the search stored.
  * @param t The translation function.
@@ -42,8 +57,12 @@ function rowCode(season: number, episode: number | undefined): string {
  */
 export function refusalVerdict(refusals: SearchRefusals, t: TFunction): string | null {
   if (refusals.rawCount === 0) return t("screens.acquisition.noReleaseOnTrackers");
+  const ofAnotherFilm = countOf(refusals, TITLE_CAUSE);
+  if (ofAnotherFilm === refusals.rawCount) {
+    return t("screens.acquisition.refused.title.anotherFilm", { count: ofAnotherFilm });
+  }
   if (!refusedOnLanguage({ searchRefusals: refusals })) return null;
-  const count = refusals.rawCount;
+  const count = refusals.rawCount - ofAnotherFilm;
   const accepted = [...refusals.acceptedAudio].sort().join(",");
   if (accepted === "VF") return t("screens.acquisition.refused.language.vf", { count });
   if (accepted === "VF,VOSTFR") return t("screens.acquisition.refused.language.vfVostfr", { count });
@@ -72,16 +91,19 @@ export function refusalSentence(follow: Pick<Follow, "searchRefusals">, t: TFunc
 }
 
 /**
- * Whether the follow's last search found releases and refused every one for its audio — the profile is then the way
- * out, as a link: nothing found on the trackers is no matter of the profile.
+ * Whether the follow's last search found releases and refused every one of the wanted film for its audio — the
+ * profile is then the way out, as a link: nothing found on the trackers, nor a release of another film, is no matter
+ * of the profile.
  *
  * @param follow The follow.
- * @returns True when one cause, the language, accounts for every release found.
+ * @returns True when the language accounts for every release found, those of another film set aside, and at least
+ *   one is left.
  */
 export function refusedOnLanguage(follow: Pick<Follow, "searchRefusals">): boolean {
   const refusals = follow.searchRefusals;
   if (refusals === undefined || refusals.rawCount === 0) return false;
-  return refusals.causes.find((one) => one.cause === LANGUAGE_CAUSE)?.count === refusals.rawCount;
+  const refusedForAudio = countOf(refusals, LANGUAGE_CAUSE);
+  return refusedForAudio > 0 && refusedForAudio === refusals.rawCount - countOf(refusals, TITLE_CAUSE);
 }
 
 /**

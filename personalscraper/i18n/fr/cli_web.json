@@ -4,5 +4,6 @@
   "port_help": "Le port d'écoute.",
   "interface_help": "Un build publié de l'interface, servi derrière la session ; sans lui, seul /api/v1 est servi.",
   "setting_missing": "{{key}} n'est pas réglé : l'environnement {{environment}} y attend l'adresse publique de l'interface. Rien n'a été démarré.",
+  "port_reserved": "Rien n'a été démarré : le port {{port}} est celui de {{owner}}, et ceci est l'environnement {{environment}}.",
   "unscoped_client": "Rien n'a été démarré : {{error}}"
 }

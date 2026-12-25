@@ -665,7 +665,21 @@
         },
         "seedOwed": "Partage dû",
         "ratioFrees": "Ratio qui libère",
-        "ratioFreesValue": "{{ratio}} = minimum du tracker {{floor}} + marge {{margin}}",
+        "ratioFreesValue": "{{ratio}} = minimum de la règle appliquée {{floor}} + marge {{margin}}",
+        "ruleShown": "Règle appliquée",
+        "ruleShownToday": "celle du tracker aujourd'hui ({{rule}}), plus stricte que celle écrite à l'ajout ({{written}})",
+        "ruleShownWritten": "celle écrite à l'ajout ({{rule}}), plus stricte que celle du tracker aujourd'hui ({{today}})",
+        "ruleShownMixed": "la plus stricte des deux ({{rule}}) — écrite à l'ajout : {{written}} ; tracker aujourd'hui : {{today}}",
+        "rule": {
+          "time_or_ratio": "ratio {{ratio}} ou {{time}}",
+          "time_only": "{{time}}, sans ratio",
+          "unknown": "règles non renseignées"
+        },
+        "obligationMetEarlier": "Obligation en cours : elle avait été atteinte le {{date}} sous la règle écrite à l'ajout, elle ne l'est pas sous celle d'aujourd'hui.",
+        "obligationMetNowBy": {
+          "seedTime": "terminée, par le temps de partage",
+          "ratio": "terminée, par le ratio"
+        },
         "observed": "Relevé du torrent",
         "hours": "{{hours}} h",
         "observedRatio": "ratio {{ratio}}",
@@ -818,7 +832,6 @@
       "unreadFeminine": "non lue",
       "seasonWaitingOnPipeline": "En file — pipeline en cours",
       "seasonRequested": "Demandée",
-      "seasonRequestedAutomatic": "Demandée · auto",
       "seasonOnItsWay": "En route",
       "episodeState": {
         "in_library": "En médiathèque",
@@ -1170,7 +1183,8 @@
         "staging": "Staging",
         "downloads": "Téléchargements de qBittorrent"
       },
-      "diskSpace": "{{free}} libres · {{total}} · rempli à {{percent}} %",
+      "diskSpace": "{{free}} libres sur {{total}} · seuil {{floor}}",
+      "diskSpaceNoTotal": "{{free}} libres · seuil {{floor}}",
       "diskUnmounted": "le volume n'est pas monté",
       "indexFact": {
         "items": "Médiathèque",
@@ -1310,7 +1324,7 @@
       "dryRun": "à blanc",
       "steps": "Étapes",
       "step": {
-        "ingest": "Arrivée des téléchargements",
+        "ingest": "Copie dans la zone de tri",
         "sort": "Tri par catégorie",
         "clean": "Nettoyage des noms",
         "scrape": "Identification",
@@ -1320,9 +1334,9 @@
         "trailers": "Bandes-annonces",
         "dispatch": "Rangement sur les disques",
         "follow-detect": "Détection des suivis",
-        "search": "Recherche des sorties",
+        "search": "Recherche sur les trackers",
         "grab": "Récupération",
-        "plex": "Vérification Plex"
+        "plex": "Vérification dans Plex"
       },
       "stepStatus": {
         "success": "faite",
@@ -1396,6 +1410,7 @@
       "errorSubject": "ce passage",
       "leftBehind": "Ce que ce passage a laissé",
       "leftBehindLink": "Voir « À traiter »",
+      "leftBehindCardLink": "Voir sa carte dans « À traiter »",
       "reasonsLost": "Le détail n'a pas été conservé pour ce passage."
     },
     "library": {
@@ -1565,6 +1580,10 @@
           "vfVostfr_other": "{{count}} trouvées, aucune en français ni en VOSTFR",
           "profile_one": "{{count}} trouvée, aucune dans les langues acceptées par le profil",
           "profile_other": "{{count}} trouvées, aucune dans les langues acceptées par le profil"
+        },
+        "title": {
+          "anotherFilm_one": "{{count}} trouvée, d'un autre film",
+          "anotherFilm_other": "{{count}} trouvées, toutes d'un autre film"
         }
       },
       "notSearchedYet": "Pas encore cherché.",
@@ -2462,8 +2481,6 @@
       "sheetOf": "Fiche de {{title}}",
       "folderActions": "Actions pour le dossier {{title}}",
       "folder": "Dossier",
-      "automatic": "{{line}} · auto",
-      "automaticAlone": "auto",
       "freshTag": "Nouveau",
       "stages": [
         "pris",
@@ -2506,40 +2523,44 @@
       "retry": "Réessayer"
     },
     "ladder": {
-      "figure": "{{position}} sur {{count}}",
+      "figure": "étape {{position}} sur {{count}}",
       "setAside": "Mis de côté par vous, le {{day}}.",
       "rungs": {
         "requested": "demandé",
-        "searched": "cherché",
-        "grabbed": "attrapé",
-        "downloading": "téléchargement",
-        "arrived": "arrivé",
+        "searched": "cherché sur les trackers",
+        "grabbed": "release choisie",
+        "downloading": "téléchargé",
+        "arrived": "copié dans la zone de tri",
         "identified": "identifié",
-        "shelved": "rangé",
+        "shelved": "rangé dans la médiathèque",
         "verified": "vérifié dans Plex"
       },
       "foundNothing": "rien trouvé",
       "allFiltered": "hors profil",
       "rungsInProgress": {
         "requested": "demande",
-        "searched": "recherche",
-        "grabbed": "attrape",
+        "searched": "recherche sur les trackers",
+        "grabbed": "choix de la release",
         "downloading": "téléchargement",
-        "arrived": "arrive",
+        "arrived": "copie dans la zone de tri",
         "identified": "identification",
-        "shelved": "rangement",
+        "shelved": "rangement dans la médiathèque",
         "verified": "vérification dans Plex"
       },
       "steps": {
-        "sorted": "trié",
-        "enriched": "enrichi",
-        "shelved": "rangé",
-        "metadata": "métadonnées",
-        "posters": "posters récupérés",
-        "trailer": "bande-annonce"
+        "sorted": "trié par catégorie",
+        "metadata": "métadonnées écrites",
+        "trailer": "bande-annonce récupérée",
+        "shelved": "déplacé sur un disque"
       },
+      "parts": {
+        "metadata": "métadonnées",
+        "posters": "affiches"
+      },
+      "partsJoin": "{{first}} et {{second}}",
+      "partFailed": "en échec — {{parts}}",
+      "partFailedCause": "en échec — {{parts}} : {{cause}}",
       "step": "· {{name}}",
-      "subStep": "· · {{name}}",
       "doneUntimed": "fait",
       "nowUntimed": "en cours",
       "nowSince_one": "en cours depuis {{count}} min",
@@ -3697,7 +3718,7 @@
     },
     "acquisition": {
       "arrived": {
-        "title": "Arrivé dans la médiathèque",
+        "title": "Rangé dans la médiathèque",
         "body": "{{title}} est disponible."
       },
       "to_handle": {
@@ -3712,7 +3733,15 @@
       },
       "disk_full": {
         "title": "Disque presque plein",
-        "body": "{{disk}} est sous son seuil d'espace libre."
+        "body": "{{disk}} est sous son seuil d'espace libre.",
+        "followed": {
+          "title": "Disque presque plein",
+          "body": "{{disk}} est sous son seuil d'espace libre : {{item}} attend de la place."
+        },
+        "unreadable": {
+          "title": "Espace libre illisible",
+          "body": "L'espace libre de {{disk}} n'a pas pu être lu : {{item}} attend."
+        }
       },
       "service_down": {
         "title": "Service injoignable",
@@ -3786,8 +3815,8 @@
       },
       "acquisition": {
         "arrived": {
-          "label": "Arrivées",
-          "description": "Un film ou un épisode suivi arrive dans la médiathèque."
+          "label": "Rangés dans la médiathèque",
+          "description": "Un film ou un épisode suivi est rangé dans la médiathèque."
         },
         "to_handle": {
           "label": "À traiter",
@@ -3956,7 +3985,8 @@
         "episode_exists": "{{name}} : {{file}} existe déjà dans {{destination}}",
         "episodes_not_renamed_one": "{{name}} : {{count}} épisode non renommé",
         "episodes_not_renamed_other": "{{name}} : {{count}} épisodes non renommés",
-        "episodes_unmatched": "{{name}} : épisodes non reconnus — {{filesSaid}}"
+        "episodes_unmatched": "{{name}} : épisodes non reconnus — {{filesSaid}}",
+        "episode_coverage_unknown": "{{name}} : fichier(s) gardé(s) sous leur nom — les épisodes qu'ils contiennent n'ont pas pu être lus dans ce nom : {{filesSaid}}"
       },
       "cleanup": {
         "removed": "Retiré : {{path}}",

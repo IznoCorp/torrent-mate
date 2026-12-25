@@ -30,7 +30,7 @@ import json
 import os
 import pathlib
 
-from common import SETTLED, Journal, browser_channel, chrome_launch_args, open_desktop, open_page, card_of
+from common import SETTLED, Journal, browser_channel, chrome_launch_args, fire_slots, open_desktop, open_page, card_of
 from playwright.async_api import async_playwright
 
 SOURCE = pathlib.Path(__file__).resolve().parents[1] / "design/src"
@@ -38,9 +38,9 @@ WORDS = json.loads((SOURCE / "i18n/fr.json").read_text(encoding="utf-8"))["surfa
 SCREENS = json.loads((SOURCE / "i18n/fr.json").read_text(encoding="utf-8"))["screens"]["acquisition"]
 OWN_DAY = SCREENS["nextSearchOn"]
 EMPTY = SCREENS["nowEmpty"]
-FIRE = SCREENS["nextSearch"].replace("{{at}}", "3 h 40")
+NEXT_SEARCH = SCREENS["nextSearch"]
+CLOCK = WORDS["clock"]["timeOfDay"]
 NEVER_LIVED = "S.W.A.T."
-CLOSED = WORDS["ladder"]["closed"]
 CLOSED = WORDS["ladder"]["closed"]
 # The posed rows and in how many days each one's own cadence searches it again (`states/searched-nothing.ts`).
 POSED = {"This City Is Ours": 3, "Silo|S03": 7}
@@ -75,6 +75,18 @@ FOLLOW_CARD = """(title) => {
   return card ? card.textContent.replace(/\\s+/g, ' ').trim() : null;
 }"""
 
+
+# What the run drew of the scheduler's slots: the header's text, and the fire the status served, worded as the page
+# words an hour (`nextSearchClock`) — null when no search is scheduled.
+SLOTS = """() => {
+  const fire = window.__queries.getQueryData(['/api/v1/acquisition/status'])?.nextSearch ?? null;
+  const at = fire === null ? null : new Date(fire);
+  return {
+    header: document.querySelector('#view [data-part="cadence"]')?.textContent ?? '',
+    served: at === null ? null : window.__i18n.t('surfaces.clock.timeOfDay',
+      {hour: at.getHours(), minute: String(at.getMinutes()).padStart(2, '0')}),
+  };
+}"""
 
 PANEL = """() => ({
   cells: [...document.querySelectorAll('[data-part="season"] [data-part="episode"]')].map(cell => cell.dataset.state),
@@ -179,12 +191,32 @@ async def read_empty(page, journal, width):
     journal.check(f"{width}: the tab is on the bar and carries no count", tab["tab"] and tab["count"] is None, str(tab))
 
 
+async def read_slots(page, journal, where):
+    """Reads the sentences that would say the fire's slot, from the hours the run drew — never an hour typed here.
+
+    Args:
+        page: The page, on the follows tab.
+        journal: The rule's journal.
+        where: What the caller says of the reading, to name its check.
+
+    Returns:
+        One sentence per hour the header draws, and the served fire's.
+    """
+    drawn = await page.evaluate(SLOTS)
+    slots = fire_slots(NEXT_SEARCH, CLOCK, drawn["header"], drawn["served"])
+    journal.check(f"{where}: the run draws the hours the fire's slot is read from",
+                  len(slots) > 0, f"header « {drawn['header']} », fire served {drawn['served']}")
+    return slots
+
+
 async def read_follow(page, journal, width):
     """Holds that the follow's card says its own next search, never the fire that skips it."""
     text = await page.evaluate(FOLLOW_CARD, FOLLOW) or ""
     expected = OWN_DAY.replace("{{day}}", day_in(FOLLOW_DAYS))
     journal.check(f"{width}: « {FOLLOW} » says its own next search — « {expected} »", expected in text, text)
-    journal.check(f"{width}: « {FOLLOW} » does not say the fire's slot — « {FIRE} »", FIRE not in text, text)
+    slots = await read_slots(page, journal, f"{width}: « {FOLLOW} »")
+    journal.check(f"{width}: « {FOLLOW} » does not say the fire's slot — « {slots} »",
+                  not any(slot in text for slot in slots), text)
 
 
 COMPLETENESS = """async (title) => {
@@ -237,7 +269,6 @@ async def main():
             journal.check(f"{width}: the closed card that never lived reads « {CLOSED} » alone, no figure, no strip",
                           card is not None and card["chip"] == CLOSED and card["figure"] == "" and not card["strip"],
                           str(card))
-            journal.check(f"{width}: it says « {CLOSED} »", card["chip"] == CLOSED, str(card))
             await shoot(page, f"closed-never-lived-{width}", NEVER_LIVED)
             await context.close()
         journal.check("no JS error", not errors, str(errors))
