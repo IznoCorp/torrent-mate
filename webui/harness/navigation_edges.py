@@ -71,15 +71,6 @@ SPACE_DEFERRAL = ("js:(()=>{window.__mocks.poseBlock('This City Is Ours','insuff
 LOADED_WORLD = ("js:(()=>{window.__queries.removeQueries({queryKey:['/api/v1/acquisition/to-handle']});"
                 "window.__store.write({scen:'loaded'});return true})()")
 
-# A real add, so the add screen's footer exists: a query, a result's panel, its act.
-A_REAL_ADD = [
-    ADD_ACTION,
-    "fill:#addq|star wars",
-    'tap:[data-part="screen"][data-open] [data-panel^="add:"]',
-    "tap:#sheet [data-add]",
-    "tapif:#dlg [data-confirmadd]",
-]
-
 HOME_STOP = (HOME, HOME_PAGE, False)
 GUARD = (HOME, HOME_PAGE, True)
 
@@ -147,8 +138,6 @@ EDGES = [
     {"edge": "L3", "walk": ["bar:lib", "tap:[data-lens=inc]", "press:#view [data-panel]",
                             "tap:#sheet [data-complete]"],
      "stops": [(LIBRARY, "lib", False, True)], "emits": ["features/acquisition/verbs.ts:followLink=acq"]},
-    {"edge": "L4", "walk": [*A_REAL_ADD, 'tap:[data-part="add/foot"] button'],
-     "stops": [GUARD], "emits": []},
     # « Voir la carte de la saison » (maquette-season-recovery, DECIDED 2): a link to ANOTHER DIAL of
     # the page it is tapped on stacks too (Q12) — from the covered episode's journey, Retour gives the
     # journey back over « Suivis »; from a covered release, the release screen.

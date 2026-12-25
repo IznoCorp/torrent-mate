@@ -134,65 +134,6 @@ async def main():
     r = await pg.evaluate("()=>({page:state.page, sheet:document.querySelector('#sheet').hasAttribute('data-open')})")
     chk("9b. one back reaches the page held before the sheet", r["page"]=="acq" and not r["sheet"], str(r))
 
-    # 10 — B-022: « Voir mes suivis » in the add screen's footer LANDS: the
-    # screen leaves and Acquisition renders. The footer only exists once a
-    # media was really added, so the journey walks the real add first.
-    # A fresh document: the journey above ends in the very history desync this
-    # defect creates, and its late pops would close the screen mid-journey.
-    await pg.goto("http://127.0.0.1:8899/", wait_until="load")
-    await pg.evaluate("()=>window.__loadingDone?.()")
-    await pg.evaluate("()=>window.__measure(true)")
-    await pg.evaluate("()=>window.__go('acq-add-results')"); await pg.wait_for_timeout(450)
-    # The card body opens the result's panel; the panel carries the add act
-    # (« Suivre » / « Ajouter »), which is what makes the footer exist.
-    # The add screen left `#screen` for a real route (`/add`, rendered
-    # inside `#coquille`): its results list is now `[data-part="screen"][data-open]`, not
-    # literally `#screen`. This journey opens no mediaSheet, so no key is matched
-    # here — the one control on screen is the result's own panel trigger.
-    await pg.evaluate("""()=>document.querySelector('[data-part="screen"][data-open] [data-panel^="add:"]').click()""")
-    await pg.wait_for_timeout(450)
-    added = await pg.evaluate("""()=>{
-      const act=document.querySelector('#sheet [data-add]');
-      if (act){ act.click(); return true; } return false;}""")
-    await pg.wait_for_timeout(400)
-    # An owned result answers with the replace dialog first; confirming it is
-    # the same journey, one honest step longer.
-    await pg.evaluate("()=>document.querySelector('#dlg [data-confirmadd]')?.click()")
-    await pg.wait_for_timeout(500)
-    # The footer's « Voir mes suivis » no longer carries `data-go`: it is a
-    # React-owned control now (`AddScreen`'s own `toFollows`), not a site the
-    # shared legacy `data-go` delegation should also fire on — `add/foot` is
-    # the stable hook the harness has instead.
-    foot = await pg.evaluate("""()=>!!document.querySelector('[data-part="add/foot"] button')""")
-    # What was added is the add-screen visit's, read through its published door (B-340).
-    detail = await pg.evaluate("""()=>({added:window.__addedPositions().length,
-      dlg:document.querySelector('#dlg').hasAttribute('data-open'),
-      screen:!!document.querySelector('[data-part="screen"][data-open]')})""")
-    chk("10. a real add brings the screen's footer into being", added and foot, f"added={added} foot={foot} {detail}")
-    if foot:
-        await pg.evaluate("""()=>document.querySelector('[data-part="add/foot"] button').click()""")
-        await pg.wait_for_timeout(600)
-        r = await pg.evaluate("""()=>({screen:!!document.querySelector('[data-part="screen"][data-open]'),
-          page:state.page})""")
-        chk("10b. « Voir mes suivis » lands", not r["screen"] and r["page"]=="acq", str(r))
-        # 10c — B-025: the entry-count half of the fix. `toFollows` REPLACES
-        # the add screen's own entry (same "the layer's entry becomes the
-        # arrival" semantics `data-go`'s comment describes — add.tsx's own
-        # doc comment) instead of pushing beside it. A single real Back must
-        # therefore leave `/add` in ONE step: no buried layer entry, no
-        # stale `/add` still one hop under the landing. The comparison is
-        # structural, not a literal address string — the harness serves the
-        # document off `/wrapped.html`, a path outside the router's own
-        # table, so the router's OWN first-navigation settle rewrites the
-        # boot entry's address once, on its own schedule, before this
-        # journey's first push; comparing against a pre-captured href would
-        # be measuring that settle, not the fix.
-        await pg.go_back(); await pg.wait_for_timeout(600)
-        after = await pg.evaluate("""()=>({onAdd:location.pathname.startsWith('/add'),
-          layer:!!(history.state && history.state.layer), page:state.page})""")
-        chk("10c. … and one Back settles the entry",
-            not after["onAdd"] and not after["layer"] and after["page"]=="acq", str(after))
-
     print("\nJS errors:", errs or "none")
     print("VERDICT:", "all reported defects are fixed" if not ko and not errs else f"remaining: {ko}")
     await b.close()

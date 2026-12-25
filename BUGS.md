@@ -35,6 +35,7 @@ Nothing known.
 | --- | --- | --- |
 | Settings | The quality profile screen says « Profil enregistré » and saves nothing [651, 859] | `features/releases/quality-screen.tsx:316`; no contract write for the profile |
 | Settings | « Ajouter » on a list setting writes the text « valeur N » into the configuration [666] | `features/settings/verbs.ts:73` |
+| Add | A film the library holds cannot be replaced from the interface: the « + » screen says it is held and offers no act, where the product intent asks a confirmed replacement (DOIT-8) [1012] | no server operation replaces a held film; a server half sits in the draft torrent-mate#1524 |
 | Follow | An episode of a followed show, acquired then deleted, is never asked again [1018] | code: `acquire/detect.py:855` |
 | Follow | A search a tracker outage left inconclusive waits its whole tier (a day, seven days) before the next try [1014] | code: `acquire/cadence.py:97` |
 | Follow | A catalogue that comes back shorter than the cache is taken as whole, and a season can be abandoned in silence [727] | code: `acquire/_season_fallback.py:110` |

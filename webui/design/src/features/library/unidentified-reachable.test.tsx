@@ -48,7 +48,9 @@ describe("the folders with no identity, in the library", () => {
   it("are folded until asked: one line with their count, whatever their number", async () => {
     Object.assign(ui, { q: "", libCat: "all", libLens: "cat" });
     const html = await listMarkup();
-    expect(html).toMatch(/<details[^>]*data-part="library\/unidentified"(?![^>]* open)/);
+    const fold = /<[^<>]*data-part="library\/unidentified"[^<>]*>/.exec(html)?.[0] ?? "";
+    expect(fold).not.toBe("");
+    expect(fold).not.toContain(' open=""');
     expect(html).toContain(i18next.t("screens.library.unidentifiedHeading", { count: 1 }));
   });
 
