@@ -10,12 +10,12 @@ beside a « Partage dû » they have not reached (finding B).
 WHAT IS READ, at 390 and on desktop, on the named states posed on an INVENTED entry (no real title,
 tracker nor figure), the `OBLIGATION_CASES` of `design/src/harness/states/trackers.ts`:
 
-1. `torrent-card-obligation-<case>` — the card wears « Obligation en cours » exactly when the obligation is
+1. `torrent-card-judged-<case>` — the card wears « Obligation en cours » exactly when the obligation is
    owed, « Obligation terminée » exactly when it is met, never both nor neither, with a due date only while
    it is owed; the legend names the same one;
-2. `torrent-panel-obligation-<case>` — the panel's « Obligation » line says the same state in its own words,
+2. `torrent-panel-judged-<case>` — the panel's « Obligation » line says the same state in its own words,
    and a met obligation draws no « Échéance » line;
-3. `torrent-panel-obligation-owed` — 71.68 h shared beside 72 h due reads « 71 h », never « 72 h ».
+3. `torrent-panel-judged-owed` — 71.68 h shared beside 72 h due reads « 71 h », never « 72 h ».
 
 A capture of each state is written for the pull request (`obligation-state-<width>-card-<case>`,
 `obligation-state-<width>-panel-<case>`).
@@ -103,7 +103,7 @@ async def main():
             page.on("pageerror", lambda error: errors.append(str(error)))
             for part, state, said in CASES:
                 running = state == "running"
-                card = await read_at(page, f"torrent-card-obligation-{part}", CARD, wait=SETTLED)
+                card = await read_at(page, f"torrent-card-judged-{part}", CARD, wait=SETTLED)
                 await shot(page, f"obligation-state-{width}-card-{part}")
                 journal.check(
                     f"{width} · card {part}: wears « {OPEN_WORDS if running else DONE_WORDS} » and not the other",
@@ -125,7 +125,7 @@ async def main():
                 )
                 panel = await read_at(
                     page,
-                    f"torrent-panel-obligation-{part}",
+                    f"torrent-panel-judged-{part}",
                     PANEL,
                     [OBLIGATION_LABEL, DEADLINE_LABEL, OBSERVED_LABEL],
                     wait=PANEL_IN,

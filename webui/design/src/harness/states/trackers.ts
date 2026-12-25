@@ -750,12 +750,12 @@ export function trackersStates(): NamedState[] {
       });
       return [
         [
-          `torrent-card-obligation-${id}`,
+          `torrent-card-judged-${id}`,
           `Torrents — la carte de l'entrée INVENTÉE, son obligation ${words}`,
           () => inventedCard(deadline, pose),
         ],
         [
-          `torrent-panel-obligation-${id}`,
+          `torrent-panel-judged-${id}`,
           `Torrents — le panneau de l'entrée INVENTÉE, son obligation ${words}`,
           () => {
             inventedCard(deadline, pose);
