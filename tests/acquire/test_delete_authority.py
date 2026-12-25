@@ -864,6 +864,37 @@ def test_strict_permit_follows_the_sweep_judgement(store: ConcreteAcquireStore, 
 # ═══════════════════════════════════════════════════════════════════════════
 
 
+class _Listing:
+    """A torrent client whose by-hash listing answers each torrent it holds with its content path."""
+
+    def __init__(self, contents: dict[str, Path] | None = None, *, seeding_from: Path | None = None) -> None:
+        """Hold the torrents listed.
+
+        Args:
+            contents: Info hash → where its files lie.
+            seeding_from: When given, every torrent asked is listed with its files there.
+        """
+        self.contents = contents or {}
+        self.seeding_from = seeding_from
+
+    def get_by_hashes(self, hashes: set[str]) -> list[TorrentItem]:
+        """Return the held torrents among *hashes*.
+
+        Args:
+            hashes: The info hashes asked.
+
+        Returns:
+            The torrents held among them, each with its content path.
+        """
+        asked = {h.lower() for h in hashes}
+        contents = dict.fromkeys(hashes, self.seeding_from) if self.seeding_from is not None else self.contents
+        return [
+            TorrentItem(hash=h, name=c.name, size_bytes=1, progress=1.0, state="uploading", content_path=c)
+            for h, c in contents.items()
+            if h.lower() in asked
+        ]
+
+
 def _bus_and_events() -> tuple[EventBus, list[SeedObligationBreached]]:
     """Build a bus that collects every ``SeedObligationBreached`` emitted on it.
 
@@ -887,7 +918,8 @@ def test_mark_breach_emits_one_event_per_obligation_marked(store: ConcreteAcquir
     store.seed.add(_obligation(str(tmp_path / "Other" / "x.mkv"), info_hash="hashE"))
     bus, seen = _bus_and_events()
 
-    build_delete_authority(store=store, economy=_ECONOMIES, event_bus=bus).mark_breach(folder)
+    seeding = _Listing(seeding_from=folder)  # every torrent seeds from the folder the filing replaces
+    build_delete_authority(store=store, torrent_client=seeding, economy=_ECONOMIES, event_bus=bus).mark_breach(folder)
 
     assert sorted((e.info_hash, e.source_tracker, e.dispatched_path) for e in seen) == [
         ("hashA", "c411", str(folder / "S01E01.mkv")),
@@ -900,7 +932,9 @@ def test_mark_breach_announces_nothing_the_second_time(store: ConcreteAcquireSto
     folder = tmp_path / "Show"
     store.seed.add(_obligation(str(folder / "S01E01.mkv"), info_hash="hashA"))
     bus, seen = _bus_and_events()
-    auth = build_delete_authority(store=store, economy=_ECONOMIES, event_bus=bus)
+    auth = build_delete_authority(
+        store=store, torrent_client=_Listing(seeding_from=folder), economy=_ECONOMIES, event_bus=bus
+    )
 
     auth.mark_breach(folder)
     auth.mark_breach(folder)
@@ -914,8 +948,11 @@ def test_mark_breach_store_error_emits_none(store: ConcreteAcquireStore, tmp_pat
     store.seed.add(_obligation(str(folder / "S01E01.mkv"), info_hash="hashA"))
     bus, seen = _bus_and_events()
 
+    auth = build_delete_authority(
+        store=store, torrent_client=_Listing(seeding_from=folder), economy=_ECONOMIES, event_bus=bus
+    )
     with patch.object(store.seed, "mark_breached_rows_under", side_effect=RuntimeError("db locked")):
-        build_delete_authority(store=store, economy=_ECONOMIES, event_bus=bus).mark_breach(folder)
+        auth.mark_breach(folder)
 
     assert seen == []
 
@@ -925,11 +962,131 @@ def test_mark_breach_with_no_subscriber_still_records_the_breach(store: Concrete
     folder = tmp_path / "Show"
     store.seed.add(_obligation(str(folder / "S01E01.mkv"), info_hash="hashA"))
 
-    build_delete_authority(store=store, economy=_ECONOMIES, event_bus=EventBus()).mark_breach(folder)
+    auth = build_delete_authority(
+        store=store, torrent_client=_Listing(seeding_from=folder), economy=_ECONOMIES, event_bus=EventBus()
+    )
+    auth.mark_breach(folder)
 
     found = store.seed.find_by_dispatched_path(folder / "S01E01.mkv")
     assert found is not None
     assert found.breached_at is not None
+
+
+def _owed_and_met_under(store: ConcreteAcquireStore, folder: Path) -> None:
+    """Record, on files that exist under *folder*, one owed row (``owedHash``) and one met row (``metHash``).
+
+    The met row is met by the wall clock on its seed floor (written an hour ago, owing a minute), the owed one
+    owes far more than it has seeded: a supersede of *folder* is vetoed by the owed row alone.
+
+    Args:
+        store: The store to write to.
+        folder: The library folder; created with both files.
+    """
+    (folder / "Season 01").mkdir(parents=True)
+    (folder / "Season 02").mkdir()
+    store.seed.add(_obligation(str(folder / "Season 01"), 60, info_hash="metHash", added_at=int(time.time()) - 3600))
+    store.seed.add(_obligation(str(folder / "Season 02"), info_hash="owedHash"))
+
+
+def _stamped(store: ConcreteAcquireStore) -> dict[str, bool]:
+    """Read which unreleased rows carry a breach.
+
+    Args:
+        store: The store to read.
+
+    Returns:
+        Info hash → whether ``breached_at`` is set.
+    """
+    return {
+        record.obligation.info_hash: record.obligation.breached_at is not None for record in store.seed.list_records()
+    }
+
+
+def test_mark_breach_after_a_veto_stamps_only_the_owed_row(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """Row 1013: one folder, one row met and one owed, a veto: the owed row alone is stamped and announced."""
+    folder = tmp_path / "Show"
+    _owed_and_met_under(store, folder)
+    bus, seen = _bus_and_events()
+    seeding_here = _Listing({"metHash": folder / "Season 01", "owedHash": folder / "Season 02"})
+    auth = build_delete_authority(store=store, torrent_client=seeding_here, economy=_ECONOMIES, event_bus=bus)
+    assert auth.may_delete(folder) is not ALLOW
+
+    auth.mark_breach(folder)
+
+    assert [event.info_hash for event in seen] == ["owedHash"]
+    assert _stamped(store) == {"metHash": False, "owedHash": True}
+
+
+def test_mark_breach_stamps_a_row_whose_rules_are_unwritten_even_stamped_met(
+    store: ConcreteAcquireStore, tmp_path: Path
+) -> None:
+    """Unknown is never free (O-3 B): a row of a tracker with no economy is owed, its ``satisfied_at`` aside."""
+    folder = tmp_path / "Show"
+    (folder / "Season 01").mkdir(parents=True)
+    (folder / "Season 02").mkdir()
+    store.seed.add(
+        _obligation(str(folder / "Season 01"), 0, info_hash="unwrittenHash", source_tracker="tr4ker", satisfied_at=5)
+    )
+    store.seed.add(_obligation(str(folder / "Season 02"), 0, info_hash="metHash", satisfied_at=5))
+    bus, seen = _bus_and_events()
+    seeding_here = _Listing({"unwrittenHash": folder / "Season 01", "metHash": folder / "Season 02"})
+
+    build_delete_authority(store=store, torrent_client=seeding_here, economy=_ECONOMIES, event_bus=bus).mark_breach(
+        folder
+    )
+
+    assert [event.info_hash for event in seen] == ["unwrittenHash"]
+    assert _stamped(store) == {"unwrittenHash": True, "metHash": False}
+
+
+def test_mark_breach_judge_raising_stamps_nothing_and_announces_nothing(
+    store: ConcreteAcquireStore, tmp_path: Path
+) -> None:
+    """The judge raises on the second row inside the stamp: the first row is not left stamped, nothing is announced."""
+    folder = tmp_path / "Show"
+    _owed_and_met_under(store, folder)
+    store.seed.add(_obligation(str(folder / "Season 03"), info_hash="owedToo"))
+    real_judge = delete_authority.judge
+    calls: list[str] = []
+
+    def _judge_then_raise(obligation: SeedObligation, *args: Any, **kwargs: Any) -> Any:
+        calls.append(obligation.info_hash)
+        if len(calls) > 1:
+            raise RuntimeError("judge boom")
+        return real_judge(obligation, *args, **kwargs)
+
+    bus, seen = _bus_and_events()
+    auth = build_delete_authority(
+        store=store, torrent_client=_Listing(seeding_from=folder), economy=_ECONOMIES, event_bus=bus
+    )
+    with patch.object(delete_authority, "judge", side_effect=_judge_then_raise):
+        auth.mark_breach(folder)
+
+    assert len(calls) == 2
+    assert seen == []
+    assert _stamped(store) == {"metHash": False, "owedHash": False, "owedToo": False}
+
+
+def test_mark_breach_store_refusing_the_stamp_leaves_nothing_stamped_nor_announced(
+    store: ConcreteAcquireStore, tmp_path: Path
+) -> None:
+    """The store raises on the stamping UPDATE itself, after the judgement: nothing stamped, nothing announced."""
+    folder = tmp_path / "Show"
+    _owed_and_met_under(store, folder)
+    store.seed.add(_obligation(str(folder / "Season 03"), info_hash="owedToo"))
+    store.seed._conn.execute(
+        "CREATE TRIGGER refuse_breach BEFORE UPDATE OF breached_at ON seed_obligation "
+        "WHEN NEW.info_hash = 'owedToo' BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END"
+    )
+    bus, seen = _bus_and_events()
+
+    auth = build_delete_authority(
+        store=store, torrent_client=_Listing(seeding_from=folder), economy=_ECONOMIES, event_bus=bus
+    )
+    auth.mark_breach(folder)
+
+    assert seen == []
+    assert _stamped(store) == {"metHash": False, "owedHash": False, "owedToo": False}
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -1155,7 +1312,9 @@ def test_a_breach_on_an_accented_folder_asked_decomposed_is_recorded(
     store.seed.add(_obligation(f"{folder}-bis/movie.mkv", info_hash="hashSibling"))
     bus, seen = _bus_and_events()
 
-    build_delete_authority(store=store, economy=_ECONOMIES, event_bus=bus).mark_breach(_spelt(folder, "NFD"))
+    seeding_here = _Listing({"hashIn": folder / "movie.mkv", "hashSibling": Path(f"{folder}-bis/movie.mkv")})
+    auth = build_delete_authority(store=store, torrent_client=seeding_here, economy=_ECONOMIES, event_bus=bus)
+    auth.mark_breach(_spelt(folder, "NFD"))
 
     assert [event.info_hash for event in seen] == ["hashIn"]
     sibling = store.seed.find_by_dispatched_path(Path(f"{folder}-bis/movie.mkv"))

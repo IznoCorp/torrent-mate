@@ -26,6 +26,7 @@ import { rateOf, sizeOf, written } from "../../lib/byte-size";
 import { dayOf } from "./format";
 import { bindsEntry, entryKey, type Download, type Obligation, type Tracker } from "./queries";
 import { isComplete, isSearchable, trackerOffBy } from "./cross-seed-state";
+import { stateOf } from "./obligation-state";
 
 /** The tone each of the client's states wears — the legend reads the same map. */
 export const STATE_TONE: Readonly<Record<Download["state"], ChipTone>> = {
@@ -171,11 +172,13 @@ export function torrentPanelAddress(entry: Download): string {
  */
 function marksOf(entry: Download, obligation: Obligation | undefined, breached: boolean): MarkWithWord[] {
   const say = (key: string, values: Record<string, string> = {}) => i18next.t(`screens.torrents.${key}`, values);
+  // RUNNING OR MET AS THE SERVER JUDGES IT, the panel's own reading (`obligation-state.ts`): never a test of
+  // the card's own on `satisfiedAt`, which a row met since a stricter rule bound it is served without (row 1005).
+  const state = obligation === undefined ? undefined : stateOf(obligation);
   // RUNNING: nothing has closed it — neither met, nor broken, nor released.
-  const running = obligation !== undefined
-    && obligation.satisfiedAt === null && obligation.breachedAt === null && obligation.releasedAt === null;
+  const running = state === "running";
   // MET AND STILL SEEDING: the entry kept going past its own requirement.
-  const done = obligation !== undefined && obligation.satisfiedAt !== null && obligation.releasedAt === null;
+  const done = state === "met";
   const origin = ORIGIN_MARK[entry.provenance];
   const marks: MarkWithWord[] = [
     {
