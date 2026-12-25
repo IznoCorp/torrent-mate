@@ -1185,12 +1185,16 @@ class TestCommand:
 
         assert result.exit_code == 1, result.output  # type: ignore[attr-defined]
         line = next(ln for ln in result.output.splitlines() if ln.startswith("{"))  # type: ignore[attr-defined]
-        assert (json.loads(line)["asked"], json.loads(line)["failed"]) == (0, 2)  # the counts are still printed
+        # The counts are still printed; the first refusal stops the source (row 924), so one call failed.
+        assert (json.loads(line)["asked"], json.loads(line)["failed"]) == (0, 1)
         assert [type(exc).__name__ for exc in row_ended_by] == ["Exit"]
 
     def test_a_run_in_which_a_call_answered_exits_zero(self, configured: Path, test_config) -> None:
-        """One answer among refusals is a success: the code stays 0 and the row ends with no exception."""
-        provider = _Raising({"tt1": _refused(403)}, answers={"tt2": [_rec("x", "X")]})
+        """One answer among refusals is a success: the code stays 0 and the row ends with no exception.
+
+        The answer comes before the refusal: a refusal stops the source for the run (row 924).
+        """
+        provider = _Raising({"tt2": _refused(403)}, answers={"tt1": [_rec("x", "X")]})
         row_ended_by: list[BaseException] = []
 
         result = _invoke(provider, _two_seeds(), test_config=test_config, row_ended_by=row_ended_by)
