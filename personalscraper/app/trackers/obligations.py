@@ -12,7 +12,7 @@ from contextlib import closing
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from personalscraper.acquire.obligations import DEFAULT_SEED_RULE, rule_of
+from personalscraper.acquire.obligations import DEFAULT_SEED_RULE, RuleShown, RuleTerms, Verdict, judge
 from personalscraper.api.torrent import TORRENT_LISTING_ERRORS
 from personalscraper.app.trackers.media import composed_title, follow_title, wanted_by_hash
 from personalscraper.logger import get_logger
@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 
 log = get_logger("app.trackers.obligations")
 
-__all__ = ["CrossSeedOrigin", "Obligation", "ObligationsRead"]
+__all__ = ["CrossSeedOrigin", "Obligation", "ObligationRule", "ObligationsRead"]
 
 
 @dataclass(frozen=True)
@@ -52,6 +52,33 @@ class CrossSeedOrigin:
 
 
 @dataclass(frozen=True)
+class ObligationRule:
+    """One rule an obligation may be judged under (the contract's ``ObligationRule``, row 960).
+
+    Attributes:
+        seed_rule: What meets it.
+        minimum_ratio: Its per-torrent ratio floor, the margin not added.
+        minimum_seed_time_seconds: Its seed-time floor.
+    """
+
+    seed_rule: SeedRuleName
+    minimum_ratio: float
+    minimum_seed_time_seconds: int
+
+    @classmethod
+    def of(cls, terms: RuleTerms) -> ObligationRule:
+        """Say one of the judge's rules.
+
+        Args:
+            terms: The rule.
+
+        Returns:
+            The rule as the read model serves it.
+        """
+        return cls(terms.seed_rule, terms.min_ratio, terms.min_seed_time_s)
+
+
+@dataclass(frozen=True)
 class Obligation:
     """One seeding obligation (the contract's ``Obligation``).
 
@@ -60,19 +87,27 @@ class Obligation:
         source_tracker: Who it is owed to.
         title: The composed title, ``None`` when the engine resolves none.
         dispatched_path: Where the dispatch put the files.
-        minimum_ratio: The ratio floor owed.
-        required_ratio: The ratio that meets it: the floor plus the sweep's margin; ``None`` for a
-            row whose ``seed_rule`` is not ``time_or_ratio``, which no ratio meets (row 907).
-        seed_rule: The rule that meets it (``acquire.obligations.rule_of``, the sweep's own
-            resolver): ``time_or_ratio``, ``time_only``, or ``unknown`` (its tracker's rules are not
-            written: neither its floors nor seed time meet it until they are).
-        minimum_seed_time_seconds: The seed time owed.
+        minimum_ratio: The ratio floor owed: the binding one, the higher of the row's written floor and its
+            tracker's today (``acquire.obligations.judge``, row 960).
+        required_ratio: The ratio that meets it: the binding floor plus the sweep's margin; ``None`` for a
+            row whose binding rule is not ``time_or_ratio``, which no ratio meets (row 907).
+        seed_rule: The binding rule (the stricter of the written one and today's): ``time_or_ratio``,
+            ``time_only``, or ``unknown`` (its tracker's rules are not written: nothing meets it until they are).
+        minimum_seed_time_seconds: The binding seed time owed.
+        rule_shown: Which rule the floors above are: ``same`` (written as today), ``today``, ``written`` or
+            ``mixed`` (each stricter on one floor).
+        written_rule: The rule written on the row when it was added.
+        today_rule: Its tracker's rule today; ``None`` when none is read beside it (no economy, a done row).
+        met_earlier_at: When the sweep stamped it met under the written rule, for a row the binding rule owes
+            again; ``None`` otherwise.
         observed_ratio: The torrent's own ratio at the last sweep.
         accumulated_seed_time_s: The torrent's own seed time at the last sweep.
         hit_and_run_count: The tracker account's count, ``None`` when unknown.
         added_at: When it began.
-        satisfied_at: When it was met.
-        satisfied_by: Which arm met it; ``None`` for a row met before migration 029 as well.
+        satisfied_at: When it was met, while the sweep's stamp holds under the binding rule; ``None`` for a row
+            met only since (its stamp dated a looser rule) and for a row owed again.
+        satisfied_by: Which arm meets it: the stamp's, or the one the binding rule is met by now; ``None`` when
+            unmet, and for a row met before migration 029 as well.
         breached_at: When it was broken.
         released_at: When it ended early.
         released_by: How it ended; ``None`` for a release that recorded no cause as well.
@@ -87,6 +122,10 @@ class Obligation:
     required_ratio: float | None
     seed_rule: SeedRuleName
     minimum_seed_time_seconds: int
+    rule_shown: RuleShown
+    written_rule: ObligationRule
+    today_rule: ObligationRule | None
+    met_earlier_at: int | None
     observed_ratio: float | None
     accumulated_seed_time_s: int | None
     hit_and_run_count: int | None
@@ -114,8 +153,8 @@ class ObligationsRead:
 
         Args:
             open_store: Opens ``acquire.db`` for one read; the store is closed after it.
-            economies: Each tracker's economy now (``acquire.standing.tracker_economies``), to read a
-                row's rule as the sweep reads it.
+            economies: Each tracker's economy now (``acquire.standing.tracker_economies``), to judge a
+                row as the sweep and the delete authority judge it (``acquire.obligations.judge``).
             torrent: The ``torrent`` section; with *session*, the client is read for an origin's name.
             session: Borrows the download client; ``None`` when no client is read.
         """
@@ -145,8 +184,8 @@ class ObligationsRead:
                 if tracker not in counts:
                     latest = store.tracker_observations.latest(tracker)
                     counts[tracker] = None if latest is None else latest.hnr_count
-                seed_rule = rule_of(record.obligation, self._economies)
-                rows.append(_obligation(store, record, wanted, by_hash, names, counts[tracker], seed_rule))
+                verdict = judge(record.obligation, self._economies)
+                rows.append(_obligation(store, record, wanted, by_hash, names, counts[tracker], verdict))
         return tuple(rows)
 
     def _client_names(self, hashes: set[str]) -> dict[str, str]:
@@ -182,7 +221,7 @@ def _obligation(
     obligations: dict[str, SeedObligation],
     client_names: dict[str, str],
     hit_and_run_count: int | None,
-    seed_rule: SeedRuleName,
+    verdict: Verdict,
 ) -> Obligation:
     """Build one obligation's row.
 
@@ -193,12 +232,13 @@ def _obligation(
         obligations: The stored obligations by lower-case hash, for an origin's own name.
         client_names: The client's torrent name by lower-case hash, for an origin nothing else names.
         hit_and_run_count: The tracker account's count.
-        seed_rule: The rule that meets it (``acquire.obligations.rule_of``).
+        verdict: The row's judgement (``acquire.obligations.judge``): the binding rule and whether it is met.
 
     Returns:
         The row.
     """
     stored = record.obligation
+    binding = verdict.rule.binding
     origin = None
     if stored.cross_seed_of:
         origin_hash = stored.cross_seed_of.lower()
@@ -221,20 +261,27 @@ def _obligation(
         source_tracker=stored.source_tracker,
         title=composed_title(store, wanted.get(stored.info_hash.lower()), stored.dispatched_path),
         dispatched_path=stored.dispatched_path,
-        minimum_ratio=stored.min_ratio,
+        minimum_ratio=binding.min_ratio,
         # Rounded so that 0.7 + 0.1 reads 0.8, not a float's 0.7999999999999999. A time-only or unknown
         # rule is met by no ratio: none is served, never a figure that frees nothing (row 907).
         required_ratio=(
-            round(stored.min_ratio + DEFAULT_SEED_RULE.ratio_margin, 9) if seed_rule == "time_or_ratio" else None
+            round(binding.min_ratio + DEFAULT_SEED_RULE.ratio_margin, 9)
+            if binding.seed_rule == "time_or_ratio"
+            else None
         ),
-        seed_rule=seed_rule,
-        minimum_seed_time_seconds=stored.min_seed_time_s,
+        seed_rule=binding.seed_rule,
+        minimum_seed_time_seconds=binding.min_seed_time_s,
+        rule_shown=verdict.rule.shown,
+        written_rule=ObligationRule.of(verdict.rule.written),
+        today_rule=None if verdict.rule.today is None else ObligationRule.of(verdict.rule.today),
+        met_earlier_at=stored.satisfied_at if verdict.met_earlier else None,
         observed_ratio=record.observed_ratio,
         accumulated_seed_time_s=record.observed_seed_time_s,
         hit_and_run_count=hit_and_run_count,
         added_at=stored.added_at,
-        satisfied_at=stored.satisfied_at,
-        satisfied_by=record.satisfied_by,
+        # The stamp is the moment it was met only while it holds: a row met since says no old date (row 960).
+        satisfied_at=stored.satisfied_at if verdict.stamp_holds else None,
+        satisfied_by=verdict.by if verdict.met else None,
         breached_at=stored.breached_at,
         released_at=stored.released_at,
         released_by=record.released_by,

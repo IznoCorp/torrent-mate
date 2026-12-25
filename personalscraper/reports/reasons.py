@@ -143,7 +143,7 @@ class StepReasonCode(StrEnum):
     DISPATCH_NO_DISK_WITH_ROOM = "step.dispatch.no_disk_with_room"  # name, category
     DISPATCH_REPLACE_IDENTITY_CONFLICT = "step.dispatch.replace_identity_conflict"  # name, provider, sourceId, targetId
     DISPATCH_MERGE_IDENTITY_CONFLICT = "step.dispatch.merge_identity_conflict"  # name, provider, sourceId, targetId
-    DISPATCH_IDENTITY_UNVERIFIED = "step.dispatch.identity_unverified"  # name
+    DISPATCH_IDENTITY_UNVERIFIED = "step.dispatch.identity_unverified"  # name, cause: an UnverifiedCause or none
     DISPATCH_MERGE_LANDING_KEPT = "step.dispatch.merge_landing_kept"  # name, path: the folder holding a landing
     DISPATCH_FOLDER_UNLISTED = "step.dispatch.folder_unlisted"  # name, path: a folder that cannot be listed whole
     DISPATCH_EXISTING_COPY_UNKNOWN = "step.dispatch.existing_copy_unknown"  # name, disk

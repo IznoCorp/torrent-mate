@@ -1,4 +1,4 @@
-"""The acquisition's reads: the release picker, the provider search, the deck, and the ranking preview.
+"""The acquisition's reads: the release picker, the provider search, the deck, its sources, and the ranking preview.
 
 The contract files the first four under its ``acquisition`` tag and the preview under ``trackers``. Each
 route makes ONE service call and maps its facts to the contract's bodies; the right each operation asks is
@@ -23,6 +23,7 @@ from personalscraper.http_v1.models.acquisition_reads import (
     RankingConfigBody,
     RankingPreviewModel,
     RankingPreviewReleaseModel,
+    RecommendationSourceModel,
     ReleaseModel,
     SearchResults,
     SuggestionPageModel,
@@ -249,6 +250,29 @@ def read_suggestions(
         AppBadRequest: ``request.invalid`` naming ``cursor`` when it is not one the deck gave.
     """
     return SuggestionPageModel.from_page(app_services.acquisition.suggestions.read(signed_in, cursor))
+
+
+@router.get(
+    "/acquisition/recommendation-sources",
+    operation_id="readRecommendationSources",
+    response_model=list[RecommendationSourceModel],
+    status_code=200,
+    responses=PROBLEM_RESPONSES,
+)
+def read_recommendation_sources(
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+) -> list[RecommendationSourceModel]:
+    """How the last suggestions refresh's ask of each recommendation source ended (row 916).
+
+    Args:
+        signed_in: The signed-in actor.
+        app_services: The application services.
+
+    Returns:
+        One entry per source the refresh asks today.
+    """
+    return [RecommendationSourceModel.of(fact) for fact in app_services.acquisition.sources.read(signed_in)]
 
 
 @router.post(

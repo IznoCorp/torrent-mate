@@ -757,6 +757,7 @@ class GrabOrchestrator:
         self._original_language_resolver = original_language_resolver
         self._accepted_audio = accepted_audio
         self._scope = scope
+        self._last_scope_refusal: str | None = None
         if isinstance(scope, ProductionScope):
             sandbox_categories = scope.sandbox_categories
         self._sandbox_categories = () if isinstance(scope, TorrentScope) else sandbox_categories
@@ -810,11 +811,13 @@ class GrabOrchestrator:
         that cannot be read refuses too. Nothing is created.
 
         Always ``True`` without a scope, without a client, or with a client that
-        defines no categories (see :func:`category_refusal`).
+        defines no categories (see :func:`category_refusal`). The refusal's reason is
+        kept for :attr:`scope_refusal`, so the pass can say why it did not run.
 
         Returns:
             ``True`` when the pass may proceed, ``False`` when it must be skipped.
         """
+        self._last_scope_refusal = None
         if not isinstance(self._scope, TorrentScope) or self._torrent_client is None:
             return True
         try:
@@ -830,7 +833,18 @@ class GrabOrchestrator:
             category=self._scope.category,
             error=error,
         )
+        self._last_scope_refusal = reason
         return False
+
+    @property
+    def scope_refusal(self) -> str | None:
+        """Why the last :meth:`scope_allows_grab` refused the pass.
+
+        Returns:
+            ``category_missing``, ``category_save_path`` or ``category_check_failed`` (the client could
+            not be read); ``None`` when the last check allowed the pass or none was made.
+        """
+        return self._last_scope_refusal
 
     # ------------------------------------------------------------------
     # Shared search→filter→rank chain

@@ -49,7 +49,7 @@ export const cardContent = cva("ccol flex min-w-0 flex-1 flex-col p-4", {
  * IT KEEPS THE STRIP AT A DISTANCE ITSELF: the strip's own top margin is `auto` (below), so the gap
  * above it is this one when the column is full and the card's spare height when it is not.
  */
-export const cardTop = cva("ctop flex min-w-0 items-center gap-5 [&:has(+_.strip)]:mb-4");
+export const cardTop = cva("ctop flex min-w-0 items-center gap-5 [&:has(+_.strip)]:mb-4 [&:has(+_.striprow)]:mb-4");
 
 /**
  * The card's body — the control that opens the panel, or a plain block where
@@ -151,9 +151,15 @@ export const cardFolderLabel = cva("dlabel text-1 font-semibold tracking-[0.02em
  * strip always drew.
  */
 export const cardStrip = cva(
-  "strip mt-auto pt-4 border-t border-border grid gap-0",
+  "strip grid gap-0",
   {
     variants: {
+      // INSIDE A ROW (`cardStripRow`) the row draws the rule and the margin, and the strip takes what
+      // the figure beside it leaves. A PROPERTY A VARIANT CHANGES IS NOT IN THE BASE (`../cva.ts`).
+      inRow: {
+        true: "flex-1 min-w-0",
+        false: "mt-auto pt-4 border-t border-border",
+      },
       cells: {
         2: "grid-cols-[repeat(2,minmax(0,1fr))]",
         3: "grid-cols-[repeat(3,minmax(0,1fr))]",
@@ -166,9 +172,21 @@ export const cardStrip = cva(
         10: "grid-cols-[repeat(10,minmax(0,1fr))]",
       },
     },
-    defaultVariants: { cells: 5 },
+    defaultVariants: { cells: 5, inRow: false },
   },
 );
+
+/**
+ * The strip with the ladder's figure at its right end (« étape 5 sur 8 »), on one line.
+ *
+ * THE FIGURE COUNTS THE STRIP, SO IT STANDS BY IT (row 867, R47): beside the chip, the longer rung
+ * names and « étape » pushed the chip to a second line, the card grew by 16 px and its poster lost
+ * 44 % of its artwork (bound 40 %). The strip's row already exists, so the figure costs no height.
+ * It stands at the column's bottom as the strip alone does, under the same rule.
+ */
+export const cardStripRow = cva("striprow mt-auto pt-4 border-t border-border flex items-center gap-3 " +
+  // THE FIGURE NEVER WRAPS NOR SHRINKS: the dots give way, down to the narrowest phone (320 px).
+  "[&>.frac]:flex-none [&>.frac]:whitespace-nowrap");
 
 /**
  * One step of the strip, joined to the step before it by a line that is

@@ -11,6 +11,7 @@ and are pinned by the golden samples in docs/reference/_samples/tvdb/.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from typing import Any
 
 from personalscraper.api._contracts import ApiError
@@ -634,7 +635,7 @@ def parse_media_details(raw: dict[str, Any], provider: str) -> MediaDetails:
 # -- Episode parser ----------------------------------------------------------
 
 
-def parse_episode(raw: dict[str, Any]) -> EpisodeInfo:
+def parse_episode(raw: dict[str, Any], *, title_fallback: bool = False) -> EpisodeInfo:
     """Map a TVDB episode object → EpisodeInfo.
 
     Populates :attr:`EpisodeInfo.external_ids` with whatever per-episode
@@ -646,6 +647,8 @@ def parse_episode(raw: dict[str, Any]) -> EpisodeInfo:
 
     Args:
         raw: A single episode from ``episodes[]``.
+        title_fallback: ``True`` when the caller filled ``name`` from the default language;
+            an episode with no name at all is a fallback too.
 
     Returns:
         Populated EpisodeInfo.
@@ -665,15 +668,17 @@ def parse_episode(raw: dict[str, Any]) -> EpisodeInfo:
             external_ids["imdb"] = str(rid_id)
         elif source in ("TheMovieDB.com", "TheMovieDB"):
             external_ids["tmdb"] = str(rid_id)
+    title = raw.get("name", "") or ""
     return EpisodeInfo(
         episode_number=raw.get("number", 0),
-        title=raw.get("name", "") or "",
+        title=title,
         overview=raw.get("overview", "") or "",
         air_date=raw.get("aired", "") or "",
         runtime_minutes=raw.get("runtime") or None,
         season_number=int(raw.get("seasonNumber") or 0),
         still_url=raw.get("image") or "",
         external_ids=external_ids,
+        title_fallback=title_fallback or not title.strip(),
     )
 
 
@@ -685,6 +690,7 @@ def parse_season_details(
     provider: str,
     tv_id: str,
     season_number: int,
+    fallback_ids: Collection[object] = (),
 ) -> SeasonDetails:
     """Map TVDB episodes response → SeasonDetails.
 
@@ -693,12 +699,14 @@ def parse_season_details(
         provider: Provider name ("tvdb").
         tv_id: TVDB series ID.
         season_number: Season number.
+        fallback_ids: TVDB episode ids whose name is not in the client's language (filled
+            from the default language, or absent).
 
     Returns:
         Populated SeasonDetails.
     """
     episodes_raw = raw.get("episodes", []) or []
-    episodes = [parse_episode(ep) for ep in episodes_raw]
+    episodes = [parse_episode(ep, title_fallback=ep.get("id") in fallback_ids) for ep in episodes_raw]
     return SeasonDetails(
         provider=provider,
         tv_id=tv_id,

@@ -18,7 +18,7 @@ import pytest
 from personalscraper.acquire.delete_authority import DeleteAuthority
 from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.events import SeedObligationReleased, SeedObligationSatisfied
-from personalscraper.acquire.obligations import DEFAULT_SEED_RULE, SeedRule, is_met, met_by, sweep_obligations
+from personalscraper.acquire.obligations import DEFAULT_SEED_RULE, Figures, SeedRule, judge, sweep_obligations
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.api_config import ProductionScope, TorrentScope, TrackerEconomyConfig
@@ -158,12 +158,12 @@ def test_ratio_arm_needs_the_margin_and_the_rule(
     assert (_row(store, oid)["satisfied_at"] == _NOW) is expected
 
 
-def test_is_met_is_pure_and_reads_the_snapshot_floors() -> None:
-    """``is_met`` compares seeded seconds to the floor, ``None`` is never met."""
+def test_judge_is_pure_and_reads_the_snapshot_floors() -> None:
+    """``judge`` compares seeded seconds to the floor, ``None`` is never met."""
     ob = SeedObligation("aaaa", "c411", _FLOOR_S, 1.0, _NOW)
-    assert is_met(ob, _item("aaaa", seeding_time_s=_FLOOR_S), _RULE)  # type: ignore[arg-type]
-    assert not is_met(ob, _item("aaaa", seeding_time_s=None), _RULE)  # type: ignore[arg-type]
-    assert not is_met(ob, _item("aaaa", seeding_time_s=_FLOOR_S - 1), SeedRule(False, 0, 0.1))  # type: ignore[arg-type]
+    assert judge(ob, None, figures=Figures(0.0, _FLOOR_S), margins=_RULE).met
+    assert not judge(ob, None, figures=Figures(0.0, None), margins=_RULE).met
+    assert not judge(ob, None, figures=Figures(0.0, _FLOOR_S - 1), margins=SeedRule(False, 0, 0.1)).met
 
 
 def test_default_rule_ratio_margin_is_pinned(store: ConcreteAcquireStore) -> None:
@@ -472,19 +472,20 @@ def test_both_arms_met_says_seed_time(store: ConcreteAcquireStore) -> None:
     assert _row(store, oid)["satisfied_by"] == "seedTime"
 
 
-def test_met_by_names_the_arm_and_is_met_follows_it() -> None:
-    """``met_by`` returns the arm, ``None`` when unmet; ``is_met`` is ``met_by(...) is not None``."""
+def test_judge_names_the_arm_and_met_follows_it() -> None:
+    """``judge`` names the arm, ``None`` when unmet; ``met`` is ``by is not None`` on live figures."""
     ob = SeedObligation(info_hash="aaaa", source_tracker="c411", min_seed_time_s=_FLOOR_S, min_ratio=1.0, added_at=_NOW)
     cases = [
-        (_item("aaaa", seeding_time_s=_FLOOR_S, ratio=9.0), _RULE, "seedTime"),
-        (_item("aaaa", seeding_time_s=1, ratio=1.1), _RULE, "ratio"),
-        (_item("aaaa", seeding_time_s=None, ratio=1.1), _RULE, "ratio"),
-        (_item("aaaa", seeding_time_s=1, ratio=1.05), _RULE, None),
-        (_item("aaaa", seeding_time_s=1, ratio=9.0), SeedRule(False, 0, 0.1), None),
+        (Figures(9.0, _FLOOR_S), _RULE, "seedTime"),
+        (Figures(1.1, 1), _RULE, "ratio"),
+        (Figures(1.1, None), _RULE, "ratio"),
+        (Figures(1.05, 1), _RULE, None),
+        (Figures(9.0, 1), SeedRule(False, 0, 0.1), None),
     ]
-    for item, rule, expected in cases:
-        assert met_by(ob, item, rule) == expected  # type: ignore[arg-type]
-        assert is_met(ob, item, rule) is (expected is not None)  # type: ignore[arg-type]
+    for figures, rule, expected in cases:
+        verdict = judge(ob, None, figures=figures, margins=rule)
+        assert verdict.by == expected
+        assert verdict.met is (expected is not None)
 
 
 def test_a_confirmed_absence_says_gone_from_client(store: ConcreteAcquireStore) -> None:

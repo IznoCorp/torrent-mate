@@ -3,7 +3,8 @@
 The operator, 2026-09-29 17:36: « on doit pouvoir voir qu'une récupération de saison à été lancé et est
 en cours, et on doit s'assuré qu'aucun téléchargement d'épisode de la saison se lance en parallèle »;
 his Q6 = A: the acquisition card of an episode of that season is ABSORBED — the season's card covers
-it; his Q19: an automatic recovery is told apart, lightly (DECIDED 8 = A: « S03 · auto »).
+it. RE-AIMED (operator, 2026-12-23, answer A of row 867, replacing Q19 and DECIDED 8 = A): who launched
+a recovery is not drawn — « plus de « auto » sur les cartes ».
 
 WHAT IT HOLDS:
 
@@ -18,8 +19,8 @@ WHAT IT HOLDS:
                        « En cours » holds exactly one « Silo · S03 » — and still one once the pack
                        has arrived in the staging area (`season-card-arrived`).
   R-season-recovery-g  the card's half: on `season-card-automatic` the season card's subtitle reads
-                       « S03 · auto »; on the manual subject (`season-card-requested`) no « auto »;
-                       no other card of « En vol » carries it (their trigger is unknown: nothing).
+                       « S03 » alone, as on the manual subject (`season-card-requested`); no card of
+                       « En vol » carries « auto ».
 
 The ask is a FINGER's: the follow's row raised on « Suivis », « Récupérer la saison 3 » tapped in
 its panel, « En cours » read back.
@@ -33,7 +34,7 @@ from playwright.async_api import async_playwright
 SERIES = "Silo"
 SEASON_LINE = "S03"
 EPISODE = "S03E07"
-AUTOMATIC = "S03 · auto"
+AUTOMATIC = re.compile(r"\bauto\b")
 GRAB = f"{SERIES}|3"
 
 EN_VOL = """() => {
@@ -80,7 +81,7 @@ ASK_AGAIN = f"""async () => (await (await fetch('/api/v1/acquisition/follows/{fo
 
 
 def season_cards(cards):
-    """The season cards of the subject — its title, its line the season alone or « · auto »."""
+    """The season cards of the subject — its title, its line the season alone."""
     return [card for card in cards if card["title"] == SERIES and re.match(r"^S03( ·|$)", card["line"])]
 
 
@@ -167,11 +168,10 @@ async def main():
         await page.wait_for_timeout(SETTLED)
         automatic = await page.evaluate(EN_VOL)
         lines = [card["line"] for card in season_cards(automatic["cards"])]
-        journal.check("R-g: an automatic recovery's card reads « S03 · auto » in its subtitle",
-                      lines == [AUTOMATIC], str(lines))
-        others = [card for card in automatic["cards"] if "auto" in card["line"] and card not in season_cards(
-            automatic["cards"])]
-        journal.check("R-g: no other card carries « auto » (its trigger is unknown)", not others, str(others))
+        journal.check("R-g: an automatic recovery's card reads « S03 » alone in its subtitle, no « auto »",
+                      lines == [SEASON_LINE], str(lines))
+        others = [card for card in automatic["cards"] if AUTOMATIC.search(card["line"])]
+        journal.check("R-g: no card of « En vol » carries « auto »", not others, str(others))
         await page.evaluate("()=>window.__go('season-card-requested')")
         await page.wait_for_timeout(SETTLED)
         manual = await page.evaluate(EN_VOL)

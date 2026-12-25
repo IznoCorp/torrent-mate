@@ -25,6 +25,7 @@ import { servedOutages } from "./posed-outage";
 import { ownedBeforeUnverified } from "./completeness";
 import { followNextSearchAt, isSearchedNothing, servedNextFire } from "./posed-searched-nothing";
 import { noSuggestionSource } from "./posed-no-source";
+import { deckPosedEmpty, sourceOutcomes } from "./posed-source-outcome";
 import { filteredCards, isSearchFiltered } from "./posed-search-filtered";
 import { stepErrorCards } from "./posed-step-error";
 import { askedFollows } from "./posed-asks";
@@ -486,8 +487,12 @@ export function acquisitionRoutes(): MockRoute[] {
       // A DECK POSED WITHOUT A SOURCE holds no card, and says why on its first page only.
       const unavailable = noSuggestionSource();
       if (unavailable !== undefined) return { suggestions: [], nextCursor: null, ...(cursor === null ? { unavailable } : {}) };
+      // A SOURCE POSED REFUSED OR SILENT OVER A DECK NO REFRESH EVER FILLED holds no card (row 916).
+      if (deckPosedEmpty()) return { suggestions: [], nextCursor: null };
       return deckPage(from);
     }),
+    // How the last refresh's ask of each source ended: the server derives it once, the screens read it (row 916).
+    route("readRecommendationSources", GET, "/acquisition/recommendation-sources", () => sourceOutcomes()),
     // « REJETER », THE SIGNED-IN ACCOUNT'S ALONE (O-9 A): one already rejected stays so.
     route("rejectSuggestion", POST, "/acquisition/suggestions/{suggestionId}/rejection", (request) => {
       const id = request.parameters.suggestionId;

@@ -8,20 +8,22 @@ import { chip, type ChipTone } from "./variants";
 /**
  * One chip.
  *
- * @param properties The tone, the label, and an optional title.
+ * @param properties The tone, the label, an optional title, and whether the label may wrap (`wraps`).
  * @returns The chip.
  */
 export function Chip({
   tone,
   label,
   title,
+  wraps = false,
 }: {
   tone: ChipTone | undefined;
   label: ReactNode;
   title?: string;
+  wraps?: boolean;
 }): ReactElement {
   return (
-    <span className={chip({ tone })} data-part="chip" data-tone={tone} title={title}>
+    <span className={chip({ tone, wraps })} data-part="chip" data-tone={tone} title={title}>
       {label}
     </span>
   );

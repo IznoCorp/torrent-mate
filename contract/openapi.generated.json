@@ -1663,8 +1663,12 @@
       },
       "DiskFact": {
         "additionalProperties": false,
-        "description": "One disk (the contract's ``DiskFact``).\n\nAttributes:\n    id: Its configured id; ``staging`` for the staging disk.\n    state: Offline, under its floor, or with room.\n    free_bytes: ``None`` when it cannot be read.\n    total_bytes: ``None`` when it cannot be read.",
+        "description": "One disk (the contract's ``DiskFact``).\n\nAttributes:\n    id: Its configured id; ``staging`` for the staging disk.\n    state: Offline, under its floor, or with room.\n    free_bytes: ``None`` when it cannot be read.\n    total_bytes: ``None`` when it cannot be read.\n    floor_bytes: The free space under which the engine files nothing on it (row 905).",
         "properties": {
+          "floorBytes": {
+            "title": "Floorbytes",
+            "type": "integer"
+          },
           "freeBytes": {
             "anyOf": [
               {
@@ -1699,7 +1703,8 @@
           "id",
           "state",
           "freeBytes",
-          "totalBytes"
+          "totalBytes",
+          "floorBytes"
         ],
         "title": "DiskFact",
         "type": "object"
@@ -4484,7 +4489,7 @@
       },
       "ObligationModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Obligation``: one seeding obligation.\n\nAttributes:\n    info_hash: The torrent it is owed on.\n    source_tracker: Who it is owed to.\n    title: The composed title.\n    dispatched_path: Where the dispatch put the files.\n    minimum_ratio: The ratio floor owed.\n    required_ratio: The ratio that meets it: the floor plus the margin; ``None`` unless ``seed_rule``\n        is ``time_or_ratio``, no ratio meeting it then.\n    seed_rule: The rule that meets it: by seed time or ratio, by seed time only, or ``unknown``\n        (its tracker's rules are not written: nothing meets it).\n    minimum_seed_time_seconds: The seed time owed.\n    observed_ratio: The torrent's own ratio at the last sweep.\n    accumulated_seed_time_seconds: The torrent's own seed time at the last sweep.\n    hit_and_run_count: The tracker account's count.\n    added_at: When it began (epoch seconds).\n    satisfied_at: When it was met.\n    satisfied_by: Which arm met it.\n    breached_at: When it was broken.\n    released_at: When it ended early.\n    released_by: How it ended.\n    cross_seed_of: The origin, when a cross-seed created it.",
+        "description": "The contract's ``Obligation``: one seeding obligation.\n\nAttributes:\n    info_hash: The torrent it is owed on.\n    source_tracker: Who it is owed to.\n    title: The composed title.\n    dispatched_path: Where the dispatch put the files.\n    minimum_ratio: The ratio floor owed: the binding one, the higher of the written floor and today's.\n    required_ratio: The ratio that meets it: the floor plus the margin; ``None`` unless ``seed_rule``\n        is ``time_or_ratio``, no ratio meeting it then.\n    seed_rule: The binding rule: by seed time or ratio, by seed time only, or ``unknown``\n        (its tracker's rules are not written: nothing meets it).\n    minimum_seed_time_seconds: The binding seed time owed.\n    rule_shown: Which rule the floors are: ``same``, ``today``, ``written`` or ``mixed``.\n    written_rule: The rule written on the row when it was added.\n    today_rule: Its tracker's rule today, ``None`` when none is read beside it.\n    met_earlier_at: When it was stamped met under the written rule, for a row owed again.\n    observed_ratio: The torrent's own ratio at the last sweep.\n    accumulated_seed_time_seconds: The torrent's own seed time at the last sweep.\n    hit_and_run_count: The tracker account's count.\n    added_at: When it began (epoch seconds).\n    satisfied_at: When it was met, while that stamp holds under the binding rule.\n    satisfied_by: Which arm meets it.\n    breached_at: When it was broken.\n    released_at: When it ended early.\n    released_by: How it ended.\n    cross_seed_of: The origin, when a cross-seed created it.",
         "properties": {
           "accumulatedSeedTimeSeconds": {
             "anyOf": [
@@ -4548,6 +4553,17 @@
             "title": "Infohash",
             "type": "string"
           },
+          "metEarlierAt": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metearlierat"
+          },
           "minimumRatio": {
             "title": "Minimumratio",
             "type": "number"
@@ -4601,6 +4617,16 @@
             ],
             "title": "Requiredratio"
           },
+          "ruleShown": {
+            "enum": [
+              "same",
+              "today",
+              "written",
+              "mixed"
+            ],
+            "title": "Ruleshown",
+            "type": "string"
+          },
           "satisfiedAt": {
             "anyOf": [
               {
@@ -4647,6 +4673,19 @@
               }
             ],
             "title": "Title"
+          },
+          "todayRule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ObligationRuleModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "writtenRule": {
+            "$ref": "#/components/schemas/ObligationRuleModel"
           }
         },
         "required": [
@@ -4658,6 +4697,10 @@
           "requiredRatio",
           "seedRule",
           "minimumSeedTimeSeconds",
+          "ruleShown",
+          "writtenRule",
+          "todayRule",
+          "metEarlierAt",
           "observedRatio",
           "accumulatedSeedTimeSeconds",
           "hitAndRunCount",
@@ -4670,6 +4713,36 @@
           "crossSeedOf"
         ],
         "title": "ObligationModel",
+        "type": "object"
+      },
+      "ObligationRuleModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``ObligationRule``: one rule an obligation may be judged under (row 960).\n\nAttributes:\n    seed_rule: What meets it: by seed time or ratio, by seed time only, or ``unknown``.\n    minimum_ratio: Its per-torrent ratio floor, the margin not added.\n    minimum_seed_time_seconds: Its seed-time floor.",
+        "properties": {
+          "minimumRatio": {
+            "title": "Minimumratio",
+            "type": "number"
+          },
+          "minimumSeedTimeSeconds": {
+            "title": "Minimumseedtimeseconds",
+            "type": "integer"
+          },
+          "seedRule": {
+            "enum": [
+              "time_or_ratio",
+              "time_only",
+              "unknown"
+            ],
+            "title": "Seedrule",
+            "type": "string"
+          }
+        },
+        "required": [
+          "seedRule",
+          "minimumRatio",
+          "minimumSeedTimeSeconds"
+        ],
+        "title": "ObligationRuleModel",
         "type": "object"
       },
       "ObligationsModel": {
@@ -6233,6 +6306,56 @@
         "title": "ReclassifyAsk",
         "type": "object"
       },
+      "RecommendationSourceModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``RecommendationSource``: how the last suggestions refresh's ask of one source ended (row 916).\n\nAttributes:\n    provider: The source's name.\n    outcome: ``answered``, ``refused`` (it refuses our key: 401, 403), ``unreachable`` (a timeout, a 5xx, a 429)\n        or ``never_asked``.\n    http_status: The refusal's status, or the outage's last one; ``None`` when none came or none applies.\n    at: When the refresh asked it, epoch seconds; ``None`` when never asked.",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "httpStatus": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Httpstatus"
+          },
+          "outcome": {
+            "enum": [
+              "answered",
+              "refused",
+              "unreachable",
+              "never_asked"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "outcome",
+          "httpStatus",
+          "at"
+        ],
+        "title": "RecommendationSourceModel",
+        "type": "object"
+      },
       "RefusalCause": {
         "description": "Why a release was refused: a demand of the quality profile, or the identity of the wanted film.",
         "enum": [
@@ -6856,7 +6979,7 @@
       },
       "RunDetail": {
         "additionalProperties": false,
-        "description": "``readRun``'s answer (the contract's ``RunDetail``): one passage in full.\n\nAttributes:\n    run_uid: Its uid.\n    trigger: What started it, as a token.\n    dry_run: Whether it only previewed.\n    started_at: When it started.\n    ended_at: When it ended; ``None`` while it runs.\n    outcome: How it ended; ``None`` when the run says nothing known.\n    duration_s: How long it lasted, in seconds.\n    kind: ``pipeline`` or ``maintenance``.\n    command: A maintenance run's command.\n    steps: The steps as far as the run got.\n    error: The error as the run recorded it: an exception's text, a child's output, or the\n        English line of the log for a failure the engine composed.\n    error_code: The code of a failure the engine composed (a timeout), which the interface\n        words in the reader's language; ``None`` for an exception.\n    error_params: The facts that code's words name; ``None`` without a code.\n    options_json: What it was asked, as recorded.\n    output_tail: The tail of its raw output.\n    subject: For one medium's passage, its title.",
+        "description": "``readRun``'s answer (the contract's ``RunDetail``): one passage in full.\n\nAttributes:\n    run_uid: Its uid.\n    trigger: What started it, as a token.\n    dry_run: Whether it only previewed.\n    started_at: When it started.\n    ended_at: When it ended; ``None`` while it runs.\n    outcome: How it ended; ``None`` when the run says nothing known.\n    duration_s: How long it lasted, in seconds.\n    kind: ``pipeline`` or ``maintenance``.\n    command: A maintenance run's command.\n    steps: The steps as far as the run got.\n    error: The error as the run recorded it: an exception's text, a child's output, or the\n        English line of the log for a failure the engine composed.\n    error_code: The code of a failure the engine composed (a timeout), which the interface\n        words in the reader's language; ``None`` for an exception.\n    error_params: The facts that code's words name; ``None`` without a code.\n    options_json: What it was asked, as recorded.\n    output_tail: The tail of its raw output.\n    subject: For one medium's passage, its title.\n    journey_id: For one medium's passage, the journey it climbed: the id its card serves in ``journeyId``;\n        ``None`` for any other run, and for a passage whose request is gone.",
         "properties": {
           "command": {
             "anyOf": [
@@ -6942,6 +7065,17 @@
               }
             ],
             "title": "Errorparams"
+          },
+          "journeyId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journeyid"
           },
           "kind": {
             "enum": [
@@ -8371,7 +8505,7 @@
       },
       "StepCounts": {
         "additionalProperties": false,
-        "description": "One step of a run, as a list row needs it (the contract's ``StepCounts``).\n\nAttributes:\n    name: The step's code.\n    status: How it ended, as the run recorded it; empty when its entry names none.\n    success_count: What it did.\n    skip_count: What it skipped.\n    error_count: What failed.\n    unmatched_count: What the scraper could not match.\n    counts: Its own tally, keyed by what it counted.\n    ended_after_run: It ended after the run was recorded as ended: one medium's Plex check that\n        settled after its passage, its status and end read from its tunnel.",
+        "description": "One step of a run, as a list row needs it (the contract's ``StepCounts``).\n\nAttributes:\n    name: The step's code.\n    status: How it ended, as the run recorded it; empty when its entry names none.\n    success_count: What it did.\n    skip_count: What it skipped.\n    error_count: What failed.\n    unmatched_count: What the scraper could not match.\n    counts: Its own tally, keyed by what it counted.\n    ended_after_run: It ended after the run was recorded as ended: one medium's Plex check that\n        settled after its passage, its status and end read from its tunnel.\n    ended_at: When it ended; ``None`` when the step recorded no end. Served on the list too, so its line\n        says the hour of a step that ended after the run (row 906).",
         "properties": {
           "counts": {
             "anyOf": [
@@ -8402,6 +8536,17 @@
             "default": false,
             "title": "Endedafterrun",
             "type": "boolean"
+          },
+          "endedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endedat"
           },
           "errorCount": {
             "anyOf": [
@@ -8630,7 +8775,7 @@
       },
       "StepTiming": {
         "additionalProperties": false,
-        "description": "One step of a run, in full (the contract's ``StepTiming``): its counts, its times, its reasons.\n\nAttributes:\n    started_at: When it started.\n    ended_at: When it ended.\n    elapsed_s: How long it lasted, in seconds.\n    reasons: Why it did what it did; ``None`` for a run that kept no code.",
+        "description": "One step of a run, in full (the contract's ``StepTiming``): its counts, its times, its reasons.\n\nAttributes:\n    started_at: When it started.\n    elapsed_s: How long it lasted, in seconds.\n    reasons: Why it did what it did; ``None`` for a run that kept no code.",
         "properties": {
           "counts": {
             "anyOf": [
@@ -12725,6 +12870,89 @@
           }
         },
         "summary": "Preview Ranking"
+      }
+    },
+    "/acquisition/recommendation-sources": {
+      "get": {
+        "description": "How the last suggestions refresh's ask of each recommendation source ended (row 916).\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    One entry per source the refresh asks today.",
+        "operationId": "readRecommendationSources",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RecommendationSourceModel"
+                  },
+                  "title": "Response Readrecommendationsources",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Recommendation Sources"
       }
     },
     "/acquisition/releases": {

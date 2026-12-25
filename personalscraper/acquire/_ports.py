@@ -61,6 +61,7 @@ from personalscraper.acquire.domain import (
     SearchClaim,
     SeedObligation,
     SeedRuleName,
+    SourceOutcomeRow,
     SuggestionRow,
     TrackerDisabledReason,
     TrackerHealthRow,
@@ -460,8 +461,8 @@ class SeedSubStore(Protocol):
         """Return the first active obligation carrying *info_hash*, or ``None``."""
         ...
 
-    def find_unmet_by_hash(self, info_hash: str) -> SeedObligation | None:
-        """Return an active obligation carrying *info_hash* that is not met, or ``None``."""
+    def list_active_by_hash(self, info_hash: str) -> list[SeedObligation]:
+        """Return every active obligation carrying *info_hash*, met or not, oldest first."""
         ...
 
     def find_released_by_hash(self, info_hash: str) -> SeedObligation | None:
@@ -932,6 +933,14 @@ class SuggestionSubStore(Protocol):
 
     def refreshed_at(self) -> int | None:
         """Return when the deck was last refreshed, ``None`` when it is empty."""
+        ...
+
+    def record_outcomes(self, rows: Sequence[SourceOutcomeRow]) -> None:
+        """Write how the refresh's ask of each source ended (migration 044); a source not named keeps its row."""
+        ...
+
+    def outcomes(self) -> dict[str, SourceOutcomeRow]:
+        """Return how the last refresh that asked each source ended; a source never asked is absent."""
         ...
 
     def holds(self, provider: str, provider_id: str, kind: str) -> bool:

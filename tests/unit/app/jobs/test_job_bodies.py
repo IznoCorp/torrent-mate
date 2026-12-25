@@ -21,6 +21,7 @@ from personalscraper.acquire.catalogue import CatalogueRefreshReport
 from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.preprod_purge import PurgeDecision, PurgeVerdict
 from personalscraper.acquire.store import build_acquire_store
+from personalscraper.acquire.suggestions_refresh import SuggestionsRefreshReport
 from personalscraper.app.jobs import backfill_ids, catalogue, health_check, index, seed_purge, seed_sweep, suggestions
 from personalscraper.app.notifications.wiring import AttachedRelay
 from personalscraper.conf.models.acquire import AcquireConfig
@@ -158,7 +159,7 @@ def test_backfill_ids_without_an_index_gives_1(test_config: Config) -> None:
 
 
 def test_suggestions_gives_its_counts(test_config: Config, tmp_path: Path) -> None:
-    """The refresh's report comes back as counts, with no provider said once."""
+    """The refresh's report comes back as counts, with no provider said once; no provider listed still succeeds."""
     test_config.acquire.db_path = tmp_path / "acquire.db"
     test_config.indexer.db_path = tmp_path / "library.db"
     registry = MagicMock()
@@ -183,6 +184,47 @@ def test_suggestions_gives_its_counts(test_config: Config, tmp_path: Path) -> No
     assert row.counts == [counts]
     assert len(warnings) == 1
     assert reports == [{"asked": 0, "failed": 0, "stored": 0, "remaining": 0, "fresh": False}]
+
+
+@pytest.mark.parametrize(
+    ("report", "code"),
+    [
+        (SuggestionsRefreshReport(failed=4), 1),
+        (SuggestionsRefreshReport(fresh=True), 0),
+        (SuggestionsRefreshReport(asked=1, failed=3, stored=2), 0),
+    ],
+    ids=["every-call-failed", "deck-fresh", "one-call-answered"],
+)
+def test_suggestions_fails_only_when_no_call_answered(
+    test_config: Config, tmp_path: Path, report: SuggestionsRefreshReport, code: int
+) -> None:
+    """Every call refused or unreachable settles the run failed, its counts kept; a fresh deck or one answer does not.
+
+    Args:
+        test_config: The suite's configuration.
+        tmp_path: The test's directory.
+        report: What the refresh came to.
+        code: The job's code for it.
+    """
+    test_config.acquire.db_path = tmp_path / "acquire.db"
+    test_config.indexer.db_path = tmp_path / "library.db"
+    registry = MagicMock()
+    registry.providers_for.return_value = [MagicMock()]
+    index_reader = MagicMock()
+    index_reader.reader.return_value = nullcontext(SimpleNamespace(live_items=lambda: []))
+
+    with patch.object(suggestions, "refresh_suggestions", return_value=report):
+        result = suggestions.run(
+            test_config,
+            MagicMock(),
+            event_bus=EventBus(),
+            row=None,
+            step_boundary=_boundary(SimpleNamespace(provider_registry=registry, event_bus=EventBus())),
+            index_factory=lambda _path: index_reader,
+        )
+
+    assert result.code == code
+    assert result.counts["failed"] == report.failed
 
 
 def test_catalogue_gives_its_counts(test_config: Config, tmp_path: Path) -> None:

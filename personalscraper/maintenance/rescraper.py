@@ -733,6 +733,7 @@ def _rescrape_item(
             journal=journal,
             run_uid=run_uid,
             unread=unread,
+            patterns=patterns,
         )
 
     # Fix artwork
@@ -875,6 +876,7 @@ def _rescrape_episode_nfos(
     journal: DestructionPort | None = None,
     run_uid: str | None = None,
     unread: list[Unread] | None = None,
+    patterns: NamingPatterns | None = None,
 ) -> None:
     """Regenerate the NFO of each given episode video from the matched provider.
 
@@ -896,10 +898,13 @@ def _rescrape_episode_nfos(
         journal: ``app.db`` whose destructive journal takes each NFO written over.
         run_uid: The ``pipeline_run`` uid the journal rows are tied to, ``None`` outside a run.
         unread: When given, receives the seasons, or the show, whose catalogue did not answer.
+        patterns: Naming patterns, to read the title of an already filed episode; ``None``
+            for the defaults.
     """
     from personalscraper.scraper._movie_convert import _coerce_to_show_data  # noqa: PLC0415
     from personalscraper.scraper.episode_manager import (  # noqa: PLC0415
         _extract_season_episode,
+        kept_filed_title,
         match_episode_files,
     )
     from personalscraper.scraper.mediainfo import extract_stream_info  # noqa: PLC0415
@@ -935,9 +940,11 @@ def _rescrape_episode_nfos(
             # re-flag it on every run. The warning names the file for whoever looks.
             log.warning("library_rescrape_episode_nfo_no_provider_data", show=show_dir.name, nfo=rel)
             continue
+        # A filed episode's NFO carries its filed title, never one not in the client's language.
+        kept = kept_filed_title(video, info, show_dir, patterns or NamingPatterns())
         try:
             episode_data = {
-                "name": info["api_title"],
+                "name": kept or info["api_title"],
                 "showtitle": show_title,
                 "id": info.get("tmdb_episode_id", ""),
                 "tvdb_id": info.get("tvdb_episode_id", ""),

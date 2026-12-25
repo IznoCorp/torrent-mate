@@ -9,7 +9,9 @@ import { routes } from "./handlers";
 import { poseServiceDown } from "./handlers/posed-block";
 import { resolve, settled } from "./router";
 import { scenario } from "./scenario";
-import { mockState, resetMockState } from "./state";
+import { mockDials, mockState, resetMockState } from "./state";
+import { todoCards } from "../lib/arrival-slots";
+import { passageOutcome } from "../features/system/outcome";
 
 type Answer = { status: number; payload: any };
 
@@ -73,7 +75,7 @@ describe("the five reads answer facts, never sentences (K8-G1)", () => {
   it.each([
     ["/system/services", "checkedAt,id,since,state"],
     ["/system/dependencies", "checkedAt,id,since,state"],
-    ["/maintenance/disks", "freeBytes,id,state,totalBytes"],
+    ["/maintenance/disks", "floorBytes,freeBytes,id,state,totalBytes"],
     ["/maintenance/index-health", "at,count,id,mode,parts,state"],
     ["/maintenance/schedulers", "command,cron,enabled,id,lastAt,lastOutcome,lastRunUid,nextAt,offBy,state"],
   ])("%s answers every row in one shape", (path, keys) => {
@@ -165,6 +167,41 @@ describe("a run is facts: reasons as codes, the failing step, the blocked count 
     expect(reasons).toBeGreaterThan(0);
     expect(runs.some((run) => run.blockedCount > 0)).toBe(true);
     expect(runs.some((run) => run.failedStep !== null)).toBe(true);
+  });
+});
+
+describe("a run's list steps and its page (row 906)", () => {
+  it("lists each step with the end its page serves, and names no journey on the list", () => {
+    const runs = call("GET", "/pipeline/history").payload.runs as any[];
+    expect(runs.length).toBeGreaterThan(0);
+    for (const summary of runs) {
+      const detail = call("GET", `/pipeline/history/${summary.runUid}`).payload;
+      expect(summary.steps.map((step: any) => step.endedAt))
+        .toEqual(detail.steps.map((step: any) => step.endedAt ?? null));
+      expect(summary).not.toHaveProperty("journeyId");
+    }
+  });
+
+  it("lists a late Plex failure with its end, so the list line says its hour", () => {
+    mockDials.setRunPlexEndedAfter("failed", "Les Grues de Marbre");
+    const listed = (call("GET", "/pipeline/history").payload.runs as any[]).find((run) => run.subject === "Les Grues de Marbre");
+    expect(passageOutcome(listed)?.word).toBe("screens.run.outcome.lateFailureAt");
+  });
+
+  it("names the journey of a card « À traiter » holds, and one no card carries when it is gone", () => {
+    const journeys = () => todoCards(call("GET", "/acquisition/to-handle").payload).map((card) => card.journeyId);
+    const page = () => {
+      const run = (call("GET", "/pipeline/history").payload.runs as any[]).find((one) => one.kind === "pipeline");
+      return call("GET", `/pipeline/history/${run.runUid}`).payload;
+    };
+    mockDials.setRunPlexEndedAfter("failed", "Les Grues de Marbre");
+    mockDials.setRunJourney(true);
+    const held = page();
+    expect(journeys()).toContain(held.journeyId);
+    mockDials.setRunJourney(false);
+    const gone = page();
+    expect(typeof gone.journeyId).toBe("string");
+    expect(journeys()).not.toContain(gone.journeyId);
   });
 });
 

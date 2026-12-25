@@ -9,12 +9,14 @@ These functions are used by the TV show orchestrator (scraper.py)
 to organize episodes after metadata matching.
 """
 
+import os
 import re
 import unicodedata
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from personalscraper.api.metadata._tmdb_parsers import is_placeholder_episode_title
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import NamingPatterns, is_merge_landing
 
@@ -407,9 +409,11 @@ def match_episode_files(
     Returns:
         Dict mapping video path to match info:
         {path: {"season": int, "episode": int, "api_title": str,
-                "still_path": str, "fallback": bool}}.
+                "still_path": str, "fallback": bool, "title_fallback": bool}}.
         ``fallback=True`` signals synthetic data (no provider record) —
-        downstream NFO generation should skip these entries. Files
+        downstream NFO generation should skip these entries.
+        ``title_fallback=True`` signals a provider title not in the client's language
+        (see :func:`kept_filed_title`). Files
         unmatched while ``allow_synthetic_rename=False`` are absent. A file
         covering several episodes (``S01E01E02``, ``S01E01-02``) carries
         ``episode_end``; a file whose coverage is unknown is absent.
@@ -480,6 +484,7 @@ def match_episode_files(
                 "api_title": ep_info["title"],
                 "still_path": ep_info.get("still_path", ""),
                 "fallback": False,
+                "title_fallback": bool(ep_info.get("title_fallback")),
                 **episode_range,
                 **_provider_id_fields(ep_info),
             }
@@ -508,6 +513,7 @@ def match_episode_files(
                     "api_title": ep_info["title"],
                     "still_path": ep_info.get("still_path", ""),
                     "fallback": False,
+                    "title_fallback": bool(ep_info.get("title_fallback")),
                     **episode_range,
                     **_provider_id_fields(ep_info),
                 }
@@ -609,9 +615,24 @@ def rename_episodes(
         new_video_name = f"{new_stem}{video_path.suffix}"
         dest = season_dir / new_video_name
 
-        # Skip if already correctly named and in the right place
-        if video_path == dest:
+        # Skip if already correctly named and in the right place. The name built from the API
+        # is NFC; one written on disk may be NFD, or differ only in case: the same name.
+        if video_path == dest or _already_named(video_path, dest):
             log.info("episode_already_named", filename=dest.name)
+            renamed_count += 1
+            continue
+
+        # An episode already filed under its own key keeps its name rather than take a title
+        # that is not in the client's language: no rename, no subtitle or sidecar touched, and
+        # the NFO written after this keeps the filed title (``api_title`` now holds it).
+        kept = kept_filed_title(video_path, info, show_dir, patterns)
+        if kept is not None:
+            log.warning(
+                "episode_fallback_title_not_applied",
+                filename=video_path.name,
+                fallback_title=api_title,
+            )
+            info["api_title"] = kept
             renamed_count += 1
             continue
 
@@ -650,6 +671,92 @@ def rename_episodes(
         _cleanup_orphan_episode_siblings(video_path, dest, dry_run, on_sibling_deleted, doomed)
 
     return renamed_count
+
+
+def _already_named(source: Path, dest: Path) -> bool:
+    """Whether *source* already carries *dest*'s name, in *dest*'s folder.
+
+    A name that differs only in letter case is the same name: no rename. A name equal after
+    NFC normalization but spelled otherwise (an NFD name on disk) is the same name only when
+    its sidecars already carry the video's exact stem; otherwise the rename onto itself goes
+    on, which gives the video and its sidecars one stem (the indexer pairs them by exact stem).
+
+    Args:
+        source: The episode file as it is on disk.
+        dest: The path built for it from the provider's title.
+
+    Returns:
+        ``True`` when no rename is due.
+    """
+    if source.parent != dest.parent:
+        return False
+    src = unicodedata.normalize("NFC", source.name)
+    dst = unicodedata.normalize("NFC", dest.name)
+    if src.casefold() != dst.casefold():
+        return False
+    if src != dst:
+        return True  # letter case only
+    return _sidecars_share_stem(source)
+
+
+def _sidecars_share_stem(video: Path) -> bool:
+    """Whether every sidecar of *video* (same stem after NFC) carries its exact stem.
+
+    Args:
+        video: An episode file.
+
+    Returns:
+        ``True`` when no file beside it spells its stem otherwise; ``False`` when one does, or
+        when the folder cannot be listed (the rename onto itself then decides, as before).
+    """
+    stem = unicodedata.normalize("NFC", video.stem)
+    try:
+        names = os.listdir(video.parent)
+    except OSError:
+        return False
+    for name in names:
+        if name == video.name:
+            continue
+        if unicodedata.normalize("NFC", name).startswith(stem) and not name.startswith(video.stem):
+            return False
+    return True
+
+
+def kept_filed_title(video_path: Path, info: dict[str, Any], show_dir: Path, patterns: NamingPatterns) -> str | None:
+    """The title an already filed episode keeps instead of a title not in the client's language.
+
+    An episode is filed when it sits in its own season folder of *show_dir* under the
+    canonical name ``SxxEyy - <title>`` of the exact key it is matched to. Such a file is
+    never renamed to a fallback title (``title_fallback``, or a synthetic ``fallback``). Only a
+    real filed title is kept: a filed placeholder (« Episode N » / « Épisode N » of that very
+    episode, the synthetic title) gives way to any provider title.
+
+    Args:
+        video_path: The episode file as it is on disk.
+        info: Its entry from :func:`match_episode_files`.
+        show_dir: The show's folder.
+        patterns: Naming patterns (season folder and episode name).
+
+    Returns:
+        The title read from the filed name when the match's title is a fallback; ``None``
+        when the title is in the client's language, the file is not filed under that key,
+        the filed title is a placeholder, or the match is a season pack.
+    """
+    if not (info.get("title_fallback") or info.get("fallback")):
+        return None
+    episode_end = info.get("episode_end")
+    if info.get("is_season_pack") or (episode_end is not None and episode_end != info["episode"]):
+        return None
+    season, episode = info["season"], info["episode"]
+    if video_path.parent != show_dir / patterns.format("season_dir", Season=season):
+        return None
+    prefix = patterns.format("episode_video", Season=season, Episode=episode, EpisodeTitle="")
+    stem = video_path.stem
+    # The pattern strips the separator's trailing space when the title is empty: strip the rest.
+    title = stem[len(prefix) :].strip() if stem.startswith(prefix) else ""
+    if is_placeholder_episode_title(title, episode):
+        return None
+    return title
 
 
 def _destination_taken(source: Path, dest: Path) -> bool:

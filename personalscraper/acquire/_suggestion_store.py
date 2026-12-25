@@ -1,4 +1,4 @@
-"""``suggestion`` sub-store (K3 P11c, migration 028).
+"""``suggestion`` sub-store (K3 P11c, migration 028; each source's last outcome, migration 044).
 
 The deck of titles worth following that ``acquisition-suggestions-refresh`` builds from the
 providers' recommendations. A refresh replaces the whole deck in one transaction; a read pages
@@ -17,7 +17,7 @@ from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from typing import cast
 
-from personalscraper.acquire.domain import FollowKind, SuggestionReason, SuggestionRow
+from personalscraper.acquire.domain import FollowKind, SourceOutcome, SourceOutcomeRow, SuggestionReason, SuggestionRow
 
 _COLUMNS = "id, provider, provider_id, kind, title, year, rating, poster, reason, seed_key, refreshed_at, external_ids"
 
@@ -135,6 +135,36 @@ class _SuggestionSubStore:
             (provider, provider_id, kind),
         ).fetchone()
         return row is not None
+
+    def record_outcomes(self, rows: Sequence[SourceOutcomeRow]) -> None:
+        """Write how the refresh's ask of each source ended, over what the table held for them (migration 044).
+
+        Args:
+            rows: One row per source the refresh asked; a source not named keeps its row.
+        """
+        with self._write_tx(self._conn):
+            self._conn.executemany(
+                "INSERT OR REPLACE INTO suggestion_source (provider, outcome, http_status, asked_at)"
+                " VALUES (?, ?, ?, ?)",
+                [(r.provider, r.outcome, r.http_status, r.asked_at) for r in rows],
+            )
+
+    def outcomes(self) -> dict[str, SourceOutcomeRow]:
+        """Return how the last refresh that asked each source ended.
+
+        Returns:
+            ``provider`` → its row; a source no refresh asked is absent.
+        """
+        rows = self._conn.execute("SELECT provider, outcome, http_status, asked_at FROM suggestion_source").fetchall()
+        return {
+            str(provider): SourceOutcomeRow(
+                provider=str(provider),
+                outcome=cast(SourceOutcome, outcome),
+                http_status=cast("int | None", http_status),
+                asked_at=int(asked_at),
+            )
+            for provider, outcome, http_status, asked_at in rows
+        }
 
     def refreshed_at(self) -> int | None:
         """Return when the deck was last refreshed.

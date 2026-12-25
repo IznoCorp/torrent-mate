@@ -36,6 +36,7 @@ import { poseAskCounts } from "./handlers/posed-asks";
 import { poseSearchRefusals } from "./handlers/posed-refusals";
 import { poseUnverifiedSeasons } from "./handlers/completeness";
 import { poseNoSuggestionSource } from "./handlers/posed-no-source";
+import { poseSourceOutcome } from "./handlers/posed-source-outcome";
 import { poseSchedulerJobOff } from "./handlers/system";
 import { poseCompleteDownloads } from "./handlers/posed-arrival";
 import { poseClosedNeverLived, poseClosure, poseFiled, poseFiledByHand, poseKeptNewer, poseMediumBack } from "./handlers/posed-closure";
@@ -93,6 +94,8 @@ export type MockSeeds = {
   poseServiceDown: typeof poseServiceDown;
   /** Poses a deck no provider that recommends can refill — a DERIVATION, never read: the server serves the reason (dev audit D25). */
   poseNoSuggestionSource: typeof poseNoSuggestionSource;
+  /** Poses Trakt's last refresh outcome (refused, unreachable…) — a DERIVATION, never read: the server serves it (row 916). */
+  poseSourceOutcome: typeof poseSourceOutcome;
   /** Poses one scheduled job off by its own switch — a DERIVATION, never read: the server serves each job's switch (row 786 j). */
   poseSchedulerJobOff: typeof poseSchedulerJobOff;
   /** Poses one medium's sheet with a long cast — a DERIVATION, never read: the server serves the provider's cast (row 786 j). */
@@ -150,8 +153,8 @@ export type MockSeeds = {
   sameItem: typeof sameItem;
   /** Lays a medium's ladder one event away from « vérifié dans Plex » — a DERIVATION from its real row (RULINGS 14). */
   placeAtPlexCheck: (title: string) => void;
-  /** Lays a medium's ladder in the middle of its enrichment — « enrichi » unfolded, each part at its own state. */
-  placeInEnrichment: (title: string) => void;
+  /** Lays a medium's ladder in the middle of its enrichment — each part at its own state, the posters failed on demand. */
+  placeInEnrichment: (title: string, options?: { postersFailed?: boolean }) => void;
   /**
    * The medium confirmed in the library: its last rung done, carried on the
    * engine's per-step event, `ItemProgressed`. Answers true once emitted.
@@ -234,6 +237,7 @@ export const mockSeeds: MockSeeds = {
   poseSearchRefusals,
   poseUnverifiedSeasons,
   poseNoSuggestionSource,
+  poseSourceOutcome,
   poseSchedulerJobOff,
   poseLongCast,
   poseCompleteDownloads,

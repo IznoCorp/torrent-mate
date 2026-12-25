@@ -654,6 +654,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/acquisition/recommendation-sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How the last suggestions refresh's ask of each recommendation source ended
+         * @description The ONE fact Découvrir, Système and Réglages read to say that a source refuses our key, does not answer, or was never asked (row 916). Derived once, by the refresh; no screen derives it from an empty deck.
+         */
+        get: operations["readRecommendationSources"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/acquisition/suggestions/{suggestionId}/rejection": {
         parameters: {
             query?: never;
@@ -2317,6 +2337,20 @@ export interface components {
              */
             cause: "key_missing" | "not_configured";
         };
+        /** @description how the last suggestions refresh's ask of one recommendation source ended */
+        RecommendationSource: {
+            /** @description the source's name */
+            provider: string;
+            /**
+             * @description `answered`: a call answered; `refused`: none did and one was refused (401, 403) — the source refuses our key; `unreachable`: none did and none was refused (a timeout, a lost connection, a 5xx, a 429); `never_asked`: no refresh asked it
+             * @enum {string}
+             */
+            outcome: "answered" | "refused" | "unreachable" | "never_asked";
+            /** @description the refusal's status, or the outage's last one; null when none came or none applies */
+            httpStatus: number | null;
+            /** @description when the refresh asked it, epoch seconds; null when never asked */
+            at: number | null;
+        };
         Release: {
             /** @description the candidate's handle: `grabForFollow` chooses a release by it, never by its name */
             id: string;
@@ -2754,6 +2788,8 @@ export interface components {
             status: string;
             /** @description it ended after the run was recorded as ended: one medium's Plex check that settled after its passage, its status and end read from its tunnel. Absent or false for every other step */
             endedAfterRun?: boolean;
+            /** @description ISO 8601, UTC: when the step ended; null when it recorded no end. Served on the list too, so its line says the hour of a step that ended after the run (row 906) */
+            endedAt?: string | null;
             successCount?: number | null;
             skipCount?: number | null;
             errorCount?: number | null;
@@ -2854,6 +2890,8 @@ export interface components {
             outputTail?: string | null;
             /** @description for one medium's passage, its title; null otherwise */
             subject?: string | null;
+            /** @description for one medium's passage, the journey it climbed: the id its card serves in `journeyId`, by which the page points at that card in « À traiter » (row 906); null for any other run, and for a passage whose request is gone */
+            journeyId?: string | null;
         };
         /** @description A page of the history. */
         RunHistory: {
@@ -2959,7 +2997,7 @@ export interface components {
             title: string | null;
             /** @description where the dispatch put the files, or null before it did */
             dispatchedPath: string | null;
-            /** @description the ratio floor owed, read from the tracker's economy when the grab happened */
+            /** @description the ratio floor owed: the BINDING one, the higher of the floor written on the row when the grab happened (`writtenRule`) and its tracker's today (`todayRule`) — a row is never read met under a floor lower than today's rule, nor today's under one lower than the row's (row 960) */
             minimumRatio: number;
             /** @description the ratio that MEETS the obligation: `minimumRatio` plus the 0.1 margin the operator set on 2026-10-03 (« On peut monter le ratio nécessaire à 1.1 pour prendre une marge »), applied by the rule, never written into the tracker's configuration. Null on a row whose `seedRule` is not `time_or_ratio`: no ratio meets it, so none is served */
             requiredRatio: number | null;
@@ -2968,8 +3006,19 @@ export interface components {
              * @enum {string}
              */
             seedRule: "time_or_ratio" | "time_only" | "unknown";
-            /** @description the seed time owed, in seconds */
+            /** @description the seed time owed, in seconds: the binding one, the higher of the written and today's */
             minimumSeedTimeSeconds: number;
+            /**
+             * @description which rule the floors and `seedRule` above are (row 960): `same`, the rule written on the row judges as its tracker's today; `today`, today's is the stricter; `written`, the written one is; `mixed`, each is stricter on one floor and the binding rule takes the stricter of each. The panel says it beside the floors whenever it is not `same`
+             * @enum {string}
+             */
+            ruleShown: "same" | "today" | "written" | "mixed";
+            /** @description the rule written on the row when it was added (an audit, never rewritten); its kind read from the tracker's economy now when the row recorded none */
+            writtenRule: components["schemas"]["ObligationRule"];
+            /** @description its tracker's rule today; null when none is read beside the row (the tracker declares no economy, or the obligation is released or broken: a done act is never judged again) */
+            todayRule: components["schemas"]["ObligationRule"] | null;
+            /** @description when the sweep stamped it met under the written rule, Unix-epoch seconds, for an obligation the binding rule owes again (its torrent's figures miss today's stricter rule, or are not read any more); null otherwise. The panel says it is still running, and why */
+            metEarlierAt: number | null;
             /** @description THE TORRENT'S OWN ratio in the download client, as the obligation sweep last judged it — the figure that decides « met » (O4: the torrent's ratio reached `requiredRatio`) — or null when the sweep never saw it (K5-G3, O-12). Never the tracker account's ratio: that is `Tracker.figures` */
             observedRatio: number | null;
             /** @description THE TORRENT'S OWN seed time in the download client, in seconds, as the sweep last judged it — the figure that decides « met » (O4: it reached `minimumSeedTimeSeconds`) — or null when the sweep never saw it (K5-G3, O-12). It is scoped to this torrent, never summed over the tracker */
@@ -2978,10 +3027,10 @@ export interface components {
             hitAndRunCount: number | null;
             /** @description when the obligation began, Unix-epoch seconds */
             addedAt: number;
-            /** @description when it was met, Unix-epoch seconds, or null */
+            /** @description when it was met, Unix-epoch seconds, while the sweep's stamp holds under the binding rule; null when it is not met, and for an obligation met only since a stricter rule bound it (its old stamp is no date of that) */
             satisfiedAt: number | null;
             /**
-             * @description which arm of the rule met it (operator, 2026-10-03, O4): `seedTime`, the seconds really seeded reached `minimumSeedTimeSeconds`; `ratio`, the torrent's ratio reached `requiredRatio`. Null exactly when `satisfiedAt` is null. What the torrent's in-app message says as its why
+             * @description which arm of the rule met it (operator, 2026-10-03, O4): `seedTime`, the seconds really seeded reached `minimumSeedTimeSeconds`; `ratio`, the torrent's ratio reached `requiredRatio`. Null when it is not met. Beside a null `satisfiedAt` it names the arm the binding rule is met by now, the old stamp dating a looser rule (row 960). What the torrent's in-app message says as its why
              * @enum {string|null}
              */
             satisfiedBy: "seedTime" | "ratio" | null;
@@ -2996,6 +3045,18 @@ export interface components {
             releasedBy: "removedHere" | "goneFromClient" | null;
             /** @description when a cross-seed CREATED the obligation, the torrent it is the copy of; null otherwise */
             crossSeedOf: components["schemas"]["CrossSeedOrigin"] | null;
+        };
+        /** @description one rule a seeding obligation may be judged under (row 960): the one written on its row, or its tracker's today */
+        ObligationRule: {
+            /**
+             * @description what meets it, as `Obligation.seedRule` says it
+             * @enum {string}
+             */
+            seedRule: "time_or_ratio" | "time_only" | "unknown";
+            /** @description its per-torrent ratio floor, the margin not added */
+            minimumRatio: number;
+            /** @description its seed-time floor, in seconds */
+            minimumSeedTimeSeconds: number;
         };
         /** @description every seeding obligation the engine holds */
         Obligations: {
@@ -3807,6 +3868,8 @@ export interface components {
             freeBytes: number | null;
             /** @description null when the disk cannot be read */
             totalBytes: number | null;
+            /** @description the free space under which the engine files nothing on this disk: the staging's floor for `staging`, the library disks' floor for the others, the value its `state` was decided against (row 905) */
+            floorBytes: number;
         };
         /** @description One figure of the index's health (K8-G1, DESIGN § 2.6). */
         IndexFact: {
@@ -5268,6 +5331,32 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SuggestionPage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readRecommendationSources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description one entry per source the refresh asks today (listed under `RecommendationProvider` with its key set); a source not listed, or listed without its key, is absent (the deck's `unavailable` says what it lacks) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecommendationSource"][];
                 };
             };
             400: components["responses"]["Problem"];
