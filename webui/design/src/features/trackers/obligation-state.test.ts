@@ -2,6 +2,8 @@
 // derivation (`obligation-state.ts`) read by the card, the panel, the removal confirmations and the alert.
 import { describe, expect, it, vi } from "vitest";
 import i18next from "../../lib/unit-words";
+import en from "../../i18n/en.json";
+import fr from "../../i18n/fr.json";
 import DOWNLOADS from "../../mocks/seeds/downloads.json";
 import { dayOf } from "./format";
 import { messageOf } from "./obligation-outcome";
@@ -292,6 +294,19 @@ describe("an obligation whose rules are not written", () => {
     expect(said).toContain(i18next.t("verbs.crossSeed.obligationUnwritten", { tracker: "c411", title: "" }));
     expect(said).toContain(i18next.t("verbs.crossSeed.obligationUnwrittenBody"));
     expect(said).not.toContain(i18next.t("verbs.crossSeed.obligationBody"));
+  });
+
+  // THE APPLICATION CANNOT PROMISE WHAT AN UNKNOWN RULE WOULD MEAN: no « closed released », « never in breach » nor
+  // « before it is fulfilled » — it says it does not know, and that the removal stops the sharing.
+  it.each([
+    ["fr", fr.verbs.trackers.remove, fr.verbs.crossSeed],
+    ["en", en.verbs.trackers.remove, en.verbs.crossSeed],
+  ])("promises nothing about a breach or a release in its %s dialog sentences", (_language, remove, crossSeed) => {
+    for (const words of [remove.obligationUnwritten, remove.obligationUnwrittenBody, crossSeed.obligationUnwritten, crossSeed.obligationUnwrittenBody]) {
+      expect(words).not.toMatch(/libér|infraction|clôt|rompu|breach|releas|closes|never/i);
+    }
+    expect(remove.obligationUnwrittenBody).toMatch(/TorrentMate/);
+    expect(crossSeed.obligationUnwrittenBody).toMatch(/TorrentMate/);
   });
 
   it("is named by the removal's confirmation as kept for its unwritten rules, never as « en cours »", async () => {

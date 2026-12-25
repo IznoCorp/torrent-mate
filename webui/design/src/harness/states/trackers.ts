@@ -789,6 +789,14 @@ export function trackersStates(): NamedState[] {
       },
     ],
     [
+      "torrent-remove-confirm-unwritten-rules",
+      "Torrents — « Retirer de qBittorrent » sur l'entrée INVENTÉE dont l'obligation n'a aucune règle écrite : la boîte dit que TorrentMate ne sait pas si le partage est dû",
+      () => {
+        inventedCard(UNWRITTEN_DEADLINE, () => window.__mocks?.poseObligation(UNWRITTEN_OBLIGATION));
+        openRemoveConfirm(INVENTED_HASH, INVENTED_TRACKER);
+      },
+    ],
+    [
       "torrent-card-long-name",
       "Torrents — un nom de 132 caractères, le plus long d'acquire.db, POSÉ sur President Curtis : entier, jamais coupé",
       () => oneCard(SEEDING_ENTRY, { name: LONG_NAME }),

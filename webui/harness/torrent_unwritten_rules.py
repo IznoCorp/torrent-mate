@@ -13,9 +13,13 @@ figure) whose obligation is unknown and whose deadline is served `rulesUnwritten
    its legend names neither, and the deadline mark says the rules are not written, with no date;
 2. `torrent-panel-unwritten-rules` — the panel's « Obligation » line and its « Partage dû » line say « règles non
    renseignées », no line says « 0 h », none draws « Ratio qui libère », and the « Échéance » line is the served
-   state's words.
+   state's words;
+3. `torrent-remove-confirm-unwritten-rules` — « Retirer de qBittorrent » on it opens a confirmation that names the
+   tracker's rules as not written and says TorrentMate does not know whether the torrent must still be shared, and
+   that removing it stops its sharing without being able to say the obligation was fulfilled: no « en cours », no
+   « libérée », no « infraction ».
 
-A capture of each state is written for the pull request (`unwritten-rules-<width>-card`, `-panel`).
+A capture of each state is written for the pull request (`unwritten-rules-<width>-card`, `-panel`, `-dialog`).
 """
 
 import asyncio
@@ -50,6 +54,12 @@ DONE_WORDS = TORRENT_WORDS["obligationDone"]
 # The deadline the server serves with the rules unwritten, naming the invented tracker of the named state.
 INVENTED_TRACKER = "rivertrack"
 DEADLINE_SAID = TORRENT_WORDS["deadlineStates"]["rulesUnwritten"].replace("{{tracker}}", INVENTED_TRACKER)
+REMOVE_WORDS = json.loads((SOURCE / "i18n/fr.json").read_text(encoding="utf-8"))["verbs"]["trackers"]["remove"]
+DIALOG_HEAD = REMOVE_WORDS["obligationUnwritten"].replace("{{tracker}}", INVENTED_TRACKER)
+DIALOG_BODY = REMOVE_WORDS["obligationUnwrittenBody"].strip()
+RUNNING_DIALOG = REMOVE_WORDS["obligation"].replace("{{tracker}}", INVENTED_TRACKER)
+# What the application cannot promise for a rule it does not know: a release, a breach, a fulfilled obligation.
+PROMISES = ("libérée", "infraction", "clôt", "remplie avant")  # french-ok: rendered words the rule refuses
 WIDTHS = {"390": {"width": 390, "height": 844}, "desktop": None}
 
 CARD = """() => {
@@ -62,6 +72,10 @@ CARD = """() => {
     deadline: part('torrents/deadline')?.textContent.trim() ?? null,
     legend: [...document.querySelectorAll('#view [data-part="legend"] span')].map(span => span.textContent.trim()),
   };
+}"""
+DIALOG = """() => {
+  const open = document.querySelector('[data-part="dialog"][data-open]');
+  return open ? open.textContent.replace(/\\u00a0/g, ' ').replace(/\\s+/g, ' ').trim() : null;
 }"""
 PANEL = """([obligation, owed, ratio, deadline]) => {
   const sheet = document.querySelector('#sheet');
@@ -130,6 +144,20 @@ async def main():
                 f"{width} · panel: its « {DEADLINE_LABEL} » line says « {DEADLINE_SAID} »",
                 panel is not None and panel["deadline"] == DEADLINE_SAID,
                 repr(panel and panel["deadline"]),
+            )
+            dialog = await read_at(page, "torrent-remove-confirm-unwritten-rules", DIALOG, wait=SETTLED)
+            await shot(page, f"unwritten-rules-{width}-dialog")
+            journal.check(
+                f"{width} · dialog: says « {DIALOG_HEAD} » and that TorrentMate does not know whether it must still be shared",
+                dialog is not None and DIALOG_HEAD in dialog and DIALOG_BODY in dialog,
+                repr(dialog),
+            )
+            journal.check(
+                f"{width} · dialog: never says « {RUNNING_DIALOG} » nor promises a release or a fulfilled obligation",
+                dialog is not None
+                and RUNNING_DIALOG not in dialog
+                and not any(promise in dialog for promise in PROMISES),
+                repr(dialog),
             )
             await context.close()
         await browser.close()
