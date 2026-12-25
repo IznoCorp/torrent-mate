@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from personalscraper.acquire._stall_watch import ReplacementWithheld
 from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.events import TorrentRemoved
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
@@ -343,6 +344,7 @@ class TestReadDownloads:
                     "pairs": [_pair("v3x", state="trackerWithout")],
                     "titleExcluded": False,
                 },
+                "replacementWithheld": None,
             }
         ]
 
@@ -800,6 +802,9 @@ class TestServedWhole:
             upload_rate=30,
             poster="https://image.test/poster.jpg",
             folder="Show (2008)",
+            replacement_withheld=ReplacementWithheld(
+                info_hash=HASH_A, reason="all_stalled", since=NOW - 600, read_at=NOW, progress=0.2
+            ),
         )
         held = Downloads(
             client_available=True,
@@ -842,6 +847,7 @@ class TestServedWhole:
             "poster": "https://image.test/poster.jpg",
             "folder": "Show (2008)",
             "crossSeed": None,
+            "replacementWithheld": {"reason": "all_stalled", "since": NOW - 600, "readAt": NOW},
         }
         assert response.json()["crossSeedQuota"] == {"used": 1, "perDay": 2, "delaySeconds": 3}
 

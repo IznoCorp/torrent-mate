@@ -33,6 +33,7 @@ from personalscraper.api._contracts import ApiError, CircuitOpenError
 from personalscraper.api.metadata._base import EpisodeInfo
 from personalscraper.api.metadata._contracts import EpisodeFetcher, TvDetailsProvider
 from personalscraper.api.metadata.registry._errors import UnknownProviderError
+from personalscraper.api.metadata.title_mode import TitleMode, title_mode
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -227,7 +228,10 @@ def poll_catalog(
                         title=fs.title,
                     )
                     continue
-                details = tv_providers[0].get_tv(tvdb_id)
+                # The poll reads the seasons, never the title: a title the provider serves corrupted
+                # does not stop the poll of a followed show (the scrape, strict, still refuses to file it).
+                with title_mode(TitleMode.AS_SERVED):
+                    details = tv_providers[0].get_tv(tvdb_id)
                 fetch_season = partial(_fetch_season_with_fallback, media_ref, registry=registry)
             else:
                 try:

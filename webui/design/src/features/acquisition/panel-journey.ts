@@ -36,6 +36,8 @@ import type { QueueCard } from "../../lib/engine-queue";
 import { DECISIONS_QUERY, type Decisions } from "./decision-queries";
 import { settledDecisionOf } from "./decision-block";
 import { heldIdentity, providerAddress } from "../../lib/held-identity";
+import { withheldSentences } from "../../lib/replacement-withheld";
+import { closureWords } from "./closure-markup";
 import { failureInWords } from "../../lib/reasons";
 
 
@@ -75,14 +77,15 @@ const WITHOUT_TIME: Partial<Record<Stage["state"], string>> = {
  * What a rung's line says of its time, from the epoch it carries (K4b-G3).
  *
  * A rung passed says when; the one in motion, for how long — relative, from its epoch and now; one
- * not reached, that it is to come — and one its acquisition never lived, before the rung it stands
- * on, keeps the mark of no time.
+ * not reached, that it is to come; one its journey ended before, that it is not applicable — and one
+ * its acquisition never lived, before the rung it stands on, keeps the mark of no time.
  *
  * @param stage The rung or the step.
  * @param lived Whether its acquisition lived it — false for a rung before the one it stands on.
+ * @param closed Whether its journey is closed: the rung it stopped on will not come.
  * @returns The words.
  */
-function timeWords(stage: Stage, lived: boolean): string {
+function timeWords(stage: Stage, lived: boolean, closed = false): string {
   if (stage.at != null) {
     // A DAY, NEVER AN HOUR, where the line only ever said the day: a follow's « demandé » is dated
     // by the day it was added, and a folder set aside by the day he did it.
@@ -91,7 +94,13 @@ function timeWords(stage: Stage, lived: boolean): string {
       ? runningSince(stage.at)
       : stampOf(stage.at);
   }
-  if (stage.state === "pending") return lived ? i18next.t("surfaces.ladder.upcoming") : NO_TIME;
+  // A CLOSED JOURNEY'S STOP — the rung it was on, never reached — will not come either (row 866 (c)).
+  if (stage.state === "pending") {
+    return !lived ? NO_TIME : i18next.t(closed ? "surfaces.ladder.notApplicable" : "surfaces.ladder.upcoming");
+  }
+  // A RUNG THE JOURNEY WILL NOT REACH — it closed, or ended, before it — is not applicable, never
+  // « à venir » nor a bare mark (row 866 (c)).
+  if (stage.state === "skipped") return lived ? i18next.t("surfaces.ladder.notApplicable") : NO_TIME;
   const words = WITHOUT_TIME[stage.state];
   return words ? i18next.t(words) : NO_TIME;
 }
@@ -102,15 +111,39 @@ function timeWords(stage: Stage, lived: boolean): string {
  * @param stage The rung or the step.
  * @param name Its name, as the line spells it.
  * @param lived Whether its acquisition lived it; a step always was.
+ * @param closed Whether its journey is closed.
  * @returns The line.
  */
-function stageLine(stage: Stage, name: string, lived = true) {
+function stageLine(stage: Stage, name: string, lived = true, closed = false) {
   return {
     c: name,
-    v: timeWords(stage, lived),
+    v: timeWords(stage, lived, closed),
     pip: STAGE_PIP[stage.state] ?? "neutral",
     terne: stage.state === "pending" || stage.state === "skipped",
   };
+}
+
+// The requesters' `via` that say the asking was withdrawn, each with the sheet's line saying what follows.
+const REMOVED_LINE: Readonly<Record<string, string>> = {
+  followRemoved: "surfaces.card.requester.followRemovedLine",
+  requestRemoved: "surfaces.card.requester.requestRemovedLine",
+};
+
+/**
+ * The sheet's line for a journey whose follow or request was removed, while it still goes on (row 866 (a)).
+ *
+ * THE DOWNLOAD IS STILL FILED: a completed torrent opens its tunnel whatever its follow
+ * (`app/tunnels/arrivals.py` `_torrent_tunnel`), and one the triage keeps for seeding only leaves
+ * « En cours » server-side. A closed journey says its closure instead.
+ *
+ * @param own The sheet's card, if any.
+ * @returns The line, or undefined where nobody's asking was removed, or the journey is closed.
+ */
+function removedLine(own: QueueCard | undefined): string | undefined {
+  if (own === undefined || own.closure != null) return undefined;
+  const vias = new Set([own.requester?.via, ...(own.requesters ?? []).map((one) => one.via)]);
+  const removed = Object.keys(REMOVED_LINE).find((via) => vias.has(via as never));
+  return removed === undefined ? undefined : i18next.t(REMOVED_LINE[removed]);
 }
 
 /**
@@ -355,6 +388,8 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
         action: toSheet === null ? null : { text: translate("panels.journey.seeSheet"), icone: icons.eye,
           ton: "primary" as const, target: toSheet },
       };
+  // A CLOSED JOURNEY RUNS NOTHING AGAIN (a closure that reopens opens a new one): what it did not reach will not come.
+  const closed = own?.closure != null;
   return {
     address: "ladder:" + subject,
     title: item === undefined ? title : `${title} · ${item}`,
@@ -365,6 +400,10 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
     meta: release === null ? [translate("panels.journey.metaAlone")]
       : [translate("panels.journey.metaBefore"), { m: release }],
     blocs: [
+      // THE FIRST LINE OF A CLOSED JOURNEY IS ITS CLOSURE'S SENTENCE (row 866 (c)): why it ended, what follows.
+      ...(own?.closure == null ? [] : [{ type: "note" as const, text: closureWords(own.closure) }]),
+      // A REMOVED FOLLOW OR REQUEST SAYS WHAT HAPPENS NEXT (row 866 (a)): the card keeps the short chip.
+      ...(removedLine(own) === undefined ? [] : [{ type: "note" as const, text: removedLine(own) as string }]),
       ...(pointer === null ? [] : [{ type: "note" as const, text: pointer.note }]),
       // A JOURNEY NO STAGE IS RECORDED FOR SAYS SO: an empty list drew an empty bar under the title, and the
       // note under it spoke of stages « à venir » the sheet did not show (the rehearsal's reading, finding 7).
@@ -375,7 +414,11 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
         // covered episode's stops at the rung it had reached: the season's
         // progress is the season's to say.
         lignes: stages.flatMap((stage, index) => [
-          stageLine(stage, translate(`surfaces.ladder.rungs.${stage.rung}`), index >= standing),
+          stageLine(stage, translate(`surfaces.ladder.rungs.${stage.rung}`), index >= standing, closed),
+          // A DEAD DOWNLOAD WHOSE REPLACEMENT IS HELD BACK says since when and why — two lines under its rung (row 954).
+          ...(stage.replacementWithheld ? withheldSentences(stage.replacementWithheld, stampOf).map((sentence) => ({
+            c: sentence, v: "", pip: STAGE_PIP.waiting, terne: false,
+          })) : []),
           // EACH BLOCK THE ENGINE LIFTED ON THIS RUNG, its trace (Q7,
           // maquette-blocked § 1.4): « bloqué — <cause> » and « repris », timed.
           ...(stage.blocks ?? []).flatMap((block) => [
@@ -395,7 +438,7 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
           ...shelvedSteps(stage.steps ?? []).map(({ stage: step, failed }) => {
             const line = stageLine(step, translate("surfaces.ladder.step", {
               name: translate(`surfaces.ladder.steps.${step.rung}`),
-            }));
+            }), true, closed);
             return failed.length === 0 ? line : { ...line, v: failedWords(step, failed) };
           }),
         ]),
@@ -403,7 +446,8 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
       // THE DECISION THAT IDENTIFIED IT, once « identifié » is passed (L24 S1):
       // the block says itself nothing when the medium has none.
       identifiedDone(stages) ? { type: "decision", subject: title } : null,
-      stages.length === 0 ? null : { type: "note", text: translate("panels.journey.provenanceNote") },
+      // A CLOSED JOURNEY HAS NOTHING « à venir »: the note that explains the word would speak of none.
+      stages.length === 0 || closed ? null : { type: "note", text: translate("panels.journey.provenanceNote") },
       // A CARD STOPPED ON A FAILED STEP SAYS WHY IN FULL, once, above the acts that answer it (row 949): its card says the
       // step and a short cause, the whole sentence with its way out is here — the same words the run page says.
       own?.failedStep == null ? null : { type: "note", text: failureInWords(own.failedStep, own.failedReason) },

@@ -227,6 +227,104 @@ def test_a_torrent_ingested_before_the_interruption_keeps_its_medium(
     assert _kernels(config, _client(_HASH)).ingest(_tunnel(), medium) is None
 
 
+@pytest.mark.parametrize(
+    ("skip_reason", "closure"),
+    [
+        ("seed_only", ClosureReason.KEPT_FOR_SEEDING),
+        ("seed_pure", ClosureReason.KEPT_FOR_SEEDING),
+        ("not_own", ClosureReason.NOT_OWN),
+    ],
+)
+def test_an_ingest_the_triage_skips_closes_the_tunnel_on_its_reason(
+    config: Config, monkeypatch: pytest.MonkeyPatch, skip_reason: str, closure: ClosureReason
+) -> None:
+    """Row 866: a torrent its own triage leaves alone for good closes its tunnel, never a step error to resume."""
+    skipped = IngestOutcome(OutcomeKind.SKIPPED, reason=skip_reason)
+    monkeypatch.setattr("personalscraper.ingest.ingest.ingest_one", lambda torrent, ctx: skipped)
+
+    with pytest.raises(RungVanished) as vanished:
+        _kernels(config, _client(_HASH)).ingest(_tunnel(), None)
+
+    assert vanished.value.reason is closure
+
+
+@pytest.mark.parametrize("skip_reason", ["seed_only", "not_own"])
+def test_a_tunnel_whose_torrent_the_triage_skips_is_saved_closed_not_blocked(
+    config: Config, store_for_runs: tuple[AppStore, Path], monkeypatch: pytest.MonkeyPatch, skip_reason: str
+) -> None:
+    """Row 866, through the runner and the store: closed on the triage's reason, no block, no failed step."""
+    from personalscraper.app.tunnels.model import TunnelState
+    from personalscraper.app.tunnels.steps import TunnelRunContext, TunnelRunOutcome, run_tunnel
+
+    store, data_dir = store_for_runs
+    skipped = IngestOutcome(OutcomeKind.SKIPPED, reason=skip_reason)
+    monkeypatch.setattr("personalscraper.ingest.ingest.ingest_one", lambda torrent, ctx: skipped)
+    store.tunnels.save(_tunnel())
+    context = TunnelRunContext(
+        tunnels=store.tunnels,
+        kernels={Rung.INGEST: _kernels(config, _client(_HASH)).by_rung()[Rung.INGEST]},
+        data_dir=data_dir,
+        event_bus=EventBus(),
+        writer_running=lambda: False,
+    )
+
+    assert run_tunnel(TunnelId("tunnel-1"), context) is TunnelRunOutcome.CLOSED
+
+    closed = store.tunnels.get(TunnelId("tunnel-1"))
+    assert closed is not None
+    assert closed.state is TunnelState.CLOSED
+    assert closed.closure_reason is _CLOSURE_OF[skip_reason]
+    assert (closed.block_reason, closed.failed_step) == (None, None)
+
+
+_CLOSURE_OF = {"seed_only": ClosureReason.KEPT_FOR_SEEDING, "not_own": ClosureReason.NOT_OWN}
+
+
+@pytest.mark.parametrize(
+    ("code", "params"),
+    [
+        (StepReasonCode.INGEST_TRANSFER_REFUSED, {"name": "Invented.Film", "path": "/downloads/Invented.Film/a.mkv"}),
+        (StepReasonCode.INGEST_TRANSFER_FAILED, {"name": "Invented.Film"}),
+        # Its link's ``kind`` keeps its name: it travels in the step reason, never mixed with the refusal's ``kind``.
+        (
+            StepReasonCode.INGEST_SYMLINK_REFUSED,
+            {"name": "Invented.Film", "path": "/downloads/Invented.Film/a.mkv", "kind": "file"},
+        ),
+    ],
+)
+def test_a_failed_ingest_names_its_own_reason_and_facts(
+    config: Config, monkeypatch: pytest.MonkeyPatch, code: StepReasonCode, params: dict[str, str]
+) -> None:
+    """Row 864: the refusal carries the reason the ingest recorded (its code, its path) as its step reason (row 949)."""
+
+    def _ingest_one(torrent: Any, ctx: Any) -> IngestOutcome:
+        ctx.tally.report.reasons.append(StepReason(code, dict(params)))
+        return IngestOutcome(OutcomeKind.FAILED, reason="transfer failed")
+
+    monkeypatch.setattr("personalscraper.ingest.ingest.ingest_one", _ingest_one)
+
+    with pytest.raises(RungRefused) as refused:
+        _kernels(config, _client(_HASH)).ingest(_tunnel(), None)
+
+    assert refused.value.code is RunErrorCode.INGEST_REFUSED
+    assert refused.value.params == {"kind": "failed", "reason": "transfer failed"}
+    assert refused.value.step_reason == StepReason(code, params)
+
+
+def test_an_ingest_failure_recording_no_reason_carries_none(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A failure with nothing in its tally words its bare outcome: no step reason."""
+    monkeypatch.setattr(
+        "personalscraper.ingest.ingest.ingest_one",
+        lambda torrent, ctx: IngestOutcome(OutcomeKind.FAILED, reason="transfer failed"),
+    )
+
+    with pytest.raises(RungRefused) as refused:
+        _kernels(config, _client(_HASH)).ingest(_tunnel(), None)
+
+    assert refused.value.params == {"kind": "failed", "reason": "transfer failed"}
+    assert refused.value.step_reason is None
+
+
 # ---------------------------------------------------------------------------
 # sort, clean, cleanup — the engine's steps run for real
 # ---------------------------------------------------------------------------

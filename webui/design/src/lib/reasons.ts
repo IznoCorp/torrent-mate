@@ -24,6 +24,9 @@ export const diskName = (id: string): string =>
 /** The code whose three counts make one list of what was found. */
 const SCRAPED = "step.scrape.scraped";
 
+/** The code whose `errorClass` is worded by the exception's own class when the catalogue knows it. */
+const DETAILS_FAILED = "step.scrape.details_failed";
+
 /** The code whose `cause` words the end of its sentence. */
 const IDENTITY_UNVERIFIED = "step.dispatch.identity_unverified";
 
@@ -82,6 +85,13 @@ export function reasonInWords(reason: StepReason): string {
     if (said !== undefined) values[`${name}Said`] = said;
   }
   if (reason.code === SCRAPED) values.found = found(reason.params);
+  // A FAILED DETAILS READ SAYS ITS CAUSE: an exception class the catalogue has words for (a provider's corrupted title)
+  // is said in them; any other is the generic sentence naming the class.
+  if (reason.code === DETAILS_FAILED) {
+    const errorClass = typeof reason.params.errorClass === "string" ? reason.params.errorClass : "Exception";
+    const own = `reasons.errorClass.${errorClass}`;
+    values.errorClassSaid = i18next.exists(own) ? i18next.t(own) : i18next.t("reasons.errorClass.unknown", { errorClass });
+  }
   // A REASON STORED BEFORE ITS CAUSE EXISTED (or one this build does not know) says the plain fact, never a bare
   // placeholder.
   if (reason.code === IDENTITY_UNVERIFIED) {

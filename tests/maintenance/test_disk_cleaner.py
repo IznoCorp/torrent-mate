@@ -491,8 +491,72 @@ class TestCleanOrphans:
         assert not movie.exists()
         assert result.deleted_count == 1
 
+    @pytest.mark.parametrize(
+        ("folder", "video"),
+        [
+            ("Extra (2019)", "Extra.mkv"),
+            ("The Sample (2012)", "The Sample.mkv"),
+            ("Show (2020)", "Show.S01E03.The.Trailer.mkv"),
+            ("Teaser (2021)", "Teaser (2021)-teaser.mkv"),
+        ],
+    )
+    def test_a_full_size_video_named_as_residue_keeps_its_folder(self, tmp_path: Path, folder: str, video: str) -> None:
+        """A name ending in extra, sample, trailer or teaser is residue only under the sample size.
+
+        Before: the name alone decided, and the folder went with the only copy of its film.
+        """
+        disk_path = tmp_path / "medias"
+        movie = disk_path / "films" / folder
+        movie.mkdir(parents=True)
+        write_placeholder_media(movie / video, 700 * 1024 * 1024)
+        (movie / "movie.nfo").write_text("<movie/>")
+
+        config = _make_v15_config(disk_path, "disk1", "films", "movies", tmp_path)
+        result = clean_library(config, apply=True, only="orphans")
+
+        assert (movie / video).is_file()
+        assert result.deleted_count == 0
+
+    def test_the_sample_size_itself_keeps_the_folder(self, tmp_path: Path) -> None:
+        """The bound: a video named « sample » weighing exactly the threshold is no residue."""
+        from personalscraper.core.media_types import SAMPLE_MAX_BYTES
+        from personalscraper.maintenance import disk_cleaner as _dc
+
+        at = write_placeholder_media(tmp_path / "sample.mkv", SAMPLE_MAX_BYTES)
+        under = write_placeholder_media(tmp_path / "movie-sample.mkv", SAMPLE_MAX_BYTES - 1)
+
+        assert _dc._is_residue(at) is False
+        assert _dc._is_residue(under) is True
+
+    def test_a_video_named_as_residue_whose_size_cannot_be_read_keeps_its_folder(
+        self, tmp_path: Path, monkeypatch
+    ) -> None:
+        """An unknown size is kept: the folder of a « …-trailer.mp4 » that cannot be stat'ed is no orphan."""
+        from personalscraper.maintenance import disk_cleaner as _dc
+
+        disk_path = tmp_path / "medias"
+        movie = disk_path / "films" / "Unread (2024)"
+        movie.mkdir(parents=True)
+        trailer = movie / "Unread (2024)-trailer.mp4"
+        trailer.write_bytes(b"\x00" * 1024)
+        (movie / "movie.nfo").write_text("<movie/>")
+        real_stat = Path.stat
+        calls = {"n": 0}
+
+        def flaky(self, *args, **kwargs):
+            # The entry's type is read first (kept working); its size, the second read, fails.
+            if self == trailer:
+                calls["n"] += 1
+                if calls["n"] > 1:
+                    raise OSError("ghost size")
+            return real_stat(self, *args, **kwargs)
+
+        monkeypatch.setattr(_dc.Path, "stat", flaky)
+        assert _dc._has_main_video(movie) is True
+        assert calls["n"] == 2
+
     def test_a_small_trailer_beside_its_nfo_alone_is_still_an_orphan(self, tmp_path: Path) -> None:
-        """« …-trailer.mp4 » ends on its marker: with no size floor, a small one beside an NFO is still no film."""
+        """« …-trailer.mp4 » ends on its marker and weighs a clip: beside an NFO alone it is still no film."""
         disk_path = tmp_path / "medias"
         movie = disk_path / "films" / "Trailer Only (2024)"
         movie.mkdir(parents=True)

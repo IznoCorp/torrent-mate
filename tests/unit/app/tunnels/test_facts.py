@@ -23,6 +23,7 @@ from personalscraper.app.tunnels.read_model import CardRequester, Download, Requ
 from personalscraper.conf.models.config import Config
 from personalscraper.core import ApiError
 from personalscraper.core.identity import MediaRef
+from personalscraper.core.tags import SEED_PURE
 
 _HASH = "d" * 40
 _OWNER = AccountId("account-owner")
@@ -585,13 +586,16 @@ class TestAcquisition:
 class _Client:
     """A torrent client holding one torrent, or failing."""
 
-    def __init__(self, error: Exception | None = None) -> None:
+    def __init__(self, error: Exception | None = None, tags: list[str] | None = None) -> None:
         """Hold the failure, if any.
 
         Args:
             error: What every call raises; ``None`` answers.
+            tags: The held torrent's tags.
         """
         self._error = error
+        self._tags = tags or []
+        self.calls = 0
 
     def get_by_hashes(self, hashes: set[str]) -> list[Any]:
         """Answer the held torrent among *hashes*.
@@ -605,9 +609,10 @@ class _Client:
         Raises:
             Exception: The failure held.
         """
+        self.calls += 1
         if self._error is not None:
             raise self._error
-        return [SimpleNamespace(hash=_HASH, progress=0.5)] if _HASH in hashes else []
+        return [SimpleNamespace(hash=_HASH, progress=0.5, tags=self._tags, category=None)] if _HASH in hashes else []
 
 
 def _borrowing(monkeypatch: pytest.MonkeyPatch, client: object | None) -> None:
@@ -633,6 +638,36 @@ class TestSharedTorrentClient:
         _borrowing(monkeypatch, _Client())
 
         assert SharedTorrentClient(test_config.torrent).download(_HASH) == Download(progress=0.5)
+
+    def test_a_torrent_the_triage_keeps_says_why_off_the_same_answer(
+        self, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Row 866: the triage's reason read off the one answer; no second call to the client."""
+        client = _Client(tags=[SEED_PURE])
+        _borrowing(monkeypatch, client)
+
+        assert SharedTorrentClient(test_config.torrent).download(_HASH) == Download(progress=0.5, kept="seed_pure")
+        assert client.calls == 1
+
+    def test_the_kept_among_hashes_are_read_in_one_call(
+        self, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Row 866, the follow's sheet: of the hashes asked, the ones the triage keeps; an unmarked one is not."""
+        client = _Client(tags=[SEED_PURE])
+        _borrowing(monkeypatch, client)
+
+        assert SharedTorrentClient(test_config.torrent).kept_of({_HASH, "f" * 40}) == {_HASH.lower()}
+        assert client.calls == 1
+        _borrowing(monkeypatch, _Client())
+        assert SharedTorrentClient(test_config.torrent).kept_of({_HASH}) == set()
+
+    def test_a_client_that_does_not_answer_keeps_nothing(
+        self, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Fail-soft: nothing is said kept when the client does not answer."""
+        _borrowing(monkeypatch, _Client(error=ApiError(provider="qbittorrent", http_status=0, message="down")))
+
+        assert SharedTorrentClient(test_config.torrent).kept_of({_HASH}) == set()
 
     def test_a_torrent_not_held_is_none(self, test_config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
         """The client does not hold it: ``None``."""
@@ -704,3 +739,44 @@ def test_an_unreachable_tracker_carries_its_last_answer(test_config: Config) -> 
     trackers = AcquireTrackers(open_store=lambda: build_acquire_store(test_config.acquire), names=lambda: ("c411",))
 
     assert list(trackers.unreachable_trackers()) == [TrackerDown("c411", since=500, last_ok_at=400)]
+
+
+class TestReplacementWithheld:
+    """``AcquireFacts``: the record of a held-back replacement rides its grabbed acquisition (row 954)."""
+
+    def _grabbed(self, store: ConcreteAcquireStore) -> int:
+        """A grabbed episode of the show, its torrent held back by the last pass."""
+        wanted_id = store.wanted.add(
+            WantedItem(
+                media_ref=MediaRef(tvdb_id=81189),
+                kind="episode",
+                status="pending",
+                enqueued_at=10,
+                followed_id=_show(store),
+                season=1,
+                episode=2,
+            )
+        )
+        store.wanted.mark_grabbed(wanted_id, _HASH)
+        store.stall_watch.settle_withheld("disk_full", {_HASH: 0.2}, {_HASH}, 500)
+        return wanted_id
+
+    def test_a_grabbed_row_carries_the_record_of_its_hash(self, test_config: Config) -> None:
+        """The cause, the start and the last reading come with the acquisition."""
+        with _store(test_config) as store:
+            wanted_id = self._grabbed(store)
+
+        held = _facts(test_config).acquisition(wanted_id)
+
+        assert held is not None and held.replacement_withheld is not None
+        assert (held.replacement_withheld.reason, held.replacement_withheld.since) == ("disk_full", 500)
+
+    def test_a_row_that_no_longer_holds_the_grab_carries_none(self, test_config: Config) -> None:
+        """A requeued row lost its hash: the record a pass left behind for it is not read as its own."""
+        with _store(test_config) as store:
+            wanted_id = self._grabbed(store)
+            assert store.wanted.requeue_for_reswitch(wanted_id, _HASH, 600)
+
+        held = _facts(test_config).acquisition(wanted_id)
+
+        assert held is not None and held.replacement_withheld is None

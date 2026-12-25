@@ -579,6 +579,8 @@
       "errorSubject": "the torrents",
       "origin": "Downloaded here first",
       "crossSeed": "Cross-seed of a torrent already present",
+      "seedOnly": "Kept for seeding only",
+      "seedOnlyLine": "Kept for seeding only: it will not be filed in the library.",
       "published": "Published by you",
       "draft": "Draft",
       "deadline": "Deadline on {{date}}",
@@ -836,6 +838,7 @@
         "in_library": "In the library",
         "to_grab": "To grab",
         "acquiring": "Being acquired",
+        "kept": "Kept for seeding only",
         "pending": "Waiting for a torrent",
         "announced": "Announced",
         "unverified": "Not verified"
@@ -2570,6 +2573,8 @@
         "follow": "followed by {{name}}",
         "followRemoved": "follow removed",
         "requestRemoved": "request removed",
+        "followRemovedLine": "Follow removed: the download will still be filed.",
+        "requestRemovedLine": "Request removed: the download will still be filed.",
         "asked": "requested by {{name}}",
         "request": "requested by {{name}}, for this season",
         "requestOfSeason": "requested by {{name}}, for season {{season}}",
@@ -2585,7 +2590,10 @@
         "folder_gone": "Its folder is no longer in the transit folder: this journey is closed.",
         "superseded": "Replaced by a more recent choice: {{winner}} is in place.",
         "reopens": "If it comes back, a new journey will open.",
-        "seeding": "Its torrent keeps seeding."
+        "seeding": "Its torrent keeps seeding.",
+        "kept_for_seeding": "Kept for seeding only: it will not be filed in the library.",
+        "not_own": "This torrent no longer belongs to this instance: it will not be filed in its library.",
+        "shared": "Its torrent stays shared."
       }
     },
     "error": {
@@ -2639,6 +2647,7 @@
       "nowJustNow": "running for less than a minute",
       "nowSinceHours": "running for {{hours}} h {{minutes}}",
       "upcoming": "upcoming",
+      "notApplicable": "not applicable",
       "toConfirm": "{{rung}} — to confirm",
       "notFound": "{{rung}} — not found",
       "closed": "closed",
@@ -2689,6 +2698,28 @@
         "medium_held": "media folder held by another season"
       },
       "liftWithoutThreshold": "It resumes on its own once this ratio reaches it."
+    },
+    "withheld": {
+      "chip": "Replacement suspended",
+      "since": "Replacement suspended since {{since}}",
+      "cause": "Cause found on {{readAt}}: {{cause}}",
+      "causes": {
+        "all_broken": "every download in progress is in error: the cause is probably shared (disk, folder)",
+        "all_stalled": "every download in progress is stalled: the cause is probably shared; it will be replaced as soon as another one moves",
+        "marks_unreadable": "the stall tracking could not be read or written",
+        "download_root_absent": "the download folder is missing",
+        "download_root_unknown": "the client does not report its download folder",
+        "download_root_unmounted": "the download folder is on a volume that is not mounted",
+        "free_space_unreadable": "the disk's free space could not be read",
+        "disk_full": "the download disk is full",
+        "client_disconnected": "qBittorrent has lost its network connection",
+        "connection_unreadable": "qBittorrent's connection could not be read",
+        "connection_unknown": "qBittorrent's connection is in an unknown state",
+        "client_idle": "qBittorrent is transferring nothing",
+        "transfer_unreadable": "qBittorrent's transfer rate could not be read",
+        "pass_gap": "the previous pass is too old: the stall delay starts over from zero",
+        "unknown": "unknown cause"
+      }
     },
     "clock": {
       "timeOfDay": "{{hour}}:{{minute}}",
@@ -3975,6 +4006,10 @@
     }
   },
   "reasons": {
+    "errorClass": {
+      "ProviderTitleUnreadableError": "the provider's title is corrupted: the medium was not processed rather than filed under a damaged name. If the other provider knows it, choosing it by hand with that provider's id processes it.",
+      "unknown": "the details could not be read ({{errorClass}})"
+    },
     "found": {
       "nfo": "sheet written",
       "artwork_one": "{{count}} artwork",
@@ -4058,7 +4093,7 @@
         "no_category": "{{name}}: no category",
         "skipped": "{{name}}: left aside ({{action}})",
         "match_failed": "{{name}}: matching failed ({{errorClass}})",
-        "details_failed": "{{name}}: the details could not be read ({{errorClass}})",
+        "details_failed": "{{name}}: {{errorClassSaid}}",
         "providers_unavailable": "{{name}}: the information sources do not answer",
         "rename_failed": "{{name}}: renaming failed ({{errorClass}})",
         "nfo_failed": "{{name}}: sheet not written ({{errorClass}})",

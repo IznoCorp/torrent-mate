@@ -1251,6 +1251,7 @@ def _build_acquisition_services(
     from personalscraper.app.acquisition.suggestions import Suggestions, cursor_key_path  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.triggers import AcquisitionRuns  # noqa: PLC0415 — idem
     from personalscraper.app.schedulers.scheduler import LiveSchedules  # noqa: PLC0415 — idem
+    from personalscraper.app.tunnels.facts import SharedTorrentClient  # noqa: PLC0415 — idem
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source module
     from personalscraper.indexer.library_view import LibraryIndex  # noqa: PLC0415 — idem
     from personalscraper.indexer.ownership import IndexerOwnershipChecker  # noqa: PLC0415 — idem
@@ -1305,7 +1306,15 @@ def _build_acquisition_services(
             owner=owner,
             bus=event_bus,
         ),
-        completeness=FollowCompleteness(open_store=open_store, open_ownership=open_ownership, owner=owner),
+        completeness=FollowCompleteness(
+            open_store=open_store,
+            open_ownership=open_ownership,
+            owner=owner,
+            # The follow's sheet says an episode kept for seeding only (row 866): one client call per read.
+            kept=SharedTorrentClient(config.torrent).kept_of
+            if config.torrent.active and not config.torrent.active_client_disabled()
+            else None,
+        ),
         releases=ReleaseOffers(open_store=open_store, owner=owner),
         ranking=RankingPreview(
             standing_of=ratio_standing_of(open_store, tracker_economies(config.tracker.providers)),
