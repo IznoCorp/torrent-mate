@@ -15,6 +15,7 @@ applied at the dispatch deletion sites (``_movie.dispatch_movie`` replace branch
   but no permit consult / ``mark_breach`` (no pre-existing library content).
 """
 
+import logging
 import time
 from collections.abc import Iterator
 from dataclasses import replace
@@ -829,6 +830,42 @@ class TestTvMergeBreachScope:
         assert [event.info_hash for event in breaches] == ["s01hash"]
         stamped = {row.info_hash: row.breached_at is not None for row in acquire_store.seed.list_open()}
         assert stamped == {"s01hash": True, "s02hash": False}
+
+    def test_an_owed_season_whose_torrent_the_client_lists_nowhere_is_never_breached(
+        self,
+        test_config: object,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        acquire_store: ConcreteAcquireStore,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """Season 2's torrent is absent from one listing: the merge breaks nothing of it, so it keeps its row."""
+        season_two = SeedObligation(
+            info_hash="s02hash",
+            source_tracker="c411",
+            min_seed_time_s=999_999,
+            min_ratio=1.0,
+            added_at=int(time.time()),
+            dispatched_path=None,
+        )
+
+        with caplog.at_level(logging.WARNING):
+            action, breaches = self._merge(
+                test_config,
+                tmp_path,
+                monkeypatch,
+                acquire_store,
+                {"Season 01/Fallout S01E01.mkv": "new"},
+                beside=(season_two,),
+                contents={"s01hash": "Season 01"},
+            )
+
+        assert action == "merged"
+        assert [event.info_hash for event in breaches] == ["s01hash"]
+        stamped = {row.info_hash: row.breached_at is not None for row in acquire_store.seed.list_open()}
+        assert stamped == {"s01hash": True, "s02hash": False}
+        assert "acquire.mark_breach.torrent_unlisted" in caplog.text
+        assert "s02hash" in caplog.text
 
 
 # ---------------------------------------------------------------------------

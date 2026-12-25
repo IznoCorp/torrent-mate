@@ -761,13 +761,15 @@ def test_strict_permit_follows_the_sweep_judgement(store: ConcreteAcquireStore, 
 class _Listing:
     """A torrent client whose by-hash listing answers each torrent it holds with its content path."""
 
-    def __init__(self, contents: dict[str, Path] | None = None) -> None:
-        """Hold the torrents listed; none listed reads every torrent asked as gone from the client.
+    def __init__(self, contents: dict[str, Path] | None = None, *, seeding_from: Path | None = None) -> None:
+        """Hold the torrents listed.
 
         Args:
             contents: Info hash → where its files lie.
+            seeding_from: When given, every torrent asked is listed with its files there.
         """
         self.contents = contents or {}
+        self.seeding_from = seeding_from
 
     def get_by_hashes(self, hashes: set[str]) -> list[TorrentItem]:
         """Return the held torrents among *hashes*.
@@ -779,9 +781,10 @@ class _Listing:
             The torrents held among them, each with its content path.
         """
         asked = {h.lower() for h in hashes}
+        contents = dict.fromkeys(hashes, self.seeding_from) if self.seeding_from is not None else self.contents
         return [
             TorrentItem(hash=h, name=c.name, size_bytes=1, progress=1.0, state="uploading", content_path=c)
-            for h, c in self.contents.items()
+            for h, c in contents.items()
             if h.lower() in asked
         ]
 
@@ -809,8 +812,8 @@ def test_mark_breach_emits_one_event_per_obligation_marked(store: ConcreteAcquir
     store.seed.add(_obligation(str(tmp_path / "Other" / "x.mkv"), info_hash="hashE"))
     bus, seen = _bus_and_events()
 
-    gone = _Listing()  # the client answers and lists none of them: every torrent is gone
-    build_delete_authority(store=store, torrent_client=gone, economy=_ECONOMIES, event_bus=bus).mark_breach(folder)
+    seeding = _Listing(seeding_from=folder)  # every torrent seeds from the folder the filing replaces
+    build_delete_authority(store=store, torrent_client=seeding, economy=_ECONOMIES, event_bus=bus).mark_breach(folder)
 
     assert sorted((e.info_hash, e.source_tracker, e.dispatched_path) for e in seen) == [
         ("hashA", "c411", str(folder / "S01E01.mkv")),
@@ -823,7 +826,9 @@ def test_mark_breach_announces_nothing_the_second_time(store: ConcreteAcquireSto
     folder = tmp_path / "Show"
     store.seed.add(_obligation(str(folder / "S01E01.mkv"), info_hash="hashA"))
     bus, seen = _bus_and_events()
-    auth = build_delete_authority(store=store, torrent_client=_Listing(), economy=_ECONOMIES, event_bus=bus)
+    auth = build_delete_authority(
+        store=store, torrent_client=_Listing(seeding_from=folder), economy=_ECONOMIES, event_bus=bus
+    )
 
     auth.mark_breach(folder)
     auth.mark_breach(folder)
@@ -837,7 +842,9 @@ def test_mark_breach_store_error_emits_none(store: ConcreteAcquireStore, tmp_pat
     store.seed.add(_obligation(str(folder / "S01E01.mkv"), info_hash="hashA"))
     bus, seen = _bus_and_events()
 
-    auth = build_delete_authority(store=store, torrent_client=_Listing(), economy=_ECONOMIES, event_bus=bus)
+    auth = build_delete_authority(
+        store=store, torrent_client=_Listing(seeding_from=folder), economy=_ECONOMIES, event_bus=bus
+    )
     with patch.object(store.seed, "mark_breached_rows_under", side_effect=RuntimeError("db locked")):
         auth.mark_breach(folder)
 
@@ -849,7 +856,9 @@ def test_mark_breach_with_no_subscriber_still_records_the_breach(store: Concrete
     folder = tmp_path / "Show"
     store.seed.add(_obligation(str(folder / "S01E01.mkv"), info_hash="hashA"))
 
-    auth = build_delete_authority(store=store, torrent_client=_Listing(), economy=_ECONOMIES, event_bus=EventBus())
+    auth = build_delete_authority(
+        store=store, torrent_client=_Listing(seeding_from=folder), economy=_ECONOMIES, event_bus=EventBus()
+    )
     auth.mark_breach(folder)
 
     found = store.seed.find_by_dispatched_path(folder / "S01E01.mkv")
@@ -941,7 +950,9 @@ def test_mark_breach_judge_raising_stamps_nothing_and_announces_nothing(
         return real_judge(obligation, *args, **kwargs)
 
     bus, seen = _bus_and_events()
-    auth = build_delete_authority(store=store, torrent_client=_Listing(), economy=_ECONOMIES, event_bus=bus)
+    auth = build_delete_authority(
+        store=store, torrent_client=_Listing(seeding_from=folder), economy=_ECONOMIES, event_bus=bus
+    )
     with patch.object(delete_authority, "judge", side_effect=_judge_then_raise):
         auth.mark_breach(folder)
 
@@ -963,7 +974,9 @@ def test_mark_breach_store_refusing_the_stamp_leaves_nothing_stamped_nor_announc
     )
     bus, seen = _bus_and_events()
 
-    auth = build_delete_authority(store=store, torrent_client=_Listing(), economy=_ECONOMIES, event_bus=bus)
+    auth = build_delete_authority(
+        store=store, torrent_client=_Listing(seeding_from=folder), economy=_ECONOMIES, event_bus=bus
+    )
     auth.mark_breach(folder)
 
     assert seen == []

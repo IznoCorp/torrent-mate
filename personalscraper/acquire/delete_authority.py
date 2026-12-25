@@ -870,10 +870,11 @@ class DeleteAuthority:
         The client must answer. A torrent it lists (in error or not) is broken only when its content path
         lies inside a destroyed path, or holds one (a season folder whose episode is overwritten): the
         library is a copy while seeding is owed (the ingest copies a torrent that is not free, row 884),
-        so a torrent whose content is elsewhere keeps seeding its own files. A torrent it lists nowhere,
-        not even in another instance's category, is gone: no other path stamps a vanished torrent's
-        breach (the sweep only marks it absent, then releases it ``goneFromClient``), so it counts as
-        broken. A torrent held by another instance, or listed with no content path, is not known broken.
+        so a torrent whose content is elsewhere keeps seeding its own files. A torrent it lists nowhere is
+        never stamped: the filing breaks nothing of a torrent that is not there, and one reading is no
+        proof it is gone (a client restarting answers before its torrents are loaded, the reason the sweep
+        waits ``confirm_absent_after_s``); it is logged ``acquire.mark_breach.torrent_unlisted``. A torrent
+        held by another instance, or listed with no content path, is not known broken.
 
         Args:
             path: The library folder the filing supersedes.
@@ -889,25 +890,31 @@ class DeleteAuthority:
             return None
         try:
             hashes = {row.info_hash.lower() for row in self._store.seed.find_active_under(path)}
-            if not hashes:
-                return frozenset()
+        except Exception as exc:  # noqa: BLE001 — unknown is never a breach: nothing is stamped
+            log.warning("acquire.mark_breach.client_unanswered", path=str(path), reason="store-error", error=str(exc))
+            return None
+        if not hashes:
+            return frozenset()
+        try:
             items, foreign = lookup_scoped(self._torrent_client, hashes, self._scope)
         except Exception as exc:  # noqa: BLE001 — unknown is never a breach: nothing is stamped
-            log.warning("acquire.mark_breach.client_unanswered", path=str(path), error=str(exc))
+            log.warning("acquire.mark_breach.client_unanswered", path=str(path), reason="client-error", error=str(exc))
             return None
         listed = {item.hash.lower(): item for item in items if item.hash.lower() in hashes}
-        broken = {
-            info_hash
-            for info_hash, item in listed.items()
-            if item.content_path
-            and any(
+        broken: set[str] = set()
+        for info_hash, item in sorted(listed.items()):
+            if not item.content_path:
+                log.info("acquire.mark_breach.content_unknown", path=str(path), info_hash=info_hash)
+            elif any(
                 is_same_or_under(item.content_path, gone) or is_same_or_under(gone, item.content_path)
                 for gone in destroyed
-            )
-        }
-        for info_hash in sorted(listed.keys() - broken):
-            log.info("acquire.supersede.copy_replaced", path=str(path), info_hash=info_hash)
-        return frozenset(broken | (hashes - listed.keys() - foreign))
+            ):
+                broken.add(info_hash)
+            else:
+                log.info("acquire.supersede.copy_replaced", path=str(path), info_hash=info_hash)
+        for info_hash in sorted(hashes - listed.keys() - foreign):
+            log.warning("acquire.mark_breach.torrent_unlisted", path=str(path), info_hash=info_hash)
+        return frozenset(broken)
 
 
 def _owed(obligation: SeedObligation, economies: Mapping[str, TrackerEconomyConfig], now: int) -> bool:
