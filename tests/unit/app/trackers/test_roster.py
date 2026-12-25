@@ -109,9 +109,20 @@ def _observation(tracker: str, observed_at: int, ratio: float | None, *, infinit
     )
 
 
-def test_every_configured_tracker_with_a_client_and_no_other(test_config: Config, stores: Stores) -> None:
-    """``lacale`` has no client, so it cannot be switched on and is not listed."""
-    assert list(_read(config_with(test_config), stores)) == ["c411", "digitalcore", "v3x", "draupnirr"]
+def test_every_configured_tracker_is_listed_as_the_settings_list_it(test_config: Config, stores: Stores) -> None:
+    """One roster rule: the settings catalogue lists every configured provider block, and so does the roster."""
+    config = config_with(test_config)
+
+    assert list(_read(config, stores)) == list(config.tracker.providers)
+
+
+def test_a_tracker_with_no_client_reads_disabled_for_that_reason(test_config: Config, stores: Stores) -> None:
+    """``lacale`` is configured ``enabled`` but the engine has no client for it: off, and it says why."""
+    roster = _read(config_with(test_config), stores)
+
+    no_client = Disablement(by="noClient", reason=None, since=None)
+    assert roster["lacale"].disabled == no_client
+    assert [name for name, tracker in roster.items() if tracker.disabled == no_client] == ["lacale"]
 
 
 def test_an_unknown_account_carries_no_figure_and_no_trend(test_config: Config, stores: Stores) -> None:

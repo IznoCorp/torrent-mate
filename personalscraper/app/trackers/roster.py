@@ -3,8 +3,9 @@
 ``markBrokenObligationSeen`` is here too (DESIGN § 2.3): « broken » is the read's own derivation, so the
 mark is given to exactly the rows the roster lists.
 
-A configured tracker with no client (no base URL in the engine) cannot be switched on and is not
-listed (O-17 A). Every figure is the tracker's own latest reading, or UNKNOWN (NE-DOIT-PAS-1): the
+Every configured tracker is listed, as the settings catalogue lists it; one with no client (no base URL in
+the engine, a decommissioned tracker's leftover block) reads disabled by ``noClient``: it cannot be switched
+on, and its block does nothing. Every figure is the tracker's own latest reading, or UNKNOWN (NE-DOIT-PAS-1): the
 read makes no tracker call, one client listing, and reads ``acquire.db``. The cross-seed's counts are
 over the pairs the downloads read answers (:class:`~personalscraper.app.trackers.pairs.PairsRead`).
 """
@@ -45,7 +46,7 @@ __all__ = ["TrackerRoster"]
 
 
 class TrackerRoster:
-    """The configured trackers with a client, each with what the engine knows of it."""
+    """The configured trackers, each with what the engine knows of it."""
 
     def __init__(
         self,
@@ -72,7 +73,7 @@ class TrackerRoster:
         self._switches = switches
 
     def read(self) -> tuple[Tracker, ...]:
-        """Read every configured tracker with a client, in the configuration's order.
+        """Read every configured tracker, in the configuration's order.
 
         With the client down, no pair is counted, and a broken obligation is listed only when the
         sweep had already seen its torrent gone: nothing is guessed.
@@ -97,7 +98,6 @@ class TrackerRoster:
                     [pair for pair in pairs if pair.tracker == name],
                 )
                 for name, provider in providers.items()
-                if name in TRACKER_BASE_URLS
             )
 
     def mark_seen(self, tracker: str, info_hash: str, seen_at: int) -> tuple[BrokenObligation, bool] | None:
@@ -170,7 +170,10 @@ class TrackerRoster:
 
         health = store.tracker_health.get(name)
         disabled = None
-        if health is not None and health.disabled_reason is not None:
+        if name not in TRACKER_BASE_URLS:
+            # The engine has no client for it: whatever its block says, nothing here can ask it.
+            disabled = Disablement(by="noClient", reason=None, since=None)
+        elif health is not None and health.disabled_reason is not None:
             disabled = Disablement(
                 by="failure",
                 reason=health.disabled_reason,

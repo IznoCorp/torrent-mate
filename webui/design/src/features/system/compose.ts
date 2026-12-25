@@ -95,7 +95,8 @@ export const serviceRow = (fact: ServiceFact): FactRow =>
   componentRow(fact, i18next.t(`screens.system.service.${fact.id}`));
 
 /**
- * One dependency's row: its name, its state, or « sign-in only » for a Plex that serves nothing else.
+ * One dependency's row: its name, its state, « sign-in only » for a Plex that serves nothing else, or « disabled »
+ * for a torrent client the configuration switched off.
  *
  * @param fact The dependency.
  * @returns The row.
@@ -106,6 +107,10 @@ export function dependencyRow(fact: DependencyFact): FactRow {
   // (`web.plex_sign_in_only`), so no state is claimed and no tone is worn.
   if (fact.restriction === "sign_in_only") {
     return { label, value: i18next.t("screens.system.signInOnly"), tone: "neutral" };
+  }
+  // A CLIENT THE CONFIGURATION SWITCHED OFF IS NOT « INCONNU »: nobody asks it, and that is said.
+  if (fact.restriction === "disabled") {
+    return { label, value: i18next.t("screens.system.disabled"), tone: "neutral" };
   }
   return componentRow(fact, label);
 }

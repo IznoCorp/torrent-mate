@@ -22,6 +22,7 @@ from personalscraper.app.library.identity import Provider
 from personalscraper.app.library.reads import LibraryReads, SeasonsFacts
 from personalscraper.app.library.rescrape import LibraryRescrape, RescrapeAccepted
 from personalscraper.app.library.sheets import LocalPoster, MediaSheets
+from personalscraper.app.trackers.media_cross_seed import MediaCrossSeedSheet
 from personalscraper.app.trackers.service import DownloadService
 from personalscraper.core.identity import MediaRef
 
@@ -94,10 +95,10 @@ def kinds(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, MediaRef, str | No
 
     def read_media_cross_seed(
         self: DownloadService, actor: object, ref: MediaRef, kind: str | None = None
-    ) -> tuple[()]:
+    ) -> MediaCrossSeedSheet:
         """Record, answer no origin."""
         calls.append(("read_media_cross_seed", ref, kind))
-        return ()
+        return MediaCrossSeedSheet(())
 
     monkeypatch.setattr(MediaSheets, "read_sheet", read_sheet)
     monkeypatch.setattr(MediaSheets, "read_local_poster", read_local_poster)
