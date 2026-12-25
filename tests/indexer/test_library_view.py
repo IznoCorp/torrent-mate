@@ -455,11 +455,11 @@ def test_the_az_order_follows_the_title_the_card_says(tmp_path: Path) -> None:
     """Journeys 2026-12-25: « The Twilight Zone », filed under « La quatrième dimension », sorted under L."""
     index = FixtureIndex(tmp_path / "library.db")
     kid = index.item("Le Kid", tmdb="10098")
-    twilight = index.item("La quatrième dimension", tmdb="6357")
+    twilight = index.item("Le Ballon rouge", tmdb="6357")
     zodiac = index.item("Zodiac", tmdb="1949")
     for item_id, folder in ((kid, "films/kid"), (twilight, "films/twilight"), (zodiac, "films/zodiac")):
         index.movie_file(item_id, folder)
-    index.attribute(twilight, "display_title", "The Twilight Zone")
+    index.attribute(twilight, "display_title", "The Red Balloon")
 
     with LibraryIndex(index.path).reader() as reader:
         shown = {
@@ -474,15 +474,15 @@ def test_the_az_order_follows_the_title_the_card_says(tmp_path: Path) -> None:
     index.conn.close()
 
     assert shown == {
-        False: ["Le Kid", "The Twilight Zone", "Zodiac"],
-        True: ["Zodiac", "The Twilight Zone", "Le Kid"],
+        False: ["Le Kid", "The Red Balloon", "Zodiac"],
+        True: ["Zodiac", "The Red Balloon", "Le Kid"],
     }
 
 
 def test_the_held_pairs_ignore_sidecars_and_empty_videos(tmp_path: Path) -> None:
     """A season folder's thumb, empty nfo and 0-byte video hold no episode: the « Incomplets » lens says so."""
     index = FixtureIndex(tmp_path / "library.db")
-    show = index.item("La quatrième dimension", kind="show", tvdb="73587")
+    show = index.item("Le Ballon rouge", kind="show", tvdb="73587")
     index.episodes(show, 1, [5])
     (season,) = index.conn.execute("SELECT id FROM season WHERE item_id = ? AND number = 1", (show,)).fetchall()[0]
     (path_id,) = index.conn.execute("SELECT path_id FROM media_file LIMIT 1").fetchall()[0]

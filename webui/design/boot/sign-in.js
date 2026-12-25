@@ -8,6 +8,9 @@
   var refusal = document.querySelector('#loginerr');
   // The refusal line's own words are « bad credentials »: kept, since an unanswered request borrows the line.
   var INVALID = refusal ? refusal.textContent : '';
+  // AN ALERT, SET HERE AND NOT IN THE SHELL'S MARKUP: the line is a live region before anything is written
+  // into it, so a screen reader says the refusal, and the shell's sign-in region stays as it is.
+  if (refusal && refusal.setAttribute) refusal.setAttribute('role', 'alert');
   function refused(code) {
     return '/?refus=1&why=' + code + '&next=' + encodeURIComponent(RETURN_TO);
   }

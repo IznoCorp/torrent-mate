@@ -625,7 +625,10 @@ const form = {
 // The page as the startup switch leaves it at the submit: the form's screen hidden, the startup screen shown.
 const parts = {
   '#loginform': form,
-  '#loginerr': { textContent: 'Invalid credentials', hidden: true },
+  '#loginerr': {
+    textContent: 'Invalid credentials', hidden: true,
+    setAttribute: (name, value) => { seen.role = name === 'role' ? value : seen.role; },
+  },
   '#login': { hidden: true },
   '#splash': { hidden: false },
 };
@@ -667,7 +670,7 @@ def submit(return_to: str, status: int, code: str = "") -> dict[str, object]:
         `replaced`: the addresses the page navigated to, in order; `stored`: what it wrote to session storage;
         `form`: what the form holds afterwards; `said`: the refusal line's words, None while it is hidden;
         `shown`: which of the form's screen and the startup screen is shown; `focused`: how many times the
-        password field was focused.
+        password field was focused; `role`: the role the page gave the refusal line.
     """
     node = shutil.which("node")
     if node is None:
@@ -708,6 +711,7 @@ def test_refused_credentials_are_said_in_place_and_the_email_is_kept() -> None:
     assert refused["replaced"] == []
     assert refused["form"] == {"email": " a@b.c ", "password": ""}
     assert refused["said"] == "Invalid credentials"
+    assert refused["role"] == "alert"
     assert refused["shown"] == {"login": True, "splash": False}
     assert refused["focused"] == 1
 

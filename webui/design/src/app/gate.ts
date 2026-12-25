@@ -513,6 +513,8 @@ async function signInWithPassword(
   const answer = await postJson("/api/v1/auth/login", { email, password }).catch(() => null);
   if (answer?.ok) return land();
   if (refusal) {
+    // THE LINE IS AN ALERT, so a screen reader says the refusal it cannot see appear.
+    refusal.setAttribute("role", "alert");
     // A REQUEST NEVER ANSWERED IS NOT « BAD CREDENTIALS »: nothing was checked, and the line says so.
     refusal.textContent = answer === null
       ? i18next.t("screens.gate.noAnswer")

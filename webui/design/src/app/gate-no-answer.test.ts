@@ -30,7 +30,9 @@ function element(): FakeElement {
     hidden: true,
     textContent: "",
     listeners: {},
-    setAttribute: () => {},
+    setAttribute: (name: string, value: string) => {
+      made[name] = value;
+    },
     append: () => {},
     insertBefore: () => {},
     closest: () => null,
@@ -85,6 +87,7 @@ describe("the password door's refusal line", () => {
     await submit();
 
     expect(refusal.hidden).toBe(false);
+    expect(refusal.role).toBe("alert");
     expect(refusal.textContent).not.toContain(NO_ANSWER);
   });
 
