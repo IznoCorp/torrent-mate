@@ -15,11 +15,7 @@ A defect the operator or a tester reports enters here the same day, in their wor
 
 ## 1. Can lose a file
 
-| Defect | Where |
-| --- | --- |
-| A frame size in a file name (« Show - 04 [1920x1080] ») is read as an episode number by the readers that decide which library episodes a staged file replaces; a release group ending in `E` and digits gives a false marker [966, 969] | code: `scraper/episode_manager.py:43`, `dispatch/_item.py:489-491`, `scraper/existing_validator_repair.py:306` |
-| « Nettoyer la médiathèque › orphelins » deletes a folder whose only video is named sample, trailer, teaser or extra, whatever its size [697] | code: `maintenance/disk_cleaner.py:59-63`, `:416-428` |
-| A library show's rescrape runs the episode pass on a trailer and journals its overwrites after the act: sheets and thumbnails at risk, never the video [664] | code: `maintenance/rescraper.py:207-213`, `:391-406` |
+Nothing known.
 
 ## 2. Can spend his ratio or lie about a seeding obligation
 

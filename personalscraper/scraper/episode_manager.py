@@ -39,8 +39,10 @@ _SPELLED_SE_RE = re.compile(
 _SE_PATTERNS = [
     # S01E04, s01e04, S01E01E02 (captures first episode of double), S1946E14 (a year-numbered season)
     re.compile(r"[Ss](\d{1,2}|\d{4})[Ee](\d{1,3})"),
-    # 1x04 format
-    re.compile(r"(\d{1,2})x(\d{1,3})"),
+    # 1x04 format. Each number is read whole (no digit before, none after): the tail of a frame size
+    # (``1920x1080`` held a ``20x108``, ``720x576`` a ``20x576``) is no season and episode, and a
+    # whole frame size never fits these widths (``personalscraper.naming_patterns.is_frame_size``).
+    re.compile(r"(?<!\d)(\d{1,2})x(\d{1,3})(?!\d)"),
     _SPELLED_SE_RE,
 ]
 
@@ -69,7 +71,8 @@ def _extract_season_episode(name: str) -> tuple[int | None, int | None]:
     """Extract season and episode numbers from a filename.
 
     Supports common patterns: S01E04, s01e04, 1x04, S01E01E02.
-    For double episodes, returns the first episode number.
+    For double episodes, returns the first episode number. A frame size (``1920x1080``) is no ``NxM``
+    marker: ``Show - 04 [1920x1080]`` carries no season and episode.
 
     Args:
         name: Raw media filename or directory name.
