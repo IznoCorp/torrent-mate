@@ -39,14 +39,18 @@ from personalscraper.api.tracker._contracts import (
 )
 from personalscraper.api.tracker._errors import TrackerAuthError
 from personalscraper.api.tracker._fetch import resolve_source
+from personalscraper.api.tracker._registry import KIND_API, TrackerRegistry, failure_kind
 from personalscraper.api.tracker.digitalcore import (
     DIGITALCORE_BASE_URL,
     DIGITALCORE_CATEGORIES,
     DIGITALCORE_DOWNLOAD_PATH,
     DIGITALCORE_SEARCH_PATH,
     DigitalCoreClient,
+    _read_answer,
 )
 from personalscraper.api.transport._auth import ApiKeyAuth
+from personalscraper.conf.models._ranking import RankingConfig
+from personalscraper.core.circuit import CircuitState
 from personalscraper.core.event_bus import EventBus
 
 _SAMPLES = Path(__file__).resolve().parents[2] / "docs" / "reference" / "_samples" / "digitalcore"
@@ -189,6 +193,7 @@ class TestDigitalCoreRequests:
                 "order": "desc",
                 "dead": "false",
             },
+            reader=_read_answer,
         )
 
     def test_the_capture_requests_the_same_constants(self) -> None:
@@ -470,6 +475,103 @@ class TestDigitalCoreAuthError:
             client.search("Inception", MediaType.MOVIE)
 
         assert not isinstance(exc_info.value, TrackerAuthError)
+
+
+def _answer(body: bytes, status: int = 200) -> requests.Response:
+    """Build a real ``requests.Response`` carrying *body*, so the decoding is ``requests``' own."""
+    response = requests.Response()
+    response.status_code = status
+    response._content = body
+    response.url = f"{DIGITALCORE_BASE_URL}{DIGITALCORE_SEARCH_PATH}"
+    response.headers["content-type"] = "application/json; charset=utf-8"
+    return response
+
+
+def _real_client_answering(body: bytes) -> tuple[DigitalCoreClient, MagicMock]:
+    """Build a client over a REAL transport whose session answers *body* with a 200, and never waits.
+
+    Returns:
+        The client and the mock standing for the session's ``request``.
+    """
+    client = _real_client()
+    transport = client._open_transport
+    request = MagicMock(side_effect=lambda *args, **kwargs: _answer(body))
+    transport._session.request = request  # type: ignore[method-assign]
+    transport._rate_limiter.acquire = MagicMock()  # type: ignore[method-assign]
+    return client, request
+
+
+class TestDigitalCoreBodilessAnswer:
+    """A 2xx with no body is a search that found nothing; one with an unreadable body is a typed error.
+
+    Seen on the preprod on 2026-12-25: digitalcore answered a search with a 200 and no body, the
+    transport's ``resp.json()`` raised ``JSONDecodeError`` and the tracker was booked as failing.
+    """
+
+    @pytest.mark.parametrize("body", [b"", b"  \r\n", b"\xef\xbb\xbf"])
+    def test_a_200_without_a_body_is_a_search_with_no_result(self, body: bytes) -> None:
+        """An empty body (or one of whitespace, or a lone byte-order mark) answers the empty list."""
+        client, _ = _real_client_answering(body)
+
+        assert client.search("Nothing At All", MediaType.MOVIE) == []
+
+    def test_empty_answers_never_open_the_circuit(self) -> None:
+        """More empty answers than the breaker's threshold leave it closed: each search is still sent."""
+        client, request = _real_client_answering(b"")
+        threshold = DigitalCoreClient.policy("k").circuit.failure_threshold
+
+        for _ in range(threshold + 2):
+            assert client.search("Nothing At All", MediaType.MOVIE) == []
+
+        assert request.call_count == threshold + 2
+        assert client._open_transport._circuit.state is CircuitState.CLOSED
+
+    def test_the_registry_counts_an_empty_answer_as_answered(self) -> None:
+        """Through the registry an empty answer is no failure: nothing errored, the tracker is reported up."""
+        client, _ = _real_client_answering(b"")
+        reported: list[tuple[str, str | None]] = []
+        registry = TrackerRegistry(
+            {"digitalcore": client},
+            ["digitalcore"],
+            RankingConfig(),
+            on_outcome=lambda name, kind: reported.append((name, kind)),
+        )
+
+        outcome = registry.search_candidates("Nothing At All", MediaType.MOVIE)
+
+        assert outcome.results == []
+        assert outcome.trackers_errored == 0
+        assert outcome.errors == {}
+        assert reported == [("digitalcore", None)]
+
+    def test_a_200_whose_body_is_not_json_is_a_typed_api_error(self) -> None:
+        """A page of HTML under a 200 raises ``ApiError`` of the ``api`` kind, and quotes no body."""
+        client, request = _real_client_answering(b"<html><body>Maintenance SECRETWORD</body></html>")
+
+        with pytest.raises(ApiError) as exc_info:
+            client.search("Inception", MediaType.MOVIE)
+
+        error = exc_info.value
+        assert not isinstance(error, TrackerAuthError)
+        assert error.provider == "digitalcore"
+        assert error.http_status == 200
+        assert "SECRETWORD" not in error.message
+        assert failure_kind(error) == KIND_API
+        # An answer the tracker gave is not retried: the same body would come back.
+        assert request.call_count == 1
+
+    def test_the_captured_answer_still_parses_through_the_real_transport(self) -> None:
+        """The capture's own bytes, decoded by the client's reader over a real transport: twenty results."""
+        client, _ = _real_client_answering(_read("search-movie.json").encode("utf-8"))
+
+        assert len(client.search("Inception", MediaType.MOVIE)) == 20
+
+    def test_the_generic_transport_still_refuses_an_empty_json_body(self) -> None:
+        """``HttpTransport.get`` with no reader of its own keeps raising on a body that is not JSON."""
+        client, _ = _real_client_answering(b"")
+
+        with pytest.raises(ValueError):
+            client._open_transport.get(path=DIGITALCORE_SEARCH_PATH, params={})
 
 
 class TestDigitalCoreCapabilities:

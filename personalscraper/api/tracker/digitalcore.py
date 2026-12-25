@@ -35,6 +35,14 @@ client:
 - A normal key is blocked from torrent detail and from profile data (FAQ): this client
   claims neither ``TorrentDetailsProvider`` nor ``AccountStatsReadable``, and the account's
   ratio stays UNKNOWN (T-1 = A) — nothing is computed locally in its place.
+- Some searches are answered **HTTP 2xx with no body at all** (seen on the preprod,
+  2026-12-25). No capture records that answer (the 2026-10-04 ones are two searches that
+  found rows and the 401), so its meaning is read, not captured: a 2xx is the tracker
+  accepting the key and the request, and it holds no row. ``resp.json()`` on it raises, so
+  the client reads its answers itself (:func:`_read_answer`): no body is the empty list —
+  a search that found nothing — and a body that is not JSON is an :exc:`ApiError`, the
+  ``api`` kind (the tracker answered), never a decoding exception. The shared transport is
+  unchanged for every other caller.
 - digitalcore is an English scene tracker: French audio is never assumed. The language is
   read from the release name's tags by the shared title parser, as for every tracker. The
   row's free-text ``language`` field is kept verbatim on ``tracker_language``: its value
@@ -46,6 +54,8 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any, ClassVar, Self
+
+import requests
 
 from personalscraper.api._contracts import ApiError, MediaType, ProviderName
 from personalscraper.api.tracker._base import TrackerResult, wrap_parser_drift
@@ -63,12 +73,18 @@ from personalscraper.api.transport._policy import (
     TransportPolicy,
 )
 from personalscraper.core.units import ByteSize
+from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from personalscraper.conf.models.api_config import TrackerProviderConfig
     from personalscraper.core.event_bus import EventBus
+
+log = get_logger("api.tracker.digitalcore")
+
+#: The UTF-8 byte-order mark: a body holding nothing else holds nothing.
+_UTF8_BOM = b"\xef\xbb\xbf"
 
 #: Host of the JSON API (the site itself lives there too).
 DIGITALCORE_BASE_URL = "https://digitalcore.club"
@@ -330,14 +346,14 @@ class DigitalCoreClient(TorrentSearchable, CategoryListable):
             params: Query parameters for the search path.
 
         Returns:
-            The decoded JSON body, as the transport returned it.
+            The decoded JSON body, or the empty list when the answer has no body (:func:`_read_answer`).
 
         Raises:
             TrackerAuthError: The tracker answered 401 or 403.
-            ApiError: Any other transport failure, unchanged.
+            ApiError: Any other transport failure, unchanged, or a 2xx whose body is not JSON.
         """
         try:
-            return self._transport.get(path=DIGITALCORE_SEARCH_PATH, params=params)
+            return self._transport.get(path=DIGITALCORE_SEARCH_PATH, params=params, reader=_read_answer)
         except ApiError as exc:
             if exc.http_status in AUTH_HTTP_STATUSES:
                 raise TrackerAuthError(
@@ -346,6 +362,42 @@ class DigitalCoreClient(TorrentSearchable, CategoryListable):
                     message=exc.message,
                 ) from exc
             raise
+
+
+def _read_answer(response: requests.Response) -> Any:  # a decoded JSON document
+    """Read a 2xx answer of the search: no body is a search that found nothing.
+
+    The transport runs it inside the call, so an answer with no body is a success for the circuit
+    breaker too, and a body that is not JSON is one failure of the ``api`` kind (the tracker answered),
+    which the transport does not retry: the same body would come back.
+
+    Args:
+        response: The 2xx answer.
+
+    Returns:
+        The decoded JSON document, or ``[]`` when the body is empty, blank or a lone byte-order mark.
+
+    Raises:
+        ApiError: The body is not empty and is not JSON. Its message quotes nothing of the body, which
+            may be any page a proxy put there; the log keeps the first characters.
+    """
+    if not response.content.removeprefix(_UTF8_BOM).strip():
+        return []
+    try:
+        return response.json()
+    except ValueError as exc:
+        log.warning(
+            "tracker_answer_not_json",
+            tracker=ProviderName.DIGITALCORE.value,
+            status=response.status_code,
+            content_type=response.headers.get("content-type"),
+            body_preview=response.text[:200],
+        )
+        raise ApiError(
+            provider=ProviderName.DIGITALCORE.value,
+            http_status=response.status_code,
+            message="the answer's body is not JSON",
+        ) from exc
 
 
 def _rows(body: Any) -> list[Mapping[str, Any]]:
