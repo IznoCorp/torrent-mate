@@ -4,8 +4,8 @@
 that repaired something; a show's or an episode's TITLE that still holds the marks afterwards is never
 filed (a translated one is set aside, a default one makes ``get_series`` / ``get_movie`` refuse); an
 overview that still holds them is kept as served and counted. Each test names the mutant that makes it fall.
-The names and overviews of the fixture are the recorded answer of one season, its overviews rewritten as
-invented sentences that keep the faulty sequences at the same places.
+The fixture is a season shaped like a recorded answer: every name and every overview is invented, and only the
+faulty byte sequences of the record are kept, inside invented words, at the same places.
 """
 
 from __future__ import annotations
@@ -27,14 +27,14 @@ _SAMPLES = Path("docs/reference/_samples/tvdb")
 
 # What the fixture's names come to once repaired (the eight that were corrupted), by episode number.
 _REPAIRED_NAMES = {
-    8: "Le coeur au bord des l\u00e8vres",
-    10: "Le coeur au bord des l\u00e8vres",
-    14: "Tir \u00e0 vue",
-    15: "T\u00e9moins \u00e0 abattre",
-    17: "N\u00e9gociation",
-    18: "Tra\u00eetres",
-    21: "La f\u00eate des m\u00e8res",
-    22: "Remplacement au pied lev\u00e9",
+    8: "Le phare au bout des gr\u00e8ves",
+    10: "Le sable au bord des rivi\u00e8res",
+    14: "Cap \u00e0 l'ouest",
+    15: "R\u00e9cifs \u00e0 franchir",
+    17: "M\u00e9ditation",
+    18: "Hu\u00eetres",
+    21: "La for\u00eat des fr\u00e8res",
+    22: "Rendez-vous au quai d\u00e9sir\u00e9",
 }
 
 
@@ -44,7 +44,7 @@ def _twice(text: str) -> str:
 
 
 # A name that holds the marks AND clean accents: the whole string cannot round-trip, so it stays marked.
-_MARKED = _twice("T\u00e9moins") + " \u00e0 abattre"
+_MARKED = _twice("R\u00e9cifs") + " \u00e0 abattre"
 
 
 def _client(transport: MagicMock) -> TVDBClient:
@@ -63,7 +63,7 @@ def _answer(data: Any) -> dict[str, Any]:
 
 
 def _fixture_page() -> dict[str, Any]:
-    """The recorded season, as the translated list answers it."""
+    """The fixture's season, as the translated list answers it."""
     return json.loads(_FIXTURE.read_text(encoding="utf-8"))
 
 
@@ -142,7 +142,7 @@ class TestOneRepairWhereTheTextsLeave:
     def test_the_info_line_also_counts_what_was_left(self, logged_events: LoggedEvents) -> None:
         """One text repaired, one left: both figures are on the one line. # mutant: ``left_marked`` not reported."""
         transport = MagicMock()
-        transport.get.return_value = _answer({"name": _MARKED, "aliases": [{"name": _twice("N\u00e9gociation")}]})
+        transport.get.return_value = _answer({"name": _MARKED, "aliases": [{"name": _twice("M\u00e9ditation")}]})
         with logged_events() as events:
             _client(transport)._get("/series/77/extended")
         line = _events(events, "tvdb_text_repaired")[0]
@@ -151,7 +151,7 @@ class TestOneRepairWhereTheTextsLeave:
     def test_a_movie_names_its_id_and_a_search_names_none(self, logged_events: LoggedEvents) -> None:
         """``movie_id`` for a film, no id for a search. # mutant: the record id read from any path as a series."""
         transport = MagicMock()
-        transport.get.return_value = _answer({"name": _twice("N\u00e9gociation")})
+        transport.get.return_value = _answer({"name": _twice("M\u00e9ditation")})
         client = _client(transport)
         with logged_events() as events:
             client._get("/movies/9/extended")
@@ -163,18 +163,18 @@ class TestOneRepairWhereTheTextsLeave:
     def test_every_text_of_a_series_answer_is_repaired(self) -> None:
         """Titles, overviews, aliases and translations of a show leave the client clean. # mutant: names only."""
         extended = json.loads((_SAMPLES / "series_extended.json").read_text(encoding="utf-8"))
-        extended["data"]["name"] = _twice("N\u00e9gociation")
+        extended["data"]["name"] = _twice("M\u00e9ditation")
         extended["data"]["overview"] = _twice("L'\u00e9quipe")
-        extended["data"]["aliases"] = [{"language": "fra", "name": _twice("Tra\u00eetres")}]
+        extended["data"]["aliases"] = [{"language": "fra", "name": _twice("Hu\u00eetres")}]
         transport = MagicMock()
         transport.get.side_effect = [
             extended,
-            _answer({"name": _twice("T\u00e9moins"), "overview": _twice("La d\u00e9position"), "language": "fra"}),
+            _answer({"name": _twice("R\u00e9cifs"), "overview": _twice("La r\u00e9colte"), "language": "fra"}),
         ]
         details = _client(transport).get_series(5)
-        assert details.title == "T\u00e9moins"
-        assert details.default_title == "N\u00e9gociation"
-        assert details.overview == "La d\u00e9position"
+        assert details.title == "R\u00e9cifs"
+        assert details.default_title == "M\u00e9ditation"
+        assert details.overview == "La r\u00e9colte"
 
 
 def _series(name: str) -> dict[str, Any]:
@@ -261,9 +261,9 @@ class TestAShowOrFilmTitleIsNeverFiledCorrupted:
     def test_the_search_still_returns_what_it_is_served(self) -> None:
         """A search result is matched on, never filed from here: the refusal is on the details only."""
         transport = MagicMock()
-        transport.get.return_value = _answer([{"name": _twice("N\u00e9gociation"), "tvdb_id": "1", "type": "series"}])
+        transport.get.return_value = _answer([{"name": _twice("M\u00e9ditation"), "tvdb_id": "1", "type": "series"}])
         results = _client(transport).search_series("x")
-        assert [r.title for r in results] == ["N\u00e9gociation"]
+        assert [r.title for r in results] == ["M\u00e9ditation"]
 
 
 def _episode(episode_id: int, number: int, name: str | None, overview: str | None = None) -> dict[str, Any]:
@@ -326,7 +326,7 @@ class TestAnEpisodeTitleIsNeverFiledCorrupted:
 _CLEAN_ELLIPSIS = "Condamn\u00e9\u2026"
 _CLEAN_NBSP = "Qui l\u2019a tu\u00e9\u00a0?"
 # A clean accent beside a double-encoded one: the whole trip fails, the text stays marked (a real corrupted name).
-_MIXED_NAME = "Caf\u00e9 " + _twice("l\u00e8vres")
+_MIXED_NAME = "Caf\u00e9 " + _twice("gr\u00e8ves")
 
 
 class TestACleanFrenchTitleIsNeverJudgedCorrupted:
@@ -407,7 +407,7 @@ class TestACleanFrenchTitleIsNeverJudgedCorrupted:
         transport = MagicMock()
         transport.get.side_effect = [_page(_episode(1, 1, "Clean", _MIXED_NAME)), _page(_episode(1, 1, "Default"))]
         episode = _client(transport).get_series_episodes(5, 1).episodes[0]
-        assert episode.overview == "Caf\u00e9 l\u00e8vres"
+        assert episode.overview == "Caf\u00e9 gr\u00e8ves"
 
     def test_a_set_aside_title_keeps_the_translations_clean_overview(self) -> None:
         """An overview names no file: the clean translated one stays beside the set-aside title.

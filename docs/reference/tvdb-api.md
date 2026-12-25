@@ -371,10 +371,20 @@ what a double-encoded text of ours holds drives every rule, the targets of the s
   `has_mojibake_marks` is only the cheap pre-filter: clean French holds its marks (an accented
   lower-case letter followed by a no-break space, an ellipsis, a guillemet, a dash or a typographic
   quote) and is never judged by it.
+- **Weak segments**: a two-byte segment whose continuation is a punctuation a clean word ends with
+  (no-break space, ellipsis, typographic apostrophe or closing quote, en or em dash, closing guillemet)
+  is also what a clean word in capitals ending in `Â`, `Ã`, `Ä` or `Å` gives (`PÅ…` reads as `Ņ`,
+  `IRMÃ…` as `IRMÅ`). Such a segment counts only when it decodes into a character French uses and its
+  neighbours agree: `à` after a lower-case letter, or between spaces (never after a capital); `Ô`, `Œ`,
+  `û` before a letter or after a lower-case letter; the no-break space after anything but a capital, a
+  space or the start of the text; `»` after a lower-case letter or a space. Every other weak segment
+  (`Å`, `Ò`, `Ö`, `×`, the Latin Extended-A letters but `Œ`) is clean text. The judge reads the
+  character before a segment as served; the segment rule reads the one it has already repaired.
 - **Whole-string rule** (every text): the judge must say yes AND the whole string must round-trip
   (cp1252, else Latin-1, then strict UTF-8) into ASCII and the targets only. Anything else is left as
-  served, so `NÃO`, `MAÇÃ`, a lone `Â` and a clean title in capitals ending in an ellipsis or a
-  no-break space (whose round trip would land in a letter of another script) are never touched.
+  served, so `NÃO`, `MAÇÃ`, a lone `Â`, a clean title in capitals ending in an ellipsis or a
+  no-break space (whose round trip would land in a letter of another script) and a clean word in
+  capitals ending in `Â`/`Ã`/`Ä`/`Å` before a punctuation (only weak segments, refused) are never touched.
 - **Segment rule** (overviews only, when the whole string failed): each segment the judge finds is
   replaced; everything else is kept byte for byte.
 - One `tvdb_text_repaired` info line per answer that repaired something, with the three figures
@@ -385,13 +395,24 @@ A TITLE the judge finds corrupted is never filed: a translated show/film name is
 default-language one (`tvdb_translated_title_marked`); when no clean title is left `get_series` /
 `get_movie` raise `ProviderTitleUnreadableError` (an `ApiError` with `http_status` 0: neither retried
 nor counted by the circuit breaker, which read 5xx), reported as `step.scrape.details_failed` with that
-class as `errorClass` (the item is not scraped rather than filed corrupted). Choosing the show by hand
+class as `errorClass` (the item is not scraped rather than filed corrupted). That refusal is the
+default (`TitleMode.STRICT`, `api/metadata/title_mode.py`): a call site that names no mode is refused.
+A READER whose answer names no folder, no file and no NFO title opts out around its own call with
+`with title_mode(TitleMode.AS_SERVED):` and gets the title as served (overviews still repaired), with a
+`tvdb_title_unreadable` warning: the catalogue refresh and the filing's fill (`acquire/catalogue.py`,
+status and seasons), the airing poll (`acquire/airing.py`, seasons), the provider search by id
+(`app/acquisition/search.py`) and the media sheet (`app/library/facts.py`). Choosing the show by hand
 with its TMDB id scrapes it from TMDB. An episode title still judged corrupted is "no translation"
 (the default-list title, `title_fallback` true, else none: the file is named by its number). An overview
 that is still judged corrupted is kept as served and counted.
 
 Known limits: a double-encoded text of another script (Greek, Cyrillic, CJK, a symbol), or of four
-bytes (an emoji), is left as served and is not refused. TMDB texts and the search results' `api_title`
+bytes (an emoji), is left as served and is not refused. A name holding ONLY weak segments its
+neighbours refuse is left as served and not refused even when it is double-encoded (`MERCIÂ` and a no-break space before `!`
+reads as a clean word in capitals). A lone `Ã` followed by a no-break space between spaces is read as
+`à` (it is byte for byte the fault of that word). A name the judge proves double-encoded by a strong
+segment is repaired whole, its weak segments with it. `Â°` stays a segment (`N°` double-encoded is the
+same bytes as a capital `Â` before a degree sign). TMDB texts and the search results' `api_title`
 are not covered.
 
 ---

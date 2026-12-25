@@ -126,6 +126,19 @@ _THREE_BYTE_LEADS = range(0xE0, 0xF0)
 # the trade mark. A run that is valid UTF-8 for another script (a German sharp s before a closing
 # guillemet reads as an N'Ko letter) is not a mojibake of a French text and stays as served.
 _SEGMENT_TARGETS = ((0x00A0, 0x017F), (0x2010, 0x2044), (0x20AC, 0x20AC), (0x2122, 0x2122))
+# The continuation characters a CLEAN text also places right after a word: a no-break space, an ellipsis, a
+# typographic apostrophe or closing quote, a dash, a closing guillemet. A clean word ending in a capital lead
+# (U+00C2-U+00C5) directly followed by one of them decodes into the targets too (a Nordic word ending in U+00C5
+# before an ellipsis reads as U+0145), so a two-byte segment whose continuation is one of them is WEAK: it is a
+# double encoding only when it decodes into a character French uses and its neighbours agree
+# (:func:`_weak_segment_holds`).
+_WEAK_CONTINUATIONS = frozenset("\u00a0\u2026\u2019\u201d\u2013\u2014\u00bb")
+# What a weak segment of a French text decodes into: the word U+00E0, the letters U+00D4, U+0152 and U+00FB
+# (inside a word), the no-break space and the closing guillemet (after a word).
+_WEAK_A_GRAVE = "\u00e0"
+_WEAK_LETTERS = frozenset("\u00d4\u0152\u00fb")
+_WEAK_NO_BREAK_SPACE = "\u00a0"
+_WEAK_CLOSING_QUOTE = "\u00bb"
 
 
 def _is_target(char: str) -> bool:
@@ -170,7 +183,8 @@ def holds_double_encoding(text: str) -> bool:
     that run decodes as one character of the targets (:data:`_SEGMENT_TARGETS`), which is what
     :func:`_segment_character` answers. A clean text never does: an accented word ending in an
     ellipsis, a title in capitals or a quotation in guillemets do not decode to a character a French
-    text holds.
+    text holds, and a word in capitals ending in U+00C2-U+00C5 before a punctuation forms only weak
+    segments its neighbours refuse (:func:`_weak_segment_holds`).
 
     Args:
         text: Any string.
@@ -180,13 +194,15 @@ def holds_double_encoding(text: str) -> bool:
     """
     if not has_mojibake_marks(text):
         return False
-    return any(_segment_character(text, index) is not None for index in range(len(text)))
+    return any(
+        _segment_character(text, index, text[index - 1] if index else "") is not None for index in range(len(text))
+    )
 
 
 def repair_mojibake(text: str) -> str:
     """Re-read a double-encoded text as UTF-8, only when the WHOLE string allows it.
 
-    The text is repaired when it holds the marks of the fault (:func:`has_mojibake_marks`) AND
+    The text is repaired when it holds a double-encoded segment (:func:`holds_double_encoding`) AND
     the whole string round-trips: encoded back to bytes with cp1252, else Latin-1, then decoded
     as UTF-8, both without an error handler, into ASCII and the targets of the segment rule only.
     A string that fails the round trip (a sentence repaired in one place and clean in another, a
@@ -200,7 +216,9 @@ def repair_mojibake(text: str) -> str:
     Returns:
         The repaired text, or *text* itself when it holds no mark or does not round-trip.
     """
-    if not has_mojibake_marks(text):
+    # The text must hold a segment the judge accepts: a clean word in capitals before a punctuation
+    # (``IRM\u00c3\u2026``) round-trips into the targets too, but holds only weak segments its neighbours refuse.
+    if not holds_double_encoding(text):
         return text
     for codec in _MISREADINGS:
         try:
@@ -238,18 +256,50 @@ def _continuation_byte(char: str) -> int | None:
     return byte if 0x80 <= byte <= 0xBF else None
 
 
-def _segment_character(text: str, start: int) -> tuple[str, int] | None:
+def _weak_segment_holds(decoded: str, previous: str, following: str) -> bool:
+    """Whether a WEAK segment (a capital lead before a punctuation a clean word ends with) is a double encoding.
+
+    A clean word in capitals ending in U+00C2-U+00C5 is directly followed by such a punctuation: the
+    segment it forms is a double encoding only when it decodes into a character French uses and its
+    neighbours agree. The word U+00E0 follows a lower-case letter or stands alone between spaces (never
+    after a capital, never at the end of the text); the letters U+00D4, U+0152 and U+00FB sit inside a
+    word (a letter follows, or a lower-case letter comes before); the no-break space follows neither a
+    capital, nor a space, nor the start of the text (it follows a word, a figure or an opening
+    guillemet); the closing guillemet follows a lower-case letter or a space.
+
+    Args:
+        decoded: The character the segment decodes into.
+        previous: The character before the segment (``""`` at the start of the text).
+        following: The character after the segment (``""`` at the end of the text).
+
+    Returns:
+        ``True`` when the segment is read as a double encoding.
+    """
+    if decoded == _WEAK_A_GRAVE:
+        return previous.islower() or (not previous.isupper() and following.isspace())
+    if decoded in _WEAK_LETTERS:
+        return following.isalpha() or previous.islower()
+    if decoded == _WEAK_NO_BREAK_SPACE:
+        return previous != "" and not previous.isupper() and not previous.isspace()
+    if decoded == _WEAK_CLOSING_QUOTE:
+        return previous.islower() or previous.isspace()
+    return False
+
+
+def _segment_character(text: str, start: int, previous: str) -> tuple[str, int] | None:
     """The one character a lead character and its continuation characters stand for, if they do.
 
     Args:
         text: The text.
         start: The index of a candidate lead character.
+        previous: The character before the candidate as the caller reads it (``""`` at the start): the
+            judge reads the text as served, the segment repair the text it has already repaired.
 
     Returns:
         ``(the character, the length of the segment in characters)``, or ``None`` when the
         characters at *start* are no segment: not a lead, a continuation missing or too many
-        asked, bytes that are not valid UTF-8 (overlong, surrogate), or a character outside
-        the targets a French text can hold.
+        asked, bytes that are not valid UTF-8 (overlong, surrogate), a character outside
+        the targets a French text can hold, or a weak segment its neighbours refuse.
     """
     lead = ord(text[start])
     if lead in _TWO_BYTE_LEADS:
@@ -271,6 +321,12 @@ def _segment_character(text: str, start: int) -> tuple[str, int] | None:
     except UnicodeDecodeError:
         return None
     if not _is_target(decoded):
+        return None
+    if (
+        length == 2
+        and text[start + 1] in _WEAK_CONTINUATIONS
+        and not _weak_segment_holds(decoded, previous, text[start + 2 : start + 3])
+    ):
         return None
     return decoded, length
 
@@ -295,7 +351,7 @@ def repair_mojibake_segments(text: str) -> str:
     out: list[str] = []
     index = 0
     while index < len(text):
-        segment = _segment_character(text, index)
+        segment = _segment_character(text, index, out[-1] if out else "")
         if segment is None:
             out.append(text[index])
             index += 1
