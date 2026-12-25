@@ -14,6 +14,7 @@ import { NO_JOURNEY, closedAcquisition, keyOfJourney, onTheWire, type HeldCard }
 import { closedLadderOf } from "./posed-closure";
 import type { components } from "../../contract/types";
 import { stagesOf } from "./acquisition-verbs";
+import { hasNoStage } from "./posed-no-stage";
 import { withAcquisitionFacts, withRequesters } from "./requesters";
 import { recoveringSeason } from "./season-recovery";
 import { mockState } from "../state";
@@ -574,6 +575,8 @@ export function acquisitionRoutes(): MockRoute[] {
       if (key === null) return refused(400, NO_JOURNEY, "request.invalid");
       // A CLOSED TUNNEL'S JOURNEY is the ladder its card keeps, apart from a fresh tunnel's.
       const closed = closedAcquisition(key);
+      // A TUNNEL THAT RECORDED NO STAGE answers an empty list (`posed-no-stage.ts`, row 758).
+      if (closed === null && hasNoStage(key)) return [];
       return closed === null ? stagesOf(key) : closedLadderOf(closed) ?? [];
     }),
     // THE RELEASES OF THE MEDIUM ASKED FOR, by its key (K3-G5). The contract
