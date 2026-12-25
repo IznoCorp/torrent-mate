@@ -25,12 +25,14 @@ from personalscraper.acquire.domain import (
 )
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.metadata._base import SearchResult
+from personalscraper.api.metadata.tvdb import ProviderTitleUnreadableError
 from personalscraper.app import composition
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acquisition import search as search_module
 from personalscraper.conf.models.config import Config
 from personalscraper.core import ApiError
 from personalscraper.core.identity import MediaRef
+from tests._tvdb_titles import REPAIRED_OVERVIEW, UNREADABLE_ID, UNREADABLE_TITLE, scripted_tvdb_client
 
 _PILOT = frozenset({Right.ACQUISITION_PILOT_OWN})
 _PILOT_ALL = frozenset({Right.ACQUISITION_PILOT_OWN, Right.ACQUISITION_SEE_OTHERS})
@@ -566,6 +568,29 @@ class TestSearchProviderById:
         assert [r["title"] for r in body["results"]] == ["The Matrix"]
         assert tmdb.asked[0] == ("find_ids_by_imdb", "tt0133093")
         assert ("get_movie", "tt0133093") not in tmdb.asked
+
+    def test_a_title_served_corrupted_answers_200_with_the_title_as_served(
+        self, v1_client: Callable[..., TestClient], tmdb: _Tmdb, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A search result is shown, never filed: TVDB is asked in the ``AS_SERVED`` mode, never answered as down.
+
+        A real ``TVDBClient`` over a scripted transport serves the show's title corrupted with no clean
+        translation (the strict getters refuse it); the overview, an overview, comes repaired by segment.
+
+        # mutant: the ``AS_SERVED`` mode dropped around the call of ``_fetch`` (503 ``provider.unavailable``).
+        """
+        tvdb = scripted_tvdb_client()
+        monkeypatch.setattr(search_module, "scoped_provider_clients", lambda providers: nullcontext((tmdb, tvdb)))
+
+        response = v1_client(rights=_REQUEST).get(
+            "/acquisition/search/by-id", params={"provider": "tvdb", "id": str(UNREADABLE_ID)}
+        )
+
+        assert response.status_code == 200
+        (result,) = response.json()["results"]
+        assert (result["title"], result["kind"], result["overview"]) == (UNREADABLE_TITLE, "show", REPAIRED_OVERVIEW)
+        with pytest.raises(ProviderTitleUnreadableError):
+            tvdb.get_tv(UNREADABLE_ID)
 
     def test_a_provider_failure_is_unavailable_not_no_result(
         self, v1_client: Callable[..., TestClient], tmdb: _Tmdb
