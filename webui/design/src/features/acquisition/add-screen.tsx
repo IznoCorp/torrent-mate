@@ -71,6 +71,7 @@ import { mediumCardMarkup } from "./card-markup";
 import { addVerb, resultLine } from "./add-label";
 import { addedCount, beginVisit, isAdded, setVisitMode } from "./add-visit";
 import { addById, type IdOutcome } from "./add-verbs";
+import { hearQuery, openTypedQuery, typeInto } from "./typed-query";
 import { ID_EXAMPLES, validId, type IdProvider } from "./id-examples";
 
 type Mode = "follow" | "identify";
@@ -90,13 +91,14 @@ export function AddScreen() {
   // came out « STar ». Held here, the field never differs from what was typed,
   // so React writes nothing into it. An address that changes from ELSEWHERE (a
   // suggestion, a driven state) still reaches it: the text follows the query
-  // whenever the query moves to a value this field did not type.
-  const [typed, setTyped] = useState(query);
-  const [heard, setHeard] = useState(query);
-  if (query !== heard) {
-    setHeard(query);
-    if (query !== typed) setTyped(query);
-  }
+  // whenever the query moves to a value this field did not write. The answers
+  // to what the field wrote itself are ignored (`typed-query.ts`): on a slow
+  // device the answer to « st » arrives while the field holds « sta », and
+  // following it dropped the « a ».
+  const [field, setField] = useState(() => openTypedQuery(query));
+  const heardField = hearQuery(field, query);
+  if (heardField !== field) setField(heardField);
+  const typed = heardField.typed;
 
   // A FRESH VISIT PER OPENING, begun before the first row is drawn (B-340). What
   // it adds is recorded by the add verbs, which announce it with `store.touch()`
@@ -267,11 +269,12 @@ export function AddScreen() {
               placeholder={t("screens.add.searchPlaceholder")}
               aria-label={t("screens.add.searchAria")}
               onChange={(event) => {
-                setTyped(event.target.value);
+                const value = event.target.value;
+                setField((now) => typeInto(now, value));
                 go({
                   to: "/add",
                   search: {
-                    q: event.target.value || undefined,
+                    q: value || undefined,
                     mode: identify ? "identify" : undefined,
                   },
                   replace: true,
