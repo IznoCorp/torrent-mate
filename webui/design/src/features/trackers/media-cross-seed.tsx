@@ -20,7 +20,7 @@ import { Chip } from "../../ui/chip";
 import { factDetail, factList, factName, factRow, factRowBody, optionKind, sectionHeading, sheetFacts } from "../../ui/variants";
 import { CROSS_SEED_TONE, refusalSaid, stateWord, type CrossSeedPair } from "./cross-seed-state";
 import { orderedPairs } from "./panel-cross-seed";
-import { mediaCrossSeedKey, useDownloads } from "./queries";
+import { mediaCrossSeedKey } from "./queries";
 
 /**
  * One medium's cross-seed, read once per visit of its sheet (R-L17-k): no
@@ -78,7 +78,7 @@ function MediaPairRow({ pair, origin }: { pair: CrossSeedPair; origin: string })
  * The block, for the medium a sheet is addressed by — or nothing: for an
  * account without `trackers.view`, before the read lands, and for a medium no
  * torrent in the client carries. A CLIENT THAT DOES NOT ANSWER IS SAID
- * (NE-DOIT-PAS-5): nothing would read as a medium without a torrent.
+ * (NE-DOIT-PAS-5): nothing would read as a medium without a torrent; so is one the configuration switched off.
  *
  * @param props.provider The provider the sheet is addressed by.
  * @param props.identifier The medium's identifier there.
@@ -91,18 +91,18 @@ export function MediaCrossSeed(
   const { t } = useTranslation();
   const sees = useRights().holds("trackers.view");
   const { data, error } = useMediaCrossSeed(provider, identifier, sees, kind);
-  // ROWS ALREADY READ STAND: only a sheet with nothing to draw says the client is away.
+  // ROWS ALREADY READ STAND: only a sheet with nothing to draw says the client is away. A refusal is an
+  // OUTAGE; a client the configuration switched off is no refusal, the read says so itself (`clientOff`).
   const away = data === undefined && refusalCode(error) === "download.client_unavailable";
-  // THE REFUSAL IS THE SAME FOR A CLIENT SWITCHED OFF AND ONE IN OUTAGE: the downloads read tells them apart.
-  const off = useDownloads(sees && away).data?.clientOff === true;
-  if (!sees || (!away && (data === undefined || data.torrents.length === 0))) return null;
+  const off = data?.clientOff === true;
+  if (!sees || (!away && !off && (data === undefined || data.torrents.length === 0))) return null;
   return (
     <section className={sheetFacts()} data-part="media/cross-seed" aria-label={t("screens.crossSeed.media.heading")}>
       <h2 className={sectionHeading()} data-part="heading">
         {t("screens.crossSeed.media.heading")}
       </h2>
-      {away ? (
-        <p className={factDetail()} data-part="media/cross-seed-client-unavailable">
+      {away || off ? (
+        <p className={factDetail()} data-part="media/cross-seed-client-unavailable" data-client={off ? "off" : "outage"}>
           {t(off ? "screens.torrents.clientOff" : "screens.torrents.clientUnavailable")}{" "}
           {t(off ? "screens.torrents.clientOffBody" : "screens.torrents.clientUnavailableBody")}
         </p>

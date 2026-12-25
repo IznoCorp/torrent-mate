@@ -59,12 +59,12 @@ class TrackerDisabledModel(ContractModel):
     """The contract's ``TrackerDisabled``: who switched a tracker off, and why.
 
     Attributes:
-        by: The operator or a failure.
-        reason: The failure's kind; ``None`` for the operator.
-        since: Since when it is off by failure (epoch seconds); ``None`` for the operator.
+        by: The operator, a failure, or ``noClient``: the engine has no client for this tracker.
+        reason: The failure's kind; ``None`` otherwise.
+        since: Since when it is off by failure (epoch seconds); ``None`` otherwise.
     """
 
-    by: Literal["operator", "failure"]
+    by: Literal["operator", "failure", "noClient"]
     reason: Literal["identifierRefused", "unreachable", "other", None]
     since: float | None
 

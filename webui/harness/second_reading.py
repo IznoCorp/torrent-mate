@@ -11,11 +11,16 @@ The readings of the second rehearsal on the preprod (rows 786 and 817), each hel
    that matches nothing;
 5. `sheet-more-detection-off` and `sheet-more`: the « ⋮ » sheet says the detection runs by itself only while it does;
 6. `discover-no-source`: a recommender whose key is there and which is not listed says so in Réglages' words;
-7. `torrents-client-off` and Réglages: the torrent client that the configuration keeps off is « inactif » on both;
+7. `torrents-client-off` and Réglages: the torrent client that the configuration keeps off is « désactivé ou non configuré » on Trackers, and Réglages names its switch;
 8. `system`: a scheduler's line says its last WHOLE pass, and « Exécutions » says which passes it does not list;
 9. `accounts-role-create`: a right says which roles hold it by default — never « tous les rôles »;
 10. `acq-follows-paused` (row 817): the act that pauses a follow says « Reprendre » on a follow already paused, on
     its row and in its panel — it toggles, and « Pause » there named the opposite of what a tap does.
+
+13. `system-client-off`, `media-cross-seed-client-off` and `trackers-no-client` (row 806 and its fellows): a service the
+    configuration keeps off is drawn as itself — Système says « désactivé » and never « jamais vérifié », the media sheet says
+    its client is off, the Trackers tab says why a tracker with no client is off and its legend says the word — at 390
+    and at 1440 px.
 
 And two at 1440 px, out of the phone frame:
 
@@ -183,7 +188,7 @@ async def read_no_source(page, journal):
 
 
 async def read_client(page, journal):
-    """Holds the torrent client the configuration keeps off: « inactif » on Trackers and in Réglages, one word."""
+    """Holds the torrent client the configuration keeps off: said disabled or not configured on Trackers, its switch named in Réglages."""
     torrents = SCREENS["torrents"]
     await go(page, journal, "torrents-client-off")
     text = await said(page, VIEW_TEXT, torrents["clientOff"])
@@ -191,15 +196,19 @@ async def read_client(page, journal):
     journal.check(f"and why — « {torrents['clientOffBody'][:50]}… »", torrents["clientOffBody"] in text, text[:300])
     await shoot(page, "trackers-client-off-390")
     await go(page, journal, "settings-search")
-    for query, label, name in (
-        (SETTINGS["subjects"]["qbittorrent"], f"{SETTINGS['subjects']['qbittorrent']} — {SETTINGS['labels']['enabled']}", "settings-client-state-390"),
-        (SETTINGS["subjects"]["recommendations"], SETTINGS["subjects"]["recommendations"], "settings-recommendation-order-390"),
-    ):
-        await page.fill("#qsettings", query)
-        await page.wait_for_timeout(SETTLED)
-        labels = await page.evaluate(SETTING_LABELS)
-        journal.check(f"Réglages, « {query} »: a row is named « {label} »", any(one.startswith(label) for one in labels), str(labels))
-        await shoot(page, name)
+    query, label = SETTINGS["subjects"]["qbittorrent"], f"{SETTINGS['subjects']['qbittorrent']} — {SETTINGS['labels']['enabled']}"
+    await page.fill("#qsettings", query)
+    await page.wait_for_timeout(SETTLED)
+    labels = await page.evaluate(SETTING_LABELS)
+    journal.check(f"Réglages, « {query} »: a row is named « {label} »", any(one.startswith(label) for one in labels), str(labels))
+    await shoot(page, "settings-client-state-390")
+    # The order of recommendations no code reads left the catalogue (row 808): Réglages lists no row for it.
+    gone = "recommandations"  # french-ok: the word the removed order's label carried, searched to show it is gone
+    await page.fill("#qsettings", gone)
+    await page.wait_for_timeout(SETTLED)
+    labels = await page.evaluate(SETTING_LABELS)
+    journal.check(f"Réglages, « {gone} »: no row is an order of recommendations", not any("recommandations" in one.lower() for one in labels), str(labels))  # french-ok: the removed order's label
+    await shoot(page, "settings-recommendation-order-gone-390")
 
 
 async def read_system(page, journal):
@@ -213,6 +222,51 @@ async def read_system(page, journal):
     held = await page.evaluate(PART_TEXT, "runs/scope")
     journal.check(f"« Exécutions » says what it does not list — « {scope} »", held == scope, str(held))
     await shoot(page, "system-passes-390")
+
+
+async def read_off(page, journal, width, shoot_as):
+    """Holds the three screens that draw a switched-off service as itself: Système, the media sheet, the Trackers tab.
+
+    Args:
+        page: The page, at `width` CSS pixels.
+        journal: The rule's journal.
+        width: The viewport width, named in each check.
+        shoot_as: Writes a capture of the page under a name.
+    """
+    system, torrents, trackers = SCREENS["system"], SCREENS["torrents"], SCREENS["trackers"]
+
+    async def frame(words):
+        """Brings the words the capture is about to the middle of the window, the design note's toast away."""
+        if await page.locator("#toastx").count():
+            await page.evaluate("()=>document.querySelector('#toastx')?.click()")
+        await page.get_by_text(words, exact=False).first.evaluate("(node)=>node.scrollIntoView({block:'center'})")
+        await page.wait_for_timeout(SETTLED)
+
+    await go(page, journal, "system-client-off")
+    text = await said(page, VIEW_TEXT, "qBittorrent")
+    # THE CLIENT'S OWN ROW: « désactivé » is also the word of a scheduler that is off, so the whole page would pass.
+    row = text.split("qBittorrent", 1)[1][:60] if "qBittorrent" in text else ""
+    journal.check(f"{width}: Système says « {system['disabled']} » of the client that is off", system["disabled"] in row, row)
+    journal.check(f"{width}: and never « {system['unknownNever']} » for it", system["unknownNever"] not in row, row)
+    await frame(system["dependencies"])
+    await shoot_as(page, f"system-client-off-{width}")
+    await go(page, journal, "media-cross-seed-client-off")
+    text = await said(page, SCREEN_TEXT, torrents["clientOff"])
+    journal.check(f"{width}: the media sheet says « {torrents['clientOff']} »", torrents["clientOff"] in text, text[:300])
+    await frame(torrents["clientOff"])
+    await shoot_as(page, f"sheet-client-off-{width}")
+    await go(page, journal, "trackers-no-client")
+    text = await said(page, VIEW_TEXT, trackers["noClient"])
+    journal.check(f"{width}: the Trackers tab says why a tracker with no client is off", trackers["noClient"] in text, text[:400])
+    journal.check(f"{width}: and its legend says « {trackers['legendNoClient']} »", trackers["legendNoClient"] in text, text[:400])
+    await frame(trackers["noClient"])
+    await shoot_as(page, f"trackers-no-client-{width}")
+
+
+async def window_shot(window, name):
+    """Writes the window as it stands, when a folder is named: the capture is of what the reading framed."""
+    if SHOTS_ASKED:
+        await window.screenshot(path=str(pathlib.Path(SHOTS_ASKED) / f"{name}.png"))
 
 
 async def read_role(page, journal):
@@ -273,6 +327,7 @@ async def read_desktop(browser, journal, errors):
                   box is not None and abs(box["left"]) <= SAME_EDGE and abs(box["right"]) <= SAME_EDGE, str(box))
     if SHOTS_ASKED:
         await page.screenshot(path=str(pathlib.Path(SHOTS_ASKED) / "desktop-add-by-identifier-1440.png"))
+    await read_off(page, journal, 1440, window_shot)
     await context.close()
     # THE PHONE KEEPS ITS SWIPE: at 390 the cast is one row that scrolls, as it was.
     context, page = await open_page(browser)
@@ -294,6 +349,7 @@ async def main():
         for reading in (read_catalogue, read_quality, read_incomplete, read_detection, read_no_source, read_client,
                         read_system, read_role, read_paused):
             await reading(page, journal)
+        await read_off(page, journal, 390, window_shot)
         await context.close()
         await read_desktop(browser, journal, errors)
         journal.check("no JS error", not errors, str(errors))

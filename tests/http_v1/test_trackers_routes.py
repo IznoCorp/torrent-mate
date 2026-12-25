@@ -37,7 +37,7 @@ from tests.unit.app.trackers.read_fixtures import (
 )
 
 #: The roster's trackers with a client, in the configuration's order (``read_fixtures.trackers_config``).
-LISTED = ["c411", "digitalcore", "v3x", "draupnirr"]
+LISTED = ["c411", "digitalcore", "v3x", "draupnirr", "lacale"]
 
 VIEW = frozenset({Right.TRACKERS_VIEW})
 CONTROL = frozenset({Right.TRACKERS_VIEW, Right.TRACKERS_CONTROL})
@@ -153,6 +153,8 @@ class TestReadTrackers:
         assert c411["brokenObligations"] == []
         assert c411["reachable"] is True
         assert c411["unreachableSince"] is None
+        # ``lacale`` is configured and has no client: listed, off, and the contract says why.
+        assert response.json()[-1]["disabled"] == {"by": "noClient", "reason": None, "since": None}
         assert c411["crossSeed"] == {
             "enabled": False,
             "acceptsUploads": False,

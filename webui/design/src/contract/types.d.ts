@@ -456,7 +456,7 @@ export interface paths {
         };
         /**
          * The medium's cross-seed, tracker by tracker
-         * @description Demand C (L17's first drawing, taken over by L18, F25): for each origin torrent of the medium still in the client, its state on every other eligible tracker. Gated by `trackers.view`, the same right as the Trackers page it summarises (L18 DESIGN § 1.2), refused 403 to an account without it. Read once per visit of the sheet, never polled (R-L17-k); the stream's cross-seed events refresh it. Refused 503 `download.client_unavailable`, the download client does not answer. A medium with no torrent in the client answers an empty list, never a 404.
+         * @description Demand C (L17's first drawing, taken over by L18, F25): for each origin torrent of the medium still in the client, its state on every other eligible tracker. Gated by `trackers.view`, the same right as the Trackers page it summarises (L18 DESIGN § 1.2), refused 403 to an account without it. Read once per visit of the sheet, never polled (R-L17-k); the stream's cross-seed events refresh it. Refused 503 `download.client_unavailable`, the download client does not answer (an outage). A client the configuration switches off, or none configured, is no refusal: it answers 200 with no torrent and `clientOff` true. A medium with no torrent in the client answers an empty list, never a 404.
          */
         get: operations["readMediaCrossSeed"];
         put?: never;
@@ -3152,7 +3152,7 @@ export interface components {
         Downloads: {
             /** @description whether the client answered */
             clientAvailable: boolean;
-            /** @description whether nobody asked the client to answer: the active client is switched off or none is active, which is not an outage; false while it answers */
+            /** @description whether nobody asked the client to answer: the active client is switched off or none is configured, which is not an outage; false while it answers */
             clientOff: boolean;
             /** @description one per entry, never folded */
             downloads: components["schemas"]["Download"][];
@@ -3330,10 +3330,10 @@ export interface components {
         /** @description why a tracker is off: the operator's own choice, or a failure the engine switched it off for (a demand, T2) */
         TrackerDisabled: {
             /**
-             * @description who switched it off
+             * @description who switched it off: the operator, a failure, or `noClient` when the engine has no client for this tracker (its block in the configuration does nothing)
              * @enum {string}
              */
-            by: "operator" | "failure";
+            by: "operator" | "failure" | "noClient";
             /**
              * @description the failure's kind, or null when the operator switched it off
              * @enum {string|null}
@@ -3644,6 +3644,8 @@ export interface components {
         MediaCrossSeed: {
             /** @description every origin torrent of the medium still in the client; empty when none is */
             torrents: components["schemas"]["MediaCrossSeedOrigin"][];
+            /** @description whether nobody asked the client to answer: the active client is switched off or none is configured, so that no torrent is read; a state, not an outage (an outage is the 503 `download.client_unavailable`); false while it answers */
+            clientOff: boolean;
         };
         /** @description A TUNNEL CLOSED, said once (Q8, Q9; maquette-blocked § 1.5, § 1.6): present on the card until the account has seen it (`dismissClosure`). A DEMAND (BK3, BK4, BK5) */
         Closure: {
@@ -3850,10 +3852,10 @@ export interface components {
             /** @description when it was last looked at, epoch seconds; null before the first look */
             checkedAt: number | null;
             /**
-             * @description `sign_in_only` for Plex where it serves the sign-in alone (`web.plex_sign_in_only`): the interface says so in place of a state; absent otherwise
+             * @description `sign_in_only` for Plex where it serves the sign-in alone (`web.plex_sign_in_only`), `disabled` for the torrent client the configuration switches off (`enabled: false` on the active one): the interface says so in place of a state; absent otherwise
              * @enum {string}
              */
-            restriction?: "sign_in_only";
+            restriction?: "sign_in_only" | "disabled";
         };
         /** @description One disk, as figures (K8-G1, DESIGN § 2.6). */
         DiskFact: {

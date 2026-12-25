@@ -257,14 +257,10 @@
       "standup": "Spectacles",
       "theater": "Théâtre",
       "audiobooks": "Livres audio",
-      "movie_scraping": "Scrapage des films",
-      "series_scraping": "Scrapage des séries",
       "episode_scraping": "Scrapage des épisodes",
       "episode_scraping_policy": "Politique de scrapage des épisodes",
       "season_pack_policy": "Saisons en un seul fichier",
       "anime_rule": "Règle des animés",
-      "recommendations": "Ordre des recommandations",
-      "notations": "Notations",
       "spotlight": "Spotlight",
       "drift": "Dérive",
       "economy": "Obligations de partage",
@@ -555,6 +551,7 @@
       "legendBroken": "Obligations rompues, torrent parti",
       "legendFailure": "Désactivé par une panne",
       "legendOperator": "Désactivé par vous",
+      "legendNoClient": "Désactivé : aucun client",
       "panel": {
         "ratio": "Ratio",
         "trend": "Tendance",
@@ -574,6 +571,7 @@
       },
       "writeFailedLead": "Enregistrement impossible",
       "failureSince": "{{reason}} depuis le {{date}}",
+      "noClient": "TorrentMate n'a pas de client pour ce tracker : son bloc dans la configuration ne fait rien.",
       "policyLoading": "La politique de ce tracker est en cours de lecture."
     },
     "torrents": {
@@ -598,8 +596,8 @@
       "emptyFilteredBody": "D'autres trackers peuvent en avoir : « Tous les trackers » lève le filtre.",
       "clientUnavailable": "qBittorrent ne répond pas.",
       "clientUnavailableBody": "Ses torrents ne peuvent pas être lus pour l'instant ; ils reviennent dès qu'il répond.",
-      "clientOff": "Le client de torrents est inactif.",
-      "clientOffBody": "Aucun torrent n'est lu tant que la configuration le laisse inactif ; ils reviennent dès qu'il est actif.",
+      "clientOff": "Le client de torrents est désactivé ou n'est pas configuré.",
+      "clientOffBody": "Aucun torrent n'est lu tant que la configuration ne l'active pas ; ils reviennent dès qu'elle l'active.",
       "remove": "Retirer de qBittorrent",
       "states": {
         "downloading": "En téléchargement",
@@ -1179,6 +1177,7 @@
       "unknownNever": "jamais vérifié",
       "indexEveryCategory": "{{parts}} · toutes catégories",
       "signInOnly": "connexion uniquement",
+      "disabled": "désactivé",
       "disk": {
         "staging": "Staging",
         "downloads": "Téléchargements de qBittorrent"
