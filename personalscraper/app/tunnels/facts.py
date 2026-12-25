@@ -21,7 +21,7 @@ The staging's folders are :class:`~personalscraper.app.tunnels.arrivals.StagingT
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from contextlib import closing
 from dataclasses import replace
 from typing import TYPE_CHECKING, Final
@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING, Final
 from personalscraper.acquire.cadence import Cadence, next_search_at
 from personalscraper.acquire.desired import cadence_from_json, effective_cadence
 from personalscraper.acquire.domain import WantedItem
-from personalscraper.api.torrent import TORRENT_LISTING_ERRORS
+from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, triage_skip_reason
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.torrent_session import shared_torrent_client
@@ -481,7 +481,9 @@ class SharedTorrentClient:
             raise ApiError(provider=_NO_CLIENT, http_status=0, message=type(exc).__name__) from exc
 
     def download(self, info_hash: str) -> Download | None:
-        """Read one torrent's progress.
+        """Read one torrent's progress, and whether the instance's own triage leaves it alone.
+
+        The triage is read off the same answer (its tags, its category): no second call to the client.
 
         Args:
             info_hash: Its hash.
@@ -494,4 +496,27 @@ class SharedTorrentClient:
         except ApiError:
             return None
         progress = getattr(held[0], "progress", None) if held else None
-        return Download(progress=float(progress)) if isinstance(progress, int | float) else None
+        if not isinstance(progress, int | float):
+            return None
+        kept = triage_skip_reason(held[0], self._torrent.active_scope())  # type: ignore[arg-type]  # a client item
+        return Download(progress=float(progress), kept=kept)
+
+    def kept_of(self, hashes: Collection[str]) -> set[str]:
+        """Of *hashes*, those the client holds and the instance's own triage leaves alone (row 866), in one call.
+
+        Args:
+            hashes: The hashes asked.
+
+        Returns:
+            The kept hashes, lowercase; none when the client does not answer (fail-soft: nothing is said kept).
+        """
+        try:
+            held = self.get_by_hashes(set(hashes))
+        except ApiError:
+            return set()
+        scope = self._torrent.active_scope()
+        return {
+            str(getattr(one, "hash", "")).lower()
+            for one in held
+            if triage_skip_reason(one, scope) is not None  # type: ignore[arg-type]  # a client item
+        }

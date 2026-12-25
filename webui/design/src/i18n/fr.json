@@ -579,6 +579,8 @@
       "errorSubject": "les torrents",
       "origin": "Téléchargé ici en premier",
       "crossSeed": "Cross-seed d'un torrent déjà présent",
+      "seedOnly": "Gardé pour le partage seul",
+      "seedOnlyLine": "Gardé pour le partage seul : il ne sera pas rangé dans la médiathèque.",
       "published": "Publié par vous",
       "draft": "Brouillon",
       "deadline": "Échéance le {{date}}",
@@ -836,6 +838,7 @@
         "in_library": "En médiathèque",
         "to_grab": "À récupérer",
         "acquiring": "En cours d'acquisition",
+        "kept": "Gardé pour le partage seul",
         "pending": "En attente de torrent",
         "announced": "Annoncé",
         "unverified": "Non vérifié"
@@ -2500,6 +2503,8 @@
         "follow": "suivi par {{name}}",
         "followRemoved": "suivi retiré",
         "requestRemoved": "demande retirée",
+        "followRemovedLine": "Suivi retiré : le téléchargement sera tout de même rangé.",
+        "requestRemovedLine": "Demande retirée : le téléchargement sera tout de même rangé.",
         "asked": "demandé par {{name}}",
         "request": "demandé par {{name}}, pour cette saison",
         "requestOfSeason": "demandé par {{name}}, pour la saison {{season}}",
@@ -2515,7 +2520,10 @@
         "folder_gone": "Son dossier n'est plus dans le dossier de transit : ce parcours est clos.",
         "superseded": "Remplacé par un choix plus récent : {{winner}} est en place.",
         "reopens": "S'il revient, un nouveau parcours s'ouvrira.",
-        "seeding": "Son torrent continue de semer."
+        "seeding": "Son torrent continue de semer.",
+        "kept_for_seeding": "Gardé pour le partage seul : il ne sera pas rangé dans la médiathèque.",
+        "not_own": "Ce torrent n'appartient plus à cette instance : il ne sera pas rangé dans sa médiathèque.",
+        "shared": "Son torrent reste en partage."
       }
     },
     "error": {
@@ -2569,6 +2577,7 @@
       "nowJustNow": "en cours depuis moins d'une minute",
       "nowSinceHours": "en cours depuis {{hours}} h {{minutes}}",
       "upcoming": "à venir",
+      "notApplicable": "sans objet",
       "toConfirm": "{{rung}} — à confirmer",
       "notFound": "{{rung}} — introuvable",
       "closed": "clos",
@@ -3201,6 +3210,8 @@
         "shared": "Les mêmes fichiers sont partagés sur {{trackers}} : ce partage prend fin aussi.",
         "obligation": "Obligation en cours sur {{tracker}}.",
         "obligationBody": " La retirer maintenant la clôt avant qu'elle soit remplie.",
+        "obligationUnwritten": "Règles de partage de {{tracker}} non renseignées.",
+        "obligationUnwrittenBody": " TorrentMate ne sait donc pas si ce torrent doit encore être partagé. Le retirer arrête son partage, sans pouvoir dire si l'obligation était remplie.",
         "confirm": "Retirer",
         "cancel": "Annuler",
         "done": "« {{title}} » a quitté qBittorrent.",
@@ -3235,6 +3246,8 @@
       "switchEnding": "Cochée, cette case termine ces obligations, libérées :",
       "obligation": "Obligation en cours sur {{tracker}} — {{title}}.",
       "obligationBody": " La couper maintenant la clôt libérée, jamais en infraction.",
+      "obligationUnwritten": "Règles de partage de {{tracker}} non renseignées — {{title}}.",
+      "obligationUnwrittenBody": " TorrentMate ne sait donc pas si ce partage est encore dû. Le couper arrête ce partage, sans pouvoir dire si l'obligation était remplie.",
       "switchConfirm": "Couper",
       "cancel": "Annuler",
       "cutHeading": "Couper le cross-seed sur {{tracker}} ?",
@@ -3922,6 +3935,10 @@
     }
   },
   "reasons": {
+    "errorClass": {
+      "ProviderTitleUnreadableError": "le titre fourni par le fournisseur est corrompu : le média n'a pas été traité plutôt que rangé sous un nom abîmé. Si l'autre fournisseur le connaît, le choisir à la main avec son identifiant le traitera.",
+      "unknown": "les informations n'ont pas pu être lues ({{errorClass}})"
+    },
     "found": {
       "nfo": "fiche écrite",
       "artwork_one": "{{count}} visuel",
@@ -4005,7 +4022,7 @@
         "no_category": "{{name}} : aucune catégorie",
         "skipped": "{{name}} : laissé de côté ({{action}})",
         "match_failed": "{{name}} : la recherche de correspondance a échoué ({{errorClass}})",
-        "details_failed": "{{name}} : les informations n'ont pas pu être lues ({{errorClass}})",
+        "details_failed": "{{name}} : {{errorClassSaid}}",
         "providers_unavailable": "{{name}} : les sources d'information ne répondent pas",
         "rename_failed": "{{name}} : renommage échoué ({{errorClass}})",
         "nfo_failed": "{{name}} : fiche non écrite ({{errorClass}})",

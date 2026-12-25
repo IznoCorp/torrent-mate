@@ -33,8 +33,10 @@ const NOT_CLOSED = "That journey is not closed.";
 // A later choice in place: the release is not filed, its strip stops on « rangé ».
 const SUPERSEDED = "superseded";
 const SHELVED = "shelved";
-// Where a closed tunnel stops: the rung it was on, never reached.
+// Where a closed tunnel stops: the rung it was on, never reached; every one after it never to come — not
+// applicable, as the server lays a closed journey (row 866 (c)).
 const NOT_REACHED = "pending";
+const NOT_COMING = "skipped";
 const DONE = "done";
 // A rung running now: a pack verified in Plex, a medium back taken again.
 const RUNNING = "now";
@@ -80,7 +82,7 @@ function closedLadder(row: QueueCard, reason: Closure["reason"]): Rung[] {
     void cause;
     void resumes;
     void blockedSince;
-    return { ...kept, state: NOT_REACHED, at: null };
+    return { ...kept, state: index === stopped ? NOT_REACHED : NOT_COMING, at: null };
   });
 }
 
@@ -180,7 +182,7 @@ export function poseClosedNeverLived(subject: string, reason: Closure["reason"])
   poseClosure(subject, reason);
   const state = mockState();
   const lived = (rungs: Rung[]): Rung[] => rungs.map((rung, index) =>
-    ({ rung: rung.rung, state: index < BEFORE_ARRIVAL ? SKIPPED : NOT_REACHED, at: null }));
+    ({ rung: rung.rung, state: index < BEFORE_ARRIVAL ? SKIPPED : index === BEFORE_ARRIVAL ? NOT_REACHED : NOT_COMING, at: null }));
   for (const list of QUEUE_LISTS) {
     state[list] = state[list].map((row) => acquisitionKey(row) !== subject || row.closure == null ? row
       : { ...row, ladder: lived(row.ladder ?? []) });

@@ -21,19 +21,19 @@ uv sync --locked --extra dev   # .venv from uv.lock; activate it, or prefix comm
 
 ## How we work
 
-One page: `docs/reference/method.md`. The generic lifecycle lives in the skills — `implement:*`
-(feature → phase → check → close), `orchestrator:*` (dispatching agents),
-`pr-review-toolkit:review-pr` (the lot's reading), `github:*`. Where the product stands, front and
-back: `IMPLEMENTATION.md`. The operator's principles and rulings, verbatim:
-`docs/reference/operator-method.md` (§ 1 and § 3 are amended by him alone).
+One page, BINDING: `docs/reference/method.md`. The orchestrator-and-auditor method, its dispatch
+record and its review rounds are ENDED (the operator, 2026-12-25): do not resume them, whatever an
+older note, memory or skill says. The work is driven by the main journeys working on the real
+application; `BUGS.md` is the one list of what is known broken; few large pull requests by area; CI is
+the gate; an independent reading only for a diff that can delete a file or write seeding obligations.
+Where the product stands and what comes next: `IMPLEMENTATION.md`. The operator's principles and
+rulings, verbatim: `docs/reference/operator-method.md` (§ 1 and § 3 are amended by him alone).
 
 ## Gates
 
-The implement skills read these two lines.
-
-- **Phase gate**: `make lint`; `cd webui/design && npm run typecheck && npm test`; pytest of
+- **Before a push**: `make lint`; `cd webui/design && npm run typecheck && npm test`; pytest of
   the touched modules.
-- **Lot-close gate**: `make check`.
+- **Before a pull request**: `make check`.
 
 The pytest and every harness rule run in CI (`.github/workflows/ci.yml`, `harness-full.yml` on a
 pull request touching the maquette), not on this machine. `make harness` runs the rules by hand. A

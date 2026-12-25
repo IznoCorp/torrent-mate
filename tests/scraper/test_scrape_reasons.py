@@ -17,12 +17,15 @@ import pytest
 import requests
 
 from personalscraper.api._contracts import CircuitOpenError
+from personalscraper.api.metadata.title_mode import TitleMode, title_mode
+from personalscraper.api.metadata.tvdb import ProviderTitleUnreadableError
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper._shared import ScrapeResult
 from personalscraper.scraper._writeback import recover_artwork
 from personalscraper.scraper.confidence import MatchResult
 from personalscraper.scraper.run import _build_scrape_report
 from personalscraper.scraper.scraper import Scraper
+from tests._tvdb_titles import UNREADABLE_ID, UNREADABLE_TITLE, scripted_tvdb_client
 from tests.scraper.test_movie_service_extra import (  # noqa: F401 — fixtures
     _match,
     _patch_transport,
@@ -149,6 +152,94 @@ def test_details_that_fail_name_the_class(scraper: Scraper, tmp_path: Path) -> N
     assert _reasons(result) == [
         StepReason(StepReasonCode.SCRAPE_DETAILS_FAILED, {"name": movie_dir.name, "errorClass": "ConnectionError"})
     ]
+
+
+def test_details_refused_for_a_corrupted_title_name_that_cause(scraper: Scraper, tmp_path: Path) -> None:
+    """A refusal reaches the reason as its own class, whatever the path (the words are keyed on it)."""
+    movie_dir = tmp_path / "The Matrix (1999)"
+    movie_dir.mkdir()
+    refusal = ProviderTitleUnreadableError(provider="tvdb", http_status=0, message="corrupted")
+
+    with (
+        patch("personalscraper.scraper.confidence.match_movie_detailed", return_value=(_match(), [])),
+        patch.object(scraper._registry.get("tmdb"), "get_movie", side_effect=refusal),
+    ):
+        result = scraper.scrape_movie(movie_dir)
+
+    assert _reasons(result) == [
+        StepReason(
+            StepReasonCode.SCRAPE_DETAILS_FAILED,
+            {"name": movie_dir.name, "errorClass": "ProviderTitleUnreadableError"},
+        )
+    ]
+
+
+def test_forced_show_details_refused_for_a_corrupted_title_name_that_cause(scraper: Scraper, tmp_path: Path) -> None:
+    """The operator's chosen TVDB id whose title is corrupted is refused with the same cause.
+
+    Movies are TMDB-only in the forced path, so a show is where the refusal can reach an operator's choice.
+    """
+    show_dir = tmp_path / "Some Show (2020)"
+    show_dir.mkdir()
+    refusal = ProviderTitleUnreadableError(provider="tvdb", http_status=0, message="corrupted")
+
+    with patch.object(scraper._registry.get("tvdb"), "get_series", side_effect=refusal):
+        result = scraper.scrape_tvshow_forced(show_dir, "tvdb", 4242)
+
+    assert result.action == "error"
+    assert _reasons(result) == [
+        StepReason(
+            StepReasonCode.SCRAPE_DETAILS_FAILED,
+            {"name": show_dir.name, "errorClass": "ProviderTitleUnreadableError"},
+        )
+    ]
+
+
+def test_a_show_whose_title_is_served_corrupted_is_refused_after_a_reader_read_it(
+    scraper: Scraper, tmp_path: Path
+) -> None:
+    """The scraper asks TVDB strict, even right after a reader read the same show in the ``AS_SERVED`` mode.
+
+    A real ``TVDBClient`` over a scripted transport serves the show's title corrupted with no clean translation.
+
+    # mutant: ``AS_SERVED`` made the default mode, or left set after the reader's block (the show is scraped).
+    """
+    show_dir = tmp_path / "Some Show (2020)"
+    show_dir.mkdir()
+    client = scripted_tvdb_client()
+    with title_mode(TitleMode.AS_SERVED):
+        assert client.get_tv(UNREADABLE_ID).title == UNREADABLE_TITLE
+
+    with patch.object(scraper._registry.get("tvdb"), "get_series", side_effect=client.get_series):
+        result = scraper.scrape_tvshow_forced(show_dir, "tvdb", UNREADABLE_ID)
+
+    assert result.action == "error"
+    assert _reasons(result) == [
+        StepReason(
+            StepReasonCode.SCRAPE_DETAILS_FAILED,
+            {"name": show_dir.name, "errorClass": "ProviderTitleUnreadableError"},
+        )
+    ]
+
+
+def test_the_other_providers_id_chosen_by_hand_is_not_refused(scraper: Scraper, tmp_path: Path) -> None:
+    """The way out the words promise: the same show chosen by its TMDB id is fetched, TVDB is never asked.
+
+    # mutant: the forced lookup asks TVDB whatever the source (the show stays refused).
+    """
+    show_dir = tmp_path / "Some Show (2020)"
+    show_dir.mkdir()
+    tvdb, tmdb = scraper._registry.get("tvdb"), scraper._registry.get("tmdb")
+    tvdb.get_series.side_effect = ProviderTitleUnreadableError(provider="tvdb", http_status=0, message="corrupted")
+    tmdb.get_tv.return_value = {"id": 77, "name": "Some Show", "first_air_date": "2020-01-01", "seasons": []}
+    result = ScrapeResult(media_path=show_dir, media_type="tvshow")
+
+    looked = scraper._forced_series_lookup(show_dir, "tmdb", 77, result)
+
+    assert looked is not None, result.error
+    assert looked[3] == "Some Show"
+    tvdb.get_series.assert_not_called()
+    assert result.error is None
 
 
 def test_forced_details_that_fail_name_the_class(scraper: Scraper, tmp_path: Path) -> None:

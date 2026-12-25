@@ -3109,10 +3109,10 @@ export interface components {
             /** @description the tracker this entry is active on, or null when it runs on none of the configured trackers */
             tracker: string | null;
             /**
-             * @description where this entry comes from: `downloaded`, the torrent's origin grab; `crossSeed`, a cross-seed of the same files found on this tracker; `published`, a torrent this application created from the same files and published on this tracker (round 11 OPEN 5 = B, « publié par vous »); `draft`, the same torrent while the tracker only keeps it as a draft (K7-G18). Its ratio is computed like any entry's, on its own size
+             * @description where this entry comes from: `downloaded`, the torrent's origin grab; `crossSeed`, a cross-seed of the same files found on this tracker; `seedOnly`, a torrent grabbed here then kept for seeding only (its triage tag, no cross-seed naming it): it is never filed (row 866); `published`, a torrent this application created from the same files and published on this tracker (round 11 OPEN 5 = B, « publié par vous »); `draft`, the same torrent while the tracker only keeps it as a draft (K7-G18). Its ratio is computed like any entry's, on its own size
              * @enum {string}
              */
-            provenance: "downloaded" | "crossSeed" | "published" | "draft";
+            provenance: "downloaded" | "crossSeed" | "seedOnly" | "published" | "draft";
             /** @description the entry's ratio on THIS tracker, computed on the torrent's own size — so a cross-seed never divides by zero */
             ratio: number;
             /** @description when the obligation on this entry is met by seed time, Unix-epoch seconds, or null when none is owed */
@@ -3389,6 +3389,8 @@ export interface components {
             /** @enum {string} */
             state: "announced" | "in_library" | "to_grab" | "acquiring" | "pending" | "unverified" | "absorbed";
             lastSearchOutcome?: string | null;
+            /** @description acquiring on a torrent the instance keeps for seeding only (or no longer its own): it will never be filed, and its grabbed row is never searched again — the sheet says « gardé pour le partage seul » (row 866). Served only when true */
+            kept?: boolean;
         };
         SeasonCompleteness: {
             season: number;
@@ -3675,10 +3677,10 @@ export interface components {
         /** @description A TUNNEL CLOSED, said once (Q8, Q9; maquette-blocked § 1.5, § 1.6): present on the card until the account has seen it (`dismissClosure`). A DEMAND (BK3, BK4, BK5) */
         Closure: {
             /**
-             * @description why it closed: the torrent removed from the client, its files gone from a volume still present, or a later-chosen release in place
+             * @description why it closed: the torrent removed from the client, its files gone from a volume still present, a later-chosen release in place, or the instance's own triage leaving the torrent alone for good: `kept_for_seeding` (kept for seeding only) or `not_own` (no longer this instance's), never filed (row 866)
              * @enum {string}
              */
-            reason: "torrent_removed" | "files_absent" | "superseded";
+            reason: "torrent_removed" | "files_absent" | "superseded" | "kept_for_seeding" | "not_own";
             /** @description when it closed, epoch seconds */
             at: number;
             /** @description for `superseded`, the release line of the file in place */

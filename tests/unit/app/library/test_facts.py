@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
+import pytest
+
 from personalscraper.api.metadata._base import ArtworkItem, MediaDetails
+from personalscraper.api.metadata.tvdb import ProviderTitleUnreadableError
 from personalscraper.app.library.facts import (
     GenreId,
     MediaStatus,
+    fetch_details,
     genres_of,
     hero_of,
     https_url,
     status_of,
     trailer_key_of,
 )
+from tests._tvdb_titles import REPAIRED_OVERVIEW, UNREADABLE_ID, UNREADABLE_TITLE, scripted_tvdb_client
 
 
 def test_tmdb_genres_are_read_by_id() -> None:
@@ -81,3 +86,21 @@ def test_a_plain_http_address_is_served_over_https() -> None:
     assert https_url("/api/v1/media/tmdb/1/poster") == "/api/v1/media/tmdb/1/poster"
     assert https_url("") == ""
     assert https_url(None) is None
+
+
+@pytest.mark.parametrize("kind", ["show", None])
+def test_a_sheet_reads_a_title_served_corrupted_as_served(kind: str | None) -> None:
+    """A sheet is shown, never filed: TVDB is asked in the ``AS_SERVED`` mode, never answered as down (503).
+
+    A real ``TVDBClient`` over a scripted transport serves the show's title corrupted with no clean translation;
+    the strict getter, asked afterwards, still refuses it.
+
+    # mutant: the ``AS_SERVED`` mode dropped around the call of ``fetch_details`` (``provider.unavailable``).
+    """
+    client = scripted_tvdb_client()
+
+    details, answered = fetch_details(client, "tvdb", str(UNREADABLE_ID), kind)  # type: ignore[arg-type]
+
+    assert (details.title, details.overview, answered) == (UNREADABLE_TITLE, REPAIRED_OVERVIEW, "show")
+    with pytest.raises(ProviderTitleUnreadableError):
+        client.get_tv(UNREADABLE_ID)

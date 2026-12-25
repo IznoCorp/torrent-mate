@@ -71,7 +71,10 @@ describe("what a torrent owes (row 836, L7)", () => {
   it.each(["time_only", "unknown"] as const)("draws no ratio that frees a %s obligation", (seedRule) => {
     const lines = factsOf({ ...entry, deadline: null }, { ...owed!, seedRule, requiredRatio: null });
     expect(value(lines, "ratioFrees")).toBeUndefined();
-    expect(value(lines, "seedOwed")).toBe(i18next.t("screens.torrents.panel.hours", { hours: "72" }));
+    // ROW 1019: an unknown rule owes no duration — « Partage dû » says its rules are not written, never 72 h.
+    expect(value(lines, "seedOwed")).toBe(seedRule === "unknown"
+      ? i18next.t("screens.torrents.panel.obligationRulesUnwritten")
+      : i18next.t("screens.torrents.panel.hours", { hours: "72" }));
   });
 
   it("says a met-by-ratio outcome with no ratio served, without breaking", () => {

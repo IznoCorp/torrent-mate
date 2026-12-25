@@ -215,6 +215,17 @@ const OBLIGATION_CASES: ObligationCase[] = [
   ["met-ratio", "atteinte par le ratio, servie SANS date (satisfiedAt nul)", { satisfiedBy: "ratio", observedRatio: 1.2, accumulatedSeedTimeSeconds: 50 * 3600 }],
   ["met-earlier", "atteinte autrefois sous la règle écrite à l'ajout, due de nouveau", { metEarlierAt: 1790700000 }],
 ];
+// Row 1019: the invented entry's obligation whose tracker's rules are NOT WRITTEN, as the server serves the
+// pair — `seedRule` unknown, floors 0, no ratio that frees it, nothing read — beside the entry's own deadline
+// state, `rulesUnwritten` naming the tracker with no date (`_deadline_state`). The two fields are posed
+// together, as the server serves them; invented figures.
+const UNWRITTEN_RULE = { seedRule: "unknown", minimumRatio: 0, minimumSeedTimeSeconds: 0 } as const;
+const UNWRITTEN_OBLIGATION = {
+  infoHash: INVENTED_HASH, sourceTracker: INVENTED_TRACKER, ...UNWRITTEN_RULE, requiredRatio: null,
+  ruleShown: "same", writtenRule: UNWRITTEN_RULE, todayRule: null, metEarlierAt: null, observedRatio: null,
+  accumulatedSeedTimeSeconds: null, hitAndRunCount: null,
+} as const;
+const UNWRITTEN_DEADLINE = { deadlineState: "rulesUnwritten", rulesTracker: INVENTED_TRACKER, deadline: null } as const;
 // How far a finger drags a card to rest it open on its right drawer.
 const SWIPE_TRAVEL = 160;
 
@@ -782,6 +793,27 @@ export function trackersStates(): NamedState[] {
         ],
       ];
     }),
+    [
+      "torrent-card-unwritten-rules",
+      "Torrents — la carte de l'entrée INVENTÉE dont l'obligation n'a aucune règle écrite : « règles non renseignées », ni « en cours » ni échéance",
+      () => inventedCard(UNWRITTEN_DEADLINE, () => window.__mocks?.poseObligation(UNWRITTEN_OBLIGATION)),
+    ],
+    [
+      "torrent-panel-unwritten-rules",
+      "Torrents — son panneau : « Obligation » et « Partage dû » disent « règles non renseignées », ni « 0 h » ni « en cours »",
+      () => {
+        inventedCard(UNWRITTEN_DEADLINE, () => window.__mocks?.poseObligation(UNWRITTEN_OBLIGATION));
+        openTorrentPanel(INVENTED_HASH, INVENTED_TRACKER);
+      },
+    ],
+    [
+      "torrent-remove-confirm-unwritten-rules",
+      "Torrents — « Retirer de qBittorrent » sur l'entrée INVENTÉE dont l'obligation n'a aucune règle écrite : la boîte dit que TorrentMate ne sait pas si le partage est dû",
+      () => {
+        inventedCard(UNWRITTEN_DEADLINE, () => window.__mocks?.poseObligation(UNWRITTEN_OBLIGATION));
+        openRemoveConfirm(INVENTED_HASH, INVENTED_TRACKER);
+      },
+    ],
     [
       "torrent-card-long-name",
       "Torrents — un nom de 132 caractères, le plus long d'acquire.db, POSÉ sur President Curtis : entier, jamais coupé",

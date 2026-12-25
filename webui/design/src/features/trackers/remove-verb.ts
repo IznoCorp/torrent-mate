@@ -13,7 +13,7 @@ import { HELD, quietWhenCancelled, read, send, sharedQueryClient } from "../../l
 import type { DialogBlock } from "../../ui/dialog/contract";
 import type { Schemas } from "../../lib/contract-schemas";
 import { neverHeldWords } from "../../lib/unsent-words";
-import { stateOf } from "./obligation-state";
+import { standsOpen, stateOf } from "./obligation-state";
 import { bindsEntry, downloadsKey, entryKey, obligationsKey } from "./queries";
 
 /** The two reads a removal moves: the client's entries, and their obligations. */
@@ -126,7 +126,7 @@ export function openRemoveConfirm(infoHash: string, tracker: string): void {
 }
 
 /**
- * The running obligation an entry owes.
+ * The standing obligation an entry owes, its rules written or not.
  *
  * @param entry The entry.
  * @param obligations Every obligation.
@@ -137,7 +137,7 @@ function runningObligation(
   entry: Schemas["Download"], obligations: Schemas["Obligation"][],
 ): Schemas["Obligation"] | undefined {
   return obligations.find(
-    (obligation) => bindsEntry(obligation, entry) && stateOf(obligation) === "running",
+    (obligation) => bindsEntry(obligation, entry) && standsOpen(obligation),
   );
 }
 
@@ -176,11 +176,13 @@ function openConfirm(
   // the box's bold line fails contrast in the light theme, a debt this
   // confirmation must not add to.
   for (const bound of [entry, ...sameFiles].flatMap((one) => runningObligation(one, obligations) ?? [])) {
+    // RULES NOT WRITTEN (row 1019): no « en cours », no « remplie » — there is no duration to fill.
+    const unwritten = stateOf(bound) === "unknown";
     body.push({
       type: "paragraph",
       runs: [
-        { text: say("obligation", { tracker: bound.sourceTracker }), strong: true },
-        { text: say("obligationBody") },
+        { text: say(unwritten ? "obligationUnwritten" : "obligation", { tracker: bound.sourceTracker }), strong: true },
+        { text: say(unwritten ? "obligationUnwrittenBody" : "obligationBody") },
       ],
     });
   }

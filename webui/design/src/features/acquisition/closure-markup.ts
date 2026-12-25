@@ -12,8 +12,13 @@ import type { MediumCard, MediumCardFoot } from "./card-markup";
 
 // The tone of a closed tunnel's chip: it has ended, and nothing in it is his to judge.
 export const CLOSED_TONE = "neutral";
-// A superseded release: its torrent keeps seeding; any other closure reopens.
-const SUPERSEDED = "superseded";
+// What follows each closure: a superseded release's torrent keeps seeding; a torrent the triage
+// keeps for seeding only stays shared (row 866); any other closure reopens if its torrent comes back.
+const THEN: Readonly<Record<string, string>> = {
+  superseded: "surfaces.card.closure.seeding",
+  kept_for_seeding: "surfaces.card.closure.shared",
+};
+const REOPENS = "surfaces.card.closure.reopens";
 // The closure a folder no torrent carries has when it leaves the staging: its words are the folder's.
 const FILES_ABSENT = "files_absent";
 
@@ -38,11 +43,21 @@ const WINNER_MARK = "\u2063";
  * @returns The two sentences, as markup.
  */
 export function closureMarkup(closure: NonNullable<MediumCard["closure"]>): string {
-  const reason = closure.reason === FILES_ABSENT && closure.folderGone === true ? "folder_gone" : closure.reason;
-  const why = i18next.t(`surfaces.card.closure.${reason}`, { winner: WINNER_MARK });
-  const then = i18next.t(closure.reason === SUPERSEDED ? "surfaces.card.closure.seeding" : "surfaces.card.closure.reopens");
   const winner = escapeMarkup(closure.winner ?? "").replace(RELEASE_BREAK, ".<wbr>");
-  return escapeMarkup(`${why} ${then}`).replace(WINNER_MARK, winner);
+  return escapeMarkup(closureWords(closure, WINNER_MARK)).replace(WINNER_MARK, winner);
+}
+
+/**
+ * The same two sentences as plain text — the journey sheet's first line on a closed journey (row 866 (c)).
+ *
+ * @param closure The closure, as served.
+ * @param winner What stands for the winner's release line; the line itself by default.
+ * @returns The two sentences.
+ */
+export function closureWords(closure: NonNullable<MediumCard["closure"]>, winner = closure.winner ?? ""): string {
+  const reason = closure.reason === FILES_ABSENT && closure.folderGone === true ? "folder_gone" : closure.reason;
+  const why = i18next.t(`surfaces.card.closure.${reason}`, { winner });
+  return `${why} ${i18next.t(THEN[closure.reason] ?? REOPENS)}`;
 }
 
 /**

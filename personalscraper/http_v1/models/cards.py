@@ -247,14 +247,15 @@ class ClosureModel(ContractModel):
     """The contract's ``Closure``: a tunnel closed without filing.
 
     Attributes:
-        reason: Why.
+        reason: Why; ``kept_for_seeding`` and ``not_own`` are the triage's: the torrent is kept for seeding
+            only, or no longer this instance's, and will not be filed.
         at: When, epoch seconds.
         winner: For ``superseded``, the release line in place.
         folder_gone: For ``files_absent``, the medium's staging folder left the disk (not the torrent's
             content from the client's); served only when true.
     """
 
-    reason: Literal["torrent_removed", "files_absent", "superseded"]
+    reason: Literal["torrent_removed", "files_absent", "superseded", "kept_for_seeding", "not_own"]
     at: float
     winner: str | None
     folder_gone: bool | None = None
