@@ -13,6 +13,7 @@ import type { Action } from "../../ui/panel/contract";
 import type { FollowFacts } from "./follow-facts";
 import { STAGED_MEDIUM, carriedMedium } from "../../lib/queue";
 import { ACQUISITION_ID, FOLLOW_KEY, JOURNEY_ID, carriedId, idOffered } from "../../lib/act-ids";
+import { providerAddress } from "../../lib/held-identity";
 import type { Rights } from "../../lib/rights";
 import { actOffered } from "./act-rights";
 
@@ -36,6 +37,18 @@ function forAll(follow: { requesters?: readonly unknown[] }): string {
 // found again by the title, which two media share.
 const onJourney = (facts: FollowFacts, journeyId: string | null = facts.journeyId) => ({ [JOURNEY_ID]: carriedId(journeyId) });
 const onFollow = (facts: FollowFacts) => ({ [FOLLOW_KEY]: carriedId(facts.followKey) });
+/**
+ * The provider identity a medium's act carries beside its verb, as a poster carries it (`data-provider`,
+ * `data-provider-id`, `data-kind`): the rescrape is addressed by it, never by a title two media may share.
+ *
+ * @param follow The medium the panel is about.
+ * @returns The three attributes, or none where the medium names no provider.
+ */
+function onMedium(follow: FollowFacts["follow"]): Record<string, string> {
+  const address = providerAddress(follow.ids, follow.kind);
+  if (address === null) return {};
+  return { provider: address.provider, "provider-id": address.id, ...(address.kind === undefined ? {} : { kind: address.kind }) };
+}
 
 // The status of a follow whose grab is running.
 const BEING_ACQUIRED = "acquiring";
@@ -220,10 +233,10 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
       ? { text: say("otherRelease"), icone: icons.search, target: { releases: follow.title } }
       : null,
     beingAcquired && !facts.toProfile
-      ? { text: say("qualityProfile"), icone: icons.sort, target: { profile: follow.title } }
+      ? { text: say("qualityProfile"), icone: icons.sort, target: { profile: follow.title, ...onFollow(facts) } }
       : null,
     facts.inLibrary
-      ? { text: say("rescrape"), icone: icons.refresh, target: { rescrape: follow.title } }
+      ? { text: say("rescrape"), icone: icons.refresh, target: { rescrape: follow.title, ...onMedium(follow) } }
       : null,
     // Pausing or dropping a follow requires a follow. An incomplete series in
     // the library is not one: nothing is watching it, so there is nothing to

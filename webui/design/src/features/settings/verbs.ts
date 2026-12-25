@@ -6,7 +6,6 @@
 // panels they raise and the acts they forward to stay where they are drawn —
 // `panel-setting.ts`, `panel-secret.ts`, `panel-field.tsx` — so this file grows
 // no producer and imports no other feature.
-import i18next from "i18next";
 import { fillPendingEditsDoor } from "../../lib/pending-edits-door";
 import { panel } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
@@ -48,7 +47,11 @@ function fileList(identifier: string, change: (items: unknown[]) => void): void 
   panel.produce("setting", identifier);
 }
 
-registerVerb("setting", (identifier) => panel.produce("setting", identifier));
+// A panel opens with no row being typed: a row left empty in another panel is not this one's.
+registerVerb("setting", (identifier) => {
+  SETTINGS_STATE.adding = null;
+  panel.produce("setting", identifier);
+});
 
 // A secret is never shown, so its panel offers the only act that exists:
 // replacing it. The producer takes the KEY and reads the layer's answer itself.
@@ -68,12 +71,13 @@ registerVerb("deletefield", (identifier, element) =>
     items.splice(Number(element.dataset.index), 1);
   }));
 
-// A prototype cannot show a keyboard; the added item is named after its place
-// in the list, so the shape of the row is judgeable.
-registerVerb("addfield", (identifier) =>
-  fileList(identifier, (items) => {
-    items.push(i18next.t("settings.field.addedItem", { position: items.length + 1 }));
-  }));
+// « AJOUTER » OPENS AN EMPTY ROW, and files nothing: the value is the person's to type. It used to push the words
+// « valeur N » into the list, which the save then wrote into the configuration.
+registerVerb("addfield", (identifier) => {
+  if (heldSetting(identifier) === undefined) return;
+  SETTINGS_STATE.adding = identifier;
+  panel.produce("setting", identifier);
+});
 
 registerVerb("cancelsetting", (identifier) => settingsVerbs.cancelEdit(identifier));
 
@@ -113,6 +117,8 @@ fillPendingEditsDoor({
   refusal: (identifier) => SETTINGS_STATE.refused.get(identifier)
     ?? (SETTINGS_STATE.modifs.has(identifier)
       ? SETTINGS_STATE.refused.get(`${identifier.split(":")[0]}:`) : undefined),
+  conflicted: (identifier) => SETTINGS_STATE.conflictFiles.includes(identifier.split(":")[0]),
+  held: (identifier) => SETTINGS_STATE.sent.get(identifier.split(":")[0])?.values.has(identifier) === true,
   waiting: () => SETTINGS_STATE.modifs.size,
   save: () => settingsVerbs.save(),
   written: (file, over) => renewPins(file, over),

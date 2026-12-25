@@ -37,7 +37,7 @@ fi
 
 # Rules that read what only the operator's machine has (the live config, the
 # installed PWA): left out under --ci.
-CI_EXCLUDED=(entry.py pwa.py settings.py address.py)
+CI_EXCLUDED=(entry.py pwa.py address.py)
 
 CI_MODE=0
 RULES_ONLY=0

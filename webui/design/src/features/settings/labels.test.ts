@@ -107,3 +107,20 @@ describe("a torrent client's scope", () => {
       .toBe(settingLabels.subject({ file: "scraper", key: "fuzzy_match.movies.threshold", type: "number", raw: 1, topic: TOPIC_OF }));
   });
 });
+
+// « Rapprochement approximatif »: the three labels say what `conf/models/fuzzy.py` holds. Two are likeness scores
+// (0-100) a short and a long title must reach; one is the length under which a title counts as short. They read
+// the other way round: a score was called a length, and the length « un titre raccourci ».
+describe("the fuzzy-match thresholds", () => {
+  const label = (key: string) => i18next.t(`settings.labels.${key}`, { lng: "fr" });
+
+  it("names the two scores as scores", () => {
+    expect(label("short_title_threshold")).toMatch(/^Score de ressemblance exigé .* titre court/); // french-ok: the label's own words
+    expect(label("long_title_threshold")).toMatch(/^Score de ressemblance exigé .* titre long/); // french-ok: the label's own words
+  });
+
+  it("names the length as the length under which a title is short", () => {
+    expect(label("short_title_length")).toMatch(/^Longueur .* titre .* court/); // french-ok: the label's own words
+    expect(label("short_title_length")).not.toContain("raccourci"); // french-ok: the false word
+  });
+});

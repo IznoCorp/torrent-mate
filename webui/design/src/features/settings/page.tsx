@@ -32,7 +32,7 @@ import { createPortal } from "react-dom";
 import { Icon } from "../../ui/icon";
 import { TopicRow } from "../../ui/topic-row";
 import { Chip } from "../../ui/chip";
-import { type Setting, type SettingsTopic } from "../../features/settings/types";
+import { type Secret, type Setting, type SettingsTopic } from "../../features/settings/types";
 import { SETTINGS_STATE, changedFiles, fileName } from "./state";
 import { store, useStoreContent } from "../../lib/store-access";
 import { settingInWords } from "../../lib/setting-words";
@@ -113,6 +113,34 @@ function SettingRow({
         ) : null}
       </span>
       <span className="rv" data-part="setting/value"><Breakable text={said} at={VALUE_BREAKS} /></span>
+    </button>
+  );
+}
+
+/**
+ * One secret's row: its name, its key, and whether it is set — never its value.
+ *
+ * Drawn by the secrets rubric and by the search, which reads the secrets beside the settings.
+ */
+function SecretRow({ secret, sources }: { secret: Secret; sources: RecommendationSource[] }): ReactElement {
+  const { t } = useTranslation();
+  return (
+    <button className={settingsRow()} data-part="setting/row" data-secret={secret.key}>
+      <span className="rl" data-part="setting/label">
+        {t(`settings.secrets.${secret.key}`, { defaultValue: secret.key })}{" "}
+        <span className="rf" data-part="setting/origin">{secret.key}</span>
+      </span>
+      <span className="rv" data-part="setting/value">
+        {/* A KEY THE SOURCE REFUSES is not « définie » alone: the server says the last refresh was refused (row 916). */}
+        {secret.defined && refusingSecret(secret.key, sources) ? (
+          <Chip tone="danger" label={t("screens.settings.secretRefused")} />
+        ) : (
+          <Chip
+            tone={secret.defined ? "success" : "warning"}
+            label={secret.defined ? t("screens.settings.secretSet") : t("screens.settings.secretUnset")}
+          />
+        )}
+      </span>
     </button>
   );
 }
@@ -275,30 +303,7 @@ export function SettingsPage(): ReactElement | null {
         <h2 className={sectionHeading()} data-part="heading">{t("screens.settings.secretsTitle")}</h2>
         <p className={qualityHint()}>{t("screens.settings.secretsHint")}</p>
         <div className={factsPanel()} data-part="panel">
-          {SECRETS.map((secret) => (
-            <button
-              className={settingsRow()}
-              data-part="setting/row"
-              data-secret={secret.key}
-              key={secret.key}
-            >
-              <span className="rl" data-part="setting/label">
-                {t(`settings.secrets.${secret.key}`, { defaultValue: secret.key })}{" "}
-                <span className="rf" data-part="setting/origin">{secret.key}</span>
-              </span>
-              <span className="rv" data-part="setting/value">
-                {/* A KEY THE SOURCE REFUSES is not « définie » alone: the server says the last refresh was refused (row 916). */}
-                {secret.defined && refusingSecret(secret.key, SOURCES) ? (
-                  <Chip tone="danger" label={t("screens.settings.secretRefused")} />
-                ) : (
-                  <Chip
-                    tone={secret.defined ? "success" : "warning"}
-                    label={secret.defined ? t("screens.settings.secretSet") : t("screens.settings.secretUnset")}
-                  />
-                )}
-              </span>
-            </button>
-          ))}
+          {SECRETS.map((secret) => <SecretRow key={secret.key} secret={secret} sources={SOURCES} />)}
         </div>
         <div className={guidance()} data-part="guidance">
           <b>{t("screens.settings.secretsNoteLead")}</b>
@@ -336,11 +341,19 @@ export function SettingsPage(): ReactElement | null {
         settingLabel(setting).toLowerCase().includes(query) ||
         setting.key.toLowerCase().includes(query),
     );
+    // THE SECRETS ARE SEARCHED TOO, by their name and their key: « tmdb » found the provider's switch and never the
+    // key it needs, under a count that said « réglages » over the settings alone.
+    const secrets = SECRETS.filter(
+      (secret) =>
+        t(`settings.secrets.${secret.key}`, { defaultValue: secret.key }).toLowerCase().includes(query) ||
+        secret.key.toLowerCase().includes(query),
+    );
+    const hits = found.length + secrets.length;
     return (
       <>
         <SearchField />
         <SettingsBanners />
-        {found.length === 0 ? (
+        {hits === 0 ? (
           <Markup
             className={emptyNote()} data-part="empty-state"
             html={emptyNoteMarkup(
@@ -352,10 +365,10 @@ export function SettingsPage(): ReactElement | null {
           <>
             <p className={qualityHint()}>
               {t(
-                found.length > 1
+                hits > 1
                   ? "screens.settings.countMany"
                   : "screens.settings.countOne",
-                { found: found.length, total: all.length },
+                { found: hits, total: all.length + SECRETS.length },
               )}
             </p>
             <div className={factsPanel()} data-part="panel">
@@ -369,6 +382,7 @@ export function SettingsPage(): ReactElement | null {
                   stopped={stopped(setting)}
                 />
               ))}
+              {secrets.map((secret) => <SecretRow key={secret.key} secret={secret} sources={SOURCES} />)}
             </div>
           </>
         )}
@@ -386,8 +400,10 @@ export function SettingsPage(): ReactElement | null {
       ))}
       <TopicRow title={t("screens.settings.secretsTitle")} subtitle={t("screens.settings.secretsSubtitle")}
         value={String(SECRETS.length)} target={{ "data-topic": "secrets" }} />
-      <TopicRow title={t("screens.settings.rankingTitle")} subtitle={t("screens.settings.rankingSubtitle")}
+      <TopicRow title={t("screens.settings.defaultProfileTitle")} subtitle={t("screens.settings.defaultProfileSubtitle")}
         value={t("screens.settings.arrow")} target={{ "data-profile": "global" }} />
+      <TopicRow title={t("screens.settings.rankingTitle")} subtitle={t("screens.settings.rankingSubtitle")}
+        value={t("screens.settings.arrow")} target={{ "data-ranking-editor": "" }} />
       <div className="note" data-part="note">
         <b>{t("screens.settings.mapNoteLead")}</b>
         {t("screens.settings.mapNoteRest")}

@@ -37,7 +37,7 @@ from playwright.async_api import async_playwright
 journal = Journal("R189 — a redraw replaces its entry")
 
 # The settings page itself. The RUBRIC is not named here and the row is not
-# either: they are found the way `settings_editing.py` finds them — by the TYPE
+# either: they are found by the TYPE
 # the panel can answer — because a literal id written into a rule falls the day
 # a fixture is reworded, for a reason that is not a defect.
 ADDRESS = "settings"

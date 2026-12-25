@@ -23,7 +23,7 @@ import { dialog, panel, toast, redraw, icons } from "../../lib/shell-doors";
 import { settingLabels, settingNote } from "./labels";
 import { settingInWords } from "../../lib/setting-words";
 import { refusalWords } from "../../lib/refusal";
-import { changeSetting, sameValue } from "./pending-edits";
+import { addListItem, changeSetting, sameValue } from "./pending-edits";
 import { SETTINGS_STATE, fileName, typedValue } from "./state";
 
 // THE ICONS COME THROUGH THE ENGINE'S DRAWING SLICE, not by importing
@@ -40,7 +40,7 @@ import { SETTINGS_STATE, fileName, typedValue } from "./state";
 // that is not a switch, a list or an unbuildable structure ends up in the same
 // `<input>`. Kept as the set of what IS typed rather than as the set of what is
 // not, so a kind added to the schema has to be named before it gains a control.
-const TYPED_FIELDS = new Set(["text", "path", "number", "duration"]);
+const TYPED_FIELDS = new Set(["text", "path", "number", "duration", "schedule"]);
 
 /**
  * Finds one setting among those the layer answered.
@@ -166,7 +166,8 @@ function settingPanel(identifier: string, cache: PanelCache): PanelDescriptor | 
           // edit on the tap that changes them, so there is nothing held back
           // for a « Valider » to release, and a button that files what is
           // already filed is a button that teaches the wrong thing.
-          readOnly || byHand || !TYPED_FIELDS.has(setting.type)
+          // AND FOR A LIST WHOSE NEW ROW IS OPEN: that row is typed too.
+          readOnly || byHand || !(TYPED_FIELDS.has(setting.type) || SETTINGS_STATE.adding === identifier)
             ? null
             : {
                 text: translate("panels.setting.commit"),
@@ -192,7 +193,7 @@ function settingPanel(identifier: string, cache: PanelCache): PanelDescriptor | 
    panel that offers it. It was the `data-cancelsetting` branch of
    `engine/legacy.js@c0a5062ac`, and it moved here because a producer owns the verbs its own surface carries
    (`frame-model.md` Part 12). Its rule was written FIRST, against the engine's
-   branch, and seen red under a mutation of it — `harness/settings.py`'s
+   branch, and seen red under a mutation of it — a harness rule since deleted, whose holds were
    « cancelling drops that edit », « and leaves every other edit standing »,
    « and the panel is gone ».
 
@@ -245,6 +246,13 @@ type SettingsVerbs = {
    value lines and the bottom bar all read the edit, and a file that landed
    without the surface moving is the species this wave exists to end. */
 function commitEdit(identifier: string): void {
+  // A LIST'S NEW ROW is filed at the list's end; left empty, it files nothing and stays open.
+  const row = document.querySelector<HTMLInputElement>(
+    `#sheetin [data-part="field/list-input"][data-field="${CSS.escape(identifier)}"]`);
+  if (row !== null) {
+    if (addListItem(identifier, row.value)) panel.produce("setting", identifier);
+    return;
+  }
   const field = document.querySelector<HTMLInputElement>(
     `#sheetin [data-part="field/input"][data-field="${CSS.escape(identifier)}"]`);
   if (field === null) return;

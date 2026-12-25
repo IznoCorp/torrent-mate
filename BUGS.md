@@ -33,8 +33,6 @@ Nothing known.
 
 | Journey | Defect | Where |
 | --- | --- | --- |
-| Settings | The quality profile screen says « Profil enregistré » and saves nothing [651, 859] | `features/releases/quality-screen.tsx:316`; no contract write for the profile |
-| Settings | « Ajouter » on a list setting writes the text « valeur N » into the configuration [666] | `features/settings/verbs.ts:73` |
 | Add | « Remplacer » on a film the library holds says « remplacement en file » and sends nothing [1012] | `features/acquisition/add-verbs.ts:203`; a server half sits in the draft torrent-mate#1524 |
 | Follow | An episode of a followed show, acquired then deleted, is never asked again [1018] | code: `acquire/detect.py:855` |
 | Follow | A search a tracker outage left inconclusive waits its whole tier (a day, seven days) before the next try [1014] | code: `acquire/cadence.py:97` |
@@ -44,7 +42,7 @@ Nothing known.
 | Acquisition | A withheld replacement of a blocked download is said on no screen [954] | fix in torrent-mate#1494, open |
 | Acquisition | A pending one-off request with no card cannot be cancelled [1016] | code: `app/tunnels/read_model.py` |
 | Acquisition | A title-suspect Plex card offers a « Corriger » that changes nothing [721] | code: `app/tunnels/plex.py:255` |
-| Acquisition | Several acts still travel by a title: with two media of one title they reach the first [736, 643] | `routes/releases.tsx:22`, `routes/quality.tsx:24`, `follow-actions.ts:226`, `plex-verbs.ts:62` |
+| Acquisition | Two screens are still addressed by a title: with two media of one title the releases screen's take and the resolution screen's Plex answer reach the first; so does the media sheet's own « Re-scraper » button [736, 643] | `routes/releases.tsx:22` (`features/releases/verbs.ts` crosses the title to a key), `features/acquisition/plex-verbs.ts:62`, `features/media/media-details.tsx:132` |
 | Library | A medium whose id sits in two folders cannot be deleted from the screen [750] | code: `app/library/deleting.py:575` |
 | Library | A library rescrape would write double-encoded episode names (« lÃ¨vres ») [1007] | fix in torrent-mate#1516, open |
 | Library | A rescrape or restore refuses a real folder on a title or year differing only in form (« & » against « et », brackets) [962] | code: `scraper/_film_identity.py:44` |
@@ -90,8 +88,8 @@ browser only, no refetch on focus or reconnect · [765, 850, 864] panel and outb
 stale comment.
 
 Settings and accounts: [887, 909] no economy fields for a tracker without its block, defaults drawn as
-written values · [868] the delete permit reads the tracker rules once at start · [668] an invalid
-category pattern accepted · [679] an empty body on a maintenance run asks the real run · [653] a
+written values · [868] the delete permit reads the tracker rules once at start · [679] an empty body on a
+maintenance run asks the real run · [653] a
 password change keeps sessions open, a requester reads every requester's decisions · [947, 948, 888] a
 refused provider or tracker key said as an outage · [982] a failed first read of a sentence catalogue
 cached for the process's life · [976, 922, 919, 988, 849] obligation edge cases (panel without the

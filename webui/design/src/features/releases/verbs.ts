@@ -29,6 +29,7 @@ import { registerVerb } from "../../lib/verbs";
 import { bridge, panel, screens, toast, redraw } from "../../lib/shell-doors";
 import { queueActions, queueNow } from "../../lib/queue";
 import { followKeyOfTitle } from "../../lib/follow-key";
+import { idOn } from "../../lib/act-ids";
 import { releases } from "./queries";
 import { baseTitle } from "../../lib/titles";
 
@@ -133,4 +134,6 @@ registerVerb("releases", (title) => screens.releases(title));
 // The quality profile. Both are ROUTES, and opening one STACKS wherever it is
 // asked from (§ 16 rule 1, DECIDED 2 = A): over the release screen, whose
 // Retour gives it back, and over a panel's entry.
-registerVerb("profile", (profile) => screens.profile(profile));
+// ADDRESSED BY THE FOLLOW'S KEY the act carries beside its verb (`data-follow-key`), never by the title two media
+// may share; an act that carries none — the default profile, a card no identity names — opens at its value.
+registerVerb("profile", (profile, element) => screens.profile(idOn(element, "followKey") ?? profile));

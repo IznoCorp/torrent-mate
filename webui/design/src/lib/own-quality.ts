@@ -1,25 +1,31 @@
-// The account's own quality floor on one acquisition, and the floor in force
-// (§ 17; round 10 Q6) — read and written by the quality screen, which belongs to
-// the releases feature and may not import the acquisition one (invariant 7).
-import i18next from "i18next";
+// What the quality screen reads and writes: the account's own floor on one acquisition and the floor in force
+// (§ 17; round 10 Q6), and the default profile's accepted audio. The screen belongs to the releases feature and
+// may import neither the acquisition feature nor the settings one (invariant 7), so both live here.
+//
+// THE SERVER HOLDS TWO THINGS, and the screen offers no control beyond them: a follow's floor, per requester
+// (`setAcquisitionQuality`), and the audio every follow accepts (`acquire.accepted_audio`, a configuration
+// setting written as Réglages writes any other).
 import { useQuery, type QueryClient } from "@tanstack/react-query";
+import i18next from "i18next";
 
-import { followKeyOfTitle, followSegment } from "./follow-key";
-import { read, send } from "./query-client";
-import { toast } from "./shell-doors";
+import { followKeyOf, followSegment } from "./follow-key";
+import { pendingEdits } from "./pending-edits-door";
+import { HELD, read, send } from "./query-client";
+import { failureWords, refusalWords } from "./refusal";
 import { useUiState } from "./store-access";
 import type { Schemas } from "./contract-schemas";
 
 // The follows' own read — the key the acquisition feature reads them under.
 const FOLLOWS_KEY = ["/api/v1/acquisition/followed"];
 
-/**
- * The follow one title names, as the follows' read answers it.
- *
- * @param title The acquisition.
- * @returns The follow, or undefined when none carries that title.
- */
-export function useFollowOf(title: string): Schemas["Follow"] | undefined {
+// The settings catalogue — the key Réglages reads it under.
+const CATALOGUE_KEY = ["/api/v1/config/schema"];
+
+/** The setting that holds the audio a release must carry, for every follow. */
+export const ACCEPTED_AUDIO_KEY = "acquire.accepted_audio";
+
+/** The follows of the world on show, as the acquisition feature caches them. */
+function useFollows(): Schemas["Follow"][] | undefined {
   // PER WORLD, under the key the acquisition feature caches them at: the dense
   // world's follows are not the real one's.
   const world = useUiState().scen === "loaded" ? "loaded" : "";
@@ -28,24 +34,159 @@ export function useFollowOf(title: string): Schemas["Follow"] | undefined {
     queryFn: async () =>
       read<Schemas["Follow"][]>("/api/v1/acquisition/followed", new URLSearchParams(world ? { scenario: world } : {})),
   });
-  return data?.find((one) => one.title === title);
+  return data;
 }
 
 /**
- * Writes the caller's own quality floor on one of its follows.
+ * The follow one title names, as the follows' read answers it.
+ *
+ * @param title The acquisition.
+ * @returns The follow, or undefined when none carries that title.
+ */
+export function useFollowOf(title: string): Schemas["Follow"] | undefined {
+  return useFollows()?.find((one) => one.title === title);
+}
+
+/** The follow a quality screen is about, and whether its address names more than one. */
+export type FollowAt = {
+  /** The follow, or undefined when none answers or several do. */
+  follow: Schemas["Follow"] | undefined;
+  /** True when the address is a title several follows carry: none is picked. */
+  ambiguous: boolean;
+  /** True once the follows were read. */
+  read: boolean;
+};
+
+/**
+ * The follow a quality screen's address names.
+ *
+ * THE ADDRESS IS THE MEDIUM'S KEY (`<provider>:<providerId>`), as every operation on a follow takes it. An
+ * address that is a title — a card no identity names, a link written before — finds its follow only when ONE
+ * follow carries that title: two media may share one, and the first of them is not the one asked for.
+ *
+ * @param subject The address: a follow's key, or a title.
+ * @returns The follow, and whether the address was ambiguous.
+ */
+export function useFollowAt(subject: string): FollowAt {
+  const follows = useFollows();
+  if (follows === undefined) return { follow: undefined, ambiguous: false, read: false };
+  const keyed = follows.find((one) => followKeyOf(one) === subject);
+  if (keyed !== undefined) return { follow: keyed, ambiguous: false, read: true };
+  const titled = follows.filter((one) => one.title === subject);
+  return { follow: titled.length === 1 ? titled[0] : undefined, ambiguous: titled.length > 1, read: true };
+}
+
+/** What a write of the caller's floor came to. */
+export type QualitySaved =
+  | { kind: "saved"; follow: Schemas["Follow"] }
+  | { kind: "held" }
+  | { kind: "refused"; words: string };
+
+/**
+ * Writes the caller's own quality floor on one of its follows, and answers what the server said.
  *
  * @param client The cache the follows are read from again.
- * @param title The follow.
+ * @param key The follow's key (`<provider>:<providerId>`), never a title.
  * @param floor The resolution floor, or null to follow the default profile.
+ * @returns The follow as the server answered it, « held » when the outbox keeps the write, or the refusal's words.
  */
-export async function setOwnQuality(client: QueryClient, title: string, floor: string | null): Promise<void> {
+export async function saveOwnQuality(client: QueryClient, key: string, floor: string | null): Promise<QualitySaved> {
   try {
-    // THE FOLLOW IS ADDRESSED BY ITS MEDIUM'S KEY (K3-G1), crossed from the title at the door.
-    const key = await followKeyOfTitle(title);
-    if (key === null) throw new Error(`no provider identity names ${title}`);
-    await send("PUT", `/api/v1/acquisition/followed/${followSegment(key)}/quality`, { profile: floor });
+    const answered = await send<Schemas["Follow"]>(
+      "PUT", `/api/v1/acquisition/followed/${followSegment(key)}/quality`, { profile: floor });
+    if (answered === HELD) return { kind: "held" };
     await client.refetchQueries({ queryKey: FOLLOWS_KEY });
-  } catch {
-    toast?.show({ message: i18next.t("verbs.acquisitionSettings.refused") });
+    return { kind: "saved", follow: answered as Schemas["Follow"] };
+  } catch (failure) {
+    return { kind: "refused", words: refusalWords(failure, "verbs.acquisitionSettings.refused") };
   }
+}
+
+/** The accepted audio as the catalogue serves it, and the identifier its edit is filed under. */
+export type AcceptedAudio = {
+  /** `<file>:<key>`, as the pending edits name a setting. */
+  identifier: string;
+  /** The audio tiers the file holds. */
+  value: string[];
+};
+
+/**
+ * The default profile's accepted audio, read from the settings catalogue.
+ *
+ * @returns The setting; undefined while the catalogue is unread, null when it serves no such setting or failed.
+ */
+export function useAcceptedAudio(): AcceptedAudio | null | undefined {
+  const { data, isError } = useQuery({
+    queryKey: CATALOGUE_KEY,
+    queryFn: async () => read<Schemas["SettingsTopic"][]>("/api/v1/config/schema"),
+  });
+  if (isError) return null;
+  if (data === undefined) return undefined;
+  const setting = data.flatMap((topic) => topic.settings).find((one) => one.key === ACCEPTED_AUDIO_KEY);
+  if (setting === undefined || !Array.isArray(setting.raw)) return null;
+  return { identifier: `${setting.file}:${setting.key}`, value: (setting.raw as unknown[]).map(String) };
+}
+
+/**
+ * What a save of the default profile came to.
+ *
+ * `waiting` is a write that left and is kept until the network is back; `conflict` is a file that moved on disk
+ * under the edit, which no further press resolves; `blocked` is an edit left unsent because another edit of the
+ * same file was refused.
+ */
+export type DefaultProfileSaved =
+  | { kind: "saved" }
+  | { kind: "waiting" }
+  | { kind: "conflict" }
+  | { kind: "blocked" }
+  | { kind: "refused"; words: string };
+
+/**
+ * Saves the pending edit of the accepted audio — the write Réglages makes — and answers what came of it.
+ *
+ * THE ANSWER IS READ OFF THE EDITS THEMSELVES: a refusal the server gave is kept on the setting, an edit gone was
+ * written, and an edit still pending was not — because its file moved on disk (a conflict), because its write is
+ * kept until the network is back, or because another edit of the same file was refused and nothing was written.
+ *
+ * A SAVE THAT THROWS IS AN ANSWER TOO: the pending edits' save rethrows what is not a request's failure, and a
+ * screen left waiting on it would keep its button busy and say nothing.
+ *
+ * @param identifier The setting's `<file>:<key>`.
+ * @returns What the save came to; « waiting » too when no feature owns the pending edits.
+ */
+export async function saveAcceptedAudio(identifier: string): Promise<DefaultProfileSaved> {
+  const door = pendingEdits();
+  if (door === undefined) return { kind: "waiting" };
+  try {
+    await door.save();
+  } catch (failure) {
+    return { kind: "refused", words: refusalWords(failure, "refusals.internal") };
+  }
+  const refusal = door.refusal(identifier);
+  if (refusal !== undefined) return { kind: "refused", words: failureWords(refusal) ?? refusalWords(refusal, "refusals.internal") };
+  if (door.pending(identifier) === undefined) return { kind: "saved" };
+  if (door.conflicted(identifier)) return { kind: "conflict" };
+  return { kind: door.held(identifier) ? "waiting" : "blocked" };
+}
+
+// The sentence of each outcome that is not the server's own refusal.
+const DEFAULT_PROFILE_SAID = {
+  saved: "screens.profile.savedDefault",
+  waiting: "screens.profile.held",
+  conflict: "screens.profile.conflictDefault",
+  blocked: "screens.profile.blockedDefault",
+} as const;
+
+/**
+ * Says what a save of the default profile came to.
+ *
+ * @param answered The save's outcome.
+ * @returns The sentence the screen draws.
+ */
+export function defaultProfileSaid(answered: DefaultProfileSaved): string {
+  if (answered.kind === "refused") return answered.words;
+  const said = i18next.t(DEFAULT_PROFILE_SAID[answered.kind]);
+  // A WRITTEN FILE OWES A RESTART (`app/configuration/restart.py`): a supervisor's pass reads the configuration
+  // afresh, the web process keeps the one it started with. Réglages draws that banner; this screen says it.
+  return answered.kind === "saved" ? `${said} ${i18next.t("screens.profile.restartOwed")}` : said;
 }
