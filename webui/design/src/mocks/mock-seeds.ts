@@ -34,11 +34,12 @@ import { poseSearchFiltered } from "./handlers/posed-search-filtered";
 import { poseStepError } from "./handlers/posed-step-error";
 import { poseAskCounts } from "./handlers/posed-asks";
 import { poseSearchRefusals } from "./handlers/posed-refusals";
-import { poseUnverifiedSeasons } from "./handlers/completeness";
+import { poseKeptEpisode, poseUnverifiedSeasons } from "./handlers/completeness";
 import { poseNoSuggestionSource } from "./handlers/posed-no-source";
 import { poseSourceOutcome } from "./handlers/posed-source-outcome";
 import { poseSchedulerJobOff } from "./handlers/system";
 import { poseCompleteDownloads } from "./handlers/posed-arrival";
+import { poseInventedFlight, poseSeedOnlyTorrent } from "./handlers/posed-seed-only";
 import { poseNoStage } from "./handlers/posed-no-stage";
 import { poseClosedNeverLived, poseClosure, poseFiled, poseFiledByHand, poseKeptNewer, poseMediumBack } from "./handlers/posed-closure";
 import { sameItem } from "./handlers/same-item";
@@ -115,6 +116,7 @@ export type MockSeeds = {
   poseSearchRefusals: typeof poseSearchRefusals;
   /** Poses a follow's seasons from one on as not yet verified in Plex — a DERIVATION, never read: the backend serves each episode's state (row 611). */
   poseUnverifiedSeasons: typeof poseUnverifiedSeasons;
+  poseKeptEpisode: typeof poseKeptEpisode;
   /** Lays one acquisition's journey with no stage — a DERIVATION, never read: the backend serves the stages its tunnel recorded, none here (row 758). */
   poseNoStage: typeof poseNoStage;
   /** Poses downloads complete and in no tunnel — a DERIVATION, never read: the backend serves the ladder (row 403). */
@@ -129,6 +131,10 @@ export type MockSeeds = {
   poseClosedNeverLived: typeof poseClosedNeverLived;
   /** The vanished medium back: a new tunnel under the same key, the closed one still unseen (BK3). */
   poseMediumBack: typeof poseMediumBack;
+  /** An invented film in « En cours », for the states that show no real medium (row 866). */
+  poseInventedFlight: typeof poseInventedFlight;
+  /** An invented film's torrent kept for seeding only, never filed (row 866). */
+  poseSeedOnlyTorrent: typeof poseSeedOnlyTorrent;
   /** The medium filed by hand elsewhere: its tunnel ends with no card (BK3). */
   poseFiledByHand: typeof poseFiledByHand;
   /** A pack filed save the episodes a later choice holds, each named in its journey (BK4). */
@@ -239,6 +245,7 @@ export const mockSeeds: MockSeeds = {
   poseAskCounts,
   poseSearchRefusals,
   poseUnverifiedSeasons,
+  poseKeptEpisode,
   poseNoSuggestionSource,
   poseSourceOutcome,
   poseSchedulerJobOff,
@@ -250,6 +257,8 @@ export const mockSeeds: MockSeeds = {
   poseClosure,
   poseClosedNeverLived,
   poseMediumBack,
+  poseInventedFlight,
+  poseSeedOnlyTorrent,
   poseFiledByHand,
   poseKeptNewer,
   poseFiled,

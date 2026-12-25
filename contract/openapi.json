@@ -12115,10 +12115,11 @@
             "enum": [
               "downloaded",
               "crossSeed",
+              "seedOnly",
               "published",
               "draft"
             ],
-            "description": "where this entry comes from: `downloaded`, the torrent's origin grab; `crossSeed`, a cross-seed of the same files found on this tracker; `published`, a torrent this application created from the same files and published on this tracker (round 11 OPEN 5 = B, « publié par vous »); `draft`, the same torrent while the tracker only keeps it as a draft (K7-G18). Its ratio is computed like any entry's, on its own size"
+            "description": "where this entry comes from: `downloaded`, the torrent's origin grab; `crossSeed`, a cross-seed of the same files found on this tracker; `seedOnly`, a torrent grabbed here then kept for seeding only (its triage tag, no cross-seed naming it): it is never filed (row 866); `published`, a torrent this application created from the same files and published on this tracker (round 11 OPEN 5 = B, « publié par vous »); `draft`, the same torrent while the tracker only keeps it as a draft (K7-G18). Its ratio is computed like any entry's, on its own size"
           },
           "ratio": {
             "type": "number",
@@ -12955,6 +12956,10 @@
               "string",
               "null"
             ]
+          },
+          "kept": {
+            "type": "boolean",
+            "description": "acquiring on a torrent the instance keeps for seeding only (or no longer its own): it will never be filed, and its grabbed row is never searched again — the sheet says « gardé pour le partage seul » (row 866). Served only when true"
           }
         },
         "required": [
@@ -13911,9 +13916,11 @@
             "enum": [
               "torrent_removed",
               "files_absent",
-              "superseded"
+              "superseded",
+              "kept_for_seeding",
+              "not_own"
             ],
-            "description": "why it closed: the torrent removed from the client, its files gone from a volume still present, or a later-chosen release in place"
+            "description": "why it closed: the torrent removed from the client, its files gone from a volume still present, a later-chosen release in place, or the instance's own triage leaving the torrent alone for good: `kept_for_seeding` (kept for seeding only) or `not_own` (no longer this instance's), never filed (row 866)"
           },
           "at": {
             "type": "number",

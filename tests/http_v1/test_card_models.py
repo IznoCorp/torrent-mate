@@ -294,3 +294,13 @@ def test_a_plex_match_says_when_plex_found_nothing(match: PlexMatch, served: dic
     body = QueueCardModel.from_card(_card(plex_match=match)).model_dump(by_alias=True, exclude_unset=True)
 
     assert body["plexMatch"] == served
+
+
+@pytest.mark.parametrize("reason", [ClosureReason.KEPT_FOR_SEEDING, ClosureReason.NOT_OWN])
+def test_a_closure_of_the_triage_is_served_under_its_own_name(reason: ClosureReason) -> None:
+    """Row 866 (b): the two closures of the triage reach the wire, named as the contract spells them."""
+    body = QueueCardModel.from_card(_card(closure=Closure(reason, 9, None))).model_dump(
+        by_alias=True, exclude_unset=True
+    )
+
+    assert body["closure"]["reason"] == reason.value
