@@ -10,6 +10,7 @@ either side changes alone.
 
 from __future__ import annotations
 
+import logging
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -27,11 +28,11 @@ from personalscraper.acquire.delete_authority import (
     DeleteAuthority,
     build_delete_authority,
 )
-from personalscraper.acquire.domain import SeedObligation
+from personalscraper.acquire.domain import SeedObligation, SeedRuleName
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.torrent._base import TorrentItem
 from personalscraper.conf.models.acquire import AcquireConfig
-from personalscraper.conf.models.api_config import TrackerEconomyConfig
+from personalscraper.conf.models.api_config import TorrentScope, TrackerEconomyConfig
 from personalscraper.core.delete_permit import ALLOW, ObligationsUnreadable
 from personalscraper.core.event_bus import EventBus
 
@@ -62,15 +63,19 @@ def store(tmp_path: Path) -> Iterator[ConcreteAcquireStore]:
 class _Client:
     """A torrent client whose by-hash listing answers the torrents it lists, or refuses to answer."""
 
-    def __init__(self, contents: dict[str, Path] | None = None, *, answers: bool = True) -> None:
+    def __init__(
+        self, contents: dict[str, Path | None] | None = None, *, answers: bool = True, category: str = "mine"
+    ) -> None:
         """Hold what the client lists.
 
         Args:
-            contents: Info hash → where its files lie.
+            contents: Info hash → where its files lie (``None``: listed with no content path).
             answers: ``False``: every listing raises (the client does not answer).
+            category: The category every listed torrent sits in.
         """
         self.contents = contents or {}
         self.answers = answers
+        self.category = category
 
     def get_by_hashes(self, hashes: set[str]) -> list[TorrentItem]:
         """Return the listed torrents among *hashes*.
@@ -88,7 +93,15 @@ class _Client:
             raise ConnectionError("client unreachable")
         asked = {one.lower() for one in hashes}
         return [
-            TorrentItem(hash=h, name=path.name, size_bytes=1, progress=1.0, state="uploading", content_path=path)
+            TorrentItem(
+                hash=h,
+                name=h,
+                size_bytes=1,
+                progress=1.0,
+                state="uploading",
+                content_path=path,
+                category=self.category,
+            )
             for h, path in self.contents.items()
             if h.lower() in asked
         ]
@@ -103,7 +116,16 @@ class _World:
     store: ConcreteAcquireStore
 
 
-def _world(store: ConcreteAcquireStore, tmp_path: Path, client: _Client | None, *, owed: bool = True) -> _World:
+def _world(
+    store: ConcreteAcquireStore,
+    tmp_path: Path,
+    client: _Client | None,
+    *,
+    owed: bool = True,
+    tracker: str = "tracker-a",
+    seed_rule: SeedRuleName | None = None,
+    scope: TorrentScope | None = None,
+) -> _World:
     """A held film's folder with one seed obligation on its file, and the authority the filing builds.
 
     Args:
@@ -111,6 +133,9 @@ def _world(store: ConcreteAcquireStore, tmp_path: Path, client: _Client | None, 
         tmp_path: The test's temporary directory.
         client: The torrent client; ``None`` when none is configured.
         owed: The obligation still owes its seeding (else it is met by the wall clock on its floor).
+        tracker: The obligation's tracker; one with no economy configured has no rule written.
+        seed_rule: The rule written on the row (``unknown``: the tracker declares no economy).
+        scope: The instance's scope in a shared client; ``None`` is the whole client.
 
     Returns:
         The world.
@@ -121,14 +146,21 @@ def _world(store: ConcreteAcquireStore, tmp_path: Path, client: _Client | None, 
     store.seed.add(
         SeedObligation(
             info_hash=OWED,
-            source_tracker="tracker-a",
+            source_tracker=tracker,
             min_seed_time_s=999_999 if owed else 60,
             min_ratio=1.0,
             added_at=int(time.time()) - (0 if owed else 3_600),
             dispatched_path=str(folder / "Film.mkv"),
+            seed_rule=seed_rule,
         )
     )
-    authority = build_delete_authority(store=store, torrent_client=client, economy=_ECONOMIES, event_bus=EventBus())
+    authority = build_delete_authority(
+        store=store,
+        torrent_client=client,  # type: ignore[arg-type]  # the by-hash listing alone is read
+        economy=_ECONOMIES,
+        scope=scope,
+        event_bus=EventBus(),
+    )
     return _World(folder=folder, authority=authority, store=store)
 
 
@@ -275,3 +307,88 @@ class TestTheSameDerivation:
         world = _world(store, tmp_path, _Client())
 
         _agree(_field(world), _filing(world))
+
+
+class TestTheDueCase:
+    """The owed case, on ``_broken_by`` as torrent-mate#1520 merged it (row 1013).
+
+    Only a listed torrent whose files lie under the folder is broken; an unlisted one is never stamped, nor
+    another instance's.
+    """
+
+    def test_an_unlisted_owed_torrent_reads_none_and_the_filing_stamps_nothing(
+        self, store: ConcreteAcquireStore, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Owed, the client answers and lists it nowhere: the replacement breaks nothing of it, ``none``."""
+        world = _world(store, tmp_path, _Client())
+
+        with caplog.at_level(logging.WARNING):
+            answer = world.authority.replacement_seed_duty(world.folder)
+            filing = _filing(world)
+
+        assert answer is not None and answer.duty == SEED_DUTY_NONE
+        assert answer.owed_until is not None, "the permit still vetoes: the seeding is owed"
+        assert filing == frozenset()
+        assert "acquire.mark_breach.torrent_unlisted" in caplog.text
+        _agree(answer.duty, filing)
+
+    def test_an_owed_torrent_of_another_instance_reads_none_and_is_never_stamped(
+        self, store: ConcreteAcquireStore, tmp_path: Path
+    ) -> None:
+        """Owed, listed in another instance's category with its files in the folder: not ours, ``none``."""
+        folder = tmp_path / "library" / "Film (1999)"
+        scope = TorrentScope(category="mine", download_root=tmp_path / "downloads")
+        world = _world(store, tmp_path, _Client({OWED: folder}, category="theirs"), scope=scope)
+
+        duty = _field(world)
+        filing = _filing(world)
+
+        assert duty == SEED_DUTY_NONE
+        assert filing == frozenset()
+        _agree(duty, filing)
+
+    def test_an_owed_torrent_of_this_instance_in_the_folder_breaks(
+        self, store: ConcreteAcquireStore, tmp_path: Path
+    ) -> None:
+        """The same torrent in this instance's category: the filing stamps it, ``breaks``."""
+        folder = tmp_path / "library" / "Film (1999)"
+        scope = TorrentScope(category="mine", download_root=tmp_path / "downloads")
+        world = _world(store, tmp_path, _Client({OWED: folder}, category="mine"), scope=scope)
+
+        duty = _field(world)
+        filing = _filing(world)
+
+        assert duty == SEED_DUTY_BREAKS
+        assert filing == frozenset({OWED})
+
+    def test_a_listed_torrent_with_no_content_path_is_not_broken(
+        self, store: ConcreteAcquireStore, tmp_path: Path
+    ) -> None:
+        """Owed, listed with no content path: the filing does not know it broken and stamps nothing."""
+        world = _world(store, tmp_path, _Client({OWED: None}))
+
+        duty = _field(world)
+        filing = _filing(world)
+
+        assert duty == SEED_DUTY_ELSEWHERE
+        assert filing == frozenset()
+        _agree(duty, filing)
+
+    @pytest.mark.parametrize(
+        ("inside", "expected"), [(True, SEED_DUTY_BREAKS), (False, SEED_DUTY_ELSEWHERE)], ids=["in-folder", "elsewhere"]
+    )
+    def test_a_row_whose_rule_is_unknown_is_owed_with_no_instant(
+        self, store: ConcreteAcquireStore, tmp_path: Path, inside: bool, expected: str
+    ) -> None:
+        """A grab's row whose tracker declares no economy (rule ``unknown``): owed, never free, no date named."""
+        folder = tmp_path / "library" / "Film (1999)"
+        where = folder if inside else tmp_path / "downloads" / "Film"
+        world = _world(store, tmp_path, _Client({OWED: where}), tracker="tracker-b", seed_rule="unknown")
+
+        answer = world.authority.replacement_seed_duty(world.folder)
+        filing = _filing(world)
+
+        assert answer is not None and answer.duty == expected
+        assert answer.owed_until is None, "no instant can be named while the rules are not written"
+        assert filing == (frozenset({OWED}) if inside else frozenset())
+        _agree(answer.duty, filing)
