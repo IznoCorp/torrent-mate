@@ -143,8 +143,16 @@ class FollowSubStore(Protocol):
         """
         ...
 
+    def set_replace_owned(self, followed_id: int) -> None:
+        """Raise the §5 replacement authorisation of a film follow (``askReplacement``)."""
+        ...
+
     def clear_replace_owned(self, followed_id: int) -> None:
-        """Spend the §5 replacement authorisation once the wanted row exists."""
+        """Lower the §5 replacement authorisation: the replacement ended."""
+        ...
+
+    def end_replacements_of(self, hashes: Sequence[str]) -> list[int]:
+        """Lower the authorisation of the follows whose want holds one of *hashes*; their ids."""
         ...
 
     def set_series_status(self, followed_id: int, series_status: str) -> None:
@@ -587,6 +595,10 @@ class SeedSubStore(Protocol):
 
     def unrecorded_under(self, path: Path) -> list[str]:
         """Return the hashes of :meth:`unrecorded_dispatches` filed at *path* or below it."""
+        ...
+
+    def hashes_filed_under(self, path: Path) -> tuple[str, ...]:
+        """Every hash provenance or an obligation row (released or not) files at *path* or below it."""
         ...
 
     def pathless_filed_under(self, path: Path) -> list[SeedObligation]:

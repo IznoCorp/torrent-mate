@@ -25,6 +25,7 @@ from personalscraper.api.metadata._base import SearchResult
 from personalscraper.app.accounts.actor import Actor, RoleKind
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.rights import Right
+from personalscraper.app.acquisition.owned_copy import OwnedCopy
 from personalscraper.app.acquisition.search import ProviderSearch, scoped_provider_clients
 from personalscraper.app.acquisition.search_cache import SEARCH_CACHE, SearchResultCache
 from personalscraper.app.composition import LazyProviders
@@ -698,6 +699,31 @@ class TestFollowedAndOwned:
 
         facts = {r.provider_id: (r.followed, r.owned) for r in page.results}
         assert facts == {1: (False, True), 2: (True, False), 3: (True, True), 4: (False, False)}
+
+    def test_an_owned_film_alone_carries_its_held_copy(self, tmp_path: Path) -> None:
+        """Row 1012: ``owned_copy`` is read for an owned film only, never for a film the library lacks."""
+        asked: list[MediaRef] = []
+
+        def owned_copy(ref: MediaRef) -> OwnedCopy:
+            asked.append(ref)
+            return OwnedCopy(seed_duty="none", seed_owed_until=None, disk_readable=True, replacing=False)
+
+        service = ProviderSearch(
+            clients=lambda: nullcontext(
+                (_Tmdb([_movie("1", "Dune", 2021), _movie("2", "Dune Two", 2024)], []), _Tvdb())
+            ),
+            indexer_db=tmp_path / "library.db",
+            ownership=_Held(movies={1}),
+            cache=SearchResultCache(),
+            owned_copy=owned_copy,
+        )
+
+        page = service.search(_ACTOR, "dune", "movie")
+
+        copies = {r.provider_id: r.owned_copy for r in page.results}
+        assert copies[1] is not None and copies[1].seed_duty == "none"
+        assert copies[2] is None
+        assert [ref.tmdb_id for ref in asked] == [1]
 
     def test_followed_is_recomputed_on_a_cached_page(self, follows: ConcreteAcquireStore, tmp_path: Path) -> None:
         """The ranked lot is cached, the flag is not: a follow added between two pages shows."""

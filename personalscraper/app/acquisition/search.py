@@ -50,6 +50,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire.catalogue import ProviderLookup
     from personalscraper.acquire.domain import FollowedSeries, FollowKind
     from personalscraper.api.metadata._base import SearchResult
+    from personalscraper.app.acquisition.owned_copy import OwnedCopy
 
 __all__ = [
     "DEFAULT_LIMIT",
@@ -139,6 +140,8 @@ class SearchedMedium:
         followed: Whether a standing follow holds its provider id: a ``followed_series`` row of
             scope ``follow`` that is not removed (paused counts, a request row and a removed
             follow do not). By id, never by title. ``False`` when no follow store is wired.
+        owned_copy: The copy the library holds of an owned film, as the replacement dialog reads it (row 1012);
+            ``None`` for a show, a film not owned, or when no reader is wired.
     """
 
     provider: str
@@ -151,6 +154,7 @@ class SearchedMedium:
     score: float
     owned: bool = False
     followed: bool = False
+    owned_copy: OwnedCopy | None = None
 
 
 @dataclass(frozen=True)
@@ -207,6 +211,7 @@ class ProviderSearch:
         ownership: Callable[[Path], _OwnershipProbe] | None = None,
         cache: SearchResultCache = SEARCH_CACHE,
         follows: _FollowLookup | None = None,
+        owned_copy: Callable[[MediaRef], OwnedCopy | None] | None = None,
     ) -> None:
         """Hold the seams; no provider is asked and no database opened yet.
 
@@ -221,12 +226,14 @@ class ProviderSearch:
             follows: The acquire store's follow sub-store, read for ``followed``; ``None`` when
                 no acquire store is configured (no result is then flagged followed). The
                 composer owns its lifecycle.
+            owned_copy: Reads the held copy of an owned film (``ownedCopy``, row 1012); ``None`` reads none.
         """
         self._clients = clients
         self._indexer_db = indexer_db
         self._ownership: Callable[[Path], _OwnershipProbe] = ownership or IndexerOwnershipChecker
         self._cache = cache
         self._follows = follows
+        self._owned_copy = owned_copy
 
     @requires("searchProviders")
     def search(
@@ -474,13 +481,14 @@ class ProviderSearch:
         episode file exists. ``followed``: a standing follow holds the id. Neither probe runs
         when it is not wired (no indexer, no follow store) or there is nothing to flag. A probe
         that is wired but cannot be read raises: a degraded read never affirms a value, and
-        ``followed=False`` on a title the reader follows would be a false one.
+        ``followed=False`` on a title the reader follows would be a false one. ``owned_copy``: an owned
+        film's held copy, as the replacement dialog reads it (row 1012), read once per owned film.
 
         Args:
             media: The media to flag.
 
         Returns:
-            The same media, in the same order, with ``owned`` and ``followed`` set.
+            The same media, in the same order, with ``owned``, ``followed`` and ``owned_copy`` set.
         """
         if not media:
             return media
@@ -494,6 +502,14 @@ class ProviderSearch:
         follows = self._follows
         if follows is not None:
             flagged = _flag_followed(follows, flagged)
+        reader = self._owned_copy
+        if reader is not None:
+            flagged = [
+                replace(medium, owned_copy=reader(_ref_of(medium)))
+                if medium.owned and medium.kind == "movie"
+                else medium
+                for medium in flagged
+            ]
         return flagged
 
 

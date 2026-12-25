@@ -84,6 +84,10 @@ export const WRITE_HOLDING: Readonly<Declared> = {
     method: "DELETE", template: "/acquisition/downloads/{infoHash}", holding: "never",
     gesture: "screens.torrents.remove",
   },
+  // THE HELD COPY IS REPLACED at the filing: a replay days later would replace a film the reader kept since.
+  askReplacement: {
+    method: "POST", template: "/acquisition/replacements", holding: "never", gesture: "verbs.acquisition.replace",
+  },
   deleteStagedMedia: {
     method: "DELETE", template: "/staging/media/{mediaId}", holding: "never", gesture: "panels.follow.deleteStaged",
   },

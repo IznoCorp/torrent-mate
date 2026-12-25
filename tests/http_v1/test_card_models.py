@@ -308,3 +308,12 @@ def test_a_closure_of_the_triage_is_served_under_its_own_name(reason: ClosureRea
     )
 
     assert body["closure"]["reason"] == reason.value
+
+
+def test_a_replacement_s_card_is_served_replacing_and_another_leaves_it_out() -> None:
+    """Row 1012: ``replacing`` true on the card of a replacement, absent on any other."""
+    said = QueueCardModel.from_card(_card(kind=TunnelKind.MOVIE, media_key="tmdb:603", replacing=True))
+    silent = QueueCardModel.from_card(_card(kind=TunnelKind.MOVIE, media_key="tmdb:603"))
+
+    assert said.model_dump(by_alias=True, exclude_unset=True)["replacing"] is True
+    assert "replacing" not in silent.model_dump(by_alias=True, exclude_unset=True)

@@ -381,6 +381,8 @@ class QueueCardModel(ContractModel):
         all_filtered: Releases exist and none passes the quality profile (with ``found_nothing``); left out otherwise.
         next_search_at: When its own cadence tier makes its next search due, epoch seconds; left out when
             the row is not waiting on one.
+        replacing: Its acquisition replaces the copy the library holds, from the ask until the replacement ends
+            (row 1012); left out otherwise.
     """
 
     journey_id: str | None
@@ -408,6 +410,7 @@ class QueueCardModel(ContractModel):
     found_nothing: bool | None = None
     all_filtered: bool | None = None
     next_search_at: float | None = None
+    replacing: bool | None = None
 
     @classmethod
     def from_card(cls, card: Card) -> QueueCardModel:
@@ -449,12 +452,11 @@ class QueueCardModel(ContractModel):
             values["plex_match"] = PlexMatchModel.from_match(card.plex_match)
         if card.closure is not None:
             values["closure"] = ClosureModel.from_closure(card.closure)
-        if card.found_nothing:
-            values["found_nothing"] = True
-        if card.all_filtered:
-            values["all_filtered"] = True
         if card.next_search_at is not None:
             values["next_search_at"] = card.next_search_at
+        # Each said only when true: left out, never false.
+        said = {"found_nothing": card.found_nothing, "all_filtered": card.all_filtered, "replacing": card.replacing}
+        values.update({name: True for name, holds in said.items() if holds})
         return cls(**values)
 
 

@@ -15,7 +15,7 @@ import personalscraper.app.tunnels.facts as facts_module
 from personalscraper.acquire.cadence import Cadence, CadenceTier
 from personalscraper.acquire.desired import cadence_to_json
 from personalscraper.acquire.domain import FollowedSeries, FollowRequester, WantedItem
-from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
+from personalscraper.acquire.store import ConcreteAcquireStore, _FollowSubStore, build_acquire_store
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.tunnels.facts import AcquireFacts, AcquireTrackers, ProvenanceGrabDates, SharedTorrentClient
 from personalscraper.app.tunnels.model import TunnelKind
@@ -540,6 +540,33 @@ class TestAcquisition:
 
         assert owned == {ids[603]: True, ids[604]: False}
 
+    def test_a_film_under_a_replacement_is_not_owned_on_its_old_copy_and_says_it_replaces(
+        self, test_config: Config
+    ) -> None:
+        """Row 1012: the library holds the film, a replacement is asked: not owned (its card stays), ``replacing``.
+
+        The one predicate (``owned_for``): the copy held is what the replacement replaces, not what it asked for.
+        """
+        with _store(test_config) as store:
+            followed = store.follow.add(
+                FollowedSeries(media_ref=MediaRef(tmdb_id=603), title="Glass Harbour", added_at=10, kind="movie")
+            )
+            store.follow.set_replace_owned(followed)
+            wanted = store.wanted.add(
+                WantedItem(
+                    media_ref=MediaRef(tmdb_id=603),
+                    kind="movie",
+                    status="pending",
+                    enqueued_at=20,
+                    followed_id=followed,
+                )
+            )
+        reader = _Ownership(held=set(), films=frozenset({603}))
+
+        listed = _facts(test_config, open_ownership=lambda: reader).open_acquisitions()
+
+        assert [(one.wanted_id, one.owned, one.replacing) for one in listed] == [(wanted, False, True)]
+
     def test_an_unreadable_library_reads_nothing_owned_and_keeps_every_row(
         self, test_config: Config, caplog: pytest.LogCaptureFixture
     ) -> None:
@@ -730,6 +757,58 @@ def test_a_grab_record_that_cannot_be_closed_fails_no_removal() -> None:
         raise OSError("acquire.db does not open")
 
     ProvenanceGrabDates(unopenable).close_path("/staging/a")
+
+
+def _staged_replacement(store: ConcreteAcquireStore, staged: str) -> int:
+    """A film follow under a replacement (row 1012), its torrent's medium staged at *staged*.
+
+    Args:
+        store: The store.
+        staged: The staged folder.
+
+    Returns:
+        The follow's id.
+    """
+    ref = MediaRef(tmdb_id=603)
+    followed_id = store.follow.add(FollowedSeries(media_ref=ref, title="Film", added_at=1, kind="movie"))
+    store.follow.set_replace_owned(followed_id)
+    wanted_id = store.wanted.add(
+        WantedItem(media_ref=ref, kind="movie", status="pending", enqueued_at=1, followed_id=followed_id)
+    )
+    assert store.wanted.mark_grabbed(wanted_id, _HASH)
+    store.provenance.upsert_grab(_HASH, followed_id=followed_id, media_ref=ref, kind="movie", grabbed_at=2)
+    store.provenance.set_ingest(_HASH, ingest_path=staged, ingested_at=3)
+    return followed_id
+
+
+def test_abandoning_the_staged_medium_of_a_replacement_ends_it(test_config: Config) -> None:
+    """END 4 (row 1012): « Abandonner » closes the folder's records and lowers the replacement's flag."""
+    with _store(test_config) as store:
+        followed_id = _staged_replacement(store, "/staging/Film")
+
+    ProvenanceGrabDates(lambda: build_acquire_store(test_config.acquire)).close_path("/staging/Film")
+
+    with _store(test_config) as store:
+        follow = store.follow.get(followed_id)
+        assert follow is not None and follow.replace_owned is False
+        assert store.provenance.hashes_under("/staging/Film") == []
+
+
+def test_the_records_and_the_flag_end_in_one_transaction(test_config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A flag that cannot be lowered leaves the folder's records open too: never one without the other."""
+    with _store(test_config) as store:
+        followed_id = _staged_replacement(store, "/staging/Film")
+
+    def refuse(self: object, hashes: object) -> list[int]:
+        raise RuntimeError("disk I/O error")
+
+    monkeypatch.setattr(_FollowSubStore, "end_replacements_of", refuse)
+    ProvenanceGrabDates(lambda: build_acquire_store(test_config.acquire)).close_path("/staging/Film")
+
+    with _store(test_config) as store:
+        follow = store.follow.get(followed_id)
+        assert follow is not None and follow.replace_owned is True
+        assert store.provenance.hashes_under("/staging/Film") == [_HASH]
 
 
 def test_the_unreachable_trackers_are_the_configured_ones_whose_last_call_went_unanswered(test_config: Config) -> None:

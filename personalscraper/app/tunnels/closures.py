@@ -118,11 +118,11 @@ def library_owns(acquire: AcquireContext | None, tunnel: Tunnel) -> bool | None:
         tunnel: The tunnel.
 
     Returns:
-        The sweep's own answer (:func:`~personalscraper.acquire.reconcile.row_owned`) over the
+        THE one predicate (:func:`~personalscraper.acquire.reconcile.owned_for`) over the
         tunnel's wanted row; ``False`` for a direct add or without an acquire lobe; ``None`` when the
         library could not say (``ownership_unknown``): the tunnel is then left as it is.
     """
-    from personalscraper.acquire.reconcile import row_owned  # noqa: PLC0415 — the acquire lobe loads only here
+    from personalscraper.acquire.reconcile import owned_for  # noqa: PLC0415 — the acquire lobe loads only here
 
     store = getattr(acquire, "store", None)
     ownership = getattr(acquire, "ownership", None)
@@ -130,7 +130,7 @@ def library_owns(acquire: AcquireContext | None, tunnel: Tunnel) -> bool | None:
         return False
     try:
         row = store.wanted.get(tunnel.wanted_id)
-        return row is not None and row_owned(store, ownership, row)
+        return row is not None and owned_for(store, ownership, row)
     except Exception as exc:  # a blind spot is neither owned nor gone: no verdict
         log.warning(
             "tunnel.ownership_unknown",

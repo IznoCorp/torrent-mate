@@ -477,19 +477,43 @@ def _ownership_of(store: AcquireStore, ownership: OwnershipChecker, row: WantedI
         season_ownership = _season_ownership(store, ownership, row)
         return season_ownership.missing == (), season_ownership
     owned = ownership.owns(row.media_ref, kind=row.kind, season=row.season, episode=row.episode)
+    if owned and row.kind == "movie" and replacing(store, row.followed_id):
+        # A replacement asked (row 1012): the copy held is the one to replace, so the film reads owned only once
+        # THIS want's own release reached the library — never on the old copy, which would close the want at once.
+        owned = _journey_reached_the_library(store, (row.grabbed_hash or "").lower())
     return owned, _SeasonOwnership(aired=0, missing=None)
 
 
-def row_owned(store: AcquireStore, ownership: OwnershipChecker, row: WantedItem) -> bool:
-    """Whether the library owns a wanted row's work by its provider ids, as the sweep decides it.
+def replacing(store: AcquireStore, followed_id: int) -> bool:
+    """Whether a follow carries a replacement asked and not yet ended (``replace_owned``, row 1012).
 
-    The tunnels' ingest reads it on a torrent gone (K4b P10, DESIGN § 2.6): a medium the library
-    owns ends its tunnel ``done``, whichever of the sweep and the ingest sees the torrent gone first.
+    Args:
+        store: The acquire store.
+        followed_id: The follow's rowid.
+
+    Returns:
+        True when its flag is raised.
+
+    Raises:
+        Exception: Whatever the store raises: the caller's ownership read gives no answer then.
+    """
+    follow = store.follow.get(followed_id)
+    return follow is not None and follow.replace_owned
+
+
+def owned_for(store: AcquireStore, ownership: OwnershipChecker, row: WantedItem) -> bool:
+    """THE one predicate « the library owns what this wanted row asks for » (row 1012).
+
+    Owned by provider ids, as the sweep decides it — and, for a film under a replacement, only once the
+    want's own release reached the library (its journey ``dispatched``/``reconciled``): the copy held is
+    what the replacement replaces, not what it asked for. Every place that closes a want or reads a card
+    on ownership reads it: detect, the sweep, the tunnels' ingest on a torrent gone, the vanished-torrent
+    closure, and the read models (« Suivis », the queue's buckets).
 
     Args:
         store: The acquire store.
         ownership: The library's ownership port.
-        row: The wanted row.
+        row: The wanted row (or the one detect would write).
 
     Returns:
         Whether the work is owned.
@@ -752,7 +776,13 @@ def reconcile_wanted(
             if vanished is not None and _vanished_from(row_hash, client_hashes, foreign):
                 # Filed by hand elsewhere, its torrent gone: the tunnel ends with no closure.
                 _ask_tunnels(vanished, row, row_hash, owned=True)
-            if store.wanted.mark_done(row.id):
+            # The want and its replacement end together (row 1012): a landed replacement lowers its flag in the
+            # transaction that closes the want, never apart from it.
+            with store.transaction():
+                done = store.wanted.mark_done(row.id)
+                if done and row.kind == "movie" and replacing(store, row.followed_id):
+                    store.follow.clear_replace_owned(row.followed_id)
+            if done:
                 closed += 1
                 # D2-A — a followed FILM whose media just landed is retired by
                 # the caller (subscriber / detect CLI). Surface only rows this
@@ -980,4 +1010,4 @@ def reconcile_wanted(
     return summary
 
 
-__all__ = ["ReconcileSummary", "VanishedReleases", "reconcile_wanted", "row_owned"]
+__all__ = ["ReconcileSummary", "VanishedReleases", "owned_for", "reconcile_wanted", "replacing"]

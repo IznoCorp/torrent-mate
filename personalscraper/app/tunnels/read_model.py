@@ -201,6 +201,7 @@ class Acquisition:
             (row 891); ``False`` for a season, or when the library could not be read.
         replacement_withheld: Why the last reswitch pass held back the replacement of its grabbed download, and
             since when (row 954); ``None`` unless its row is ``grabbed`` and a pass held that hash back.
+        replacing: Its film's follow carries a replacement asked and not yet ended (``replace_owned``, row 1012).
     """
 
     wanted_id: int
@@ -225,6 +226,7 @@ class Acquisition:
     dispatched: bool = False
     owned: bool = False
     replacement_withheld: ReplacementWithheld | None = None
+    replacing: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -480,6 +482,8 @@ class Card:
             apart from a search that found nothing, and the row stays in « À traiter » (the auditor's ruling
             of 2026-12-22).
         next_search_at: When its own cadence tier makes its next search due, epoch seconds.
+        replacing: Its acquisition replaces a copy the library holds, from the ask until the replacement ends
+            (row 1012): the card says the held version will be replaced at the filing.
     """
 
     journey_id: TunnelId | None
@@ -506,6 +510,7 @@ class Card:
     found_nothing: bool = False
     all_filtered: bool = False
     next_search_at: int | None = None
+    replacing: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -1654,6 +1659,7 @@ class CardReads:
             wanted_id=tunnel.wanted_id,
             series=folder.series if folder is not None else self._directory_of(tunnel.staging_path) in self._show_dirs,
             poster=next((one.poster for one in (acquisition, *carried) if one is not None and one.poster), None),
+            replacing=any(one.replacing for one in (acquisition, *carried) if one is not None),
         )
 
     def _directory_of(self, staging_path: str | None) -> str | None:
@@ -1762,6 +1768,7 @@ class CardReads:
             wanted_id=folder.wanted_id,
             series=folder.series,
             poster=acquisition.poster if acquisition is not None else None,
+            replacing=acquisition is not None and acquisition.replacing,
         )
 
     @staticmethod
@@ -1962,6 +1969,7 @@ class CardReads:
             and acquisition.last_search_outcome in _NOT_FOUND_OUTCOMES | {_FILTERED_OUTCOME},
             all_filtered=acquisition.status == _PENDING and acquisition.last_search_outcome == _FILTERED_OUTCOME,
             next_search_at=acquisition.next_search_at,
+            replacing=acquisition.replacing,
         )
 
     @staticmethod

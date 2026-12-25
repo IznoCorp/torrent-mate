@@ -259,6 +259,7 @@ class DownloadRemoval:
                     leaving=leaving_of(item),
                 )
             )
+            self._end_replacement(item_hash)
 
         kept = [hash_ for hash_ in files_kept if hash_ in removed]
         log.info(
@@ -275,6 +276,24 @@ class DownloadRemoval:
             files_kept=tuple(kept),
             files_kept_because=because if kept else (),
         )
+
+    def _end_replacement(self, info_hash: str) -> None:
+        """End the replacement whose film want holds a removed entry, fail-soft (row 1012).
+
+        The torrent the replacement was fetching left the client by the operator's gesture: the replacement
+        ends with it, in one statement after the settlement (the client's delete has no acquire transaction).
+        A reswitch of a dead grab is no end: it settles through the same release, never through this.
+
+        Args:
+            info_hash: The removed entry's lower-case hash.
+        """
+        try:
+            ended = self._store.follow.end_replacements_of([info_hash])
+        except Exception as exc:  # noqa: BLE001 — fail-soft: the removal is done
+            log.error("app.trackers.removal.replacement_end_failed", info_hash=info_hash, error=type(exc).__name__)
+            return
+        if ended:
+            log.info("app.trackers.removal.replacement_ended", info_hash=info_hash, followed_ids=ended)
 
     def _kept_because(
         self, asked: TorrentItem, ordered: Sequence[TorrentItem], listed: Sequence[TorrentItem]

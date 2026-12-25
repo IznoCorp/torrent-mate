@@ -24,7 +24,9 @@ from personalscraper.app.accounts.model import Account, Role
 from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
 from personalscraper.app.acquisition.completeness import FollowCompleteness
 from personalscraper.app.acquisition.follows import FollowService
+from personalscraper.app.acquisition.held_films import HeldFilm
 from personalscraper.app.acquisition.seasons import HeldShow, SeasonAsk
+from personalscraper.app.errors import AppUnavailable, RefusalCode
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import JobKind, RunKind, Settlement
 from personalscraper.app.supervisor.requesters import AcquireRequesters
@@ -48,6 +50,8 @@ CAROL = AccountId("account-carol")
 DAVE = AccountId("account-dave")
 ERIN = AccountId("account-erin")
 FRANK = AccountId("account-frank")
+GRACE = AccountId("account-grace")
+HEIDI = AccountId("account-heidi")
 
 #: What an ordinary member's role holds: ask, follow, pilot its own, set its own quality and pause.
 MEMBER_RIGHTS = frozenset(
@@ -68,6 +72,8 @@ PILOT = RoleId("role-pilot")
 MANAGER = RoleId("role-manager")
 #: A member who may follow and restore, but not ask for a medium (no ``acquisition.request``).
 WATCHER = RoleId("role-watcher")
+#: A member who may also delete from the library: a replacement replaces the copy held (row 1012).
+LIBRARIAN = RoleId("role-librarian")
 
 ROLES: dict[RoleId, frozenset[Right]] = {
     MEMBER: MEMBER_RIGHTS,
@@ -75,6 +81,7 @@ ROLES: dict[RoleId, frozenset[Right]] = {
     PILOT: MEMBER_RIGHTS | {Right.ACQUISITION_PILOT_ANY},
     MANAGER: MEMBER_RIGHTS | {Right.ACQUISITION_REASSIGN, Right.ACQUISITION_PILOT_ANY},
     WATCHER: MEMBER_RIGHTS - {Right.ACQUISITION_REQUEST},
+    LIBRARIAN: MEMBER_RIGHTS | {Right.LIBRARY_DELETE},
 }
 ACCOUNTS: dict[AccountId, RoleId] = {
     ALICE: MEMBER,
@@ -83,6 +90,8 @@ ACCOUNTS: dict[AccountId, RoleId] = {
     DAVE: SEER,
     ERIN: MANAGER,
     FRANK: WATCHER,
+    GRACE: LIBRARIAN,
+    HEIDI: LIBRARIAN,
 }
 
 #: The system actor, the owner's: who primes a follow a re-projection turns on.
@@ -159,6 +168,35 @@ class FakeShows:
         return next((show for key, show in self.shows.items() if key in _ids(ref)), None)
 
 
+@dataclass
+class FakeHeldFilms:
+    """The films the library holds, as the test sets them (row 1012).
+
+    Attributes:
+        films: The held film per id text of the key that finds it.
+        unreadable: ``library.db`` cannot be read: every call refuses ``library.unavailable``.
+    """
+
+    films: dict[str, HeldFilm] = field(default_factory=dict)
+    unreadable: bool = False
+
+    def held(self, ref: MediaRef) -> HeldFilm | None:
+        """The film held under the ref's one id.
+
+        Args:
+            ref: The medium.
+
+        Returns:
+            The film, or ``None``.
+
+        Raises:
+            AppUnavailable: ``library.unavailable`` when the test made the library unreadable.
+        """
+        if self.unreadable:
+            raise AppUnavailable("The library index cannot be read.", code=RefusalCode.LIBRARY_UNAVAILABLE)
+        return next((film for key, film in self.films.items() if key in _ids(ref)), None)
+
+
 def _ids(ref: MediaRef) -> set[str]:
     """The ref's ids as ``provider:id`` texts.
 
@@ -222,6 +260,7 @@ class FollowWorld:
         self.clock = float(NOW)
         self.ownership = FakeOwnership()
         self.shows = FakeShows()
+        self.held_films = FakeHeldFilms()
         self.runs = RunService(
             store=self.app_store,
             data_dir=tmp_path,
@@ -240,6 +279,7 @@ class FollowWorld:
             clock=lambda: self.clock,
             today=lambda: TODAY,
             cadence=CADENCE,
+            held_films=self.held_films,
         )
         self.seasons = SeasonAsk(
             open_store=self.open_store,

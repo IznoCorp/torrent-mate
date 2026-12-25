@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING
 from personalscraper.acquire.airing import REASON_SEASON_UNREAD, poll_catalog
 from personalscraper.acquire.domain import OPEN_WANTED_STATUSES, WantedItem, WantedKind
 from personalscraper.acquire.events import FilmAcquired, SeasonAbsorbedEpisodes, WantedEnqueued
-from personalscraper.acquire.reconcile import reconcile_wanted
+from personalscraper.acquire.reconcile import owned_for, reconcile_wanted
 from personalscraper.acquire.season import SeasonRecovery
 from personalscraper.core.ownership import OWNERSHIP_UNKNOWN, reason_of
 from personalscraper.logger import get_logger
@@ -807,6 +807,28 @@ class DetectService:
             error=str(exc),
         )
 
+    def _film_want(self, followed_id: int, media_ref: MediaRef, now: int) -> WantedItem:
+        """The film's open want, or the one detect would write, for the ownership predicate.
+
+        Args:
+            followed_id: The follow's rowid.
+            media_ref: The film's provider ids.
+            now: The pass's clock.
+
+        Returns:
+            The open movie row of the follow, else a pending row not yet written (it holds no release).
+        """
+        live = self._store.wanted.find(
+            followed_id=followed_id,
+            kind="movie",
+            season=None,
+            episode=None,
+            statuses=tuple(sorted(OPEN_WANTED_STATUSES)),
+        )
+        if live is not None:
+            return live
+        return WantedItem(media_ref=media_ref, kind="movie", status="pending", enqueued_at=now, followed_id=followed_id)
+
     def _detect_movie(
         self, mf: FollowedSeries, actions: list[DetectAction], counts: _MutableCounts, *, dry_run: bool, now: int
     ) -> None:
@@ -814,7 +836,9 @@ class DetectService:
         if mf.id is None:
             return
         try:
-            owned = self._ownership.owns(mf.media_ref, kind="movie")
+            # THE one predicate (row 1012): a film under a replacement reads owned only once the release of its
+            # own want reached the library, so the open want deduplicates below and the flag stays raised.
+            owned = owned_for(self._store, self._ownership, self._film_want(mf.id, mf.media_ref, now))
         except Exception as exc:  # noqa: BLE001 — a library that cannot answer is no « not owned »
             self._record_unknown(
                 DetectAction("movie", mf.title, None, None, None, None, DetectOutcome.OWNERSHIP_UNKNOWN),
@@ -823,21 +847,8 @@ class DetectService:
                 exc,
             )
             return
-
-        if owned and mf.replace_owned:
-            # The operator authorised a REPLACEMENT (§5 dialog). Fall through
-            # to the ordinary enqueue: closing here is what made that dialog's
-            # promise false — it announced « le résultat REMPLACERA la version
-            # en place » and nothing was ever fetched. The authorisation is
-            # spent below, once the wanted row exists, so the NEW file closes
-            # the follow normally.
+        if not owned and mf.replace_owned:
             log.info("acquire.detect.film_replacement_authorised", series=mf.title)
-            owned = False
-            if not dry_run and mf.id is not None:
-                try:
-                    self._store.follow.clear_replace_owned(mf.id)
-                except Exception as exc:  # noqa: BLE001 — fail-soft: the enqueue matters more
-                    log.warning("acquire.detect.clear_replace_failed", error=str(exc))
 
         if owned:
             if not dry_run:
@@ -845,8 +856,11 @@ class DetectService:
                     # §5 closure: the film is IN the library — close its live
                     # wanted row (done) and REMOVE the follow, with a visible trace.
                     live = self._store.wanted.find(followed_id=mf.id, kind="movie", season=None, episode=None)
-                    if live is not None and live.id is not None and live.status != "done":
-                        self._store.wanted.set_status(live.id, "done")
+                    with self._store.transaction():
+                        if live is not None and live.id is not None and live.status != "done":
+                            self._store.wanted.set_status(live.id, "done")
+                        if mf.replace_owned:  # a landed replacement ends with its want (row 1012)
+                            self._store.follow.clear_replace_owned(mf.id)
                     # REMOVED, not paused. Deactivating wrote the exact state a
                     # manual « Mettre en pause » writes, so an acquired film and
                     # a film the operator set aside became indistinguishable —
