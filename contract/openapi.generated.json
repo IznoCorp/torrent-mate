@@ -1770,7 +1770,7 @@
       },
       "DownloadModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Download``: one entry of the download client.\n\nAttributes:\n    info_hash: The entry's hash.\n    name: The torrent's name in the client.\n    title: The medium's title.\n    kind: Film, episode or season pack.\n    season: The season, ``None`` for a film.\n    episode: The episode, ``None`` for a film or a pack.\n    state: The client's state.\n    progress: ``0.0`` to ``1.0``.\n    size_bytes: The size.\n    eta_seconds: Time left, ``None`` when none runs.\n    error_code: Why the client refuses it, as a closed code the interface words.\n    ids: The medium's provider ids, ``None`` when unidentified.\n    tracker: The tracker it runs on, ``None`` when it runs on none of the configured ones.\n    provenance: Where the entry comes from; ``seedOnly``, grabbed here then kept for seeding only: never filed.\n    ratio: The entry's own ratio.\n    deadline: When its obligation is met by seed time (epoch seconds).\n    deadline_state: What the deadline is: dated (``deadline`` is the whole of what is owed),\n        owed with no obligation recorded yet, a tracker's seeding rules not written or not\n        known, met, broken, released, or owed with no seed time reported. Only ``met`` and\n        ``released`` read as nothing owed.\n    rules_tracker: For ``rulesUnwritten``, the tracker whose seeding rules are not written\n        (not always the entry's own ``tracker``); ``None`` for every other state.\n    deferral: Why the finished torrent is not taken in.\n    added_at: When the client added it (epoch seconds).\n    swarm_seeds: Complete sources.\n    swarm_leechers: Incomplete peers.\n    downloaded_bytes: Received.\n    uploaded_bytes: Sent.\n    download_rate: Bytes per second.\n    upload_rate: Bytes per second.\n    poster: The medium's poster.\n    folder: The staging folder held for it.\n    cross_seed: The origin's cross-seed: ``None`` on a cross-seed's own entry.",
+        "description": "The contract's ``Download``: one entry of the download client.\n\nAttributes:\n    info_hash: The entry's hash.\n    name: The torrent's name in the client.\n    title: The medium's title.\n    kind: Film, episode or season pack.\n    season: The season, ``None`` for a film.\n    episode: The episode, ``None`` for a film or a pack.\n    state: The client's state.\n    progress: ``0.0`` to ``1.0``.\n    size_bytes: The size.\n    eta_seconds: Time left, ``None`` when none runs.\n    error_code: Why the client refuses it, as a closed code the interface words.\n    ids: The medium's provider ids, ``None`` when unidentified.\n    tracker: The tracker it runs on, ``None`` when it runs on none of the configured ones.\n    provenance: Where the entry comes from; ``seedOnly``, grabbed here then kept for seeding only: never filed.\n    ratio: The entry's own ratio.\n    deadline: When its obligation is met by seed time (epoch seconds).\n    deadline_state: What the deadline is: dated (``deadline`` is the whole of what is owed),\n        owed with no obligation recorded yet, a tracker's seeding rules not written or not\n        known, met, broken, released, or owed with no seed time reported. Only ``met`` and\n        ``released`` read as nothing owed.\n    rules_tracker: For ``rulesUnwritten``, the tracker whose seeding rules are not written\n        (not always the entry's own ``tracker``); ``None`` for every other state.\n    deferral: Why the finished torrent is not taken in.\n    added_at: When the client added it (epoch seconds).\n    swarm_seeds: Complete sources.\n    swarm_leechers: Incomplete peers.\n    downloaded_bytes: Received.\n    uploaded_bytes: Sent.\n    download_rate: Bytes per second.\n    upload_rate: Bytes per second.\n    poster: The medium's poster.\n    folder: The staging folder held for it.\n    cross_seed: The origin's cross-seed: ``None`` on a cross-seed's own entry.\n    replacement_withheld: Why the replacement of this dead download is held back, and since when (row 954);\n        ``None`` unless it still downloads and the last reswitch pass held it back.",
         "properties": {
           "addedAt": {
             "anyOf": [
@@ -1961,6 +1961,16 @@
             "title": "Ratio",
             "type": "number"
           },
+          "replacementWithheld": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReplacementWithheldModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "rulesTracker": {
             "anyOf": [
               {
@@ -2079,7 +2089,8 @@
           "uploadRate",
           "poster",
           "folder",
-          "crossSeed"
+          "crossSeed",
+          "replacementWithheld"
         ],
         "title": "DownloadModel",
         "type": "object"
@@ -3025,7 +3036,7 @@
       },
       "JourneyStageModel": {
         "additionalProperties": false,
-        "description": "The contract's ``JourneyStage``: one rung of a ladder, or one step a rung carries.\n\nAttributes:\n    rung: Which rung.\n    state: How it stands.\n    at: When it was passed, or since when it runs; ``None`` when unknown or not reached.\n    reason: Why it is blocked, while it is.\n    tracker: For a ratio block, the tracker under its threshold.\n    minimum_ratio: For a ratio block, that tracker's threshold.\n    provider: For ``provider_unreachable``, the provider that does not answer.\n    size: For ``library_full``, the bytes the medium needs.\n    resumes: Who lifts the block; ``None`` on a rung not stopped.\n    blocked_since: When it stopped.\n    blocks: The blocks the engine lifted on it, oldest first.\n    kept_newer: On \u00ab rang\u00e9 \u00bb, the episodes a pack's filing left to a later choice (``S03E07``).\n    steps: The steps it carries, in order.",
+        "description": "The contract's ``JourneyStage``: one rung of a ladder, or one step a rung carries.\n\nAttributes:\n    rung: Which rung.\n    state: How it stands.\n    at: When it was passed, or since when it runs; ``None`` when unknown or not reached.\n    reason: Why it is blocked, while it is.\n    tracker: For a ratio block, the tracker under its threshold.\n    minimum_ratio: For a ratio block, that tracker's threshold.\n    provider: For ``provider_unreachable``, the provider that does not answer.\n    size: For ``library_full``, the bytes the medium needs.\n    resumes: Who lifts the block; ``None`` on a rung not stopped.\n    blocked_since: When it stopped.\n    blocks: The blocks the engine lifted on it, oldest first.\n    kept_newer: On \u00ab rang\u00e9 \u00bb, the episodes a pack's filing left to a later choice (``S03E07``).\n    steps: The steps it carries, in order.\n    replacement_withheld: On \u00ab downloading \u00bb while it runs: why the replacement of this dead download is held\n        back, and since when (row 954); ``None`` otherwise.",
         "properties": {
           "at": {
             "anyOf": [
@@ -3124,6 +3135,16 @@
               }
             ],
             "title": "Reason"
+          },
+          "replacementWithheld": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReplacementWithheldModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "resumes": {
             "enum": [
@@ -6693,6 +6714,47 @@
           "candidatesCount"
         ],
         "title": "ReopenedModel",
+        "type": "object"
+      },
+      "ReplacementWithheldModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``ReplacementWithheld``: a dead download whose replacement the reswitch holds back (row 954).\n\nAttributes:\n    reason: The cause the last pass read.\n    since: When the unbroken run of passes that held this download back began, epoch seconds.\n    read_at: When the last of them read that cause, epoch seconds.",
+        "properties": {
+          "readAt": {
+            "title": "Readat",
+            "type": "number"
+          },
+          "reason": {
+            "enum": [
+              "all_broken",
+              "all_stalled",
+              "marks_unreadable",
+              "download_root_absent",
+              "download_root_unknown",
+              "download_root_unmounted",
+              "free_space_unreadable",
+              "disk_full",
+              "client_disconnected",
+              "connection_unreadable",
+              "connection_unknown",
+              "client_idle",
+              "transfer_unreadable",
+              "pass_gap"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "since": {
+            "title": "Since",
+            "type": "number"
+          }
+        },
+        "required": [
+          "reason",
+          "since",
+          "readAt"
+        ],
+        "title": "ReplacementWithheldModel",
         "type": "object"
       },
       "RequesterModel": {

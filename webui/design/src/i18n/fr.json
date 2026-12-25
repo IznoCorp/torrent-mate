@@ -2629,6 +2629,28 @@
       },
       "liftWithoutThreshold": "Il repart seul dès que ce ratio l'atteint."
     },
+    "withheld": {
+      "chip": "Remplacement suspendu",
+      "since": "Remplacement suspendu depuis le {{since}}",
+      "cause": "Cause constatée le {{readAt}} : {{cause}}",
+      "causes": {
+        "all_broken": "tous les téléchargements en cours sont en erreur : la cause est sans doute commune (disque, dossier)",
+        "all_stalled": "tous les téléchargements en cours sont bloqués : la cause est sans doute commune ; il sera remplacé dès qu'un autre progresse",
+        "marks_unreadable": "le suivi du blocage n'a pas pu être lu ou écrit",
+        "download_root_absent": "le dossier de téléchargement est absent",
+        "download_root_unknown": "le client n'indique pas le dossier de téléchargement",
+        "download_root_unmounted": "le dossier de téléchargement est sur un volume non monté",
+        "free_space_unreadable": "la place libre du disque n'a pas pu être lue",
+        "disk_full": "le disque de téléchargement est plein",
+        "client_disconnected": "qBittorrent n'a plus de connexion réseau",
+        "connection_unreadable": "la connexion de qBittorrent n'a pas pu être lue",
+        "connection_unknown": "la connexion de qBittorrent est dans un état inconnu",
+        "client_idle": "qBittorrent ne transfère rien",
+        "transfer_unreadable": "le débit de qBittorrent n'a pas pu être lu",
+        "pass_gap": "le passage précédent est trop ancien : le délai de blocage repart de zéro",
+        "unknown": "cause inconnue"
+      }
+    },
     "clock": {
       "timeOfDay": "{{hour}} h {{minute}}",
       "dayAndTime": "le {{day}} à {{time}}",
