@@ -77,7 +77,7 @@ if TYPE_CHECKING:
 
 log = get_logger(__name__)
 
-#: Exit code of a supervisor whose library store was refused for a reason a restart cannot heal
+#: Exit code of a supervisor whose library or acquire store was refused for a reason a restart cannot heal
 #: (``EX_CONFIG``). The supervisor's PM2 entries list it in ``stop_exit_codes``, so PM2 leaves the app stopped.
 LIBRARY_REFUSED_EXIT: Final = 78
 
@@ -410,6 +410,43 @@ def _migrate_library(config: Config, settings: Settings) -> None:
         raise typer.Exit(LIBRARY_REFUSED_EXIT if permanent else 1) from exc
 
 
+def _refuse_quarantined_acquire(config: Config, settings: Settings) -> None:
+    """Refuse the boot while a quarantined copy of ``acquire.db`` lies beside it (row 696).
+
+    The acquire store's open refuses then (no empty store replaces the quarantined one), so every
+    deleter refuses; the supervisor would start runs that cannot read what the seeding owes. A
+    restart cannot heal it: the quarantine stays until a hand moves the file aside or restores a
+    backup. Read from the directory alone: nothing is opened, created or renamed beside the store.
+
+    Args:
+        config: Loaded configuration; ``config.acquire.db_path`` is the environment's acquire store.
+        settings: The credentials; the push's service account is read from them.
+
+    Raises:
+        typer.Exit: :data:`LIBRARY_REFUSED_EXIT` when a quarantine file is found, or when the store's
+            folder cannot be listed (whether one lies there is unknown).
+    """
+    from personalscraper.acquire.store import quarantine_files  # noqa: PLC0415 — keeps --help light, as the composition does
+
+    db_path = config.acquire.db_path
+    assert db_path is not None, "acquire.db_path must be resolved by the loaded Config"
+    try:
+        quarantined = quarantine_files(db_path)
+    except OSError as exc:
+        # A folder that cannot be listed cannot tell whether a quarantine lies in it (row 696, a1 #1).
+        log.error("supervisor.acquire_folder_unlistable", db_path=str(db_path), error=str(exc))
+        _tell_admins_boot_refused(config, settings)
+        typer.echo(t("cli_core.supervise.acquire_folder_unlistable", folder=str(db_path.parent)), err=True)
+        raise typer.Exit(LIBRARY_REFUSED_EXIT) from exc
+    if not quarantined:
+        return
+    files = ", ".join(path.name for path in quarantined)
+    log.error("supervisor.acquire_quarantined", db_path=str(db_path), files=files)
+    _tell_admins_boot_refused(config, settings)
+    typer.echo(t("cli_core.supervise.acquire_quarantined", files=files), err=True)
+    raise typer.Exit(LIBRARY_REFUSED_EXIT)
+
+
 @command_with_telemetry("supervise", help=t("cli_core.supervise.help"))
 @handle_cli_errors
 def supervise(ctx: typer.Context) -> None:
@@ -428,6 +465,7 @@ def supervise(ctx: typer.Context) -> None:
         raise typer.Exit(LIBRARY_REFUSED_EXIT) from exc
     settings = cli_helpers.get_settings()
     _migrate_library(config, settings)
+    _refuse_quarantined_acquire(config, settings)
 
     signal.signal(signal.SIGTERM, _on_signal)
     signal.signal(signal.SIGINT, _on_signal)

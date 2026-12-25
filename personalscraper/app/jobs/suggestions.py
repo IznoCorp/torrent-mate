@@ -8,8 +8,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from personalscraper.acquire.store import build_acquire_store
-from personalscraper.acquire.suggestions_refresh import DEFAULT_MAX_SEEDS, Recommender, refresh_suggestions
-from personalscraper.api.metadata.registry import RecommendationProvider
+from personalscraper.acquire.suggestions_refresh import (
+    DEFAULT_MAX_DETAILS,
+    DEFAULT_MAX_SEEDS,
+    CardReader,
+    Recommender,
+    refresh_suggestions,
+)
+from personalscraper.api.metadata.registry import ProviderRegistry, RecommendationProvider, UnknownProviderError
 from personalscraper.app.acquisition.held_titles import held_titles
 from personalscraper.app.jobs.base import JobBoundary, JobResult, job_boundary
 from personalscraper.core.event_bus import EventBus
@@ -29,6 +35,7 @@ def run(
     event_bus: EventBus,
     row: RunRecorder | None,
     max_seeds: int = DEFAULT_MAX_SEEDS,
+    max_details: int = DEFAULT_MAX_DETAILS,
     force: bool = False,
     step_boundary: JobBoundary | None = None,
     index_factory: Callable[[Path], LibraryIndex] = LibraryIndex,
@@ -48,11 +55,12 @@ def run(
         event_bus: Hears what the refresh emits.
         row: The caller's run row, or ``None``.
         max_seeds: The most seeds asked in this run.
+        max_details: The most TMDB calls the run spends completing the deck's cards (rows 941, 942).
         force: Ask even when the deck was refreshed less than six days ago.
         step_boundary: Opens the context; ``None`` opens ``per_step_boundary``.
         index_factory: Opens the library index the seeds are read through.
         on_warning: Told that no recommendation provider is configured, in words.
-        on_report: Told the run's summary (asked, failed, stored, remaining, fresh).
+        on_report: Told the run's summary (asked, failed, stored, remaining, fresh, details_remaining).
 
     Returns:
         Code 0 with the summary's figures; 1 with them when calls were made and none answered; 1
@@ -77,6 +85,8 @@ def run(
                 now=int(time.time()),
                 max_seeds=max_seeds,
                 force=force,
+                cards=_card_reader(app_context.provider_registry),
+                max_details=max_details,
             )
         finally:
             store.close()
@@ -87,6 +97,7 @@ def run(
             "stored": report.stored,
             "remaining": report.remaining,
             "fresh": report.fresh,
+            "details_remaining": report.details_remaining,
         }
         if on_report is not None:
             on_report(summary)
@@ -95,3 +106,19 @@ def run(
             row.record_counts(counts)
     # Every call refused or unreachable: the run settles "error" with its counts (row 916).
     return JobResult(1 if report.asked == 0 and report.failed > 0 else 0, counts)
+
+
+def _card_reader(registry: ProviderRegistry) -> CardReader | None:
+    """Return the client a card's title and poster are read from: the registry's TMDB (rows 941, 942).
+
+    Args:
+        registry: The provider registry.
+
+    Returns:
+        The TMDB client; ``None`` when TMDB is not built (no key), and the cards keep the source's title.
+    """
+    try:
+        tmdb = registry.get("tmdb")
+    except UnknownProviderError:
+        return None
+    return cast("CardReader", tmdb) if callable(getattr(tmdb, "get_title_card", None)) else None

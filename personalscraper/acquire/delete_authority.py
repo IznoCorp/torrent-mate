@@ -28,7 +28,7 @@ from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.events import SeedObligationBreached, SeedObligationRecorded
 from personalscraper.acquire.obligation_backfill import UNRESOLVED_TRACKER, held_row
 from personalscraper.acquire.obligations import binding_rule, judge, rules_unwritten, written_rule
-from personalscraper.acquire.store import _SeedSubStore
+from personalscraper.acquire.store import _SeedSubStore, quarantine_files
 from personalscraper.api.torrent._base import lookup_scoped, scoped
 from personalscraper.core.delete_permit import (
     ALLOW,
@@ -964,10 +964,11 @@ class DeleteAuthority:
         The client must answer. A torrent it lists (in error or not) is broken only when its content path
         lies inside a destroyed path, or holds one (a season folder whose episode is overwritten): the
         library is a copy while seeding is owed (the ingest copies a torrent that is not free, row 884),
-        so a torrent whose content is elsewhere keeps seeding its own files. A torrent it lists nowhere,
-        not even in another instance's category, is gone: no other path stamps a vanished torrent's
-        breach (the sweep only marks it absent, then releases it ``goneFromClient``), so it counts as
-        broken. A torrent held by another instance, or listed with no content path, is not known broken.
+        so a torrent whose content is elsewhere keeps seeding its own files. A torrent it lists nowhere is
+        never stamped: the filing breaks nothing of a torrent that is not there, and one reading is no
+        proof it is gone (a client restarting answers before its torrents are loaded, the reason the sweep
+        waits ``confirm_absent_after_s``); it is logged ``acquire.mark_breach.torrent_unlisted``. A torrent
+        held by another instance, or listed with no content path, is not known broken.
 
         Args:
             path: The library folder the filing supersedes.
@@ -983,25 +984,31 @@ class DeleteAuthority:
             return None
         try:
             hashes = {row.info_hash.lower() for row in self._store.seed.find_active_under(path)}
-            if not hashes:
-                return frozenset()
+        except Exception as exc:  # noqa: BLE001 — unknown is never a breach: nothing is stamped
+            log.warning("acquire.mark_breach.client_unanswered", path=str(path), reason="store-error", error=str(exc))
+            return None
+        if not hashes:
+            return frozenset()
+        try:
             items, foreign = lookup_scoped(self._torrent_client, hashes, self._scope)
         except Exception as exc:  # noqa: BLE001 — unknown is never a breach: nothing is stamped
-            log.warning("acquire.mark_breach.client_unanswered", path=str(path), error=str(exc))
+            log.warning("acquire.mark_breach.client_unanswered", path=str(path), reason="client-error", error=str(exc))
             return None
         listed = {item.hash.lower(): item for item in items if item.hash.lower() in hashes}
-        broken = {
-            info_hash
-            for info_hash, item in listed.items()
-            if item.content_path
-            and any(
+        broken: set[str] = set()
+        for info_hash, item in sorted(listed.items()):
+            if not item.content_path:
+                log.info("acquire.mark_breach.content_unknown", path=str(path), info_hash=info_hash)
+            elif any(
                 is_same_or_under(item.content_path, gone) or is_same_or_under(gone, item.content_path)
                 for gone in destroyed
-            )
-        }
-        for info_hash in sorted(listed.keys() - broken):
-            log.info("acquire.supersede.copy_replaced", path=str(path), info_hash=info_hash)
-        return frozenset(broken | (hashes - listed.keys() - foreign))
+            ):
+                broken.add(info_hash)
+            else:
+                log.info("acquire.supersede.copy_replaced", path=str(path), info_hash=info_hash)
+        for info_hash in sorted(hashes - listed.keys() - foreign):
+            log.warning("acquire.mark_breach.torrent_unlisted", path=str(path), info_hash=info_hash)
+        return frozenset(broken)
 
 
 def _owed(obligation: SeedObligation, economies: Mapping[str, TrackerEconomyConfig], now: int) -> bool:
@@ -1180,13 +1187,24 @@ class StrictDeletePermit:
             ALLOW if permitted, veto(reason, owed_until=…) if a live unmet obligation exists.
 
         Raises:
-            ObligationsUnreadable: ``acquire.db`` is absent, corrupt, locked past
-                :data:`_READ_TIMEOUT_S`, of a schema the read does not know, or any
-                lookup failed.
+            ObligationsUnreadable: ``acquire.db`` is absent, quarantined, in a folder that cannot be
+                listed, corrupt, locked past :data:`_READ_TIMEOUT_S`, of a schema the read does not
+                know, or any lookup failed.
         """
         if not self._db_path.is_file():
             log.warning("acquire.delete_authority.store_absent", path=str(path))
             raise ObligationsUnreadable("acquire.db is absent")
+        try:
+            quarantined = quarantine_files(self._db_path)
+        except OSError as exc:
+            # A folder that cannot be listed cannot tell whether a quarantine lies in it (row 696, a1 #1).
+            log.warning("acquire.delete_authority.store_folder_unlistable", path=str(path), error=str(exc))
+            raise ObligationsUnreadable(f"the folder of acquire.db cannot be listed: {type(exc).__name__}") from exc
+        if quarantined:
+            # The store beside a quarantine is an empty one opened in its place: it holds none of the
+            # obligations, so it is no answer (row 696).
+            log.warning("acquire.delete_authority.store_quarantined", path=str(path))
+            raise ObligationsUnreadable("acquire.db is quarantined")
         try:
             with closing(connect_read_only(self._db_path, timeout=_READ_TIMEOUT_S)) as conn:
                 return _decide(_SeedSubStore(conn), path, self._economies)

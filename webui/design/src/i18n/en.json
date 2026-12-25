@@ -285,6 +285,7 @@
       "EpisodeFetcher": "Episodes",
       "ArtworkProvider": "Artwork",
       "VideoProvider": "Trailers",
+      "RecommendationProvider": "Recommendations",
       "bandwidth": "Bandwidth",
       "bonuses": "Bonuses",
       "circuit_breakers": "Cut-off",
@@ -3306,8 +3307,10 @@
       "key_missing": "{{provider}}: \"{{secret}}\" is missing (see Secrets and access).",
       "not_configured": "{{provider}}: \"{{secret}}\" is set, but the provider is not listed for recommendations (providers.RecommendationProvider)."
     },
+    "deckSource": "Suggestions from {{provider}}.",
     "sourceRefusedLead": "{{provider}} refuses our key.",
     "sourceRefusedRest": "Suggestions come from {{provider}} alone. It refused the saved key at the last refresh ({{time}}): no suggestion will come until a valid key is saved in Settings › Secrets and access.",
+    "sourceRefusedRestSeveral": "{{provider}} refused the saved key at the last refresh ({{time}}) and no suggestion came from {{others}}: suggestions come back once a valid key is saved in Settings › Secrets and access, or as soon as another source answers.",
     "sourceRefusedOthers": "{{provider}} refused the saved key at the last refresh ({{time}}): meanwhile, suggestions come from {{others}}. Its own come back once a valid key is saved in Settings › Secrets and access.",
     "sourceUnreachable": "{{provider}} did not answer at the last refresh ({{time}}): suggestions come back when it answers.",
     "allSeenLead": "You have been through everything.",
@@ -3768,7 +3771,7 @@
       },
       "supervisor_down": {
         "title": "Supervisor stopped",
-        "body": "The supervisor is stopped, or refuses to start because its library is refused. See System."
+        "body": "The supervisor is stopped, or refuses to start because its library or its acquisition database is refused. See System."
       }
     },
     "account": {
@@ -3841,7 +3844,7 @@
         },
         "supervisor_down": {
           "label": "Supervisor stopped",
-          "description": "The supervisor is stopped, or refuses to start: its library is refused."
+          "description": "The supervisor is stopped, or refuses to start: its library or its acquisition database is refused."
         }
       },
       "account": {
@@ -3861,7 +3864,7 @@
     },
     "system": {
       "supervisor": {
-        "boot_refused": "The supervisor did not start: its library was refused and it stays stopped. The cause is in the server log."
+        "boot_refused": "The supervisor did not start: its library or its acquisition database was refused and it stays stopped. The cause is in the server log."
       }
     }
   },
@@ -4040,6 +4043,7 @@
         "merge_landing_kept": "{{name}}: not filed, {{path}} holds a leftover of an interrupted merge, possibly the only copy: to check by hand",
         "folder_unlisted": "{{name}}: not filed, {{path}} could not be read whole: what it holds is unknown",
         "existing_copy_unknown": "{{name}}: not filed, disk {{disk}} could not be read and an existing copy may live there",
+        "seed_obligations_unknown": "{{name}}: not filed, the sharing obligation of the folder in place could not be read",
         "aside_left": "{{name}}: not filed, the folder {{aside}} an earlier pass set aside is still there",
         "superseded": "{{name}}: set aside in favour of {{winner}}",
         "destination_refused": "{{name}}: not filed, its folder or its destination is outside this environment's folders",

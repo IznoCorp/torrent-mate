@@ -54,7 +54,7 @@ afterEach(() => {
 
 describe("the empty reserve of a deck with no source", () => {
   it("names each source and what it lacks instead of promising suggestions « for now »", () => {
-    answered({ suggestions: [], nextCursor: null, unavailable: UNAVAILABLE });
+    answered({ suggestions: [], nextCursor: null, source: null, unavailable: UNAVAILABLE });
 
     const html = nothingLeftHTML();
 
@@ -76,7 +76,7 @@ describe("the empty reserve of a deck with no source", () => {
   });
 
   it("keeps the plain sentence when the layer says nothing of a missing source", () => {
-    answered({ suggestions: [], nextCursor: null });
+    answered({ suggestions: [], nextCursor: null, source: null });
 
     expect(nothingLeftHTML()).toContain(i18next.t("discover.emptyReserve"));
   });
@@ -85,6 +85,7 @@ describe("the empty reserve of a deck with no source", () => {
     answered({
       suggestions: [],
       nextCursor: null,
+      source: null,
       unavailable: {
         reason: "no_source",
         sources: [{ provider: "<img src=x>", secret: "<script>x</script>", cause: "key_missing" }],
@@ -98,8 +99,8 @@ describe("the empty reserve of a deck with no source", () => {
   });
 
   it("is still told after a later page was appended", async () => {
-    answered({ suggestions: [], nextCursor: "deck-30", unavailable: UNAVAILABLE });
-    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ suggestions: [], nextCursor: null }), {
+    answered({ suggestions: [], nextCursor: "deck-30", source: null, unavailable: UNAVAILABLE });
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ suggestions: [], nextCursor: null, source: null }), {
       status: 200, headers: { "content-type": "application/json" },
     }));
 

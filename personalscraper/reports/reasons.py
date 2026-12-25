@@ -147,6 +147,7 @@ class StepReasonCode(StrEnum):
     DISPATCH_MERGE_LANDING_KEPT = "step.dispatch.merge_landing_kept"  # name, path: the folder holding a landing
     DISPATCH_FOLDER_UNLISTED = "step.dispatch.folder_unlisted"  # name, path: a folder that cannot be listed whole
     DISPATCH_EXISTING_COPY_UNKNOWN = "step.dispatch.existing_copy_unknown"  # name, disk
+    DISPATCH_SEED_OBLIGATIONS_UNKNOWN = "step.dispatch.seed_obligations_unknown"  # name: the folder in place kept
     DISPATCH_ASIDE_LEFT = "step.dispatch.aside_left"  # name, aside
     DISPATCH_SUPERSEDED = "step.dispatch.superseded"  # name, winner
     DISPATCH_DESTINATION_REFUSED = "step.dispatch.destination_refused"  # name
@@ -236,6 +237,7 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.DISPATCH_MERGE_LANDING_KEPT,
         StepReasonCode.DISPATCH_FOLDER_UNLISTED,
         StepReasonCode.DISPATCH_EXISTING_COPY_UNKNOWN,
+        StepReasonCode.DISPATCH_SEED_OBLIGATIONS_UNKNOWN,
         StepReasonCode.DISPATCH_ASIDE_LEFT,
         StepReasonCode.DISPATCH_DESTINATION_REFUSED,
         StepReasonCode.DISPATCH_FAILED,

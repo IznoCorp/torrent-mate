@@ -77,6 +77,8 @@
     "stopped": "Superviseur arrêté ; bail libéré.",
     "library_unavailable": "La base de la bibliothèque ne peut pas être migrée : {{error}}",
     "library_refused": "La base de la bibliothèque a été refusée et un redémarrage n'y changera rien : le superviseur reste arrêté : {{error}}",
+    "acquire_quarantined": "La base des acquisitions a été mise en quarantaine ({{files}}) et aucune nouvelle base n'est créée tant que ce fichier reste là : le superviseur reste arrêté. Déplacez le fichier ou restaurez une sauvegarde.",
+    "acquire_folder_unlistable": "Le dossier de la base des acquisitions ({{folder}}) ne peut pas être lu : on ne sait pas si une base y est en quarantaine, le superviseur reste donc arrêté. Rendez le dossier lisible.",
     "unscoped_client": "Le superviseur reste arrêté : {{error}}"
   },
   "health_check": {

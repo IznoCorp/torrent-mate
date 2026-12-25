@@ -2,7 +2,7 @@
 // (row 916).
 import { describe, expect, it } from "vitest";
 import { resetMockState } from "../state";
-import { deckPosedEmpty, poseSourceOutcome, sourceOutcomes } from "./posed-source-outcome";
+import { deckPosedEmpty, posedDeckSource, poseSourceOutcome, sourceOutcomes } from "./posed-source-outcome";
 
 describe("a posed recommendation source outcome", () => {
   it("is answered until posed, and again once the layer is reset", () => {
@@ -24,5 +24,38 @@ describe("a posed recommendation source outcome", () => {
 
     expect(sourceOutcomes()[0]?.httpStatus).toBe(503);
     expect(deckPosedEmpty()).toBe(false);
+  });
+
+  it("says an older deck kept under a posed outcome was fed by that source, never by another (row 924)", () => {
+    resetMockState();
+    expect(posedDeckSource()).toBeUndefined();
+
+    poseSourceOutcome("refused", false);
+    expect(posedDeckSource()).toBe("trakt");
+
+    poseSourceOutcome("refused");
+    expect(posedDeckSource()).toBeUndefined();
+  });
+
+  it("serves TMDB after Trakt when a second source is posed, the older deck still Trakt's (row 924)", () => {
+    resetMockState();
+    poseSourceOutcome("refused", false, "answered");
+
+    expect(sourceOutcomes()).toEqual([
+      { provider: "trakt", outcome: "refused", httpStatus: 403, at: 1786347600 },
+      { provider: "tmdb", outcome: "answered", httpStatus: null, at: 1786347600 },
+    ]);
+    expect(posedDeckSource()).toBe("trakt");
+  });
+
+  it("names the feeder of a kept deck when told to, the second source that failed since (row 924)", () => {
+    resetMockState();
+    poseSourceOutcome("refused", false, "unreachable", "tmdb");
+
+    expect(sourceOutcomes().map((source) => [source.provider, source.outcome])).toEqual([
+      ["trakt", "refused"],
+      ["tmdb", "unreachable"],
+    ]);
+    expect(posedDeckSource()).toBe("tmdb");
   });
 });

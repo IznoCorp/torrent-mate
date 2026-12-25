@@ -285,6 +285,7 @@
       "EpisodeFetcher": "Épisodes",
       "ArtworkProvider": "Illustrations",
       "VideoProvider": "Bandes-annonces",
+      "RecommendationProvider": "Suggestions",
       "bandwidth": "Débit",
       "bonuses": "Bonus",
       "circuit_breakers": "Coupure",
@@ -3306,8 +3307,10 @@
       "key_missing": "{{provider}} : il manque « {{secret}} » (voir Secrets et accès).",
       "not_configured": "{{provider}} : « {{secret}} » est en place, mais le fournisseur n'est pas listé dans les recommandations."
     },
+    "deckSource": "Suggestions proposées par {{provider}}.",
     "sourceRefusedLead": "{{provider}} refuse notre clé.",
     "sourceRefusedRest": "Les suggestions viennent de {{provider}} seul. Il a refusé la clé enregistrée au dernier rafraîchissement ({{time}}) : aucune suggestion n'arrivera tant qu'une clé valide n'est pas enregistrée dans Réglages › Secrets et accès.",
+    "sourceRefusedRestSeveral": "{{provider}} a refusé la clé enregistrée au dernier rafraîchissement ({{time}}) et aucune suggestion n'est venue de {{others}} : les suggestions reviendront quand une clé valide sera enregistrée dans Réglages › Secrets et accès, ou dès qu'une autre source répondra.",
     "sourceRefusedOthers": "{{provider}} a refusé la clé enregistrée au dernier rafraîchissement ({{time}}) : en attendant, les suggestions viennent de {{others}}. Les siennes reviendront quand une clé valide sera enregistrée dans Réglages › Secrets et accès.",
     "sourceUnreachable": "{{provider}} n'a pas répondu lors du dernier rafraîchissement ({{time}}) : les suggestions reviendront quand il répondra.",
     "allSeenLead": "Vous avez tout parcouru.",
@@ -3768,7 +3771,7 @@
       },
       "supervisor_down": {
         "title": "Superviseur arrêté",
-        "body": "Le superviseur est arrêté, ou il refuse de démarrer parce que sa bibliothèque est refusée. Voir Système."
+        "body": "Le superviseur est arrêté, ou il refuse de démarrer parce que sa bibliothèque ou sa base des acquisitions est refusée. Voir Système."
       }
     },
     "account": {
@@ -3841,7 +3844,7 @@
         },
         "supervisor_down": {
           "label": "Superviseur arrêté",
-          "description": "Le superviseur est arrêté, ou il refuse de démarrer : sa bibliothèque est refusée."
+          "description": "Le superviseur est arrêté, ou il refuse de démarrer : sa bibliothèque ou sa base des acquisitions est refusée."
         }
       },
       "account": {
@@ -3861,7 +3864,7 @@
     },
     "system": {
       "supervisor": {
-        "boot_refused": "Le superviseur n'a pas démarré : sa bibliothèque a été refusée et il reste arrêté. La cause est dans le journal du serveur."
+        "boot_refused": "Le superviseur n'a pas démarré : sa bibliothèque ou sa base des acquisitions a été refusée et il reste arrêté. La cause est dans le journal du serveur."
       }
     }
   },
@@ -4040,6 +4043,7 @@
         "merge_landing_kept": "{{name}} : pas rangé, {{path}} contient un reste d'une fusion interrompue, peut-être la seule copie : à vérifier à la main",
         "folder_unlisted": "{{name}} : pas rangé, {{path}} n'a pas pu être lu en entier : ce qu'il contient est inconnu",
         "existing_copy_unknown": "{{name}} : pas rangé, le disque {{disk}} n'a pas pu être lu et une copie existante s'y trouve peut-être",
+        "seed_obligations_unknown": "{{name}} : pas rangé, l'obligation de partage du dossier en place n'a pas pu être lue",
         "aside_left": "{{name}} : pas rangé, le dossier {{aside}} mis de côté par un passage précédent est toujours là",
         "superseded": "{{name}} : écarté au profit de {{winner}}",
         "destination_refused": "{{name}} : pas rangé, son dossier ou sa destination est hors des dossiers de cet environnement",

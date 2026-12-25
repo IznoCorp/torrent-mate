@@ -21,6 +21,7 @@ import type { DialogBlock } from "../../ui/dialog/contract";
 import type { Schemas } from "../../lib/contract-schemas";
 import { CATALOGUE_KEY, gesture, originOf, refresh, say } from "./cross-seed-gesture";
 import { isPublished } from "./publication-verbs";
+import { stateOf } from "./obligation-state";
 import { downloadsKey, obligationsKey, trackersKey } from "./queries";
 
 // The file the trackers' settings are kept in.
@@ -81,8 +82,7 @@ async function held(): Promise<[Schemas["Downloads"], Schemas["Obligations"]]> {
  * @returns Those neither met, broken nor released.
  */
 export function runningOn(entries: readonly string[], obligations: Schemas["Obligation"][]): Schemas["Obligation"][] {
-  return obligations.filter((obligation) => entries.includes(obligation.infoHash)
-    && obligation.satisfiedAt === null && obligation.breachedAt === null && obligation.releasedAt === null);
+  return obligations.filter((obligation) => entries.includes(obligation.infoHash) && stateOf(obligation) === "running");
 }
 
 /**

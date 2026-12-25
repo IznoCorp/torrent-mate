@@ -2,6 +2,17 @@
   "feature": "dispatch",
   "design": "docs/reference/storage.md",
   "sections": {
+    "acquire-store-quarantine": {
+      "tests": [
+        "tests/acquire/test_delete_authority.py::test_strict_permit_refuses_beside_a_quarantined_store",
+        "tests/acquire/test_delete_authority.py::test_strict_permit_refuses_when_the_store_folder_cannot_be_listed",
+        "tests/acquire/test_store.py::test_a_directory_that_cannot_be_listed_is_an_unknown_and_no_fresh_store_is_created",
+        "tests/acquire/test_store.py::test_a_quarantined_store_is_never_replaced_by_a_fresh_one",
+        "tests/commands/test_supervise.py::TestLibrarySchema::test_a_quarantined_acquire_store_refuses_the_boot_and_tells_the_admins",
+        "tests/commands/test_supervise.py::TestLibrarySchema::test_an_acquire_folder_that_cannot_be_listed_refuses_the_boot_and_tells_the_admins",
+        "tests/dispatch/test_dispatch_item.py::test_unreadable_obligations_keep_the_folder_in_place"
+      ]
+    },
     "mounted-means-a-mounted-volume": {
       "tests": [
         "tests/dispatch/test_disk_scanner.py::TestGetDiskStatus::test_folder_on_root_filesystem_is_not_mounted",
