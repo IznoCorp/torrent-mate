@@ -17,6 +17,7 @@ applied at the dispatch deletion sites (``_movie.dispatch_movie`` replace branch
 
 import time
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -28,6 +29,7 @@ from personalscraper.acquire.events import SeedObligationBreached
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.conf import ids as CID
 from personalscraper.conf.models.acquire import AcquireConfig
+from personalscraper.conf.models.api_config import TrackerEconomyConfig
 from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.core.delete_permit import ALLOW, PermitDecision, veto
 from personalscraper.core.event_bus import EventBus
@@ -585,6 +587,9 @@ class TestTvMergeBreachScope:
         monkeypatch: pytest.MonkeyPatch,
         store: ConcreteAcquireStore,
         staged: dict[str, str],
+        *,
+        beside: tuple[SeedObligation, ...] = (),
+        economy: dict[str, TrackerEconomyConfig] | None = None,
     ) -> tuple[str, list[SeedObligationBreached]]:
         """Merge a staged show into ``Fallout (2024)`` (S01E01 on disk, S01 under an unmet obligation).
 
@@ -594,6 +599,9 @@ class TestTvMergeBreachScope:
             monkeypatch: Pytest monkeypatch.
             store: The real acquire store holding S01's obligation.
             staged: The staged show's files, ``relative path -> content``.
+            beside: Further obligations recorded on the same show folder (their ``dispatched_path`` is
+                replaced by it).
+            economy: The trackers' economies the permit reads; ``None`` reads none.
 
         Returns:
             The dispatch result's action and the breaches announced on the bus.
@@ -612,6 +620,8 @@ class TestTvMergeBreachScope:
                 dispatched_path=str(existing_dir),
             )
         )
+        for obligation in beside:
+            store.seed.add(replace(obligation, dispatched_path=str(existing_dir)))
         staging_dir = tmp_path / "staging" / folder
         for rel, content in staged.items():
             (staging_dir / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -621,7 +631,7 @@ class TestTvMergeBreachScope:
         bus = EventBus()
         breaches: list[SeedObligationBreached] = []
         bus.subscribe(SeedObligationBreached, breaches.append)
-        authority = build_delete_authority(store=store, event_bus=bus)
+        authority = build_delete_authority(store=store, economy=economy, event_bus=bus)
         d = _make_dispatcher(test_config, tmp_path, permit=authority, recorder=authority)
         seed_entry(
             d.index,
@@ -702,6 +712,38 @@ class TestTvMergeBreachScope:
 
         assert action == "merged"
         assert [event.info_hash for event in breaches] == ["s01hash"]
+
+    def test_a_veto_breaches_only_the_owed_row_never_the_met_one_beside_it(
+        self,
+        test_config: object,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        acquire_store: ConcreteAcquireStore,
+    ) -> None:
+        """Row 1013: S01 owed and an earlier season met, one folder: the veto stamps and announces S01 alone."""
+        met = SeedObligation(
+            info_hash="metHash",
+            source_tracker="c411",
+            min_seed_time_s=60,
+            min_ratio=1.0,
+            added_at=int(time.time()) - 3600,
+            dispatched_path=None,
+        )
+
+        action, breaches = self._merge(
+            test_config,
+            tmp_path,
+            monkeypatch,
+            acquire_store,
+            {"Season 01/Fallout S01E01.mkv": "new"},
+            beside=(met,),
+            economy={"c411": TrackerEconomyConfig(target_ratio=2.0, min_seed_time=0, min_ratio=1.0)},
+        )
+
+        assert action == "merged"
+        assert [event.info_hash for event in breaches] == ["s01hash"]
+        stamped = {row.info_hash: row.breached_at is not None for row in acquire_store.seed.list_open()}
+        assert stamped == {"s01hash": True, "metHash": False}
 
 
 # ---------------------------------------------------------------------------

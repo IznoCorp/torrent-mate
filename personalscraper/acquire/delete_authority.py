@@ -811,15 +811,18 @@ class DeleteAuthority:
         return None
 
     def mark_breach(self, path: Path) -> None:
-        """Mark every active obligation under *path* as breached (DESIGN §7.3), and announce each.
+        """Mark every still-owed obligation under *path* as breached (DESIGN §7.3), and announce each.
 
         Called by the dispatch flow when the "real media wins" rule deletes a
         live payload before its seed obligation is met. Delegates to
         :meth:`_SeedSubStore.mark_breached_rows_under` (boundary-safe descendant
-        match), then emits one ``SeedObligationBreached`` per row it marked
-        (emit-after-persist; none when a re-run marks nothing). **Fail-soft**: a
-        missing store is a silent no-op and any store write error is swallowed +
-        logged, announcing nothing — the caller is never interrupted.
+        match), which marks only the rows :func:`_owed` holds owed at this instant
+        — the veto's own reading of the one judge, so a met row under the same
+        folder is left as it is (row 1013) — then emits one ``SeedObligationBreached``
+        per row it marked (emit-after-persist; none when a re-run marks nothing).
+        **Fail-soft**: a missing store is a silent no-op and any store write or
+        judgement error is swallowed + logged, marking and announcing nothing — the
+        caller is never interrupted.
 
         Args:
             path: Absolute path whose active obligations are breached.
@@ -827,8 +830,17 @@ class DeleteAuthority:
         if self._store is None:
             log.debug("acquire.mark_breach.noop", reason="no-store", path=str(path))
             return
+        economies = self._economies_now()
+        now = int(time.time())
         try:
-            marked = self._store.seed.mark_breached_rows_under(path, int(time.time()), spare=self._still_seeding(path))
+            # Only a row the one judge holds owed now is breached (row 1013): a met row beside it under the same
+            # folder owed nothing, and a row whose rules are not written is owed (unknown is never free).
+            marked = self._store.seed.mark_breached_rows_under(
+                path,
+                now,
+                spare=self._still_seeding(path),
+                owed=lambda obligation: _owed(obligation, economies, now),
+            )
         except Exception as exc:  # noqa: BLE001 — fail-soft store write
             log.warning("acquire.mark_breach.failed", path=str(path), error=str(exc))
             return
@@ -881,6 +893,29 @@ class DeleteAuthority:
         return spared
 
 
+def _owed(obligation: SeedObligation, economies: Mapping[str, TrackerEconomyConfig], now: int) -> bool:
+    """Say whether *obligation* is still owed at *now*: the permit's reading of THE one judge (row 960).
+
+    A row whose tracker's rules are not written (a cross-seed's, whose dispatched_path is the seeded
+    payload itself; one written before 041 or met before its economy was removed) is met by nothing:
+    it keeps its files, whatever the sweep or the wall clock say — unknown is never free (operator
+    ruling O-3 B). Else the sweep's stamp holds only under a rule no looser than today's, a stale
+    reading keeps the row owed, and a row the sweep has not judged yet falls back to the wall clock on
+    the binding seed floor (K5 O-13). The veto (:func:`_decide`) and the breach it leads to
+    (:meth:`DeleteAuthority.mark_breach`, row 1013) read the same answer.
+
+    Args:
+        obligation: The row.
+        economies: Each tracker's economy now (``acquire.standing.tracker_economies``).
+        now: Unix epoch seconds for the wall-clock arm.
+
+    Returns:
+        ``True`` when the row is unmet or its rules are not written.
+    """
+    verdict = judge(obligation, economies, now=now)
+    return verdict.unwritten or not verdict.met
+
+
 def _decide(seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEconomyConfig]) -> PermitDecision:
     """Decide whether *path* may go, from the active obligations under it (raises on any lookup error).
 
@@ -929,14 +964,7 @@ def _decide(seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEcon
             )
             continue
 
-        # THE ONE JUDGE (row 960). A row whose tracker's rules are not written (a cross-seed's, whose
-        # dispatched_path is the seeded payload itself; one written before 041 or met before its economy was
-        # removed) is met by nothing: it keeps its files, whatever the sweep or the wall clock say. Else the
-        # sweep's stamp holds only under a rule no looser than today's, a stale reading keeps the row owed,
-        # and a row the sweep has not judged yet falls back to the wall clock on the binding seed floor
-        # (K5 O-13).
-        verdict = judge(obligation, economies, now=now)
-        if verdict.unwritten or not verdict.met:
+        if _owed(obligation, economies, now):
             unmet.append(obligation)
 
     # Row 873: the back-fill's absent row names no tracker (its torrent gone before any was read): its
