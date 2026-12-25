@@ -52,12 +52,29 @@ class ReplacementWithheld:
         reason: The ``WithheldBecause`` code of the latest pass that held it back.
         since: Unix epoch seconds of the first pass that held it back, whatever the cause since.
         read_at: Unix epoch seconds of the latest pass that held it back: when ``reason`` was last read.
+        progress: The progress (``0.0`` to ``1.0``) the download had when it was first held back.
     """
 
     info_hash: str
     reason: str
     since: int
     read_at: int
+    progress: float
+
+    def stands_at(self, progress: float) -> bool:
+        """Tell whether the record still describes a download read at *progress*.
+
+        A reader serves the record only while this holds. The pass that deletes the record of a download that
+        finished or moved again may not have run yet (a record otherwise outlives the stall by a whole interval
+        between two passes), so the live progress decides, by the pass's own rule.
+
+        Args:
+            progress: The download's live progress, ``0.0`` to ``1.0``.
+
+        Returns:
+            ``True`` while the download is incomplete and not beyond the progress it was held back at.
+        """
+        return progress < 1.0 and progress <= self.progress
 
 
 class _StallWatchSubStore:
@@ -201,9 +218,11 @@ class _StallWatchSubStore:
         asked = {h.lower() for h in info_hashes}
         if not asked:
             return {}
-        rows = self._conn.execute("SELECT info_hash, reason, since, read_at FROM reswitch_withheld")
+        rows = self._conn.execute("SELECT info_hash, reason, since, read_at, progress FROM reswitch_withheld")
         return {
-            row[0]: ReplacementWithheld(info_hash=row[0], reason=row[1], since=int(row[2]), read_at=int(row[3]))
+            row[0]: ReplacementWithheld(
+                info_hash=row[0], reason=row[1], since=int(row[2]), read_at=int(row[3]), progress=float(row[4])
+            )
             for row in rows
             if row[0] in asked
         }

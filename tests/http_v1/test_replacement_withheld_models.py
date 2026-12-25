@@ -15,7 +15,7 @@ from personalscraper.http_v1.models.cards import JourneyStageModel, ReplacementW
 
 def _record(reason: str) -> ReplacementWithheld:
     """A record of the invented download ``dead0001``."""
-    return ReplacementWithheld(info_hash="dead0001", reason=reason, since=100, read_at=300)
+    return ReplacementWithheld(info_hash="dead0001", reason=reason, since=100, read_at=300, progress=0.2)
 
 
 def test_a_running_downloading_rung_serves_the_record_in_camel_case() -> None:

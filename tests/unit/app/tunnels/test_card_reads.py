@@ -2666,7 +2666,7 @@ def test_a_tunnel_an_outage_stops_counts_in_its_one_card(
 
 # --- Row 954: the rung of a download whose replacement the reswitch holds back says so ----------------------------
 
-_HELD_BACK = ReplacementWithheld(info_hash="d" * 40, reason="all_stalled", since=100, read_at=300)
+_HELD_BACK = ReplacementWithheld(info_hash="d" * 40, reason="all_stalled", since=100, read_at=300, progress=0.4)
 
 
 def _downloading_rung(reads: CardReads) -> Stage:
@@ -2695,6 +2695,19 @@ def test_a_finished_download_does_not_carry_the_record_a_pass_left(
     downloads.torrents["d" * 40] = Download(progress=1.0)
 
     assert _downloading_rung(reads).replacement_withheld is None
+
+
+def test_a_download_moving_again_does_not_carry_the_record_a_pass_left(
+    reads: CardReads, acquisitions: FakeAcquisitions, downloads: FakeDownloads
+) -> None:
+    """A download beyond the progress it was held back at moves again: its record waits for a pass, unserved."""
+    acquisitions.add(_acquisition(1, ALICE, grabbed_hash="d" * 40, replacement_withheld=_HELD_BACK))
+    downloads.torrents["d" * 40] = Download(progress=0.6)
+
+    rung = _downloading_rung(reads)
+
+    assert rung.state is StageState.NOW
+    assert rung.replacement_withheld is None
 
 
 def test_a_download_no_pass_held_back_carries_nothing_on_its_rung(

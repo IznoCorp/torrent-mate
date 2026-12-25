@@ -1965,8 +1965,11 @@ class CardReads:
                 download = self._downloads.download(acquisition.grabbed_hash)
             if download is not None:
                 state = StageState.DONE if download.progress >= 1.0 else StageState.NOW
-                # Said only while it downloads: a record left for a finished download is never served (row 954).
-                held = acquisition.replacement_withheld if download.progress < 1.0 else None
+                # Said only while it stands still: a record left for a download that finished or moved again is
+                # never served (row 954).
+                held = acquisition.replacement_withheld
+                if held is not None and not held.stands_at(download.progress):
+                    held = None
                 downloading = Stage(LadderRung.DOWNLOADING, state, replacement_withheld=held)
         return (
             Stage(LadderRung.REQUESTED, StageState.DONE, at=acquisition.enqueued_at),

@@ -164,8 +164,8 @@ class Download:
         folder: The staging folder the engine holds for it, ``None`` when none.
         cross_seed: The origin's cross-seed, tracker by tracker; ``None`` on a cross-seed's own entry.
         replacement_withheld: Why the reswitch holds back the replacement of this download judged dead, and since
-            when (row 954); ``None`` unless the download is still downloading, its grab still exists, and the last
-            pass held it back.
+            when (row 954); ``None`` unless the download is incomplete and not beyond the progress it was held back
+            at, its grab still exists, and the last pass held it back.
     """
 
     info_hash: str
@@ -345,7 +345,8 @@ class DownloadsRead:
             for info_hash in held:
                 if info_hash not in cross_seed and info_hash not in origins and info_hash in wanted:
                     marks.setdefault(info_hash, "seedOnly")
-            # Only a download whose grab still exists is read, and it is served only while it downloads (row 954).
+            # Only a download whose grab still exists is read, and it is served only while it stands still: neither
+            # finished nor beyond the progress it was held back at (row 954).
             held_back = store.stall_watch.withheld([hash_ for hash_, row in wanted.items() if row.status == "grabbed"])
             economies = tracker_economies(self._config.tracker.providers)
             rows = tuple(
@@ -418,6 +419,7 @@ class DownloadsRead:
         deadline_state, rules_tracker = self._deadline_state(
             item, tracker, obligations, released=info_hash in owed.released, economies=owed.economies
         )
+        withheld = held_back.get(info_hash)
         return Download(
             info_hash=info_hash,
             name=item.name,
@@ -450,7 +452,7 @@ class DownloadsRead:
             poster=medium.poster,
             folder=medium.folder,
             cross_seed=cross_seed.get(info_hash),
-            replacement_withheld=held_back.get(info_hash) if item.progress < 1.0 else None,
+            replacement_withheld=withheld if withheld is not None and withheld.stands_at(item.progress) else None,
         )
 
     def _medium(self, store: AcquireStore, item: TorrentItem, wanted: WantedItem | None) -> _Medium:

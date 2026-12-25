@@ -803,7 +803,7 @@ class TestServedWhole:
             poster="https://image.test/poster.jpg",
             folder="Show (2008)",
             replacement_withheld=ReplacementWithheld(
-                info_hash=HASH_A, reason="all_stalled", since=NOW - 600, read_at=NOW
+                info_hash=HASH_A, reason="all_stalled", since=NOW - 600, read_at=NOW, progress=0.2
             ),
         )
         held = Downloads(
