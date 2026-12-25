@@ -16,11 +16,11 @@ const NAME = "Dune (2021)";
 
 /** The auditor's wording of each cause, in French. */
 const SHORT: Record<string, string> = {
-  old_style_nfo: "fiche NFO en place d'un ancien format",
-  no_id: "dossier en place sans identifiant lisible",
-  unreadable: "un fichier NFO n'a pas pu être lu",
-  staged_no_id: "dossier à ranger sans identifiant lisible",
-  no_common_provider: "aucun identifiant commun avec le dossier en place",
+  old_style_nfo: "fiche NFO en place d'un ancien format", // french-ok: the auditor's wording, typed to pin the catalogue
+  no_id: "dossier en place sans identifiant lisible", // french-ok: the auditor's wording, typed to pin the catalogue
+  unreadable: "un fichier NFO n'a pas pu être lu", // french-ok: the auditor's wording, typed to pin the catalogue
+  staged_no_id: "dossier à ranger sans identifiant lisible", // french-ok: the auditor's wording, typed to pin the catalogue
+  no_common_provider: "aucun identifiant commun avec le dossier en place", // french-ok: the auditor's wording, typed to pin the catalogue
 };
 
 beforeEach(async () => {
@@ -33,7 +33,7 @@ describe("the short form of a reason", () => {
   });
 
   it("falls back to the plain short fact for a reason with no cause, or a cause this build does not know", () => {
-    const plain = "identité du dossier en place non vérifiée";
+    const plain = "identité du dossier en place non vérifiée"; // french-ok: the auditor's wording, typed to pin the catalogue
     expect(shortReasonInWords({ code: UNVERIFIED, params: { name: NAME } })).toBe(plain);
     expect(shortReasonInWords({ code: UNVERIFIED, params: { name: NAME, cause: "from_a_newer_server" } })).toBe(plain);
   });
@@ -62,7 +62,7 @@ describe("the short form of a reason", () => {
 
   it("leaves the whole sentence of every reason as it was", () => {
     expect(reasonInWords({ code: UNVERIFIED, params: { name: NAME, cause: "staged_no_id" } })).toBe(
-      `${NAME} : pas rangé, ${i18next.t("reasons.identityCause.staged_no_id")}`,
+      i18next.t("reasons.step.dispatch.identity_unverified", { name: NAME, causeSaid: i18next.t("reasons.identityCause.staged_no_id") }),
     );
   });
 });

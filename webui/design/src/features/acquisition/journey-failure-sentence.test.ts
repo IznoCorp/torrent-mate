@@ -52,8 +52,8 @@ function cacheWith(stopped: { failedStep?: string; failedReason?: Reason }): Pan
   };
 }
 
-/** The blocs of the sheet produced over the cache. */
-function blocs(cache: PanelCache) {
+/** The blocks of the sheet produced over the cache. */
+function sheetBlocks(cache: PanelCache) {
   const descriptor = producerFor("ladder")!(ID, cache);
   if (descriptor === null) throw new Error("the journey sheet did not open");
   return (descriptor.blocs ?? []).filter(
@@ -63,7 +63,7 @@ function blocs(cache: PanelCache) {
 
 /** The text of every note of a sheet. */
 const notes = (cache: PanelCache): string[] =>
-  blocs(cache).flatMap((block) => (block.type === "note" ? [(block as { text: string }).text] : []));
+  sheetBlocks(cache).flatMap((block) => (block.type === "note" ? [(block as { text: string }).text] : []));
 
 beforeEach(async () => {
   await i18next.changeLanguage("fr");
@@ -73,7 +73,7 @@ describe("the journey panel of a card stopped on a dispatch", () => {
   it.each(["old_style_nfo", "no_id", "unreadable", "staged_no_id", "no_common_provider"])(
     "says the whole sentence of the cause %s, directly above the acts", (cause) => {
       const reason = { code: UNVERIFIED, params: { name: NAME, cause } };
-      const sheet = blocs(cacheWith({ failedStep: "dispatch", failedReason: reason }));
+      const sheet = sheetBlocks(cacheWith({ failedStep: "dispatch", failedReason: reason }));
       const said = i18next.t("reasons.step.dispatch.identity_unverified", {
         name: NAME, causeSaid: i18next.t(`reasons.identityCause.${cause}`),
       });
@@ -99,8 +99,8 @@ describe("the journey panel of a card stopped on a dispatch", () => {
   });
 
   it("leaves the panel of a card with no failed step as it was", () => {
-    const plain = blocs(cacheWith({}));
-    const failed = blocs(cacheWith({ failedStep: "dispatch", failedReason: { code: UNVERIFIED, params: { name: NAME } } }));
+    const plain = sheetBlocks(cacheWith({}));
+    const failed = sheetBlocks(cacheWith({ failedStep: "dispatch", failedReason: { code: UNVERIFIED, params: { name: NAME } } }));
     expect(failed).toHaveLength(plain.length + 1);
     const step = i18next.t("surfaces.card.failedStep", { step: i18next.t("screens.run.step.dispatch") });
     expect(notes(cacheWith({}))).not.toContain(step);
