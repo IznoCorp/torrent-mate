@@ -28,7 +28,7 @@ import { sizeOf } from "../../lib/byte-size";
 import type { Right, Rights } from "../../lib/rights";
 import { CLOSED_TONE, closureMarkup } from "./closure-markup";
 import type { Schemas } from "../../lib/contract-schemas";
-import { knownReasonInWords, shortReasonInWords } from "../../lib/reasons";
+import { shortReasonInWords } from "../../lib/reasons";
 import type { TriggerHold } from "./trigger-wait";
 
 
@@ -412,10 +412,10 @@ export function cardBodyAddress(medium: Pick<MediumCard, "title" | "journeyId" |
 /**
  * What a card stopped on a failed step says: the step, and the step's own reason where it said one.
  *
- * ANY SERVED REASON IS WORDED FROM THE `reasons` CATALOGUE, by its code, never by a list of codes here: a reason
- * of a step this build has no words for keeps the step's sentence alone (row 949). THE CARD SAYS THE STEP AND A
- * SHORT CAUSE where the catalogue holds a short form for the reason; the whole sentence with its way out is said once,
- * on the run page. A reason with no short form keeps its whole sentence.
+ * THE CARD SAYS THE STEP AND A SHORT CAUSE, NEVER A WHOLE SENTENCE (row 949). The short cause comes from the `reasons`
+ * catalogue by the reason's code, never from a list of codes here. A reason the catalogue holds no short form for (or
+ * none served) leaves the step's own sentence alone: the whole sentence with its way out is said on the panels the card
+ * opens and on the run page, where the room is.
  *
  * @param step The pipeline step that failed.
  * @param reason The step's own reason, if it served one.
@@ -425,11 +425,7 @@ function failedStepSaid(step: string, reason: Schemas["StepReason"] | null | und
   const named = i18next.t(`screens.run.step.${step}`);
   const short = reason ? shortReasonInWords(reason) : null;
   if (short !== null) return i18next.t("surfaces.card.failedStepShort", { step: named, reason: short });
-  const said = reason ? knownReasonInWords(reason) : null;
-  // The reason's sentence ends its own full stop: the catalogue's text adds none after it.
-  return said === null
-    ? i18next.t("surfaces.card.failedStep", { step: named })
-    : i18next.t("surfaces.card.failedStepWith", { step: named, reason: said.replace(/\.$/, "") });
+  return i18next.t("surfaces.card.failedStep", { step: named });
 }
 
 /**

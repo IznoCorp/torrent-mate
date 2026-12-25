@@ -2507,7 +2507,6 @@
       "plexMatch": "Plex recognised it as “{{title}}”, not as this title.",
       "plexNotFound": "Plex shows no item for this folder. Title searched: “{{title}}”.",
       "failedStep": "The “{{step}}” step failed.",
-      "failedStepWith": "The “{{step}}” step failed. {{reason}}.",
       "failedStepShort": "The “{{step}}” step failed: {{reason}}",
       "closure": {
         "torrent_removed": "The torrent was removed from qBittorrent: this journey is closed.",

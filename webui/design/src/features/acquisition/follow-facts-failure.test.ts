@@ -1,9 +1,11 @@
 // A folder panel's facts carry the whole sentence of the failed step its card stopped on (row 949).
 //
 // WHAT MAKES THIS NON-VACUOUS. `followFacts` is read over a queue held in the cache. Mutants and the case that falls:
-//   M1 `failure` is never derived (always null)               → « carries the whole sentence of the reason ».
-//   M2 `failure` ignores the reason and says the step alone   → « carries the whole sentence of the reason ».
+//   M1 `failures` is never derived (always empty)             → « carries the whole sentence of the reason ».
+//   M2 `failures` ignores the reason and says the step alone  → « carries the whole sentence of the reason ».
 //   M3 a card with no failed step gets a sentence              → « names no failure for a card that stopped on no step ».
+//   M4 `failures` reads the first stopped card only            → « says each cause of two cards, in the cards' order ».
+//   M5 `failures` keeps a sentence once per card               → « says one sentence once for two cards of one cause ».
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 import type { QueueCard } from "../../lib/engine-queue";
@@ -57,17 +59,44 @@ describe("the facts of a folder panel over a card stopped on a failed step", () 
   it("carries the whole sentence of the reason", () => {
     const reason = { code: "step.dispatch.identity_unverified", params: { name: TITLE, cause: "staged_no_id" } };
     const facts = factsOf([card({ failedStep: "dispatch", failedReason: reason })]);
-    expect(facts.failure).toBe(i18next.t("reasons.step.dispatch.identity_unverified", {
+    expect(facts.failures).toEqual([i18next.t("reasons.step.dispatch.identity_unverified", {
       name: TITLE, causeSaid: i18next.t("reasons.identityCause.staged_no_id"),
-    }));
+    })]);
+  });
+
+  it("says each cause of two cards, in the cards' order", () => {
+    const refused = (cause: string) => ({ code: "step.dispatch.identity_unverified", params: { name: TITLE, cause } });
+    const said = (cause: string) => i18next.t("reasons.step.dispatch.identity_unverified", {
+      name: TITLE, causeSaid: i18next.t(`reasons.identityCause.${cause}`),
+    });
+    const facts = factsOf([
+      card({ failedStep: "dispatch", failedReason: refused("old_style_nfo") }),
+      card({ failedStep: "dispatch", failedReason: refused("staged_no_id") }),
+    ]);
+    expect(facts.failures).toEqual([said("old_style_nfo"), said("staged_no_id")]);
+  });
+
+  it("says the whole sentence of a known reason the card has no short form for", () => {
+    const params = { name: TITLE, path: "/disk/An Invented Film" };
+    const facts = factsOf([card({ failedStep: "dispatch", failedReason: { code: "step.dispatch.merge_landing_kept", params } })]);
+    expect(facts.failures).toEqual([i18next.t("reasons.step.dispatch.merge_landing_kept", params)]);
+  });
+
+  it("says one sentence once for two cards of one cause", () => {
+    const reason = { code: "step.dispatch.identity_unverified", params: { name: TITLE, cause: "no_id" } };
+    const facts = factsOf([
+      card({ failedStep: "dispatch", failedReason: reason }),
+      card({ failedStep: "dispatch", failedReason: reason }),
+    ]);
+    expect(facts.failures).toHaveLength(1);
   });
 
   it("says the step alone for a card whose reason has no words", () => {
     const facts = factsOf([card({ failedStep: "dispatch" })]);
-    expect(facts.failure).toBe(i18next.t("surfaces.card.failedStep", { step: i18next.t("screens.run.step.dispatch") }));
+    expect(facts.failures).toEqual([i18next.t("surfaces.card.failedStep", { step: i18next.t("screens.run.step.dispatch") })]);
   });
 
   it("names no failure for a card that stopped on no step", () => {
-    expect(factsOf([card({})]).failure).toBeNull();
+    expect(factsOf([card({})]).failures).toEqual([]);
   });
 });

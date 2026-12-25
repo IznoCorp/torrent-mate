@@ -280,9 +280,9 @@ function followPanel(
       : facts.plexNotFound && facts.stage !== null ? AWAITING_ANSWER_TONE : STATUS_TONE[follow.status as string],
       facts.stage ?? followStatusLabel(follow)],
     blocs: [
-      // A CARD STOPPED ON A FAILED STEP SAYS WHY IN FULL, once, above the acts that answer it (row 949): its card says the
-      // step and a short cause; this panel, which its body opens, says the whole sentence with its way out.
-      facts.failure === null ? null : { type: "note", text: facts.failure },
+      // A CARD STOPPED ON A FAILED STEP SAYS WHY IN FULL, above the acts that answer it (row 949): its card says the step
+      // and a short cause; this panel, which its body opens, says each whole sentence with its way out, one note each.
+      ...facts.failures.map((text) => ({ type: "note" as const, text })),
       primary.length ? { type: "actions", actions: primary } : null,
       readOnly ? { type: "note", text: translate("panels.follow.readOnly") } : null,
       facts.isFollowed && pause.note ? { type: "note", text: pause.note } : null,

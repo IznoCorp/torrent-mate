@@ -3,7 +3,7 @@
 The dispatch said « {{name}} : pas rangé, l'identité du dossier en place n'a pas pu être vérifiée »: a fact with no
 way out. The reason now carries its cause, held here on named states at 390 and 1440 px:
 
-THE CARD SAYS THE STEP AND A SHORT CAUSE; THE WHOLE SENTENCE WITH ITS WAY OUT IS SAID ON THE RUN PAGE, once.
+THE CARD SAYS THE STEP AND A SHORT CAUSE; THE WHOLE SENTENCE WITH ITS WAY OUT IS SAID ON THE TWO PANELS AND THE RUN PAGE.
 
 1. `acq-todo-identity-old-style`: the card of « À traiter » says « L'étape … a échoué : <the short cause> » (no name,
    no way out, no full stop) and offers « Relancer » and « Abandonner » — no « Re-scraper ce passage », which would

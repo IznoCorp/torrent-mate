@@ -2,11 +2,13 @@
 //
 // WHAT MAKES THIS NON-VACUOUS. The tab is rendered over cards served as the server serves them. Before row 949 the
 // card said « L'étape … a échoué. » whatever the step had said: the first case reads the reason's own short cause and
-// goes red on it. THE CARD SAYS THE STEP AND A SHORT CAUSE (the whole sentence with its way out is the run page's):
-// a reason with a short form in the catalogue takes it; any other reason is worded whole from the catalogue by its
-// code (so a code a later row adds draws with no change here), and a code the catalogue lacks keeps today's sentence. « Re-scraper ce passage » is offered for
-// a folder to file whose own NFO names no id keeps two feet, « Relancer » and « Abandonner »: its rescrape is its
-// panel's, under the whole sentence (a third foot made the card taller than R47 allows its poster).
+// goes red on it. THE CARD SAYS THE STEP AND A SHORT CAUSE, NEVER A WHOLE SENTENCE (the whole sentence with its way out
+// is the panels' and the run page's): a reason with a short form in the catalogue takes it; any other reason, known to
+// the catalogue or not, leaves the step's own sentence alone (a whole sentence is the 300-character card R47 refused).
+// Mutant C2: the card puts a known reason's whole sentence back when it has no short form → « says the step alone for a
+// known reason with no short form » falls. Every card keeps two feet, « Relancer » and « Abandonner »: the rescrape of
+// a folder to file whose own NFO names no id is its panel's, under the whole sentence (a third foot made the card
+// taller than R47 allows its poster).
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -89,8 +91,7 @@ const textOf = (markup: string): string =>
   markup.replace(/<[^>]*>/g, " ").replace(/&#x27;|&#39;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, " ");
 
 /**
- * The opening tags of the « Re-scraper ce passage » feet in a markup: the elements that CARRY the attribute. A class
- * that merely names it (the foot row's `[&>[data-journey-rescrape]]:order-last`) is no foot.
+ * The opening tags of the « Re-scraper ce passage » feet in a markup: the elements that CARRY the attribute.
  */
 const rescrapeFeet = (markup: string): string[] => markup.match(/<[a-z][^>]*\sdata-journey-rescrape(?=[=\s/>])[^>]*>/g) ?? [];
 
@@ -117,9 +118,15 @@ describe("a card stopped on a dispatch that said why", () => {
     expect(text).not.toContain("{{");
   });
 
-  it("words any served reason from the catalogue by its code, whatever the step", async () => {
-    const text = textOf(await drawn(card({ code: "step.scrape.repaired", params: { name: TITLE } }, "tunnel-1")));
-    expect(text).toContain(i18next.t("reasons.step.scrape.repaired", { name: TITLE }).replace(/\.$/, ""));
+  it.each([
+    ["step.dispatch.merge_landing_kept", { name: TITLE, path: "/disk/Dune" }],
+    ["step.scrape.repaired", { name: TITLE }],
+  ])("says the step alone for a known reason with no short form: %s", async (code, params) => {
+    const text = textOf(await drawn(card({ code, params }, "tunnel-1")));
+    expect(text).toContain(i18next.t("surfaces.card.failedStep", { step: i18next.t("screens.run.step.dispatch") }));
+    // The whole sentence is the panels' and the run page's, never the card's.
+    expect(text).not.toContain(i18next.t(`reasons.${code}`, { ...params }).replace(/\.$/, "").slice(0, 40));
+    expect(text).not.toContain("{{");
   });
 
   it("keeps the step's own sentence for a code the catalogue has no words for", async () => {

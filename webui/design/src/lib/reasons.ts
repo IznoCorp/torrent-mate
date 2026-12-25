@@ -105,7 +105,7 @@ export function knownReasonInWords(reason: StepReason): string | null {
 /**
  * What a card's failed step says in full: the reason's whole sentence with its way out, else the step's own sentence.
  *
- * THE ONE WORDING OF THE WHOLE SENTENCE, for the journey panel, which says it once (the card says a short cause) and
+ * THE ONE WORDING OF THE WHOLE SENTENCE, for the folder panel and the journey panel (the card says a short cause) and
  * which the run page's `runErrorInWords` words by the same `knownReasonInWords`: a reason this build has no words for
  * says the step alone, never an empty line.
  *
@@ -122,9 +122,9 @@ export function failureInWords(step: string, reason: StepReason | null | undefin
  * One reason in a few words, only where the catalogue holds a short form for its code.
  *
  * A SMALL SURFACE (a card) SAYS THE CAUSE, NOT THE SENTENCE: the long sentence, with its name and its way out, is said
- * once, on the run page. A code's short forms live under `reasons.short.<code>`, one line per value of the reason's
- * `cause`, and the line `unknown` says a reason served with no cause or a cause this build does not know. A short
- * form carries no name, no way out and no full stop.
+ * on the two panels and the run page. A code's short forms live under `reasons.short.<code>`, one line per value of
+ * the reason's `cause`, and the line `unknown` says a reason served with no cause or a cause this build does not
+ * know. A short form carries no name, no way out and no full stop.
  *
  * @param reason The code and its facts.
  * @returns The few words; `null` for a code the catalogue holds no short form for.
