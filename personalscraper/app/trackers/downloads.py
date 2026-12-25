@@ -507,7 +507,9 @@ class DownloadsRead:
 
         Unknown is never free: an entry with no obligation row at all still owes its tracker's
         rules, and an open row whose rules are not written (``acquire.obligations.rules_unwritten``)
-        is said even beside a dated one — a date would read as the end of what is owed.
+        is said even beside a dated one — a date would read as the end of what is owed — and whatever
+        stamp it carries: the judge says such a row's stamp as it is and leaves each reader to keep on
+        ``unwritten``, so a stamped one is unknown here, never « met ».
 
         Args:
             item: The client's entry.
@@ -529,7 +531,12 @@ class DownloadsRead:
                 return "rulesUnknown", None
             return ("owedUndated", None) if tracker in economies else ("rulesUnwritten", tracker)
         judged = list(zip(obligations, _verdicts(obligations, economies), strict=True))
-        unmet = [(row, verdict) for row, verdict in judged if row.breached_at is None and not verdict.met]
+        # An open row whose rules are not written is unmet whatever its stamp says: nothing is known to meet it.
+        unmet = [
+            (row, verdict)
+            for row, verdict in judged
+            if row.breached_at is None and (verdict.unwritten or not verdict.met)
+        ]
         if not unmet:
             return ("met" if any(verdict.met for _row, verdict in judged) else "breached"), None
         unwritten = [row.source_tracker for row, verdict in unmet if verdict.unwritten]

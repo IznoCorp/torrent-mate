@@ -1535,8 +1535,23 @@ class GrabOrchestrator:
             # the client is about to report. A raise here means the intent could
             # not be persisted: the add is skipped on purpose (an unrecorded add
             # is exactly the orphan this closes).
-            if on_intent is not None and top.info_hash:
-                on_intent(top.info_hash)
+            #
+            # A tracker that publishes no hash (digitalcore, a Torznab result
+            # without one) is no reason to skip the intent: the payload in hand
+            # has its own hash, the very one the client will report, so the
+            # reconciliation finds the torrent by it. A stop between the add and
+            # the status write otherwise left a hash-less 'searching' row, which
+            # the stale sweep hands back to the search: the same release was
+            # grabbed a second time. With no hash at all the add does not run.
+            if on_intent is not None:
+                intent_hash = top.info_hash
+                if not intent_hash:
+                    try:
+                        intent_hash = source.info_hash
+                    except ValueError:
+                        log.warning("acquire.grab.hash_underivable", provider=top.provider)
+                        return self._retryable(media_ref, "hash_underivable", chosen=top)
+                on_intent(intent_hash)
             # --- Apply per-torrent caps when configured (O4) ---
             limits = _build_limits(
                 self._bandwidth,

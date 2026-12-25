@@ -16,6 +16,10 @@ one, saying why. A torrent is purged only when all of these hold:
   operator ruling O-3 B), both read by the one shared predicate ``obligation_state``;
 * its content path passes the sandbox guard (under the scope's download root, which
   is a marked, mounted preprod root, and not that root itself);
+* no other entry of the WHOLE client holds any of its files: the client is shared, and an
+  entry of another instance on the same files is in no pair of this store (the operator's
+  removal's rule, ``acquire.file_footprint``). A listing that fails, or that does not hold the
+  torrent itself, proves nothing and keeps it;
 * fewer than ``max_purged`` torrents were purged before it in this run.
 
 The removal is the client's own ``delete(hash, delete_files=True)``, never a
@@ -39,8 +43,9 @@ from typing import TYPE_CHECKING, Protocol
 from personalscraper.acquire.delete_authority import obligation_state
 from personalscraper.acquire.entry_tracker import EntryTracker
 from personalscraper.acquire.events import PreprodPurgeCompleted
+from personalscraper.acquire.file_footprint import FileFootprints
 from personalscraper.acquire.standing import tracker_economies
-from personalscraper.api.torrent._base import scoped
+from personalscraper.api.torrent._base import list_whole, scoped
 from personalscraper.conf.environment import current_environment, is_sandboxed
 from personalscraper.conf.models.api_config import ProductionScope
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_within_sandbox, sandbox_roots
@@ -69,6 +74,7 @@ class PurgeVerdict(StrEnum):
     KEPT_CAP = "kept_cap"
     KEPT_CLIENT_ERROR = "kept_client_error"
     KEPT_CROSS_SEED = "kept_cross_seed"
+    KEPT_HELD_ELSEWHERE = "kept_held_elsewhere"
 
 
 @dataclass(frozen=True)
@@ -320,6 +326,13 @@ def _decide(
         return _kept(PurgeVerdict.KEPT_OUTSIDE_ROOT, obligation_id)
     if cap_reached:
         return _kept(PurgeVerdict.KEPT_CAP, obligation_id)
+    # « Another entry holds these files » is read on the WHOLE client: the store's pairs know this
+    # instance's cross-seeds, not the entry another instance has on the same files.
+    held = _held_elsewhere(client, item)
+    if held is None:
+        return _kept(PurgeVerdict.KEPT_CLIENT_ERROR, obligation_id)
+    if held:
+        return _kept(PurgeVerdict.KEPT_HELD_ELSEWHERE, obligation_id)
 
     if not dry_run:
         try:
@@ -328,6 +341,29 @@ def _decide(
             log.error("acquire.preprod_purge.delete_failed", info_hash=item.hash, now=now, error=str(exc))
             return _kept(PurgeVerdict.KEPT_CLIENT_ERROR, obligation_id)
     return _kept(PurgeVerdict.PURGED, obligation_id)
+
+
+def _held_elsewhere(client: _PurgeClient, item: TorrentItem) -> bool | None:
+    """Say whether another entry of the whole client holds any of the torrent's files.
+
+    Args:
+        client: The shared torrent client, listed whole (every instance's entries).
+        item: The torrent about to be purged with its files.
+
+    Returns:
+        ``True`` when the files must stay; ``None`` when the listing failed or does not hold the torrent
+        itself (an empty or partial answer): unsure keeps.
+    """
+    info_hash = item.hash.lower()
+    try:
+        listed = list_whole(client)
+    except Exception as exc:  # noqa: BLE001 — fail-closed: a client that cannot list keeps the files
+        log.warning("acquire.preprod_purge.listing_failed", info_hash=item.hash, error=type(exc).__name__)
+        return None
+    if info_hash not in {entry.hash.lower() for entry in listed}:
+        log.warning("acquire.preprod_purge.listing_failed", info_hash=item.hash, error="torrent_not_listed")
+        return None
+    return FileFootprints(client).held_elsewhere(item, (info_hash,), listed)
 
 
 def _record(

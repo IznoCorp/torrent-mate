@@ -19,13 +19,14 @@ from rich.console import Console
 
 from personalscraper.acquire import reconcile as reconcile_module
 from personalscraper.acquire.context import AcquireContext
+from personalscraper.acquire.delete_authority import DeleteAuthority
 from personalscraper.acquire.domain import SeedObligation, WantedItem
 from personalscraper.acquire.events import GrabReswitched
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.torrent._base import TorrentItem
 from personalscraper.commands.grab import _reconcile_before_run, _reswitch_before_run
 from personalscraper.conf.models.acquire import AcquireConfig
-from personalscraper.conf.models.api_config import TorrentScope
+from personalscraper.conf.models.api_config import TorrentScope, TrackerEconomyConfig
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
@@ -423,3 +424,70 @@ def test_a_switch_whose_settlement_raises_is_said_replaced_on_the_operator_line(
     after = t("cli_acquisition.grab.reswitch_stopped_after_switch", name="Show.S01E01.mkv", error="OSError")
     assert after in said
     assert t("cli_acquisition.grab.reswitch_stopped", name="Show.S01E01.mkv", error="OSError") not in said
+
+
+# -- The reswitch judges the files with the delete permit's own rules -----------------------------------------
+
+_C411 = TrackerEconomyConfig(target_ratio=1.0, min_seed_time=259_200)
+
+
+class _TrackerWithRules:
+    """An entry-tracker resolver for which every torrent runs on a tracker whose rules are written."""
+
+    def rule_unknown(self, _item: TorrentItem) -> bool:
+        """Say that the torrent's tracker declares its rules."""
+        return False
+
+
+def _stamped(store: ConcreteAcquireStore, tmp_path: Path, tracker: str) -> SimpleNamespace:
+    """Stamp met an obligation of *tracker* on the dead grab, and build the context the pass reads.
+
+    Args:
+        store: The acquire store.
+        tmp_path: The test's scratch directory, where the destruction journal answers.
+        tracker: The tracker the obligation names.
+
+    Returns:
+        An acquire context whose delete authority knows the rules of ``c411`` alone.
+    """
+    _grab_row(store, _OWN_HASH, 2)
+    row = store.seed.add(
+        SeedObligation(
+            info_hash=_OWN_HASH, source_tracker=tracker, min_seed_time_s=0, min_ratio=0.0, added_at=1_900_000_000
+        )
+    )
+    store.seed.mark_satisfied(row, 1_900_000_100, "seedTime")
+    ensure_app_schema(tmp_path / "app.db")
+    authority = DeleteAuthority(
+        store,
+        economy={"c411": _C411},
+        event_bus=EventBus(),
+        entry_tracker=_TrackerWithRules(),  # type: ignore[arg-type]
+    )
+    context = _acquire(store, _client(_dead(_OWN_HASH, "tm-dev")))
+    context.delete_authority = authority  # type: ignore[misc]
+    return context  # type: ignore[return-value]
+
+
+def test_a_stamped_row_whose_rules_are_unwritten_keeps_the_dead_grabs_files(
+    store: ConcreteAcquireStore, tmp_path: Path
+) -> None:
+    """A stamp under rules nobody wrote frees nothing: the switch removes the entry, keeps the files, says why."""
+    context = _stamped(store, tmp_path, "bare-tracker")
+    console = Console(record=True, width=400)
+
+    _reswitch_before_run(context, EventBus(), console, tmp_path / "app.db", scope=_SCOPE)  # type: ignore[arg-type]
+
+    context.torrent_client.delete.assert_called_once_with(_OWN_HASH, delete_files=False)
+    assert t("cli_acquisition.grab.reswitch_kept_obligation_unknown") in console.export_text()
+
+
+def test_a_met_row_under_written_rules_still_lets_the_dead_grabs_files_go(
+    store: ConcreteAcquireStore, tmp_path: Path
+) -> None:
+    """The counterpart: the permit's rules read the row free, so the files leave with the entry."""
+    context = _stamped(store, tmp_path, "c411")
+
+    _reswitch_before_run(context, EventBus(), Console(quiet=True), tmp_path / "app.db", scope=_SCOPE)  # type: ignore[arg-type]
+
+    context.torrent_client.delete.assert_called_once_with(_OWN_HASH, delete_files=True)

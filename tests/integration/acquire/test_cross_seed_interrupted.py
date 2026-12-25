@@ -248,21 +248,31 @@ class TestAHashAlreadyHeld:
         assert pair is not None and (pair.state, pair.stop_cause, pair.entry_hash) == ("stopped", gesture, None)
 
     @pytest.mark.parametrize("gesture", ["removed", "switch"])
-    def test_an_injected_entry_leaves_by_the_cut_and_the_switch(
+    def test_an_injected_entry_leaves_by_the_cut_and_stays_by_the_switch_while_it_may_owe(
         self, tmp_path: Path, store: ConcreteAcquireStore, gesture: str
     ) -> None:
-        """The engine added it: removed without its files, and nothing is owed any more."""
+        """The engine added it: the operator's cut removes it without its files and nothing is owed any more.
+
+        The target declares no seeding rule, so its obligation is unknown: a switch turned off keeps the
+        entry seeding and its pair running (unknown is never free), and says which.
+        """
         scene, candidate, _ = _interrupted_scene(tmp_path, store)
         scene.service.check(_SOURCE_HASH)
         gestures = _gestures(scene, tmp_path)
 
         if gesture == "removed":
             gestures.cut(_actor(Right.TRACKERS_CONTROL), _SOURCE_HASH, _TARGET)
-        else:
-            gestures.stop_switched_off(_actor(Right.CONFIGURATION_WRITE), [_TARGET])
+            assert scene.client.deleted == [(candidate, False)]
+            assert scene.obligations() == []
+            return
 
-        assert scene.client.deleted == [(candidate, False)]
-        assert scene.obligations() == []
+        kept = gestures.stop_switched_off(_actor(Right.CONFIGURATION_WRITE), [_TARGET])
+
+        assert kept == (candidate,)
+        assert scene.client.deleted == []
+        assert scene.obligations() == [(candidate, _TARGET)]
+        pair = store.cross_seed_pairs.get(_SOURCE_HASH, _TARGET)
+        assert pair is not None and pair.state == "active"
 
     @pytest.mark.parametrize(
         ("changes", "files"),
@@ -1022,11 +1032,19 @@ class TestTwoOriginsOneEntry:
             assert scene.client.deleted == []
             assert scene.obligations() == [(candidate, _TARGET)]
             gestures.cut(_actor(Right.TRACKERS_CONTROL), _SECOND_ORIGIN, _TARGET)
-        else:
-            gestures.stop_switched_off(_actor(Right.CONFIGURATION_WRITE), [_TARGET])
+            assert scene.client.deleted == [(candidate, False)]
+            assert scene.obligations() == []
+            return
 
-        assert scene.client.deleted == [(candidate, False)]
-        assert scene.obligations() == []
+        # The target declares no seeding rule: the entry's obligation is unknown, so the switch keeps it
+        # seeding, and both pairs that run on it stay as they are.
+        kept = gestures.stop_switched_off(_actor(Right.CONFIGURATION_WRITE), [_TARGET])
+
+        assert kept == (candidate,)
+        assert scene.client.deleted == []
+        assert scene.obligations() == [(candidate, _TARGET)]
+        states = [pair.state for pair in store.cross_seed_pairs.by_entry(candidate) if pair.tracker == _TARGET]
+        assert states == ["active", "active"]
 
     def test_an_adopted_entry_reads_adopted(self, tmp_path: Path, store: ConcreteAcquireStore) -> None:
         """The operator's own torrent says so, which the cut's confirmation reads."""

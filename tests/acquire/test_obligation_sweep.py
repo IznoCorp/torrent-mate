@@ -17,7 +17,7 @@ import pytest
 
 from personalscraper.acquire.delete_authority import DeleteAuthority
 from personalscraper.acquire.domain import SeedObligation
-from personalscraper.acquire.events import SeedObligationReleased, SeedObligationSatisfied
+from personalscraper.acquire.events import SeedObligationBreached, SeedObligationReleased, SeedObligationSatisfied
 from personalscraper.acquire.obligations import DEFAULT_SEED_RULE, Figures, SeedRule, judge, sweep_obligations
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.conf.models.acquire import AcquireConfig
@@ -758,3 +758,62 @@ def test_production_sweep_settles_a_torrent_outside_the_sandboxes(store: Concret
     )
 
     assert _row(store, oid)["satisfied_at"] == _NOW
+
+
+# -- A torrent confirmed gone while its obligation was owed: the obligation was broken -------------------------
+
+
+def _breach_bus() -> tuple[EventBus, list[Event]]:
+    """Return a bus and the list its breaches and releases land in, in their order."""
+    bus = EventBus()
+    seen: list[Event] = []
+    bus.subscribe(SeedObligationBreached, seen.append)
+    bus.subscribe(SeedObligationReleased, seen.append)
+    return bus, seen
+
+
+def _confirm_gone(store: ConcreteAcquireStore, bus: EventBus) -> None:
+    """Run the two passes that see a torrent gone, then confirm it."""
+    empty = FakeClient([])
+    _sweep(store, empty, now=_NOW, bus=bus)
+    _sweep(store, empty, now=_NOW + _CONFIRM_S, bus=bus)
+
+
+def test_a_torrent_confirmed_gone_while_owed_is_stamped_broken_and_announced(store: ConcreteAcquireStore) -> None:
+    """The torrent left the client before its seeding was done: the row says broken, before it says released."""
+    oid = _add(store)
+    bus, seen = _breach_bus()
+
+    _confirm_gone(store, bus)
+
+    row = _row(store, oid)
+    assert (row["breached_at"], row["released_at"]) == (_NOW + _CONFIRM_S, _NOW + _CONFIRM_S)
+    assert [type(event) for event in seen] == [SeedObligationBreached, SeedObligationReleased]
+
+
+def test_a_torrent_confirmed_gone_with_unwritten_rules_is_never_stamped_broken(store: ConcreteAcquireStore) -> None:
+    """Unknown stays unknown: a tracker that declares no rule is owed nothing anyone knows of."""
+    oid = store.seed.add(
+        SeedObligation(info_hash="aaaa", source_tracker="draupnirr", min_seed_time_s=0, min_ratio=0.0, added_at=_NOW)
+    )
+    bus, seen = _breach_bus()
+
+    _confirm_gone(store, bus)
+
+    row = _row(store, oid)
+    assert (row["breached_at"], row["released_at"]) == (None, _NOW + _CONFIRM_S)
+    assert [type(event) for event in seen] == [SeedObligationReleased]
+
+
+@pytest.mark.parametrize("how", ["stamped", "wall_clock"])
+def test_a_torrent_confirmed_gone_once_met_is_not_stamped_broken(store: ConcreteAcquireStore, how: str) -> None:
+    """A met obligation owed nothing when the torrent left: by the sweep's stamp, or by the time elapsed."""
+    oid = _add(store, added_at=_NOW - _FLOOR_S if how == "wall_clock" else _NOW)
+    if how == "stamped":
+        store.seed.mark_satisfied(oid, _NOW - 10, "seedTime")
+    bus, _seen = _breach_bus()
+
+    _confirm_gone(store, bus)
+
+    row = _row(store, oid)
+    assert (row["breached_at"], row["released_at"]) == (None, _NOW + _CONFIRM_S)

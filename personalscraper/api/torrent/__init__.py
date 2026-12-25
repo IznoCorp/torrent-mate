@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from personalscraper.api.torrent._base import TorrentErrorCode as TorrentErrorCode
     from personalscraper.api.torrent._base import in_sandbox as in_sandbox
+    from personalscraper.api.torrent._base import list_whole as list_whole
     from personalscraper.api.torrent._base import scoped as scoped
     from personalscraper.api.torrent._base import scoped_hashes as scoped_hashes
     from personalscraper.api.torrent._base import triage_skip_reason as triage_skip_reason
@@ -32,6 +33,7 @@ _LAZY: dict[str, str] = {
     "TorrentUnreachableError": "personalscraper.api.torrent._errors",
     "build_active_torrent_client": "personalscraper.api.torrent._factory",
     "in_sandbox": "personalscraper.api.torrent._base",
+    "list_whole": "personalscraper.api.torrent._base",
     "scoped": "personalscraper.api.torrent._base",
     "scoped_hashes": "personalscraper.api.torrent._base",
     "triage_skip_reason": "personalscraper.api.torrent._base",
@@ -46,6 +48,7 @@ __all__ = [
     "TorrentUnreachableError",
     "build_active_torrent_client",
     "in_sandbox",
+    "list_whole",
     "scoped",
     "scoped_hashes",
     "triage_skip_reason",

@@ -160,6 +160,22 @@ class SeedObligationRecorder(Protocol):
         """
         ...
 
+    def breaks_owed_seed(self, path: Path, destroyed: Sequence[Path] | None = None) -> bool:
+        """Say whether a filing over *path* would destroy the very files a torrent still owing seeds from.
+
+        Asked by the dispatch flow after a veto, before anything is destroyed: a filing that would break
+        an owed seeding waits. A torrent seeding its own copy elsewhere (the library is a copy) is not
+        broken by the filing. Implementations MUST NOT raise.
+
+        Args:
+            path: Absolute path whose active obligations are considered.
+            destroyed: The paths the filing deletes or replaces under *path*; ``None`` is *path* whole.
+
+        Returns:
+            True when at least one torrent whose seeding is still owed seeds from a destroyed path.
+        """
+        ...
+
     def mark_breach(self, path: Path, destroyed: Sequence[Path] | None = None) -> None:
         """Mark as breached the active obligations under *path* the filing really breaks (DESIGN §7.3).
 
@@ -261,6 +277,18 @@ class AllowAllPermit:
             An empty list (no events to emit).
         """
         return []
+
+    def breaks_owed_seed(self, path: Path, destroyed: Sequence[Path] | None = None) -> bool:
+        """Know of no seed, so of none a filing would break.
+
+        Args:
+            path: Ignored.
+            destroyed: Ignored.
+
+        Returns:
+            Always False.
+        """
+        return False
 
     def mark_breach(self, path: Path, destroyed: Sequence[Path] | None = None) -> None:
         """No-op breach marker — does nothing.

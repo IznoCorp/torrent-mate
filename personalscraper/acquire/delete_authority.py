@@ -121,8 +121,8 @@ def obligation_state(
         rule_unknown: Whether the torrent's tracker declares no economy
             (:meth:`~personalscraper.acquire.entry_tracker.EntryTracker.rule_unknown`). Required: no
             reader decides on a default.
-        economies: Each tracker's economy now, for the row's arm; ``None`` reads no row arm (the
-            reswitch only, untouched here: its reading stays today's, A2/A3 open).
+        economies: Each tracker's economy now, for the row's arm; ``None`` reads no row arm (no
+            production reader passes it: the reswitch judges through :meth:`DeleteAuthority.files_reading`).
 
     Returns:
         The reading; its ``obligation`` is the row it was read from.
@@ -255,6 +255,21 @@ class DeleteAuthority:
         Returns:
             OWED, FREE or UNKNOWN.
         """
+        return self.files_reading(torrent).state
+
+    def files_reading(self, torrent: TorrentItem) -> FilesReading:
+        """Read what is known of the seed *torrent*'s files owe, with what it was read from.
+
+        The whole reading :meth:`obligation_state` answers the state of, under this authority's own
+        economies and tracker resolver: the reswitch of a dead grab judges its files with it, so a
+        deletion is never decided on other rules than the permit's.
+
+        Args:
+            torrent: The torrent, as the client lists it.
+
+        Returns:
+            The reading (:func:`obligation_state`).
+        """
         # Built with no resolver, the tracker arm cannot be read: what the row alone would free is
         # UNKNOWN (copied), never FREE.
         rule_unknown = self._entry_tracker is None or self._entry_tracker.rule_unknown(torrent)
@@ -264,7 +279,7 @@ class DeleteAuthority:
             added_on=torrent.added_on,
             rule_unknown=rule_unknown,
             economies=self._economies_now(),
-        ).state
+        )
 
     def _economies_now(self) -> Mapping[str, TrackerEconomyConfig]:
         """The economy map the row's arm of « unknown » reads; none held reads every row unknown.
@@ -824,6 +839,38 @@ class DeleteAuthority:
         if tracker is None:
             return None
         return tracker, self._economies_now().get(tracker)
+
+    def breaks_owed_seed(self, path: Path, destroyed: Sequence[Path] | None = None) -> bool:
+        """Say whether a filing over *path* would destroy the very files a torrent still owing seeds from.
+
+        The reading :meth:`mark_breach` stamps on, asked before the act so the filing can wait instead:
+        the client answered, a torrent's content lies in or over a destroyed path (:meth:`_broken_by`),
+        and the one judge holds its row owed at this instant (:func:`_owed`: unmet, or its rules not
+        written). A torrent seeding its own copy elsewhere, one the client lists nowhere, and anything
+        while the client cannot answer are not known broken: the answer is False. Never raises.
+
+        Args:
+            path: The library folder the filing supersedes; its active obligations are considered.
+            destroyed: The paths the filing deletes or replaces under *path*; ``None`` is *path* whole.
+
+        Returns:
+            True when at least one owed torrent seeds from what the filing destroys.
+        """
+        if self._store is None:
+            return False
+        broken = self._broken_by(path, (path,) if destroyed is None else tuple(destroyed))
+        if not broken:
+            return False
+        try:
+            economies = self._economies_now()
+            now = int(time.time())
+            return any(
+                row.info_hash.lower() in broken and _owed(row, economies, now)
+                for row in self._store.seed.find_active_under(path)
+            )
+        except Exception as exc:  # noqa: BLE001 — never raises into the filing
+            log.warning("acquire.breaks_owed_seed.failed", path=str(path), error=str(exc))
+            return False
 
     def mark_breach(self, path: Path, destroyed: Sequence[Path] | None = None) -> None:
         """Mark as breached the obligations under *path* the filing really breaks (DESIGN §7.3), and announce each.

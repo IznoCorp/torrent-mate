@@ -235,6 +235,24 @@ def test_a_row_whose_rules_are_unknown_serves_no_ratio_that_frees_it(stores: Sto
     assert (rows[HASH_A].required_ratio, rows[HASH_B].required_ratio) == (None, None)
 
 
+def test_a_stamped_row_whose_rules_are_unknown_is_served_with_no_meeting(stores: Stores) -> None:
+    """A stamp on a row whose rules are not written meets nothing: the screen reads ``unknown``, not « met ».
+
+    The screen's one derivation (``obligation-state.ts``) says met on ``satisfiedAt`` or ``satisfiedBy``; an
+    open row whose binding rule is ``unknown`` serves neither. A released one keeps its stamp: a done act.
+    """
+    stamped = stores.obligation(HASH_A, "tracker-bare", seed_rule="unknown")
+    stores.seeding.seed.mark_satisfied(stamped, NOW - 30, "seedTime")
+    released = stores.obligation(HASH_B, "tracker-bare", seed_rule="unknown")
+    stores.seeding.seed.mark_satisfied(released, NOW - 30, "seedTime")
+    stores.seeding.seed.release(released, NOW - 10, "removedHere")
+
+    rows = _read(stores)
+
+    assert (rows[HASH_A].seed_rule, rows[HASH_A].satisfied_at, rows[HASH_A].satisfied_by) == ("unknown", None, None)
+    assert (rows[HASH_B].satisfied_at, rows[HASH_B].satisfied_by) == (NOW - 30, "seedTime")
+
+
 def test_a_row_written_under_its_trackers_rule_shows_one_rule(stores: Stores) -> None:
     """Row 960: the written rule and today's alike — ``same``, the two served equal, no earlier meeting."""
     stores.obligation(HASH_A, seed_rule="time_or_ratio", min_ratio=1.0)

@@ -18,6 +18,7 @@ import json5
 import pytest
 from fastapi.testclient import TestClient
 
+from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.api.tracker._errors import TrackerAuthError
 from personalscraper.app import torrent_session
@@ -29,6 +30,7 @@ from personalscraper.app.services import AppServices
 from personalscraper.conf.environment import StoreName, store_path
 from personalscraper.conf.models.config import Config
 from tests.unit.app.trackers.read_fixtures import (
+    FLOOR_S,
     HASH_A,
     HASH_B,
     NOW,
@@ -547,7 +549,10 @@ class TestStopRunningCrossSeeds:
 
     @staticmethod
     def _seed(config: Config, tracker: str = "c411") -> None:
-        """Write one cross-seed running on a tracker.
+        """Write one cross-seed running on a tracker, its seeding met.
+
+        A switch turned off removes only an entry known to owe nothing more: one still owed, or
+        unknown, is kept seeding.
 
         Args:
             config: Names ``acquire.db``.
@@ -557,6 +562,17 @@ class TestStopRunningCrossSeeds:
         try:
             store.cross_seed_pairs.write_outcome(
                 HASH_A, tracker, state="active", at=NOW, via="search", entry_hash=HASH_B
+            )
+            store.seed.add(
+                SeedObligation(
+                    info_hash=HASH_B,
+                    source_tracker=tracker,
+                    min_seed_time_s=FLOOR_S,
+                    min_ratio=1.0,
+                    added_at=NOW - 2 * FLOOR_S,
+                    satisfied_at=NOW - FLOOR_S,
+                    satisfied_by="seedTime",
+                )
             )
         finally:
             store.close()

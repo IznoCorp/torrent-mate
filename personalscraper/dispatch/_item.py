@@ -1202,12 +1202,15 @@ def _dispatch_item_holding(
                 return result
 
         # Three-state seedtime-aware policy (DESIGN §7.3): the supersede deletes
-        # OLD on-disk content. If a live seed obligation on it is unmet, the new
-        # real media still wins (O3) — but the breach is recorded, never silent.
+        # OLD on-disk content. A live seed obligation on it unmet (a VETO) is one of two
+        # cases. The torrent seeds its own copy elsewhere (the usual one: the ingest copies
+        # a torrent that is not free): the library is a copy, the filing breaks nothing and
+        # goes on, nothing stamped. The torrent seeds from the very files the filing would
+        # destroy: the filing waits, nothing destroyed and nothing stamped, the staged
+        # medium stays in staging and is filed by a later run once the seeding is met.
         #
         # F2: the consult is fail-open. A permit whose may_delete raises must NOT
-        # crash the dispatch — treat the error as ALLOW and do NOT mark_breach on
-        # an errored consult (a breach is only recorded on a positive VETO). Save the
+        # crash the dispatch — treat the error as ALLOW. Save the
         # typed unknown (row 696): a permit that says it cannot read what the folder's
         # seeding owes keeps the folder in place — unknown ⇒ keep — and the staged medium
         # stays in staging (a batch run meets it again; a tunnel refuses its rung).
@@ -1231,8 +1234,13 @@ def _dispatch_item_holding(
             except Exception as exc:
                 log.warning("dispatch.permit_error", path=str(dest), error=str(exc), action=verb)
         if decision is not ALLOW:
-            log.warning("acquire.hnr_risk", path=str(dest), reason=str(decision), action=verb)
-            dispatcher._recorder.mark_breach(dest, destroyed)
+            if dispatcher._recorder.breaks_owed_seed(dest, destroyed):
+                log.warning("dispatch.seed_owed_waits", path=str(dest), reason=str(decision), action=verb)
+                result.action = "skipped"
+                result.reason = f"{dest.name} still seeds an owed torrent from its files, cannot {verb}"
+                result.step_reason = StepReason(StepReasonCode.DISPATCH_SEED_OWED, {"name": src.name})
+                return result
+            log.info("dispatch.supersede_over_copy", path=str(dest), reason=str(decision), action=verb)
 
         # Write-before-move (DESIGN §7.2): record the obligation for the NEWLY
         # dispatched media BEFORE the FS move, so a crash mid-move never loses

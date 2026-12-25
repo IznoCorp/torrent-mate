@@ -144,6 +144,7 @@
       "folder_unlisted": "{{name}} : pas rangé, {{path}} n'a pas pu être lu en entier : ce qu'il contient est inconnu",
       "existing_copy_unknown": "{{name}} : pas rangé, le disque {{disk}} n'a pas pu être lu et une copie existante s'y trouve peut-être",
       "seed_obligations_unknown": "{{name}} : pas rangé, l'obligation de partage du dossier en place n'a pas pu être lue",
+      "seed_owed": "{{name}} : pas encore rangé, le dossier en place sert encore au partage dû d'un torrent ; il sera rangé une fois ce partage terminé",
       "aside_left": "{{name}} : pas rangé, le dossier {{aside}} mis de côté par un passage précédent est toujours là",
       "superseded": "{{name}} : écarté au profit de {{winner}}",
       "destination_refused": "{{name}} : pas rangé, son dossier ou sa destination est hors des dossiers de cet environnement",

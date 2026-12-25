@@ -148,6 +148,7 @@ class StepReasonCode(StrEnum):
     DISPATCH_FOLDER_UNLISTED = "step.dispatch.folder_unlisted"  # name, path: a folder that cannot be listed whole
     DISPATCH_EXISTING_COPY_UNKNOWN = "step.dispatch.existing_copy_unknown"  # name, disk
     DISPATCH_SEED_OBLIGATIONS_UNKNOWN = "step.dispatch.seed_obligations_unknown"  # name: the folder in place kept
+    DISPATCH_SEED_OWED = "step.dispatch.seed_owed"  # name: the folder in place still seeds an owed torrent
     DISPATCH_ASIDE_LEFT = "step.dispatch.aside_left"  # name, aside
     DISPATCH_SUPERSEDED = "step.dispatch.superseded"  # name, winner
     DISPATCH_DESTINATION_REFUSED = "step.dispatch.destination_refused"  # name
@@ -238,6 +239,7 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.DISPATCH_FOLDER_UNLISTED,
         StepReasonCode.DISPATCH_EXISTING_COPY_UNKNOWN,
         StepReasonCode.DISPATCH_SEED_OBLIGATIONS_UNKNOWN,
+        StepReasonCode.DISPATCH_SEED_OWED,
         StepReasonCode.DISPATCH_ASIDE_LEFT,
         StepReasonCode.DISPATCH_DESTINATION_REFUSED,
         StepReasonCode.DISPATCH_FAILED,

@@ -344,6 +344,8 @@ def reswitch_before_run(
     torrent_client = acquire.torrent_client
     if store is None or torrent_client is None:
         return
+    # The files of a dead grab are judged with the delete permit's own economies and tracker resolver.
+    authority = acquire.delete_authority
     try:
         summary = reswitch_stalled(
             store,
@@ -352,6 +354,7 @@ def reswitch_before_run(
             event_bus=event_bus,
             scope=scope,
             journal=_ReswitchJournal(app_db),
+            files_reading=authority.files_reading if authority is not None else None,
         )
     except Exception as exc:  # noqa: BLE001 — reswitch must never abort the grab
         grab_log.warning("cli.grab.reswitch_failed", error=str(exc))

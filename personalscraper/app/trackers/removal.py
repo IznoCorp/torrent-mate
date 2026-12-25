@@ -6,10 +6,13 @@ A shared path alone proves nothing (a multi-file torrent with no root folder has
 client's temp folder while it downloads, for content path), so when the lists are unknown it leaves alone. The
 files stay, and the answer says why, when they sit under a configured library disk (O-14 A), when an
 entry that stays in the client (of this instance or another) holds any of them, or, in a sandbox, when
-they are outside its own marked roots. In a shared client only this instance's entries are removed.
-Each obligation of the entries that left is released ``removedHere`` at the gesture, never breached; the
-answer names the trackers whose obligation was still running. A cross-seed pair whose entry left is
-stopped ``removed``, without an exclusion.
+they are outside its own marked roots. In a shared client only this instance's entries are removed, and
+« another entry holds these files » is read on the WHOLE client, the other instances' entries included.
+The files' deletion is journaled before the call (the intent), then closed by the act's own row, or by an
+``unknown:`` row when the client raised. Each obligation of the entries that left is released
+``removedHere`` at the gesture; one the judge holds owed is stamped broken first and announced, one whose
+rules are not written stays unknown, never stamped. The answer names the trackers whose obligation was
+still running. A cross-seed pair whose entry left is stopped ``removed``, without an exclusion.
 """
 
 from __future__ import annotations
@@ -24,13 +27,13 @@ from typing import TYPE_CHECKING, Final, Literal, Protocol
 from personalscraper.acquire.entry_settlement import release_entry
 from personalscraper.acquire.file_footprint import FileFootprints, folded, is_rootless, overlaps
 from personalscraper.acquire.standing import tracker_economies
-from personalscraper.api.torrent import TORRENT_LISTING_ERRORS
+from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, list_whole
 from personalscraper.app.errors import AppNotFound, AppUnavailable, RefusalCode
 from personalscraper.app.trackers.entries import own_entries
 from personalscraper.app.trackers.entry_tracker import EntryTracker
 from personalscraper.conf.environment import EnvironmentSettingError, current_environment, is_sandboxed
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_within_sandbox, sandbox_roots
-from personalscraper.indexer.destructive_journal import OP_DELETE
+from personalscraper.indexer.destructive_journal import INTENT_PREFIX, OP_DELETE, UNKNOWN_PREFIX
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -158,9 +161,10 @@ class DownloadRemoval:
         Steps (DESIGN § 2.6): the siblings are every entry of this instance with the same rooted
         ``content_path`` that the client lists with the same files; the files stay for each reason of
         :meth:`_kept_because`; the client deletes each sibling, the shared files once and with the asked
-        entry, last; the files that went are journaled;
-        each obligation of an entry that left is released ``removedHere`` and each pair it was the cross-seed
-        of is stopped; ``TorrentRemoved`` is emitted for each entry. A client failure once a sibling has left
+        entry, last; the files' deletion is journaled before the call, and closed after it;
+        each obligation of an entry that left is released ``removedHere``, stamped broken first when it was
+        still owed, and each pair it was the cross-seed of is stopped; ``TorrentRemoved`` is emitted for each
+        entry. A client failure once a sibling has left
         ends the loop: the answer names what left, the asked entry absent from ``removed``.
 
         Args:
@@ -177,7 +181,9 @@ class DownloadRemoval:
         """
         wanted = info_hash.lower()
         self._footprints = FileFootprints(self._client)
-        listed = self._client.get_by_hashes(self._client.get_all_hashes())
+        # The WHOLE client: a scoped client's own listing leaves the other instances' entries out, and one of
+        # them on the same files must keep them. Only this instance's entries are found and removed.
+        listed = list_whole(self._client)
         entries = {item.hash.lower(): item for item in own_entries(listed, self._torrent)}
         asked = entries.get(wanted)
         if asked is None:
@@ -214,9 +220,17 @@ class DownloadRemoval:
         released_on: list[str] = []
         for item in ordered:
             item_hash = item.hash.lower()
+            gone = item.content_path or Path(item.save_path)
+            detail = f"Removed from the download client with its files: {item.name}"
+            if item is carrier:
+                # The intent BEFORE the call: a stop while the client deletes leaves the trace of an act begun.
+                self._journal.record(op=OP_DELETE, path=gone, actor=actor, detail=f"{INTENT_PREFIX}{detail}")
             try:
                 self._client.delete(item.hash, delete_files=item is carrier)
             except TORRENT_LISTING_ERRORS as exc:
+                if item is carrier:
+                    # The client may have acted before it raised: what was destroyed is not known.
+                    self._journal.record(op=OP_DELETE, path=gone, actor=actor, detail=f"{UNKNOWN_PREFIX}{detail}")
                 if not removed:
                     raise
                 # Siblings have left: the answer names them, the asked entry absent from it, rather than a
@@ -227,12 +241,7 @@ class DownloadRemoval:
                 break
             removed.append(item_hash)
             if item is carrier:
-                self._journal.record(
-                    op=OP_DELETE,
-                    path=item.content_path or Path(item.save_path),
-                    actor=actor,
-                    detail=f"Removed from the download client with its files: {item.name}",
-                )
+                self._journal.record(op=OP_DELETE, path=gone, actor=actor, detail=detail)
             released_on.extend(
                 release_entry(
                     item_hash,
@@ -241,6 +250,8 @@ class DownloadRemoval:
                     event_bus=self._event_bus,
                     clock=self._clock,
                     economies=tracker_economies(self._config.tracker.providers),
+                    # The operator's removal ends a seeding still owed: the row says it was broken.
+                    breach_owed=True,
                 )
             )
 

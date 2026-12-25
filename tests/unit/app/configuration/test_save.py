@@ -35,6 +35,7 @@ from personalscraper.conf.config_git import commit_config_dir, ensure_config_rep
 from personalscraper.conf.isolation import ENVIRONMENT_MARKER
 from personalscraper.conf.json5_edit import Json5EditRefused
 from personalscraper.conf.models.acquire import AcquireConfig
+from personalscraper.conf.models.api_config import TrackerConfig, TrackerEconomyConfig, TrackerProviderConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import Event, EventBus
 from tests.unit.app.trackers.read_fixtures import FakeClient, NoTunnels, entry
@@ -101,8 +102,11 @@ class Rig:
         self.bus.subscribe(TorrentRemoved, self.removals.append)
         self.bus.subscribe(SeedObligationReleased, self.removals.append)
         acquire_db = AcquireConfig(db_path=env_path.parent / "acquire.db")
+        # C411 and v3x declare their seeding rules: a met obligation of theirs is known to owe nothing more,
+        # so a switch turned off may remove its cross-seed (one still owed, or unknown, is kept seeding).
+        ruled = TrackerProviderConfig(enabled=True, economy=TrackerEconomyConfig(target_ratio=1.0, min_seed_time=60))
         cross_seed = CrossSeedService(
-            config=Config.model_construct(),
+            config=Config.model_construct(tracker=TrackerConfig(providers={"c411": ruled, "v3x": ruled})),
             session=lambda: nullcontext(self.client),
             open_store=lambda: build_acquire_store(acquire_db),
             event_bus=self.bus,
@@ -798,8 +802,17 @@ def _running(rig: Rig, origin: str, tracker: str, entry_hash: str) -> None:
     rig.store.cross_seed_pairs.write_outcome(
         origin, tracker, state="active", at=1000.0, via="search", entry_hash=entry_hash
     )
+    # Met: the cross-seed owes nothing more, so a switch turned off with its running pairs may remove it.
     rig.store.seed.add(
-        SeedObligation(info_hash=entry_hash, source_tracker=tracker, min_seed_time_s=60, min_ratio=1.0, added_at=1000)
+        SeedObligation(
+            info_hash=entry_hash,
+            source_tracker=tracker,
+            min_seed_time_s=60,
+            min_ratio=1.0,
+            added_at=1000,
+            satisfied_at=1100,
+            satisfied_by="seedTime",
+        )
     )
 
 

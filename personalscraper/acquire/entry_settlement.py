@@ -8,6 +8,11 @@ never left to the reconcile sweep, which would release it ``goneFromClient``, a 
 it was the cross-seed of are stopped, its gone mark is claimed so the reconcile does not announce it a
 second time, and ``TorrentRemoved`` is emitted. A client answers a delete before its files are gone:
 the settlement follows the gesture, not the disk.
+
+A removal that asks it (``breach_owed``: the operator's « Retirer », a cross-seed's cut) stamps broken,
+before the release, each obligation the one judge holds OWED at the gesture, and announces it
+(``SeedObligationBreached``): the torrent stopped seeding while it still owed. A row whose rules are
+not written is unknown, never stamped; a met one owed nothing.
 """
 
 from __future__ import annotations
@@ -15,8 +20,8 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Final
 
-from personalscraper.acquire.events import SeedObligationReleased, TorrentRemoved
-from personalscraper.acquire.obligations import judge
+from personalscraper.acquire.events import SeedObligationBreached, SeedObligationReleased, TorrentRemoved
+from personalscraper.acquire.obligations import judge, owed_now
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -40,11 +45,13 @@ def release_entry(
     clock: Callable[[], float],
     cause: CrossSeedStopCause = "removed",
     economies: Mapping[str, TrackerEconomyConfig] | None = None,
+    breach_owed: bool = False,
 ) -> list[str]:
     """Settle what follows an entry the application has just removed from the client, fail-soft.
 
-    Its obligations are released ``removedHere``, the pairs it was the cross-seed of are stopped *cause*,
-    its hash is marked gone and ``TorrentRemoved`` is emitted.
+    Its obligations are released ``removedHere`` (the owed ones stamped broken first when *breach_owed*),
+    the pairs it was the cross-seed of are stopped *cause*, its hash is marked gone and ``TorrentRemoved``
+    is emitted.
 
     Args:
         info_hash: The removed entry's lower-case hash.
@@ -55,11 +62,14 @@ def release_entry(
         cause: Why the pairs stop.
         economies: The trackers' rules today, which judge whether an obligation still ran when released
             (:func:`release_obligations`); ``None`` reads each row's written rule alone.
+        breach_owed: Whether an obligation judged owed is stamped broken (:func:`release_obligations`).
 
     Returns:
         The tracker of each running obligation released (:func:`release_obligations`).
     """
-    released = release_obligations(info_hash, store=store, event_bus=event_bus, clock=clock, economies=economies)
+    released = release_obligations(
+        info_hash, store=store, event_bus=event_bus, clock=clock, economies=economies, breach_owed=breach_owed
+    )
     _stop_pairs(info_hash, cause, store=store, clock=clock)
     # The mark is claimed so the reconcile pass that later sees this hash gone does not announce
     # it a second time, as « goneFromClient », for a removal the application made.
@@ -106,6 +116,7 @@ def release_obligations(
     event_bus: EventBus,
     clock: Callable[[], float],
     economies: Mapping[str, TrackerEconomyConfig] | None = None,
+    breach_owed: bool = False,
 ) -> list[str]:
     """Release the obligations of one removed entry, fail-soft.
 
@@ -118,6 +129,10 @@ def release_obligations(
         event_bus: The bus ``SeedObligationReleased`` is emitted on.
         clock: The wall clock, in epoch seconds.
         economies: The trackers' rules today; ``None`` reads each row's written rule alone.
+        breach_owed: Whether a row the one judge holds owed at the gesture is stamped broken before its
+            release, and announced by ``SeedObligationBreached``. Read only with *economies*: with none,
+            a row whose rules are not written cannot be told from an owed one, and unknown is never
+            stamped.
 
     Returns:
         The tracker of each obligation this call released while it was still running (neither met under
@@ -126,7 +141,9 @@ def release_obligations(
         is not announced.
     """
     try:
-        return _release_unsafe(info_hash, store=store, event_bus=event_bus, clock=clock, economies=economies)
+        return _release_unsafe(
+            info_hash, store=store, event_bus=event_bus, clock=clock, economies=economies, breach_owed=breach_owed
+        )
     except Exception as exc:  # noqa: BLE001 — fail-soft: the removal is done; the sweep is the fallback
         log.error("acquire.entry_settlement.release_failed", info_hash=info_hash, error=str(exc))
         return []
@@ -139,15 +156,17 @@ def _release_unsafe(
     event_bus: EventBus,
     clock: Callable[[], float],
     economies: Mapping[str, TrackerEconomyConfig] | None,
+    breach_owed: bool,
 ) -> list[str]:
     """Release the obligations of one removed entry, letting a store fault through.
 
     Args:
         info_hash: The removed entry's lower-case hash.
         store: The acquire store.
-        event_bus: The bus ``SeedObligationReleased`` is emitted on.
+        event_bus: The bus ``SeedObligationReleased`` and ``SeedObligationBreached`` are emitted on.
         clock: The wall clock, in epoch seconds.
         economies: The trackers' rules today; ``None`` reads each row's written rule alone.
+        breach_owed: Whether a row judged owed is stamped broken before its release.
 
     Returns:
         The trackers of the running obligations released.
@@ -159,9 +178,23 @@ def _release_unsafe(
             continue
         # JUDGED BEFORE THE RELEASE (row 960): a stamp under a looser rule than today's still ran.
         ran = obligation.breached_at is None and not judge(obligation, economies).met
+        # The removal ends a seeding that was still owed: said as what it is, a broken obligation, before
+        # the release closes the row. The wall clock is read too (a row the sweep has not judged yet), so
+        # nothing is stamped that the delete permit itself would have let go.
+        broken = breach_owed and economies is not None and owed_now(obligation, economies, now)
+        if broken:
+            store.seed.mark_breached(obligation.id, now)
         if store.seed.release(obligation.id, now, _REMOVED_HERE):
             if ran:
                 released.append(obligation.source_tracker)
+            if broken:
+                event_bus.emit(
+                    SeedObligationBreached(
+                        info_hash=info_hash,
+                        source_tracker=obligation.source_tracker,
+                        dispatched_path=obligation.dispatched_path,
+                    )
+                )
             # After the write: the push says « released » only of an obligation that is.
             event_bus.emit(
                 SeedObligationReleased(

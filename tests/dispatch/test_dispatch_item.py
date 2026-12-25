@@ -840,8 +840,10 @@ def test_failed_supersede_closes_its_intent_row_as_failed(
 class _RecordingPermit:
     """A permit returning a canned decision and recording breach marks."""
 
-    def __init__(self, decision: PermitDecision) -> None:
+    def __init__(self, decision: PermitDecision, *, seeds_from_library: bool = False) -> None:
         self._decision = decision
+        self._seeds_from_library = seeds_from_library
+        self.asked: list[tuple[Path, tuple[Path, ...] | None]] = []
         self.breaches: list[Path] = []
         self.destroyed: list[tuple[Path, ...] | None] = []
 
@@ -852,6 +854,11 @@ class _RecordingPermit:
     def record_dispatch(self, *, staging_source: Path, dispatched_dest: Path) -> list[Event]:
         """No-op recorder — announces nothing."""
         return []
+
+    def breaks_owed_seed(self, path: Path, destroyed: Sequence[Path] | None = None) -> bool:
+        """Record the question and answer whether the owed torrent seeds from the library's own files."""
+        self.asked.append((path, None if destroyed is None else tuple(destroyed)))
+        return self._seeds_from_library
 
     def mark_breach(self, path: Path, destroyed: Sequence[Path] | None = None) -> None:
         """Record the breached path and what the filing destroys under it."""
@@ -918,14 +925,58 @@ def test_unreadable_obligations_keep_the_folder_in_place(
     assert source.is_dir()
 
 
-def test_permit_veto_marks_breach_but_supersede_proceeds(
+def test_a_veto_over_the_files_the_owed_torrent_seeds_from_keeps_the_folder_in_place(
     char_config: Config,
     char_db_path: Path,
     char_disks: list[Path],
     tmp_path: Path,
     _rsync_available: None,
 ) -> None:
-    """A VETO records a breach yet the supersede still runs (real media wins, O3)."""
+    """The replace would destroy the files an owed torrent seeds: it waits, nothing destroyed nor stamped.
+
+    Contract: a veto whose torrent seeds from the folder skips the supersede with the reason
+    ``step.dispatch.seed_owed``: no transfer, no breach, no journal row, the staged medium stays.
+    """
+    name = "Dune (2021)"
+    existing = _seed_existing_movie(char_config, char_db_path, char_disks, name)
+    source = _make_media_dir(tmp_path / "staging_src", name, {"new.mkv": b"y" * 4096})
+
+    permit = _RecordingPermit(veto("live seed obligation unmet"), seeds_from_library=True)
+    transfer = _FakeTransfer(success=True, destroyed=True)
+    spec = _spec(existing_action="replaced", transfer_fn=transfer)
+
+    index = MediaIndex(char_db_path, event_bus=EventBus())
+    dispatcher = Dispatcher(
+        char_config,
+        Settings(),
+        index,
+        event_bus=EventBus(),
+        permit=permit,
+        recorder=permit,
+        destruction=AppDestructionJournal(char_config.app_db_path),
+    )
+    try:
+        result = _dispatch_item(dispatcher, source, CID.MOVIES, spec)
+    finally:
+        index.close()
+
+    assert result.action == "skipped"
+    assert result.step_reason == StepReason(StepReasonCode.DISPATCH_SEED_OWED, {"name": name})
+    assert permit.asked == [(existing, (existing,))]  # a film's replace destroys its whole folder (row 1013)
+    assert transfer.calls == []
+    assert permit.breaches == []
+    assert _overwrite_rows(char_config.app_db_path, existing) == []
+    assert source.is_dir() and existing.is_dir()
+
+
+def test_a_veto_over_a_torrent_seeding_its_own_copy_supersedes_and_stamps_nothing(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    _rsync_available: None,
+) -> None:
+    """A VETO whose torrent seeds elsewhere: the library is a copy, the supersede runs, no breach."""
     name = "Dune (2021)"
     existing = _seed_existing_movie(char_config, char_db_path, char_disks, name)
     source = _make_media_dir(tmp_path / "staging_src", name, {"new.mkv": b"y" * 4096})
@@ -950,9 +1001,9 @@ def test_permit_veto_marks_breach_but_supersede_proceeds(
         index.close()
 
     assert result.action == "replaced"
-    assert permit.breaches == [existing]  # breach recorded on the destroyed target
-    assert permit.destroyed == [(existing,)]  # a film's replace destroys its whole folder (row 1013)
-    assert len(transfer.calls) == 1  # supersede proceeded anyway
+    assert permit.asked == [(existing, (existing,))]  # a film's replace destroys its whole folder (row 1013)
+    assert permit.breaches == []  # the torrent keeps seeding its own files: nothing is broken
+    assert len(transfer.calls) == 1  # supersede proceeded
     assert len(_overwrite_rows(char_config.app_db_path, existing)) == 1
 
 
@@ -1014,6 +1065,10 @@ class _AnnouncingRecorder:
     def record_dispatch(self, *, staging_source: Path, dispatched_dest: Path) -> list[Event]:
         """Return a single sentinel event to be emitted once the move succeeds."""
         return [_AcquiredMarker()]
+
+    def breaks_owed_seed(self, path: Path, destroyed: Sequence[Path] | None = None) -> bool:
+        """Know of no seed a filing would break."""
+        return False
 
     def mark_breach(self, path: Path, destroyed: Sequence[Path] | None = None) -> None:
         """No-op breach marker."""

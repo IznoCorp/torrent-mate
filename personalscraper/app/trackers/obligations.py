@@ -105,9 +105,10 @@ class Obligation:
         hit_and_run_count: The tracker account's count, ``None`` when unknown.
         added_at: When it began.
         satisfied_at: When it was met, while the sweep's stamp holds under the binding rule; ``None`` for a row
-            met only since (its stamp dated a looser rule) and for a row owed again.
+            met only since (its stamp dated a looser rule), for a row owed again, and for an open row whose
+            rules are not written (nothing is known to meet it, whatever stamp it carries).
         satisfied_by: Which arm meets it: the stamp's, or the one the binding rule is met by now; ``None`` when
-            unmet, and for a row met before migration 029 as well.
+            unmet, for an open row whose rules are not written, and for a row met before migration 029 as well.
         breached_at: When it was broken.
         released_at: When it ended early.
         released_by: How it ended; ``None`` for a release that recorded no cause as well.
@@ -239,6 +240,10 @@ def _obligation(
     """
     stored = record.obligation
     binding = verdict.rule.binding
+    # An open row whose rules are not written is met by nothing: the judge says its stamp as it is and each
+    # reader keeps on ``unwritten``. Served with no meeting, the screen's one derivation reads it unknown,
+    # never « met ». A released or broken row is a done act: its stamp stays said.
+    unknown = verdict.unwritten and stored.released_at is None and stored.breached_at is None
     origin = None
     if stored.cross_seed_of:
         origin_hash = stored.cross_seed_of.lower()
@@ -280,8 +285,8 @@ def _obligation(
         hit_and_run_count=hit_and_run_count,
         added_at=stored.added_at,
         # The stamp is the moment it was met only while it holds: a row met since says no old date (row 960).
-        satisfied_at=stored.satisfied_at if verdict.stamp_holds else None,
-        satisfied_by=verdict.by if verdict.met else None,
+        satisfied_at=stored.satisfied_at if verdict.stamp_holds and not unknown else None,
+        satisfied_by=verdict.by if verdict.met and not unknown else None,
         breached_at=stored.breached_at,
         released_at=stored.released_at,
         released_by=record.released_by,
