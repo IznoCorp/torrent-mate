@@ -201,12 +201,26 @@ class FollowRepository:
             legacy=None if requesters or row.removed_at is not None else legacy_settings(row),
         )
 
-    def save(self, follow: Follow, in_force: InForce) -> bool:
+    def left_ask(self, follow_id: FollowId) -> Requester | None:
+        """Read the ask the last requester of a removed follow left with.
+
+        Args:
+            follow_id: The ``followed_series`` row.
+
+        Returns:
+            The ask, or ``None`` when the row keeps none.
+        """
+        kept = self._store.requesters.left_ask(follow_id)
+        return None if kept is None else _requester(kept)
+
+    def save(self, follow: Follow, in_force: InForce, left_ask: Requester | None = None) -> bool:
         """Write the follow's requesters, their projection and its scope, in one transaction.
 
         Args:
             follow: The follow as the model left it.
             in_force: What its requesters put in force (``Follow.in_force``).
+            left_ask: The ask the last requester left with, kept on the row a removal leaves so that
+                a restore hands it back; ``None`` keeps what a removed row already holds.
 
         Returns:
             True when the follow starts taking work: ``active`` false before, true after.
@@ -222,5 +236,6 @@ class FollowRepository:
             min_resolution=int(in_force.floor) if in_force.floor is not None else None,
             active=active,
             scope=follow.scope.value,
+            left_ask=None if left_ask is None else _stored(follow.id, left_ask),
         )
         return active and not was_active

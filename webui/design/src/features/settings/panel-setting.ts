@@ -24,7 +24,7 @@ import { settingLabels, settingNote } from "./labels";
 import { settingInWords } from "../../lib/setting-words";
 import { refusalWords } from "../../lib/refusal";
 import { addListItem, changeSetting, sameValue } from "./pending-edits";
-import { SETTINGS_STATE, fileName, typedValue } from "./state";
+import { SETTINGS_STATE, fileName, refusedText, typedValue } from "./state";
 
 // THE ICONS COME THROUGH THE ENGINE'S DRAWING SLICE, not by importing
 // `app/icons.ts`, and it is invariant 8 that decides. `app/icons.ts` is outside
@@ -251,6 +251,8 @@ function commitEdit(identifier: string): void {
     `#sheetin [data-part="field/list-input"][data-field="${CSS.escape(identifier)}"]`);
   if (row !== null) {
     if (addListItem(identifier, row.value)) panel.produce("setting", identifier);
+    // AN EMPTY ROW FILES NOTHING, and says so: a tap that changed nothing and said nothing read as a broken button.
+    else if (row.value.trim() === "") toast?.show({ message: i18next.t("settings.field.emptyRow") });
     return;
   }
   const field = document.querySelector<HTMLInputElement>(
@@ -260,6 +262,11 @@ function commitEdit(identifier: string): void {
     (sharedQueryClient?.getQueryData<SettingsTopic[]>(settingsQuery.queryKey))
       ?? []).find((one) => settingIdentifier(one) === identifier);
   if (setting === undefined) return;
+  const refusal = refusedText(setting, field.value);
+  if (refusal !== null) {
+    toast?.show({ message: i18next.t(refusal) });
+    return;
+  }
   changeSetting(identifier, typedValue(setting, field.value));
   panel.produce("setting", identifier);
 }

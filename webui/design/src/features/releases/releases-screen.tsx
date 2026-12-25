@@ -31,9 +31,9 @@ import { readsTheMocksSample } from "../../lib/mock-sample";
 import { useAcquisitionQueue } from "../../lib/queue";
 import { useStoreContent } from "../../lib/store-access";
 import { liveCards, tabHolding } from "../../lib/arrival-slots";
-import { useFollowOf } from "../../lib/own-quality";
+import { useFollowOf, useFollowsRead } from "../../lib/own-quality";
 import { followKeyOf } from "../../lib/follow-key";
-import { refusalSentence } from "../../lib/follow-outcome";
+import { nothingSought, refusalSentence } from "../../lib/follow-outcome";
 
 /**
  * The whole-season recoveries live for one title — a series' alone: a film has
@@ -93,6 +93,13 @@ export function ReleasesScreen() {
   // audio, from the follow the server serves — never « 0 candidat retenu » beside « rien trouvé » for one fact.
   const follow = useFollowOf(baseTitle(title));
   const refused = answered?.length === 0 && follow !== undefined ? refusalSentence(follow, t) : null;
+  // NOTHING IS SOUGHT UNDER THIS TITLE: no standing follow carries it (the list is then never asked of the
+  // server), or its follow wants nothing and no item of it is open. The emptiness is not the profile's doing, and
+  // « 0 candidat retenu par le profil de qualité » with « Élargir le profil… » blamed it. Said only once the
+  // follows were read: a follow not read yet is not a follow that does not exist.
+  const followsRead = useFollowsRead();
+  const idle = answered?.length === 0 && refused === null && followsRead
+    && (follow === undefined || (nothingSought(follow.status) && (items === null || items.length === 0)));
 
   return (
     <section
@@ -125,7 +132,11 @@ export function ReleasesScreen() {
               {t(searchFailed ? "screens.releases.searchFailed" : "screens.releases.searching")}
             </p>
           )}
-          {!landed ? null : refused !== null ? (
+          {!landed ? null : idle ? (
+            <p className={resultCount({ flush: true })} data-part="result/count" data-idle="">
+              {t("screens.releases.nothingSought")}
+            </p>
+          ) : refused !== null ? (
             <p className={resultCount({ flush: true })} data-part="result/count" data-refused="">
               {refused}
             </p>
@@ -167,6 +178,8 @@ export function ReleasesScreen() {
                   {release.resolution}
                 </span>{" "}
                 <span className={chip()} data-part="chip">{release.source}</span>{" "}
+                {/* WHERE IT COMES FROM: the tracker weighs in the score, and it is the account a grab spends. */}
+                <span className={chip()} data-part="chip" data-chip="tracker">{release.tracker}</span>{" "}
                 <span className={chip()} data-part="chip">{release.language}</span>{" "}
                 <span className={chip()} data-part="chip">
                   {release.seeders} {t("screens.releases.sourcesUnit")}
@@ -214,7 +227,7 @@ export function ReleasesScreen() {
             </article>
             </Fragment>
           ))}
-          {landed ? <div className={emptyNote()} data-part="empty-state">
+          {landed && !idle ? <div className={emptyNote()} data-part="empty-state">
             {/* « None of them » needs some: an answer with no candidate says there is none. */}
             {/* The count line already said why the list is empty: the note does not say it twice. */}
             {refused !== null ? null : (

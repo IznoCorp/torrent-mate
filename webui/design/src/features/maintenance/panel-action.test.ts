@@ -17,7 +17,7 @@ await i18next.changeLanguage("fr");
 
 vi.mock("../../lib/account", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/account")>()),
-  heldRights: () => ({ holds: () => true }),
+  heldRights: () => ({ forbidden: [], holds: () => true }),
 }));
 vi.mock("../../lib/store-access", () => ({ store: { read: () => ({ state: {} }) }, useUiState: () => ({}) }));
 vi.mock("../../lib/engine-drawing", () => ({ posterArtwork: () => null, useEngineDrawing: () => ({ icons: {} }) }));

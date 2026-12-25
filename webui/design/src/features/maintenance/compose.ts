@@ -40,6 +40,9 @@ export function actionLine(action: { id: string; long: boolean }): string {
     : description;
 }
 
+// A file written beside a medium's video: its sheet, its artwork, its subtitles.
+const SIDECAR_FILE = /\.(nfo|jpe?g|png|webp|tbn|srt|ass|ssa|sub|idx|xml)$/i;
+
 /**
  * What a journal row is about: the medium, else the folder, else the index entry.
  *
@@ -48,7 +51,11 @@ export function actionLine(action: { id: string; long: boolean }): string {
  */
 function subjectOf(row: DeletionJournal["rows"][number]): string {
   if (row.title !== null) return row.title;
-  const last = row.path.split("/").filter(Boolean).pop() ?? row.path;
+  const segments = row.path.split("/").filter(Boolean);
+  // A SIDECAR IS NAMED BY THE FOLDER IT LIES IN: the title comes from the live index, so a line about a medium
+  // deleted since has none, and « Nosferatu.nfo » stood for the film whose sheets were regenerated.
+  const sidecar = segments.length > 1 && SIDECAR_FILE.test(segments[segments.length - 1]);
+  const last = (sidecar ? segments[segments.length - 2] : segments[segments.length - 1]) ?? row.path;
   return row.path.startsWith(INDEX_PATH)
     ? i18next.t("screens.maintenance.indexEntry", { id: last })
     : last;

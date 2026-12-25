@@ -107,7 +107,7 @@
       "aliases": "Other accepted names",
       "episode_default_name": "Name given to an untitled episode",
       "folder_name": "Folder name pattern",
-      "encoding_rules": "Name encoding rules",
+      "encoding_rules": "Encoding rules by genre",
       "allow_synthetic_rename_on_unmatched": "Rename even without a match",
       "long_title_threshold": "Likeness score required for a long title (0 to 100)",
       "short_title_length": "Length up to which a title counts as short",
@@ -330,7 +330,10 @@
       "newItemAria": "New value",
       "newItemPlaceholder": "Type the value to add",
       "undefinedPlaceholder": "not set",
-      "durationFormat": "72h format"
+      "durationFormat": "72h format",
+      "scheduleFormat": "minute hour day month weekday",
+      "scheduleRefused": "This schedule cannot be read: it is written in five fields, minute, hour, day of the month, month and weekday (“40 3 * * *” for every day at 3:40). Nothing was kept.",
+      "emptyRow": "Type a value before applying: an empty row adds nothing."
     },
     "topics": {
       "rangement": {
@@ -338,8 +341,8 @@
         "line": "The disks, the folders, and the category each medium lands in."
       },
       "nommage": {
-        "title": "How they are named",
-        "line": "The renaming patterns and the encoding of file names."
+        "title": "File quality and sorting folders",
+        "line": "The codecs, resolution, sizes and tracks wanted in the library, and the sub-folders of the sorting area."
       },
       "acquisition": {
         "title": "What we go and get",
@@ -754,7 +757,8 @@
       "scoreLabel": "score",
       "emptyTitle": "None of them fits?",
       "emptyBody": "Only the candidates matching the quality profile are listed. Widening the profile may bring up others.",
-      "openProfile": "Open the quality profile →"
+      "openProfile": "Open the quality profile →",
+      "nothingSought": "Nothing is being acquired for this title: there is no release to choose."
     },
     "error": {
       "message": "This screen failed to render. Details in the console."
@@ -1308,8 +1312,8 @@
         "library-catalogue-refresh": "Aired catalogue refresh",
         "cross-seed-sweep": "Cross-seed catch-up"
       },
-      "errorsDetail_one": "{{total}} run out of {{over}} · last: {{last}} — {{what}}",
-      "errorsDetail_other": "{{total}} runs out of {{over}} · last: {{last}} — {{what}}",
+      "errorsDetail_one": "{{total}} run out of {{over}} in 7 days · last: {{last}} — {{what}}",
+      "errorsDetail_other": "{{total}} runs out of {{over}} in 7 days · last: {{last}} — {{what}}",
       "command": {
         "prime": "Follow priming",
         "dispatch": "Filing to the disks",
@@ -1919,7 +1923,7 @@
         },
         "notices": {
           "heading": "Notices",
-          "holds": "This list keeps the sign-ins to your account and, for an administrator, a refused start of the engine. The notifications sent to your devices (full disk, pipeline, acquisitions) are not listed here.",
+          "holds": "This list keeps the Plex sign-ins to your account and, for an administrator, a refused start of the engine. A password sign-in leaves no notice here, and the notifications sent to your devices (full disk, pipeline, acquisitions) are not listed here.",
           "loading": "Reading your notices…",
           "loadFailed": "Your notices cannot be read right now.",
           "held": "Offline: the mark will go through when the network is back.",
@@ -2031,9 +2035,9 @@
       "bodyBefore": "Nothing is served at ",
       "bodyFallback": "/unknown",
       "bodyAfter": " — a link has aged, or the address was retyped. Nothing is broken for all that.",
-      "toAcquisition": "Go to Acquisition",
       "allPages": "See all the pages ",
-      "menuLink": "Menu →"
+      "menuLink": "Menu →",
+      "toPage": "Go to {{page}}"
     },
     "maintenance": {
       "errorSubject": "the maintenance commands",
@@ -2373,7 +2377,11 @@
         "lockedOwn": "Your own account: its access is not cut from here.",
         "cutDone": "{{name}}'s access cut: their sessions are closed.",
         "restored": "{{name}}'s access restored: they can sign in again.",
-        "refused": "The access change was refused."
+        "refused": "The access change was refused.",
+        "cutHeading": "Cut {{name}}'s access?",
+        "cutBody": "Its sessions will be closed at once and this account will no longer be able to sign in. The same switch gives the access back.",
+        "cutConfirm": "Cut the access",
+        "cutCancel": "Cancel"
       },
       "back": "Accounts",
       "required": "required",
@@ -3561,29 +3569,29 @@
     },
     "holders": {
       "library": {
-        "read": "By default: Admin, Household member and Plex guest.",
+        "read": "By default, every role holds it.",
         "delete": "By default, only the Admin role holds it.",
         "rescrape": "By default, only the Admin role holds it."
       },
       "acquisition": {
-        "request": "By default: Admin, Household member and Plex guest.",
-        "follow": "By default: Admin, Household member and Plex guest.",
+        "request": "By default: Admin, Household member and Requester.",
+        "follow": "By default: Admin, Household member and Requester.",
         "pilot": {
-          "own": "By default: Admin, Household member and Plex guest.",
+          "own": "By default: Admin, Household member and Requester.",
           "any": "By default, only the Admin role holds it."
         },
         "see": {
           "others": "By default, only the Admin role holds it."
         },
         "quality": {
-          "own": "By default: Admin and Household member."
+          "own": "By default, only the Admin role holds it."
         },
         "pause": {
-          "own": "By default: Admin and Household member."
+          "own": "By default: Admin, Household member and Requester."
         },
         "reassign": "By default, only the Admin role holds it.",
         "todo": {
-          "view": "By default: Admin and Household member."
+          "view": "By default: Admin, Household member and Requester."
         }
       },
       "pipeline": {

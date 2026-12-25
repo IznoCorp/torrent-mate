@@ -9721,6 +9721,10 @@
             "type": "integer",
             "description": "the ranking score"
           },
+          "tracker": {
+            "type": "string",
+            "description": "the tracker that offers the release, by its configured name: a criterion of the score, and the account whose ratio a grab spends"
+          },
           "season": {
             "type": [
               "integer",
@@ -9746,7 +9750,8 @@
           "season",
           "seeders",
           "sizeGigabytes",
-          "source"
+          "source",
+          "tracker"
         ]
       },
       "PipelineStep": {

@@ -104,7 +104,7 @@ def test_a_refused_pass_records_its_counts_before_the_job_ends_in_error(store: C
             AcquisitionJob(JobKind.GRAB),
             _engine(store, _Unreadable({})),
             run_uid="uid",  # type: ignore[arg-type]
-            record=lambda command, counts: recorded.append(command),
+            record=lambda command, counts, status="success": recorded.append(command),
         )
 
     assert recorded == ["grab"]

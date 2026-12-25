@@ -14,7 +14,7 @@ import { useTranslation } from "react-i18next";
 import type { Setting } from "./types";
 import { addListItem, changeSetting, rawValue } from "./pending-edits";
 import { SETTINGS_STATE } from "./state";
-import { fileName, typedValue } from "./state";
+import { fileName, refusedText, typedValue } from "./state";
 import { settingIdentifier } from "./catalog";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import { Icon } from "../../ui/icon";
@@ -23,7 +23,7 @@ import { registerBlock, type PanelBlockMap } from "../../ui/panel/contract";
 import { fieldInput, fieldLabel, fieldUnit, listAdd, listItem, listRemove, panelField } from "./variants";
 import { ruleNote } from "../../ui/variants";
 import { Switch } from "../../ui/switch";
-import { panel } from "../../lib/shell-doors";
+import { panel, toast } from "../../lib/shell-doors";
 
 // The kind this file adds to the panel's block map. Declared here, beside what
 // draws it, so the two halves of the contract cannot drift apart.
@@ -191,6 +191,12 @@ function FieldBlock({
         ref={(element) => {
           if (!element) return;
           const commit = () => {
+            // A TEXT THE SETTING CANNOT HOLD is filed nowhere, and the reader is told why where it was typed.
+            const refusal = refusedText(setting, element.value);
+            if (refusal !== null) {
+              toast?.show({ message: t(refusal) });
+              return;
+            }
             changeSetting(id, typedValue(setting, element.value));
             // REDRAWN THROUGH THE SEAM: the producer is this feature's
             // now, and the panel is re-opened by kind rather than by a function
@@ -205,6 +211,8 @@ function FieldBlock({
         <span className={fieldUnit()}>{unit}</span>
       ) : setting.type === "duration" ? (
         <span className={fieldUnit()}>{t("settings.field.durationFormat")}</span>
+      ) : setting.type === "schedule" ? (
+        <span className={fieldUnit()}>{t("settings.field.scheduleFormat")}</span>
       ) : null}
     </div>
   );

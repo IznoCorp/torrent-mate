@@ -183,6 +183,29 @@ function floorAsSet(floorBytes: number): string {
   return i18next.t("screens.system.diskFloor", { figure: written(set, Number.isInteger(set) ? 0 : 1) });
 }
 
+// How many of the floor's units make the next one up.
+const NEXT_UNIT = 1024;
+// Under this figure a decimal is kept: 19,6 beside a floor of 20 must not round to it.
+const WHOLE_FROM = 100;
+
+/**
+ * A disk's free space or size, in the unit its floor is set in.
+ *
+ * THE THREE FIGURES OF THE LINE COMPARE. The floor is the setting's figure, which the engine applies in binary
+ * gigabytes; written in decimal ones beside it, a free space UNDER the floor read above it (« 21 Go libres ·
+ * seuil 20 Go » on a disk the chip rightly said nearly full).
+ *
+ * @param bytes The byte count.
+ * @returns The size, in the floor's unit or the next one up.
+ */
+function inFloorUnits(bytes: number): string {
+  const gigabytes = bytes / FLOOR_UNIT;
+  const [value, unit] = gigabytes >= NEXT_UNIT ? [gigabytes / NEXT_UNIT, "tb"] : [gigabytes, "gb"];
+  return i18next.t("screens.torrents.size", {
+    value: written(value, value >= WHOLE_FROM ? 0 : 1), unit: i18next.t(`screens.torrents.units.${unit}`),
+  });
+}
+
 /**
  * One disk's row: its name, its state, and the room its figures say against the floor that state was read by.
  *
@@ -196,11 +219,11 @@ export function diskRow(fact: DiskFact): FactRow {
   let line: string | undefined;
   if (fact.state === "offline") line = i18next.t("screens.system.diskUnmounted");
   else if (fact.freeBytes !== null) {
-    const free = sizeOf(fact.freeBytes);
+    const free = inFloorUnits(fact.freeBytes);
     const floor = floorAsSet(fact.floorBytes);
     line = fact.totalBytes === null
       ? i18next.t("screens.system.diskSpaceNoTotal", { free, floor })
-      : i18next.t("screens.system.diskSpace", { free, total: sizeOf(fact.totalBytes), floor });
+      : i18next.t("screens.system.diskSpace", { free, total: inFloorUnits(fact.totalBytes), floor });
   }
   return {
     label: diskName(fact.id),

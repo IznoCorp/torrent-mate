@@ -46,7 +46,8 @@ export function NowTab(): ReactElement {
 
   // A REFUSED READ IS SAID WHATEVER THE PHASE: only the harness sets the error phase, so a real refusal
   // would otherwise leave the loading face.
-  if (state.phase !== "ready" || queueRefused) {
+  // A READ THAT HAS NOT ANSWERED IS NOT AN EMPTY ANSWER: the loading face, never « nothing is on its way ».
+  if (state.phase !== "ready" || queueRefused || queue === undefined) {
     return (
       <>
         <NowFilters />

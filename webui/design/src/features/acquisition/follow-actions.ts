@@ -16,6 +16,7 @@ import { ACQUISITION_ID, FOLLOW_KEY, JOURNEY_ID, carriedId, idOffered } from "..
 import { providerAddress } from "../../lib/held-identity";
 import type { Rights } from "../../lib/rights";
 import { actOffered } from "./act-rights";
+import { nothingSought } from "../../lib/follow-outcome";
 
 const say = (key: string) => i18next.t(`panels.follow.${key}`);
 
@@ -143,7 +144,16 @@ export function primaryAction(facts: FollowFacts, rights?: Rights): Action | nul
       text: say("seeJourney"), icone: icons.list, ton: "primary",
       target: { journey: facts.journey },
     };
-  if (facts.isFollowed && idOffered(facts.followKey))
+  // A PAUSED FOLLOW IS NOT SEARCHED: the engine skips it, and « recherche en file » promised a result that never
+  // came. What a tap can do for it is resume it, and that is what the panel leads with.
+  if (facts.isFollowed && idOffered(facts.followKey) && follow.status === PAUSED)
+    return {
+      text: say((facts.isFilm ? "resumeSearchingFilm" : "resumeSeries") + forAll(follow)),
+      icone: icons.play, ton: "primary", target: { pause: follow.title, ...onFollow(facts) },
+    };
+  // A FOLLOW THAT WANTS NOTHING HAS NOTHING TO SEARCH: the search the server queues for it runs idle and says so
+  // to nobody. It leads to its sheet, or its journey, below.
+  if (facts.isFollowed && idOffered(facts.followKey) && !nothingSought(follow.status))
     return {
       text: say(follow.status === "to_grab" ? "takeNow" : "searchNow"),
       icone: icons.play, ton: "primary",
@@ -184,6 +194,10 @@ export function primaryAction(facts: FollowFacts, rights?: Rights): Action | nul
 export function secondaryActions(facts: FollowFacts): (Action | null)[] {
   const { follow, isFilm } = facts;
   const beingAcquired = facts.isFollowed || facts.incomplete || facts.toTake;
+  // WHAT IS BEING LOOKED FOR, which a follow alone does not say: a series up to date or ended wants no release,
+  // and the releases screen can only answer it with an empty list.
+  const sought = (facts.isFollowed && !nothingSought(follow.status)) || facts.incomplete || facts.toTake;
+  const lead = primaryAction(facts);
   return [
     // « Suivre », PROPOSED on an arrived series nobody follows (ruling 1).
     facts.followOffer
@@ -214,7 +228,8 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
     // « Voir la fiche » is reachable whenever a sheet exists. It is omitted only
     // when it is ALREADY the primary action, which happens for a medium that is
     // owned and whole.
-    facts.hasSheet && (facts.closure !== null || facts.plexMatch || facts.tunnelError || facts.toResolve || facts.toTake || facts.incomplete || facts.isFollowed)
+    facts.hasSheet && lead?.target?.mediasheet === undefined
+      && (facts.closure !== null || facts.plexMatch || facts.tunnelError || facts.toResolve || facts.toTake || facts.incomplete || facts.isFollowed)
       ? { text: say("seeSheet"), icone: icons.eye, target: { mediasheet: follow.title } }
       : null,
     // « Voir le parcours » is guarded exactly as « Voir la fiche » is, and for
@@ -223,14 +238,14 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
     // chasing. Without this condition the panel drew the same words twice and
     // gave the reader two buttons he could not tell apart (B-313).
     (facts.hasSheet || facts.toResolve || facts.toTake || facts.incomplete || facts.isFollowed)
-      && primaryAction(facts)?.target?.journey === undefined && facts.journey !== null
+      && lead?.target?.journey === undefined && facts.journey !== null
       ? { text: say("seeJourney"), icone: icons.list, target: { journey: facts.journey } }
       : null,
     // Chasing a release only means something for a medium still being acquired.
     // Offered on a complete one it is a button that can only disappoint.
     // OMITTED WHEN THE PRIMARY ACT IS THE PROFILE: the releases screen lists none then, and the panel never draws the
     // same door twice.
-    beingAcquired && !facts.toProfile
+    sought && !facts.toProfile
       ? { text: say("otherRelease"), icone: icons.search, target: { releases: follow.title } }
       : null,
     beingAcquired && !facts.toProfile
@@ -246,7 +261,8 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
     // there named the opposite of what a tap does. The verb, its target and its key are the same either way.
     // AND WHOM IT PAUSES (row 875): with several requesters it stops the follow for every one of them, drawn beside
     // « Mettre en pause pour moi », and the two read alike unless this one says « pour tous ».
-    facts.isFollowed && idOffered(facts.followKey)
+    // NOT TWICE: where the panel leads with the resume, it is not offered again below.
+    facts.isFollowed && idOffered(facts.followKey) && lead?.target?.pause === undefined
       ? follow.status === PAUSED
         ? {
             text: say((isFilm ? "resumeSearchingFilm" : "resumeSeries") + forAll(follow)),
@@ -254,7 +270,7 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
           }
         : {
             text: say((isFilm ? "stopSearchingFilm" : "pauseSeries") + forAll(follow)),
-            icone: icons.x, target: { pause: follow.title, ...onFollow(facts) },
+            icone: icons.pause, target: { pause: follow.title, ...onFollow(facts) },
           }
       : null,
     facts.isFollowed && idOffered(facts.followKey)

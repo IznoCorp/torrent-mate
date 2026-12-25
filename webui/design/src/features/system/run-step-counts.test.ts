@@ -63,3 +63,29 @@ describe("the words of the counters the search records", () => {
     }
   });
 });
+
+// Journeys of 2026-12-25: a maintenance command's step was titled by its id (« library-index ») and, recording
+// its exit code alone, was said to have counted « aucun élément » over a pass that walked the whole library.
+describe("the step of a maintenance or scheduled command", () => {
+  /** One step's markup. */
+  const row = (name: string, counts: Record<string, number>) => renderToStaticMarkup(createElement(StepRow, {
+    step: { name, status: "success", startedAt: null, endedAt: null, counts, reasons: [] } as Schemas["StepTiming"],
+  }));
+
+  it("is named as its command is, never by the command's id", () => {
+    speak("fr");
+    const html = row("health-check", { rc: 0 });
+    expect(html).toContain(FR.screens.system.job["health-check"]);
+    expect(html).not.toContain(">health-check<");
+  });
+
+  it("says nothing was counted of no step that recorded its exit code alone", () => {
+    speak("fr");
+    expect(row("health-check", { rc: 0 })).not.toContain(FR.screens.run.nothingCounted);
+  });
+
+  it("still says a step that counted nothing counted nothing", () => {
+    speak("fr");
+    expect(row("search", { available: 0 })).toContain(FR.screens.run.nothingCounted);
+  });
+});

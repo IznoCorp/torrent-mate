@@ -11,7 +11,22 @@
 
 import { createRoute } from "@tanstack/react-router";
 import { rootRoute } from "../app/root-route";
+import { useParams } from "@tanstack/react-router";
 import { QualityScreen } from "../features/releases/quality-screen";
+import { gatedScreen } from "../app/screen-gate";
+
+// The address of the profile that holds for every follow: a setting, where a follow's own is an acquisition's.
+const GLOBAL_PROFILE = "global";
+
+/**
+ * The page a quality profile hangs under, by its address.
+ *
+ * @returns The settings page for the global profile, the acquisition page for a follow's.
+ */
+function useQualityPage(): string {
+  const { name } = useParams({ from: "/quality/$name" });
+  return name === GLOBAL_PROFILE ? "cfg" : "acq";
+}
 
 // The quality-profile screen: a real route, rendering a final component
 // INSIDE the React root — a surface reached directly rather than through the
@@ -22,5 +37,5 @@ import { QualityScreen } from "../features/releases/quality-screen";
 export const qualityRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/quality/$name",
-  component: QualityScreen,
+  component: gatedScreen(useQualityPage, QualityScreen),
 });

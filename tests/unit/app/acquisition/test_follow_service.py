@@ -959,15 +959,76 @@ class TestProjectionAfterEachWrite:
         world.follows.remove(actor(ALICE), SHOW)
         assert world.row(row).active is False
 
-    def test_restore_turns_the_row_back_on_with_the_restorers_settings(self, world: FollowWorld) -> None:
-        """Restored, the row takes work again with no floor: the settings left with the requesters."""
+    def test_restore_turns_the_row_back_on_with_the_floor_its_requester_left_with(self, world: FollowWorld) -> None:
+        """Journeys of 2026-12-25: « Annuler » after a removal put the follow back with no floor, without a word.
+
+        The removal deleted the leaver's ask, and the restore rebuilt a blank one: the floor set on the
+        follow was gone. The ask is kept on the removed row and handed back to the account that left.
+        """
+        row = _create(world, ALICE)
+        world.follows.set_quality(actor(ALICE), SHOW, QualityFloor.P1080)
+        world.follows.remove(actor(ALICE), SHOW)
+        assert world.requesters(row) == {}
+
+        restored = world.follows.restore(actor(ALICE), SHOW)
+
+        assert (world.profile_floor(row), world.row(row).active) == (1080, True)
+        assert restored.own_quality == QualityFloor.P1080
+
+    def test_restore_by_another_account_takes_none_of_the_leavers_settings(self, world: FollowWorld) -> None:
+        """The ask kept is the leaver's own: another account restoring the follow asks with no floor."""
         row = _create(world, ALICE)
         world.follows.set_quality(actor(ALICE), SHOW, QualityFloor.P1080)
         world.follows.remove(actor(ALICE), SHOW)
 
-        world.follows.restore(actor(ALICE), SHOW)
+        restored = world.follows.restore(actor(BOB), SHOW)
 
-        assert (world.profile_floor(row), world.row(row).active) == (None, True)
+        assert (world.profile_floor(row), restored.own_quality) == (None, None)
+        assert set(world.requesters(row)) == {BOB}
+
+    def test_restore_gives_back_the_date_of_a_follow_removed_then_followed_again(self, world: FollowWorld) -> None:
+        """Journeys of 2026-12-25: a follow first made days ago, removed, followed again today, removed, restored.
+
+        The restore dated the ask from the row's first-ever ``added_at``: « suivi depuis » jumped back by days
+        and « Nouveau » went. The ask the leaver held says the date, and it comes back unchanged.
+        """
+        row = _create(world, ALICE)
+        world.clock += 86_400 * 11
+        world.follows.remove(actor(ALICE), SHOW)
+        world.clock += 60
+        _create(world, ALICE)
+        (again,) = world.follows.read_follows(actor(ALICE))
+        assert again.added_at == NOW + 86_400 * 11 + 60
+
+        world.clock += 60
+        world.follows.remove(actor(ALICE), SHOW)
+        world.clock += 5
+        restored = world.follows.restore(actor(ALICE), SHOW)
+
+        assert restored.added_at == again.added_at
+        assert world.row(row).removed_at is None
+
+    def test_a_follow_followed_again_does_not_count_the_searches_of_its_first_life(self, world: FollowWorld) -> None:
+        """Journeys of 2026-12-25: « suivi depuis le 25 décembre · 4 recherches » for searches made on the 14th.
+
+        A follow removed and followed again keeps its closed rows and their attempts; the count is read
+        beside the date of the reader's ask, and says the searches made since.
+        """
+        row = _create(world, ALICE)
+        old = world.searched_row(row, 1, last_search_at=NOW + 3_600, status="done")
+        world.attempts(old, 2)
+        world.clock += 86_400 * 11
+        world.follows.remove(actor(ALICE), SHOW)
+        world.clock += 60
+        _create(world, ALICE)
+
+        (view,) = world.follows.read_follows(actor(ALICE))
+        assert view.searches == 0
+
+        new = world.searched_row(row, 2, last_search_at=int(world.clock) + 30)
+        world.attempts(new, 3)
+        (view,) = world.follows.read_follows(actor(ALICE))
+        assert view.searches == 3
 
     def test_a_join_lifts_a_pause_the_joiner_does_not_share(self, world: FollowWorld) -> None:
         """Alice paused alone; Bob joining unpaused means not every holder paused: the row turns on."""

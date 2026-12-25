@@ -750,9 +750,11 @@ def _late(cron: str, last_at: float | None, state: ScheduleState | None, now: fl
     """
     asked_at = None if state is None else state.last_asked_at
     since = max((at for at in (asked_at, last_at) if at is not None), default=None)
-    if state is not None and asked_at is None:
-        # Never asked: the scheduler owes nothing before the boundary it stands at (it only remembers a job
-        # it meets for the first time), so a last pass from before it watched is no lateness (row 413).
+    if state is not None:
+        # The scheduler owes nothing before the boundary it stands at: it only remembers a job it meets for
+        # the first time (row 413), and it moves that boundary to now when a job is switched back on or
+        # given another cadence. A pass asked or run before it is no lateness, asked once or never: read
+        # only for a job never asked, a job switched back on read late for a boundary declared not owed.
         since = state.last_boundary if since is None else max(since, state.last_boundary)
     if since is None:
         return False

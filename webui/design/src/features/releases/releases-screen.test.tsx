@@ -19,6 +19,7 @@ const reads = vi.hoisted(() => ({
   failed: false,
   queueFailed: false,
   follows: [] as unknown[],
+  followsRead: true,
   title: "Dune",
 }));
 vi.mock("@tanstack/react-router", () => ({
@@ -27,6 +28,7 @@ vi.mock("@tanstack/react-router", () => ({
 vi.mock("../../lib/own-quality", () => ({
   useFollowOf: (title: string) =>
     (reads.follows as { title: string }[]).find((one) => one.title === title),
+  useFollowsRead: () => reads.followsRead,
 }));
 vi.mock("./queries", () => ({
   useReleases: () => ({ data: reads.releases, isError: reads.failed }),
@@ -53,11 +55,16 @@ const candidate = (name: string): Release =>
     seeders: 12,
     sizeGigabytes: 2.5,
     score: 80,
+    tracker: "c411",
   }) as Release;
+
+/** A film looked for under the screen's default title: a standing follow with an open ask. */
+const SOUGHT = { title: "Dune", kind: "movie", status: "pending" };
 
 beforeEach(() => {
   reads.title = "Dune";
-  reads.follows = [];
+  reads.follows = [SOUGHT];
+  reads.followsRead = true;
 });
 
 /** The visible text of the screen, whitespace folded. */
@@ -153,5 +160,49 @@ describe("the release list before its answer lands", () => {
     const text = await screenText();
     expect(text).toContain(COUNT());
     expect(text).not.toContain(i18next.t("screens.releases.searching"));
+  });
+});
+
+// Journeys of 2026-12-25: the screen of a title nothing is sought under — a removed follow reached by its address,
+// a series up to date — said « 0 candidat retenu par le profil de qualité » and « Élargir le profil… », blaming
+// the profile for an emptiness that is « nothing is being acquired ».
+describe("the release list of a title nothing is sought under", () => {
+  const COUNT = () => i18next.t("screens.releases.rescount", { count: 0 });
+
+  it("says nothing is being acquired when no follow carries the title, and nothing of the profile", async () => {
+    reads.follows = [];
+    reads.releases = [];
+    const text = await screenText();
+    expect(text).toContain(i18next.t("screens.releases.nothingSought"));
+    expect(text).not.toContain(COUNT());
+    expect(text).not.toContain("Aucune release conforme au profil."); // french-ok: the note title that blamed the profile
+    expect(text).not.toContain(i18next.t("screens.releases.emptyBody"));
+    expect(text).not.toContain(i18next.t("screens.releases.openProfile"));
+  });
+
+  it.each(["up_to_date", "ended"])("says it of a follow that is %s", async (status) => {
+    reads.follows = [{ title: "Dune", kind: "show", status }];
+    reads.releases = [];
+    const text = await screenText();
+    expect(text).toContain(i18next.t("screens.releases.nothingSought"));
+    expect(text).not.toContain(COUNT());
+  });
+
+  it("does not say it before the follows were read", async () => {
+    reads.follows = [];
+    reads.followsRead = false;
+    reads.releases = [];
+    expect(await screenText()).not.toContain(i18next.t("screens.releases.nothingSought"));
+  });
+});
+
+// Journeys of 2026-12-25: the picker exists to show why the engine ranked so, and was served no tracker — a
+// criterion of the score, and the account a grab spends.
+describe("a release's row", () => {
+  it("names the tracker that offers it", async () => {
+    reads.releases = [{ ...candidate("Dune.2021.1080p.WEB-DL"), tracker: "lacale" }];
+    const { ReleasesScreen } = await import("./releases-screen");
+    const html = renderToStaticMarkup(createElement(ReleasesScreen));
+    expect(html).toMatch(/data-chip="tracker"[^>]*>lacale</);
   });
 });

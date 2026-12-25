@@ -60,7 +60,9 @@ export function TodoTab(): ReactElement {
   // WHETHER ANY SEARCH IS SCHEDULED, the scheduler's own answer « Suivis » reads: a card promises no next search otherwise.
   const { data: nextSearch } = useGrabNextSearch();
   // A REFUSED READ IS SAID WHATEVER THE PHASE — `NowTab`'s reason.
-  if (state.phase !== "ready" || queueRefused) {
+  // A READ THAT HAS NOT ANSWERED IS NOT AN EMPTY ANSWER: the phase is « ready » from arrival, so the tab drew
+  // « Rien n'est bloqué. » and counted 0 until the queue landed — false whenever something was blocked.
+  if (state.phase !== "ready" || queueRefused || queue === undefined) {
     return (
       <>
         <TodoPills />
