@@ -449,3 +449,56 @@ def test_pinned_expectations_anchor_the_oracle_helpers(tmp_path: Path) -> None:
         (6, "Oasis"),
         (5, "Œdipe"),
     ]
+
+
+def test_the_az_order_follows_the_title_the_card_says(tmp_path: Path) -> None:
+    """Journeys 2026-12-25: « The Twilight Zone », filed under « La quatrième dimension », sorted under L."""
+    index = FixtureIndex(tmp_path / "library.db")
+    kid = index.item("Le Kid", tmdb="10098")
+    twilight = index.item("La quatrième dimension", tmdb="6357")
+    zodiac = index.item("Zodiac", tmdb="1949")
+    for item_id, folder in ((kid, "films/kid"), (twilight, "films/twilight"), (zodiac, "films/zodiac")):
+        index.movie_file(item_id, folder)
+    index.attribute(twilight, "display_title", "The Twilight Zone")
+
+    with LibraryIndex(index.path).reader() as reader:
+        shown = {
+            reversed_: [
+                item.title
+                for item in reader.page(
+                    categories=frozenset(), query=None, order=ListingOrder.AZ, reversed_=reversed_, page=0
+                ).items
+            ]
+            for reversed_ in (False, True)
+        }
+    index.conn.close()
+
+    assert shown == {
+        False: ["Le Kid", "The Twilight Zone", "Zodiac"],
+        True: ["Zodiac", "The Twilight Zone", "Le Kid"],
+    }
+
+
+def test_the_held_pairs_ignore_sidecars_and_empty_videos(tmp_path: Path) -> None:
+    """A season folder's thumb, empty nfo and 0-byte video hold no episode: the « Incomplets » lens says so."""
+    index = FixtureIndex(tmp_path / "library.db")
+    show = index.item("La quatrième dimension", kind="show", tvdb="73587")
+    index.episodes(show, 1, [5])
+    (season,) = index.conn.execute("SELECT id FROM season WHERE item_id = ? AND number = 1", (show,)).fetchall()[0]
+    (path_id,) = index.conn.execute("SELECT path_id FROM media_file LIMIT 1").fetchall()[0]
+    for number, files in ((2, (("S01E02-thumb.jpg", 48_000), ("S01E02.nfo-orig", 0))), (3, (("S01E03.avi", 0),))):
+        episode = index.conn.execute("INSERT INTO episode(season_id, number) VALUES (?, ?)", (season, number)).lastrowid
+        release = index.conn.execute("INSERT INTO media_release(episode_id) VALUES (?)", (episode,)).lastrowid
+        for name, size in files:
+            index.conn.execute(
+                "INSERT INTO media_file(release_id, path_id, filename, size_bytes, mtime_ns, oshash,"
+                " scan_generation, last_verified_at) VALUES (?,?,?,?,1,'0',1,1)",
+                (release, path_id, name, size),
+            )
+    index.conn.commit()
+
+    with LibraryIndex(index.path).reader() as reader:
+        pairs = reader.live_episode_pairs()
+    index.conn.close()
+
+    assert pairs == {show: {(1, 5)}}

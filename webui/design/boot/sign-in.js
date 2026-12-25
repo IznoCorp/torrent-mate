@@ -5,9 +5,27 @@
   var RETURN_TO = JSON.parse(data.returnTo);
   var REASONS = JSON.parse(data.reasons);
   var form = document.querySelector('#loginform');
+  var refusal = document.querySelector('#loginerr');
+  // The refusal line's own words are « bad credentials »: kept, since an unanswered request borrows the line.
+  var INVALID = refusal ? refusal.textContent : '';
   function refused(code) {
-    var why = REASONS.indexOf(code) < 0 ? '' : '&why=' + code;
-    return '/?refus=1' + why + '&next=' + encodeURIComponent(RETURN_TO);
+    return '/?refus=1&why=' + code + '&next=' + encodeURIComponent(RETURN_TO);
+  }
+  // A REFUSAL WITH NO REASON OF ITS OWN IS SAID IN PLACE. The page used to be served again for it, with an
+  // empty form: a mistyped password cost the e-mail too. The form is shown again (the startup screen took its
+  // place at the submit), the e-mail kept, the password cleared and focused, and the line — an alert — says
+  // which of the two happened: credentials refused, or a request the server never answered.
+  function stay(words) {
+    var login = document.querySelector('#login');
+    var splash = document.querySelector('#splash');
+    if (splash) splash.hidden = true;
+    if (login) login.hidden = false;
+    if (refusal) {
+      refusal.textContent = words;
+      refusal.hidden = false;
+    }
+    form.password.value = '';
+    form.password.focus();
   }
   form.addEventListener('submit', function (event) {
     event.preventDefault();
@@ -25,7 +43,12 @@
         return location.replace(RETURN_TO);
       }
       return answer.json().catch(function () { return {}; })
-        .then(function (problem) { location.replace(refused(problem && problem.code)); });
-    }).catch(function () { location.replace(refused()); });
+        .then(function (problem) {
+          var code = problem && problem.code;
+          // A refusal v1 explains (an access switched off) is its own page: the reason line says why.
+          if (REASONS.indexOf(code) >= 0) return location.replace(refused(code));
+          stay(INVALID);
+        });
+    }).catch(function () { stay(data.noAnswer || INVALID); });
   });
 })();

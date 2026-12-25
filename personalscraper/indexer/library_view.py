@@ -36,6 +36,7 @@ from typing import ContextManager, Final, Literal
 from personalscraper.core.identity import ItemId, MediaRef
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.indexer.duplicates import DuplicateGroup, IndexCopy, find_provider_id_duplicates, item_copies
+from personalscraper.indexer.ownership import VIDEO_WITH_CONTENT_SQL
 from personalscraper.indexer.repos import item_repo
 
 __all__ = [
@@ -106,8 +107,15 @@ _COLUMNS: Final[str] = (
 # The journal's path for a row removed from the index, whose id the digits after it are.
 _INDEX_ROW_PREFIX: Final[str] = "index:media_item/"
 
-# The sort title as :class:`IndexItem` reads it: the title when the sort title is empty.
-_SORT_TITLE_SQL: Final[str] = "COALESCE(NULLIF(m.title_sort, ''), m.title)"
+# The title the A → Z order compares: the one the card says. A row whose NFO names another title than
+# its folder (« The Twilight Zone » filed under « La quatrième dimension ») is ordered under the title
+# shown, never under one the reader cannot see; a row with no displayed title of its own keeps its sort
+# title, the title when that is empty.
+_SORT_TITLE_SQL: Final[str] = (
+    "COALESCE((SELECT NULLIF(a.value, '') FROM item_attribute a"
+    f" WHERE a.item_id = m.id AND a.key = '{item_repo._ATTR_DISPLAY_TITLE}'),"
+    " NULLIF(m.title_sort, ''), m.title)"
+)
 
 # Every live file of the given items, with the disk and directory it lies in
 # (movie releases and episode releases alike).
@@ -150,7 +158,7 @@ _LIVE_PAIRS_SQL: Final[str] = (
     " JOIN episode e2 ON e2.season_id = s.id"
     " AND e2.number BETWEEN e.number AND COALESCE(ee.number, e.number)"
     " JOIN media_file mf ON mf.release_id = mr.id"
-    " WHERE mf.deleted_at IS NULL"
+    " WHERE mf.deleted_at IS NULL AND " + VIDEO_WITH_CONTENT_SQL.format(alias="mf")
 )
 
 

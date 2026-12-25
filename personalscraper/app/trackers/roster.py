@@ -201,7 +201,11 @@ class TrackerRoster:
             reachable=health is None or health.reachable,
             unreachable_since=None if health is None else health.unreachable_since,
             ratio_unknown_reason=_ratio_unknown_reason(
-                name, figures, disabled is not None, None if health is None else health.stats_refusal
+                name,
+                figures,
+                disabled is not None,
+                None if health is None else health.stats_refusal,
+                no_client=disabled is not None and disabled.by == "noClient",
             ),
         )
 
@@ -216,7 +220,12 @@ _REFUSAL_REASONS: Final = {
 
 
 def _ratio_unknown_reason(
-    name: str, figures: AccountFigures | None, switched_off: bool, stats_refusal: str | None
+    name: str,
+    figures: AccountFigures | None,
+    switched_off: bool,
+    stats_refusal: str | None,
+    *,
+    no_client: bool = False,
 ) -> RatioUnknownReason | None:
     """Say why a tracker's ratio is unknown, from what the engine recorded; no tracker call is made.
 
@@ -225,12 +234,17 @@ def _ratio_unknown_reason(
         figures: Its latest reading, ``None`` when it has none.
         switched_off: Whether the tracker is off (the operator's setting or the engine's switch-off).
         stats_refusal: The kind its last account read failed with, ``None`` when none failed.
+        no_client: Whether the engine has no client for it. Nothing is known of what such a tracker publishes:
+            its account is not read because nothing here can ask it, which is « switched off », never « it
+            publishes no ratio ».
 
     Returns:
         ``None`` when the ratio is known (a finite one, or one the tracker says is infinite); else the reason.
     """
     if figures is not None:
         return None if figures.ratio is not None or figures.ratio_infinite else RatioUnknownReason.NOT_PUBLISHED
+    if no_client:
+        return RatioUnknownReason.SWITCHED_OFF
     if not publishes_account_stats(name):
         return RatioUnknownReason.NOT_PUBLISHED
     if switched_off:

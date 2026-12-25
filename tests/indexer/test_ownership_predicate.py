@@ -516,3 +516,66 @@ class TestSpanOwnership:
 
         assert is_owned(conn, kind="episode", tvdb_id=79168, tmdb_id=None, imdb_id=None, season=10, episode=17) is False
         assert is_owned(conn, kind="episode", tvdb_id=79168, tmdb_id=None, imdb_id=None, season=10, episode=18) is False
+
+
+def _insert_named_file(conn: sqlite3.Connection, release_id: int, path_id: int, filename: str, size_bytes: int) -> None:
+    """Attach one live file of a given name and size to a release."""
+    conn.execute(
+        """INSERT INTO media_file(release_id, path_id, filename, size_bytes,
+           mtime_ns, oshash, scan_generation, last_verified_at, deleted_at)
+           VALUES (?,?,?,?,?,?,1,?,NULL)""",
+        (release_id, path_id, filename, size_bytes, NOW * 10**9, "abcd1234abcd1234", NOW),
+    )
+
+
+class TestOnlyAVideoWithContentIsOwned:
+    """A release holding only sidecars or an empty video owns nothing (journeys 2026-12-25, « The Twilight Zone »)."""
+
+    def _show_with_sidecar_episodes(self) -> sqlite3.Connection:
+        """Seed a show whose S01E02 holds a thumb and an empty nfo, S02E03 a 0-byte video, S01E05 a real video."""
+        conn = _open_db()
+        disk_id = _insert_disk(conn)
+        path_id = _insert_path(conn, disk_id, "series/La quatrieme dimension (1959)/Saison 01")
+        item_id = _insert_show_item(conn, tvdb_id=73587)
+        first = _insert_season(conn, item_id, 1)
+        second = _insert_season(conn, item_id, 2)
+        sidecars = _insert_release(conn, episode_id=_insert_episode(conn, first, 2))
+        _insert_named_file(conn, sidecars, path_id, "Show S01E02-thumb.jpg", 48_000)
+        _insert_named_file(conn, sidecars, path_id, "Show S01E02.nfo-orig", 0)
+        empty = _insert_release(conn, episode_id=_insert_episode(conn, second, 3))
+        _insert_named_file(conn, empty, path_id, "Show S02E03.avi", 0)
+        held = _insert_release(conn, episode_id=_insert_episode(conn, first, 5))
+        _insert_named_file(conn, held, path_id, "Show S01E05.MKV", 700_000_000)
+        _insert_named_file(conn, held, path_id, "Show S01E05-thumb.jpg", 48_000)
+        return conn
+
+    def test_an_episode_holding_only_sidecars_is_not_owned(self) -> None:
+        """A thumb and an empty nfo under S01E02 are no episode: the follow engine still has it to take."""
+        conn = self._show_with_sidecar_episodes()
+
+        assert is_owned(conn, kind="episode", tvdb_id=73587, tmdb_id=None, imdb_id=None, season=1, episode=2) is False
+
+    def test_an_empty_video_is_not_owned(self) -> None:
+        """A 0-byte .avi holds nothing to play."""
+        conn = self._show_with_sidecar_episodes()
+
+        assert is_owned(conn, kind="episode", tvdb_id=73587, tmdb_id=None, imdb_id=None, season=2, episode=3) is False
+
+    def test_the_pairs_hold_only_the_episode_with_a_video(self) -> None:
+        """The bulk reading follows the same rule, whatever the extension's case."""
+        from personalscraper.indexer.ownership import owned_episode_pairs
+
+        conn = self._show_with_sidecar_episodes()
+
+        assert owned_episode_pairs(conn, tvdb_id=73587) == {(1, 5)}
+        assert is_owned(conn, kind="episode", tvdb_id=73587, tmdb_id=None, imdb_id=None, season=1, episode=5) is True
+
+    def test_a_film_folder_holding_only_its_poster_is_not_owned(self) -> None:
+        """A film whose folder kept its poster and NFO but lost its video is not held."""
+        conn = _open_db()
+        path_id = _insert_path(conn, _insert_disk(conn))
+        release = _insert_release(conn, item_id=_insert_movie_item(conn, tmdb_id=4242))
+        _insert_named_file(conn, release, path_id, "poster.jpg", 90_000)
+        _insert_named_file(conn, release, path_id, "Film (2020).nfo", 2_000)
+
+        assert is_owned(conn, kind="movie", tvdb_id=None, tmdb_id=4242, imdb_id=None) is False

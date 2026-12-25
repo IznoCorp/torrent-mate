@@ -802,7 +802,7 @@ the interface exposes, the operator judges. The backend's share is recorded in
 
 **Reshaped 2026-09-27 (organisation ruling 18, round 9 Q7).** The « release » action IS the gesture
 the operator described, not a verb of its own: **« Retirer de qBittorrent »**, on the torrent's
-qBittorrent entry, files deleted by default and decheckable, a confirmation naming every shared
+qBittorrent entry, files kept unless the box is ticked, a confirmation naming every shared
 consequence and every tracker with a running obligation when files ARE deleted. An obligation ends
 when its torrent leaves qBittorrent, by this gesture or by the operator's own hand outside the
 interface; its trace lives in Système's history (ruling 12), never a second « released » list.

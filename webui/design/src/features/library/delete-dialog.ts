@@ -20,7 +20,8 @@ import i18next from "i18next";
 import { membershipByRefQuery, type MediaRef, type Membership } from "../../lib/membership";
 import { mediaFilesQuery, wholly, type MediaFiles } from "../../lib/media-files";
 import { sizeOf } from "../../lib/byte-size";
-import { HELD, quietWhenCancelled, sharedQueryClient } from "../../lib/query-client";
+import { HELD, quietWhenCancelled, read, sharedQueryClient } from "../../lib/query-client";
+import type { Schemas } from "../../lib/contract-schemas";
 import { dialog, followedTitles, searchScheduled, stopFollow, toast, redraw } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
 import { deleteLibraryItems, libraryIncompleteQuery, type LibraryDeletion } from "./queries";
@@ -280,6 +281,108 @@ function filesOf(one: Doomed, measured: Measured): number | null {
   return wholly(files) ? files.videos.length : null;
 }
 
+/** The two reads that say what a medium's torrents still owe: the client's entries, and their obligations. */
+const DOWNLOADS = "/api/v1/acquisition/downloads";
+const OBLIGATIONS = "/api/v1/acquisition/obligations";
+
+/** What the torrents of one medium still owe, as the two reads serve it. */
+export type Owed = {
+  /** The trackers a standing obligation is owed to. */
+  trackers: string[];
+  /** When the last of them is met by seed time, or null when one of them serves no date. */
+  until: number | null;
+  /** The tracker whose seeding rules are not written, when one is. */
+  unwritten: string | null;
+};
+
+/** What the dialog knows of the seeding its media owe: each medium's debt, or that nothing could be read. */
+type OwedRead = { read: true; byMedium: Map<string, Owed> } | { read: false };
+
+/**
+ * Whether a client entry carries a doomed medium: the same provider identity, and the same kind when both say it.
+ *
+ * @param entry The client's entry.
+ * @param one The medium.
+ * @returns True when the entry is a torrent of that medium.
+ */
+function carries(entry: Schemas["Download"], one: Doomed): boolean {
+  const held = entry.ids?.[one.ref.provider];
+  if (held === undefined || String(held) !== one.ref.providerId) return false;
+  return one.kind === undefined || (one.kind === "movie") === (entry.kind === "movie");
+}
+
+/**
+ * Reads what the torrents of the doomed media still owe, fresh, before the dialog opens.
+ *
+ * THE SERVER KEEPS A FOLDER A TRACKER IS STILL OWED (`seed_owed`), and said so only after the press:
+ * the dialog announced as destroyed what would stay (journeys 2026-12-25, « Yannick »). A STANDING
+ * obligation is one neither met, broken nor released, FILED (its `dispatchedPath` set: the veto reads
+ * the folder the dispatch filed, never a download still in the staging area). The medium it belongs to
+ * is read through the client's entry of the same hash, which carries the provider identity. This is
+ * what the two reads know, not the server's verdict: an obligation whose torrent left the client is
+ * not found here, and the answer after the press still says what was kept.
+ *
+ * @param doomed The media a removal names.
+ * @returns Each owing medium's debt by `provider:providerId`, or that the reads failed.
+ */
+async function readOwed(doomed: Doomed[]): Promise<OwedRead> {
+  const fresh = <Answer>(address: string) =>
+    sharedQueryClient?.fetchQuery({ queryKey: [address], queryFn: async () => read<Answer>(address), staleTime: 0 });
+  let downloads: Schemas["Downloads"] | undefined;
+  let obligations: Schemas["Obligations"] | undefined;
+  try {
+    [downloads, obligations] = await Promise.all([
+      fresh<Schemas["Downloads"]>(DOWNLOADS), fresh<Schemas["Obligations"]>(OBLIGATIONS),
+    ]);
+  } catch {
+    return { read: false };
+  }
+  if (downloads === undefined || obligations === undefined) return { read: false };
+  const standing = obligations.items.filter((one) =>
+    one.dispatchedPath !== null && one.satisfiedAt === null && one.breachedAt === null && one.releasedAt === null);
+  const byMedium = new Map<string, Owed>();
+  for (const one of doomed) {
+    const entries = downloads.downloads.filter((entry) => carries(entry, one));
+    const owed = standing.flatMap((obligation) => {
+      const entry = entries.find((candidate) =>
+        candidate.infoHash === obligation.infoHash
+        && (candidate.tracker === null || candidate.tracker === obligation.sourceTracker));
+      return entry === undefined ? [] : [{ obligation, entry }];
+    });
+    if (owed.length === 0) continue;
+    const dates = owed.map(({ entry }) => (entry.deadlineState === "dated" ? entry.deadline : null));
+    byMedium.set(keyOf(one.ref), {
+      trackers: [...new Set(owed.map(({ obligation }) => obligation.sourceTracker))],
+      until: dates.every((date): date is number => date !== null) ? Math.max(...dates) : null,
+      unwritten: owed.find(({ obligation }) => obligation.seedRule === "unknown")?.obligation.sourceTracker ?? null,
+    });
+  }
+  return { read: true, byMedium };
+}
+
+/**
+ * What the dialog says of the seeding still owed, before anything is offered.
+ *
+ * @param doomed The media a removal names.
+ * @param owed What the reads answered.
+ * @returns One paragraph per owing medium, or one saying the obligations were not read; none when nothing is owed.
+ */
+function owedBlocks(doomed: Doomed[], owed: OwedRead): DialogBlock[] {
+  if (!owed.read) return [{ type: "paragraph", runs: [{ text: say("owedUnread") }] }];
+  return doomed.flatMap((one): DialogBlock[] => {
+    const debt = owed.byMedium.get(keyOf(one.ref));
+    if (debt === undefined) return [];
+    const lead = { text: say("owedLead", { title: one.title, trackers: debt.trackers.join(", ") }), strong: true };
+    if (debt.unwritten !== null) {
+      return [{ type: "paragraph", runs: [lead, { text: say("owedRulesUnwritten", { tracker: debt.unwritten }) }] }];
+    }
+    if (debt.until === null) return [{ type: "paragraph", runs: [lead, { text: say("owedUndated") }] }];
+    const day = new Intl.DateTimeFormat(i18next.language, { day: "numeric", month: "long" })
+      .format(new Date(debt.until * 1000));
+    return [{ type: "paragraph", runs: [lead, { text: say("owedUntil", { day, time: timeOfDay(debt.until) }) }] }];
+  });
+}
+
 /** How many media a removal names. */
 function mediaOf(one: Doomed): number {
   return mediaNamedBy(one.ref);
@@ -304,13 +407,15 @@ export async function openDeleteDialog(doomed: Doomed[]): Promise<void> {
   // would go does not open on figures it has not read — nor at all when the
   // cache's reset cancels a read.
   let measured: Measured;
+  let owed: OwedRead;
   try {
-    [, measured] = await Promise.all([
+    [, measured, owed] = await Promise.all([
       Promise.all([
         sharedQueryClient?.ensureQueryData(libraryIncompleteQuery),
         ...doomed.map((one) => sharedQueryClient?.ensureQueryData(membershipByRefQuery(one.ref))),
       ]),
       measure(doomed),
+      readOwed(doomed),
     ]);
   } catch (failure) {
     quietWhenCancelled(failure);
@@ -370,7 +475,11 @@ export async function openDeleteDialog(doomed: Doomed[]): Promise<void> {
       entries.push({ text: counted(media - shown, "otherOne", "otherMany"), value: "" });
     body.push({ type: "manifest", entries });
   }
-  body.push({ type: "paragraph", runs: [{ text: say("exactly") }] });
+  // WHAT IS STILL OWED TO A TRACKER IS SAID BEFORE THE ACT, and the figures under it are then what the
+  // folders hold, no longer « exactly what goes »: the server keeps an owed folder whole.
+  const owedSaid = owedBlocks(doomed, owed);
+  body.push(...owedSaid);
+  body.push({ type: "paragraph", runs: [{ text: say(owedSaid.length > 0 ? "exactlyUnlessOwed" : "exactly") }] });
   body.push({
     type: "manifest",
     entries: [

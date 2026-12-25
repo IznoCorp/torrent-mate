@@ -264,20 +264,27 @@ def return_target(request_path: str) -> str:
 # attributes of the script's tag (`sign_in_script`).
 
 
-def sign_in_script(return_to: str) -> str:
+def sign_in_script(return_to: str, no_answer: str) -> str:
     """The sign-in page's script tag, carrying the place it returns to.
 
     Args:
         return_to: Where the visitor was going; passed through `safe_return_path`
             again, since this is the one place it reaches a script.
+        no_answer: What the page says when the sign-in request was never answered
+            (`screens.gate.noAnswer`), in the visitor's language: an unanswered request
+            is not « bad credentials ».
 
     Returns:
         The `<script src>` element; its place and reasons are JSON in two
-        attributes, escaped as attribute values.
+        attributes and the sentence is a third, escaped as attribute values.
     """
     place = html.escape(json.dumps(safe_return_path(return_to)), quote=True)
     reasons = html.escape(json.dumps(sorted(REASONS)), quote=True)
-    return f'<script src="/boot/sign-in.js" data-return-to="{place}" data-reasons="{reasons}"></script>'
+    unanswered = html.escape(no_answer, quote=True)
+    return (
+        f'<script src="/boot/sign-in.js" data-return-to="{place}" data-reasons="{reasons}"'
+        f' data-no-answer="{unanswered}"></script>'
+    )
 
 
 def worded(markup: str, catalogue: dict[str, object]) -> str:

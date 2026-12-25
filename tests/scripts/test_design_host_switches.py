@@ -376,6 +376,10 @@ globalThis.fetch = () => {
 """
 
 
+# What the page is built to say of a sign-in request the server never answered.
+NO_ANSWER = "The server did not answer."
+
+
 def sign_in_script_of(v1_door: object, return_to: str) -> tuple[str, str]:
     """The sign-in script as the browser runs it: the file, and the dataset its tag carries.
 
@@ -386,9 +390,10 @@ def sign_in_script_of(v1_door: object, return_to: str) -> tuple[str, str]:
     Returns:
         The script file's text, and the tag's `data-*` attributes as the JSON of its `dataset`.
     """
-    tag = v1_door.sign_in_script(return_to)  # type: ignore[attr-defined]
+    tag = v1_door.sign_in_script(return_to, NO_ANSWER)  # type: ignore[attr-defined]
     assert tag.startswith('<script src="/boot/sign-in.js"') and tag.endswith("></script>")
     attributes = {name: html.unescape(value) for name, value in re.findall(r'data-([a-z-]+)="([^"]*)"', tag)}
+    assert attributes["no-answer"] == NO_ANSWER
     dataset = {re.sub(r"-(\w)", lambda m: m.group(1).upper(), name): value for name, value in attributes.items()}
     return (DESIGN / "boot" / "sign-in.js").read_text(encoding="utf-8"), json.dumps(dataset)
 
@@ -606,19 +611,30 @@ def test_the_sign_in_page_carries_the_address_that_was_asked_and_never_a_foreign
 SUBMIT_DRIVER = """
 const script = process.argv[1];
 const answered = { status: Number(process.argv[2]), code: process.argv[3] };
-const seen = { replaced: [], stored: {} };
+const seen = { replaced: [], stored: {}, focused: 0 };
 let submit = null;
 globalThis.sessionStorage = {
   setItem: (key, value) => { seen.stored[key] = value; },
 };
 globalThis.location = { pathname: '/', search: '', replace: (to) => { seen.replaced.push(to); } };
 const form = {
-  username: { value: ' a@b.c ' }, password: { value: 'pw' },
+  username: { value: ' a@b.c ' }, password: { value: 'pw', focus: () => { seen.focused += 1; } },
   addEventListener: (name, handler) => { if (name === 'submit') submit = handler; },
   checkValidity: () => true,
 };
-globalThis.document = { querySelector: () => form, currentScript: { dataset: JSON.parse(process.argv[4]) } };
+// The page as the startup switch leaves it at the submit: the form's screen hidden, the startup screen shown.
+const parts = {
+  '#loginform': form,
+  '#loginerr': { textContent: 'Invalid credentials', hidden: true },
+  '#login': { hidden: true },
+  '#splash': { hidden: false },
+};
+globalThis.document = {
+  querySelector: (selector) => parts[selector] ?? null,
+  currentScript: { dataset: JSON.parse(process.argv[4]) },
+};
 globalThis.fetch = (path) => {
+  if (path === '/api/v1/auth/login' && answered.status === 0) return Promise.reject(new Error('no answer'));
   if (path === '/api/v1/auth/login') {
     return Promise.resolve({
       ok: answered.status === 200, status: answered.status,
@@ -631,6 +647,9 @@ globalThis.fetch = (path) => {
   new Function(script)();
   submit({ preventDefault: () => {} });
   await new Promise((settle) => setTimeout(settle, 20));
+  seen.form = { email: form.username.value, password: form.password.value };
+  seen.said = parts['#loginerr'].hidden ? null : parts['#loginerr'].textContent;
+  seen.shown = { login: !parts['#login'].hidden, splash: !parts['#splash'].hidden };
   console.log(JSON.stringify(seen));
 })();
 """
@@ -641,11 +660,14 @@ def submit(return_to: str, status: int, code: str = "") -> dict[str, object]:
 
     Args:
         return_to: The place the page was built to return to.
-        status: What v1's login answers.
+        status: What v1's login answers; 0 for a request that is never answered.
         code: The refusal code in its body, if any.
 
     Returns:
-        `replaced`: the addresses the page navigated to, in order; `stored`: what it wrote to session storage.
+        `replaced`: the addresses the page navigated to, in order; `stored`: what it wrote to session storage;
+        `form`: what the form holds afterwards; `said`: the refusal line's words, None while it is hidden;
+        `shown`: which of the form's screen and the startup screen is shown; `focused`: how many times the
+        password field was focused.
     """
     node = shutil.which("node")
     if node is None:
@@ -671,13 +693,33 @@ def test_a_signed_in_page_returns_to_the_address_that_was_asked() -> None:
     assert submit("/mediasheet/12?tab=files", 200)["replaced"] == ["/mediasheet/12?tab=files"]
 
 
-def test_a_refused_page_keeps_the_address_and_says_why_when_it_is_known() -> None:
-    """A refusal comes back to the sign-in page with the place kept, and the code only when it is a reason."""
+def test_a_refusal_v1_explains_keeps_the_address_and_says_why() -> None:
+    """A refusal with a reason of its own comes back to the sign-in page, the place kept, its code carried."""
     kept = "next=%2Fmediasheet%2F12"
-    assert submit("/mediasheet/12", 401, "auth.refused")["replaced"] == [f"/?refus=1&{kept}"]
     assert submit("/mediasheet/12", 403, "auth.access_disabled")["replaced"] == [
         f"/?refus=1&why=auth.access_disabled&{kept}"
     ]
+
+
+def test_refused_credentials_are_said_in_place_and_the_email_is_kept() -> None:
+    """Journeys 2026-12-25: a wrong password served the page again, its form empty; the e-mail was lost."""
+    refused = submit("/mediasheet/12", 401, "auth.refused")
+
+    assert refused["replaced"] == []
+    assert refused["form"] == {"email": " a@b.c ", "password": ""}
+    assert refused["said"] == "Invalid credentials"
+    assert refused["shown"] == {"login": True, "splash": False}
+    assert refused["focused"] == 1
+
+
+def test_a_sign_in_never_answered_is_not_said_bad_credentials() -> None:
+    """A request the server did not answer checked nothing: its own sentence, the form kept as typed."""
+    unanswered = submit("/", 0)
+
+    assert unanswered["replaced"] == []
+    assert unanswered["said"] == NO_ANSWER
+    assert unanswered["form"]["email"] == " a@b.c "
+    assert unanswered["shown"] == {"login": True, "splash": False}
 
 
 def test_the_page_leaves_the_mark_the_first_boot_reads_only_for_a_sign_in_that_worked() -> None:

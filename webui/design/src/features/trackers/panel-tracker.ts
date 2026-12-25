@@ -61,10 +61,11 @@ function watchCatalogue(): void {
  *
  * @param catalogue The catalogue, when it is held.
  * @param rows How many policy settings the configuration holds.
+ * @param timeOnly Whether seed time alone meets this tracker's obligations.
  * @returns The note.
  */
-function policyNote(catalogue: unknown, rows: number): string {
-  if (catalogue !== undefined) return rows === 0 ? say("policyUnset") : say("floorGuidance");
+export function policyNote(catalogue: unknown, rows: number, timeOnly: boolean): string {
+  if (catalogue !== undefined) return rows === 0 ? say("policyUnset") : say(timeOnly ? "timeOnlyGuidance" : "floorGuidance");
   if (sharedQueryClient?.getQueryState(CATALOGUE_KEY)?.status === "error") {
     return i18next.t("surfaces.error.lead", { subject: say("policyErrorSubject") });
   }
@@ -98,14 +99,31 @@ function stateOf(tracker: Tracker): string {
 }
 
 /**
- * The tracker's policy, as actions raising each setting's own panel.
+ * Whether seed time alone meets a tracker's obligations (its `economy.seed_time_only`).
  *
  * @param tracker The tracker's name.
  * @param settings The settings catalogue, flattened.
- * @returns One action per policy setting the configuration holds.
+ * @returns True when the configuration says so; false when it does not, or holds no such setting.
+ */
+export function seedTimeOnly(tracker: string, settings: Setting[]): boolean {
+  return settings.find((one) => one.key === `tracker.providers.${tracker}.economy.seed_time_only`)?.raw === true;
+}
+
+/**
+ * The tracker's policy, as actions raising each setting's own panel.
+ *
+ * ON A SEED-TIME-ONLY TRACKER THE RATIO FLOOR IS NOT A ROW (journeys 2026-12-25, draupnirr and v3x): the
+ * server judges its obligations `time_only`, so « Ratio plancher : 1,0 » — the catalogue's default, nobody's
+ * setting — and « the ratio from which a torrent can be removed without debt » said a rule that frees nothing.
+ *
+ * @param tracker The tracker's name.
+ * @param settings The settings catalogue, flattened.
+ * @returns One action per policy setting the configuration holds and the tracker's rule reads.
  */
 export function policyActions(tracker: string, settings: Setting[]): Action[] {
+  const timeOnly = seedTimeOnly(tracker, settings);
   return POLICY_FIELDS.flatMap(({ field, label }) => {
+    if (timeOnly && field === "min_ratio") return [];
     const key = `tracker.providers.${tracker}.economy.${field}`;
     // BY ITS KEY, IN WHICHEVER FILE THE CATALOGUE SERVES IT: the local override holds it on some environments.
     const setting = settings.find((candidate) => candidate.key === key);
@@ -178,7 +196,7 @@ function trackerPanel(name: string, cache: PanelCache): PanelDescriptor | null {
       reason === null ? null : { type: "note", text: reason },
       // ITS CROSS-SEED SWITCH, a row of its own beside the policy (S2) — never the activation's.
       { type: "crossSeedSwitch", tracker: tracker.name, summary: tracker.crossSeed, switched: switchedThisVisit.get(tracker.name) ?? null },
-      { type: "note", text: policyNote(catalogue, policy.length) },
+      { type: "note", text: policyNote(catalogue, policy.length, seedTimeOnly(tracker.name, settings)) },
       policy.length === 0 ? null : { type: "actions", actions: policy },
       broken.length === 0 ? null : { type: "note", text: say("panel.brokenLead") },
       broken.length === 0 ? null : {

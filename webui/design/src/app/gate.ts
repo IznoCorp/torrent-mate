@@ -513,10 +513,10 @@ async function signInWithPassword(
   const answer = await postJson("/api/v1/auth/login", { email, password }).catch(() => null);
   if (answer?.ok) return land();
   if (refusal) {
-    refusal.textContent = refusalWords(
-      answer ? await bodyOf(answer) : undefined,
-      "screens.gate.invalid",
-    );
+    // A REQUEST NEVER ANSWERED IS NOT « BAD CREDENTIALS »: nothing was checked, and the line says so.
+    refusal.textContent = answer === null
+      ? i18next.t("screens.gate.noAnswer")
+      : refusalWords(await bodyOf(answer), "screens.gate.invalid");
     refusal.hidden = false;
   }
 }

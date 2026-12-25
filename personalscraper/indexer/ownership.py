@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Literal
 
 from personalscraper.core.identity import MediaRef
+from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.core.ownership import OwnershipUnknown
 from personalscraper.logger import get_logger
 
@@ -128,6 +129,19 @@ _PROVIDER_CLAUSES: dict[str, str] = {
     "imdb": "json_extract(mi.external_ids_json, '$.imdb.series_id')=?",
 }
 
+#: What makes a file a held copy: a video with content. A release's sidecars hang on the same release as
+#: its video (a season folder's « S01E02-thumb.jpg », an « .nfo », a 0-byte placeholder), and a release
+#: holding only those owns nothing: counted as owned, the episode is never fetched and the sheet says a
+#: season is complete that has no video. ``LIKE`` folds ASCII case, which every extension is.
+#: ``{alias}`` is the ``media_file`` alias of the query it is written into.
+VIDEO_WITH_CONTENT_SQL = (
+    "({alias}.size_bytes > 0 AND ("
+    + " OR ".join(f"{{alias}}.filename LIKE '%.{extension}'" for extension in sorted(VIDEO_EXTENSIONS))
+    + "))"
+)
+
+_HELD_VIDEO_SQL = VIDEO_WITH_CONTENT_SQL.format(alias="mf")
+
 # Base EXISTS clause for a live file linked to a movie-level media_item.
 # The {provider_clause} placeholder is replaced by the caller with a concrete
 # WHERE fragment from ``_PROVIDER_CLAUSES``.
@@ -137,8 +151,7 @@ _MOVIE_EXISTS_TMPL = (
     " JOIN media_release mr ON mr.item_id = mi.id"
     " JOIN media_file mf ON mf.release_id = mr.id"
     " WHERE mi.kind='movie' AND {provider_clause}"
-    " AND mf.deleted_at IS NULL"
-    ")"
+    " AND mf.deleted_at IS NULL AND " + _HELD_VIDEO_SQL + ")"
 )
 
 # A release covers episodes e.number .. COALESCE(ee.number, e.number): a
@@ -155,8 +168,7 @@ _EPISODE_EXISTS_TMPL = (
     " JOIN media_file mf ON mf.release_id = mr.id"
     " WHERE mi.kind='show' AND {provider_clause}"
     " AND s.number=? AND ? BETWEEN e.number AND COALESCE(ee.number, e.number)"
-    " AND mf.deleted_at IS NULL"
-    ")"
+    " AND mf.deleted_at IS NULL AND " + _HELD_VIDEO_SQL + ")"
 )
 
 
@@ -172,7 +184,7 @@ _OWNED_PAIRS_TMPL = (
     " AND e2.number BETWEEN e.number AND COALESCE(ee.number, e.number)"
     " JOIN media_file mf ON mf.release_id = mr.id"
     " WHERE mi.kind='show' AND {provider_clause}"
-    " AND mf.deleted_at IS NULL"
+    " AND mf.deleted_at IS NULL AND " + _HELD_VIDEO_SQL
 )
 
 
@@ -538,4 +550,4 @@ class IndexerOwnershipChecker:
         log.info("indexer.ownership.closed", db_path=str(self._db_path))
 
 
-__all__ = ["IndexerOwnershipChecker", "is_owned", "owned_episode_pairs"]
+__all__ = ["VIDEO_WITH_CONTENT_SQL", "IndexerOwnershipChecker", "is_owned", "owned_episode_pairs"]
