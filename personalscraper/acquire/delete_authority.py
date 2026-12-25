@@ -43,7 +43,7 @@ from personalscraper.core.sqlite import connect_read_only
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
     from datetime import datetime
 
     from personalscraper.acquire._ports import AcquireStore
@@ -810,36 +810,46 @@ class DeleteAuthority:
                 return tag, economy
         return None
 
-    def mark_breach(self, path: Path) -> None:
-        """Mark every still-owed obligation under *path* as breached (DESIGN §7.3), and announce each.
+    def mark_breach(self, path: Path, destroyed: Sequence[Path] | None = None) -> None:
+        """Mark as breached the obligations under *path* the filing really breaks (DESIGN §7.3), and announce each.
 
         Called by the dispatch flow when the "real media wins" rule deletes a
-        live payload before its seed obligation is met. Delegates to
+        live payload before its seed obligation is met. A row is stamped only when
+        both hold (row 1013, auditor ruling on row 985): the one judge holds it
+        owed at this instant (:func:`_owed`, the veto's own reading), and the
+        client answered and its torrent's files are broken by the filing
+        (:meth:`_broken_by`). A met row beside it, a torrent seeding its own files
+        elsewhere (the library is a copy), a season the merge does not touch, and
+        anything while the client cannot answer are left as they are: a stamped
+        row is a done act, no longer owed, so a false stamp would free a torrent
+        that still owes its seeding. Delegates to
         :meth:`_SeedSubStore.mark_breached_rows_under` (boundary-safe descendant
-        match), which marks only the rows :func:`_owed` holds owed at this instant
-        — the veto's own reading of the one judge, so a met row under the same
-        folder is left as it is (row 1013) — then emits one ``SeedObligationBreached``
-        per row it marked (emit-after-persist; none when a re-run marks nothing).
-        **Fail-soft**: a missing store is a silent no-op and any store write or
-        judgement error is swallowed + logged, marking and announcing nothing — the
-        caller is never interrupted.
+        match), then emits one ``SeedObligationBreached`` per row it marked
+        (emit-after-persist; none when a re-run marks nothing). **Fail-soft**: a
+        missing store is a silent no-op and any store write or judgement error is
+        swallowed + logged, marking and announcing nothing — the caller is never
+        interrupted.
 
         Args:
-            path: Absolute path whose active obligations are breached.
+            path: The library folder the filing supersedes; its active obligations are considered.
+            destroyed: The paths the filing deletes or replaces under *path* (a film's folder, a merge's
+                overwritten or purged episodes); ``None`` is *path* whole.
         """
         if self._store is None:
             log.debug("acquire.mark_breach.noop", reason="no-store", path=str(path))
             return
+        broken = self._broken_by(path, (path,) if destroyed is None else tuple(destroyed))
+        if broken is None:
+            return
         economies = self._economies_now()
         now = int(time.time())
         try:
-            # Only a row the one judge holds owed now is breached (row 1013): a met row beside it under the same
-            # folder owed nothing, and a row whose rules are not written is owed (unknown is never free).
+            # A row is breached only when its torrent's files are broken AND the one judge holds it owed now (row
+            # 1013): a met row owed nothing, and a row whose rules are not written is owed (unknown is never free).
             marked = self._store.seed.mark_breached_rows_under(
                 path,
                 now,
-                spare=self._still_seeding(path),
-                owed=lambda obligation: _owed(obligation, economies, now),
+                owed=lambda obligation: obligation.info_hash.lower() in broken and _owed(obligation, economies, now),
             )
         except Exception as exc:  # noqa: BLE001 — fail-soft store write
             log.warning("acquire.mark_breach.failed", path=str(path), error=str(exc))
@@ -854,43 +864,50 @@ class DeleteAuthority:
                 )
             )
 
-    def _still_seeding(self, path: Path) -> frozenset[str]:
-        """Return the hashes under *path* whose torrent still seeds its own files elsewhere (row 884).
+    def _broken_by(self, path: Path, destroyed: tuple[Path, ...]) -> frozenset[str] | None:
+        """Return the hashes under *path* whose torrent's files the filing breaks, as the client answers (row 1013).
 
-        The supersede replaces a library folder, and the library is a copy while seeding is owed (the
-        ingest copies a torrent that is not free): the torrent's own files are untouched, so its row is
-        not breached. A torrent gone from the client, in error (``error_code``: its files missing, a
-        client error), or whose content path lies at *path* or below it, is breached as before. A
-        client that cannot answer spares nothing: the breach is recorded as before, never lost.
+        The client must answer. A torrent it lists (in error or not) is broken only when its content path
+        lies inside a destroyed path, or holds one (a season folder whose episode is overwritten): the
+        library is a copy while seeding is owed (the ingest copies a torrent that is not free, row 884),
+        so a torrent whose content is elsewhere keeps seeding its own files. A torrent it lists nowhere,
+        not even in another instance's category, is gone: no other path stamps a vanished torrent's
+        breach (the sweep only marks it absent, then releases it ``goneFromClient``), so it counts as
+        broken. A torrent held by another instance, or listed with no content path, is not known broken.
 
         Args:
-            path: The library folder the supersede replaces.
+            path: The library folder the filing supersedes.
+            destroyed: The paths the filing deletes or replaces under it.
 
         Returns:
-            The lower-case info hashes to spare.
+            The lower-case info hashes whose rows may be stamped; ``None`` when the client cannot answer
+            (no client, a listing or store read that raised): unknown is never a breach, nothing is stamped.
         """
-        if self._store is None or self._torrent_client is None:
-            return frozenset()
+        assert self._store is not None  # guarded by the caller
+        if self._torrent_client is None:
+            log.warning("acquire.mark_breach.client_unanswered", path=str(path), reason="no-client")
+            return None
         try:
             hashes = {row.info_hash.lower() for row in self._store.seed.find_active_under(path)}
             if not hashes:
                 return frozenset()
-            items, _foreign = lookup_scoped(self._torrent_client, hashes, self._scope)
-        except Exception as exc:  # noqa: BLE001 — unknown spares nothing: the breach is recorded
-            log.warning("acquire.mark_breach.client_error", path=str(path), error=str(exc))
-            return frozenset()
-        spared = frozenset(
-            item.hash.lower()
-            for item in items
-            if item.hash.lower() in hashes
-            # A torrent the client reports in error (its files missing, a client error) seeds nothing.
-            and item.error_code is None
-            and item.content_path
-            and not is_same_or_under(item.content_path, path)
-        )
-        for info_hash in sorted(spared):
+            items, foreign = lookup_scoped(self._torrent_client, hashes, self._scope)
+        except Exception as exc:  # noqa: BLE001 — unknown is never a breach: nothing is stamped
+            log.warning("acquire.mark_breach.client_unanswered", path=str(path), error=str(exc))
+            return None
+        listed = {item.hash.lower(): item for item in items if item.hash.lower() in hashes}
+        broken = {
+            info_hash
+            for info_hash, item in listed.items()
+            if item.content_path
+            and any(
+                is_same_or_under(item.content_path, gone) or is_same_or_under(gone, item.content_path)
+                for gone in destroyed
+            )
+        }
+        for info_hash in sorted(listed.keys() - broken):
             log.info("acquire.supersede.copy_replaced", path=str(path), info_hash=info_hash)
-        return spared
+        return frozenset(broken | (hashes - listed.keys() - foreign))
 
 
 def _owed(obligation: SeedObligation, economies: Mapping[str, TrackerEconomyConfig], now: int) -> bool:

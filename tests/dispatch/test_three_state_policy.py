@@ -27,6 +27,7 @@ from personalscraper.acquire.delete_authority import build_delete_authority
 from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.events import SeedObligationBreached
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
+from personalscraper.api.torrent._base import TorrentItem
 from personalscraper.conf import ids as CID
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.api_config import TrackerEconomyConfig
@@ -226,8 +227,8 @@ class TestMovieThreeState:
         # Real media wins — the replace still happened, NOT skipped.
         assert result.action == "replaced"
         replace_mock.assert_called_once()
-        # Breach recorded against the existing (deleted) on-disk path.
-        recorder.mark_breach.assert_called_once_with(existing_dir)
+        # Breach recorded against the existing (deleted) on-disk path, the whole folder destroyed.
+        recorder.mark_breach.assert_called_once_with(existing_dir, (existing_dir,))
         # Never silent — the hnr_risk warning is emitted.
         assert "acquire.hnr_risk" in caplog.text
 
@@ -457,7 +458,8 @@ class TestTvThreeState:
 
         assert result.action == "merged"
         merge_mock.assert_called_once()
-        recorder.mark_breach.assert_called_once_with(existing_dir)
+        # The merge destroys the one episode it overwrites, not the show folder (row 1013).
+        recorder.mark_breach.assert_called_once_with(existing_dir, (existing_dir / "Season 01" / "Fallout S01E01.mkv",))
         assert "acquire.hnr_risk" in caplog.text
 
     def test_allow_merges_without_breach(
@@ -571,6 +573,49 @@ def acquire_store(tmp_path: Path) -> Iterator[ConcreteAcquireStore]:
         store.close()
 
 
+class _ListingClient:
+    """A torrent client that answers its by-hash listing from a fixed list."""
+
+    def __init__(self, items: list[TorrentItem]) -> None:
+        """Hold the torrents the client lists.
+
+        Args:
+            items: The torrents it holds.
+        """
+        self.items = items
+
+    def get_by_hashes(self, hashes: set[str]) -> list[TorrentItem]:
+        """Return the held torrents among *hashes*.
+
+        Args:
+            hashes: The info hashes asked.
+
+        Returns:
+            The torrents held among them.
+        """
+        return [item for item in self.items if item.hash.lower() in {h.lower() for h in hashes}]
+
+
+def _seeding(info_hash: str, content_path: Path) -> TorrentItem:
+    """A completed torrent seeding from *content_path*.
+
+    Args:
+        info_hash: Its hash.
+        content_path: Where its files lie.
+
+    Returns:
+        The torrent as the client lists it.
+    """
+    return TorrentItem(
+        hash=info_hash,
+        name=content_path.name,
+        size_bytes=16,
+        progress=1.0,
+        state="uploading",
+        content_path=content_path,
+    )
+
+
 class TestTvMergeBreachScope:
     """A TV merge replaces only the episodes it brings: only theirs can be breached.
 
@@ -590,6 +635,7 @@ class TestTvMergeBreachScope:
         *,
         beside: tuple[SeedObligation, ...] = (),
         economy: dict[str, TrackerEconomyConfig] | None = None,
+        contents: dict[str, str] | None = None,
     ) -> tuple[str, list[SeedObligationBreached]]:
         """Merge a staged show into ``Fallout (2024)`` (S01E01 on disk, S01 under an unmet obligation).
 
@@ -602,6 +648,8 @@ class TestTvMergeBreachScope:
             beside: Further obligations recorded on the same show folder (their ``dispatched_path`` is
                 replaced by it).
             economy: The trackers' economies the permit reads; ``None`` reads none.
+            contents: Each torrent the client lists, by hash, with its content path relative to the show
+                folder; ``None`` lists S01's torrent seeding ``Season 01`` from the library.
 
         Returns:
             The dispatch result's action and the breaches announced on the bus.
@@ -631,7 +679,11 @@ class TestTvMergeBreachScope:
         bus = EventBus()
         breaches: list[SeedObligationBreached] = []
         bus.subscribe(SeedObligationBreached, breaches.append)
-        authority = build_delete_authority(store=store, economy=economy, event_bus=bus)
+        listed = {"s01hash": "Season 01"} if contents is None else contents
+        client = _ListingClient(
+            [_seeding(info_hash, existing_dir / relative) for info_hash, relative in listed.items()]
+        )
+        authority = build_delete_authority(store=store, torrent_client=client, economy=economy, event_bus=bus)
         d = _make_dispatcher(test_config, tmp_path, permit=authority, recorder=authority)
         seed_entry(
             d.index,
@@ -738,12 +790,45 @@ class TestTvMergeBreachScope:
             {"Season 01/Fallout S01E01.mkv": "new"},
             beside=(met,),
             economy={"c411": TrackerEconomyConfig(target_ratio=2.0, min_seed_time=0, min_ratio=1.0)},
+            contents={"s01hash": "Season 01", "metHash": "Season 01"},
         )
 
         assert action == "merged"
         assert [event.info_hash for event in breaches] == ["s01hash"]
         stamped = {row.info_hash: row.breached_at is not None for row in acquire_store.seed.list_open()}
         assert stamped == {"s01hash": True, "metHash": False}
+
+    def test_an_owed_season_the_merge_does_not_touch_is_never_breached(
+        self,
+        test_config: object,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        acquire_store: ConcreteAcquireStore,
+    ) -> None:
+        """Season 1's episode overwritten, season 2 owed beside it on the same folder: season 2 keeps its row."""
+        season_two = SeedObligation(
+            info_hash="s02hash",
+            source_tracker="c411",
+            min_seed_time_s=999_999,
+            min_ratio=1.0,
+            added_at=int(time.time()),
+            dispatched_path=None,
+        )
+
+        action, breaches = self._merge(
+            test_config,
+            tmp_path,
+            monkeypatch,
+            acquire_store,
+            {"Season 01/Fallout S01E01.mkv": "new"},
+            beside=(season_two,),
+            contents={"s01hash": "Season 01", "s02hash": "Season 02"},
+        )
+
+        assert action == "merged"
+        assert [event.info_hash for event in breaches] == ["s01hash"]
+        stamped = {row.info_hash: row.breached_at is not None for row in acquire_store.seed.list_open()}
+        assert stamped == {"s01hash": True, "s02hash": False}
 
 
 # ---------------------------------------------------------------------------

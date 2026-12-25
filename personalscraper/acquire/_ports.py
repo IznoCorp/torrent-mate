@@ -557,14 +557,13 @@ class SeedSubStore(Protocol):
         path: Path,
         breached_at: int,
         *,
-        spare: frozenset[str] = frozenset(),
         owed: Callable[[SeedObligation], bool] | None = None,
     ) -> list[SeedObligation]:
         """Breach every active obligation under *path*; return the rows this call marked.
 
         Same match and guards as :meth:`mark_breached_under`; a row already
-        breached is not marked, so not returned, nor is a row of a hash in *spare*,
-        nor a row *owed* answers ``False`` for (met, row 1013).
+        breached is not marked, so not returned, nor is a row *owed* answers
+        ``False`` for (met, or its torrent's files not broken, row 1013).
         """
         ...
 
