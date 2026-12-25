@@ -46,6 +46,36 @@ export function eligibleAccounts(
 }
 
 /**
+ * The accounts an acquisition could be handed to: those that see it, but for the one that asked.
+ *
+ * @param roster Every account.
+ * @param requesters Who asked for the acquisition, the first being whose request moves.
+ * @returns The accounts the chooser lists; none when nobody asked.
+ */
+function receivers(roster: Schemas["Roster"], requesters: readonly { id: string }[]): Schemas["AccountSummary"][] {
+  const from = requesters[0];
+  return from === undefined ? [] : eligibleAccounts(roster, requesters).filter((one) => one.id !== from.id);
+}
+
+/**
+ * Whether « Réaffecter… » has someone to hand the acquisition to.
+ *
+ * The act opened a chooser that said « aucun autre compte ne peut recevoir » on a household of
+ * one: an act with nothing behind it. With the roster read and nobody to receive, it is not
+ * offered. While the roster is not read the answer is unknown and the act stays: the chooser
+ * reads it.
+ *
+ * @param cache What the query cache holds.
+ * @param title The acquisition.
+ * @returns False only when the roster is read and lists no receiver.
+ */
+export function reassignOffered(cache: PanelCache, title: string): boolean {
+  const roster = cache.held<Schemas["Roster"]>(accountsQuery.queryKey);
+  if (roster === undefined) return true;
+  return receivers(roster, heldAcquisition(title).requesters ?? []).length > 0;
+}
+
+/**
  * The chooser's descriptor.
  *
  * @param subject `kind|title|key` — a follow or a card, the acquisition's title, and its medium's key.
@@ -59,7 +89,7 @@ function reassignPanel(subject: string, cache: PanelCache): PanelDescriptor | nu
   const requesters = heldAcquisition(title).requesters ?? [];
   const from = requesters[0];
   const translate = i18next.t.bind(i18next);
-  const choices = from === undefined ? [] : eligibleAccounts(roster, requesters).filter((one) => one.id !== from.id);
+  const choices = receivers(roster, requesters);
   return {
     address: "reassign:" + subject,
     title: translate("panels.reassign.title", { title }),

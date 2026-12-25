@@ -334,7 +334,11 @@ export function MediaLibraryFacts({
                     label={
                       pct === null
                         ? t("screens.media.unknownFeminine")
-                        : pct + " %"
+                        // THE PERCENTAGE IS FLOORED (row 801), so 2 held of 300 aired is 0: « 0 % »
+                        // beside « Possédés 2 » denied what the row above it had just counted.
+                        : pct === 0 && own > 0
+                          ? t("screens.media.underOnePercent")
+                          : pct + " %"
                     }
                   />
                 )}

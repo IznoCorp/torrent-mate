@@ -19,7 +19,7 @@
 import { dayOf, momentOf, runningSince, stampOf } from "../../lib/clock";
 import { currentRung } from "../../lib/current-rung";
 import { heldAcquisition, offeredActs } from "./act-rights";
-import { reassignAction } from "./reassign";
+import { reassignAction, reassignOffered } from "./reassign";
 import { requestDropAction } from "./request-drop";
 import { shelvedSteps } from "./shelved-steps";
 import { JOURNEY_ID, carriedId } from "../../lib/act-ids";
@@ -451,7 +451,7 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
             target: toSheet,
           }]),
           // « RÉAFFECTER… », to whoever holds the right (round 8 Q13 = A).
-          heldRights().holds("acquisition.reassign") && reassignKey !== null ? reassignAction("card", title, reassignKey) : null,
+          heldRights().holds("acquisition.reassign") && reassignKey !== null && reassignOffered(cache, title) ? reassignAction("card", title, reassignKey) : null,
           // « ABANDONNER LA DEMANDE », where the person stands (row 1016): a one-off its asker may drop, nothing grabbed.
           requestDropAction(own, title, heldRights().id),
         ], heldAcquisition(title), heldRights()),

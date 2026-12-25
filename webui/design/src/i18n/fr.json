@@ -808,6 +808,7 @@
       "ownedPlural": "Possédés",
       "apart": "Hors catalogue ou sans date",
       "completeness": "Complétude",
+      "underOnePercent": "moins de 1 %",
       "information": "Informations",
       "metadataRefreshed": "Métadonnées rafraîchies",
       "metadataRefreshedValue": "10 août, 04 h 12",
@@ -2960,7 +2961,7 @@
     "reassign": {
       "act": "Réaffecter…",
       "title": "Réaffecter « {{title}} »",
-      "note": "La demande de {{name}} passe au compte choisi. Seuls les comptes qui voient cette acquisition sont proposés.",
+      "note": "Demandé par {{name}} : la demande passe au compte choisi. Seuls les comptes qui voient cette acquisition sont proposés.",
       "empty": "Aucun autre compte ne voit cette acquisition."
     }
   },

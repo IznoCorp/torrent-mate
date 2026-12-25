@@ -34,7 +34,7 @@ import { DECISIONS_QUERY } from "./decision-queries";
 import { primaryAction, secondaryActions } from "./follow-actions";
 import { actOffered, offeredActs } from "./act-rights";
 import { requestDropAction } from "./request-drop";
-import { reassignAction } from "./reassign";
+import { reassignAction, reassignOffered } from "./reassign";
 import { pauseOffer } from "./acquisition-settings";
 import { accountQuery, heldRights } from "../../lib/account";
 import { isOwn } from "../../lib/rights";
@@ -331,7 +331,7 @@ function followPanel(
           ...(facts.isFollowed && facts.followKey !== null && !(soleRequester(follow, rights) && actOffered("pause", follow, rights))
             ? offeredActs([pause.act], follow, rights) : []),
           // « RÉAFFECTER… », on a follow, to whoever holds the right (round 8 Q13 = A).
-          facts.isFollowed && facts.followKey !== null && rights.holds("acquisition.reassign") ? reassignAction("follow", follow.title, facts.followKey) : null,
+          facts.isFollowed && facts.followKey !== null && rights.holds("acquisition.reassign") && reassignOffered(cache, follow.title) ? reassignAction("follow", follow.title, facts.followKey) : null,
         ],
       },
       // Only a film someone FOLLOWS leaves the list once acquired; one the

@@ -346,7 +346,7 @@ export const factRowBody = cva(
 );
 
 /** A fact's name. With no value to report, it reads as absent. */
-export const factName = cva("fn text-3", {
+export const factName = cva("fn text-3 [overflow-wrap:anywhere]", {
   variants: { empty: { true: "text-muted-foreground font-medium", false: "font-semibold" } },
   defaultVariants: { empty: false },
 });

@@ -313,8 +313,11 @@ export const sheetViewport = cva(
  */
 export const sheetTitle = cva("sheettitle text-6 font-bold tracking-[-0.01em] mt-0 mx-0 mb-1 [overflow-wrap:anywhere]");
 
-/** The line under it. */
-export const sheetMeta = cva("sheetmeta text-3 text-muted-foreground mb-7");
+/**
+ * The line under it. It carries a release name where the title is the medium's: no space in it,
+ * so it breaks inside a token as the title does, never past the panel's edge at 390.
+ */
+export const sheetMeta = cva("sheetmeta text-3 text-muted-foreground mb-7 [overflow-wrap:anywhere]");
 
 /**
  * The sheet's head.
