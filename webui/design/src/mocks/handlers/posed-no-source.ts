@@ -12,12 +12,15 @@ type Unavailable = components["schemas"]["SuggestionsUnavailable"];
 const posed = new WeakSet<object>();
 
 /**
- * What the first page says: Trakt, the one provider that recommends, with its client id but not listed. OMDb is never
- * named: it answers no recommendation, so its key is no remedy (dev audit r874).
+ * What the first page says: Trakt and TMDB, the providers that recommend (row 924), each with its key but not listed.
+ * OMDb is never named: it answers no recommendation, so its key is no remedy (dev audit r874).
  */
 const NO_SOURCE: Unavailable = {
   reason: "no_source",
-  sources: [{ provider: "trakt", secret: "TRAKT_CLIENT_ID", cause: "not_configured" }],
+  sources: [
+    { provider: "trakt", secret: "TRAKT_CLIENT_ID", cause: "not_configured" },
+    { provider: "tmdb", secret: "TMDB_API_KEY", cause: "not_configured" },
+  ],
 };
 
 /** Poses the deck with no source, until the layer is next reset — a derivation: the backend serves the reason. */

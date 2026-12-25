@@ -28,7 +28,7 @@ from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.events import SeedObligationBreached, SeedObligationRecorded
 from personalscraper.acquire.obligation_backfill import UNRESOLVED_TRACKER, held_row
 from personalscraper.acquire.obligations import binding_rule, judge, rules_unwritten, written_rule
-from personalscraper.acquire.store import _SeedSubStore
+from personalscraper.acquire.store import _SeedSubStore, quarantine_files
 from personalscraper.api.torrent._base import lookup_scoped, scoped
 from personalscraper.core.delete_permit import (
     ALLOW,
@@ -1093,13 +1093,24 @@ class StrictDeletePermit:
             ALLOW if permitted, veto(reason, owed_until=…) if a live unmet obligation exists.
 
         Raises:
-            ObligationsUnreadable: ``acquire.db`` is absent, corrupt, locked past
-                :data:`_READ_TIMEOUT_S`, of a schema the read does not know, or any
-                lookup failed.
+            ObligationsUnreadable: ``acquire.db`` is absent, quarantined, in a folder that cannot be
+                listed, corrupt, locked past :data:`_READ_TIMEOUT_S`, of a schema the read does not
+                know, or any lookup failed.
         """
         if not self._db_path.is_file():
             log.warning("acquire.delete_authority.store_absent", path=str(path))
             raise ObligationsUnreadable("acquire.db is absent")
+        try:
+            quarantined = quarantine_files(self._db_path)
+        except OSError as exc:
+            # A folder that cannot be listed cannot tell whether a quarantine lies in it (row 696, a1 #1).
+            log.warning("acquire.delete_authority.store_folder_unlistable", path=str(path), error=str(exc))
+            raise ObligationsUnreadable(f"the folder of acquire.db cannot be listed: {type(exc).__name__}") from exc
+        if quarantined:
+            # The store beside a quarantine is an empty one opened in its place: it holds none of the
+            # obligations, so it is no answer (row 696).
+            log.warning("acquire.delete_authority.store_quarantined", path=str(path))
+            raise ObligationsUnreadable("acquire.db is quarantined")
         try:
             with closing(connect_read_only(self._db_path, timeout=_READ_TIMEOUT_S)) as conn:
                 return _decide(_SeedSubStore(conn), path, self._economies)

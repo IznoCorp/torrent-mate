@@ -17,7 +17,7 @@
 //
 // This template boots cleanly with only TMDB_API_KEY + TVDB_API_KEY set.
 // Enabling OMDB_API_KEY adds ratings (IMDb / RT) and IMDb-ID validation.
-// Enabling TRAKT_CLIENT_ID adds recommendations and an additional search/details source.
+// Enabling TRAKT_CLIENT_ID makes Trakt the first source of recommendations and adds a search/details source.
 {
   providers: {
     // ── Chain capabilities (ordered fallback) ──────────────────────────────
@@ -44,9 +44,12 @@
 
     VideoProvider:         { tmdb: 1, tvdb: 2 },
 
-    // Only Trakt implements RecommendationProvider.
-    // Enable TRAKT_CLIENT_ID and add trakt here to get recommendations.
-    RecommendationProvider: {},
+    // Trakt and TMDB implement RecommendationProvider. The suggestions deck is fed by
+    // the FIRST that answers, in priority order: with TRAKT_CLIENT_ID set, list
+    // { trakt: 1, tmdb: 2 } and TMDB fills the deck whenever Trakt refuses the key or
+    // does not answer. Trakt is not listed here: a listed provider without its key is
+    // refused at boot (missing_credentials), and this template boots on TMDB + TVDB.
+    RecommendationProvider: { tmdb: 1 },
 
     // ── Direct capabilities (no semantic, dispatched by provider name) ─────
     // Only IMDbClient implements IDValidator.

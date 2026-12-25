@@ -265,3 +265,9 @@ export const originRow = cva(
 
 /** The decision block's heading, a step above its facts (L24 S1). */
 export const decisionHeadingPlace = cva("mb-3");
+
+/**
+ * The line naming the source a deck came from (row 924), over the deck in both modes, quiet as « Suivis »' cadence
+ * line: it informs, it asks nothing.
+ */
+export const deckSourceLine = cva("text-2 text-muted-foreground pt-4 px-7 pb-0");

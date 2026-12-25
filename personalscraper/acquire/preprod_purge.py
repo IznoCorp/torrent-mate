@@ -2,15 +2,16 @@
 
 The preprod (``PERSONALSCRAPER_ENV=staging``) shares prod's torrent client in its own
 category. Its downloads must not pile up, so each night it removes the completed
-torrents it owns whose obligation the sweep has WRITTEN as met, and keeps every other
+torrents it owns whose obligation the one judge reads as met, and keeps every other
 one, saying why. A torrent is purged only when all of these hold:
 
 * it is in scope: the scope's category (other categories are never read, as for every
   scoped reader), every instance tag, and a save path under the scope's download root;
 * it is neither the origin nor the entry of a running cross-seed, which share their files, nor of a
   publication that is out, or may be, with no running pair;
-* its hash has an unreleased obligation in the preprod's acquire store whose
-  ``satisfied_at`` is set — no obligation row keeps it, and so does a tracker with no
+* its hash has an unreleased obligation in the preprod's acquire store that the judge
+  (``obligations.judge``, row 960) reads as met under its binding rule, whatever
+  ``satisfied_at`` says — no obligation row keeps it, and so does a tracker with no
   economy block whatever its row says (its downloads are kept until its block is written,
   operator ruling O-3 B), both read by the one shared predicate ``obligation_state``;
 * its content path passes the sandbox guard (under the scope's download root, which

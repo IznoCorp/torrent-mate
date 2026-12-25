@@ -47,7 +47,7 @@ from typing import TYPE_CHECKING, Literal
 
 from personalscraper.conf import resolver
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_all_within_sandbox
-from personalscraper.core.delete_permit import ALLOW, PermitDecision
+from personalscraper.core.delete_permit import ALLOW, ObligationsUnreadable, PermitDecision
 from personalscraper.core.media_types import TV_TRAILER_SUBFOLDER, VIDEO_EXTENSIONS
 from personalscraper.dispatch import _transfer
 from personalscraper.dispatch._identity import conflicting_ids, media_ref_from_nfo, unverified_cause
@@ -1207,7 +1207,10 @@ def _dispatch_item_holding(
         #
         # F2: the consult is fail-open. A permit whose may_delete raises must NOT
         # crash the dispatch — treat the error as ALLOW and do NOT mark_breach on
-        # an errored consult (a breach is only recorded on a positive VETO).
+        # an errored consult (a breach is only recorded on a positive VETO). Save the
+        # typed unknown (row 696): a permit that says it cannot read what the folder's
+        # seeding owes keeps the folder in place — unknown ⇒ keep — and the staged medium
+        # stays in staging (a batch run meets it again; a tunnel refuses its rung).
         #
         # A merge that brings only new episodes (and, at most, regenerated sidecars) deletes and
         # replaces nothing a seed owes: the seasons already in the folder are untouched, so their
@@ -1219,6 +1222,12 @@ def _dispatch_item_holding(
         if supersedes:
             try:
                 decision = dispatcher._permit.may_delete(dest)
+            except ObligationsUnreadable as exc:
+                log.warning("dispatch.permit_unreadable", path=str(dest), error=str(exc), action=verb)
+                result.action = "skipped"
+                result.reason = f"Seed obligations of {dest.name} unreadable, cannot {verb}"
+                result.step_reason = StepReason(StepReasonCode.DISPATCH_SEED_OBLIGATIONS_UNKNOWN, {"name": src.name})
+                return result
             except Exception as exc:
                 log.warning("dispatch.permit_error", path=str(dest), error=str(exc), action=verb)
         if decision is not ALLOW:
