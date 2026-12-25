@@ -608,7 +608,8 @@ class TestRemoveDownload:
         """
         client = DeletingClient(
             [
-                entry(HASH_A, tags=["c411"], content_path=content),
+                # THE ORIGIN HAS SEEDED AN HOUR at a ratio under its floor: what the removal judges it on.
+                entry(HASH_A, tags=["c411"], content_path=content, ratio=0.2, seeding_time_s=3_600),
                 entry(HASH_B, tags=[SEED_PURE], tracker_url="https://v3x.example/announce", content_path=content),
                 entry(HASH_C, content_path=content.parent / "Other.Release"),
             ],
