@@ -41,9 +41,12 @@ export function SourceNote({
     // ANOTHER SOURCE FED THE DECK (row 924's TMDB beside Trakt): « alone » and « no suggestion will come » would be
     // false; the refusal is a warning that says where the deck comes from meanwhile. THE FEEDER, NEVER « ANSWERED »:
     // a source can answer with nothing the deck can show, and the deck stays the refusing source's older one, or
-    // empty; over an empty deck no sentence says the suggestions come from anyone.
-    const feeder =
-      !deckEmpty && source !== null && source !== undefined && source !== refused.provider ? source : undefined;
+    // empty; over an empty deck no sentence says the suggestions come from anyone. A FEEDER THAT FAILED TOO is no
+    // feeder: its deck is the older one it fed before, and « meanwhile the suggestions come from it » would promise a
+    // supply that stopped. It is the feeder only when its OWN last outcome is « answered ».
+    const feeds = (other: RecommendationSource): boolean =>
+      other.provider === source && other !== refused && other.outcome === "answered";
+    const feeder = !deckEmpty && source !== null && source !== undefined && sources.some(feeds) ? source : undefined;
     // NO OTHER SOURCE FED IT BUT THE SOURCE IS NOT ALONE: « alone » is true of one source only; with several, the
     // others that gave nothing to show (an outage, never asked, an answer with no title) are named instead.
     const silentOthers = sources.filter((other) => other !== refused);

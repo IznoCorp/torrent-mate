@@ -72,15 +72,19 @@ class _TmdbProvider(_Provider):
         answers: dict[str, list[Recommendation]] | None = None,
         ids: dict[str, dict[str, str]] | None = None,
         ids_failing: set[str] | None = None,
+        ids_raising: dict[str, Exception] | None = None,
     ) -> None:
         super().__init__("tmdb", answers)
         self.ids = ids or {}
         self.ids_failing = ids_failing or set()
+        self.ids_raising = ids_raising or {}
         self.ids_calls: list[str] = []
 
     def get_external_ids(self, tv_id: int | str) -> dict[str, str]:
-        """Record the ask, then fail or answer the show's ids."""
+        """Record the ask, then raise what the show is told to, fail, or answer the show's ids."""
         self.ids_calls.append(str(tv_id))
+        if str(tv_id) in self.ids_raising:
+            raise self.ids_raising[str(tv_id)]
         if str(tv_id) in self.ids_failing:
             raise ApiError(provider="tmdb", http_status=503, message="unavailable")
         return self.ids.get(str(tv_id), {})
@@ -650,6 +654,57 @@ class TestShowIds:
 
         assert [r.provider_id for r in _deck(store)] == ["9"]
         assert report.stored == 1
+
+    @pytest.mark.parametrize(
+        "raised",
+        [
+            requests.exceptions.Timeout("read timed out"),
+            requests.exceptions.ConnectionError("connection lost"),
+            CircuitOpenError("tmdb", 60.0),
+        ],
+        ids=["timeout", "outage", "circuit"],
+    )
+    def test_a_transport_failure_on_the_ids_is_no_defect_the_run_settles_and_the_card_is_left_out(
+        self, store: ConcreteAcquireStore, raised: Exception
+    ) -> None:
+        """A timeout, a lost connection or an open circuit is an outage: that card is left out, no run in error."""
+        index = _FakeIndex([_item("show", "Held", tmdb=30)])
+        tmdb = _TmdbProvider(
+            answers={"30": [_tmdb_rec("8", "Eight"), _tmdb_rec("9", "Nine")]},
+            ids={"9": {"tvdb": "70009"}},
+            ids_raising={"8": raised},
+        )
+
+        report = refresh_suggestions(store, index, [tmdb], now=_NOW, max_seeds=10)
+
+        assert tmdb.ids_calls == ["8", "9"]  # no 429: the run goes on asking
+        assert [r.provider_id for r in _deck(store)] == ["9"]
+        assert report.stored == 1
+        assert store.suggestions.refreshed_at() == _NOW
+
+    @pytest.mark.parametrize(
+        "raised",
+        [
+            requests.exceptions.Timeout("read timed out"),
+            requests.exceptions.ConnectionError("connection lost"),
+            CircuitOpenError("tmdb", 60.0),
+        ],
+        ids=["timeout", "outage", "circuit"],
+    )
+    def test_every_ids_read_failing_on_transport_leaves_the_previous_deck_without_raising(
+        self, store: ConcreteAcquireStore, raised: Exception
+    ) -> None:
+        """TMDB down for every show's ids: the run returns, the previous deck stands as it was."""
+        index = _FakeIndex([_item("show", "Held", tmdb=30)])
+        tmdb = _TmdbProvider(answers={"30": [_tmdb_rec("9", "Nine")]}, ids={"9": {"tvdb": "70009"}})
+        refresh_suggestions(store, index, [tmdb], now=_NOW, max_seeds=10)
+        tmdb.answers = {"30": [_tmdb_rec("8", "Eight")]}
+        tmdb.ids_raising = {"8": raised}
+
+        refresh_suggestions(store, index, [tmdb], now=_NOW + DEFAULT_MIN_INTERVAL_S + 1, max_seeds=10)
+
+        assert tmdb.ids_calls[-1] == "8"
+        assert [r.provider_id for r in _deck(store)] == ["9"]
 
     def test_a_429_on_the_ids_asks_tmdb_nothing_more_this_run(self, store: ConcreteAcquireStore) -> None:
         """« Too many requests » on the first show's ids: the next show's ids are not asked (no hammering)."""

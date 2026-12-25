@@ -12,8 +12,14 @@ type Source = components["schemas"]["RecommendationSource"];
 /** When the posed refresh asked, epoch seconds: the seeds' own instant (`seeds/dependencies.json`). */
 const ASKED_AT = 1786347600;
 
-/** What a posed layer answers, whether its deck holds no card, and how a second source (TMDB) ended, if one did. */
-type Posed = { outcome: Source["outcome"]; httpStatus: number | null; emptyDeck: boolean; second?: Source["outcome"] };
+/** What a posed layer answers, whether its deck holds no card, how a second source (TMDB) ended, if one did, and who fed the kept deck. */
+type Posed = {
+  outcome: Source["outcome"];
+  httpStatus: number | null;
+  emptyDeck: boolean;
+  second?: Source["outcome"];
+  deckFedBy?: string;
+};
 
 /** The layers posed, renewed by a reset like the rest of the layer's state. */
 const posed = new WeakMap<object, Posed>();
@@ -24,9 +30,15 @@ const posed = new WeakMap<object, Posed>();
  * @param outcome How the last refresh's ask ended.
  * @param emptyDeck Whether the deck holds no card (no refresh ever stored one), rather than an older deck.
  * @param second How the same refresh's ask of TMDB, listed after Trakt, ended; omitted, Trakt is the only source.
+ * @param deckFedBy The provider that fed the kept deck, when it is not Trakt itself (a feeder that failed since).
  */
-export function poseSourceOutcome(outcome: Source["outcome"], emptyDeck = true, second?: Source["outcome"]): void {
-  posed.set(mockState(), { outcome, httpStatus: statusOf(outcome), emptyDeck, second });
+export function poseSourceOutcome(
+  outcome: Source["outcome"],
+  emptyDeck = true,
+  second?: Source["outcome"],
+  deckFedBy?: string,
+): void {
+  posed.set(mockState(), { outcome, httpStatus: statusOf(outcome), emptyDeck, second, deckFedBy });
 }
 
 /**
@@ -75,9 +87,9 @@ export function deckPosedEmpty(): boolean {
  * The source an older deck kept under a posed outcome was fed by: the posed source itself, whose earlier refresh
  * filled it before it refused or went silent (row 924) — never the seeds' provider, which would contradict the note.
  *
- * @returns `"trakt"` when a state posed an outcome over a kept deck; undefined otherwise.
+ * @returns `"trakt"` when a state posed an outcome over a kept deck, or the feeder it named; undefined otherwise.
  */
 export function posedDeckSource(): string | undefined {
   const one = posed.get(mockState());
-  return one === undefined || one.emptyDeck ? undefined : "trakt";
+  return one === undefined || one.emptyDeck ? undefined : (one.deckFedBy ?? "trakt");
 }

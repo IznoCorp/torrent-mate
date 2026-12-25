@@ -47,4 +47,15 @@ describe("a posed recommendation source outcome", () => {
     ]);
     expect(posedDeckSource()).toBe("trakt");
   });
+
+  it("names the feeder of a kept deck when told to, the second source that failed since (row 924)", () => {
+    resetMockState();
+    poseSourceOutcome("refused", false, "unreachable", "tmdb");
+
+    expect(sourceOutcomes().map((source) => [source.provider, source.outcome])).toEqual([
+      ["trakt", "refused"],
+      ["tmdb", "unreachable"],
+    ]);
+    expect(posedDeckSource()).toBe("tmdb");
+  });
 });

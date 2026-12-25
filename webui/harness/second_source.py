@@ -13,7 +13,10 @@ WHAT IS READ, at 390 px and on a 1440 px desktop:
    refuses our key, the one whose earlier refresh filled that deck, never another source;
 4. `discover-source-refused-second-empty`: Trakt refuses, TMDB answered with nothing the deck can show, and Trakt's
    older deck stays: the note says no suggestion came from TMDB (`sourceRefusedRestSeveral`), never that the
-   suggestions come from it, and the line still names Trakt.
+   suggestions come from it, and the line still names Trakt;
+5. `discover-source-refused-feeder-failed`: Trakt refuses, and TMDB, which fed the kept deck, did not answer at the last
+   refresh: the note says `sourceRefusedRestSeveral` (a feeder is one whose own last outcome is « answered »), never
+   `sourceRefusedOthers`, and the line still names TMDB, whose deck it is.
 
 `TM_SHOTS` names a folder the captures are written to, one per reading.
 
@@ -52,6 +55,7 @@ def worded(key):
     return text.split("({{time}})")[1].strip()
 
 
+FEEDER_FAILED = "discover-source-refused-feeder-failed"
 SEVERAL, OTHERS = worded("sourceRefusedRestSeveral"), worded("sourceRefusedOthers")
 NOTE_TEXT = """() => document.querySelector('[data-part="discover/source-refused"]')?.textContent ?? ''"""
 # How long a surface is given to say what a read it asked for brought back.
@@ -103,6 +107,14 @@ async def read(page, journal, frame):
     journal.check(f"{frame}, {SECOND_EMPTY}: the line still names Trakt, « {KEPT_LINE} »",
                   [one["text"] for one in lines] == [KEPT_LINE], str(lines))
     await shoot(page, f"{SECOND_EMPTY}-source-{frame}")
+    await go(page, journal, FEEDER_FAILED)
+    lines = await read_lines(page, FEEDER_FAILED)
+    note = await page.evaluate(NOTE_TEXT)
+    journal.check(f"{frame}, {FEEDER_FAILED}: the note says « …{SEVERAL[:40]}… »", SEVERAL in note, note)
+    journal.check(f"{frame}, {FEEDER_FAILED}: never « …{OTHERS[:40]}… »", OTHERS not in note, note)
+    journal.check(f"{frame}, {FEEDER_FAILED}: the line names TMDB, whose deck it is, « {LINE} »",
+                  [one["text"] for one in lines] == [LINE], str(lines))
+    await shoot(page, f"{FEEDER_FAILED}-source-{frame}")
 
 
 async def main():

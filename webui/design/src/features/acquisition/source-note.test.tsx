@@ -113,6 +113,22 @@ describe("the note over the discover deck", () => {
       expect(html).toContain('role="alert"');
     });
 
+    // A FEEDER THAT FAILED TOO (row 924, auditor's ruling of 2026-12-25): the deck is TMDB's older one, and TMDB
+    // refused or was unreachable at the last refresh; « meanwhile the suggestions come from TMDB » promises a supply
+    // that stopped. A provider is the feeder only when its own last outcome is « answered ».
+    it.each(["unreachable", "refused", "never_asked"] as const)(
+      "never says the suggestions come from a feeder whose own last outcome is %s",
+      async (tmdb) => {
+        const html = await noteOverTwo("refused", tmdb, false, "tmdb");
+        const values = { provider: "Trakt", time: momentOf(AT), others: i18next.t("settings.labels.tmdb", { defaultValue: "tmdb" }) };
+
+        expect(html).toContain(i18next.t("discover.sourceRefusedLead", values));
+        expect(html).toContain(i18next.t("discover.sourceRefusedRestSeveral", values));
+        expect(html).not.toContain(i18next.t("discover.sourceRefusedOthers", values));
+        expect(html).toContain('role="alert"');
+      },
+    );
+
     it("says no one feeds an empty deck, though the other source answered", async () => {
       const html = await noteOverTwo("refused", "answered", true, null);
       const values = { provider: "Trakt", time: momentOf(AT), others: i18next.t("settings.labels.tmdb", { defaultValue: "tmdb" }) };
