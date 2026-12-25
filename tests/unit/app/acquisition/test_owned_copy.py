@@ -147,9 +147,15 @@ class TestCombinedDuty:
 
     def test_the_latest_instant_is_kept(self) -> None:
         """Owed until the latest instant any folder names."""
-        combined = combined_duty([ReplacementSeedDuty(SEED_DUTY_BREAKS, 5), ReplacementSeedDuty(SEED_DUTY_NONE, None)])
+        combined = combined_duty(
+            [
+                ReplacementSeedDuty(SEED_DUTY_BREAKS, 5),
+                ReplacementSeedDuty(SEED_DUTY_NONE, None),
+                ReplacementSeedDuty(SEED_DUTY_ELSEWHERE, 9),
+            ]
+        )
 
-        assert combined == ReplacementSeedDuty(SEED_DUTY_BREAKS, 5)
+        assert combined == ReplacementSeedDuty(SEED_DUTY_BREAKS, 9)
 
 
 class TestTheReader:
@@ -176,6 +182,19 @@ class TestTheReader:
         copy = reader.owned_copy(FILM)
 
         assert copy is not None and copy.replacing is True
+
+    def test_follows_that_cannot_be_read_read_no_replacement(self, store: ConcreteAcquireStore) -> None:
+        """``acquire.db`` does not open for the flag: ``replacing`` false, the copy still read."""
+
+        def unopenable() -> ConcreteAcquireStore:
+            raise OSError("acquire.db does not open")
+
+        reader = _reader(store, _Held(ONE), {ONE: ReplacementSeedDuty(SEED_DUTY_NONE, None)})
+        reader._open_store = unopenable  # type: ignore[method-assign]
+
+        copy = reader.owned_copy(FILM)
+
+        assert copy is not None and copy.replacing is False and copy.seed_duty == SEED_DUTY_NONE
 
     def test_a_film_not_held_reads_none(self, store: ConcreteAcquireStore) -> None:
         """No live file: no copy."""

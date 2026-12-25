@@ -228,6 +228,19 @@ class TestDetect:
         assert _status(store, wid) == "done"
         assert _flag(store, fid) is False
 
+    def test_detect_itself_ends_a_landed_replacement_when_its_sweep_could_not_run(
+        self, store: ConcreteAcquireStore
+    ) -> None:
+        """Its pre-pass sweep failed: detect's own film closure ends the want and lowers the flag, together."""
+        fid, wid = _replacing(store)
+        _land(store, fid)
+
+        with patch("personalscraper.acquire.detect.reconcile_wanted", side_effect=RuntimeError("sweep down")):
+            _detect(store)
+
+        assert _status(store, wid) == "done"
+        assert _flag(store, fid) is False
+
     def test_detect_leaves_a_replacement_in_flight(self, store: ConcreteAcquireStore) -> None:
         """The old copy held, the new release not filed: nothing closed, the flag raised."""
         fid, wid = _replacing(store)

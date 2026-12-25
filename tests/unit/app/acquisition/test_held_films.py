@@ -7,6 +7,7 @@ accepted, ``diskReadable`` false). Its folders are spelled under their disk's ro
 from __future__ import annotations
 
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -79,3 +80,16 @@ def test_a_show_under_the_same_number_is_no_film(index: FixtureIndex) -> None:
     index.item("Show", kind="show", tmdb="603")
 
     assert _films(index).held(FILM) is None
+
+
+def test_a_folder_the_disk_refuses_to_read_is_unreadable(index: FixtureIndex, tmp_path: Path) -> None:
+    """The folder's read raises an OS error: the film is held, its disk does not answer."""
+    root = tmp_path / "disk1"
+    (root / "films" / "Film (1999)").mkdir(parents=True)
+    index.mount(1, root)
+    index.movie_file(index.item("Film", tmdb="603"), "films/Film (1999)")
+
+    with patch.object(Path, "is_dir", side_effect=PermissionError("denied")):
+        held = _films(index).held(FILM)
+
+    assert held is not None and held.disk_readable is False

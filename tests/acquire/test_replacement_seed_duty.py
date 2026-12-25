@@ -392,3 +392,50 @@ class TestTheDueCase:
         assert answer.owed_until is None, "no instant can be named while the rules are not written"
         assert filing == (frozenset({OWED}) if inside else frozenset())
         _agree(answer.duty, filing)
+
+
+class _AnswersOnce(_Client):
+    """A client whose first listing answers and every later one raises (it went away mid-read)."""
+
+    def get_by_hashes(self, hashes: set[str]) -> list[TorrentItem]:
+        """Answer once, then refuse.
+
+        Args:
+            hashes: The info hashes asked.
+
+        Returns:
+            The torrents listed, the first time.
+        """
+        listed = super().get_by_hashes(hashes)
+        self.answers = False
+        return listed
+
+
+class TestTheErrorPaths:
+    """A read that fails inside the judgement is ``unknown``, as the breach stamps nothing then."""
+
+    def test_a_client_that_leaves_between_the_two_reads_is_unknown(
+        self, store: ConcreteAcquireStore, tmp_path: Path
+    ) -> None:
+        """The breach's listing answered, the listed-or-not one raises: ``unknown``, never ``none``."""
+        world = _world(store, tmp_path, _AnswersOnce({OWED: tmp_path / "downloads" / "Film"}))
+
+        assert _field(world) == SEED_DUTY_UNKNOWN
+
+    def test_a_judgement_that_raises_is_unknown(self, store: ConcreteAcquireStore, tmp_path: Path) -> None:
+        """The rows the breach judges cannot be read the second time: ``unknown``, the owed instant kept."""
+        world = _world(store, tmp_path, _Client({OWED: tmp_path / "downloads" / "Film"}))
+        real = store.seed.find_active_under
+        calls: list[Path] = []
+
+        def fails_last(path: Path) -> list[SeedObligation]:
+            calls.append(path)
+            if len(calls) >= 3:  # the permit's read, the breach's read, then the judgement's
+                raise RuntimeError("database is locked")
+            return real(path)
+
+        with patch.object(store.seed, "find_active_under", side_effect=fails_last):
+            answer = world.authority.replacement_seed_duty(world.folder)
+
+        assert answer is not None and answer.duty == SEED_DUTY_UNKNOWN
+        assert answer.owed_until is not None

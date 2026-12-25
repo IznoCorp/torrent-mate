@@ -13,6 +13,7 @@ import unicodedata
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -1433,5 +1434,26 @@ def test_removing_another_torrent_leaves_the_replacement(
 
     _removal(client, store, bus, tmp_path).remove(_HASH_A, False, "account:1")
 
+    follow = store.follow.get(followed_id)
+    assert follow is not None and follow.replace_owned is True
+
+
+def test_a_replacement_end_that_fails_leaves_the_removal_done(
+    store: ConcreteAcquireStore,
+    journal: Journal,
+    events: tuple[EventBus, list[Event]],
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The flag cannot be lowered (store error): the removal stands and answers, the failure is logged."""
+    followed_id = _replacing_film(store, _HASH_A)
+    client = FakeClient([_item(_HASH_A, _DOWNLOADS / "Release.2026.1080p", tags=["c411"])], files=_SAME_FILES)
+    bus, _ = events
+
+    with patch.object(type(store.follow), "end_replacements_of", side_effect=sqlite3.OperationalError("locked")):
+        removal = _removal(client, store, bus, tmp_path).remove(_HASH_A, False, "account:1")
+
+    assert removal.removed == (_HASH_A.lower(),)
+    assert "app.trackers.removal.replacement_end_failed" in caplog.text
     follow = store.follow.get(followed_id)
     assert follow is not None and follow.replace_owned is True

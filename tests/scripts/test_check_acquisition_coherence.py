@@ -984,7 +984,8 @@ def test_replace_flag_orphan_fires_on_a_show(tmp_path: Path) -> None:
     acquire.commit()
     _raise_flag(acquire, 1)
 
-    assert "REPLACE_FLAG_ORPHAN" in _rules(acquire, indexer)
+    fired = [a for a in collect_anomalies(acquire, indexer, client_hashes=set()) if a.rule == "REPLACE_FLAG_ORPHAN"]
+    assert len(fired) == 1 and "only a film is replaced" in fired[0].explanation
 
 
 def test_replace_flag_orphan_fires_on_an_abandoned_want_of_a_removed_follow(tmp_path: Path) -> None:
