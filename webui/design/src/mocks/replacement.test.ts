@@ -1,4 +1,4 @@
-// `askReplacement`, as the layer answers it (row 1012).
+// `askReplacement`, as the layer answers it.
 //
 // WHAT MAKES THIS NON-VACUOUS. Each leg posts the body the interface will send and reads the state
 // the layer recorded, or the refusal's status AND code: a handler that acknowledged without writing
@@ -50,10 +50,12 @@ describe("asking the replacement of a film", () => {
     expect(recorded.map((follow) => follow.replacing)).toEqual([true]);
   });
 
-  it("asked twice, is one follow", () => {
+  it("refuses a second ask 409 `replacement.already_asked`: one replacement at a time, still one follow", () => {
     ask(bodyOf(HELD));
-    ask(bodyOf(HELD));
+    const again = ask(bodyOf(HELD));
 
+    expect(again.status).toBe(409);
+    expect(again.payload.code).toBe("replacement.already_asked");
     expect(mockState().follows.filter((follow) => follow.title === HELD.title)).toHaveLength(1);
   });
 

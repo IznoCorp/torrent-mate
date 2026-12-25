@@ -1,66 +1,204 @@
-// A film the library already holds offers no « Remplacer » from the « + » screen: no server operation replaces it.
+// A film the library already holds is REPLACED from the « + » screen, behind a confirmation that says what
+// goes (DOIT-8): its folder, its quality, and that the copy in place stays until the new one is filed.
 //
-// WHAT MAKES THIS NON-VACUOUS. The result's panel announced « l'acquisition remplacera la version en place », its
-// act « Ajouter… » raised a confirmation whose « Remplacer » marked the row added, toasted « Ajouté — la version en
-// place sera remplacée » and sent NOTHING: `confirmadd` called no operation. A control is absent or it acts — the
-// act is withdrawn until the server serves a replacement. A show the library holds is still followed: its follow
-// brings the episodes that are missing and replaces nothing.
+// WHAT MAKES THIS NON-VACUOUS. The act that stood here before raised a confirmation whose « Remplacer »
+// marked the row added, toasted « la version en place sera remplacée » and sent NOTHING; it was withdrawn,
+// and a held film then offered no act at all. Each leg below reads what leaves: the panel's act, the
+// confirmation's own words, the request `askReplacement` receives, and what is said when it is refused. A
+// confirmation that sends nothing, one that names no folder, and a panel that offers the act to an account
+// that may not delete from the library all fail here.
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import "../../lib/unit-words";
+import i18next from "../../lib/unit-words";
 import { producerFor, type PanelCache } from "../../ui/panel/contract";
-import { registeredVerbNames } from "../../lib/verbs";
+import type { DialogDescriptor } from "../../ui/dialog/contract";
 import { addVerb } from "./add-label";
 import { beginVisit, setVisitMode } from "./add-visit";
 import type { SearchResult, SearchResults } from "./types";
-import "./panel-add";
-import "./add-verbs";
 
-const answered = vi.hoisted(() => ({ results: [] as unknown[] }));
-
-vi.mock("./search-queries", () => ({
-  searchResults: () => ({ total: answered.results.length, shown: answered.results.length, results: answered.results } as SearchResults),
+const held = vi.hoisted(() => ({
+  results: [] as unknown[],
+  rights: null as string[] | null,
+  sent: [] as { method: string; address: string; body: unknown }[],
+  refusal: null as unknown,
+  verbs: new Map<string, (value: string, element: HTMLElement) => void>(),
 }));
 
-const ownedFilm = { title: "Dune", kind: "movie", year: 2021, owned: true, ids: { tmdb: 438631 } } as unknown as SearchResult;
+vi.mock("./search-queries", () => ({
+  searchResults: () => ({ total: held.results.length, shown: held.results.length, results: held.results } as SearchResults),
+}));
+
+vi.mock("../../lib/account", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/account")>()),
+  heldRights: () => ({
+    holds: (right: string) => held.rights === null || held.rights.includes(right),
+    holdsAny: (rights: readonly string[]) => held.rights === null || rights.some((right) => held.rights!.includes(right)),
+  }),
+}));
+
+vi.mock("../../lib/query-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/query-client")>()),
+  send: async (method: string, address: string, body: unknown) => {
+    held.sent.push({ method, address, body });
+    if (held.refusal !== null) throw held.refusal;
+    return {};
+  },
+}));
+
+vi.mock("../../lib/store-access", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/store-access")>()),
+  store: { touch: () => {}, read: () => ({ state: {} }) },
+}));
+
+vi.mock("../../lib/verbs", () => ({
+  registerVerb: (name: string, act: (value: string, element: HTMLElement) => void) => void held.verbs.set(name, act),
+  registeredVerbNames: () => [...held.verbs.keys()],
+}));
+
+import { fillDialogDoor, fillToastDoor } from "../../lib/shell-doors";
+import "./panel-add";
+import "./add-verbs";
+import "./replace-film";
+
+await i18next.changeLanguage("fr");
+
+const opened: DialogDescriptor[] = [];
+const said: string[] = [];
+fillDialogDoor({ open: (dialog: DialogDescriptor) => void opened.push(dialog), close: () => {}, isOpen: () => false });
+fillToastDoor({ show: ({ message }: { message: string }) => void said.push(message) } as never);
+
+const COPY = {
+  seedDuty: "none", seedOwedUntil: null, diskReadable: true, replacing: false,
+  folders: ["films/Dune (2021)"], quality: "1080p",
+};
+const ownedFilm = {
+  title: "Dune", kind: "movie", year: 2021, owned: true, followed: false, ids: { tmdb: 438631 }, poster: null, ownedCopy: COPY,
+} as unknown as SearchResult;
 const ownedShow = { title: "Silo", kind: "show", year: 2023, owned: true, ids: { tvdb: 403245 } } as unknown as SearchResult;
 
 const NO_CACHE: PanelCache = { held: () => undefined };
 
-/** The targets of the acts a result's panel offers. */
-function actsOf(position: number): Record<string, unknown>[] {
+type Act = { text: string; desactive?: boolean; target: Record<string, unknown> };
+
+/** The acts a result's panel offers. */
+function actsOf(position: number): Act[] {
   const descriptor = producerFor("add")?.(String(position), NO_CACHE);
   if (!descriptor) throw new Error("the result has no panel");
   const actions = (descriptor.blocs ?? []).flatMap((bloc) => (bloc && bloc.type === "actions" ? bloc.actions : []));
-  return actions.flatMap((action) => (action ? [action.target as Record<string, unknown>] : []));
+  return actions.flatMap((action) => (action ? [action as unknown as Act] : []));
 }
 
-describe("a search result the library already holds", () => {
+/** Everything a confirmation says, as one text. */
+function wordsOf(dialog: DialogDescriptor): string {
+  return JSON.stringify([dialog.heading, dialog.body]);
+}
+
+/** Presses « Remplacer… » on a result's panel. */
+const press = (position: number) => held.verbs.get("replace")!(String(position), {} as HTMLElement);
+
+/** Lets the confirmed request and its answer settle. */
+const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe("a film the library already holds, on the « + » screen", () => {
   beforeEach(() => {
     beginVisit();
     setVisitMode("follow");
-    answered.results = [ownedFilm, ownedShow];
+    held.results = [ownedFilm, ownedShow];
+    held.rights = null;
+    held.sent.length = 0;
+    held.refusal = null;
+    opened.length = 0;
+    said.length = 0;
   });
 
-  it("offers no add act for a film: nothing replaces it", () => {
-    expect(actsOf(0).some((target) => "add" in target)).toBe(false);
-    expect(actsOf(0).some((target) => "mediasheet" in target)).toBe(true);
+  it("offers « Remplacer… » and never « Ajouter »: the act asks a question first", () => {
+    const acts = actsOf(0);
+
+    expect(acts.some((act) => "add" in act.target)).toBe(false);
+    expect(acts.find((act) => "replace" in act.target)).toMatchObject({ text: "Remplacer…", target: { replace: "0" } }); // french-ok: the interface's own output, asserted
+    expect(acts.some((act) => "mediasheet" in act.target)).toBe(true);
   });
 
-  it("never announces a replacement", () => {
-    expect(JSON.stringify(producerFor("add")?.("0", NO_CACHE))).not.toMatch(/remplacera/);
+  it("offers nothing to an account that may not delete from the library", () => {
+    held.rights = ["acquisition.request"];
+
+    expect(actsOf(0).some((act) => "replace" in act.target)).toBe(false);
   });
 
-  it("registers no confirmation verb that sends nothing", () => {
-    expect(registeredVerbNames()).not.toContain("confirmadd");
+  it("says a replacement already asked, and offers it no second time", () => {
+    held.results = [{ ...ownedFilm, ownedCopy: { ...COPY, replacing: true } }];
+
+    expect(actsOf(0).find((act) => "replace" in act.target)).toMatchObject({ text: "Remplacement demandé", desactive: true }); // french-ok: the interface's own output, asserted
+  });
+
+  it("confirms first, naming the folder and the quality, and that the copy stays until the new one is filed", () => {
+    press(0);
+
+    expect(held.sent).toEqual([]);
+    expect(opened).toHaveLength(1);
+    const words = wordsOf(opened[0]!);
+    expect(words).toContain("Dune");
+    expect(words).toContain("films/Dune (2021)");
+    expect(words).toContain("1080p");
+    expect(words).toContain(i18next.t("verbs.replacement.staysUntilFiled"));
+    const [confirm, cancel] = opened[0]!.actions;
+    expect(cancel!.dismiss).toBe(true);
+    expect(confirm!.run).toBeTypeOf("function");
+  });
+
+  it("says a quality that was never read as unread, never as a quality", () => {
+    held.results = [{ ...ownedFilm, ownedCopy: { ...COPY, quality: null } }];
+
+    press(0);
+
+    expect(wordsOf(opened[0]!)).toContain(i18next.t("verbs.replacement.qualityUnread"));
+  });
+
+  it.each([
+    ["waits", "verbs.replacement.seed.waits"],
+    ["unknown", "verbs.replacement.seed.unknown"],
+    [null, "verbs.replacement.seed.unreadable"],
+  ])("says that the filing will wait when the held copy's seeding is %s", (seedDuty, key) => {
+    held.results = [{ ...ownedFilm, ownedCopy: { ...COPY, seedDuty } }];
+
+    press(0);
+
+    expect(wordsOf(opened[0]!)).toContain(i18next.t(key));
+  });
+
+  it("sends the replacement once confirmed, by the film's identity, and says it is asked", async () => {
+    press(0);
+    opened[0]!.actions[0]!.run!();
+    await settled();
+
+    expect(held.sent).toEqual([{
+      method: "POST",
+      address: "/api/v1/acquisition/replacements",
+      body: { title: "Dune", kind: "movie", year: 2021, provider: "tmdb", providerId: 438631 },
+    }]);
+    expect(said).toEqual([i18next.t("verbs.replacement.asked", { title: "Dune" })]);
+    expect(actsOf(0).find((act) => "replace" in act.target)).toMatchObject({ desactive: true });
+  });
+
+  it("says the server's reason when the replacement is refused, and leaves the act offered", async () => {
+    // Another film than the one the leg above asked: what this session asked stays said « demandé ».
+    held.results = [{ ...ownedFilm, title: "Heat", ids: { tmdb: 949 } }];
+    held.refusal = { status: 409, code: "replacement.already_asked" };
+    press(0);
+    opened[0]!.actions[0]!.run!();
+    await settled();
+
+    expect(said).toEqual([i18next.t("refusals.replacement.already_asked")]);
+    expect(actsOf(0).find((act) => "replace" in act.target)).toMatchObject({ text: "Remplacer…" }); // french-ok: the interface's own output, asserted
   });
 
   it("still follows a show it holds, with no ellipsis promising a question", () => {
-    expect(actsOf(1).some((target) => "add" in target)).toBe(true);
+    expect(actsOf(1).some((act) => "add" in act.target)).toBe(true);
     expect(addVerb(ownedShow)).toBe("Suivre"); // french-ok: the engine's own output, asserted
   });
 
   it("still associates a held film in the identify mode", () => {
     setVisitMode("identify");
-    expect(actsOf(0).some((target) => "add" in target)).toBe(true);
+    expect(actsOf(0).some((act) => "add" in act.target)).toBe(true);
+    expect(actsOf(0).some((act) => "replace" in act.target)).toBe(false);
   });
 });

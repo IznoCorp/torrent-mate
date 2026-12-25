@@ -13,7 +13,17 @@
         "tmdb": "11",
         "imdb": "tt0076759"
       },
-      "poster": "assets/posters/f1263349.webp"
+      "poster": "assets/posters/f1263349.webp",
+      "ownedCopy": {
+        "seedDuty": "none",
+        "seedOwedUntil": null,
+        "diskReadable": true,
+        "replacing": false,
+        "folders": [
+          "films/La Guerre des étoiles (1977)"
+        ],
+        "quality": "1080p"
+      }
     },
     {
       "title": "Star Wars : The Clone Wars",
@@ -40,7 +50,17 @@
         "tmdb": 1228710,
         "imdb": "tt30825738"
       },
-      "poster": "assets/posters/8985eb16.webp"
+      "poster": "assets/posters/8985eb16.webp",
+      "ownedCopy": {
+        "seedDuty": "waits",
+        "seedOwedUntil": null,
+        "diskReadable": true,
+        "replacing": false,
+        "folders": [
+          "films/Star Wars : The Mandalorian and Grogu (2026)"
+        ],
+        "quality": "2160p"
+      }
     },
     {
       "title": "Star Wars : Les Aventures des Petits Jedi",

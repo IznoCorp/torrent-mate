@@ -86,7 +86,7 @@ export const WRITE_HOLDING: Readonly<Declared> = {
   },
   // THE HELD COPY IS REPLACED at the filing: a replay days later would replace a film the reader kept since.
   askReplacement: {
-    method: "POST", template: "/acquisition/replacements", holding: "never", gesture: "verbs.acquisition.replace",
+    method: "POST", template: "/acquisition/replacements", holding: "never", gesture: "verbs.replacement.replace",
   },
   deleteStagedMedia: {
     method: "DELETE", template: "/staging/media/{mediaId}", holding: "never", gesture: "panels.follow.deleteStaged",

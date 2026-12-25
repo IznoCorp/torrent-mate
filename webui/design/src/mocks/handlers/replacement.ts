@@ -1,12 +1,12 @@
-// `askReplacement`, as the layer answers it (row 1012).
+// `askReplacement`, as the layer answers it.
 //
 // A VERB IS PROVED BY THE STATE IT CHANGES: the ask writes the film's follow, `replacing` raised, and
 // that is what « Suivis » reads back. A handler that acknowledged and moved nothing would let a
 // screen pass over a build that threw the answer away.
 //
 // WHAT THE LIBRARY HOLDS is what the search results seed says it holds (`owned`), by identity: the
-// dialog opens on such a result. Anything but a film is refused, as the server refuses it, and so is
-// a film no seeded result holds.
+// dialog opens on such a result. Anything but a film is refused, as the server refuses it, and so are
+// a film no seeded result holds and a film whose replacement is already asked.
 import SEARCH_RESULTS from "../seeds/search-results.json";
 import { field, text } from "./shared";
 import { withAcquisitionFacts } from "./requesters";
@@ -24,6 +24,7 @@ const FILM = "movie";
 const WAITING = "pending";
 const FILM_ONLY = "Only a film is replaced.";
 const NOT_HELD = "The library holds no film under this identity.";
+const ALREADY_ASKED = "A replacement of this film is already asked.";
 
 /**
  * Whether a seeded search result names this film as held.
@@ -53,7 +54,9 @@ export function askReplacement(request: MockRequest): unknown {
   const state = mockState();
   const title = text(request.body, "title") || held.title;
   const found = state.follows.find((follow) => follow.title === title);
-  // ASKED TWICE, IT IS THE SAME ASK: the follow it stands on, joined, still one.
+  // ONE REPLACEMENT AT A TIME: asked while one stands, it is refused and nothing moves.
+  if (found?.replacing === true) return refused(CONFLICT, ALREADY_ASKED, "replacement.already_asked");
+  // A FILM ALREADY FOLLOWED: the follow it stands on, joined, still one.
   if (found !== undefined) {
     const replaced: Follow = { ...found, status: WAITING as Follow["status"], replacing: true };
     state.follows = state.follows.map((follow) => (follow === found ? replaced : follow));

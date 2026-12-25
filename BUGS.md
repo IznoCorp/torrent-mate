@@ -33,7 +33,6 @@ Nothing known.
 
 | Journey | Defect | Where |
 | --- | --- | --- |
-| Add | A film the library holds cannot be replaced from the interface: the « + » screen says it is held and offers no act, where the product intent asks a confirmed replacement (DOIT-8) [1012] | no server operation replaces a held film; a server half sits in the draft torrent-mate#1524 |
 | Acquisition | A withheld replacement of a blocked download is said on no screen [954] | fix in torrent-mate#1494, open |
 | Acquisition | Two screens are still addressed by a title: with two media of one title the releases screen's take and the resolution screen's Plex answer reach the first; so does the media sheet's own « Re-scraper » button [736, 643] | `routes/releases.tsx:22` (`features/releases/verbs.ts` crosses the title to a key), `features/acquisition/plex-verbs.ts:62`, `features/media/media-details.tsx:132` |
 | Library | A medium whose id sits in two folders cannot be deleted from the screen [750] | code: `app/library/deleting.py:575` |

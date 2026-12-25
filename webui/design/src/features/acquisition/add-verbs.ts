@@ -123,7 +123,7 @@ export type IdOutcome = { kind: "added" } | { kind: "missing" } | { kind: "owned
  *
  * The provider search is asked for the identifier; the medium it answers is followed
  * as a tapped result is — or identifies the folder, when the screen was opened
- * for one. A film already owned is not added again: nothing replaces a held film.
+ * for one. A film already owned is not added again: its replacement is asked from its own row or sheet.
  *
  * Args:
  *     provider: The source chosen.
@@ -155,9 +155,8 @@ registerVerb("add", (value) => {
     identify(result);
     return;
   }
-  // A FILM THE LIBRARY HOLDS IS NOT ADDED AGAIN: no operation replaces a held film, and the
-  // confirmation that stood here said « remplacement en file » and sent nothing. Its panel
-  // offers no act (`panel-add.ts`); this refusal holds for an act reached any other way.
+  // A FILM THE LIBRARY HOLDS IS NOT ADDED AGAIN: its panel offers the replacement, which
+  // confirms first (`replace-film.ts`); this refusal holds for an add reached any other way.
   if (replacesHeld(result)) return;
   // The act lives in the result's panel, which must not stay open behind
   // the list redrawn in place.

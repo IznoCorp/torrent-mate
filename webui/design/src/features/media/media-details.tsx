@@ -62,6 +62,9 @@ export function MediaDetails({
   // TMDB first for a film — never the title, which two media may share.
   const removalRef = mediaRefOf(prov, isFilm ? "movie" : "show");
   const request = rights.holds("acquisition.request");
+  // THE REPLACEMENT'S RIGHT IS THE DELETION'S: the filing replaces the copy the library holds.
+  const tmdb = Number(prov.tmdb);
+  const replaceId = isFilm === true && remove && Number.isInteger(tmdb) && tmdb > 0 ? String(tmdb) : null;
   return (
     <>
       <div>
@@ -141,6 +144,23 @@ export function MediaDetails({
               {t("screens.media.rescrape")}
             </button>
             ) : null}{" "}
+            {/* A FILM IN PLACE IS REPLACED, never added again: the act asks first, saying the folder and
+                the quality that go and that the copy stays until the new one is filed (DOIT-8,
+                `replace-film.ts`). By the film's TMDB id, which is what the request sends. While the
+                replacement runs, the act is the way to its card: one replacement at a time. */}
+            {replaceId === null ? null : acquiring ? (
+              acquisitionPanel !== null ? (
+                <button className={actionButton({ kind: "panelAction" })} data-part="sheet/action" data-panel={acquisitionPanel}>
+                  <Icon paths={icons.right} />
+                  {t("screens.media.seeAcquisition")}
+                </button>
+              ) : null
+            ) : (
+              <button className={actionButton({ kind: "panelAction" })} data-part="sheet/action" data-replacefilm={replaceId}>
+                <Icon paths={icons.refresh} />
+                {t("screens.media.replace")}
+              </button>
+            )}{" "}
             {remove && removalRef !== null ? (
             <button className={actionButton({ kind: "panelAction", tone: "danger" })} data-part="sheet/action" data-tone="danger" data-del={title} data-del-ref={refKey(removalRef)} data-del-kind={isFilm ? "movie" : "show"}>
               <Icon paths={icons.trash} />
