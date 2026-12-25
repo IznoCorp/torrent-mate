@@ -51,7 +51,13 @@ from personalscraper.core.delete_permit import ALLOW, PermitDecision
 from personalscraper.core.media_types import TV_TRAILER_SUBFOLDER, VIDEO_EXTENSIONS
 from personalscraper.dispatch import _transfer
 from personalscraper.dispatch._identity import conflicting_ids, media_ref_from_nfo, unverified_cause
-from personalscraper.dispatch._types import DispatchResult, EpisodeKey, ExistingCopyUnknown, FilingPrecedencePort
+from personalscraper.dispatch._types import (
+    DispatchResult,
+    EpisodeKey,
+    ExistingCopyUnknown,
+    FilingPrecedencePort,
+    GuardVeto,
+)
 from personalscraper.dispatch.disk_scanner import get_disk_status
 from personalscraper.dispatch.events import ItemDispatched
 from personalscraper.dispatch.filing_signal import announce_filing_complete
@@ -744,13 +750,17 @@ def _disk_full_reason(src: Path, disk_id: str) -> StepReason:
     return StepReason(StepReasonCode.DISPATCH_DISK_FULL, {"name": src.name, "disk": disk_id})
 
 
-def _identity_conflict_reason(src: Path, dest: Path, spec: DispatchSpec) -> StepReason:
+def _identity_conflict_reason(src: Path, dest: Path, spec: DispatchSpec, veto: str) -> StepReason:
     """Give the code of a §7 guard's veto.
+
+    A veto that carries its own reason (a :class:`GuardVeto`: a merge landing, a folder that cannot be listed
+    whole) says it; the ids are read only for the others.
 
     Args:
         src: The staged medium.
         dest: The folder in place.
         spec: Its family: a replace or a merge.
+        veto: The guard's refusal.
 
     Returns:
         The reason naming the ids that differ when the two NFOs show them; when they show none, the
@@ -758,6 +768,8 @@ def _identity_conflict_reason(src: Path, dest: Path, spec: DispatchSpec) -> Step
         carries the ``cause`` when one can be told (a veto that is not about identity, a merge landing to check by
         hand, carries none).
     """
+    if isinstance(veto, GuardVeto):
+        return veto.step_reason
     replacing = spec.existing_action == "replaced"
     code = (
         StepReasonCode.DISPATCH_REPLACE_IDENTITY_CONFLICT
@@ -1127,7 +1139,7 @@ def _dispatch_item_holding(
             if identity_conflict is not None:
                 result.action = "skipped"
                 result.reason = identity_conflict
-                result.step_reason = _identity_conflict_reason(src, dest, spec)
+                result.step_reason = _identity_conflict_reason(src, dest, spec, identity_conflict)
                 return result
 
         # The last chosen wins (K4b DESIGN § 2.8): only a tunnel's dispatch hands a precedence. Asked

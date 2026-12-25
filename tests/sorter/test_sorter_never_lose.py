@@ -652,6 +652,7 @@ def test_a_proven_replace_keeps_a_staged_film_holding_a_merge_landing(staging: P
 
     assert result.status == "skipped"
     assert result.message == REPLACE_MERGE_LANDING
+    assert result.code is StepReasonCode.SORT_MERGE_LANDING_KEPT
     assert (staged / ".merging-Movie Title.mkv").read_bytes() == b"landing"
     assert (release / "new.mkv").exists()
 
@@ -675,4 +676,5 @@ def test_a_proven_replace_keeps_a_staged_film_with_a_folder_it_cannot_list(stagi
 
     assert result.status == "skipped"
     assert result.message == REPLACE_UNLISTED
+    assert result.code is StepReasonCode.SORT_FOLDER_UNLISTED
     assert (locked / ".merging-Movie Title.mkv").read_bytes() == b"landing"
