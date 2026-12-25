@@ -41,6 +41,7 @@ from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
+    from personalscraper.acquire._stall_watch import ReplacementWithheld
     from personalscraper.acquire.domain import FollowedSeries
     from personalscraper.app.acquisition.completeness import OwnershipReader
     from personalscraper.conf.models.api_config import TorrentConfig
@@ -243,7 +244,24 @@ class AcquireFacts:
             absorbed_by=item.absorbed_by,
             poster=card.poster_url if card is not None else None,
             dispatched=provenance is not None and provenance.dispatched_at is not None,
+            replacement_withheld=self._withheld(store, item),
         )
+
+    @staticmethod
+    def _withheld(store: AcquireStore, item: WantedItem) -> ReplacementWithheld | None:
+        """Read why the last reswitch pass held back the replacement of the download a ``grabbed`` row holds.
+
+        Args:
+            store: The open store.
+            item: The wanted row.
+
+        Returns:
+            The record, ``None`` for a row that is not ``grabbed`` (its grab is gone or never was) or that no
+            pass held back.
+        """
+        if item.status != "grabbed" or item.grabbed_hash is None:
+            return None
+        return store.stall_watch.withheld([item.grabbed_hash]).get(item.grabbed_hash.lower())
 
     def _next_search_at(self, item: WantedItem, follow: FollowedSeries | None) -> int | None:
         """When the search pass takes a waiting row again: its own cadence tier, the follow's override first.

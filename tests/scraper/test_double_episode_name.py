@@ -276,6 +276,24 @@ def test_the_repairs_episode_sheet_carries_the_range(tmp_path: Path, raw: str) -
     assert moved[show / "Saison 01" / "S01E01-E02 - Invented Pilot.mkv"]["episode_end"] == 2
 
 
+def test_the_repairs_episode_sheet_is_named_after_the_copy_it_files(tmp_path: Path) -> None:
+    """Two root copies of one episode, an older ``.avi`` listed first: the NFO map names the ``.mkv`` filed.
+
+    Before: the first candidate's extension, so the sheet was written for a « ….avi » the move never makes.
+    """
+    show = _show(tmp_path, {})
+    older = _root_video(show / "Show.S01E01.DVDRip.avi", b"OLDER", 1_000_000)
+    keeper = _root_video(show / "Show.S01E01.1080p.mkv", b"KEEPER", 2_000_000)
+
+    moved = repair._build_root_moved_map({(1, 1): [older, keeper]}, _EPISODES, show, NamingPatterns())
+    repair._dedup_and_move_root_episode(
+        show, 1, 1, [older, keeper], _EPISODES, NamingPatterns(), False, journal=RecordingJournal()
+    )
+
+    assert list(moved) == [show / "Saison 01" / "S01E01 - Invented Pilot.mkv"]
+    assert all(dest.is_file() for dest in moved)
+
+
 def test_the_repair_removes_no_older_copy_its_filed_name_does_not_cover(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

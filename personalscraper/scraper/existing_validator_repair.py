@@ -297,13 +297,19 @@ def _build_root_moved_map(
         if ep_info is None:
             continue
         ordered = _root_keeper(candidates)
-        span = episode_name_span(ordered[0].name) if ordered is not None else None
+        if ordered is None:
+            continue
+        keeper = ordered[0]
+        span = episode_name_span(keeper.name)
         if span is None or span[:2] != (s_num, e_num):
             continue
         ep_title = ep_info["title"]
         season_dir_name = patterns.format("season_dir", Season=s_num)
         new_stem = episode_file_stem(patterns, s_num, e_num, ep_title, span[2])
-        suffix = candidates[0].suffix
+        # The keeper's own extension, as the move names it: the first candidate's may be another copy's
+        # (an older ``.avi`` beside the newer ``.mkv``), and the entry would name a file the move never
+        # makes, or the one a later run files under it.
+        suffix = keeper.suffix
         dest = show_dir / season_dir_name / f"{new_stem}{suffix}"
         episode_range: dict[str, Any] = {"episode_end": span[2]} if span[2] != e_num else {}
         root_moved[dest] = {

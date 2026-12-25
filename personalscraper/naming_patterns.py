@@ -177,6 +177,35 @@ def _build_dir_regex(pattern: str) -> "re.Pattern[str]":
     return re.compile(f"^{regex_str}$")
 
 
+#: A ``WxH`` token: its width and its height.
+_FRAME_SIZE_RE = re.compile(r"(\d+)x(\d+)")
+#: The smallest height a frame size has: three digits (``576``). A ``1x02`` marker has fewer.
+_MIN_FRAME_HEIGHT = 100
+
+
+def is_frame_size(token: str) -> bool:
+    """Tell whether an ``NxM`` token is a resolution, not a season-by-episode marker.
+
+    A resolution has a height of three digits or more and a width between 1.2 and 2.5 times it
+    (``720x576``, ``1920x1080``, ``3840x1600``); its width then has three digits or more too. A
+    season-by-episode marker (``1x02``, ``2024x250``) is none. Every reader of the ``NxM`` form asks it,
+    or bounds its numbers so that no resolution fits: a frame size read as an episode files a video
+    onto, or merges it over, another episode.
+
+    Args:
+        token: The whole token (``1920x1080``, ``1x02``, ``E02``).
+
+    Returns:
+        True for a resolution.
+    """
+    size = _FRAME_SIZE_RE.fullmatch(token)
+    if size is None:
+        return False
+    width, height = int(size.group(1)), int(size.group(2))
+    # Integer bounds, 6/5 and 5/2: 1.2 * height <= width <= 2.5 * height.
+    return height >= _MIN_FRAME_HEIGHT and 6 * height <= 5 * width and 2 * width <= 5 * height
+
+
 #: The hidden name a merge lands a replacing item under, beside what it replaces, before the final rename
 #: (``scraper.rename_service._merge_dirs``). A landing an interrupted merge left may hold the only copy.
 MERGE_LANDING_PREFIX = ".merging-"
