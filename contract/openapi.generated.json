@@ -6378,7 +6378,13 @@
         "description": "Why a release was refused: a demand of the quality profile, or the identity of the wanted film.",
         "enum": [
           "language",
-          "title"
+          "title",
+          "resolution",
+          "stereo_3d",
+          "seeders",
+          "not_video",
+          "adult",
+          "identity"
         ],
         "title": "RefusalCause",
         "type": "string"

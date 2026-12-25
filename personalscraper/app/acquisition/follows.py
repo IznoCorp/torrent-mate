@@ -123,6 +123,10 @@ _ALL_FILTERED = "all_filtered"
 #: card's own reading (``read_model._NOT_FOUND_OUTCOMES`` and ``_FILTERED_OUTCOME``), which a test pins.
 _CONCLUDED_OUTCOMES = frozenset({"no_candidates", "no_matching_episode", "no_matching_season", _ALL_FILTERED})
 
+#: The outcomes of a search that stores what refused its releases (row 857): the concluded ones, and a dead swarm,
+#: which concludes nothing about what can be taken yet read and counted the releases the seeders minimum dropped.
+_REFUSAL_OUTCOMES = _CONCLUDED_OUTCOMES | {"no_seeders"}
+
 #: The episode states the card counts as « in motion » (an absorbed episode's season carries it).
 _ACQUIRING = frozenset({"acquiring", "absorbed"})
 
@@ -1124,8 +1128,9 @@ class FollowService:
     def _search_refusals(self, store: AcquireStore, row: FollowedSeries) -> RefusedSearch | None:
         """What the latest concluded search of a waiting row found and why it kept none (row 857).
 
-        Only a row still waiting on a search speaks, and only one whose last search concluded: the refusal is
-        cleared by every pass that does not conclude, so a stored one always describes the row's last search.
+        Only a row still waiting on a search speaks, and only one whose last search read releases and kept none
+        (it concluded, or met a dead swarm): the refusal is cleared by every pass that reads none, so a stored one
+        always describes the row's last search.
         Of several, the one searched last speaks: the card says one sentence.
 
         Args:
@@ -1140,7 +1145,7 @@ class FollowService:
             for kind in _ROW_KINDS
             for item in self._rows(store, row, kind)
             if item.status == _WAITING_ON_SEARCH
-            and item.last_search_outcome in _CONCLUDED_OUTCOMES
+            and item.last_search_outcome in _REFUSAL_OUTCOMES
             and item.last_search_refusals is not None
         ]
         latest = max(stored, key=lambda item: (item.last_search_at or 0, item.id or 0), default=None)

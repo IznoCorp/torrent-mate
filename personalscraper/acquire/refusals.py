@@ -8,10 +8,10 @@ migration 042): the raw count the trackers returned, the count per cause, and th
 accepted audio the search ran with (the screen's sentence names what the profile
 accepts, never guessed by the client).
 
-Row 857 PR 1 counts the language cause alone; the other demands name their cause in
-PR 2. Row 970 adds ``title``: a release dropped for naming another film (not a demand of the
-profile: the identity of the wanted film). Every cause has its words in the catalogue (a test
-walks the enum).
+Every filter that can refuse every release of a search names its cause: the hard filters
+(``acquire/_filters.py``: the tracker's own identifier, its category, the resolution floor, the 3D
+exclusion, the language), the film-identity filter (``title``, row 970) and the ranking's seeders
+minimum (``seeders``). Every cause has its words in the catalogue (a test walks the enum).
 """
 
 from __future__ import annotations
@@ -37,6 +37,25 @@ class RefusalCause(StrEnum):
     #: year is more than one off (the film-identity filter, ``filter_to_movie``). Counted for films alone.
     TITLE = "title"
 
+    #: Below the profile's resolution floor, or of a resolution the name does not tell while the profile
+    #: requires a known one.
+    RESOLUTION = "resolution"
+
+    #: A stereoscopic-3D encode (Side-By-Side, Over-Under) the profile excludes.
+    STEREO_3D = "stereo_3d"
+
+    #: Fewer seeders than the ranking's minimum: every hard filter kept it, the swarm cannot serve it.
+    SEEDERS = "seeders"
+
+    #: The tracker files it under a category that is no video (audio, console, PC, books).
+    NOT_VIDEO = "not_video"
+
+    #: Adult content: the tracker's adult category, or an unambiguous adult mark in the name.
+    ADULT = "adult"
+
+    #: The tracker attaches the TMDB id of ANOTHER medium than the wanted one (a remake, a namesake).
+    IDENTITY = "identity"
+
 
 @dataclass(frozen=True)
 class SearchRefusals:
@@ -45,8 +64,8 @@ class SearchRefusals:
     Attributes:
         raw: How many releases the trackers returned for the query that stood, before
             any filter.
-        causes: How many of them each profile demand refused. A release refused by a
-            filter that names no cause yet is in ``raw`` and in no count.
+        causes: How many of them each filter refused. A release narrowed out before the
+            filters (another episode or season of the show) is in ``raw`` and in no count.
         accepted_audio: The audio tiers the search accepted (``VF``, ``VOSTFR``,
             ``VO``), as the profile or the overlay held them at the search.
     """

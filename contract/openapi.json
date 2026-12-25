@@ -13152,9 +13152,15 @@
         "type": "string",
         "enum": [
           "language",
-          "title"
+          "title",
+          "resolution",
+          "stereo_3d",
+          "seeders",
+          "not_video",
+          "adult",
+          "identity"
         ],
-        "description": "why a release was refused: `language`, no audio the profile accepts (French unless the profile lists another) (row 857); `title`, the release names another film than the one followed, a film only (row 970)"
+        "description": "why a release was refused: `language`, no audio the profile accepts (French unless the profile lists another) (row 857); `title`, the release names another film than the one followed, a film only (row 970); `resolution`, under the profile's resolution floor, or of an unreadable resolution while the profile requires a known one; `stereo_3d`, a 3D encode the profile excludes; `seeders`, fewer seeders than the ranking's minimum; `not_video`, filed by its tracker under a category that is no video; `adult`, adult content; `identity`, the tracker attaches the id of another medium"
       },
       "RefusalCount": {
         "type": "object",
@@ -13186,7 +13192,7 @@
             "items": {
               "$ref": "#/components/schemas/RefusalCount"
             },
-            "description": "how many each demand refused; a release refused by a filter that names no cause yet is in rawCount alone"
+            "description": "how many each filter refused; a release narrowed out before the filters (another episode or season of the show) is in rawCount alone"
           },
           "acceptedAudio": {
             "type": "array",

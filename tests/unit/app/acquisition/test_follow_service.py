@@ -602,6 +602,18 @@ class TestSearchRefusals:
 
         assert view.search_refusals is None
 
+    def test_a_dead_swarm_speaks_with_its_seeders_count(self, world: FollowWorld) -> None:
+        """A search whose releases all lacked seeders concluded nothing, yet says what it read and why."""
+        row = _create(world, ALICE)
+        wid = world.searched_row(row, 1, last_search_at=NOW - 3_600, outcome="no_seeders")
+        starved = SearchRefusals(raw=2, causes={RefusalCause.SEEDERS: 2}, accepted_audio=("VF",))
+        world.store.wanted.record_search_outcome(wid, "no_seeders", None, refusals=starved)
+
+        (view,) = world.follows.read_follows(actor(ALICE))
+
+        assert view.search_refusals == RefusedSearch(refusals=starved, season=1, episode=None, searched_at=NOW - 3_600)
+        assert view.search_inconclusive is True
+
 
 class TestCeiling:
     """A read-only instance refuses every write before anything is written."""

@@ -357,8 +357,9 @@ class SearchPassMixin(PassGatesMixin):
             verdict.outcome,
             found,
             best=_chosen_summary(verdict.chosen),
-            # Only a search that concluded with nothing takeable says why (row 857): an available one kept some.
-            refusals=_refusals_of(verdict) if verdict.disposition == "not_found" else None,
+            # Only a search that read releases and kept none says why (row 857): one that concluded with
+            # nothing takeable, or a dead swarm. An available one kept some; an outage read nothing.
+            refusals=_refusals_of(verdict) if verdict.disposition == "not_found" or verdict.outcome == "no_seeders" else None,
         )
         # Right after the verdict, before the status (the #320 order): a crash in between
         # leaves a 'searching' row the stale sweep re-searches, never a status over old candidates.

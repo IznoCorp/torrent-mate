@@ -3434,10 +3434,10 @@ export interface components {
             notSearched: number;
         };
         /**
-         * @description why a release was refused: `language`, no audio the profile accepts (French unless the profile lists another) (row 857); `title`, the release names another film than the one followed, a film only (row 970)
+         * @description why a release was refused: `language`, no audio the profile accepts (French unless the profile lists another) (row 857); `title`, the release names another film than the one followed, a film only (row 970); `resolution`, under the profile's resolution floor, or of an unreadable resolution while the profile requires a known one; `stereo_3d`, a 3D encode the profile excludes; `seeders`, fewer seeders than the ranking's minimum; `not_video`, filed by its tracker under a category that is no video; `adult`, adult content; `identity`, the tracker attaches the id of another medium
          * @enum {string}
          */
-        RefusalCause: "language" | "title";
+        RefusalCause: "language" | "title" | "resolution" | "stereo_3d" | "seeders" | "not_video" | "adult" | "identity";
         /** @description how many releases one demand of the quality profile refused */
         RefusalCount: {
             cause: components["schemas"]["RefusalCause"];
@@ -3448,7 +3448,7 @@ export interface components {
         SearchRefusals: {
             /** @description how many releases the trackers returned for the query that stood, before any filter */
             rawCount: number;
-            /** @description how many each demand refused; a release refused by a filter that names no cause yet is in rawCount alone */
+            /** @description how many each filter refused; a release narrowed out before the filters (another episode or season of the show) is in rawCount alone */
             causes: components["schemas"]["RefusalCount"][];
             /** @description the audio the search accepted: VF (French audio), VOSTFR (French subtitles), VO (original version) */
             acceptedAudio: ("VF" | "VOSTFR" | "VO")[];

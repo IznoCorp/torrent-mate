@@ -32,7 +32,7 @@ import {
   nextSearchSentence,
   askSentence,
 } from "./follow-vocabulary";
-import { outcomeSentence, refusedOnLanguage } from "../../lib/follow-outcome";
+import { outcomeSentence, refusedByProfile } from "../../lib/follow-outcome";
 
 // The swipe action a follow that can be searched again reveals. It is a
 // data-ATTRIBUTE VALUE the document-level delegation dispatches on — a contract
@@ -163,8 +163,8 @@ export function FollowsTab(): ReactElement {
       ? "screens.acquisition.swipeResume"
       : follow.kind === "movie" ? "screens.acquisition.swipeStopSearching" : "screens.acquisition.swipePause";
     return swipeRowMarkup(
-      // EVERY RELEASE REFUSED FOR ITS AUDIO: his profile is the way out, one tap away (row 857).
-      mediumCardMarkup(descriptorOf(follow, showStatus), follow.status === "pending" && refusedOnLanguage(follow)
+      // EVERY RELEASE REFUSED BY ONE DEMAND OF HIS PROFILE: the profile is the way out, one tap away (row 857).
+      mediumCardMarkup(descriptorOf(follow, showStatus), follow.status === "pending" && refusedByProfile(follow)
         ? offeredFeet({ label: t("screens.releases.openProfile"), attributes: { "data-profile": follow.title } }, follow, rights)
         : undefined),
       keyed("pause", `<button class="${swipeAction({ tone: "pause" })}" data-part="swipe/action" data-action="pause" data-swipeact="pause" data-pause="${title}" data-${FOLLOW_KEY}="${key}">${svgIcon(paused ? icons.play : icons.x)}${t(pauseLabel)}</button>`)

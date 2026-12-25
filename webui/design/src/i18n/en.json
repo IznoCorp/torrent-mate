@@ -1584,6 +1584,30 @@
         "title": {
           "anotherFilm_one": "{{count}} found, of another film",
           "anotherFilm_other": "{{count}} found, all of another film"
+        },
+        "resolution": {
+          "belowProfile_one": "{{count}} found, not at the resolution the profile asks for",
+          "belowProfile_other": "{{count}} found, none at the resolution the profile asks for"
+        },
+        "stereo_3d": {
+          "only_one": "{{count}} found, in 3D",
+          "only_other": "{{count}} found, all in 3D"
+        },
+        "seeders": {
+          "tooFew_one": "{{count}} found, without enough seeders",
+          "tooFew_other": "{{count}} found, none with enough seeders"
+        },
+        "not_video": {
+          "only_one": "{{count}} found, which is not a video",
+          "only_other": "{{count}} found, none is a video"
+        },
+        "adult": {
+          "only_one": "{{count}} found, adult content",
+          "only_other": "{{count}} found, all adult content"
+        },
+        "identity": {
+          "anotherMedium_one": "{{count}} found, of another title",
+          "anotherMedium_other": "{{count}} found, all of another title"
         }
       },
       "notSearchedYet": "Not searched yet.",
