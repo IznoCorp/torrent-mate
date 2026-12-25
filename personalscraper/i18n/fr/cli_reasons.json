@@ -151,7 +151,7 @@
     }
   },
   "errorClass": {
-    "ProviderTitleUnreadableError": "le titre fourni par le fournisseur est corrompu : le média n'a pas été traité plutôt que rangé sous un nom abîmé. L'identifier à la main est la sortie.",
+    "ProviderTitleUnreadableError": "le titre fourni par le fournisseur est corrompu : le média n'a pas été traité plutôt que rangé sous un nom abîmé. Si l'autre fournisseur le connaît, le choisir à la main avec son identifiant le traitera.",
     "unknown": "les informations n'ont pas pu être lues ({{errorClass}})"
   },
   "found": {

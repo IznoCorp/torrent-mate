@@ -224,7 +224,7 @@ describe("a step's reason", () => {
   it("says why a details read failed when the cause is a provider's corrupted title", () => {
     expect(reasonInWords({ code: "step.scrape.details_failed", params: { name: "Silo", errorClass: "ProviderTitleUnreadableError" } }))
       .toBe(
-        "Silo : le titre fourni par le fournisseur est corrompu : le média n'a pas été traité plutôt que rangé sous un nom abîmé. L'identifier à la main est la sortie.", // french-ok: the rendered line
+        "Silo : le titre fourni par le fournisseur est corrompu : le média n'a pas été traité plutôt que rangé sous un nom abîmé. Si l'autre fournisseur le connaît, le choisir à la main avec son identifiant le traitera.", // french-ok: the rendered line
       );
   });
 

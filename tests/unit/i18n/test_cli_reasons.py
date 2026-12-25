@@ -171,7 +171,7 @@ def test_a_name_with_brackets_is_printed_as_it_is() -> None:
                 StepReasonCode.SCRAPE_DETAILS_FAILED, {"name": "X", "errorClass": "ProviderTitleUnreadableError"}
             ),
             "X: the provider's title is corrupted: the medium was not processed rather than filed under a "
-            "damaged name. Identifying it by hand is the way out.",
+            "damaged name. If the other provider knows it, choosing it by hand with that provider's id processes it.",
         ),
         (
             StepReason(StepReasonCode.SCRAPE_DETAILS_FAILED, {"name": "X", "errorClass": "ReadTimeout"}),

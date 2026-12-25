@@ -60,7 +60,7 @@ from personalscraper.api.transport._policy import (
     TransportPolicy,
 )
 from personalscraper.logger import get_logger
-from personalscraper.text_utils import has_mojibake_marks, media_processor, repair_mojibake_tree
+from personalscraper.text_utils import holds_double_encoding, media_processor, repair_mojibake_tree
 
 if TYPE_CHECKING:
     from personalscraper.core.circuit import CircuitBreaker
@@ -468,7 +468,7 @@ class TVDBClient(
             return raw
         name = translated.get("name")
         if isinstance(name, str) and name.strip():
-            if has_mojibake_marks(name):
+            if holds_double_encoding(name):
                 # A title that names a folder is never filed corrupted: the default-language name stays.
                 log.warning("tvdb_translated_title_marked", path=translations_path)
             else:
@@ -501,7 +501,7 @@ class TVDBClient(
         raw = self._apply_translation(raw, f"/series/{series_id}/translations/{self._tvdb_lang}")
         details = parse_media_details(raw, "tvdb")
         self._refuse_unreadable_title(details, "series", series_id)
-        if isinstance(default_name, str) and default_name.strip() and not has_mojibake_marks(default_name):
+        if isinstance(default_name, str) and default_name.strip() and not holds_double_encoding(default_name):
             details = replace(details, default_title=default_name)
         return details
 
@@ -521,7 +521,7 @@ class TVDBClient(
         Raises:
             ProviderTitleUnreadableError: When ``details.title`` holds the marks.
         """
-        if has_mojibake_marks(details.title):
+        if holds_double_encoding(details.title):
             log.warning("tvdb_title_unreadable", kind=kind, record_id=record_id)
             raise ProviderTitleUnreadableError(
                 provider="tvdb",
@@ -754,12 +754,20 @@ class TVDBClient(
             if (
                 translation is None
                 or not str(translation.get("name") or "").strip()
-                or has_mojibake_marks(str(translation["name"]))
+                or holds_double_encoding(str(translation["name"]))
             ):
                 fallback_ids.add(ep.get("id"))
-                if has_mojibake_marks(str(ep.get("name") or "")):
+                if holds_double_encoding(str(ep.get("name") or "")):
                     # No clean title is served at all: none is filed (the episode is named by its number).
                     ep["name"] = ""
+                # A translation that is NAMED but whose name was set aside brought its overview with it, and an
+                # overview names no file: it is kept beside the default title. An unnamed translation brings none.
+                if (
+                    translation is not None
+                    and str(translation.get("name") or "").strip()
+                    and translation.get("overview")
+                ):
+                    ep["overview"] = translation["overview"]
                 continue
             ep["name"] = translation["name"]
             if translation.get("overview"):

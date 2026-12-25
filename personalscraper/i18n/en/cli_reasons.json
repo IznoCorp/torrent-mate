@@ -151,7 +151,7 @@
     }
   },
   "errorClass": {
-    "ProviderTitleUnreadableError": "the provider's title is corrupted: the medium was not processed rather than filed under a damaged name. Identifying it by hand is the way out.",
+    "ProviderTitleUnreadableError": "the provider's title is corrupted: the medium was not processed rather than filed under a damaged name. If the other provider knows it, choosing it by hand with that provider's id processes it.",
     "unknown": "the details could not be read ({{errorClass}})"
   },
   "found": {

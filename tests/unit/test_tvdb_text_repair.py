@@ -313,10 +313,112 @@ class TestAnEpisodeTitleIsNeverFiledCorrupted:
     def test_an_overview_that_keeps_the_marks_is_kept_as_served_and_counted(self, logged_events: LoggedEvents) -> None:
         """An overview names no file: it stays, and the line counts it. # mutant: an overview set aside like a title."""
         transport = MagicMock()
-        overview = "Fu\u00df\u00bb " + _twice("\u00e9") + " \u00e9"
+        overview = "Caf\u00e9 " + _twice(_twice("\u00e9"))
         transport.get.side_effect = [_page(_episode(1, 1, "Clean", overview)), _page(_episode(1, 1, "Default"))]
         with logged_events() as events:
             episode = _client(transport).get_series_episodes(5, 1).episodes[0]
-        assert episode.overview == "Fu\u00df\u00bb \u00e9 \u00e9"
-        # The segment that could be repaired was, a run that is another script's stays: the text is left marked.
+        # The segment pass repairs one level, the text encoded twice still holds a segment: kept, counted left.
+        assert episode.overview == "Caf\u00e9 " + _twice("\u00e9")
         assert _events(events, "tvdb_text_marks_left")[0]["left_marked"] == 1
+
+
+# Clean French the pre-filter's marks match (an accented lower-case letter, then an ellipsis or a no-break space).
+_CLEAN_ELLIPSIS = "Condamn\u00e9\u2026"
+_CLEAN_NBSP = "Qui l\u2019a tu\u00e9\u00a0?"
+# A clean accent beside a double-encoded one: the whole trip fails, the text stays marked (a real corrupted name).
+_MIXED_NAME = "Caf\u00e9 " + _twice("l\u00e8vres")
+
+
+class TestACleanFrenchTitleIsNeverJudgedCorrupted:
+    """Every judge of the client asks the exact predicate: a clean title is applied, kept, never refused."""
+
+    def test_a_clean_translated_show_title_is_applied(self, logged_events: LoggedEvents) -> None:
+        """# mutant: the translated name judged by the pre-filter (the clean translation is set aside)."""
+        transport = MagicMock()
+        transport.get.side_effect = [_series("Default Title"), _answer({"name": _CLEAN_NBSP, "language": "fra"})]
+        with logged_events() as events:
+            details = _client(transport).get_series(5)
+        assert details.title == _CLEAN_NBSP
+        assert not _events(events, "tvdb_translated_title_marked")
+
+    def test_a_clean_default_title_is_not_refused(self) -> None:
+        """# mutant: the refusal judged by the pre-filter (a clean title is refused, the item not scraped)."""
+        transport = MagicMock()
+        transport.get.side_effect = [_series(_CLEAN_ELLIPSIS), _missing_translation()]
+        details = _client(transport).get_series(5)
+        assert details.title == _CLEAN_ELLIPSIS
+        assert details.default_title == _CLEAN_ELLIPSIS
+
+    def test_a_clean_default_film_title_is_not_refused(self) -> None:
+        """# mutant: the film's refusal judged by the pre-filter."""
+        transport = MagicMock()
+        transport.get.side_effect = [_movie(_CLEAN_NBSP), _missing_translation()]
+        assert _client(transport).get_movie(9).title == _CLEAN_NBSP
+
+    @pytest.mark.parametrize("title", [_CLEAN_ELLIPSIS, _CLEAN_NBSP])
+    def test_a_clean_french_episode_title_is_kept_and_no_fallback(self, title: str) -> None:
+        """# mutant: the translated title judged by the pre-filter (the clean title becomes a fallback)."""
+        transport = MagicMock()
+        transport.get.side_effect = [_page(_episode(1, 1, title)), _page(_episode(1, 1, "Default"))]
+        episode = _client(transport).get_series_episodes(5, 1).episodes[0]
+        assert (episode.title, episode.title_fallback) == (title, False)
+
+    def test_a_french_default_list_is_not_blanked(self) -> None:
+        """No translation and a clean French default title: it stays (a fallback, but named).
+
+        # mutant: the default-list title judged by the pre-filter (the clean title is blanked).
+        """
+        transport = MagicMock()
+        transport.get.side_effect = [_page(_episode(1, 1, None)), _page(_episode(1, 1, _CLEAN_ELLIPSIS))]
+        episode = _client(transport).get_series_episodes(5, 1).episodes[0]
+        assert (episode.title, episode.title_fallback) == (_CLEAN_ELLIPSIS, True)
+
+    def test_a_clean_answer_logs_no_line(self, logged_events: LoggedEvents) -> None:
+        """Clean French that holds the pre-filter's marks: no info line, no warning.
+
+        # mutant: ``left`` counted from the pre-filter (the warning fires on clean texts).
+        """
+        transport = MagicMock()
+        transport.get.return_value = _answer({"name": _CLEAN_ELLIPSIS, "overview": _CLEAN_NBSP + " " + _CLEAN_ELLIPSIS})
+        with logged_events() as events:
+            data = _client(transport)._get("/series/1/extended")
+        assert data["name"] == _CLEAN_ELLIPSIS
+        assert not _events(events, "tvdb_text_repaired") and not _events(events, "tvdb_text_marks_left")
+
+    def test_a_mixed_name_is_still_set_aside_refused_and_a_fallback(self) -> None:
+        """The real cases hold: a clean accent beside a double-encoded one, as a NAME, is judged corrupted.
+
+        # mutant: the predicate always False (the corrupted name is filed).
+        """
+        transport = MagicMock()
+        transport.get.side_effect = [_series("Default Title"), _answer({"name": _MIXED_NAME, "language": "fra"})]
+        assert _client(transport).get_series(5).title == "Default Title"
+        transport = MagicMock()
+        transport.get.side_effect = [_series(_MIXED_NAME), _missing_translation()]
+        with pytest.raises(ProviderTitleUnreadableError):
+            _client(transport).get_series(5)
+        transport = MagicMock()
+        transport.get.side_effect = [_page(_episode(1, 1, _MIXED_NAME)), _page(_episode(1, 1, "Default"))]
+        episode = _client(transport).get_series_episodes(5, 1).episodes[0]
+        assert (episode.title, episode.title_fallback) == ("Default", True)
+
+    def test_the_same_text_as_an_overview_is_repaired(self) -> None:
+        """# mutant: the segment path closed to overviews."""
+        transport = MagicMock()
+        transport.get.side_effect = [_page(_episode(1, 1, "Clean", _MIXED_NAME)), _page(_episode(1, 1, "Default"))]
+        episode = _client(transport).get_series_episodes(5, 1).episodes[0]
+        assert episode.overview == "Caf\u00e9 l\u00e8vres"
+
+    def test_a_set_aside_title_keeps_the_translations_clean_overview(self) -> None:
+        """An overview names no file: the clean translated one stays beside the set-aside title.
+
+        # mutant: the ``continue`` drops the translation's overview with its title.
+        """
+        transport = MagicMock()
+        transport.get.side_effect = [
+            _page(_episode(1, 1, _MIXED_NAME, "A clean overview.")),
+            _page(_episode(1, 1, "Default", "Default overview.")),
+        ]
+        episode = _client(transport).get_series_episodes(5, 1).episodes[0]
+        assert (episode.title, episode.title_fallback) == ("Default", True)
+        assert episode.overview == "A clean overview."

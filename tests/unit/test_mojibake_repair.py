@@ -18,6 +18,7 @@ import pytest
 from personalscraper.text_utils import (
     MojibakeTally,
     has_mojibake_marks,
+    holds_double_encoding,
     repair_mojibake,
     repair_mojibake_segments,
     repair_mojibake_tree,
@@ -36,11 +37,84 @@ _CLEAN_NAMES = [
     "Tir crois\u00e9",
 ]
 _CLEAN_FRENCH = ["\u00c0 vue", "\u00c7a", "Une journ\u00e9e particuli\u00e8re", "Souriez vous \u00eates film\u00e9"]
+# CLEAN French that holds the pre-filter's marks (an accented lower-case letter directly followed by a no-break
+# space, an ellipsis, a guillemet, a dash or a typographic quote), clean upper-case words, and clean titles in
+# capitals whose whole-string round trip would land in another script.
+_CLEAN_LOOKALIKES = [
+    "Qui l\u2019a tu\u00e9\u00a0?",
+    "Condamn\u00e9\u2026",
+    "\u00ab\u00a0Libert\u00e9\u00a0\u00bb",
+    "Moiti\u00e9\u2013moiti\u00e9",
+    "Le pass\u00e9\u00a0: premi\u00e8re partie",
+    "D\u00e9j\u00e0\u2026 et apr\u00e8s",
+    "N\u00c3O",
+    "MA\u00c7\u00c3",
+    "\u00c9t\u00e9 indien",
+    "CAF\u00c9\u2026",
+    "LE MARI\u00c9\u00a0!",
+]
 
 
 def _twice(text: str, codec: str = "cp1252") -> str:
     """The fault itself: the UTF-8 bytes of *text* read as *codec* (so, encoded to UTF-8 a second time)."""
     return text.encode("utf-8").decode(codec)
+
+
+class TestCleanFrenchIsNeverJudgedNorChanged:
+    """The pre-filter is not a judge: ``holds_double_encoding`` answers exactly, every path leaves clean text alone."""
+
+    @pytest.mark.parametrize("text", _CLEAN_LOOKALIKES)
+    def test_the_predicate_says_no(self, text: str) -> None:
+        """# mutant: the judge replaced by the pre-filter ``has_mojibake_marks`` (``Condamn..`` is judged corrupted)."""
+        assert not holds_double_encoding(text)
+
+    @pytest.mark.parametrize("text", _CLEAN_LOOKALIKES)
+    def test_no_repair_touches_it(self, text: str) -> None:
+        """The whole trip and the segment rule return it as served. # mutant: the produced characters not checked."""
+        assert repair_mojibake(text) == text
+        assert repair_mojibake_segments(text) == text
+
+    @pytest.mark.parametrize("key", ["name", "overview"])
+    @pytest.mark.parametrize("text", _CLEAN_LOOKALIKES)
+    def test_the_tree_changes_and_counts_nothing(self, text: str, key: str) -> None:
+        """Under a name key and under an overview key: unchanged, tally 0/0/0.
+
+        # mutant: ``left`` counted from the pre-filter (a clean text counted as left marked).
+        """
+        repaired, tally = repair_mojibake_tree({key: text})
+        assert repaired == {key: text}
+        assert tally == MojibakeTally()
+
+    @pytest.mark.parametrize("clean", ["CAF\u00c9\u2026", "LE MARI\u00c9\u00a0!"])
+    def test_a_title_in_capitals_is_not_damaged_by_the_whole_trip(self, clean: str) -> None:
+        """The trip decodes strict UTF-8: capitals before a continuation land in another script and stay.
+
+        # mutant: the trip's result accepted without checking its characters (a letter of another script comes out).
+        """
+        assert repair_mojibake(clean) == clean
+
+    def test_the_predicate_says_yes_for_the_real_fault(self) -> None:
+        """A double-encoded character is judged, alone and inside a clean text. # mutant: the predicate always False."""
+        assert holds_double_encoding("l\u00c3\u00a8vres")
+        assert holds_double_encoding("Caf\u00e9 l\u00c3\u00a8vres")
+        assert holds_double_encoding(_twice("l\u2019") + "\u00e9quipe")
+
+    def test_a_mixed_name_is_left_as_served_and_judged_corrupted(self) -> None:
+        """A clean accent beside a double-encoded one, as a NAME: no repair (the whole trip fails), counted left.
+
+        # mutant: the left count skipped for a name that cannot be repaired.
+        """
+        text = "Caf\u00e9 " + _twice("l\u00e8vres")
+        repaired, tally = repair_mojibake_tree({"name": text})
+        assert repaired == {"name": text}
+        assert tally == MojibakeTally(left=1)
+        assert holds_double_encoding(text)
+
+    def test_the_same_text_as_an_overview_is_repaired_by_segment(self) -> None:
+        """# mutant: the segment path not taken for an overview."""
+        repaired, tally = repair_mojibake_tree({"overview": "Caf\u00e9 " + _twice("l\u00e8vres")})
+        assert repaired == {"overview": "Caf\u00e9 l\u00e8vres"}
+        assert tally == MojibakeTally(segment=1)
 
 
 class TestWholeStringRepair:
@@ -279,15 +353,15 @@ class TestPayloadRepair:
         assert tally == MojibakeTally(whole=1)
 
     def test_an_overview_the_segment_path_only_partly_repairs_is_counted_left(self) -> None:
-        """A segment repaired and a mark that stays (a run valid for another script): counted left.
+        """A segment repaired and a double-encoded one that stays (a text encoded twice): counted left.
 
         The improved text goes on.
 
         # mutant: counted as repaired by segment whatever marks remain.
         """
-        text = "Fu\u00df\u00bb " + _twice("\u00e9") + " \u00e9"
+        text = "Caf\u00e9 " + _twice(_twice("\u00e9"))
         repaired, tally = repair_mojibake_tree({"overview": text})
-        assert repaired == {"overview": "Fu\u00df\u00bb \u00e9 \u00e9"}
+        assert repaired == {"overview": "Caf\u00e9 " + _twice("\u00e9")}
         assert tally == MojibakeTally(left=1)
 
     def test_a_clean_text_with_a_legitimate_a_tilde_is_not_counted(self) -> None:

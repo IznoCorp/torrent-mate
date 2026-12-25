@@ -128,13 +128,31 @@ _THREE_BYTE_LEADS = range(0xE0, 0xF0)
 _SEGMENT_TARGETS = ((0x00A0, 0x017F), (0x2010, 0x2044), (0x20AC, 0x20AC), (0x2122, 0x2122))
 
 
+def _is_target(char: str) -> bool:
+    """Whether a repair may PRODUCE *char*: ASCII, or a character of the segment targets.
+
+    One definition of what a double-encoded text of ours holds, shared by the whole-string trip and
+    the segment rule.
+
+    Args:
+        char: One character.
+
+    Returns:
+        ``True`` for ASCII and for the targets.
+    """
+    code = ord(char)
+    return code < 0x80 or any(low <= code <= high for low, high in _SEGMENT_TARGETS)
+
+
 def has_mojibake_marks(text: str) -> bool:
-    """Whether *text* holds the marks of a double-encoded UTF-8 text.
+    """Whether *text* MAY hold a double-encoded UTF-8 text: the cheap pre-filter, never a judge.
 
     The marks are a lead character of a UTF-8 sequence read as cp1252 / Latin-1 (for example
     U+00C3) directly followed by a continuation character (for example U+00A8). A text with an
     accented letter alone, or an upper-case word such as a Portuguese one ending in U+00C3,
-    holds none.
+    holds none. A CLEAN French text can hold them (an accented lower-case letter followed by a
+    no-break space, an ellipsis, a guillemet or a dash), so a caller that must DECIDE whether a
+    text is corrupted asks :func:`holds_double_encoding`, which answers exactly.
 
     Args:
         text: Any string.
@@ -145,14 +163,35 @@ def has_mojibake_marks(text: str) -> bool:
     return _MOJIBAKE_MARKS.search(text) is not None
 
 
+def holds_double_encoding(text: str) -> bool:
+    """Whether *text* holds a double-encoded character of ours: the ONE predicate that judges a text.
+
+    At some index a lead character is followed by exactly the continuation run it announces AND
+    that run decodes as one character of the targets (:data:`_SEGMENT_TARGETS`), which is what
+    :func:`_segment_character` answers. A clean text never does: an accented word ending in an
+    ellipsis, a title in capitals or a quotation in guillemets do not decode to a character a French
+    text holds.
+
+    Args:
+        text: Any string.
+
+    Returns:
+        ``True`` when the text holds at least one double-encoded segment.
+    """
+    if not has_mojibake_marks(text):
+        return False
+    return any(_segment_character(text, index) is not None for index in range(len(text)))
+
+
 def repair_mojibake(text: str) -> str:
     """Re-read a double-encoded text as UTF-8, only when the WHOLE string allows it.
 
     The text is repaired when it holds the marks of the fault (:func:`has_mojibake_marks`) AND
     the whole string round-trips: encoded back to bytes with cp1252, else Latin-1, then decoded
-    as UTF-8, both without an error handler. A string that fails the round trip (a sentence
-    repaired in one place and clean in another, a character no codec holds) is returned
-    untouched: no partial, pair-by-pair repair. This is the only repair a name, a title or an
+    as UTF-8, both without an error handler, into ASCII and the targets of the segment rule only.
+    A string that fails the round trip (a sentence repaired in one place and clean in another, a
+    character no codec holds, a result of another script) is returned untouched: no partial,
+    pair-by-pair repair. This is the only repair a name, a title or an
     alias gets, since it can name a file or a folder.
 
     Args:
@@ -165,9 +204,13 @@ def repair_mojibake(text: str) -> str:
         return text
     for codec in _MISREADINGS:
         try:
-            return text.encode(codec).decode("utf-8")
+            repaired = text.encode(codec).decode("utf-8")
         except UnicodeError:
             continue
+        # A round trip is accepted only into what a double-encoded text of ours can hold (ASCII and the
+        # targets of the segment rule): a clean title in capitals (``CAF\u00c9\u2026``) round-trips into
+        # a letter of another script and would be damaged.
+        return repaired if all(_is_target(char) for char in repaired) else text
     return text
 
 
@@ -227,7 +270,7 @@ def _segment_character(text: str, start: int) -> tuple[str, int] | None:
         decoded = data.decode("utf-8")
     except UnicodeDecodeError:
         return None
-    if not any(low <= ord(decoded) <= high for low, high in _SEGMENT_TARGETS):
+    if not _is_target(decoded):
         return None
     return decoded, length
 
@@ -321,7 +364,7 @@ def _repair_text(text: str, overview: bool, tally: MojibakeTally) -> str:
     Returns:
         The text as it goes on.
     """
-    if not has_mojibake_marks(text):
+    if not holds_double_encoding(text):
         return text
     whole = repair_mojibake(text)
     if whole != text:
@@ -330,7 +373,7 @@ def _repair_text(text: str, overview: bool, tally: MojibakeTally) -> str:
     if overview:
         by_segment = repair_mojibake_segments(text)
         if by_segment != text:
-            if has_mojibake_marks(by_segment):
+            if holds_double_encoding(by_segment):
                 tally.left += 1
             else:
                 tally.segment += 1
