@@ -502,3 +502,26 @@ def test_the_held_pairs_ignore_sidecars_and_empty_videos(tmp_path: Path) -> None
     index.conn.close()
 
     assert pairs == {show: {(1, 5)}}
+
+
+def test_the_held_pairs_count_a_video_under_an_unlisted_extension(tmp_path: Path) -> None:
+    """An episode kept as « S01E04.divx » is held: the « Incomplets » lens does not list it missing."""
+    index = FixtureIndex(tmp_path / "library.db")
+    show = index.item("Le Ballon rouge", kind="show", tvdb="73587")
+    index.episodes(show, 1, [5])
+    season = index.conn.execute("SELECT id FROM season WHERE item_id = ? AND number = 1", (show,)).fetchone()[0]
+    path_id = index.conn.execute("SELECT path_id FROM media_file LIMIT 1").fetchone()[0]
+    episode = index.conn.execute("INSERT INTO episode(season_id, number) VALUES (?, 4)", (season,)).lastrowid
+    release = index.conn.execute("INSERT INTO media_release(episode_id) VALUES (?)", (episode,)).lastrowid
+    index.conn.execute(
+        "INSERT INTO media_file(release_id, path_id, filename, size_bytes, mtime_ns, oshash,"
+        " scan_generation, last_verified_at) VALUES (?,?,'S01E04.divx',180000000,1,'0',1,1)",
+        (release, path_id),
+    )
+    index.conn.commit()
+
+    with LibraryIndex(index.path).reader() as reader:
+        pairs = reader.live_episode_pairs()
+    index.conn.close()
+
+    assert pairs == {show: {(1, 4), (1, 5)}}

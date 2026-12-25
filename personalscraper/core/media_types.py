@@ -85,6 +85,21 @@ EBOOK_EXTENSIONS: frozenset[str] = frozenset(
     }
 )
 
+#: Subtitle files that may sit beside a video.
+SUBTITLE_EXTENSIONS: frozenset[str] = frozenset({"srt", "sub", "idx", "ass", "ssa", "vtt", "sup", "smi"})
+
+#: What sits beside a medium's video and is never the video: subtitles, metadata and what tools leave
+#: (« .bak », « Thumbs.db », a shortcut), artwork, and audio (a show's « theme.mp3 », an external track).
+#: A reader that must not take a side file for a held copy excludes these; it does not list the video
+#: extensions, which would leave out a real video kept under one the pipeline does not handle
+#: (« .iso », « .divx », « .ogm »).
+SIDE_FILE_EXTENSIONS: frozenset[str] = (
+    SUBTITLE_EXTENSIONS
+    | AUDIO_EXTENSIONS
+    | frozenset({"nfo", "txt", "xml", "json", "url", "lnk", "db", "ini", "log", "bak", "sfv", "md5"})
+    | frozenset({"jpg", "jpeg", "png", "gif", "webp", "bmp", "tbn", "tif", "tiff", "ico", "svg"})
+)
+
 
 # ---------------------------------------------------------------------------
 # FileType enum

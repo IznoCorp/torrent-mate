@@ -317,10 +317,15 @@ function carries(entry: Schemas["Download"], one: Doomed): boolean {
  * THE SERVER KEEPS A FOLDER A TRACKER IS STILL OWED (`seed_owed`), and said so only after the press:
  * the dialog announced as destroyed what would stay (journeys 2026-12-25, « Yannick »). A STANDING
  * obligation is one neither met, broken nor released, FILED (its `dispatchedPath` set: the veto reads
- * the folder the dispatch filed, never a download still in the staging area). The medium it belongs to
- * is read through the client's entry of the same hash, which carries the provider identity. This is
- * what the two reads know, not the server's verdict: an obligation whose torrent left the client is
- * not found here, and the answer after the press still says what was kept.
+ * the folder the dispatch filed, never a download still in the staging area). ONE WHOSE TRACKER'S RULES
+ * ARE NOT WRITTEN STANDS WHATEVER ITS « MET » STAMP: the server keeps its folder all the same
+ * (`seed_rules_unwritten`). The medium it belongs to is read through the client's entry of the same
+ * hash, which carries the provider identity.
+ *
+ * THIS IS WHAT THE TWO READS KNOW, NEVER THE SERVER'S VERDICT, and the dialog words it so: the server
+ * judges the FOLDER, where these reads tie a debt to a medium by its identity. A row whose filed path
+ * is gone is inert there and its folder goes; an obligation whose torrent left the client is not found
+ * here and its folder stays. The answer after the press says what was kept.
  *
  * @param doomed The media a removal names.
  * @returns Each owing medium's debt by `provider:providerId`, or that the reads failed.
@@ -339,7 +344,8 @@ async function readOwed(doomed: Doomed[]): Promise<OwedRead> {
   }
   if (downloads === undefined || obligations === undefined) return { read: false };
   const standing = obligations.items.filter((one) =>
-    one.dispatchedPath !== null && one.satisfiedAt === null && one.breachedAt === null && one.releasedAt === null);
+    one.dispatchedPath !== null && one.breachedAt === null && one.releasedAt === null
+    && (one.satisfiedAt === null || one.seedRule === "unknown"));
   const byMedium = new Map<string, Owed>();
   for (const one of doomed) {
     const entries = downloads.downloads.filter((entry) => carries(entry, one));
@@ -363,6 +369,10 @@ async function readOwed(doomed: Doomed[]): Promise<OwedRead> {
 /**
  * What the dialog says of the seeding still owed, before anything is offered.
  *
+ * WHAT IS KNOWN, THEN WHO RULES: the debt, its tracker and the date the reads serve, then that the
+ * server decides at the deletion whether it keeps the folder. Never « this one stays » nor « this one
+ * goes »: the permit is the server's, and it may answer either.
+ *
  * @param doomed The media a removal names.
  * @param owed What the reads answered.
  * @returns One paragraph per owing medium, or one saying the obligations were not read; none when nothing is owed.
@@ -373,13 +383,16 @@ function owedBlocks(doomed: Doomed[], owed: OwedRead): DialogBlock[] {
     const debt = owed.byMedium.get(keyOf(one.ref));
     if (debt === undefined) return [];
     const lead = { text: say("owedLead", { title: one.title, trackers: debt.trackers.join(", ") }), strong: true };
+    const rules = { text: say("owedServerRules") };
     if (debt.unwritten !== null) {
-      return [{ type: "paragraph", runs: [lead, { text: say("owedRulesUnwritten", { tracker: debt.unwritten }) }] }];
+      const known = { text: say("owedRulesUnwritten", { tracker: debt.unwritten }) };
+      return [{ type: "paragraph", runs: [lead, known, rules] }];
     }
-    if (debt.until === null) return [{ type: "paragraph", runs: [lead, { text: say("owedUndated") }] }];
+    if (debt.until === null) return [{ type: "paragraph", runs: [lead, { text: say("owedUndated") }, rules] }];
     const day = new Intl.DateTimeFormat(i18next.language, { day: "numeric", month: "long" })
       .format(new Date(debt.until * 1000));
-    return [{ type: "paragraph", runs: [lead, { text: say("owedUntil", { day, time: timeOfDay(debt.until) }) }] }];
+    const known = { text: say("owedUntil", { day, time: timeOfDay(debt.until) }) };
+    return [{ type: "paragraph", runs: [lead, known, rules] }];
   });
 }
 
@@ -476,7 +489,7 @@ export async function openDeleteDialog(doomed: Doomed[]): Promise<void> {
     body.push({ type: "manifest", entries });
   }
   // WHAT IS STILL OWED TO A TRACKER IS SAID BEFORE THE ACT, and the figures under it are then what the
-  // folders hold, no longer « exactly what goes »: the server keeps an owed folder whole.
+  // folders hold, no longer « exactly what goes »: the server may keep an owed folder whole.
   const owedSaid = owedBlocks(doomed, owed);
   body.push(...owedSaid);
   body.push({ type: "paragraph", runs: [{ text: say(owedSaid.length > 0 ? "exactlyUnlessOwed" : "exactly") }] });

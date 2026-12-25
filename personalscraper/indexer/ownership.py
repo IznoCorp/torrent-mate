@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Literal
 
 from personalscraper.core.identity import MediaRef
-from personalscraper.core.media_types import VIDEO_EXTENSIONS
+from personalscraper.core.media_types import SAMPLE_MAX_BYTES, SIDE_FILE_EXTENSIONS, VIDEO_EXTENSIONS
 from personalscraper.core.ownership import OwnershipUnknown
 from personalscraper.logger import get_logger
 
@@ -129,16 +129,65 @@ _PROVIDER_CLAUSES: dict[str, str] = {
     "imdb": "json_extract(mi.external_ids_json, '$.imdb.series_id')=?",
 }
 
-#: What makes a file a held copy: a video with content. A release's sidecars hang on the same release as
-#: its video (a season folder's « S01E02-thumb.jpg », an « .nfo », a 0-byte placeholder), and a release
-#: holding only those owns nothing: counted as owned, the episode is never fetched and the sheet says a
-#: season is complete that has no video. ``LIKE`` folds ASCII case, which every extension is.
+#: The lightest file of an extension the pipeline does not list that still counts as a video. No feature or
+#: episode is lighter; the side files of an unlisted extension the production index holds beside its videos
+#: are all far under it (the heaviest, a « .bak » of a picture, weighs 1.3 MB).
+_UNLISTED_VIDEO_MIN_BYTES = 10 * 1024 * 1024
+
+#: The longest run of letters and digits read as a file extension, as ``core.media_types`` reads one.
+_LONGEST_EXTENSION = 5
+
+#: The stem endings that name a preview clip or a trailer (``core.media_types.is_sample_filename``,
+#: ``is_trailer_filename``).
+_EXTRA_STEM_ENDINGS = ("-sample", ".sample", "-trailer")
+
+
+def _held_video_sql() -> str:
+    """Write the SQL test of « this file is a held copy », over a ``media_file`` alias ``{alias}``.
+
+    A HELD COPY IS TOLD BY WHAT IT IS NOT. The linker hangs every file of a folder on the release of its
+    video: a season folder's « S01E02-thumb.jpg », an « .nfo », a 0-byte placeholder. A release holding
+    only those owns nothing: counted as owned, the episode is never taken and the sheet says a season is
+    complete that has no video. But listing the video extensions leaves out a real video kept under one
+    the pipeline does not handle (« S01E03.divx », a film kept as one « .iso », « .ogm », « .asf »,
+    « .m2v »): read not owned, a follow takes it again and the « Incomplets » lens lists it missing.
+
+    So a file is a held copy when it has content, is no preview clip or trailer (named like one AND under
+    :data:`~personalscraper.core.media_types.SAMPLE_MAX_BYTES`, the rule of every reader of such a name),
+    and either carries an extension the pipeline lists as a video, or carries a readable extension that
+    is no side file's (:data:`~personalscraper.core.media_types.SIDE_FILE_EXTENSIONS`) and weighs at
+    least :data:`_UNLISTED_VIDEO_MIN_BYTES`. The readable extension and the weight keep out what a list
+    of side files never ends: « trailer #1 », « theme.mp3_DOSATTRIB », « S01E01.nfo-orig », a tool's
+    leftover of tomorrow.
+
+    ``LIKE`` folds ASCII case, which every extension is; ``GLOB`` does not, so its classes hold both.
+
+    Returns:
+        The SQL fragment, ``{alias}`` left to format.
+    """
+    name = "{alias}.filename"
+    size = "{alias}.size_bytes"
+    listed = " OR ".join(f"{name} LIKE '%.{extension}'" for extension in sorted(VIDEO_EXTENSIONS))
+    side = " OR ".join(f"{name} LIKE '%.{extension}'" for extension in sorted(SIDE_FILE_EXTENSIONS))
+    readable = " OR ".join(f"{name} GLOB '*.{'[A-Za-z0-9]' * length}'" for length in range(1, _LONGEST_EXTENSION + 1))
+    # The ending is the stem's: one more dot after it and the word belongs to the title
+    # (« Free.Sample.2012.x264.mkv » is no sample).
+    extra = " OR ".join(
+        [f"({name} LIKE '%{ending}.%' AND {name} NOT LIKE '%{ending}.%.%')" for ending in _EXTRA_STEM_ENDINGS]
+        + [f"({name} LIKE 'sample.%' AND {name} NOT LIKE 'sample.%.%')"]
+    )
+    return (
+        f"({size} > 0"
+        f" AND NOT ({size} < {SAMPLE_MAX_BYTES} AND ({extra}))"
+        f" AND (({listed})"
+        f" OR ({size} >= {_UNLISTED_VIDEO_MIN_BYTES} AND ({readable}) AND NOT ({side}))))"
+    )
+
+
+#: What makes a file a held copy (:func:`_held_video_sql`): a video with content, under whatever
+#: extension, and never a side file, a preview clip or a trailer.
 #: ``{alias}`` is the ``media_file`` alias of the query it is written into.
-VIDEO_WITH_CONTENT_SQL = (
-    "({alias}.size_bytes > 0 AND ("
-    + " OR ".join(f"{{alias}}.filename LIKE '%.{extension}'" for extension in sorted(VIDEO_EXTENSIONS))
-    + "))"
-)
+VIDEO_WITH_CONTENT_SQL = _held_video_sql()
 
 _HELD_VIDEO_SQL = VIDEO_WITH_CONTENT_SQL.format(alias="mf")
 

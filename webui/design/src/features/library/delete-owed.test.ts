@@ -64,9 +64,13 @@ const obligation = {
 
 // THE SENTENCES, WRITTEN OUT: reading them from the catalogue would make the test agree with the code.
 const EXACTLY = "Voici exactement ce qui serait supprimé :"; // french-ok: the lead of a removal nothing holds back
-const OWED = "« Yannick » doit encore être partagé sur c411."; // french-ok: the debt's sentence, as rendered
-const KEPT_UNTIL = "celui-ci ne part pas avant le"; // french-ok: the dated consequence, as rendered
-const KEPT_WHILE = "celui-ci ne part pas tant que l'obligation court"; // french-ok: the undated consequence
+const OWED = "Un partage est encore dû sur c411 pour « Yannick »."; // french-ok: the debt's sentence, as rendered
+const DUE_ON = "Échéance connue : le "; // french-ok: the date the reads know, as rendered
+const NO_DATE = "Son échéance n'est pas connue."; // french-ok: a debt the reads serve no date for
+// french-ok: who rules, said after every debt
+const SERVER_RULES = "Le serveur décide à la suppression s'il garde ce dossier, et le dit.";
+// french-ok: the verdicts the dialog said before the server had ruled
+const VERDICTS = ["ne part pas", "le serveur garde ce dossier", "reste en place"];
 const UNWRITTEN = "Les règles de partage de c411 ne sont pas renseignées"; // french-ok: rules not written
 const UNREAD = "Les obligations de partage n'ont pas pu être lues."; // french-ok: the reads failed
 
@@ -88,7 +92,7 @@ describe("the delete dialog over a medium a tracker is still owed", () => {
     await openDeleteDialog([YANNICK]);
 
     expect(body()).toContain(OWED);
-    expect(body()).toContain(KEPT_UNTIL);
+    expect(body()).toContain(DUE_ON);
     expect(body()).not.toContain(EXACTLY);
   });
 
@@ -125,7 +129,7 @@ describe("the delete dialog over a medium a tracker is still owed", () => {
     await openDeleteDialog([YANNICK]);
 
     expect(body()).toContain(OWED);
-    expect(body()).toContain(KEPT_WHILE);
+    expect(body()).toContain(NO_DATE);
   });
 
   it("says rules that are not written in their own sentence", async () => {
@@ -134,6 +138,36 @@ describe("the delete dialog over a medium a tracker is still owed", () => {
     await openDeleteDialog([YANNICK]);
 
     expect(body()).toContain(UNWRITTEN);
+  });
+
+  it("says what is known and that the server rules, never a verdict its permit may contradict", async () => {
+    // The debt is tied to the medium by its identity through the client's entry; the server judges the
+    // FOLDER (a row whose filed path is gone is inert). The dialog cannot say « stays » nor « goes ».
+    const debts = [
+      { downloads: [entry], items: [obligation] },
+      { downloads: [{ ...entry, deadline: null, deadlineState: "seedTimeUnknown" }], items: [obligation] },
+      { downloads: [entry], items: [{ ...obligation, seedRule: "unknown" }] },
+    ];
+    for (const debt of debts) {
+      opened.length = 0;
+      answers = { [DOWNLOADS]: { downloads: debt.downloads }, [OBLIGATIONS]: { items: debt.items } };
+
+      await openDeleteDialog([YANNICK]);
+
+      expect(body()).toContain(SERVER_RULES);
+      for (const verdict of VERDICTS) expect(body()).not.toContain(verdict);
+    }
+  });
+
+  it("says the debt of an obligation stamped met whose tracker's rules are not written", async () => {
+    // The server keeps such a folder whatever the stamp (`seed_rules_unwritten`): filtered out as « met »,
+    // the dialog said « exactly what would be deleted » over a folder that stays.
+    answers[OBLIGATIONS] = { items: [{ ...obligation, seedRule: "unknown", satisfiedAt: 1 }] };
+
+    await openDeleteDialog([YANNICK]);
+
+    expect(body()).toContain(UNWRITTEN);
+    expect(body()).not.toContain(EXACTLY);
   });
 
   it("says the obligations were not read when a read fails, never « exactly »", async () => {
