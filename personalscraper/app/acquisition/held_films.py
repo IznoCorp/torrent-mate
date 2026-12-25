@@ -77,8 +77,9 @@ class IndexedFilms:
             AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.
         """
         with open_reader(self._index) as reader:
-            holders, live = held_of(reader, ref, "movie")
-            copies = [copy for row in holders if row.item_id in live for copy in reader.item_copies(row.item_id)]
+            # ``item_copies`` reads live files alone: a row whose files are all deleted holds no copy.
+            holders, _live = held_of(reader, ref, "movie")
+            copies = [copy for row in holders for copy in reader.item_copies(row.item_id)]
         # The folder as the index spells it under its disk's root: the path provenance and the seed obligations
         # recorded at the filing. A disk with no root known names no folder.
         paths = tuple(

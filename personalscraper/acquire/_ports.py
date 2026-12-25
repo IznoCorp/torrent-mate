@@ -152,7 +152,7 @@ class FollowSubStore(Protocol):
         ...
 
     def end_replacements_of(self, hashes: Sequence[str]) -> list[int]:
-        """Lower the authorisation of the follows whose movie want holds one of *hashes*; their ids."""
+        """Lower the authorisation of the follows whose want holds one of *hashes*; their ids."""
         ...
 
     def set_series_status(self, followed_id: int, series_status: str) -> None:

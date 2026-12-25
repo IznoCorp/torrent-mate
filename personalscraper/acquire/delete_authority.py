@@ -932,30 +932,29 @@ class DeleteAuthority:
                 return ReplacementSeedDuty(SEED_DUTY_BREAKS, owed_until)
             listed = self._listed(owed)
         except Exception as exc:  # noqa: BLE001 — mark_breach stamps nothing when its judgement raises
+            # The rows or the client's listing could not be read a second time: unknown, never free.
             log.warning("acquire.replacement_seed_duty.judge_failed", path=str(folder), error=str(exc))
-            return ReplacementSeedDuty(SEED_DUTY_UNKNOWN, owed_until)
-        if listed is None:
             return ReplacementSeedDuty(SEED_DUTY_UNKNOWN, owed_until)
         return ReplacementSeedDuty(SEED_DUTY_ELSEWHERE if listed else SEED_DUTY_NONE, owed_until)
 
-    def _listed(self, hashes: set[str]) -> frozenset[str] | None:
+    def _listed(self, hashes: set[str]) -> frozenset[str]:
         """Return the hashes among *hashes* the client lists as this instance's, as :meth:`_broken_by` reads them.
+
+        Called once :meth:`_broken_by` answered, so a client is configured.
 
         Args:
             hashes: The lower-case info hashes.
 
         Returns:
-            The listed ones; ``None`` when the client cannot answer.
+            The listed ones.
+
+        Raises:
+            Exception: Whatever the client's listing raises; the caller reads it ``unknown``.
         """
         if not hashes:
             return frozenset()
-        if self._torrent_client is None:
-            return None
-        try:
-            items, _foreign = lookup_scoped(self._torrent_client, hashes, self._scope)
-        except Exception as exc:  # noqa: BLE001 — unknown, as the breach reads it
-            log.warning("acquire.replacement_seed_duty.client_unanswered", error=str(exc))
-            return None
+        assert self._torrent_client is not None  # _broken_by answered None otherwise
+        items, _foreign = lookup_scoped(self._torrent_client, hashes, self._scope)
         return frozenset(item.hash.lower() for item in items if item.hash.lower() in hashes)
 
     def _broken_by(self, path: Path, destroyed: tuple[Path, ...]) -> frozenset[str] | None:

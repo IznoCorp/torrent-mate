@@ -875,10 +875,12 @@ class _FollowSubStore:
             )
 
     def end_replacements_of(self, hashes: Sequence[str]) -> list[int]:
-        """Lower the replacement authorisation of the follows whose movie want holds one of *hashes* (row 1012).
+        """Lower the replacement authorisation of the follows whose want holds one of *hashes* (row 1012).
 
         The torrent of a replacement removed from the client, or its staged medium abandoned: the
-        replacement ends with it. One statement, so it commits with the caller's transaction.
+        replacement ends with it. Only a film follow carries the flag; one raised on any other follow
+        (``REPLACE_FLAG_ORPHAN``) is lowered alike, lowering ends nothing that runs. Written inside the
+        caller's transaction when one is open.
 
         Args:
             hashes: The info hashes, any letter case.
@@ -895,7 +897,7 @@ class _FollowSubStore:
                 f"""
                 SELECT DISTINCT f.id FROM followed_series AS f
                 JOIN wanted AS w ON w.followed_id = f.id
-                WHERE f.replace_owned = 1 AND w.kind = 'movie' AND lower(w.grabbed_hash) IN ({marks})
+                WHERE f.replace_owned = 1 AND lower(w.grabbed_hash) IN ({marks})
                 """,  # noqa: S608 — placeholders only
                 wanted,
             ).fetchall()
