@@ -73,6 +73,9 @@ function obligationOf(obligation: Obligation | undefined, state?: Download["dead
       return say("obligationReleased", { date: dayOf(obligation.releasedAt ?? obligation.addedAt) });
     case "broken":
       return say("obligationBroken", { date: dayOf(obligation.breachedAt ?? obligation.addedAt) });
+    case "unknown":
+      // THE RULES ARE NOT WRITTEN: the Trackers' own words, never « en cours ».
+      return say("obligationRulesUnwritten");
     case "met":
       // DATED while the sweep's stamp holds; else MET SINCE A STRICTER RULE BOUND IT: by the arm that
       // holds today, never the old stamp's date.
@@ -145,10 +148,14 @@ function ratioFrees(obligation: Obligation, required: number): string {
  * THE RATIO LINE IS DRAWN ONLY WHERE A RATIO FREES IT (row 907): a time-only or unknown rule is served no
  * `requiredRatio`, and a figure that frees nothing is never said. Where drawn, it says its margin.
  *
+ * AN UNKNOWN RULE OWES NO DURATION (row 1019): « Partage dû » says the rules are not written, never « 0 h »,
+ * and no ratio line is drawn.
+ *
  * @param obligation The obligation the entry owes.
  * @returns The lines: the seed time owed, the ratio that frees it where one does, what the torrent has done.
  */
 function owedLines(obligation: Obligation): FactLine[] {
+  const unknown = stateOf(obligation) === "unknown";
   const observed = [
     obligation.observedRatio === null ? null : say("observedRatio", { ratio: written(obligation.observedRatio, 2) }),
     obligation.accumulatedSeedTimeSeconds === null ? null
@@ -158,8 +165,8 @@ function owedLines(obligation: Obligation): FactLine[] {
   const shown = ruleShownInWords(obligation);
   return [
     ...(shown === null ? [] : [{ c: say("ruleShown"), v: shown }]),
-    { c: say("seedOwed"), v: hoursOf(obligation.minimumSeedTimeSeconds) },
-    ...(obligation.requiredRatio === null ? [] : [{ c: say("ratioFrees"), v: ratioFrees(obligation, obligation.requiredRatio) }]),
+    { c: say("seedOwed"), v: unknown ? say("obligationRulesUnwritten") : hoursOf(obligation.minimumSeedTimeSeconds) },
+    ...(unknown || obligation.requiredRatio === null ? [] : [{ c: say("ratioFrees"), v: ratioFrees(obligation, obligation.requiredRatio) }]),
     { c: say("observed"), v: observed.length === 0 ? say("notObserved") : observed.join(" · ") },
   ];
 }
