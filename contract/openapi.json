@@ -8857,6 +8857,10 @@
             ],
             "description": "the pipeline step a stopped card cannot get past — a TUNNEL ERROR, which only a relaunch or an abandon unblocks, never an identity pick. Carried only by a card no pending decision names"
           },
+          "failedReason": {
+            "$ref": "#/components/schemas/StepReason",
+            "description": "why `failedStep` refused, in the step's own words, when the step said so: a code and its facts, worded by the interface from its `reasons` catalogue (a skipped dispatch's identity veto names its `cause`). Left out when the step said nothing or its record does not read — the card then names the step alone. Carried only with `failedStep` or a step error at the Plex check"
+          },
           "plexMatch": {
             "$ref": "#/components/schemas/PlexMatch",
             "description": "the match Plex made, when it waits for the operator's confirmation — the card sits in « À traiter » until he gives it"
@@ -9454,7 +9458,11 @@
             ]
           },
           "rating": {
-            "type": "number"
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "the provider's rating; null when none came with the title, which the card draws no badge for (row 940)"
           },
           "why": {
             "$ref": "#/components/schemas/SuggestionReason"
@@ -9532,6 +9540,17 @@
               "null"
             ],
             "description": "the provider the deck was fed by — the first source, in priority order, that answered with a title (`trakt`, `tmdb`); null when the deck holds no card. The interface names it over the deck"
+          },
+          "totals": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SuggestionTotals"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what there is to discover, by kind, counted over the whole deck the reader neither owns, follows nor rejected — not over the page; told on the deck's first page only and absent otherwise (row 939)"
           }
         },
         "required": [
@@ -11411,6 +11430,17 @@
             },
             "description": "the facts `errorCode`'s words name (`seconds`, `step`); null without a code"
           },
+          "failedReason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StepReason"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why the failure happened, in the failing step's own words, when the step said so (a passage's skipped dispatch: its identity veto names its `cause`): a code and its facts, worded by the interface from its `reasons` catalogue. Null when the step said nothing"
+          },
           "optionsJson": {
             "type": [
               "string",
@@ -11806,7 +11836,11 @@
           },
           "seedRule": {
             "type": "string",
-            "enum": ["time_or_ratio", "time_only", "unknown"],
+            "enum": [
+              "time_or_ratio",
+              "time_only",
+              "unknown"
+            ],
             "description": "the rule that meets the obligation. `time_or_ratio`: `minimumSeedTimeSeconds` or `requiredRatio`, whichever comes first. `time_only`: `minimumSeedTimeSeconds` alone, no ratio meets it (its tracker's `economy.seed_time_only`). `unknown`: its tracker's seeding rules are not written (a cross-seed to a tracker with no economy, or a tracker whose economy is gone): nothing meets it until they are, and its `minimumRatio`, `requiredRatio` and `minimumSeedTimeSeconds` mean nothing. Read from the rule the row recorded, else from its tracker's economy now — the resolver the obligation sweep reads (rows 826, 832)"
           },
           "minimumSeedTimeSeconds": {
@@ -15032,6 +15066,24 @@
         "required": [
           "code",
           "params"
+        ]
+      },
+      "SuggestionTotals": {
+        "type": "object",
+        "description": "what there is to discover in the suggestions deck, by kind (row 939)",
+        "properties": {
+          "movies": {
+            "type": "integer",
+            "description": "the films"
+          },
+          "shows": {
+            "type": "integer",
+            "description": "the shows"
+          }
+        },
+        "required": [
+          "movies",
+          "shows"
         ]
       }
     },

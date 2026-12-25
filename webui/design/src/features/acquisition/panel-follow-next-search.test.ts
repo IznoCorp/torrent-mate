@@ -34,6 +34,7 @@ function foundNotTaken(): FollowFacts {
     toResolve: false,
     plexMatch: false,
     tunnelError: false,
+    failures: [],
     closure: null,
     setAside: false,
     hasSheet: true,

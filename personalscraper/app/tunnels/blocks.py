@@ -28,18 +28,20 @@ from typing import Final
 from personalscraper.app.tunnels.model import BlockDetails, BlockReason, ClosureReason
 from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.ingest.outcome import DeferralReason
-from personalscraper.reports.reasons import StepReason, StepReasonCode
+from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode
 
 __all__ = [
     "DETAIL_ERROR_CODE",
     "DETAIL_ERROR_PARAMS",
     "DETAIL_STEP_REASON",
+    "PARAM_STEP_REASON",
     "RungBlocked",
     "RungOwned",
     "RungRefused",
     "RungVanished",
     "deferral_block",
-    "step_reason_facts",
+    "lift_step_reason",
+    "step_reason_from_json",
     "step_reason_json",
     "step_reason_kept",
     "volume_of",
@@ -52,6 +54,10 @@ DETAIL_ERROR_PARAMS: Final = "error_params"
 
 #: The details of a ``step_error`` block whose step said why in a :class:`StepReason`: its code and facts (JSON text).
 DETAIL_STEP_REASON: Final = "step_reason"
+
+#: The one key of a run row's stored ``error_params`` that holds the step's own reason, as the same JSON text the block
+#: keeps: no step fact is named so, and the reads lift it out into the run's typed ``failed_reason``.
+PARAM_STEP_REASON: Final = "_step_reason"
 
 #: Where macOS mounts every volume but the system disk.
 _VOLUMES: Final = "/Volumes"
@@ -233,17 +239,15 @@ def step_reason_json(reason: StepReason) -> str:
     return json.dumps({"code": reason.code.value, "params": reason.params})
 
 
-def step_reason_kept(details: Mapping[str, object]) -> StepReason | None:
-    """Read the step reason a block's details keep.
+def step_reason_from_json(raw: object) -> StepReason | None:
+    """Parse the JSON text of a step reason: the one decoder of every record that keeps one.
 
     Args:
-        details: The block's details.
+        raw: The text :func:`step_reason_json` wrote.
 
     Returns:
-        The reason, or ``None`` when the block kept none, its record does not read, or its code is not one the
-        engine knows: the step alone is then worded.
+        The reason, or ``None`` when it is no text, does not read, or names a code the engine does not know.
     """
-    raw = details.get(DETAIL_STEP_REASON)
     if not isinstance(raw, str):
         return None
     try:
@@ -254,19 +258,30 @@ def step_reason_kept(details: Mapping[str, object]) -> StepReason | None:
     return StepReason(code, params)
 
 
-def step_reason_facts(details: Mapping[str, object]) -> dict[str, str | int]:
-    """Read the step reason a block's details keep, as the facts a run row's ``error_params`` carry beside its code.
+def step_reason_kept(details: Mapping[str, object]) -> StepReason | None:
+    """Read the step reason a block's details keep.
 
     Args:
         details: The block's details.
 
     Returns:
-        ``reasonCode`` (the step reason's code) and each of its facts that is a string or a whole number; empty when
-        the block kept no step reason, or one that does not read.
+        The reason, or ``None`` when the block kept none that reads: the step alone is then worded.
     """
-    reason = step_reason_kept(details)
-    if reason is None:
-        return {}
-    facts: dict[str, str | int] = {"reasonCode": reason.code.value}
-    facts.update({k: v for k, v in reason.params.items() if isinstance(v, str | int) and not isinstance(v, bool)})
-    return facts
+    return step_reason_from_json(details.get(DETAIL_STEP_REASON))
+
+
+def lift_step_reason(
+    params: Mapping[str, ReasonParam] | None,
+) -> tuple[StepReason | None, dict[str, ReasonParam] | None]:
+    """Take the step reason out of a run row's stored ``error_params``, where it rides under one reserved key.
+
+    Args:
+        params: The stored facts, or ``None``.
+
+    Returns:
+        The reason (``None`` when the row holds none that reads), and the facts without the reserved key.
+    """
+    if params is None:
+        return None, None
+    facts = {name: value for name, value in params.items() if name != PARAM_STEP_REASON}
+    return step_reason_from_json(params.get(PARAM_STEP_REASON)), facts

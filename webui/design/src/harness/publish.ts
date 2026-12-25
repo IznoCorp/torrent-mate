@@ -28,7 +28,7 @@ import { unknownPanel, unknownProducer } from "../app/panel-host";
 import { router } from "../app/router-tree";
 import type { Store } from "../app/store";
 import { discover } from "../features/acquisition/discover-feed";
-import { followActions, suggestions } from "../features/acquisition/queries";
+import { followActions, suggestionTotals, suggestions } from "../features/acquisition/queries";
 import { searchResults } from "../features/acquisition/search-queries";
 import { isAdded } from "../features/acquisition/add-visit";
 import { deleteLibraryItems, libraryNextPage } from "../features/library/queries";
@@ -208,6 +208,7 @@ export function publishSeams(): void {
   publish("__discover", () => discover);
   publish("__followActions", () => followActions);
   publish("__suggestions", () => suggestions);
+  publish("__suggestionTotals", () => suggestionTotals);
   publish("__searchResults", () => searchResults);
   publish("__addedPositions", () => () =>
     (searchResults?.().results ?? []).flatMap((result, position) => (isAdded(result) ? [position] : [])));

@@ -2508,6 +2508,7 @@
       "plexMatch": "Plex l'a reconnu comme « {{title}} », pas comme ce titre.",
       "plexNotFound": "Plex ne montre aucun élément pour ce dossier. Titre cherché : « {{title}} ».",
       "failedStep": "L'étape « {{step}} » a échoué.",
+      "failedStepShort": "L'étape « {{step}} » a échoué : {{reason}}",
       "closure": {
         "torrent_removed": "Le torrent a été retiré de qBittorrent : ce parcours est clos.",
         "files_absent": "Ses fichiers ont disparu du disque de qBittorrent : ce parcours est clos.",
@@ -4080,6 +4081,20 @@
       "staged_no_id": "le fichier NFO du dossier à ranger n'a pas d'identifiant lisible. Rien n'a été touché ; son identification est à refaire avant le rangement.",
       "no_common_provider": "le dossier à ranger et celui déjà en place n'ont aucun identifiant fournisseur en commun, donc rien ne prouve que c'est le même titre. Rien n'a été touché.",
       "unknown": "l'identité du dossier en place n'a pas pu être vérifiée"
+    },
+    "short": {
+      "step": {
+        "dispatch": {
+          "identity_unverified": {
+            "old_style_nfo": "fiche NFO en place d'un ancien format",
+            "no_id": "dossier en place sans identifiant lisible",
+            "unreadable": "un fichier NFO n'a pas pu être lu",
+            "staged_no_id": "dossier à ranger sans identifiant lisible",
+            "no_common_provider": "aucun identifiant commun avec le dossier en place",
+            "unknown": "identité du dossier en place non vérifiée"
+          }
+        }
+      }
     },
     "category": {
       "movies": "films",

@@ -458,6 +458,7 @@ class Card:
         release: The release it follows, once one is taken.
         plex_match: Plex's match, while it waits for the operator.
         failed_step: The step whose error stopped it.
+        failed_reason: That step's own reason, where its refusal said one (row 949); ``None`` else.
         dropped_by_hand: The folder was put in the staging by hand.
         closure: The tunnel's closure, until the reader saw it.
         media_id: Its staging id, while it has a staging folder.
@@ -489,6 +490,7 @@ class Card:
     release: str | None = None
     plex_match: PlexMatch | None = None
     failed_step: Rung | None = None
+    failed_reason: StepReason | None = None
     dropped_by_hand: bool = False
     closure: Closure | None = None
     media_id: str | None = None
@@ -1523,6 +1525,7 @@ class CardReads:
             release=tunnel.release_name,
             plex_match=self._plex_match(tunnel),
             failed_step=tunnel.failed_step,
+            failed_reason=_failed_reason(tunnel),
             dropped_by_hand=dropped,
             closure=closure,
             media_id=media_id if owns else None,

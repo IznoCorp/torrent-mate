@@ -69,7 +69,7 @@ async function tabText(follows: Follow[], nextSearch: string | null | undefined)
 function panelWords(follow: Follow, nextSearch: string | null): string {
   facts.value = {
     follow, seasons: [], seasonsPending: false, catalogue: null, isFilm: false, incomplete: false, isFollowed: true, inLibrary: false,
-    stage: null, toTake: false, toResolve: false, plexMatch: false, tunnelError: false, closure: null, setAside: false,
+    stage: null, toTake: false, toResolve: false, plexMatch: false, tunnelError: false, failures: [], closure: null, setAside: false,
     hasSheet: true, fraction: null,
   } as unknown as FollowFacts;
   const status = { cadence: "40 3,15 * * *", nextSearch, runState: null } as unknown as AcquisitionStatus;

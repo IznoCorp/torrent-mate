@@ -52,7 +52,8 @@ export function suggestionRow(suggestion: Suggestion, position: number): string 
       title: suggestion.title,
       k: suggestion.kind,
       secondaryLine: factsLine(suggestion),
-      note: suggestion.rating,
+      // NO RATING CAME, NONE IS DRAWN (row 940): an unknown is never a value.
+      note: suggestion.rating ?? undefined,
       reason: reasonPieces(suggestion.why),
       panel: `sug:${position}`,
       poster: suggestion.poster,
@@ -83,7 +84,7 @@ export function suggestionTile(suggestion: Suggestion, position: number): string
     title: suggestion.title,
     subtitle: factsLine(suggestion),
     artwork: posterArtwork(icons, suggestion.poster, suggestion.title, suggestion.kind),
-    badge: { tone: "overlay", text: String(suggestion.rating) },
+    badge: suggestion.rating === null ? null : { tone: "overlay", text: String(suggestion.rating) },
     // The sheet before the panel: the registry answers the first registered
     // key in attribute order, and `data-dismissable` is a gesture's marker
     // rather than a verb, so it answers nothing.
@@ -134,7 +135,7 @@ export function deckCard(
         ${poster}
         <span class="cap ${deckCaption()}">
           <span class="t ${deckTitle()}" data-part="deck/title">${escape(suggestion.title)}</span>
-          <span class="m ${deckMeta()}">${escape(factsLine(suggestion))} · ${escape(String(suggestion.rating))}${say("onTmdb")}</span>
+          <span class="m ${deckMeta()}">${escape(factsLine(suggestion))}${suggestion.rating === null ? "" : ` · ${escape(String(suggestion.rating))}${say("onTmdb")}`}</span>
           <span class="why ${deckReason()}">${richTextMarkup(reasonPieces(suggestion.why))}</span>
         </span>
       </button>

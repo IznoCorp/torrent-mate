@@ -2102,6 +2102,8 @@ export interface components {
              * @enum {string}
              */
             failedStep?: "ingest" | "sort" | "clean" | "scrape" | "cleanup" | "enforce" | "verify" | "trailers" | "dispatch";
+            /** @description why `failedStep` refused, in the step's own words, when the step said so: a code and its facts, worded by the interface from its `reasons` catalogue (a skipped dispatch's identity veto names its `cause`). Left out when the step said nothing or its record does not read — the card then names the step alone. Carried only with `failedStep` or a step error at the Plex check */
+            failedReason?: components["schemas"]["StepReason"];
             /** @description the match Plex made, when it waits for the operator's confirmation — the card sits in « À traiter » until he gives it */
             plexMatch?: components["schemas"]["PlexMatch"];
             /** @description the folder was put in the staging area by hand: no acquisition asked for it, so it carries no requester, and its ladder starts where its own row does — at « arrivé » */
@@ -2297,7 +2299,8 @@ export interface components {
             year: number | null;
             /** @enum {string} */
             kind: "movie" | "show";
-            rating: number;
+            /** @description the provider's rating; null when none came with the title, which the card draws no badge for (row 940) */
+            rating: number | null;
             why: components["schemas"]["SuggestionReason"];
             /** @description the medium's provider identity — the key its sheet is addressed by — or null when no sheet identifies it */
             ids: components["schemas"]["ProviderIds"] | null;
@@ -2316,6 +2319,8 @@ export interface components {
             unavailable?: components["schemas"]["SuggestionsUnavailable"] | null;
             /** @description the provider the deck was fed by — the first source, in priority order, that answered with a title (`trakt`, `tmdb`); null when the deck holds no card. The interface names it over the deck */
             source: string | null;
+            /** @description what there is to discover, by kind, counted over the whole deck the reader neither owns, follows nor rejected — not over the page; told on the deck's first page only and absent otherwise (row 939) */
+            totals?: components["schemas"]["SuggestionTotals"] | null;
         };
         /** @description why a suggestions deck cannot be refilled */
         SuggestionsUnavailable: {
@@ -2888,6 +2893,8 @@ export interface components {
             errorParams?: {
                 [key: string]: string | number | string[];
             } | null;
+            /** @description why the failure happened, in the failing step's own words, when the step said so (a passage's skipped dispatch: its identity veto names its `cause`): a code and its facts, worded by the interface from its `reasons` catalogue. Null when the step said nothing */
+            failedReason?: components["schemas"]["StepReason"] | null;
             /** @description a maintenance run's options, as the run recorded them */
             optionsJson?: string | null;
             /** @description the tail of the run's raw output — data displayed verbatim and folded, not copy. Null for a run recorded before output capture existed */
@@ -3964,6 +3971,13 @@ export interface components {
             params: {
                 [key: string]: string | number | string[];
             };
+        };
+        /** @description what there is to discover in the suggestions deck, by kind (row 939) */
+        SuggestionTotals: {
+            /** @description the films */
+            movies: number;
+            /** @description the shows */
+            shows: number;
         };
     };
     responses: {

@@ -1,8 +1,9 @@
 // Découvrir's header message — what it says, and the panel that says it whole.
 //
-// « n séries et m films à découvrir » (the operator's Q8): both figures counted
-// from the suggestions ALREADY READ — the list Découvrir draws, split by kind,
-// what was rejected left out — so no figure is copy, and no new read is made.
+// « n séries et m films à découvrir » (the operator's Q8): both figures are the
+// deck's totals by kind, which the server serves with its first page (row 939:
+// counting the page read « 0 série et 20 films » over hundreds of each), less
+// what this reading rejected; no totals, no number.
 // The header draws it beside the view switch, wrapping where the room is short;
 // a tap opens this panel with the sentence.
 import i18next from "i18next";
@@ -15,20 +16,21 @@ import { suggestionsQuery } from "./queries";
 const FILM: Schemas["Suggestion"]["kind"] = "movie";
 
 /**
- * The header's sentence, from the suggestions read.
+ * The header's sentence, from the deck's totals.
  *
- * @param reserve The suggestions read, or undefined while none has landed.
- * @param rejected The positions rejected, left out of what is to discover.
- * @returns « n séries et m films à découvrir », or undefined while nothing is read.
+ * @param read The suggestions read, its first page's totals kept, or undefined while none has landed.
+ * @param rejected The positions rejected in this reading, each taken off its own kind.
+ * @returns « n séries et m films à découvrir »; the bare title when no totals came; undefined while nothing is read.
  */
-export function headerSentence(reserve: Schemas["Suggestion"][] | undefined, rejected: ReadonlySet<number>): string | undefined {
-  if (reserve === undefined) return undefined;
-  const left = reserve.filter((_, position) => !rejected.has(position));
-  const films = left.filter((suggestion) => suggestion.kind === FILM).length;
-  const say = (key: string, values: Record<string, unknown>) => i18next.t(`screens.acquisition.${key}`, values);
+export function headerSentence(read: Schemas["SuggestionPage"] | undefined, rejected: ReadonlySet<number>): string | undefined {
+  if (read === undefined) return undefined;
+  const say = (key: string, values: Record<string, unknown> = {}) => i18next.t(`screens.acquisition.${key}`, values);
+  if (!read.totals) return say("headerTitle");
+  const gone = read.suggestions.filter((_, position) => rejected.has(position));
+  const filmsGone = gone.filter((suggestion) => suggestion.kind === FILM).length;
   return say("headerCount", {
-    series: say("headerSeries", { count: left.length - films }),
-    films: say("headerFilms", { count: films }),
+    series: say("headerSeries", { count: Math.max(0, read.totals.shows - (gone.length - filmsGone)) }),
+    films: say("headerFilms", { count: Math.max(0, read.totals.movies - filmsGone) }),
   });
 }
 
@@ -41,7 +43,7 @@ export function headerSentence(reserve: Schemas["Suggestion"][] | undefined, rej
  */
 function headerPanel(_subject: string, cache: PanelCache): PanelDescriptor | null {
   const sentence = headerSentence(
-    cache.held<Schemas["SuggestionPage"]>(suggestionsQuery.queryKey)?.suggestions,
+    cache.held<Schemas["SuggestionPage"]>(suggestionsQuery.queryKey),
     store.read().state.sugGone as Set<number>,
   );
   if (sentence === undefined) return null;
