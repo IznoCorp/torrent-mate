@@ -285,6 +285,7 @@
       "EpisodeFetcher": "Episodes",
       "ArtworkProvider": "Artwork",
       "VideoProvider": "Trailers",
+      "RecommendationProvider": "Recommendations",
       "bandwidth": "Bandwidth",
       "bonuses": "Bonuses",
       "circuit_breakers": "Cut-off",
@@ -3306,8 +3307,10 @@
       "key_missing": "{{provider}}: \"{{secret}}\" is missing (see Secrets and access).",
       "not_configured": "{{provider}}: \"{{secret}}\" is set, but the provider is not listed for recommendations (providers.RecommendationProvider)."
     },
+    "deckSource": "Suggestions from {{provider}}.",
     "sourceRefusedLead": "{{provider}} refuses our key.",
     "sourceRefusedRest": "Suggestions come from {{provider}} alone. It refused the saved key at the last refresh ({{time}}): no suggestion will come until a valid key is saved in Settings › Secrets and access.",
+    "sourceRefusedRestSeveral": "{{provider}} refused the saved key at the last refresh ({{time}}) and no suggestion came from {{others}}: suggestions come back once a valid key is saved in Settings › Secrets and access, or as soon as another source answers.",
     "sourceRefusedOthers": "{{provider}} refused the saved key at the last refresh ({{time}}): meanwhile, suggestions come from {{others}}. Its own come back once a valid key is saved in Settings › Secrets and access.",
     "sourceUnreachable": "{{provider}} did not answer at the last refresh ({{time}}): suggestions come back when it answers.",
     "allSeenLead": "You have been through everything.",

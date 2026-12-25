@@ -1678,23 +1678,50 @@ Within the same language, sort by `vote_average` descending.
 
 ### What TMDBClient implements
 
-| Method                                        | Endpoint                                      | Returns              |
-| --------------------------------------------- | --------------------------------------------- | -------------------- |
-| `search()` / `search_movie()` / `search_tv()` | `/search/movie` or `/search/tv`               | `list[SearchResult]` |
-| `get_details()` / `get_movie()` / `get_tv()`  | `/movie/{id}` or `/tv/{id}`                   | `MediaDetails`       |
-| `get_artwork_urls()`                          | `/{type}/{id}/images`                         | `list[ArtworkItem]`  |
-| `get_keywords()`                              | `/movie/{id}/keywords` or `/tv/{id}/keywords` | `list[str]`          |
-| `get_videos()`                                | `/{type}/{id}/videos`                         | `list[Video]`        |
-| `get_tv_season()` / `get_season()`            | `/tv/{id}/season/{n}`                         | `SeasonDetails`      |
-| `get_episodes()`                              | `/tv/{id}/season/{n}` (episodes unwrapped)    | `list[EpisodeInfo]`  |
-| `fetch_tv_season_videos()`                    | `/tv/{id}/season/{n}/videos`                  | `list[Video]`        |
+| Method                                        | Endpoint                                      | Returns                |
+| --------------------------------------------- | --------------------------------------------- | ---------------------- |
+| `search()` / `search_movie()` / `search_tv()` | `/search/movie` or `/search/tv`               | `list[SearchResult]`   |
+| `get_details()` / `get_movie()` / `get_tv()`  | `/movie/{id}` or `/tv/{id}`                   | `MediaDetails`         |
+| `get_artwork_urls()`                          | `/{type}/{id}/images`                         | `list[ArtworkItem]`    |
+| `get_keywords()`                              | `/movie/{id}/keywords` or `/tv/{id}/keywords` | `list[str]`            |
+| `get_videos()`                                | `/{type}/{id}/videos`                         | `list[Video]`          |
+| `get_tv_season()` / `get_season()`            | `/tv/{id}/season/{n}`                         | `SeasonDetails`        |
+| `get_episodes()`                              | `/tv/{id}/season/{n}` (episodes unwrapped)    | `list[EpisodeInfo]`    |
+| `fetch_tv_season_videos()`                    | `/tv/{id}/season/{n}/videos`                  | `list[Video]`          |
+| `get_recommendations()`                       | `/{type}/{id}/recommendations` (page 1)       | `list[Recommendation]` |
+| `get_external_ids()`                          | `/tv/{id}/external_ids`                       | `dict[str, str]`       |
+| `get_title_card()`                            | `/{type}/{id}` (tv: + `external_ids`)         | `TitleCard`            |
 
 `TMDBClient` composes the atomic capability protocols (`Searchable`,
 `MovieDetailsProvider`, `TvDetailsProvider`, `EpisodeFetcher`, `ArtworkProvider`,
-`KeywordProvider`, `VideoProvider`) from `api/metadata/_contracts.py`. It does
-_not_ compose `IDValidator` (cross-provider ID validation flows through
-`scraper._xref`) nor `RecommendationProvider` (no recommendations endpoint
-wired in).
+`KeywordProvider`, `VideoProvider`, `RecommendationProvider`) from
+`api/metadata/_contracts.py`. It does _not_ compose `IDValidator` (cross-provider
+ID validation flows through `scraper._xref`).
+
+`get_recommendations()` is the suggestions deck's second source (row 924): one
+call, the first page (TMDB's twenty best), in the client's language, each result
+typed as a `Recommendation` of the seed's own type (with its `w500` poster), numbered by its TMDB id
+(`title` / `release_date` for a film, `name` / `first_air_date` for a show).
+No IMDb nor TVDB id comes beside it (`external_ids` is empty), where Trakt's
+`related` gives them. Unlike `get_videos()` it is NOT fail-soft: a failed call,
+or a body that is not a JSON object, raises `ApiError`, so the suggestions
+refresh tells a source that failed from one that answered nothing.
+
+`get_external_ids()` reads `GET /tv/{id}/external_ids` and returns
+`{"tvdb": "<id as text>", "imdb": "tt…"}` for the ids TMDB knows. The
+suggestions refresh completes each TMDB show card with it before the library's
+owned check (a show the library knows by TVDB only is the common case). It
+raises on failure: the refresh then leaves that one card out of the deck.
+
+`get_title_card()` reads what a suggestion card shows of a title by its TMDB id
+(rows 941, 942): `GET /movie/{id}` or `GET /tv/{id}?append_to_response=external_ids`,
+in the client's language, typed as a `TitleCard` (the localized title, the
+`w500` poster, a show's ids). The suggestions refresh stores it at refresh time
+for each card of a Trakt-fed deck (TMDB's own recommendations already carry
+both), within `--max-details` calls a run (default 1000); the deck's read makes
+no call. It raises on every failure, a 404 included: the refresh takes a 404 as
+an answer (the provider's title stays, the card is not asked again) and any other
+failure as « ask again next run » (`suggestion.details_at` left NULL, migration 045).
 
 ### TransportPolicy
 

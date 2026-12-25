@@ -285,6 +285,7 @@
       "EpisodeFetcher": "Épisodes",
       "ArtworkProvider": "Illustrations",
       "VideoProvider": "Bandes-annonces",
+      "RecommendationProvider": "Suggestions",
       "bandwidth": "Débit",
       "bonuses": "Bonus",
       "circuit_breakers": "Coupure",
@@ -3306,8 +3307,10 @@
       "key_missing": "{{provider}} : il manque « {{secret}} » (voir Secrets et accès).",
       "not_configured": "{{provider}} : « {{secret}} » est en place, mais le fournisseur n'est pas listé dans les recommandations."
     },
+    "deckSource": "Suggestions proposées par {{provider}}.",
     "sourceRefusedLead": "{{provider}} refuse notre clé.",
     "sourceRefusedRest": "Les suggestions viennent de {{provider}} seul. Il a refusé la clé enregistrée au dernier rafraîchissement ({{time}}) : aucune suggestion n'arrivera tant qu'une clé valide n'est pas enregistrée dans Réglages › Secrets et accès.",
+    "sourceRefusedRestSeveral": "{{provider}} a refusé la clé enregistrée au dernier rafraîchissement ({{time}}) et aucune suggestion n'est venue de {{others}} : les suggestions reviendront quand une clé valide sera enregistrée dans Réglages › Secrets et accès, ou dès qu'une autre source répondra.",
     "sourceRefusedOthers": "{{provider}} a refusé la clé enregistrée au dernier rafraîchissement ({{time}}) : en attendant, les suggestions viennent de {{others}}. Les siennes reviendront quand une clé valide sera enregistrée dans Réglages › Secrets et accès.",
     "sourceUnreachable": "{{provider}} n'a pas répondu lors du dernier rafraîchissement ({{time}}) : les suggestions reviendront quand il répondra.",
     "allSeenLead": "Vous avez tout parcouru.",

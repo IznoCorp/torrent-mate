@@ -2314,6 +2314,8 @@ export interface components {
             nextCursor: string | null;
             /** @description why the deck cannot be refilled, told on the deck's first page only and absent otherwise: no provider that recommends is able to run, so no refresh will ever add a card. The interface says so instead of promising suggestions */
             unavailable?: components["schemas"]["SuggestionsUnavailable"] | null;
+            /** @description the provider the deck was fed by — the first source, in priority order, that answered with a title (`trakt`, `tmdb`); null when the deck holds no card. The interface names it over the deck */
+            source: string | null;
         };
         /** @description why a suggestions deck cannot be refilled */
         SuggestionsUnavailable: {
