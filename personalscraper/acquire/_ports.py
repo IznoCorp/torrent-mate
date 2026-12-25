@@ -381,6 +381,20 @@ class WantedSubStore(Protocol):
         """
         ...
 
+    def abandon_untaken(self, followed_id: int) -> list[WantedItem]:
+        """Close ``abandoned`` every waiting row of a follow that holds no torrent, and return them.
+
+        Only ``pending`` and ``available`` rows with no ``grabbed_hash``: a row holding a torrent, or one a
+        pass holds a claim on (``searching``), is left as it is.
+
+        Args:
+            followed_id: The follow's rowid.
+
+        Returns:
+            The rows closed, as they were before the close.
+        """
+        ...
+
     def find(
         self,
         *,

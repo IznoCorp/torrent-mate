@@ -462,9 +462,11 @@ class FollowService:
     def remove(self, actor: Actor, key: AcquisitionKey) -> None:
         """The actor leaves the follow; the last one leaving removes it, softly (§ 2.5).
 
-        A removed follow keeps its row, its history and its open wanted rows, which the pause gate
-        skips and the queue lists no more unless they hold a torrent; ``restore`` brings it back as
-        it was. Leaving a one-off request publishes ``AcquisitionChanged``.
+        A removed follow keeps its row and its history. Its asks that hold no torrent are closed
+        ``abandoned`` (row 921): kept open they were skipped by every pass and listed on no screen. A
+        row holding a torrent, or one a pass is working on, goes on: its download is in flight and the
+        queue still lists it. ``restore`` brings the follow back, and the next detection asks again
+        what is still missing. Leaving a one-off request publishes ``AcquisitionChanged``.
 
         Args:
             actor: Who leaves; needs ``acquisition.follow``.
@@ -481,6 +483,8 @@ class FollowService:
             follow = self._standing(repository, key)
             left = follow.without_requester(actor.account_id, now, owner=self._owner())
             self._save(repository, left)
+            # In the removal's own transaction: a removed follow never stands with an ask no pass takes.
+            closed = store.wanted.abandon_untaken(follow.id) if left.removed_at is not None else []
             row = repository.row(follow.id)
         if row is not None:
             if follow.scope is Scope.FOLLOW:
@@ -492,6 +496,7 @@ class FollowService:
             followed_id=follow.id,
             account_id=actor.account_id,
             removed=left.removed_at is not None,
+            asks_closed=len(closed),
         )
 
     @requires("restoreFollow")

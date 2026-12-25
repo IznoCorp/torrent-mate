@@ -878,6 +878,46 @@ class _WantedSubStore:
             )
             return tuple(sorted(row[0] for row in moved))
 
+    def abandon_untaken(self, followed_id: int) -> list[WantedItem]:
+        """Close ``abandoned`` every waiting row of a follow that holds no torrent, and return them.
+
+        The removal of a follow: its rows waiting on a search (``pending``) or on a grab (``available``)
+        would be skipped by every pass and listed on no screen, asks nothing answers. A row holding a
+        torrent (``grabbed_hash`` set, whatever its status) is in flight and is left to the reconciliation;
+        so is a ``searching`` row, which a pass holds a claim on: closing it under a grab between its claim
+        and its intent would strand the torrent that grab adds.
+
+        The SELECT runs inside the write transaction, before the UPDATE, so the rows returned are exactly
+        the rows closed.
+
+        Args:
+            followed_id: The follow's rowid.
+
+        Returns:
+            The rows closed, as they were before the close, by id.
+        """
+        self._conn.row_factory = sqlite3.Row
+        with self._write_tx(self._conn):
+            rows = self._conn.execute(
+                """
+                SELECT id, followed_id, media_ref_json, kind, season, episode,
+                       status, criteria_json, enqueued_at, last_search_at, attempts,
+                       grabbed_hash, last_search_outcome, last_search_found, last_search_refusals_json,
+                       absorbed_by, trigger
+                FROM wanted
+                WHERE followed_id = ? AND status IN ('pending', 'available') AND grabbed_hash IS NULL
+                ORDER BY id
+                """,
+                (followed_id,),
+            ).fetchall()
+            if rows:
+                self._conn.execute(
+                    "UPDATE wanted SET status = 'abandoned' "
+                    "WHERE followed_id = ? AND status IN ('pending', 'available') AND grabbed_hash IS NULL",
+                    (followed_id,),
+                )
+        return [_row_to_wanted(r) for r in rows]
+
     def fallback_season(self, season_wanted_id: int) -> bool:
         """Transition a season row to ``fallback_episodes`` — the cutoff path (R6).
 

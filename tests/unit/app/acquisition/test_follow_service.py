@@ -158,6 +158,44 @@ class TestRequesters:
         assert world.row(row).active is True
         assert set(world.requesters(row)) == {ALICE}
 
+    def test_a_removal_closes_the_asks_that_hold_no_torrent_and_keeps_those_in_flight(
+        self, world: FollowWorld
+    ) -> None:
+        """The last leaving abandons the waiting rows; a row holding a torrent, or a search running, goes on.
+
+        A removed follow's open rows were kept, skipped by every pass and listed on no screen: asks nothing
+        would ever answer nor show (row 921). The download a row holds is still on its way, and is kept.
+        """
+        row = _create(world, ALICE)
+        waiting = world.searched_row(row, 1, last_search_at=NOW - 3_600, outcome="no_candidates")
+        found = world.searched_row(row, 2, last_search_at=NOW - 3_600, status="available", outcome="available")
+        searching = world.searched_row(row, 3, last_search_at=NOW - 60, status="searching")
+        grabbed = world.searched_row(row, 4, last_search_at=NOW - 3_600, status="grabbed")
+        # A row reset to « à récupérer » while its torrent is still on it: the torrent is in flight.
+        holding = world.searched_row(row, 5, last_search_at=NOW - 60, status="searching")
+        assert world.store.wanted.record_grab_intent(holding, "a" * 40)
+        world.store.wanted.set_status(holding, "available")
+
+        world.follows.remove(actor(ALICE), SHOW)
+
+        assert [world.status(one) for one in (waiting, found, searching, grabbed, holding)] == [
+            "abandoned",
+            "abandoned",
+            "searching",
+            "grabbed",
+            "available",
+        ]
+
+    def test_one_of_two_leaving_closes_no_ask(self, world: FollowWorld) -> None:
+        """The follow stands for the one left: its asks go on."""
+        row = _create(world, ALICE)
+        _create(world, BOB)
+        waiting = world.searched_row(row, 1, last_search_at=NOW - 3_600, outcome="no_candidates")
+
+        world.follows.remove(actor(ALICE), SHOW)
+
+        assert world.status(waiting) == "pending"
+
     def test_restore_with_nothing_removed_is_refused(self, world: FollowWorld) -> None:
         """Nothing under the key, or the actor already asking: ``follow.not_restorable``."""
         with pytest.raises(AppNotFound) as nothing:
