@@ -60,6 +60,7 @@ function unidentified(closure: string | null = null): FollowFacts {
     toResolve: false,
     plexMatch: false,
     tunnelError: false,
+    failures: [],
     closure,
     setAside: false,
     hasSheet: false,

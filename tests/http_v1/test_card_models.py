@@ -27,6 +27,7 @@ from personalscraper.app.tunnels.read_model import (
 )
 from personalscraper.http_v1.models.cards import QueueCardModel
 from personalscraper.http_v1.models.staging import StagingBucketsModel
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from tests.conftest import LoggedEvents
 
 
@@ -160,6 +161,28 @@ def test_a_pipeline_step_error_is_named() -> None:
     body = QueueCardModel.from_card(_card(failed_step=Rung.SCRAPE)).model_dump(by_alias=True, exclude_unset=True)
 
     assert body["failedStep"] == "scrape"
+
+
+def test_a_card_serves_the_step_reason_that_stopped_it() -> None:
+    """A step that said why it refused is served as ``failedReason``: the code and its facts, beside ``failedStep``."""
+    said = StepReason(StepReasonCode.DISPATCH_IDENTITY_UNVERIFIED, {"name": "Dune (2021)", "cause": "old_style_nfo"})
+
+    body = QueueCardModel.from_card(_card(failed_step=Rung.DISPATCH, failed_reason=said)).model_dump(
+        by_alias=True, exclude_unset=True
+    )
+
+    assert body["failedReason"] == {
+        "code": "step.dispatch.identity_unverified",
+        "params": {"name": "Dune (2021)", "cause": "old_style_nfo"},
+    }
+    assert body["failedStep"] == "dispatch"
+
+
+def test_a_card_whose_step_said_nothing_serves_no_failed_reason() -> None:
+    """With no step reason the field is left out: the card names the step alone."""
+    body = QueueCardModel.from_card(_card(failed_step=Rung.DISPATCH)).model_dump(by_alias=True, exclude_unset=True)
+
+    assert "failedReason" not in body
 
 
 def test_a_card_the_contract_cannot_spell_leaves_the_others_served(monkeypatch: pytest.MonkeyPatch) -> None:

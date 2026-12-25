@@ -32,7 +32,7 @@ function followed(followKey: string | null): FollowFacts {
   return {
     follow: { title: "Kyma", kind: "movie", status: "pending", year: 2026, requesters: undefined, ids: { tmdb: 1 }, poster: null } as never,
     seasons: [], seasonsPending: false, catalogue: null, isFilm: true, incomplete: false, isFollowed: true, inLibrary: false,
-    stage: null, toTake: false, toResolve: false, plexMatch: false, tunnelError: false, closure: null,
+    stage: null, toTake: false, toResolve: false, plexMatch: false, tunnelError: false, failures: [], closure: null,
     setAside: false, hasSheet: true, journeyId: null, closureJourneyId: null, followKey, takeAcquisitionId: null,
   } as unknown as FollowFacts;
 }

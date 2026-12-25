@@ -5,7 +5,7 @@
 // first case goes red on it. A dispatch refused for any other reason keeps its own sentence (the second case).
 import { beforeEach, describe, expect, it } from "vitest";
 import i18next from "../../lib/unit-words";
-import { runErrorInWords } from "./reasons";
+import { runErrorInWords } from "../../lib/reasons";
 
 const RAW = "Sandbox guard refused the destination: outside";
 

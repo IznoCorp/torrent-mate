@@ -13,6 +13,7 @@ from personalscraper.app.errors import AppUnavailable
 from personalscraper.app.history import run_reader
 from personalscraper.app.history.reads import RunErrorCode, RunHistory
 from personalscraper.app.history.run_reader import PipelineStepRecord, RunRow
+from personalscraper.app.tunnels.blocks import PARAM_STEP_REASON, step_reason_json
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.pipeline_history import PipelineRunWriter
 from personalscraper.reports.reasons import StepReason, StepReasonCode
@@ -229,6 +230,59 @@ def test_a_failure_the_engine_composed_answers_its_code_and_its_facts(db_path: P
         RunErrorCode.STEP_TIMEOUT,
         {"step": "x", "seconds": 30},
     )
+
+
+def _finalized(db_path: Path, params: dict[str, str]) -> None:
+    """Record a run that failed with a refused dispatch and these stored facts.
+
+    Args:
+        db_path: ``app.db``.
+        params: The facts stored beside the code.
+    """
+    writer = PipelineRunWriter(db_path)
+    writer.insert("run", trigger="web", dry_run=False, pid=1)
+    writer.finalize(
+        "run", "error", error="dispatch skipped", error_code=RunErrorCode.DISPATCH_REFUSED, error_params=params
+    )
+
+
+def test_a_row_holding_a_step_reason_serves_it_typed_and_its_facts_without_the_key(db_path: Path) -> None:
+    """Row 949: the reason rides in the stored facts under one reserved key; the read lifts it out."""
+    said = StepReason(StepReasonCode.DISPATCH_IDENTITY_UNVERIFIED, {"name": "Dune (2021)", "cause": "no_id"})
+    stored = {"action": "skipped", "reason": "raw English", PARAM_STEP_REASON: step_reason_json(said)}
+    _finalized(db_path, stored)
+
+    detail = RunHistory(db_path).run("run")
+
+    assert detail is not None
+    assert detail.failed_reason == said
+    assert detail.error_params == {"action": "skipped", "reason": "raw English"}
+
+
+@pytest.mark.parametrize(
+    "kept",
+    ['{"code": "step.no.such_code", "params": {}}', "not json", '{"params": {}}'],
+)
+def test_a_stored_reason_that_does_not_read_serves_none_and_never_the_raw_text(db_path: Path, kept: str) -> None:
+    """An unknown code or an unreadable text is no reason, and the reserved key is never served among the facts."""
+    stored = {"action": "skipped", "reason": "raw English", PARAM_STEP_REASON: kept}
+    _finalized(db_path, stored)
+
+    detail = RunHistory(db_path).run("run")
+
+    assert detail is not None
+    assert detail.failed_reason is None
+    assert detail.error_params == {"action": "skipped", "reason": "raw English"}
+
+
+def test_a_row_stored_before_the_reason_serves_as_it_did(db_path: Path) -> None:
+    """A row with no reserved key: its facts as stored, no reason."""
+    _finalized(db_path, {"action": "skipped", "reason": "disk full"})
+
+    detail = RunHistory(db_path).run("run")
+
+    assert detail is not None
+    assert (detail.failed_reason, detail.error_params) == (None, {"action": "skipped", "reason": "disk full"})
 
 
 def test_an_exception_answers_no_code(db_path: Path) -> None:

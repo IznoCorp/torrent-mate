@@ -34,12 +34,14 @@ from personalscraper.app.history.run_reader import RunHistoryIndex, RunRow
 from personalscraper.app.library.listing import library_unavailable
 from personalscraper.app.schedulers.jobs import JOBS
 from personalscraper.app.supervisor.job_execution import SCHEDULED_JOBS
+from personalscraper.app.tunnels.blocks import lift_step_reason
 from personalscraper.core.run_history_port import RunErrorCode as RunErrorCode
 from personalscraper.core.run_history_port import RunHistoryUnavailable
 from personalscraper.core.terminal_text import strip_ansi
 from personalscraper.indexer.library_view import IndexUnavailable, LibraryIndex
 from personalscraper.logger import get_logger
 from personalscraper.reports.reasons import ReasonParam as ReasonParam
+from personalscraper.reports.reasons import StepReason as StepReason
 from personalscraper.reports.reasons import StepReasonCode as StepReasonCode
 
 log = get_logger("app.history.reads")
@@ -154,6 +156,8 @@ class RunDetail:
         options_json: What it was asked, as recorded.
         output_tail: The tail of its output.
         subject: For one medium's passage, its title; ``None`` otherwise.
+        failed_reason: The step's own reason for the failure, when the step said one (a passage's skipped dispatch);
+            ``None`` otherwise.
         journey_id: For one medium's passage, the journey it climbed, the id its card serves; ``None`` otherwise.
     """
 
@@ -173,6 +177,7 @@ class RunDetail:
     options_json: str | None
     output_tail: str | None
     subject: str | None
+    failed_reason: StepReason | None = None
     journey_id: str | None = None
 
 
@@ -570,6 +575,7 @@ class RunHistory:
         if row is None:
             return None
         error_code = error_code_of(row.error_code)
+        failed_reason, facts = lift_step_reason(error_params_of(row.error_params) if error_code else None)
         return RunDetail(
             run_uid=row.run_uid,
             trigger=row.trigger,
@@ -583,10 +589,11 @@ class RunHistory:
             steps=row.steps,
             error=None if row.error is None else strip_ansi(row.error),
             error_code=error_code,
-            error_params=error_params_of(row.error_params) if error_code else None,
+            error_params=facts,
             options_json=row.options_json,
             output_tail=None if row.output_tail is None else strip_ansi(row.output_tail),
             subject=_titled(_subject(row.options_json), self._display_titles({_subject(row.options_json)})),
+            failed_reason=failed_reason,
             journey_id=self._journey_of(row),
         )
 
