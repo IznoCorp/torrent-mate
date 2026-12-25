@@ -103,6 +103,22 @@ export function knownReasonInWords(reason: StepReason): string | null {
 }
 
 /**
+ * What a card's failed step says in full: the reason's whole sentence with its way out, else the step's own sentence.
+ *
+ * THE ONE WORDING OF THE WHOLE SENTENCE, for the journey panel, which says it once (the card says a short cause) and
+ * which the run page's `runErrorInWords` words by the same `knownReasonInWords`: a reason this build has no words for
+ * says the step alone, never an empty line.
+ *
+ * @param step The pipeline step that failed.
+ * @param reason The step's own reason, if it served one.
+ * @returns The sentence.
+ */
+export function failureInWords(step: string, reason: StepReason | null | undefined): string {
+  const said = reason ? knownReasonInWords(reason) : null;
+  return said ?? i18next.t("surfaces.card.failedStep", { step: i18next.t(`screens.run.step.${step}`) });
+}
+
+/**
  * One reason in a few words, only where the catalogue holds a short form for its code.
  *
  * A SMALL SURFACE (a card) SAYS THE CAUSE, NOT THE SENTENCE: the long sentence, with its name and its way out, is said

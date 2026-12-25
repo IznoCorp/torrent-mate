@@ -5,7 +5,8 @@
 // goes red on it. THE CARD SAYS THE STEP AND A SHORT CAUSE (the whole sentence with its way out is the run page's):
 // a reason with a short form in the catalogue takes it; any other reason is worded whole from the catalogue by its
 // code (so a code a later row adds draws with no change here), and a code the catalogue lacks keeps today's sentence. « Re-scraper ce passage » is offered for
-// a folder to file whose own NFO names no id, on its card's own journey, and for no other cause.
+// a folder to file whose own NFO names no id keeps two feet, « Relancer » and « Abandonner »: its rescrape is its
+// panel's, under the whole sentence (a third foot made the card taller than R47 allows its poster).
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -133,27 +134,19 @@ describe("a card stopped on a dispatch that said why", () => {
   });
 });
 
-describe("the foot « Re-scraper ce passage » of a card stopped on a dispatch", () => {
-  it("is offered for a folder to file whose NFO names no id, on the card's own journey", async () => {
-    const markup = await drawn(card({ code: UNVERIFIED, params: { name: TITLE, cause: "staged_no_id" } }, "tunnel-1"));
-    expect(markup).toContain(i18next.t("panels.journey.rescrape"));
-    const feet = rescrapeFeet(markup);
-    expect(feet).toHaveLength(1);
-    expect(feet[0]).toContain('data-journey-id="tunnel-1"');
-  });
+describe("the feet of a card stopped on a dispatch that said why", () => {
+  it.each(["old_style_nfo", "no_id", "unreadable", "staged_no_id", "no_common_provider"])(
+    "are « Relancer » and « Abandonner » only, for the cause %s: « Re-scraper ce passage » is the panel's", async (cause) => {
+      const markup = await drawn(card({ code: UNVERIFIED, params: { name: TITLE, cause } }, "tunnel-1"));
+      expect(rescrapeFeet(markup)).toHaveLength(0);
+      expect(markup).toContain("data-journey-requeue");
+      expect(markup).toContain("data-journey-abandon");
+      expect(textOf(markup)).not.toContain(i18next.t("panels.journey.rescrape"));
+    });
 
-  it.each(["old_style_nfo", "no_id", "unreadable", "no_common_provider"])("is not offered for the cause %s", async (cause) => {
-    const markup = await drawn(card({ code: UNVERIFIED, params: { name: TITLE, cause } }, "tunnel-1"));
-    expect(rescrapeFeet(markup)).toHaveLength(0);
-  });
-
-  it("is not offered for a reason served with no cause, which claims no way out", async () => {
+  it("are the same for a reason served with no cause", async () => {
     const markup = await drawn(card({ code: UNVERIFIED, params: { name: TITLE } }, "tunnel-1"));
     expect(rescrapeFeet(markup)).toHaveLength(0);
-  });
-
-  it("is not offered on a card no tunnel carries yet", async () => {
-    const markup = await drawn(card({ code: UNVERIFIED, params: { name: TITLE, cause: "staged_no_id" } }, null));
-    expect(rescrapeFeet(markup)).toHaveLength(0);
+    expect(markup).toContain("data-journey-requeue");
   });
 });

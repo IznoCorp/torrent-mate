@@ -105,11 +105,9 @@ export function TodoTab(): ReactElement {
     if (cause === "step")
       return offeredFeet([
         ...ofJourney(card, { label: t("screens.acquisition.todoRequeueFoot"), attributes: { "data-journey-requeue": card.title, ...onJourney(card) } }),
-        // A FOLDER TO FILE WHOSE OWN NFO NAMES NO ID (row 949) is unblocked by identifying it again, which « Relancer »
-        // does not do: the journey's own rescrape, the one its panel offers, is the way out the sentence names.
-        ...(card.failedReason?.params.cause === "staged_no_id"
-          ? ofJourney(card, { label: t("panels.journey.rescrape"), attributes: { "data-journey-rescrape": card.title, ...onJourney(card) } })
-          : []),
+        // THE CARD KEEPS TWO FEET (row 949): a third, « Re-scraper ce passage », made the card of a folder to file with no
+        // readable id taller than R47 allows its poster, and at 390 px beside the two others it wrapped. The journey's
+        // own rescrape stands in its panel, under the whole sentence that names it.
         { label: t("screens.acquisition.abandonFoot"), attributes: { "data-journey-abandon": card.title, ...onFolder(card) } },
       ], card, rights);
     // NOTHING FOUND, NOTHING TO CONFIRM: « Corriger » looks the item up again, « Revérifier »

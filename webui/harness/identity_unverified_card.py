@@ -8,9 +8,13 @@ THE CARD SAYS THE STEP AND A SHORT CAUSE; THE WHOLE SENTENCE WITH ITS WAY OUT IS
 1. `acq-todo-identity-old-style`: the card of « À traiter » says « L'étape … a échoué : <the short cause> » (no name,
    no way out, no full stop) and offers « Relancer » and « Abandonner » — no « Re-scraper ce passage », which would
    not lift this cause;
-2. `acq-todo-identity-staged-no-id`: the card says the same line for the folder to file, and offers « Relancer »,
-   « Re-scraper ce passage » and « Abandonner »: the passage's own rescrape is its way out;
-3. `run-detail-dispatch-identity-unverified`: the run page says the whole sentence in French, by the reason's typed
+2. `acq-todo-identity-staged-no-id`: the card says the same line for the folder to file, and offers « Relancer » and
+   « Abandonner » only (a third foot, « Re-scraper ce passage », made the card taller than R47 allows its poster, and
+   wrapped at 390 px beside the two others);
+3. the BODY of each of those two cards opens the journey panel, which says the whole sentence with its way out, once,
+   directly above the panel's acts, « Re-scraper ce passage » among them; the panel of a card with no failed step says
+   no failed step;
+4. `run-detail-dispatch-identity-unverified`: the run page says the whole sentence in French, by the reason's typed
    `failedReason`, with the way out the old-style NFO has (the folder's sheet, « Re-scraper les métadonnées »), never
    the guard's English line.
 
@@ -44,6 +48,9 @@ CROP_BOUND = 2.5
 # The raw English line of the guard, which no screen shows.
 RAW = "Replace blocked"
 RESCRAPE_FOOT = WORDS["panels"]["journey"]["rescrape"]
+# The opening of the sentence a card stopped on a failed step says (« L'étape « … » a échoué »): none of it on a card
+# that stopped on no step.
+STEP_SAID = SURFACES["card"]["failedStep"].split("{{step}}")[0]
 SHOTS = os.environ.get("TM_SHOTS")
 
 # One card of « À traiter », by its title: its sentence and each foot.
@@ -64,6 +71,35 @@ TODO_CARD = """(title) => {
     cardHeight: Math.round(card.getBoundingClientRect().height),
     poster: Math.round(card.querySelector('[data-part="card/poster"]')?.getBoundingClientRect().width ?? 0),
     rescrape: card.querySelectorAll('[data-journey-rescrape]').length,
+  };
+}"""
+# The body of one card of « À traiter », by its title, tapped: the journey panel it opens.
+OPEN_PANEL = """(title) => {
+  const card = [...document.querySelectorAll('#view [data-part="card"]:not([data-outage])')]
+    .find(one => one.querySelector('[data-part="card/title"]')?.textContent.trim() === title);
+  const body = card?.querySelector('[data-part="card/body"][data-panel]') ?? null;
+  body?.click();
+  return body !== null;
+}"""
+# The first card of « À traiter » that stopped on no step, its body tapped.
+OPEN_PLAIN_PANEL = """(stepSaid) => {
+  const card = [...document.querySelectorAll('#view [data-part="card"]:not([data-outage])')]
+    .find(one => one.querySelector('[data-part="card/body"][data-panel]')
+      && !(one.querySelector('[data-part="card/reason"]')?.textContent ?? '').includes(stepSaid));
+  const body = card?.querySelector('[data-part="card/body"][data-panel]') ?? null;
+  body?.click();
+  return body !== null;
+}"""
+# The open panel: its text, its acts in order, and where the sentence stands among them.
+PANEL_READ = """() => {
+  const sheet = document.querySelector('#sheet');
+  if (!sheet || !sheet.hasAttribute('data-open')) return null;
+  const text = sheet.innerText.replace(/\\s+/g, ' ').trim();
+  const actions = [...sheet.querySelectorAll('[data-part="sheet/action"]')];
+  return {
+    text,
+    actions: actions.map(one => one.textContent.trim()),
+    firstActionAt: actions.length ? text.indexOf(actions[0].textContent.trim()) : -1,
   };
 }"""
 RUN_ERROR = "()=>document.querySelector('[data-part=\"run/error\"]')?.textContent.trim() ?? null"
@@ -124,6 +160,52 @@ async def read_old_style_remedy(page, journal):
     )
 
 
+async def read_panel(page, journal, cause):
+    """Holds the journey panel the card's body opens: the whole sentence, once, above the acts, the rescrape among them."""
+    opened = await page.evaluate(OPEN_PANEL, FILM)
+    journal.check(f"the body of « {FILM} » opens its journey panel", opened, "")
+    if not opened:
+        return
+    await page.wait_for_timeout(700)
+    panel = await page.evaluate(PANEL_READ)
+    journal.check("the panel is open", panel is not None, "")
+    if panel is None:
+        return
+    sentence = said(cause, FILM).rstrip(".")
+    where = panel["text"].find(sentence)
+    journal.check(f"it says the whole sentence of {cause} — « {sentence[:60]}… »", where >= 0, panel["text"])
+    journal.check("and says it once", panel["text"].count(sentence) == 1, panel["text"])
+    journal.check(
+        "directly above the acts: before the first of them", 0 <= where < panel["firstActionAt"], str(panel["actions"])
+    )
+    journal.check(f"the act « {RESCRAPE_FOOT} » is in the panel", RESCRAPE_FOOT in panel["actions"], str(panel["actions"]))
+    journal.check(
+        "and no line of it is empty or the guard's English line",
+        RAW not in panel["text"] and "{{" not in panel["text"],
+        panel["text"],
+    )
+
+
+async def close_sheet(page):
+    """Closes the open panel and waits for its animation."""
+    await page.keyboard.press("Escape")
+    await page.wait_for_timeout(400)
+
+
+async def read_plain_panel(page, journal):
+    """Holds that the panel of a card stopped on no step says no failed step."""
+    opened = await page.evaluate(OPEN_PLAIN_PANEL, STEP_SAID)
+    journal.check("a card stopped on no step opens its journey panel", opened, "")
+    if not opened:
+        return
+    await page.wait_for_timeout(700)
+    panel = await page.evaluate(PANEL_READ)
+    journal.check("that panel is open", panel is not None, "")
+    if panel is not None:
+        journal.check("and says no failed step", STEP_SAID not in panel["text"], panel["text"])
+    await close_sheet(page)
+
+
 async def read_run(page, journal):
     """Holds the run page of a skipped filing: the cause in French, never the guard's English line."""
     text = await page.evaluate(RUN_ERROR) or ""
@@ -162,11 +244,21 @@ async def readings(page, journal, size):
     await read_card(page, journal, "old_style_nfo", [ACQUISITION["todoRequeueFoot"], ACQUISITION["abandonFoot"]])
     await read_old_style_remedy(page, journal)
     await shoot(page, f"todo-identity-old-style-{size}")
+    await read_panel(page, journal, "old_style_nfo")
+    await shoot_view(page, f"panel-identity-old-style-{size}")
+    await close_sheet(page)
     await go(page, journal, "acq-todo-identity-staged-no-id")
     await page.evaluate(DISMISS_HINT, HINT)
-    feet = [ACQUISITION["todoRequeueFoot"], RESCRAPE_FOOT, ACQUISITION["abandonFoot"]]
+    feet = [ACQUISITION["todoRequeueFoot"], ACQUISITION["abandonFoot"]]
     await read_card(page, journal, "staged_no_id", feet)
+    await read_old_style_remedy(page, journal)
     await shoot(page, f"todo-identity-staged-no-id-{size}")
+    await read_panel(page, journal, "staged_no_id")
+    await shoot_view(page, f"panel-identity-staged-no-id-{size}")
+    await close_sheet(page)
+    await go(page, journal, "acq-todo-loaded")
+    await page.evaluate(DISMISS_HINT, HINT)
+    await read_plain_panel(page, journal)
     await go(page, journal, "run-detail-dispatch-identity-unverified")
     await read_run(page, journal)
     await shoot_view(page, f"run-dispatch-identity-unverified-{size}")
