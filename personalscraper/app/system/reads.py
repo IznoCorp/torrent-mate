@@ -186,6 +186,9 @@ class SchedulerOff(StrEnum):
 #: The restriction of Plex under ``web.plex_sign_in_only``, as the wire and the interface name it.
 SIGN_IN_ONLY: Final = "sign_in_only"
 
+#: The restriction of the torrent client the configuration switches off (``enabled: false`` on the active one).
+DISABLED: Final = "disabled"
+
 
 @dataclass(frozen=True)
 class ComponentFact:
@@ -198,7 +201,8 @@ class ComponentFact:
         checked_at: When it was last looked at; ``None`` before the first look.
         restriction: What this environment lets the component do, when less than everything:
             :data:`SIGN_IN_ONLY` for Plex under ``web.plex_sign_in_only`` (it serves the sign-in and
-            nothing asks it); ``None`` otherwise.
+            nothing asks it), :data:`DISABLED` for the active torrent client the configuration switches
+            off (nothing asks it either); ``None`` otherwise.
     """
 
     id: str
@@ -251,12 +255,14 @@ class DiskFact:
         state: Offline, under its floor, or with room.
         free_bytes: ``None`` when it cannot be read.
         total_bytes: ``None`` when it cannot be read.
+        floor_bytes: The free space under which the engine files nothing on it, read from the key it reads.
     """
 
     id: str
     state: DiskState
     free_bytes: int | None
     total_bytes: int | None
+    floor_bytes: int
 
 
 @dataclass(frozen=True)
@@ -621,7 +627,7 @@ def _sentinel(path: Path, now: float) -> tuple[bool, float | None]:
         return False, None
 
 
-def _disk(disk_id: str, path: Path, floor_bytes: float) -> DiskFact:
+def _disk(disk_id: str, path: Path, floor_bytes: int) -> DiskFact:
     """Read a mounted disk's space against its floor.
 
     Args:
@@ -636,9 +642,9 @@ def _disk(disk_id: str, path: Path, floor_bytes: float) -> DiskFact:
         usage = shutil.disk_usage(path)
     except OSError as exc:
         log.warning("app.system.disk_unreadable", disk=disk_id, error=type(exc).__name__)
-        return DiskFact(disk_id, DiskState.OFFLINE, None, None)
+        return DiskFact(disk_id, DiskState.OFFLINE, None, None, floor_bytes)
     state = DiskState.NEARLY_FULL if usage.free < floor_bytes else DiskState.ROOM
-    return DiskFact(disk_id, state, usage.free, usage.total)
+    return DiskFact(disk_id, state, usage.free, usage.total, floor_bytes)
 
 
 def _counted(fact_id: str, count: int, parts: dict[str, int] | None = None) -> IndexFact:
@@ -828,6 +834,12 @@ class SystemReads:
                 # Nothing asks Plex here, whatever an earlier look left in the row: it serves the sign-in.
                 facts.append(ComponentFact(component_id, ServiceState.UNKNOWN, None, None, SIGN_IN_ONLY))
                 continue
+            if kind is ComponentKind.DEPENDENCY and component_id == "qbittorrent" and self._config.torrent.client_off():
+                # The probe asks nobody for a client that is off (switched off or never configured: ``client_off``,
+                # the rule every reader shares), so its row only says « unknown »: a served state of its own,
+                # which is not the one of a client that is on and silent.
+                facts.append(ComponentFact(component_id, ServiceState.UNKNOWN, None, None, DISABLED))
+                continue
             row = self._store.components.get(kind, component_id)
             if row is None:
                 facts.append(ComponentFact(component_id, ServiceState.UNKNOWN, None, None))
@@ -897,21 +909,23 @@ class SystemReads:
         Returns:
             One fact per disk.
         """
-        floor = self._config.thresholds.min_free_space_disk_gb * _GIB
+        # Each floor as the engine computes it (dispatch/disk_full.py): the same key, the same rounding.
+        floor = int(self._config.thresholds.min_free_space_disk_gb * _GIB)
         facts = [
             _disk(disk.id, disk.path, floor)
             if get_disk_status(disk).is_mounted
-            else DiskFact(disk.id, DiskState.OFFLINE, None, None)
+            else DiskFact(disk.id, DiskState.OFFLINE, None, None, floor)
             for disk in self._config.disks
         ]
         staging = self._config.paths.staging_dir
         # The staging may live on the system disk, which is always there; under an unmounted volume's
         # name, the folder the engine creates again on the system disk is not that volume.
         volume = volume_of(str(staging))
+        staging_floor = int(self._config.thresholds.min_free_space_staging_gb * _GIB)
         facts.append(
-            _disk(STAGING_DISK_ID, staging, self._config.thresholds.min_free_space_staging_gb * _GIB)
+            _disk(STAGING_DISK_ID, staging, staging_floor)
             if volume is None or is_mounted(volume)
-            else DiskFact(STAGING_DISK_ID, DiskState.OFFLINE, None, None)
+            else DiskFact(STAGING_DISK_ID, DiskState.OFFLINE, None, None, staging_floor)
         )
         return tuple(facts)
 

@@ -18,6 +18,10 @@ for the first seed asked.
 
 Each provider is asked by the id it numbers titles with (TMDB's, TVDB's; IMDb's for Trakt and the
 rest): a seed holding no such id costs the provider no call and the run no slot.
+
+Each run that asks keeps, per source, how its calls ended (``suggestion_source``, row 916): a call answered; none
+did and one was refused (401, 403: the source refuses our key); none did and none was refused (an outage). It is
+derived here and only here; the screens read it served.
 """
 
 from __future__ import annotations
@@ -26,8 +30,8 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Protocol
 
-from personalscraper.acquire.domain import FollowKind, SuggestionReason, SuggestionRow
-from personalscraper.api._contracts import MediaType
+from personalscraper.acquire.domain import FollowKind, SourceOutcomeRow, SuggestionReason, SuggestionRow
+from personalscraper.api._contracts import ApiError, MediaType
 from personalscraper.api.metadata._base import Recommendation
 from personalscraper.core.identity import MediaRef
 from personalscraper.logger import get_logger
@@ -56,6 +60,9 @@ DEFAULT_MAX_SEEDS: Final[int] = 25
 
 #: The ``MediaRef`` field a provider numbers titles with; every other provider is asked by IMDb id.
 _NATIVE_ID: Final[dict[str, str]] = {"tmdb": "tmdb_id", "tvdb": "tvdb_id"}
+
+#: The statuses by which a source refuses our key: told apart from an outage (a timeout, a 5xx, a 429) (row 916).
+_REFUSAL_STATUSES: Final[frozenset[int]] = frozenset({401, 403})
 
 
 class Recommender(Protocol):
@@ -115,6 +122,57 @@ class _Seed:
     kind: FollowKind
     reason: SuggestionReason
     key: str
+
+
+@dataclass
+class _Tally:
+    """How one source's calls of a run went, folded into its outcome (row 916).
+
+    Attributes:
+        answered: Whether a call answered.
+        refused: The status of the last refusal (401, 403), ``None`` when no call was refused.
+        status: The status of the last failure that came with one, ``None`` when none did.
+        asked: Whether the source was called at all.
+    """
+
+    answered: bool = False
+    refused: int | None = None
+    status: int | None = None
+    asked: bool = False
+
+    def failed(self, exc: Exception) -> None:
+        """Count one failed call.
+
+        Args:
+            exc: What the call raised: an :class:`ApiError` carries its status; anything else (a timeout, a lost
+                connection, an open circuit) came with none.
+        """
+        self.asked = True
+        if isinstance(exc, ApiError):
+            # STATUS 0 IS NO STATUS: an ApiError raised on a body that was no JSON (``trakt.py``) carries 0, and
+            # « HTTP 0 » is no answer the server gave; it is stored as none came.
+            self.status = exc.http_status or None
+            if exc.http_status in _REFUSAL_STATUSES:
+                self.refused = exc.http_status
+
+    def row(self, provider: str, now: int) -> SourceOutcomeRow:
+        """Fold the run's calls into the source's outcome.
+
+        A call that answered makes the source ``answered``; else one refusal makes it ``refused``, whatever else
+        failed beside it (a refusal mixed with timeouts is a refusal); else it is ``unreachable``.
+
+        Args:
+            provider: The source.
+            now: The refresh's unix time.
+
+        Returns:
+            The row the store keeps.
+        """
+        if self.answered:
+            return SourceOutcomeRow(provider, "answered", None, now)
+        if self.refused is not None:
+            return SourceOutcomeRow(provider, "refused", self.refused, now)
+        return SourceOutcomeRow(provider, "unreachable", self.status, now)
 
 
 def _identity(ref: MediaRef, kind: FollowKind) -> set[tuple[str, ...]]:
@@ -235,6 +293,7 @@ def refresh_suggestions(
         return SuggestionsRefreshReport()
 
     deck: dict[tuple[str, str, str], SuggestionRow] = {}
+    tallies = {p.provider_name: _Tally() for p in providers}
     asked = failed = remaining = seeds_asked = 0
     asked_seeds: dict[str, int] = {}
     last_asked = store.suggestions.seeds_asked_at()
@@ -247,20 +306,42 @@ def refresh_suggestions(
             remaining += 1
             continue
         seeds_asked += 1
-        answered, unanswered = _ask_seed(usable, seed, now, deck)
+        answered, unanswered = _ask_seed(usable, seed, now, deck, tallies)
         asked += answered
         failed += unanswered
         if answered:
             asked_seeds[seed.key] = now
 
+    _record_outcomes(store, tallies, now)
     if asked == 0:
         return SuggestionsRefreshReport(failed=failed, remaining=remaining)
     store.suggestions.replace_deck(list(deck.values()), asked_seeds=asked_seeds)
     return SuggestionsRefreshReport(asked=asked, failed=failed, stored=len(deck), remaining=remaining)
 
 
+def _record_outcomes(store: AcquireStore, tallies: dict[str, _Tally], now: int) -> None:
+    """Keep how the run's ask of each source ended; a failed write never fails the run (row 916).
+
+    Args:
+        store: The acquire store.
+        tallies: Each provider's calls of the run; a provider no seed could be asked of is not written.
+        now: The refresh's unix time.
+    """
+    rows = [tally.row(provider, now) for provider, tally in tallies.items() if tally.asked]
+    if not rows:
+        return
+    try:
+        store.suggestions.record_outcomes(rows)
+    except Exception:  # noqa: BLE001 — the outcome is told to the screens; losing it must not lose the run's counts
+        log.warning("acquire.suggestions_refresh.outcome_write_failed", exc_info=True)
+
+
 def _ask_seed(
-    usable: list[tuple[Recommender, str]], seed: _Seed, now: int, deck: dict[tuple[str, str, str], SuggestionRow]
+    usable: list[tuple[Recommender, str]],
+    seed: _Seed,
+    now: int,
+    deck: dict[tuple[str, str, str], SuggestionRow],
+    tallies: dict[str, _Tally],
 ) -> tuple[int, int]:
     """Ask every provider that can be asked about one seed and add what they recommend to the deck.
 
@@ -271,6 +352,7 @@ def _ask_seed(
         seed: The seed.
         now: The refresh's unix time.
         deck: The deck being built, by ``(provider, provider_id, kind)``.
+        tallies: Each provider's calls of the run, told how this one went.
 
     Returns:
         ``(answered, failed)`` provider calls.
@@ -279,9 +361,12 @@ def _ask_seed(
     answered = failed = 0
     for provider, media_id in usable:
         recommendations = _ask(provider, media_id, media_type, seed)
-        if recommendations is None:
+        tally = tallies[provider.provider_name]
+        if isinstance(recommendations, Exception):
+            tally.failed(recommendations)
             failed += 1
             continue
+        tally.answered = tally.asked = True
         answered += 1
         for rec in recommendations:
             row = _row_of(rec, seed, now)
@@ -290,7 +375,7 @@ def _ask_seed(
     return answered, failed
 
 
-def _ask(provider: Recommender, media_id: str, media_type: MediaType, seed: _Seed) -> list[Recommendation] | None:
+def _ask(provider: Recommender, media_id: str, media_type: MediaType, seed: _Seed) -> list[Recommendation] | Exception:
     """Ask one provider for a seed's recommendations, fail-soft.
 
     Args:
@@ -300,7 +385,7 @@ def _ask(provider: Recommender, media_id: str, media_type: MediaType, seed: _See
         seed: The seed (named in the log).
 
     Returns:
-        The recommendations (possibly none); ``None`` when the provider failed.
+        The recommendations (possibly none); what the provider raised when it failed.
     """
     try:
         return provider.get_recommendations(media_id, media_type)
@@ -311,7 +396,7 @@ def _ask(provider: Recommender, media_id: str, media_type: MediaType, seed: _See
             seed=seed.key,
             error=str(exc),
         )
-        return None
+        return exc
 
 
 def _row_of(rec: Recommendation, seed: _Seed, now: int) -> SuggestionRow | None:

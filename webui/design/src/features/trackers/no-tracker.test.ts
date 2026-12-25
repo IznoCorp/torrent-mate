@@ -17,6 +17,8 @@ const untracked: Download = { ...seeded, tracker: null, crossSeed: null };
 const owed: Obligation = {
   infoHash: untracked.infoHash, sourceTracker: "c411", title: null, dispatchedPath: null, minimumRatio: 1,
   requiredRatio: 1.1, seedRule: "time_or_ratio", minimumSeedTimeSeconds: 259200, observedRatio: null, accumulatedSeedTimeSeconds: null,
+  ruleShown: "same", writtenRule: { seedRule: "time_or_ratio", minimumRatio: 1, minimumSeedTimeSeconds: 259200 },
+  todayRule: { seedRule: "time_or_ratio", minimumRatio: 1, minimumSeedTimeSeconds: 259200 }, metEarlierAt: null,
   hitAndRunCount: null, addedAt: 1790601605, satisfiedAt: null, satisfiedBy: null, breachedAt: null,
   releasedAt: null, releasedBy: null, crossSeedOf: null,
 };

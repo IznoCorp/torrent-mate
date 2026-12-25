@@ -569,8 +569,8 @@ class TestGetSeriesEpisodes:
         assert sd.tv_id == "81189"
         assert sd.season_number == 1
         assert len(sd.episodes) > 0
-        # Single GET call
-        assert transport.get.call_count == 1
+        # One GET per list: the translated list, then the default list (the reference).
+        assert transport.get.call_count == 2
 
     def test_multi_page_pagination(self, client: TVDBClient, transport: MagicMock) -> None:
         """When links.next is non-empty, the loop fetches additional pages."""
@@ -588,10 +588,11 @@ class TestGetSeriesEpisodes:
                 "links": {"next": None},
             },
         }
-        transport.get.side_effect = [page0, page1]
+        # Two pages of the translated list, then two of the default list.
+        transport.get.side_effect = [page0, page1, page0, page1]
         sd = client.get_series_episodes(1, 1)
         assert len(sd.episodes) == 2
-        assert transport.get.call_count == 2
+        assert transport.get.call_count == 4
 
     def test_get_episodes_string_id(self, client: TVDBClient, transport: MagicMock) -> None:
         """The ``get_episodes`` capability accepts a string series_id via int coercion."""
@@ -607,7 +608,8 @@ class TestGetSeriesEpisodes:
         }
         sd = client.get_series_episodes(1, 1)
         assert sd.episodes == []
-        assert transport.get.call_count == 1
+        # One page of each list: the translated list, empty, falls back to the default list.
+        assert transport.get.call_count == 2
 
 
 # ── get_videos ────────────────────────────────────────────────────────

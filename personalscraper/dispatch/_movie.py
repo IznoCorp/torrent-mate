@@ -14,7 +14,7 @@ from personalscraper.dispatch._item import (
     canonical_name_from_destination,
     replace_transfer,
 )
-from personalscraper.dispatch._types import DispatchResult, FilingPrecedencePort
+from personalscraper.dispatch._types import DispatchResult, FilingPrecedencePort, GuardVeto
 from personalscraper.dispatch.crash_recovery import replace_tmp_dirs
 from personalscraper.dispatch.filing_signal import announce_filed
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability
@@ -56,15 +56,22 @@ def _replace_guard(staging_dir: Path, target_dir: Path) -> str | None:
         target_dir: The disk folder the replace would supersede.
 
     Returns:
-        The reason the replace is refused, or ``None`` when it may proceed.
+        The reason the replace is refused (a :class:`GuardVeto` carrying its own step reason for a landing or
+        an unlisted folder), or ``None`` when it may proceed.
     """
     landings = merge_landings_in(target_dir)
     if landings is None:
         log.warning("dispatch.replace_unlisted", target=str(target_dir))
-        return f"Not replaced: {target_dir} cannot be listed, what it holds is unknown"
+        return GuardVeto(
+            f"Not replaced: {target_dir} cannot be listed, what it holds is unknown",
+            StepReason(StepReasonCode.DISPATCH_FOLDER_UNLISTED, {"name": staging_dir.name, "path": str(target_dir)}),
+        )
     if landings:
         log.warning("dispatch.replace_merge_landing", target=str(target_dir), landings=[str(p) for p in landings])
-        return f"Not replaced: {target_dir} holds a merge landing, to check by hand: {', '.join(map(str, landings))}"
+        return GuardVeto(
+            f"Not replaced: {target_dir} holds a merge landing, to check by hand: {', '.join(map(str, landings))}",
+            StepReason(StepReasonCode.DISPATCH_MERGE_LANDING_KEPT, {"name": staging_dir.name, "path": str(target_dir)}),
+        )
     return replace_identity_conflict(staging_dir, target_dir)
 
 

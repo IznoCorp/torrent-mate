@@ -109,7 +109,8 @@ the reasons are in [`storage.md`](storage.md#capability-table).
   `<title>.nfo`; the show's `tvshow.nfo`, TVDB first) and allows only a **proven** identity: at least one provider on
   both sides, equal on every provider they share. It blocks on a mismatch, and also when the identity cannot be proven:
   a side with no id, an NFO that cannot be read (never taken for « no id »), or no provider in common
-  (`step.dispatch.identity_unverified`). The medium stays staged.
+  (`step.dispatch.identity_unverified`, whose `cause` says which: `old_style_nfo`, `no_id`, `unreadable`, `staged_no_id`,
+  `no_common_provider`; no `cause` when none can be told, a merge landing to check by hand for one; `_identity.unverified_cause`, computed after the veto, never decides it). The medium stays staged.
 - **Locks.** The batch dispatch runs as the writer its admission makes (`app/supervisor/hold.py`). A tunnel's dispatch (a filing started from the interface)
   holds the disk lock of the destination (`dispatch_disk_lock`) and the library folder lock of the folder it files into,
   so two tunnels onto one disk serialise and a library deletion waits for a tunnel filing into the folder it deletes. The

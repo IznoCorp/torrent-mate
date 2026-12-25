@@ -61,10 +61,12 @@ from personalscraper.app.supervisor.model import TunnelAction
 from personalscraper.app.tunnels.blocks import (
     DETAIL_ERROR_CODE,
     DETAIL_ERROR_PARAMS,
+    DETAIL_STEP_REASON,
     RungBlocked,
     RungOwned,
     RungRefused,
     RungVanished,
+    step_reason_json,
 )
 from personalscraper.app.tunnels.events import (
     TunnelAdmitted,
@@ -751,11 +753,14 @@ def _step_error_details(exc: Exception) -> BlockDetails:
         exc: What the step raised.
 
     Returns:
-        The block's details; the code and its facts travel with the text to the passage's run row.
+        The block's details; the code and its facts travel with the text to the passage's run row, and the
+        step's own reason with them.
     """
     details: BlockDetails = {"error": (str(exc) or type(exc).__name__)[:_ERROR_CHARS]}
     if isinstance(exc, RungRefused) and exc.code is not None:
         details.update({DETAIL_ERROR_CODE: exc.code.value, DETAIL_ERROR_PARAMS: json.dumps(exc.params)})
+    if isinstance(exc, RungRefused) and exc.step_reason is not None:
+        details[DETAIL_STEP_REASON] = step_reason_json(exc.step_reason)
     return details
 
 

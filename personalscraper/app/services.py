@@ -41,6 +41,7 @@ if TYPE_CHECKING:
     from personalscraper.app.acquisition.completeness import FollowCompleteness
     from personalscraper.app.acquisition.follows import FollowService
     from personalscraper.app.acquisition.ranking import RankingPreview
+    from personalscraper.app.acquisition.recommendation_sources import RecommendationSources
     from personalscraper.app.acquisition.releases import ReleaseOffers
     from personalscraper.app.acquisition.search import ProviderSearch
     from personalscraper.app.acquisition.seasons import SeasonAsk
@@ -85,6 +86,7 @@ class AcquisitionServices:
         ranking: The ranking editor's preview, its samples scored with each tracker's ratio standing.
         search: The metadata providers' search and lookup by identifier.
         suggestions: The deck of titles worth following.
+        sources: How the last suggestions refresh's ask of each recommendation source ended.
         triggers: The detect, search and grab passes asked of the supervisor, and the schedule.
     """
 
@@ -95,6 +97,7 @@ class AcquisitionServices:
     ranking: RankingPreview
     search: ProviderSearch
     suggestions: Suggestions
+    sources: RecommendationSources
     triggers: AcquisitionRuns
 
 

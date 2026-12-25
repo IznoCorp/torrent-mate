@@ -33,12 +33,14 @@ class DiskFact(ContractModel):
         state: Offline, under its floor, or with room.
         free_bytes: ``None`` when it cannot be read.
         total_bytes: ``None`` when it cannot be read.
+        floor_bytes: The free space under which the engine files nothing on it (row 905).
     """
 
     id: str
     state: reads.DiskState
     free_bytes: int | None
     total_bytes: int | None
+    floor_bytes: int
 
     @classmethod
     def from_fact(cls, fact: reads.DiskFact) -> DiskFact:
@@ -50,7 +52,13 @@ class DiskFact(ContractModel):
         Returns:
             The body.
         """
-        return cls(id=fact.id, state=fact.state, free_bytes=fact.free_bytes, total_bytes=fact.total_bytes)
+        return cls(
+            id=fact.id,
+            state=fact.state,
+            free_bytes=fact.free_bytes,
+            total_bytes=fact.total_bytes,
+            floor_bytes=fact.floor_bytes,
+        )
 
 
 class IndexFact(ContractModel):

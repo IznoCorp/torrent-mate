@@ -248,7 +248,7 @@ function isEligible(pair: CrossSeedPair, titleExcluded: boolean, originComplete:
     && !isDraft(pair);
 }
 
-/** Who switched a tracker itself off: the operator, or a failure (« Injoignable », a refused identifier). */
+/** Who switched a tracker itself off: the operator, a failure (« Injoignable », a refused identifier), or no client. */
 export type TrackerOff = NonNullable<Schemas["Tracker"]["disabled"]>["by"];
 
 /**

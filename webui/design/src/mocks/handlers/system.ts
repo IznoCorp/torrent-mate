@@ -8,6 +8,7 @@ import SCHEDULERS from "../seeds/schedulers.json";
 import SERVICES from "../seeds/services.json";
 import { GET, route } from "./shared";
 import { mockState } from "../state";
+import { trackersState } from "../trackers-state";
 import { heldCauses, serviceDownSince } from "./posed-block";
 import type { Schemas } from "../../lib/contract-schemas";
 import type { MockRoute } from "../router";
@@ -21,12 +22,17 @@ const TO_CLEAN: Schemas["IndexFact"]["state"] = "to_clean";
 /**
  * The disks as the layer answers them: the seed, or its posed healthy twin.
  *
+ * THE TWIN'S FIGURE AGREES WITH ITS WORD (row 905): the line states the floor, so a disk posed with room is posed
+ * with more free space than its floor, never « de la place » under it.
+ *
  * @returns What the read answers at rest.
  */
 function disksAsPosed(): Schemas["DiskFact"][] {
   const seeded = DISKS as Schemas["DiskFact"][];
   if (!mockState().machineHealthy) return seeded;
-  return seeded.map((disk) => (disk.state === NEARLY_FULL ? { ...disk, state: "room" } : disk));
+  return seeded.map((disk) => (disk.state === NEARLY_FULL
+    ? { ...disk, state: "room", freeBytes: Math.max(disk.freeBytes ?? 0, 2 * disk.floorBytes) }
+    : disk));
 }
 
 /**
@@ -48,12 +54,19 @@ function indexAsPosed(): Schemas["IndexFact"][] {
  * @returns The fact, down with its `since` when a block posed it so.
  */
 function downWhenPosed(fact: Schemas["DependencyFact"]): Schemas["DependencyFact"] {
+  // A CLIENT THAT IS OFF (switched off or never configured) is served as the server serves it: no state, said disabled.
+  if (fact.id === "qbittorrent" && trackersState().clientOff) {
+    return { id: fact.id, state: "unknown", since: null, checkedAt: null, restriction: "disabled" };
+  }
   const since = serviceDownSince(fact.id);
   return since === undefined ? fact : { ...fact, state: "offline", since };
 }
 
 // A library with no disk to receive a medium (maquette-blocked § 1.2).
 const LIBRARY_FULL = "library_full";
+
+// The staging disk's id, as the server serves it: no library disk, so never short of room for a full library.
+const STAGING = "staging";
 
 /**
  * The disks as a posed block leaves them — the door « Voir les disques » lands on
@@ -75,10 +88,14 @@ const LIBRARY_FULL = "library_full";
 function disksUnderBlocks(disks: Schemas["DiskFact"][]): Schemas["DiskFact"][] {
   const causes = heldCauses();
   const library = causes.has(LIBRARY_FULL)
-    ? disks.map((disk) => ({ ...disk, state: NEARLY_FULL, freeBytes: null, totalBytes: null }))
+    ? disks.map((disk) => (disk.id === STAGING
+      ? disk
+      : { ...disk, state: NEARLY_FULL, freeBytes: null, totalBytes: null }))
     : disks;
   const named = DISKS_BLOCKED as Record<string, Schemas["DiskFact"]>;
-  return [...Object.keys(named).filter((cause) => causes.has(cause)).map((cause) => named[cause]), ...library];
+  const posed = Object.keys(named).filter((cause) => causes.has(cause)).map((cause) => named[cause]);
+  // A disk a block poses replaces its row at rest: the staging is served once, as the server serves it.
+  return [...posed, ...library.filter((disk) => !posed.some((one) => one.id === disk.id))];
 }
 
 /** The scheduled jobs posed off, per state of the layer — renewed by a reset like the rest of its state. */

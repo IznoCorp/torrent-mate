@@ -8,7 +8,7 @@ WHAT IS READ, at 390 and on desktop, on the named states posed on an INVENTED en
 tracker nor figure) owing a running obligation (floor 1.0):
 
 1. `torrent-panel-ratio-time-or-ratio` — the « Ratio qui libère » line says the ratio and what makes it:
-   « 1,10 = minimum du tracker 1,0 + marge 0,1 »;
+   « 1,10 = minimum de la règle appliquée 1,0 + marge 0,1 »;
 2. `torrent-panel-ratio-time-only` — no « Ratio qui libère » line, the seed time owed still said.
 
 A capture of each state is written for the pull request (`torrent-ratio-<width>-<state>`).
