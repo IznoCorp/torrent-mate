@@ -58,7 +58,7 @@ from __future__ import annotations
 import os
 import sqlite3
 import time
-from collections.abc import Generator, Sequence
+from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Literal
@@ -1654,7 +1654,11 @@ class _SeedSubStore:
         return len(self.mark_breached_rows_under(path, breached_at))
 
     def mark_breached_rows_under(
-        self, path: Path, breached_at: int, *, spare: frozenset[str] = frozenset()
+        self,
+        path: Path,
+        breached_at: int,
+        *,
+        owed: Callable[[SeedObligation], bool] | None = None,
     ) -> list[SeedObligation]:
         """Set ``breached_at`` on every active obligation under *path*, and return the rows marked.
 
@@ -1678,27 +1682,34 @@ class _SeedSubStore:
         Args:
             path: Absolute path whose active obligations should be breached.
             breached_at: Unix epoch seconds to stamp on ``breached_at``.
-            spare: Info hashes (lower case) whose rows are left unmarked: their torrent still seeds
-                its own files, elsewhere than *path* (row 884).
+            owed: Whether a candidate row is breached, asked of each row under *path* inside the write
+                transaction, so the row judged is the row marked; a row it answers ``False`` for (met, or
+                its torrent's files not broken) is left unmarked (row 1013). ``None`` marks every
+                candidate. Whatever it raises rolls the transaction back: nothing is marked.
 
         Returns:
             The obligations this call marked, as they stand once marked.
+
+        Raises:
+            Exception: Whatever *owed* or the store raises, once the transaction is rolled back.
         """
         self._conn.row_factory = sqlite3.Row
         with _write_tx(self._conn):
             candidates = self._conn.execute(
                 """
-                SELECT id, info_hash, dispatched_path FROM seed_obligation
+                SELECT id, info_hash, source_tracker, dispatched_path,
+                       min_seed_time_s, min_ratio, added_at,
+                       satisfied_at, breached_at, released_at, absent_since, seed_rule,
+                       satisfied_by, observed_ratio, observed_seed_time_s, observed_at
+                FROM seed_obligation
                 WHERE dispatched_path IS NOT NULL
                   AND released_at IS NULL
                   AND breached_at IS NULL
                 """
             ).fetchall()
-            ids = [
-                r["id"]
-                for r in candidates
-                if r["info_hash"].lower() not in spare and is_same_or_under(r["dispatched_path"], path)
-            ]
+            under = [r for r in candidates if is_same_or_under(r["dispatched_path"], path)]
+            # A row *owed* frees is no breach (row 1013): only the rows it holds breached are marked.
+            ids = [r["id"] for r in under if owed is None or owed(_row_to_seed(r))]
             if not ids:
                 return []
             marks = ", ".join("?" for _ in ids)
