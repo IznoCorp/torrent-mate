@@ -16,8 +16,10 @@ from pathlib import Path
 import pytest
 
 from personalscraper.dispatch import _tv
-from personalscraper.dispatch._item import _covered_episodes
+from personalscraper.dispatch._item import _covered_episodes, _merge_impact
+from personalscraper.indexer.release_linker import parse_episode_span
 from personalscraper.naming_patterns import NamingPatterns
+from personalscraper.scraper.episode_manager import _extract_season_episode
 from personalscraper.scraper.existing_validator import _replace_organised_episode
 from personalscraper.scraper.existing_validator_repair import _dedup_and_move_root_episode
 from tests._destruction_journal import RecordingJournal
@@ -69,9 +71,71 @@ def test_each_bound_of_the_frame_size(token: str, resolution: bool) -> None:
     assert covered == (((1, 4),) if resolution else None)
 
 
-def test_the_bare_fallback_is_untouched() -> None:
-    """A name with no ``SxxEyy``: the scraper's bare ``NxM`` fallback reads the frame size, as before."""
-    assert _covered_episodes("Show - 04 [1920x1080].mkv") == ((20, 108),)
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Show - 04 [1920x1080].mkv",
+        "Show - 04 [1280x720].mkv",
+        "Show - 04 [720x576].mkv",
+        "Show - 04 [3840x2160].mkv",
+        "Show.04.848x480.mkv",
+    ],
+)
+def test_a_frame_size_alone_is_no_episode(name: str) -> None:
+    """A name with no marker but its frame size carries no episode, for every reader of the ``NxM`` form.
+
+    Before: ``1920x1080`` held a ``20x108`` and ``720x576`` a ``20x576``, read as a season and an episode
+    by the scraper's fallback, the dispatch's coverage and the index's episode span.
+    """
+    assert _extract_season_episode(name) == (None, None)
+    assert _covered_episodes(name) == ()
+    assert parse_episode_span(name) is None
+
+
+@pytest.mark.parametrize(
+    ("name", "key"),
+    [
+        ("Show.1x04.mkv", (1, 4)),
+        ("Show 12x103.mkv", (12, 103)),
+        ("Show [1920x1080] 1x04.mkv", (1, 4)),
+        ("Show.2x05.1280x720.mkv", (2, 5)),
+    ],
+)
+def test_a_real_bare_marker_is_still_read_beside_a_frame_size(name: str, key: tuple[int, int]) -> None:
+    """The ``NxM`` marker reads as before, before or after a frame size, which is no further marker."""
+    assert _extract_season_episode(name) == key
+    assert _covered_episodes(name) == (key,)
+    assert parse_episode_span(name) == (key[1], key[1])
+
+
+def test_two_bare_markers_still_leave_the_coverage_unknown() -> None:
+    """``1x01-1x02`` names two episodes no parser here reads together: unknown, as before."""
+    assert _covered_episodes("Show.1x01-1x02.mkv") is None
+    assert _covered_episodes("Show.1x01.1920x1080.E02.mkv") is None
+
+
+@pytest.mark.parametrize("name", ["Show.S01E04.1080p.x264-FLEE2.mkv", "Show.S01E04.MULTi.x265-ZONE7.mkv"])
+def test_a_release_group_ending_in_e_and_digits_is_no_further_marker(name: str) -> None:
+    """Before: ``E2`` of ``FLEE2`` read as a further episode, the coverage of a plain single unknown."""
+    assert _covered_episodes(name) == ((1, 4),)
+
+
+def test_the_merge_keeps_a_library_episode_whose_frame_size_matches_the_staged_ones(tmp_path: Path) -> None:
+    """Two absolute-numbered episodes share only their frame size: merging one leaves the other in place.
+
+    Before: both read as season 20 episode 108, so the staged episode 05 sent the library's episode 04
+    to the merge backup, and the merge's impact counted it destroyed.
+    """
+    source = _tree(tmp_path / "staging" / "Show (2024)", {"Saison 01/Show - 05 [1920x1080].mkv": b"five"})
+    dest = _tree(tmp_path / "disk" / "Show (2024)", {"Saison 01/Show - 04 [1920x1080].mkv": b"four"})
+    backup = tmp_path / "backup"
+
+    destroyed, _ = _merge_impact(source, dest)
+    _tv.purge_episode_conflicts(source, dest, backup)
+
+    assert destroyed == []
+    assert (dest / "Saison 01" / "Show - 04 [1920x1080].mkv").read_bytes() == b"four"
+    assert not backup.exists() or not any(backup.rglob("*.mkv"))
 
 
 # ---------------------------------------------------------------------------

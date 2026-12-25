@@ -451,6 +451,34 @@ class TestDetectNeedsAdditional:
         _, _, needs_episodes = _detect_needs(show, "tvshow", None)
         assert needs_episodes is True
 
+    @pytest.mark.parametrize(
+        "extra",
+        [
+            "Show (2024)-trailer.mp4",
+            "Trailers/Official clip.mp4",
+            "trailers/Official Trailer.mkv",
+            "Saison 01/Sample/show.sample.mkv",
+            "Saison 01/._unnamed clip.mkv",
+        ],
+    )
+    def test_a_trailer_does_not_ask_for_the_episode_pass(self, tmp_path: Path, extra: str) -> None:
+        """A trailer, a sample or an AppleDouble twin beside named episodes is no episode to rename.
+
+        Before: any video without ``SxxEyy`` set ``needs_episodes``, so a show with its trailer went
+        through the episode pass, and its overwrites, on every rescrape.
+        """
+        from personalscraper.maintenance.rescraper import _detect_needs
+
+        show = tmp_path / "Show (2024)"
+        (show / "Saison 01").mkdir(parents=True)
+        (show / "Saison 01" / "Show S01E01 - Pilot.mkv").write_bytes(b"\x00" * 100)
+        (show / extra).parent.mkdir(parents=True, exist_ok=True)
+        (show / extra).write_bytes(b"\x00" * 100)
+
+        _, _, needs_episodes = _detect_needs(show, "tvshow", None)
+
+        assert needs_episodes is False
+
     def test_tvshow_with_named_episodes_no_rename(self, tmp_path: Path) -> None:
         """Files matching SxxExx don't trigger needs_episodes."""
         from personalscraper.maintenance.rescraper import _detect_needs
@@ -983,6 +1011,44 @@ class TestRescrapeEpisodes:
 
         csd.assert_called_once()
         ren.assert_called_once()
+
+    def test_a_trailer_named_like_an_episode_is_not_handed_to_the_renames(self, tmp_path: Path) -> None:
+        """A trailer under ``Trailers/`` named with an episode marker is no episode the pass files.
+
+        Before: every video of the show went to the match, so ``Trailers/Show.S01E02.Trailer.mp4`` was
+        renamed into ``Saison 01/`` as the episode it advertises.
+        """
+        from personalscraper.maintenance.rescraper import _rescrape_episodes
+        from personalscraper.naming_patterns import NamingPatterns
+
+        show = tmp_path / "Show (2024)"
+        (show / "Saison 01").mkdir(parents=True)
+        (show / "Trailers").mkdir()
+        episode = show / "Saison 01" / "Show.S01E01.mkv"
+        episode.write_bytes(b"\x00" * 100)
+        (show / "Trailers" / "Show.S01E02.Trailer.mp4").write_bytes(b"\x00" * 100)
+        (show / "Show.S01E02-trailer.mp4").write_bytes(b"\x00" * 100)
+
+        tmdb = MagicMock()
+        episodes = []
+        for number in (1, 2):
+            ep = MagicMock()
+            ep.episode_number = number
+            ep.title = f"Invented {number}"
+            episodes.append(ep)
+        season_data = MagicMock()
+        season_data.episodes = episodes
+        tmdb.get_tv_season.return_value = season_data
+
+        with (
+            patch("personalscraper.scraper.episode_manager.create_season_dirs"),
+            patch("personalscraper.scraper.episode_manager.rename_episodes") as ren,
+        ):
+            _rescrape_episodes(
+                show, {"id": 1}, "tmdb", 1, _mock_registry(tmdb=tmdb, tvdb=MagicMock()), NamingPatterns(), dry_run=True
+            )
+
+        assert list(ren.call_args.args[0]) == [episode]
 
     def test_no_matched_episodes_skips_rename(self, tmp_path: Path) -> None:
         """If match_episode_files returns empty, rename_episodes is NOT called."""
@@ -2641,3 +2707,105 @@ class TestStoredIdMustNameTheFolder:
         artwork_dl.download_tvshow_artwork.assert_not_called()
         assert result is not None
         assert result.actions_skipped == ["id_mismatch"]
+
+
+class _WritingGenerator:
+    """An NFO writer that notes what the journal held when it wrote.
+
+    Attributes:
+        journal: The journal read at the write.
+        seen: The journal's details at the moment of the write.
+        fails: Whether the write raises.
+    """
+
+    def __init__(self, journal, *, fails: bool = False) -> None:
+        """Keep the journal to read.
+
+        Args:
+            journal: The recording journal.
+            fails: Make the write raise ``OSError``.
+        """
+        self.journal = journal
+        self.seen: list[object] = []
+        self.fails = fails
+
+    def write_nfo(self, xml: str, path: Path) -> None:
+        """Note the journal's rows, then write or fail.
+
+        Args:
+            xml: The content.
+            path: The destination.
+
+        Raises:
+            OSError: When built with ``fails``.
+        """
+        self.seen = [row["detail"] for row in self.journal.rows]
+        if self.fails:
+            raise OSError("disk full")
+        path.write_text(xml)
+
+
+class TestWriteNfoJournaled:
+    """The overwrite of an NFO is journaled around the act, its intent first."""
+
+    _DETAIL = "library-rescrape: NFO regenerated over the previous one"
+
+    def test_the_intent_row_is_written_before_the_overwrite(self, tmp_path: Path) -> None:
+        """Before: the write came first and the only row after it, so a stopped overwrite left no trace."""
+        from personalscraper.maintenance.rescraper import _write_nfo_journaled
+        from tests._destruction_journal import RecordingJournal
+
+        nfo = tmp_path / "tvshow.nfo"
+        nfo.write_text("<old/>")
+        journal = RecordingJournal()
+        writer = _WritingGenerator(journal)
+
+        _write_nfo_journaled(writer, "<new/>", nfo, journal, "run-1")
+
+        assert writer.seen == [f"intent: {self._DETAIL}"]
+        assert [row["detail"] for row in journal.rows] == [f"intent: {self._DETAIL}", self._DETAIL]
+        assert {row["run_uid"] for row in journal.rows} == {"run-1"}
+        assert nfo.read_text() == "<new/>"
+
+    def test_a_failed_overwrite_closes_its_intent_with_a_failed_row(self, tmp_path: Path) -> None:
+        """The write raises: the intent is closed « failed », and the error reaches the caller."""
+        from personalscraper.maintenance.rescraper import _write_nfo_journaled
+        from tests._destruction_journal import RecordingJournal
+
+        nfo = tmp_path / "tvshow.nfo"
+        nfo.write_text("<old/>")
+        journal = RecordingJournal()
+
+        with pytest.raises(OSError, match="disk full"):
+            _write_nfo_journaled(_WritingGenerator(journal, fails=True), "<new/>", nfo, journal)
+
+        assert [row["detail"] for row in journal.rows] == [f"intent: {self._DETAIL}", f"failed: {self._DETAIL}"]
+        assert nfo.read_text() == "<old/>"
+
+    def test_an_unreachable_journal_leaves_the_previous_nfo(self, tmp_path: Path) -> None:
+        """An overwrite the journal cannot trace is not done."""
+        from personalscraper.maintenance.rescraper import _write_nfo_journaled
+        from tests._destruction_journal import RecordingJournal
+
+        nfo = tmp_path / "tvshow.nfo"
+        nfo.write_text("<old/>")
+        journal = RecordingJournal(reachable=False)
+
+        with pytest.raises(OSError, match="journal"):
+            _write_nfo_journaled(_WritingGenerator(journal), "<new/>", nfo, journal)
+
+        assert nfo.read_text() == "<old/>"
+        assert journal.rows == []
+
+    def test_a_new_nfo_is_not_journaled(self, tmp_path: Path) -> None:
+        """Nothing is replaced: no row, whatever the journal answers."""
+        from personalscraper.maintenance.rescraper import _write_nfo_journaled
+        from tests._destruction_journal import RecordingJournal
+
+        nfo = tmp_path / "tvshow.nfo"
+        journal = RecordingJournal(reachable=False)
+
+        _write_nfo_journaled(_WritingGenerator(journal), "<new/>", nfo, journal)
+
+        assert nfo.read_text() == "<new/>"
+        assert journal.rows == []

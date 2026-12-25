@@ -28,11 +28,13 @@ from personalscraper.conf.ids import TV_CATEGORY_IDS
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.sandbox_guard import assert_within_sandbox
 from personalscraper.core.event_bus import EventBus
-from personalscraper.core.media_types import VIDEO_EXTENSIONS
+from personalscraper.core.media_types import TV_TRAILER_SUBFOLDER, VIDEO_EXTENSIONS, is_sample_path, is_trailer_filename
 from personalscraper.core.sqlite._fs_probe import is_mounted
 from personalscraper.core.unread import Unread, UnreadReason
 from personalscraper.i18n import t
 from personalscraper.indexer.destructive_journal import (
+    FAILED_PREFIX,
+    INTENT_PREFIX,
     OP_DELETE,
     OP_METADATA_REFRESH,
     OP_MOVE,
@@ -207,10 +209,13 @@ def _detect_needs(
     needs_episodes = False
     if media_type == "tvshow":
         for f in media_dir.rglob("*"):
-            if f.is_file() and f.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS:
-                if not re.search(r"S\d+E\d+", f.name, re.IGNORECASE):
-                    needs_episodes = True
-                    break
+            if not f.is_file() or f.suffix.lstrip(".").lower() not in VIDEO_EXTENSIONS:
+                continue
+            if _is_no_episode_video(f, media_dir):
+                continue
+            if not re.search(r"S\d+E\d+", f.name, re.IGNORECASE):
+                needs_episodes = True
+                break
 
     # Apply --only filter
     if only == "nfo":
@@ -388,10 +393,42 @@ def _find_largest_video(media_dir: Path) -> Path | None:
     return largest
 
 
+#: What the destructive journal says of an NFO the rescrape writes over the previous one.
+_NFO_REFRESH_DETAIL = "library-rescrape: NFO regenerated over the previous one"
+
+
+def _is_no_episode_video(video: Path, show_dir: Path) -> bool:
+    """Tell whether a show's video is one the episode pass has nothing to do with.
+
+    A trailer, as verify reads it (a ``-trailer`` name, or any file under a ``Trailers/`` folder), a
+    sample and an AppleDouble twin carry no ``SxxEyy`` and never will: counted as an unrenamed episode,
+    each would send the whole show through the episode pass, with its renames and its overwritten
+    sheets and thumbnails, on every run.
+
+    Args:
+        video: A video file under the show.
+        show_dir: The show's folder.
+
+    Returns:
+        True when the file is no episode of the show.
+    """
+    relative = video.relative_to(show_dir)
+    return (
+        is_apple_double(video.name)
+        or is_trailer_filename(video.name)
+        or is_sample_path(relative)
+        or any(part.casefold() == TV_TRAILER_SUBFOLDER.casefold() for part in relative.parts[:-1])
+    )
+
+
 def _write_nfo_journaled(
     nfo_gen: NFOGenerator, xml: str, path: Path, journal: DestructionPort | None, run_uid: str | None = None
 ) -> None:
-    """Write an NFO and, when it replaced a previous one, journal it once written.
+    """Write an NFO; when it replaces a previous one, journal the overwrite around the act.
+
+    The intent row goes BEFORE the write, the act's own row once written, a failed row when the write
+    raised: an intent no row closes is an overwrite the process stopped in the middle of. A new NFO
+    destroys nothing and is not journaled.
 
     Args:
         nfo_gen: NFOGenerator used to write.
@@ -399,17 +436,36 @@ def _write_nfo_journaled(
         path: Destination NFO.
         journal: ``app.db`` holding the destructive journal. ``None`` journals nothing.
         run_uid: The ``pipeline_run`` uid the journal row is tied to, ``None`` outside a run.
+
+    Raises:
+        OSError: The NFO replaces a previous one and the journal does not answer (the write is not
+            done), or the write itself failed.
     """
-    replaced = path.exists()
-    nfo_gen.write_nfo(xml, path)
-    if replaced and journal is not None:
+    if journal is None or not path.exists():
+        nfo_gen.write_nfo(xml, path)
+        return
+    if not journal.reachable():
+        # R-5: an overwrite the journal could not trace is not done.
+        raise OSError(f"the destructive journal does not answer: {path.name} is left as it is")
+    journal.record(
+        op=OP_METADATA_REFRESH,
+        path=path,
+        actor=_JOURNAL_ACTOR,
+        detail=f"{INTENT_PREFIX}{_NFO_REFRESH_DETAIL}",
+        run_uid=run_uid,
+    )
+    try:
+        nfo_gen.write_nfo(xml, path)
+    except BaseException:
         journal.record(
             op=OP_METADATA_REFRESH,
             path=path,
             actor=_JOURNAL_ACTOR,
-            detail="library-rescrape: NFO regenerated over the previous one",
+            detail=f"{FAILED_PREFIX}{_NFO_REFRESH_DETAIL}",
             run_uid=run_uid,
         )
+        raise
+    journal.record(op=OP_METADATA_REFRESH, path=path, actor=_JOURNAL_ACTOR, detail=_NFO_REFRESH_DETAIL, run_uid=run_uid)
 
 
 def _inject_db_external_ids(
@@ -1031,10 +1087,12 @@ def _rescrape_episodes(
     if not all_episodes:
         return
 
+    # A trailer or a sample named with an episode marker is not an episode to file: matched, it would be
+    # renamed into its season as the episode it advertises.
     video_files = [
         f
         for f in show_dir.rglob("*")
-        if f.is_file() and f.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS and not is_apple_double(f.name)
+        if f.is_file() and f.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS and not _is_no_episode_video(f, show_dir)
     ]
 
     # Only create season directories for seasons that actually receive
