@@ -305,6 +305,7 @@ class TrackerRegistry:
         queried = 0
         errored_names: list[str] = []
         queried_names: list[str] = []
+        held_off_names: list[str] = []
         errors: dict[str, str] = {}
 
         def _record_failure(tracker: str, taxon: str) -> None:
@@ -328,6 +329,7 @@ class TrackerRegistry:
                 log.warning("tracker_unavailable", tracker=name)
                 continue
             if self._held_off(name):
+                held_off_names.append(name)
                 continue
             queried += 1
             queried_names.append(name)
@@ -368,6 +370,7 @@ class TrackerRegistry:
             errored_names=errored_names,
             queried_names=queried_names,
             errors=errors,
+            held_off_names=held_off_names,
         )
 
     def transports(self) -> dict[str, HttpTransport]:

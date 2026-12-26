@@ -245,6 +245,8 @@ class _QueryAttempt:
             any identity narrowing (``0`` when the query never got an answer).
         identity_dropped: How many of them the film-identity filter dropped for naming another film
             (row 970); ``0`` for every kind but a film.
+        partly_unread: A tracker of the query errored or is held off while another answered
+            (row 709): what the query holds is known in part only.
     """
 
     hard_stop: _SearchChainResult | None = None
@@ -252,6 +254,7 @@ class _QueryAttempt:
     results: list[TrackerResult] = field(default_factory=list)
     raw_hits: int = 0
     identity_dropped: int = 0
+    partly_unread: bool = False
 
 
 #: High-level bucket a search verdict falls into. Kept as a named alias so the
@@ -965,7 +968,8 @@ class GrabOrchestrator:
             # the other legitimately empty, the empty set used to be persisted as
             # « I looked, there is nothing » — false, and it burned an attempt.
             # Only a fully-healthy, fully-empty search may conclude no_candidates.
-            if outcome.trackers_errored > 0:
+            # A tracker the engine holds off was not asked: what it holds is as unknown (row 709).
+            if outcome.partly_unread:
                 return _QueryAttempt(hard_stop=_SearchChainResult(exit_path="trackers_degraded", ranked=[], top=None))
             return _QueryAttempt(empty_verdict=_SearchChainResult(exit_path="no_candidates", ranked=[], top=None))
 
@@ -975,6 +979,7 @@ class GrabOrchestrator:
         # ranking cannot pick the wrong one. ---
         results = outcome.results
         raw_hits = len(results)
+        partly_unread = outcome.partly_unread
         year_window = (
             self._season_years_resolver(item)
             if self._season_years_resolver is not None and item.kind in ("episode", "season")
@@ -1004,6 +1009,7 @@ class GrabOrchestrator:
                         raw_before_filter=raw_before_filter,
                     ),
                     raw_hits=raw_hits,
+                    partly_unread=partly_unread,
                 )
         elif item.kind == "season" and item.season is not None:
             # F4 — coverage against the aired-episode count; None rejects any episode-marker release.
@@ -1023,6 +1029,7 @@ class GrabOrchestrator:
                 return _QueryAttempt(
                     empty_verdict=_SearchChainResult(exit_path="no_matching_season", ranked=[], top=None),
                     raw_hits=raw_hits,
+                    partly_unread=partly_unread,
                 )
         elif item.kind == "movie" and title is not None:
             # #28 — a movie title query pulls the WRONG « Wicker* » films; keep
@@ -1034,9 +1041,14 @@ class GrabOrchestrator:
             # language while the follow carries the localized display title.
             narrowed = filter_to_movie(results, [title, original_title], year)
             # What the filter dropped named another film: counted, so the refusal can say it (row 970).
-            return _QueryAttempt(results=narrowed, raw_hits=raw_hits, identity_dropped=len(results) - len(narrowed))
+            return _QueryAttempt(
+                results=narrowed,
+                raw_hits=raw_hits,
+                identity_dropped=len(results) - len(narrowed),
+                partly_unread=partly_unread,
+            )
 
-        return _QueryAttempt(results=results, raw_hits=raw_hits)
+        return _QueryAttempt(results=results, raw_hits=raw_hits, partly_unread=partly_unread)
 
     def _search_chain(
         self,
@@ -1044,6 +1056,43 @@ class GrabOrchestrator:
         profile: QualityProfile,
         *,
         exclude_hashes: frozenset[str] = frozenset(),
+    ) -> _SearchChainResult:
+        """Run the chain, and never conclude « nothing » from a search read in part (row 709).
+
+        A release to take stands whatever else failed. A search that found none concluded
+        only when every tracker of every query answered: with a tracker in error or held off
+        beside a healthy one, or a retry query that could not be read, « nothing to take »
+        is not known. Recording it as a concluded miss (``found = 0``) counted toward the two
+        misses that arm the season-pack escalation; the verdict is then the inconclusive one.
+
+        Args:
+            item: The claimed ``WantedItem`` to search for.
+            profile: The effective :class:`QualityProfile`.
+            exclude_hashes: Lowercase info-hashes to drop from ranking.
+
+        Returns:
+            The chain's result, or the inconclusive verdict of what could not be read.
+        """
+        unread: list[_SearchChainResult] = []
+        result = self._search_chain_read(item, profile, exclude_hashes=exclude_hashes, unread=unread)
+        if result.top is not None or result.exit_path in INCONCLUSIVE_OUTCOMES or not unread:
+            return result
+        log.info(
+            "acquire.search.partly_unread",
+            kind=item.kind,
+            concluded=result.exit_path,
+            stated=unread[0].exit_path,
+            raw_hits=result.raw_count,
+        )
+        return unread[0]
+
+    def _search_chain_read(
+        self,
+        item: WantedItem,
+        profile: QualityProfile,
+        *,
+        exclude_hashes: frozenset[str] = frozenset(),
+        unread: list[_SearchChainResult],
     ) -> _SearchChainResult:
         """Run the shared search→filter→rank pipeline and return the exit path.
 
@@ -1123,11 +1172,14 @@ class GrabOrchestrator:
             exclude_hashes: Lowercase info-hashes to drop from ranking — releases
                 already grabbed-and-failed for this item (reswitch #342). Empty
                 by default, so the search path is unchanged.
+            unread: Receives the inconclusive verdict of each query read in part (a tracker
+                in error or held off beside a healthy one) or not at all (a retry's outage).
 
         Returns:
             A :class:`_SearchChainResult` whose ``exit_path`` is one of the
             :data:`SEARCH_OUTCOMES` values.
         """
+        degraded = _SearchChainResult(exit_path="trackers_degraded", ranked=[], top=None)
         media_ref = item.media_ref
         title = self._title_resolver(item) if self._title_resolver is not None else None
         # #28 — resolve the follow's release year to narrow an ambiguous movie
@@ -1150,6 +1202,8 @@ class GrabOrchestrator:
         first = self._query_and_narrow(item, first_query, title, original_title, year)
         if first.hard_stop is not None:
             return first.hard_stop
+        if first.partly_unread:
+            unread.append(degraded)
 
         def _rank(attempt: _QueryAttempt) -> tuple[list[TrackerResult], list[tuple[TrackerResult, int]]]:
             # Hard-filter → dedup → rank (DESIGN §15 stage order), delegated to
@@ -1206,6 +1260,12 @@ class GrabOrchestrator:
                 query=retry_query,
             )
             retried = self._query_and_narrow(item, retry_query, title, original_title, year)
+            if retried.hard_stop is not None:
+                # The retry could not be read: the first attempt's verdict is not overwritten, and
+                # what this spelling holds is not known either (row 709).
+                unread.append(retried.hard_stop)
+            elif retried.partly_unread:
+                unread.append(degraded)
             if retried.hard_stop is None and retried.results:
                 # Nothing was takeable from the earlier attempts: this one's
                 # outcome stands (all_filtered either way when it has none).
