@@ -116,6 +116,9 @@ def test_library_repair_commands_journal_their_deletions_and_overwrites(tmp_path
             ("metadata-refresh", show / "tvshow.nfo"),
             ("metadata-refresh", season / "S01E02 - Two.nfo"),
             ("metadata-refresh", season / "S01E02 - Two.nfo"),
+            # The renamed episode's NFO was kept under its new name first: writing it again overwrites it.
+            ("metadata-refresh", season / "S01E01 - One.nfo"),
+            ("metadata-refresh", season / "S01E01 - One.nfo"),
             ("delete", season / "Show.S01E01.nfo"),
             ("delete", season / "Show.S01E01-thumb.jpg"),
             ("move", season / "Show.S01E01.mkv"),
