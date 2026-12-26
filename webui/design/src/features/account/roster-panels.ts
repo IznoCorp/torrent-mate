@@ -31,6 +31,7 @@ import { RIGHTS, bypassesRights, rightsOf, sameRole, type Right } from "../../li
 import { HELD, send } from "../../lib/query-client";
 import { refusalWords } from "../../lib/refusal";
 import { neverHeldWords } from "../../lib/unsent-words";
+import { sayWriteHeld } from "../../lib/say-write-failure";
 import { dialog, panel, screens, toast } from "../../lib/shell-doors";
 import { registerVerb } from "../../lib/verbs";
 import { registerProducer, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
@@ -278,7 +279,8 @@ registerProducer("role", { produce: rolePanel, needs: [accountsQuery, accountQue
  */
 async function change(client: QueryClient, ask: () => Promise<unknown>): Promise<void> {
   try {
-    await ask();
+    // KEPT BY THE OUTBOX ([850]): the change has not left, and « Enregistré. » over it said what was not.
+    if ((await ask()) === HELD) return sayWriteHeld();
     await client.refetchQueries({ queryKey: accountsQuery.queryKey });
     await client.refetchQueries({ queryKey: accountQuery.queryKey });
     panel?.redraw();
@@ -300,8 +302,8 @@ async function setAccess(client: QueryClient, id: string, allowed: boolean): Pro
   const name = client.getQueryData<Roster>(accountsQuery.queryKey)?.accounts.find((one) => one.id === id)?.name ?? id;
   try {
     const answer = await send("PUT", `/api/v1/accounts/${encodeURIComponent(id)}/access`, { signInAllowed: allowed });
-    // HELD offline: nothing new to show until it departs.
-    if (answer === HELD) return;
+    // HELD offline: nothing new to show until it departs, and the press is answered by saying so ([850]).
+    if (answer === HELD) return sayWriteHeld();
     await client.refetchQueries({ queryKey: accountsQuery.queryKey });
     toast?.show({ message: i18next.t(allowed ? "screens.accounts.access.restored" : "screens.accounts.access.cutDone", { name }) });
   } catch (failure) {

@@ -31,6 +31,7 @@ import { followSegment } from "./follow-key";
 import i18next from "i18next";
 import { HELD, isRequestFailure, read, send, sharedQueryClient } from "./query-client";
 import { refusalWords } from "./refusal";
+import { sayWriteHeld } from "./say-write-failure";
 import { toast } from "./shell-doors";
 import type { QueueCard } from "./engine-queue";
 import type { Schemas } from "./contract-schemas";
@@ -558,7 +559,7 @@ type DecisionsRead = { pending: Schemas["PendingDecision"][]; settled: Schemas["
 export type TakeTarget = { followKey: string; acquisitionId: string | null };
 
 /** What a resolve act came to: identified, only continued (no decision waited), or refused. */
-export type ResolveOutcome = "identified" | "continued" | "refused";
+export type ResolveOutcome = "identified" | "continued" | "held" | "refused";
 
 /**
  * The pending decision that waits on a staged medium.
@@ -723,7 +724,7 @@ export function installQueueActions(queryClient: QueryClient): void {
     restore: () => void,
     choice?: string,
     identity?: Identity,
-  ): Promise<"resolved" | "continued"> => {
+  ): Promise<"resolved" | "continued" | "held"> => {
     let answer: unknown;
     let resolution: Resolution | undefined;
     try {
@@ -753,7 +754,12 @@ export function installQueueActions(queryClient: QueryClient): void {
     // looking at, and refreshing over it replaces it with server state that
     // does not contain the mutation — the action snapping back with no
     // explanation, minutes before it actually applies.
-    if (answer === HELD) return applied;
+    // AND IT IS SAID KEPT ([850]): the card left at the tap, and « identifié » or « laissé » over a
+    // write that had not left said what was not.
+    if (answer === HELD) {
+      sayWriteHeld();
+      return "held";
+    }
     void queryClient.invalidateQueries({ queryKey: stagingKey(scenario) });
     void queryClient.invalidateQueries({ queryKey: queueKey(scenario) });
     if (resolution !== undefined) void queryClient.invalidateQueries({ queryKey: DECISIONS_KEY });
@@ -812,7 +818,7 @@ export function installQueueActions(queryClient: QueryClient): void {
     // resolved: a refusal has put the folder back, and a folder no decision waited on was only continued.
     resolve: (title, choice, carried, identity) =>
       settle(title, "resolved", choice, carried, identity).then(
-        (applied): ResolveOutcome => (applied === "resolved" ? "identified" : "continued"),
+        (applied): ResolveOutcome => (applied === "resolved" ? "identified" : applied),
         (): ResolveOutcome => "refused",
       ),
     // A PICK ON THE CANDIDATE CARD, whose send WAITS: a gesture can be wrong and
@@ -897,7 +903,8 @@ export function installQueueActions(queryClient: QueryClient): void {
             // looking at, and refreshing over it replaces it with server state that
             // does not contain the mutation — the action snapping back with no
             // explanation, minutes before it actually applies.
-            if (outcome === HELD) return;
+            // AND IT IS SAID KEPT ([850]): « récupéré » was said at the tap, over a grab that has not left.
+            if (outcome === HELD) return sayWriteHeld();
             // BOTH KEYS, because `takeOutOfQueue` writes to both. Invalidating
             // only the queue left staging holding the optimistic removal — the
             // asymmetry `ADDRESSES_THAT_MOVE_TOGETHER` names, present in the

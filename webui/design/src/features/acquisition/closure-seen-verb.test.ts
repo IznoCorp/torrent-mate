@@ -55,10 +55,10 @@ describe("« Marquer comme vu »", () => {
     expect(said).toEqual([i18next.t("verbs.acquisition.closureSeen", { title: "An Invented Film" })]);
   });
 
-  it("says nothing done while the mark is held in the outbox", async () => {
+  it("says the mark is kept, never done, while it is held in the outbox", async () => {
     answer = Symbol.for("test-held");
     await markSeen();
-    expect(said).toEqual([]);
+    expect(said).toEqual([i18next.t("verbs.acquisition.held")]);
   });
 
   it("says the refusal alone when the server refuses", async () => {

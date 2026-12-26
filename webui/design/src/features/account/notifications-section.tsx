@@ -27,7 +27,8 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { read, send } from "../../lib/query-client";
+import { HELD, read, send } from "../../lib/query-client";
+import { sayWriteHeld } from "../../lib/say-write-failure";
 import { toast } from "../../lib/shell-doors";
 import { Switch } from "../../ui/switch";
 import { actionButton, factsPanel, guidance, keyValueRow, qualityHint, section, sectionHeading, settingRow } from "../../ui/variants";
@@ -206,6 +207,8 @@ export function NotificationsSection(): ReactElement | null {
     client.setQueryData<Preferences>(PREFERENCES_KEY, (held) =>
       held && { preferences: held.preferences.map((one) => (one.type === type ? { ...one, enabled } : one)) });
     send("PUT", `/api/v1/notifications/preferences/${encodeURIComponent(type)}`, { enabled })
+      // KEPT BY THE OUTBOX ([850]): the switch shows the choice, and the words say it has not left yet.
+      .then((answer) => { if (answer === HELD) sayWriteHeld(); })
       .catch(() => {
         toast?.show({ message: t("screens.accountPage.notifications.refused", { type: t(`${typeKey(type)}.label`) }) });
         return client.invalidateQueries({ queryKey: PREFERENCES_KEY });

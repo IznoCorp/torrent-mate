@@ -15,6 +15,7 @@ import { useQuery } from "@tanstack/react-query";
 import i18next from "i18next";
 import { registerVerb } from "../../lib/verbs";
 import { toast } from "../../lib/shell-doors";
+import { sayWriteHeld } from "../../lib/say-write-failure";
 import { HELD, read, send, sharedQueryClient } from "../../lib/query-client";
 import type { components } from "../../contract/types";
 
@@ -41,7 +42,12 @@ type Launched = { runUid?: string; failed?: boolean };
 async function launchTheWatch(): Promise<boolean> {
   try {
     const answer = await send<{ runUid: string }>("POST", "/api/v1/acquisition/detect");
-    if (answer === undefined || answer === HELD) return false;
+    // KEPT BY THE OUTBOX ([850]): no veille started, and a press answered by nothing read as one not taken.
+    if (answer === HELD) {
+      sayWriteHeld();
+      return false;
+    }
+    if (answer === undefined) return false;
     sharedQueryClient?.setQueryData(LAUNCHED, { runUid: answer.runUid } satisfies Launched);
   } catch {
     sharedQueryClient?.setQueryData(LAUNCHED, { failed: true } satisfies Launched);
