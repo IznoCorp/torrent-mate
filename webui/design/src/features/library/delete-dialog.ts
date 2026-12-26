@@ -210,10 +210,12 @@ function openKeptDialog(kept: (Doomed & { medium: LibraryDeletion })[], asked: n
             ...(one.medium.foldersDeleted > 0
               ? [{ text: counted(one.medium.foldersDeleted, "keptAfterSomeOne", "keptAfterSomeMany") }]
               : []),
+            // A FOLDER HALF GONE IS SAID TOO: its removal failed after some of its files went.
+            ...(one.medium.foldersPartlyDeleted > 0 ? [{ text: ` ${i18next.t("screens.library.sameId.keptPartly")}` }] : []),
           ],
         }),
       ),
-      { type: "paragraph", runs: [{ text: say(kept.some((one) => one.medium.foldersDeleted > 0) ? "keptPartlyText" : "keptText") }] },
+      { type: "paragraph", runs: [{ text: say(kept.some((one) => one.medium.foldersDeleted + one.medium.foldersPartlyDeleted > 0) ? "keptPartlyText" : "keptText") }] },
     ],
     actions: [{ text: say("close"), tone: "ghost", dismiss: true }],
   });
