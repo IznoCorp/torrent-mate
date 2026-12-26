@@ -3008,3 +3008,26 @@ class TestWriteNfoJournaled:
 
         assert nfo.read_text() == "<new/>"
         assert journal.rows == []
+
+
+def test_an_episode_nfo_that_cannot_be_read_is_never_listed_to_rewrite(tmp_path: Path) -> None:
+    """An episode NFO the filesystem refuses to read is left alone: unreadable is not unusable (row 799).
+
+    It was read « unusable » and listed with the absent ones, so the repair wrote a new NFO over a file
+    whose content nobody had seen.
+    """
+    from personalscraper.maintenance.rescraper import _episodes_needing_nfo  # noqa: PLC0415
+
+    season = tmp_path / "Show (2020)" / "Saison 01"
+    season.mkdir(parents=True)
+    (season / "Show - S01E01 - Pilot.mkv").write_bytes(b"v")
+    kept = season / "Show - S01E01 - Pilot.nfo"
+    kept.write_text("written by hand")
+    (season / "Show - S01E02 - Next.mkv").write_bytes(b"v")
+    kept.chmod(0)
+    try:
+        needing = _episodes_needing_nfo(tmp_path / "Show (2020)")
+    finally:
+        kept.chmod(0o644)
+
+    assert [video.name for video in needing] == ["Show - S01E02 - Next.mkv"]

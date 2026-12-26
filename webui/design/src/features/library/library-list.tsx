@@ -96,7 +96,19 @@ export function LibraryList(): ReactElement {
   // before it on the skeleton, on the error surface and on an empty list. So
   // repainting on every draw would destroy and rebuild a node the legacy left
   // alone — and that node lives in `#device`, beside the settings save bar.
-  const drawsRows = state.phase === "ready" && rows.length > 0;
+  // THE LIST'S OWN READ SAYS WHETHER IT IS OUT OR FAILED (row 651). The harness's phase is a dial a
+  // named state turns, held at « ready » on every served build: read alone, a first read still out
+  // or refused fell to the empty library under a count of nothing. The dial still rules when turned;
+  // at rest the query does. A LATER page that fails keeps the rows held: its own foot says so.
+  const phase =
+    state.phase !== "ready"
+      ? state.phase
+      : listing.isPending === true
+        ? "loading"
+        : listing.isError && listing.data === undefined
+          ? "error"
+          : "ready";
+  const drawsRows = phase === "ready" && rows.length > 0;
 
   // ONE PAGE MORE, asked for by the sentinel coming into view. The cache owns
   // the whole of it now: whether one is in flight, whether the last one failed,
@@ -157,13 +169,13 @@ export function LibraryList(): ReactElement {
   });
 
   let items: ReactElement;
-  if (state.phase === "loading") {
+  if (phase === "loading") {
     items = (
       <div id="libitems" className={grid ? posterGrid() : section()} data-part={grid ? "grid" : "section"}>
         <Skeletons count={grid ? 9 : 5} shape={grid ? "tile" : "card"} />
       </div>
     );
-  } else if (state.phase === "error") {
+  } else if (phase === "error") {
     // THE ENGINE'S LAST COMPONENT READER, and it is gone. This branch used to
     // ask the engine (`engine/legacy.js@c0a5062ac`) for a string and hand it to
     // `dangerouslySetInnerHTML`, so the markup, the French and the retry all lived

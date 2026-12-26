@@ -614,7 +614,7 @@ def test_fix_nfo_backup_failed_skip_mutation(tmp_path: Path, test_config, monkey
     _real_write_bytes = Path.write_bytes
 
     def _failing_write_bytes(self: Path, data: bytes) -> int:
-        if self.suffix == ".bak":
+        if ".bak" in self.name:
             raise OSError("Disk full — backup failed")
         return _real_write_bytes(self, data)
 
@@ -802,3 +802,58 @@ def test_fix_nfo_truncate_failed_increments_counter_and_cleans_bak(
     assert not (show_a / "tvshow.nfo.bak").exists(), "orphan .bak must be cleaned"
     assert (show_a / "tvshow.nfo").read_text() == original, "the NFO must keep its content"
     assert [entry.name for entry in show_a.iterdir()] == ["tvshow.nfo"], "no temporary file may stay"
+
+
+# ── 13. an earlier backup outlives a fix that fails (row 963) ─────────────────
+
+
+def test_fix_nfo_keeps_the_earlier_backup_when_the_cut_fails(tmp_path: Path, test_config, monkeypatch) -> None:
+    """A fix whose NFO write fails leaves the backup of an earlier fix as it was.
+
+    The new backup was written over the earlier one before the cut, then removed as an orphan when the
+    cut failed: the earlier backup was lost though nothing had been fixed.
+    """
+    db_path, show_dir = _show_with_trailing_nfo_and_old_backup(tmp_path)
+    original = (show_dir / "tvshow.nfo").read_text()
+    real_os_write = os.write
+    seen: list[int] = []
+
+    def _failing_os_write(fd: int, data: bytes) -> int:
+        seen.append(fd)
+        raise OSError("Disk full")
+
+    monkeypatch.setattr("personalscraper.io_utils.os.write", _failing_os_write)
+
+    result = _run_fix_nfo(["--apply"], db_path)
+    monkeypatch.setattr("personalscraper.io_utils.os.write", real_os_write)
+
+    assert result.exit_code == 0, result.output
+    assert _json_from_result(result)["truncate_failed"] == 1
+    assert (show_dir / "tvshow.nfo").read_text() == original
+    assert (show_dir / "tvshow.nfo.bak").read_text() == "an older backup"
+    assert sorted(entry.name for entry in show_dir.iterdir()) == ["tvshow.nfo", "tvshow.nfo.bak"]
+
+
+def test_fix_nfo_keeps_the_earlier_backup_when_the_new_one_cannot_be_written(
+    tmp_path: Path, test_config, monkeypatch
+) -> None:
+    """A backup that cannot be written whole leaves the earlier backup, and the NFO, as they were."""
+    db_path, show_dir = _show_with_trailing_nfo_and_old_backup(tmp_path)
+    original = (show_dir / "tvshow.nfo").read_text()
+    real_write_bytes = Path.write_bytes
+
+    def _torn_write_bytes(self: Path, data: bytes) -> int:
+        if ".bak" in self.name:
+            real_write_bytes(self, data[:3])
+            raise OSError("Disk full")
+        return real_write_bytes(self, data)
+
+    monkeypatch.setattr(Path, "write_bytes", _torn_write_bytes)
+
+    result = _run_fix_nfo(["--apply"], db_path)
+
+    assert result.exit_code == 0, result.output
+    assert _json_from_result(result)["backup_failed"] == 1
+    assert (show_dir / "tvshow.nfo").read_text() == original
+    assert (show_dir / "tvshow.nfo.bak").read_text() == "an older backup"
+    assert sorted(entry.name for entry in show_dir.iterdir()) == ["tvshow.nfo", "tvshow.nfo.bak"]

@@ -10,10 +10,15 @@ The title is compared by the sequel rule of the acquisition's movie guard
 (:func:`personalscraper.acquire._filters._names_title_word_for_word`, torrent-mate#1448): every
 distinct word, numbers included, must be on both sides, so « Title » never passes for
 « Title 2 ». The year tolerance is the caller's: it depends on what is compared.
+
+Two differences of FORM name the same title (row 962): a conjunction written « & », « et » or
+« and », and a qualifier in brackets after the title (« Friends [UNCUT] », « The Office (US) »).
+A bracket holding a number is never a qualifier: « Rocky (II) » is not « Rocky ».
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -24,6 +29,14 @@ RESTORE_YEAR_TOLERANCE = 0
 #: The rescrape compares our folder with an outside source whose release date moves (a festival
 #: year, a late-December release): one year either way, as the matcher's fuzzy guard allows.
 RESCRAPE_YEAR_TOLERANCE = 1
+
+
+#: A bracketed group ending a title, after at least one character of title.
+_TRAILING_QUALIFIER = re.compile(r"^(?P<title>.*\S)\s*[\[(](?P<inside>[^\[\]()]*)[\])]\s*$")
+
+#: The conjunctions read as one word.
+_CONJUNCTIONS = frozenset({"et", "and"})
+_CONJUNCTION = "and"
 
 
 @dataclass(frozen=True)
@@ -64,7 +77,7 @@ def identity_mismatch(
     Returns:
         ``None`` when the title and the year name the held film, else the first mismatch.
     """
-    from personalscraper.acquire._filters import _covers_distinct, _title_words  # noqa: PLC0415 — the sequel rule
+    from personalscraper.acquire._filters import _covers_distinct  # noqa: PLC0415 — the sequel rule
 
     if held_year is None:
         if year_required:
@@ -72,15 +85,50 @@ def identity_mismatch(
     elif year is None or abs(year - held_year) > year_tolerance:
         return IdentityMismatch("year", _text(year), str(held_year))
     readable = [title.strip() for title in titles if title and title.strip()]
-    held_words = _title_words(held_title)
     # The two years compared above may be left out of a title (« Title (2019) » with year 2019);
     # any other year-like word stays distinct (row 861: « Title 2049 » is never « Title »).
     compared = frozenset(str(known) for known in (held_year, year) if known is not None)
+    held_forms = _forms(held_title)
     for title in readable:
-        words = _title_words(title)
-        if words and _covers_distinct(held_words, words, compared) and _covers_distinct(words, held_words, compared):
-            return None
+        for words in _forms(title):
+            for held_words in held_forms:
+                if _covers_distinct(held_words, words, compared) and _covers_distinct(words, held_words, compared):
+                    return None
     return IdentityMismatch("title", readable[0] if readable else "none", held_title)
+
+
+def _words(text: str) -> list[str]:
+    """Split a title into comparable words, « & », « et » and « and » read as one word.
+
+    Args:
+        text: A title, or a part of one.
+
+    Returns:
+        Its words (:func:`personalscraper.acquire._filters._title_words`), each conjunction as one.
+    """
+    from personalscraper.acquire._filters import _title_words  # noqa: PLC0415 — the sequel rule
+
+    spelled = _title_words(text.replace("&", f" {_CONJUNCTION} "))
+    return [_CONJUNCTION if word in _CONJUNCTIONS else word for word in spelled]
+
+
+def _forms(title: str) -> list[list[str]]:
+    """Give the word lists a title may be compared by: as written, and without its trailing qualifier.
+
+    Args:
+        title: A title.
+
+    Returns:
+        The title's comparable words, then the same without a bracketed group that ends it when
+        that group holds words and no number. Empty lists are left out.
+    """
+    forms = [_words(title)]
+    qualified = _TRAILING_QUALIFIER.match(title)
+    if qualified is not None:
+        inside = _words(qualified.group("inside"))
+        if inside and not any(word.isdigit() for word in inside):
+            forms.append(_words(qualified.group("title")))
+    return [form for form in forms if form]
 
 
 def parse_year(text: str | None) -> int | None:

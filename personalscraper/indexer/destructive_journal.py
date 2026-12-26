@@ -297,18 +297,19 @@ def read_page(db_path: Path, *, limit: int, offset: int) -> tuple[int, tuple[Jou
 
 
 def journal_reachable(db_path: Path) -> bool:
-    """Say whether the journal answers, read-only: probed before a destruction, which it refuses otherwise.
+    """Say whether the journal can take a row: probed before a destruction, which it refuses otherwise.
 
     Unlike :func:`record_destruction`, a caller asks it BEFORE the irreversible act: a missing
-    ``destructive_op`` table, an absent file or an unreadable one is a journal that could not trace the
-    act. A probe writes nothing, and creates no file: its callers are the application's, which opens
-    ``app.db`` before it asks.
+    ``destructive_op`` table, an absent file, an unreadable one, or one that refuses a write (read-only,
+    a full disk) is a journal that could not trace the act. The probe tries the row a destruction would
+    write and takes it back: it leaves no row, and creates no file (its callers are the application's,
+    which opens ``app.db`` before it asks).
 
     Args:
         db_path: Absolute path to ``app.db`` (``Config.app_db_path``).
 
     Returns:
-        True when ``destructive_op`` answers a read.
+        True when ``destructive_op`` answers a read and accepts a write.
     """
     if write_refused(db_path):
         # The writer would refuse this store for good (no database, or newer than the code): the act
@@ -322,6 +323,42 @@ def journal_reachable(db_path: Path) -> bool:
     try:
         conn.execute("SELECT 1 FROM destructive_op LIMIT 1")
     except sqlite3.Error:
+        return False
+    finally:
+        conn.close()
+    return _accepts_a_row(db_path)
+
+
+def _accepts_a_row(db_path: Path) -> bool:
+    """Try the write of one journal row, and take it back.
+
+    A journal that answers a read may still refuse every write: the intent row of an act would then
+    fail in silence (:func:`record_destruction` is best-effort) and the act go on untraced.
+
+    Args:
+        db_path: Absolute path to ``app.db``, which answered a read.
+
+    Returns:
+        True when the row was accepted; it is rolled back either way.
+    """
+    try:
+        conn = connect_for_write(db_path)
+    except Exception:
+        log.warning("destructive_journal.unwritable", exc_info=True)
+        return False
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute(
+            "INSERT INTO destructive_op (ts, op, path, actor, detail, run_uid) VALUES (?, ?, ?, ?, ?, ?)",
+            (time.time(), OP_DELETE, "", "probe", None, None),
+        )
+        conn.execute("ROLLBACK")
+    except sqlite3.Error as exc:
+        # ANOTHER WRITER HOLDS THE STORE THIS INSTANT (a queue write of this very process, a
+        # supervisor's): it takes writes, it is busy. Only a store that refuses the write is unwritable.
+        if (getattr(exc, "sqlite_errorcode", 0) or 0) & 0xFF in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+            return True
+        log.warning("destructive_journal.unwritable", exc_info=True)
         return False
     finally:
         conn.close()
@@ -387,7 +424,7 @@ class AppDestructionJournal:
         """Say whether the journal answers (:func:`journal_reachable`).
 
         Returns:
-            True when ``destructive_op`` answers a read.
+            True when ``destructive_op`` answers a read and accepts a write.
         """
         return journal_reachable(self._db_path)
 

@@ -15,7 +15,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, WithJsonSchema
 
-from personalscraper.app.library.deletion import DeletionReport, KeptReason, MediaDeletion
+from personalscraper.app.library.deletion import DeletionPreview, DeletionReport, KeptReason, MediaDeletion
 from personalscraper.app.library.identity import Provider, ref_key
 from personalscraper.app.library.reads import (
     CategoryCount,
@@ -319,6 +319,17 @@ class MediaRefModel(ContractModel):
     provider_id: str
 
 
+class DoomedMedium(MediaRefModel):
+    """One medium of ``deleteLibraryItems``'s request: its identity, and the folders its asker was told of.
+
+    Attributes:
+        folders: How many media folders ``previewLibraryDeletion`` listed for it, when more than one:
+            a medium in several folders goes whole only for a request that names their count.
+    """
+
+    folders: Annotated[int | None, Field(ge=1)] = None
+
+
 class DeleteLibraryItemsBody(ContractModel):
     """``deleteLibraryItems``'s request: the media to delete, by provider identity.
 
@@ -326,7 +337,7 @@ class DeleteLibraryItemsBody(ContractModel):
         media: The media, one at least.
     """
 
-    media: list[MediaRefModel] = Field(min_length=1)
+    media: list[DoomedMedium] = Field(min_length=1)
 
 
 #: When a kept medium's seeding is met: epoch seconds, declared a ``number`` as the
@@ -353,6 +364,9 @@ class LibraryDeletion(ContractModel):
             the authority does not know it; ``None`` for any other reason.
         tracker: On ``seed_rules_unwritten``, the tracker whose seeding rules are not written
             (row 832); ``None`` for any other reason.
+        folders_deleted: How many of its media folders this deletion removed from the disks: 0 on
+            ``deleted`` when none was left to remove (only its rows went), above 0 on ``kept`` when
+            a later folder's removal failed after an earlier one went.
     """
 
     ref: MediaRefModel
@@ -360,6 +374,7 @@ class LibraryDeletion(ContractModel):
     reason: _KeptReasonOrNone
     owed_until: _EpochSeconds
     tracker: str | None
+    folders_deleted: int
 
     @classmethod
     def from_deletion(cls, deletion: MediaDeletion) -> LibraryDeletion:
@@ -379,7 +394,88 @@ class LibraryDeletion(ContractModel):
             reason=reason,
             owed_until=deletion.owed_until if reason is KeptReason.SEED_OWED else None,
             tracker=deletion.rules_unwritten_tracker if reason is KeptReason.SEED_RULES_UNWRITTEN else None,
+            folders_deleted=deletion.folders_deleted,
         )
+
+
+#: Why a previewed medium would be kept, or its request refused, or null: a closed code, null a member.
+_PREVIEW_REASONS: tuple[str, ...] = (
+    *(reason.value for reason in KeptReason),
+    "media.not_found",
+    "media.ambiguous",
+    "library.obligations_unreadable",
+)
+_PreviewReasonOrNone = Annotated[
+    str | None,
+    WithJsonSchema({"type": ["string", "null"], "enum": [*_PREVIEW_REASONS, None]}),
+]
+
+
+class LibraryDeletionPreview(ContractModel):
+    """The contract's ``LibraryDeletionPreview``: what deleting one medium would do now, nothing deleted.
+
+    Attributes:
+        ref: The medium, as the request named it.
+        verdict: ``deletes`` when it would go whole, ``keeps`` when it would be kept, ``refused`` when
+            the request naming it would be refused.
+        reason: Why it would be kept (a ``LibraryDeletion`` reason) or refused (the refusal's code);
+            ``None`` on ``deletes``.
+        owed_until: On ``seed_owed``, when the seeding is met, epoch seconds, ``None`` when unknown.
+        tracker: On ``seed_rules_unwritten``, the tracker whose seeding rules are not written.
+        folders: Its media folders on the disks, ``<category>/<media folder>``.
+        folders_gone: Its media folders the index holds and the disks no longer list.
+    """
+
+    ref: MediaRefModel
+    verdict: Literal["deletes", "keeps", "refused"]
+    reason: _PreviewReasonOrNone
+    owed_until: _EpochSeconds
+    tracker: str | None
+    folders: list[str]
+    folders_gone: int
+
+    @classmethod
+    def from_preview(cls, preview: DeletionPreview) -> LibraryDeletionPreview:
+        """Map one medium's preview.
+
+        Args:
+            preview: The service's preview of one medium.
+
+        Returns:
+            The body.
+        """
+        provider, provider_id = ref_key(preview.ref)
+        return cls(
+            ref=MediaRefModel(provider=provider, provider_id=provider_id),
+            verdict=preview.verdict.value,
+            reason=preview.reason,
+            owed_until=preview.owed_until,
+            tracker=preview.tracker,
+            folders=list(preview.folders),
+            folders_gone=preview.folders_gone,
+        )
+
+
+class LibraryDeletionPreviewResult(ContractModel):
+    """``previewLibraryDeletion``'s answer: each medium's verdict.
+
+    Attributes:
+        media: One preview per medium asked, in request order.
+    """
+
+    media: list[LibraryDeletionPreview]
+
+    @classmethod
+    def from_previews(cls, previews: Sequence[DeletionPreview]) -> LibraryDeletionPreviewResult:
+        """Map a request's previews.
+
+        Args:
+            previews: The service's previews.
+
+        Returns:
+            The body.
+        """
+        return cls(media=[LibraryDeletionPreview.from_preview(preview) for preview in previews])
 
 
 class DeleteLibraryItemsResult(ContractModel):

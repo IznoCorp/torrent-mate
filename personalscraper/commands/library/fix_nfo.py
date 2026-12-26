@@ -81,6 +81,23 @@ _Outcome = Literal[
 ]
 
 
+def _drop_pending_backup(pending_bak: Path) -> None:
+    """Remove the backup a fix wrote beside its final name, when that fix did not cut the NFO.
+
+    Args:
+        pending_bak: The pending backup; absent is fine.
+    """
+    try:
+        pending_bak.unlink(missing_ok=True)
+    except OSError as exc:
+        log.warning(
+            "nfo_fix_truncate_bak_orphan",
+            bak=str(pending_bak),
+            error=str(exc),
+            error_type=type(exc).__name__,
+        )
+
+
 @dataclass
 class FixNfoStats(CliFixStatsMixin):
     """Per-outcome counts for ``library_fix_nfo``.
@@ -407,9 +424,12 @@ def library_fix_nfo(
                 stats.inc("preprod_refused")
                 log.error("nfo_fix_preprod_refused", item_id=item_id, nfo=str(nfo_path), error=str(exc))
                 continue
+            # The backup is written beside its final name and takes it only once the NFO is cut: a
+            # backup of an earlier fix stays whole when this fix fails at either write.
+            pending_bak = bak_path.with_name(bak_path.name + ".new")
             bak_replaced = bak_path.exists()
             try:
-                bak_path.write_bytes(data)
+                pending_bak.write_bytes(data)
             except OSError:
                 stats.inc("backup_failed")
                 log.warning(
@@ -419,24 +439,17 @@ def library_fix_nfo(
                     nfo=str(nfo_path),
                     bak=str(bak_path),
                 )
+                _drop_pending_backup(pending_bak)
                 continue
-            if bak_replaced:
-                journal.record(
-                    op=OP_METADATA_REFRESH,
-                    path=bak_path,
-                    actor="maintenance",
-                    detail="library-fix-nfo: previous NFO backup replaced",
-                    run_uid=run_uid,
-                )
 
             try:
                 # Atomic: a write that fails on the way (a full disk) leaves the NFO
-                # whole, so the .bak holds nothing more than it and can go.
+                # whole, so the pending backup holds nothing more than it and can go.
                 _atomic_write_bytes(nfo_path, truncated)
             except OSError as exc:
                 # Without the wrapper an OSError here would abort the entire loop
-                # mid-pass, losing every accumulated stat and leaving the .bak as
-                # an orphan. Count it, clean the orphan, continue.
+                # mid-pass, losing every accumulated stat and leaving the pending
+                # backup as an orphan. Count it, clean the orphan, continue.
                 stats.inc("truncate_failed")
                 log.warning(
                     "nfo_fix_truncate_failed",
@@ -447,16 +460,27 @@ def library_fix_nfo(
                     error=str(exc),
                     error_type=type(exc).__name__,
                 )
-                try:
-                    bak_path.unlink()
-                except OSError as unlink_exc:
-                    log.warning(
-                        "nfo_fix_truncate_bak_orphan",
-                        bak=str(bak_path),
-                        error=str(unlink_exc),
-                        error_type=type(unlink_exc).__name__,
-                    )
+                _drop_pending_backup(pending_bak)
                 continue
+            if bak_replaced:
+                journal.record(
+                    op=OP_METADATA_REFRESH,
+                    path=bak_path,
+                    actor="maintenance",
+                    detail="library-fix-nfo: previous NFO backup replaced",
+                    run_uid=run_uid,
+                )
+            try:
+                os.replace(pending_bak, bak_path)
+            except OSError as exc:
+                # The NFO is cut and its content before the cut is whole under the pending name: kept.
+                log.warning(
+                    "nfo_fix_backup_not_renamed",
+                    bak=str(bak_path),
+                    pending=str(pending_bak),
+                    error=str(exc),
+                    error_type=type(exc).__name__,
+                )
             journal.record(
                 op=OP_METADATA_REFRESH,
                 path=nfo_path,

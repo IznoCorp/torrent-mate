@@ -46,10 +46,6 @@ Nothing known.
 | Acquisition | A download complete the arrival watch will not take for another cause than the triage (the ingest record already lists its hash, or its tunnel is done or closed « superseded ») and no open tunnel carries stays « En cours » at « arrivée » with no reason | code: `app/tunnels/arrivals.py:550` (`is_ingested`, `_free`), not seen on the application |
 | Acquisition | A film filed leaves the three tabs while its Plex check is still owed: about 50 s of « Rien en cours. » and « Aucun suivi. », with nothing saying the check is pending [film journey] | seen on dev: the engine removes the film's follow at the filing, before Plex agrees (log `tunnel.waiting` `rung=plex`, then `tunnel.plex_agrees`) |
 | Acquisition | A release a person picks and a cost limit refuses says nothing of the limit on screen: the row keeps `chosen_release_failed` and the cause stays in the log; and when the picked release is the only one offered, the grab's own search ends `all_filtered` and the row records `chosen_release_gone` [film journey] | code: `acquire/_grab_pass.py:199-209`, `:235`; the wording needs a contract field |
-| Library | A library whose first read failed, or is still out, is drawn as an empty library under « 0 affichés sur 0 »: the list reads the harness's phase, always ready on a served build, not its own query [651] | code: `features/library/library-list.tsx:160-184`, `app/arrival.ts:47` |
-| Library | A medium whose id sits in two folders cannot be deleted from the screen [750] | code: `app/library/deleting.py:572` |
-| Library | A rescrape or restore refuses a real folder on a title or year differing only in form (« & » against « et », brackets) [962] | code: `scraper/_film_identity.py:44` |
-| Library | The delete dialog says before the act only the seeding debts the client's entries show: a folder owed by a torrent that left the client, or one whose seeding state is not recorded, is still said kept only after the press | the exact verdict needs a dry-run deletion operation the contract does not hold; `features/library/delete-dialog.ts` (`readOwed`), `app/library/deletion.py:234` |
 | Sign-in | Plex sign-in on the preprod, never played end to end [741] | to play on the preprod with a Plex account: the door's refusals are tested, an unconfigured server now says so, but no session was opened through plex.tv by an agent (2026-12-26: it holds no Plex account to claim a PIN with) |
 
 ## 4. Rare or cosmetic — fixed in groups by module, after the journeys
@@ -68,25 +64,20 @@ lists the whole client once per torrent it decides on (`acquire/preprod_purge.py
 freeleech: `Download.freeleech` serves it and the torrent card and its panel say it, but the sheet
 reads no download.
 
-Files and index: [690] an archive extraction overwrites a same-named file · [694] a film the sorter
+Files and index: [694] a film the sorter
 parked tells no screen · [699] the name cleaner eats title words · [725] a left ingest source is never
-cleaned · [688] a second library folder after a staging rename (not established) · [689] a folder
-renamed outside the index reads deleted · [840] two-folder deletion answers « kept » when one went ·
-[831, 835] restore edge cases · [650] trailer intermediates in the media folder · [649] two-digit
-seasons in `enforce/structure_validator.py:307` · [728, 804, 815, 951, 752, 789] index edge cases on a
-new, small or copied disk · [799, 800, 953, 963] unreadable NFO rewritten, journal write swallowed,
-`chmod` through a link, non-atomic `.bak` · [preprod reading] a scanner move whose source path is
+cleaned · [688] a second library folder after a staging rename (not established) · [650] trailer
+intermediates in the media folder · [728, 804, 815, 951, 752, 789] index edge cases on a
+new, small or copied disk · [preprod reading] a scanner move whose source path is
 written in decomposed Unicode stays pending in `index_outbox` (preprod row 10, « Le Règne animal
 (2023) »; cause not established, `indexer/outbox/_drain.py:698`), and Système cannot say since when
-a write waits: the contract serves no age of the oldest pending write (a field on `IndexFact`) ·
-[665] a pid-file lock can be held twice: a second claimant reads the file the first has just created,
-still empty, as corrupt and unlinks it; the release never checks its owner; and a lock is judged held
-by the process number alone (`lock.py:83-117`, `:167-173`; a window two system calls wide).
+a write waits: the contract serves no age of the oldest pending write (a field on `IndexFact`).
 
 Screens and words: [895] « À jour » beside a pending
 ask · [811, 813] two titles for one medium, no date
 on an announced film · [886] no refusal cause per request · [987] the rescrape
-toast when the guard skips · [551] « En file » on a season is kept in the
+toast when the guard skips (the toast is said when the ask is accepted, `features/media/media-verbs.ts:94`;
+the guard skips the item later, inside the run, and no event carries that outcome to the sheet) · [551] « En file » on a season is kept in the
 browser only (`features/media/queued-seasons.ts`): the server serves no queued state of a season's ask,
 so the mark is lost on a reload; needs a contract field, not built on 2026-12-26 · [554] a read no
 stream event names stays as first read until a reload: no refetch on focus (`lib/query-client.ts:56-68`);

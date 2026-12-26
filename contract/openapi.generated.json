@@ -1533,7 +1533,7 @@
         "properties": {
           "media": {
             "items": {
-              "$ref": "#/components/schemas/MediaRefModel"
+              "$ref": "#/components/schemas/DoomedMedium"
             },
             "minItems": 1,
             "title": "Media",
@@ -1784,6 +1784,37 @@
         ],
         "title": "DiskState",
         "type": "string"
+      },
+      "DoomedMedium": {
+        "additionalProperties": false,
+        "description": "One medium of ``deleteLibraryItems``'s request: its identity, and the folders its asker was told of.\n\nAttributes:\n    folders: How many media folders ``previewLibraryDeletion`` listed for it, when more than one:\n        a medium in several folders goes whole only for a request that names their count.",
+        "properties": {
+          "folders": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folders"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/Provider"
+          },
+          "providerId": {
+            "title": "Providerid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "providerId"
+        ],
+        "title": "DoomedMedium",
+        "type": "object"
       },
       "DownloadDeferralModel": {
         "additionalProperties": false,
@@ -3443,8 +3474,12 @@
       },
       "LibraryDeletion": {
         "additionalProperties": false,
-        "description": "The contract's ``LibraryDeletion``: what the deletion did to one medium (operator ruling R2).\n\nAttributes:\n    ref: The medium, as the request named it.\n    outcome: ``deleted`` when it went, ``kept`` when it is still in the library.\n    reason: Why a kept medium was kept, ``None`` when it went; ``outside_sandbox`` when, in a\n        sandbox, the guard refused one of its folders and none of them was removed (row 718).\n    owed_until: On ``seed_owed``, when the seeding is met, epoch seconds, ``None`` when\n        the authority does not know it; ``None`` for any other reason.\n    tracker: On ``seed_rules_unwritten``, the tracker whose seeding rules are not written\n        (row 832); ``None`` for any other reason.",
+        "description": "The contract's ``LibraryDeletion``: what the deletion did to one medium (operator ruling R2).\n\nAttributes:\n    ref: The medium, as the request named it.\n    outcome: ``deleted`` when it went, ``kept`` when it is still in the library.\n    reason: Why a kept medium was kept, ``None`` when it went; ``outside_sandbox`` when, in a\n        sandbox, the guard refused one of its folders and none of them was removed (row 718).\n    owed_until: On ``seed_owed``, when the seeding is met, epoch seconds, ``None`` when\n        the authority does not know it; ``None`` for any other reason.\n    tracker: On ``seed_rules_unwritten``, the tracker whose seeding rules are not written\n        (row 832); ``None`` for any other reason.\n    folders_deleted: How many of its media folders this deletion removed from the disks: 0 on\n        ``deleted`` when none was left to remove (only its rows went), above 0 on ``kept`` when\n        a later folder's removal failed after an earlier one went.",
         "properties": {
+          "foldersDeleted": {
+            "title": "Foldersdeleted",
+            "type": "integer"
+          },
           "outcome": {
             "enum": [
               "deleted",
@@ -3499,9 +3534,109 @@
           "outcome",
           "reason",
           "owedUntil",
-          "tracker"
+          "tracker",
+          "foldersDeleted"
         ],
         "title": "LibraryDeletion",
+        "type": "object"
+      },
+      "LibraryDeletionPreview": {
+        "additionalProperties": false,
+        "description": "The contract's ``LibraryDeletionPreview``: what deleting one medium would do now, nothing deleted.\n\nAttributes:\n    ref: The medium, as the request named it.\n    verdict: ``deletes`` when it would go whole, ``keeps`` when it would be kept, ``refused`` when\n        the request naming it would be refused.\n    reason: Why it would be kept (a ``LibraryDeletion`` reason) or refused (the refusal's code);\n        ``None`` on ``deletes``.\n    owed_until: On ``seed_owed``, when the seeding is met, epoch seconds, ``None`` when unknown.\n    tracker: On ``seed_rules_unwritten``, the tracker whose seeding rules are not written.\n    folders: Its media folders on the disks, ``<category>/<media folder>``.\n    folders_gone: Its media folders the index holds and the disks no longer list.",
+        "properties": {
+          "folders": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Folders",
+            "type": "array"
+          },
+          "foldersGone": {
+            "title": "Foldersgone",
+            "type": "integer"
+          },
+          "owedUntil": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oweduntil"
+          },
+          "reason": {
+            "enum": [
+              "seed_rules_unwritten",
+              "seed_owed",
+              "seed_state_unrecorded",
+              "disk_unreachable",
+              "failed",
+              "outside_sandbox",
+              "media.not_found",
+              "media.ambiguous",
+              "library.obligations_unreadable",
+              null
+            ],
+            "title": "Reason",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ref": {
+            "$ref": "#/components/schemas/MediaRefModel"
+          },
+          "tracker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tracker"
+          },
+          "verdict": {
+            "enum": [
+              "deletes",
+              "keeps",
+              "refused"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "verdict",
+          "reason",
+          "owedUntil",
+          "tracker",
+          "folders",
+          "foldersGone"
+        ],
+        "title": "LibraryDeletionPreview",
+        "type": "object"
+      },
+      "LibraryDeletionPreviewResult": {
+        "additionalProperties": false,
+        "description": "``previewLibraryDeletion``'s answer: each medium's verdict.\n\nAttributes:\n    media: One preview per medium asked, in request order.",
+        "properties": {
+          "media": {
+            "items": {
+              "$ref": "#/components/schemas/LibraryDeletionPreview"
+            },
+            "title": "Media",
+            "type": "array"
+          }
+        },
+        "required": [
+          "media"
+        ],
+        "title": "LibraryDeletionPreviewResult",
         "type": "object"
       },
       "LibraryItem": {
@@ -17186,6 +17321,102 @@
         "summary": "Read Library Categories"
       }
     },
+    "/library/deletion-preview": {
+      "get": {
+        "description": "Say what deleting these media would do now, and delete nothing.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    media: The media, each ``<provider>:<providerId>``.\n\nReturns:\n    Each medium's verdict: it would go, it would be kept and why, or its request would be refused.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming the field at fault (``provider`` or ``providerId``).\n    AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.",
+        "operationId": "previewLibraryDeletion",
+        "parameters": [
+          {
+            "description": "the media, each `<provider>:<providerId>`, one at least",
+            "in": "query",
+            "name": "media",
+            "required": true,
+            "schema": {
+              "description": "the media, each `<provider>:<providerId>`, one at least",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "title": "Media",
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryDeletionPreviewResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Preview Library Deletion"
+      }
+    },
     "/library/incomplete": {
       "get": {
         "description": "The shows missing aired episodes.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The incomplete shows, most missing first, each with its episodes owned and aired:\n    the client derives how many are missing.\n\nRaises:\n    AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.",
@@ -17271,7 +17502,7 @@
     },
     "/library/items": {
       "delete": {
-        "description": "Delete media from the disks, the index and Plex, each named by its provider identity.\n\nArgs:\n    body: The media to delete.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What the deletion did, per medium: deleted, or kept and why (operator ruling R2).\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming the field at fault (``provider`` or\n        ``providerId``), before anything is read.\n    AppNotFound: ``media.not_found`` when no library row holds an id; nothing deleted.\n    AppConflict: ``media.ambiguous`` when an id is held twice, ``library.locked`` while\n        the pipeline holds its lock; nothing deleted.\n    AppUnavailable: ``library.obligations_unreadable`` when the seed obligations cannot\n        be read (operator ruling R1), ``library.unavailable`` when ``library.db`` cannot\n        be read; nothing deleted.",
+        "description": "Delete media from the disks, the index and Plex, each named by its provider identity.\n\nArgs:\n    body: The media to delete.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What the deletion did, per medium: deleted, or kept and why (operator ruling R2).\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming the field at fault (``provider`` or\n        ``providerId``), before anything is read.\n    AppNotFound: ``media.not_found`` when no library row holds an id; nothing deleted.\n    AppConflict: ``media.ambiguous`` when an id is held by two rows, or by one row in several\n        folders whose count the request does not name, ``library.locked`` while the pipeline\n        holds its lock; nothing deleted.\n    AppUnavailable: ``library.obligations_unreadable`` when the seed obligations cannot\n        be read (operator ruling R1), ``library.unavailable`` when ``library.db`` cannot\n        be read; nothing deleted.",
         "operationId": "deleteLibraryItems",
         "parameters": [
           {

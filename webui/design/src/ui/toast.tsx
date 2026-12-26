@@ -27,6 +27,11 @@ export type Message = {
   message: string;
   /** What undoes it, where the act was a gesture and a gesture can be wrong. */
   undo?: () => void;
+  /**
+   * True for a message about the screen it was said on (a list sorted): it leaves when a layer
+   * opens over that screen, where any other message follows the layer to the top edge.
+   */
+  passing?: boolean;
 };
 
 /** Which edge of the screen the message is placed along — its host decides. */

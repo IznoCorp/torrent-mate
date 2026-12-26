@@ -8,6 +8,7 @@ from __future__ import annotations
 import errno
 import logging
 import os
+import shutil
 import sqlite3
 import time
 import unicodedata
@@ -27,7 +28,8 @@ from personalscraper.app.errors import AppConflict, AppInternalError, AppNotFoun
 from personalscraper.app.library import deleting
 from personalscraper.app.library.completeness import CatalogueView
 from personalscraper.app.library.deleting import LIBRARY_FOLDER_WAIT_S, LibraryDeletion
-from personalscraper.app.library.deletion import PlexOutcome, TrashKept
+from personalscraper.app.library.deletion import DeletionPreview, PlexOutcome, TrashKept
+from personalscraper.app.library.identity import ref_key
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import MaintenanceJob, RunKind, RunOptions, RunRequest, RunTrigger
 from personalscraper.conf.environment import StoreName, store_path
@@ -266,7 +268,9 @@ def test_an_ambiguous_id_touches_nothing(shelf: Shelf, shape: str) -> None:
     if shape == "two-rows":
         shelf.index.item("Friends [UNCUT]", tmdb="5")
     else:
+        # Both folders on the disk: one the disk no longer lists is not a folder the deletion removes.
         shelf.index.movie_file(item, "films/Friends [UNCUT]")
+        (shelf.root / "films" / "Friends [UNCUT]").mkdir()
 
     with pytest.raises(AppConflict) as refused:
         shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=5)])
@@ -1551,3 +1555,189 @@ def test_a_drain_that_fails_leaves_the_answer_and_the_event_counted(
     with LibraryIndex(shelf.index.path).reader() as reader:
         pending = reader.index_figures().outbox_pending
     assert (pending, _counted("outbox", pending).state) == (1, IndexState.TO_CLEAN)
+
+
+# A medium in several folders: all of it or none of it (rows 750, 840), and the verdict before the act.
+
+
+def _two_folders(shelf: Shelf) -> tuple[int, Path, Path]:
+    """One row whose live files sit in two media folders, both on disk.
+
+    Args:
+        shelf: The test's shelf.
+
+    Returns:
+        The row id and the two folders.
+    """
+    item, first = shelf.movie("Friends", "5")
+    shelf.index.movie_file(item, "films/Friends [UNCUT]")
+    second = shelf.root / "films" / "Friends [UNCUT]"
+    second.mkdir()
+    (second / "uncut.mkv").write_bytes(b"x")
+    return item, first, second
+
+
+def test_a_medium_in_two_folders_goes_whole_when_the_request_names_their_count(shelf: Shelf) -> None:
+    """One row in two folders, the request saying it knows both: both folders and the row go (row 750)."""
+    item, first, second = _two_folders(shelf)
+
+    report = shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=5)], known_folders={("tmdb", "5"): 2})
+
+    assert not first.exists() and not second.exists()
+    assert item not in shelf.rows()
+    [one] = report.media
+    assert (one.deleted, one.folders_deleted) == (True, 2)
+
+
+@pytest.mark.parametrize("known", [None, {("tmdb", "5"): 1}, {("tmdb", "5"): 3}])
+def test_a_medium_in_two_folders_stays_ambiguous_for_a_request_that_does_not_know_them(
+    shelf: Shelf, known: dict[tuple[str, str], int] | None
+) -> None:
+    """No count, or another count than the folders the deletion would remove: refused, nothing deleted (O-5 B)."""
+    _item, first, second = _two_folders(shelf)
+
+    with pytest.raises(AppConflict) as refused:
+        shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=5)], known_folders=known)
+
+    assert refused.value.code is RefusalCode.MEDIA_AMBIGUOUS
+    assert (first / "movie.mkv").is_file() and (second / "uncut.mkv").is_file()
+
+
+def _told(preview: DeletionPreview) -> dict[tuple[str, str], int]:
+    """The folder count a client sends after a preview: the folders it listed, when more than one.
+
+    Args:
+        preview: One medium's preview.
+
+    Returns:
+        The ``known_folders`` of the deletion that follows the preview.
+    """
+    provider, provider_id = ref_key(preview.ref)
+    return {(provider.value, provider_id): len(preview.folders)} if len(preview.folders) > 1 else {}
+
+
+def test_a_medium_whose_second_folder_left_the_disk_goes_as_its_preview_said(shelf: Shelf) -> None:
+    """The index holds two folders, the disk lists one: the preview says « deletes », and the deletion deletes.
+
+    The count asked of the request was the index's (two) while the preview listed the one folder
+    still there, so the dialog offered a deletion the server then refused ``media.ambiguous``.
+    """
+    item, first, second = _two_folders(shelf)
+    shutil.rmtree(second)
+    [preview] = shelf.deletion.preview_deletion(shelf.actor, [MediaRef(tmdb_id=5)])
+    assert (preview.verdict, preview.folders, preview.folders_gone) == ("deletes", ("films/Friends",), 1)
+
+    report = shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=5)], known_folders=_told(preview))
+
+    assert not first.exists()
+    assert item not in shelf.rows()
+    [one] = report.media
+    assert (one.deleted, one.folders_deleted) == (True, 1)
+
+
+def test_a_medium_in_three_folders_one_gone_goes_for_the_count_its_preview_listed(shelf: Shelf) -> None:
+    """Three folders in the index, two on the disk: the count that deletes is the two the preview listed."""
+    item, first, second = _two_folders(shelf)
+    shelf.index.movie_file(item, "films/Friends [LOST]")
+    [preview] = shelf.deletion.preview_deletion(shelf.actor, [MediaRef(tmdb_id=5)])
+    assert (preview.verdict, len(preview.folders), preview.folders_gone) == ("deletes", 2, 1)
+
+    report = shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=5)], known_folders=_told(preview))
+
+    assert not first.exists() and not second.exists()
+    assert item not in shelf.rows()
+    assert report.media[0].folders_deleted == 2
+
+
+def test_a_medium_with_a_folder_on_an_unmounted_disk_is_kept_as_its_preview_said(shelf: Shelf) -> None:
+    """One folder here, one on a disk that is not mounted: the preview says « keeps », the deletion keeps whole.
+
+    The deletion refused the whole request ``media.ambiguous`` for a medium its preview had answered
+    « kept », since the one folder listed asks no count of the client.
+    """
+    shelf.index.conn.execute(
+        "INSERT INTO disk(id, uuid, label, mount_path, is_mounted) VALUES (2, 'u2', 'Disk2', NULL, 0)"
+    )
+    item, first = shelf.movie("Friends", "5")
+    shelf.index.movie_file(item, "films/Friends [UNCUT]", disk=2)
+    [preview] = shelf.deletion.preview_deletion(shelf.actor, [MediaRef(tmdb_id=5)])
+    assert (preview.verdict, preview.folders) == ("keeps", ("films/Friends",))
+
+    report = shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=5)], known_folders=_told(preview))
+
+    assert (first / "movie.mkv").is_file()
+    assert shelf.rows() == [item]
+    [one] = report.media
+    assert (one.deleted, one.folders_deleted, one.folders_unreachable) == (False, 0, 1)
+
+
+def test_two_rows_holding_one_id_stay_ambiguous_whatever_the_request_knows(shelf: Shelf) -> None:
+    """Two index rows under one id are two media: no count makes them one deletion."""
+    _item, folder = shelf.movie("Friends", "5")
+    shelf.index.item("Friends [UNCUT]", tmdb="5")
+
+    with pytest.raises(AppConflict) as refused:
+        shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=5)], known_folders={("tmdb", "5"): 2})
+
+    assert refused.value.code is RefusalCode.MEDIA_AMBIGUOUS
+    assert (folder / "movie.mkv").is_file()
+
+
+def test_one_vetoed_folder_keeps_every_folder_of_its_medium(shelf: Shelf) -> None:
+    """A medium in two folders, one owed to a tracker: neither goes, and the answer « kept » is true (row 840).
+
+    The allowed folder was deleted and the medium answered « kept, seed owed »: a folder had gone
+    under an answer saying nothing had.
+    """
+    item, first, second = _two_folders(shelf)
+    shelf.permit.kept.add(second)
+
+    report = shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=5)], known_folders={("tmdb", "5"): 2})
+
+    assert (first / "movie.mkv").is_file() and (second / "uncut.mkv").is_file()
+    assert shelf.rows() == [item]
+    assert shelf.journal() == []
+    [one] = report.media
+    assert (one.deleted, one.folders_deleted, one.folders_vetoed) == (False, 0, 1)
+
+
+def test_the_preview_says_what_a_deletion_would_do_and_touches_nothing(shelf: Shelf) -> None:
+    """Each medium's verdict is the permit's own, read without deleting: goes, kept and why, or refused."""
+    _free, free_folder = shelf.movie("Free (2020)", "11")
+    _owed, owed_folder = shelf.movie("Owed (2021)", "12")
+    shelf.permit.kept.add(owed_folder)
+    _item, first, second = _two_folders(shelf)
+    shelf.index.item("Twice", tmdb="7")
+    shelf.index.item("Twice again", tmdb="7")
+    gone = shelf.index.item("Gone (2020)", tmdb="41")
+    shelf.index.movie_file(gone, "films/Gone (2020)")
+    asked = [MediaRef(tmdb_id=number) for number in (11, 12, 5, 7, 99, 41)]
+
+    previews = shelf.deletion.preview_deletion(shelf.actor, asked)
+
+    read = [(one.verdict, one.reason, one.folders, one.folders_gone) for one in previews]
+    assert read == [
+        ("deletes", None, ("films/Free (2020)",), 0),
+        ("keeps", "seed_owed", ("films/Owed (2021)",), 0),
+        ("deletes", None, ("films/Friends", "films/Friends [UNCUT]"), 0),
+        ("refused", "media.ambiguous", (), 0),
+        ("refused", "media.not_found", (), 0),
+        ("deletes", None, (), 1),
+    ]
+    assert free_folder.is_dir() and owed_folder.is_dir() and first.is_dir() and second.is_dir()
+    assert shelf.journal() == []
+    assert len(shelf.rows()) == 6
+
+
+def test_the_preview_of_unreadable_obligations_refuses_the_medium(shelf: Shelf) -> None:
+    """A permit that cannot read the seed obligations gives no verdict: the preview says so, per medium."""
+    _item, _folder = shelf.movie("Movie (2020)", "11")
+
+    def unreadable(path: Path) -> PermitDecision:
+        raise RuntimeError("acquire.db is locked")
+
+    shelf.permit.may_delete = unreadable  # type: ignore[method-assign]
+
+    [one] = shelf.deletion.preview_deletion(shelf.actor, [MediaRef(tmdb_id=11)])
+
+    assert (one.verdict, one.reason) == ("refused", "library.obligations_unreadable")

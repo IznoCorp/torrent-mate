@@ -125,3 +125,28 @@ def test_the_folder_holding_the_tree_keeps_its_mode(tmp_path: Path) -> None:
         assert stat.S_IMODE(os.stat(category).st_mode) == 0o755
     finally:
         sub.chmod(0o755)
+
+
+def test_a_link_whose_removal_fails_never_has_its_target_unlocked(tmp_path: Path) -> None:
+    """A link in a read-only folder is removed without changing the mode of the file it points at.
+
+    ``os.chmod`` follows a link: the retry of a refused removal changed the TARGET's mode to 0700, a file
+    outside the tree being removed (row 953).
+
+    Args:
+        tmp_path: pytest's temporary folder.
+    """
+    outside = tmp_path / "outside.mkv"
+    outside.write_bytes(b"not in the tree")
+    outside.chmod(0o644)
+    root = tmp_path / "Film (2025).old.tmp"
+    sub = root / "sub"
+    sub.mkdir(parents=True)
+    (sub / "link.mkv").symlink_to(outside)
+    sub.chmod(0o555)
+
+    _transfer.force_rmtree(root)
+
+    assert not root.exists()
+    assert outside.read_bytes() == b"not in the tree"
+    assert stat.S_IMODE(outside.stat().st_mode) == 0o644

@@ -164,6 +164,38 @@ export function libraryRoutes(): MockRoute[] {
       const yearless = mockState().yearlessIncomplete;
       return INCOMPLETE_SHOWS.map((show) => (yearless.includes(show.title) ? { ...show, year: null } : show));
     }),
+    // THE VERDICT BEFORE THE ACT: what the deletion below would answer for each medium, nothing
+    // deleted. It reads the same library, the same duplicates and the same dial as the deletion.
+    route("previewLibraryDeletion", GET, "/library/deletion-preview", (request) => {
+      const state = mockState();
+      const media = request.query.getAll("media").map((one) => {
+        const [provider, ...rest] = one.split(":");
+        return { provider, providerId: rest.join(":") } as MediaRef;
+      });
+      if (media.length === 0 || media.some((one) => !PROVIDERS.includes(one.provider) || one.providerId === ""))
+        return refused(400, "media must name each medium as provider:providerId", "request.invalid");
+      const previews: Schemas["LibraryDeletionPreview"][] = media.map((one) => {
+        const rows = holdersOf(state.library, one);
+        const show = incompleteHolding(one);
+        const none = { owedUntil: null, tracker: null, folders: [], foldersGone: 0 };
+        if (rows.length === 0 && show === undefined)
+          return { ref: one, verdict: "refused", reason: "media.not_found", ...none };
+        if (rows.length > 1) return { ref: one, verdict: "refused", reason: "media.ambiguous", ...none };
+        const folders = [`${rows[0]?.category ?? "tv_shows"}/${rows[0]?.title ?? show?.title ?? ""}`];
+        const kept = state.deletionKept[`${one.provider}:${one.providerId}`];
+        if (kept === undefined) return { ref: one, verdict: "deletes", reason: null, ...none, folders };
+        return {
+          ref: one,
+          verdict: "keeps",
+          reason: kept.reason,
+          owedUntil: kept.reason === "seed_owed" ? kept.owedUntil : null,
+          tracker: kept.reason === "seed_rules_unwritten" ? UNWRITTEN_RULES_TRACKER : null,
+          folders,
+          foldersGone: 0,
+        };
+      });
+      return { media: previews };
+    }),
     route("deleteLibraryItems", DELETE, "/library/items", (request) => {
       const state = mockState();
       const asked = field(request.body, "media");
@@ -205,6 +237,7 @@ export function libraryRoutes(): MockRoute[] {
             owedUntil: kept.reason === "seed_owed" ? kept.owedUntil : null,
             // A tracker whose seeding rules are not written is named (row 832).
             tracker: kept.reason === "seed_rules_unwritten" ? UNWRITTEN_RULES_TRACKER : null,
+            foldersDeleted: 0,
           });
           continue;
         }
@@ -216,7 +249,7 @@ export function libraryRoutes(): MockRoute[] {
         // An incomplete series the seed holds no row of still goes as one medium.
         for (const title of [...rows.map((row) => row.title), ...(show ? [show.title] : [])])
           if (!state.deletedTitles.includes(title)) state.deletedTitles.push(title);
-        answered.push({ ref: one, outcome: "deleted", reason: null, owedUntil: null, tracker: null });
+        answered.push({ ref: one, outcome: "deleted", reason: null, owedUntil: null, tracker: null, foldersDeleted: 1 });
       }
       return { media: answered };
     }),

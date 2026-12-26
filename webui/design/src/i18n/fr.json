@@ -3287,6 +3287,20 @@
     },
     "library": {
       "sorted": "Trié par {{way}}.",
+      "sortedWays": {
+        "recent": {
+          "normal": "ajout récent",
+          "inverse": "ajout ancien"
+        },
+        "az": {
+          "normal": "A → Z",
+          "inverse": "Z → A"
+        },
+        "missing": {
+          "normal": "les plus incomplets",
+          "inverse": "les plus complets"
+        }
+      },
       "delete": {
         "headingMany": "Supprimer {{media}} médias ?",
         "headingOneTitleMany": "Supprimer « {{title}} » — {{media}} médias ?",
@@ -3297,12 +3311,19 @@
         "otherMany": "et {{count}} autres",
         "exactly": "Voici exactement ce qui serait supprimé :",
         "exactlyUnlessOwed": "Voici ce que contiennent les dossiers visés ; le serveur peut garder ceux dont le partage est encore dû :",
-        "owedLead": "Un partage est encore dû sur {{trackers}} pour « {{title}} ».",
-        "owedUntil": " Échéance connue : le {{day}} à {{time}}.",
-        "owedUndated": " Son échéance n'est pas connue.",
-        "owedRulesUnwritten": " Les règles de partage de {{tracker}} ne sont pas renseignées.",
-        "owedServerRules": " Le serveur décide à la suppression s'il garde ce dossier, et le dit.",
-        "owedUnread": "Les obligations de partage n'ont pas pu être lues. Le serveur garde tout dossier dont le partage est encore dû, et dit ensuite ce qu'il a gardé.",
+        "exactlySaveKept": "Voici ce que contiennent les dossiers visés ; ce qui est gardé, dit ci-dessus, ne part pas :",
+        "verdictUnread": "Ce que le serveur ferait de cette suppression n'a pas pu être lu. Il garde tout dossier dont le partage est encore dû, et dit ensuite ce qu'il a gardé.",
+        "wouldKeep": " Rien n'en serait supprimé.",
+        "wouldKeepHeadingOne": "« {{title}} » serait gardé",
+        "wouldKeepHeadingMany": "{{count}} médias seraient gardés",
+        "severalFolders": "« {{title}} » est rangé dans {{count}} dossiers ; tous seraient supprimés :",
+        "foldersGone": "Les dossiers de « {{title}} » ne sont plus sur les disques : seule sa ligne de la médiathèque serait retirée, aucun fichier ne serait supprimé.",
+        "obligationsUnreadText": "Les obligations de partage ne peuvent pas être lues : le serveur refuse la suppression tant qu'elles ne le sont pas. Rien n'est supprimé.",
+        "doneRowsOnly": "« {{title}} » retiré de la médiathèque : ses dossiers n'étaient plus sur les disques, aucun fichier supprimé.",
+        "doneRowsOnlyMany": "{{count}} médias retirés de la médiathèque : leurs dossiers n'étaient plus sur les disques, aucun fichier supprimé.",
+        "keptAfterSomeOne": " {{count}} de ses dossiers était déjà supprimé.",
+        "keptAfterSomeMany": " {{count}} de ses dossiers étaient déjà supprimés.",
+        "keptPartlyText": "Un média gardé après un échec n'est plus entier : les dossiers dits supprimés le sont, les autres restent en place.",
         "videoFiles": "Fichiers vidéo",
         "videoFilesValue": "{{files}} · {{size}}",
         "unread": "non mesuré",
