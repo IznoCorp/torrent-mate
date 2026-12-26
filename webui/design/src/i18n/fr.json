@@ -715,6 +715,7 @@
         "observedSeedTime": "{{hours}} h partagées",
         "observedSeedMinutes": "{{minutes}} min partagées",
         "observedSeedUnderMinute": "moins d'une minute partagée",
+        "observedSeedNone": "pas encore partagé",
         "notObserved": "pas encore relevé",
         "obligationBroken": "rompue le {{date}}",
         "obligationReleased": "libérée le {{date}}",

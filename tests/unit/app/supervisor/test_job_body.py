@@ -359,6 +359,32 @@ def test_a_scheduled_job_that_fails_is_pushed(
     assert told == [("failed", "seed-sweep")]
 
 
+def test_a_request_whose_options_cannot_be_read_still_returns_its_code(told: list[tuple[str, str]]) -> None:
+    """The push is a side signal: a request that cannot say its job tells nothing, and never raises."""
+
+    class _Unreadable:
+        """A scheduled request whose options are malformed."""
+
+        kind = RunKind.JOB
+        uid = "run-unreadable"
+
+        @property
+        def asked_job(self) -> object:
+            """Fail as ``json.loads`` does on malformed options.
+
+            Raises:
+                ValueError: Always.
+            """
+            raise ValueError("malformed options")
+
+    nothing: Any = None
+    request: Any = _Unreadable()
+
+    worker._tell_scheduled_outcome(nothing, nothing, request, 1)
+
+    assert told == []
+
+
 def test_a_scheduled_job_that_raises_is_pushed(
     store: AppStore, config: Config, monkeypatch: pytest.MonkeyPatch, told: list[tuple[str, str]]
 ) -> None:

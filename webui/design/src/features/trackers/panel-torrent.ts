@@ -117,12 +117,14 @@ export function hoursSharedOf(seconds: number): string {
 
 /**
  * The time a torrent has shared, as the « Relevé » says it: whole hours completed, and under an hour its whole
- * minutes — « 0 h partagées » read as a torrent that never shared, of one that has for forty minutes.
+ * minutes — « 0 h partagées » read as a torrent that never shared, of one that has for forty minutes. A torrent
+ * that has not shared at all says so: « under a minute » would read as one that has.
  *
  * @param seconds The seed time the torrent has accumulated, in seconds.
  * @returns The sentence.
  */
 export function sharedTimeOf(seconds: number): string {
+  if (seconds <= 0) return say("observedSeedNone");
   if (seconds >= SECONDS_PER_HOUR) return say("observedSeedTime", { hours: hoursSharedOf(seconds) });
   const minutes = Math.floor(seconds / SECONDS_PER_MINUTE);
   return minutes > 0 ? say("observedSeedMinutes", { minutes: written(minutes, 0) }) : say("observedSeedUnderMinute");

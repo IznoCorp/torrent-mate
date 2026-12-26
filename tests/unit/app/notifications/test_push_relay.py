@@ -853,8 +853,28 @@ def test_the_store_keeps_one_unread_notice_for_a_warning_repeated(store: AppStor
         ("system.disk_full", "Disk 2"),
         ("system.disk_full", "Disk 3"),
     ]
-    store.notices.mark_read_up_to(operator, max(row.id for row in held), now=60.0)
-    keeper.keep(operator, "system.disk_full", {"disk": "Disk 2"})
+
+
+def test_a_warning_read_is_not_written_again_at_each_pass_while_its_cause_lasts(store: AppStore, operator: str) -> None:
+    """Where no device takes the push, nothing remembers it: a warning read came back at every cadence.
+
+    Each insert trims the account to its newest hundred notices, so a job failing every few minutes pushed
+    the sign-in notices out. A warning read is written again once its repeat delay has passed, not before.
+    """
+    now = [50.0]
+    keeper = push_events.AppStoreNotices(store, clock=lambda: now[0])
+    keeper.keep(operator, "system.run_failed.job", {"job": "search"})
+    first = store.notices.notices_of(operator, limit=10)
+    store.notices.mark_read_up_to(operator, first[0].id, now=60.0)
+
+    for later in (70.0, 3600.0, push_events.NOTICE_REPEAT_AFTER_S - 1.0):
+        now[0] = later
+        keeper.keep(operator, "system.run_failed.job", {"job": "search"})
+    assert [row.id for row in store.notices.notices_of(operator, limit=10)] == [first[0].id]
+
+    now[0] = 50.0 + push_events.NOTICE_REPEAT_AFTER_S
+    keeper.keep(operator, "system.run_failed.job", {"job": "search"})
+    keeper.keep(operator, "system.run_failed.job", {"job": "watch"})
     assert len(store.notices.notices_of(operator, limit=10)) == 3
 
 

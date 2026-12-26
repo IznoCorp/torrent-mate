@@ -135,8 +135,8 @@ describe("a seed time under an hour says its minutes, never « 0 h »", () => {
     [59 * 60 + 59, "59 min partagées"], // french-ok: the rendered line
     // french-ok: the rendered line
     [30, "moins d'une minute partagée"],
-    // french-ok: the rendered line
-    [0, "moins d'une minute partagée"],
+    // A torrent that never seeded is told apart from one that has for a few seconds.
+    [0, "pas encore partagé"], // french-ok: the rendered line
     [3600, "1 h partagées"], // french-ok: the rendered line
   ])("%s s reads « %s »", (seconds, said) => {
     expect(sharedTimeOf(seconds)).toBe(said);

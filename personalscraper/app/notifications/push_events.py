@@ -153,6 +153,10 @@ _ARRIVAL_KEPT_S: Final = 2 * 24 * 3600
 #: How long a service pushed as down is not pushed again, whatever the process.
 _REPEAT_AFTER_S: Final = 6 * 3600
 
+#: How long a notice the account READ holds back the same warning, in seconds: a cause that lasts is said
+#: again once a day, not at each pass that meets it.
+NOTICE_REPEAT_AFTER_S: Final = 24 * 3600.0
+
 #: The relay listening on each bus. A bus carries one, so an event emitted once is pushed once. Weak on both
 #: sides: a relay nobody closed goes with its bus.
 _LISTENING: Final[WeakKeyDictionary[EventBus, ref[PushRelay]]] = WeakKeyDictionary()
@@ -250,20 +254,29 @@ class AppStoreNotices:
         self._clock = clock
 
     def keep(self, account_id: str, code: str, params: Mapping[str, str]) -> None:
-        """Write the notice, unless the account already holds the same one unread.
+        """Write the notice, unless the account already holds the same one unread, or read it lately.
 
         A warning repeated while its cause lasts (a disk still full at each health check, a job failing at
-        each cadence whose push no device took) is one thing to read, not one line per pass.
+        each cadence whose push no device took) is one thing to read, not one line per pass. Read, it comes
+        back :data:`NOTICE_REPEAT_AFTER_S` after it was written, not at the next pass: where no device takes
+        the push nothing remembers it, and a line per pass pushed the account's other notices out of its
+        newest :data:`NOTICE_CAP_PER_ACCOUNT`.
 
         Args:
             account_id: The account.
             code: The push's code.
             params: Its parameters, as text.
         """
+        now = self._clock()
         held = self._store.notices.notices_of(account_id, limit=NOTICE_CAP_PER_ACCOUNT)
-        if any(row.read_at is None and row.code == code and dict(row.params) == dict(params) for row in held):
+        if any(
+            row.code == code
+            and dict(row.params) == dict(params)
+            and (row.read_at is None or now - row.created_at < NOTICE_REPEAT_AFTER_S)
+            for row in held
+        ):
             return
-        self._store.notices.insert_notice(account_id, code, params, now=self._clock())
+        self._store.notices.insert_notice(account_id, code, params, now=now)
 
 
 def job_failed_entry(job: str) -> str:

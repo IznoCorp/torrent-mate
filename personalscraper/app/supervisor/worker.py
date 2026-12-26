@@ -1215,10 +1215,14 @@ def _tell_scheduled_outcome(config: Config, settings: Settings, request: RunRequ
         request: The request that ran.
         code: Its exit code.
     """
-    job = _scheduled_job_id(request)
-    if job is None or code == HELD_EXIT:
+    if code == HELD_EXIT:
         return
+    job: str | None = None
     try:
+        # Inside the guard: naming the job parses the request's options, which a malformed request fails.
+        job = _scheduled_job_id(request)
+        if job is None:
+            return
         from personalscraper.app.notifications.wiring import push_job_failed, rearm_job_failed  # noqa: PLC0415
 
         if code == 0:

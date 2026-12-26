@@ -715,6 +715,7 @@
         "observedSeedTime": "{{hours}} h seeded",
         "observedSeedMinutes": "{{minutes}} min seeded",
         "observedSeedUnderMinute": "seeded for under a minute",
+        "observedSeedNone": "not seeded yet",
         "notObserved": "not read yet",
         "obligationBroken": "breached on {{date}}",
         "obligationReleased": "released on {{date}}",
