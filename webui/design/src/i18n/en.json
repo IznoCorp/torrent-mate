@@ -1684,6 +1684,7 @@
         "sort_refused": "Sort by category refused ({{status}}): {{detail}}",
         "clean_failed": "Name cleaning failed: {{problems}}",
         "scrape_failed": "Identification failed: {{error}}",
+        "library_folder_taken": "Another library folder is already named “{{folder}}”: the two are never merged, no file moved. Choose another identity, or settle that folder first.",
         "provider_key_refused": "Identification impossible: {{provider}} refuses the key it is given. Replace it, then run again.",
         "enforce_failed": "Standards enforcement failed: {{problems}}",
         "verify_blocked": "Verification blocked ({{status}}): {{checks}}",

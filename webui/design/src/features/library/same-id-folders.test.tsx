@@ -40,6 +40,10 @@ vi.mock("../../lib/shell-doors", () => ({
   screens: { resolution: (folder: string) => shown.push(folder) },
 }));
 
+/** The rights of the account signed in. */
+let held: string[] = [];
+vi.mock("../../lib/account", () => ({ useRights: () => ({ holds: (right: string) => held.includes(right) }) }));
+
 const { SameIdFolders } = await import("./same-id-folders");
 const { installSameIdVerbs, sameIdKey, sameIdQuery } = await import("./same-id-acts");
 
@@ -80,7 +84,8 @@ function said(): string {
 
 beforeEach(() => {
   for (const list of [opened, toasts, shown, sent]) list.length = 0;
-  answer = { ref: { provider: "tvdb", providerId: "1" }, outcome: "deleted", reason: null, owedUntil: null, tracker: null, foldersDeleted: 1 };
+  held = ["library.delete", "pipeline.control", "acquisition.see.others"];
+  answer = { ref: { provider: "tvdb", providerId: "1" }, outcome: "deleted", reason: null, owedUntil: null, tracker: null, foldersDeleted: 1, foldersPartlyDeleted: 0 };
   client = new QueryClient();
   installSameIdVerbs(client);
 });
@@ -124,12 +129,36 @@ describe("an identifier several folders hold", () => {
   it("says why every folder was kept, never that one went", async () => {
     const medium = show(FIRST, SECOND);
     drawn(medium);
-    answer = { ref: medium.ref, outcome: "kept", reason: "seed_owed", owedUntil: null, tracker: null, foldersDeleted: 0 };
+    answer = { ref: medium.ref, outcome: "kept", reason: "seed_owed", owedUntil: null, tracker: null, foldersDeleted: 0, foldersPartlyDeleted: 0 };
     await tap("same-id-keep", medium, FIRST);
     opened[0].actions[0].run?.();
     await vi.waitFor(() => expect(opened).toHaveLength(2));
     expect(said()).toContain(i18next.t("verbs.library.delete.keptSeedOwedUndated"));
     expect(toasts).not.toContain(i18next.t("screens.library.sameId.deleted", { title: "Demo" }));
+  });
+
+  it.each([
+    { gone: 0, partly: 0, words: "keptAll" },
+    { gone: 0, partly: 1, words: "keptPartly" },
+    { gone: 1, partly: 0, words: "keptPartly" },
+  ])("says « $words » of $gone folders gone and $partly partly gone", async ({ gone, partly, words }) => {
+    const medium = show(FIRST, SECOND);
+    drawn(medium);
+    answer = {
+      ref: medium.ref, outcome: "kept", reason: "failed", owedUntil: null, tracker: null,
+      foldersDeleted: gone, foldersPartlyDeleted: partly,
+    };
+    await tap("same-id-keep", medium, FIRST);
+    opened[0].actions[0].run?.();
+    await vi.waitFor(() => expect(opened).toHaveLength(2));
+    expect(said()).toContain(i18next.t(`screens.library.sameId.${words}`));
+  });
+
+  it.each(["pipeline.control", "acquisition.see.others"])("offers no « another medium » without %s", (missing) => {
+    held = held.filter((right) => right !== missing);
+    const html = drawn(show(FIRST, SECOND));
+    expect(html).not.toContain("data-same-id-another");
+    expect(html.match(/data-same-id-keep/g)).toHaveLength(2);
   });
 
   it("sends the other medium to identification and opens its screen; a refusal opens nothing and says so", async () => {

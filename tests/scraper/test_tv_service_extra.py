@@ -1437,6 +1437,7 @@ class TestScrapeTvshowFullPath:
         show = tmp_path / "showraw"
         show.mkdir()
         mixin = _make_scrape_mocks()
+        mixin.config.paths.staging_dir = tmp_path
         match = self._patched_match(api_title="Show", api_year=2020)
         tmdb = mixin._tmdb
         tmdb.get_tv.return_value = MediaDetails(  # type: ignore[union-attr]

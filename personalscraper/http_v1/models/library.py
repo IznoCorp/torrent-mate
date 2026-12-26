@@ -370,6 +370,8 @@ class LibraryDeletion(ContractModel):
         folders_deleted: How many of its media folders this deletion removed from the disks: 0 on
             ``deleted`` when none was left to remove (only its rows went), above 0 on ``kept`` when
             a later folder's removal failed after an earlier one went.
+        folders_partly_deleted: How many of its media folders are still there with part of their files
+            gone, their removal having failed on the way.
     """
 
     ref: MediaRefModel
@@ -378,6 +380,7 @@ class LibraryDeletion(ContractModel):
     owed_until: _EpochSeconds
     tracker: str | None
     folders_deleted: int
+    folders_partly_deleted: int
 
     @classmethod
     def from_deletion(cls, deletion: MediaDeletion) -> LibraryDeletion:
@@ -398,6 +401,7 @@ class LibraryDeletion(ContractModel):
             owed_until=deletion.owed_until if reason is KeptReason.SEED_OWED else None,
             tracker=deletion.rules_unwritten_tracker if reason is KeptReason.SEED_RULES_UNWRITTEN else None,
             folders_deleted=deletion.folders_deleted,
+            folders_partly_deleted=deletion.folders_partial,
         )
 
 

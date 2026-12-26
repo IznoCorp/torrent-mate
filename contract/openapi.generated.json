@@ -3722,10 +3722,14 @@
       },
       "LibraryDeletion": {
         "additionalProperties": false,
-        "description": "The contract's ``LibraryDeletion``: what the deletion did to one medium (operator ruling R2).\n\nAttributes:\n    ref: The medium, as the request named it.\n    outcome: ``deleted`` when it went, ``kept`` when it is still in the library.\n    reason: Why a kept medium was kept, ``None`` when it went; ``outside_sandbox`` when, in a\n        sandbox, the guard refused one of its folders and none of them was removed (row 718).\n    owed_until: On ``seed_owed``, when the seeding is met, epoch seconds, ``None`` when\n        the authority does not know it; ``None`` for any other reason.\n    tracker: On ``seed_rules_unwritten``, the tracker whose seeding rules are not written\n        (row 832); ``None`` for any other reason.\n    folders_deleted: How many of its media folders this deletion removed from the disks: 0 on\n        ``deleted`` when none was left to remove (only its rows went), above 0 on ``kept`` when\n        a later folder's removal failed after an earlier one went.",
+        "description": "The contract's ``LibraryDeletion``: what the deletion did to one medium (operator ruling R2).\n\nAttributes:\n    ref: The medium, as the request named it.\n    outcome: ``deleted`` when it went, ``kept`` when it is still in the library.\n    reason: Why a kept medium was kept, ``None`` when it went; ``outside_sandbox`` when, in a\n        sandbox, the guard refused one of its folders and none of them was removed (row 718).\n    owed_until: On ``seed_owed``, when the seeding is met, epoch seconds, ``None`` when\n        the authority does not know it; ``None`` for any other reason.\n    tracker: On ``seed_rules_unwritten``, the tracker whose seeding rules are not written\n        (row 832); ``None`` for any other reason.\n    folders_deleted: How many of its media folders this deletion removed from the disks: 0 on\n        ``deleted`` when none was left to remove (only its rows went), above 0 on ``kept`` when\n        a later folder's removal failed after an earlier one went.\n    folders_partly_deleted: How many of its media folders are still there with part of their files\n        gone, their removal having failed on the way.",
         "properties": {
           "foldersDeleted": {
             "title": "Foldersdeleted",
+            "type": "integer"
+          },
+          "foldersPartlyDeleted": {
+            "title": "Folderspartlydeleted",
             "type": "integer"
           },
           "outcome": {
@@ -3783,7 +3787,8 @@
           "reason",
           "owedUntil",
           "tracker",
-          "foldersDeleted"
+          "foldersDeleted",
+          "foldersPartlyDeleted"
         ],
         "title": "LibraryDeletion",
         "type": "object"
@@ -8144,7 +8149,7 @@
         "type": "object"
       },
       "RunErrorCode": {
-        "description": "Why a run failed when the engine itself says so: a closed set the interface words.\n\nIt is the contract's ``RunDetail.errorCode``.\n\nAn exception's text and a child's output tail are not codes: they stay in ``error`` verbatim.\nEach code travels with its facts (``error_params``), so the interface words them in the\nreader's language. ``NFO_NO_ID`` is a tunnel's Plex check refused for want of an id in the filed\nfolder's NFO (``folder``).\n\nThe tunnel's other refusals, each raised by the rung's kernel with its facts: ``NO_FILED_FOLDER``,\n``NO_TORRENT_CLIENT``, ``NO_MEDIUM`` (none), ``TORRENT_NOT_COMPLETED`` (``hash``), ``INGEST_REFUSED``\n(``kind``, ``reason``), ``SORT_REFUSED`` (``status``, ``detail``), ``CLEAN_FAILED`` and\n``ENFORCE_FAILED`` (``problems``), ``SCRAPE_FAILED`` (``error``), ``PROVIDER_KEY_REFUSED`` (``provider``:\nevery provider of the scrape's chain answered 401 or 403, said so instead of its own text), ``VERIFY_BLOCKED`` and\n``VERIFY_BLOCKED_AT_DISPATCH`` (``status``, ``checks``), ``DISPATCH_REFUSED`` (``action``, ``reason``,\nand ``refusal``: ``outside_sandbox`` when a sandbox's guard refused the destination).\n\nA job the worker runs in its own process: ``JOB_FAILED`` when its body answered a failing exit code\n(``code``), ``CONFIG_INVALID`` when the providers' configuration refused to load, ``ENGINE_ERROR`` for\nany other exception (``kind``, its class), ``HEALTH_ANOMALIES`` when the health check found something\n(``count``, and whichever of ``services``, ``disks``, ``log_errors``, ``log_unreadable`` it found). The\nexception's text and the anomaly lines stay in ``error``, which the interface shows as a detail.\n\nAn acquisition pass that ends its job without an exception names why (none carries a fact):\n``SEARCH_INCONCLUSIVE`` when the search could verify no item (the trackers did not answer: an outage\nis no absence), ``FOLLOW_NOT_ACTIVE`` when the follow the job names does not exist or is not active,\n``RELEASE_GONE`` when the release a person picked is no longer offered, ``RELEASE_NOT_TAKEN`` when it\nwas not taken for another reason; a prime with no torrent client is ``NO_TORRENT_CLIENT``.",
+        "description": "Why a run failed when the engine itself says so: a closed set the interface words.\n\nIt is the contract's ``RunDetail.errorCode``.\n\nAn exception's text and a child's output tail are not codes: they stay in ``error`` verbatim.\nEach code travels with its facts (``error_params``), so the interface words them in the\nreader's language. ``NFO_NO_ID`` is a tunnel's Plex check refused for want of an id in the filed\nfolder's NFO (``folder``).\n\nThe tunnel's other refusals, each raised by the rung's kernel with its facts: ``NO_FILED_FOLDER``,\n``NO_TORRENT_CLIENT``, ``NO_MEDIUM`` (none), ``TORRENT_NOT_COMPLETED`` (``hash``), ``INGEST_REFUSED``\n(``kind``, ``reason``), ``SORT_REFUSED`` (``status``, ``detail``), ``CLEAN_FAILED`` and\n``ENFORCE_FAILED`` (``problems``), ``SCRAPE_FAILED`` (``error``), ``PROVIDER_KEY_REFUSED`` (``provider``:\nevery provider of the scrape's chain answered 401 or 403, said so instead of its own text),\n``LIBRARY_FOLDER_TAKEN`` (``folder``: a filed medium scraped in place would take the name of another library\nfolder, and the two are never merged), ``VERIFY_BLOCKED`` and ``VERIFY_BLOCKED_AT_DISPATCH`` (``status``,\n``checks``), ``DISPATCH_REFUSED`` (``action``, ``reason``, and ``refusal``: ``outside_sandbox`` when a sandbox's\nguard refused the destination).\n\nA job the worker runs in its own process: ``JOB_FAILED`` when its body answered a failing exit code\n(``code``), ``CONFIG_INVALID`` when the providers' configuration refused to load, ``ENGINE_ERROR`` for\nany other exception (``kind``, its class), ``HEALTH_ANOMALIES`` when the health check found something\n(``count``, and whichever of ``services``, ``disks``, ``log_errors``, ``log_unreadable`` it found). The\nexception's text and the anomaly lines stay in ``error``, which the interface shows as a detail.\n\nAn acquisition pass that ends its job without an exception names why (none carries a fact):\n``SEARCH_INCONCLUSIVE`` when the search could verify no item (the trackers did not answer: an outage\nis no absence), ``FOLLOW_NOT_ACTIVE`` when the follow the job names does not exist or is not active,\n``RELEASE_GONE`` when the release a person picked is no longer offered, ``RELEASE_NOT_TAKEN`` when it\nwas not taken for another reason; a prime with no torrent client is ``NO_TORRENT_CLIENT``.",
         "enum": [
           "queue_timeout",
           "requeue_timeout",
@@ -8158,6 +8163,7 @@
           "clean_failed",
           "scrape_failed",
           "provider_key_refused",
+          "library_folder_taken",
           "enforce_failed",
           "verify_blocked",
           "verify_blocked_at_dispatch",

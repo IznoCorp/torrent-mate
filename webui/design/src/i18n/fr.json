@@ -1684,6 +1684,7 @@
         "sort_refused": "Tri par catégorie refusé ({{status}}) : {{detail}}",
         "clean_failed": "Nettoyage des noms échoué : {{problems}}",
         "scrape_failed": "Identification échouée : {{error}}",
+        "library_folder_taken": "Un autre dossier de la médiathèque s'appelle déjà « {{folder}} » : les deux ne sont jamais fusionnés, aucun fichier n'a bougé. Choisissez une autre identité, ou réglez d'abord ce dossier.",
         "provider_key_refused": "Identification impossible : {{provider}} refuse la clé qui lui est donnée. Remplacez-la, puis relancez.",
         "enforce_failed": "Mise aux normes échouée : {{problems}}",
         "verify_blocked": "Vérification bloquée ({{status}}) : {{checks}}",

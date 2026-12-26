@@ -35,13 +35,14 @@ from personalscraper.app.tunnels.decisions import (
     DecisionStarted,
 )
 from personalscraper.app.tunnels.events import DecisionsChanged
-from personalscraper.app.tunnels.kernels import EngineKernels
+from personalscraper.app.tunnels.kernels import EngineKernels, RungRefused
 from personalscraper.app.tunnels.model import BlockReason, IllegalMove, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.scraper._match_score import MatchResult
 from personalscraper.scraper.decision_candidate import DecisionCandidate
 from personalscraper.scraper.decision_writer import DecisionWriter
@@ -936,6 +937,30 @@ class TestTheScrapeKernel:
         assert scrapes.forced == [(library, "movie", "tmdb", 64956)]
         assert tunnel.filed_path == str(renamed)
         assert _row(db_path, decision_id)["staging_path"] == str(renamed)
+
+    def test_a_filed_medium_whose_new_name_is_taken_is_refused_by_name(
+        self, config: Config, db_path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Another library folder has the name: the refusal says which, and the tunnel keeps its folder."""
+        library = tmp_path / "disk_a" / "movies" / "Inception (2010)"
+        library.mkdir(parents=True)
+        DecisionWriter(db_path).resolve(_pending(db_path, library), "tmdb", 64956)
+        _Scrapes(
+            monkeypatch,
+            ScrapeResult(media_path=library, media_type="movie", error="taken", folder_taken="Heat (1995)"),
+        )
+        tunnel = Tunnel(
+            id=TunnelId("t"), created_at=1, updated_at=1, staging_path=str(library), filed_path=str(library)
+        )
+
+        with pytest.raises(RungRefused) as refused:
+            _kernels(config).scrape(tunnel, library)
+
+        assert (refused.value.code, refused.value.params) == (
+            RunErrorCode.LIBRARY_FOLDER_TAKEN,
+            {"folder": "Heat (1995)"},
+        )
+        assert tunnel.filed_path == str(library)
 
 
 # ---------------------------------------------------------------------------

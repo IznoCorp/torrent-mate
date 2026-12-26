@@ -1071,7 +1071,7 @@ class LibraryDeletion:
         """
         who = f"{plan.origin if isinstance(plan, _CopyPlan) else 'web'}:{actor.account_id}"
         provider, provider_id = ref_key(plan.ref)
-        deleted = vetoed = parents_removed = 0
+        deleted = vetoed = parents_removed = partial = 0
         failed = plan.unresolved
         if plan.unresolved:
             log.warning("app.library.delete_folder_unresolved", provider=provider.value, item_id=plan.item_id)
@@ -1120,6 +1120,7 @@ class LibraryDeletion:
                 # what was left, and its index event retires the files that went.
                 log.warning("app.library.delete_folder_partial", item_id=plan.item_id, error=result.error)
                 failed += 1
+                partial += 1
             else:
                 deleted += 1
                 emptied = remove_empty_parents(directory, root)
@@ -1191,6 +1192,7 @@ class LibraryDeletion:
                 folders_refused=refused,
                 # Every vetoed folder's seeding state unrecorded: none named a debt (row 873).
                 state_unrecorded=bool(unrecorded) and all(unrecorded),
+                folders_partial=partial,
             ),
             tuple(folders),
             tuple(removed),
@@ -1250,6 +1252,7 @@ class LibraryDeletion:
             folders_deleted=sum(one.folders_deleted for one in media),
             folders_vetoed=sum(one.folders_vetoed for one in media),
             folders_failed=sum(one.folders_failed for one in media),
+            folders_partial=sum(one.folders_partial for one in media),
             parents_removed=sum(one.parents_removed for one in media),
             rows_removed=sum(one.rows_removed for one in media),
             plex=next((one.plex for one in media if one.plex is not PlexOutcome.NOT_NEEDED), PlexOutcome.NOT_NEEDED),

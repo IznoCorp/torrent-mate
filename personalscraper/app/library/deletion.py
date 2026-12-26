@@ -199,6 +199,8 @@ class MediaDeletion:
         folders_refused: Its media folders the sandbox guard refused: in a sandbox, a folder
             outside its own marked roots. Counted apart from ``folders_failed``: nothing was
             tried on them, and the medium is kept for its own reason (row 718).
+        folders_partial: Its media folders whose removal failed once part of their files were gone,
+            counted in ``folders_failed`` too.
     """
 
     ref: MediaRef
@@ -214,6 +216,7 @@ class MediaDeletion:
     rules_unwritten_tracker: str | None = None
     folders_refused: int = 0
     state_unrecorded: bool = False
+    folders_partial: int = 0
 
     @property
     def deleted(self) -> bool:

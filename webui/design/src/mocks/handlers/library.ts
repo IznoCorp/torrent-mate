@@ -195,7 +195,7 @@ export function libraryRoutes(): MockRoute[] {
       if (medium.folders.some((one) => one.block !== null))
         return refused(409, "a folder cannot be read whole", "library.folder_unreadable");
       const going = medium.folders.filter((one) => one !== folder);
-      const none = { ref: medium.ref, owedUntil: null, tracker: null, foldersDeleted: 0 };
+      const none = { ref: medium.ref, owedUntil: null, tracker: null, foldersDeleted: 0, foldersPartlyDeleted: 0 };
       // ALL OF THEM OR NONE: one that is kept keeps them all.
       const kept = going.find((one) => one.kept !== null);
       if (kept !== undefined)
@@ -290,6 +290,7 @@ export function libraryRoutes(): MockRoute[] {
             // A tracker whose seeding rules are not written is named (row 832).
             tracker: kept.reason === "seed_rules_unwritten" ? UNWRITTEN_RULES_TRACKER : null,
             foldersDeleted: 0,
+            foldersPartlyDeleted: 0,
           });
           continue;
         }
@@ -301,7 +302,9 @@ export function libraryRoutes(): MockRoute[] {
         // An incomplete series the seed holds no row of still goes as one medium.
         for (const title of [...rows.map((row) => row.title), ...(show ? [show.title] : [])])
           if (!state.deletedTitles.includes(title)) state.deletedTitles.push(title);
-        answered.push({ ref: one, outcome: "deleted", reason: null, owedUntil: null, tracker: null, foldersDeleted: 1 });
+        answered.push({
+          ref: one, outcome: "deleted", reason: null, owedUntil: null, tracker: null, foldersDeleted: 1, foldersPartlyDeleted: 0,
+        });
       }
       return { media: answered };
     }),

@@ -85,10 +85,11 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   // what it may not be is the handler's check, as the other role writes'.
   deleteRole: "accounts.manage",
 
-  // An id several folders hold (§ 8): read and settled by who may delete one of them.
+  // An id several folders hold (§ 8): read and settled by who may delete one of them. Saying one is another medium
+  // opens a decision: the right that settles decisions; the server asks the two others the act needs.
   readLibraryDuplicates: "library.delete",
   keepLibraryFolder: "library.delete",
-  reidentifyLibraryFolder: "library.delete",
+  reidentifyLibraryFolder: "pipeline.control",
   readLibraryItems: "library.read",
   readLibraryCategories: "library.read",
   readLibraryRecent: "library.read",

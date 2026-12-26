@@ -12,9 +12,10 @@ import pytest
 
 from personalscraper.api.metadata.registry import ProviderRegistry
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.filing_port import NoFiledRecords
 from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.pipeline_events import ItemProgressed
-from personalscraper.scraper.run import ScrapeContext, open_scrape_context, run_scrape, scrape_item
+from personalscraper.scraper.run import ScrapeContext, _filed_records, open_scrape_context, run_scrape, scrape_item
 from personalscraper.scraper.scraper import Scraper, ScrapeResult
 from tests._destruction_journal import RecordingJournal
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
@@ -180,6 +181,22 @@ def test_the_scrape_context_settles_a_tie_toward_the_followed_media(
         pass
 
     assert scraper_class.call_args.kwargs["followed_ids"] == followed
+
+
+@pytest.mark.parametrize("configured", [False, True])
+def test_the_scrape_context_never_takes_unread_seeding_records_for_none(
+    tmp_path: Path, mock_registry: ProviderRegistry, configured: bool
+) -> None:
+    """No store configured: nothing is recorded to move. One configured that did not open: unknown, said ``None``.
+
+    Killed by: answering « no records » for a store that failed to open (the folder then loses what it owes).
+    """
+    config = _config(tmp_path)
+    config.acquire.db_path = tmp_path / "acquire.db" if configured else None
+
+    records = _filed_records(config, None)
+
+    assert records is None if configured else isinstance(records, NoFiledRecords)
 
 
 def test_the_scrape_context_holds_the_provenance_store_open_for_its_block(

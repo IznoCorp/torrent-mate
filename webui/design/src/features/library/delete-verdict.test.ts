@@ -133,7 +133,7 @@ describe("the delete dialog over the server's verdict", () => {
 
   it("lists each folder of a medium filed in several, and tells the deletion their count", async () => {
     preview = [verdict(YANNICK, { folders: ["films/Yannick (2023)", "films/Yannick (2023) [1080p]"] })];
-    deleted = [{ ref: YANNICK.ref, outcome: "deleted", reason: null, owedUntil: null, tracker: null, foldersDeleted: 2 }];
+    deleted = [{ ref: YANNICK.ref, outcome: "deleted", reason: null, owedUntil: null, tracker: null, foldersDeleted: 2, foldersPartlyDeleted: 0 }];
 
     await openDeleteDialog([YANNICK]);
     expect(body()).toContain(IN_TWO);
@@ -145,7 +145,7 @@ describe("the delete dialog over the server's verdict", () => {
 
   it("says a medium whose folders left the disks loses its row alone, before and after the act", async () => {
     preview = [verdict(YANNICK, { folders: [], foldersGone: 1 })];
-    deleted = [{ ref: YANNICK.ref, outcome: "deleted", reason: null, owedUntil: null, tracker: null, foldersDeleted: 0 }];
+    deleted = [{ ref: YANNICK.ref, outcome: "deleted", reason: null, owedUntil: null, tracker: null, foldersDeleted: 0, foldersPartlyDeleted: 0 }];
 
     await openDeleteDialog([YANNICK]);
     expect(body()).toContain(GONE);

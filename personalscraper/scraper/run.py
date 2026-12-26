@@ -20,6 +20,7 @@ from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
 from personalscraper.conf.staging import find_by_file_type, folder_name
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus, current_run_uid
+from personalscraper.core.filing_port import FiledRecords, NoFiledRecords
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, FileType
 from personalscraper.logger import get_logger
 from personalscraper.models import StepReport
@@ -342,6 +343,23 @@ def _open_provenance_store(config: Config) -> "ConcreteAcquireStore | None":
     except Exception as exc:  # noqa: BLE001 — fail-soft: no rename tracking if unavailable
         log.warning("scrape_provenance_store_open_failed", error=str(exc))
         return None
+
+
+def _filed_records(config: Config, store: "ConcreteAcquireStore | None") -> FiledRecords | None:
+    """What is recorded of the library's folders, which a scrape in place moves with the folder it renames.
+
+    Args:
+        config: The configuration, naming ``acquire.db`` or not.
+        store: The store opened for the scrape (:func:`_open_provenance_store`).
+
+    Returns:
+        The store's; :class:`~personalscraper.core.filing_port.NoFiledRecords` when no store is configured;
+        ``None`` when the one configured could not be opened: what a folder owes is then unknown.
+    """
+    if store is not None:
+        return store.seed
+    configured = isinstance(getattr(config.acquire, "db_path", None), (str, Path))
+    return None if configured else NoFiledRecords()
 
 
 def _read_follow_years(db_path: "str | Path") -> dict[int, int | None]:
@@ -709,6 +727,7 @@ def open_scrape_context(
             followed_ids=_build_followed_ids(config),
             provenance=prov_store.provenance if prov_store is not None else None,
             run_uid=current_run_uid(),
+            filings=_filed_records(config, prov_store),
         )
         yield ScrapeContext(
             scraper=scraper,

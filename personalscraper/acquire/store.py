@@ -105,7 +105,7 @@ from personalscraper.acquire.errors import (
 )
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
-from personalscraper.core.path_forms import is_same_or_under, path_key
+from personalscraper.core.path_forms import is_same_or_under, path_key, rebased
 from personalscraper.core.sqlite import apply_migrations, db_lock, open_db
 from personalscraper.core.sqlite._open import OpenDbErrorFactories
 from personalscraper.logger import get_logger
@@ -1337,6 +1337,39 @@ class _SeedSubStore:
                 (path, info_hash),
             )
             return cur.rowcount
+
+    @contextmanager
+    def moving_filed(self, old: Path, new: Path) -> Generator[None, None, None]:
+        """Point what is filed at *old*, or below it, at *new*, committed only if the block ends.
+
+        The caller renames the library folder inside the block. Both records the deletion permit finds a folder
+        by move: the obligations' ``dispatched_path``, released ones too, and the provenance's ``dispatch_path``
+        (a path-less obligation, or a torrent whose state is recorded nowhere, is found by it).
+
+        Args:
+            old: The library folder before its rename, in any spelling.
+            new: The folder after it.
+
+        Yields:
+            Nothing; the write transaction is open.
+
+        Raises:
+            sqlite3.Error: The store cannot be read or written: nothing moved.
+        """
+        with _write_tx(self._conn):
+            for table, key, column in (
+                ("seed_obligation", "id", "dispatched_path"),
+                ("staging_provenance", "info_hash", "dispatch_path"),
+            ):
+                rows = self._conn.execute(
+                    f"SELECT {key}, {column} FROM {table} WHERE {column} IS NOT NULL"  # noqa: S608 — fixed names
+                ).fetchall()
+                moved = [(there, row[0]) for row in rows if (there := rebased(row[1], old, new)) is not None]
+                self._conn.executemany(
+                    f"UPDATE {table} SET {column} = ? WHERE {key} = ?",  # noqa: S608 — fixed names
+                    moved,
+                )
+            yield
 
     def find_by_dispatched_path(self, path: Path) -> SeedObligation | None:
         """Return the first active obligation for *dispatched_path*, or ``None``.

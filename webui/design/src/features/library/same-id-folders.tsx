@@ -6,12 +6,13 @@
 // carries the two answers. The acts are `same-id-acts.ts`'.
 import type { ReactElement } from "react";
 import { useTranslation } from "react-i18next";
+import { useRights } from "../../lib/account";
 import { sizeOf } from "../../lib/byte-size";
 import { Disclosure } from "../../ui/disclosure";
 import { actionButton, factActions, factDetail, factList, factName, factRow, factRowBody, factValue, sectionHeading } from "../../ui/variants";
 import { keptReason } from "./delete-dialog";
 import {
-  episodesMissingFrom, episodesNamed, keepable, sameIdKey, useSameId, type SameIdFolder, type SameIdMedium,
+  episodesMissingFrom, episodesNamed, keepable, mayReidentify, sameIdKey, useSameId, type SameIdFolder, type SameIdMedium,
 } from "./same-id-acts";
 
 /**
@@ -23,6 +24,7 @@ import {
  */
 function FolderRow({ medium, folder }: { medium: SameIdMedium; folder: SameIdFolder }): ReactElement {
   const { t } = useTranslation();
+  const rights = useRights();
   const say = (key: string, options?: Record<string, string | number>) => t(`screens.library.sameId.${key}`, options);
   const alone = medium.folders.length === 1;
   const others = medium.folders.filter((one) => one !== folder);
@@ -56,7 +58,7 @@ function FolderRow({ medium, folder }: { medium: SameIdMedium; folder: SameIdFol
               data-same-id-keep={folder.id} data-same-id-medium={sameIdKey(medium)} disabled={!keepable(medium, folder)}>
               {say(alone ? "keepLast" : "keep")}
             </button>
-            {alone ? null : (
+            {alone || !mayReidentify(rights) ? null : (
               <button type="button" className={actionButton({ kind: "panelAction", tone: "plain" })}
                 data-same-id-another={folder.id} data-same-id-medium={sameIdKey(medium)} disabled={folder.block !== null}>
                 {say("another")}

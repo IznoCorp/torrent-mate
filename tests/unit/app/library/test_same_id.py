@@ -5,18 +5,23 @@ Temporary folders, a temporary index, a fake Plex and a fake deletion authority 
 
 from __future__ import annotations
 
+import errno
 import sqlite3
 from collections.abc import Callable
 from contextlib import ExitStack
+from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
 from personalscraper.api.tracker import RankingConfig
-from personalscraper.app.accounts.actor import Actor
-from personalscraper.app.errors import AppBadRequest, AppConflict, AppNotFound, RefusalCode
+from personalscraper.app.accounts.actor import Actor, RoleKind
+from personalscraper.app.accounts.rights import Right
+from personalscraper.app.errors import AppBadRequest, AppConflict, AppForbidden, AppNotFound, RefusalCode
 from personalscraper.app.library.deletion import KeptReason
 from personalscraper.app.library.same_id import FolderBlock, SameIdFolders, SameIdMedium
 from personalscraper.app.tunnels.decisions import Reopened
+from personalscraper.http_v1.models.library import LibraryDeletion as LibraryDeletionBody
 from personalscraper.indexer.library_view import LibraryIndex
 from personalscraper.lock import library_folder_lock
 from tests.unit.app.library.test_delete_media import Shelf, shelf
@@ -219,6 +224,59 @@ def test_a_folder_that_owes_its_seeding_keeps_them_all(same_id: SameIdFolders, s
     assert shelf.rows() == [first, second]
     # The folder that owes is the one that may still be kept: nothing is taken from it.
     assert _keep(same_id, shelf, _UNCUT, medium.seen) is None
+
+
+def test_a_removal_that_fails_part_way_says_files_are_gone(
+    same_id: SameIdFolders, shelf: Shelf, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first folder loses a file, then its removal fails: no folder went, and one is said partly deleted.
+
+    Killed by: counting the folder as failed alone (the screen then said that no file was deleted).
+    """
+    from personalscraper.indexer import deletion as primitive
+
+    _friends(shelf)
+    seen = _the_one(same_id, shelf).seen
+    real_unlink = primitive.os.unlink
+
+    def ghost_unlink(path: str | Path) -> None:
+        """One file the kernel cannot unlink."""
+        if str(path).endswith("s1e3.mkv"):
+            raise FileNotFoundError(errno.ENOENT, "No such file or directory", str(path))
+        real_unlink(path)
+
+    monkeypatch.setattr(primitive.os, "unlink", ghost_unlink)
+
+    done = same_id.keep(shelf.actor, "tvdb", "79168", "show", keep=f"Disk1:{_PLAIN}", seen=seen)
+
+    assert [one.name for one in (shelf.root / _UNCUT / "Saison 01").iterdir()] == ["s1e3.mkv"]
+    assert (done.kept_reason, done.folders_deleted, done.folders_partial) == (KeptReason.FAILED, 0, 1)
+    assert LibraryDeletionBody.from_deletion(done).folders_partly_deleted == 1
+
+
+@pytest.mark.parametrize("missing", [Right.PIPELINE_CONTROL, Right.ACQUISITION_SEE_OTHERS, Right.LIBRARY_DELETE])
+def test_an_account_that_could_not_settle_the_identity_does_not_open_it(
+    same_id: SameIdFolders, shelf: Shelf, asked: list[tuple[object, ...]], missing: Right
+) -> None:
+    """The act leaves a decision to read and to settle: refused, naming the right that lacks, and nothing is asked.
+
+    Killed by: asking ``library.delete`` alone (the folder's tunnels ended for a decision its account never saw).
+    """
+    _friends(shelf)
+    seen = _the_one(same_id, shelf).seen
+    needed = {Right.PIPELINE_CONTROL, Right.ACQUISITION_SEE_OTHERS, Right.LIBRARY_DELETE}
+
+    def ask(rights: set[Right]) -> None:
+        """Ask as a custom role holding these rights."""
+        account = replace(shelf.actor, role_kind=RoleKind.ORDINARY, role_rights=frozenset(rights))
+        same_id.reidentify(account, "tvdb", "79168", "show", folder=f"Disk1:{_UNCUT}", seen=seen)
+
+    with pytest.raises(AppForbidden) as refused:
+        ask(needed - {missing})
+    assert refused.value.params == {"rights": [missing.value]}
+    assert asked == []
+    ask(needed)
+    assert len(asked) == 1
 
 
 def _new_file(shelf: Shelf) -> None:

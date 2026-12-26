@@ -30,7 +30,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from personalscraper.app.accounts.actor import Actor
-from personalscraper.app.accounts.authorise import requires
+from personalscraper.app.accounts.authorise import authorise, requires
+from personalscraper.app.accounts.rights import Right, holds
 from personalscraper.app.errors import (
     AppBadRequest,
     AppConflict,
@@ -375,8 +376,12 @@ class SameIdFolders:
     ) -> Reopened:
         """« This one is another medium »: the folder's identity awaits a decision; no file is touched yet.
 
+        ONLY WHO CAN FINISH IT STARTS IT: the act ends the folder's tunnels and leaves a decision waiting. Beside
+        ``pipeline.control``, which settles that decision, it asks ``library.delete``, which reads these folders,
+        and ``acquisition.see.others``, without which a library folder's decision is not in the account's list.
+
         Args:
-            actor: Who decides; authorised by ``@requires``.
+            actor: Who decides; authorised by ``@requires`` and for the two rights above.
             provider: The medium's provider.
             provider_id: Its id there, which the folder does not have.
             kind: ``"movie"`` or ``"show"``.
@@ -391,8 +396,11 @@ class SameIdFolders:
             AppBadRequest: ``request.invalid`` naming ``folder`` when it names no folder of the medium.
             AppConflict: ``library.folders_changed``; ``library.folder_unreadable`` when the folder cannot be acted
                 on; ``decision.started`` when a tunnel is filing into it.
+            AppForbidden: ``right.missing`` or ``instance.forbidden_write``, naming the right.
             AppUnavailable: ``library.unavailable``.
         """
+        for right in (Right.LIBRARY_DELETE, Right.ACQUISITION_SEE_OTHERS):
+            authorise(actor, holds(right))
         group, held = self._as_seen(provider, provider_id, kind, seen)
         chosen = self._named(held, folder, "folder")
         if chosen.block is not None or chosen.target is None:

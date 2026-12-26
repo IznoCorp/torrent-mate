@@ -220,7 +220,11 @@ folders, or several library entries, hold. The screen draws them above the listi
   still owes its seeding keeps them all. `library-keep-best-copy` remains the hand command, which chooses by quality;
 - **another medium**: the folder's identity waits for a decision, the wrong id left out of its candidates. Choosing one
   scrapes the folder in place and the index follows: `indexer/reidentify.py` gives the folder its own entry and removes the
-  entry it left empty. Dismissing the decision leaves the folder as it was.
+  entry it left empty. Dismissing the decision leaves the folder as it was. The folder keeps what it owes: its seeding
+  obligations and its filing records take its new path in the same transaction as the rename, and it keeps its name when they
+  cannot. Whatever identity is chosen, it is never merged into another library folder: when one already has the name it would
+  take, the scrape is refused (`library_folder_taken`) and no file moves. The act asks `pipeline.control`, `library.delete`
+  and `acquisition.see.others`, so that only an account able to settle the decision opens it.
 
 Both acts carry the fingerprint of the folders as they were shown (each video's name and size, on the disk and in the
 index) and are refused `library.folders_changed` when it differs, before the locks and again under them. A folder whose disk

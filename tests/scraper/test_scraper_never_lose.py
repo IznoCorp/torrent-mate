@@ -18,15 +18,24 @@ from __future__ import annotations
 
 import errno
 import os
+import sqlite3
 from collections.abc import Iterator
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
 
+from personalscraper.acquire.delete_authority import StrictDeletePermit
+from personalscraper.acquire.domain import SeedObligation
+from personalscraper.acquire.store import build_acquire_store
+from personalscraper.conf.models.acquire import AcquireConfig
+from personalscraper.conf.models.api_config import TrackerEconomyConfig
 from personalscraper.conf.models.config import Config
+from personalscraper.core.delete_permit import ALLOW
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.filing_port import FiledRecords, NoFiledRecords
 from personalscraper.indexer.destructive_journal import INTENT_PREFIX
 from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.reports.reasons import StepReason, StepReasonCode
@@ -866,3 +875,151 @@ def test_a_replace_whose_move_is_refused_puts_the_organised_file_back(
     assert root.read_bytes() == b"NEW"
     assert sorted(p.name for p in (show / "Saison 01").iterdir()) == ["S01E01 - Pilot.mkv"]
     assert (1, 1) in organised
+
+
+# --- A library folder scraped in place: never merged, and what it owes follows its name ------------------------
+
+
+def _in_library(tmp_path: Path, name: str, payload: bytes, tmdb_id: int = _TMDB_ID) -> Path:
+    """A film's folder on a library disk, outside the staging.
+
+    Args:
+        tmp_path: The test's folder.
+        name: The folder's name.
+        payload: Its video's content.
+        tmdb_id: The id its NFO names.
+
+    Returns:
+        The folder.
+    """
+    folder = tmp_path / "disk" / "films" / name
+    _video(folder / "Film.mkv", payload, 1_000_000)
+    _nfo(folder, "Film.nfo", tmdb_id)
+    return folder
+
+
+def _filing(scraper: Scraper, filings: FiledRecords | None) -> Scraper:
+    """Give a scraper what is recorded of the library's folders.
+
+    Args:
+        scraper: The scraper.
+        filings: The records; ``None`` when they could not be opened.
+
+    Returns:
+        The scraper.
+    """
+    scraper._filings = filings
+    return scraper
+
+
+def test_a_library_folder_is_never_merged_into_another_of_its_own_id(
+    tmp_path: Path, mock_registry: MagicMock, test_config: Config
+) -> None:
+    """Two library folders under one id: the one scraped in place would take the other's name, and neither loses a file.
+
+    Killed by: merging on equal NFO ids outside the staging (the other folder's video was unlinked, no permit asked).
+    """
+    uncut = _in_library(tmp_path, "Film [UNCUT] (1994)", b"UNCUT")
+    good = _in_library(tmp_path, "Film (1994)", b"GOOD")
+    journal = RecordingJournal()
+
+    result = _forced(_filing(_scraper(mock_registry, test_config, journal), NoFiledRecords()), uncut, "Film", 1994)
+
+    assert (result.action, result.folder_taken, result.merged) == ("error", "Film (1994)", False)
+    assert (good / "Film.mkv").read_bytes() == b"GOOD"
+    assert (uncut / "Film.mkv").read_bytes() == b"UNCUT"
+    assert journal.rows == []
+
+
+@pytest.mark.parametrize("pathless", [False, True], ids=["obligation-with-its-path", "obligation-found-by-its-filing"])
+def test_a_library_folder_renamed_by_its_scrape_still_owes_its_seeding(
+    tmp_path: Path, mock_registry: MagicMock, test_config: Config, pathless: bool
+) -> None:
+    """The deletion permit vetoes the folder before its rename and after it, whichever record names it.
+
+    Killed by: renaming the folder alone (the permit then answered ALLOW under the new name).
+    """
+    folder = _in_library(tmp_path, "Film A (2001)", b"OWED")
+    db_path = tmp_path / "owed" / "acquire.db"
+    db_path.parent.mkdir()
+    economies = {"invented": TrackerEconomyConfig(target_ratio=2.0, min_ratio=1.0, min_seed_time=10**9)}
+    permit = StrictDeletePermit(db_path, economies=economies)
+    info_hash = "a" * 40
+    with closing(build_acquire_store(AcquireConfig(db_path=db_path))) as store:
+        store.seed.add(
+            SeedObligation(
+                info_hash=info_hash,
+                source_tracker="invented",
+                min_seed_time_s=10**9,
+                min_ratio=1.0,
+                added_at=1_700_000_000,
+                dispatched_path=None if pathless else str(folder),
+            )
+        )
+        store._conn.execute(
+            "INSERT INTO staging_provenance (info_hash, dispatch_path, status) VALUES (?, ?, 'dispatched')",
+            (info_hash, str(folder / "Film.mkv")),
+        )
+        assert permit.may_delete(folder) != ALLOW
+
+        result = _forced(
+            _filing(_scraper(mock_registry, test_config, RecordingJournal()), store.seed), folder, "Film B", 2002
+        )
+
+    renamed = folder.with_name("Film B (2002)")
+    assert (result.error, result.media_path, folder.exists()) == (None, renamed, False)
+    assert permit.may_delete(renamed) != ALLOW
+    with closing(sqlite3.connect(db_path)) as conn:
+        assert conn.execute("SELECT dispatch_path FROM staging_provenance").fetchall() == [(str(renamed / "Film.mkv"),)]
+
+
+class _LockedRecords:
+    """Records that cannot be written: before the rename, or once it is made."""
+
+    def __init__(self, *, late: bool) -> None:
+        """Choose when the write fails.
+
+        Args:
+            late: At the commit, the folder renamed already.
+        """
+        self._late = late
+
+    def moving_filed(self, old: Path, new: Path) -> _LockedRecords:
+        """Open the move.
+
+        Args:
+            old: The folder.
+            new: Its new name.
+
+        Returns:
+            The context.
+        """
+        return self
+
+    def __enter__(self) -> None:
+        """Fail before the rename, unless told to fail late."""
+        if not self._late:
+            raise sqlite3.OperationalError("database is locked")
+
+    def __exit__(self, *_exc: object) -> None:
+        """Fail at the commit."""
+        raise sqlite3.OperationalError("disk I/O error")
+
+
+@pytest.mark.parametrize(
+    "filings", [None, _LockedRecords(late=False), _LockedRecords(late=True)], ids=["unread", "locked", "not-committed"]
+)
+def test_a_library_folder_whose_records_cannot_follow_keeps_its_name(
+    tmp_path: Path, mock_registry: MagicMock, test_config: Config, filings: FiledRecords | None
+) -> None:
+    """What the folder owes could not take its new path: it keeps its name, and the scrape says it failed.
+
+    Killed by: an advisory move of the records, logged and forgotten.
+    """
+    folder = _in_library(tmp_path, "Film A (2001)", b"OWED")
+
+    result = _forced(_filing(_scraper(mock_registry, test_config, RecordingJournal()), filings), folder, "Film B", 2002)
+
+    assert (result.action, result.code) == ("error", StepReasonCode.SCRAPE_RENAME_FAILED)
+    assert (folder / "Film.mkv").read_bytes() == b"OWED"
+    assert not folder.with_name("Film B (2002)").exists()

@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from personalscraper.api.metadata.registry import ProviderRegistry
     from personalscraper.core.destruction_port import DestructionPort
     from personalscraper.core.event_bus import EventBus
+    from personalscraper.core.filing_port import FiledRecords
     from personalscraper.core.provenance_port import StagingProvenanceWriter
 from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.reports.reasons import StepReasonCode
@@ -77,6 +78,7 @@ class Scraper(
         followed_ids: Mapping[str, frozenset[tuple[str, int]]] | None = None,
         provenance: StagingProvenanceWriter | None = None,
         run_uid: str | None = None,
+        filings: FiledRecords | None = None,
     ):
         """Initialize the scraper with the provider registry and helpers.
 
@@ -120,6 +122,8 @@ class Scraper(
             run_uid: The scraping run's ``pipeline_run.run_uid`` (hex), stamped onto each
                 scraped item's provenance row via ``set_scrape_run`` (F3). ``None``
                 (default) ⇒ no run stamp.
+            filings: What is recorded of a library folder by its path, moved with the folder a scrape in place
+                renames. ``None`` (default) ⇒ a folder outside the staging keeps its name, the scrape refused.
         """
         self.settings = settings
         self.config = config
@@ -145,6 +149,7 @@ class Scraper(
         # the DISPATCH record (record_dispatch_by_path) matches and the row reaches
         # status='dispatched' (review A/B). Best-effort; None ⇒ not tracked.
         self._provenance = provenance
+        self._filings = filings
         # F3 run-linkage: the run that is scraping (hex pipeline_run.run_uid), stamped
         # onto each scraped item's provenance row via set_scrape_run. None ⇒ no stamp.
         self._run_uid = run_uid

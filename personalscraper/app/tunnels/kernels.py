@@ -656,7 +656,8 @@ class EngineKernels:
             RungBlocked: The scrape failed with every provider of a chain unreachable
                 (``provider_unreachable``, the first of them named), or the medium awaits a decision
                 (``identity_pending``, by hand).
-            RungRefused: No medium, or its scrape failed otherwise (``provider_key_refused`` when every
+            RungRefused: No medium, a filed medium whose new name another library folder holds
+                (``library_folder_taken``), or its scrape failed otherwise (``provider_key_refused`` when every
                 provider of a chain refused its key, the first of them named).
         """
         from personalscraper.api.metadata.registry import ProviderExhaustedEvent  # noqa: PLC0415
@@ -692,6 +693,12 @@ class EngineKernels:
                     result = scrape_item(folder, context)
         finally:
             self.event_bus.unsubscribe(token)
+        if result.folder_taken is not None:
+            raise RungRefused(
+                f"scrape failed: {result.error}",
+                code=RunErrorCode.LIBRARY_FOLDER_TAKEN,
+                params={"folder": result.folder_taken},
+            )
         if result.action == "error":
             unanswered = next(
                 (event for event in exhausted if event.attempted and all(map(_unanswered, event.attempted))),

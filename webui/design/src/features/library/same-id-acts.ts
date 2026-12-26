@@ -12,6 +12,7 @@ import { sizeOf } from "../../lib/byte-size";
 import type { Schemas } from "../../lib/contract-schemas";
 import { takeAct } from "../../lib/act-taken";
 import { HELD, read, send } from "../../lib/query-client";
+import type { Rights } from "../../lib/rights";
 import { dialog, screens, toast } from "../../lib/shell-doors";
 import { neverHeldWords } from "../../lib/unsent-words";
 import { registerVerb } from "../../lib/verbs";
@@ -89,6 +90,19 @@ export function keepable(medium: SameIdMedium, folder: SameIdFolder): boolean {
 }
 
 /**
+ * Whether « this is another medium » can be offered: the account can finish what it starts.
+ *
+ * The act leaves a decision waiting. Without `pipeline.control` the account cannot settle it, and without
+ * `acquisition.see.others` its list does not hold the decision of a library folder.
+ *
+ * @param rights What the account may do.
+ * @returns True when it holds both.
+ */
+export function mayReidentify(rights: Rights): boolean {
+  return rights.holds("pipeline.control") && rights.holds("acquisition.see.others");
+}
+
+/**
  * Asks before the other folders go: which stays, which go with what they hold, and what the kept one lacks.
  *
  * @param client The cache.
@@ -152,7 +166,7 @@ async function keepOne(client: QueryClient, medium: SameIdMedium, kept: SameIdFo
         heading: say("keptHeading", { title: medium.title }),
         body: [
           { type: "paragraph", runs: [{ text: keptReason(answer) }] },
-          { type: "paragraph", runs: [{ text: say(answer.foldersDeleted > 0 ? "keptPartly" : "keptAll") }] },
+          { type: "paragraph", runs: [{ text: say(answer.foldersDeleted + answer.foldersPartlyDeleted > 0 ? "keptPartly" : "keptAll") }] },
         ],
         actions: [{ text: say("close"), tone: "ghost", dismiss: true }],
       });
