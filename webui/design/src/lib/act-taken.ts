@@ -13,6 +13,10 @@
 // IT NAMES NO DOMAIN: the key and the words are the feature's.
 import { toast } from "./shell-doors";
 import type { Message } from "../ui/toast";
+import { holdControl } from "./control-hold";
+
+/** What a control wears while its act is taken: the look of `styles/base.css`. */
+const TAKEN = "data-act-taken";
 
 /** The acts taken and not yet ended, by key. */
 const taken = new Set<string>();
@@ -41,18 +45,16 @@ export function takeAct(key: string, words: string | null, control?: Element | n
   // NO WORDS FOR A SWITCH: its own flip, held busy, is what says the tap was taken.
   const said: Message | null = words === null ? null : { message: words, standing: true };
   if (said !== null) toast?.show(said);
-  // A CONTROL THAT CAN BE DISABLED IS: a button, an input. A row or a cell carrying the verb is only marked busy.
-  const button = typeof (control as { disabled?: unknown } | null | undefined)?.disabled === "boolean"
-    ? (control as HTMLButtonElement) : null;
-  const wasDisabled = button?.disabled ?? false;
-  control?.setAttribute?.("aria-busy", "true");
-  control?.setAttribute?.("data-act-taken", "");
-  if (button !== null) button.disabled = true;
+  // THE CONTROL IS HELD BY THE TAP REGISTRY'S OWN HOLD (`holdControl`): busy, and disabled where it can be — a
+  // button, an input; a row or a cell carrying the verb is only marked busy. One hold, so a control the registry
+  // also holds for its act's promise is drawn busy once and given back once.
+  const marked = typeof control?.setAttribute === "function" ? control : null;
+  const release = marked === null ? null : holdControl(marked);
+  marked?.setAttribute(TAKEN, "");
   return () => {
     taken.delete(key);
-    control?.removeAttribute?.("aria-busy");
-    control?.removeAttribute?.("data-act-taken");
-    if (button !== null) button.disabled = wasDisabled;
+    marked?.removeAttribute(TAKEN);
+    release?.();
     // STILL OURS: the outcome's sentence replaced it otherwise, and that one keeps its own few seconds.
     if (said === null) return;
     const shown = toast?.read?.();
