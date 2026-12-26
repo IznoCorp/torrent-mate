@@ -201,6 +201,9 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
   // and the releases screen can only answer it with an empty list.
   const sought = (facts.isFollowed && !nothingSought(follow.status)) || facts.incomplete || facts.toTake;
   const lead = primaryAction(facts);
+  // THE COST LIMIT THAT REFUSED THEM, alone or beside the profile: neither setting lets a release through without the
+  // other then, so the panel offers both.
+  const limitDoor = facts.costDoor ?? facts.costDoorBeside;
   return [
     // « Suivre », PROPOSED on an arrived series nobody follows (ruling 1).
     facts.followOffer
@@ -252,8 +255,8 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
       ? { text: say("otherRelease"), icone: icons.search, target: { releases: follow.title, ...onFollow(facts) } }
       : null,
     // THE COST LIMIT'S SETTING, where the panel does not already lead with it.
-    facts.costDoor != null && lead?.target?.["open-setting"] === undefined
-      ? { text: facts.costDoor.label, icone: icons.sort, target: { "open-setting": facts.costDoor.setting } }
+    limitDoor != null && lead?.target?.["open-setting"] === undefined
+      ? { text: limitDoor.label, icone: icons.sort, target: { "open-setting": limitDoor.setting } }
       : null,
     beingAcquired && !facts.toProfile
       ? { text: say("qualityProfile"), icone: icons.sort, target: { profile: follow.title, ...onFollow(facts) } }

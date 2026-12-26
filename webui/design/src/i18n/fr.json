@@ -952,7 +952,6 @@
       "acquisitionAwaited": "sort le {{date}}, pas cherché avant",
       "acquisitionAwaitedUndated": "annoncé, date inconnue",
       "acquisitionToHandle": "à traiter",
-      "acquisitionWaits": "en attente d'une recherche",
       "seeRequest": "Voir la demande",
       "acquisitionInFlight": "en cours",
       "releaseFreeleech": "Freeleech à la prise",
@@ -2029,7 +2028,8 @@
           "onTrackers_one": "{{count}} release hors freeleech sur {{trackers}}",
           "onTrackers_other": "{{count}} releases hors freeleech sur {{trackers}}"
         },
-        "costLimits": "{{size}}, {{freeleech}}"
+        "offProfile_one": "{{count}} release hors profil",
+        "offProfile_other": "{{count}} releases hors profil"
       },
       "setAsideByLastSearch": "Laissées de côté par la dernière recherche : {{causes}}.",
       "notSearchedYet": "Pas encore cherché.",
@@ -3082,6 +3082,8 @@
       "notFreeleech": "hors freeleech",
       "notReleased": "pas encore sorti",
       "allFiltered": "hors profil",
+      "filteredAndLimit": "hors profil et {{limit}}",
+      "searchAwaited": "en attente d'une recherche",
       "rungsInProgress": {
         "requested": "demande",
         "searched": "recherche sur les trackers",

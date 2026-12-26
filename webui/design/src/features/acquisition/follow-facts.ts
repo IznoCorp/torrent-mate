@@ -34,7 +34,7 @@ import { followsQuery, incompleteShowsQuery } from "./queries";
 import type { Follow, FollowSubject } from "./types";
 import { awaitedReleaseLabel, followFraction, UNKNOWN_FRACTION } from "./follow-vocabulary";
 import { followKeyOf } from "../../lib/follow-key";
-import { costDoor, filteredWord } from "../../lib/follow-outcome";
+import { costDoor, costDoorBesideProfile, filteredWord } from "../../lib/follow-outcome";
 import { failureInWords } from "../../lib/reasons";
 import {
   inFlightCards, ladderIdOf, leftByTheTriage, liveCards, setAsideCards, todoCards, triageWait,
@@ -101,6 +101,8 @@ export type FollowFacts = {
    * door's words. The quality profile lifts none of it. Null otherwise.
    */
   costDoor?: { label: string; setting: string } | null;
+  /** A cost limit refused some of them and the profile the others: the limit's door, offered beside the profile's. */
+  costDoorBeside?: { label: string; setting: string } | null;
   /** In « À traiter », a Plex match to confirm or correct. */
   plexMatch: boolean;
   /** Plex holds the right identifier under another title: the match is confirmed, never corrected. */
@@ -487,6 +489,9 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
   const resolving = resolvable.filter(subject.own).filter((one) => !leftByTheTriage(one));
   const toResolve = resolving.length > 0;
   const toProfile = toResolve && resolving.every(opensProfile);
+  // EVERY RELEASE OF THE LAST SEARCH WAS REFUSED, and by what: the card's own answer, else its follow's.
+  const allRefused = acquisition?.allFiltered === true || (served?.allFiltered === true && !toTake);
+  const lastRefusals = acquisition?.searchRefusals ?? served?.searchRefusals;
   const setAsideCard = answer ? setAsideCards(answer).find(subject.own) : undefined;
   // ONE FIGURE (row 754, § 13): the sheet's, Incomplets' — held among what aired, over what aired. A season with no
   // aired count adds to neither side; what is held outside the count is said apart (`apart`), never added to it. With
@@ -520,8 +525,8 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
     toTake,
     toResolve,
     toProfile,
-    costDoor: acquisition?.allFiltered === true || (served?.allFiltered === true && !toTake)
-      ? costDoor(acquisition?.searchRefusals ?? served?.searchRefusals, i18next.t) : null,
+    costDoor: allRefused ? costDoor(lastRefusals, i18next.t) : null,
+    costDoorBeside: allRefused ? costDoorBesideProfile(lastRefusals, i18next.t) : null,
     // THE SAME CARD, THE SAME ANSWERS: what « À traiter » offers at a card's
     // foot, its panel offers too (R43, one card, one behaviour).
     plexMatch: todo?.plexMatch !== undefined,

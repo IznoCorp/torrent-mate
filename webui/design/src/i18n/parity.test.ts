@@ -59,7 +59,6 @@ const IDENTICAL_IN_BOTH_LANGUAGES: ReadonlySet<string> = new Set([
   // A verdict ended as a sentence: the template is one placeholder and its full stop (row 857).
   "screens.acquisition.verdictSentence",
   // Two sentences of the cost limits, one after the other: the template is two placeholders and a comma.
-  "screens.acquisition.refused.costLimits",
   // The date range's arrows and the estimate's mark are symbols, not words.
   "screens.devLots.dates", "screens.devLots.datesFrom", "screens.devLots.datesUntil",
   "screens.devLots.datesEstimated",

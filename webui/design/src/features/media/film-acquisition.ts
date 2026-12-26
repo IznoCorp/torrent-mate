@@ -86,7 +86,7 @@ export function acquisitionStanding(
   const ladder = card.ladder ?? [];
   const rung = ladder.length > 0 ? ladder[currentRung(ladder)] : undefined;
   if (rung !== undefined && BEFORE_THE_GRAB.has(rung.rung) && rung.state !== "now")
-    return still(i18next.t("screens.media.acquisitionWaits"), "neutral");
+    return still(i18next.t("surfaces.ladder.searchAwaited"), "neutral");
   return { label: i18next.t("screens.media.acquisitionInFlight"), tone: "info", moving: true };
 }
 

@@ -4,7 +4,7 @@
 // and its door opened a quality profile that refuses none of them. The words are written out here, never read back.
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
-import { costDoor, filteredWord } from "../../lib/follow-outcome";
+import { costDoor, costDoorBesideProfile, filteredWord } from "../../lib/follow-outcome";
 import { mediumCardMarkup, type MediumCard } from "./card-markup";
 import { offeredActs } from "./act-rights";
 import { primaryAction, secondaryActions } from "./follow-actions";
@@ -43,10 +43,21 @@ describe("the word of a search that kept nothing", () => {
     expect(costDoor(refusals(causes), i18next.t)?.setting).toBe(setting);
   });
 
-  it.each([[{ language: 3 }], [{ over_size: 2, language: 1 }], [{ title: 3 }]])(
+  it.each([
+    [{ over_size: 2, language: 1 }, "hors profil et au-dessus de 13,97 Gio", CEILING], // french-ok: the rendered word, asserted
+    [{ not_freeleech: 1, resolution: 4 }, "hors profil et hors freeleech", FREELEECH], // french-ok: the rendered word, asserted
+    [{ over_size: 1, not_freeleech: 2, stereo_3d: 1 }, "hors profil et hors freeleech", FREELEECH], // french-ok: the rendered word, asserted
+  ])("%j is worded by both, and the limit's door stands beside the profile's", (causes, word, setting) => {
+    expect(filteredWord(refusals(causes), i18next.t)).toBe(word);
+    expect(costDoor(refusals(causes), i18next.t)).toBeNull();
+    expect(costDoorBesideProfile(refusals(causes), i18next.t)?.setting).toBe(setting);
+  });
+
+  it.each([[{ language: 3 }], [{ over_size: 2, seeders: 1 }], [{ title: 3 }]])(
     "%j stays the profile's: no limit accounts for it alone", (causes) => {
       expect(filteredWord(refusals(causes), i18next.t)).toBe("hors profil"); // french-ok: the rendered word, asserted
       expect(costDoor(refusals(causes), i18next.t)).toBeNull();
+      expect(costDoorBesideProfile(refusals(causes), i18next.t)).toBeNull();
     });
 
   it("is the same on the queue's chip and in the follow's counted line", () => {
@@ -75,6 +86,12 @@ describe("the follow panel of a film a cost limit refused", () => {
     expect(primaryAction(facts(true))?.target).toEqual({ "open-setting": CEILING });
     expect(doors(facts(true))).toHaveLength(1);
     expect(doors(facts(false))).toHaveLength(1);
+  });
+
+  it("stands beside the profile's where the two refused the releases between them", () => {
+    const both = { ...facts(true), costDoor: null, costDoorBeside: { label: "Raise it", setting: CEILING } } as FollowFacts;
+    expect(primaryAction(both)?.target).toEqual({ profile: "LOLA" });
+    expect(doors(both)).toHaveLength(1);
   });
 
   it("is offered to whoever may read the settings, and to nobody else", () => {
