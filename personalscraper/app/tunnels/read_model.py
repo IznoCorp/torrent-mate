@@ -1159,24 +1159,34 @@ def _arrived(tunnel: Tunnel) -> Stage:
     return _laid(LadderRung.ARRIVED, tunnel, _ARRIVED)
 
 
-def watch_refusal(tunnel: Tunnel | None, ingested: Callable[[], bool]) -> str | None:
+def watch_refusal(tunnel: Tunnel | None, ingested: Callable[[], bool], grabbed_at: int | None = None) -> str | None:
     """Why the arrival watch never takes a complete torrent the triage does not keep.
 
     The watch's own two tests (``ArrivalWatch._arrived``): the ingest record lists the hash, or the
     torrent's tunnel is done or closed ``superseded``. A tunnel on its way carries the card itself, and one
     closed for a release that can come back reopens when it does: neither is a refusal.
 
+    A done tunnel opened AFTER the row took the torrent is that row's own journey, ended filed: the watch
+    refused nothing, the row only waits for the reconciliation to close it. Said « taken once already », a
+    download filed normally invited dropping its request for as long as the library did not own its work
+    yet (a pack one episode short, an index that lags). The refusal is the older journey: the torrent was
+    filed once, and a row took it again since.
+
     Args:
         tunnel: The torrent's tunnel (``TunnelRepository.by_hash``: the one not closed first); ``None``
             when it has none.
         ingested: Whether the ingest record lists the torrent's hash; asked only when the tunnel says nothing.
+        grabbed_at: When the row asking took the torrent, epoch seconds; ``None`` when the caller reads no
+            row's own journey (a follow being removed: every done journey leaves its ask with no pass to
+            take it).
 
     Returns:
-        ``already_taken``, ``superseded``, or ``None`` when the watch will take it.
+        ``already_taken``, ``superseded``, or ``None`` when the watch will take it or took it for this row.
     """
     if tunnel is not None:
         if tunnel.state is TunnelState.DONE:
-            return _ALREADY_TAKEN
+            own = grabbed_at is not None and tunnel.created_at >= grabbed_at
+            return None if own else _ALREADY_TAKEN
         if tunnel.state is TunnelState.CLOSED and tunnel.closure_reason is ClosureReason.SUPERSEDED:
             return _SUPERSEDED
         if tunnel.state in _OPEN:
@@ -1565,6 +1575,7 @@ class CardReads:
         refused = watch_refusal(
             self._tunnels.by_hash(acquisition.grabbed_hash),
             lambda: self._ingested is not None and self._ingested(acquisition.grabbed_hash or ""),
+            grabbed_at=acquisition.grabbed_at,
         )
         return download if refused is None else replace(download, kept=refused)
 

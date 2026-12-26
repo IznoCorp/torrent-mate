@@ -24,9 +24,26 @@ if TYPE_CHECKING:
     from personalscraper.api.tracker._base import TrackerResult
     from personalscraper.conf.models.acquire import AcquireConfig
 
-#: The bytes of one binary gigabyte (2**30, the interface's « Gio »), the unit the ceiling is set in and a
-#: release's size is served in: the unit of every other size the interface tells.
-BYTES_PER_GIGABYTE: Final = 2**30
+#: The bytes of one decimal gigabyte, the unit the ceiling is typed and stored in. It stays decimal: the overlays
+#: hold ceilings typed under that unit, and reading them in binary gigabytes would raise every one of them by
+#: 7.4 % with no word to the person who set it. The interface tells sizes in binary gigabytes (« Gio »), so the
+#: ceiling is converted where it is told (:func:`binary_gigabytes`), never where it is compared.
+BYTES_PER_GIGABYTE: Final = 1_000_000_000
+
+#: The bytes of one binary gigabyte (2**30, the interface's « Gio »): the unit every size is told in.
+BYTES_PER_BINARY_GIGABYTE: Final = 2**30
+
+
+def binary_gigabytes(decimal_gigabytes: float) -> float:
+    """Tell a ceiling in the unit of the sizes the interface shows.
+
+    Args:
+        decimal_gigabytes: The ceiling as the overlay holds it, in decimal gigabytes.
+
+    Returns:
+        The same size in binary gigabytes, rounded to the hundredth as a release's size is.
+    """
+    return round(decimal_gigabytes * BYTES_PER_GIGABYTE / BYTES_PER_BINARY_GIGABYTE, 2)
 
 
 @dataclass(frozen=True)
@@ -34,7 +51,7 @@ class CostLimits:
     """The cost limits one search or grab runs under.
 
     Attributes:
-        max_size_gb: The size ceiling, in binary gigabytes (2**30 bytes); ``None`` for no ceiling.
+        max_size_gb: The size ceiling, in decimal gigabytes; ``None`` for no ceiling.
         freeleech_only: The trackers, by their lowercase name, of which only a freeleech
             release is taken; empty for none.
     """
@@ -84,4 +101,11 @@ def cost_limits_of(acquire: AcquireConfig) -> CostLimits:
     )
 
 
-__all__ = ["BYTES_PER_GIGABYTE", "NO_COST_LIMITS", "CostLimits", "cost_limits_of"]
+__all__ = [
+    "BYTES_PER_BINARY_GIGABYTE",
+    "BYTES_PER_GIGABYTE",
+    "NO_COST_LIMITS",
+    "CostLimits",
+    "binary_gigabytes",
+    "cost_limits_of",
+]

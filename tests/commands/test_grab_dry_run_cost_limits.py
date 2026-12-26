@@ -49,7 +49,7 @@ def _release(title: str, *, provider: str, size_gb: float, seeders: int) -> Trac
         provider=provider,
         tracker_id=title[-5:],
         title=title,
-        size=ByteSize(int(size_gb * 2**30)),
+        size=ByteSize(int(size_gb * 1_000_000_000)),
         seeders=seeders,
         leechers=0,
         resolution="2160p" if "2160p" in title else "1080p",
@@ -119,7 +119,7 @@ def test_the_preview_takes_what_the_limits_allow_and_prints_what_they_refuse(tmp
 
     top = next(line for line in printed.splitlines() if t("cli_acquisition.grab.top_label") in line)
     assert _SMALL in top
-    assert "over_size: 1 (1.5 GiB)" in printed
+    assert "over_size: 1 (1.5 GB)" in printed
     assert "not_freeleech: 1 (c411)" in printed
 
 

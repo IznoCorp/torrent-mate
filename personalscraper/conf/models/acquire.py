@@ -202,7 +202,7 @@ class AcquireConfig(_StrictModel):
             quality profile lists none (row 857): ``VF`` (French audio, the default),
             ``VOSTFR`` (French subtitles only), ``VO`` (the original version). A release
             outside the list is refused by the acquisition's hard filter.
-        max_release_size_gb: The size above which no release is taken, in binary gigabytes
+        max_release_size_gb: The size above which no release is taken, in decimal gigabytes
             (``acquire/cost_limits.py``). ``None`` (the default, the key left out) is no
             ceiling; zero and below, NaN and Infinity are refused. A hard filter of the search, of the grab's
             own choice and of a release a person names.
@@ -239,7 +239,7 @@ class AcquireConfig(_StrictModel):
         # refuses a ceiling of zero where it is typed.
         gt=0,
         description=(
-            "The size above which no release is taken, in binary gigabytes (2**30 bytes). None = no ceiling. "
+            "The size above which no release is taken, in decimal gigabytes. None = no ceiling. "
             "Applies to the engine's own choice and to a release a person picks."
         ),
     )

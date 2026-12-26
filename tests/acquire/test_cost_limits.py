@@ -18,7 +18,13 @@ import pytest
 
 from personalscraper.acquire._dedup import SearchOutcome
 from personalscraper.acquire._filters import refusal_of, screen
-from personalscraper.acquire.cost_limits import NO_COST_LIMITS, CostLimits, cost_limits_of
+from personalscraper.acquire.cost_limits import (
+    BYTES_PER_GIGABYTE,
+    NO_COST_LIMITS,
+    CostLimits,
+    binary_gigabytes,
+    cost_limits_of,
+)
 from personalscraper.acquire.desired import QualityProfile, SourceCriteria, source_criteria_to_json
 from personalscraper.acquire.domain import (
     CHOSEN_RELEASE_NOT_FREELEECH,
@@ -39,7 +45,7 @@ from personalscraper.core.units import ByteSize
 
 _RESOLVE = "personalscraper.acquire._resolve_walk.resolve_source"
 _REF = MediaRef(tmdb_id=9_100_002)
-_GB = 2**30  # the binary gigabyte (« Gio ») every size of the interface is told in
+_GB = 1_000_000_000
 _SMALL = "Quiet.Harbour.2021.MULTi.1080p.WEB.x264-SMALL"
 _LARGE = "Quiet.Harbour.2021.MULTi.2160p.WEB.x265-LARGE"
 
@@ -104,6 +110,25 @@ def test_a_release_above_the_ceiling_is_refused_for_its_size() -> None:
 
     assert _cause(_release(size_gb=1.6), limits) is RefusalCause.OVER_SIZE
     assert _cause(_release(size_gb=1.5), limits) is None
+
+
+def test_a_ceiling_typed_in_the_overlay_keeps_the_bytes_it_always_meant() -> None:
+    """A stored ceiling of 15 is 15 000 000 000 bytes: a change of the unit shown never raises it.
+
+    The reading of torrent-mate#1552: the ceiling was moved to binary gigabytes with the overlays' values
+    left as typed, so a ceiling of 15 became 16.1 GB and a 15.5 GB release it refused was taken.
+    """
+    limits = CostLimits(max_size_gb=15)
+
+    assert BYTES_PER_GIGABYTE == 1_000_000_000
+    assert _cause(_release(size_gb=15.5), limits) is RefusalCause.OVER_SIZE
+    assert _cause(_release(size_gb=15.0), limits) is None
+
+
+def test_the_ceiling_is_told_in_the_unit_of_the_sizes_shown() -> None:
+    """The interface tells sizes in binary gigabytes: 15 GB is said 13.97, 1.5 GB is said 1.4."""
+    assert binary_gigabytes(15) == 13.97
+    assert binary_gigabytes(1.5) == 1.4
 
 
 def test_a_release_whose_size_the_tracker_does_not_state_is_refused_under_a_ceiling() -> None:

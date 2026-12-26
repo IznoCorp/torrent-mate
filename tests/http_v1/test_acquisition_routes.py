@@ -558,7 +558,8 @@ def test_a_follow_serves_the_ceiling_and_the_trackers_of_a_cost_refusal(
     served = client.get("/acquisition/followed").json()[0]["searchRefusals"]
 
     assert served["causes"] == [{"cause": "over_size", "count": 2}, {"cause": "not_freeleech", "count": 1}]
-    assert served["maxReleaseSizeGigabytes"] == 1.5
+    # The ceiling is stored in decimal gigabytes and served in the binary ones every size is shown in.
+    assert served["maxReleaseSizeGigabytes"] == 1.4
     assert served["freeleechOnlyTrackers"] == ["c411"]
 
 
@@ -617,7 +618,7 @@ def test_a_follow_serves_what_the_search_that_took_a_release_set_aside(
     assert "searchRefusals" not in follow, "a search that kept a release is no refused search"
     assert follow["searchSetAside"]["rawCount"] == 3
     assert follow["searchSetAside"]["causes"] == [{"cause": "over_size", "count": 2}]
-    assert follow["searchSetAside"]["maxReleaseSizeGigabytes"] == 1.5
+    assert follow["searchSetAside"]["maxReleaseSizeGigabytes"] == 1.4
     assert (follow["searchSetAside"]["season"], "episode" in follow["searchSetAside"]) == (1, False)
 
 

@@ -82,7 +82,7 @@ class SearchRefusals:
             filters (another episode or season of the show) is in ``raw`` and in no count.
         accepted_audio: The audio tiers the search accepted (``VF``, ``VOSTFR``,
             ``VO``), as the profile or the overlay held them at the search.
-        max_release_size_gb: The size ceiling the search ran under, in binary gigabytes, when it
+        max_release_size_gb: The size ceiling the search ran under, in decimal gigabytes, when it
             refused a release for its size; ``None`` otherwise.
         freeleech_only_trackers: The trackers whose releases the search refused for not being
             freeleech, sorted; empty when it refused none for that.

@@ -20,7 +20,14 @@ from personalscraper.app.acquisition.completeness import (
     EpisodeCompleteness,
     SeasonCompleteness,
 )
-from personalscraper.app.acquisition.follows import AccountRef, AskCounts, FollowView, RefusalCause, RefusedSearch
+from personalscraper.app.acquisition.follows import (
+    AccountRef,
+    AskCounts,
+    FollowView,
+    RefusalCause,
+    RefusedSearch,
+    binary_gigabytes,
+)
 from personalscraper.app.acquisition.model import QualityFloor
 from personalscraper.app.acquisition.states import EpisodeState, FollowStatus
 from personalscraper.core.identity import MediaRef
@@ -156,7 +163,11 @@ class SearchRefusalsModel(ContractModel):
         placed: dict[str, Any] = {
             name: value
             for name, value in (
-                ("max_release_size_gigabytes", refusals.max_release_size_gb),
+                (
+                    "max_release_size_gigabytes",
+                    # Stored in decimal gigabytes, told in the binary ones every size of the interface is in.
+                    None if refusals.max_release_size_gb is None else binary_gigabytes(refusals.max_release_size_gb),
+                ),
                 ("freeleech_only_trackers", list(refusals.freeleech_only_trackers) or None),
                 ("season", refused.season),
                 ("episode", refused.episode),

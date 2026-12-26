@@ -39,6 +39,7 @@ from datetime import date
 from typing import TYPE_CHECKING, Literal
 
 from personalscraper.acquire.cadence import next_search_at
+from personalscraper.acquire.cost_limits import binary_gigabytes
 from personalscraper.acquire.desired import (
     cadence_from_json,
     effective_cadence,
@@ -102,7 +103,8 @@ if TYPE_CHECKING:
 
 log = get_logger("app.follows")
 
-# ``RefusalCause`` and ``SearchRefusals`` are the types :class:`FollowView` serves (row 857): the routes read them here.
+# ``RefusalCause`` and ``SearchRefusals`` are the types :class:`FollowView` serves (row 857): the routes read them here,
+# and ``binary_gigabytes`` with them, to tell the ceiling a search ran under in the unit of the sizes shown.
 __all__ = [
     "AccountRef",
     "AskCounts",
@@ -113,6 +115,7 @@ __all__ = [
     "RefusedSearch",
     "SearchRefusals",
     "account_rights",
+    "binary_gigabytes",
     "prime",
 ]
 
@@ -692,7 +695,8 @@ class FollowService:
             AppConflict: ``follow.ambiguous`` when two rows hold the key.
         """
         now = int(self._clock())
-        # Read before the write transaction: the client is asked once, and never under the writer lock.
+        # Read before the write transaction: ONE request to the client for all the follow's torrents, and never
+        # under the writer lock.
         stranded = self._stranded_hashes(key)
         with self._guarded(key) as store:
             repository = FollowRepository(store)

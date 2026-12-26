@@ -3174,8 +3174,12 @@ def test_a_complete_download_whose_journey_ended_says_why_it_will_not_arrive(
     ended: dict[str, object],
     reason: StageWait,
 ) -> None:
-    """A torrent whose tunnel is done, or closed « superseded », never opens another: its open row says the cause."""
-    acquisitions.add(_acquisition(7, ALICE, episode=5, grabbed_hash="e" * 40))
+    """A torrent whose tunnel is done, or closed « superseded », never opens another: its open row says the cause.
+
+    The done journey is an OLDER one (opened at 100, the row took the torrent again at 150): the row's own
+    journey, filed, is no refusal (the test below).
+    """
+    acquisitions.add(_acquisition(7, ALICE, episode=5, grabbed_hash="e" * 40, grabbed_at=150))
     downloads.torrents["e" * 40] = Download(progress=1.0)
     tunnel = _tunnel("t-ended", info_hash="e" * 40, wanted_id=7, rungs=_passed(*Rung), **ended)
     repository.save(tunnel)
@@ -3187,6 +3191,27 @@ def test_a_complete_download_whose_journey_ended_says_why_it_will_not_arrive(
     assert queue.in_flight == ()
     arrived = _rung(_only(queue.blocked).ladder, LadderRung.ARRIVED)
     assert (arrived.state, arrived.reason, arrived.resumes) == (StageState.WAITING, reason, Resumes.HAND)
+
+
+def test_a_download_just_filed_is_not_said_taken_once_already_while_its_row_waits_to_be_closed(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions, downloads: FakeDownloads
+) -> None:
+    """The row's own journey ended filed: until the reconciliation closes the row, nothing invites dropping it.
+
+    The reading of torrent-mate#1552: a download filed normally, whose row the sweep had not closed yet and
+    whose work the library did not own yet (a pack one episode short, an index that lags), read « À traiter »
+    with « ce torrent a déjà été pris une fois … Abandonnez la demande ». Its tunnel was opened after the row
+    took the torrent (30, then 100): that journey IS the row's, the watch refused nothing.
+    """
+    acquisitions.add(_acquisition(7, ALICE, episode=5, grabbed_hash="e" * 40, grabbed_at=30))
+    downloads.torrents["e" * 40] = Download(progress=1.0)
+    repository.save(_tunnel("t-filed", info_hash="e" * 40, wanted_id=7, rungs=_passed(*Rung), state=TunnelState.DONE))
+
+    queue = reads.queue(_actor(ALICE))
+
+    assert queue.blocked == ()
+    card = _only(queue.in_flight)
+    assert _rung(card.ladder, LadderRung.ARRIVED).reason is None
 
 
 def test_a_download_still_coming_is_never_said_already_taken(

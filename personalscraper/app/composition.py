@@ -1337,7 +1337,7 @@ def _build_acquisition_services(
         held_films=held_films,
         # Leaving a follow ends the grabbed ask whose complete download the arrival watch will never take.
         never_taken=NeverTaken(
-            SharedTorrentClient(config.torrent),
+            SharedTorrentClient(config.torrent).downloads_of,
             app_store.tunnels.by_hash,
             lambda info_hash: IngestTracker(tracker_file(config.paths.data_dir)).is_ingested(info_hash),
         )
