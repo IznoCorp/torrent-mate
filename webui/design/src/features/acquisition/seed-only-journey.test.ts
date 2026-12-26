@@ -242,6 +242,30 @@ describe("a removed follow (row 866 (a))", () => {
   });
 });
 
+// THE TRIAGE'S WAIT (preprod reading of 2026-12-26, « Avatar 5 »): the download is complete and will NOT be filed, so the
+// sheet never says « il sera tout de même rangé », says the card's own reason, and its waiting rung is no bare « — ».
+describe.each(["kept_for_seeding", "not_own"])("a download the triage leaves alone, its follow removed (%s)", (reason) => {
+  const LEFT = KEYS.map((rung, index) => index < 4 ? { rung, state: "done", at: null }
+    : index === 4 ? { rung, state: "waiting", at: null, reason, resumes: "hand", blockedSince: 900 }
+    : { rung, state: "pending", at: null });
+  const blocks = () => sheetOf({ requester: { name: "alex", via: "followRemoved" }, ladder: LEFT }, LEFT);
+
+  it("never says the download will still be filed", () => {
+    expect(blocks().map((block) => block.text)).not.toContain(
+      i18next.t("surfaces.card.requester.followRemovedLine"));
+  });
+
+  it("says the card's own reason", () => {
+    expect(blocks().map((block) => block.text)).toContain(i18next.t(`surfaces.ladder.reasons.${reason}`));
+  });
+
+  it("words its waiting rung, never a bare mark", () => {
+    const lines = blocks().find((block) => block.type === "faits")?.lignes ?? [];
+    const arrived = lines.find((line) => line.c === i18next.t("surfaces.ladder.rungs.arrived"));
+    expect(arrived?.v).toBe(i18next.t("surfaces.ladder.waitingUntimed"));
+  });
+});
+
 describe("a refused ingest names its own reason (row 864)", () => {
   const params = { name: "Glass.Harbour.2031", path: "/staging/Glass Harbour" };
   const own = i18next.t("reasons.step.ingest.transfer_refused", params);

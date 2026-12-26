@@ -97,3 +97,20 @@ describe("the « ⋮ » sheet's explanation", () => {
     }
   });
 });
+
+// The last pass says how it ended (preprod reading of 2026-12-26): a detection that failed read as a check that took
+// place, where Système words the same fact « … — elle a échoué ».
+describe("the « ⋮ » sheet's last pass says its outcome", () => {
+  const last = 1_786_323_600;
+  const ended = (lastOutcome: string) => facts(holding([{ ...detection(last, null), lastOutcome }]))[LAST];
+
+  it.each([["error", "lastFailed"], ["killed", "lastKilled"], ["incomplete", "lastIncomplete"]])(
+    "a pass that ended %s says so beside its time", (outcome, key) => {
+      expect(ended(outcome)).toBe(i18next.t(`panels.standby.${key}`, { when: momentOf(last) }));
+      expect(ended(outcome)).not.toBe(momentOf(last));
+    });
+
+  it("a pass that succeeded says its time alone", () => {
+    expect(ended("success")).toBe(momentOf(last));
+  });
+});

@@ -277,12 +277,17 @@ function followPanel(
     // A CLOSED TUNNEL'S « CLOS » in the neutral tone its card's chip wears.
     // AND « INTROUVABLE » in the tone its card's chip wears: one chip, one variant.
     // A LIBRARY FOLDER WEARS NO STATUS: its row serves none (the auditor's round 2 on torrent-mate#1416, point 5).
-    puce: target.libraryFolder !== undefined ? null : [facts.closure !== null ? CLOSED_TONE
+    // A DOWNLOAD THE TRIAGE LEAVES ALONE wears the same neutral tone: nothing is under way for it.
+    puce: target.libraryFolder !== undefined ? null : [facts.closure !== null || facts.triageWait != null ? CLOSED_TONE
       : facts.plexNotFound && facts.stage !== null ? AWAITING_ANSWER_TONE : STATUS_TONE[follow.status as string],
       facts.stage ?? followStatusLabel(follow)],
     blocs: [
       // A CARD STOPPED ON A FAILED STEP SAYS WHY IN FULL, above the acts that answer it (row 949): its card says the step
       // and a short cause; this panel, which its body opens, says each whole sentence with its way out, one note each.
+      // A DOWNLOAD COMPLETE THE TRIAGE LEAVES ALONE SAYS WHY, FIRST, in its card's own sentence: the media sheet's
+      // « Voir pourquoi elle n'est pas rangée » opens this panel, which owes the reason it promises.
+      ...(facts.triageWait == null ? []
+        : [{ type: "note" as const, text: translate(`surfaces.ladder.reasons.${facts.triageWait}`) }]),
       ...facts.failures.map((text) => ({ type: "note" as const, text })),
       primary.length ? { type: "actions", actions: primary } : null,
       readOnly ? { type: "note", text: translate("panels.follow.readOnly") } : null,

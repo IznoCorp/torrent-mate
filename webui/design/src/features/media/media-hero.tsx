@@ -12,6 +12,7 @@ import { type MediaSheet, type Trailer } from "./types";
 import type { MediaSheetFields } from "./sheet-fields";
 import { heroImage, heroMeta, heroNote, heroText, heroTitle, heroWrap, noInfo, ratingSource, trailerPlay, trailerRow, trailerSourcePlace } from "./variants";
 import { chip } from "../../ui/variants";
+import { ratingOf } from "../../lib/byte-size";
 
 /**
  * The wide visual the banner draws: the backdrop, unless its picture failed.
@@ -181,7 +182,7 @@ export function MediaHero({
           {sheet?.rating ? (
             <span className={heroNote()}>
               <Icon paths={icons.star} />
-              {String(sheet.rating).replace(".", ",")}
+              {ratingOf(sheet.rating)}
               <span className={ratingSource()}>
                 {" "}
                 {t("screens.media.ratingSource")}

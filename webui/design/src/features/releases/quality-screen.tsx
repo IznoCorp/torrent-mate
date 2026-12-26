@@ -106,7 +106,7 @@ function ProfileFrame({
       data-part="screen"
       data-open=""
       data-key={`profile:${id}`}
-      aria-label={label || t("screens.profile.defaultProfile")}
+      aria-label={label}
     >
       <div className={screenBar()} data-part="screen/bar">
         <button
@@ -118,7 +118,7 @@ function ProfileFrame({
           {t("screens.profile.back")}
         </button>
         <span className={screenBarNote()}>
-          {label || t("screens.profile.defaultProfile")}
+          {label}
         </span>
       </div>
       <div className={scrollport()} data-part="viewport">
@@ -219,6 +219,9 @@ function FollowProfile({ subject }: { subject: string }) {
     title ? [] : null,
   );
   const releases = listed ?? [];
+  // NO FOLLOW STANDS AT THIS ADDRESS: the screen says so alone — no count of candidates that is never asked, no scope
+  // nor rule of a follow that does not exist.
+  const unfollowed = followsRead && follow === undefined && !ambiguous;
 
   async function save(): Promise<void> {
     if (key === null) return;
@@ -244,7 +247,9 @@ function FollowProfile({ subject }: { subject: string }) {
   }
 
   return (
-    <ProfileFrame id={subject} label={title ? baseTitle(title) : ""}>
+    // A KEY NO STANDING FOLLOW CARRIES names no medium and is not the default profile: the bar says so, once the
+    // follows were read, and nothing before.
+    <ProfileFrame id={subject} label={title ? baseTitle(title) : unfollowed ? t("screens.profile.unknownMedium") : ""}>
       <p className={qualityHint()}>
         {t("screens.profile.leadBefore")}{" "}
         <b>{t("screens.profile.leadEmphasis")}</b>{" "}
@@ -327,7 +332,7 @@ function FollowProfile({ subject }: { subject: string }) {
         </p>
       )}
 
-      <div className={factsPanel()} data-part="panel">
+      {unfollowed ? null : <div className={factsPanel()} data-part="panel">
         <div className={keyValueRow()} data-part="key-value">
           <span>{t("screens.profile.candidatesKept")}</span>
           {/* NO FRACTION OVER AN EMPTY LIST (row 786 g): « 0 sur 0 » read as « the search found nothing » beside
@@ -351,9 +356,9 @@ function FollowProfile({ subject }: { subject: string }) {
           <span>{t("screens.profile.scope")}</span>
           <span>{t("screens.profile.scopeThisFollow")}</span>
         </div>
-      </div>
+      </div>}
 
-      <p className={ruleNote()}>{t("screens.profile.rulenote")}</p>
+      {unfollowed ? null : <p className={ruleNote()}>{t("screens.profile.rulenote")}</p>}
 
       {settable ? (
         <SaveAction
@@ -410,7 +415,7 @@ function DefaultProfile() {
   const others = (door?.waiting() ?? 0) - (pending === undefined ? 0 : 1);
 
   return (
-    <ProfileFrame id={GLOBAL_PROFILE} label="">
+    <ProfileFrame id={GLOBAL_PROFILE} label={t("screens.profile.defaultProfileHeading")}>
       <p className={qualityHint()}>
         {t("screens.profile.leadBefore")}{" "}
         <b>{t("screens.profile.leadEmphasis")}</b>{" "}

@@ -759,7 +759,8 @@
       "emptyTitle": "Aucune ne convient ?",
       "emptyBody": "Seuls les candidats conformes au profil de qualité sont listés. Élargir le profil peut en faire apparaître d'autres.",
       "openProfile": "Ouvrir le profil de qualité →",
-      "nothingSought": "Rien n'est en cours d'acquisition pour ce titre : aucune release n'est à choisir."
+      "nothingSought": "Rien n'est en cours d'acquisition pour ce titre : aucune release n'est à choisir.",
+      "alreadyTaken": "Une release a déjà été prise pour ce titre, et plus rien n'est cherché : aucune autre n'est à choisir."
     },
     "error": {
       "message": "Cet écran a échoué à s'afficher. Détail dans la console."
@@ -895,6 +896,8 @@
     "profile": {
       "back": "Retour",
       "defaultProfile": "profil par défaut",
+      "defaultProfileHeading": "Profil par défaut",
+      "unknownMedium": "Média non suivi",
       "leadBefore": "Ce profil",
       "leadEmphasis": "filtre",
       "leadAfter": ": il élimine ce qui ne conviendra jamais. Il n'ordonne pas — ce qui survit est départagé par le classement global.",
@@ -2701,6 +2704,7 @@
       "step": "· {{name}}",
       "doneUntimed": "fait",
       "nowUntimed": "en cours",
+      "waitingUntimed": "en attente",
       "nowSince_one": "en cours depuis {{count}} min",
       "nowSince_other": "en cours depuis {{count}} min",
       "nowJustNow": "en cours depuis moins d'une minute",
@@ -3052,6 +3056,9 @@
       "nextPass": "Prochaine vérification",
       "neverRan": "Aucune pour l'instant",
       "noNext": "Aucune : la détection est désactivée",
+      "lastFailed": "{{when}} — elle a échoué",
+      "lastKilled": "{{when}} — elle a été interrompue",
+      "lastIncomplete": "{{when}} — elle est restée incomplète",
       "runNow": "Vérifier maintenant"
     },
     "suggestion": {

@@ -40,6 +40,31 @@ function detectionJob(cache: PanelCache): Schemas["SchedulerFact"] | undefined {
   return cache.held<Schemas["SchedulerFact"][]>(schedulersQuery.queryKey)?.find((one) => one.id === DETECTION_JOB);
 }
 
+// How a pass that did not succeed is worded beside its time; a success says its time alone.
+const ENDED_BADLY: Readonly<Record<string, string>> = {
+  error: "panels.standby.lastFailed",
+  killed: "panels.standby.lastKilled",
+  incomplete: "panels.standby.lastIncomplete",
+};
+
+/**
+ * The last pass, as its line says it: when, and how it ended when it did not succeed.
+ *
+ * A PASS THAT FAILED IS NOT « A CHECK THAT TOOK PLACE »: its time alone read as one, where Système words the same
+ * fact « … — elle a échoué ».
+ *
+ * Args:
+ *     at: When the pass ran, in epoch seconds.
+ *     outcome: How it ended, in the contract's names, or null when the read holds none.
+ *
+ * Returns:
+ *     The line's value.
+ */
+function lastPassOf(at: number, outcome: string | null | undefined): string {
+  const key = ENDED_BADLY[outcome ?? ""];
+  return key === undefined ? momentOf(at) : i18next.t(key, { when: momentOf(at) });
+}
+
 /**
  * The detection's two fact lines, from the scheduler read.
  *
@@ -55,7 +80,7 @@ function passes(cache: PanelCache): FactLine[] {
   if (job === undefined) return [];
   const translate = i18next.t.bind(i18next);
   return [
-    { c: translate("panels.standby.lastPass"), v: job.lastAt === null ? translate("panels.standby.neverRan") : momentOf(job.lastAt) },
+    { c: translate("panels.standby.lastPass"), v: job.lastAt === null ? translate("panels.standby.neverRan") : lastPassOf(job.lastAt, job.lastOutcome) },
     { c: translate("panels.standby.nextPass"), v: job.nextAt === null ? translate("panels.standby.noNext") : momentOf(job.nextAt) },
   ];
 }

@@ -55,6 +55,16 @@ function useSeasonsRecovered(title: string): Map<number, string> {
   return recovered;
 }
 
+/**
+ * Whether a card's release is already taken: its « attrapé » rung is passed.
+ *
+ * @param card A card of the queue.
+ * @returns True once its grab is done.
+ */
+function pastGrab(card: { ladder?: readonly { rung: string; state: string }[] | null }): boolean {
+  return (card.ladder ?? []).some((rung) => rung.rung === "grabbed" && rung.state === "done");
+}
+
 export function ReleasesScreen() {
   const { title: raw } = useParams({ from: "/releases/$title" });
   // Defensive: `__screens.releases` already normalises on write, but an entry
@@ -100,9 +110,15 @@ export function ReleasesScreen() {
   // THE QUEUE IS READ BEFORE THE FOLLOWS ARE BELIEVED: a one-off request is never among the follows, nor is
   // another account's follow for an account that does not see the others', while their cards are in the queue.
   const followsRead = useFollowsRead();
-  const acquiring = queue !== undefined && liveCards(queue).some((card) => card.title === baseTitle(title));
-  const idle = answered?.length === 0 && refused === null && followsRead && !acquiring
-    && (follow === undefined || nothingSought(follow.status));
+  const cards = queue === undefined ? [] : liveCards(queue).filter((card) => card.title === baseTitle(title));
+  const sought = follow !== undefined && !nothingSought(follow.status);
+  // A RELEASE ALREADY TAKEN, NOTHING STILL SOUGHT: every card of the title is past « attrapé » and no standing follow
+  // asks for more — a follow removed after its grab, whose candidates the server no longer lists. The profile
+  // rejected nothing there; a card still searching keeps the count line, which is then the profile's own answer.
+  const taken = cards.length > 0 && cards.every(pastGrab) && !sought;
+  const acquiring = cards.length > 0 && !taken;
+  const quiet = answered?.length === 0 && refused === null && followsRead && !sought;
+  const idle = quiet && !acquiring;
 
   return (
     <section
@@ -137,7 +153,7 @@ export function ReleasesScreen() {
           )}
           {!landed ? null : idle ? (
             <p className={resultCount({ flush: true })} data-part="result/count" data-idle="">
-              {t("screens.releases.nothingSought")}
+              {t(taken ? "screens.releases.alreadyTaken" : "screens.releases.nothingSought")}
             </p>
           ) : refused !== null ? (
             <p className={resultCount({ flush: true })} data-part="result/count" data-refused="">

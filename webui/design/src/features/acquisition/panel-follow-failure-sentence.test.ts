@@ -29,12 +29,14 @@ function stopped(...failures: string[]): FollowFacts {
   } as unknown as FollowFacts;
 }
 
+/** The folder panel's descriptor, as it opens over the facts. */
+function panelOf(): { puce?: [string, string] | null; blocs?: ({ type: string; text?: string } | null)[] } {
+  return producerFor("media")?.("dossier:media-9", { held: () => undefined } as unknown as PanelCache) as never;
+}
+
 /** The blocks of the folder panel, as it opens over the facts. */
 function blocks(): { type: string; text?: string }[] {
-  const descriptor = producerFor("media")?.("dossier:media-9", { held: () => undefined } as unknown as PanelCache) as unknown as {
-    blocs?: ({ type: string; text?: string } | null)[];
-  };
-  return (descriptor.blocs ?? []).filter((block): block is { type: string; text?: string } => block !== null);
+  return (panelOf().blocs ?? []).filter((block): block is { type: string; text?: string } => block !== null);
 }
 
 beforeEach(async () => {
@@ -64,5 +66,29 @@ describe("the folder panel of a card stopped on a failed step", () => {
     facts.value = stopped();
     expect(blocks().some((block) => block.type === "note" && (block.text ?? "").includes("{{"))).toBe(false);
     expect(blocks().filter((block) => block.type === "note")).toHaveLength(0);
+  });
+});
+
+// The panel the media sheet's « Voir pourquoi elle n'est pas rangée » opens owes the reason (preprod reading of
+// 2026-12-26). M4: no note for `facts.triageWait` → the first leg; M5: the chip keeps an acquisition's tone → the second.
+describe.each(["kept_for_seeding", "not_own"])("the panel of a download the triage leaves alone (%s)", (reason) => {
+  const left = (): FollowFacts => ({
+    ...stopped(), tunnelError: false, triageWait: reason, stage: i18next.t(`surfaces.ladder.causeShort.${reason}`),
+    follow: { title: "An Invented Film", kind: "movie", status: "acquiring", year: 2026, ids: null, poster: null } as never,
+  });
+
+  it("says the card's own reason, first", () => {
+    facts.value = left();
+    expect(blocks()[0]).toEqual({ type: "note", text: i18next.t(`surfaces.ladder.reasons.${reason}`) });
+  });
+
+  it("wears the neutral tone and the reason's short words, never an acquisition under way", () => {
+    facts.value = left();
+    const chip = panelOf().puce;
+    facts.value = { ...left(), triageWait: null };
+    const running = panelOf().puce;
+    expect(chip?.[1]).toBe(i18next.t(`surfaces.ladder.causeShort.${reason}`));
+    expect(chip?.[0]).not.toBe(running?.[0]);
+    expect(chip?.[0]).toBe("neutral");
   });
 });

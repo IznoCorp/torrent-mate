@@ -759,7 +759,8 @@
       "emptyTitle": "None of them fits?",
       "emptyBody": "Only the candidates matching the quality profile are listed. Widening the profile may bring up others.",
       "openProfile": "Open the quality profile →",
-      "nothingSought": "Nothing is being acquired for this title: there is no release to choose."
+      "nothingSought": "Nothing is being acquired for this title: there is no release to choose.",
+      "alreadyTaken": "A release was already taken for this title, and nothing more is sought: there is no other to pick."
     },
     "error": {
       "message": "This screen failed to render. Details in the console."
@@ -895,6 +896,8 @@
     "profile": {
       "back": "Back",
       "defaultProfile": "default profile",
+      "defaultProfileHeading": "Default profile",
+      "unknownMedium": "Medium not followed",
       "leadBefore": "This profile",
       "leadEmphasis": "filters",
       "leadAfter": ": it eliminates what will never do. It does not order — what survives is separated by the global ranking.",
@@ -2701,6 +2704,7 @@
       "step": "· {{name}}",
       "doneUntimed": "done",
       "nowUntimed": "in progress",
+      "waitingUntimed": "waiting",
       "nowSince_one": "running for {{count}} min",
       "nowSince_other": "running for {{count}} min",
       "nowJustNow": "running for less than a minute",
@@ -3052,6 +3056,9 @@
       "nextPass": "Next check",
       "neverRan": "None yet",
       "noNext": "None: detection is switched off",
+      "lastFailed": "{{when}} — it failed",
+      "lastKilled": "{{when}} — it was interrupted",
+      "lastIncomplete": "{{when}} — it stayed incomplete",
       "runNow": "Check now"
     },
     "suggestion": {
