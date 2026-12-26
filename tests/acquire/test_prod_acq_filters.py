@@ -609,3 +609,45 @@ class _Registry:
     def transports(self) -> dict[str, object]:
         """No transport: the search pass never grabs."""
         return {}
+
+
+class TestSpinOffIsNotTheParent:
+    """Row 798: a release named after a spin-off is not taken for the followed parent show."""
+
+    @pytest.mark.parametrize(
+        ("release", "parent"),
+        [
+            ("NCIS.Sydney.S01E03.MULTi.1080p.WEB.H264", "NCIS"),
+            ("NCIS.Origins.S01E03.VFF.1080p.WEB.H264", "NCIS"),
+            ("Vikings.Valhalla.S01E03.MULTi.1080p.WEB.H264", "Vikings"),
+            ("Dexter.New.Blood.S01E03.MULTi.1080p.WEB.H264", "Dexter"),
+            ("The.Rookie.Feds.S01E03.VFF.1080p.WEB.H264", "The Rookie"),
+            ("The.Walking.Dead.Daryl.Dixon.S01E03.MULTi.1080p.WEB.H264", "The Walking Dead"),
+            ("9-1-1.Lone.Star.S01E03.MULTi.1080p.WEB.H264", "9-1-1"),
+            ("Criminal.Minds.Evolution.S01E03.MULTi.1080p.WEB.H264", "Criminal Minds"),
+        ],
+    )
+    def test_a_spin_off_episode_and_pack_are_refused(self, release: str, parent: str) -> None:
+        """The parent's title followed by a subtitle names another show."""
+        pack = release.replace("S01E03", "S01")
+
+        assert filter_to_episode([_result(release)], 1, 3, titles=[parent, parent]) == []
+        assert filter_to_season([_result(pack)], 1, titles=[parent, parent]) == []
+
+    @pytest.mark.parametrize(
+        ("release", "titles"),
+        [
+            ("NCIS.S01E03.MULTi.1080p.WEB.H264", ["NCIS", "NCIS"]),
+            ("The.Office.US.S01E03.MULTi.1080p.WEB.H264", ["The Office", "The Office"]),
+            ("Doctor.Who.2005.S01E03.MULTi.1080p.WEB.H264", ["Doctor Who", "Doctor Who"]),
+            ("Marvels.Daredevil.S01E03.MULTi.1080p.WEB.H264", ["Daredevil", "Daredevil"]),
+            (
+                "The.Rookie.Le.Flic.De.Los.Angeles.S01E03.VFF.1080p.WEB.H264",
+                ["The Rookie : le flic de Los Angeles", "The Rookie"],
+            ),
+            ("Suits.LA.S01E03.VFF.1080p.WEB.H264", ["Suits", None]),
+        ],
+    )
+    def test_the_show_itself_is_kept(self, release: str, titles: list[str | None]) -> None:
+        """A country, a year, a studio's prefix or the follow's own subtitle name the same show."""
+        assert _titles(filter_to_episode([_result(release)], 1, 3, titles=titles)) == [release]
