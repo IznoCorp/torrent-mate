@@ -1935,6 +1935,18 @@
       },
       "setAsideByLastSearch": "Left aside by the last search: {{causes}}.",
       "notSearchedYet": "Not searched yet.",
+      "grabFailed": {
+        "fetch_failed": "A release was found, but its torrent file could not be downloaded. Tried again at the next pass.",
+        "client_refused": "A release was found, but the torrent client did not take it. Tried again at the next pass.",
+        "key_refused": "A release was found, but the tracker refused the identifier: to be fixed in the settings.",
+        "already_in_client": "The release found is already in the torrent client for another use: it was not taken again.",
+        "unverifiable": "The torrent file of the release found could not be verified: it was not taken.",
+        "no_seeders": "A release was found, but nobody shares it any more.",
+        "trackers_silent": "A release was found, but the trackers no longer answered when it was to be taken. Tried again at the next pass.",
+        "gone_from_client": "The download left the torrent client before it was filed: a release is sought again.",
+        "switched": "The download received nothing any more: it was removed and another release is sought.",
+        "failed": "A release was found, but it could not be taken."
+      },
       "pickHeld": {
         "over_size": "The release you picked is above the maximum size of the settings: it was not taken. Pick another, or raise the limit.",
         "not_freeleech": "The release you picked is not freeleech on a tracker set to freeleech only: it was not taken. Pick another.",
@@ -2934,7 +2946,7 @@
         "grabbed": "release chosen",
         "downloading": "downloaded",
         "arrived": "copied to the sorting area",
-        "identified": "identified",
+        "identified": "identified and renamed",
         "shelved": "filed in the library",
         "verified": "verified in Plex"
       },

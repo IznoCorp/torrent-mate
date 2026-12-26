@@ -238,6 +238,8 @@ class Acquisition:
         subtitles_accepted: Its follow carries the VOSTFR exception a person asked for it alone.
         last_grab_reason: The reason its last grab attempt left on the row (``wanted.last_grab_reason``): the
             hold of a release a person picked among them; ``None`` when it left none.
+        grab_failed: Why it still waits after a grab, while nothing searched it since
+            (:func:`~personalscraper.acquire.domain.grab_failure_of`); ``None`` when no grab left a reason.
         search_queued: A pass asked for its follow (a prime, a search or a grab) waits in the supervisor's
             queue, not started, and the row is still ``pending``: its ask is in the queue.
         release_date: Its film's release date while that date is ahead, ISO-8601 (row 813): the pass does not
@@ -270,6 +272,7 @@ class Acquisition:
     replacing: bool = False
     subtitles_accepted: bool = False
     last_grab_reason: str | None = None
+    grab_failed: str | None = None
     #: What the row's last search found and which demand refused it (``wanted.last_search_refusals_json``).
     last_search_refusals: SearchRefusals | None = None
     search_queued: bool = False
@@ -573,6 +576,7 @@ class Card:
         pick_held: Why the release a person picked for it was not taken, while its row is held for that pick
             (:func:`~personalscraper.acquire.domain.held_pick_of`): ``over_size``, ``not_freeleech``, ``gone``
             or ``failed``; ``None`` for a row no pick holds.
+        grab_failed: Why it still waits after a grab that took nothing, or a download that ended before its time.
         search_queued: The pass asked for its follow waits in the supervisor's queue, not started: its ask is
             in the queue, said on the season's row as long as it waits.
         tracker_key_refused: Its last search was refused by every tracker for the identifier it gave
@@ -608,6 +612,7 @@ class Card:
     replacing: bool = False
     subtitles_accepted: bool = False
     pick_held: str | None = None
+    grab_failed: str | None = None
     #: What this row's own last search found and which demand refused it, while it waits on that search (row 886).
     search_refusals: SearchRefusals | None = None
     #: When that search ran, epoch seconds.
@@ -2230,6 +2235,7 @@ class CardReads:
             subtitles_accepted=acquisition.subtitles_accepted,
             # Said only while the row still waits to be taken: a release grabbed since is the pick met.
             pick_held=None if acquisition.grabbed_hash is not None else held_pick_of(acquisition.last_grab_reason),
+            grab_failed=acquisition.grab_failed,
             # THE ROW'S OWN REFUSAL (row 886): only while it waits on a search that read releases and kept none.
             search_refusals=acquisition.last_search_refusals if refused else None,
             searched_at=int(acquisition.last_search_at) if refused and acquisition.last_search_at else None,

@@ -9478,6 +9478,10 @@
             "type": "boolean",
             "description": "this acquisition replaces the copy the library holds, from the ask until the replacement ends, the follow removed with a torrent in flight included: the card says the held version will be replaced at the filing. Left out otherwise."
           },
+          "grabFailed": {
+            "$ref": "#/components/schemas/GrabFailure",
+            "description": "why it still waits after a grab that took nothing, or after a download that ended before its time: the card says it in words. Left out when no grab left a reason, or once a search ran since."
+          },
           "subtitlesAccepted": {
             "type": "boolean",
             "description": "a person asked, for this acquisition alone, that a release subtitled in French (VOSTFR) be taken when no French one is offered: its card says so. Left out while the acquisition keeps the common rule."
@@ -9913,6 +9917,10 @@
           "replacing": {
             "type": "boolean",
             "description": "a film follow replaces the copy the library holds: true from `askReplacement` until the replacement ends (the new release filed, its want abandoned with no torrent, its torrent removed, its staged medium abandoned). Left out otherwise."
+          },
+          "grabFailed": {
+            "$ref": "#/components/schemas/GrabFailure",
+            "description": "why it still waits after a grab that took nothing, or after a download that ended before its time: the card says it in words. Left out when no grab left a reason, or once a search ran since."
           },
           "subtitlesAccepted": {
             "type": "boolean",
@@ -11673,6 +11681,22 @@
           "not_freeleech"
         ],
         "description": "WHY THE RELEASE A PERSON PICKED WAS NOT TAKEN, while the row is held for that pick (no automatic grab takes another in its place until a new pick or the hold's term): `over_size` (above the size ceiling `acquire.max_release_size_gb`, or of a size its tracker does not state), `not_freeleech` (its tracker is listed freeleech-only and does not state it freeleech), `gone` (the trackers no longer offer it), `failed` (its grab ended another way: the fetch, the client)."
+      },
+      "GrabFailure": {
+        "type": "string",
+        "enum": [
+          "fetch_failed",
+          "client_refused",
+          "key_refused",
+          "already_in_client",
+          "unverifiable",
+          "no_seeders",
+          "trackers_silent",
+          "gone_from_client",
+          "switched",
+          "failed"
+        ],
+        "description": "WHY A REQUEST STILL WAITS AFTER A GRAB, until a search takes it again: `fetch_failed` (its torrent file could not be downloaded), `client_refused` (the torrent client did not take it, or did not answer), `key_refused` (the tracker refused the identifier), `already_in_client` (its torrent is already in the client for another use), `unverifiable` (its torrent file could not be verified), `no_seeders` (nobody shares it any more), `trackers_silent` (the trackers did not answer when it was to be taken), `gone_from_client` (its download left the torrent client before it was filed), `switched` (its download received nothing any more: it was removed and another release is sought), `failed` (any other end)."
       },
       "BlockReason": {
         "type": "string",

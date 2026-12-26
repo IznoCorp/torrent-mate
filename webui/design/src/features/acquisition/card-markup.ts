@@ -10,7 +10,7 @@
 // `data-mediasheet` and `data-panel` on the button tapped, which is
 // why every attribute below is one the delegation reads.
 import { plexCheckOwed, seasonCode, TRIAGE_WAITS, type TrackerOutage } from "../../lib/arrival-slots";
-import { heldPickSentence, refusalVerdict } from "../../lib/follow-outcome";
+import { grabFailedSentence, heldPickSentence, refusalVerdict } from "../../lib/follow-outcome";
 import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
 import { initials } from "../../lib/titles";
@@ -114,6 +114,8 @@ export type MediumCard = {
   releaseUndated?: boolean;
   /** Why the release a person picked for it was not taken, while its row is held for that pick. */
   pickHeld?: Schemas["HeldPick"];
+  /** Why it still waits after a grab that took nothing, or after a download that ended before its time. */
+  grabFailed?: Schemas["GrabFailure"];
   /** This acquisition also takes a release subtitled in French: the exception a person asked for it alone. */
   subtitlesAccepted?: boolean;
   /** What its OWN last search found and which demand refused it (row 886). */
@@ -564,6 +566,8 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
       : medium.ladder && plexCheckOwed(medium) ? escapeMarkup(i18next.t("surfaces.card.plexChecking"))
       // A REFUSED IDENTIFIER IS THE BLOCK'S CAUSE ([888]): the card stood in « À traiter » with no word.
       : medium.trackerKeyRefused === true ? escapeMarkup(i18next.t("surfaces.card.trackerKeyRefused"))
+      // FOUND AND NOT TAKEN, or taken and lost: what stopped it, until a search says its own verdict.
+      : medium.grabFailed ? escapeMarkup(grabFailedSentence(medium.grabFailed, i18next.t) ?? "")
       // NO NEXT SEARCH IS PROMISED WHERE NONE IS SCHEDULED: the row's due date is only when the pass
       // would take it, and « à la prochaine passe » beside « Recherche automatique : arrêtée » was a lie.
       // A FILM THAT IS NOT OUT YET (row 813): the date and that no search runs before it, never « rien trouvé »

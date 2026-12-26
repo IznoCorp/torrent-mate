@@ -1190,6 +1190,25 @@ class _WantedSubStore:
         row = self._conn.execute("SELECT last_grab_reason FROM wanted WHERE id = ?", (wanted_id,)).fetchone()
         return None if row is None or row[0] is None else str(row[0])
 
+    def grab_failure(self, wanted_id: int) -> str | None:
+        """Return why a waiting row holds no torrent after a grab, while that is still its last news.
+
+        A search made since says its own verdict: the reason is then history.
+
+        Args:
+            wanted_id: The ``wanted`` row.
+
+        Returns:
+            The reason slug; ``None`` for a row that is not waiting, that holds a torrent, that was searched
+            since, or whose last grab left none.
+        """
+        row = self._conn.execute(
+            "SELECT last_grab_reason FROM wanted WHERE id = ? AND status IN ('pending', 'available') "
+            "AND grabbed_hash IS NULL AND last_grab_at >= COALESCE(last_search_at, 0)",
+            (wanted_id,),
+        ).fetchone()
+        return None if row is None or row[0] is None else str(row[0])
+
     def ids_with_grab_reason(self, reasons: Iterable[str]) -> frozenset[int]:
         """Return the ids of the rows whose LAST grab attempt left one of *reasons*.
 

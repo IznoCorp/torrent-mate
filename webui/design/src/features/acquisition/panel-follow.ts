@@ -43,7 +43,7 @@ import { acquisitionStatusQuery, followsQuery, incompleteShowsQuery, type Acquis
 import { STATUS_TONE, askSentence, fractionMeta, followStatusLabel, nextSearchClock } from "./follow-vocabulary";
 import { CLOSED_TONE } from "./closure-markup";
 import { AWAITING_ANSWER_TONE } from "./card-markup";
-import { heldPickSentence, setAsideSentence } from "../../lib/follow-outcome";
+import { grabFailedSentence, heldPickSentence, setAsideSentence } from "../../lib/follow-outcome";
 
 /**
  * Whether the account is the follow's one requester, as the follow serves them.
@@ -298,6 +298,7 @@ function followPanel(
       taken ? { type: "note", text: taken } : null,
       // THE RELEASE HE PICKED WAS NOT TAKEN, AND WHY: the card's own sentence.
       follow.pickHeld ? { type: "note", text: heldPickSentence(follow.pickHeld, i18next.t) ?? "" } : null,
+      follow.grabFailed ? { type: "note", text: grabFailedSentence(follow.grabFailed, i18next.t) ?? "" } : null,
       // WHAT THE SEARCH THAT TOOK A RELEASE REFUSED BESIDE IT: the size ceiling, a freeleech-only tracker.
       facts.isFollowed && setAside ? { type: "note", text: setAside } : null,
       // A FILM'S FOLLOW UNDER A REPLACEMENT SAYS SO: the copy in place stays until the new one is filed.

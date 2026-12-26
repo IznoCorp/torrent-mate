@@ -2234,6 +2234,8 @@ export interface components {
             nextSearchAt?: number;
             /** @description this acquisition replaces the copy the library holds, from the ask until the replacement ends, the follow removed with a torrent in flight included: the card says the held version will be replaced at the filing. Left out otherwise. */
             replacing?: boolean;
+            /** @description why it still waits after a grab that took nothing, or after a download that ended before its time: the card says it in words. Left out when no grab left a reason, or once a search ran since. */
+            grabFailed?: components["schemas"]["GrabFailure"];
             /** @description a person asked, for this acquisition alone, that a release subtitled in French (VOSTFR) be taken when no French one is offered: its card says so. Left out while the acquisition keeps the common rule. */
             subtitlesAccepted?: boolean;
             /** @description why the release a person picked for this acquisition was not taken, while its row is held for that pick and waits to be taken again: the card says the limit or the loss in words. Left out for a row no pick holds. */
@@ -2390,6 +2392,8 @@ export interface components {
             paused?: boolean;
             /** @description a film follow replaces the copy the library holds: true from `askReplacement` until the replacement ends (the new release filed, its want abandoned with no torrent, its torrent removed, its staged medium abandoned). Left out otherwise. */
             replacing?: boolean;
+            /** @description why it still waits after a grab that took nothing, or after a download that ended before its time: the card says it in words. Left out when no grab left a reason, or once a search ran since. */
+            grabFailed?: components["schemas"]["GrabFailure"];
             /** @description a person asked, for this acquisition alone, that a release subtitled in French (VOSTFR) be taken when no French one is offered: its card says so. Left out while the acquisition keeps the common rule. */
             subtitlesAccepted?: boolean;
             /**
@@ -2945,6 +2949,11 @@ export interface components {
          * @enum {string}
          */
         HeldPick: "gone" | "failed" | "over_size" | "not_freeleech";
+        /**
+         * @description WHY A REQUEST STILL WAITS AFTER A GRAB, until a search takes it again: `fetch_failed` (its torrent file could not be downloaded), `client_refused` (the torrent client did not take it, or did not answer), `key_refused` (the tracker refused the identifier), `already_in_client` (its torrent is already in the client for another use), `unverifiable` (its torrent file could not be verified), `no_seeders` (nobody shares it any more), `trackers_silent` (the trackers did not answer when it was to be taken), `gone_from_client` (its download left the torrent client before it was filed), `switched` (its download received nothing any more: it was removed and another release is sought), `failed` (any other end).
+         * @enum {string}
+         */
+        GrabFailure: "fetch_failed" | "client_refused" | "key_refused" | "already_in_client" | "unverifiable" | "no_seeders" | "trackers_silent" | "gone_from_client" | "switched" | "failed";
         /**
          * @description WHY A RUNG IS STOPPED OR WAITS, as a token (K4b-G8) — the interface words it. The engine's three deferral causes of a finished torrent not taken in (DOIT-2): `ratio_below_threshold`, `insufficient_space`, `content_missing` (the volume where the client downloaded it absent — DECIDED 4); the external blocks Q7 adds (maquette-blocked § 1.2): `library_full`, `tracker_unreachable`, `provider_unreachable`, `plex_unreachable`, `client_unreachable` — the eight lift on their own; the three that wait on a judgement: `identity_pending` (a decision to settle), `plex_match` (a Plex match to confirm), `step_error` (a step that failed, `QueueCard.failedStep`); and `queued`, a rung merely waiting its turn behind a maintenance run or the supervisor's bound, which nobody lifts (resumes null); and `medium_held`, a rung waiting for the media folder a sibling tunnel holds while it files the same medium (another season of the show), which nobody lifts either (resumes null): it climbs on once that filing ends (row 419); and the triage's two, on « arrivé » of an acquisition no journey carries whose download is complete and whose torrent the arrival watch will never take: `kept_for_seeding` (the torrent is marked for seeding only) and `not_own` (it is not filed under this instance), which a hand lifts (resumes `hand`): once the mark is removed or the torrent filed back in the client, a journey opens on its own; and the arrival watch's two other refusals of a complete download, on the same rung: `already_taken` (the instance's ingest record lists the torrent, or its journey ended filed: it is never taken twice) and `superseded` (a later-chosen release closed its journey), which only ending the request or taking another release lifts (resumes `hand`).
          * @enum {string}

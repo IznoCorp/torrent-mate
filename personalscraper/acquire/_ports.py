@@ -289,6 +289,10 @@ class WantedSubStore(Protocol):
         """Return the reason the row's LAST grab attempt left; ``None`` when it left none."""
         ...
 
+    def grab_failure(self, wanted_id: int) -> str | None:
+        """Return the reason a waiting row holds no torrent after a grab, until a search takes it again."""
+        ...
+
     def claim_for_search(self, wanted_id: int, now: int) -> bool:
         """Atomically claim a pending item; return ``True`` iff this call won."""
         ...

@@ -52,6 +52,7 @@ from personalscraper.acquire.domain import (
     FollowedSeries,
     FollowKind,
     WantedItem,
+    grab_failure_of,
     held_pick_of,
 )
 from personalscraper.acquire.events import AcquisitionChanged, SeriesFollowed, SeriesUnfollowed, WantedAbandoned
@@ -277,6 +278,8 @@ class FollowView:
         release_undated: The provider announces the film and names no date for it.
         subtitles_accepted: A person asked, for this acquisition alone, that a release in the original version
             subtitled in French be taken when no French one is offered.
+        grab_failed: Why one of its rows still waits after a grab that took nothing, or after a download that
+            ended before its time; ``None`` when no grab left a reason, or once a search ran since.
     """
 
     key: str
@@ -309,6 +312,7 @@ class FollowView:
     release_date: str | None = None
     release_undated: bool = False
     subtitles_accepted: bool = False
+    grab_failed: str | None = None
 
 
 def _film_want(row: FollowedSeries, films: list[WantedItem]) -> WantedItem:
@@ -1536,6 +1540,7 @@ class FollowService:
             release_date=announced.release_date if announced is not None else None,
             release_undated=announced is not None and announced.release_date is None,
             subtitles_accepted=accepts_subtitles(row.quality_profile_json),
+            grab_failed=self._grab_failed(store, row),
         )
 
     def _awaited(self, row: FollowedSeries, card: FollowCard | None) -> Awaited | None:
@@ -1572,6 +1577,26 @@ class FollowService:
                 held = held_pick_of(store.wanted.grab_reason(item.id))
                 if held is not None:
                     return held
+        return None
+
+    def _grab_failed(self, store: AcquireStore, row: FollowedSeries) -> str | None:
+        """Why one of the follow's rows still waits after a grab; of several, the oldest speaks.
+
+        Args:
+            store: The open acquire store.
+            row: The follow's row.
+
+        Returns:
+            The contract's ``GrabFailure``; ``None`` when no row waits on one, or the follow is paused (no pass
+            tries again).
+        """
+        if not row.active:
+            return None
+        for kind in _ROW_KINDS:
+            for item in self._rows(store, row, kind):
+                failure = None if item.id is None else grab_failure_of(store.wanted.grab_failure(item.id))
+                if failure is not None:
+                    return failure
         return None
 
     def _film_year(self, key: AcquisitionKey, title: str) -> int | None:

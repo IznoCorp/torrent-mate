@@ -181,6 +181,47 @@ def held_pick_of(grab_reason: str | None) -> str | None:
     return None if grab_reason is None else _HELD_PICK.get(grab_reason)
 
 
+#: The reason the reconciliation leaves on a row whose torrent left the client before the library held it.
+TORRENT_GONE = "torrent_gone"
+#: The reason the reswitch leaves on a row whose stalled download it removed to take another release.
+DOWNLOAD_SWITCHED = "download_switched"
+
+#: What each reason of a grab that took nothing, or of a download that ended before its time, says on screen
+#: (the contract's ``GrabFailure``). A person's held pick has its own words (:data:`_HELD_PICK`).
+_GRAB_FAILURE: dict[str, str] = {
+    "fetch_failed": "fetch_failed",
+    "add_failed": "client_refused",
+    "no_torrent_client": "client_refused",
+    "tracker_auth": "key_refused",
+    "shared_hash": "already_in_client",
+    "sandbox_hash": "already_in_client",
+    "hash_underivable": "unverifiable",
+    "scope_unverifiable": "unverifiable",
+    "no_seeders": "no_seeders",
+    "circuit_open": "trackers_silent",
+    "search_api_error": "trackers_silent",
+    "trackers_unavailable": "trackers_silent",
+    "trackers_degraded": "trackers_silent",
+    TORRENT_GONE: "gone_from_client",
+    DOWNLOAD_SWITCHED: "switched",
+}
+
+
+def grab_failure_of(grab_reason: str | None) -> str | None:
+    """Say why a request still waits after a grab, from the reason left on its row.
+
+    Args:
+        grab_reason: The row's last grab reason, when nothing searched it since.
+
+    Returns:
+        The word the reads serve; ``failed`` for a reason no word is written for (said, never silent);
+        ``None`` when the grab left none, or when it is the hold of a person's pick.
+    """
+    if grab_reason is None or grab_reason in HOLD_REASONS:
+        return None
+    return _GRAB_FAILURE.get(grab_reason, "failed")
+
+
 def unhashable_token(provider: str, tracker_id: str) -> str:
     """Name a release with no hash at all in a row's ``tried_hashes`` ([reading of torrent-mate#1527]).
 
