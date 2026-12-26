@@ -1873,6 +1873,20 @@ def test_a_row_whose_releases_all_failed_the_profile_stays_blocked_and_says_it_s
     assert (card.found_nothing, card.all_filtered, card.next_search_at) == (True, True, 999)
 
 
+def test_a_pending_row_whose_ask_waits_in_the_queue_says_so_on_its_card(
+    reads: CardReads, acquisitions: FakeAcquisitions
+) -> None:
+    """[551]: a season asked while the machine works is « in the queue » on its served card, not in the browser."""
+    acquisitions.add(
+        _acquisition(1, ALICE, status="pending", grabbed_hash=None, grabbed_at=None, search_queued=True, season=2)
+    )
+    acquisitions.add(_acquisition(2, ALICE, status="pending", grabbed_hash=None, grabbed_at=None, season=3))
+
+    queue = reads.queue(_actor(ALICE))
+
+    assert {card.season: card.search_queued for card in queue.in_flight} == {2: True, 3: False}
+
+
 def test_a_staged_folder_no_tunnel_carries_is_in_the_staging(
     reads: CardReads, repository: TunnelRepository, folders: FakeFolders
 ) -> None:

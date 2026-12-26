@@ -31,7 +31,6 @@ vi.mock("../../lib/account", () => ({ useRights: () => ({ holds: () => true, hol
 vi.mock("./media-hero", () => ({ MediaHero: () => null }));
 vi.mock("./media-cast", () => ({ MediaCast: () => null }));
 vi.mock("../acquisition/decision-block", () => ({ DecisionBlock: () => null }));
-vi.mock("./queued-seasons", () => ({ useQueuedSeasons: () => [] }));
 vi.mock("./asked-seasons", () => ({ useAskedSeasons: () => new Map() }));
 vi.mock("./season-unknown", () => ({ SeasonUnknown: () => null }));
 vi.mock("./season-grab", () => ({ useAskedInFlight: () => new Set(), askForSeason: vi.fn() }));

@@ -387,6 +387,7 @@ class QueueCardModel(ContractModel):
             the row is not waiting on one.
         replacing: Its acquisition replaces the copy the library holds, from the ask until the replacement ends
             (row 1012); left out otherwise.
+        search_queued: The pass asked for its follow waits in the supervisor's queue; left out otherwise.
     """
 
     journey_id: str | None
@@ -415,6 +416,7 @@ class QueueCardModel(ContractModel):
     all_filtered: bool | None = None
     next_search_at: float | None = None
     replacing: bool | None = None
+    search_queued: bool | None = None
 
     @classmethod
     def from_card(cls, card: Card) -> QueueCardModel:
@@ -459,7 +461,12 @@ class QueueCardModel(ContractModel):
         if card.next_search_at is not None:
             values["next_search_at"] = card.next_search_at
         # Each said only when true: left out, never false.
-        said = {"found_nothing": card.found_nothing, "all_filtered": card.all_filtered, "replacing": card.replacing}
+        said = {
+            "found_nothing": card.found_nothing,
+            "all_filtered": card.all_filtered,
+            "replacing": card.replacing,
+            "search_queued": card.search_queued,
+        }
         values.update({name: True for name, holds in said.items() if holds})
         return cls(**values)
 

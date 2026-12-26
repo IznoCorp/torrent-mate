@@ -218,6 +218,8 @@ class Acquisition:
         replacement_withheld: Why the last reswitch pass held back the replacement of its grabbed download, and
             since when (row 954); ``None`` unless its row is ``grabbed`` and a pass held that hash back.
         replacing: Its film's follow carries a replacement asked and not yet ended (``replace_owned``, row 1012).
+        search_queued: A pass asked for its follow (a prime, a search or a grab) waits in the supervisor's
+            queue, not started, and the row is still ``pending``: its ask is in the queue.
     """
 
     wanted_id: int
@@ -243,6 +245,7 @@ class Acquisition:
     owned: bool = False
     replacement_withheld: ReplacementWithheld | None = None
     replacing: bool = False
+    search_queued: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -514,6 +517,8 @@ class Card:
         next_search_at: When its own cadence tier makes its next search due, epoch seconds.
         replacing: Its acquisition replaces a copy the library holds, from the ask until the replacement ends
             (row 1012): the card says the held version will be replaced at the filing.
+        search_queued: The pass asked for its follow waits in the supervisor's queue, not started: its ask is
+            in the queue, said on the season's row as long as it waits.
     """
 
     journey_id: TunnelId | None
@@ -541,6 +546,7 @@ class Card:
     all_filtered: bool = False
     next_search_at: int | None = None
     replacing: bool = False
+    search_queued: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -2043,6 +2049,7 @@ class CardReads:
             all_filtered=acquisition.status == _PENDING and acquisition.last_search_outcome == _FILTERED_OUTCOME,
             next_search_at=acquisition.next_search_at,
             replacing=acquisition.replacing,
+            search_queued=acquisition.status == _PENDING and acquisition.search_queued,
         )
 
     @staticmethod

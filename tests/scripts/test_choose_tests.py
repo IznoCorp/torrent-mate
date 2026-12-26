@@ -500,7 +500,6 @@ def test_the_script_runs_under_the_runners_bare_python(tmp_path: Path) -> None:
     assert plan["mode"] == "whole" and len(plan["shards"]) == 4
 
 
-
 def test_main_plan_writes_the_plan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """`plan` on a push writes four shards and the step outputs."""
     output = tmp_path / "output"

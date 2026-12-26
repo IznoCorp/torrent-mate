@@ -2173,6 +2173,8 @@ export interface components {
             nextSearchAt?: number;
             /** @description this acquisition replaces the copy the library holds, from the ask until the replacement ends, the follow removed with a torrent in flight included: the card says the held version will be replaced at the filing. Left out otherwise. */
             replacing?: boolean;
+            /** @description a pass asked for this acquisition's follow (a prime, a search or a grab: a season asked, a film taken) waits in the supervisor's queue, not started, and the row is still pending: its ask is in the queue. The season's row says « En file » from it, on every device and after a reload. Left out otherwise. */
+            searchQueued?: boolean;
         };
         /** @description A library row as a LISTING shows it: facts, never a pre-formatted line (X4/X5) — the interface composes the line under the title from `year` and `kind` in its own words. The recents carry no category, so the category lives on LibraryItem. */
         LibraryRow: {

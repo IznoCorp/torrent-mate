@@ -29,7 +29,7 @@ import { refused, type MockRoute } from "../router";
 import type { components } from "../../contract/types";
 import { NO_JOURNEY, closedAcquisition, keyOfJourney, type HeldCard } from "../held-card";
 import { seasonsAnswer } from "./media";
-import { recoverSeason } from "./season-recovery";
+import { queueSeasonSearch, recoverSeason } from "./season-recovery";
 import { askReplacement } from "./replacement";
 
 type Schemas = components["schemas"];
@@ -286,6 +286,8 @@ export function acquisitionVerbRoutes(): MockRoute[] {
         const recovery = found !== undefined && missing === 0
           ? { reused: false }
           : recoverSeason(seasonCard(title, season, found));
+        // AN ASK THAT WAITS SAYS SO ON ITS CARD, as the server's does (`searchQueued`).
+        if (queued()) queueSeasonSearch(title, season);
         return {
           season,
           absorbedCount: missing,

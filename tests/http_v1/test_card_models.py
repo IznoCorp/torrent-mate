@@ -251,6 +251,15 @@ def test_a_card_whose_releases_all_failed_the_profile_is_served_all_filtered() -
     assert "allFiltered" not in silent.model_dump(by_alias=True, exclude_unset=True)
 
 
+def test_a_card_whose_ask_waits_in_the_queue_is_served_search_queued() -> None:
+    """[551]: ``searchQueued`` is served when the card holds it, left out (never ``false``) otherwise."""
+    said = QueueCardModel.from_card(_card(search_queued=True))
+    silent = QueueCardModel.from_card(_card())
+
+    assert said.model_dump(by_alias=True, exclude_unset=True)["searchQueued"] is True
+    assert "searchQueued" not in silent.model_dump(by_alias=True, exclude_unset=True)
+
+
 def test_a_card_of_unknown_kind_is_not_logged(logged_events: LoggedEvents) -> None:
     """A card whose kind nothing says is served ``null`` (row 106): a fact, no warning."""
     with logged_events() as logs:

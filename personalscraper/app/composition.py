@@ -946,6 +946,7 @@ def _build_tunnel_services(
         AcquireTrackers,
         ProvenanceGrabDates,
         SharedTorrentClient,
+        queued_follow_passes,
     )
     from personalscraper.app.tunnels.read_model import CardReads, CardRequester, RequesterVia  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.staging import LibraryJournal, StagedMedia  # noqa: PLC0415 — idem
@@ -1000,6 +1001,7 @@ def _build_tunnel_services(
                 owner=owner,
                 cadence=cadence_from_config(config.acquire.cadence),
                 open_ownership=lambda: IndexerOwnershipChecker(index_db),
+                queued_follows=lambda: queued_follow_passes(app_store.runs),
             ),
             client if client is not None else _NoDownloads(),
             StagingTree(config),
