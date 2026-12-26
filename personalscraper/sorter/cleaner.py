@@ -8,6 +8,7 @@ and season packs natively.
 See docs/guessit-evaluation.md for the full evaluation.
 """
 
+import re
 import unicodedata
 from datetime import datetime
 from functools import lru_cache
@@ -88,6 +89,140 @@ def _find_boundary_index(parts: list[str], metadata: set[str]) -> int | None:
     return None
 
 
+#: What separates the words of a release name.
+_SEPARATORS = re.compile(r"[._\s]+")
+
+#: A group named in brackets before the title (« [Grp] Some Show »): never a title word.
+_LEADING_GROUP = re.compile(r"^\s*\[[^\]]*\]\s*")
+
+#: The tokens no title holds, as a release writes them: a resolution, a codec, a French release tag.
+#: A word a title can carry (« Web », « French », « Cam », « Proper ») is deliberately absent.
+_RELEASE_ONLY_TOKEN = re.compile(
+    r"^(?:\d{3,4}[pi]|[xh]\.?26[45]|hevc|xvid|divx|multi|vostfr|truefrench|subfrench|vff|vfq|vfi|vf2|vof)$",
+    re.IGNORECASE,
+)
+
+#: What a cut span is trimmed of at its ends: separators and the brackets a year or a tag stood in.
+_SPAN_TAIL = " -([{"
+_SPAN_HEAD = " -)]}"
+
+
+def _words(text: str) -> list[str]:
+    """Return the words of *text*, composed and case-folded, for comparing two spellings of a title.
+
+    Args:
+        text: A title, in any spelling.
+
+    Returns:
+        Its runs of letters and digits, in order.
+    """
+    return re.findall(r"[^\W_]+", unicodedata.normalize("NFC", text).casefold())
+
+
+def _matches(parsed: dict[str, Any], key: str) -> list[Any]:
+    """Return guessit's positioned matches for one key as a list (it gives one match or several).
+
+    Args:
+        parsed: guessit's advanced result.
+        key: The guessit key.
+
+    Returns:
+        The key's matches, empty when guessit found none.
+    """
+    value = parsed.get(key)
+    if value is None:
+        return []
+    return value if isinstance(value, list) else [value]
+
+
+def _tidy_span(span: str) -> str:
+    """Spell the part of a name standing before its year as a title, dropping nothing a title can hold.
+
+    Args:
+        span: The name's text up to its release year (or its season marker).
+
+    Returns:
+        The span with its separators as spaces, without a bracketed group before it, without the
+        brackets the year stood in, and without the resolution, codec or release tags closing it.
+    """
+    text = span
+    group = _LEADING_GROUP.match(text)
+    if group is not None and text[group.end() :].strip(_SPAN_TAIL):
+        text = text[group.end() :]
+    text = _SEPARATORS.sub(" ", text).strip(_SPAN_TAIL).lstrip(_SPAN_HEAD)
+    while text:
+        head, _, last = text.rpartition(" ")
+        if not head or not _RELEASE_ONLY_TOKEN.match(last):
+            break
+        text = head.rstrip(_SPAN_TAIL)
+    return unicodedata.normalize("NFC", text)
+
+
+def _title_before_year(name: str, result: dict[str, Any], parsed: dict[str, Any]) -> tuple[str, int | None]:
+    """Give a dated name the title its own text spells: every word before the release year (row 699).
+
+    guessit files title words under other keys (a volume, an alternative title, a language, an episode
+    detail, a release group), and the title key alone then names another film. The words standing before
+    the release year belong to the title: when guessit's title does not hold them all, the name's own
+    text is the title. A season marker standing before the year ends the title where it starts. A name
+    that is its year and nothing before it (« 2012.BluRay ») is the film of that name, with no year.
+
+    Args:
+        name: The raw name.
+        result: guessit's plain result for it (``title`` already composed), holding a year.
+        parsed: guessit's advanced result for it, whose matches carry their position.
+
+    Returns:
+        The title and the year to keep.
+    """
+    title: str = result["title"]
+    year: int | None = result.get("year")
+    years = _matches(parsed, "year")
+    if not years:
+        return title, year
+    year_match = min(years, key=lambda match: match.start)
+    boundary = year_match.start
+    # guessit also reads a year in brackets as a season: that match is the year's, not a marker.
+    seasons = [match for match in _matches(parsed, "season") if match.span != year_match.span]
+    markers = [*seasons, *(_matches(parsed, "episode") if seasons else [])]
+    boundary = min([boundary, *(match.start for match in markers)])
+    span = _tidy_span(name[:boundary])
+    if not span:
+        if not title and not markers:
+            return str(year), None
+        return title, year
+    if _words(span) == _words(title):
+        return title, year
+    return span, year
+
+
+def _leading_words_kept(name: str, title: str) -> str:
+    """Give back to an undated name's title the words the name starts with (row 699).
+
+    guessit reads a sound format (« Dolby Atmos Demo ») or a language (« En plein vol ») in the words a
+    name opens with and leaves them out of its title. A name starts with its title: what stands before
+    guessit's title, a bracketed group apart, is put back.
+
+    Args:
+        name: The raw name.
+        title: The title found for it.
+
+    Returns:
+        The title, preceded by the words of the name standing before it.
+    """
+    wanted = _words(title)
+    if not wanted:
+        return title
+    group = _LEADING_GROUP.match(name)
+    tokens = [token for token in _SEPARATORS.split(name[group.end() :] if group is not None else name) if token]
+    for index in range(len(tokens)):
+        tail = [word for token in tokens[index:] for word in _words(token)]
+        if tail[: len(wanted)] == wanted:
+            lead = " ".join(tokens[:index]).strip(_SPAN_TAIL)
+            return unicodedata.normalize("NFC", f"{lead} {title}") if lead else title
+    return title
+
+
 @lru_cache(maxsize=512)
 def _guess_cached(name: str) -> dict[str, Any]:
     """Run guessit on a name, caching the result.
@@ -95,6 +230,10 @@ def _guess_cached(name: str) -> dict[str, Any]:
     When no year is detected, inserts a synthetic year at the title/metadata
     boundary and re-runs guessit so the parser can separate title from noise
     tokens (VOF, AD, NOST, etc.) that would otherwise be absorbed.
+
+    The title never loses a word of the name's own title (row 699): a dated name keeps every word
+    before its release year (:func:`_title_before_year`), an undated one the words it starts with
+    (:func:`_leading_words_kept`).
 
     Args:
         name: Raw media filename or directory name.
@@ -106,6 +245,7 @@ def _guess_cached(name: str) -> dict[str, Any]:
     result["title"] = unicodedata.normalize("NFC", str(result.get("title", "")))
 
     if result.get("year") is not None:
+        result["title"], result["year"] = _title_before_year(name, result, dict(guess(name, {"advanced": True})))
         return result
 
     # No year → title may be polluted. Locate boundary via metadata fields.
@@ -115,14 +255,13 @@ def _guess_cached(name: str) -> dict[str, Any]:
 
     parts = name.replace(" ", ".").split(".")
     boundary = _find_boundary_index(parts, metadata)
-    if boundary is None or boundary == 0:
-        return result
+    if boundary is not None and boundary != 0:
+        fake_year = str(datetime.now().year)
+        modified = ".".join(parts[:boundary] + [fake_year] + parts[boundary:])
+        recovered = dict(guess(modified))
+        result["title"] = unicodedata.normalize("NFC", str(recovered.get("title", result["title"])))
 
-    fake_year = str(datetime.now().year)
-    modified = ".".join(parts[:boundary] + [fake_year] + parts[boundary:])
-    recovered = dict(guess(modified))
-    result["title"] = unicodedata.normalize("NFC", str(recovered.get("title", result["title"])))
-
+    result["title"] = _leading_words_kept(name, result["title"])
     return result
 
 
