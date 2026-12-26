@@ -245,7 +245,7 @@ are still open.
      candidate and on the grab, and shown; the counted download by environment (prod, preprod, dev).
      **Built**: the factor each tracker states (digitalcore states a flag only), unknown where it states
      none; fixed on the grab at the take (`grab_cost`, migration 054); on the release picker, the
-     journey, the torrent's card and panel; the counted download of the environment's own grabs over 7
+     journey, the torrent's panel; the counted download of the environment's own grabs over 7
      and 30 days on the tracker's panel, dated from the start of the recording;
   3. then, on about two weeks of recorded grabs: the ranking that counts the cost (freeleech first,
      the most comfortable tracker, the smallest release the quality profile accepts), switched on dev,

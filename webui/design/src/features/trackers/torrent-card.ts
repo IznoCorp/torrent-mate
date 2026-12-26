@@ -21,7 +21,6 @@ import { swipeRowMarkup } from "../../ui/rows";
 import { escapeMarkup } from "../../ui/markup";
 import { svgIcon } from "../../lib/markup-text";
 import { withheldChip } from "../../lib/replacement-withheld";
-import { costChip } from "../../lib/ratio-cost";
 import type { LegendEntry } from "../../ui/legend";
 import { swipeAction, type ChipTone, type LegendTone } from "../../ui/variants";
 import { rateOf, sizeOf, written } from "../../lib/byte-size";
@@ -199,13 +198,6 @@ function marksOf(entry: Download, obligation: Obligation | undefined, breached: 
   // A RELEASE TAKEN FREELEECH says so: the tracker's own statement at the grab's search, never a guess.
   if (entry.freeleech === true) {
     marks.push({ label: say("freeleechTaken"), tone: "success", attributes: { "data-part": "torrents/freeleech" } });
-  }
-  // WHAT TAKING IT COST IN RATIO, unknown said unknown; the freeleech mark already says a nil one.
-  if (entry.ratioCost && entry.ratioCost.costBytes !== 0) {
-    marks.push({
-      label: costChip(entry.ratioCost), word: i18next.t("ratioCost.title"),
-      attributes: { "data-part": "torrents/ratio-cost" },
-    });
   }
   // A DEAD DOWNLOAD WHOSE REPLACEMENT THE RESWITCH HOLDS BACK says so (row 954): the cause and the date are the sheet's.
   if (entry.replacementWithheld) {

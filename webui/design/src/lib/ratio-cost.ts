@@ -1,5 +1,5 @@
 // What taking a release costs in ratio, in words: the one wording of the release
-// picker, the torrent's card and panel, and the acquisition's journey.
+// picker, the torrent's panel, and the acquisition's journey.
 //
 // IT LIVES IN `lib/` because three features say it and never import each other
 // (invariant 7). An unknown cost is said unknown: never a zero, never free.

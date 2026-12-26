@@ -11,7 +11,6 @@ import { producerFor, type FactLine, type PanelDescriptor } from "../../ui/panel
 import { countedBlocks, yieldBlocks, type RatioCosts, type TorrentYield } from "./ratio-measures";
 import { factsOf } from "./panel-torrent";
 import type { Download } from "./queries";
-import { torrentItemMarkup } from "./torrent-card";
 
 const GIB = 1024 ** 3;
 // 1 October 2026, noon in Paris.
@@ -96,27 +95,18 @@ const seeded: Download = { ...first, crossSeed: null };
 const cost = (downloadFactor: number | null) =>
   ({ sizeBytes: GIB, downloadFactor, costBytes: downloadFactor === null ? null : GIB * downloadFactor });
 
-/** The cost mark of an entry's card, or null when it wears none. */
-function markOf(entry: Download): string | null {
-  const markup = torrentItemMarkup(entry, undefined, false, () => undefined);
-  return /data-part="torrents\/ratio-cost"[^>]*>(?:<[^>]*>)*([^<]+)</.exec(markup)?.[1] ?? null;
-}
-
 /** The value of the panel's cost line, or undefined when it prints none. */
 function lineOf(entry: Download): string | undefined {
   return factsOf(entry, undefined).find((line) => line.c === "Coût ratio")?.v; // french-ok: the rendered words
 }
 
 describe("what taking a torrent cost", () => {
-  it("is on its card and its panel, unknown said unknown", () => {
-    expect(markOf({ ...seeded, ratioCost: cost(1) })).toBe("Coût ratio : 1,0 Gio"); // french-ok: the rendered words
-    expect(markOf({ ...seeded, ratioCost: cost(null) })).toBe("Coût ratio : inconnu"); // french-ok: the rendered words
+  it("is on its panel, unknown said unknown", () => {
     expect(lineOf({ ...seeded, ratioCost: cost(1) })).toBe("1,0 Gio");
     expect(lineOf({ ...seeded, ratioCost: cost(null) })).toBe("inconnu"); // french-ok: the rendered words
   });
 
-  it("is nil on the panel of a freeleech one, whose card already says it", () => {
-    expect(markOf({ ...seeded, freeleech: true, ratioCost: cost(0) })).toBeNull();
+  it("is nil on the panel of a freeleech one", () => {
     expect(lineOf({ ...seeded, freeleech: true, ratioCost: cost(0) })).toBe("nul"); // french-ok: the rendered words
   });
 
@@ -132,7 +122,6 @@ describe("what taking a torrent cost", () => {
   });
 
   it("is said nowhere for an entry no grab of the application took", () => {
-    expect(markOf({ ...seeded, ratioCost: null })).toBeNull();
     expect(lineOf({ ...seeded, ratioCost: null })).toBeUndefined();
   });
 });
