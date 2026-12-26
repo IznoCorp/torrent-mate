@@ -65,7 +65,7 @@ describe("the follow panel's pause of one's own and its reassignment", () => {
     facts.value = followed("tmdb:1");
     const all = targets();
     expect(all.find((target) => "pause-own" in target)?.["follow-key"]).toBe("tmdb:1");
-    expect(all.find((target) => target.panel?.startsWith("reassign:"))?.panel).toBe("reassign:follow|Kyma|tmdb:1");
+    expect(all.find((target) => target.panel?.startsWith("reassign:"))?.panel).toBe("reassign:follow:tmdb:1");
   });
 
   it("are not offered for a follow that names no provider", () => {

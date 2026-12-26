@@ -5,8 +5,13 @@ from __future__ import annotations
 import unicodedata
 from datetime import date
 
+from personalscraper.acquire.store import build_acquire_store
+from personalscraper.app.composition import build_app_services
 from personalscraper.app.library.reads import LIBRARY_PAGE_SIZE, LibrarySort
-from tests.unit.app.library.world import World, catalogued
+from personalscraper.conf.models.config import Config
+from personalscraper.config import Settings
+from personalscraper.core.event_bus import EventBus
+from tests.unit.app.library.world import TODAY, World, catalogued
 
 # Two French titles, the collation's own test data: an accented initial sorts with its letter.
 ELITE = "\u00c9lite"
@@ -318,3 +323,32 @@ def test_a_folder_with_no_identity_is_listed_apart_with_its_path(world: World) -
         ("Nameless Show", "show", None),
     ]
     assert _titles(world) == ["Known"]
+
+
+def test_the_lists_give_the_synopsis_of_the_metadata_language(world: World, test_config: Config) -> None:
+    """Every list says the text the daily refresh stored, the NFO's where none is held.
+
+    The services are built as the application builds them: the store is ``acquire.db``, the language the
+    configuration's, and no provider is asked while a list is read.
+    """
+    config = test_config.model_copy(deep=True)
+    config.indexer.db_path = world.index.path
+    config.acquire.db_path = world.data_dir / "acquire.db"
+    show = world.index.item("Harbour", kind="show", tvdb="1", tmdb="11", overview="An English synopsis.")
+    world.index.episodes(show, 1, [1])
+    catalogued(world.store, "tvdb", "1", {1: [TODAY, TODAY]})
+    film = world.index.item("Heat", tmdb="1", overview="A film in English.")
+    world.index.movie_file(film)
+    store = build_acquire_store(config.acquire)
+    store.synopses.record("show", "tvdb", "1", config.scraper.language, "Un synopsis.", 1)
+    store.synopses.record("movie", "tmdb", "1", "xx-XX", "Another language.", 1)
+    store.close()
+    services = build_app_services(config, Settings(_env_file=None), event_bus=EventBus())  # type: ignore[call-arg]
+    library, said = services.library, {"Harbour": "Un synopsis.", "Heat": "A film in English."}
+
+    for sort in LibrarySort:
+        page = library.read_items(world.actor, category=None, sort=sort, reversed_=False, query=None, page=0)
+        assert {entry.title: entry.overview for entry in page.items} == said, sort
+    assert {entry.title: entry.overview for entry in library.read_recent(world.actor)} == said
+    assert [one.entry.overview for one in library.read_incomplete(world.actor)] == ["Un synopsis."]
+    services.close()

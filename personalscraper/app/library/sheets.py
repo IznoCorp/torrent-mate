@@ -17,6 +17,7 @@ from typing import Final, Literal
 
 from personalscraper.acquire.catalogue import CatalogueEpisode, ProviderLookup
 from personalscraper.acquire.follow_posters import FollowPosters, poster_for
+from personalscraper.acquire.library_synopses import SynopsesReader, no_synopses, synopsis_for
 from personalscraper.api.metadata import MediaDetails
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
@@ -217,23 +218,28 @@ def _sheet_ids(
     return ids
 
 
-def _synopsis(held: IndexItem | None, details: MediaDetails) -> str | None:
+def _synopsis(held: IndexItem | None, details: MediaDetails, synopses: SynopsesReader) -> str | None:
     """Choose the synopsis a sheet shows: the configured language's first.
 
     An NFO written before its provider held the translation keeps the English text for good, while the add
     screen shows the French one of the same show. The provider's text in the configured language therefore
-    speaks first; with none, the library's NFO, then whatever the provider holds.
+    speaks first; with none, the one the library's lists show (another provider's), the NFO, then whatever the
+    provider holds.
 
     Args:
         held: The live row holding the medium, or ``None``.
         details: The provider's answer.
+        synopses: Reads the texts held in the metadata language.
 
     Returns:
         The synopsis, or ``None`` when neither holds one.
     """
     if details.overview_localized and details.overview:
         return details.overview
-    return (held.overview if held is not None else None) or details.overview or None
+    if held is None:
+        return details.overview or None
+    stored = synopsis_for(synopses([(held.kind, held.ids)]), held.kind, held.ids)
+    return stored or held.overview or details.overview or None
 
 
 def _crossed_trailer_and_rating(details: MediaDetails, crossed: MediaDetails) -> MediaDetails:
@@ -274,6 +280,7 @@ class MediaSheets:
         providers: ProviderLookup,
         clock: Callable[[], float] = time.time,
         language_posters: Callable[[], FollowPosters] = dict,
+        language_synopses: SynopsesReader = no_synopses,
     ) -> None:
         """Hold the index, the catalogue view and the providers; nothing is opened yet.
 
@@ -283,8 +290,10 @@ class MediaSheets:
             providers: Where the metadata provider clients are found; ``None`` for an unavailable one.
             clock: Epoch seconds; the provider cache's clock.
             language_posters: Reads the posters the follows hold (the metadata language's); none by default.
+            language_synopses: Reads the synopses held in the metadata language; none by default.
         """
         self._language_posters = language_posters
+        self._language_synopses = language_synopses
         self._index = index
         self._view = view
         self._providers = providers
@@ -345,7 +354,7 @@ class MediaSheets:
             rating=details.rating,
             genres=genres_of(details),
             runtime=details.runtime_minutes,
-            overview=_synopsis(held, details),
+            overview=_synopsis(held, details, self._language_synopses),
             director=details.director,
             creator=answer.creator,
             cast=cast_of(details),

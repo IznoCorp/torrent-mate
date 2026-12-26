@@ -21,6 +21,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from personalscraper.api._contracts import ApiError, MediaType
 from personalscraper.api.metadata._base import (
     ArtworkItem,
     MediaDetails,
@@ -726,3 +727,20 @@ class TestCircuitPropertyIsHttpFree:
 
         assert result is True
         assert bootstrap_calls == [], "Eligibility check triggered TVDB bootstrap."
+
+
+@pytest.mark.parametrize(
+    ("media_type", "path"), [(MediaType.TV, "/series/2/translations/"), (MediaType.MOVIE, "/movies/2/translations/")]
+)
+def test_get_synopsis_reads_the_translation_alone(
+    client: TVDBClient, transport: MagicMock, media_type: MediaType, path: str
+) -> None:
+    """One call; an empty translation is none, and a failed call is raised, never taken for « no translation »."""
+    transport.get.return_value = {"data": {"overview": " Une s\u00e9rie. "}}
+    assert client.get_synopsis("2", media_type) == "Une s\u00e9rie."
+    assert [call.args[0] for call in transport.get.call_args_list] == [path + client._tvdb_lang]
+    transport.get.return_value = {"data": {"overview": ""}}
+    assert client.get_synopsis("2", media_type) is None
+    transport.get.side_effect = ApiError(provider="tvdb", http_status=503, message="down")
+    with pytest.raises(ApiError):
+        client.get_synopsis("2", media_type)

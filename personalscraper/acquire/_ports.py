@@ -15,6 +15,7 @@ exposed as attribute namespaces:
   * ``store.grab_costs`` — ``grab_cost`` writer + reader (what each grab cost in ratio)
   * ``store.torrent_uploads`` — ``torrent_upload`` writer + reader (what each torrent sent)
   * ``store.suggestions`` — ``suggestion`` deck writer + paged reader (titles worth following)
+  * ``store.synopses`` — ``library_synopsis`` writer (the library's synopses in the metadata language)
 
 All five sub-stores share a single ``acquire.db`` connection.  Cross-process
 single-writer is SQLite-native (WAL + ``BEGIN IMMEDIATE`` + ``busy_timeout``):
@@ -1143,6 +1144,21 @@ class SuggestionSubStore(Protocol):
 
 
 @runtime_checkable
+class SynopsisSubStore(Protocol):
+    """Writer + reader for the ``library_synopsis`` table (migration 055)."""
+
+    def settled(self, language: str, *, empty_since: int) -> set[tuple[str, str, str]]:
+        """Return the media, ``(kind, provider, id)``, with a text or none found since *empty_since*."""
+        ...
+
+    def record(
+        self, kind: FollowKind, provider: str, provider_id: str, language: str, overview: str | None, read_at: int
+    ) -> None:
+        """Write what was answered for one medium; ``None`` when no provider holds a text in that language."""
+        ...
+
+
+@runtime_checkable
 class TrackerObservationSubStore(Protocol):
     """Writer + reader for the tracker observation table (migration 029): an account's figures per reading."""
 
@@ -1316,6 +1332,11 @@ class AcquireStore(Protocol):
     @property
     def torrent_uploads(self) -> TorrentUploadSubStore:
         """``torrent_upload`` sub-store (opens on access)."""
+        ...
+
+    @property
+    def synopses(self) -> SynopsisSubStore:
+        """The library's synopses in the metadata language."""
         ...
 
     @property
@@ -1547,6 +1568,7 @@ __all__ = [
     "SetAsideSubStore",
     "StallWatchSubStore",
     "SuggestionSubStore",
+    "SynopsisSubStore",
     "TrackerHealthSubStore",
     "GrabCostSubStore",
     "TorrentUploadSubStore",

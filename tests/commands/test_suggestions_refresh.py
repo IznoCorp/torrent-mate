@@ -11,6 +11,7 @@ import json
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager, nullcontext
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Literal
@@ -1427,6 +1428,8 @@ class TestCommand:
             "remaining": 0,
             "fresh": False,
             "details_remaining": 0,
+            "synopses_stored": 0,
+            "synopses_remaining": 0,
         }
         assert not test_config.indexer.db_path.exists()  # the library went through the index, never opened by SQL
         store = build_acquire_store(AcquireConfig(db_path=configured))
@@ -1544,3 +1547,33 @@ def test_max_details_reaches_the_engine(configured: Path, test_config) -> None:
     line = next(ln for ln in result.output.splitlines() if ln.startswith("{"))  # type: ignore[attr-defined]
     assert json.loads(line)["details_remaining"] == 1
     assert cards.calls == []
+
+
+def test_the_calls_the_cards_leave_fill_the_librarys_synopses(configured: Path, test_config) -> None:
+    """One bound for both: the deck's card first, the library with the rest; a run on a fresh deck goes on with it."""
+    provider = _Provider(answers={"tt1": [replace(_rec("x", "X"), external_ids={"tmdb": "9", "tvdb": "90"})]})
+    index = _FakeIndex(
+        [_item("show", "A", imdb="tt1", tvdb=1), _item("movie", "B", tmdb=2), _item("movie", "C", tmdb=3)]
+    )
+    asked: list[str] = []
+
+    def answer(provider_id: str, _media_type: MediaType) -> str:
+        asked.append(provider_id)
+        return f"Synopsis {provider_id}"
+
+    client = SimpleNamespace(get_synopsis=answer)
+    figures = []
+    for _ in range(2):
+        with (
+            patch("personalscraper.app.jobs.suggestions._card_reader", return_value=_Cards()),
+            patch(
+                "personalscraper.app.jobs.suggestions._synopsis_clients", return_value={"tvdb": client, "tmdb": client}
+            ),
+        ):
+            result = _invoke(provider, index, "--max-details", "3", test_config=test_config)
+        assert result.exit_code == 0, result.output  # type: ignore[attr-defined]
+        report = json.loads(next(ln for ln in result.output.splitlines() if ln.startswith("{")))  # type: ignore[attr-defined]
+        figures.append((report["fresh"], report["synopses_stored"], report["synopses_remaining"]))
+
+    assert figures == [(False, 2, 1), (True, 1, 0)]
+    assert asked == ["1", "2", "3"]

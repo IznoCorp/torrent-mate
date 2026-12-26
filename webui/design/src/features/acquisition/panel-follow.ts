@@ -37,6 +37,7 @@ import { requestDropAction } from "./request-drop";
 import { episodeSetAsideAction } from "./episode-set-aside";
 import { reassignAction, reassignOffered } from "./reassign";
 import { pauseOffer } from "./acquisition-settings";
+import { mediumAddress, sheetOfSubject, targetOfSubject } from "./medium-address";
 import { accountQuery, heldRights } from "../../lib/account";
 import { isOwn } from "../../lib/rights";
 import { acquisitionStatusQuery, followsQuery, incompleteShowsQuery, type AcquisitionStatus } from "./queries";
@@ -355,7 +356,7 @@ function followPanel(
           ...(facts.isFollowed && facts.followKey !== null && !(soleRequester(follow, rights) && actOffered("pause", follow, rights))
             ? offeredActs([pause.act], follow, rights) : []),
           // « RÉAFFECTER… », on a follow, to whoever holds the right (round 8 Q13 = A).
-          facts.isFollowed && facts.followKey !== null && rights.holds("acquisition.reassign") && reassignOffered(cache, follow.title) ? reassignAction("follow", follow.title, facts.followKey) : null,
+          facts.isFollowed && facts.followKey !== null && rights.holds("acquisition.reassign") && reassignOffered(cache, follow.title) ? reassignAction("follow", facts.followKey) : null,
         ],
       },
       // Only a film someone FOLLOWS leaves the list once acquired; one the
@@ -567,19 +568,22 @@ for (const [kind, which] of Object.entries(CARD_KINDS)) {
 }
 
 registerProducer("media", {
-  // A MEDIUM NAMED BY ITS TITLE ALONE — a library card, a follows tile, a card that serves no id — until P3
-  // gives it its kind and provider id. ITS ADDRESS IS ITS FOLLOW'S where it shows a served follow, so a
-  // reload reopens it by key; else `media:<title>`, which no typed address reopens.
-  produce: (title, cache) =>
-    followPanel(
-      // THE FOLLOW THE PANEL SHOWS, by its served key: a reload reopens exactly what was drawn.
+  // A MEDIUM A TAP NAMES BY ITS TITLE ALONE — a library card, a follows tile, a card that serves no id — and
+  // an ADDRESS names by its kind and provider id (`medium-address.ts`). ITS ADDRESS IS ITS FOLLOW'S where it
+  // shows a served follow, else its medium's: a reload reopens exactly what was drawn.
+  produce: (subject, cache) => {
+    const target = sheetOfSubject(subject) === null
+      ? titleTarget(subject)
+      : targetOfSubject(subject, cache.held<Follow[]>(followsQuery().queryKey), cache);
+    return target === null ? null : followPanel(
       (facts) => {
         const key = facts.isFollowed ? followKeyOf(facts.follow) : null;
-        return key === null ? "media:" + title : "follow:" + key;
+        return key === null ? mediumAddress(target.title, identityOf(target)) : "follow:" + key;
       },
-      titleTarget(title),
+      target,
       cache,
-    ),
+    );
+  },
   // THE FOLLOWS, AND THE READ THAT CARRIES THE IDENTITY OF A MEDIUM NOBODY
   // FOLLOWS. Without the second, a panel typed onto any page but the
   // Médiathèque waits for an identity nobody asks for: no « Voir la fiche »,
@@ -588,5 +592,15 @@ registerProducer("media", {
   // exact and per subject, so the kind's needs are a function of it — which
   // takes the follow panel out of the boot's prefill by construction, and its
   // first open about any title goes down the deferred path.
-  needs: (title) => [followsQuery(), membershipQuery(title), currentQueueQuery(), currentStagingQuery(), ...sharedNeeds()],
+  // AND THE SHEET OF A MEDIUM NAMED BY ITS IDS, which says its title.
+  needs: (subject) => {
+    const named = sheetOfSubject(subject);
+    return [followsQuery(), currentQueueQuery(), currentStagingQuery(), ...sharedNeeds(),
+      ...(named === null ? [membershipQuery(subject)] : [named.sheet, resolvedNeed(["media", subject], async () => {
+        const title = (await sharedQueryClient?.ensureQueryData(named.sheet))?.title;
+        return typeof title === "string" && title !== "" ? title : undefined;
+      })])];
+  },
+  // HELD ONCE ITS SHEET ANSWERS, for an address of ids; a title is held by no address (ruling).
+  holds: (subject, cache) => targetOfSubject(subject, undefined, cache) !== null,
 });
