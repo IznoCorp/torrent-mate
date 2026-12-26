@@ -196,7 +196,7 @@ function openPlexAbandonConfirm(title: string, journeyId: string | null): void {
       ],
     }],
     actions: [
-      { text: i18next.t("verbs.acquisition.plexAbandon.confirm"), tone: "danger", run: () => void abandonJourney(title, journeyId) },
+      { text: i18next.t("verbs.acquisition.plexAbandon.confirm"), tone: "danger", run: () => abandonJourney(title, journeyId) },
       { text: i18next.t("verbs.acquisition.abandon.cancel"), tone: "ghost", dismiss: true },
     ],
   });

@@ -499,6 +499,27 @@ class TestNextSearch:
 
         assert view.next_search_at == NOW - 7_200 + 86_400
 
+    def test_the_date_said_is_the_pass_that_finds_it_due(self, world: FollowWorld) -> None:
+        """The due time is handed to the schedule: the follow says the pass, as the queue's card does."""
+        row = _create(world, ALICE)
+        world.searched_row(row, 1, last_search_at=NOW - 7_200)
+        due = NOW - 7_200 + 86_400
+        world.search_fire = lambda asked: int(asked) + 500
+
+        (view,) = world.follows.read_follows(actor(ALICE))
+
+        assert view.next_search_at == due + 500
+
+    def test_a_paused_follow_names_no_date(self, world: FollowWorld) -> None:
+        """No pass takes a paused follow's rows: its card promises no search."""
+        row = _create(world, ALICE)
+        world.searched_row(row, 1, last_search_at=NOW - 7_200)
+        world.follows.set_pause(actor(ALICE), SHOW, PAUSED_STATUS)
+
+        (view,) = world.follows.read_follows(actor(ALICE))
+
+        assert (view.status, view.next_search_at) == (PAUSED_STATUS, None)
+
     def test_the_follows_own_cadence_overrides_the_global_policy(self, world: FollowWorld) -> None:
         """A follow with a ``cadence_json`` is searched by its own tier: a week apart here, a day for the global one."""
         row = _create(world, ALICE)

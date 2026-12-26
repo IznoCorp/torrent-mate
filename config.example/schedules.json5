@@ -11,7 +11,7 @@
       // "index-full": { enabled: true, cron: "0 1 * * 1" }, // full walk of the library
       // "index-enrich": { enabled: true, cron: "30 4 * * 0" },
       // "backfill-ids": { enabled: true, cron: "0 5 * * 0" },
-      // "suggestions-refresh": { enabled: true, cron: "30 5 * * 0" },
+      // "suggestions-refresh": { enabled: true, cron: "30 5 * * *" },
       // "library-catalogue-refresh": { enabled: true, cron: "0 6 * * *" },
       // "follow-detect": { enabled: true, cron: "0 3 * * *" },
       // "search": { enabled: true, cron: "10 3,15 * * *" },

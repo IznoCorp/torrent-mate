@@ -216,7 +216,7 @@ def _expected(monday: date) -> dict[JobId, list[float]]:
         JobId.INDEX_FULL: _daily(wednesday, (1, 0)),
         JobId.INDEX_ENRICH: _daily(sunday, (5, 0)),
         JobId.BACKFILL_IDS: _daily(sunday, (5, 30)),
-        JobId.SUGGESTIONS_REFRESH: _daily(sunday, (6, 0)),
+        JobId.SUGGESTIONS_REFRESH: _daily(week, (6, 0)),
         JobId.FOLLOW_DETECT: _daily(week, (3, 30)),
         JobId.SEARCH: _daily(week, (3, 40), (15, 40)),
         JobId.GRAB: _daily(week, (3, 50), (15, 50)),

@@ -119,7 +119,7 @@ async def main():
 
         for name, opener, layer in LAYERS:
             await page.click(opener)
-            await page.wait_for_timeout(400)
+            await page.wait_for_timeout(520)
             opened = await page.evaluate(FOCUS_STATE, [layer, BACKGROUND])
             journal.check(
                 f"opening the {name} moves focus into it",
@@ -130,7 +130,7 @@ async def main():
                 f"{BACKGROUND} inert: {opened['backgroundInert']}")
 
             await page.keyboard.press("Escape")
-            await page.wait_for_timeout(400)
+            await page.wait_for_timeout(520)
             closed = await page.evaluate(FOCUS_STATE, [layer, BACKGROUND])
             journal.check(
                 f"Escape closes the {name}",
@@ -219,7 +219,7 @@ async def main():
                 f"{landed_in_dialog['tone']}, way out: "
                 f"{landed_in_dialog['isTheWayOut']}")
             await page.keyboard.press("Escape")
-            await page.wait_for_timeout(350)
+            await page.wait_for_timeout(520)
             left = await page.evaluate(CLOSED_REACH, "#dlg")
             journal.check(
                 f"{what}, closed, leaves no control reachable — inert, or emptied (B-617)",
@@ -262,7 +262,7 @@ async def main():
             "the first stop of the tab order is the skip link",
             "skip-link" in first, f"active: {first!r}")
         await fresh.keyboard.press("Enter")
-        await fresh.wait_for_timeout(250)
+        await fresh.wait_for_timeout(520)
         landed = await fresh.evaluate(
             "()=>document.activeElement?.id || ''")
         journal.check(
@@ -279,7 +279,7 @@ async def main():
         # knows every page's phase. Marked page by page it would be eight call
         # sites, and the eighth would be forgotten.
         await page.evaluate("(id)=>window.__go(id)", "lib-loading")
-        await page.wait_for_timeout(400)
+        await page.wait_for_timeout(520)
         journal.check(
             "a page that is loading says so",
             await page.evaluate(
@@ -287,7 +287,7 @@ async def main():
             ) == "true",
             "aria-busy while loading")
         await page.evaluate("(id)=>window.__go(id)", "lib-grid")
-        await page.wait_for_timeout(400)
+        await page.wait_for_timeout(520)
         journal.check(
             "and stops saying so once it has loaded",
             await page.evaluate(
@@ -307,7 +307,7 @@ async def main():
         for state in [s for s in await page.evaluate("()=>window.__states()")
                       if "error" in s]:
             await page.evaluate("(id)=>window.__go(id)", state)
-            await page.wait_for_timeout(300)
+            await page.wait_for_timeout(520)
             found = await page.evaluate(SURFACES)
             seen += found[0]
             announced += found[1]

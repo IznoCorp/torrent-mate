@@ -124,4 +124,6 @@ function standbyPanel(_subject: string, cache: PanelCache): PanelDescriptor {
   };
 }
 
-registerProducer("more", { produce: standbyPanel, needs: [schedulersQuery] });
+// THE CHECK ENDS WHILE THE SHEET IS OPEN: « Dernière vérification » is what the person pressed for, so it is read
+// again when the run settles, not at the next opening.
+registerProducer("more", { produce: standbyPanel, needs: [schedulersQuery], followsEvents: true });

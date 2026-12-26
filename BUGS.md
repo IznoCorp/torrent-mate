@@ -40,6 +40,15 @@ Nothing known.
 
 ## 4. Rare or cosmetic — fixed in groups by module, after the journeys
 
+- **The library's list still gives an NFO's English synopsis** (code). A medium's sheet now says the provider's text in
+  the configured language first, but `LibraryItem.overview` (`GET /api/v1/library/items`) is the index's copy of the
+  NFO, English where the medium was scraped before the translation existed. The media sheet shows it for the second
+  before its own read lands. Only a rescrape rewrites the NFO.
+- **« recherche sur les trackers » over a request no pass has taken yet** (seen in the mocks). A film just asked for, whose
+  first search waits for the next pass, stands in « En vol » with that chip; its sheet says « en attente d'une
+  recherche ».
+- **A search refused partly by a cost limit and partly by the profile still reads « hors profil »** and opens the
+  profile (code). Neither setting alone would let a release through; the sentence under it counts each cause.
 - **The address of a reassignment panel reopens nothing.** `?panel=reassign:…`, reloaded, draws the
   page alone: `app/addressed-panels.ts` lists no `reassign`, and the panel's subject carries a title,
   which that table refuses by ruling. It needs a subject made of served ids. Code, 2026-12-26.

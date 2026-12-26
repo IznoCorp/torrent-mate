@@ -99,7 +99,7 @@ const IDENTICAL_IN_BOTH_LANGUAGES: ReadonlySet<string> = new Set([
   "screens.acquisition.emptyNoFollowsBodyPlus", "screens.maintenance.arrow", "screens.settings.arrow",
   "surfaces.ladder.step", "settingValue.andMore", "panels.sort.ways.az.normal",
   "panels.sort.ways.az.inverse", "verbs.library.sortedWays.az.normal", "verbs.library.sortedWays.az.inverse",
-  "verbs.library.delete.videoFilesValue", "verbs.acquisition.searchAgain",
+  "verbs.library.delete.videoFilesValue",
   "verbs.trackers.remove.bodyFiles", "verbs.library.delete.keptSeparator", "verbs.trackers.remove.filesSize",
   // Words both languages spell alike.
   "settings.units.minutes", "settings.units.m", "settings.units.ratio", "settings.genre",

@@ -59,7 +59,7 @@ export function pauseOffer(
 export function installAcquisitionSettingVerbs(client: QueryClient): void {
   registerVerb("pause-own", (value, element) => {
     const paused = value.slice(value.lastIndexOf(PART) + 1) === "true";
-    void (async () => {
+    return (async () => {
       // THE FOLLOW IS ADDRESSED BY ITS MEDIUM'S KEY (K3-G1), the one its act carried; an act that
       // carried none is refused, never found again by the title.
       const key = idOn(element, "followKey");

@@ -463,7 +463,7 @@ class TVDBClient(
 
         Returns:
             The same ``raw`` dict, with ``name``/``overview`` translated when
-            available.
+            available, and ``overviewLocalized`` set when the synopsis was.
         """
         try:
             translated = self._get_dict(translations_path)
@@ -479,6 +479,7 @@ class TVDBClient(
         overview = translated.get("overview")
         if isinstance(overview, str) and overview.strip():
             raw["overview"] = overview
+            raw["overviewLocalized"] = True
         return raw
 
     def get_series(self, series_id: int, *, include_episodes: bool = False) -> MediaDetails:

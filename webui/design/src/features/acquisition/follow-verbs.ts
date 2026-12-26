@@ -189,10 +189,10 @@ async function follow(title: string, kind: string,
  *         panel both carry beside the verb (served-state P1): two media may
  *         share a title, never a key.
  */
-function pause(key: string): void {
+function pause(key: string): Promise<void> | undefined {
   const found = (followActions?.all() ?? []).find(
     (follow) => followKeyOf(follow) === key);
-  if (!found) return;
+  if (!found) return undefined;
   const before = found.status;
   // WHERE A LIFTED PAUSE GOES BACK TO: the two values `updateFollow` accepts besides
   // `disabled` (K3-G10), which is also why the undo cannot replay the status it read.
@@ -208,7 +208,7 @@ function pause(key: string): void {
     return answered;
   };
   const resumed = after !== "disabled";
-  void said(put(after), found.title, () => ({
+  return said(put(after), found.title, () => ({
     message: i18next.t(
       resumed
         ? "verbs.follows.resumed"
@@ -276,13 +276,13 @@ async function said(
  * Args:
  *     key: The follow's key, as its act carried it.
  */
-function removeFollow(key: string): void {
+function removeFollow(key: string): Promise<void> | undefined {
   const removed = (followActions?.all() ?? []).find(
     (follow) => followKeyOf(follow) === key);
-  if (!removed) return;
+  if (!removed) return undefined;
   const answered = followActions?.remove(key);
   store.touch();
-  void said(answered, removed.title, () => ({
+  return said(answered, removed.title, () => ({
     message: i18next.t("verbs.follows.removed", { title: removed.title }),
     undo: () => {
       followActions?.restore(removed);
@@ -315,8 +315,8 @@ type FollowVerbs = {
   /** Follows a medium, and answers whether the act STOOD — false on a refusal. */
   follow: (title: string, kind: string,
            ids?: Follow["ids"] | null) => Promise<boolean>;
-  pause: (key: string) => void;
-  removeFollow: (key: string) => void;
+  pause: (key: string) => Promise<void> | undefined;
+  removeFollow: (key: string) => Promise<void> | undefined;
 };
 
 // THE DECLARATION RUNS AT MODULE EVALUATION, exactly as a panel producer's
@@ -365,12 +365,13 @@ registerVerb("follow", (title, element) => {
   // AN ABSENT KIND IS SPELLED AS ONE, not as the series' own word: the test
   // below asks whether it is a film, so the empty string answers « series »
   // without this file holding a second interface word to keep in step.
-  void follow(title, suggestion?.kind ?? element.dataset.fkind ?? "",
+  const followed = follow(title, suggestion?.kind ?? element.dataset.fkind ?? "",
               suggestion?.ids ?? identityOn(element));
   // AND THE STORE IS TOUCHED AGAIN, for the sheet's own button: `add` writes
   // the cache in place, so without this the button never learns the follow
   // happened and stays « Suivre » under the finger that pressed it.
   store.touch();
+  return followed;
 });
 
 // THE PANEL'S OWN ACT, whose target is `data-pause`. Only the panel emits it:
@@ -387,7 +388,7 @@ registerVerb("pause", (title, element) => {
   // AN ACT THAT CARRIED NO KEY IS REFUSED AND SAID, never found again by its title.
   const key = idOn(element, "followKey");
   if (key === null) return void toast?.show({ message: i18next.t("verbs.follows.actRefused", { title }) });
-  pause(key);
+  return pause(key);
 });
 
 // THE PANEL'S OWN REMOVAL, whose target is `data-remove`. As with the pause,
@@ -400,5 +401,5 @@ registerVerb("remove", (title, element) => {
   panel.close();
   const key = idOn(element, "followKey");
   if (key === null) return void toast?.show({ message: i18next.t("verbs.follows.actRefused", { title }) });
-  removeFollow(key);
+  return removeFollow(key);
 });

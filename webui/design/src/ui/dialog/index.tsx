@@ -14,6 +14,7 @@
 // kept its content after closing.
 import { useState, type ReactElement } from "react";
 
+import { sayUnderWay } from "../../lib/act-taken";
 import {
   refuseDialogBlock,
   type DialogBlock,
@@ -205,7 +206,7 @@ export function Dialog({
                   // producer's act may open the next layer on its very next
                   // line, and that layer raises the SAME shared scrim.
                   if (action.dismiss || action.run) close();
-                  action.run?.();
+                  sayUnderWay(action.text, () => action.run?.());
                 }}
               >
                 {action.text}

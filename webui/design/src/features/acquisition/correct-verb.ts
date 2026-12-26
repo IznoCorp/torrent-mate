@@ -85,7 +85,5 @@ async function correct(client: QueryClient, decisionId: string): Promise<void> {
  * @param client The cache the surfaces read.
  */
 export function installCorrectVerb(client: QueryClient): void {
-  registerVerb("decision-correct", (decisionId) => {
-    void correct(client, decisionId);
-  });
+  registerVerb("decision-correct", (decisionId) => correct(client, decisionId));
 }

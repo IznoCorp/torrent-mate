@@ -5,7 +5,12 @@
 // over the running acquisition. Its card is live in the queue, and it is the medium's by its
 // title or by a provider id it shares with it — the test the season rows use (`askedSeasons`) —
 // and by its kind: a series' card is never a film's.
-import { liveCards } from "../../lib/arrival-slots";
+import i18next from "i18next";
+import { awaitsRelease, isBlock, liveCards } from "../../lib/arrival-slots";
+import { dateLabel } from "../../lib/clock";
+import { currentRung } from "../../lib/current-rung";
+import { filteredWord } from "../../lib/follow-outcome";
+import type { ChipTone } from "../../ui/variants";
 import type { QueueCard } from "../../lib/engine-queue";
 import { useAcquisitionQueue, type AcquisitionQueue } from "../../lib/queue";
 import { useStoreContent } from "../../lib/store-access";
@@ -45,6 +50,44 @@ export function liveCardOf(
   if (queue === undefined) return null;
   return liveCards(queue)
     .find((card) => card.kind !== "show" && card.season == null && ofMedium(card, title, ids)) ?? null;
+}
+
+/** What a film's sheet says of its request, and whether something of it is really moving. */
+export type AcquisitionStanding = { label: string; tone: ChipTone; moving: boolean };
+
+// The rungs a request stands on before anything is taken: it waits for a search.
+const BEFORE_THE_GRAB: ReadonlySet<string> = new Set(["requested", "searched"]);
+
+/**
+ * Where a film's request stands, for its sheet.
+ *
+ * « EN COURS » ONLY WHERE SOMETHING MOVES: a film not released yet, a request refused or found nothing for, one that
+ * waits for a hand or for the next search are each said for what they are.
+ *
+ * @param card The film's live card, null when none is.
+ * @param follow What its follow serves of its release: paused, the queue holds no card and the follow alone says it.
+ * @returns The words and their tone, or null where nothing is asked.
+ */
+export function acquisitionStanding(
+  card: QueueCard | null, follow?: { releaseDate?: string | null; releaseUndated?: boolean },
+): AcquisitionStanding | null {
+  const still = (label: string, tone: ChipTone): AcquisitionStanding => ({ label, tone, moving: false });
+  const release = card !== null && awaitsRelease(card) ? card : card === null && follow !== undefined && awaitsRelease(follow) ? follow : null;
+  if (release !== null) {
+    const date = dateLabel(release.releaseDate);
+    return still(date === null ? i18next.t("screens.media.acquisitionAwaitedUndated")
+      : i18next.t("screens.media.acquisitionAwaited", { date }), "upcoming");
+  }
+  if (card === null) return null;
+  if (card.foundNothing === true)
+    return still(card.allFiltered === true ? filteredWord(card.searchRefusals, i18next.t)
+      : i18next.t("surfaces.ladder.foundNothing"), "neutral");
+  if (isBlock(card)) return still(i18next.t("screens.media.acquisitionToHandle"), "warning");
+  const ladder = card.ladder ?? [];
+  const rung = ladder.length > 0 ? ladder[currentRung(ladder)] : undefined;
+  if (rung !== undefined && BEFORE_THE_GRAB.has(rung.rung) && rung.state !== "now")
+    return still(i18next.t("screens.media.acquisitionWaits"), "neutral");
+  return { label: i18next.t("screens.media.acquisitionInFlight"), tone: "info", moving: true };
 }
 
 /**

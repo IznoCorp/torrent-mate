@@ -1,0 +1,292 @@
+// A TAP ACTS ON WHAT THE FINGER AIMED AT, never on what has just arrived under it.
+//
+// THE DEFECT, played on dev with real taps (2026-12-26). A panel's act closes the panel at the tap: the second tap
+// of a double tap fell through the closing panel onto the card beneath and opened another medium; three quick taps
+// on « Ajouter » asked to follow two films, one of them never chosen; a card marked as seen left the list and
+// handed its successor the second tap, which marked a second medium; the confirmation of a cut access opened a role
+// under the closing dialog. Each is one gesture answered twice, the second time by something nobody looked at.
+//
+// TWO FACTS DECIDE, and neither names a surface, so every panel, dialog, list and message is held without its
+// caller doing anything:
+//
+//   A LAYER IS MOVING. From the moment a panel, a dialog or the drawer opens, closes or gives its place to another
+//   and for as long as its own slide lasts, no tap is taken anywhere: what is seen is not yet what is there.
+//
+//   THE CONTROL UNDER THE LAST TAP HAS JUST CHANGED. The place of a tap is looked at again after it; a tap at that
+//   same place is taken only once the control now there has been there `SETTLE_MILLISECONDS`. The SAME control may
+//   be tapped again at once: a stepper, a switch — an act that must not run twice holds itself.
+//
+// WHY 450 ms. It is `--duration-4`, the panel's own slide and the longest movement of the interface: a person cannot
+// have read a control and decided to press it sooner than it has arrived. A refused tap counts as another change
+// of the place, so a burst — five taps, 180 ms or 400 ms apart — is one gesture to its end. A tap ANYWHERE ELSE
+// waits for the layer only (300 ms for a dialog or the drawer, 450 ms for a panel), and nothing at all when no
+// layer moved. What a layer's own slide brings under the finger counts from the slide's start: a panel's button is
+// taken once the panel is still, and what a dialog uncovered 450 ms after it closed, not at its 300 ms.
+//
+// WHAT IT LEAVES ALONE. A key, a screen reader's or a switch control's activation and a script's `click()` carry no
+// finger: none has a place, none is ever refused. A scroll, a swipe and a drag are never refused either; each ends
+// the watch, since it is the finger itself that brought something else under it.
+//
+// IT IS INSTALLED ON THE WINDOW, in the capture phase: before the press, the swipe and the tap registry, which all
+// listen on the document, and before React's own root.
+import { PRESS_TOLERANCE_PIXELS } from "./press-arbitration";
+
+/** How long a control must have been under the last tap's place before a tap there is taken. */
+export const SETTLE_MILLISECONDS = 450;
+
+/** How far two taps of one gesture may land from each other: a thumb's spread, less than a control's 44 px. */
+const SAME_PLACE_PIXELS = 32;
+
+/** How late a slide's last frame may land after its own duration: what it brings then is still the slide's. */
+const LATE_FRAME_MILLISECONDS = 150;
+
+/** How often the last tap's place is looked at again. */
+const LOOK_MILLISECONDS = 50;
+
+/** For how long it is: a slow answer moves a list late. */
+const WATCH_MILLISECONDS = 6000;
+
+/** A layer that covers the page: the store's word that it is open, what it shows, and how long its slide lasts. */
+type LayerSlide = { readonly open: string; readonly shows?: string; readonly milliseconds: number };
+
+/** The layers, with the slides `ui/variants/layout.ts` and `ui/variants/frame.ts` draw. */
+const LAYER_SLIDES: readonly LayerSlide[] = [
+  { open: "panelOpen", shows: "panelDescriptor", milliseconds: 450 },
+  { open: "dialogOpen", milliseconds: 300 },
+  { open: "drawerOpen", milliseconds: 300 },
+];
+
+/** A place on the page, in client coordinates. */
+type Point = { readonly x: number; readonly y: number };
+
+/** What stands at a place: the control itself, and what it acts on (empty when it does not say). */
+export type Control = { readonly element: unknown; readonly subject: string };
+
+/** What the guard asks of the page. */
+export type TapGuardPage = {
+  /** The control at a place, or null where a tap acts on nothing. */
+  readonly controlAt: (point: Point) => Control | null;
+  /** A monotonic clock, in milliseconds. */
+  readonly now: () => number;
+};
+
+/** The guard: what it is told, and what it answers. */
+export type TapGuard = {
+  /** A finger landed: whether the tap it begins is taken. */
+  readonly landed: (point: Point) => boolean;
+  /** The last tap's place is looked at again; false once there is nothing left to watch. */
+  readonly look: () => boolean;
+  /** A layer began to move, for so long. */
+  readonly layerMoves: (milliseconds: number) => void;
+  /** The gesture is not a tap, or a key was pressed: the last place no longer counts. */
+  readonly letGo: () => void;
+};
+
+/** The last tap: its place, what stands there, when that changed, and since when it is watched. */
+type LastTap = { readonly point: Point; readonly control: Control | null; readonly changedAt: number; readonly since: number };
+
+/**
+ * Whether two readings of a place found the same control, acting on the same thing.
+ *
+ * A control drawn again is another element with the same subject; one the drawing kept for another row is the same
+ * element with another subject. A control that says no subject is told by its element alone.
+ *
+ * @param before The control found first.
+ * @param after The control found now.
+ * @returns True when a tap would do what it would have done before.
+ */
+function sameControl(before: Control | null, after: Control | null): boolean {
+  if (before === null || after === null) return before === after;
+  if (before.subject !== after.subject) return false;
+  return before.element === after.element || after.subject !== "";
+}
+
+/**
+ * Creates the guard over a page.
+ *
+ * @param page What it asks of the page.
+ * @returns The guard.
+ */
+export function createTapGuard(page: TapGuardPage): TapGuard {
+  let last: LastTap | null = null;
+  let layerMovedAt = Number.NEGATIVE_INFINITY;
+  let layerStillAt = Number.NEGATIVE_INFINITY;
+
+  /**
+   * When what has just changed under the last tap counts as come there.
+   *
+   * WHAT A LAYER'S SLIDE BRINGS CAME WITH ITS START: counted from its last frame, a panel's button would be held
+   * twice, for its slide and again after it, and a tap meant 700 ms after the panel opened was refused.
+   */
+  function arrivedAt(now: number): number {
+    return now < layerStillAt + LATE_FRAME_MILLISECONDS ? Math.min(now, layerMovedAt) : now;
+  }
+
+  function look(): boolean {
+    if (last === null) return false;
+    const now = page.now();
+    if (now - last.since > WATCH_MILLISECONDS) {
+      last = null;
+      return false;
+    }
+    const control = page.controlAt(last.point);
+    if (!sameControl(last.control, control)) last = { ...last, control, changedAt: arrivedAt(now) };
+    return true;
+  }
+
+  /** Whether a tap at a place lands where the last one did, on a control that has only just come there. */
+  function onNewcomer(point: Point, now: number): boolean {
+    if (last === null || now - last.changedAt >= SETTLE_MILLISECONDS) return false;
+    return Math.hypot(point.x - last.point.x, point.y - last.point.y) <= SAME_PLACE_PIXELS;
+  }
+
+  return {
+    look,
+    landed: (point) => {
+      look();
+      const now = page.now();
+      const taken = now >= layerStillAt && !onNewcomer(point, now);
+      // A REFUSED TAP IS PART OF THE GESTURE: the place is as new after it as it was before.
+      last = { point, control: page.controlAt(point), changedAt: taken ? Number.NEGATIVE_INFINITY : now, since: now };
+      return taken;
+    },
+    layerMoves: (milliseconds) => {
+      layerMovedAt = page.now();
+      layerStillAt = Math.max(layerStillAt, layerMovedAt + milliseconds);
+    },
+    letGo: () => {
+      last = null;
+    },
+  };
+}
+
+/** What a tap can act on, beside whatever carries a verb. */
+const ACTS = 'button, a, input, select, textarea, label, summary, [role="button"], [role="option"], [tabindex]';
+
+/** What a control's data says of its STATE rather than of what it acts on: it changes under a tap that was taken. */
+const STATE_DATA = new Set(["part", "tone", "active", "open", "shown", "state", "pressing", "feedback", "actTaken", "solid", "pointerArrival"]);
+
+/**
+ * What a control's data says it acts on.
+ *
+ * @param element The element.
+ * @returns Its data without its state, one `name=value` each.
+ */
+function subjectData(element: HTMLElement): string[] {
+  return Object.entries(element.dataset ?? {}).filter(([name]) => !STATE_DATA.has(name)).map(([name, value]) => `${name}=${value}`);
+}
+
+/**
+ * Reads the control an element belongs to, and what it acts on.
+ *
+ * THE CARD'S TITLE IS PART OF THE SUBJECT: a suggestion's card is addressed by its position in the reserve, so the
+ * card that takes its place carries the very same data.
+ *
+ * @param target The element at a place, or null outside the page.
+ * @returns The control, or null where a tap acts on nothing.
+ */
+function controlOf(target: Element | null): Control | null {
+  let element = target as HTMLElement | null;
+  while (element !== null && !element.matches(ACTS) && subjectData(element).length === 0) element = element.parentElement;
+  if (element === null) return null;
+  const title = element.closest('[data-part="card"]')?.querySelector('[data-part="card/title"]')?.textContent;
+  return { element, subject: [...subjectData(element), ...(title ? [title] : [])].join("\n") };
+}
+
+/**
+ * Whether a pointer event is an assistive technology's activation rather than a finger or a mouse.
+ *
+ * TalkBack and VoiceOver send a pointer that touches nothing: it has no size, or a mouse's without its pressure.
+ *
+ * @param event The event.
+ * @returns True when no finger is behind it.
+ */
+function isVirtual(event: PointerEvent): boolean {
+  return (event.width === 0 && event.height === 0)
+    || (event.pointerType === "mouse" && event.width === 1 && event.height === 1 && event.pressure === 0);
+}
+
+/** The store's state, as the guard reads the layers off it. */
+type LayerState = Readonly<Record<string, unknown>>;
+
+/**
+ * What a layer shows right now.
+ *
+ * @param state The store's state.
+ * @param slide The layer.
+ * @returns Null when it is closed, else a name that stays the same while it shows the same thing.
+ */
+function layerReading(state: LayerState, slide: LayerSlide): string | null {
+  if (state[slide.open] !== true) return null;
+  const shown = slide.shows === undefined ? null : state[slide.shows] as { address?: string; title?: string } | null;
+  return shown?.address ?? shown?.title ?? "";
+}
+
+/**
+ * Installs the guard on the page, before anything else answers a tap.
+ *
+ * @param readState The state holding which layers are open.
+ * @param followState Calls back at each change of that state.
+ */
+export function installTapGuard(readState: () => LayerState, followState: (changed: () => void) => void): void {
+  // THE CLOCK AND ITS TIMERS ARE TAKEN ONCE: a clock swapped under the page restarts at zero and knows none of the
+  // timers already set, and a layer would never be still again.
+  const now = performance.now.bind(performance);
+  const repeat = window.setInterval.bind(window);
+  const stopRepeating = window.clearInterval.bind(window);
+  const guard = createTapGuard({
+    controlAt: (point) => controlOf(document.elementFromPoint(point.x, point.y)),
+    now,
+  });
+  let readings = LAYER_SLIDES.map((slide) => layerReading(readState(), slide));
+  followState(() => {
+    const before = readings;
+    readings = LAYER_SLIDES.map((slide) => layerReading(readState(), slide));
+    LAYER_SLIDES.forEach((slide, at) => {
+      if (readings[at] !== before[at]) guard.layerMoves(slide.milliseconds);
+    });
+  });
+
+  let watch = 0;
+  let landing: Point | null = null;
+  let refused = false;
+  /** The gesture under way is no tap: nothing of it is refused, and its place no longer counts. */
+  const notATap = () => {
+    landing = null;
+    refused = false;
+    guard.letGo();
+  };
+  const refuse = (event: Event) => {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  };
+  window.addEventListener("pointerdown", (event) => {
+    refused = false;
+    landing = null;
+    if (!event.isPrimary || event.button !== 0 || isVirtual(event)) return;
+    landing = { x: event.clientX, y: event.clientY };
+    refused = !guard.landed(landing);
+    stopRepeating(watch);
+    watch = repeat(() => {
+      if (!guard.look()) stopRepeating(watch);
+    }, LOOK_MILLISECONDS);
+  }, { capture: true, passive: true });
+  // A FINGER THAT TRAVELS IS NOT TAPPING: what it brings under itself is what it wants there.
+  window.addEventListener("pointermove", (event) => {
+    if (landing !== null && Math.hypot(event.clientX - landing.x, event.clientY - landing.y) > PRESS_TOLERANCE_PIXELS) notATap();
+  }, { capture: true, passive: true });
+  window.addEventListener("pointercancel", notATap, { capture: true });
+  window.addEventListener("pointerup", () => void (landing = null), { capture: true });
+  window.addEventListener("wheel", guard.letGo, { capture: true, passive: true });
+  window.addEventListener("keydown", guard.letGo, { capture: true, passive: true });
+  // THE PRESS ITSELF IS REFUSED TOO: it moves the focus, and a field left commits what it holds.
+  window.addEventListener("mousedown", (event) => {
+    if (refused) refuse(event);
+  }, { capture: true });
+  window.addEventListener("click", (event) => {
+    // A KEY'S CLICK HAS NO COUNT, and it is never the finger's.
+    if (!refused || event.detail === 0) return;
+    refused = false;
+    refuse(event);
+  }, { capture: true });
+}

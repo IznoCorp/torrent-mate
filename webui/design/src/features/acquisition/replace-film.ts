@@ -175,7 +175,7 @@ export function askBeforeReplace(result: SearchResult): void {
         tone: "danger",
         run: () => {
           dialog?.close();
-          void askReplacement(result);
+          return askReplacement(result);
         },
       },
       { text: say("cancel"), tone: "ghost", dismiss: true },

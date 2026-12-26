@@ -62,6 +62,7 @@ import {
   resultList,
   suggestionChip,
   suggestions,
+  addViewport,
 } from "../../features/acquisition/variants";
 import { Markup } from "../../ui/markup";
 import { bridge, panel, redraw, replaceAddress } from "../../lib/shell-doors";
@@ -169,7 +170,7 @@ export function AddScreen() {
   function toFollows(): void {
     const entries = entriesAbovePage(addressSeam.homePage, String(store.read().state.page));
     panel.close(true);
-    writeUiState({ acqTab: "now" });
+    writeUiState({ acqTab: "follows" });
     redraw();
     window.addEventListener("popstate", () => replaceAddress?.(), { once: true });
     bridge.rewind(entries);
@@ -243,7 +244,7 @@ export function AddScreen() {
           a claim the instrument does not support, in a comment that will be
           read as current for years. What the region buys is that the screen is
           measured at all. */}
-      <div className={scrollport()} data-part="viewport" data-region="screen-add/body">
+      <div className={`${scrollport()} ${addViewport()}`} data-part="viewport" data-region="screen-add/body">
         {identify ? (
           <div className={identifyNotice()} data-part="add/notice">
             <SurfaceError tone="info" part="notice">

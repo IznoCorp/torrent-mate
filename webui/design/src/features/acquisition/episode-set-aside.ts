@@ -176,7 +176,7 @@ export function openSetAsideConfirm(title: string, unit: SetAsideUnit | null): v
       runs: [{ text: say("bodyBefore") }, { text: title, strong: true }, { text: say("bodyAfter") }],
     }],
     actions: [
-      { text: say("confirm"), tone: "danger", run: () => void setEpisodeAside(title, unit) },
+      { text: say("confirm"), tone: "danger", run: () => setEpisodeAside(title, unit) },
       { text: say("cancel"), tone: "ghost", dismiss: true },
     ],
   });

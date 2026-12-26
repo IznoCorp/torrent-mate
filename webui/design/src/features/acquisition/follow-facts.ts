@@ -34,6 +34,7 @@ import { followsQuery, incompleteShowsQuery } from "./queries";
 import type { Follow, FollowSubject } from "./types";
 import { awaitedReleaseLabel, followFraction, UNKNOWN_FRACTION } from "./follow-vocabulary";
 import { followKeyOf } from "../../lib/follow-key";
+import { costDoor, filteredWord } from "../../lib/follow-outcome";
 import { failureInWords } from "../../lib/reasons";
 import {
   inFlightCards, ladderIdOf, leftByTheTriage, liveCards, setAsideCards, todoCards, triageWait,
@@ -95,6 +96,11 @@ export type FollowFacts = {
   toResolve: boolean;
   /** Blocked with no staged folder behind it: the door is the quality profile, never the identification (row 615). */
   toProfile: boolean;
+  /**
+   * A cost limit of the configuration refused every release of its last search: the setting that lifts it, with the
+   * door's words. The quality profile lifts none of it. Null otherwise.
+   */
+  costDoor?: { label: string; setting: string } | null;
   /** In « À traiter », a Plex match to confirm or correct. */
   plexMatch: boolean;
   /** Plex holds the right identifier under another title: the match is confirmed, never corrected. */
@@ -406,7 +412,7 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
     : ladder !== undefined && ladder.length > 0
     ? acquisition?.foundNothing
       // THE CARD'S OWN WORDS: releases that all failed the profile read « hors profil », not « rien trouvé ».
-      ? i18next.t(acquisition.allFiltered === true ? "surfaces.ladder.allFiltered" : "surfaces.ladder.foundNothing")
+      ? acquisition.allFiltered === true ? filteredWord(acquisition.searchRefusals, i18next.t) : i18next.t("surfaces.ladder.foundNothing")
       : rungName(ladder[currentRung(ladder)].rung, ladder[currentRung(ladder)].state)
     : null;
   const nothingFound = plexFoundNothing(todo?.plexMatch);
@@ -514,6 +520,8 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
     toTake,
     toResolve,
     toProfile,
+    costDoor: acquisition?.allFiltered === true || (served?.allFiltered === true && !toTake)
+      ? costDoor(acquisition?.searchRefusals ?? served?.searchRefusals, i18next.t) : null,
     // THE SAME CARD, THE SAME ANSWERS: what « À traiter » offers at a card's
     // foot, its panel offers too (R43, one card, one behaviour).
     plexMatch: todo?.plexMatch !== undefined,

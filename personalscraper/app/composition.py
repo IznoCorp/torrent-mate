@@ -979,8 +979,10 @@ def _build_tunnel_services(
     from personalscraper.acquire.desired import cadence_from_config  # noqa: PLC0415 — the acquisition tree loads here
     from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — the acquisition tree loads here
     from personalscraper.app.acquisition.follows import requester_name  # noqa: PLC0415 — idem
+    from personalscraper.app.acquisition.search_schedule import SearchFires  # noqa: PLC0415 — idem
     from personalscraper.app.decisions.search import v1_candidate_search  # noqa: PLC0415 — idem
     from personalscraper.app.decisions.staged_medium import DecisionMedia  # noqa: PLC0415 — idem
+    from personalscraper.app.schedulers.scheduler import LiveSchedules  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.arrivals import StagingTree  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.decisions import DecisionService  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.facts import (  # noqa: PLC0415 — idem
@@ -993,6 +995,7 @@ def _build_tunnel_services(
     from personalscraper.app.tunnels.film_ending import FilmFollowEnding, FilmJourneys  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.read_model import CardReads, CardRequester, RequesterVia  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.staging import LibraryJournal, StagedMedia  # noqa: PLC0415 — idem
+    from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source module
     from personalscraper.conf.staging import folder_names_of  # noqa: PLC0415 — idem
     from personalscraper.core.media_types import FileType  # noqa: PLC0415 — idem
     from personalscraper.indexer.ownership import IndexerOwnershipChecker  # noqa: PLC0415 — idem
@@ -1014,6 +1017,7 @@ def _build_tunnel_services(
     client = SharedTorrentClient(config.torrent) if active else None
     # ONE TITLE PER MEDIUM (row 811): built once, so the cards of one read share one read of the library.
     titles = _one_title(index_db)
+    search_fire = SearchFires(LiveSchedules(resolve_config_path(), config.schedules).read).first_from
 
     name_of = partial(requester_name, app_store)
 
@@ -1041,6 +1045,7 @@ def _build_tunnel_services(
                 name_of=name_of,
                 owner=owner,
                 cadence=cadence_from_config(config.acquire.cadence),
+                search_fire=search_fire,
                 open_ownership=lambda: IndexerOwnershipChecker(index_db),
                 queued_follows=lambda: queued_follow_passes(app_store.runs),
                 titles=titles,
@@ -1320,6 +1325,7 @@ def _build_acquisition_services(
         ProviderSearch,
         scoped_provider_clients,
     )
+    from personalscraper.app.acquisition.search_schedule import SearchFires  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.seasons import IndexedShows, SeasonAsk  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.suggestions import Suggestions, cursor_key_path  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.triggers import AcquisitionRuns  # noqa: PLC0415 — idem
@@ -1357,6 +1363,8 @@ def _build_acquisition_services(
             The reader, inert until first lookup.
         """
         return IndexerOwnershipChecker(index_db)
+
+    schedules = LiveSchedules(resolve_config_path(), config.schedules).read
 
     def reads_follow(reader: Actor, row: FollowedSeries) -> bool:
         """Whether an account reads a follow: its own, or every one with ``acquisition.see.others``.
@@ -1413,6 +1421,7 @@ def _build_acquisition_services(
         bus=event_bus,
         clients=lambda: scoped_provider_clients(providers),
         cadence=cadence_from_config(config.acquire.cadence),
+        search_fire=SearchFires(schedules).first_from,
         held_films=held_films,
         titles=titles,
         # Leaving a follow ends the grabbed ask whose complete download the arrival watch will never take.
@@ -1475,7 +1484,7 @@ def _build_acquisition_services(
             open_store=open_store,
             runs=runs,
             owner=owner,
-            schedules=LiveSchedules(resolve_config_path(), config.schedules).read,
+            schedules=schedules,
         ),
     )
 

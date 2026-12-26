@@ -37,12 +37,12 @@ from personalscraper.app.acquisition.refusals import (
     refuse_release_unavailable,
 )
 from personalscraper.app.acquisition.releases import release_handle
+from personalscraper.app.acquisition.search_schedule import search_crons
 from personalscraper.app.errors import AppBadRequest, RefusalCode
-from personalscraper.app.schedulers.jobs import cadence
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.model import AcquisitionJob, JobKind, RequestState, RunKind
 from personalscraper.conf.environment import Environment, current_environment
-from personalscraper.conf.models.schedules import JobId, SchedulesConfig
+from personalscraper.conf.models.schedules import SchedulesConfig
 from personalscraper.logger import get_logger
 from personalscraper.scheduler import next_fire
 
@@ -211,24 +211,13 @@ class AcquisitionRuns:
             is off.
         """
         run_state = None if run_uid is None else self._run_state(RunUid(run_uid))
-        cron, search = self._search_crons()
+        cron, search = search_crons(self._environment(), self._schedules())
         if search is None:
             return AcquisitionSchedule(cadence=cron, next_search=None, run_state=run_state)
         # The scheduler reads a cron in the machine's local time; the offset is read at the fire time,
         # so a fire past a daylight-saving change carries the new one.
         fire = next_fire(search, datetime.fromtimestamp(self._clock()))
         return AcquisitionSchedule(cadence=cron, next_search=fire.astimezone().isoformat(), run_state=run_state)
-
-    def _search_crons(self) -> tuple[str, str | None]:
-        """The search's cadence, and whether the scheduler fires it here.
-
-        Returns:
-            ``(cadence, scheduled cron)``: the search's cron, and the same cron when something schedules
-            it here, else ``None``.
-        """
-        schedules = self._schedules()
-        search = cadence(JobId.SEARCH, self._environment(), schedules)
-        return search.cron, search.cron if schedules.enabled and search.enabled else None
 
     def _run_state(self, uid: RunUid) -> RequestState | None:
         """Where an acquisition run stands.

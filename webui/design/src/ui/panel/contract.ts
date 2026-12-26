@@ -301,6 +301,11 @@ export type PanelRegistration = {
    */
   needs?: readonly PanelNeed[] | ((subject: string) => readonly PanelNeed[]);
   holds?: (subject: string, cache: PanelCache) => boolean;
+  /**
+   * Whether the open panel is read again the moment an event makes one of its needs stale. For a panel of facts
+   * with nothing to type or choose: a redraw puts the whole panel back.
+   */
+  followsEvents?: boolean;
 };
 
 const producers = new Map<string, PanelProducer>();
@@ -308,6 +313,7 @@ const needs = new Map<
   string, readonly PanelNeed[] | ((subject: string) => readonly PanelNeed[])
 >();
 const holders = new Map<string, (subject: string, cache: PanelCache) => boolean>();
+const eventFollowers = new Set<string>();
 
 /**
  * Declares what produces a panel kind.
@@ -327,6 +333,20 @@ export function registerProducer(
   producers.set(kind, registration.produce);
   if (registration.needs !== undefined) needs.set(kind, registration.needs);
   if (registration.holds) holders.set(kind, registration.holds);
+  if (registration.followsEvents === true) eventFollowers.add(kind);
+}
+
+/**
+ * Whether the open panel of a kind is read again when an event makes one of its needs stale.
+ *
+ * Args:
+ *     kind: The panel's kind.
+ *
+ * Returns:
+ *     True when its registration asks for it.
+ */
+export function followsEvents(kind: string): boolean {
+  return eventFollowers.has(kind);
 }
 
 /**

@@ -19,7 +19,7 @@ async def main():
     await pg.evaluate("()=>document.querySelector('#toastx').click()")
 
     print("tab labels:", await pg.evaluate('''()=>[...document.querySelectorAll('[data-part="segment"] button')].map(b=>b.textContent.trim())'''))
-    await pg.click('[data-page="lib"]'); await pg.wait_for_timeout(400)
+    await pg.click('[data-page="lib"]'); await pg.wait_for_timeout(520)
     print("lenses            :", await pg.evaluate('''()=>[...document.querySelectorAll('[data-part="segment"] button')].map(b=>b.textContent.trim())'''))
 
     print("\n── grid at rest ──")
@@ -46,7 +46,7 @@ async def main():
     if not press["open"]:
         failures.append("long press opens nothing")
     await shot(pg, "selection-long-press")
-    await pg.evaluate("()=>document.querySelector('#scrim').click()"); await pg.wait_for_timeout(350)
+    await pg.evaluate("()=>document.querySelector('#scrim').click()"); await pg.wait_for_timeout(520)
 
     print("\n── selection mode ──")
     # THE BAR IS READ, NOT PRINTED. This walk stated the bar's text and
@@ -76,7 +76,7 @@ async def main():
     at_rest = await bar()
     if at_rest is not None:
         failures.append("a selection bar stands with no selection")
-    await pg.click('[data-selmode="1"]'); await pg.wait_for_timeout(350)
+    await pg.click('[data-selmode="1"]'); await pg.wait_for_timeout(520)
     print("  chips     :", await pg.evaluate("""()=>document.querySelectorAll('[data-part="tile"] [data-part="selection/check"]').length"""))
     empty = await bar()
     print("  bar       :", (await pg.evaluate("""()=>document.querySelector('[data-part="selection/bar"]').textContent""")).strip()[:52])
@@ -127,7 +127,7 @@ async def main():
             f"three selected and the caption says "
             f"{(counted or {}).get('caption')!r}")
     await shot(pg, "selection-selected")
-    await pg.click("[data-delsel]"); await pg.wait_for_timeout(400)
+    await pg.click("[data-delsel]"); await pg.wait_for_timeout(520)
     print("  dialog   :", await pg.evaluate("""()=>{const g=document.querySelector('#dlg');
         return {title:g.querySelector('h1,h2,h3').textContent, rows:g.querySelectorAll('[data-part="dialog/manifest"] li').length,
                 choices:[...g.querySelectorAll('[data-part="dialog/button"]')].map(x=>x.textContent.trim())};}"""))
@@ -141,8 +141,8 @@ async def main():
     # residue an appended-per-open node never left and a mounted component can:
     # the engine removed the node, a component has to be told to stop drawing.
     await pg.evaluate("""()=>document.querySelector('#dlg [data-part="dialog/button"]:last-child').click()""")
-    await pg.wait_for_timeout(300)
-    await pg.click('[data-selmode="0"]'); await pg.wait_for_timeout(300)
+    await pg.wait_for_timeout(520)
+    await pg.click('[data-selmode="0"]'); await pg.wait_for_timeout(520)
     left = await bar()
     print("  after leaving:", left)
     if left is not None:

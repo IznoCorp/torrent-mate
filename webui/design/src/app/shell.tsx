@@ -96,6 +96,7 @@ import { installPullIndicator } from "./pull-indicator";
 import { installDiscoverSwipe } from "../features/acquisition/card-gestures";
 import { installQueueActions } from "../lib/queue";
 import { installPanelPress } from "../lib/press-arbitration";
+import { installTapGuard } from "../lib/tap-guard";
 import { installRedraw } from "./redraw";
 import { installReleasesLookup } from "../features/releases/queries";
 import { installSearchLookup } from "../features/acquisition/search-queries";
@@ -140,6 +141,9 @@ installScreenBridge();
 // truthful failure instead of an app with mute verbs.
 const store = createStore();
 installStore(store);
+// A TAP ACTS ON WHAT THE FINGER AIMED AT: refused while a layer moves, and where the control under the last tap has
+// just changed. On the window, in capture, so it answers before every listener of the document whatever their order.
+installTapGuard(() => store.read().state, (changed) => void store.store.subscribe(changed));
 
 // THE QUERY CACHE (invariant 4): server state lives in it, the address in the
 // router, only ephemeral interface state in the store. Created in the BOOT for

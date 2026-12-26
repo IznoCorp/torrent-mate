@@ -850,7 +850,7 @@ async def main():
                  found["primary"] is not None, str(found)):
             title, status = found["primary"].split("|", 1)
             await acquisition_page.evaluate("(t)=>window.__panel.produce('media', t)", title)
-            await acquisition_page.wait_for_timeout(400)
+            await acquisition_page.wait_for_timeout(520)
             await acquisition_page.click("#sheet [data-sheetprim]")
             await acquisition_page.wait_for_timeout(700)
             closed = not await acquisition_page.evaluate(panel_open)

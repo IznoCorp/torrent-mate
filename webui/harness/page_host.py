@@ -119,7 +119,7 @@ async def main():
         for identifier in SHELL_OWNED:
             await page.evaluate(f"()=>window.__store.write({{page: {identifier!r}}})")
             await page.evaluate("()=>window.__store.touch()")
-            await page.wait_for_timeout(300)
+            await page.wait_for_timeout(520)
             seen = await page.evaluate(READ)
             # « ONCE » is the residue hold's business, and it measures it
             # across predecessors. What this one holds is that the page is
@@ -158,7 +158,7 @@ async def main():
         drawn = []
         for identifier in await page.evaluate("()=>[...window.__pages()]"):
             await page.evaluate(f"()=>window.__store.write({{page: {identifier!r}}})")
-            await page.wait_for_timeout(200)
+            await page.wait_for_timeout(520)
             if await page.evaluate(
                     "()=>document.querySelector('#view').children.length > 0"):
                 drawn.append(identifier)
@@ -169,7 +169,7 @@ async def main():
         for identifier in LEGACY_OWNED:
             await page.evaluate(f"()=>window.__store.write({{page: {identifier!r}}})")
             await page.evaluate("()=>window.__store.touch()")
-            await page.wait_for_timeout(300)
+            await page.wait_for_timeout(520)
             seen = await page.evaluate(READ)
             journal.check(
                 f"the legacy-owned page « {identifier} » still draws",
@@ -203,7 +203,7 @@ async def main():
         for identifier in walk:
             await page.evaluate(f"()=>window.__store.write({{page: {identifier!r}}})")
             await page.evaluate("()=>window.__store.touch()")
-            await page.wait_for_timeout(300)
+            await page.wait_for_timeout(520)
             seen = await page.evaluate(READ)
             if seen.get("absent"):
                 absent.append(identifier)
@@ -249,7 +249,7 @@ async def main():
                 await control.click(timeout=4000)
             except PlaywrightTimeoutError:
                 return "present but not tappable"
-            await page.wait_for_timeout(360)
+            await page.wait_for_timeout(520)
             return None
 
         # (c-bis) THE DELEGATION STILL READS WHAT REACT EMITS. A migrated page
@@ -261,7 +261,7 @@ async def main():
         # every existing rule stayed green.
         await page.evaluate("()=>window.__store.write({page: 'maint', maintTopic: null})")
         await page.evaluate("()=>window.__store.touch()")
-        await page.wait_for_timeout(300)
+        await page.wait_for_timeout(520)
         refused = await tap("""#view [data-part="topic"][data-maintopic='scan']""")
         opened = await page.evaluate("""()=>({
           topic: window.__store.read().state.maintTopic,
@@ -298,7 +298,7 @@ async def main():
             f"{wanted} → {panel}" if not refused
             else f"data-maintact {refused}")
         await page.evaluate("()=>window.__panel.close()")
-        await page.wait_for_timeout(300)
+        await page.wait_for_timeout(520)
 
         # (c-ter) THE SAME DEBT, on the page that carries the most of it. The
         # settings page emits seven attributes the document-level delegation
@@ -312,7 +312,7 @@ async def main():
         await page.evaluate(SETTINGS_FROM_SCRATCH)
         await page.evaluate("()=>window.__store.write({page: 'cfg'})")
         await page.evaluate("()=>window.__store.touch()")
-        await page.wait_for_timeout(300)
+        await page.wait_for_timeout(520)
 
         topic = await page.evaluate(
             """()=>{const b = document.querySelector('#view [data-part="topic"][data-topic]');"""
@@ -351,7 +351,7 @@ async def main():
             and (edited["field"] is None or edited["field"] == identity),
             f"{identity} → {edited}" if not refused else f"data-setting {refused}")
         await page.evaluate("()=>window.__panel.close()")
-        await page.wait_for_timeout(300)
+        await page.wait_for_timeout(520)
 
         # The save bar is the page's second host, and its button is the only
         # control in the prototype that WRITES. The change is staged through
@@ -365,7 +365,7 @@ async def main():
           window.__changeSetting(id, !setting.raw);
           window.__store.touch();
           return id;}""")
-        await page.wait_for_timeout(300)
+        await page.wait_for_timeout(520)
         refused = (await tap("#savebar [data-save]") if staged else "absent")
         # RE-AIMED (B-343): the property is unchanged, the fact is the LAYER's.
         saved = await page.evaluate(
@@ -382,7 +382,7 @@ async def main():
         # A rubric's ENTRY carries its name: driving the state alone is undone.
         await page.evaluate("()=>{SETTINGS_STATE.topic = null; history.replaceState({}, '');}")
         await page.evaluate("()=>window.__store.touch()")
-        await page.wait_for_timeout(300)
+        await page.wait_for_timeout(520)
         refused = await tap("#view [data-restart]")
         # The restart offer only exists because the save above raised it, so a
         # lost `data-save` reaches this hold as « absent ». The detail
@@ -409,7 +409,7 @@ async def main():
         # left up makes every tap after it « present but not tappable », which
         # is three holds failing for a reason that is not theirs.
         await page.evaluate("()=>window.__dialog?.close()")
-        await page.wait_for_timeout(250)
+        await page.wait_for_timeout(520)
 
         refused = await tap("""#view [data-part="topic"][data-topic='secrets']""")
         listed = await page.evaluate(
@@ -426,7 +426,7 @@ async def main():
             "()=>{const b = document.querySelector('#view [data-secret]');"
             " return b ? b.dataset.secret : null;}")
         await page.evaluate("()=>window.__panel.close()")
-        await page.wait_for_timeout(250)
+        await page.wait_for_timeout(520)
         refused = await tap("#view [data-secret]") if key else "absent"
         sheet = await page.evaluate("""()=>({
           open: !!document.querySelector('#sheet[data-open]'),
@@ -438,7 +438,7 @@ async def main():
             f"{key} → open={sheet['open']}, named={bool(key) and key in sheet['text']}"
             if not refused else f"data-secret {refused}")
         await page.evaluate("()=>window.__panel.close()")
-        await page.wait_for_timeout(300)
+        await page.wait_for_timeout(520)
 
         # The search's clear button exists only while something is searched
         # for, so the query is staged first — the tap is what is held.
@@ -447,7 +447,7 @@ async def main():
             # — the data a French interface is searched with, not a name.
             "()=>{SETTINGS_STATE.topic = null; SETTINGS_STATE.q = 'espace';}")
         await page.evaluate("()=>window.__store.touch()")
-        await page.wait_for_timeout(300)
+        await page.wait_for_timeout(520)
         refused = await tap("#view [data-qsettings]")
         cleared = await page.evaluate(
             "()=>({q: SETTINGS_STATE.q,"
@@ -465,7 +465,7 @@ async def main():
             " return b ? b.dataset.profile : null;}")
         before_address = await page.evaluate("()=>location.pathname")
         refused = await tap('#view [data-part="topic"][data-profile]') if profile else "absent"
-        await page.wait_for_timeout(400)
+        await page.wait_for_timeout(520)
         address = await page.evaluate("()=>location.pathname")
         journal.check(
             "a real tap on the quality-profile row goes to ITS address",
@@ -474,7 +474,7 @@ async def main():
             f"{before_address} → {address} for data-profile={profile!r}"
             if not refused else f"data-profile {refused}")
         await page.evaluate("()=>window.__bridge.back()")
-        await page.wait_for_timeout(420)
+        await page.wait_for_timeout(520)
 
         # (c-sexies) THE MÉDIATHÈQUE'S OWN DELEGATION. This page carries more
         # of it than any other — the lens, the category, the view mode, the
@@ -484,7 +484,7 @@ async def main():
         await page.evaluate("()=>window.__store.write({page: 'lib', phase: 'ready',"
                             " libLens: 'cat', libMode: 'list', libCat: 'all', q: ''})")
         await page.evaluate("()=>window.__store.touch()")
-        await page.wait_for_timeout(400)
+        await page.wait_for_timeout(520)
 
         refused = await tap("""#view [data-part="segment"] [data-lens='rec']""")
         lens = await page.evaluate("""()=>({
@@ -498,18 +498,18 @@ async def main():
 
         await page.evaluate("()=>window.__store.write({libLens: 'cat'})")
         await page.evaluate("()=>window.__store.touch()")
-        await page.wait_for_timeout(400)
+        await page.wait_for_timeout(520)
         # RE-AIMED by maquette-blocked phase 6 (DESIGN § 1.9): the category is
         # chosen in the one filter pill's panel — a real tap on the pill, then
         # one on the choice — where it was a pill of its own in a row.
         refused = await tap("""#view [data-part="pill/select"][data-library-filter-pill]""")
-        await page.wait_for_timeout(400)
+        await page.wait_for_timeout(520)
         wanted = await page.evaluate(
             """()=>{const b = [...document.querySelectorAll('#sheet[data-open] [data-part="option"][data-cat]')]"""
             ".find((x) => x.dataset.cat !== 'all'); return b ? b.dataset.cat : null;}")
         refused = refused or ((await tap(f"""#sheet[data-open] [data-part="option"][data-cat='{wanted}']"""))
                               if wanted else "absent")
-        await page.wait_for_timeout(400)
+        await page.wait_for_timeout(520)
         chosen = await page.evaluate(
             "()=>({cat: window.__store.read().state.libCat,"
             """ pressed: document.querySelector('#view [data-part="pill/select"][data-library-filter-pill]')"""
@@ -528,7 +528,7 @@ async def main():
             str(mode) if not refused else f"data-lmode {refused}")
         await page.evaluate("()=>window.__store.write({libMode: 'list', libCat: 'all'})")
         await page.evaluate("()=>window.__store.touch()")
-        await page.wait_for_timeout(400)
+        await page.wait_for_timeout(520)
 
         # The selection bar is the FRAGMENT's node in `#device`: tapping the
         # entry proves the seam still works across the two worlds.
@@ -545,7 +545,7 @@ async def main():
             str(selecting) if not refused else f"data-selmode {refused}")
         await page.evaluate("()=>window.__store.write({selMode: false})")
         await page.evaluate("()=>window.__store.touch()")
-        await page.wait_for_timeout(400)
+        await page.wait_for_timeout(520)
 
         # `data-del` is READ rather than tapped: the control lives behind a
         # swipe, and R64 is what drives that gesture. What this holds is that
@@ -567,7 +567,7 @@ async def main():
             # french-ok: a French search WORD, typed into the app's own search.
             "()=>{window.__store.write({q: 'stargate'});}")
         await page.evaluate("()=>window.__store.touch()")
-        await page.wait_for_timeout(400)
+        await page.wait_for_timeout(520)
         refused = await tap("#view [data-clear-search]")
         cleared = await page.evaluate("""()=>({
           q: window.__store.read().state.q,
@@ -595,14 +595,14 @@ async def main():
         await page.evaluate(SETTINGS_FROM_SCRATCH)
         await page.evaluate("()=>window.__store.write({page: 'cfg'})")
         await page.evaluate("()=>window.__store.touch()")
-        await page.wait_for_timeout(300)
+        await page.wait_for_timeout(520)
         await page.evaluate("""()=>{
           const setting = window.__queries.getQueryData(['/api/v1/config/schema']).flatMap((topic) => topic.settings)
             .find((x) => x.type === 'boolean');
           window.__changeSetting(
             window.settingId(setting), !setting.raw);
           window.__store.touch();}""")
-        await page.wait_for_timeout(300)
+        await page.wait_for_timeout(520)
         raised = await page.evaluate("()=>!!document.querySelector('#savebar')")
         await page.evaluate("()=>{window.__store.write({page: 'lib'});"
                             " window.__store.touch();}")
@@ -633,7 +633,7 @@ async def main():
         await page.evaluate("()=>window.__store.write({page: 'acq',"
                             " acqTab: 'now', phase: 'ready'})")
         await page.evaluate("()=>window.__store.touch()")
-        await page.wait_for_timeout(400)
+        await page.wait_for_timeout(520)
 
         refused = await tap("""#view [data-part="segment"] [data-acqtab='follows']""")
         opened = await page.evaluate("""()=>({
@@ -650,14 +650,14 @@ async def main():
         # RE-AIMED by maquette-blocked phase 6 (DESIGN § 1.9): the kind is chosen
         # in the one filter pill's panel, where it was a pill of its own in a row.
         refused = await tap("""#view [data-part="pill/select"][data-follows-filter-pill]""")
-        await page.wait_for_timeout(400)
+        await page.wait_for_timeout(520)
         wanted = await page.evaluate(
             """()=>{const b = [...document.querySelectorAll('#sheet[data-open] [data-part="option"][data-pill]')]"""
             ".find((x) => !x.hasAttribute('aria-checked') || x.getAttribute('aria-checked') !== 'true');"
             " return b ? b.dataset.pill : null;}")
         refused = refused or ((await tap(f"""#sheet[data-open] [data-part="option"][data-pill='{wanted}']"""))
                               if wanted else "absent")
-        await page.wait_for_timeout(400)
+        await page.wait_for_timeout(520)
         filtered = await page.evaluate(
             "()=>({pill: window.__store.read().state.pill,"
             """ pressed: document.querySelector('#view [data-part="pill/select"][data-follows-filter-pill]')"""
@@ -699,7 +699,7 @@ async def main():
         # the suggestions live on now.
         await page.evaluate("()=>window.__store.write({page: 'lib'})")
         await page.evaluate("()=>window.__store.touch()")
-        await page.wait_for_timeout(300)
+        await page.wait_for_timeout(520)
         await page.evaluate("()=>window.__store.write({page: 'discover'})")
         await page.evaluate("()=>window.__store.touch()")
         await page.wait_for_timeout(600)

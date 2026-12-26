@@ -181,7 +181,7 @@ export function openRequestDropConfirm(title: string, key: string | null, left =
       runs: [{ text: say("bodyBefore") }, { text: title, strong: true }, { text: say(left ? "bodyAfterLeft" : "bodyAfter") }],
     }],
     actions: [
-      { text: say("confirm"), tone: "danger", run: () => void dropRequest(title, key, left) },
+      { text: say("confirm"), tone: "danger", run: () => dropRequest(title, key, left) },
       { text: say("cancel"), tone: "ghost", dismiss: true },
     ],
   });

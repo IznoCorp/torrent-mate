@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Collection, Iterable
+from collections.abc import Callable, Collection, Iterable
 from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import date
@@ -273,6 +273,8 @@ class FollowWorld:
         #: The hashes whose complete download the arrival watch will never take, and each read asked of the client.
         self.never_taken: set[str] = set()
         self.asked_of_client: list[set[str]] = []
+        #: The search pass a due time is served by, as the scheduler fires it; the due time itself by default.
+        self.search_fire: Callable[[float], int | None] = int
         self.follows = FollowService(
             never_taken=self._never_taken,
             open_store=self.open_store,
@@ -285,6 +287,7 @@ class FollowWorld:
             clock=lambda: self.clock,
             today=lambda: TODAY,
             cadence=CADENCE,
+            search_fire=lambda due: self.search_fire(due),
             held_films=self.held_films,
         )
         self.seasons = SeasonAsk(

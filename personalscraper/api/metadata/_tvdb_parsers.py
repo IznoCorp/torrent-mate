@@ -629,6 +629,7 @@ def parse_media_details(raw: dict[str, Any], provider: str) -> MediaDetails:
         trailer_url=trailer_url,
         creator=None,  # TVDB has no created_by — the sheet endpoint crosses TMDB
         cast=parse_cast(characters),
+        overview_localized=raw.get("overviewLocalized") is True,
     )
 
 
