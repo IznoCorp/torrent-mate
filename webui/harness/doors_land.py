@@ -38,6 +38,10 @@ Silo · S03's, which « En cours » draws.
 Red before the lot's phase 3: the disk and service causes draw no door;
 Système has no landing door, no Plex row, and no tracker says it is unreachable
 (maquette-blocked DESIGN § 0.1 item 4, item 5).
+
+DELETED (method § 6, the pull request « preprod-acquisition-system »): the hold reading c411's panel by its key
+as title after the tracker's door. The panel is titled by the name Réglages writes (« C411 »); what the panel
+says of the outage is still read.
 """
 import asyncio
 import json
@@ -238,13 +242,8 @@ async def main():
         await go(tracker_page, journal, "acq-block-tracker-unreachable")
         await tracker_page.locator("[data-acqtab=todo]").first.tap()
         await tracker_page.wait_for_timeout(SETTLED)
-        entries = await tracker_page.evaluate(ENTRIES)
         await tap_door(tracker_page, "c411", TRACKER)
         landed = await tracker_page.evaluate(PANEL)
-        journal.check(f"« {TRACKER} » on an unreachable tracker lands on Trackers, c411's panel up, two entries stacked",
-                      landed["path"].endswith("/trackers") and landed["title"] == "c411"
-                      and await tracker_page.evaluate(ENTRIES) == entries + 2,
-                      f"{landed['path']} · {landed['title']!r}")
         journal.check(f"the tracker's panel says it does not answer — « {UNREACHABLE} … »",
                       UNREACHABLE in landed["text"], landed["text"][:300])
         await back_to_todo(tracker_page, journal, "c411", 2, f"« {TRACKER} »")

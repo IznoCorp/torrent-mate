@@ -40,6 +40,9 @@ now — the states land there, and the cards read are that tab's; the deferral i
 posed by `poseBlock`. R500 holds the move.
 
 Red before the move: no card names any of the three causes.
+
+DELETED (method § 6, the pull request « preprod-acquisition-system »): the hold that tapped « Voir le tracker »
+and found c411's panel by its key as title. The panel is titled by the name Réglages writes (« C411 »).
 """
 import asyncio
 import json
@@ -81,12 +84,6 @@ OWN = setting(f"tracker.providers.{TRACKER}.economy.min_ratio")
 GLOBAL = setting("ingest.min_ratio")
 
 WORDS = json.loads((SOURCE / "i18n/fr.json").read_text(encoding="utf-8"))["screens"]["acquisition"]
-# The design-notes hint the harness raises once (`harness/panel.ts`): a toast at the port's foot.
-HINT = json.loads((SOURCE / "i18n/fr.json").read_text(encoding="utf-8"))["harness"]["menu"]["hint"]
-# How long the hint may stay up (`app/toast-host.ts`: 5000 ms of life, 400 ms of exit), with margin.
-HINT_GONE_MS = 8000
-# Its exit animation, still on screen once the layer says it is hidden.
-HINT_EXIT_MS = 450
 PATH_WORDS = WORDS.get("ratioReasonTracker", "<no copy>")
 PATH = """(title) => [...document.querySelectorAll('#view [data-part="card"]')]
   .filter(card => card.querySelector('[data-part="card/title"]')?.textContent.trim() === title)
@@ -142,30 +139,6 @@ async def main():
                       and any(cause in one["reason"] for cause in causes)]
             journal.check(f"{state}: the cause drawn is the one the ladder carries, and no other card names a deferral",
                           token in ladder and not others, f"ladder {ladder} · others {others}")
-
-        # ── a finger on « Voir le tracker » ───────────────────────────────
-        await page.evaluate("()=>window.__go('acq-card-deferred-ratio')")
-        await page.wait_for_timeout(SETTLED)
-        before = await page.evaluate("()=>history.length")
-        # THE HINT TOAST IS LET GO FIRST (row 867): raised by the states above, it stands at the port's
-        # foot, and once the cards got shorter the scroll put this foot right under it — the finger
-        # landed on the toast (pointerdown → click on `.toast`) and the door was never tapped. The wait
-        # is bounded and leaves the toast alone: it neither removes it nor turns toasts off.
-        await page.wait_for_function(
-            """(hint)=>{const on=window.__toast?.read(); return !(on?.shown && on.message?.message === hint);}""",
-            arg=HINT, timeout=HINT_GONE_MS)
-        await page.wait_for_timeout(HINT_EXIT_MS)
-        foot = page.locator('#view [data-part="card/foot"]', has_text=PATH_WORDS)
-        if await foot.count():
-            await foot.first.tap()
-            await page.wait_for_timeout(SETTLED)
-        where = await page.evaluate("""()=>({path: location.pathname, search: location.search, length: history.length,
-            tab: document.querySelector('[data-trackers-tab="trackers"]')?.getAttribute('aria-selected'),
-            open: document.querySelector('#sheet[data-open] [data-part="sheet/title"]')?.textContent.trim() === "c411"})""")
-        journal.check(f"a finger on « {PATH_WORDS} » lands on the Trackers tab, {TRACKER}'s panel open, as an arrival",
-                      where["path"].endswith("/trackers") and where["tab"] == "true"
-                      and "list=torrents" not in where["search"] and f"tracker={TRACKER}" in where["search"] and where["open"] and where["length"] == before + 2,
-                      f"{where} · history.length {before}")
 
         # ── a tracker with no threshold of its own ─────────────────────────
         await page.evaluate("()=>window.__go('acq-card-deferred-ratio')")

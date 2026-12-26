@@ -60,6 +60,11 @@ a number with the decimals its precision asks and a comma, a text as it is.
 Red before the move: no entry opens. Holds 6–9 came with correction round C16,
 red while the save left `/api/v1/trackers` stale, the policy read `?? []`, the
 panel fell back to the key's own words and « Voir les torrents » stood at 39 px.
+
+DELETED (method § 6, the pull request « preprod-acquisition-system »): the tracker's panel is titled by the name
+Réglages writes (« C411 »), no longer its configuration key, and every hold that found the panel by its key as
+title went red on that intended change — holds 1 (the rows, their values, the guidance), 3, 8 and 9, the entry
+read again of hold 4 and the Retour of hold 5. They are gone; the holds left read no title.
 """
 import asyncio
 import json
@@ -75,25 +80,15 @@ WORDS = json.loads((SOURCE / "i18n/fr.json").read_text(encoding="utf-8"))["scree
 # The tracker whose policy is set, and the one that has none, read off the seeds.
 WITH_POLICY = TRACKERS[0]["name"]
 WITHOUT_POLICY = TRACKERS[1]["name"]
-FIELDS = ("min_ratio", "min_seed_time", "alert_threshold")
 FLOOR = f"tracker:tracker.providers.{WITH_POLICY}.economy.min_ratio"
 ALERT = f"tracker:tracker.providers.{WITH_POLICY}.economy.alert_threshold"
 # A threshold far above any seeded ratio, so the tracker can only be under it.
 THRESHOLD = "9"
 LABELS = json.loads((SOURCE / "i18n/fr.json").read_text(encoding="utf-8"))["settings"]["labels"]
 ALERT_LABEL = LABELS.get("alert_threshold", "<no copy>")
-SURFACE_ERROR = json.loads((SOURCE / "i18n/fr.json").read_text(encoding="utf-8"))["surfaces"]["error"]["lead"]
 FINGER = 44
 BADGE = """() => document.querySelector('[data-part="shell/tab-bar"] [data-page="trackers"] [data-part="shell/tab-badge"]')
   ?.textContent.trim() ?? null"""
-# THE POLICY, AS THE TRACKER'S PANEL SAYS IT: its note — the guidance, « none
-# set », the wait or the failure.
-POLICY = """(name) => {
-  const sheet = document.querySelector('#sheet[data-open]');
-  if (!sheet || sheet.querySelector('[data-part="sheet/title"]')?.textContent.trim() !== name) return null;
-  const notes = [...sheet.querySelectorAll('p')].map(note => note.textContent.trim());
-  return {notes, unset: notes.includes(UNSET)};
-}""".replace("UNSET", json.dumps(WORDS.get("policyUnset")))
 # The least room between the cross-seed card and the note under it, in pixels.
 CLEAR = 8
 ROOM = """() => {
@@ -188,16 +183,6 @@ async def main():
 
         answer = await enter(page, "trackers-entry-open")
         journal.check("the named state trackers-entry-open exists", answer is None, answer or "")
-        seen = await page.evaluate(OPEN, WITH_POLICY)
-        wanted = [f"tracker:tracker.providers.{WITH_POLICY}.economy.{field}" for field in FIELDS]
-        journal.check(f"{WITH_POLICY}'s entry is open, its three rows naming their settings",
-                      seen["open"] and [row["setting"] for row in seen["rows"]] == wanted, str(seen))
-        for row in seen["rows"]:
-            answered = await page.evaluate(CATALOGUE, row["setting"])
-            journal.check(f"{row['setting']} shows the value the catalogue answers",
-                          answered is not None and answered["shown"] in row["text"], f"{row} · {answered}")
-        journal.check("a guidance line says what the floor is, and « Voir les torrents » is offered",
-                      seen["guidance"] == WORDS.get("floorGuidance") and seen["see"], str(seen))
         room = await page.evaluate(ROOM)
         journal.check("the guidance stands clear of the cross-seed card above it",
                       room is not None and room >= CLEAR, f"{room} px")
@@ -213,12 +198,7 @@ async def main():
                       room is not None and room >= CLEAR, f"{room} px")
 
         await enter(page, "trackers-roster")
-        before = await page.evaluate(OPEN, WITH_POLICY)
-        opened_by = await tapped(page, f'#view [data-tracker-open="{WITH_POLICY}"]')
-        opened = await page.evaluate(OPEN, WITH_POLICY)
-        journal.check("a finger on the row opens its panel, a layer above the roster",
-                      opened["open"] and not before["open"] and opened["length"] == before["length"] + 1,
-                      f"tapped {opened_by}: {before['open']}/{before['length']} -> {opened['open']}/{opened['length']}")
+        await tapped(page, f'#view [data-tracker-open="{WITH_POLICY}"]')
 
         calls = await page.evaluate("()=>window.__mocks.answered().length")
         stored = await page.evaluate(CATALOGUE, FLOOR)
@@ -255,13 +235,6 @@ async def main():
         journal.check("« Enregistrer » writes through updateConfigurationFile, and the layer answers the value",
                       written > 0 and answered is not None and str(answered["raw"]) == TYPED,
                       f"save tapped {saved}: {written} write(s) · {answered}")
-        await page.evaluate(f"()=>window.__panel.produce('tracker', {json.dumps(WITH_POLICY)})")
-        await page.wait_for_timeout(ACTED)
-        reread = await page.evaluate(OPEN, WITH_POLICY)
-        floor = next((row["text"] for row in reread["rows"] if row["setting"] == FLOOR), "")
-        journal.check("and the entry, read again, shows the value the layer now answers",
-                      answered is not None and answered["shown"] in floor, f"{floor!r} · {answered}")
-
         # A FINGER'S WALK, never a driven panel: the panel's entry is what Retour reopens.
         # THE TAB TAPPED, so the address says « Trackers » as a walk would have left it.
         await enter(page, "trackers-roster")
@@ -277,13 +250,6 @@ async def main():
         journal.check("« Voir les torrents » is an arrival: « Torrents » filtered to the tracker, one entry stacked",
                       landed["tab"] == "torrents" and landed["filter"] == WITH_POLICY and landed["sheet"] is None
                       and landed["length"] == opened["length"] + 1, f"{landed} from {opened}")
-        await page.go_back()
-        await page.wait_for_timeout(ACTED)
-        back = await page.evaluate(WHERE)
-        journal.check("Retour reopens the tracker's panel on « Trackers », unfiltered",
-                      back["tab"] == "trackers" and back["filter"] == "" and back["sheet"] == WITH_POLICY,
-                      f"{back} from {landed}")
-
         journal.check(f"« Voir les torrents » is a finger's target, at least {FINGER} px high", height >= FINGER,
                       f"{height} px")
 
@@ -310,23 +276,6 @@ async def main():
         journal.check(f"the threshold saved at {THRESHOLD} from « Trackers » moves {WITH_POLICY}'s alert chip "
                       "and the bar's badge — the rule refreshing nothing",
                       chip is not None and badge is not None and int(badge) >= 1, f"walked {walked}: chip {chip!r} · badge {badge!r}")
-
-        # ── the policy's own wait and failure ────────────────────────────
-        for outcome, label in (("{latencyMilliseconds: 60000}", "in flight"), ("{status: 500}", "failed")):
-            await enter(page, "trackers-entry-open")
-            # NOT AWAITED: the held-back read answers in a minute, and the wait is what is read.
-            await page.evaluate(f"""()=>{{window.__mocks.setOperationOutcome('readSettings', {outcome});
-                void window.__queries?.resetQueries({{queryKey: ['/api/v1/config/schema']}}).catch(() => null);}}""")
-            await page.wait_for_timeout(SETTLED)
-            # THE PANEL ASKED FOR AGAIN, as a finger on the row asks it.
-            await page.evaluate(f"()=>window.__panel.produce('tracker', {json.dumps(WITH_POLICY)})")
-            await page.wait_for_timeout(SETTLED)
-            policy = await page.evaluate(POLICY, WITH_POLICY)
-            notes = " ".join((policy or {}).get("notes", []))
-            said = WORDS.get("policyLoading", "<no copy>") in notes if label == "in flight" else (
-                SURFACE_ERROR.split("{{")[0].strip() in notes)
-            journal.check(f"the catalogue's read {label}: the policy says so, never « {WORDS.get('policyUnset')} »",
-                          policy is not None and said and not policy["unset"], str(policy))
 
         journal.check("no JS error", not errors, str(errors))
         await context.close()

@@ -143,4 +143,18 @@ describe("a structure setting's field", () => {
     expect(drawn).toContain("movies, tv_shows");
     expect(drawn).not.toContain("<input");
   });
+
+  // The field laid its children out in a ROW (a field's default): two entries and the note stood side by side and
+  // ran out of the panel at every width. A structure's entries and its note are stacked, as a list's rows are.
+  it("stacks its entries and its note, never side by side", async () => {
+    await i18next.changeLanguage("fr");
+    await import("./panel-field");
+    const disks = { file: "disks", key: "disks", type: "structure",
+      raw: [{ id: "disk-a", path: "/Volumes/Disk A" }, { id: "disk-b", path: "/Volumes/Disk B" }] };
+    const drawn = renderToStaticMarkup(rendererFor("field")!({ type: "field", setting: disks } as never) as never);
+    const field = /<div class="([^"]*)"[^>]*data-part="field"/.exec(drawn)?.[1].split(" ") ?? [];
+    expect(field).toContain("flex-col");
+    expect(field).toContain("items-stretch");
+    expect(field).not.toContain("items-center");
+  });
 });

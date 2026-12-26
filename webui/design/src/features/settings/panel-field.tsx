@@ -87,9 +87,10 @@ function FieldBlock({
 
   if (setting.type === "structure")
     return (
-      <div className={panelField({ readOnly: true })} data-part="field" data-read-only="">
+      <div className={panelField({ list: true, readOnly: true })} data-part="field" data-read-only="">
         {/* WHAT THE STRUCTURE HOLDS, READ-ONLY: « 1 entrée » and a note sending to the file showed a disk's path and
-            categories nowhere in Réglages. It is still not edited here (the note below says why). */}
+            categories nowhere in Réglages. It is still not edited here (the note below says why). STACKED, as a
+            list's rows are: laid out in the field's default row, the entries and the note ran out of the panel. */}
         {structureEntries(v).map((entry, index) => (
           <dl className={structureEntry()} data-part="field/structure-entry" key={index}>
             {entry.map(([name, value]) => (
