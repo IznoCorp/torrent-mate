@@ -30,6 +30,7 @@ import type { components } from "../../contract/types";
 import { NO_JOURNEY, closedAcquisition, keyOfJourney, type HeldCard } from "../held-card";
 import { seasonsAnswer } from "./media";
 import { recoverSeason } from "./season-recovery";
+import { askReplacement } from "./replacement";
 
 type Schemas = components["schemas"];
 
@@ -244,6 +245,8 @@ function abandonRefusal(key: string): "journey.ended" | "journey.running" | "jou
 /** Every route the tunnel's verbs answer. */
 export function acquisitionVerbRoutes(): MockRoute[] {
   return [
+    // A HELD FILM REPLACED: its follow asks it again, `replacing` raised (row 1012).
+    route("askReplacement", POST, "/acquisition/replacements", askReplacement),
     route(
       "grabSeasonForFollow",
       POST,

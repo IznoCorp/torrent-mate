@@ -10,8 +10,9 @@ accepts, never guessed by the client).
 
 Every filter that can refuse every release of a search names its cause: the hard filters
 (``acquire/_filters.py``: the tracker's own identifier, its category, the resolution floor, the 3D
-exclusion, the language), the film-identity filter (``title``, row 970) and the ranking's seeders
-minimum (``seeders``). Every cause has its words in the catalogue (a test walks the enum).
+exclusion, the language), the film-identity filter (``title``, row 970), the ranking's seeders
+minimum (``seeders``) and a replacement's floor (``not_better``, row 1012: no release the ranking scores
+strictly above the copy in place). Every cause has its words in the catalogue (a test walks the enum).
 """
 
 from __future__ import annotations
@@ -55,6 +56,10 @@ class RefusalCause(StrEnum):
 
     #: The tracker attaches the TMDB id of ANOTHER medium than the wanted one (a remake, a namesake).
     IDENTITY = "identity"
+
+    #: A replacement's want (row 1012): every filter kept the release, and the ranking does not score it
+    #: strictly above the copy in place. A worse release, or an identical one, never replaces a film.
+    NOT_BETTER = "not_better"
 
 
 @dataclass(frozen=True)

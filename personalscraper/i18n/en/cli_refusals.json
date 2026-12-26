@@ -52,6 +52,12 @@
     "not_restorable": "Nothing was removed under this title: there is nothing to put back.",
     "ambiguous": "One identifier designates several follows: settle the duplicate before changing it."
   },
+  "replacement": {
+    "film_only": "Only a film is replaced: a show gets the episodes it lacks through its follow.",
+    "not_held": "The library does not hold this film: there is nothing to replace.",
+    "already_asked": "A replacement of this film is already asked: it runs until the new version is filed.",
+    "ownership_unknown": "The library could not say whether it holds this film: nothing was asked."
+  },
   "suggestion": {
     "not_found": "No suggestion answers this identifier: nothing was changed."
   },

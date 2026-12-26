@@ -194,6 +194,22 @@ describe("a follow's card whose last search kept nothing", () => {
     expect(await markupOf(floor)).toContain('data-profile="Quiet Harbour"');
   });
 
+  it("says a replacement found nothing better than the copy in place, and offers no profile (row 1012)", async () => {
+    const notBetter = refusedFor(2, [{ cause: "not_better", count: 2 }]);
+    // french-ok: the sentence, refused.not_better.none_other
+    expect(await textOf(notBetter)).toContain("2 conformes au profil, aucune meilleure que la version en place.");
+    expect(await markupOf(notBetter)).not.toContain("data-profile=");
+  });
+
+  it("says it of the releases the profile kept, whatever the profile refused beside them (row 1012)", async () => {
+    // Five found: three without French, two the profile keeps and the ranking does not score above the copy.
+    const mixed = refusedFor(5, [{ cause: "language", count: 3 }, { cause: "not_better", count: 1 }]);
+    const text = await textOf(mixed);
+    // french-ok: the sentence, refused.not_better.none_one
+    expect(text).toContain("1 conforme au profil, pas meilleure que la version en place.");
+    expect(text).not.toContain("Aucune release conforme au profil."); // french-ok: the sentence it replaces
+  });
+
   it("says the one release found is in 3D, and offers the profile that excludes it", async () => {
     const stereo = refusedFor(1, [{ cause: "stereo_3d", count: 1 }]);
     expect(await textOf(stereo)).toContain("1 trouvée, en 3D."); // french-ok: the sentence, refused.stereo_3d.only_one

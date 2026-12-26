@@ -1227,7 +1227,12 @@ def _build_acquisition_services(
     Returns:
         The bundle.
     """
+    from personalscraper.acquire.delete_authority import (  # noqa: PLC0415 — idem
+        DeleteAuthority,
+        build_delete_authority,
+    )
     from personalscraper.acquire.desired import cadence_from_config  # noqa: PLC0415 — idem
+    from personalscraper.acquire.entry_tracker import EntryTracker  # noqa: PLC0415 — idem
     from personalscraper.acquire.standing import tracker_economies  # noqa: PLC0415 — idem
     from personalscraper.acquire.store import (  # noqa: PLC0415 — the acquisition tree loads when these services are built
         build_acquire_store,
@@ -1236,6 +1241,8 @@ def _build_acquisition_services(
         FollowCompleteness,
     )
     from personalscraper.app.acquisition.follows import FollowService  # noqa: PLC0415 — idem
+    from personalscraper.app.acquisition.held_films import IndexedFilms  # noqa: PLC0415 — idem
+    from personalscraper.app.acquisition.owned_copy import OwnedCopyReader, filing_authority  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.ranking import RankingPreview  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.recommendation_sources import (  # noqa: PLC0415 — idem
         RecommendationSources,
@@ -1251,6 +1258,7 @@ def _build_acquisition_services(
     from personalscraper.app.acquisition.suggestions import Suggestions, cursor_key_path  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.triggers import AcquisitionRuns  # noqa: PLC0415 — idem
     from personalscraper.app.schedulers.scheduler import LiveSchedules  # noqa: PLC0415 — idem
+    from personalscraper.app.torrent_session import shared_torrent_client  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.facts import SharedTorrentClient  # noqa: PLC0415 — idem
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source module
     from personalscraper.indexer.library_view import LibraryIndex  # noqa: PLC0415 — idem
@@ -1283,6 +1291,35 @@ def _build_acquisition_services(
         """
         return IndexerOwnershipChecker(index_db)
 
+    held_films = IndexedFilms(LibraryIndex(index_db))
+
+    def build_authority(store: ConcreteAcquireStore, client: object | None) -> DeleteAuthority:
+        """The filing's delete authority over one store and the borrowed client, as the pipeline builds it.
+
+        Args:
+            store: The acquire store.
+            client: The download client, ``None`` when none answers.
+
+        Returns:
+            The authority; it emits on the process's bus (the read emits nothing).
+        """
+        return build_delete_authority(
+            store=store,
+            torrent_client=client,  # type: ignore[arg-type]  # the session's client, read only here
+            economy=tracker_economies(config.tracker.providers),
+            scope=config.torrent.active_scope(),
+            event_bus=event_bus,
+            entry_tracker=EntryTracker(config),
+        )
+
+    owned_copies = OwnedCopyReader(
+        held=held_films,
+        authority=partial(
+            filing_authority, open_store, partial(shared_torrent_client, config.torrent), build_authority
+        ),
+        open_store=open_store,
+    )
+
     follows = FollowService(
         open_store=open_store,
         open_ownership=open_ownership,
@@ -1293,6 +1330,7 @@ def _build_acquisition_services(
         bus=event_bus,
         clients=lambda: scoped_provider_clients(providers),
         cadence=cadence_from_config(config.acquire.cadence),
+        held_films=held_films,
     )
     follows.subscribe(event_bus)
     return AcquisitionServices(
@@ -1324,6 +1362,7 @@ def _build_acquisition_services(
             clients=lambda: scoped_provider_clients(providers),
             indexer_db=index_db,
             follows=_PerCallFollowLookup(open_store),
+            owned_copy=owned_copies.owned_copy,
         ),
         suggestions=Suggestions(
             open_store=open_store,

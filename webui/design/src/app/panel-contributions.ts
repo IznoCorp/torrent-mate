@@ -56,6 +56,7 @@ import "../features/acquisition/todo-pill-verbs";
 import "../features/acquisition/now-pill-verbs";
 import "../features/acquisition/follows-pill-verbs";
 import "../features/acquisition/add-verbs";
+import "../features/acquisition/replace-film";
 // And the library's verbs: the lens, the category, the layout, the sort, the
 // search's clear cross, the selection and the removals.
 import "../features/library/verbs";

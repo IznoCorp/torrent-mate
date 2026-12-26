@@ -18,6 +18,9 @@ const LANGUAGE_CAUSE = "language";
 /** The cause a search names for a release that names another film (row 970). */
 const TITLE_CAUSE = "title";
 
+/** The cause a replacement's search names for a release the ranking does not score above the copy in place (row 1012). */
+const NOT_BETTER_CAUSE = "not_better";
+
 /**
  * The sentence of each cause that says one thing whatever the profile accepts, by its cause as the server names it.
  * The language is worded apart (its sentence names the accepted set), and so is the title (it is set aside first).
@@ -68,12 +71,18 @@ function rowCode(season: number, episode: number | undefined): string {
  * one cause, the rest are counted: five found, three of another film, two without French says « 2 trouvées, aucune
  * en français ». Any other mix says nothing here: the card keeps today's sentence.
  *
+ * A REPLACEMENT'S SEARCH THAT FOUND NOTHING BETTER SAYS SO FIRST (row 1012): the releases it counts under
+ * `not_better` passed every demand of the profile, and none is scored above the copy in place. That is why nothing
+ * was taken, whatever the profile refused beside them, so it is said with its own count.
+ *
  * @param refusals What the search stored.
  * @param t The translation function.
  * @returns The sentence, or null.
  */
 export function refusalVerdict(refusals: SearchRefusals, t: TFunction): string | null {
   if (refusals.rawCount === 0) return t("screens.acquisition.noReleaseOnTrackers");
+  const notBetter = countOf(refusals, NOT_BETTER_CAUSE);
+  if (notBetter > 0) return t("screens.acquisition.refused.not_better.none", { count: notBetter });
   const ofAnotherFilm = countOf(refusals, TITLE_CAUSE);
   if (ofAnotherFilm === refusals.rawCount) {
     return t("screens.acquisition.refused.title.anotherFilm", { count: ofAnotherFilm });

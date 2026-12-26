@@ -180,6 +180,7 @@ _REFUSAL_SENTENCES = {
     RefusalCause.NOT_VIDEO: ("only",),
     RefusalCause.ADULT: ("only",),
     RefusalCause.IDENTITY: ("anotherMedium",),
+    RefusalCause.NOT_BETTER: ("none",),
 }
 
 

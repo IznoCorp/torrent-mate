@@ -257,10 +257,11 @@ def test_detect_service_replaces_an_owned_film_when_authorised(store: ConcreteAc
     assert DetectOutcome.FILM_ACQUIRED not in [a.outcome for a in result.actions]
     assert store.follow.get(fid) is not None
     assert films == [], "nothing was acquired yet — the fetch has not run"
-    # And the authorisation is SPENT: leaving it set would re-acquire the film
-    # on every later pass, which is a loop, not a replacement.
+    # And the authorisation LIVES AS LONG AS THE REPLACEMENT (row 1012, flag lifetime § 2): it stays raised
+    # past the enqueue, so the card says the held copy will be replaced; the filing, the want abandoned with no
+    # torrent, the torrent removed or the staged medium abandoned lowers it.
     follow = store.follow.get(fid)
-    assert follow is not None and follow.replace_owned is False
+    assert follow is not None and follow.replace_owned is True
 
 
 def test_detect_service_reopens_an_abandoned_film_of_an_active_follow(store: ConcreteAcquireStore) -> None:
