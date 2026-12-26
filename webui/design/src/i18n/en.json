@@ -1011,6 +1011,7 @@
       "rankingWeights": "Ranking weights (global) →",
       "rulenote": "If this profile no longer accepts any torrent, the follow reports it once the queued search has run.",
       "save": "Save",
+      "saving": "Saving…",
       "audioOptions": {
         "VF": "French track (VF, VFF, VFQ, TRUEFRENCH)",
         "VOSTFR": "French subtitles",
@@ -2436,7 +2437,13 @@
       "replayConflict": "Version conflict: {{files}} changed on disk before the network came back. Nothing was written to it.",
       "defaultProfileTitle": "Default quality profile",
       "defaultProfileSubtitle": "The audio tracks a release must carry, for every follow.",
-      "restartHeld": "Offline: the restart has not been asked of the service yet. It will leave when the network is back."
+      "restartHeld": "Offline: the restart has not been asked of the service yet. It will leave when the network is back.",
+      "restartAsked": "Restart asked for.",
+      "saving": "Saving…",
+      "restarting": "Restarting…",
+      "restartUnderWay": " are being taken into account: the service stops and starts again, and this page updates as soon as it answers.",
+      "restartStillOwed": "The restart was asked for, but after {{seconds}} s the service answers without having restarted. Try again in a moment.",
+      "restartSilent": "The restart was asked for, but the service does not answer after {{seconds}} s. Reload the page in a moment to see whether it is back."
     },
     "noAccess": {
       "title": "This account opens no page.",
@@ -3134,6 +3141,8 @@
       "replace": "Replace the value",
       "define": "Set the value",
       "removeKey": "Remove the key",
+      "writing": "Saving…",
+      "removing": "Removing…",
       "newKeyLabel": "New value",
       "newKeyPlaceholder": "Enter the new value",
       "removeConfirmHeading": "Remove the {{provider}} key?",
@@ -3148,7 +3157,7 @@
       "defaultValue": "Default value",
       "readOnly": "Read-only on this instance",
       "cancelEdit": "Cancel the change",
-      "nothingWritten": "Nothing is written until you save. Close this panel: the save bar, at the bottom of the screen, says which files will be touched.",
+      "nothingWritten": "Nothing is written until you save. A value applied closes this panel: the save bar, at the bottom of the screen, then says which files will be touched and offers “Save”.",
       "cancelledToast": "Change cancelled — nothing had been written.",
       "cancelTooLate": "The value already sent to be saved can no longer be cancelled.",
       "savedToast": "Saved — {{files}}.",

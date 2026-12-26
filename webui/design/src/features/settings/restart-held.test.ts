@@ -18,11 +18,14 @@ vi.mock("../../lib/shell-doors", async (importOriginal) => ({
 vi.mock("../../lib/query-client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/query-client")>()),
   send: async () => shown.answer,
+  // THE STATUS, once the service is back on its new process: it owes no restart.
+  read: async () => ({ restartRequired: false }),
   sharedQueryClient: { invalidateQueries: async () => void (shown.marked += 1) },
 }));
 
 const { settingsVerbs } = await import("./panel-setting");
 const { HELD } = await import("../../lib/query-client");
+const { RESTART_ASK_EVERY } = await import("./restart");
 
 describe("a restart asked of the service", () => {
   beforeEach(async () => {
@@ -42,10 +45,14 @@ describe("a restart asked of the service", () => {
     expect(shown.marked).toBe(0);
   });
 
-  it("is said done once the service answered", async () => {
+  it("is said done once the service answered that it owes no restart", async () => {
     shown.answer = undefined;
+    vi.useFakeTimers();
 
-    await settingsVerbs.restart();
+    const restarted = settingsVerbs.restart();
+    await vi.advanceTimersByTimeAsync(RESTART_ASK_EVERY);
+    await restarted;
+    vi.useRealTimers();
 
     expect(shown.toasts).toEqual([i18next.t("screens.settings.restartDone")]);
     expect(shown.marked).toBe(1);

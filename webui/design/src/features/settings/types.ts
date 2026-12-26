@@ -41,6 +41,10 @@ export type SettingsState = {
   sent: Map<string, SentWrite>;
   /** The save under way, if any: there is one at a time. */
   saving: Promise<void> | null;
+  /** Whether a restart was asked and the service has not answered on its new process yet. */
+  restarting: boolean;
+  /** Per secret whose write is out, which act asked it: one write of a secret at a time. */
+  writingSecrets: Map<string, "replace" | "remove">;
   /** The list setting whose panel holds an empty row being typed, if any: the row is no pending edit. */
   adding: string | null;
   /** Per setting, the failure its last write earned — its status and the layer's

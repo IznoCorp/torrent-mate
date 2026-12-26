@@ -21,6 +21,7 @@ webui/design/src/features/maintenance/panel-action.ts
 webui/design/src/features/media/media-verbs.ts
 webui/design/src/features/media/season-grab.ts
 webui/design/src/features/settings/panel-setting.ts
+webui/design/src/features/settings/restart.ts
 webui/design/src/features/settings/queries.ts
 webui/design/src/features/system/lever-verbs.ts
 webui/design/src/features/system/watch-run.ts

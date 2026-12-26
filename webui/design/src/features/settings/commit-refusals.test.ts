@@ -12,7 +12,7 @@ import { SETTINGS_STATE } from "./state";
 const shown = vi.hoisted(() => ({
   toasts: [] as string[],
   verbs: new Map<string, (value: string, element: HTMLElement) => void>(),
-  fields: new Map<string, { value: string }>(),
+  fields: new Map<string, { value: string; blur?: () => void }>(),
   produced: [] as string[],
 }));
 const LIST = { file: "encoding", key: "library.video.rejected_codecs", type: "list", raw: ["mpeg2"] as unknown[] };
@@ -139,7 +139,7 @@ describe("the commit button of a setting's panel", () => {
   });
 
   it("files a schedule in five fields", () => {
-    shown.fields.set("field/input|schedules:schedules.jobs.search.cron", { value: "15 4 * * *" });
+    shown.fields.set("field/input|schedules:schedules.jobs.search.cron", { value: "15 4 * * *", blur: () => undefined });
 
     shown.verbs.get("commitsetting")!("schedules:schedules.jobs.search.cron", {} as HTMLElement);
 

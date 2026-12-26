@@ -63,13 +63,14 @@ describe("a setting's panel", () => {
     expect(targets("setting", "schedules:schedules.jobs.search.cron")).toContain("commitsetting");
   });
 
-  it("offers none to a switch, which files on its tap", () => {
+  it("offers none to a switch nothing changed: it files on its tap", () => {
     expect(targets("setting", "schedules:schedules.enabled")).not.toContain("commitsetting");
   });
 
-  it("says where the save bar is: under the panel, once it is closed", () => {
+  it("says where the save bar is: under the panel, which a value applied closes", () => {
     const said = notes("setting", "schedules:schedules.jobs.search.cron");
-    expect(said).toContain("Fermez ce panneau"); // french-ok: the note's own instruction
+    expect(said).toContain("Une valeur validée referme ce panneau"); // french-ok: the note's own words
+    expect(said).not.toContain("Fermez ce panneau"); // french-ok: the instruction the note gave
     expect(said).not.toContain("tant que la barre du bas n'est pas utilisée"); // french-ok: the sentence that named a covered bar
   });
 });
