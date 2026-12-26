@@ -49,6 +49,9 @@ Nothing known.
   recherche ».
 - **A search refused partly by a cost limit and partly by the profile still reads « hors profil »** and opens the
   profile (code). Neither setting alone would let a release through; the sentence under it counts each cause.
+- **The address of a reassignment panel reopens nothing.** `?panel=reassign:…`, reloaded, draws the
+  page alone: `app/addressed-panels.ts` lists no `reassign`, and the panel's subject carries a title,
+  which that table refuses by ruling. It needs a subject made of served ids. Code, 2026-12-26.
 
 ## 5. Not defects: not built
 

@@ -5,7 +5,7 @@
 // first case goes red on it. A dispatch refused for any other reason keeps its own sentence (the second case).
 import { beforeEach, describe, expect, it } from "vitest";
 import i18next from "../../lib/unit-words";
-import { runErrorInWords } from "../../lib/reasons";
+import { runErrorDetail, runErrorInWords } from "../../lib/reasons";
 
 const RAW = "Sandbox guard refused the destination: outside";
 
@@ -21,6 +21,9 @@ describe("a dispatch refused on the run page", () => {
     });
     expect(said).toBe(i18next.t("screens.run.dispatchOutsideSandbox"));
     expect(said).not.toContain(RAW);
+    expect(runErrorDetail({
+      error: RAW, errorCode: "dispatch_refused", errorParams: { action: "error", reason: RAW, refusal: "outside_sandbox" },
+    })).toBeNull();
   });
 
   it("keeps its own sentence for any other refusal", () => {

@@ -18,7 +18,8 @@ import { useTranslation } from "react-i18next";
 import { accountsQuery } from "../../lib/account";
 import type { Schemas } from "../../lib/contract-schemas";
 import { HELD, isRequestFailure, send } from "../../lib/query-client";
-import { refusalCode, refusalWords } from "../../lib/refusal";
+import { refusalCode } from "../../lib/refusal";
+import { neverHeldWords } from "../../lib/unsent-words";
 import { RIGHTS, type Right } from "../../lib/rights";
 import { sayWriteHeld } from "../../lib/say-write-failure";
 import { bridge } from "../../lib/shell-doors";
@@ -108,7 +109,7 @@ export function RoleCreateScreen(): ReactElement {
       const code = isRequestFailure(failure) ? refusalCode(failure) : undefined;
       setRefusal({
         field: code !== undefined && NAME_CODES.has(code) ? "name" : null,
-        words: refusalWords(failure, "screens.accounts.roleCreate.refused"),
+        words: neverHeldWords(failure, "screens.accounts.roleCreate.refused"),
       });
     } finally {
       setSending(false);

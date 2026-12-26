@@ -178,6 +178,8 @@ def _run_detect(
     ):
         ctx = MagicMock()
         ctx.obj.config = MagicMock()
+        # No journey: a bare double would answer a path that cannot be read, which leaves every film alone.
+        ctx.obj.config.app_db_path = Path("/nonexistent/app.db")
         follow_detect(ctx, dry_run=dry_run, series=series_filter)
 
 

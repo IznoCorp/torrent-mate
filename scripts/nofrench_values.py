@@ -43,7 +43,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from markup_text import NAMING_ATTRIBUTES
 from nofrench_lexicon import (
     walk,
-    MAQUETTE, ROOT, SHELL, examined, french_only, read, relative,
+    MAQUETTE,
+    ROOT,
+    SHELL,
+    examined,
+    french_only,
+    read,
+    relative,
     split_identifier,
 )
 
@@ -51,27 +57,36 @@ from nofrench_lexicon import (
 # choice of which list it joins. An address is a datum: a page id, a route, a
 # title, a folder, something the app stores or displays. No arm may ask one of
 # them to be English.
-ADDRESS_ATTRIBUTES = frozenset({
-    "data-go", "data-key", "data-panel", "data-page", "data-mediasheet",
-    "data-resolve", "data-follow", "data-toast",
-})
+ADDRESS_ATTRIBUTES = frozenset(
+    {
+        "data-go",
+        "data-key",
+        "data-panel",
+        "data-page",
+        "data-mediasheet",
+        "data-resolve",
+        "data-follow",
+        "data-toast",
+    }
+)
 
 # A naming attribute's literal value, in the three DECLARATIVE spellings:
 # double-quoted, single-quoted, and the JSX braced-string form.
 NAMED_VALUE = re.compile(
     r"\b(?P<attr>" + "|".join(sorted(NAMING_ATTRIBUTES)) + r")"
-    r"""(?:="(?P<dq>[^"]*)"|='(?P<sq>[^']*)'|=\{\s*['"](?P<brace>[^'"]*)['"]\s*\})""")
+    r"""(?:="(?P<dq>[^"]*)"|='(?P<sq>[^']*)'|=\{\s*['"](?P<brace>[^'"]*)['"]\s*\})"""
+)
 
 # And the two IMPERATIVE spellings, on an element the script builds:
 # `bar.dataset.part = "selection/bar"` and
 # `node.setAttribute("data-part", "window/spacer")`. `dataset` spells a
 # `data-two-word` attribute `twoWord`, so the property name is put back into
 # its attribute spelling before the lookup.
-IMPERATIVE_DATASET = re.compile(
-    r"""\.dataset\.(?P<attr>[a-z][A-Za-z0-9]*)\s*=\s*['"](?P<value>[^'"]*)['"]""")
+IMPERATIVE_DATASET = re.compile(r"""\.dataset\.(?P<attr>[a-z][A-Za-z0-9]*)\s*=\s*['"](?P<value>[^'"]*)['"]""")
 IMPERATIVE_SET_ATTRIBUTE = re.compile(
     r"""\.setAttribute\(\s*['"](?P<attr>data-[a-z][\w-]*)['"]\s*,\s*"""
-    r"""['"](?P<value>[^'"]*)['"]\s*\)""")
+    r"""['"](?P<value>[^'"]*)['"]\s*\)"""
+)
 
 # The lexicon's ledger is the canonical table of every counter; this key is
 # declared HERE so the arm and its count live in one file. The zero-count hold
@@ -89,8 +104,7 @@ def attribute_of(dataset_name: str) -> str:
     Returns:
         The full attribute name — `noPoster` becomes `data-no-poster`.
     """
-    return "data-" + re.sub(r"([A-Z])",
-                            lambda m: "-" + m.group(1).lower(), dataset_name)
+    return "data-" + re.sub(r"([A-Z])", lambda m: "-" + m.group(1).lower(), dataset_name)
 
 
 def named_values(source: str) -> list[tuple[int, str, str]]:
@@ -110,8 +124,7 @@ def named_values(source: str) -> list[tuple[int, str, str]]:
     """
     found: list[tuple[int, str, str]] = []
     for match in NAMED_VALUE.finditer(source):
-        value = (match.group("dq") or match.group("sq")
-                 or match.group("brace"))
+        value = match.group("dq") or match.group("sq") or match.group("brace")
         found.append((match.start(), match.group("attr"), value))
     for match in IMPERATIVE_DATASET.finditer(source):
         attribute = attribute_of(match.group("attr"))
@@ -119,8 +132,7 @@ def named_values(source: str) -> list[tuple[int, str, str]]:
             found.append((match.start(), attribute, match.group("value")))
     for match in IMPERATIVE_SET_ATTRIBUTE.finditer(source):
         if match.group("attr") in NAMING_ATTRIBUTES:
-            found.append((match.start(), match.group("attr"),
-                          match.group("value")))
+            found.append((match.start(), match.group("attr"), match.group("value")))
     return [entry for entry in sorted(found) if "${" not in entry[2]]
 
 
@@ -137,14 +149,14 @@ def check_named_values(path: Path, source: str, violations: list[str]) -> None:
     for offset, attribute, value in found:
         examined["data-part values / markup"] += 1
         line_no = source.count("\n", 0, offset) + 1
-        unknown = [w for w in re.split(r"[/-]", value)
-                   if len(w) > 1 and w.lower() in french]
+        unknown = [w for w in re.split(r"[/-]", value) if len(w) > 1 and w.lower() in french]
         if unknown:
             violations.append(
                 f"{relative(path)}:{line_no}: the markup value {value!r} "
                 f"of {attribute!r} is built from "
                 f"{', '.join(repr(w) for w in unknown)}, which French knows "
-                "and English does not — name it in English")
+                "and English does not — name it in English"
+            )
 
 
 def check_data_attributes(violations: list[str]) -> None:
@@ -171,8 +183,7 @@ def check_data_attributes(violations: list[str]) -> None:
     Args:
         violations: The accumulator every arm appends to.
     """
-    sources = [p for p in walk(SHELL, "*")
-               if p.is_file() and p.suffix in {".ts", ".tsx", ".js"}]
+    sources = [p for p in walk(SHELL, "*") if p.is_file() and p.suffix in {".ts", ".tsx", ".js"}]
     # `design/index.html` is the application shell's markup since SP4-fin wave
     # 2, and it was read by no arm: `id="coquille"` — the React mount point —
     # sat there in French while every gate was green.
@@ -180,30 +191,28 @@ def check_data_attributes(violations: list[str]) -> None:
     for path in sorted(sources):
         source = read(path)
         names = re.compile(
-                r"\bdata-([a-zA-Z][\w-]*)"
-                r"|\bid=\"([A-Za-z][\w-]*)\""
-                # `id='coquille'` and `id={'coquille'}` name the same element as
-                # `id="coquille"`; only the double-quoted spelling was read.
-                r"|\bid='([A-Za-z][\w-]*)'"
-                r"|\bid=\{\s*['\"]([A-Za-z][\w-]*)['\"]\s*\}")
+            r"\bdata-([a-zA-Z][\w-]*)"
+            r"|\bid=\"([A-Za-z][\w-]*)\""
+            # `id='coquille'` and `id={'coquille'}` name the same element as
+            # `id="coquille"`; only the double-quoted spelling was read.
+            r"|\bid='([A-Za-z][\w-]*)'"
+            r"|\bid=\{\s*['\"]([A-Za-z][\w-]*)['\"]\s*\}"
+        )
         matches = list(names.finditer(source))
-        french = french_only({w.lower() for m in matches
-                              for w in split_identifier(next(g for g in m.groups() if g))})
+        french = french_only({w.lower() for m in matches for w in split_identifier(next(g for g in m.groups() if g))})
         for match in matches:
-            name = (match.group(1) or match.group(2)
-                    or match.group(3) or match.group(4))
+            name = match.group(1) or match.group(2) or match.group(3) or match.group(4)
             examined["data-* names / markup"] += 1
             line_no = source.count("\n", 0, match.start()) + 1
-            unknown = [w for w in split_identifier(name)
-                       if len(w) > 1 and w.lower() in french]
+            unknown = [w for w in split_identifier(name) if len(w) > 1 and w.lower() in french]
             if unknown:
                 violations.append(
                     f"{relative(path)}:{line_no}: the markup name "
                     f"{name!r} is built from "
                     f"{', '.join(repr(w) for w in unknown)}, which French knows "
-                    "and English does not — name it in English")
+                    "and English does not — name it in English"
+                )
         check_named_values(path, source, violations)
 
 
-__all__ = ["ADDRESS_ATTRIBUTES", "NAMING_ATTRIBUTES", "check_data_attributes",
-           "check_named_values", "named_values"]
+__all__ = ["ADDRESS_ATTRIBUTES", "NAMING_ATTRIBUTES", "check_data_attributes", "check_named_values", "named_values"]

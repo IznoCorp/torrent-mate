@@ -17,7 +17,7 @@ import pytest
 
 from personalscraper.acquire import reconcile as reconcile_module
 from personalscraper.acquire._season_fallback import fall_back_to_episodes
-from personalscraper.acquire.domain import FollowedSeries, SeedObligation, WantedItem
+from personalscraper.acquire.domain import FollowedSeries, SeedObligation, WantedItem, grab_failure_of
 from personalscraper.acquire.events import SeasonFellBackToEpisodes, TorrentRemoved
 from personalscraper.acquire.obligations import DEFAULT_CONFIRM_ABSENT_AFTER_S
 from personalscraper.acquire.reconcile import reconcile_wanted
@@ -120,6 +120,8 @@ def test_vanished_torrent_unowned_requeues_pending(store: ConcreteAcquireStore) 
     assert row is not None
     assert row.status == "pending"
     assert row.grabbed_hash is None
+    # Its card says why it is searched again, never a download that vanished in silence.
+    assert grab_failure_of(store.wanted.grab_failure(wanted_id)) == "gone_from_client"
 
 
 def test_foreign_hash_is_not_vanished(store: ConcreteAcquireStore) -> None:

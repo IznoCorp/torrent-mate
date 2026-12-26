@@ -35,8 +35,15 @@ GUARD = 'if __name__ == "__main__":'
 # tail would leave the module running half of itself on import. Moving a call
 # past a definition changes nothing: a `def` binds a name, it does not act. A
 # statement that ACTS is refused rather than reordered.
-INERT_BETWEEN = (ast.Import, ast.ImportFrom, ast.FunctionDef, ast.AsyncFunctionDef,
-                 ast.ClassDef, ast.Assign, ast.AnnAssign)
+INERT_BETWEEN = (
+    ast.Import,
+    ast.ImportFrom,
+    ast.FunctionDef,
+    ast.AsyncFunctionDef,
+    ast.ClassDef,
+    ast.Assign,
+    ast.AnnAssign,
+)
 
 
 class NotMechanical(Exception):
@@ -72,15 +79,22 @@ def invocation_lines(source: str) -> list[int]:
     # something the module DEFINED, so nothing before the first definition is
     # one.
     first_definition = next(
-        (statement.lineno for statement in tree.body
-         if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))),
-        None)
+        (
+            statement.lineno
+            for statement in tree.body
+            if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+        ),
+        None,
+    )
     if first_definition is None:
         return []
-    calls = [statement for statement in tree.body
-             if isinstance(statement, ast.Expr)
-             and isinstance(statement.value, ast.Call)
-             and statement.lineno > first_definition]
+    calls = [
+        statement
+        for statement in tree.body
+        if isinstance(statement, ast.Expr)
+        and isinstance(statement.value, ast.Call)
+        and statement.lineno > first_definition
+    ]
     if not calls:
         return []
     first, last = calls[0].lineno, calls[-1].lineno
@@ -89,8 +103,8 @@ def invocation_lines(source: str) -> list[int]:
             continue
         if not isinstance(statement, INERT_BETWEEN):
             raise NotMechanical(
-                f"line {statement.lineno}: {type(statement).__name__} stands "
-                "between two invocations and acts")
+                f"line {statement.lineno}: {type(statement).__name__} stands between two invocations and acts"
+            )
     lines: list[int] = []
     for statement in calls:
         end = statement.end_lineno
@@ -134,8 +148,7 @@ def main() -> int:
     """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("paths", nargs="+", type=pathlib.Path)
-    parser.add_argument("--check", action="store_true",
-                        help="report what would change and rewrite nothing")
+    parser.add_argument("--check", action="store_true", help="report what would change and rewrite nothing")
     arguments = parser.parse_args()
 
     changed = 0
@@ -146,8 +159,7 @@ def main() -> int:
             rewritten = guarded(source)
         except NotMechanical as why:
             refused += 1
-            print(f"{path}: REFUSED — {why}. Move it by hand and say so.",
-                  file=sys.stderr)
+            print(f"{path}: REFUSED — {why}. Move it by hand and say so.", file=sys.stderr)
             continue
         if rewritten is None:
             continue
@@ -155,8 +167,10 @@ def main() -> int:
         print(f"{path}: {len(invocation_lines(source))} line(s) moved behind the guard")
         if not arguments.check:
             path.write_text(rewritten, encoding="utf-8")
-    print(f"guard-module-entry-points: {changed} of {len(arguments.paths)} module(s) "
-          f"{'would be' if arguments.check else ''} changed, {refused} refused")
+    print(
+        f"guard-module-entry-points: {changed} of {len(arguments.paths)} module(s) "
+        f"{'would be' if arguments.check else ''} changed, {refused} refused"
+    )
     return 1 if refused or (changed and arguments.check) else 0
 
 

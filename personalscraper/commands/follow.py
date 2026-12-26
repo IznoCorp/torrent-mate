@@ -34,6 +34,7 @@ from personalscraper.acquire.detect import DetectAction, DetectOutcome, DetectSe
 from personalscraper.acquire.events import SeriesFollowed, SeriesUnfollowed
 from personalscraper.acquire.title_resolver import resolve_series_title
 from personalscraper.app.supervisor.acquisition_execution import detect_counts
+from personalscraper.app.tunnels.film_ending import FilmJourneys
 from personalscraper.cli_app import app as _root_app
 from personalscraper.cli_helpers import handle_cli_errors, per_step_boundary
 from personalscraper.cli_state import state
@@ -312,6 +313,7 @@ def follow_detect(
                 registry=app_context.provider_registry,
                 event_bus=app_context.event_bus,
                 config=config,
+                journeys=FilmJourneys(config.app_db_path),
             )
             result = service.run(
                 series=series,
@@ -360,7 +362,7 @@ def follow_detect(
             # §5 « résultat chiffré »: persist the run's numbers on its
             # pipeline_run row so the web surface shows a real result, never
             # a bare success badge.
-            run_rec.record_counts(detect_counts(s))
+            run_rec.record_counts(detect_counts(s), wanted_ids=s.opened)
         finally:
             if redis_publisher is not None:
                 redis_publisher.close()

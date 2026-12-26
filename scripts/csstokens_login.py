@@ -12,6 +12,7 @@ its own failure mode: a marker that moved file, which is exactly what happened
 three times during L07 as the scale, the palette, the typeface, the reset and
 the sign-in screen's own style each left the prototype fragment.
 """
+
 from __future__ import annotations
 
 import importlib.util
@@ -220,8 +221,7 @@ def served_style() -> str | None:
         styles = styles.decode("utf-8")
     if not styles.strip():
         print(
-            "check-login: the composed sign-in stylesheet is empty — "
-            "an arm that reads no CSS holds nothing",
+            "check-login: the composed sign-in stylesheet is empty — an arm that reads no CSS holds nothing",
             file=sys.stderr,
         )
         return None
@@ -251,8 +251,9 @@ def top_level_tokens(css: str) -> list[str]:
             depth = max(0, depth - 1)
             statement_start = index + 1
         elif char == ";" and depth == 0:
-            found = _DECLARES_TOKEN.search(css[statement_start - 1 : index + 1]
-                                           if statement_start else css[: index + 1])
+            found = _DECLARES_TOKEN.search(
+                css[statement_start - 1 : index + 1] if statement_start else css[: index + 1]
+            )
             if found:
                 stray.append(found.group(1))
             statement_start = index + 1

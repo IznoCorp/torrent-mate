@@ -6,6 +6,7 @@
 // category) or a list is worded first, under the same name with « Said ».
 import i18next from "i18next";
 
+import { commandName } from "./command-name";
 import type { Schemas } from "./contract-schemas";
 
 type StepReason = Schemas["StepReason"];
@@ -158,26 +159,58 @@ export function shortReasonInWords(reason: StepReason): string | null {
 }
 
 /**
+ * Whether a passage's failure is a destination a sandbox's guard refused (row 718).
+ *
+ * @param run The passage.
+ * @returns True for that refusal, whose one plain sentence says it whole.
+ */
+function refusedOutsideSandbox(run: Partial<Pick<RunDetail, "errorCode" | "errorParams">>): boolean {
+  return run.errorCode === "dispatch_refused" && run.errorParams?.refusal === "outside_sandbox";
+}
+
+/**
  * The failure a passage recorded, in the reader's words.
  *
  * A FAILURE THE ENGINE COMPOSED (a timeout) ARRIVES AS A CODE AND ITS FACTS, worded under
- * `screens.run.errors`; the English line it keeps in `error` is the log's, never shown beside it.
- * An exception's text is data and is shown as recorded.
+ * `screens.run.errors`; the English line it keeps in `error` is the log's. A FAILURE WITH NO CODE is an exception's
+ * text or a program's output, in English: it is said to be an unexpected error, and its text is the detail folded
+ * under the words (`runErrorDetail`).
  *
  * @param run The passage.
  * @returns The failure in words; `null` when the passage recorded none.
  */
 export function runErrorInWords(run: Pick<RunDetail, "error" | "errorCode" | "errorParams" | "failedReason">): string | null {
   // A DESTINATION A SANDBOX'S GUARD REFUSED (row 718) is said plainly: the `reason` beside it is the guard's raw line.
-  if (run.errorCode === "dispatch_refused" && run.errorParams?.refusal === "outside_sandbox")
+  if (refusedOutsideSandbox(run))
     return i18next.t("screens.run.dispatchOutsideSandbox");
   // A FAILURE THAT SAID WHY (row 949) carries the step's own reason, typed: said as the batch passage says it, never
   // as « refusé (skipped) : Replace blocked… ». A code this build has no words for keeps the code's own sentence.
   const own = run.failedReason ? knownReasonInWords(run.failedReason) : null;
   if (own !== null) return own;
   if (run.errorCode === HEALTH_ANOMALIES) return healthInWords(run.errorParams ?? {});
-  if (run.errorCode) return i18next.t(`screens.run.errors.${run.errorCode}`, { ...run.errorParams });
-  return run.error ?? null;
+  if (run.errorCode) return i18next.t(`screens.run.errors.${run.errorCode}`, wordedFacts(run.errorParams ?? {}));
+  return run.error ? i18next.t("screens.run.errors.engine_error") : null;
+}
+
+/** What separates the checks a verification failed, in the one line the engine records them in. */
+const CHECKS_SEPARATOR = /[;,]\s*/;
+
+/**
+ * A failure's facts, the ones that are the engine's own codes said in words: its step, its checks.
+ *
+ * @param facts The facts, as recorded.
+ * @returns What the failure's sentence is given.
+ */
+function wordedFacts(facts: NonNullable<RunDetail["errorParams"]>): Record<string, unknown> {
+  const { step, checks } = facts;
+  return {
+    ...facts,
+    ...(typeof step === "string"
+      ? { step: i18next.t(`screens.run.step.${step}`, { defaultValue: commandName(step) }) } : {}),
+    ...(typeof checks === "string"
+      ? { checks: [...new Set(checks.split(CHECKS_SEPARATOR).filter(Boolean).map((check) =>
+        i18next.t(`checks.${check}`, { defaultValue: i18next.t("screens.run.checkUnknown") })))].join(", ") } : {}),
+  };
 }
 
 /** The code of a health check that found something. */
@@ -216,16 +249,23 @@ function healthInWords(facts: NonNullable<RunDetail["errorParams"]>): string {
 }
 
 /** The codes whose technical text says more than their words: it is kept as a detail under them. */
-const DETAILED_CODES: ReadonlySet<string> = new Set(["engine_error", "config_invalid", HEALTH_ANOMALIES]);
+const DETAILED_CODES: ReadonlySet<string> = new Set([
+  "engine_error", "config_invalid", HEALTH_ANOMALIES,
+  // THEIR WORDS NAME THE ACT; what the engine answered about it is English, and stands in the detail.
+  "ingest_refused", "sort_refused", "clean_failed", "scrape_failed", "enforce_failed",
+  "verify_blocked", "verify_blocked_at_dispatch", "dispatch_refused", "torrent_not_completed",
+]);
 
 /**
  * The engine's own text of a failure, when the words drawn above it are a code's and the text adds to them.
  *
  * @param run The passage.
- * @returns The text, as recorded; `null` when the failure is already that text, or the code keeps none worth showing.
+ * @returns The text, as recorded; `null` when there is none, or the code keeps none worth showing.
  */
 export function runErrorDetail(run: Pick<RunDetail, "error" | "errorCode"> & Partial<Pick<RunDetail, "errorParams">>): string | null {
-  if (!run.errorCode || !DETAILED_CODES.has(run.errorCode)) return null;
+  if (run.errorCode && !DETAILED_CODES.has(run.errorCode)) return null;
+  // THE GUARD'S LINE ADDS NOTHING to the plain sentence, and is never shown on that page, folded or not.
+  if (refusedOutsideSandbox(run)) return null;
   // « the job exited 1 » is all such a row kept: it adds nothing to the words above it.
   if (run.errorParams?.[HEALTH_UNRECORDED]) return null;
   return run.error ? run.error : null;

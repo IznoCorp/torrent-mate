@@ -16,11 +16,12 @@ const net = vi.hoisted(() => ({
   toasts: [] as string[],
   redrawn: 0,
   closed: 0,
+  dialogs: [] as { heading: string; actions: { text: string; run?: () => void }[] }[],
 }));
 vi.mock("../../lib/shell-doors", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/shell-doors")>()),
   toast: { show: ({ message }: { message: string }) => net.toasts.push(message) },
-  dialog: { open: () => undefined, close: () => undefined },
+  dialog: { open: (descriptor: never) => void net.dialogs.push(descriptor), close: () => undefined },
   panel: { close: () => { net.closed += 1; }, redraw: () => { net.redrawn += 1; }, produce: () => undefined },
 }));
 vi.mock("../../lib/verbs", async (importOriginal) => ({
@@ -38,9 +39,10 @@ vi.mock("../../lib/query-client", async (importOriginal) => ({
 const { installRosterVerbs, PART } = await import("./roster-panels");
 const { producerFor } = await import("../../ui/panel/contract");
 const { accountQuery, accountsQuery } = await import("../../lib/account");
-const { forgetFlights } = await import("../../lib/acts-in-flight");
+const { fly, forgetFlights } = await import("../../lib/acts-in-flight");
+const { ROSTER_CHANGE } = await import("./roster-change");
 
-const ADMIN = { id: "admin", name: "Admin", rights: [], bypassesRights: true };
+const ADMIN = { id: "admin", name: "Admin", kind: "admin", rights: [], bypassesRights: true };
 const FRIENDS = { id: "friends", name: "Friends", rights: ["library.read"] };
 const GUESTS = { id: "guests", name: "Guests", rights: [] };
 const OWNER = { id: "1", name: "Owner", email: "owner@example.org", role: ADMIN, signInKind: "owner", signInAllowed: true, language: "fr" };
@@ -66,6 +68,7 @@ beforeEach(async () => {
   net.open.length = 0;
   net.toasts.length = 0;
   net.redrawn = 0;
+  net.dialogs.length = 0;
   forgetFlights();
   const client = new QueryClient();
   client.setQueryData(accountsQuery.queryKey, ROSTER);
@@ -101,6 +104,69 @@ describe("a role given to an account, while its write is out", () => {
 
     expect(net.toasts).toHaveLength(1);
     expect(buttons("roster", "7").some((one) => one.desactive !== true)).toBe(true);
+  });
+});
+
+// Dev, 2026-12-26: one tap in the list of roles made an account Admin.
+describe("the Admin role given to an account", () => {
+  it("asks first, naming the account, and is sent once confirmed", async () => {
+    net.verbs.get("account-role")!(["7", "admin"].join(PART));
+
+    expect(net.sent).toEqual([]);
+    expect(net.dialogs).toHaveLength(1);
+    expect(net.dialogs[0].heading).toContain("Guest");
+
+    net.dialogs[0].actions.find((action) => action.run !== undefined)!.run!();
+    expect(net.sent).toHaveLength(1);
+    expect(net.sent[0].address).toBe("/api/v1/accounts/7");
+  });
+});
+
+// Dev, 2026-12-26: a role was given while the account's password was being sent.
+describe("the roles, while a password of the account is being sent", () => {
+  it("are all held, and given back at the answer", async () => {
+    let answer: (value?: unknown) => void = () => undefined;
+    const sending = fly(ROSTER_CHANGE, "account-password:7", () => new Promise((resolve) => { answer = resolve; }));
+    expect(buttons("roster", "7").every((one) => one.desactive === true)).toBe(true);
+    answer();
+    await sending;
+    expect(buttons("roster", "7").some((one) => one.desactive !== true)).toBe(true);
+  });
+});
+
+// Dev, 2026-12-26: a server that broke and a network that was cut both read as a right refused.
+describe("why a role was not given", () => {
+  const refused = i18next.t.bind(i18next);
+  const said = async (failure: unknown) => {
+    net.verbs.get("account-role")!(["7", "friends"].join(PART));
+    net.open[0].reject(failure);
+    await settled();
+    return net.toasts[0];
+  };
+
+  it("is the server's fault when the server broke", async () => {
+    const words = await said({ status: 500, title: "x", detail: "" });
+    expect(words).not.toBe(refused("screens.accounts.refused"));
+    expect(words).toBe(refused("refusals.internal"));
+  });
+
+  it("is the network's when nothing answered, and the right's when it was refused", async () => {
+    expect(await said(new TypeError("Failed to fetch"))).not.toBe(refused("screens.accounts.refused"));
+    net.toasts.length = 0;
+    net.open.length = 0;
+    expect(await said({ status: 403, title: "x", detail: "" })).toBe(refused("screens.accounts.refused"));
+  });
+});
+
+// Dev, 2026-12-26: `?panel=roster:…` typed or reloaded opened nothing.
+describe("the panels' addresses", () => {
+  it("reopen the account or the role the roster holds, and no other", async () => {
+    const { holderFor } = await import("../../ui/panel/contract");
+    const cache = { held: () => ROSTER } as never;
+    expect(holderFor("roster")!("7", cache)).toBe(true);
+    expect(holderFor("role")!("guests", cache)).toBe(true);
+    expect(holderFor("roster")!("guests", cache)).toBe(false);
+    expect(holderFor("role")!("7", cache)).toBe(false);
   });
 });
 

@@ -32,7 +32,7 @@ import {
   nextSearchSentence,
   askSentence,
 } from "./follow-vocabulary";
-import { heldPickSentence, outcomeSentence, refusedByProfile, costDoor } from "../../lib/follow-outcome";
+import { costDoor, grabFailedSentence, heldPickSentence, outcomeSentence, refusedByProfile } from "../../lib/follow-outcome";
 
 // The swipe action a follow that can be searched again reveals. It is a
 // data-ATTRIBUTE VALUE the document-level delegation dispatches on — a contract
@@ -111,6 +111,8 @@ export function FollowsTab(): ReactElement {
     // THE RELEASE HE PICKED WAS NOT TAKEN, AND WHY, FIRST: the limit is said on the card, never in the log alone.
     reason: [
       heldPickSentence(follow.pickHeld, t),
+      // FOUND AND NOT TAKEN, or taken and lost: a follow that stays « à récupérer » says what stopped it.
+      grabFailedSentence(follow.grabFailed, t),
       askSentence(follow, nextSearchAt)
       // A FILM AWAITED WHOSE ASKS THE SERVER DOES NOT COUNT still says it is not searched before its release.
       ?? (follow.releaseDate != null || (follow.releaseUndated === true && follow.status === "disabled")
@@ -150,6 +152,8 @@ export function FollowsTab(): ReactElement {
               { count: follow.searches },
             )
           : null,
+        // THE EXCEPTION A PERSON ASKED FOR IT ALONE is said on its card: every other follow is French only.
+        follow.subtitlesAccepted === true ? t("surfaces.card.subtitlesAccepted") : null,
       ]
         .filter(Boolean)
         .join(" · ") || undefined,

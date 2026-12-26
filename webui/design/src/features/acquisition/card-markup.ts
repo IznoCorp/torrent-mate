@@ -9,8 +9,8 @@
 // NO HANDLER IS ATTACHED HERE. The document-level delegation answers
 // `data-mediasheet` and `data-panel` on the button tapped, which is
 // why every attribute below is one the delegation reads.
-import { awaitsRelease, plexCheckOwed, seasonCode, TRIAGE_WAITS, type TrackerOutage } from "../../lib/arrival-slots";
-import { filteredWord, heldPickSentence, refusalVerdict } from "../../lib/follow-outcome";
+import { TRIAGE_WAITS, awaitsRelease, plexCheckOwed, seasonCode, type TrackerOutage } from "../../lib/arrival-slots";
+import { filteredWord, grabFailedSentence, heldPickSentence, refusalVerdict } from "../../lib/follow-outcome";
 import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
 import { initials } from "../../lib/titles";
@@ -114,6 +114,10 @@ export type MediumCard = {
   releaseUndated?: boolean;
   /** Why the release a person picked for it was not taken, while its row is held for that pick. */
   pickHeld?: Schemas["HeldPick"];
+  /** Why it still waits after a grab that took nothing, or after a download that ended before its time. */
+  grabFailed?: Schemas["GrabFailure"];
+  /** This acquisition also takes a release subtitled in French: the exception a person asked for it alone. */
+  subtitlesAccepted?: boolean;
   /** What its OWN last search found and which demand refused it (row 886). */
   searchRefusals?: Schemas["SearchRefusals"];
   /** The environment schedules no search: the verdict promises none (the tab says it, from the scheduler's answer). */
@@ -578,6 +582,8 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
       : medium.ladder && plexCheckOwed(medium) ? escapeMarkup(i18next.t("surfaces.card.plexChecking"))
       // A REFUSED IDENTIFIER IS THE BLOCK'S CAUSE ([888]): the card stood in « À traiter » with no word.
       : medium.trackerKeyRefused === true ? escapeMarkup(i18next.t("surfaces.card.trackerKeyRefused"))
+      // FOUND AND NOT TAKEN, or taken and lost: what stopped it, until a search says its own verdict.
+      : medium.grabFailed ? escapeMarkup(grabFailedSentence(medium.grabFailed, i18next.t) ?? "")
       // NO NEXT SEARCH IS PROMISED WHERE NONE IS SCHEDULED: the row's due date is only when the pass
       // would take it, and « à la prochaine passe » beside « Recherche automatique : arrêtée » was a lie.
       // A FILM THAT IS NOT OUT YET (row 813): the date and that no search runs before it, never « rien trouvé »
@@ -597,7 +603,9 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
       : awaited ? { tone: UPCOMING_TONE, label: i18next.t("surfaces.ladder.notReleased") }
       : onLadder ? onLadder.chip : medium.chip ? { tone: medium.chip.tone, label: medium.chip.text } : null,
     rating: medium.note != null ? String(medium.note) : undefined,
-    caption: medium.caption,
+    // THE VOSTFR EXCEPTION IS SAID ON ITS CARD: every other acquisition is French only.
+    caption: [medium.caption, medium.subtitlesAccepted === true ? i18next.t("surfaces.card.subtitlesAccepted") : null]
+      .filter(Boolean).join(" · ") || undefined,
     fresh: medium.fresh ? i18next.t("surfaces.card.freshTag") : undefined,
     // THE LINE IS COMPOSED FROM THE ANSWER — its name and where the asking
     // happened — never from a constant (§13).

@@ -15,6 +15,7 @@ import { flushSync } from "react-dom";
 
 import { registerLayer, unwindLayer } from "./layers";
 import type { DialogDescriptor } from "../ui/dialog/contract";
+import { closedByTap, installSecondTap } from "../lib/second-tap";
 import { store } from "../lib/store-access";
 import { bridge, fillDialogDoor } from "../lib/shell-doors";
 
@@ -59,6 +60,7 @@ function openDialog(descriptor: DialogDescriptor): void {
 
 function closeDialog(pop?: boolean): void {
   if (!isOpen()) return;
+  closedByTap();
   flushSync(() => store.write({ dialogOpen: false }));
   // `pop` means the entry is already being popped by the gesture that got us
   // here; otherwise the layer unwinds its own, through the ladder's latch.
@@ -66,6 +68,7 @@ function closeDialog(pop?: boolean): void {
 }
 
 export function installDialogHost(): void {
+  installSecondTap();
   dialog = { open: openDialog, close: closeDialog, isOpen };
   fillDialogDoor(dialog);
   // ON THE LADDER, as a registration. What Back does with that rung is B-229

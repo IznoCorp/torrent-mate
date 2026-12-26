@@ -24,9 +24,12 @@ import type { QueryClient } from "@tanstack/react-query";
 import { HELD, send } from "../../lib/query-client";
 import { registerVerb } from "../../lib/verbs";
 import { IN_FLIGHT, fly } from "../../lib/acts-in-flight";
-import { panel, toast } from "../../lib/shell-doors";
+import { dialog, panel, toast } from "../../lib/shell-doors";
 import { refusalWords } from "../../lib/refusal";
+import { actionWords } from "./compose";
 import { launchedRunQuery, type LaunchedRun } from "./panel-outcome";
+import { maintenanceActionsQuery } from "./queries";
+import type { MaintenanceAction } from "./types";
 
 /**
  * The name a command's ask flies under (`lib/acts-in-flight.ts`).
@@ -153,6 +156,36 @@ async function runAction(client: QueryClient, identifier: string, dry: boolean):
 }
 
 /**
+ * Asks before a command that writes is run for real, naming the command and what it does.
+ *
+ * ONE TAP RAN IT (dev, 2026-12-26). Only a command known to change nothing leaves at the tap: one the catalogue does
+ * not hold is asked about too.
+ *
+ * Args:
+ *     client: The cache the maintenance surfaces read.
+ *     identifier: The command.
+ *     run: Sends the run, once confirmed.
+ */
+function confirmWrite(client: QueryClient, identifier: string, run: () => void): void {
+  const risk = client.getQueryData<MaintenanceAction[]>(maintenanceActionsQuery.queryKey)
+    ?.find((action) => action.id === identifier)?.risk;
+  if (risk === "ro") return run();
+  const say = (key: string, facts?: Record<string, string>) => i18next.t(`panels.maintenance.write.${key}`, facts);
+  const words = actionWords(identifier);
+  dialog?.open({
+    heading: say("heading", { title: words.title }),
+    body: [
+      ...(words.description === "" ? [] : [{ type: "paragraph" as const, runs: [{ text: words.description }] }]),
+      { type: "warning", strong: say(risk === "destructive" ? "deletes" : "writes"), text: say("rest") },
+    ],
+    actions: [
+      { text: i18next.t("panels.maintenance.runForReal"), tone: risk === "destructive" ? "danger" : "primary", run },
+      { text: say("cancel"), tone: "ghost", dismiss: true },
+    ],
+  });
+}
+
+/**
  * Declares the maintenance commands' verbs to the tap registry.
  *
  * Args:
@@ -167,6 +200,9 @@ export function installMaintenanceVerbs(client: QueryClient): void {
   // second reading of one question, free to disagree with the button the
   // operator actually read.
   registerVerb("maintenance-run", (identifier, element) => {
-    void runAction(client, identifier, element.dataset.dryRun === "true");
+    const dry = element.dataset.dryRun === "true";
+    const run = () => void runAction(client, identifier, dry);
+    if (dry) run();
+    else confirmWrite(client, identifier, run);
   });
 }

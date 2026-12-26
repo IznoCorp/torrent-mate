@@ -427,6 +427,8 @@ class SeasonAsk:
             revived = follow.removed_at is not None
             asked = follow.requested_by(actor.account_id, now, owner=owner)
             if revived:
+                # The VOSTFR exception belonged to the ask that ended.
+                store.follow.set_subtitles_accepted(int(asked.id), False)
                 abandoned = self._narrow(store, asked.id, season)
             started = repository.save(asked, asked.in_force(account_rights(self._app_store)))
             joined = revived or all(one.account_id != actor.account_id for one in follow.requesters_or_owner(owner))

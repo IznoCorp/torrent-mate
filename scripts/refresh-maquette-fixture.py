@@ -49,8 +49,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 # and dropped a field in silence. What it guarded against is unchanged and is
 # below: an absent file, an absent array and an unknown title each REFUSE rather
 # than report agreement.
-FIXTURE = (DESIGN_SRC / "mocks" / "seeds"
-           / "follows.json")
+FIXTURE = DESIGN_SRC / "mocks" / "seeds" / "follows.json"
 
 # The seed's own names for the two facts the database owns, and for the title
 # they hang on. They are the CONTRACT's, which is what the projection renamed
@@ -85,15 +84,18 @@ def seeded(text: str) -> list[dict]:
     except json.JSONDecodeError as broken:
         raise SystemExit(
             f"refresh-maquette-fixture: {FIXTURE.name} does not parse ({broken}) — "
-            "refusing to report agreement about a file it could not read.")
+            "refusing to report agreement about a file it could not read."
+        )
     if not isinstance(held, list) or not held:
         raise SystemExit(
             f"refresh-maquette-fixture: {FIXTURE.name} is not a non-empty array — "
-            "refusing to report agreement about an array it could not find.")
+            "refusing to report agreement about an array it could not find."
+        )
     if any(not isinstance(entry, dict) or SEED_TITLE not in entry for entry in held):
         raise SystemExit(
             f"refresh-maquette-fixture: an entry of {FIXTURE.name} carries no "
-            f"`{SEED_TITLE}` — refusing to compare entries it cannot name.")
+            f"`{SEED_TITLE}` — refusing to compare entries it cannot name."
+        )
     return held
 
 
@@ -118,11 +120,9 @@ def drift(text: str, facts: dict[str, dict[str, object]]) -> list[tuple[str, str
             found.append((title, "title", "the database follows nothing by that name"))
             continue
         if entry.get(SEED_SEARCHES) != held["searches"]:
-            found.append((title, SEED_SEARCHES,
-                          f"« {entry.get(SEED_SEARCHES)} » vs {held['searches']}"))
+            found.append((title, SEED_SEARCHES, f"« {entry.get(SEED_SEARCHES)} » vs {held['searches']}"))
         if held["series"] is not None and entry.get(SEED_STATUS) != held["series"]:
-            found.append((title, SEED_STATUS,
-                          f"« {entry.get(SEED_STATUS)} » vs {held['series']}"))
+            found.append((title, SEED_STATUS, f"« {entry.get(SEED_STATUS)} » vs {held['series']}"))
     return found
 
 
@@ -166,9 +166,7 @@ def live_facts(database: pathlib.Path) -> dict[str, dict[str, object]]:
     connection.row_factory = sqlite3.Row
     facts: dict[str, dict[str, object]] = {}
     try:
-        rows = connection.execute(
-            "SELECT title, media_ref_json, series_status FROM followed_series"
-        ).fetchall()
+        rows = connection.execute("SELECT title, media_ref_json, series_status FROM followed_series").fetchall()
         for row in rows:
             attempts = connection.execute(
                 "SELECT sum(attempts) AS att FROM wanted WHERE media_ref_json = ?",

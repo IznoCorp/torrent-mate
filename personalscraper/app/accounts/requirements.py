@@ -125,6 +125,7 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         "dismissClosure": SignedIn(write=True),
         "rescrapeJourney": _PILOT,
         "setAcquisitionQuality": holds(Right.ACQUISITION_QUALITY_OWN),
+        "setAcquisitionAudio": holds(Right.ACQUISITION_QUALITY_OWN),
         "setAcquisitionPause": holds(Right.ACQUISITION_PAUSE_OWN),
         "reassignRequester": holds(Right.ACQUISITION_REASSIGN),
         "runDetection": holds(Right.PIPELINE_CONTROL),

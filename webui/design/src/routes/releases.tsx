@@ -11,6 +11,7 @@
 
 import { createRoute } from "@tanstack/react-router";
 import { rootRoute } from "../app/root-route";
+import { gatedScreen } from "../app/screen-gate";
 import { ReleasesScreen } from "../features/releases/releases-screen";
 
 // "Choose another release": the ranking's own reasoning, made inspectable.
@@ -24,5 +25,5 @@ export const releasesRoute = createRoute({
   // heading, the key is the medium (rows 736, 643). An address without one is read by its title, as before.
   validateSearch: (search: Record<string, unknown>): { key?: string } =>
     typeof search.key === "string" && search.key !== "" ? { key: search.key } : {},
-  component: ReleasesScreen,
+  component: gatedScreen(() => "acq", ReleasesScreen),
 });

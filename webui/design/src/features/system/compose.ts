@@ -14,6 +14,7 @@ import { askedAt, sourceName, type RecommendationSource } from "../../lib/recomm
 import type { FactRow } from "../../ui/fact-rows";
 import { factTone } from "./state-words";
 import { diskName } from "../../lib/reasons";
+import { commandName } from "../../lib/command-name";
 
 type ServiceFact = Schemas["ServiceFact"];
 type DependencyFact = Schemas["DependencyFact"];
@@ -154,19 +155,6 @@ export function sourceRow(source: RecommendationSource): FactRow {
     tone: SOURCE_TONE[source.outcome],
     secondaryLine: source.at === null ? undefined : i18next.t("screens.system.source.lastTry", { time: askedAt(source) }),
   };
-}
-
-/**
- * A command's words: a maintenance action's title, else a scheduled job's name,
- * else the command's own word; the id only when none exists.
- *
- * @param id The command.
- * @returns The words.
- */
-export function commandName(id: string): string {
-  const own = i18next.t(`screens.system.command.${id}`, { defaultValue: id });
-  const job = i18next.t(`screens.system.job.${id}`, { defaultValue: own });
-  return i18next.t(`screens.maintenance.actions.${id}.title`, { defaultValue: job });
 }
 
 /**
@@ -463,6 +451,8 @@ export function errorRows(errors: Schemas["CodeErrors"]): FactRow[] {
     label: i18next.t("screens.system.errorsRaised"),
     value: i18next.t("screens.system.errorsValue"),
     tone: "alert",
+    // THE ROW LEADS WHERE THE FAILURE IS SAID: the one failed passage, or the list of them.
+    target: errors.total === 1 ? { run: latest.runUid } : { "failed-runs": String(errors.total) },
     secondaryLine: i18next.t("screens.system.errorsDetail", {
       count: errors.total,
       total: errors.total,

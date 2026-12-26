@@ -182,6 +182,7 @@ def test_a_film_held_by_a_tvdb_id_answers_on_every_item_route(v1_client: ClientF
         "updateFollow": client.patch(item, json={"status": "disabled"}),
         "setAcquisitionPause": client.put(f"{item}/pause", json={"paused": False}),
         "setAcquisitionQuality": client.put(f"{item}/quality", json={"profile": "1080p"}),
+        "setAcquisitionAudio": client.put(f"{item}/audio", json={"subtitlesAccepted": True}),
         "readFollowCompleteness": client.get(f"{item}/completeness"),
         "deleteFollow": client.delete(item),
         "restoreFollow": client.post(f"{item}/restore"),
@@ -773,6 +774,18 @@ def test_the_quality_floor_the_caller_sets_is_in_force(v1_client: ClientFactory)
         "1080p",
     )
     assert (cleared.json()["ownQuality"], cleared.json()["quality"]) == (None, None)
+
+
+def test_the_vostfr_exception_is_served_while_it_holds(v1_client: ClientFactory) -> None:
+    """``setAcquisitionAudio``: the follow says the exception, and says nothing once it is withdrawn."""
+    client = v1_client(rights=MEMBER_WITH_QUALITY)
+    _follow(client)
+
+    asked = client.put(f"/acquisition/followed/{SILO_KEY}/audio", json={"subtitlesAccepted": True})
+    withdrawn = client.put(f"/acquisition/followed/{SILO_KEY}/audio", json={"subtitlesAccepted": False})
+
+    assert (asked.status_code, asked.json()["subtitlesAccepted"]) == (200, True)
+    assert "subtitlesAccepted" not in withdrawn.json()
 
 
 def test_a_floor_outside_the_enum_is_a_400(v1_client: ClientFactory) -> None:

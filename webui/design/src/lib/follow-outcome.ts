@@ -198,6 +198,20 @@ export function heldPickSentence(pickHeld: HeldPick | null | undefined, t: TFunc
   return pickHeld == null ? null : t(`screens.acquisition.pickHeld.${pickHeld}`);
 }
 
+/** Why a request still waits after a grab (the contract's `GrabFailure`). */
+type GrabFailure = components["schemas"]["GrabFailure"];
+
+/**
+ * What a request that a grab left without a torrent says, on the follow's card, its panel and the queue's card.
+ *
+ * @param grabFailed The reason the server serves, if any.
+ * @param t The translation function.
+ * @returns The sentence, or null when no grab left a reason.
+ */
+export function grabFailedSentence(grabFailed: GrabFailure | null | undefined, t: TFunction): string | null {
+  return grabFailed == null ? null : t(`screens.acquisition.grabFailed.${grabFailed}`);
+}
+
 /** Two digits, as a season or an episode is numbered in a release name. */
 const twoDigits = (value: number): string => String(value).padStart(2, "0");
 

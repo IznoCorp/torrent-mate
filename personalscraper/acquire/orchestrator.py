@@ -449,6 +449,10 @@ def rank_candidates(
         media_kind=media_kind,
         language_of=lambda result: _unmarked_language(result, original_language),
     )
+    if "VOSTFR" in profile.required_audio:
+        # AN EXCEPTION IS A SECOND CHOICE: this acquisition takes a subtitled release because no French one is
+        # offered, so a French one is tried first whatever the two score (a stable sort keeps the ranking).
+        ranked = sorted(ranked, key=lambda one: audio_tier_of(one[0], original_language) is not AudioTier.FRENCH)
     return representatives, ranked
 
 
