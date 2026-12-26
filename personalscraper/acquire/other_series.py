@@ -7,8 +7,9 @@ cannot tell; the catalogue can: the release is another show's when its whole tit
 title of a series the provider knows under ANOTHER id than the follow's.
 
 The reader asks the providers the follow holds an id of (TVDB, TMDB), one search per title, kept
-in a bounded cache for :data:`CACHE_SECONDS`. A provider that cannot be read answers nothing: the
-release then goes through, as it did before the catalogue was read.
+in a bounded cache for :data:`CACHE_SECONDS`. A provider that cannot be read answers nothing, and
+the others' answer is then no verdict either (the unread one may know the follow by that title):
+the release goes through, as it did before the catalogue was read.
 """
 
 from __future__ import annotations
@@ -99,9 +100,10 @@ class ProviderOtherSeries:
             title: A release's parsed title.
 
         Returns:
-            ``True`` when a provider knows a series of exactly that title under another id
-            and none knows the follow by it; ``False`` when every provider asked was read
-            and none does; ``None`` when no provider could be asked or one could not be read.
+            ``True`` when every provider asked was read, one knows a series of exactly that
+            title under another id and none knows the follow by it; ``False`` when a provider
+            knows the follow by it, or every provider asked was read and none knows such a
+            series; ``None`` when no provider could be asked or one could not be read.
         """
         words = tuple(title_words(title))
         if not words:
@@ -123,9 +125,11 @@ class ProviderOtherSeries:
                 # The follow itself is known by this title (an alias, a translation): its own release.
                 return False
             other = other or bool(exact)
-        if other:
-            return True
-        return None if unread else False
+        # IN DOUBT THE RELEASE GOES THROUGH. A provider left unread may know the follow by this very title
+        # (an alias, a translation): another series' exact title read on half the catalogue refuses nothing.
+        if unread:
+            return None
+        return other
 
     def _series(self, provider: str, title: str, words: tuple[str, ...]) -> tuple[_Series, ...] | None:
         """Return the series *provider* finds for *title*, from the cache or one search.

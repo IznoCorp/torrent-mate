@@ -17,7 +17,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 
@@ -33,9 +35,11 @@ from personalscraper.acquire.orchestrator import (
     filter_to_season,
     season_year_window,
 )
+from personalscraper.acquire.other_series import ProviderOtherSeries
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.api.tracker._ranking import RankingConfig
 from personalscraper.conf.models.acquire import BandwidthConfig
+from personalscraper.core._contracts import ApiError
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.units import ByteSize
@@ -677,3 +681,164 @@ class TestAddedWordsNeverRefuseTheShow:
     ) -> None:
         """A country, a year, a studio's prefix or the follow's own subtitle name the same show."""
         assert _titles(filter_to_episode([_result(release)], 1, 3, titles=titles)) == [release]
+
+
+#: The followed shows' own releases that carry a season's subtitle, a country or a season's number.
+_OWN_RELEASES = [
+    ("Koh.Lanta.Cambodge.S18E03.FRENCH.1080p.WEB.H264-GRP", 18, 3, "Koh-Lanta"),
+    ("Koh.Lanta.Fidji.S18E03.FRENCH.1080p.WEB.H264-GRP", 18, 3, "Koh-Lanta"),
+    ("Pekin.Express.Duos.De.Choc.S14E03.FRENCH.1080p.WEB.H264-GRP", 14, 3, "Pekin Express"),
+    ("Top.Chef.France.S15E01.FRENCH.1080p.WEB.H264-GRP", 15, 1, "Top Chef"),
+    ("Top.Chef.FRA.S15E03.FRENCH.1080p.WEB.H264-GRP", 15, 3, "Top Chef"),
+    ("Star.Academy.Saison.12.S12E03.FRENCH.1080p.WEB.H264-GRP", 12, 3, "Star Academy"),
+]
+
+#: The follow's ids at both providers, and another series' at each.
+_OWN_TVDB, _OWN_TMDB, _OTHER_TVDB, _OTHER_TMDB = "990153", "990199", "990154", "990200"
+
+#: What one provider's series search answers for the title searched.
+_Search = Callable[[str], list[SimpleNamespace]]
+
+
+def _catalogue_entry(provider_id: str, title: str) -> SimpleNamespace:
+    """One series of a provider's search answer."""
+    return SimpleNamespace(provider_id=provider_id, title=title, original_title="", display_title="", aliases=())
+
+
+class _CatalogueClient:
+    """One provider's series search, answering from the title searched, or failing."""
+
+    def __init__(self, name: str, answer: _Search | Exception, searched: list[tuple[str, str]]) -> None:
+        self._name = name
+        self._answer = answer
+        self._searched = searched
+
+    def _search(self, title: str) -> list[SimpleNamespace]:
+        """Record the search, then answer or raise."""
+        self._searched.append((self._name, title))
+        if isinstance(self._answer, Exception):
+            raise self._answer
+        return self._answer(title)
+
+    def search_series(self, title: str) -> list[SimpleNamespace]:
+        """TVDB's series search."""
+        return self._search(title)
+
+    def search_tv(self, title: str, *, max_pages: int) -> list[SimpleNamespace]:
+        """TMDB's series search."""
+        return self._search(title)
+
+
+class _Catalogue:
+    """A metadata registry serving the two providers' series searches."""
+
+    def __init__(self, tvdb: _Search | Exception, tmdb: _Search | Exception) -> None:
+        self.searched: list[tuple[str, str]] = []
+        self._clients = {
+            "tvdb": _CatalogueClient("tvdb", tvdb, self.searched),
+            "tmdb": _CatalogueClient("tmdb", tmdb, self.searched),
+        }
+
+    def get(self, provider_name: str) -> _CatalogueClient:
+        """Return the named provider's client."""
+        return self._clients[provider_name]
+
+
+class TestOwnReleasesPassTheCatalogueRefusal:
+    """The followed show's own releases are kept with the catalogue's spin-off refusal active (row 798).
+
+    The refusal reads the provider's catalogue for a release that adds words to the followed title, and
+    refuses only another series' exact title. A season's subtitle, a country or a season's number is none:
+    whatever the catalogue lists around it, and whenever the catalogue cannot be read, the release goes
+    through.
+    """
+
+    FOLLOW = MediaRef(tvdb_id=int(_OWN_TVDB), tmdb_id=int(_OWN_TMDB))
+
+    def _kept(self, catalogue: _Catalogue, release: str, season: int, episode: int, followed: str) -> None:
+        """Assert the episode and the season pack named *release* pass both filters."""
+        other_series = ProviderOtherSeries(catalogue)
+
+        def ask(title: str) -> bool | None:
+            return other_series(self.FOLLOW, title)
+
+        titles = [followed, followed]
+        pack = release.replace(f"S{season:02d}E{episode:02d}", f"S{season:02d}")
+        kept = filter_to_episode([_result(release)], season, episode, titles=titles, other_series=ask)
+        assert _titles(kept) == [release]
+        assert _titles(filter_to_season([_result(pack)], season, titles=titles, other_series=ask)) == [pack]
+
+    @pytest.mark.parametrize(("release", "season", "episode", "followed"), _OWN_RELEASES)
+    def test_kept_when_the_catalogue_knows_the_follow_alone(
+        self, release: str, season: int, episode: int, followed: str
+    ) -> None:
+        """Both providers read, each naming the follow under its own id: nothing is another series'."""
+        catalogue = _Catalogue(
+            tvdb=lambda _title: [_catalogue_entry(_OWN_TVDB, followed)],
+            tmdb=lambda _title: [_catalogue_entry(_OWN_TMDB, followed)],
+        )
+        self._kept(catalogue, release, season, episode, followed)
+
+    @pytest.mark.parametrize(("release", "season", "episode", "followed"), _OWN_RELEASES)
+    def test_kept_when_another_series_title_only_contains_the_followed_title(
+        self, release: str, season: int, episode: int, followed: str
+    ) -> None:
+        """Other series whose titles hold the followed title, or the release's whole title, are not its show."""
+
+        def around(other_id: str) -> _Search:
+            return lambda searched: [
+                _catalogue_entry(other_id, f"{followed} : le spin-off"),
+                _catalogue_entry(other_id, f"Les secrets de {followed}"),
+                _catalogue_entry(other_id, f"{searched} le retour"),
+                _catalogue_entry(other_id, f"Fear {searched}"),
+            ]
+
+        self._kept(_Catalogue(tvdb=around(_OTHER_TVDB), tmdb=around(_OTHER_TMDB)), release, season, episode, followed)
+
+    @pytest.mark.parametrize(("release", "season", "episode", "followed"), _OWN_RELEASES)
+    @pytest.mark.parametrize(
+        "failure",
+        [ApiError(provider="tvdb", http_status=503, message="unavailable"), RuntimeError("circuit open")],
+    )
+    def test_kept_when_the_catalogue_cannot_be_read(
+        self, failure: Exception, release: str, season: int, episode: int, followed: str
+    ) -> None:
+        """Neither provider answers: the catalogue says nothing, and nothing is refused."""
+        self._kept(_Catalogue(tvdb=failure, tmdb=failure), release, season, episode, followed)
+
+    @pytest.mark.parametrize(("release", "season", "episode", "followed"), _OWN_RELEASES)
+    @pytest.mark.parametrize("unread", ["tvdb", "tmdb"])
+    def test_kept_when_one_provider_is_unread_and_the_other_names_another_series(
+        self, unread: str, release: str, season: int, episode: int, followed: str
+    ) -> None:
+        """IN DOUBT THE RELEASE GOES THROUGH: the unread provider may know the follow by that very title.
+
+        One provider lists another series under exactly the title searched and the other cannot be read:
+        whether that title is also the follow's own (an alias, a translation the unread provider holds)
+        is not known, so the release is not refused on half a reading.
+        """
+
+        def exact(other_id: str) -> _Search:
+            return lambda searched: [_catalogue_entry(other_id, searched)]
+
+        down = ApiError(provider=unread, http_status=503, message="unavailable")
+        catalogue = _Catalogue(
+            tvdb=down if unread == "tvdb" else exact(_OTHER_TVDB),
+            tmdb=down if unread == "tmdb" else exact(_OTHER_TMDB),
+        )
+        self._kept(catalogue, release, season, episode, followed)
+
+    def test_the_refusal_is_active_in_these_tests(self) -> None:
+        """The same catalogue, both providers read, refuses a spin-off: the cases above are not vacuous."""
+        catalogue = _Catalogue(
+            tvdb=lambda searched: [_catalogue_entry(_OWN_TVDB, "NCIS"), _catalogue_entry(_OTHER_TVDB, searched)],
+            tmdb=lambda searched: [_catalogue_entry(_OWN_TMDB, "NCIS"), _catalogue_entry(_OTHER_TMDB, searched)],
+        )
+        other_series = ProviderOtherSeries(catalogue)
+        release = "NCIS.Sydney.S01E03.MULTi.1080p.WEB.H264"
+
+        def ask(title: str) -> bool | None:
+            return other_series(self.FOLLOW, title)
+
+        assert filter_to_episode([_result(release)], 1, 3, titles=["NCIS", "NCIS"], other_series=ask) == []
+        assert ("tvdb", "NCIS Sydney") in catalogue.searched
