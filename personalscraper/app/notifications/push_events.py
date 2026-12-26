@@ -46,7 +46,7 @@ their own that holds what they said (an obligation, an arrival, a tracker).
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Final, Protocol
 from weakref import WeakKeyDictionary, ref
@@ -62,6 +62,7 @@ from personalscraper.acquire.events import (
 )
 from personalscraper.api.notify.fcm import PushMessage, tag_of, urgency_of
 from personalscraper.app.accounts.notice_repository import NOTICE_CAP_PER_ACCOUNT
+from personalscraper.app.accounts.rights import Right
 from personalscraper.app.library.identity import ref_key
 from personalscraper.app.notifications.push_memory import HEALTH_FINDING, UNTIL_REARMED_S, component_entry
 from personalscraper.app.notifications.titles import path_title
@@ -77,10 +78,10 @@ from personalscraper.pipeline_events import StepErrored
 
 if TYPE_CHECKING:
     from personalscraper.app.accounts.model import Account
-    from personalscraper.app.accounts.rights import Right
     from personalscraper.app.notifications.push_memory import PushMemory
     from personalscraper.app.store.store import AppStore
     from personalscraper.core.event_bus import EventBus, SubscriptionToken
+    from personalscraper.core.identity import MediaRef
     from personalscraper.i18n import Language
     from personalscraper.push.dispatch import PushChannel
 
@@ -312,6 +313,19 @@ def _no_title(info_hash: str, dispatched_path: str | None) -> None:
     return None
 
 
+def _nobody(media_ref: MediaRef | None, kind: str | None) -> Collection[str]:
+    """Name nobody, for a relay given no lookup: an arrival then goes to who reads every acquisition.
+
+    Args:
+        media_ref: Unused.
+        kind: Unused.
+
+    Returns:
+        No account.
+    """
+    return ()
+
+
 class PushRelay:
     """Pushes the trackers', obligations' and system's events to the accounts that receive them."""
 
@@ -326,6 +340,7 @@ class PushRelay:
         memory: PushMemory | None = None,
         disk_name_of: Callable[[str], str | None] = _no_disk_name,
         notices: PushNotices | None = None,
+        asked_by: Callable[[MediaRef | None, str | None], Collection[str]] = _nobody,
     ) -> None:
         """Build the relay; nothing is read until the first event.
 
@@ -342,7 +357,9 @@ class PushRelay:
             disk_name_of: Names the disk a disk's breaker knows by its uuid, ``None`` when nothing names
                 it; it never raises.
             notices: Where a ``system.*`` push is kept readable; ``None`` keeps none.
+            asked_by: The accounts that asked for a medium, by its ids and its kind; it never raises.
         """
+        self._asked_by = asked_by
         self._notices = notices
         self._accounts = accounts
         self._preferences = preferences
@@ -510,6 +527,9 @@ class PushRelay:
         but may file the show twice (two packs staged): the second filing is held back, here and in every
         process sharing the memory. A later run's new episodes are a new arrival.
 
+        IT GOES WHERE THE CARD GOES (§17): to the accounts that asked for the medium, and to those that read
+        every acquisition. A follower of other titles was told what its neighbour had asked for.
+
         Args:
             event: The filing; one that added nothing is not pushed.
         """
@@ -543,7 +563,18 @@ class PushRelay:
                 memory.remember(key, True, _ARRIVAL_KEPT_S)
 
         title = path_title(str(event.target_path) if event.target_path is not None else event.item) or event.item
-        self._relay(_ARRIVED, _ARRIVED, lambda: {"title": title}, link, object_key=medium, settled=settled)
+        self._relay(
+            _ARRIVED,
+            _ARRIVED,
+            lambda: {"title": title},
+            link,
+            object_key=medium,
+            settled=settled,
+            only=lambda: {
+                *self._asked_by(event.media_ref, kind),
+                *(account.id for account in self._accounts.holding(Right.ACQUISITION_SEE_OTHERS)),
+            },
+        )
 
     def _relay_cross_seed(
         self,
@@ -812,6 +843,7 @@ class PushRelay:
         *,
         object_key: str | None = None,
         settled: Callable[[bool], None] | None = None,
+        only: Callable[[], Collection[str]] | None = None,
     ) -> None:
         """Find who receives the type, then push each of them; never raises.
 
@@ -828,14 +860,16 @@ class PushRelay:
                 for a code with one object only.
             settled: Told, once the sends are done, whether a device took the push: with no
                 device, a dead token or no Firebase, nobody was told. Not called when nobody receives the type.
+            only: The accounts the push is for among those that receive the type; ``None``: every one.
         """
         try:
             right = NOTIFICATION_RIGHTS[NotificationType(notification_type)]
             assert right is not None  # every type relayed here asks a right
+            meant = None if only is None else only()
             recipients = [
                 (account.id, account.language)
                 for account in self._accounts.holding(right)
-                if self._preferences.enabled(account.id, notification_type)
+                if (meant is None or account.id in meant) and self._preferences.enabled(account.id, notification_type)
             ]
             if not recipients:
                 # Nobody holds the right with the switch on: said, so a push expected and not sent can be read.

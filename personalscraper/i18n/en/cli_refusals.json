@@ -33,6 +33,9 @@
     "access_admin_only": "Only an Admin cuts or gives back an account's access.",
     "owner_access": "The server owner's access is never cut.",
     "own_access": "An Admin cannot cut their own access.",
+    "delete_admin_only": "Only an Admin deletes an account.",
+    "owner_delete": "The server owner's account is never deleted.",
+    "own_delete": "An Admin cannot delete their own account.",
     "admin_owner_only": "Only the server's owner gives the Admin role.",
     "owner_admin": "The server owner's account never leaves the Admin role."
   },
@@ -80,6 +83,8 @@
     "unavailable": "A metadata provider did not answer; try again later."
   },
   "library": {
+    "folder_unreadable": "One of this medium's folders cannot be read whole: nothing was done.",
+    "folders_changed": "The folders of this medium changed since they were shown: nothing was done. Read them again, then decide.",
     "locked": "The pipeline holds the library: try again when the run ends; nothing was deleted.",
     "obligations_unreadable": "The seeding obligations cannot be read: nothing was deleted while what a tracker is still owed is unknown.",
     "unavailable": "The library index (library.db) is unreadable or absent; nothing was read or changed."

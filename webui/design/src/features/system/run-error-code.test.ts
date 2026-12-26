@@ -36,6 +36,7 @@ const CODES: Record<Exclude<Code, typeof HEALTH>, Record<string, string | number
   clean_failed: { problems: "step.enforce.sanitize_failed" },
   scrape_failed: { error: "TMDB down" },
   provider_key_refused: { provider: "tmdb" },
+  library_folder_taken: { folder: "Heat (1995)" },
   enforce_failed: { problems: "step.enforce.sanitize_failed" },
   verify_blocked: { status: "blocked", checks: "no_empty_dirs" },
   verify_blocked_at_dispatch: { status: "blocked", checks: "no_empty_dirs" },

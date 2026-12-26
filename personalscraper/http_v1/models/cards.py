@@ -335,7 +335,7 @@ class RequesterModel(ContractModel):
     """The contract's ``Requester``: who asked for a card's medium, and where.
 
     Attributes:
-        name: The account's display name.
+        name: The account's display name; the one it had, once deleted.
         via: Where it asked.
     """
 
@@ -351,12 +351,14 @@ class CardAccountModel(ContractModel):
 
     Attributes:
         id: The account's key.
-        name: Its display name.
+        name: Its display name; the one it had, once deleted.
+        removed: True for a deleted account; left out for any other.
         via: Where this account asked; always set by the server, optional on the wire so an older answer still reads.
     """
 
     id: str
     name: str
+    removed: bool | None = None
     via: Literal["follow", "followRemoved", "qbittorrent", "request", "requestRemoved"] | None = None
 
     @classmethod
@@ -369,7 +371,8 @@ class CardAccountModel(ContractModel):
         Returns:
             The body.
         """
-        return cls(id=requester.account_id, name=requester.name, via=requester.via.value)
+        named = cls(id=requester.account_id, name=requester.name, via=requester.via.value)
+        return named.model_copy(update={"removed": True}) if requester.removed else named
 
 
 class QueueCardModel(ContractModel):

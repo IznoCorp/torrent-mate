@@ -231,6 +231,7 @@ class ProviderSearch:
         follows: _FollowLookup | None = None,
         owned_copy: Callable[[MediaRef], OwnedCopy | None] | None = None,
         titles: OneTitle | None = None,
+        reads: Callable[[Actor, FollowedSeries], bool] | None = None,
     ) -> None:
         """Hold the seams; no provider is asked and no database opened yet.
 
@@ -247,7 +248,9 @@ class ProviderSearch:
                 composer owns its lifecycle.
             owned_copy: Reads the held copy of an owned film (``ownedCopy``, row 1012); ``None`` reads none.
             titles: The titles the library says (row 811): a result the library holds is said with its title.
+            reads: Whether a reader may read a follow, and so be told of it; ``None`` tells every one.
         """
+        self._reads = reads
         self._titles = titles
         self._clients = clients
         self._indexer_db = indexer_db
@@ -305,7 +308,11 @@ class ProviderSearch:
                 self._cache.put(query, kind, ranked)
         page = [_medium_of(item) for item in ranked[offset : offset + limit]]
         return SearchPage(
-            results=tuple(self._flag_facts(page)), total=len(ranked), offset=offset, limit=limit, degraded=degraded
+            results=tuple(self._flag_facts(actor, page)),
+            total=len(ranked),
+            offset=offset,
+            limit=limit,
+            degraded=degraded,
         )
 
     @requires("searchProviderById")
@@ -335,7 +342,7 @@ class ProviderSearch:
             medium = self._fetch(tvdb_client if provider == "tvdb" else tmdb_client, provider, id, kind)
         if medium is None:
             raise refuse_not_found(provider)
-        return self._flag_facts([medium])[0]
+        return self._flag_facts(actor, [medium])[0]
 
     @requires("searchProviderById")
     def lookup(self, actor: Actor, provider: str, provider_id: str) -> tuple[SearchedMedium, ...]:
@@ -369,7 +376,7 @@ class ProviderSearch:
             else:
                 client = tvdb_client if provider == "tvdb" else tmdb_client
                 found.extend(self._fetch(client, provider, int(provider_id), kind) for kind in _LOOKUP_KINDS)
-        return tuple(self._flag_facts([medium for medium in found if medium is not None]))
+        return tuple(self._flag_facts(actor, [medium for medium in found if medium is not None]))
 
     def _by_imdb(self, tmdb_client: object, imdb_id: str) -> list[SearchedMedium | None]:
         """Resolve an IMDb id at TMDB's find endpoint and fetch what it numbers.
@@ -501,18 +508,19 @@ class ProviderSearch:
         )
         return ranked, degraded
 
-    def _flag_facts(self, media: list[SearchedMedium]) -> list[SearchedMedium]:
+    def _flag_facts(self, actor: Actor, media: list[SearchedMedium]) -> list[SearchedMedium]:
         """Flag what the library and the follows already hold, by provider id.
 
         ``owned``: the pipeline REPLACES an existing version, so the interface asks before
         following one. A film is owned when a live file holds it; a show as soon as ANY live
-        episode file exists. ``followed``: a standing follow holds the id. Neither probe runs
+        episode file exists. ``followed``: a standing follow of the reader's holds the id. Neither probe runs
         when it is not wired (no indexer, no follow store) or there is nothing to flag. A probe
         that is wired but cannot be read raises: a degraded read never affirms a value, and
         ``followed=False`` on a title the reader follows would be a false one. ``owned_copy``: an owned
         film's held copy, as the replacement dialog reads it (row 1012), read once per owned film.
 
         Args:
+            actor: The reader: a follow it does not read is not told to it.
             media: The media to flag.
 
         Returns:
@@ -527,9 +535,9 @@ class ProviderSearch:
                 flagged = [replace(medium, owned=_is_owned(checker, medium)) for medium in flagged]
             finally:
                 checker.close()
-        follows = self._follows
+        follows, reads = self._follows, self._reads
         if follows is not None:
-            flagged = _flag_followed(follows, flagged)
+            flagged = _flag_followed(follows, flagged, lambda row: reads is None or reads(actor, row))
         reader = self._owned_copy
         if reader is not None:
             flagged = [
@@ -601,16 +609,20 @@ def _is_owned(checker: _OwnershipProbe, medium: SearchedMedium) -> bool:
     return checker.owns(ref, kind="movie") if medium.kind == "movie" else len(checker.owned_pairs(ref)) > 0
 
 
-def _flag_followed(follows: _FollowLookup, media: list[SearchedMedium]) -> list[SearchedMedium]:
+def _flag_followed(
+    follows: _FollowLookup, media: list[SearchedMedium], reads: Callable[[FollowedSeries], bool]
+) -> list[SearchedMedium]:
     """Flag which media a standing follow holds, in ONE lookup for the whole page.
 
     The lookup is P1's, within each medium's kind (TMDB numbers films and shows apart). A row
     stands when its scope is ``follow`` (a one-off request is not a follow) and it is not
-    removed; a paused follow stands.
+    removed; a paused follow stands. A follow the reader does not read is not told to it: flagged,
+    it named another account's ask, and closed the add to an account that could then never join it.
 
     Args:
         follows: The follow lookup.
         media: The media of the page.
+        reads: Whether the reader reads a follow; asked of the rows that stand only.
 
     Returns:
         The same media, in the same order, with ``followed`` set.
@@ -618,7 +630,7 @@ def _flag_followed(follows: _FollowLookup, media: list[SearchedMedium]) -> list[
     kinds: list[FollowKind] = ["movie" if medium.kind == "movie" else "show" for medium in media]
     answers = follows.find_all_by_refs([(_ref_of(medium), kind) for medium, kind in zip(media, kinds, strict=True)])
     return [
-        replace(medium, followed=any(row.scope == "follow" and row.removed_at is None for row in rows))
+        replace(medium, followed=any(row.scope == "follow" and row.removed_at is None and reads(row) for row in rows))
         for medium, rows in zip(media, answers, strict=True)
     ]
 

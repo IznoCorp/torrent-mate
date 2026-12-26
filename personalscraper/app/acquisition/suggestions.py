@@ -470,7 +470,7 @@ class Suggestions:
         return [
             row
             for row in rows
-            if _key_of(row) not in rejected and not _is_followed(store, row) and not _is_owned(ownership, row)
+            if _key_of(row) not in rejected and not self._follows(actor, store, row) and not _is_owned(ownership, row)
         ]
 
     @requires("rejectSuggestion")
@@ -556,6 +556,28 @@ class Suggestions:
             log.warning("app.acquisition.suggestions.index_unavailable")
         return titles
 
+    def _follows(self, actor: Actor, store: AcquireStore, row: SuggestionRow) -> bool:
+        """Whether a standing follow the reader reads holds the title's provider id.
+
+        The lookup is within the title's kind (TMDB numbers films and shows apart). A row stands when its
+        scope is ``follow`` and it is not removed; a paused follow stands. Another account's follow hides
+        nothing: a title missing from a reader's deck told it what its neighbour follows.
+
+        Args:
+            actor: The reader.
+            store: The acquire store.
+            row: The deck row.
+
+        Returns:
+            ``True`` when at least one such follow stands; ``False`` for an id no follow can hold.
+        """
+        ref = media_ref_of(row.provider, row.provider_id, row.external_ids)
+        if ref is None:
+            return False
+        return any(
+            _stands(f) and self._reads(actor, store, f) for f in store.follow.find_all_by_ref(ref, kind=row.kind)
+        )
+
     def _reads(self, actor: Actor, store: AcquireStore, row: FollowedSeries) -> bool:
         """Whether the reader may read a follow, and so be told its title (DESIGN § 2.3).
 
@@ -611,25 +633,6 @@ def _split_seed(seed_key: str) -> tuple[str, str]:
     """
     provider, _, provider_id = seed_key.partition(":")
     return provider, provider_id
-
-
-def _is_followed(store: AcquireStore, row: SuggestionRow) -> bool:
-    """Whether a standing follow holds the title's provider id.
-
-    The lookup is within the title's kind (TMDB numbers films and shows apart). A row stands when
-    its scope is ``follow`` and it is not removed; a paused follow stands.
-
-    Args:
-        store: The acquire store.
-        row: The deck row.
-
-    Returns:
-        ``True`` when at least one matching follow stands; ``False`` for an id no follow can hold.
-    """
-    ref = media_ref_of(row.provider, row.provider_id, row.external_ids)
-    if ref is None:
-        return False
-    return any(_stands(f) for f in store.follow.find_all_by_ref(ref, kind=row.kind))
 
 
 def _is_owned(ownership: OwnershipReader, row: SuggestionRow) -> bool:

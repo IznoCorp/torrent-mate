@@ -122,7 +122,7 @@ class AcquireFacts:
         self,
         *,
         open_store: Callable[[], AcquireStore],
-        name_of: Callable[[AccountId], str],
+        name_of: Callable[[AccountId], tuple[str, bool]],
         owner: Callable[[], AccountId],
         cadence: Cadence | None = None,
         clock: Callable[[], float] = time.time,
@@ -135,7 +135,7 @@ class AcquireFacts:
 
         Args:
             open_store: Opens ``acquire.db`` for one call; the store is closed after it.
-            name_of: An account's display name.
+            name_of: An account's display name, and whether the account was deleted.
             owner: The account a requester-less follow is the ask of (ruling 9).
             cadence: The global cadence policy the search pass gates rows by; without it no row says when
                 its next search is due.
@@ -425,7 +425,8 @@ class AcquireFacts:
         if follow is not None and follow.removed_at is not None:
             removed = RequesterVia.REQUEST_REMOVED if follow.scope == "request" else RequesterVia.FOLLOW_REMOVED
             accounts = [(account, removed) for account, _ in accounts]
-        return tuple(CardRequester(account, self._name_of(account), via) for account, via in accounts)
+        named = [(account, via, *self._name_of(account)) for account, via in accounts]
+        return tuple(CardRequester(account, name, via, removed) for account, via, name, removed in named)
 
 
 class AcquireTrackers:

@@ -77,12 +77,19 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   // An account's access, cut or given back by an Admin (the operator,
   // 2026-10-04); the caller's role kind is the handler's check, as the reset's.
   setAccountAccess: "accounts.manage",
+  // An account deleted by an Admin (§ 17); its role kind, the owner and the caller are the handler's checks.
+  deleteAccount: "accounts.manage",
   createRole: "accounts.manage",
   updateRole: "accounts.manage",
   // A role nobody holds and nobody starts on (the operator, 2026-10-04; ruling A);
   // what it may not be is the handler's check, as the other role writes'.
   deleteRole: "accounts.manage",
 
+  // An id several folders hold (§ 8): read and settled by who may delete one of them. Saying one is another medium
+  // opens a decision: the right that settles decisions; the server asks the two others the act needs.
+  readLibraryDuplicates: "library.delete",
+  keepLibraryFolder: "library.delete",
+  reidentifyLibraryFolder: "pipeline.control",
   readLibraryItems: "library.read",
   readLibraryCategories: "library.read",
   readLibraryRecent: "library.read",

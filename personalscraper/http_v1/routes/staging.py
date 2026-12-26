@@ -17,6 +17,7 @@ from typing import Annotated, Any, Final, Literal
 from fastapi import APIRouter, Body, Depends, Path, Query
 
 from personalscraper.app.accounts.actor import Actor
+from personalscraper.app.accounts.rights import Right
 from personalscraper.app.errors import (
     AppBadRequest,
     AppConflict,
@@ -455,8 +456,13 @@ def read_staged_media_copies(
         ``keeps_files``, ``only_copy`` or ``unknown``.
 
     Raises:
-        AppNotFound: ``media.not_found``.
+        AppNotFound: ``media.not_found``, for a medium whose card the actor does not read too: the answer
+            tells nothing of it.
     """
     with _answered():
+        if not signed_in.holds(Right.ACQUISITION_SEE_OTHERS):
+            staging = app_services.tunnels.cards().staging(signed_in)
+            if media_id not in {card.media_id for card in (*staging.stuck, *staging.moving, *staging.settled)}:
+                raise StagedMediumNotFound(media_id)
         copies = app_services.tunnels.staged.copies(signed_in, media_id)
     return CopiesModel.from_copies(copies)

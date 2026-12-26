@@ -1122,6 +1122,7 @@
       "othersToo_other": "“Save” also writes the {{count}} other settings pending in Settings.",
       "notFollowed": "This medium is not followed: it has no floor to set.",
       "notOwn": "You do not set this follow's quality: only an account that asked for it, whose role chooses its quality, can.",
+      "floorNotOwn": "You did not ask for this follow: its minimum resolution is set by the accounts that did.",
       "ambiguous": "Several follows carry this title: open the profile from the card of the follow you mean.",
       "acceptedNow": "Accepted tracks: {{audio}}.",
       "readOnlyDefault": "Your role does not change the configuration.",
@@ -1235,7 +1236,7 @@
         "below_threshold": "No candidate reached the automatic confidence threshold.",
         "mid_band": "The best candidate was at medium confidence — a human check is requested.",
         "ambiguous": "Several candidates were too close to decide automatically.",
-        "manual": "Folder sent by hand from the preparation area."
+        "manual": "Folder sent to identification by hand."
       },
       "decisionState": {
         "resolved": "Settled",
@@ -1708,6 +1709,7 @@
         "sort_refused": "Sort by category refused.",
         "clean_failed": "Name cleaning failed.",
         "scrape_failed": "Identification failed.",
+        "library_folder_taken": "Another library folder is already named “{{folder}}”: the two are never merged, no file moved. Choose another identity, or settle that folder first.",
         "provider_key_refused": "Identification impossible: {{provider}} refuses the key it is given. Replace it, then run again.",
         "enforce_failed": "Standards enforcement failed.",
         "verify_blocked": "Verification blocked. Points not met: {{checks}}.",
@@ -1835,7 +1837,59 @@
         "tvprog": "TV programs",
         "theater": "Theater"
       },
-      "rowLine": "{{year}} · {{kind}}"
+      "rowLine": "{{year}} · {{kind}}",
+      "sameId": {
+        "heading_one": "{{count}} identifier held by several folders",
+        "heading_other": "{{count}} identifiers held by several folders",
+        "note": "An identifier names a single medium. For each case, say whether it is the same medium twice, or whether one folder is another medium identified wrongly. Nothing is deleted without your confirmation.",
+        "emptyEntries_one": "{{count}} library entry with no file also holds this identifier: keeping a folder removes it.",
+        "emptyEntries_other": "{{count}} library entries with no file also hold this identifier: keeping a folder removes them.",
+        "videos_one": "{{count}} video",
+        "videos_other": "{{count}} videos",
+        "episodes_one": "{{count}} episode",
+        "episodes_other": "{{count}} episodes",
+        "audio": "Audio: {{languages}}",
+        "subtitles": "Subtitles: {{languages}}",
+        "onlyHere": "Only here: {{episodes}}",
+        "andOthers": "{{shown}} and {{count}} more",
+        "otherFiles_one": "{{count}} other file (extra, audio track…)",
+        "otherFiles_other": "{{count}} other files (extras, audio tracks…)",
+        "block": {
+          "disk_unreachable": "Its disk is not plugged in: nothing can be decided while it is missing.",
+          "unreadable": "This folder cannot be read whole: nothing can be decided for now.",
+          "files_differ": "Its videos on the disk are not the ones the index knows: run a library scan, then come back.",
+          "shared": "Another library entry has files in this folder: it cannot be deleted alone."
+        },
+        "kept": "This folder cannot be deleted now. {{reason}}",
+        "keep": "Same medium: keep this one",
+        "keepLast": "Keep this folder",
+        "another": "This is another medium",
+        "identifying": "Looking for what “{{folder}}” may be…",
+        "identifyRefused": "This folder could not be sent to identification: nothing changed.",
+        "confirm": {
+          "heading": "Keep this folder of “{{title}}”?",
+          "kept": "Kept: ",
+          "going": "Deleted, files included:",
+          "entriesOnly": "No file is deleted: only the empty entries leave the library.",
+          "value_one": "{{count}} video · {{size}}",
+          "value_other": "{{count}} videos · {{size}}",
+          "lostStrong": "The folder kept does not have these episodes:",
+          "lost": " {{episodes}}. They will be lost.",
+          "others_one": "{{count}} other file of these folders goes too (extra, audio track…).",
+          "others_other": "{{count}} other files of these folders go too (extras, audio tracks…).",
+          "allOrNone": "If a folder still has to be shared to a tracker, none is deleted.",
+          "act": "Delete the others",
+          "actEntries": "Remove the empty entries",
+          "cancel": "Cancel"
+        },
+        "deleting": "Deleting the other folders of “{{title}}”…",
+        "deleted": "“{{title}}” now has a single folder.",
+        "refused": "The deletion was refused: nothing was deleted.",
+        "keptHeading": "“{{title}}”: the deletion is not done",
+        "keptAll": "No file was deleted.",
+        "keptPartly": "Some of the files were deleted before the failure.",
+        "close": "Close"
+      }
     },
     "acquisition": {
       "nowNoteLead": "“In progress” view — what moves, on its own.",
@@ -2697,6 +2751,18 @@
         "roleRequired": "Choose the account’s starting role.",
         "chooseRole": "Choose a role…"
       },
+      "accountDelete": {
+        "act": "Delete the account",
+        "deleting": "Deleting…",
+        "heading": "Delete {{name}}'s account?",
+        "body": "Its sessions close at once and the account is gone for good.",
+        "kept": "What it asked for stays and goes on, marked “account deleted”. “Reassign”, on a follow's sheet, gives it to another account.",
+        "plex": "If they sign in with Plex again, a new account is created. To keep them out, cut their access instead.",
+        "confirm": "Delete the account",
+        "cancel": "Cancel",
+        "done": "{{name}}'s account deleted: its requests stay.",
+        "refused": "The account's deletion was refused."
+      },
       "roleDelete": {
         "act": "Delete the role",
         "deleting": "Deleting…",
@@ -2951,6 +3017,7 @@
         "asked": "requested by {{name}}",
         "request": "requested by {{name}}, for this season",
         "requestOfSeason": "requested by {{name}}, for season {{season}}",
+        "removedAccount": "{{name}} (account deleted)",
         "unknown": "unknown origin"
       },
       "plexMatch": "Plex recognised it as “{{title}}”, not as this title.",
@@ -3570,7 +3637,7 @@
         "blockedHeadingOne": "“{{title}}” cannot be deleted",
         "blockedHeadingMany": "{{count}} titles cannot be deleted",
         "heldByRows": "present {{count}} times, one identifier",
-        "ambiguousText": "This medium is present several times in the library under one identifier. This screen cannot delete just one of them: nothing is deleted.",
+        "ambiguousText": "This medium is present several times in the library under one identifier: nothing is deleted from here. Compare its folders at the top of the Library, under “held by several folders”.",
         "close": "Close",
         "keptHeadingOne": "“{{title}}” is kept",
         "keptHeadingMany": "{{count}} media are kept",
@@ -4151,6 +4218,9 @@
       "access_admin_only": "Only an Admin cuts or restores an account's access.",
       "owner_access": "The Plex server owner's access is never cut.",
       "own_access": "Your own access is not cut from here.",
+      "delete_admin_only": "Only an Admin deletes an account.",
+      "owner_delete": "The Plex server owner's account is never deleted.",
+      "own_delete": "Your own account is not deleted from here.",
       "admin_owner_only": "Only the Plex server's owner gives the Admin role.",
       "owner_admin": "The Plex server owner's account never leaves the Admin role."
     },
@@ -4193,7 +4263,9 @@
     "library": {
       "locked": "The pipeline is running: the library cannot be modified while it runs. Try again when the run ends.",
       "obligations_unreadable": "The seeding obligations cannot be read: nothing is deleted while what a tracker is still owed is unknown.",
-      "unavailable": "The library is unavailable: the server cannot read it right now. Try again in a moment."
+      "unavailable": "The library is unavailable: the server cannot read it right now. Try again in a moment.",
+      "folders_changed": "The folders of this medium changed since they were shown: nothing was done. Read them again, then decide.",
+      "folder_unreadable": "One of this medium's folders cannot be read whole: nothing was done."
     },
     "acquisition": {
       "not_found": "This acquisition is unknown: nothing is followed or requested under this identifier, and the library does not hold it.",

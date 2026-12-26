@@ -127,7 +127,13 @@ class _Filing:
         self.events: list[Event] = []
         bus = EventBus()
         bus.subscribe(Event, self.events.append)
-        PushRelay(AppStoreAccounts(store), AppStoreSwitches(store), self.push, defer=lambda send: send()).subscribe(bus)
+        PushRelay(
+            AppStoreAccounts(store),
+            AppStoreSwitches(store),
+            self.push,
+            defer=lambda send: send(),
+            asked_by=lambda ref, kind: (_FOLLOWER,),
+        ).subscribe(bus)
         self.index = MediaIndex(db_path, event_bus=EventBus())
         self.dispatcher = Dispatcher(config, Settings(), self.index, event_bus=bus)
 

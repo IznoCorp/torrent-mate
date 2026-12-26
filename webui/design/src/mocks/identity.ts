@@ -52,6 +52,8 @@ type Dialled = {
   deletedRoles: string[];
   /** Accounts « Comptes » created. */
   createdAccounts: HeldAccount[];
+  /** Accounts « Comptes » deleted, as they stood: what they asked for still names them. */
+  removedAccounts: HeldAccount[];
   /** Accounts assigned another role since the seed, by account id. */
   assigned: Record<string, string>;
   /** Accounts an Admin cut: their sign-ins are refused until the switch is back on. */
@@ -119,6 +121,7 @@ function dials(): Dialled {
       createdRoles: [],
       deletedRoles: [],
       createdAccounts: [],
+      removedAccounts: [],
       assigned: {},
       accessCut: [],
       sessionsEnded: [],
@@ -165,7 +168,7 @@ export type HeldAccount = {
 
 /** Every account: the owner first, then the invented ones. */
 export function heldAccounts(): HeldAccount[] {
-  const { assigned, createdAccounts, testRoster } = dials();
+  const { assigned, createdAccounts, removedAccounts, testRoster } = dials();
   return [
     { id: ACCOUNT.id, name: accountName(), email: ACCOUNT.email, role: ACCOUNT.role,
       signInKind: ACCOUNT.signInKind as Schemas["SignInKind"], avatar: ACCOUNT.avatar,
@@ -173,7 +176,7 @@ export function heldAccounts(): HeldAccount[] {
     ...(ACCOUNTS.accounts as HeldAccount[]),
     ...(testRoster ? (ACCOUNTS.testAccounts as HeldAccount[]) : []),
     ...createdAccounts,
-  ].map((one) => {
+  ].filter((one) => !removedAccounts.some((gone) => gone.id === one.id)).map((one) => {
     // A ROLE GIVEN AGAIN ENDS THE DEMOTION a link made: the fact is gone.
     if (assigned[one.id] === undefined) return one;
     const { demotedFrom: _ended, ...promoted } = one;
@@ -188,6 +191,12 @@ export const roster = {
   renameRole: (id: string, name: string) => { dials().roleNames[id] = name; },
   setRoleRights: (id: string, rights: Right[]) => { dials().roleRights[id] = [...rights]; },
   addAccount: (account: HeldAccount) => { dials().createdAccounts.push(account); },
+  /** Deletes one account: its sessions end with it, and what it asked for keeps naming it. */
+  removeAccount: (account: HeldAccount) => {
+    const state = dials();
+    state.removedAccounts.push(account);
+    if (!state.sessionsEnded.includes(account.id)) state.sessionsEnded.push(account.id);
+  },
   assign: (id: string, role: string) => { dials().assigned[id] = role; },
   /**
    * Cuts one account's access or gives it back (the operator, 2026-10-04). A
@@ -344,13 +353,15 @@ export function requestersOf(title: string): Schemas["AccountRef"][] {
   const named = (ids: string[]) => ids
     .map((id): Schemas["AccountRef"] | undefined => {
       const one = heldAccounts().find((held) => held.id === id) ?? (adopted?.id === id ? adopted : undefined);
-      return one === undefined ? undefined : { id: one.id, name: one.name };
+      if (one !== undefined) return { id: one.id, name: one.name };
+      const gone = state.removedAccounts.find((held) => held.id === id);
+      return gone === undefined ? undefined : { id: gone.id, name: gone.name, removed: true };
     })
     .filter((one): one is Schemas["AccountRef"] => one !== undefined);
   if (state.moved[title]) return named(state.moved[title]);
   if (!state.inventedRequests && signedInId() === ACCOUNT.id) return named([ACCOUNT.id]);
   const requests = ACCOUNTS.requests as Record<string, string[]>;
-  return named([ACCOUNT.id, ...heldAccounts().filter((one) => requests[one.id]?.includes(title)).map((one) => one.id)]);
+  return named([ACCOUNT.id, ...[...heldAccounts(), ...state.removedAccounts].filter((one) => requests[one.id]?.includes(title)).map((one) => one.id)]);
 }
 
 /**

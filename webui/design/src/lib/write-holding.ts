@@ -102,6 +102,17 @@ export const WRITE_HOLDING: Readonly<Declared> = {
   deleteRole: {
     method: "DELETE", template: "/roles/{roleId}", holding: "never", gesture: "screens.accounts.roleDelete.act",
   },
+  // A REPLAY DAYS LATER would delete, or send to identification, a folder decided on another state.
+  keepLibraryFolder: {
+    method: "POST", template: "/library/duplicates/keep", holding: "never", gesture: "screens.library.sameId.keep",
+  },
+  reidentifyLibraryFolder: {
+    method: "POST", template: "/library/duplicates/reidentify", holding: "never", gesture: "screens.library.sameId.another",
+  },
+  // A REPLAY DAYS LATER would delete an account its Admin kept since.
+  deleteAccount: {
+    method: "DELETE", template: "/accounts/{accountId}", holding: "never", gesture: "screens.accounts.accountDelete.act",
+  },
   // THE AUDITOR'S RULING (row 764): REMOVES THE PAIR'S OWN CLIENT ENTRY (a torrent, without its files),
   // and excludes the pair in the same call.
   cutCrossSeed: {

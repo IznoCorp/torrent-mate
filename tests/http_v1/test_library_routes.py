@@ -597,6 +597,7 @@ class TestDeleteLibraryItems:
                     "owedUntil": None,
                     "tracker": None,
                     "foldersDeleted": 1,
+                    "foldersPartlyDeleted": 0,
                 },
                 {
                     "ref": {"provider": "tvdb", "providerId": "79168"},
@@ -605,6 +606,7 @@ class TestDeleteLibraryItems:
                     "owedUntil": None,
                     "tracker": None,
                     "foldersDeleted": 1,
+                    "foldersPartlyDeleted": 0,
                 },
             ]
         }
@@ -976,6 +978,7 @@ class TestDeleteLibraryItemsEndToEnd:
                     "owedUntil": added_at + 86_400,
                     "tracker": None,
                     "foldersDeleted": 0,
+                    "foldersPartlyDeleted": 0,
                 }
             ]
         }
@@ -1107,6 +1110,7 @@ class TestDeleteLibraryItemsEndToEnd:
                 "owedUntil": None,
                 "tracker": "tracker-bare",
                 "foldersDeleted": 0,
+                "foldersPartlyDeleted": 0,
             }
         ]
         assert (folder / "movie.mkv").is_file()
@@ -1139,6 +1143,7 @@ class TestDeleteLibraryItemsEndToEnd:
                 "owedUntil": None,
                 "tracker": None,
                 "foldersDeleted": 0,
+                "foldersPartlyDeleted": 0,
             }
         ]
         assert (folder / "movie.mkv").is_file()

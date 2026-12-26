@@ -78,6 +78,8 @@ const GONE = "ne sont plus sur les disques"; // french-ok: folders the disks no 
 const ROW_ONLY = "« Yannick » retiré de la médiathèque"; // french-ok: the toast when no file went
 const CANNOT = "« Yannick » ne peut pas être supprimé"; // french-ok: the refused heading
 const UNREAD = "Ce que le serveur ferait de cette suppression n'a pas pu être lu."; // french-ok: the read failed
+const PART_GONE = "Une partie des fichiers a été supprimée avant"; // french-ok: a removal failed part way
+const STAYS_WHOLE = "Ce qui est gardé reste entier"; // french-ok: the closing line when no file went
 const DELETE = "Supprimer"; // french-ok: the confirming button
 
 /** Every sentence of the dialog's body, manifest entries included. */
@@ -133,7 +135,7 @@ describe("the delete dialog over the server's verdict", () => {
 
   it("lists each folder of a medium filed in several, and tells the deletion their count", async () => {
     preview = [verdict(YANNICK, { folders: ["films/Yannick (2023)", "films/Yannick (2023) [1080p]"] })];
-    deleted = [{ ref: YANNICK.ref, outcome: "deleted", reason: null, owedUntil: null, tracker: null, foldersDeleted: 2 }];
+    deleted = [{ ref: YANNICK.ref, outcome: "deleted", reason: null, owedUntil: null, tracker: null, foldersDeleted: 2, foldersPartlyDeleted: 0 }];
 
     await openDeleteDialog([YANNICK]);
     expect(body()).toContain(IN_TWO);
@@ -145,13 +147,24 @@ describe("the delete dialog over the server's verdict", () => {
 
   it("says a medium whose folders left the disks loses its row alone, before and after the act", async () => {
     preview = [verdict(YANNICK, { folders: [], foldersGone: 1 })];
-    deleted = [{ ref: YANNICK.ref, outcome: "deleted", reason: null, owedUntil: null, tracker: null, foldersDeleted: 0 }];
+    deleted = [{ ref: YANNICK.ref, outcome: "deleted", reason: null, owedUntil: null, tracker: null, foldersDeleted: 0, foldersPartlyDeleted: 0 }];
 
     await openDeleteDialog([YANNICK]);
     expect(body()).toContain(GONE);
     await opened[0].actions.find((action) => action.text === DELETE)?.run?.();
 
     expect(toasts.join(" ")).toContain(ROW_ONLY);
+  });
+
+  it("says a medium whose removal failed part way lost files, never that it stays whole", async () => {
+    deleted = [{ ref: YANNICK.ref, outcome: "kept", reason: "failed", owedUntil: null, tracker: null, foldersDeleted: 0, foldersPartlyDeleted: 1 }];
+
+    await openDeleteDialog([YANNICK]);
+    await opened[0].actions.find((action) => action.text === DELETE)?.run?.();
+
+    const said = JSON.stringify(opened[1].body);
+    expect(said).toContain(PART_GONE);
+    expect(said).not.toContain(STAYS_WHOLE);
   });
 
   it("offers nothing for an identity two library rows hold", async () => {

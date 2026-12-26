@@ -14,7 +14,7 @@ from personalscraper.app.accounts.actor import Actor, RoleKind
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.accounts.events import AccountRightsChanged, RightsChangeCause
 from personalscraper.app.accounts.ids import AccountId, RoleId
-from personalscraper.app.accounts.model import Account, Grantor, Role, is_email
+from personalscraper.app.accounts.model import Account, Grantor, RemovedAccount, Role, is_email
 from personalscraper.app.accounts.passwords import hash_password, policy_refusal
 from personalscraper.app.accounts.views import (
     AccountSummaryView,
@@ -230,6 +230,41 @@ class RosterService:
         elif moved:
             log.info("account_access_cut", account_id=account.id, sessions_revoked=revoked, by=actor.account_id)
         return summary
+
+    @requires("deleteAccount")
+    def delete_account(self, actor: Actor, account_id: str) -> None:
+        """Delete an account — an Admin's act; what it asked for stays, said to belong to a removed account.
+
+        The Admin check comes first, as for its access. The sessions end with the account, in the same
+        ``BEGIN IMMEDIATE`` transaction: its next request is refused. Its requests stay in ``acquire.db`` under
+        its key, with the floors and the pauses it had set on them: nothing starts, stops or is downloaded again
+        because an account went. The last Admin and the Plex server's owner are never deleted. A person of the
+        Plex server who signs in again is given a new account; keeping them out is cutting the access.
+
+        Args:
+            actor: The signed-in actor (``accounts.manage``).
+            account_id: The account.
+
+        Raises:
+            AppForbidden: ``account.delete_admin_only`` — the caller's role is not Admin, whatever the account;
+                ``account.owner_delete``; ``account.own_delete``.
+            AppNotFound: ``account.unknown``.
+            AppConflict: ``account.last_admin``.
+        """
+        if actor.role_kind is not RoleKind.ADMIN:
+            raise AppForbidden("Only an Admin deletes an account.", code=RefusalCode.ACCOUNT_DELETE_ADMIN_ONLY)
+        store = self._store
+        with store.immediate():
+            account = store.accounts.account(AccountId(account_id))
+            if account is None:
+                raise AppNotFound("No account answers this identity.", code=RefusalCode.ACCOUNT_UNKNOWN)
+            role = store.roles.role(account.role_id)
+            assert role is not None  # an account's role is a foreign key: it always exists
+            account.check_deletable(
+                by=actor.account_id, role=role, admins=store.accounts.count_on_role_kind(RoleKind.ADMIN)
+            )
+            store.accounts.delete_account(RemovedAccount.of(account, role), now=self._clock())
+        log.info("account_deleted", account_id=account.id, role_id=role.id, by=actor.account_id)
 
     @staticmethod
     def _summary(account: Account, role: Role) -> AccountSummaryView:

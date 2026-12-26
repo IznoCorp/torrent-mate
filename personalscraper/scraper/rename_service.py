@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import sqlite3
 import unicodedata
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -17,6 +18,7 @@ from personalscraper.scraper.episode_manager import SUBTITLE_EXTENSIONS
 
 if TYPE_CHECKING:
     from personalscraper.core.destruction_port import DestructionPort
+    from personalscraper.core.filing_port import FiledRecords
     from personalscraper.scraper._shared import ScrapeResult
 
 log = get_logger("scraper")
@@ -149,6 +151,30 @@ def _rename_dir_case_safe(source: Path, target: Path) -> Path:
     return target
 
 
+def _rename_filed(current: Path, new_path: Path, filings: FiledRecords | None) -> None:
+    """Rename a library folder with what is recorded of it, or leave both as they were.
+
+    Args:
+        current: The folder.
+        new_path: Its new name.
+        filings: The records naming it by its path; ``None`` when they could not be opened.
+
+    Raises:
+        OSError: The rename failed, or the records cannot follow: the folder keeps its name.
+    """
+    if filings is None:
+        raise OSError("its seeding records cannot be read, so they could not follow it")
+    renamed = False
+    try:
+        with filings.moving_filed(current, new_path):
+            _rename_dir_case_safe(current, new_path)
+            renamed = True
+    except sqlite3.Error as exc:
+        if renamed:
+            _rename_dir_case_safe(new_path, current)
+        raise OSError(f"its seeding records could not follow it: {exc}") from exc
+
+
 def apply_canonical_dir_rename(
     current: Path,
     canonical_name: str,
@@ -157,6 +183,8 @@ def apply_canonical_dir_rename(
     result: ScrapeResult,
     media_type: str,
     journal: DestructionPort,
+    staging_dir: Path | None = None,
+    filings: FiledRecords | None = None,
 ) -> Path:
     """Rename a media directory to its canonical name (case-safe, NFC-aware).
 
@@ -185,6 +213,11 @@ def apply_canonical_dir_rename(
     * **target present, ``samefile`` failing** — no merge, an error (R-10):
       unknown is not « distinct ».
 
+    A LIBRARY FOLDER (one outside *staging_dir*) IS NEVER MERGED: the folder that holds the name keeps its files,
+    whatever the two NFOs say. A merge there would replace a library video with no deletion permit asked, and the
+    NFO read is the one before the scrape, so it names the identity the folder is leaving. ``result.folder_taken``
+    names the folder in the way. Its plain rename takes its seeding records along (*filings*), or does not happen.
+
     On an :class:`OSError` the message is recorded on ``result.error`` and
     *current* is returned unchanged — the caller MUST check ``result.error`` and
     abort. On a successful move ``result.media_path`` is set to the new path.
@@ -197,6 +230,9 @@ def apply_canonical_dir_rename(
             ``error`` on OS failure, ``warnings`` on partial merge).
         media_type: ``"movie"`` or ``"tvshow"``: which NFO the identity guard reads.
         journal: The destructive journal the merge is recorded in.
+        staging_dir: The staging root: a folder outside it is the library's. ``None`` when there is none (a scraper
+            built without a config): every folder is then a staged one.
+        filings: What is recorded of a library folder by its path; ``None`` refuses to rename one.
 
     Returns:
         The resulting directory path — the new path on a successful rename/merge,
@@ -214,6 +250,7 @@ def apply_canonical_dir_rename(
     from personalscraper.process._identity import merge_refusal  # noqa: PLC0415 — process imports this module
     from personalscraper.process._journal import journaled, merge_failure  # noqa: PLC0415
 
+    in_library = staging_dir is not None and not current.is_relative_to(staging_dir)
     try:
         if new_path.exists():
             # Case-only rename trap (macOS case-insensitive FS): the target
@@ -222,8 +259,17 @@ def apply_canonical_dir_rename(
             # R-10: a samefile that cannot answer raises here, into the refusal below.
             is_same_dir = current.samefile(new_path)
             if is_same_dir:
-                _rename_dir_case_safe(current, new_path)
+                if in_library:
+                    _rename_filed(current, new_path, filings)
+                else:
+                    _rename_dir_case_safe(current, new_path)
                 log.info("media_folder_renamed", source=current.name, dest=canonical_name)
+            elif in_library:
+                result.error = f"Rename refused, another library folder is named {canonical_name!r}"
+                result.code = StepReasonCode.SCRAPE_RENAME_FAILED
+                result.folder_taken = canonical_name
+                log.warning("library_folder_name_taken", source=current.name, dest=canonical_name)
+                return current
             else:
                 refusal = merge_refusal(media_type, current, new_path)
                 if refusal is not None:
@@ -250,7 +296,10 @@ def apply_canonical_dir_rename(
                     result.warnings.append(f"Partial merge: {merge_failed} item(s) failed")
                     result.reasons.append(StepReason(StepReasonCode.SCRAPE_MERGE_INCOMPLETE, {"count": merge_failed}))
         else:
-            _rename_dir_case_safe(current, new_path)
+            if in_library:
+                _rename_filed(current, new_path, filings)
+            else:
+                _rename_dir_case_safe(current, new_path)
             log.info("media_folder_renamed", source=current.name, dest=canonical_name)
     except OSError as exc:
         result.error = f"Rename/merge failed: {exc}"

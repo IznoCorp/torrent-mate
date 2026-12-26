@@ -1122,6 +1122,7 @@
       "othersToo_other": "« Enregistrer » écrit aussi les {{count}} autres réglages en attente dans Réglages.",
       "notFollowed": "Ce média n'est pas suivi : il n'a pas de plancher à régler.",
       "notOwn": "Vous ne réglez pas la qualité de ce suivi : seul un compte qui l'a demandé, et dont le rôle choisit sa qualité, le peut.",
+      "floorNotOwn": "Vous n'avez pas demandé ce suivi : sa résolution minimale se règle par les comptes qui l'ont demandé.",
       "ambiguous": "Plusieurs suivis portent ce titre : ouvrez le profil depuis la carte du suivi voulu.",
       "acceptedNow": "Pistes acceptées : {{audio}}.",
       "readOnlyDefault": "Votre rôle ne modifie pas la configuration.",
@@ -1235,7 +1236,7 @@
         "below_threshold": "Aucun candidat n'atteignait le seuil de confiance automatique.",
         "mid_band": "Le meilleur candidat était en confiance moyenne — une validation humaine est demandée.",
         "ambiguous": "Plusieurs candidats étaient trop proches pour trancher automatiquement.",
-        "manual": "Dossier envoyé à la main depuis la zone de préparation."
+        "manual": "Dossier envoyé à la main à l'identification."
       },
       "decisionState": {
         "resolved": "Réglée",
@@ -1708,6 +1709,7 @@
         "sort_refused": "Tri par catégorie refusé.",
         "clean_failed": "Nettoyage des noms échoué.",
         "scrape_failed": "Identification échouée.",
+        "library_folder_taken": "Un autre dossier de la médiathèque s'appelle déjà « {{folder}} » : les deux ne sont jamais fusionnés, aucun fichier n'a bougé. Choisissez une autre identité, ou réglez d'abord ce dossier.",
         "provider_key_refused": "Identification impossible : {{provider}} refuse la clé qui lui est donnée. Remplacez-la, puis relancez.",
         "enforce_failed": "Mise aux normes échouée.",
         "verify_blocked": "Vérification bloquée. Points non remplis : {{checks}}.",
@@ -1835,7 +1837,59 @@
         "tvprog": "Programmes TV",
         "theater": "Théâtre"
       },
-      "rowLine": "{{year}} · {{kind}}"
+      "rowLine": "{{year}} · {{kind}}",
+      "sameId": {
+        "heading_one": "{{count}} identifiant porté par plusieurs dossiers",
+        "heading_other": "{{count}} identifiants portés par plusieurs dossiers",
+        "note": "Un identifiant désigne un seul média. Pour chaque cas, dites si c'est le même média en double, ou si un dossier est un autre média mal identifié. Rien n'est supprimé sans votre confirmation.",
+        "emptyEntries_one": "{{count}} fiche de la médiathèque sans aucun fichier porte aussi cet identifiant : garder un dossier la retire.",
+        "emptyEntries_other": "{{count}} fiches de la médiathèque sans aucun fichier portent aussi cet identifiant : garder un dossier les retire.",
+        "videos_one": "{{count}} vidéo",
+        "videos_other": "{{count}} vidéos",
+        "episodes_one": "{{count}} épisode",
+        "episodes_other": "{{count}} épisodes",
+        "audio": "Audio : {{languages}}",
+        "subtitles": "Sous-titres : {{languages}}",
+        "onlyHere": "Seulement ici : {{episodes}}",
+        "andOthers": "{{shown}} et {{count}} autres",
+        "otherFiles_one": "{{count}} autre fichier (bonus, piste audio…)",
+        "otherFiles_other": "{{count}} autres fichiers (bonus, pistes audio…)",
+        "block": {
+          "disk_unreachable": "Son disque n'est pas branché : rien ne peut être décidé tant qu'il manque.",
+          "unreadable": "Ce dossier ne peut pas être lu en entier : rien ne peut être décidé pour l'instant.",
+          "files_differ": "Ses vidéos sur le disque ne sont pas celles que l'index connaît : lancez une analyse de la médiathèque, puis revenez.",
+          "shared": "Une autre fiche de la médiathèque a des fichiers dans ce dossier : il ne peut pas être supprimé seul."
+        },
+        "kept": "Ce dossier ne peut pas être supprimé maintenant. {{reason}}",
+        "keep": "Même média : garder celui-ci",
+        "keepLast": "Garder ce dossier",
+        "another": "C'est un autre média",
+        "identifying": "Recherche de ce que « {{folder}} » peut être…",
+        "identifyRefused": "Ce dossier n'a pas pu être envoyé à l'identification : rien n'a changé.",
+        "confirm": {
+          "heading": "Garder ce dossier de « {{title}} » ?",
+          "kept": "Gardé : ",
+          "going": "Supprimé, fichiers compris :",
+          "entriesOnly": "Aucun fichier n'est supprimé : seules les fiches vides quittent la médiathèque.",
+          "value_one": "{{count}} vidéo · {{size}}",
+          "value_other": "{{count}} vidéos · {{size}}",
+          "lostStrong": "Le dossier gardé n'a pas ces épisodes :",
+          "lost": " {{episodes}}. Ils seront perdus.",
+          "others_one": "{{count}} autre fichier de ces dossiers part aussi (bonus, piste audio…).",
+          "others_other": "{{count}} autres fichiers de ces dossiers partent aussi (bonus, pistes audio…).",
+          "allOrNone": "Si un dossier doit encore être partagé à un tracker, aucun n'est supprimé.",
+          "act": "Supprimer les autres",
+          "actEntries": "Retirer les fiches vides",
+          "cancel": "Annuler"
+        },
+        "deleting": "Suppression des autres dossiers de « {{title}} »…",
+        "deleted": "« {{title}} » n'a plus qu'un dossier.",
+        "refused": "La suppression a été refusée : rien n'a été supprimé.",
+        "keptHeading": "« {{title}} » : la suppression n'est pas faite",
+        "keptAll": "Aucun fichier n'a été supprimé.",
+        "keptPartly": "Une partie des fichiers a été supprimée avant l'échec.",
+        "close": "Fermer"
+      }
     },
     "acquisition": {
       "nowNoteLead": "Vue « En cours » — ce qui bouge, seul.",
@@ -2697,6 +2751,18 @@
         "roleRequired": "Choisissez le rôle de départ du compte.",
         "chooseRole": "Choisir un rôle…"
       },
+      "accountDelete": {
+        "act": "Supprimer le compte",
+        "deleting": "Suppression…",
+        "heading": "Supprimer le compte de {{name}} ?",
+        "body": "Ses sessions seront fermées à l'instant et le compte disparaîtra pour de bon.",
+        "kept": "Ce qu'il a demandé reste et continue, marqué « compte supprimé ». « Réaffecter », sur la fiche d'un suivi, le confie à un autre compte.",
+        "plex": "S'il se connecte de nouveau avec Plex, un nouveau compte sera créé. Pour l'empêcher d'entrer, coupez plutôt son accès.",
+        "confirm": "Supprimer le compte",
+        "cancel": "Annuler",
+        "done": "Compte de {{name}} supprimé : ses demandes restent.",
+        "refused": "La suppression du compte a été refusée."
+      },
       "roleDelete": {
         "act": "Supprimer le rôle",
         "deleting": "Suppression…",
@@ -2951,6 +3017,7 @@
         "asked": "demandé par {{name}}",
         "request": "demandé par {{name}}, pour cette saison",
         "requestOfSeason": "demandé par {{name}}, pour la saison {{season}}",
+        "removedAccount": "{{name}} (compte supprimé)",
         "unknown": "origine inconnue"
       },
       "plexMatch": "Plex l'a reconnu comme « {{title}} », pas comme ce titre.",
@@ -3570,7 +3637,7 @@
         "blockedHeadingOne": "« {{title}} » ne peut pas être supprimé",
         "blockedHeadingMany": "{{count}} médias ne peuvent pas être supprimés",
         "heldByRows": "présent {{count}} fois, un même identifiant",
-        "ambiguousText": "Ce média est présent plusieurs fois dans la médiathèque sous un même identifiant. Cet écran ne peut pas en supprimer un seul : rien n'est supprimé.",
+        "ambiguousText": "Ce média est présent plusieurs fois dans la médiathèque sous un même identifiant : rien n'est supprimé d'ici. Comparez ses dossiers en haut de la Médiathèque, à « portés par plusieurs dossiers ».",
         "close": "Fermer",
         "keptHeadingOne": "« {{title}} » est gardé",
         "keptHeadingMany": "{{count}} médias sont gardés",
@@ -4151,6 +4218,9 @@
       "access_admin_only": "Seul un Admin coupe ou rétablit l'accès d'un compte.",
       "owner_access": "L'accès du propriétaire du serveur Plex ne se coupe jamais.",
       "own_access": "Votre propre accès ne se coupe pas d'ici.",
+      "delete_admin_only": "Seul un Admin supprime un compte.",
+      "owner_delete": "Le compte du propriétaire du serveur Plex ne se supprime jamais.",
+      "own_delete": "Votre propre compte ne se supprime pas d'ici.",
       "admin_owner_only": "Seul le propriétaire du serveur Plex donne le rôle Admin.",
       "owner_admin": "Le compte du propriétaire du serveur Plex ne quitte jamais le rôle Admin."
     },
@@ -4193,7 +4263,9 @@
     "library": {
       "locked": "Le pipeline est en cours : la médiathèque ne se modifie pas pendant qu'il tourne. Réessayez à la fin de l'exécution.",
       "obligations_unreadable": "Les obligations de partage sont illisibles : rien n'est supprimé tant qu'on ne sait pas ce qu'un tracker attend encore.",
-      "unavailable": "La médiathèque est indisponible : le serveur ne peut pas la lire pour le moment. Réessayez dans un instant."
+      "unavailable": "La médiathèque est indisponible : le serveur ne peut pas la lire pour le moment. Réessayez dans un instant.",
+      "folders_changed": "Les dossiers de ce média ont changé depuis leur affichage : rien n'a été fait. Relisez-les, puis décidez.",
+      "folder_unreadable": "Un des dossiers de ce média ne peut pas être lu en entier : rien n'a été fait."
     },
     "acquisition": {
       "not_found": "Cette acquisition est inconnue : rien n'est suivi ni demandé sous cet identifiant, et la médiathèque ne le possède pas.",

@@ -11,6 +11,7 @@ the library folder holds one, else the provider's URL, else null.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from dataclasses import asdict
 from typing import Annotated, Literal
 
 from pydantic import Field, WithJsonSchema
@@ -25,6 +26,7 @@ from personalscraper.app.library.reads import (
     Membership,
     UnidentifiedItem,
 )
+from personalscraper.app.library.same_id import FolderBlock, SameIdMedium
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.media import ProviderIdValue, poster_of_medium
 
@@ -368,6 +370,8 @@ class LibraryDeletion(ContractModel):
         folders_deleted: How many of its media folders this deletion removed from the disks: 0 on
             ``deleted`` when none was left to remove (only its rows went), above 0 on ``kept`` when
             a later folder's removal failed after an earlier one went.
+        folders_partly_deleted: How many of its media folders are still there with part of their files
+            gone, their removal having failed on the way.
     """
 
     ref: MediaRefModel
@@ -376,6 +380,7 @@ class LibraryDeletion(ContractModel):
     owed_until: _EpochSeconds
     tracker: str | None
     folders_deleted: int
+    folders_partly_deleted: int
 
     @classmethod
     def from_deletion(cls, deletion: MediaDeletion) -> LibraryDeletion:
@@ -396,6 +401,7 @@ class LibraryDeletion(ContractModel):
             owed_until=deletion.owed_until if reason is KeptReason.SEED_OWED else None,
             tracker=deletion.rules_unwritten_tracker if reason is KeptReason.SEED_RULES_UNWRITTEN else None,
             folders_deleted=deletion.folders_deleted,
+            folders_partly_deleted=deletion.folders_partial,
         )
 
 
@@ -499,3 +505,129 @@ class DeleteLibraryItemsResult(ContractModel):
             The body.
         """
         return cls(media=[LibraryDeletion.from_deletion(deletion) for deletion in report.media])
+
+
+class SameIdFolderModel(ContractModel):
+    """One folder of a medium several library folders hold, with what tells it from the others.
+
+    Attributes:
+        id: What names it in an act.
+        disk: Its disk.
+        folder: ``<category>/<media folder>``.
+        videos: Its video files.
+        size_bytes: What they weigh together.
+        resolutions: The resolutions among them, the most files first.
+        codecs: The video codecs among them, likewise.
+        audio_languages: The languages of their audio tracks.
+        subtitle_languages: The languages their subtitles name.
+        episodes: The episodes they hold, in order; none for a film.
+        other_files: The files beside its videos that a deletion would lose for good.
+        block: Why it cannot be acted on, ``None`` when it can.
+        kept: Why a deletion would keep it now, ``None`` when it would go.
+        owed_until: On a seeding owed, when it is met, epoch seconds.
+        tracker: On seeding rules that are not written, the tracker.
+    """
+
+    id: str
+    disk: str
+    folder: str
+    videos: int
+    size_bytes: int
+    resolutions: list[str]
+    codecs: list[str]
+    audio_languages: list[str]
+    subtitle_languages: list[str]
+    episodes: list[str]
+    other_files: int
+    block: Annotated[
+        FolderBlock | None,
+        WithJsonSchema({"type": ["string", "null"], "enum": [*(block.value for block in FolderBlock), None]}),
+    ]
+    kept: _KeptReasonOrNone
+    owed_until: _EpochSeconds
+    tracker: str | None
+
+
+class SameIdMediumModel(ContractModel):
+    """A provider id several library folders, or several library entries, hold.
+
+    Attributes:
+        ref: The id.
+        kind: What it names.
+        title: The medium's title.
+        empty_entries: Its library entries that hold no file.
+        folders: Its folders.
+        seen: The state of the folders, which an act on them gives back.
+    """
+
+    ref: MediaRefModel
+    kind: Literal["movie", "show"]
+    title: str
+    empty_entries: int
+    folders: list[SameIdFolderModel]
+    seen: str
+
+    @classmethod
+    def from_medium(cls, medium: SameIdMedium) -> SameIdMediumModel:
+        """Map a medium.
+
+        Args:
+            medium: The service's.
+
+        Returns:
+            The body.
+        """
+        return cls(
+            ref=MediaRefModel(provider=Provider(medium.provider), provider_id=medium.provider_id),
+            kind="show" if medium.kind == "show" else "movie",
+            title=medium.title,
+            empty_entries=medium.empty_entries,
+            folders=[SameIdFolderModel.model_validate(asdict(folder)) for folder in medium.folders],
+            seen=medium.seen,
+        )
+
+
+class KeepLibraryFolderBody(ContractModel):
+    """``keepLibraryFolder``'s request: the one folder of a medium that stays.
+
+    Attributes:
+        ref: The id several folders hold.
+        kind: What it names.
+        keep: The folder that stays, by its ``id``.
+        seen: The state of the folders the confirmation showed.
+    """
+
+    ref: MediaRefModel
+    kind: Literal["movie", "show"]
+    keep: str
+    seen: str
+
+
+class ReidentifyLibraryFolderBody(ContractModel):
+    """``reidentifyLibraryFolder``'s request: the folder that is another medium.
+
+    Attributes:
+        ref: The id several folders hold.
+        kind: What it names.
+        folder: The folder, by its ``id``.
+        seen: The state of the folders shown.
+    """
+
+    ref: MediaRefModel
+    kind: Literal["movie", "show"]
+    folder: str
+    seen: str
+
+
+class ReidentifiedFolder(ContractModel):
+    """``reidentifyLibraryFolder``'s answer: the decision its identity awaits.
+
+    Attributes:
+        decision_id: The decision.
+        folder: The folder it settles.
+        candidates_count: How many candidates it offers.
+    """
+
+    decision_id: str
+    folder: str
+    candidates_count: int
