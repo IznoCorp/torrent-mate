@@ -11,6 +11,7 @@ import { pendingEdits } from "../../lib/pending-edits-door";
 import { activationSetting, switchEdit } from "./activation";
 import { onEditsWritten } from "../../lib/pending-edits-door";
 import { tabMemory } from "../../lib/tab-memory";
+import { sayWriteFailure } from "../../lib/say-write-failure";
 import { closeThenApply } from "../../ui/pill-select";
 // « Retirer de qBittorrent » declares its own verb, and a torrent's panel its producer.
 import "./remove-verb";
@@ -132,7 +133,8 @@ registerVerb("trackers-choose", (tracker) => closeThenApply(() => filterTo(track
 
 /* « VU » ON A BROKEN OBLIGATION, in its tracker's panel: the write marks it
    seen, then the summary is asked again — the row stays, saying it was seen, and
-   leaves the alert's count in the render that follows. Seen is not gone. */
+   leaves the alert's count in the render that follows. Seen is not gone.
+   A REFUSAL IS SAID (row 666): the row stayed unseen with no word. */
 registerVerb("obligation-seen", (value) => {
   const [tracker, infoHash] = value.split(":");
   if (!tracker || !infoHash) return;
@@ -141,5 +143,6 @@ registerVerb("obligation-seen", (value) => {
     `/api/v1/trackers/${encodeURIComponent(tracker)}/broken-obligations/${encodeURIComponent(infoHash)}/seen`,
   ).then(() => sharedQueryClient?.invalidateQueries({ queryKey: trackersKey }))
     // THE PANEL IT WAS TAPPED IN is drawn again from the answer: the row says « vue ».
-    .then(() => panel.redraw());
+    .then(() => panel.redraw())
+    .catch(sayWriteFailure);
 });

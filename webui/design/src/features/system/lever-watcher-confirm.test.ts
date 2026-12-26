@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../lib/unit-words";
 
 const held = vi.hoisted(() => ({
+  refusal: undefined as unknown,
   sent: [] as { address: string; body: unknown }[],
   verbs: new Map<string, (value: string) => void>(),
 }));
@@ -15,6 +16,7 @@ vi.mock("../../lib/query-client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/query-client")>()),
   send: async (_method: string, address: string, body: unknown) => {
     held.sent.push({ address, body });
+    if (held.refusal !== undefined) throw held.refusal;
   },
 }));
 
@@ -22,7 +24,7 @@ vi.mock("../../lib/verbs", () => ({
   registerVerb: (name: string, act: (value: string) => void) => void held.verbs.set(name, act),
 }));
 
-import { fillDialogDoor } from "../../lib/shell-doors";
+import { fillDialogDoor, fillToastDoor } from "../../lib/shell-doors";
 import "./lever-verbs";
 
 await i18next.changeLanguage("fr");
@@ -35,9 +37,35 @@ fillDialogDoor({ open: (dialog: Opened) => void opened.push(dialog), close: () =
 /** Runs the lever's verb as a press on its control would. */
 const press = (value: string) => held.verbs.get("watcher")!(value);
 
+const said: string[] = [];
+fillToastDoor({ show: (toast: { message: string }) => void said.push(toast.message) } as never);
+
 beforeEach(() => {
   held.sent.length = 0;
+  held.refusal = undefined;
   opened.length = 0;
+  said.length = 0;
+});
+
+// Row 666: a lever the server refused did nothing and said nothing.
+describe("a lever the server refuses", () => {
+  it.each(["pipeline-pause", "pipeline-resume"])("says the refusal of %s by its code", async (verb) => {
+    held.refusal = { status: 403, title: "refused", detail: "refused", code: "instance.read_only" };
+
+    held.verbs.get(verb)!("");
+    await new Promise((done) => setTimeout(done, 0));
+
+    expect(said).toEqual([i18next.t("refusals.instance.read_only")]);
+  });
+
+  it("says the network did not answer when no server did", async () => {
+    held.refusal = new TypeError("network down");
+
+    press("on");
+    await new Promise((done) => setTimeout(done, 0));
+
+    expect(said).toEqual(["Le réseau n'a pas répondu : l'action n'a pas été faite."]); // french-ok: the rendered toast
+  });
 });
 
 describe("the automatic processing's lever", () => {

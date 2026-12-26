@@ -713,6 +713,8 @@
         "hours": "{{hours}} h",
         "observedRatio": "{{ratio}} ratio",
         "observedSeedTime": "{{hours}} h seeded",
+        "observedSeedMinutes": "{{minutes}} min seeded",
+        "observedSeedUnderMinute": "seeded for under a minute",
         "notObserved": "not read yet",
         "obligationBroken": "breached on {{date}}",
         "obligationReleased": "released on {{date}}",

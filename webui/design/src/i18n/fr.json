@@ -713,6 +713,8 @@
         "hours": "{{hours}} h",
         "observedRatio": "ratio {{ratio}}",
         "observedSeedTime": "{{hours}} h partagées",
+        "observedSeedMinutes": "{{minutes}} min partagées",
+        "observedSeedUnderMinute": "moins d'une minute partagée",
         "notObserved": "pas encore relevé",
         "obligationBroken": "rompue le {{date}}",
         "obligationReleased": "libérée le {{date}}",
