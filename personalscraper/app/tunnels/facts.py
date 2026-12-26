@@ -28,7 +28,7 @@ from datetime import date
 from functools import partial
 from typing import TYPE_CHECKING, Final
 
-from personalscraper.acquire.cadence import Cadence, next_search_at
+from personalscraper.acquire.cadence import Cadence
 from personalscraper.acquire.desired import accepts_subtitles, cadence_from_json, effective_cadence
 from personalscraper.acquire.domain import WantedItem, grab_failure_of
 from personalscraper.acquire.film_release import awaited_of
@@ -36,6 +36,7 @@ from personalscraper.acquire.reconcile import owned_for
 from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, triage_skip_reason
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.acquisition.model import AcquisitionKey
+from personalscraper.app.acquisition.search_schedule import next_search
 from personalscraper.app.supervisor.model import JobKind, Lane, RunKind
 from personalscraper.app.torrent_session import shared_torrent_client
 from personalscraper.app.tunnels.arrivals import GrabbedFor
@@ -401,15 +402,9 @@ class AcquireFacts:
         if follow is not None and not follow.active:
             return None
         override = cadence_from_json(follow.cadence_json) if follow is not None and follow.cadence_json else None
-        due = next_search_at(
-            effective_cadence(override, self._cadence),
-            now=int(self._clock()),
-            enqueued_at=item.enqueued_at,
-            last_search_at=item.last_search_at,
-            last_outcome=item.last_search_outcome,
-            outage_streak=item.outage_streak,
+        return next_search(
+            (item,), effective_cadence(override, self._cadence), now=int(self._clock()), search_fire=self._search_fire
         )
-        return due if self._search_fire is None else self._search_fire(due)
 
     def _requesters(self, store: AcquireStore, follow: FollowedSeries | None) -> tuple[CardRequester, ...]:
         """Name who asked for a follow; the owner for a follow nobody asked for through the model.

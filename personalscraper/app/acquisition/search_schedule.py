@@ -1,20 +1,28 @@
 """When the search pass runs here, and so when a waiting row is really searched next.
 
 A row's cadence tier says from when a pass MAY take it; the scheduler says when a pass runs. The date
-a person is promised is neither alone: it is the first pass at or after the row's due time. Read in
-one place, by « Suivis » and by the queue's cards, so one film never carries two next searches.
+a person is promised is neither alone: it is the first pass whose own gate lets the row through, at the
+row's age THEN. Read in one place, by « Suivis » and by the queue's cards (:func:`next_search`), so one
+film never carries two next searches.
 """
 
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import datetime
+from typing import Final
 
+from personalscraper.acquire.cadence import Cadence, is_due_by_cadence, next_search_at
+from personalscraper.acquire.domain import WantedItem
 from personalscraper.app.schedulers.jobs import cadence
 from personalscraper.conf.environment import Environment, current_environment
 from personalscraper.conf.models.schedules import JobId, SchedulesConfig
 from personalscraper.scheduler import next_fire
+
+#: How long after its minute a pass reads its clock: the supervisor's tick, then the runner's start, 3 to 5 s.
+#: A row searched in the first seconds of a pass is due at the same pass a whole number of days later.
+PASS_START_SECONDS: Final = 4
 
 
 def search_crons(environment: Environment, schedules: SchedulesConfig) -> tuple[str, str | None]:
@@ -54,23 +62,77 @@ class SearchFires:
         self._clock = clock
 
     def first_from(self, due: float) -> int | None:
-        """The first pass that finds a row due at *due*.
+        """The first pass to come whose clock reads *due* or later.
 
-        A due time already passed waits for the next pass. A pass that fires at the very minute the row
-        becomes due takes it; one that fires a second before does not (the pass gates each row by its
-        own tier), so the row waits for the one after.
+        A due time already passed waits for the next pass. A pass reads its clock
+        :data:`PASS_START_SECONDS` after its minute: a row due within them is that pass's.
 
         Args:
             due: When the row's own cadence makes it due, epoch seconds.
 
         Returns:
-            The pass's instant, epoch seconds; ``None`` where no search is scheduled.
+            The pass's minute, epoch seconds; ``None`` where no search is scheduled.
         """
         _, cron = search_crons(self._environment(), self._schedules())
         if cron is None:
             return None
-        now = self._clock()
-        if due <= now:
-            return int(next_fire(cron, datetime.fromtimestamp(now)).timestamp())
-        # ``next_fire`` is strict and drops the seconds: a second earlier, a boundary at the due minute counts.
-        return int(next_fire(cron, datetime.fromtimestamp(due - 1)).timestamp())
+        # ``next_fire`` is strict and drops the seconds: a second earlier, a boundary at that very second counts.
+        after = max(self._clock(), due - PASS_START_SECONDS - 1)
+        return int(next_fire(cron, datetime.fromtimestamp(after)).timestamp())
+
+
+def next_search(
+    rows: Sequence[WantedItem],
+    cadence: Cadence,
+    *,
+    now: int,
+    search_fire: Callable[[float], int | None] | None,
+) -> int | None:
+    """When a search pass takes the first of some waiting rows: the pass whose own gate lets one through.
+
+    THE GATE IS ASKED AT THE PASS'S TIME, never now: a row ages while it waits, and one that leaves its tier
+    before the pass (72 h, 14 days) keeps the next tier's gap, a day or a week longer.
+
+    Args:
+        rows: The rows waiting on a search, each already searched once; at least one.
+        cadence: The cadence that governs them.
+        now: The instant the date is asked at, epoch seconds.
+        search_fire: The first pass at or after a due time (:meth:`SearchFires.first_from`); ``None`` to answer
+            the due time itself, read without a schedule.
+
+    Returns:
+        The instant, epoch seconds; ``None`` where no search is scheduled.
+    """
+    at = now
+    # A pass that takes none of them met a row that had just left its tier, which a row does once per tier.
+    for _ in range(len(rows) * len(cadence.tiers) + 1):
+        due = min(
+            next_search_at(
+                cadence,
+                now=at,
+                enqueued_at=row.enqueued_at,
+                last_search_at=row.last_search_at,
+                last_outcome=row.last_search_outcome,
+                outage_streak=row.outage_streak,
+            )
+            for row in rows
+        )
+        if search_fire is None:
+            return due
+        fire = search_fire(due)
+        if fire is None:
+            return None
+        at = fire + PASS_START_SECONDS
+        if any(
+            is_due_by_cadence(
+                cadence,
+                now=at,
+                enqueued_at=row.enqueued_at,
+                last_search_at=row.last_search_at,
+                last_outcome=row.last_search_outcome,
+                outage_streak=row.outage_streak,
+            )
+            for row in rows
+        ):
+            return fire
+    return None

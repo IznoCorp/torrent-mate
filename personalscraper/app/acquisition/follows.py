@@ -38,7 +38,6 @@ from dataclasses import dataclass, replace
 from datetime import date
 from typing import TYPE_CHECKING, Literal
 
-from personalscraper.acquire.cadence import next_search_at
 from personalscraper.acquire.cost_limits import binary_gigabytes
 from personalscraper.acquire.desired import (
     accepts_subtitles,
@@ -90,6 +89,7 @@ from personalscraper.app.acquisition.refusals import (
     refuse_shared,
     refuse_show_only,
 )
+from personalscraper.app.acquisition.search_schedule import next_search
 from personalscraper.app.acquisition.states import derive_follow_status, derive_movie_status, select_wanted_facts
 from personalscraper.app.errors import AppNotFound, AppUnavailable, RefusalCode
 from personalscraper.app.library.one_title import NO_LIBRARY_TITLES, OneTitle, TitleBook
@@ -1934,19 +1934,7 @@ class FollowService:
         if not waiting or any(item.last_search_at is None for item in waiting):
             return None
         cadence = effective_cadence(cadence_from_json(row.cadence_json), self._cadence)
-        now = int(self._clock())
-        due = min(
-            next_search_at(
-                cadence,
-                now=now,
-                enqueued_at=item.enqueued_at,
-                last_search_at=item.last_search_at,
-                last_outcome=item.last_search_outcome,
-                outage_streak=item.outage_streak,
-            )
-            for item in waiting
-        )
-        return due if self._search_fire is None else self._search_fire(due)
+        return next_search(waiting, cadence, now=int(self._clock()), search_fire=self._search_fire)
 
     def _status(
         self,
