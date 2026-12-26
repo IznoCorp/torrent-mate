@@ -70,6 +70,7 @@ from personalscraper.acquire._cross_seed_store import _CrossSeedSubStore
 from personalscraper.acquire._download_marks import DownloadMarksStore
 from personalscraper.acquire._provenance_store import ProvenanceRow, _ProvenanceSubStore
 from personalscraper.acquire._publication_store import _PublicationSubStore
+from personalscraper.acquire._ratio_store import _GrabCostSubStore, _TorrentUploadSubStore
 from personalscraper.acquire._requester_store import _RequesterSubStore
 from personalscraper.acquire._set_aside_store import _SetAsideSubStore
 from personalscraper.acquire._stall_watch import _StallWatchSubStore
@@ -1965,6 +1966,8 @@ class ConcreteAcquireStore:
         download_marks: ``download_marks`` advisory sub-store (O4/D7, lazy).
         requesters: ``acquisition_requester`` sub-store (who asked for a follow, lazy).
         candidates: ``wanted_candidate`` sub-store (a wanted row's ranked candidates, lazy).
+        grab_costs: ``grab_cost`` sub-store (what each grab cost in ratio, lazy).
+        torrent_uploads: ``torrent_upload`` sub-store (what each torrent sent, day by day, lazy).
         suggestions: ``suggestion`` sub-store (the deck of titles worth following, lazy).
         tracker_observations: ``tracker_observation`` sub-store (an account's figures per reading, lazy).
         tracker_health: ``tracker_health`` sub-store (the outcome of the calls into a tracker, lazy).
@@ -1997,6 +2000,8 @@ class ConcreteAcquireStore:
         self._requesters: _RequesterSubStore | None = None
         self._set_aside: _SetAsideSubStore | None = None
         self._candidates: _CandidateSubStore | None = None
+        self._grab_costs: _GrabCostSubStore | None = None
+        self._torrent_uploads: _TorrentUploadSubStore | None = None
         self._suggestions: _SuggestionSubStore | None = None
         self._tracker_observations: _TrackerObservationSubStore | None = None
         self._tracker_health: _TrackerHealthSubStore | None = None
@@ -2156,6 +2161,20 @@ class ConcreteAcquireStore:
         if self._candidates is None:
             self._candidates = _CandidateSubStore(self._ensure_open(), _write_tx)
         return self._candidates
+
+    @property
+    def grab_costs(self) -> _GrabCostSubStore:
+        """``grab_cost`` sub-store: what each grab of this environment cost in ratio (ensures open)."""
+        if self._grab_costs is None:
+            self._grab_costs = _GrabCostSubStore(self._ensure_open(), _write_tx)
+        return self._grab_costs
+
+    @property
+    def torrent_uploads(self) -> _TorrentUploadSubStore:
+        """``torrent_upload`` sub-store: what each torrent sent, day by day (ensures open)."""
+        if self._torrent_uploads is None:
+            self._torrent_uploads = _TorrentUploadSubStore(self._ensure_open(), _write_tx)
+        return self._torrent_uploads
 
     @property
     def suggestions(self) -> _SuggestionSubStore:

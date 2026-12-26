@@ -26,6 +26,7 @@ import { actionButton, backAction, body, chip, emptyNote, qualityHint, resultCou
 import { releaseName, releaseRow, releaseScore, releaseTags } from "../../features/releases/variants";
 import { Icon } from "../../ui/icon";
 import { bridge } from "../../lib/shell-doors";
+import { costChip } from "../../lib/ratio-cost";
 import { baseTitle } from "../../lib/titles";
 import { readsTheMocksSample } from "../../lib/mock-sample";
 import { useAcquisitionQueue } from "../../lib/queue";
@@ -210,14 +211,21 @@ export function ReleasesScreen() {
                 <span className={chip()} data-part="chip">{release.source}</span>{" "}
                 {/* WHERE IT COMES FROM: the tracker weighs in the score, and it is the account a grab spends. */}
                 <span className={chip()} data-part="chip" data-chip="tracker">{release.tracker}</span>{" "}
-                {/* WHAT IT COSTS: said only where the tracker states it free — counted and not said read alike. */}
+                {/* WHAT IT COSTS: free, in the tracker's own word; else its size counted, or unknown — never free for
+                    want of an answer. */}
                 {release.freeleech === true ? (
                   <>
                     <span className={chip({ tone: "success" })} data-part="chip" data-chip="freeleech">
                       {t("screens.releases.freeleech")}
                     </span>{" "}
                   </>
-                ) : null}
+                ) : (
+                  <>
+                    <span className={chip()} data-part="chip" data-chip="ratio-cost">
+                      {costChip(release.ratioCost)}
+                    </span>{" "}
+                  </>
+                )}
                 <span className={chip()} data-part="chip">{release.language}</span>{" "}
                 <span className={chip()} data-part="chip">
                   {release.seeders} {t("screens.releases.sourcesUnit")}

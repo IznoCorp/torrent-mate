@@ -55,6 +55,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire._stall_watch import ReplacementWithheld
     from personalscraper.acquire.domain import FollowedSeries
+    from personalscraper.acquire.ratio_cost import RatioCost
     from personalscraper.app.acquisition.completeness import OwnershipReader
     from personalscraper.app.library.one_title import OneTitle
     from personalscraper.app.supervisor.queue_repository import QueueRepository
@@ -331,6 +332,7 @@ class AcquireFacts:
             grabbed_hash=item.grabbed_hash,
             grabbed_at=provenance.grabbed_at if provenance is not None else None,
             release_name=(provenance.release_name or None) if provenance is not None else None,
+            release_cost=self._release_cost(store, item.grabbed_hash),
             trigger=item.trigger,
             absorbed_by=item.absorbed_by,
             poster=card.poster_url if card is not None else None,
@@ -341,6 +343,22 @@ class AcquireFacts:
             last_search_refusals=item.last_search_refusals,
             search_queued=item.status == _PENDING_ROW and item.grabbed_hash is None and item.followed_id in queued,
         )
+
+    @staticmethod
+    def _release_cost(store: AcquireStore, grabbed_hash: str | None) -> RatioCost | None:
+        """Read what taking a row's release cost in ratio.
+
+        Args:
+            store: The open store.
+            grabbed_hash: The hash the row is committed to, if any.
+
+        Returns:
+            The cost its grab recorded; ``None`` for a row holding no torrent, or grabbed before the recording.
+        """
+        if grabbed_hash is None:
+            return None
+        recorded = store.grab_costs.by_hashes([grabbed_hash]).get(grabbed_hash.lower())
+        return None if recorded is None else recorded.cost
 
     @staticmethod
     def _withheld(store: AcquireStore, item: WantedItem) -> ReplacementWithheld | None:
