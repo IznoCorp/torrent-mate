@@ -69,7 +69,10 @@ Details that matter when operating them:
   account gets an in-app notice and every holder of `system.view` is pushed. Exit 1 (the indexer's lock held past its wait)
   is restarted normally.
 - **Each environment's web names its supervisor.** `PERSONALSCRAPER_PM2_NAME` and `PERSONALSCRAPER_PM2_SUPERVISOR` give the
-  two apps that `POST /api/v1/config/restart-web` restarts; an environment's interface never restarts another's.
+  two apps that `POST /api/v1/config/restart-web` restarts; an environment's interface never restarts another's. The dev
+  instance has no committed PM2 declaration: its app `torrentmate-v1-dev` needs `PERSONALSCRAPER_PM2_NAME=torrentmate-v1-dev`
+  and `PERSONALSCRAPER_PM2_SUPERVISOR=torrentmate-supervisor-dev` in its own environment
+  (`pm2 restart torrentmate-v1-dev --update-env` with both set, then `pm2 save`).
 - **No scheduler app.** There is no PM2 cron and no `schedule` or `watch` app in v1: the supervisor fires the scheduled
   jobs while the environment's `schedules.enabled` is true, and starts everything else ([Scheduling](#scheduling)). The only
   PM2 `cron_restart` guard left is `personalscraper/cron_align.py`, which makes a process PM2 started for a cron wait out

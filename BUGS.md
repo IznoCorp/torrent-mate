@@ -40,7 +40,9 @@ Nothing known.
 
 ## 4. Rare or cosmetic — fixed in groups by module, after the journeys
 
-Nothing known.
+- On dev the interface cannot restart the server: `torrentmate-v1-dev` runs without `PERSONALSCRAPER_PM2_NAME` and
+  `PERSONALSCRAPER_PM2_SUPERVISOR`, and no committed PM2 declaration holds that app. The interface now says so and offers
+  no button; the two variables are set by hand on the machine (`docs/reference/operations.md`).
 
 ## 5. Not defects: not built
 
