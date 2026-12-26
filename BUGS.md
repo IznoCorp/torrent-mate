@@ -57,11 +57,9 @@ lists the whole client once per torrent it decides on (`acquire/preprod_purge.py
 (`acquire/orchestrator.py`, « hash_underivable »; read on 2026-12-26: the release has no hash to put in
 the row's `tried_hashes`, so excluding it needs a memory keyed by tracker and release id).
 
-Files and index: [694] a film the sorter
-parked tells no screen · [699] the name cleaner eats title words · [725] a left ingest source is never
-cleaned · [688] a second library folder after a staging rename (not established) · [650] trailer
-intermediates in the media folder · [728, 804, 815, 951, 752, 789] index edge cases on a
-new, small or copied disk · [preprod reading] a scanner move whose source path is
+Files and index: [688] a second library folder after a staging rename (not established) ·
+[728, 804, 815, 752, 789] index edge cases on a new, small or copied disk (804: the freeze of a walk
+is now said on Système with what lifts it; what else the row holds is open) · [preprod reading] a scanner move whose source path is
 written in decomposed Unicode stays pending in `index_outbox` (preprod row 10, « Le Règne animal
 (2023) »; cause not established, `indexer/outbox/_drain.py:698`), and Système cannot say since when
 a write waits: the contract serves no age of the oldest pending write (a field on `IndexFact`).
