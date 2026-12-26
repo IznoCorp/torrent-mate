@@ -97,8 +97,8 @@ travail ». Production moves to v1 once these are delivered, target mid-January 
 3. what the switchover needs (detail in § 5, « The switchover's own needs »):
    - the encrypted backup of the secrets, which needs his key pair (he gives the public half);
    - the settings validated on dev and the preprod carried to production's overlay, `config-prod`;
-   - a rehearsal of the data take-over (`personalscraper/app/reprise/`) on his real data, before the
-     run of the day;
+   - the data take-over's run of the day (`docs/reference/operations.md`, « The data take-over »); it was
+     rehearsed on copies of his real data on 2026-12-26;
 4. the ratio module in its form B (§ 5, « The ratio module »). Its first brick is merged: the cost
    limits (`acquire.max_release_size_gb`, `acquire.freeleech_only_trackers`, torrent-mate#1540), its
    second the ledger and forecast per tracker (migration 053), its third the stored cost of each release
@@ -198,9 +198,11 @@ of his replaced, is not here.
     the step `torrents adopt --apply` for the tags of his legacy torrents (his ruling A of 2026-12-08).
   - *Data take-over* (follows with their profiles, open and abandoned asks with the releases tried,
     seeding obligations and ratio states, cross-seed history, the destructive journal; the index
-    rebuilt by a full scan). The tool is built and never ran against production; missing: a check that
-    each of the six families has its carried line, a rehearsal on his real data, and the run of the
-    day.
+    rebuilt by a full scan). Rehearsed on 2026-12-26 on copies of production's stores: the six families
+    carried, save the closed requests for media the library owns or that no follow asks for, which stay
+    behind; a second run changes nothing, a killed run is run again, the undo and the way back come
+    back; `reprise --verify` checks it and `--undo` takes it back. Missing: the run of the day, whose
+    order is in `docs/reference/operations.md`, « The data take-over ».
   - *Backup* (daily snapshots, weekly copy, an encrypted archive of the secrets — his ruling B of
     2026-12-21). The snapshots and the weekly copy run on the machine; missing: the secrets archive,
     which waits for his key pair (his public certificate); the scripts versioned; a paragraph in
