@@ -172,5 +172,5 @@ registerVerb("reclassify", (target, element) => {
   panel.close(true);
   bridge.rewind(entries);
   if (mediaId === null) return refuseUnnamed();
-  void reclassify(target.slice(0, at), target.slice(at + SEPARATOR.length), mediaId);
+  return reclassify(target.slice(0, at), target.slice(at + SEPARATOR.length), mediaId);
 });

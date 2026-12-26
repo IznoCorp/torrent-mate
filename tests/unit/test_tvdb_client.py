@@ -419,6 +419,7 @@ class TestGetSeriesAndMovie:
         md = client.get_series(459609)
         assert md.title == "Disparues : Le tueur de Long Island"
         assert md.overview == "Résumé en français."
+        assert md.overview_localized is True
 
     def test_get_series_keeps_the_default_name_apart(self, client: TVDBClient, transport: MagicMock) -> None:
         """``default_title`` is the name TVDB holds before the translation; ``original_title`` is untouched."""
@@ -455,6 +456,7 @@ class TestGetSeriesAndMovie:
         ]
         md = client.get_series(81189)
         assert md.title == "Breaking Bad"
+        assert md.overview_localized is False
 
     def test_get_series_ignores_empty_translation_fields(self, client: TVDBClient, transport: MagicMock) -> None:
         """Blank/absent translated fields never overwrite the default values."""
@@ -463,6 +465,7 @@ class TestGetSeriesAndMovie:
         transport.get.side_effect = [extended, translation]
         md = client.get_series(81189)
         assert md.title == "Breaking Bad"
+        assert md.overview_localized is False
 
 
 # ── Episode counts from episodes array ─────────────────────────────────

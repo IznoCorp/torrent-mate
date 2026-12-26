@@ -73,10 +73,20 @@ export const refusalReason = cva("whyoff text-2 text-danger-text");
 export const identifierHint = cva("text-2 text-muted-foreground");
 
 /**
+ * The add screen's scroller, a column its bar can be pushed to the end of.
+ *
+ * « 1 média ajouté » is the last child and sticks to the bottom only once the content is taller than the screen:
+ * under a short list of results it floated in the middle. The column gives it the free space (`mt-auto`); its
+ * children keep their height, and the column's width: a centred child of a flex column is only as wide as its words.
+ */
+export const addViewport = cva("flex flex-col [&>*]:shrink-0 [&>*]:w-full");
+
+/**
  * The screen's footer.
  *
- * ANCHORED TO THE BAR, not to the screen's edge: pinned at 0 it slid under the
- * tab bar and its actions became unreachable.
+ * ANCHORED TO THE BAR, not to the screen's edge. A sticky offset is counted from inside the scroller's padding,
+ * which already holds the tab bar's height and `--spacing-7`: only the latter is taken back, or the bar's height
+ * was counted twice and the message floated above it.
  *
  * IT OVERLAYS THE LIST AND DOES NOT RESERVE ITS SPACE, arbitrated by the
  * operator on 2026-08-29: « c'est une notification comme une autre, elle est
@@ -85,7 +95,7 @@ export const identifierHint = cva("text-2 text-muted-foreground");
  * long as its only exit was painted white on white (B-139).
  */
 export const addFooter = cva(
-  "addfoot sticky bottom-[var(--tm-bottom-bar-h,0px)] flex items-center gap-5 " +
+  "addfoot sticky mt-auto mb-[calc(-1*var(--spacing-7))] bottom-[calc(-1*var(--spacing-7))] flex items-center gap-5 " +
     "pt-5 px-7 pb-[calc(env(safe-area-inset-bottom)+var(--spacing-5))] " +
     "bg-popover border-t border-border text-3",
 );

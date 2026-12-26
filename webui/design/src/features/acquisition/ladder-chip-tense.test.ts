@@ -87,6 +87,12 @@ describe("the ladder chip's tense", () => {
     }
   });
 
+  it("says a request no pass has taken yet waits for a search, as its sheet does, never that one runs", () => {
+    const waits = "en attente d'une recherche"; // french-ok: the rendered words
+    expect(chipOf(cardAt(1, "pending"))).toBe(waits);
+    expect(chipOf(cardAt(1, "now"))).toBe(i18next.t("surfaces.ladder.rungsInProgress.searched"));
+  });
+
   // A DOWNLOAD THE TRIAGE LEAVES ALONE IS NOT BEING COPIED (preprod reading of 2026-12-26, the « Avatar 5 » card):
   // the chip read « copie dans la zone de tri » under the sentence saying it will not be filed, while the card's own
   // panel read « torrent gardé pour le partage seul ».

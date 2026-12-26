@@ -62,9 +62,9 @@ __all__ = [
     "refresh_suggestions",
 ]
 
-#: A deck refreshed less than this long ago is not asked again. Six days, not a week: the weekly
-#: cron's runs start a few seconds apart from one week to the next, and a gate of exactly the cron's
-#: period would skip a run that starts a second earlier than the last.
+#: A deck refreshed less than this long ago is not asked again. Six days, not a week: the job runs
+#: daily, its runs start a few seconds apart, and a gate of exactly seven days would skip the run that
+#: starts a second earlier than the one a week before. The runs in between only complete the cards.
 DEFAULT_MIN_INTERVAL_S: Final[int] = 6 * 86400
 
 #: Seeds asked in one run unless the operator says otherwise (each costs one call per provider).
@@ -75,7 +75,7 @@ _NATIVE_ID: Final[dict[str, str]] = {"tmdb": "tmdb_id", "tvdb": "tvdb_id"}
 
 #: TMDB calls one run spends completing cards (a show's ids, a card's title and poster). It follows TMDB's own
 #: limit, not the deck's size: the client's limiter holds it at 40 a second, so a new deck of some five hundred
-#: cards completes in its own run (about 13 s) and the weekly refresh never leaves English titles for a week; it
+#: cards completes in its own run (about 13 s), and what a run left out the next day's takes; it
 #: stays a bound, the cards past it taken by the next run (``details_remaining``).
 DEFAULT_MAX_DETAILS: Final[int] = 1000
 
@@ -351,7 +351,7 @@ def refresh_suggestions(
         return SuggestionsRefreshReport(fresh=True, details_remaining=_complete_details(store, cards, now, budget))
     if not providers:
         # A WARNING, NOT AN INFO: a run that asked nobody must not read as a quiet success (dev audit D25). The run
-        # itself stays a success (a weekly job red for good on an instance without Trakt would be a false defect);
+        # itself stays a success (a job red for good on an instance without Trakt would be a false defect);
         # the deck read tells the reader why it stays empty.
         log.warning("acquire.suggestions_refresh.no_provider")
         return SuggestionsRefreshReport(details_remaining=_complete_details(store, cards, now, budget))
@@ -624,7 +624,7 @@ def _deck(store: AcquireStore) -> list[SuggestionRow]:
 def _carried(row: SuggestionRow, previous: dict[tuple[str, str, str], SuggestionRow]) -> SuggestionRow:
     """Carry what TMDB answered for a title the previous deck held over to the new row (rows 941, 942).
 
-    A weekly refresh thus pays TMDB only for the cards that are new; a title the previous deck held without
+    A rebuilt deck thus pays TMDB only for the cards that are new; a title the previous deck held without
     TMDB's answer stays to be completed.
 
     Args:

@@ -11,6 +11,8 @@
 // outcome sentence has normally replaced it by then.
 //
 // IT NAMES NO DOMAIN: the key and the words are the feature's.
+import i18next from "i18next";
+
 import { toast } from "./shell-doors";
 import type { Message } from "../ui/toast";
 import { holdControl } from "./control-hold";
@@ -81,4 +83,38 @@ export async function whileTaken(
   } finally {
     end();
   }
+}
+
+/** The act's name as its control words it, on one line. */
+const named = (label: string) => label.replace(/\s+/g, " ").trim();
+
+/**
+ * Runs an act whose control leaves the screen with the tap, and says it is under way until it lands.
+ *
+ * THE PANEL CLOSES AT THE TAP, and the control that would have been drawn busy closes with it: on a slow network
+ * « Chercher maintenant », « Ne plus chercher » and « Reprendre » said nothing at all until the server answered,
+ * seconds later. The act is then said by its own control's words, in a standing message its outcome replaces.
+ *
+ * AN ACT THAT SPOKE FOR ITSELF IS LEFT TO IT: a message shown while it was being taken (its own standing words, an
+ * outcome said at once) is never covered by this one.
+ *
+ * @param label The words of the control tapped, read before the act.
+ * @param act The act; one that hands back no promise has already ended, and nothing is said.
+ * @param unseen Whether nothing on screen shows the act once it is taken; asked after the act ran.
+ * @returns What the act returned.
+ */
+export function sayUnderWay<Outcome>(label: string, act: () => Outcome, unseen: () => boolean = () => true): Outcome {
+  const before = toast?.read?.()?.message ?? null;
+  const outcome = act();
+  if (!(outcome instanceof Promise) || named(label) === "" || !unseen()) return outcome;
+  const now = toast?.read?.();
+  if (now?.shown === true && now.message !== before) return outcome;
+  const said: Message = { message: i18next.t("message.underWay", { act: named(label) }), standing: true };
+  toast?.show(said);
+  const end = () => {
+    const shown = toast?.read?.();
+    if (shown?.shown === true && shown.message === said) toast?.hide();
+  };
+  void outcome.then(end, end);
+  return outcome;
 }

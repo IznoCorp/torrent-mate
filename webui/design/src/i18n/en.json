@@ -932,6 +932,7 @@
       "scoreLabel": "score",
       "emptyTitle": "None of them fits?",
       "emptyBody": "Only the candidates matching the quality profile are listed. Widening the profile may bring up others.",
+      "emptyCostBody": "Only the releases the cost limits let through are listed. Raising the limit may show others.",
       "openProfile": "Open the quality profile →",
       "nothingSought": "Nothing is being acquired for this title: there is no release to choose.",
       "alreadyTaken": "A release was already taken for this title, and nothing more is sought: there is no other to pick."
@@ -948,6 +949,10 @@
       "seasonAnnounced": "Season announced: no episode aired yet.",
       "seasonAiredUnknown": "Airing unknown: how many episodes of this season have aired has not been read yet.",
       "acquisition": "Download",
+      "acquisitionAwaited": "out on {{date}}, not searched before",
+      "acquisitionAwaitedUndated": "announced, date unknown",
+      "acquisitionToHandle": "to handle",
+      "seeRequest": "See the request",
       "acquisitionInFlight": "in progress",
       "releaseFreeleech": "Freeleech at grab",
       "releaseFreeleechYes": "yes, stated by the tracker",
@@ -1930,6 +1935,11 @@
       "nowEmpty": "Nothing in progress.",
       "blocked": "To handle",
       "blockedFoot": "Resolve →",
+      "notReleasedYet": "Not released yet",
+      "costDoor": {
+        "over_size": "Open the size ceiling →",
+        "not_freeleech": "Open the freeleech rule →"
+      },
       "inflight": "In flight",
       "triggerWaiting": "Waiting for automatic processing",
       "triggerWaitingReason": {
@@ -2018,7 +2028,8 @@
           "onTrackers_one": "{{count}} release not freeleech on {{trackers}}",
           "onTrackers_other": "{{count}} releases not freeleech on {{trackers}}"
         },
-        "costLimits": "{{size}}, {{freeleech}}"
+        "offProfile_one": "{{count}} release off profile",
+        "offProfile_other": "{{count}} releases off profile"
       },
       "setAsideByLastSearch": "Left aside by the last search: {{causes}}.",
       "notSearchedYet": "Not searched yet.",
@@ -2099,6 +2110,7 @@
       "announcedOn": "Announced · {{date}}",
       "releaseOn": "Release expected on {{date}}",
       "releaseUndated": "Announced, date unknown",
+      "noSearchWhilePaused": "No search while paused.",
       "noSearchBeforeRelease": "No automatic search before the release.",
       "movieStatus": {
         "up_to_date": "Acquired",
@@ -2596,6 +2608,7 @@
       }
     },
     "settings": {
+      "settingNotServed": "This instance does not offer that setting.",
       "searchPlaceholder": "Search for a setting",
       "noMatchTitle": "No setting matches",
       "noMatchBody": "Search by what the setting DOES — “space”, “threshold”, “language” — or by its key name.",
@@ -3074,7 +3087,12 @@
         "verified": "verified in Plex"
       },
       "foundNothing": "nothing found",
+      "overSize": "above {{size}} GiB",
+      "notFreeleech": "not freeleech",
+      "notReleased": "not released yet",
       "allFiltered": "off profile",
+      "filteredAndLimit": "off profile and {{limit}}",
+      "searchAwaited": "waiting for a search",
       "rungsInProgress": {
         "requested": "requesting",
         "searched": "searching the trackers",
@@ -3334,6 +3352,7 @@
     }
   },
   "message": {
+    "underWay": "{{act}}: in progress…",
     "undo": "Undo",
     "close": "Close",
     "installRequested": "Installation requested — the browser takes over.",
@@ -3699,7 +3718,6 @@
       "identified": "“{{target}}” identified as “{{title}}” — scraping resumes, no follow created.",
       "identifyRefused": "“{{target}}” could not be identified: the server refused, the folder is still to handle.",
       "continuedNotIdentified": "“{{target}}” resumes without identification: no decision was waiting on this folder, “{{title}}” was not applied.",
-      "searchAgain": "{{label}} — {{title}}",
       "plexConfirmed": "Plex match confirmed: {{title}}",
       "reclassified": "“{{title}}” shelved in “{{destination}}” — it leaves the acquisitions.",
       "plexCorrected": "Plex match corrected: {{title}} is “{{choice}}”",

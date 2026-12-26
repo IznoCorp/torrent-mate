@@ -255,6 +255,10 @@ async def main():
                           notice is not None and CEILING_EVERY in notice, repr(notice))
             await page.evaluate("()=>window.__toast?.hide?.()")
             ceiling_type = "system.run_failed"
+            # SCROLLED FIRST, THEN TAPPED: a script's scroll puts another control under the last tap's place, and a
+            # tap there waits for it to settle; a finger's own scroll would have ended that watch.
+            await page.locator(f'[data-notification-type="{ceiling_type}"] [role="switch"]').first.scroll_into_view_if_needed()
+            await page.wait_for_timeout(520)
             await page.click(f'[data-notification-type="{ceiling_type}"] [role="switch"]')
             await page.wait_for_timeout(SETTLED)
             said = (await page.evaluate(SAID)).replace("\xa0", " ")
@@ -275,6 +279,10 @@ async def main():
             await page.evaluate(
                 """()=>window.__mocks.setOperationOutcome("updateNotificationPreference", {status: 403})""")
             refused = "system.run_failed"
+            # SCROLLED FIRST, THEN TAPPED: a script's scroll puts another control under the last tap's place, and a
+            # tap there waits for it to settle; a finger's own scroll would have ended that watch.
+            await page.locator(f'[data-notification-type="{refused}"] [role="switch"]').first.scroll_into_view_if_needed()
+            await page.wait_for_timeout(520)
             await page.click(f'[data-notification-type="{refused}"] [role="switch"]')
             await page.wait_for_timeout(SETTLED)
             said = (await page.evaluate(SAID)).replace("\xa0", " ")

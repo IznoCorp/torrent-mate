@@ -104,6 +104,15 @@ def test_a_held_movie(world: World) -> None:
     assert world.tmdb.calls == [("movie", "949")]
 
 
+def test_the_configured_languages_synopsis_speaks_before_an_english_nfo(world: World) -> None:
+    """The provider holds the translation, the NFO the English text of an older scrape: the sheet says the former."""
+    movie = world.index.item("Heat", tmdb="949", year=1995, overview="An English synopsis.")
+    world.index.movie_file(movie, "films/Heat")
+    world.tmdb.movies["949"] = replace(_movie_details(), overview="Un synopsis.", overview_localized=True)
+
+    assert world.sheets.read_sheet(world.actor, MediaRef(tmdb_id=949)).overview == "Un synopsis."
+
+
 def test_the_librarys_http_poster_is_served_over_https(world: World) -> None:
     """With no poster from the provider, the sheet shows the NFO's, an ``http://`` one upgraded (no mixed content)."""
     movie = world.index.item("Heat", tmdb="949", poster_url="http://image.tmdb.org/t/p/w342/heat.jpg")

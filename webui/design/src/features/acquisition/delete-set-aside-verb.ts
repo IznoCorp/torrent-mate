@@ -94,7 +94,7 @@ function openConfirm(title: string, mediaId: string | null, words: string): void
       },
     ],
     actions: [
-      { text: say("confirm"), tone: "danger", run: () => void deleteFolder(title, mediaId) },
+      { text: say("confirm"), tone: "danger", run: () => deleteFolder(title, mediaId) },
       { text: say("cancel"), tone: "ghost", dismiss: true },
     ],
   });

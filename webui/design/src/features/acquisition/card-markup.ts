@@ -9,8 +9,8 @@
 // NO HANDLER IS ATTACHED HERE. The document-level delegation answers
 // `data-mediasheet` and `data-panel` on the button tapped, which is
 // why every attribute below is one the delegation reads.
-import { plexCheckOwed, seasonCode, TRIAGE_WAITS, type TrackerOutage } from "../../lib/arrival-slots";
-import { grabFailedSentence, heldPickSentence, refusalVerdict } from "../../lib/follow-outcome";
+import { TRIAGE_WAITS, awaitsRelease, plexCheckOwed, seasonCode, type TrackerOutage } from "../../lib/arrival-slots";
+import { filteredWord, grabFailedSentence, heldPickSentence, refusalVerdict } from "../../lib/follow-outcome";
 import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
 import { initials } from "../../lib/titles";
@@ -143,6 +143,9 @@ const RUNG_TONE: Record<StripState, string> = {
   skipped: "neutral",
   pending: "neutral",
 };
+
+// The tone of what is announced and not there yet, as a follow's « annoncé » is drawn.
+const UPCOMING_TONE = "upcoming";
 
 /** The tone of a Plex check waiting on an answer, on a card and in its panel alike. */
 export const AWAITING_ANSWER_TONE = RUNG_TONE.waiting;
@@ -355,7 +358,16 @@ function withheldLine(rung: Rung): string | undefined {
   return rung.replacementWithheld ? withheldSince(rung.replacementWithheld, dayAside) : undefined;
 }
 
-function ladderMarkup(ladder: Rung[], nothingFound: boolean, searchNothing: boolean, filtered: boolean) {
+/**
+ * A card's ladder, as its strip, its figure, its chip and the sentence its rung knows.
+ *
+ * @param ladder The medium's rungs.
+ * @param nothingFound Whether Plex shows no item for the folder.
+ * @param searchNothing Whether its last search concluded and nothing is being grabbed.
+ * @param filtered The chip's word where the releases found were all refused, else null.
+ * @returns What the card draws of it.
+ */
+function ladderMarkup(ladder: Rung[], nothingFound: boolean, searchNothing: boolean, filtered: string | null) {
   const current = currentRung(ladder, { foundNothing: searchNothing });
   const strip: StripCell[] = ladder.map((rung) => ({ state: rung.state }));
   const reason = ladder[current].reason;
@@ -381,7 +393,7 @@ function ladderMarkup(ladder: Rung[], nothingFound: boolean, searchNothing: bool
       tone: reason === TO_CONFIRM ? AWAITING_ANSWER_TONE : searchNothing ? RUNG_TONE.pending : RUNG_TONE[ladder[current].state],
       // A SEARCH THAT FOUND NOTHING says so, not the rung it has not reached (row 585, I-01).
       label: searchNothing
-        ? i18next.t(filtered ? "surfaces.ladder.allFiltered" : "surfaces.ladder.foundNothing")
+        ? filtered ?? i18next.t("surfaces.ladder.foundNothing")
         : chipLabel(name, reason, nothingFound),
     },
   };
@@ -516,7 +528,11 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
     ? `<span class="${posterFallback()}" data-part="card/poster-fallback"><b>${escapeMarkup(initials(title))}</b></span>`
     : posterArtworkMarkup(posterArtwork(icons, medium.poster, title, medium.k));
   const nothingFound = plexFoundNothing(medium.plexMatch);
-  const onLadder = medium.ladder ? ladderMarkup(medium.ladder, nothingFound, medium.foundNothing === true, medium.allFiltered === true) : null;
+  const onLadder = medium.ladder ? ladderMarkup(medium.ladder, nothingFound, medium.foundNothing === true,
+    medium.allFiltered === true ? filteredWord(medium.searchRefusals, i18next.t) : null) : null;
+  // A FILM NOT RELEASED YET HAS NOT STARTED: « recherche sur les trackers · 2 sur 8 » said a search under way over a
+  // film no tracker can hold. Its chip says it is not out, its sentence the date, and no ladder is drawn.
+  const awaited = awaitsRelease(medium);
   const footOptions = foot === undefined ? [] : Array.isArray(foot) ? foot : [foot];
   // THE SEASON NAMES THE CARD where no line is served: v1 sends the season and the episode, never
   // the maquette's pre-formatted line (D-L08-5), and a show's seasons all read the same title.
@@ -591,9 +607,10 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
     overview: medium.overview,
     // A CLOSED TUNNEL DRAWS NO LADDER POSITION (row 869): « 5 sur 8 » and a red stopped cell beside « clos » read
     // as a failure still running. It reads « clos » and its closure's sentence; the ladder stays in its journey.
-    fraction: medium.closure ? undefined : onLadder ? onLadder.fraction : medium.f,
+    fraction: medium.closure || awaited ? undefined : onLadder ? onLadder.fraction : medium.f,
     // « CLOS », in the neutral tone: nothing runs, nothing waits on him.
     chip: medium.closure ? { tone: CLOSED_TONE, label: i18next.t("surfaces.ladder.closed") }
+      : awaited ? { tone: UPCOMING_TONE, label: i18next.t("surfaces.ladder.notReleased") }
       : onLadder ? onLadder.chip : medium.chip ? { tone: medium.chip.tone, label: medium.chip.text } : null,
     rating: medium.note != null ? String(medium.note) : undefined,
     // THE VOSTFR EXCEPTION IS SAID ON ITS CARD: every other acquisition is French only.
@@ -604,7 +621,7 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
     // happened — never from a constant (§13).
     requester: originLine(medium),
     // THE LADDER IS THE ONE STRIP: the card carries no five positions of its own (K4b-G2).
-    strip: medium.closure ? undefined : onLadder?.strip,
+    strip: medium.closure || awaited ? undefined : onLadder?.strip,
     foot: footOptions.length === 0
       ? undefined
       : footOptions.map((one: MediumCardFoot) => ({ label: one.label, solid: one.solid, attributes: one.attributes ?? {} })),

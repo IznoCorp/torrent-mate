@@ -932,6 +932,7 @@
       "scoreLabel": "score",
       "emptyTitle": "Aucune ne convient ?",
       "emptyBody": "Seuls les candidats conformes au profil de qualité sont listés. Élargir le profil peut en faire apparaître d'autres.",
+      "emptyCostBody": "Seules les releases que les limites de coût laissent passer sont listées. Relever la limite peut en faire apparaître d'autres.",
       "openProfile": "Ouvrir le profil de qualité →",
       "nothingSought": "Rien n'est en cours d'acquisition pour ce titre : aucune release n'est à choisir.",
       "alreadyTaken": "Une release a déjà été prise pour ce titre, et plus rien n'est cherché : aucune autre n'est à choisir."
@@ -948,6 +949,10 @@
       "seasonAnnounced": "Saison annoncée : aucun épisode diffusé pour l'instant.",
       "seasonAiredUnknown": "Diffusion inconnue : le nombre d'épisodes diffusés de cette saison n'a pas encore été lu.",
       "acquisition": "Acquisition",
+      "acquisitionAwaited": "sort le {{date}}, pas cherché avant",
+      "acquisitionAwaitedUndated": "annoncé, date inconnue",
+      "acquisitionToHandle": "à traiter",
+      "seeRequest": "Voir la demande",
       "acquisitionInFlight": "en cours",
       "releaseFreeleech": "Freeleech à la prise",
       "releaseFreeleechYes": "oui, annoncé par le tracker",
@@ -1930,6 +1935,11 @@
       "nowEmpty": "Rien en cours.",
       "blocked": "À traiter",
       "blockedFoot": "Résoudre →",
+      "notReleasedYet": "Pas encore sortis",
+      "costDoor": {
+        "over_size": "Ouvrir le plafond de taille →",
+        "not_freeleech": "Ouvrir la règle freeleech →"
+      },
       "inflight": "En vol",
       "triggerWaiting": "En attente du traitement automatique",
       "triggerWaitingReason": {
@@ -2018,7 +2028,8 @@
           "onTrackers_one": "{{count}} release hors freeleech sur {{trackers}}",
           "onTrackers_other": "{{count}} releases hors freeleech sur {{trackers}}"
         },
-        "costLimits": "{{size}}, {{freeleech}}"
+        "offProfile_one": "{{count}} release hors profil",
+        "offProfile_other": "{{count}} releases hors profil"
       },
       "setAsideByLastSearch": "Laissées de côté par la dernière recherche : {{causes}}.",
       "notSearchedYet": "Pas encore cherché.",
@@ -2099,6 +2110,7 @@
       "announcedOn": "Annoncé · {{date}}",
       "releaseOn": "Sortie prévue le {{date}}",
       "releaseUndated": "Annoncé, date inconnue",
+      "noSearchWhilePaused": "Aucune recherche pendant la pause.",
       "noSearchBeforeRelease": "Pas de recherche automatique avant la sortie.",
       "movieStatus": {
         "up_to_date": "Acquis",
@@ -2596,6 +2608,7 @@
       }
     },
     "settings": {
+      "settingNotServed": "Cette instance ne propose pas ce réglage.",
       "searchPlaceholder": "Chercher un réglage",
       "noMatchTitle": "Aucun réglage ne correspond",
       "noMatchBody": "Cherchez par ce que le réglage FAIT — « espace », « seuil », « langue » — ou par le nom de sa clé.",
@@ -3074,7 +3087,12 @@
         "verified": "vérifié dans Plex"
       },
       "foundNothing": "rien trouvé",
+      "overSize": "au-dessus de {{size}} Gio",
+      "notFreeleech": "hors freeleech",
+      "notReleased": "pas encore sorti",
       "allFiltered": "hors profil",
+      "filteredAndLimit": "hors profil et {{limit}}",
+      "searchAwaited": "en attente d'une recherche",
       "rungsInProgress": {
         "requested": "demande",
         "searched": "recherche sur les trackers",
@@ -3334,6 +3352,7 @@
     }
   },
   "message": {
+    "underWay": "{{act}} : en cours…",
     "undo": "Annuler",
     "close": "Fermer",
     "installRequested": "Installation demandée — le navigateur prend la main.",
@@ -3699,7 +3718,6 @@
       "identified": "« {{target}} » identifié comme « {{title}} » — le scrape reprend, aucun suivi créé.",
       "identifyRefused": "« {{target}} » n'a pas pu être identifié : le serveur a refusé, le dossier reste à traiter.",
       "continuedNotIdentified": "« {{target}} » reprend sans identification : aucune décision n'attendait ce dossier, « {{title}} » n'a pas été appliqué.",
-      "searchAgain": "{{label}} — {{title}}",
       "plexConfirmed": "Match Plex confirmé : {{title}}",
       "reclassified": "« {{title}} » rangé dans « {{destination}} » — il quitte les acquisitions.",
       "plexCorrected": "Match Plex corrigé : {{title}} est « {{choice}} »",

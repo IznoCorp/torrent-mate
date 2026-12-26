@@ -67,7 +67,9 @@ _SPECS: Final = (
     JobSpec(JobId.INDEX_FULL, "0 1 * * 1", "0 1 * * 3", heavy=True),
     JobSpec(JobId.INDEX_ENRICH, "30 4 * * 0", "0 5 * * 0", heavy=True),
     JobSpec(JobId.BACKFILL_IDS, "0 5 * * 0", "30 5 * * 0", heavy=True),
-    JobSpec(JobId.SUGGESTIONS_REFRESH, "30 5 * * 0", "0 6 * * 0"),
+    # Daily, though the deck is rebuilt once a week (the command's own interval): a fresh deck's run only completes
+    # the cards TMDB has not answered for. Weekly, a card with no poster and an English title waited a week.
+    JobSpec(JobId.SUGGESTIONS_REFRESH, "30 5 * * *", "0 6 * * *"),
     JobSpec(JobId.FOLLOW_DETECT, "0 3 * * *", "30 3 * * *"),
     JobSpec(JobId.SEARCH, "10 3,15 * * *", "40 3,15 * * *"),
     JobSpec(JobId.GRAB, "20 3,15 * * *", "50 3,15 * * *"),

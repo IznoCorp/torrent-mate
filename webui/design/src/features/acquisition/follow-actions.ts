@@ -107,6 +107,9 @@ export function primaryAction(facts: FollowFacts, rights?: Rights): Action | nul
     };
   // BLOCKED WITH NO FOLDER (the profile rejected every release found): the identification has nothing to
   // answer and the releases screen lists none, so the primary act opens the quality profile (row 615).
+  // OR THE SETTING OF THE COST LIMIT that refused them, which no profile lifts.
+  if (facts.toProfile && facts.costDoor != null)
+    return { text: facts.costDoor.label, icone: icons.sort, ton: "primary", target: { "open-setting": facts.costDoor.setting } };
   if (facts.toProfile)
     return {
       text: i18next.t("screens.releases.openProfile"), icone: icons.sort, ton: "primary",
@@ -198,6 +201,9 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
   // and the releases screen can only answer it with an empty list.
   const sought = (facts.isFollowed && !nothingSought(follow.status)) || facts.incomplete || facts.toTake;
   const lead = primaryAction(facts);
+  // THE COST LIMIT THAT REFUSED THEM, alone or beside the profile: neither setting lets a release through without the
+  // other then, so the panel offers both.
+  const limitDoor = facts.costDoor ?? facts.costDoorBeside;
   return [
     // « Suivre », PROPOSED on an arrived series nobody follows (ruling 1).
     facts.followOffer
@@ -247,6 +253,10 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
     // same door twice.
     sought && !facts.toProfile
       ? { text: say("otherRelease"), icone: icons.search, target: { releases: follow.title, ...onFollow(facts) } }
+      : null,
+    // THE COST LIMIT'S SETTING, where the panel does not already lead with it.
+    limitDoor != null && lead?.target?.["open-setting"] === undefined
+      ? { text: limitDoor.label, icone: icons.sort, target: { "open-setting": limitDoor.setting } }
       : null,
     beingAcquired && !facts.toProfile
       ? { text: say("qualityProfile"), icone: icons.sort, target: { profile: follow.title, ...onFollow(facts) } }

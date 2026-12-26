@@ -72,9 +72,11 @@ async def confirm(page, words):
         page: The Playwright page, on Silo's sheet.
         words: The confirmation's text.
     """
+    await page.wait_for_timeout(520)  # the layer's slide: no tap is taken while it moves
     await page.click('[data-part="screen"][data-open] [data-del]')
     button = page.locator('#dlg[data-open] [data-part="dialog/button"]', has_text=words)
     await button.wait_for(state="visible")
+    await page.wait_for_timeout(520)  # the layer's slide: no tap is taken while it moves
     await button.click()
     await page.wait_for_function("() => window.__mocks.inFlight() === 0")
 

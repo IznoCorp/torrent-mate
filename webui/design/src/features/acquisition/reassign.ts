@@ -156,7 +156,7 @@ export function reassignAction(kind: "follow" | "card", title: string, followKey
 export function installReassignVerb(client: QueryClient): void {
   registerVerb("reassign-to", (value, element) => {
     const [kind, , from, to] = value.split(PART);
-    void (async () => {
+    return (async () => {
       // THE ACQUISITION IS NAMED BY ITS MEDIUM'S KEY (K3-G4), the one the chooser carried; an act that
       // carried none is refused, never found again by the title.
       const acquisition = idOn(element, "followKey");

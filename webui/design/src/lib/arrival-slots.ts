@@ -57,6 +57,21 @@ export function isBlock(card: QueueCard): boolean {
   return (card.ladder ?? []).some((rung) => rung.state === "blocked" || rung.resumes != null);
 }
 
+/**
+ * Whether a card is a request for a film that is not released yet: nothing runs, and no pass searches it before.
+ *
+ * A person's own search may still find or take a release early: the card then says that, and the server serves no
+ * release date beside it.
+ *
+ * @param card A card of any list of the queue's answer.
+ * @returns True while the film is awaited.
+ */
+export function awaitsRelease(
+  card: { releaseDate?: string | null; releaseUndated?: boolean; foundNothing?: boolean },
+): boolean {
+  return card.releaseDate != null || (card.releaseUndated === true && card.foundNothing !== true);
+}
+
 // The cause a tracker's outage holds a card by.
 const TRACKER_OUTAGE = "tracker_unreachable";
 
