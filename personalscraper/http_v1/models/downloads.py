@@ -23,6 +23,7 @@ from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.acquisition_reads import ProviderIdsOrNull, ids_of
 from personalscraper.http_v1.models.cards import ReplacementWithheldModel
 from personalscraper.http_v1.models.media import poster_of_medium
+from personalscraper.http_v1.models.ratio_measures import RatioCostModel
 
 #: The contract's nullable ``satisfiedBy``: written as the contract writes a nullable enum.
 _SatisfiedByOrNone = Annotated[
@@ -292,6 +293,7 @@ class DownloadModel(ContractModel):
     cross_seed: TorrentCrossSeedModel | None
     replacement_withheld: ReplacementWithheldModel | None
     freeleech: bool | None = None
+    ratio_cost: RatioCostModel | None = None
 
     @classmethod
     def from_download(cls, download: Download) -> DownloadModel:
@@ -337,6 +339,7 @@ class DownloadModel(ContractModel):
             else TorrentCrossSeedModel.model_validate(download.cross_seed, from_attributes=True),
             replacement_withheld=ReplacementWithheldModel.from_record(download.replacement_withheld),
             freeleech=download.freeleech,
+            ratio_cost=None if download.ratio_cost is None else RatioCostModel.from_cost(download.ratio_cost),
         )
 
 

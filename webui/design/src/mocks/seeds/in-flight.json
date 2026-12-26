@@ -20,6 +20,11 @@
     },
     "poster": "assets/posters/6d0da42b.webp",
     "release": "Silo.S03.MULTi.1080p.WEB-DL.DDP5.1.H264-FRATERNITY",
+    "releaseCost": {
+      "sizeBytes": 21474836480,
+      "downloadFactor": 1,
+      "costBytes": 21474836480
+    },
     "ladder": [
       {
         "rung": "grabbed",

@@ -74,6 +74,7 @@ from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 if TYPE_CHECKING:
     from personalscraper.acquire._stall_watch import ReplacementWithheld
+    from personalscraper.acquire.ratio_cost import RatioCost
 
 __all__ = [
     "Acquisition",
@@ -226,6 +227,7 @@ class Acquisition:
         grabbed_hash: The hash of the release it is committed to, if any.
         grabbed_at: When that release was grabbed.
         release_name: That release's name, when known.
+        release_cost: What taking it added to the account's counted download; ``None`` when no grab recorded it.
         trigger: ``manual``, ``automatic``, or ``None`` when unknown.
         absorbed_by: The wanted row of the season that carries it, if any.
         poster: Its follow's poster, ``None`` when none is known.
@@ -260,6 +262,7 @@ class Acquisition:
     grabbed_hash: str | None = None
     grabbed_at: int | None = None
     release_name: str | None = None
+    release_cost: RatioCost | None = None
     trigger: str | None = None
     absorbed_by: int | None = None
     poster: str | None = None
@@ -544,6 +547,8 @@ class Card:
         episode: Its episode, if any.
         absorbed_by: The season's journey that carries it, if any.
         release: The release it follows, once one is taken.
+        release_cost: What taking that release added to the account's counted download; ``None`` when no grab
+            recorded it.
         plex_match: Plex's match, while it waits for the operator.
         failed_step: The step whose error stopped it.
         failed_reason: That step's own reason, where its refusal said one (row 949); ``None`` else.
@@ -588,6 +593,7 @@ class Card:
     episode: int | None
     absorbed_by: TunnelId | None = None
     release: str | None = None
+    release_cost: RatioCost | None = None
     plex_match: PlexMatch | None = None
     failed_step: Rung | None = None
     failed_reason: StepReason | None = None
@@ -1858,6 +1864,15 @@ class CardReads:
             season=grabbed.season if grabbed is not None else tunnel.season,
             episode=grabbed.episode if grabbed is not None else tunnel.episode,
             release=tunnel.release_name,
+            # A row since committed to another release says nothing of this one.
+            release_cost=next(
+                (
+                    one.release_cost
+                    for one in (acquisition, *carried)
+                    if one is not None and one.grabbed_hash is not None and one.grabbed_hash == tunnel.info_hash
+                ),
+                None,
+            ),
             plex_match=self._plex_match(tunnel),
             # A tunnel at its end keeps the block it ended under (``Tunnel.done``), but no step is failing now.
             failed_step=tunnel.failed_step if tunnel.state is not TunnelState.DONE else None,
@@ -2010,6 +2025,7 @@ class CardReads:
             season=acquisition.season if acquisition is not None else None,
             episode=acquisition.episode if acquisition is not None else None,
             release=acquisition.release_name if acquisition is not None else None,
+            release_cost=acquisition.release_cost if acquisition is not None else None,
             dropped_by_hand=folder.info_hash is None and acquisition is None,
             media_id=self._media_id(folder.path),
             wanted_id=folder.wanted_id,
@@ -2211,6 +2227,7 @@ class CardReads:
             episode=acquisition.episode,
             absorbed_by=absorbed_by,
             release=acquisition.release_name,
+            release_cost=acquisition.release_cost,
             wanted_id=acquisition.wanted_id,
             poster=acquisition.poster,
             found_nothing=acquisition.status == _PENDING

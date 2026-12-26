@@ -664,6 +664,18 @@
       "failureSince": "{{reason}} since {{date}}",
       "noClient": "TorrentMate has no client for this tracker: its block in the configuration does nothing.",
       "policyLoading": "This tracker's policy is being read.",
+      "counted": {
+        "lead": "Counted downloads of this environment only, computed when taken: each release's size × the share the tracker counts. This is not the account's volume.",
+        "days_one": "Today",
+        "days_other": "Last {{count}} days",
+        "since": "Since {{date}}",
+        "none": "nothing taken",
+        "known_one": "{{size}} ({{count}} release)",
+        "known_other": "{{size}} ({{count}} releases)",
+        "unknown_one": "{{count}} release of unknown cost",
+        "unknown_other": "{{count}} releases of unknown cost",
+        "unrecorded": "Counted downloads of this environment: unknown, nothing is recorded yet."
+      },
       "ledger": {
         "title": "The account, day by day",
         "shared": "Volumes of the whole account: production, preprod, dev and the torrents added by hand.",
@@ -876,7 +888,19 @@
       "crossSeedActive_one": "cross-seed active on {{count}} tracker",
       "crossSeedActive_other": "cross-seed active on {{count}} trackers",
       "crossSeedNone": "no active cross-seed",
-      "swipeSearch": "Search"
+      "swipeSearch": "Search",
+      "yield": {
+        "title": "Yield",
+        "sinceAdded": "Yield since added",
+        "recent": "Recent yield",
+        "recentDays_one": "Yield over {{count}} day",
+        "recentDays_other": "Yield over {{count}} days",
+        "value": "{{ratio}} GiB per GiB kept",
+        "tooFew": "not enough readings",
+        "notRead": "not read yet",
+        "basis": "Yield: what this torrent sent, divided by the room it takes. Read in qBittorrent on {{date}}.",
+        "basisShared": "Yield: what this torrent sent, divided by the size of its files, which it shares with the original. Read in qBittorrent on {{date}}."
+      }
     },
     "releases": {
       "back": "Back",
@@ -3303,7 +3327,8 @@
       "absorbedCovered": "{{episode}} — covered by the season",
       "markSeen": "Mark as seen",
       "keptNewer": "{{episode}} — kept: chosen more recently",
-      "replacing": "This acquisition replaces the version in place: it stays in your library until the new one is filed."
+      "replacing": "This acquisition replaces the version in place: it stays in your library until the new one is filed.",
+      "releaseCost": "Ratio cost of this release: {{cost}}, fixed when it was taken."
     },
     "notMedia": {
       "title": "This is not a title",
@@ -4710,5 +4735,12 @@
     "poster_present": "poster present",
     "artwork_landscape": "landscape artwork present",
     "season_posters": "season posters"
+  },
+  "ratioCost": {
+    "title": "Ratio cost",
+    "named": "Ratio cost: {{cost}}",
+    "unknown": "unknown",
+    "nil": "nil",
+    "partial": "{{size}} ({{percent}}% of the size)"
   }
 }
