@@ -1256,9 +1256,7 @@ def test_the_grab_keeps_what_its_own_search_read_of_freeleech(
     """
     wanted_id = _available(store, 5, candidates=[_BEST, _SECOND])
     before = store.candidates.list_for(wanted_id)
-    store.candidates.replace(
-        wanted_id, [dataclasses.replace(one, freeleech=not free_at_the_grab) for one in before]
-    )
+    store.candidates.replace(wanted_id, [dataclasses.replace(one, freeleech=not free_at_the_grab) for one in before])
     client = _Client()
 
     summary, _ = _grab(
