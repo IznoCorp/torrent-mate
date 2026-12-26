@@ -267,7 +267,7 @@ class TestFailedScriptLeavesTheStoreAsBefore:
 
 
 class TestFailedScriptRestoresThePreFailureBytes:
-    """A failed script's ``.bak`` is the store before it, byte for byte, and the restore puts it back."""
+    """A failed script's ``.bak`` is the store before it, and the restore puts its content back."""
 
     def test_bak_holds_the_pre_failure_store_and_the_store_is_restored_from_it(self, tmp_path: Path) -> None:
         """A script that half-applies (auto-committed DDL, then an error) leaves no trace once restored.
@@ -292,12 +292,12 @@ class TestFailedScriptRestoresThePreFailureBytes:
         with pytest.raises(SqliteMigrationError):
             apply_migrations(conn, migrations)
 
-        bak_bytes = (tmp_path / "store.db.pre-migration-2.bak").read_bytes()
-        # The .bak is a SQLite backup, the same store but not the same bytes
-        # (its header's change counter differs), so it is compared by content: schema and rows.
+        # The .bak is a SQLite backup, and the restore copies it back through SQLite (never by writing
+        # over the file): the same store but not the same bytes (the header's change counter
+        # differs), so the three are compared by content: schema and rows.
         (tmp_path / "before.db").write_bytes(before)
         contents = []
-        for path in (tmp_path / "before.db", tmp_path / "store.db.pre-migration-2.bak"):
+        for path in (tmp_path / "before.db", tmp_path / "store.db.pre-migration-2.bak", db_path):
             with sqlite3.connect(path) as opened:
                 contents.append(
                     (
@@ -306,7 +306,7 @@ class TestFailedScriptRestoresThePreFailureBytes:
                     )
                 )
         assert contents[1] == contents[0]
-        assert db_path.read_bytes() == bak_bytes
+        assert contents[2] == contents[0]
 
 
 @pytest.mark.parametrize(

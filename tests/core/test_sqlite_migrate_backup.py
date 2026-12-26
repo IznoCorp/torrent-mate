@@ -10,7 +10,11 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
+import pytest
+
 from personalscraper.core.sqlite import apply_migrations
+from personalscraper.core.sqlite import _migrate as migrate_module
+from personalscraper.core.sqlite.errors import SqliteMigrationError
 
 _CREATE = "BEGIN TRANSACTION;\nCREATE TABLE item (name TEXT NOT NULL);\nPRAGMA user_version = 1;\nCOMMIT;\n"
 _ADD_COLUMN = "BEGIN TRANSACTION;\nALTER TABLE item ADD COLUMN note TEXT;\nPRAGMA user_version = 2;\nCOMMIT;\n"
@@ -116,3 +120,83 @@ def test_a_backup_of_the_same_version_replaces_the_one_a_failed_attempt_left(tmp
     conn.close()
 
     assert _backup_rows(stale) == ["now"]
+
+
+_FAILS_IN_ITS_TRANSACTION = (
+    "BEGIN TRANSACTION;\nALTER TABLE item ADD COLUMN note TEXT;\nINSERT INTO missing VALUES (1);\n"
+    "PRAGMA user_version = 2;\nCOMMIT;\n"
+)
+_FAILS_HALF_APPLIED = "ALTER TABLE item ADD COLUMN note TEXT;\nINSERT INTO missing VALUES (1);\n"
+
+
+def _columns(conn: sqlite3.Connection) -> list[str]:
+    """Name the columns of ``item`` as a connection reads them.
+
+    Args:
+        conn: The connection.
+
+    Returns:
+        The column names.
+    """
+    return [row[1] for row in conn.execute("PRAGMA table_info(item)")]
+
+
+def test_a_script_that_fails_in_its_transaction_overwrites_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failed script whose transaction rolled back leaves the store as it is: what another process wrote stays.
+
+    The runner restored its snapshot by writing the backup's bytes over the store file, whatever the failure
+    (BUGS.md, old row 917): a write another process of the environment committed after the snapshot was lost,
+    though the rollback had already undone everything the script did.
+    """
+    db_path, conn = _wal_store_at_version_1(tmp_path)
+    other = sqlite3.connect(db_path)
+    snapshot = migrate_module._snapshot
+
+    def snapshot_then_the_other_process_writes(source: sqlite3.Connection, bak_path: Path) -> None:
+        """Take the snapshot, then commit a row as another process of the environment would."""
+        snapshot(source, bak_path)
+        other.execute("INSERT INTO item (name) VALUES ('written meanwhile')")
+        other.commit()
+
+    monkeypatch.setattr(migrate_module, "_snapshot", snapshot_then_the_other_process_writes)
+    scripts = _scripts(tmp_path / "migrations", upto=1)
+    (scripts / "002_fails.sql").write_text(_FAILS_IN_ITS_TRANSACTION, encoding="utf-8")
+
+    with pytest.raises(SqliteMigrationError):
+        apply_migrations(conn, scripts)
+
+    assert [name for (name,) in other.execute("SELECT name FROM item")] == ["written meanwhile"]
+    assert _columns(other) == ["name"]
+    assert other.execute("PRAGMA user_version").fetchone()[0] == 1
+    other.close()
+
+
+def test_a_half_applied_script_is_undone_for_a_process_that_holds_the_store_open(tmp_path: Path) -> None:
+    """A script that committed part of itself is restored through SQLite, so every open connection reads the restore.
+
+    The backup's bytes written over the main file left the WAL as it was: with another process holding the store
+    open, the half-applied change was still what every reader saw, and the file beneath no longer matched its WAL.
+    """
+    db_path, conn = _wal_store_at_version_1(tmp_path)
+    conn.execute("INSERT INTO item (name) VALUES ('kept')")
+    conn.commit()
+    other = sqlite3.connect(db_path)
+    assert _columns(other) == ["name"]
+    scripts = _scripts(tmp_path / "migrations", upto=1)
+    (scripts / "002_fails.sql").write_text(_FAILS_HALF_APPLIED, encoding="utf-8")
+
+    with pytest.raises(SqliteMigrationError):
+        apply_migrations(conn, scripts)
+
+    assert _columns(other) == ["name"]
+    assert [name for (name,) in other.execute("SELECT name FROM item")] == ["kept"]
+    assert other.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    # The other process still writes the store it holds.
+    other.execute("INSERT INTO item (name) VALUES ('after')")
+    other.commit()
+    other.close()
+    fresh = sqlite3.connect(db_path)
+    assert [name for (name,) in fresh.execute("SELECT name FROM item ORDER BY rowid")] == ["kept", "after"]
+    fresh.close()
