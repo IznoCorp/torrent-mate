@@ -1,10 +1,15 @@
-"""A Ready/Not Ready label on a head whose CI already passed must not replay it.
+"""A label that changes nothing of what the CI must do must not replay a CI that passed.
 
 The label dispatches `ci.yml` again at the same head, so every required check went back
 to pending for the length of a full CI, to say what an earlier run had already said
 (torrent-mate#1083). `scripts/ci-label-proof.py` names the earlier run the label's run
 may rely on; the `changes` job then filters nothing, and every job reports green with no
 heavy step. The checks are required, so every doubt must replay.
+
+Only three labels change what the CI must do (`run-ci-on-draft`, `full-suite`,
+`coverage-rollback`): each replaces the head's run. Every other label waits for the head's
+run in the pull request's concurrency group and relies on it; in a group of its own it found
+that run still going and replayed the whole CI beside it.
 """
 
 from __future__ import annotations
@@ -26,7 +31,6 @@ WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
 HEAD = "a" * 40
 CURRENT = 900
 TITLE = "fix: a pull request"
-LABEL_TITLE = f"CI status label at {HEAD}"
 PASSED = {"changes": "success", "lint": "success", "test": "success"}
 SKIPPED = dict.fromkeys(PASSED, "skipped")
 
@@ -50,9 +54,9 @@ def _run(
     conclusion: str | None = "success",
     jobs: dict[str, str] | None = None,
     ended: int | None = None,
-    title: str = TITLE,
     attempt: int = 1,
     job_hours: dict[str, int] | None = None,
+    status: str | None = None,
 ) -> dict[str, Any]:
     """One workflow run as the API lists it, with its jobs kept aside.
 
@@ -62,10 +66,11 @@ def _run(
         conclusion: Its conclusion, or None while it is still running.
         jobs: Its jobs' conclusions by name; all passed by default.
         ended: The hour it was last updated; the starting hour by default.
-        title: Its display title; a status label's run carries `LABEL_TITLE`.
         attempt: Its latest attempt.
         job_hours: The hour a job's kept result started, when a re-run carried it over;
             the run's starting hour by default.
+        status: Its status when it is neither completed nor in progress (`pending`: waiting
+            in the concurrency group).
 
     Returns:
         The run.
@@ -73,9 +78,9 @@ def _run(
     return {
         "id": run_id,
         "head_sha": HEAD,
-        "display_title": title,
+        "display_title": TITLE,
         "run_attempt": attempt,
-        "status": "completed" if conclusion else "in_progress",
+        "status": status or ("completed" if conclusion else "in_progress"),
         "conclusion": conclusion,
         "run_started_at": f"2026-01-01T{hour:02d}:00:00Z",
         "updated_at": f"2026-01-01T{hour if ended is None else ended:02d}:30:00Z",
@@ -95,7 +100,7 @@ def _api(runs: list[dict[str, Any]]) -> Callable[[str], Any]:
     Returns:
         The reader the script calls with a path.
     """
-    listed = [*runs, _run(CURRENT, 23, None, {}, title=LABEL_TITLE)]
+    listed = [*runs, _run(CURRENT, 23, None, {})]
 
     def get(path: str) -> Any:
         if "/workflows/ci.yml/runs?" in path:
@@ -148,15 +153,12 @@ def _proof(get: Callable[[str], Any], tmp_path: Path, monkeypatch: pytest.Monkey
         pytest.param([_run(1, 10)], id="one-green-run"),
         pytest.param([_run(2, 9, "failure"), _run(1, 10)], id="red-then-green"),
         pytest.param([_run(1, 10), _run(2, 11, jobs=SKIPPED)], id="green-then-a-run-that-ran-no-job"),
-        # The Ready/Not Ready swap: `labeled` and `unlabeled` start together.
-        pytest.param([_run(1, 10), _run(2, 11, None, title=LABEL_TITLE)], id="the-swap's-other-run-pending"),
-        pytest.param([_run(1, 10), _run(2, 11, title=LABEL_TITLE)], id="green-then-a-label-run"),
+        # Two labels in a row: the second run waits in the pull request's concurrency group.
+        pytest.param([_run(1, 10), _run(2, 11, None, {}, status="pending")], id="another-label's-run-waiting-behind"),
+        # A label's run that relied on the green one: green without having run a job.
         pytest.param(
-            [
-                _run(1, 10),
-                _run(2, 11, None, {"changes": "success", "lint": None, "test": "skipped"}, title=LABEL_TITLE),
-            ],
-            id="the-swap's-other-run-with-jobs-not-ended",
+            [_run(1, 10), _run(2, 11, jobs={"changes": "success", "lint": "skipped", "test": "skipped"})],
+            id="green-then-a-label's-run-that-relied",
         ),
         # A draft opened then given `run-ci-on-draft`: the `opened` run, all skipped,
         # ended after the real one had started (torrent-mate#1091).
@@ -180,23 +182,10 @@ def test_a_standing_success_is_relied_on(
         pytest.param([_run(1, 10), _run(2, 11, None)], id="one-pending"),
         # Older than the green run, so the contradiction rule alone would not refuse it.
         pytest.param([_run(2, 9, None), _run(1, 10)], id="an-older-one-still-pending"),
-        pytest.param([_run(1, 10), _run(2, 11, None, title=LABEL_TITLE, attempt=2)], id="a-label-run-re-run-pending"),
-        # A status label's run that started before the green ended replays the CI: a real
-        # test of the head, still running.
-        pytest.param(
-            [_run(1, 10), _run(2, 10, None, {"changes": "success", "lint": "failure"}, title=LABEL_TITLE)],
-            id="a-label-run-replaying-with-a-red-job",
-        ),
-        pytest.param(
-            [_run(1, 10), _run(2, 10, None, title=LABEL_TITLE)],
-            id="a-label-run-started-before-the-green-ended",
-        ),
-        pytest.param(
-            [_run(1, 10), _run(2, 11, None, {"changes": "success", "lint": "failure"}, title=LABEL_TITLE)],
-            id="a-pending-label-run-already-red",
-        ),
+        # Beside this one, not behind it: a run of another group (a dispatch, an older version
+        # of the workflow) is a real test of the head, still running.
+        pytest.param([_run(1, 10), _run(2, 11, None, status="queued")], id="one-queued-beside"),
         pytest.param([_run(1, 10), _run(2, 11, "failure")], id="green-then-red"),
-        pytest.param([_run(1, 10), _run(2, 11, "failure", title=LABEL_TITLE)], id="green-then-a-red-label-run"),
         pytest.param([_run(1, 10), _run(2, 11, "cancelled")], id="green-then-cancelled"),
         pytest.param([_run(2, 9, "failure", ended=11), _run(1, 10)], id="red-ending-after-the-green-started"),
         # One job of the green run re-run after the red: the others' results predate it.
@@ -208,8 +197,11 @@ def test_a_standing_success_is_relied_on(
         pytest.param([_run(1, 10, jobs=SKIPPED)], id="draft-run-with-skipped-jobs"),
         pytest.param([_run(1, 10, jobs={**PASSED, "test": "skipped"})], id="one-job-did-not-run"),
         pytest.param([_run(1, 10, jobs={})], id="no-job-listed"),
-        # A run that relied is green without having run anything: it proves nothing.
-        pytest.param([_run(1, 10, title=LABEL_TITLE)], id="only-a-label-run"),
+        # A label's run that relied is green without having run anything: it proves nothing.
+        pytest.param(
+            [_run(1, 10, jobs={"changes": "success", "lint": "skipped", "test": "skipped"})],
+            id="only-a-run-that-relied",
+        ),
         pytest.param([{**_run(1, 10), "head_sha": "b" * 40}], id="another-head-in-the-answer"),
     ],
 )
@@ -290,26 +282,47 @@ def _flat(text: str) -> str:
     return " ".join(text.split())
 
 
-def test_only_a_status_label_looks_for_a_proof() -> None:
-    """The exemption labels keep re-dispatching in full, and the lookup cannot fail its job."""
+# The three labels that change what the CI must do, and the event that carries any label.
+CHANGING = ("run-ci-on-draft", "full-suite", "coverage-rollback")
+LABEL_EVENT = "(github.event.action == 'labeled' || github.event.action == 'unlabeled')"
+
+
+def test_every_label_that_changes_nothing_looks_for_a_proof() -> None:
+    """The three labels that change the CI re-dispatch it in full, and the lookup cannot fail its job."""
     workflow = _workflow()
     steps = workflow["jobs"]["changes"]["steps"]
-    status = "(github.event.label.name == 'Ready' || github.event.label.name == 'Not Ready')"
+    unchanged = " && ".join(f"github.event.label.name != '{label}'" for label in CHANGING)
     lookup = next(step for step in steps if step.get("id") == "proof")
     checkout = next(step for step in steps if step.get("uses", "").startswith("actions/checkout@"))
     for step in (checkout, lookup):
-        assert _flat(step["if"]) == status
+        assert _flat(step["if"]) == f"{LABEL_EVENT} && {unchanged}"
         assert step["continue-on-error"] is True
     assert lookup["run"] == "python3 scripts/ci-label-proof.py"
     assert workflow["permissions"] == {"contents": "read", "pull-requests": "read", "actions": "read"}
-    # The name the lookup tells a status label's run by.
-    assert _flat(workflow["run-name"]) == (
-        f"${{{{ {status} && format('CI status label at {{0}}', github.event.pull_request.head.sha) || '' }}}}"
+    # No run is told from another by its title any more.
+    assert "run-name" not in workflow
+
+
+def test_a_label_that_changes_nothing_waits_for_the_heads_run_and_cancels_nothing() -> None:
+    """One group per pull request: in a group of its own a label's run replayed the CI beside the head's run."""
+    concurrency = _workflow()["concurrency"]
+    assert concurrency["group"] == "ci-${{ github.event.pull_request.number || github.sha }}"
+    changing = " || ".join(f"github.event.label.name == '{label}'" for label in CHANGING)
+    assert _flat(concurrency["cancel-in-progress"]) == (
+        "${{ github.event_name == 'pull_request' && ( "
+        f"(github.event.action != 'labeled' && github.event.action != 'unlabeled') || {changing}) }}}}"
     )
 
 
+def test_the_trigger_still_dispatches_on_a_label() -> None:
+    """`run-ci-on-draft`, `full-suite` and `coverage-rollback` are read from the event that carries them."""
+    # PyYAML reads the key `on` as the boolean True.
+    types = _workflow()[True]["pull_request"]["types"]
+    assert set(types) == {"labeled", "unlabeled", "ready_for_review", "opened", "synchronize", "reopened"}
+
+
 def test_a_relied_head_filters_nothing_and_every_step_stands_down() -> None:
-    """A step added without a condition on `changes` would run on every status label."""
+    """A step added without a condition on `changes` would run on every label."""
     jobs = _workflow()["jobs"]
     filters = [step for step in jobs["changes"]["steps"] if step.get("uses", "").startswith("dorny/paths-filter@")]
     ids = [step.get("id") for step in jobs["changes"]["steps"]]

@@ -4,9 +4,11 @@
 `.github/workflows/harness-full.yml` calls this on a `labeled` event, whose head may
 already have passed. It writes `proof=<run url>` to the step output only when a run of
 that workflow at the same head passed all four shards and nothing since contradicts it.
-Anything else (no such run, one still running, a later red or cancelled one, an answer
-it cannot read) writes nothing, and the shards run: the check is required, so a doubt
-is never green.
+Anything else (no such run, one running beside this one, a later red or cancelled one, an
+answer it cannot read) writes nothing, and the shards run: the check is required, GitHub
+reads the latest check suite of the workflow at the head, and a skipped job counts as
+passed, so a doubt is never green. The label's run waits for the head's run in the pull
+request's concurrency group, so the run it reads has ended.
 """
 
 from __future__ import annotations
@@ -84,7 +86,9 @@ def standing_success(get: Callable[[str], Any], repository: str, head: str, curr
     # A listing without the run that is reading it is stale: a newer red could be missing too.
     if current not in [run["id"] for run in runs] or any(run["head_sha"] != head for run in runs):
         raise ValueError("the run list is not this head's")
-    others = [run for run in runs if run["id"] != current]
+    # A run waiting in the pull request's concurrency group has run nothing yet and will read
+    # the head's runs itself when its turn comes: it is no doubt.
+    others = [run for run in runs if run["id"] != current and run["status"] != "pending"]
     if any(run["status"] != "completed" for run in others):
         return None
     passed = [run for run in others if run["conclusion"] == "success"]

@@ -49,6 +49,7 @@ def _run(
     jobs: dict[str, str] | None = None,
     ended: int | None = None,
     job_hours: dict[str, int] | None = None,
+    status: str | None = None,
 ) -> dict[str, Any]:
     """One workflow run as the API lists it, with its jobs kept aside.
 
@@ -60,6 +61,8 @@ def _run(
         ended: The hour it was last updated; the starting hour by default.
         job_hours: The hour a job's kept result started, when a re-run carried it over;
             the run's starting hour by default.
+        status: Its status when it is neither completed nor in progress (`pending`: waiting
+            in the concurrency group).
 
     Returns:
         The run.
@@ -67,7 +70,7 @@ def _run(
     return {
         "id": run_id,
         "head_sha": HEAD,
-        "status": "completed" if conclusion else "in_progress",
+        "status": status or ("completed" if conclusion else "in_progress"),
         "conclusion": conclusion,
         "run_started_at": f"2026-01-01T{hour:02d}:00:00Z",
         "updated_at": f"2026-01-01T{hour if ended is None else ended:02d}:30:00Z",
@@ -148,6 +151,8 @@ def _proof(
             [_run(1, 10), _run(2, 11, jobs=SHARDS_SKIPPED)],
             id="green-then-a-run-that-ran-no-shard",
         ),
+        # Two labels in a row: the second run waits in the pull request's concurrency group.
+        pytest.param([_run(1, 10), _run(2, 11, None, {}, status="pending")], id="another-label's-run-waiting-behind"),
     ],
 )
 def test_a_standing_success_is_relied_on(
@@ -162,6 +167,8 @@ def test_a_standing_success_is_relied_on(
     [
         pytest.param([], id="no-earlier-run"),
         pytest.param([_run(1, 10), _run(2, 11, None)], id="one-pending"),
+        # Beside this one, not behind it: a dispatch runs in the commit's group.
+        pytest.param([_run(1, 10), _run(2, 11, None, status="queued")], id="one-queued-beside"),
         # Older than the green run, so the contradiction rule alone would not refuse it.
         pytest.param([_run(2, 9, None), _run(1, 10)], id="an-older-one-still-pending"),
         pytest.param([_run(1, 10), _run(2, 11, "failure")], id="green-then-red"),
@@ -310,3 +317,12 @@ def test_the_shards_stand_down_only_on_a_proof_looked_up_for_a_label() -> None:
     assert lookup["continue-on-error"] is True
     assert jobs["changes"]["outputs"]["proof"] == "${{ steps.proof.outputs.proof }}"
     assert "needs.changes.outputs.proof == ''" in " ".join(jobs["shards"]["if"].split())
+
+
+def test_a_label_waits_for_the_heads_run_and_cancels_nothing() -> None:
+    """One group per pull request: in a group of its own a label's run replayed the shards beside the head's run."""
+    concurrency = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["concurrency"]
+    assert concurrency["group"] == "harness-full-${{ github.event.pull_request.number || github.sha }}"
+    assert concurrency["cancel-in-progress"] == (
+        "${{ github.event_name == 'pull_request' && github.event.action != 'labeled' }}"
+    )

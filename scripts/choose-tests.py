@@ -41,13 +41,12 @@ Only a diff of docs alone may run nothing.
 
 The CLI:
 
-    choose-tests.py plan --out <dir> [--event E] [--action A] [--base-ref R] [--labels a,b] [--base SHA --head SHA]
-    choose-tests.py wait --run <id>
+    choose-tests.py plan --out <dir> [--event E] [--base-ref R] [--labels a,b] [--base SHA --head SHA]
     choose-tests.py durations --out scripts/test-durations.json <junit.xml>...
 
-A label event (`--action labeled|unlabeled`) at a head whose earlier run, passed or still
-running, has the same or a wider plan runs no test: its `test` waits for that run's and
-gives its verdict. A label that widens the plan (`full-suite` added) runs the whole suite once.
+A label event plans like any other: one of the labels that change what the CI must do replaces
+the head's run (ci.yml's concurrency cancels it), and any other label's run stands down before
+this chooser is called, on the proof `scripts/ci-label-proof.py` reads.
 """
 
 from __future__ import annotations
@@ -225,30 +224,25 @@ class Plan:
     """What a run executes.
 
     Attributes:
-        mode: `whole`, `related`, `none`, or `relied` (a label event whose head already has a
-            run of the same or a wider plan: this run runs no test and its `test` mirrors that run's).
+        mode: `whole`, `related` or `none`.
         reason: Why: the path that forced the whole suite, or the paths the selection follows.
         files: The selected test files (`related`), sorted.
-        relied_run: The id of the run a `relied` plan mirrors.
     """
 
     mode: str
     reason: str
     files: list[str] = field(default_factory=list)
-    relied_run: str = ""
 
     def line(self) -> str:
         """The plan in one line of the log.
 
         Returns:
-            « whole suite: … », « related: <folders> — because … », « no Python test … », or « relied: … ».
+            « whole suite: … », « related: <folders> — because … », or « no Python test … ».
         """
         if self.mode == "whole":
             return f"whole suite: {self.reason}"
         if self.mode == "none":
             return f"no Python test in relation with this change: {self.reason}"
-        if self.mode == "relied":
-            return f"relied: {self.reason}"
         return f"related: {', '.join(folders(self.files))} — because {self.reason}"
 
 
@@ -720,7 +714,7 @@ def shards_for(plan: Plan, index: dict[str, Reach], durations: dict[str, float])
     Returns:
         One list of pytest paths per shard; empty when the plan runs nothing.
     """
-    if plan.mode in ("none", "relied"):
+    if plan.mode == "none":
         return []
     if plan.mode == "whole":
         weights = _weights(index, durations)
@@ -790,178 +784,6 @@ def load_durations(path: Path = DURATIONS) -> dict[str, float]:
         return {}
 
 
-# ── A label event at a head that already has its run ──────────────────────────
-# Every labeled/unlabeled event dispatches a run of its own (ci.yml's concurrency gives it a
-# group of its own, so it never cancels the run of a push). Its plan is the same as the head's
-# earlier run unless the label widened it (`full-suite` added on a narrowed head): then it
-# runs the whole suite once; otherwise it runs no test and its `test` mirrors the earlier one.
-
-# What a plan covers: an earlier run of the first mode spares a label run of any of the second.
-COVERS = {"whole": {"whole", "related", "none"}, "related": {"related", "none"}, "none": {"none"}}
-# The name of the step of `test-plan` that records the plan's mode, read back from the jobs API.
-MODE_STEP = "Plan mode "
-LABEL_ACTIONS = ("labeled", "unlabeled")
-
-
-def _api() -> tuple[Callable[[str], Any], Callable[[Any, str], list[dict[str, Any]]]]:
-    """The API reader and the refusal of a partial list, harness-full's lookup's own.
-
-    Returns:
-        (read_api, whole_list).
-    """
-    shared = runpy.run_path(str(Path(__file__).with_name("harness-label-proof.py")))
-    return shared["read_api"], shared["whole_list"]
-
-
-def plan_mode(job: dict[str, Any]) -> str | None:
-    """The mode a run's `test-plan` job recorded in the name of its mode step.
-
-    Args:
-        job: The job, as the jobs API lists it.
-
-    Returns:
-        The mode, or None when the job recorded none.
-    """
-    for step in job.get("steps") or []:
-        name = step.get("name") or ""
-        if name.startswith(MODE_STEP) and step.get("conclusion") == "success":
-            return name[len(MODE_STEP) :].strip() or None
-    return None
-
-
-def covering_run(
-    get: Callable[[str], Any],
-    whole_list: Callable[[Any, str], list[dict[str, Any]]],
-    repository: str,
-    head: str,
-    current: int,
-    mode: str,
-) -> dict[str, Any] | None:
-    """An EARLIER run at this head whose plan covers this one, passed or still running.
-
-    Only runs started before this one count, so two label events at once never rely on each
-    other. A run counts while its `test` has not gone wrong: its `test-plan` passed and
-    recorded its mode, and its `test` is pending or passed.
-
-    Args:
-        get: Reads an API path.
-        whole_list: Refuses a partial listing.
-        repository: `owner/name`.
-        head: The pull request's head sha.
-        current: This run's id.
-        mode: This run's plan mode.
-
-    Returns:
-        The run, or None when this run must run its tests.
-
-    Raises:
-        ValueError: The listing is partial, or not this head's.
-    """
-    runs = whole_list(
-        get(f"repos/{repository}/actions/workflows/ci.yml/runs?head_sha={head}&per_page=100"), "workflow_runs"
-    )
-    if current not in [run["id"] for run in runs] or any(run["head_sha"] != head for run in runs):
-        raise ValueError("the run list is not this head's")
-    for run in sorted((run for run in runs if run["id"] < current), key=lambda run: run["id"], reverse=True):
-        if run["status"] == "completed" and run["conclusion"] != "success":
-            continue
-        jobs = whole_list(get(f"repos/{repository}/actions/runs/{run['id']}/jobs?filter=latest&per_page=100"), "jobs")
-        planned = next((job for job in jobs if job["name"] == "test-plan"), None)
-        test = next((job for job in jobs if job["name"] == "test"), None)
-        if planned is None or planned.get("conclusion") != "success":
-            continue
-        if test is not None and test.get("conclusion") not in (None, "success"):
-            continue
-        if mode in COVERS.get(plan_mode(planned) or "", set()):
-            return run
-    return None
-
-
-def rely_on_earlier_run(plan: Plan, args: argparse.Namespace, get: Callable[[str], Any] | None = None) -> Plan:
-    """A label event's plan, replaced by reliance on an earlier run that covers it.
-
-    Any doubt (an unreadable answer, no token, a re-run) keeps the plan: the tests run.
-
-    Args:
-        plan: The plan this run chose.
-        args: The command line (`--action`, `--repository`, `--head`, `--run-id`, `--attempt`).
-        get: Reads an API path (the job's token by default).
-
-    Returns:
-        A `relied` plan naming the run, or the plan as it was.
-    """
-    if args.action not in LABEL_ACTIONS or plan.mode not in COVERS or args.attempt != "1":
-        return plan
-    try:
-        read_api, whole_list = _api()
-        run = covering_run(get or read_api, whole_list, args.repository, args.head, int(args.run_id), plan.mode)
-    except Exception as error:  # noqa: BLE001 — a doubt runs the tests
-        print(f"The earlier runs at this head could not be read ({error!r}): the tests run.")
-        return plan
-    if run is None:
-        return plan
-    reason = f"run {run['id']} at this head already runs a plan covering this {plan.mode} one ({run['html_url']})"
-    return Plan("relied", reason, relied_run=str(run["id"]))
-
-
-def wait_for(
-    get: Callable[[str], Any],
-    repository: str,
-    run_id: str,
-    *,
-    sleep: Callable[[float], None] = time.sleep,
-    clock: Callable[[], float] = time.monotonic,
-    limit: float = 5400.0,
-    every: float = 30.0,
-) -> int:
-    """Wait for the relied run's `test` job and give its verdict as this run's.
-
-    Args:
-        get: Reads an API path.
-        repository: `owner/name`.
-        run_id: The relied run.
-        sleep: Waits (tests pass a fake).
-        clock: Reads the time (tests pass a fake).
-        limit: Seconds before giving up, red.
-        every: Seconds between two reads.
-
-    Returns:
-        0 when that `test` passed; 1 when it did not, could not be read, or never finished.
-    """
-    started = clock()
-    failures = 0
-    while True:
-        try:
-            jobs = get(f"repos/{repository}/actions/runs/{run_id}/jobs?filter=latest&per_page=100")["jobs"]
-            failures = 0
-            test = next((job for job in jobs if job["name"] == "test"), None)
-            if test is not None and test.get("status") == "completed":
-                print(f"The relied run's test ended {test.get('conclusion')!r}: {test.get('html_url', '')}")
-                return 0 if test.get("conclusion") == "success" else 1
-        except Exception as error:  # noqa: BLE001 — five reads in a row failing is a red
-            failures += 1
-            print(f"Reading run {run_id} failed ({error!r}).")
-            if failures >= 5:
-                return 1
-        if clock() - started > limit:
-            print(f"Run {run_id}'s test did not finish within {limit:.0f} s.")
-            return 1
-        sleep(every)
-
-
-def wait_command(args: argparse.Namespace) -> int:
-    """Mirror the relied run's `test` verdict.
-
-    Args:
-        args: The parsed command line.
-
-    Returns:
-        The verdict: 0 passed, 1 anything else.
-    """
-    read_api, _ = _api()
-    return wait_for(read_api, args.repository, args.run)
-
-
 def write_plan(out: Path, plan: Plan, shards: list[list[str]]) -> dict[str, str]:
     """Write each shard's argument file and the plan, and return the step outputs.
 
@@ -971,7 +793,7 @@ def write_plan(out: Path, plan: Plan, shards: list[list[str]]) -> dict[str, str]
         shards: The shards' pytest paths.
 
     Returns:
-        The outputs: `mode`, `line`, `shards` (the matrix as a JSON list) and `relied_run`.
+        The outputs: `mode`, `line`, and `shards` (the matrix as a JSON list).
     """
     out.mkdir(parents=True, exist_ok=True)
     for number, paths in enumerate(shards, start=1):
@@ -979,7 +801,7 @@ def write_plan(out: Path, plan: Plan, shards: list[list[str]]) -> dict[str, str]
     numbers = [str(number) for number in range(1, len(shards) + 1)] or ["none"]
     record = {"mode": plan.mode, "line": plan.line(), "shards": shards}
     (out / "plan.json").write_text(json.dumps(record, indent=1), encoding="utf-8")
-    return {"mode": plan.mode, "line": plan.line(), "shards": json.dumps(numbers), "relied_run": plan.relied_run}
+    return {"mode": plan.mode, "line": plan.line(), "shards": json.dumps(numbers)}
 
 
 def plan_command(args: argparse.Namespace) -> int:
@@ -1000,8 +822,7 @@ def plan_command(args: argparse.Namespace) -> int:
         if args.event == "pull_request" and args.base_ref not in WHOLE_BASES and FULL_SUITE_LABEL not in labels:
             changes = read_diff(args.base, args.head)
         switch = os.environ.get(WHOLE_SUITE_VARIABLE, "")
-        chosen = choose(changes, index, event=args.event, base_ref=args.base_ref, labels=labels, switch=switch)
-        plan = rely_on_earlier_run(chosen, args)
+        plan = choose(changes, index, event=args.event, base_ref=args.base_ref, labels=labels, switch=switch)
         shards = shards_for(plan, index, load_durations())
     except Exception as error:  # noqa: BLE001 — fail-closed on itself: any failure runs everything
         plan = Plan("whole", f"the chooser failed ({type(error).__name__}: {error})")
@@ -1084,15 +905,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     plan.add_argument("--labels", default="")
     plan.add_argument("--base", default="")
     plan.add_argument("--head", default="")
-    plan.add_argument("--action", default="")
-    plan.add_argument("--repository", default=os.environ.get("GITHUB_REPOSITORY", ""))
-    plan.add_argument("--run-id", default=os.environ.get("GITHUB_RUN_ID", "0"))
-    plan.add_argument("--attempt", default=os.environ.get("GITHUB_RUN_ATTEMPT", "1"))
     plan.set_defaults(handler=plan_command)
-    wait = commands.add_parser("wait", help="mirror the relied run's test verdict")
-    wait.add_argument("--run", required=True)
-    wait.add_argument("--repository", default=os.environ.get("GITHUB_REPOSITORY", ""))
-    wait.set_defaults(handler=wait_command)
     durations = commands.add_parser("durations", help="write the durations table from junit reports")
     durations.add_argument("--out", required=True)
     durations.add_argument("--source", default="")

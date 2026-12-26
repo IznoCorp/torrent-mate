@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""Name the earlier CI run a status label's run may rely on, if one stands.
+"""Name the earlier CI run a label's run may rely on, if one stands.
 
-`.github/workflows/ci.yml` calls this on a Ready/Not Ready label, added or removed,
+`.github/workflows/ci.yml` calls this on a label, added or removed, that does not change
+what the CI must do (any but `run-ci-on-draft`, `full-suite`, `coverage-rollback`), and
 whose head may already have passed. It writes `proof=<run url>` to the step output only
 when a run of that workflow at the same head ran every job to success and nothing since
-contradicts it. Anything else (no such run, one still running, a later red or cancelled
-one, an answer it cannot read) writes nothing, and the CI runs: its checks are
-required, so a doubt is never green.
+contradicts it. Anything else (no such run, one running beside this one, a later red or
+cancelled one, an answer it cannot read) writes nothing, and the CI runs: its checks are
+required, GitHub reads the latest check suite of the workflow at the head, and a skipped
+job counts as passed, so a doubt is never green.
 
-The one run still running that is relied alongside is the other one of a Ready/Not Ready
-swap. If that run's own lookup failed it is replaying the CI, and its `changes` job may
-not have said so yet when it is read here. This is accepted: the head's proof is still a
-full green run.
+The label's run waits for the head's run in the pull request's concurrency group, so the
+run it reads has ended.
 """
 
 from __future__ import annotations
@@ -28,32 +28,11 @@ read_api = _SHARED["read_api"]
 whole_list = _SHARED["whole_list"]
 
 
-def may_be_the_swap(get: Callable[[str], Any], repository: str, pending: dict[str, Any], proof: dict[str, Any]) -> bool:
-    """Whether a pending status label's run can be relying on this proof, with nothing red yet.
-
-    Such a run also replays the CI in full (its head had not passed when it started), and
-    then it is a real test of the head, still running.
-
-    Args:
-        get: Reads an API path.
-        repository: `owner/name`.
-        pending: The run still running.
-        proof: The green run about to be relied on.
-
-    Returns:
-        True when it started after the proof had ended and no job of it has gone wrong.
-    """
-    if pending["run_started_at"] < proof["updated_at"]:
-        return False
-    jobs = whole_list(get(f"repos/{repository}/actions/runs/{pending['id']}/jobs?filter=latest&per_page=100"), "jobs")
-    return all(job["conclusion"] in (None, "success", "skipped") for job in jobs)
-
-
 def standing_success(get: Callable[[str], Any], repository: str, head: str, current: int) -> dict[str, Any] | None:
     """The latest run at this head whose jobs all passed, unless something since contradicts it.
 
-    Each run is read at its latest attempt. A status label's run is never the proof: one
-    that relied on another run is green without having run anything. « Since » is the
+    Each run is read at its latest attempt. A label's run that relied on another run is
+    never the proof: its jobs were skipped, it ran nothing. « Since » is the
     start of the oldest result the proof rests on: a partial re-run moves the run's own
     start, not that of the jobs it carries over.
 
@@ -76,22 +55,13 @@ def standing_success(get: Callable[[str], Any], repository: str, head: str, curr
     # A listing without the run that is reading it is stale: a newer red could be missing too.
     if current not in [run["id"] for run in runs] or any(run["head_sha"] != head for run in runs):
         raise ValueError("the run list is not this head's")
-    # The `run-name` ci.yml gives a status label's run.
-    status_label = f"CI status label at {head}"
-    # Swapping Ready and Not Ready starts two runs at once: the other one, pending on its
-    # first attempt, is no doubt by itself, or each would replay because of the other.
-    swapped = [
-        run
-        for run in runs
-        if run["id"] != current
-        and run["status"] != "completed"
-        and run["display_title"] == status_label
-        and run["run_attempt"] == 1
-    ]
-    others = [run for run in runs if run["id"] != current and run not in swapped]
+    # A run waiting in the pull request's concurrency group has run nothing yet and will read
+    # the head's runs itself when its turn comes: it is no doubt. Two labels in a row would
+    # otherwise each replay the CI because of the other.
+    others = [run for run in runs if run["id"] != current and run["status"] != "pending"]
     if any(run["status"] != "completed" for run in others):
         return None
-    passed = [run for run in others if run["conclusion"] == "success" and run["display_title"] != status_label]
+    passed = [run for run in others if run["conclusion"] == "success"]
     for run in sorted(passed, key=lambda run: run["run_started_at"], reverse=True):
         jobs = whole_list(get(f"repos/{repository}/actions/runs/{run['id']}/jobs?filter=latest&per_page=100"), "jobs")
         # A draft's jobs are skipped.
@@ -102,9 +72,7 @@ def standing_success(get: Callable[[str], Any], repository: str, head: str, curr
             contradicted = any(
                 other["conclusion"] not in ("success", "skipped") and other["updated_at"] >= since for other in others
             )
-            if contradicted or not all(may_be_the_swap(get, repository, pending, run) for pending in swapped):
-                return None
-            return run
+            return None if contradicted else run
     return None
 
 
