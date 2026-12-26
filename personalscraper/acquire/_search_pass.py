@@ -446,6 +446,7 @@ class SearchPassMixin(PassGatesMixin):
                     season=season,
                     episode=episode,
                     searched_at=searched_at,
+                    freeleech=result.freeleech,
                 )
             )
         try:
@@ -759,7 +760,11 @@ def _refusals_of(verdict: SearchVerdict) -> SearchRefusals | None:
     if verdict.raw_count is None:
         return None
     return SearchRefusals(
-        raw=verdict.raw_count, causes=dict(verdict.refusals), accepted_audio=tuple(sorted(verdict.accepted_audio))
+        raw=verdict.raw_count,
+        causes=dict(verdict.refusals),
+        accepted_audio=tuple(sorted(verdict.accepted_audio)),
+        max_release_size_gb=verdict.max_release_size_gb,
+        freeleech_only_trackers=verdict.not_freeleech_on,
     )
 
 

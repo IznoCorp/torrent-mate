@@ -7,7 +7,8 @@
     "seeders": 142,
     "sizeGigabytes": 8.4,
     "score": 96,
-    "tracker": "c411"
+    "tracker": "c411",
+    "freeleech": false
   },
   {
     "name": "Silo.S03E07.MULTi.1080p.WEB-DL.DDP5.1.H264-FRATERNITY",
@@ -17,7 +18,8 @@
     "seeders": 318,
     "sizeGigabytes": 3.1,
     "score": 88,
-    "tracker": "draupnirr.xyz"
+    "tracker": "draupnirr.xyz",
+    "freeleech": true
   },
   {
     "name": "Silo.S03E07.VOSTFR.1080p.WEB-DL.H264-BRiNK",
@@ -27,7 +29,8 @@
     "seeders": 74,
     "sizeGigabytes": 2.8,
     "score": 61,
-    "tracker": "c411"
+    "tracker": "c411",
+    "freeleech": false
   },
   {
     "name": "Silo.S03E07.FRENCH.720p.WEBRip.x264-JiHEFF",
@@ -37,7 +40,8 @@
     "seeders": 22,
     "sizeGigabytes": 1.2,
     "score": 34,
-    "tracker": "draupnirr.xyz"
+    "tracker": "draupnirr.xyz",
+    "freeleech": true
   },
   {
     "name": "Silo.S03.MULTi.1080p.WEB-DL.DDP5.1.H264-FRATERNITY",
@@ -47,7 +51,8 @@
     "seeders": 318,
     "sizeGigabytes": 3.1,
     "score": 88,
-    "tracker": "c411"
+    "tracker": "c411",
+    "freeleech": null
   },
   {
     "name": "American.Dad.2005.MULTi.2160p.WEB-DL.DDP5.1.HDR.H265-FRATERNITY",
@@ -57,7 +62,8 @@
     "seeders": 142,
     "sizeGigabytes": 8.4,
     "score": 96,
-    "tracker": "draupnirr.xyz"
+    "tracker": "draupnirr.xyz",
+    "freeleech": true
   },
   {
     "name": "Backrooms.2026.MULTi.1080p.WEB-DL.DDP5.1.H264-FRATERNITY",
@@ -67,7 +73,8 @@
     "seeders": 318,
     "sizeGigabytes": 3.1,
     "score": 88,
-    "tracker": "c411"
+    "tracker": "c411",
+    "freeleech": false
   },
   {
     "name": "Dark.Matter.2004.VOSTFR.1080p.WEB-DL.H264-BRiNK",
@@ -77,7 +84,8 @@
     "seeders": 74,
     "sizeGigabytes": 2.8,
     "score": 61,
-    "tracker": "draupnirr.xyz"
+    "tracker": "draupnirr.xyz",
+    "freeleech": true
   },
   {
     "name": "Dead.Landes.S02E01.FRENCH.720p.WEBRip.x264-JiHEFF",
@@ -87,7 +95,8 @@
     "seeders": 22,
     "sizeGigabytes": 1.2,
     "score": 34,
-    "tracker": "c411"
+    "tracker": "c411",
+    "freeleech": false
   },
   {
     "name": "Dexter.Resurrection.2025.MULTi.2160p.WEB-DL.DDP5.1.HDR.H265-FRATERNITY",
@@ -97,7 +106,8 @@
     "seeders": 142,
     "sizeGigabytes": 8.4,
     "score": 96,
-    "tracker": "draupnirr.xyz"
+    "tracker": "draupnirr.xyz",
+    "freeleech": null
   },
   {
     "name": "Earl.2005.MULTi.1080p.WEB-DL.DDP5.1.H264-FRATERNITY",
@@ -107,7 +117,8 @@
     "seeders": 318,
     "sizeGigabytes": 3.1,
     "score": 88,
-    "tracker": "c411"
+    "tracker": "c411",
+    "freeleech": false
   },
   {
     "name": "Farscape.1999.VOSTFR.1080p.WEB-DL.H264-BRiNK",
@@ -117,7 +128,8 @@
     "seeders": 74,
     "sizeGigabytes": 2.8,
     "score": 61,
-    "tracker": "draupnirr.xyz"
+    "tracker": "draupnirr.xyz",
+    "freeleech": true
   },
   {
     "name": "Friends.1994.FRENCH.720p.WEBRip.x264-JiHEFF",
@@ -127,7 +139,8 @@
     "seeders": 22,
     "sizeGigabytes": 1.2,
     "score": 34,
-    "tracker": "c411"
+    "tracker": "c411",
+    "freeleech": false
   },
   {
     "name": "Furious.S01E01.MULTi.2160p.WEB-DL.DDP5.1.HDR.H265-FRATERNITY",
@@ -137,7 +150,8 @@
     "seeders": 142,
     "sizeGigabytes": 8.4,
     "score": 96,
-    "tracker": "draupnirr.xyz"
+    "tracker": "draupnirr.xyz",
+    "freeleech": true
   },
   {
     "name": "House.of.the.Dragon.2022.MULTi.1080p.WEB-DL.DDP5.1.H264-FRATERNITY",
@@ -147,7 +161,8 @@
     "seeders": 318,
     "sizeGigabytes": 3.1,
     "score": 88,
-    "tracker": "c411"
+    "tracker": "c411",
+    "freeleech": null
   },
   {
     "name": "I.Will.Find.You.S01E03.VOSTFR.1080p.WEB-DL.H264-BRiNK",
@@ -157,7 +172,8 @@
     "seeders": 74,
     "sizeGigabytes": 2.8,
     "score": 61,
-    "tracker": "draupnirr.xyz"
+    "tracker": "draupnirr.xyz",
+    "freeleech": true
   },
   {
     "name": "Kyma.l.onde.mysterieuse.2026.FRENCH.720p.WEBRip.x264-JiHEFF",
@@ -167,7 +183,8 @@
     "seeders": 22,
     "sizeGigabytes": 1.2,
     "score": 34,
-    "tracker": "c411"
+    "tracker": "c411",
+    "freeleech": false
   },
   {
     "name": "L.Odyssee.2026.MULTi.2160p.WEB-DL.DDP5.1.HDR.H265-FRATERNITY",
@@ -177,7 +194,8 @@
     "seeders": 142,
     "sizeGigabytes": 8.4,
     "score": 96,
-    "tracker": "draupnirr.xyz"
+    "tracker": "draupnirr.xyz",
+    "freeleech": true
   },
   {
     "name": "La.cour.de.recre.1997.MULTi.1080p.WEB-DL.DDP5.1.H264-FRATERNITY",
@@ -187,7 +205,8 @@
     "seeders": 318,
     "sizeGigabytes": 3.1,
     "score": 88,
-    "tracker": "c411"
+    "tracker": "c411",
+    "freeleech": false
   },
   {
     "name": "Les.Animaniacs.1993.VOSTFR.1080p.WEB-DL.H264-BRiNK",
@@ -197,7 +216,8 @@
     "seeders": 74,
     "sizeGigabytes": 2.8,
     "score": 61,
-    "tracker": "draupnirr.xyz"
+    "tracker": "draupnirr.xyz",
+    "freeleech": null
   },
   {
     "name": "Les.Zinzins.de.l.Espace.1997.FRENCH.720p.WEBRip.x264-JiHEFF",
@@ -207,7 +227,8 @@
     "seeders": 22,
     "sizeGigabytes": 1.2,
     "score": 34,
-    "tracker": "c411"
+    "tracker": "c411",
+    "freeleech": false
   },
   {
     "name": "Les.aventures.de.Tintin.1991.MULTi.2160p.WEB-DL.DDP5.1.HDR.H265-FRATERNITY",
@@ -217,7 +238,8 @@
     "seeders": 142,
     "sizeGigabytes": 8.4,
     "score": 96,
-    "tracker": "draupnirr.xyz"
+    "tracker": "draupnirr.xyz",
+    "freeleech": true
   },
   {
     "name": "Lucky.S02E07.MULTi.1080p.WEB-DL.DDP5.1.H264-FRATERNITY",
@@ -227,7 +249,8 @@
     "seeders": 318,
     "sizeGigabytes": 3.1,
     "score": 88,
-    "tracker": "c411"
+    "tracker": "c411",
+    "freeleech": false
   },
   {
     "name": "Monk.2002.VOSTFR.1080p.WEB-DL.H264-BRiNK",
@@ -237,7 +260,8 @@
     "seeders": 74,
     "sizeGigabytes": 2.8,
     "score": 61,
-    "tracker": "draupnirr.xyz"
+    "tracker": "draupnirr.xyz",
+    "freeleech": true
   },
   {
     "name": "Parks.and.Recreation.2009.FRENCH.720p.WEBRip.x264-JiHEFF",
@@ -247,7 +271,8 @@
     "seeders": 22,
     "sizeGigabytes": 1.2,
     "score": 34,
-    "tracker": "c411"
+    "tracker": "c411",
+    "freeleech": null
   },
   {
     "name": "Premier.Contact.2016.MULTi.2160p.WEB-DL.DDP5.1.HDR.H265-FRATERNITY",
@@ -257,7 +282,8 @@
     "seeders": 142,
     "sizeGigabytes": 8.4,
     "score": 96,
-    "tracker": "draupnirr.xyz"
+    "tracker": "draupnirr.xyz",
+    "freeleech": true
   },
   {
     "name": "President.Curtis.S01E02.MULTi.1080p.WEB-DL.DDP5.1.H264-FRATERNITY",
@@ -267,7 +293,8 @@
     "seeders": 318,
     "sizeGigabytes": 3.1,
     "score": 88,
-    "tracker": "c411"
+    "tracker": "c411",
+    "freeleech": false
   },
   {
     "name": "Regular.Show.2010.VOSTFR.1080p.WEB-DL.H264-BRiNK",
@@ -277,7 +304,8 @@
     "seeders": 74,
     "sizeGigabytes": 2.8,
     "score": 61,
-    "tracker": "draupnirr.xyz"
+    "tracker": "draupnirr.xyz",
+    "freeleech": true
   },
   {
     "name": "SAV.des.emissions.2005.FRENCH.720p.WEBRip.x264-JiHEFF",
@@ -287,7 +315,8 @@
     "seeders": 22,
     "sizeGigabytes": 1.2,
     "score": 34,
-    "tracker": "c411"
+    "tracker": "c411",
+    "freeleech": false
   },
   {
     "name": "Spider.Man.Brand.New.Day.2026.MULTi.2160p.WEB-DL.DDP5.1.HDR.H265-FRATERNITY",
@@ -297,7 +326,8 @@
     "seeders": 142,
     "sizeGigabytes": 8.4,
     "score": 96,
-    "tracker": "draupnirr.xyz"
+    "tracker": "draupnirr.xyz",
+    "freeleech": null
   },
   {
     "name": "Star.Trek.Strange.New.Worlds.2022.MULTi.1080p.WEB-DL.DDP5.1.H264-FRATERNITY",
@@ -307,7 +337,8 @@
     "seeders": 318,
     "sizeGigabytes": 3.1,
     "score": 88,
-    "tracker": "c411"
+    "tracker": "c411",
+    "freeleech": false
   },
   {
     "name": "Stargate.SG.1.1997.VOSTFR.1080p.WEB-DL.H264-BRiNK",
@@ -317,7 +348,8 @@
     "seeders": 74,
     "sizeGigabytes": 2.8,
     "score": 61,
-    "tracker": "draupnirr.xyz"
+    "tracker": "draupnirr.xyz",
+    "freeleech": true
   },
   {
     "name": "Ted.Lasso.2020.FRENCH.720p.WEBRip.x264-JiHEFF",
@@ -327,7 +359,8 @@
     "seeders": 22,
     "sizeGigabytes": 1.2,
     "score": 34,
-    "tracker": "c411"
+    "tracker": "c411",
+    "freeleech": false
   },
   {
     "name": "The.Hawk.S01E04.MULTi.2160p.WEB-DL.DDP5.1.HDR.H265-FRATERNITY",
@@ -337,7 +370,8 @@
     "seeders": 142,
     "sizeGigabytes": 8.4,
     "score": 96,
-    "tracker": "draupnirr.xyz"
+    "tracker": "draupnirr.xyz",
+    "freeleech": true
   },
   {
     "name": "This.City.Is.Ours.S01E06.MULTi.1080p.WEB-DL.DDP5.1.H264-FRATERNITY",
@@ -347,7 +381,8 @@
     "seeders": 318,
     "sizeGigabytes": 3.1,
     "score": 88,
-    "tracker": "c411"
+    "tracker": "c411",
+    "freeleech": null
   },
   {
     "name": "Wicker.2026.VOSTFR.1080p.WEB-DL.H264-BRiNK",
@@ -357,6 +392,7 @@
     "seeders": 74,
     "sizeGigabytes": 2.8,
     "score": 61,
-    "tracker": "draupnirr.xyz"
+    "tracker": "draupnirr.xyz",
+    "freeleech": true
   }
 ]

@@ -187,6 +187,7 @@ def _parse_result(row: Mapping[str, Any]) -> TrackerResult:
         info_hash=None,
         source_url=f"{DIGITALCORE_BASE_URL}/torrent/{torrent_id}/",
         is_freeleech=row.get("frileech") == 1,
+        freeleech_stated=row.get("frileech") is not None,
         upload_date=_parse_added(row.get("added")),
         format=quality.get("format"),
         codec=quality.get("codec"),

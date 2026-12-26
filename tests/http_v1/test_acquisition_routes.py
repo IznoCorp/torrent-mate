@@ -531,6 +531,61 @@ def test_a_follow_serves_the_title_cause_beside_the_language_one(v1_client: Clie
     ]
 
 
+def test_a_follow_serves_the_ceiling_and_the_trackers_of_a_cost_refusal(
+    v1_client: ClientFactory, test_config: Config
+) -> None:
+    """The two cost causes reach the wire with what words them: the ceiling in force, the trackers that refused."""
+    client = v1_client()
+    _follow(client)
+    _wait_on_a_search(test_config, SILO["providerId"], searched_ago=3_600, outcome="all_filtered")
+    store = build_acquire_store(test_config.acquire)
+    try:
+        (followed,) = store.follow.find_all_by_ref(MediaRef(tvdb_id=SILO["providerId"]), kind="show")
+        assert followed.id is not None
+        (row,) = store.wanted.list_for_followed(followed.id, kind="season")
+        assert row.id is not None
+        refused = SearchRefusals(
+            raw=3,
+            causes={RefusalCause.OVER_SIZE: 2, RefusalCause.NOT_FREELEECH: 1},
+            accepted_audio=("VF",),
+            max_release_size_gb=1.5,
+            freeleech_only_trackers=("c411",),
+        )
+        store.wanted.record_search_outcome(row.id, "all_filtered", 0, refusals=refused)
+    finally:
+        store.close()
+
+    served = client.get("/acquisition/followed").json()[0]["searchRefusals"]
+
+    assert served["causes"] == [{"cause": "over_size", "count": 2}, {"cause": "not_freeleech", "count": 1}]
+    assert served["maxReleaseSizeGigabytes"] == 1.5
+    assert served["freeleechOnlyTrackers"] == ["c411"]
+
+
+def test_a_refusal_with_no_cost_cause_serves_neither_the_ceiling_nor_a_tracker(
+    v1_client: ClientFactory, test_config: Config
+) -> None:
+    """A search no cost limit refused leaves both out: the body an install with neither setting had."""
+    client = v1_client()
+    _follow(client)
+    _wait_on_a_search(test_config, SILO["providerId"], searched_ago=3_600, outcome="all_filtered")
+    store = build_acquire_store(test_config.acquire)
+    try:
+        (followed,) = store.follow.find_all_by_ref(MediaRef(tvdb_id=SILO["providerId"]), kind="show")
+        assert followed.id is not None
+        (row,) = store.wanted.list_for_followed(followed.id, kind="season")
+        assert row.id is not None
+        refused = SearchRefusals(raw=1, causes={RefusalCause.LANGUAGE: 1}, accepted_audio=("VF",))
+        store.wanted.record_search_outcome(row.id, "all_filtered", 0, refusals=refused)
+    finally:
+        store.close()
+
+    served = client.get("/acquisition/followed").json()[0]["searchRefusals"]
+
+    assert "maxReleaseSizeGigabytes" not in served
+    assert "freeleechOnlyTrackers" not in served
+
+
 def test_the_follows_are_listed_with_the_contracts_shape(v1_client: ClientFactory) -> None:
     """``readFollows``: 200, an array of ``Follow``."""
     client = v1_client()

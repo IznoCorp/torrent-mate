@@ -58,6 +58,8 @@ const IDENTICAL_IN_BOTH_LANGUAGES: ReadonlySet<string> = new Set([
   "screens.acquisition.askCount",
   // A verdict ended as a sentence: the template is one placeholder and its full stop (row 857).
   "screens.acquisition.verdictSentence",
+  // Two sentences of the cost limits, one after the other: the template is two placeholders and a comma.
+  "screens.acquisition.refused.costLimits",
   // The date range's arrows and the estimate's mark are symbols, not words.
   "screens.devLots.dates", "screens.devLots.datesFrom", "screens.devLots.datesUntil",
   "screens.devLots.datesEstimated",
@@ -104,7 +106,7 @@ const IDENTICAL_IN_BOTH_LANGUAGES: ReadonlySet<string> = new Set([
   "screens.trackers.trends.stable", "screens.trackers.panel.ratio", "screens.trackers.panel.volumes",
   "screens.torrents.sources_one", "screens.torrents.sources_other", "screens.torrents.panel.tracker",
   "screens.torrents.panel.obligation", "screens.torrents.panel.hours", "settingValue.duration.m_one", "settingValue.duration.m_other", "screens.torrents.selectorCount_one", "screens.torrents.selectorCount_other",
-  "screens.releases.sourcesUnit", "screens.releases.scoreLabel", "screens.media.synopsis", "screens.media.catalogue",
+  "screens.releases.sourcesUnit", "screens.releases.scoreLabel", "screens.releases.freeleech", "screens.media.synopsis", "screens.media.catalogue",
   "screens.system.services", "screens.system.toAcquisitionLink", "screens.system.toMaintenanceLink",
   "screens.system.pauseSentinel", "screens.run.step.scrape", "screens.library.lenses.anim",
   "screens.library.lenses.standup", "screens.library.lenses.anime", "screens.acquisition.swipePause",

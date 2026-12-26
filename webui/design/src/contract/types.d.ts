@@ -2424,6 +2424,8 @@ export interface components {
             score: number;
             /** @description the tracker that offers the release, by its configured name: a criterion of the score, and the account whose ratio a grab spends */
             tracker: string;
+            /** @description what the tracker said of the release when it was searched: true, taking it spends no ratio; false, it is counted; null, the tracker did not say — which is never read as free */
+            freeleech: boolean | null;
             /** @description the season the release is of, 1-based; null for a film (demand SR6) */
             season: number | null;
             /** @description the episode the release is of, 1-based; null for a whole season and for a film (demand SR6) */
@@ -3508,10 +3510,10 @@ export interface components {
             notSearched: number;
         };
         /**
-         * @description why a release was refused: `language`, no audio the profile accepts (French unless the profile lists another) (row 857); `title`, the release names another film than the one followed, a film only (row 970); `resolution`, under the profile's resolution floor, or of an unreadable resolution while the profile requires a known one; `stereo_3d`, a 3D encode the profile excludes; `seeders`, fewer seeders than the ranking's minimum; `not_video`, filed by its tracker under a category that is no video; `adult`, adult content; `identity`, the tracker attaches the id of another medium; `not_better`, a replacement's search only (row 1012): every filter kept the release and the operator's ranking does not score it strictly above the copy in place (a worse or an identical release never replaces a film)
+         * @description why a release was refused: `language`, no audio the profile accepts (French unless the profile lists another) (row 857); `title`, the release names another film than the one followed, a film only (row 970); `resolution`, under the profile's resolution floor, or of an unreadable resolution while the profile requires a known one; `stereo_3d`, a 3D encode the profile excludes; `seeders`, fewer seeders than the ranking's minimum; `not_video`, filed by its tracker under a category that is no video; `adult`, adult content; `identity`, the tracker attaches the id of another medium; `over_size`, above the size ceiling of the configuration (`acquire.max_release_size_gb`), or of a size its tracker does not state; `not_freeleech`, offered by a tracker the configuration lists freeleech-only (`acquire.freeleech_only_trackers`) and not stated freeleech by it; `not_better`, a replacement's search only (row 1012): every filter kept the release and the operator's ranking does not score it strictly above the copy in place (a worse or an identical release never replaces a film)
          * @enum {string}
          */
-        RefusalCause: "language" | "title" | "resolution" | "stereo_3d" | "seeders" | "not_video" | "adult" | "identity" | "not_better";
+        RefusalCause: "language" | "title" | "resolution" | "stereo_3d" | "seeders" | "not_video" | "adult" | "identity" | "over_size" | "not_freeleech" | "not_better";
         /** @description how many releases one demand of the quality profile refused */
         RefusalCount: {
             cause: components["schemas"]["RefusalCause"];
@@ -3526,6 +3528,10 @@ export interface components {
             causes: components["schemas"]["RefusalCount"][];
             /** @description the audio the search accepted: VF (French audio), VOSTFR (French subtitles), VO (original version) */
             acceptedAudio: ("VF" | "VOSTFR" | "VO")[];
+            /** @description the size ceiling the search ran under, in decimal gigabytes: what the `over_size` sentence names; left out when no release was refused for its size */
+            maxReleaseSizeGigabytes?: number;
+            /** @description the trackers, by their configured name, whose releases were refused for not being freeleech: what the `not_freeleech` sentence names; left out when none was */
+            freeleechOnlyTrackers?: string[];
             /** @description the season of the row searched; left out for a film */
             season?: number;
             /** @description the episode of the row searched; left out for a film or a season row */

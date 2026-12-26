@@ -157,6 +157,8 @@ def test_the_types_and_precisions_follow_the_model(config_dir: Path, actor_with:
         "anime_rule.applies_to": SettingType.TEXT,
         "library.video.max_size_movie_gb": SettingType.NUMBER,
         "acquire.cadence.tiers": SettingType.STRUCTURE,
+        "acquire.max_release_size_gb": SettingType.NUMBER,
+        "acquire.freeleech_only_trackers": SettingType.LIST,
         "tracker.providers.v3x.club.economy.min_seed_time": SettingType.DURATION,
         "tracker.providers.v3x.club.economy.hit_and_run_grace": SettingType.DURATION,
         "tracker.providers.v3x.club.economy.alert_threshold": SettingType.NUMBER,
@@ -165,6 +167,10 @@ def test_the_types_and_precisions_follow_the_model(config_dir: Path, actor_with:
     }
     assert {key: found[key][1].type for key in expected} == expected
     assert found["tracker.providers.v3x.club.economy.min_seed_time"][1].raw == "72h"
+    # The two cost limits are settings of the acquisition, unset by default: no ceiling, no tracker.
+    assert found["acquire.max_release_size_gb"][1].raw is None
+    assert found["acquire.freeleech_only_trackers"][1].raw == []
+    assert found["acquire.max_release_size_gb"][0] is found["acquire.accepted_audio"][0]
     assert found["tracker.providers.v3x.club.economy.target_ratio"][1].precision == 1
     assert found["library.video.max_size_movie_gb"][1].precision == 1
     assert found["thresholds.min_free_space_disk_gb"][1].precision is None

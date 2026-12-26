@@ -54,6 +54,8 @@ def _preview(tmp_path: Path, original_language: str) -> str:
     config.acquire.db_path = tmp_path / "acquire.db"
     config.acquire.bandwidth = BandwidthConfig()
     config.acquire.accepted_audio = ["VF"]
+    config.acquire.max_release_size_gb = None
+    config.acquire.freeleech_only_trackers = []
     config.ranking = RankingConfig(min_seeders=1)
     config.tracker.providers = {}
     config.torrent.active_scope.return_value = None

@@ -209,6 +209,7 @@
     "attempt_line": "{{label}} : {{results}} résultat(s) ({{queried}} interrogé(s), {{errored}} en erreur)",
     "no_match": "Aucun résultat ne correspond à l'élément wanted (titre/épisode/année).",
     "after_filter": "Après filtrage et dédoublonnage : {{candidates}} candidat(s)",
+    "refused_line": "Refusées : {{causes}}",
     "all_filtered": "Tout a été filtré.",
     "no_seeders": "Aucun candidat n'atteint le seuil minimal de seeders.",
     "top_label": "Meilleur :",

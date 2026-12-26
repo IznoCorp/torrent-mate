@@ -150,7 +150,7 @@ def _parse_result(row: Mapping[str, Any]) -> TrackerResult:
     info_hash = row.get("infohash")
     category = row.get("category")
     download_url = row.get("download")
-    # Absent factor = counted. 0 is freeleech, 0.5 the partial one.
+    # Absent factor = counted, and kept as not said. 0 is freeleech, 0.5 the partial one.
     factor = row.get("downloadvolumefactor", 1)
     quality = parse_title_quality(title)
 
@@ -167,6 +167,7 @@ def _parse_result(row: Mapping[str, Any]) -> TrackerResult:
         info_hash=info_hash.lower() if isinstance(info_hash, str) and info_hash else None,
         source_url=details,
         is_freeleech=factor == 0,
+        freeleech_stated="downloadvolumefactor" in row,
         is_silverleech=factor == 0.5,
         upload_date=_parse_pubdate(row.get("pubdate")),
         format=quality.get("format"),

@@ -34,7 +34,9 @@ from personalscraper.subscribers.redis_stream import build_redis_publisher
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from personalscraper.acquire._filters import Screened
     from personalscraper.acquire.context import AcquireContext
+    from personalscraper.acquire.cost_limits import CostLimits
     from personalscraper.api.tracker._base import TrackerResult
     from personalscraper.conf.models.api_config import TrackerProviderConfig
 
@@ -87,6 +89,8 @@ def grab(
                 raise typer.Exit(1)
 
             if dry_run:
+                from personalscraper.acquire.cost_limits import cost_limits_of  # noqa: PLC0415 — only for a preview
+
                 _run_dry(
                     acquire,
                     console,
@@ -94,6 +98,7 @@ def grab(
                     followed_id=followed_id,
                     tracker_providers=config.tracker.providers,
                     accepted_audio=frozenset(config.acquire.accepted_audio),
+                    cost_limits=cost_limits_of(config.acquire),
                 )
             else:
                 grab_core = acquire.grab
@@ -160,6 +165,35 @@ def grab(
                 redis_publisher.close()
 
 
+def _refused_line(screened: Screened, cost_limits: CostLimits) -> str | None:
+    """Word what the hard filters refused, cause by cause, for the preview.
+
+    Each cause is printed by its code and its count; the size cause adds the ceiling, the
+    freeleech cause the trackers that refused.
+
+    Args:
+        screened: The hard filters' answer over the releases the preview ranks.
+        cost_limits: The cost limits the preview ran under.
+
+    Returns:
+        ``language: 2, over_size: 1 (1.5 GB), not_freeleech: 1 (c411)``; ``None`` when no
+        filter refused a release.
+    """
+    from personalscraper.acquire.refusals import RefusalCause  # noqa: PLC0415
+
+    if not screened.refusals:
+        return None
+    details = {
+        RefusalCause.OVER_SIZE: f"{cost_limits.max_size_gb:g} GB" if cost_limits.max_size_gb is not None else "",
+        RefusalCause.NOT_FREELEECH: ", ".join(sorted(screened.not_freeleech_on)),
+    }
+    parts: list[str] = []
+    for cause, count in screened.refusals.items():
+        detail = details.get(cause, "")
+        parts.append(f"{cause.value}: {count} ({detail})" if detail else f"{cause.value}: {count}")
+    return ", ".join(parts)
+
+
 def _run_dry(
     acquire: AcquireContext,
     console: Console,
@@ -168,8 +202,12 @@ def _run_dry(
     followed_id: int | None = None,
     tracker_providers: Mapping[str, TrackerProviderConfig] | None = None,
     accepted_audio: frozenset[str] | None = None,
+    cost_limits: CostLimits | None = None,
 ) -> None:
     """Dry-run: search + filter + dedup + rank, print top candidates. No add.
+
+    Under the same hard filters as the grab, cost limits included; it prints how many releases
+    each filter refused, with the ceiling and the trackers of the cost refusals.
 
     Args:
         acquire: :class:`~personalscraper.acquire.context.AcquireContext`.
@@ -182,6 +220,8 @@ def _run_dry(
             (F4). ``None`` or empty leaves every standing ``None``.
         accepted_audio: The overlay's ``acquire.accepted_audio``, as the real grab reads it
             (F4, row 857); ``None`` is French alone, the default.
+        cost_limits: The overlay's size ceiling and freeleech-only trackers, as the real grab
+            reads them (F4); ``None`` is no limit, the default.
     """
     from personalscraper.api._contracts import MediaType  # noqa: PLC0415
 
@@ -202,6 +242,8 @@ def _run_dry(
         console.print("[yellow]" + msg + "[/yellow]")
         return
 
+    from personalscraper.acquire._filters import screen  # noqa: PLC0415
+    from personalscraper.acquire.cost_limits import NO_COST_LIMITS  # noqa: PLC0415
     from personalscraper.acquire.orchestrator import (  # noqa: PLC0415
         DEFAULT_ACCEPTED_AUDIO,
         build_search_query,
@@ -211,6 +253,9 @@ def _run_dry(
     )
     from personalscraper.acquire.standing import RatioStanding, tracker_economies  # noqa: PLC0415
     from personalscraper.core._contracts import CircuitOpenError  # noqa: PLC0415
+
+    if cost_limits is None:
+        cost_limits = NO_COST_LIMITS
 
     standing = RatioStanding(store.ratio, tracker_economies(tracker_providers or {}))
     accepted = DEFAULT_ACCEPTED_AUDIO if accepted_audio is None else accepted_audio
@@ -330,6 +375,7 @@ def _run_dry(
                         registry.ranking,
                         original_language=original_language,
                         accepted_audio=accepted,
+                        cost_limits=cost_limits,
                     )[0]
                 )
                 if results is None or takeable:
@@ -359,7 +405,21 @@ def _run_dry(
             tracker_ratio_state_of=standing.of,
             original_language=original_language,
             accepted_audio=accepted,
+            cost_limits=cost_limits,
         )
+        refused = _refused_line(
+            screen(
+                results,
+                profile,
+                item.media_ref,
+                original_language=original_language,
+                accepted_audio=accepted,
+                cost_limits=cost_limits,
+            ),
+            cost_limits,
+        )
+        if refused is not None:
+            console.print("  " + t("cli_acquisition.grab.refused_line", causes=refused))
         console.print("  " + t("cli_acquisition.grab.after_filter", candidates=len(representatives)))
         if not representatives:
             console.print("  [yellow]" + t("cli_acquisition.grab.all_filtered") + "[/yellow]")

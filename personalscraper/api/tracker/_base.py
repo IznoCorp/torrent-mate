@@ -72,6 +72,10 @@ class TrackerResult:
         info_hash: Torrent info hash, if available.
         source_url: URL of the torrent detail page.
         is_freeleech: Whether this torrent is freeleech.
+        freeleech_stated: Whether the tracker's answer said if this torrent is freeleech (its
+            row carried the field ``is_freeleech`` is read from). ``False`` when it did not:
+            ``is_freeleech`` is then ``False`` for want of an answer, which :attr:`freeleech`
+            reads as unknown, never as « counted ».
         is_silverleech: Whether this torrent is partial freeleech.
         upload_date: Upload timestamp, if known.
         format: Container format (MKV, MP4, AVI...).
@@ -127,6 +131,7 @@ class TrackerResult:
     info_hash: str | None = None
     source_url: str | None = None
     is_freeleech: bool = False
+    freeleech_stated: bool = False
     is_silverleech: bool = False
     upload_date: datetime | None = None
     format: str | None = None
@@ -138,6 +143,19 @@ class TrackerResult:
     tracker_language: str | None = None
     tmdb_id: int | None = None
     tracker_ratio_state: str | None = None
+
+    @property
+    def freeleech(self) -> bool | None:
+        """What the tracker said of this torrent's freeleech.
+
+        Returns:
+            ``True`` when it is free, ``False`` when the tracker said it is counted, ``None``
+            when the tracker did not say. Unknown is never free: a reader that must not spend
+            ratio treats ``None`` as counted, and one that shows the fact shows nothing.
+        """
+        if self.is_freeleech:
+            return True
+        return False if self.freeleech_stated else None
 
 
 @dataclass(frozen=True)
