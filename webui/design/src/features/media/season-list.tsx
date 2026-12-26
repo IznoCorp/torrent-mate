@@ -9,7 +9,6 @@ import { SkeletonLine } from "../../ui/state-surfaces";
 import { actionButton, chip, factsPanel } from "../../ui/variants";
 import { seasonGrabSpacing, seasonGrabTaken, upcomingMark, episodeCell, episodeSet, missingList, noInfo, noInfoPlace, seasonFraction, seasonListPlace } from "./variants";
 import { EpisodeLegend } from "./episode-legend";
-import { useQueuedSeasons } from "./queued-seasons";
 import { useAskedSeasons } from "./asked-seasons";
 import { SeasonRequested } from "./season-requested";
 import { useSettlingSeasons } from "./season-settling";
@@ -120,13 +119,13 @@ export function SeasonList({
 }) {
   const TODAY = today();
   const { t } = useTranslation();
-  // WHICH SEASONS ARE WAITING, read from the cache like every other fact on
-  // this sheet, so the row redraws when one arrives.
-  const waiting = useQueuedSeasons(followTitle);
   const askedInFlight = useAskedInFlight();
   // The seasons whose whole recovery is live, followed or not (Q5), and those a
   // tunnel carries, matched by the sheet's identity (row 414, D20).
   const asked = useAskedSeasons(followTitle, sheet?.ids);
+  // WHICH SEASONS ARE WAITING IN THE QUEUE, as their served cards say: read from the queue
+  // every screen reads, so the mark holds after a reload and on another device.
+  const waiting = [...asked].filter(([, recovery]) => recovery.queued === true).map(([season]) => season);
   // THE SEASONS WHOSE TUNNEL JUST ENDED and whose count is being read again (row 478): not
   // « in flight » any more, not yet counted — neither missing nor offered.
   const settling = useSettlingSeasons(followTitle);

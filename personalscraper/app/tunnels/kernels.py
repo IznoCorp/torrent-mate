@@ -655,7 +655,8 @@ class EngineKernels:
             RungBlocked: The scrape failed with every provider of a chain unreachable
                 (``provider_unreachable``, the first of them named), or the medium awaits a decision
                 (``identity_pending``, by hand).
-            RungRefused: No medium, or its scrape failed otherwise.
+            RungRefused: No medium, or its scrape failed otherwise (``provider_key_refused`` when every
+                provider of a chain refused its key, the first of them named).
         """
         from personalscraper.api.metadata.registry import ProviderExhaustedEvent  # noqa: PLC0415
         from personalscraper.core.destruction_port import require_destruction  # noqa: PLC0415
@@ -700,6 +701,18 @@ class EngineKernels:
                     BlockReason.PROVIDER_UNREACHABLE,
                     {"provider": str(unanswered.attempted[0].provider)},
                     f"scrape failed: {result.error}",
+                )
+            refused = next(
+                (event for event in exhausted if event.attempted and all(map(_key_refused, event.attempted))),
+                None,
+            )
+            if refused is not None:
+                # A REFUSED KEY IS SAID BY ITS CODE ([947]): the provider's own text is English and names
+                # nothing a reader can act on. It is no block: no probe lifts it, only a new key does.
+                raise RungRefused(
+                    f"scrape failed: {result.error}",
+                    code=RunErrorCode.PROVIDER_KEY_REFUSED,
+                    params={"provider": str(refused.attempted[0].provider)},
                 )
             raise RungRefused(
                 f"scrape failed: {result.error}",
@@ -1229,6 +1242,10 @@ def _raise_lack_of_room(result: DispatchResult, category: str | None) -> None:
     )
 
 
+#: The statuses by which a provider refuses the key it is given.
+_KEY_REFUSED_STATUSES: Final = frozenset({401, 403})
+
+
 def _unanswered(outcome: AttemptOutcome) -> bool:
     """Say whether a provider's failed attempt got no response at all.
 
@@ -1246,6 +1263,18 @@ def _unanswered(outcome: AttemptOutcome) -> bool:
     if outcome.reason == "circuit_open":
         return True
     return outcome.reason == "network" and outcome.detail in _no_response_names()
+
+
+def _key_refused(outcome: AttemptOutcome) -> bool:
+    """Say whether a provider's failed attempt was a refusal of the key it was given.
+
+    Args:
+        outcome: One attempt of an exhausted chain.
+
+    Returns:
+        Whether the provider answered 401 or 403.
+    """
+    return outcome.reason == "network" and outcome.http_status in _KEY_REFUSED_STATUSES
 
 
 @cache

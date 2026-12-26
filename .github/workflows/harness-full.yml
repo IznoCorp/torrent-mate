@@ -28,18 +28,22 @@ permissions:
   # A label's run reads the earlier runs at its head.
   actions: read
 
-# A label event (labeled/unlabeled) runs in a group of its own: it re-reads the label set
-# but never cancels the run of a push, and no push cancels it (a Ready/Not Ready label used
-# to cancel a green run). On a ready pull request its jobs run in full, except the shards
-# when the head already passed them (scripts/harness-label-proof.py; any doubt runs them);
-# on a draft they follow the draft gate like any other event.
+# One group per pull request, one per commit of develop.
 # A push to develop is never cancelled, and its group is its commit: every merge gets its own
 # complete develop run. With one group per ref, each merge cancelled the run of the merge before
 # it (or replaced it while pending), and the combination of merged pull requests went untested.
-# Only a pull request's newer push cancels its older run.
+# On a pull request a newer push cancels the older run. A label never cancels anything: its run
+# WAITS in the pull request's group for the run in progress, then relies on it when the head
+# passed the shards (scripts/harness-label-proof.py; any doubt runs them). In a group of its own
+# it started at once, found its head's run still going, and replayed the four shards beside it
+# (2026-12-25: 157 runs for 101 commits). It cannot start no job at all: the required check reads
+# the LATEST check suite of this workflow at the head, and a skipped job reports success, so a
+# label's run skipped on the event alone would turn a red head green. No label changes what this
+# workflow must run, save `run-ci-on-draft` on a draft, whose earlier runs ran no shard and so
+# prove nothing: the shards run.
 concurrency:
-  group: harness-full-${{ github.event.pull_request.number || github.sha }}${{ (github.event.action == 'labeled' || github.event.action == 'unlabeled') && format('-label-{0}', github.run_id) || '' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: harness-full-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'labeled' }}
 
 jobs:
   changes:

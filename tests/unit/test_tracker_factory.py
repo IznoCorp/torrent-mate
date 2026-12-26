@@ -11,6 +11,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from personalscraper.api._contracts import MediaType
 from personalscraper.api.tracker._errors import TrackerConfigError
 from personalscraper.api.tracker._factory import build_tracker_client, build_tracker_registry
 from personalscraper.api.tracker._ranking import RankingConfig
@@ -575,6 +576,20 @@ class TestDisabledByFailure:
         )
 
         assert list(registry._trackers) == []
+
+    def test_a_tracker_off_at_boot_is_named_held_off_by_every_search(self) -> None:
+        """Row 709: a process started after the switch-off has no client for the tracker, and still names it.
+
+        A fresh pass builds its registry with the tracker already off: the search asked one tracker of the
+        two enabled, so an empty answer is a search read in part, never a concluded miss.
+        """
+        registry = self._build(health=lambda name: name == "c411")
+
+        outcome = registry.search_candidates("Test Show S01E03", MediaType.TV, None)
+
+        assert outcome.queried_names == ["draupnirr"]
+        assert outcome.held_off_names == ["c411"]
+        assert outcome.partly_unread is True
 
     def test_without_health_the_path_is_unchanged(self) -> None:
         """``health=None`` (prod's path until the composition passes one): every enabled tracker is built."""

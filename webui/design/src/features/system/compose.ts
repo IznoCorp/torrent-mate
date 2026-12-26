@@ -112,6 +112,18 @@ export function dependencyRow(fact: DependencyFact): FactRow {
   if (fact.restriction === "disabled") {
     return { label, value: i18next.t("screens.system.disabled"), tone: "neutral" };
   }
+  // A PROVIDER THAT REFUSES ITS KEY ANSWERS ([947]): « ne répond pas » sent its reader to wait for what
+  // only a new key repairs. The server tells the two apart and this row words what it served.
+  if (fact.state === "offline" && fact.keyRefused === true) {
+    return {
+      label,
+      value: i18next.t("screens.system.keyRefused"),
+      tone: "alert",
+      secondaryLine: fact.since === null
+        ? undefined
+        : i18next.t("screens.system.keyRefusedSince", { time: momentOf(fact.since) }),
+    };
+  }
   return componentRow(fact, label);
 }
 
@@ -303,7 +315,13 @@ export function indexRow(fact: IndexFact): FactRow {
       label: i18next.t("screens.system.indexFact.outbox"),
       value: i18next.t("screens.system.outboxWaiting"),
       tone: factTone(fact) ?? "info",
-      secondaryLine: `${indexLine(fact)} — ${i18next.t("screens.system.outboxPropagatedBy")}`,
+      // SINCE WHEN THE OLDEST WAITS (preprod reading): « 1 écriture à propager » read the same of a write
+      // published three days before as of one published a second ago.
+      secondaryLine: [
+        indexLine(fact),
+        ...(fact.at === null ? [] : [i18next.t("screens.system.outboxOldest", { moment: momentOf(fact.at) })]),
+        i18next.t("screens.system.outboxPropagatedBy"),
+      ].join(" — "),
     };
   }
   return {

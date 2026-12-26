@@ -23,14 +23,23 @@ import i18next from "i18next";
 import type { QueryClient } from "@tanstack/react-query";
 import { HELD, send } from "../../lib/query-client";
 import { registerVerb } from "../../lib/verbs";
+import { IN_FLIGHT, fly } from "../../lib/acts-in-flight";
 import { panel, toast } from "../../lib/shell-doors";
 import { refusalWords } from "../../lib/refusal";
 import { launchedRunQuery, type LaunchedRun } from "./panel-outcome";
 
-/* THE COMMANDS IN FLIGHT, by identifier. A second press while the first is out
-   is the same intention made again — answered with silence, never with a
-   refusal, which would say « occupé » to a legitimate act (NE-DOIT-PAS-3). */
-const inFlight = new Set<string>();
+/**
+ * The name a command's ask flies under (`lib/acts-in-flight.ts`).
+ *
+ * A SECOND PRESS WHILE THE FIRST IS OUT is the same intention made again — answered by the button's own busy
+ * words, never with a refusal, which would say « occupé » to a legitimate act (NE-DOIT-PAS-3).
+ *
+ * @param identifier The command.
+ * @returns The act's name; its variant is `dry` or `real`.
+ */
+export function runAct(identifier: string): string {
+  return `maintenance-run:${identifier}`;
+}
 
 /**
  * Runs one maintenance command, for real or blank.
@@ -129,17 +138,18 @@ export function runFailureWords(failure: unknown): string {
  *     dry: Whether it is the blank run.
  */
 async function runAction(client: QueryClient, identifier: string, dry: boolean): Promise<void> {
-  if (inFlight.has(identifier)) return;
-  inFlight.add(identifier);
-  try {
-    await sendRun(client, identifier, dry);
-  } catch (failure) {
-    // THE SERVER'S REASON WHEN IT GIVES ONE — a duplicate, a trial owed — in the
-    // interface's words; the command's own sentence when it gives none.
-    toast?.show({ message: runFailureWords(failure) });
-  } finally {
-    inFlight.delete(identifier);
-  }
+  const flown = fly(runAct(identifier), dry ? "dry" : "real", async () => {
+    try {
+      await sendRun(client, identifier, dry);
+    } catch (failure) {
+      // THE SERVER'S REASON WHEN IT GIVES ONE — a duplicate, a trial owed — in the
+      // interface's words; the command's own sentence when it gives none.
+      toast?.show({ message: runFailureWords(failure) });
+    }
+  });
+  // THE PANEL IS DRAWN AGAIN AT THE TAP AND AT THE ANSWER: its buttons read the flight (`panel-action.ts`).
+  panel?.redraw();
+  if ((await flown) !== IN_FLIGHT) panel?.redraw();
 }
 
 /**

@@ -50,6 +50,13 @@ describe("a service and a dependency", () => {
     expect(row.secondaryLine).toBe(`ne répond pas depuis ${momentOf(SINCE)}`); // french-ok: the rendered words
   });
 
+  it("says a provider that refuses its key refuses it, never that it does not answer ([947])", () => {
+    const row = dependencyRow({ id: "tvdb", state: "offline", since: SINCE, checkedAt: SINCE, keyRefused: true });
+    expect(row).toMatchObject({ label: "TVDB", value: "refuse notre clé", tone: "alert" }); // french-ok: the rendered words
+    expect(row.secondaryLine).toBe(`depuis ${momentOf(SINCE)} — la clé est à remplacer`); // french-ok: the rendered words
+    expect(row.secondaryLine).not.toContain("ne répond pas"); // french-ok: the rendered words
+  });
+
   it("says « connexion uniquement » for a Plex that serves the sign-in alone, never a state", () => {
     const row = dependencyRow({ id: "plex", state: "unknown", since: null, checkedAt: null, restriction: "sign_in_only" });
     expect(row).toEqual({ label: "Plex", value: "connexion uniquement", tone: "neutral" }); // french-ok: the rendered words
@@ -519,6 +526,17 @@ describe("what the preprod reading asked of the system page's rows", () => {
     // THE OTHER FIGURES KEEP THEIR WORD.
     expect(indexRow({ id: "repair_queue", count: 2, state: "to_clean", parts: null, at: null, mode: null }).value)
       .toBe(i18next.t("states.to_clean"));
+  });
+
+  // The preprod's reading: one write had waited since three days before, and the row said « 1 écriture à
+  // propager » as of a write published a second ago. The contract now serves when the oldest was published.
+  it("says since when the oldest pending write waits", () => {
+    const published = Date.UTC(2031, 0, 5, 10, 30) / 1000;
+    const row = indexRow({ id: "outbox", count: 1, state: "to_clean", parts: null, at: published, mode: null });
+    expect(row.secondaryLine).toContain(i18next.t("screens.system.outboxOldest", { moment: momentOf(published) }));
+    // NO MOMENT SERVED, NONE SAID: the line keeps its two parts.
+    const unsaid = indexRow({ id: "outbox", count: 1, state: "to_clean", parts: null, at: null, mode: null });
+    expect(unsaid.secondaryLine).not.toContain("depuis"); // french-ok: the rendered words
   });
 
   // « 2,9 To » for 3 147 534 663 680 bytes: the division is binary (the floor's), the name was the decimal unit's.

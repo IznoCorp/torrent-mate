@@ -731,7 +731,7 @@ def test_the_migration_adds_the_rule_and_leaves_every_row_as_it_was(tmp_path: Pa
     conn = sqlite3.connect(db)
     try:
         assert (
-            conn.execute("PRAGMA user_version").fetchone()[0] == 50
+            conn.execute("PRAGMA user_version").fetchone()[0] == 51
         )  # 041, then 042 to 050 (the latest: an obligation's seeding_since)
         row = conn.execute("SELECT min_seed_time_s, min_ratio, satisfied_at, seed_rule FROM seed_obligation").fetchone()
     finally:
@@ -759,7 +759,7 @@ def test_a_store_already_migrated_is_left_alone(tmp_path: Path) -> None:
         columns = [c[1] for c in conn.execute("PRAGMA table_info(seed_obligation)")]
         assert columns.count("seed_rule") == 1
         assert (
-            conn.execute("PRAGMA user_version").fetchone()[0] == 50
+            conn.execute("PRAGMA user_version").fetchone()[0] == 51
         )  # the latest, 050 (an obligation's seeding_since)
     finally:
         conn.close()
@@ -858,3 +858,29 @@ def test_the_store_refuses_a_rule_it_does_not_know(store: ConcreteAcquireStore) 
     """Migration 041's CHECK: a rule outside the three names is refused by the database."""
     with pytest.raises(sqlite3.IntegrityError):
         _oblige(store, "aaaa", _TIME_ONLY, rule="ratio_only")
+
+
+def test_a_veto_for_unwritten_rules_lifts_once_the_rules_are_written_with_no_restart(
+    store: ConcreteAcquireStore, tmp_path: Path
+) -> None:
+    """Row 914: a deletion kept because its tracker's rules are not written is lifted by writing them.
+
+    No screen lifted that veto: the settings screen listed no economy key for a tracker without the block (row 887),
+    and the web's permit held the rules of its start (row 868). The permit now asks the rules at each
+    decision: the block written, the same permit judges the row under it.
+    """
+    payload = _pre_041_cross_seed(store, tmp_path, _UNWRITTEN, met=True)
+    rules = {"now": tracker_economies(_providers())}
+    permit = StrictDeletePermit(store._db_path, economies=lambda: rules["now"])
+    kept = permit.may_delete(payload)
+    assert kept is not ALLOW and kept.rules_unwritten_tracker == _UNWRITTEN  # type: ignore[union-attr]
+
+    written = TrackerProviderConfig(enabled=True, economy=_economy(min_ratio=1.0))
+    rules["now"] = tracker_economies(_providers(**{_UNWRITTEN: written}))
+
+    # The rules written, the row is judged under them: no longer « unknown », owed until a date that
+    # lifts it by itself (or free at once, had its seeding already met them).
+    judged = permit.may_delete(payload)
+    assert judged is not ALLOW
+    assert judged.rules_unwritten_tracker is None  # type: ignore[union-attr]
+    assert judged.owed_until is not None  # type: ignore[union-attr]

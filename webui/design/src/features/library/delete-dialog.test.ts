@@ -61,7 +61,10 @@ vi.mock("./queries", () => ({
 vi.mock("../../lib/shell-doors", () => ({
   redraw: () => undefined,
   dialog: { open: (descriptor: DialogDescriptor) => opened.push(descriptor) },
-  toast: { show: ({ message }: { message: string }) => said.push(message) },
+  toast: {
+    // THE OUTCOMES: the standing sentence saying an act is in progress is read by `lib/act-taken.test.ts`.
+    show: ({ message, standing }: { message: string; standing?: boolean }) => void (standing || said.push(message)),
+  },
   get followedTitles() {
     return () => followed;
   },

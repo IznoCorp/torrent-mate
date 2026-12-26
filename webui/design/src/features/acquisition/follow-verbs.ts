@@ -26,6 +26,7 @@ import { registerVerb } from "../../lib/verbs";
 import { store } from "../../lib/store-access";
 import { collapseOpenRow, openRow } from "../../lib/swipe-arbitration";
 import { panel, toast } from "../../lib/shell-doors";
+import { sayWriteHeld } from "../../lib/say-write-failure";
 import { followActions, suggestions } from "./queries";
 import { baseTitle } from "../../lib/titles";
 import { followKeyOf } from "../../lib/follow-key";
@@ -137,10 +138,10 @@ async function follow(title: string, kind: string,
   // (B-249, below): only the message waits, and only for as long as the
   // answer takes.
   //
-  // A HELD ACT KEEPS TODAY'S MESSAGE. Offline, the outbox holds the create and
-  // the optimistic write stands: the operator's act has not failed, it has not
-  // departed, and announcing a refusal over it would be the lie in the other
-  // direction (R107).
+  // A HELD ACT IS SAID HELD ([850]). Offline, the outbox holds the create and the
+  // optimistic write stands: the operator's act has not failed, it has not
+  // departed — announcing a refusal over it would be a lie (R107), and so was
+  // « ajouté ».
   const outcome: FollowOutcome | undefined = await followActions?.add({
     title,
     kind: film ? "movie" : "show",
@@ -157,6 +158,10 @@ async function follow(title: string, kind: string,
     // is the add screen's, and this answer is how it learns.
     store.touch();
     return false;
+  }
+  if (outcome === "held") {
+    sayWriteHeld();
+    return true;
   }
   toast?.show({
     message: i18next.t(film ? "verbs.follows.added" : "verbs.follows.followed",
@@ -229,8 +234,9 @@ function pause(key: string): void {
  *
  * The row moved in the tap's own task; the sentence waits, so a refusal is
  * never announced as done first (the reader's L18 round: « retiré », then a
- * silent 403 and the row back). A HELD act keeps its done sentence: offline, the
- * outbox holds it and it has not failed (R107).
+ * silent 403 and the row back). A HELD act says it is kept, with the undo its
+ * done sentence offers: offline, the outbox holds it — it has not failed (R107)
+ * and it is not done either ([850]).
  *
  * @param answered The act's outcome, once the layer answers.
  * @param title The medium, for the refusal's sentence.
@@ -250,7 +256,7 @@ async function said(
     toast?.show({ message: i18next.t("verbs.follows.actRefused", { title }) });
     return;
   }
-  toast?.show(done());
+  toast?.show(outcome === "held" ? { ...done(), message: i18next.t("verbs.acquisition.held") } : done());
 }
 
 /**

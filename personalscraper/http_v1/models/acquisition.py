@@ -260,6 +260,8 @@ class FollowModel(ContractModel):
             out otherwise.
         search_inconclusive: A waiting row was searched and the search concluded nothing about what the trackers
             hold (an outage, a broken key, an API error); left out otherwise.
+        search_key_refused: A waiting row's last search was refused by every tracker for the identifier given;
+            left out otherwise.
         ask_counts: Its waiting wanted rows counted per outcome of their last search; left out when none waits.
         owned: A show's episodes held; unassigned on a film.
         aired: A show's episodes aired; unassigned on a film.
@@ -292,6 +294,7 @@ class FollowModel(ContractModel):
     next_search_at: float | None = None
     all_filtered: bool | None = None
     search_inconclusive: bool | None = None
+    search_key_refused: bool | None = None
     ask_counts: AskCountsModel | None = None
     owned: int | None = None
     aired: int | None = None
@@ -328,6 +331,8 @@ class FollowModel(ContractModel):
         filtered: dict[str, Any] = {"all_filtered": True} if view.all_filtered else {}
         # Left out, not false, where the search concluded: the same reading.
         inconclusive: dict[str, Any] = {"search_inconclusive": True} if view.search_inconclusive else {}
+        if view.search_key_refused:
+            inconclusive["search_key_refused"] = True
         # Left out, not null, where no row waits on a search: the same reading.
         asks: dict[str, Any] = (
             {} if view.ask_counts is None else {"ask_counts": AskCountsModel.from_counts(view.ask_counts)}

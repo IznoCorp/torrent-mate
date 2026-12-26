@@ -18,7 +18,14 @@ import pytest
 
 from personalscraper.acquire.delete_authority import build_delete_authority
 from personalscraper.acquire.domain import SeedObligation
-from personalscraper.acquire.obligations import DEFAULT_SEED_RULE, binding_rule, deadline_of, judge, sweep_obligations
+from personalscraper.acquire.obligations import (
+    DEFAULT_SEED_RULE,
+    binding_rule,
+    deadline_of,
+    judge,
+    owed_now,
+    sweep_obligations,
+)
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.app.trackers.downloads import _met_by_time_at
 from personalscraper.conf.models.acquire import AcquireConfig
@@ -215,10 +222,15 @@ def test_a_row_no_sweep_read_is_dated_by_the_wall_clock_that_judges_it(
     assert decision.owed_until == now - 1_000 + _FLOOR_S  # type: ignore[union-attr]
 
 
-def test_a_row_whose_torrent_left_the_client_is_dated_where_the_permit_frees_it(
+def test_a_row_whose_torrent_left_the_client_waits_for_the_sweep_with_no_date(
     store: ConcreteAcquireStore, tmp_path: Path
 ) -> None:
-    """Read seeding once, then gone from the client: the wall clock on its writing judges it and dates it."""
+    """Row 976: read seeding once, then gone from the client: no wall clock frees it, and no date is named.
+
+    The permit freed its files on the wall clock while Trackers said the row owed. The sweep settles the row
+    once the absence is confirmed; until then it is owed for the permit and the panel alike. The settlement
+    still reads the wall clock (``owed_now``): a row past its floor is released, never stamped broken.
+    """
     folder = _folder(tmp_path)
     now = int(time.time())
     _add(store, folder, added_at=now - 90_000)
@@ -228,7 +240,9 @@ def test_a_row_whose_torrent_left_the_client_is_dated_where_the_permit_frees_it(
     said = deadline_of(gone, _FLOOR_S)
 
     assert gone.seeding_since is not None and gone.seeding_since > gone.added_at
-    assert said == gone.added_at + _FLOOR_S
-    assert said is not None
-    assert judge(gone, _ECONOMIES, now=said).met is True
-    assert judge(gone, _ECONOMIES, now=said - 1).met is False
+    assert said is None
+    past_floor = gone.added_at + _FLOOR_S
+    assert judge(gone, _ECONOMIES, now=past_floor).met is False
+    assert judge(gone, _ECONOMIES).met is False  # what Trackers reads: the same answer
+    assert owed_now(gone, _ECONOMIES, past_floor) is False  # settled met by the sweep: released, not broken
+    assert owed_now(gone, _ECONOMIES, past_floor - 1) is True

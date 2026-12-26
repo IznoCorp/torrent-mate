@@ -38,6 +38,7 @@ class NoticeModel(ContractModel):
         "system.disk_full.followed",
         "system.disk_full.unreadable",
         "system.service_down",
+        "system.service_down.key_refused",
         "system.service_down.log_errors",
         "system.service_down.log_unreadable",
         "system.service_down.disk_unmounted",

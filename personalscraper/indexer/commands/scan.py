@@ -10,6 +10,8 @@ from typing import TYPE_CHECKING
 
 import typer
 
+from personalscraper.conf.environment import is_sandboxed
+from personalscraper.conf.sandbox_guard import sandbox_roots
 from personalscraper.core.event_bus import EventBus
 
 # Kept under this module's name: the scan and the repair commands, and their tests, read it here.
@@ -237,6 +239,10 @@ def library_index_command(
                 # deletions as soon as its volume answers again.
                 if not dry_run:
                     indexer_cli._restore_disk_mounts(conn, cfg.disks)
+                    # A disk listed since the table was filled gets its row here, before the rows are
+                    # read: its first scan walks it (row 728).
+                    if not disk_table_empty:
+                        disks_bootstrapped += indexer_cli._register_newly_listed_disks(conn, cfg.disks)
 
                 # --- Resolve disk list from the ``disk`` table ---
                 conn.row_factory = sqlite3.Row
@@ -257,6 +263,22 @@ def library_index_command(
                     )
                     for r in raw_rows
                 ]
+
+                # --- A sandbox walks no disk row mounted outside its own roots (row 815) ---
+                if is_sandboxed():
+                    foreign = indexer_cli._rows_outside_sandbox(disks, sandbox_roots(cfg))
+                    for row in foreign:
+                        typer.echo(
+                            t(
+                                "cli_library.indexer_scan.disk_outside_sandbox",
+                                disk=row.label,
+                                path=str(row.mount_path),
+                            ),
+                            err=True,
+                        )
+                    if foreign:
+                        refused = {row.id for row in foreign}
+                        disks = [row for row in disks if row.id not in refused]
 
                 # --- Filter to requested disk label (if provided) ---
                 try:

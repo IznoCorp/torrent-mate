@@ -41,6 +41,7 @@ def test_acquire_context_fields() -> None:
         "cross_seed",
         "ownership",
         "film_year",
+        "other_series",
     }
 
 

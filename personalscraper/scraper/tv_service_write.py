@@ -34,7 +34,7 @@ from personalscraper.scraper.rename_service import (
     _cleanup_stale_files,
     apply_canonical_dir_rename,
 )
-from personalscraper.text_utils import sanitize_filename
+from personalscraper.text_utils import canonical_name
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -129,10 +129,14 @@ class TvServiceWriteMixin:
         # going through ``format`` with a real no-year path.)
         old_dir_name = show_dir.name  # Save before potential rename
         api_year = match.api_year or year
+        # A TITLE OF DOTS ALONE NAMES NO FOLDER (row 789): refused and said, never renamed to a bare year.
+        if not canonical_name(resolved_title):
+            result.error = f"Rename refused, the title has no character a folder can be named by: {resolved_title!r}"
+            return result
         canonical = (
             self.patterns.format("movie_dir", Title=resolved_title, Year=api_year)
             if api_year
-            else sanitize_filename(resolved_title)
+            else canonical_name(resolved_title)
         )
 
         # Rename the folder to its canonical name via the shared rename block

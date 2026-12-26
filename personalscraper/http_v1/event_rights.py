@@ -88,8 +88,16 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
         "TunnelClosed": ("readAcquisitionQueue", "readStaging", "readJourney"),
         "TunnelDone": ("readAcquisitionQueue", "readStaging", "readJourney"),
         # The engine's queue, its jobs and the system.
-        "RunQueued": ("readMaintenanceActions", "readLocks", "readSchedulers", "readPipelineHistory"),
+        # A pass asked for a follow waits, then starts: its card's « in the queue » follows both ([551]).
+        "RunQueued": (
+            "readMaintenanceActions",
+            "readLocks",
+            "readSchedulers",
+            "readPipelineHistory",
+            "readAcquisitionQueue",
+        ),
         "RunAdmitted": (
+            "readAcquisitionQueue",
             "readMaintenanceActions",
             "readLocks",
             "readSchedulers",
@@ -202,6 +210,8 @@ EVENT_FIELDS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
     {
         "ItemDispatched": ("action",),
         "ItemProgressed": ("status",),
+        "RunQueued": ("kind",),
+        "RunAdmitted": ("kind",),
         "RunSettled": ("kind",),
     }
 )

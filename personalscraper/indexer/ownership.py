@@ -394,6 +394,8 @@ class IndexerOwnershipChecker:
             completed full scan raises :class:`OwnershipUnknown` instead of answering ``False`` / the
             empty set.
         _known: ``True`` once a strict checker has seen a completed full scan in the index.
+        _opened_file: The device and inode of the file the connection opened: another file under the same
+            path (a quarantine's replacement) closes the connection and forgets ``_known``.
     """
 
     def __init__(self, db_path: Path, *, strict: bool = False) -> None:
@@ -414,6 +416,7 @@ class IndexerOwnershipChecker:
         self._strict = strict
         self._known = False
         self._conn: sqlite3.Connection | None = None
+        self._opened_file: tuple[int, int] | None = None
         self._closed = False
 
     def _ensure_open(self) -> sqlite3.Connection:
@@ -435,6 +438,14 @@ class IndexerOwnershipChecker:
         """
         if self._closed:
             raise RuntimeError("IndexerOwnershipChecker is closed")
+        if self._conn is not None and self._file_replaced():
+            # THE FILE UNDER THE PATH IS ANOTHER ONE (row 728): a quarantine renamed the index away and put
+            # a fresh one in its place. The open connection still reads the renamed file, and a completed
+            # scan seen in it says nothing of the new one: both are forgotten, and the new file is read.
+            log.warning("indexer.ownership.index_replaced", db_path=str(self._db_path))
+            self._conn.close()
+            self._conn = None
+            self._known = False
         if self._conn is not None:
             return self._conn
         if self._strict and not self._db_path.exists():
@@ -447,8 +458,29 @@ class IndexerOwnershipChecker:
             conn.close()
             raise
         self._conn = conn
+        self._opened_file = self._file_identity()
         log.info("indexer.ownership.opened", db_path=str(self._db_path))
         return conn
+
+    def _file_identity(self) -> tuple[int, int] | None:
+        """Name the file now standing under the index's path.
+
+        Returns:
+            Its device and inode; ``None`` when no file stands there or it cannot be read.
+        """
+        try:
+            stat = self._db_path.stat()
+        except OSError:
+            return None
+        return (stat.st_dev, stat.st_ino)
+
+    def _file_replaced(self) -> bool:
+        """Whether the file under the index's path is no longer the one the connection opened.
+
+        Returns:
+            ``True`` when another file, or none, stands there.
+        """
+        return self._file_identity() != self._opened_file
 
     def _require_known(self, conn: sqlite3.Connection) -> None:
         """Raise unless the index holds a completed full scan (strict mode only).

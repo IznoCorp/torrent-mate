@@ -750,10 +750,12 @@ def test_seed_purge_journals_each_purge_in_the_preprod_app_db(tmp_path, monkeypa
         assert client.deleted == [("aaaa", True)]
         conn = sqlite3.connect(str(library_db))
         try:
-            rows = conn.execute("SELECT op, path, actor FROM destructive_op").fetchall()
+            rows = conn.execute("SELECT op, path, actor, detail FROM destructive_op ORDER BY id").fetchall()
         finally:
             conn.close()
-        assert rows == [("delete", str(item.content_path), "preprod-purge")]
+        # The intent before the client's delete, then the act's own row.
+        assert [row[:3] for row in rows] == [("delete", str(item.content_path), "preprod-purge")] * 2
+        assert rows[0][3].startswith("intent: ") and rows[1][3] is None
     finally:
         store.close()
 

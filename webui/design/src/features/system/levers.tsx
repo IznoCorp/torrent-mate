@@ -14,7 +14,8 @@
 // printed « Libre », before the answer arrives is a lie the reader cannot tell
 // from a fact.
 import { useRights } from "../../lib/account";
-import "./lever-verbs";
+import { LEVER } from "./lever-verbs";
+import { useFlights } from "../../lib/acts-in-flight";
 import { useTranslation } from "react-i18next";
 import { Skeletons } from "../../ui/state-surfaces";
 import { actionButton } from "../../ui/variants/controls";
@@ -46,6 +47,9 @@ export function Levers(): ReactElement {
   // THE LEVERS ARE WRITES (`pipeline.control`): absent for an account that does
   // not hold it, and under a ceiling that forbids it — the rows still say the state.
   const control = useRights().holds("pipeline.control");
+  // THE LEVER ASKED AND NOT YET ANSWERED: its button says so, and every lever waits for it.
+  const asked = useFlights().get(LEVER);
+  const busy = asked !== undefined;
 
   // NEITHER READ HAS ANSWERED: the place is drawn and nothing else. The parts
   // below are what the values will land in, so their names exist only once the
@@ -90,13 +94,15 @@ export function Levers(): ReactElement {
       {/* THE ONE THE STATE ADMITS. Pause while a run is going, resume while it
           is held, and when nothing runs the reason rather than a dead control. */}
       {control && paused ? (
-        <button className={actionButton({ kind: "cardFoot" })} data-part="levers/resume" data-pipeline-resume="">
-          {t("screens.system.resumeAll")}
+        <button className={actionButton({ kind: "cardFoot" })} data-part="levers/resume" data-pipeline-resume=""
+          disabled={busy} aria-busy={asked === "resume" || undefined}>
+          {t(asked === "resume" ? "screens.system.leverAsked.resume" : "screens.system.resumeAll")}
         </button>
       ) : null}
       {control && (running || queued) && !paused ? (
-        <button className={actionButton({ kind: "cardFoot" })} data-part="levers/pause" data-pipeline-pause="">
-          {t("screens.system.pauseAll")}
+        <button className={actionButton({ kind: "cardFoot" })} data-part="levers/pause" data-pipeline-pause=""
+          disabled={busy} aria-busy={asked === "pause" || undefined}>
+          {t(asked === "pause" ? "screens.system.leverAsked.pause" : "screens.system.pauseAll")}
         </button>
       ) : null}
       {idle ? (
@@ -137,8 +143,11 @@ export function Levers(): ReactElement {
         className={actionButton({ kind: "cardFoot" })}
         data-part="levers/watcher"
         data-watcher={pipeline.watcherEnabled ? TURN_OFF : TURN_ON}
+        disabled={busy}
+        aria-busy={asked?.startsWith("watcher") || undefined}
       >
-        {pipeline.watcherEnabled ? t("screens.system.turnTriggerOff") : t("screens.system.turnTriggerOn")}
+        {asked?.startsWith("watcher") ? t(`screens.system.leverAsked.${asked}`)
+          : pipeline.watcherEnabled ? t("screens.system.turnTriggerOff") : t("screens.system.turnTriggerOn")}
       </button> : null}
       {watching ? null : (
         <div className={guidance()} data-part="levers/trigger-consequence">

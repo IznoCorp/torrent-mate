@@ -257,6 +257,8 @@ class IndexFigures:
         nfo_missing: Items with no NFO.
         repair_pending: Repairs waiting.
         outbox_pending: Index writes waiting.
+        outbox_oldest_at: When the oldest write still waiting was published, epoch seconds; ``None`` when
+            none waits.
         soft_deleted: Tombstoned files.
         unidentified: Items with no canonical provider.
     """
@@ -271,6 +273,7 @@ class IndexFigures:
     outbox_pending: int
     soft_deleted: int
     unidentified: int
+    outbox_oldest_at: int | None = None
 
 
 @dataclass(frozen=True)
@@ -893,9 +896,13 @@ class LibraryReader:
             " (SELECT COUNT(*) FROM repair_queue WHERE status = 'pending') AS repair_pending,"
             " (SELECT COUNT(*) FROM index_outbox WHERE status = 'pending') AS outbox_pending,"
             " (SELECT COUNT(*) FROM media_file WHERE deleted_at IS NOT NULL) AS soft_deleted,"
-            " (SELECT COUNT(*) FROM media_item WHERE canonical_provider IS NULL) AS unidentified"
+            " (SELECT COUNT(*) FROM media_item WHERE canonical_provider IS NULL) AS unidentified,"
+            " (SELECT MIN(created_at) FROM index_outbox WHERE status = 'pending') AS outbox_oldest_at"
         ).fetchone()
-        return IndexFigures(**{name: int(row[name]) for name in row.keys()})
+        # Every figure is a count, save the oldest pending write's moment, absent when none waits.
+        oldest = row["outbox_oldest_at"]
+        counts = {name: int(row[name]) for name in row.keys() if name != "outbox_oldest_at"}
+        return IndexFigures(**counts, outbox_oldest_at=None if oldest is None else int(oldest))
 
     def _holders_of_paths(self, paths: Iterable[str]) -> dict[str, ItemId]:
         """Name the one item whose media folder holds each path, on the disks the index says are mounted.

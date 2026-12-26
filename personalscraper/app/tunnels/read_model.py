@@ -237,6 +237,8 @@ class Acquisition:
         replacing: Its film's follow carries a replacement asked and not yet ended (``replace_owned``, row 1012).
         last_grab_reason: The reason its last grab attempt left on the row (``wanted.last_grab_reason``): the
             hold of a release a person picked among them; ``None`` when it left none.
+        search_queued: A pass asked for its follow (a prime, a search or a grab) waits in the supervisor's
+            queue, not started, and the row is still ``pending``: its ask is in the queue.
     """
 
     wanted_id: int
@@ -265,6 +267,7 @@ class Acquisition:
     last_grab_reason: str | None = None
     #: What the row's last search found and which demand refused it (``wanted.last_search_refusals_json``).
     last_search_refusals: SearchRefusals | None = None
+    search_queued: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -541,6 +544,10 @@ class Card:
         pick_held: Why the release a person picked for it was not taken, while its row is held for that pick
             (:func:`~personalscraper.acquire.domain.held_pick_of`): ``over_size``, ``not_freeleech``, ``gone``
             or ``failed``; ``None`` for a row no pick holds.
+        search_queued: The pass asked for its follow waits in the supervisor's queue, not started: its ask is
+            in the queue, said on the season's row as long as it waits.
+        tracker_key_refused: Its last search was refused by every tracker for the identifier it gave
+            (``tracker_auth``): the block waits on the trackers' settings, and the card says so.
     """
 
     journey_id: TunnelId | None
@@ -573,6 +580,8 @@ class Card:
     search_refusals: SearchRefusals | None = None
     #: When that search ran, epoch seconds.
     searched_at: int | None = None
+    search_queued: bool = False
+    tracker_key_refused: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -1226,6 +1235,9 @@ _FILTERED_OUTCOME: Final = "all_filtered"
 _REFUSAL_OUTCOMES: Final = frozenset(
     {_FILTERED_OUTCOME, "no_candidates", "no_matching_episode", "no_matching_season", "no_seeders"}
 )
+#: The verdict of a search every tracker refused for the identifier it gave: no wait repairs it, the
+#: trackers' settings do. Its row is blocked, and its card says why ([888]).
+_KEY_REFUSED_OUTCOME: Final = "tracker_auth"
 
 #: The verdicts of a search its trackers did not answer: an outage, never a statement about what they
 #: hold. Such a row stays in flight; the outage of the tracker that holds it is ONE card (ruling A).
@@ -2136,6 +2148,9 @@ class CardReads:
             # THE ROW'S OWN REFUSAL (row 886): only while it waits on a search that read releases and kept none.
             search_refusals=acquisition.last_search_refusals if refused else None,
             searched_at=int(acquisition.last_search_at) if refused and acquisition.last_search_at else None,
+            search_queued=acquisition.status == _PENDING and acquisition.search_queued,
+            tracker_key_refused=acquisition.status == _PENDING
+            and acquisition.last_search_outcome == _KEY_REFUSED_OUTCOME,
         )
 
     @staticmethod

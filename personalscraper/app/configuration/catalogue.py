@@ -315,13 +315,18 @@ def _walk(
         required: Whether the field has no default.
 
     Yields:
-        One setting per leaf; none under an optional object that is not set.
+        One setting per leaf. Under an optional object that is not set: none, or, for an object marked
+        ``offered_unset``, its required keys alone, each with no value (row 887: a tracker with no
+        ``economy`` block showed no economy setting, so the block could not be given from the settings screen; its
+        other keys are not listed, their defaults apply to nothing while the block is absent).
     """
     base = _unwrap(annotation)
     if isinstance(base, type) and issubclass(base, BaseModel):
         instance = default if isinstance(default, BaseModel) else None
         # Not set: the file says so (``null``), or says nothing and no default stands for it.
         if not isinstance(value, Mapping) and (value is not _MISSING or instance is None):
+            if marks.get("offered_unset"):
+                yield from _walk_model(base, {}, None, f"{key}.", required_only=True)
             return
         yield from _walk_model(base, value if isinstance(value, Mapping) else {}, instance, f"{key}.")
         return
@@ -363,7 +368,11 @@ def _walk(
 
 
 def _walk_model(
-    model: type[BaseModel], held: Mapping[str, Any], default: BaseModel | None, prefix: str
+    model: type[BaseModel],
+    held: Mapping[str, Any],
+    default: BaseModel | None,
+    prefix: str,
+    required_only: bool = False,
 ) -> Iterator[Setting]:
     """List the settings of a model's every field.
 
@@ -372,11 +381,14 @@ def _walk_model(
         held: What the file holds of it.
         default: The instance that applies where the file holds nothing, when there is one.
         prefix: The dotted key of the object, with its final dot.
+        required_only: List only the fields that have no default (an object not set, offered).
 
     Yields:
         The settings, in the model's field order; a field marked ``unread`` is left out.
     """
     for name, field in model.model_fields.items():
+        if required_only and not field.is_required():
+            continue
         fallback = getattr(default, name) if default is not None else field.get_default(call_default_factory=True)
         marks = field.json_schema_extra if isinstance(field.json_schema_extra, Mapping) else {}
         if marks.get("unread"):

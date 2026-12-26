@@ -6,9 +6,12 @@ import sqlite3
 import time
 from collections.abc import Sequence
 from dataclasses import replace
+from pathlib import Path
 
+from personalscraper.conf.environment import is_sandboxed
 from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.indexer.merkle import _resolve_volume_root
+from personalscraper.indexer.schema import DiskRow
 from personalscraper.logger import get_logger
 
 log = get_logger("indexer.cli")
@@ -76,6 +79,63 @@ def _bootstrap_disks_from_config(
     return registered
 
 
+def _register_newly_listed_disks(
+    conn: sqlite3.Connection,
+    cfg_disks: Sequence[DiskConfig],
+) -> int:
+    """Give its ``disk`` row to every configured disk that has none and whose volume is mounted.
+
+    The table was filled from the config only while it was empty (row 728): a disk added to the config
+    afterwards got its row from the full scan's first pass, after the command had read the rows it hands to
+    the walk, and under its label in place of its volume's identity. Its first full scan staged its media,
+    never walked its files, and said it unfinished though mounted and read. Each scan calls this before it
+    reads the rows.
+
+    A disk whose volume is not mounted is left without a row: its path then resolves to the system disk,
+    whose identity must never be written under the disk's name.
+
+    Args:
+        conn: Open :class:`sqlite3.Connection` with migrations applied.
+        cfg_disks: The configured disks.
+
+    Returns:
+        Number of disk rows inserted.
+    """
+    from personalscraper.core.sqlite import is_mounted  # noqa: PLC0415 — resolved at call, a test's patch is asked
+    from personalscraper.indexer.repos import disk_repo  # noqa: PLC0415
+
+    missing = [
+        disk_cfg
+        for disk_cfg in cfg_disks
+        if disk_repo.get_by_label(conn, disk_cfg.id) is None and is_mounted(disk_cfg.path)
+    ]
+    return _bootstrap_disks_from_config(conn, missing) if missing else 0
+
+
+def _rows_outside_sandbox(disks: Sequence[DiskRow], roots: Sequence[Path]) -> list[DiskRow]:
+    """Name the disk rows a sandbox must not walk: those mounted outside every root of its own.
+
+    An index copied from another environment keeps that environment's disk rows (row 815): matched by
+    label, they point at ITS roots, so a sandbox's scan walked production's disk and never saw the medium
+    it had just filed. A row with no mount path is walked by nobody and is not named here.
+
+    Args:
+        disks: The disk rows read from the index.
+        roots: The roots the sandbox may write under (:func:`~personalscraper.conf.sandbox_guard.sandbox_roots`).
+
+    Returns:
+        The rows whose mount path is neither a root nor under one.
+    """
+    outside = []
+    for row in disks:
+        if row.mount_path is None:
+            continue
+        mount = Path(row.mount_path)
+        if not any(mount == root or root in mount.parents for root in roots):
+            outside.append(row)
+    return outside
+
+
 def _restore_disk_mounts(
     conn: sqlite3.Connection,
     cfg_disks: Sequence[DiskConfig],
@@ -105,6 +165,12 @@ def _restore_disk_mounts(
         row = disk_repo.get_by_label(conn, disk_cfg.id)
         if row is None or row.is_mounted == 1:
             continue
+        if is_sandboxed() and _holds_files_found_nowhere_under(conn, row.id, disk_cfg.path):
+            # A COPIED ROW IS NOT REPOINTED (row 815): an unmounted row whose files are not under this
+            # environment's root was filled elsewhere. Pointed here, a full scan finds none of them and
+            # retires them all. The sandbox's own row, whose files are there, comes back as before.
+            log.warning("indexer.disk.mount_not_restored_in_sandbox", disk_id=disk_cfg.id)
+            continue
         candidate = replace(row, mount_path=str(disk_cfg.path))
         if merkle.verify_disk_mounted(candidate) is not merkle.DiskMountStatus.MOUNTED_AND_VERIFIED:
             continue
@@ -112,6 +178,30 @@ def _restore_disk_mounts(
         log.info("indexer.disk.mount_restored", disk_id=disk_cfg.id, mount_path=str(disk_cfg.path))
         restored += 1
     return restored
+
+
+#: How many indexed files are looked for under a root before a row is read as filled elsewhere.
+_FOUND_SAMPLE = 25
+
+
+def _holds_files_found_nowhere_under(conn: sqlite3.Connection, disk_id: int, root: Path) -> bool:
+    """Whether a disk row holds live files and none of a sample of them is under a root.
+
+    Args:
+        conn: Open SQLite connection.
+        disk_id: The disk row.
+        root: The root the row would be pointed at.
+
+    Returns:
+        ``True`` when the row holds at least one live file and no sampled one exists under *root*; ``False``
+        for a row holding no file, and as soon as one sampled file is found there.
+    """
+    sample = conn.execute(
+        "SELECT p.rel_path, f.filename FROM media_file f JOIN path p ON p.id = f.path_id"
+        " WHERE p.disk_id = ? AND f.deleted_at IS NULL ORDER BY f.id LIMIT ?",
+        (disk_id, _FOUND_SAMPLE),
+    ).fetchall()
+    return bool(sample) and not any((root / rel_path / filename).exists() for rel_path, filename in sample)
 
 
 def build_fs_type_overrides(cfg_disks: Sequence[DiskConfig]) -> dict[str, str]:

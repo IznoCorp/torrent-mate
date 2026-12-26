@@ -30,6 +30,13 @@ import { currentPathname, currentSearch, go } from "../../lib/navigate";
 import { asMediaKind, mediaSearch, type MediaKind } from "../../lib/held-identity";
 import type { DialogBlock, DialogDescriptor } from "../../ui/dialog/contract";
 import { followedAs } from "../../lib/titles";
+import { actIsTaken, takeAct } from "../../lib/act-taken";
+
+/** The act of deleting, one at a time for the whole library. */
+const DELETING = "library-delete";
+
+/** The reads a deletion's confirmation waits for. */
+const READING = "library-delete-read";
 
 /** A medium the reader asked to remove: the title its row reads, and the identity it was drawn with. */
 /** A medium to delete: its title, its identity, and what it is when the surface that offered it knows (a film and a show can share a number). */
@@ -59,7 +66,21 @@ export type Doomed = {
  *     folders the disks no longer listed: their library row went, no file did.
  */
 async function removeMedia(doomed: Doomed[], went: (gone: Doomed[], rowsOnly: number) => void): Promise<void> {
-  const answer = await deleteLibraryItems?.(doomed);
+  // TAKEN AT THE CONFIRMATION (the operator, 2026-12-26): the dialog has closed and the server may take long
+  // seconds over the folders; the deletion is said in progress until its answer is, and a second one asks nothing.
+  const end = takeAct(
+    DELETING,
+    doomed.length > 1
+      ? i18next.t("verbs.library.deleteGoingMany", { count: doomed.length })
+      : i18next.t("verbs.library.deleteGoing", { title: doomed[0]?.title ?? "" }),
+  );
+  if (end === null) return;
+  let answer: Awaited<ReturnType<NonNullable<typeof deleteLibraryItems>>> | undefined;
+  try {
+    answer = await deleteLibraryItems?.(doomed);
+  } finally {
+    end();
+  }
   store.write({ selMode: false, selected: new Map() });
   redraw();
   if (answer === HELD) {
@@ -384,9 +405,14 @@ function totalOf(doomed: Doomed[], figure: (one: Doomed) => number): number {
  *     doomed: The media removed, each with the title its row reads and the
  *         identity it was drawn with — one for a swipe, several for a selection.
  */
-export async function openDeleteDialog(doomed: Doomed[]): Promise<void> {
+export async function openDeleteDialog(doomed: Doomed[], control?: Element | null): Promise<void> {
   if (doomed.length === 0) return;
+  // A DELETION IN PROGRESS IS NOT ASKED OVER: its standing message is on screen, and its answer comes first.
+  if (actIsTaken(DELETING)) return;
   const titles = doomed.map((one) => one.title);
+  // THE READS MAY LAST (a show's files are measured fresh): the tap is said taken, and a second one asks nothing.
+  const read = takeAct(READING, i18next.t("verbs.library.deleteReading"), control);
+  if (read === null) return;
   // THE ANSWERS FIRST: a dialog whose whole purpose is to say exactly what
   // would go does not open on figures it has not read — nor at all when the
   // cache's reset cancels a read.
@@ -404,6 +430,8 @@ export async function openDeleteDialog(doomed: Doomed[]): Promise<void> {
   } catch (failure) {
     quietWhenCancelled(failure);
     return;
+  } finally {
+    read();
   }
   // EVERY LIBRARY ENTRY IS IDENTIFIED (the operator, 2026-10-03): an identity
   // the library answers it does not hold is one it no longer holds — said as

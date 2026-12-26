@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Final, Literal
 
 from personalscraper.acquire.catalogue import CatalogueEpisode, ProviderLookup
+from personalscraper.acquire.follow_posters import FollowPosters, poster_for
 from personalscraper.api.metadata import MediaDetails
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
@@ -253,6 +254,7 @@ class MediaSheets:
         view: CatalogueView,
         providers: ProviderLookup,
         clock: Callable[[], float] = time.time,
+        language_posters: Callable[[], FollowPosters] = dict,
     ) -> None:
         """Hold the index, the catalogue view and the providers; nothing is opened yet.
 
@@ -261,7 +263,9 @@ class MediaSheets:
             view: The aired catalogue and the ownership checker (shared: closed by its owner).
             providers: Where the metadata provider clients are found; ``None`` for an unavailable one.
             clock: Epoch seconds; the provider cache's clock.
+            language_posters: Reads the posters the follows hold (the metadata language's); none by default.
         """
+        self._language_posters = language_posters
         self._index = index
         self._view = view
         self._providers = providers
@@ -346,6 +350,9 @@ class MediaSheets:
             # said over a folder holding one. Read on disk only when the provider gave none.
             trailer_filed=trailer_key is None and _folder_trailer(mounted, answer.kind),
             held_ids=dict(held.ids) if held is not None else {},
+            language_poster_url=(
+                poster_for(self._language_posters(), held.kind, held.ids) if held is not None else None
+            ),
         )
 
     @requires("readMediaPoster")

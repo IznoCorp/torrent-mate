@@ -35,7 +35,8 @@ import {
 } from "../../ui/variants";
 import type { Schemas } from "../../lib/contract-schemas";
 import { accountBody } from "./variants";
-import { PART } from "./roster-panels";
+import { PART, ROSTER_CHANGE } from "./roster-panels";
+import { useFlights } from "../../lib/acts-in-flight";
 
 export function AccountsPage(): ReactElement | null {
   const { t } = useTranslation();
@@ -88,6 +89,9 @@ function AccountRow({ account, viewer }: {
   const locked: Locked = account.signInKind === "owner" ? "owner" : account.id === viewer?.id ? "own" : null;
   const cut = !account.signInAllowed;
   const role = roleLabel(account.role);
+  // A CHANGE OF THE ROSTER IS OUT: no switch moves under it, and this account's row says its own is being saved.
+  const flight = useFlights().get(ROSTER_CHANGE);
+  const saving = flight === `account-access:${account.id}`;
   return (
     <li className={factRow({ withTarget: true, withControl: admin })} data-part="accounts/account"
       data-account={account.id} data-access={cut ? "off" : "on"}>
@@ -111,6 +115,9 @@ function AccountRow({ account, viewer }: {
             </span>
           </span>
         ) : null}
+        {saving ? (
+          <span className={factDetail()} role="status" data-part="accounts/access-saving">{t("screens.accounts.saving")}</span>
+        ) : null}
         {admin && locked !== null ? (
           <span className={factDetail()} data-part="accounts/access-locked" data-reason={locked}>
             {t(locked === "owner" ? "screens.accounts.access.lockedOwner" : "screens.accounts.access.lockedOwn")}
@@ -120,7 +127,7 @@ function AccountRow({ account, viewer }: {
       {/* ADMIN ONLY: a viewer without the right sees no switch at all, never one it cannot use. */}
       {admin ? (
         <Switch checked={!cut} label={t("screens.accounts.access.switch", { name: account.name })}
-          disabled={locked !== null} data-part="accounts/access"
+          disabled={locked !== null || flight !== undefined} data-part="accounts/access"
           data-account-access={[account.id, String(cut)].join(PART)} />
       ) : null}
     </li>
