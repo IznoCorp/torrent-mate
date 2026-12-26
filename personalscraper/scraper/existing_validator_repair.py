@@ -151,7 +151,7 @@ def _dedup_and_move_root_episode(
     root_api_episodes: dict[tuple[int, int], dict[str, Any]],
     patterns: NamingPatterns,
     dry_run: bool,
-    allow_synthetic_rename: bool = True,
+    allow_synthetic_rename: bool = False,
     *,
     journal: DestructionPort,
 ) -> bool:  # french-ok: the docstring quotes a French title as its example
@@ -172,7 +172,7 @@ def _dedup_and_move_root_episode(
         root_api_episodes: Dict from ``_fetch_season_episodes()``.
         patterns: NamingPatterns for file and directory naming.
         dry_run: If True, log actions without making changes.
-        allow_synthetic_rename: When ``False`` (default contract per
+        allow_synthetic_rename: When ``False`` (the default, and the contract of
             ``metadata.episode_scraping_policy.allow_synthetic_rename_on_unmatched``)
             AND the provider has no record for ``(s_num, e_num)``, the
             file is LEFT at the show root with its raw filename

@@ -479,6 +479,7 @@ def rescrape_item(
         The exit code: 0 on success, 1 on an unreachable index, a bad combination or an unresolved item.
     """
     from personalscraper.maintenance.rescraper import (  # noqa: PLC0415 — patched at source by tests
+        episodes_kept_lines,
         publish_rescrape_to_index,
         rescrape_library,
     )
@@ -584,4 +585,7 @@ def rescrape_item(
         total=t("cli_library.analyze.total", total=total),
     )
     console.print(summary)
+    # The files the episode pass left as they are: counted nowhere, so the run's output names them.
+    for line in episodes_kept_lines(result.items):
+        console.print(line, markup=False, highlight=False, soft_wrap=True)
     return 0

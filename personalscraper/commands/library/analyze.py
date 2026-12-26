@@ -525,7 +525,9 @@ def _rescrape(
         write_json(result, output_path)
         summary += f" → {output_path}"
     console.print(summary)
-    for line in _id_mismatch_lines(result.items):
+    from personalscraper.maintenance.rescraper import episodes_kept_lines  # noqa: PLC0415
+
+    for line in [*_id_mismatch_lines(result.items), *episodes_kept_lines(result.items)]:
         console.print(line, markup=False, highlight=False, soft_wrap=True)
     if dry_run:
         echo_trial([would_delete(sidecar) for sidecar in doomed], unread)

@@ -463,3 +463,51 @@ def test_rescrape_words_each_stored_id_naming_another_film(
         assert [(item["fetched_title"], item["fetched_year"]) for item in data["items"]] == [
             (fetched[0] or None, fetched[1])
         ]
+
+
+def test_rescrape_words_each_show_whose_files_were_left_as_they_are(tmp_path, test_config, monkeypatch) -> None:
+    """A show holding files the catalogue has no episode for gets one line naming them (X-2)."""
+    from personalscraper.maintenance.rescraper import LibraryRescrapeResult, RescrapeAction
+    from tests.commands._e2e_helpers import mock_tmdb_client, mock_tvdb_client
+
+    mock_tmdb_client(monkeypatch)
+    mock_tvdb_client(monkeypatch)
+    (tmp_path / ".data").mkdir(parents=True, exist_ok=True)
+    action = RescrapeAction(
+        path=str(tmp_path / "Show (2024)"),
+        title="Show",
+        media_type="tvshow",
+        disk="drive_a",
+        category="tv_shows",
+        actions_taken=["episodes_renamed"],
+        actions_skipped=[],
+        errors=[],
+        tmdb_id=None,
+        id_source="api_match",
+        match_confidence=None,
+        episodes_kept=["Saison 00/S00E06 - Special.mkv", "Saison 01/Show.S01E14.1080p.mkv"],
+    )
+    result = LibraryRescrapeResult(
+        rescraped_at="2026",
+        disk_filter=None,
+        category_filter=None,
+        only_filter=None,
+        dry_run=True,
+        fixed_count=1,
+        skipped_count=0,
+        error_count=0,
+        items=[action],
+        candidate_count=1,
+    )
+    with (
+        patch(_PATCH_LOAD_CONFIG, return_value=test_config),
+        patch("personalscraper.maintenance.rescraper.rescrape_library", return_value=result),
+    ):
+        run = run_cli(["library-rescrape", "--dry-run"])
+
+    assert run.exit_code == 0, run.output
+    worded = [text for text in run.output.splitlines() if "left as they are" in text]
+    assert worded == [
+        "Show: 2 video file(s) left as they are — the catalogue lists no episode for them: "
+        "Saison 00/S00E06 - Special.mkv, Saison 01/Show.S01E14.1080p.mkv. Nothing was renamed or deleted for them."
+    ], run.output

@@ -107,6 +107,9 @@ class RescrapeAction:
             original title), ``None`` when it returned none or on any other outcome.
         fetched_year: On an ``id_mismatch`` skip, the year the stored id returned, ``None``
             when it returned none or on any other outcome.
+        episodes_kept: The show's videos the episode pass left as they are, each relative to the
+            show folder: the catalogue has no episode for them, so they got no name, and their
+            sidecars stay.
     """
 
     path: str
@@ -123,6 +126,7 @@ class RescrapeAction:
     rescraped_at: str = ""
     fetched_title: str | None = None
     fetched_year: int | None = None
+    episodes_kept: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         """Enforce media_type and confidence constraints."""
@@ -736,6 +740,7 @@ def _rescrape_item(
 
     actions: list[str] = []
     errors: list[str] = []
+    episodes_kept: list[Path] = []
 
     # Fix NFO
     if needs_nfo:
@@ -783,6 +788,7 @@ def _rescrape_item(
                 run_uid=run_uid,
                 doomed=doomed,
                 unread=unread,
+                kept=episodes_kept,
             )
             actions.append(ACTION_EPISODES_RENAMED)
             log.info("library_rescrape_episodes", title=title, dry_run=dry_run)
@@ -856,7 +862,32 @@ def _rescrape_item(
         id_source=id_source,
         match_confidence=confidence,
         rescraped_at=datetime.now(tz=UTC).isoformat(),
+        episodes_kept=[video.relative_to(media_dir).as_posix() for video in episodes_kept],
     )
+
+
+def episodes_kept_lines(items: list[RescrapeAction]) -> list[str]:
+    """Word each show whose episode pass left files as they are, one line each.
+
+    The summary counts the show among the repaired: the operator must read which files got no
+    name, to identify them by hand.
+
+    Args:
+        items: The run's actions.
+
+    Returns:
+        One worded line per show holding such files, in the run's order.
+    """
+    return [
+        t(
+            "cli_library.analyze.rescrape_episodes_kept",
+            title=action.title,
+            number=len(action.episodes_kept),
+            files=", ".join(action.episodes_kept),
+        )
+        for action in items
+        if action.episodes_kept
+    ]
 
 
 def _fetch_episodes(
@@ -1059,6 +1090,7 @@ def _rescrape_episodes(
     run_uid: str | None = None,
     doomed: list[Path] | None = None,
     unread: list[Unread] | None = None,
+    kept: list[Path] | None = None,
 ) -> None:
     """Rescrape TV show episodes from the MATCHED provider, then rename.
 
@@ -1081,6 +1113,8 @@ def _rescrape_episodes(
         run_uid: The ``pipeline_run`` uid the journal rows are tied to, ``None`` outside a run.
         doomed: When given, receives in a dry run each episode sidecar a real run would delete.
         unread: When given, receives the seasons, or the show, whose catalogue did not answer.
+        kept: When given, receives each video left as it is because the catalogue read has no
+            episode for it (not listed, a special, no episode marker, unknown coverage).
     """
     from personalscraper.naming_patterns import SEASON_DIR_RE
     from personalscraper.scraper._movie_convert import _coerce_to_show_data
@@ -1123,11 +1157,18 @@ def _rescrape_episodes(
     # a local file: matching the in-scraper rule, this avoids creating
     # 16 empty Saison NN dirs for shows whose catalog spans seasons we
     # do not own locally.
+    # allow_synthetic_rename=False, whatever the staging policy says: the permanent library is never
+    # given a made-up identity. A file the catalogue has no episode for (not listed, a special) keeps
+    # its name, its NFO and its thumbnail; renamed "Episode N" or onto the last season, it would be
+    # indexed as an episode the library does not hold.
     matched = match_episode_files(
         video_files,
         all_episodes,
+        allow_synthetic_rename=False,
         provider_seasons=provider_seasons,
     )
+    if kept is not None:
+        kept.extend(sorted(video for video in video_files if video not in matched))
     if matched:
         needed_seasons = sorted({info["season"] for info in matched.values()})
         season_dicts = [{"season_number": s, "episode_number": 0} for s in needed_seasons]
