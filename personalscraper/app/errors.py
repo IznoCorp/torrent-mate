@@ -75,6 +75,7 @@ class RefusalCode(StrEnum):
     MEDIA_AMBIGUOUS = "media.ambiguous"
     MEDIA_OUTSIDE_SANDBOX = "media.outside_sandbox"
     PROVIDER_UNAVAILABLE = "provider.unavailable"
+    PROVIDER_KEY_REFUSED = "provider.key_refused"
     LIBRARY_LOCKED = "library.locked"
     LIBRARY_OBLIGATIONS_UNREADABLE = "library.obligations_unreadable"
     LIBRARY_UNAVAILABLE = "library.unavailable"
@@ -231,3 +232,52 @@ class AppUnavailable(AppRefusal):
     """A dependency the request needs is down (plex.tv, the torrent client, the library index)."""
 
     status = 503
+
+
+#: The statuses by which a provider says it refuses the key, as opposed to not answering.
+_KEY_REFUSED_STATUSES = frozenset({401, 403})
+
+
+def provider_refusal(provider: str, *failures: BaseException) -> AppUnavailable:
+    """Build the refusal for a metadata provider that gave no answer, telling a refused key from an outage.
+
+    A provider answering 401 or 403 refuses the key it is given: said as an outage (« try again in a
+    moment »), the refusal sent its reader to wait for what only a new key repairs. The failures are
+    read through their causes, since a client may wrap what the transport raised.
+
+    Args:
+        provider: The provider asked.
+        *failures: What the calls raised; with several, every one must be a refused key for the
+            refusal to be one (an outage beside a refused key is still an outage of the whole).
+
+    Returns:
+        ``provider.key_refused`` when every failure is a refused key, ``provider.unavailable``
+        otherwise, naming the provider.
+    """
+    if failures and all(_key_refused(failure) for failure in failures):
+        return AppUnavailable(
+            "A metadata provider refuses the key it is given.",
+            code=RefusalCode.PROVIDER_KEY_REFUSED,
+            params={"provider": provider},
+        )
+    return AppUnavailable(
+        "A metadata provider did not answer.", code=RefusalCode.PROVIDER_UNAVAILABLE, params={"provider": provider}
+    )
+
+
+def _key_refused(failure: BaseException | None) -> bool:
+    """Tell whether a failure, or one of its causes, is a provider refusing the key.
+
+    Args:
+        failure: What a call raised.
+
+    Returns:
+        ``True`` when the failure or a cause carries an ``http_status`` of 401 or 403.
+    """
+    seen: set[int] = set()
+    while failure is not None and id(failure) not in seen:
+        seen.add(id(failure))
+        if getattr(failure, "http_status", None) in _KEY_REFUSED_STATUSES:
+            return True
+        failure = failure.__cause__ or failure.__context__
+    return False

@@ -3888,7 +3888,8 @@
       "outside_sandbox": "Rescrape refused: this title is outside this environment's folders."
     },
     "provider": {
-      "unavailable": "The metadata provider is not answering: try again in a moment."
+      "unavailable": "The metadata provider is not answering: try again in a moment.",
+      "key_refused": "The metadata provider refuses the key it is given: trying again will change nothing, the key is to be corrected in the settings."
     },
     "library": {
       "locked": "The pipeline is running: the library cannot be modified while it runs. Try again when the run ends.",

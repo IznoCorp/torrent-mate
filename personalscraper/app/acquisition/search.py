@@ -33,7 +33,7 @@ from personalscraper.api.metadata.title_mode import TitleMode, title_mode
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.acquisition.search_cache import SEARCH_CACHE, SearchResultCache
-from personalscraper.app.errors import AppBadRequest, AppUnavailable, RefusalCode
+from personalscraper.app.errors import AppBadRequest, AppUnavailable, RefusalCode, provider_refusal
 from personalscraper.app.library.facts import refuse_not_found
 from personalscraper.core import ApiError
 from personalscraper.core.identity import MediaRef
@@ -435,7 +435,7 @@ class ProviderSearch:
 
         Raises:
             AppUnavailable: ``provider.unavailable`` when the registry cannot be built or the
-                movie chain fails.
+                movie chain fails; ``provider.key_refused`` when the provider refused its key.
         """
         candidates: list[SearchResult] = []
         with self._clients() as (tmdb_client, tvdb_client):
@@ -444,11 +444,7 @@ class ProviderSearch:
                     candidates.extend(tmdb_client.search_movie(query, None))  # type: ignore[attr-defined]
                 except Exception as exc:
                     logger.error("acquisition_search_movie_failed", error=str(exc))
-                    raise AppUnavailable(
-                        "A metadata provider did not answer.",
-                        code=RefusalCode.PROVIDER_UNAVAILABLE,
-                        params={"provider": _MOVIE_PROVIDER},
-                    ) from exc
+                    raise provider_refusal(_MOVIE_PROVIDER, exc) from exc
             if kind in (None, "tv"):
                 # Both TV providers, merged: TVDB alone cannot rank (it publishes no popularity),
                 # and the scrape rule « TMDB only when TVDB is silent » hid the right answer
@@ -459,11 +455,7 @@ class ProviderSearch:
                     # Nobody answered for shows. A lot that is films only is partial, served (and
                     # cached, v0's rule); a lot with nothing at all is a failure, never an empty answer.
                     if not candidates:
-                        raise AppUnavailable(
-                            "A metadata provider did not answer.",
-                            code=RefusalCode.PROVIDER_UNAVAILABLE,
-                            params={"provider": _TV_PROVIDER},
-                        ) from exc
+                        raise provider_refusal(_TV_PROVIDER, *exc.failures) from exc
                     logger.warning("acquisition_search_tv_failed_partial_lot", query=query)
         # ONE ranking pass over the union, never one per kind. Popularity is normalised against
         # the most popular candidate in the lot, so ranking each kind separately runs that
@@ -610,12 +602,11 @@ def _unavailable(provider: str, exc: BaseException) -> AppUnavailable:
         exc: What the call raised.
 
     Returns:
-        ``provider.unavailable``, naming the provider.
+        ``provider.key_refused`` when the provider refused the key, ``provider.unavailable``
+        otherwise, naming the provider.
     """
     logger.warning("acquisition_lookup_failed", provider=provider, error=str(exc))
-    return AppUnavailable(
-        "A metadata provider did not answer.", code=RefusalCode.PROVIDER_UNAVAILABLE, params={"provider": provider}
-    )
+    return provider_refusal(provider, exc)
 
 
 def _medium_of(candidate: RankedResult) -> SearchedMedium:

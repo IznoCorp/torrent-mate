@@ -104,37 +104,28 @@ default, `conf/models/scraper.py:38`), the torrent card the follow's French post
 Système's « Erreurs de code » counts every failed passage, a refused configuration and a health
 check's findings included: its latest failure now says its own cause, but the block is either renamed
 (the harness rule `machine.py` finds the list by that heading) or made to count crashes alone — a
-decision · [666] four acts say nothing, or the wrong thing: « Service redémarré » is said of a restart
-only held while the network is down (`features/settings/panel-setting.ts:343`); pause, resume and the
+decision · [666] three acts say nothing, or the wrong thing: pause, resume and the
 automatic-processing switch say nothing on a refusal (`features/system/lever-verbs.ts:34`); nor does
 « Vu » on a broken obligation (`features/trackers/verbs.ts:139`); and the sign-in answers
 « Identifiants invalides » to a proxy's 502 with no coded body, as while the service restarts
 (`app/gate.ts:521`; a request never answered is now said as such) · [film journey] a torrent's reading
 says « 0 h partagées » after 50 minutes of seeding: the hours are rounded down
-(`features/trackers/panel-torrent.ts:114`) · [film journey] at phone width a setting's panel says
-« Fermez ce panneau » and shows no close control that can be tapped, only its handle; a tap outside
-closes it · [film journey] the « ajouté à votre liste » toast covers the add screen's search field
+(`features/trackers/panel-torrent.ts:114`) · [film journey] the « ajouté à votre liste » toast covers the add screen's search field
 and the top of its type tabs until dismissed.
 
 Settings and accounts: [887, 909] no economy fields for a tracker without its block · [preprod reading]
 the tracker panel says a torrent is freed above its ratio floor « d'une marge » without the figure: the
-margin is served on an obligation only (`requiredRatio`), not on the roster · [868] the delete permit reads the tracker rules once at start · [653] a
-password change keeps sessions open, a requester reads every requester's decisions · [947, 948, 888] a
-refused provider or tracker key said as an outage · [982] a failed first read of a sentence catalogue
-cached for the process's life · [976, 922, 919, 988, 849] obligation edge cases (byte-exact hash, ratio before triage when `ingest.min_ratio` is above 0) · [914]
-a deletion veto no screen lifts · [917, 926] migration restore
-and numbering · [212] a dead push token on a real device · [preprod reading] Réglages › « Comment ils
-sont nommés » announces renaming patterns and the encoding of file names, where the rubric holds the
-transit's subfolders and the video, audio and subtitle norms (`app/configuration/catalogue.py:59`,
-`i18n/fr.json` `nommage.line`) · [preprod reading] a path setting is not checked where typed: an
-emptied required path waits for the save to be refused, and a relative `staging_dir` is resolved
-against the project root instead of refused (`conf/models/paths.py:40`; whether a relative path is
-refused is a decision) · [651] « Comptes » offers a right's switch the server refuses: the offer is
-judged on that one right, the server on the role's whole list
-(`features/account/roster-panels.ts:192`, `app/accounts/roles.py:156-158`) · [668] a category rule
-holding an empty-string pattern beside its real one passes the validator, which reads it unset, and
-matches every medium, since the matcher reads it set (`conf/models/categories.py:147` against
-`conf/classifier.py:291`).
+margin is served on an obligation only (`requiredRatio`), not on the roster · [868] the delete permit reads the tracker rules once at start · [947, 948, 888] a
+refused provider or tracker key said as an outage, but on the add screen's search, an identifier's lookup and a
+media sheet, which now answer `provider.key_refused`: Système's card and the push still say a provider that
+refuses its key « ne répond pas » (`app/tunnels/probes.py:139`, no key-refused state in the component watch), the
+run row carries the provider's raw English text, TVDB alone refusing is silent on the add screen, and a tracker's
+refusal is said only on Trackers after its switch-off, the blocked card giving no reason and the follow the
+outage's sentence (the served `lastSearchOutcome` is read by no screen) · [976, 922, 919, 988, 849] obligation edge cases (byte-exact hash, ratio before triage when `ingest.min_ratio` is above 0) · [914]
+a deletion veto no screen lifts · [212] a dead push token on a real device: not established without one (tried
+2026-12-26: the dev store holds no failed nor revoked `push_subscription`, and the re-registration after
+`device.token_dead` is covered by `lib/push-registration.test.ts`; what a real device's SDK hands back after its
+token died is the part no test reaches).
 
 ## 5. Not defects: not built
 

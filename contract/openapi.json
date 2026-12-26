@@ -14663,6 +14663,7 @@
           "media.ambiguous",
           "media.outside_sandbox",
           "provider.unavailable",
+          "provider.key_refused",
           "library.locked",
           "library.obligations_unreadable",
           "library.unavailable",

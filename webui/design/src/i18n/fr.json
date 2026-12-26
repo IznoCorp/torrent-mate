@@ -3888,7 +3888,8 @@
       "outside_sandbox": "Re-scrape refusé : ce média est hors des dossiers de cet environnement."
     },
     "provider": {
-      "unavailable": "Le fournisseur de métadonnées ne répond pas : réessayez dans un instant."
+      "unavailable": "Le fournisseur de métadonnées ne répond pas : réessayez dans un instant.",
+      "key_refused": "Le fournisseur de métadonnées refuse la clé qui lui est donnée : réessayer n'y changera rien, la clé est à corriger dans les réglages."
     },
     "library": {
       "locked": "Le pipeline est en cours : la médiathèque ne se modifie pas pendant qu'il tourne. Réessayez à la fin de l'exécution.",

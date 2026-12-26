@@ -138,6 +138,40 @@ class TestTelevisionFailures:
 
         assert refused.value.code is RefusalCode.PROVIDER_UNAVAILABLE
 
+    def test_both_television_providers_refusing_their_key_is_a_refused_key(self) -> None:
+        """Nobody answered for shows because the keys are refused: said so, never as an outage."""
+
+        class _RefusingTvdb:
+            """A TVDB that refuses the key."""
+
+            def search_series(self, query: str, year: object = None, **_kw: object) -> list[SearchResult]:
+                raise ApiError(provider="tvdb", http_status=401, message="Unauthorized")
+
+        class _RefusingTmdbTv(_Tmdb):
+            """A TMDB that refuses the key on its television search."""
+
+            def search_tv(self, query: str, year: object = None, **_kw: object) -> list[SearchResult]:
+                raise ApiError(provider="tmdb", http_status=401, message="Invalid API key")
+
+        with pytest.raises(AppUnavailable) as refused:
+            _service(_RefusingTmdbTv([], []), _RefusingTvdb()).search(_ACTOR, "silo", "tv")
+
+        assert refused.value.code is RefusalCode.PROVIDER_KEY_REFUSED
+
+    def test_a_film_search_refused_for_its_key_is_a_refused_key(self) -> None:
+        """The film search says the refused key too."""
+
+        class _RefusingTmdb(_Tmdb):
+            """A TMDB that refuses the key on its film search."""
+
+            def search_movie(self, query: str, year: object = None, **_kw: object) -> list[SearchResult]:
+                raise ApiError(provider="tmdb", http_status=401, message="Invalid API key")
+
+        with pytest.raises(AppUnavailable) as refused:
+            _service(_RefusingTmdb([], []), _Tvdb()).search(_ACTOR, "dune", "movie")
+
+        assert refused.value.code is RefusalCode.PROVIDER_KEY_REFUSED
+
     def test_a_failed_search_is_not_cached_as_an_empty_answer(self) -> None:
         """The next try asks the providers again."""
         cache = SearchResultCache()
@@ -237,6 +271,21 @@ class TestLookup:
             _service(client, object()).lookup(_ACTOR, "tmdb", "603")
 
         assert refused.value.code is RefusalCode.PROVIDER_UNAVAILABLE
+        assert refused.value.params == {"provider": "tmdb"}
+
+    @pytest.mark.parametrize("status", [401, 403])
+    def test_a_provider_that_refuses_its_key_is_said_as_a_refused_key_not_as_an_outage(self, status: int) -> None:
+        """A 401 or a 403 is the provider refusing the key: trying again in a moment changes nothing.
+
+        The refusal was ``provider.unavailable``, worded « ne répond pas : réessayez dans un instant »
+        (BUGS.md, old row 947).
+        """
+        client = _ById(fail=ApiError(provider="tmdb", http_status=status, message="Invalid API key"))
+
+        with pytest.raises(AppUnavailable) as refused:
+            _service(client, object()).lookup(_ACTOR, "tmdb", "603")
+
+        assert refused.value.code is RefusalCode.PROVIDER_KEY_REFUSED
         assert refused.value.params == {"provider": "tmdb"}
 
     def test_a_transport_exception_is_unavailable_too(self) -> None:

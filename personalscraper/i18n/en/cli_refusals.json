@@ -72,6 +72,7 @@
     "in_tunnel": "A run waiting or blocked carries this folder: resume or abandon it before reclassifying it."
   },
   "provider": {
+    "key_refused": "A metadata provider refuses the key it is given; correct it in the settings.",
     "unavailable": "A metadata provider did not answer; try again later."
   },
   "library": {

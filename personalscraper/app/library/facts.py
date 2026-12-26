@@ -22,7 +22,7 @@ from typing import Final, Literal, Protocol, runtime_checkable
 
 from personalscraper.api.metadata import MediaDetails
 from personalscraper.api.metadata.title_mode import TitleMode, title_mode
-from personalscraper.app.errors import AppNotFound, AppUnavailable, RefusalCode
+from personalscraper.app.errors import AppNotFound, AppUnavailable, RefusalCode, provider_refusal
 from personalscraper.core import ApiError
 from personalscraper.indexer.library_view import fold
 from personalscraper.logger import get_logger
@@ -418,12 +418,11 @@ def _refuse_unavailable(provider: str, exc: BaseException) -> AppUnavailable:
         exc: What the call raised.
 
     Returns:
-        ``provider.unavailable``, naming the provider.
+        ``provider.key_refused`` when the provider refused the key, ``provider.unavailable``
+        otherwise, naming the provider.
     """
     log.warning("app.library.provider_unavailable", provider=provider, error=str(exc))
-    return AppUnavailable(
-        "A metadata provider did not answer.", code=RefusalCode.PROVIDER_UNAVAILABLE, params={"provider": provider}
-    )
+    return provider_refusal(provider, exc)
 
 
 def refuse_not_found(provider: str) -> AppNotFound:

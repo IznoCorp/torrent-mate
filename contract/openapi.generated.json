@@ -6657,6 +6657,7 @@
           "media.ambiguous",
           "media.outside_sandbox",
           "provider.unavailable",
+          "provider.key_refused",
           "library.locked",
           "library.obligations_unreadable",
           "library.unavailable",
@@ -8499,11 +8500,39 @@
       },
       "SettingModel": {
         "additionalProperties": false,
-        "description": "One setting (the contract's ``Setting``).\n\nAttributes:\n    file: The configuration file its value comes from.\n    key: Its full dotted key.\n    type: What its value is.\n    raw: The value as the file holds it.\n    precision: How many decimals it is written with; left out when it has none.\n    minimum: The smallest number it takes; left out when its field declares none.\n    maximum: The largest number it takes; left out when its field declares none.\n    written: Whether the file holds the key; ``False`` where ``raw`` is the default that applies.",
+        "description": "One setting (the contract's ``Setting``).\n\nAttributes:\n    file: The configuration file its value comes from.\n    key: Its full dotted key.\n    type: What its value is.\n    raw: The value as the file holds it.\n    precision: How many decimals it is written with; left out when it has none.\n    minimum: The smallest number it takes; left out when its field declares none.\n    maximum: The largest number it takes; left out when its field declares none.\n    exclusive_minimum: The number it must stay strictly above; left out when its field declares none.\n    exclusive_maximum: The number it must stay strictly under; left out when its field declares none.\n    integer: Whether it takes whole numbers only; left out when it does not.\n    required: Whether it cannot be emptied; left out when it can.\n    absolute: Whether its path must be absolute; left out when it need not.\n    choices: The only values its items may take; left out when any value is taken.\n    written: Whether the file holds the key; ``False`` where ``raw`` is the default that applies.",
         "properties": {
+          "absolute": {
+            "default": false,
+            "title": "Absolute",
+            "type": "boolean"
+          },
+          "choices": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "exclusiveMaximum": {
+            "default": 0,
+            "title": "Exclusivemaximum",
+            "type": "number"
+          },
+          "exclusiveMinimum": {
+            "default": 0,
+            "title": "Exclusiveminimum",
+            "type": "number"
+          },
           "file": {
             "title": "File",
             "type": "string"
+          },
+          "integer": {
+            "default": false,
+            "title": "Integer",
+            "type": "boolean"
           },
           "key": {
             "title": "Key",
@@ -8526,6 +8555,11 @@
           },
           "raw": {
             "title": "Raw"
+          },
+          "required": {
+            "default": false,
+            "title": "Required",
+            "type": "boolean"
           },
           "type": {
             "$ref": "#/components/schemas/SettingType"
@@ -16275,7 +16309,7 @@
     },
     "/decisions/": {
       "get": {
-        "description": "The decisions awaiting arbitration and those settled, each naming its folder's staged medium and journey.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    ``pending`` and ``settled``.",
+        "description": "The decisions awaiting arbitration and those settled, each naming its folder's staged medium and journey.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    ``pending`` and ``settled``: every decision for ``acquisition.see.others``, else those of the media\n    whose staging card the actor reads.",
         "operationId": "readDecisions",
         "responses": {
           "200": {
