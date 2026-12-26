@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 from enum import IntEnum
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 from personalscraper.logger import get_logger
 
@@ -186,6 +186,11 @@ class SourceCriteria:
 # ---------------------------------------------------------------------------
 
 
+#: The audio an acquisition accepts under the VOSTFR exception a person asked for it: French first, else the
+#: original version subtitled in French. French only stays the rule of every other (ruling of 2026-12-23).
+SUBTITLES_ACCEPTED: Final = frozenset({"VF", "VOSTFR"})
+
+
 def quality_profile_to_json(p: QualityProfile) -> str:
     """Serialize a :class:`QualityProfile` to a compact JSON string.
 
@@ -231,6 +236,22 @@ def quality_profile_from_json(blob: str | None) -> QualityProfile:
         # gets the (correctness-floor) exclusion.
         exclude_3d=bool(data.get("exclude_3d", True)),
     )
+
+
+def accepts_subtitles(blob: str | None) -> bool:
+    """Whether a follow's stored profile carries the VOSTFR exception.
+
+    Args:
+        blob: Its ``quality_profile_json``.
+
+    Returns:
+        ``True`` when a release subtitled in French is accepted; ``False`` for a profile that cannot be read:
+        a card says no exception it cannot prove.
+    """
+    try:
+        return "VOSTFR" in quality_profile_from_json(blob).required_audio
+    except (ValueError, TypeError, AttributeError):
+        return False
 
 
 def source_criteria_to_json(c: SourceCriteria) -> str:
@@ -420,7 +441,9 @@ __all__ = [
     "HeldCopy",
     "QualityProfile",
     "Resolution",
+    "SUBTITLES_ACCEPTED",
     "SourceCriteria",
+    "accepts_subtitles",
     "cadence_from_config",
     "cadence_from_json",
     "cadence_to_json",

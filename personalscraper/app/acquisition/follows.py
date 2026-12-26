@@ -41,6 +41,7 @@ from typing import TYPE_CHECKING, Literal
 from personalscraper.acquire.cadence import next_search_at
 from personalscraper.acquire.cost_limits import binary_gigabytes
 from personalscraper.acquire.desired import (
+    accepts_subtitles,
     cadence_from_json,
     effective_cadence,
     source_criteria_from_json,
@@ -274,6 +275,8 @@ class FollowView:
         release_date: A film's release date while it is still ahead, ISO-8601 (row 813); ``None`` for a show,
             a film that is out, or one whose date is not known.
         release_undated: The provider announces the film and names no date for it.
+        subtitles_accepted: A person asked, for this acquisition alone, that a release in the original version
+            subtitled in French be taken when no French one is offered.
     """
 
     key: str
@@ -305,6 +308,7 @@ class FollowView:
     search_key_refused: bool = False
     release_date: str | None = None
     release_undated: bool = False
+    subtitles_accepted: bool = False
 
 
 def _film_want(row: FollowedSeries, films: list[WantedItem]) -> WantedItem:
@@ -504,6 +508,7 @@ class FollowService:
                 follow = Follow.first_ask(FollowId(row_id), key, Scope.FOLLOW, actor.account_id, now)
             else:
                 follow = found.followed_by(actor.account_id, now, owner=owner)
+                self._forget_exception(store, found)
             if release is not None:
                 store.follow.set_release(
                     int(follow.id), release_date=release.release_date, unreleased=release.unreleased, read_at=now
@@ -574,6 +579,7 @@ class FollowService:
                 follow = Follow.first_ask(FollowId(row_id), key, Scope.FOLLOW, actor.account_id, now)
             else:
                 follow = found.followed_by(actor.account_id, now, owner=owner)
+                self._forget_exception(store, found)
             started = self._save(repository, follow)
             store.follow.set_replace_owned(int(follow.id))
             tried = sorted({one for folder in held.folders for one in store.seed.hashes_filed_under(folder)})
@@ -1014,6 +1020,52 @@ class FollowService:
             moved = self._moved(repository, follow, changed, owner)
         self._announce_changed(moved)
         return self._after_write(actor, key, follow.id, started)
+
+    @requires("setAcquisitionAudio")
+    def set_subtitles_accepted(self, actor: Actor, key: AcquisitionKey, accepted: bool) -> FollowView:
+        """A requester asks, or withdraws, the VOSTFR exception of this one acquisition.
+
+        French audio stays the rule (ruling of 2026-12-23): the exception is the acquisition's own, whoever
+        among its requesters asks it, and every search, automatic grab and list of releases of it reads it.
+        Asked, its waiting rows are searched again at once: their last verdict refused the very releases the
+        exception accepts. A French release still comes first.
+
+        Args:
+            actor: A requester; needs ``acquisition.quality.own``.
+            key: The medium's key.
+            accepted: Whether a release subtitled in French is accepted.
+
+        Returns:
+            The follow as the actor reads it.
+
+        Raises:
+            AppNotFound: ``acquisition.not_found`` when no standing follow holds the key.
+            AppForbidden: ``acquisition.not_requester`` when the actor did not ask for it.
+            AppConflict: ``follow.ambiguous`` when two rows hold the key.
+        """
+        owner = self._owner()
+        with self._guarded(key) as store:
+            repository = FollowRepository(store)
+            follow = self._standing(repository, key)
+            if not self._asks(follow, actor.account_id, owner):
+                raise refuse_not_requester(key)
+            changed = store.follow.set_subtitles_accepted(int(follow.id), accepted)
+            row = repository.row(follow.id)
+        if changed and row is not None:
+            log.info("app.follows.subtitles_accepted", followed_id=follow.id, accepted=accepted)
+            self._announce_changed(row.media_ref)
+        return self._after_write(actor, key, follow.id, changed and accepted and row is not None and row.active)
+
+    @staticmethod
+    def _forget_exception(store: AcquireStore, found: Follow) -> None:
+        """Take the VOSTFR exception off a removed follow asked anew: it belonged to the ask that ended.
+
+        Args:
+            store: The open store, its transaction open.
+            found: The follow as it was before the ask.
+        """
+        if found.removed_at is not None:
+            store.follow.set_subtitles_accepted(int(found.id), False)
 
     @requires("setAcquisitionPause")
     def set_pause(self, actor: Actor, key: AcquisitionKey, paused: bool) -> FollowView:
@@ -1483,6 +1535,7 @@ class FollowService:
             pick_held=self._pick_held(store, row),
             release_date=announced.release_date if announced is not None else None,
             release_undated=announced is not None and announced.release_date is None,
+            subtitles_accepted=accepts_subtitles(row.quality_profile_json),
         )
 
     def _awaited(self, row: FollowedSeries, card: FollowCard | None) -> Awaited | None:

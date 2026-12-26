@@ -409,6 +409,7 @@ class QueueCardModel(ContractModel):
             the row is not waiting on one.
         replacing: Its acquisition replaces the copy the library holds, from the ask until the replacement ends
             (row 1012); left out otherwise.
+        subtitles_accepted: Its acquisition also takes a release subtitled in French; left out otherwise.
         pick_held: Why the release a person picked for it was not taken, while its row is held for that pick;
             left out for a row no pick holds.
         search_refusals: What this row's own last search found and which demand refused it, while the row waits
@@ -445,6 +446,7 @@ class QueueCardModel(ContractModel):
     all_filtered: bool | None = None
     next_search_at: float | None = None
     replacing: bool | None = None
+    subtitles_accepted: bool | None = None
     pick_held: HeldPick | None = None
     search_refusals: SearchRefusalsModel | None = None
     search_queued: bool | None = None
@@ -511,6 +513,7 @@ class QueueCardModel(ContractModel):
             "found_nothing": card.found_nothing,
             "all_filtered": card.all_filtered,
             "replacing": card.replacing,
+            "subtitles_accepted": card.subtitles_accepted,
             "search_queued": card.search_queued,
             "tracker_key_refused": card.tracker_key_refused,
             "release_undated": card.release_undated,

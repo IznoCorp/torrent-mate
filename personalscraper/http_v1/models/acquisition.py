@@ -284,6 +284,7 @@ class FollowModel(ContractModel):
         release_date: A film's release date while it is ahead and nothing was found nor taken for it (row 813);
             left out otherwise.
         release_undated: The provider announces the film and names no date; left out otherwise.
+        subtitles_accepted: This acquisition also takes a release subtitled in French; left out otherwise.
     """
 
     title: str
@@ -315,6 +316,7 @@ class FollowModel(ContractModel):
     pick_held: HeldPick | None = None
     release_date: str | None = None
     release_undated: bool | None = None
+    subtitles_accepted: bool | None = None
 
     @classmethod
     def from_view(cls, view: FollowView, now: float) -> FollowModel:
@@ -362,9 +364,12 @@ class FollowModel(ContractModel):
         awaited: dict[str, Any] = {} if view.release_date is None else {"release_date": view.release_date}
         if view.release_undated:
             awaited["release_undated"] = True
+        # Left out, not false, where the acquisition keeps the common rule: the same reading.
+        exception: dict[str, Any] = {"subtitles_accepted": True} if view.subtitles_accepted else {}
         return cls(
             **held,
             **awaited,
+            **exception,
             title=view.title,
             kind=view.kind,
             year=view.year,
@@ -451,6 +456,16 @@ class SetQualityBody(ContractModel):
     """
 
     profile: ProfileOrDefault
+
+
+class SetAudioBody(ContractModel):
+    """The contract's ``setAcquisitionAudio`` body.
+
+    Attributes:
+        subtitles_accepted: Whether this acquisition also takes a release subtitled in French.
+    """
+
+    subtitles_accepted: bool
 
 
 class SetEpisodeAsideBody(ContractModel):

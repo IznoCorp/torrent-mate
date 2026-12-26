@@ -84,6 +84,7 @@ HARMLESS = frozenset(
         "searchCrossSeed",
         "searchForDecision",
         "searchForFollow",
+        "setAcquisitionAudio",
         "setAcquisitionPause",
         "setAcquisitionQuality",
         "setOwnLanguage",

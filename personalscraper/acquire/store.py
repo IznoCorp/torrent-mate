@@ -60,6 +60,7 @@ import sqlite3
 import time
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from typing import Literal
 
@@ -85,6 +86,12 @@ from personalscraper.acquire._suggestion_store import _SuggestionSubStore
 from personalscraper.acquire._tracker_store import _TrackerHealthSubStore, _TrackerObservationSubStore
 from personalscraper.acquire._wanted_store import _WantedSubStore
 from personalscraper.acquire._watch_store import _WatchSubStore
+from personalscraper.acquire.desired import (
+    SUBTITLES_ACCEPTED,
+    accepts_subtitles,
+    quality_profile_from_json,
+    quality_profile_to_json,
+)
 from personalscraper.acquire.domain import (
     OPEN_WANTED_STATUSES,
     FollowCard,
@@ -1020,6 +1027,44 @@ class _FollowSubStore:
                 "UPDATE followed_series SET release_date = ?, release_unreleased = ?, release_read_at = ? WHERE id = ?",
                 (release_date, int(unreleased), read_at, followed_id),
             )
+
+    def set_subtitles_accepted(self, followed_id: int, accepted: bool) -> bool:
+        """Write whether this acquisition also takes a release in the original version subtitled in French.
+
+        The exception is the ``required_audio`` of the follow's own quality profile, which the search, the
+        automatic grab and the release picker already read in place of the overlay's accepted audio. When it
+        changes, the last verdict of the follow's rows still waiting on a search is cleared with its clock: it
+        described the other filter, and the next pass searches them again. A row holding a release, taken or
+        picked by hand, keeps its own.
+
+        Args:
+            followed_id: Rowid of the ``followed_series`` row.
+            accepted: ``True`` accepts VF then VOSTFR for this acquisition; ``False`` goes back to the overlay's.
+
+        Returns:
+            Whether the acquisition's accepted audio changed.
+        """
+        with _write_tx(self._conn):
+            row = self._conn.execute(
+                "SELECT quality_profile_json FROM followed_series WHERE id = ?", (followed_id,)
+            ).fetchone()
+            if row is None:
+                return False
+            if accepts_subtitles(row["quality_profile_json"]) is accepted:
+                return False
+            before = quality_profile_from_json(row["quality_profile_json"])
+            audio = SUBTITLES_ACCEPTED if accepted else frozenset[str]()
+            self._conn.execute(
+                "UPDATE followed_series SET quality_profile_json = ? WHERE id = ?",
+                (quality_profile_to_json(replace(before, required_audio=audio)), followed_id),
+            )
+            self._conn.execute(
+                "UPDATE wanted SET last_search_at = NULL, last_search_outcome = NULL, last_search_found = NULL, "
+                "last_search_refusals_json = NULL "
+                "WHERE followed_id = ? AND status = 'pending' AND grabbed_hash IS NULL",
+                (followed_id,),
+            )
+            return True
 
     def mark_original_backfill_attempt(self, followed_id: int, *, at: int) -> None:
         """Stamp the moment the detect back-fill tried to heal a follow's original title or language.

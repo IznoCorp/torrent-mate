@@ -169,6 +169,10 @@ class FollowSubStore(Protocol):
         """Write what the provider just answered about a film's release."""
         ...
 
+    def set_subtitles_accepted(self, followed_id: int, accepted: bool) -> bool:
+        """Write whether this acquisition also takes a VOSTFR release; whether that changed."""
+        ...
+
     def merge_metadata(
         self,
         followed_id: int,

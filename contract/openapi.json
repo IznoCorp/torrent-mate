@@ -7799,6 +7799,91 @@
         "x-unseeded": "invented: the engine has no per-acquisition profile (demand K)"
       }
     },
+    "/acquisition/followed/{followedId}/audio": {
+      "put": {
+        "operationId": "setAcquisitionAudio",
+        "x-rights": "acquisition.quality.own",
+        "summary": "Accept, or stop accepting, a release subtitled in French for one acquisition",
+        "tags": [
+          "acquisition"
+        ],
+        "responses": {
+          "200": {
+            "description": "the follow as it now stands, `subtitlesAccepted` true while the exception holds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Follow"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "description": "no follow answers to that key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "name": "followedId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(tvdb|tmdb|imdb):.+$"
+            },
+            "description": "the medium's key, `<provider>:<providerId>` — TVDB first for a show, TMDB first for a film (the operator's ruling O-1 A): it names a medium followed or not, and a removed follow, never its title"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "subtitlesAccepted": {
+                    "type": "boolean",
+                    "description": "whether this acquisition also takes a release in the original version subtitled in French (VOSTFR). French audio stays the rule of every other acquisition (the operator, 2026-12-23) and still comes first in this one; asked, its waiting rows are searched again at once"
+                  }
+                },
+                "required": [
+                  "subtitlesAccepted"
+                ]
+              }
+            }
+          }
+        },
+        "x-unseeded": "invented: no seeded follow carries the exception"
+      }
+    },
     "/acquisition/followed/{followedId}/pause": {
       "put": {
         "operationId": "setAcquisitionPause",
@@ -9393,6 +9478,10 @@
             "type": "boolean",
             "description": "this acquisition replaces the copy the library holds, from the ask until the replacement ends, the follow removed with a torrent in flight included: the card says the held version will be replaced at the filing. Left out otherwise."
           },
+          "subtitlesAccepted": {
+            "type": "boolean",
+            "description": "a person asked, for this acquisition alone, that a release subtitled in French (VOSTFR) be taken when no French one is offered: its card says so. Left out while the acquisition keeps the common rule."
+          },
           "pickHeld": {
             "$ref": "#/components/schemas/HeldPick",
             "description": "why the release a person picked for this acquisition was not taken, while its row is held for that pick and waits to be taken again: the card says the limit or the loss in words. Left out for a row no pick holds."
@@ -9824,6 +9913,10 @@
           "replacing": {
             "type": "boolean",
             "description": "a film follow replaces the copy the library holds: true from `askReplacement` until the replacement ends (the new release filed, its want abandoned with no torrent, its torrent removed, its staged medium abandoned). Left out otherwise."
+          },
+          "subtitlesAccepted": {
+            "type": "boolean",
+            "description": "a person asked, for this acquisition alone, that a release subtitled in French (VOSTFR) be taken when no French one is offered: its card says so. Left out while the acquisition keeps the common rule."
           },
           "releaseDate": {
             "type": "string",
