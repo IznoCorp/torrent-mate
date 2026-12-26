@@ -13,6 +13,8 @@ import { onEditsWritten } from "../../lib/pending-edits-door";
 import { tabMemory } from "../../lib/tab-memory";
 import { sayWriteFailure, sayWriteHeld } from "../../lib/say-write-failure";
 import { closeThenApply } from "../../ui/pill-select";
+import i18next from "i18next";
+import { whileTaken } from "../../lib/act-taken";
 // « Retirer de qBittorrent » declares its own verb, and a torrent's panel its producer.
 import "./remove-verb";
 import "./panel-torrent";
@@ -135,10 +137,11 @@ registerVerb("trackers-choose", (tracker) => closeThenApply(() => filterTo(track
    seen, then the summary is asked again — the row stays, saying it was seen, and
    leaves the alert's count in the render that follows. Seen is not gone.
    A REFUSAL IS SAID (row 666): the row stayed unseen with no word. */
-registerVerb("obligation-seen", (value) => {
+registerVerb("obligation-seen", (value, element) => {
   const [tracker, infoHash] = value.split(":");
   if (!tracker || !infoHash) return;
-  void send(
+  // TAKEN AT THE TAP: « Vu » turns busy and is said in progress; a second tap writes nothing more.
+  void whileTaken(`obligation-seen:${value}`, i18next.t("verbs.trackers.remove.seenGoing"), element, () => send(
     "POST",
     `/api/v1/trackers/${encodeURIComponent(tracker)}/broken-obligations/${encodeURIComponent(infoHash)}/seen`,
   ).then(async (answer) => {
@@ -147,5 +150,5 @@ registerVerb("obligation-seen", (value) => {
     await sharedQueryClient?.invalidateQueries({ queryKey: trackersKey });
     // THE PANEL IT WAS TAPPED IN is drawn again from the answer: the row says « vue ».
     panel.redraw();
-  }).catch(sayWriteFailure);
+  }).catch(sayWriteFailure));
 });

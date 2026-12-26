@@ -144,6 +144,15 @@
   button:disabled {
     cursor: default;
   }
+  /*
+   * A control whose act was taken and is in progress (`lib/act-taken.ts`): dimmed and deaf to a
+   * second tap until the outcome lands.
+   */
+  [data-act-taken] {
+    opacity: 0.55;
+    cursor: progress;
+    pointer-events: none;
+  }
   :focus-visible {
     outline: 2px solid var(--color-primary);
     outline-offset: 2px;

@@ -31,6 +31,7 @@ import { refusalCode, refusalKey, refusalWords } from "../../lib/refusal";
 import { panel, screens, toast } from "../../lib/shell-doors";
 import { popover } from "../../app/popover-host";
 import { episodeSaying } from "./popover-episode";
+import { takeAct } from "../../lib/act-taken";
 
 /** What the operation answers, as the contract declares it. */
 type MediaRescrape = {
@@ -40,12 +41,11 @@ type MediaRescrape = {
   runUid: string | null;
 };
 
-/* THE ASKS IN FLIGHT, by address. Module state and not a React ref, for
+/* THE ASKS IN FLIGHT are held by address in `lib/act-taken.ts`. Module state and not a React ref, for
    `season-grab.ts`'s measured reason: the same medium is reachable from two
    surfaces, and a guard held by one component would not see a press on the
    other. A second press while the first is out is the same intention made
    again, and it is answered with silence rather than with a refusal. */
-const inFlight = new Set<string>();
 
 /**
  * Asks the providers for one medium's metadata again.
@@ -67,7 +67,9 @@ const inFlight = new Set<string>();
  *     carried: The provider identity the tapped act carried beside its verb. The medium is addressed by it; an
  *         act that carried none (the sheet's own button) is addressed by what the cache holds under the title.
  */
-async function rescrapeMedia(client: QueryClient, title: string, carried: ProviderAddress | null = null): Promise<void> {
+async function rescrapeMedia(
+  client: QueryClient, title: string, carried: ProviderAddress | null = null, control: Element | null = null,
+): Promise<void> {
   const say = (key: string, values?: Record<string, unknown>) =>
     i18next.t(`verbs.media.${key}`, values ?? {});
   // §11's explicit case, honoured rather than worked around: a medium with no
@@ -81,8 +83,9 @@ async function rescrapeMedia(client: QueryClient, title: string, carried: Provid
     return;
   }
   const address = mediaReadPath(identity, "rescrape");
-  if (inFlight.has(address)) return;
-  inFlight.add(address);
+  // TAKEN AT THE TAP: the button turns busy and the ask is said in progress until its answer is.
+  const end = takeAct(address, say("rescrapeTaken", { title }), control);
+  if (end === null) return;
   try {
     const answered = await send<MediaRescrape>("POST", address);
     if (answered === HELD) {
@@ -123,7 +126,7 @@ async function rescrapeMedia(client: QueryClient, title: string, carried: Provid
         : say("rescrapeRefused", { title }),
     });
   } finally {
-    inFlight.delete(address);
+    end();
   }
 }
 
@@ -169,6 +172,6 @@ export function installMediaVerbs(client: QueryClient): void {
     const kind = asMediaKind(cell?.getAttribute?.("data-kind"));
     void rescrapeMedia(client, title, provider && identifier
       ? { provider, id: identifier, ...(kind === null ? {} : { kind }) }
-      : null);
+      : null, cell ?? null);
   });
 }

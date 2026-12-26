@@ -3369,6 +3369,9 @@
       "deletedMany": "{{count}} titles deleted.",
       "deleteRefused": "The deletion was refused: nothing was deleted.",
       "deleteHeld": "The deletion will go as soon as the server answers.",
+      "deleteReading": "Reading what would be deleted…",
+      "deleteGoing": "Deletion of “{{title}}” taken: it is in progress.",
+      "deleteGoingMany": "Deletion of {{count}} media taken: it is in progress.",
       "deleteUnidentified": "“{{title}}” has no identity in the library: it cannot be deleted from here."
     },
     "acquisition": {
@@ -3453,6 +3456,7 @@
       "rescrapeQueued": "Rescrape of “{{title}}” queued — pipeline running.",
       "rescrapeHeld": "Rescrape of “{{title}}” requested — waiting for the network, it will go out when it is back.",
       "rescrapeRefused": "The rescrape of “{{title}}” did not go through.",
+      "rescrapeTaken": "Rescrape of “{{title}}” taken: the request is leaving.",
       "rescrapeUnidentified": "“{{title}}” has no provider identity: there is nothing to rescrape until it is identified.",
       "seasonForbidden": "Season {{season}} of “{{title}}”: your role does not give you the right to download it.",
       "seasonUnknown": "Season {{season}} of “{{title}}”: the episode list of this show is not known yet."
@@ -3528,6 +3532,9 @@
         "done": "“{{title}}” left qBittorrent.",
         "partial": "Removal incomplete: the torrents sharing its files left qBittorrent, “{{title}}” is still there.",
         "refused": "The removal did not go through.",
+        "reading": "Reading the torrent to remove…",
+        "going": "Removal of “{{title}}” taken: it is in progress.",
+        "seenGoing": "“Seen” taken: it is being recorded.",
         "kept": {
           "library": "Files kept: they are in the library.",
           "shared": "Files kept: another torrent still shares them.",
@@ -3602,6 +3609,8 @@
       "uploadsOffDone": "{{tracker}} no longer accepts uploads: no torrent will be published there.",
       "conflict": "Nothing was saved: the configuration changed meanwhile. Try again.",
       "held": "Offline: the change will go out when the network is back.",
+      "going": "Request taken: it is in progress.",
+      "switchGoing": "Change taken on {{tracker}}: it is being recorded.",
       "refusedUpload": {
         "cross_seed": {
           "duplicate": "A request is already queued for this tracker.",
