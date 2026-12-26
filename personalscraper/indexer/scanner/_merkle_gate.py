@@ -96,6 +96,11 @@ def merkle_short_circuit(
     return fingerprints
 
 
+#: Fewer differing files than this is no bulk change, whatever share of the disk's sample they are, unless
+#: every sampled file differs.
+BULK_CHANGE_FLOOR = 10
+
+
 def guard_bulk_change(
     conn: sqlite3.Connection,
     disk: DiskRow,
@@ -114,7 +119,8 @@ def guard_bulk_change(
     trip a spurious freeze). A high delta (many files changed at once) suggests a
     bulk restore or disk swap rather than organic drift, so the walk is aborted
     unless the operator passed ``--confirm-bulk-change``. Only guards when a
-    stored root exists (a first-ever scan has nothing to compare against).
+    stored root exists (a first-ever scan has nothing to compare against), and
+    only freezes from :data:`BULK_CHANGE_FLOOR` differing files up, or when every sampled file differs.
 
     The delta is (changed + unreadable + gone) over every indexed file the sample
     asked, with no bound: on a disk of few files one rename can freeze it (the only
@@ -139,7 +145,11 @@ def guard_bulk_change(
     if not confirm_bulk_change and disk.merkle_root is not None:
         fresh_fps = _sample_fresh_fingerprints(conn, disk.id, mount, capability)
         delta = compute_merkle_delta(fingerprints, fresh_fps)
-        if delta > merkle_delta_freeze_threshold:
+        # A SHARE ALONE FROZE SMALL DISKS (row 804): the one film a dispatch replaces is more than half of a
+        # disk holding three indexed files. A bulk change is many files AND a large share of the sample; a
+        # sample where EVERY file differs is another disk under the path, however few files it holds.
+        differing = round(delta * len(fresh_fps))
+        if delta > merkle_delta_freeze_threshold and (differing >= BULK_CHANGE_FLOOR or differing == len(fresh_fps)):
             log.warning(
                 "indexer.merkle.delta_freeze",
                 disk_uuid=disk.uuid,
