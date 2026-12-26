@@ -236,6 +236,28 @@ class TestClassifyCategoryRules:
         assert cid == "movies"
         assert reason == "default_movies"
 
+    def test_an_emptied_pattern_beside_the_real_one_matches_nothing(self, test_config: Config, tmp_path: Path) -> None:
+        """A pattern left as an empty string is no pattern, for the matcher as for the validator.
+
+        A rule holding ``path_contains: ""`` beside its real ``title_regex`` passed the validator, which read the
+        empty one unset, and matched every medium, since the matcher read it set and found the empty string in
+        every path (BUGS.md, old row 668): every medium went to that rule's category.
+        """
+        rule = CategoryRule(path_contains="", path_regex="", title_regex=r"(?i)stand.?up", category="standup")
+        assert (rule.path_contains, rule.path_regex) == (None, None)
+        cfg = self._config_with_rules(test_config, rule)
+
+        other, reason = classify(cfg, media_type="movie", path=tmp_path / "other" / "movie.mkv", title="Dune")
+        assert (other, reason) == ("movies", "default_movies")
+        # The real pattern still matches.
+        matched, _ = classify(cfg, media_type="movie", path=tmp_path / "x.mkv", title="Best Stand Up 2024")
+        assert matched == "standup"
+
+    def test_an_empty_keyword_list_beside_the_real_pattern_is_no_pattern(self, test_config: Config) -> None:
+        """An empty keyword list is read unset by both sides too."""
+        rule = CategoryRule(tmdb_keyword=[], tmdb_genre_contains="documentary", category="movies_documentary")
+        assert rule.tmdb_keyword is None
+
     def test_path_regex_matches(self, test_config: Config, tmp_path: Path) -> None:
         """path_regex rule matches via re.search on string path."""
         cfg = self._config_with_rules(

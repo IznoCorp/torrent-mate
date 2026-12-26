@@ -42,7 +42,7 @@ def set_root(root: Traversable | None) -> None:
     """
     global _root_override
     _root_override = root
-    load_namespace.cache_clear()
+    forget_loaded()
 
 
 def flatten(tree: Mapping[str, Any], prefix: str = "") -> dict[str, str]:
@@ -65,12 +65,47 @@ def flatten(tree: Mapping[str, Any], prefix: str = "") -> dict[str, str]:
     return flat
 
 
+class _NotRead(Exception):
+    """A namespace file that is absent or could not be read: raised so that the read is not cached."""
+
+
 @functools.cache
+def _read_namespace(language: str, namespace: str) -> Mapping[str, str]:
+    """Read one namespace of one language; only a read that succeeded is kept.
+
+    Args:
+        language: The language code.
+        namespace: The namespace, i.e. the file stem.
+
+    Returns:
+        The namespace's flattened ``{dotted key: text}``.
+
+    Raises:
+        _NotRead: The file is absent (no cause) or unreadable (its cause chained).
+    """
+    node = catalogue_root().joinpath(language, f"{namespace}.json")
+    try:
+        if not node.is_file():
+            raise _NotRead
+        parsed = json.loads(node.read_text(encoding="utf-8"))
+        if not isinstance(parsed, Mapping):
+            raise ValueError("a catalogue is a JSON object")
+    except (OSError, ValueError) as exc:
+        raise _NotRead from exc
+    return flatten(parsed)
+
+
+# The files whose unreadable state was already logged: the error is said once per file.
+_said_unreadable: set[tuple[str, str]] = set()
+
+
 def load_namespace(language: str, namespace: str) -> Mapping[str, str]:
-    """Read one namespace of one language, once per process.
+    """Read one namespace of one language, once per process once it was read.
 
     An absent or unreadable file yields an empty namespace and, for an unreadable one, one
-    ``i18n_catalogue_unreadable`` error (the cache makes it once). It never raises.
+    ``i18n_catalogue_unreadable`` error. It never raises. A read that FAILED is not kept: a
+    catalogue unreadable when first asked (a deployment swapping its files) is read again at
+    the next lookup, instead of leaving its every sentence missing until a restart.
 
     Args:
         language: The language code (``"fr"``, ``"en"``).
@@ -79,17 +114,19 @@ def load_namespace(language: str, namespace: str) -> Mapping[str, str]:
     Returns:
         The namespace's flattened ``{dotted key: text}``.
     """
-    node = catalogue_root().joinpath(language, f"{namespace}.json")
     try:
-        if not node.is_file():
-            return {}
-        parsed = json.loads(node.read_text(encoding="utf-8"))
-        if not isinstance(parsed, Mapping):
-            raise ValueError("a catalogue is a JSON object")
-    except (OSError, ValueError) as exc:
-        log.error("i18n_catalogue_unreadable", language=language, namespace=namespace, error=str(exc))
+        return _read_namespace(language, namespace)
+    except _NotRead as exc:
+        if exc.__cause__ is not None and (language, namespace) not in _said_unreadable:
+            _said_unreadable.add((language, namespace))
+            log.error("i18n_catalogue_unreadable", language=language, namespace=namespace, error=str(exc.__cause__))
         return {}
-    return flatten(parsed)
+
+
+def forget_loaded() -> None:
+    """Forget every namespace read and every unreadable file already said."""
+    _read_namespace.cache_clear()
+    _said_unreadable.clear()
 
 
 def plural_category(language: str, count: int | float) -> str:

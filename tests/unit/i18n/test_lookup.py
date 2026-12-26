@@ -227,6 +227,24 @@ def test_unreadable_catalogue_degrades(fixture_root: Path, lenient: None, logged
     assert {e["language"] for e in errors} == {"en", "fr"}
 
 
+def test_a_catalogue_unreadable_at_first_is_read_once_it_can_be(
+    fixture_root: Path, lenient: None, logged_events: LoggedEvents
+) -> None:
+    """A failed first read is not the namespace for the life of the process: the next lookup reads the file again.
+
+    A catalogue unreadable when first asked (a deployment swapping its files) left every sentence of the namespace
+    missing until a restart: the failure was cached like a read (BUGS.md, old row 982). The error is still logged
+    once per file, however many lookups meet it.
+    """
+    _write(fixture_root, "en", "late", "{ not json")
+    with logged_events() as logs:
+        assert t("late.x", language=Language.EN) == "late.x"
+        assert t("late.x", language=Language.EN) == "late.x"
+        _write(fixture_root, "en", "late", {"x": "there now"})
+        assert t("late.x", language=Language.EN) == "there now"
+    assert len([e for e in logs if e["event"] == "i18n_catalogue_unreadable"]) == 1
+
+
 def test_t_code_is_t_of_the_joined_key() -> None:
     """``t_code`` looks up ``<namespace>.<code>``."""
     assert i18n.t_code("units", "yes", language=Language.FR) == "oui"
