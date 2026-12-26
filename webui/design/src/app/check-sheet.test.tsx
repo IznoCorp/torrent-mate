@@ -196,10 +196,16 @@ describe("the « ⋮ » sheet at rest", () => {
     });
 
   it.each([
-    [["pipeline.control"], true],
-    [["acquisition.pilot.own"], false],
-  ])("offers its button to the rights %j: %s", (rights, offered) => {
+    ["any", ["pipeline.control", "acquisition.pilot.any"], true],
+    ["own", ["pipeline.control", "acquisition.pilot.own"], true],
+    ["detects", ["pipeline.control"], true],
+    ["refused", ["acquisition.pilot.own"], false],
+  ])("says what a tap does, « %s », to the rights %j, once the account is read, and offers its button: %s", (scope, rights, offered) => {
+    const sheet = opened();
+    expect(sheet()).not.toContain("sheet/check-effect");
     client.setQueryData(["/api/v1/auth/me"], { id: "a", forbiddenWrites: [], role: { id: "r", name: "R", kind: "ordinary", rights } });
-    expect(button(opened()()) !== "").toBe(offered);
+    expect(i18next.exists(`screens.system.watchEffect.${scope}`)).toBe(true);
+    expect(text(sheet())).toContain(i18next.t(`screens.system.watchEffect.${scope}`));
+    expect(button(sheet()) !== "").toBe(offered);
   });
 });

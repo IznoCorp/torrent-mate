@@ -16,6 +16,7 @@ import { momentOf } from "../../lib/clock";
 import { icons } from "../../lib/shell-doors";
 import { registerBlock, rendererFor, type PanelBlock } from "../../ui/panel/contract";
 import { useSchedulers } from "./queries";
+import { watchEffect } from "./variants";
 import { WATCH_NOW } from "./watch-run";
 import { CheckLine, DETECTION_JOB } from "./watch";
 
@@ -42,7 +43,7 @@ function DetectionBlock(): ReactElement {
   const { t } = useTranslation();
   const { data: schedulers } = useSchedulers();
   const asking = useFlights().has(WATCH_NOW);
-  const refused = checkScope(useRights()) === "refused";
+  const scope = checkScope(useRights());
   const job = schedulers?.find((one) => one.id === DETECTION_JOB);
   return (
     <div data-part="sheet/check">
@@ -52,8 +53,13 @@ function DetectionBlock(): ReactElement {
         spacedAbove: true,
         lignes: [{ c: t("panels.standby.nextPass"), v: job.nextAt == null ? t("panels.standby.noNext") : momentOf(job.nextAt) }],
       })}
-      {/* OFFERED TO WHO MAY PRESS IT: the sheet's explanation says why it is not there. */}
-      {refused ? null : drawn({
+      {/* WHAT A TAP DOES, WHICH CAN DOWNLOAD, before the tap. The account is READ here: the sheet's own explanation is
+          written once, at its opening, and said nothing of the tap when the account had not been read by then. */}
+      {scope === null ? null : (
+        <p className={watchEffect()} data-part="sheet/check-effect">{t(`screens.system.watchEffect.${scope}`)}</p>
+      )}
+      {/* OFFERED TO WHO MAY PRESS IT: the sentence above says why it is not there. */}
+      {scope === "refused" ? null : drawn({
         type: "actions",
         actions: [{
           text: t(asking ? "screens.system.watchAsked" : "panels.standby.runNow"),

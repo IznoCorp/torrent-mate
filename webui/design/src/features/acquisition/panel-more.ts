@@ -16,10 +16,7 @@
 //
 // « Vérifier maintenant » is the trigger DOIT-6 names, inside that block.
 import i18next from "i18next";
-import { accountQuery } from "../../lib/account";
-import { checkScope } from "../../lib/check-scope";
 import type { Schemas } from "../../lib/contract-schemas";
-import { rightsOf } from "../../lib/rights";
 import { registerProducer, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
 import { schedulersQuery } from "./queries";
 
@@ -52,15 +49,12 @@ function detectionJob(cache: PanelCache): Schemas["SchedulerFact"] | undefined {
  */
 function standbyPanel(_subject: string, cache: PanelCache): PanelDescriptor {
   const translate = i18next.t.bind(i18next);
-  const scope = checkScope(rightsOf(cache.held<Schemas["Account"]>(accountQuery.queryKey)));
-  const automatic = translate(detectionJob(cache)?.enabled === false ? "panels.standby.metaOff" : "panels.standby.meta");
   return {
     title: translate("panels.standby.title"),
     // A DETECTION THE READ SAYS IS OFF does not « se fait automatiquement » (row 786 j): the explanation said it
     // ran at regular intervals right above « Aucune : la détection est désactivée ».
-    // THEN WHAT A TAP DOES, which can download: the sentence Système's block says, for the same account.
-    meta: scope === null ? automatic : `${automatic} ${translate(`screens.system.watchEffect.${scope}`)}`,
-    // WHERE THE CHECK STANDS, AND ITS BUTTON, ARE LIVE: Système registers the block, over the reads its own screen
+    meta: translate(detectionJob(cache)?.enabled === false ? "panels.standby.metaOff" : "panels.standby.meta"),
+    // WHERE THE CHECK STANDS, WHAT A TAP DOES AND ITS BUTTON ARE LIVE: Système registers the block, over the reads its own screen
     // draws (`features/system/detection-block.tsx`). Facts held here would be those of the sheet's opening.
     blocs: [{ type: "detection" }],
   };

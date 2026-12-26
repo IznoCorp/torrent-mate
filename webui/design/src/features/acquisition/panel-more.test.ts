@@ -8,7 +8,6 @@
 import { describe, expect, it } from "vitest";
 import i18next from "../../lib/unit-words";
 import { producerFor } from "../../ui/panel/contract";
-import { accountQuery } from "../../lib/account";
 import "./panel-more";
 
 /** The leaves allowed to say « veille »: they name the downloads watcher daemon, not the detection pass. */
@@ -63,29 +62,6 @@ describe("the « ⋮ » sheet", () => {
     for (const words of sheetText()) {
       expect(words).not.toMatch(/veille|second rang|lancer/i);
     }
-  });
-});
-
-/** An account of an ordinary role, as `readAccount` answers it. */
-const account = (...rights: string[]) => ({ id: "a", forbiddenWrites: [], role: { id: "r", name: "R", kind: "ordinary", rights } });
-
-/** The sheet's explanation, as an account holding some rights opens it. */
-function explainedTo(...rights: string[]): string {
-  const cache = { held: ([address]: readonly unknown[]) => (address === accountQuery.queryKey[0] ? account(...rights) : undefined) } as never;
-  return String(producerFor("more")?.("", cache)?.meta);
-}
-
-describe("what a tap does, said before the tap", () => {
-  it.each([
-    ["any", ["pipeline.control", "acquisition.pilot.any"]],
-    ["own", ["pipeline.control", "acquisition.pilot.own"]],
-    ["detects", ["pipeline.control"]],
-    ["refused", ["acquisition.pilot.own"]],
-  ])("is « %s » for the rights %j", (scope, rights) => {
-    const said = explainedTo(...rights);
-    expect(i18next.exists(`screens.system.watchEffect.${scope}`)).toBe(true);
-    expect(said).toContain(i18next.t(`screens.system.watchEffect.${scope}`));
-    expect(said).not.toMatch(/veille|second rang|lancer/i);
   });
 });
 
