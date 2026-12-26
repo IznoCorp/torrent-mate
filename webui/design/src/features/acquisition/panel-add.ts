@@ -25,6 +25,7 @@ import { identifying, isAdded } from "./add-visit";
 import { searchResults } from "./search-queries";
 import { addVerb, resultLine } from "./add-label";
 import { replacesHeld } from "./add-held";
+import { replacementAsked, replacementOffered } from "./replace-film";
 
 /**
  * Builds a search result's descriptor.
@@ -44,18 +45,27 @@ function addPanel(position: string, cache: PanelCache): PanelDescriptor | null {
   const identifyingFolder = identifying();
   const done = isAdded(result);
   const held = !identifyingFolder && replacesHeld(result);
+  const replacing = held && replacementAsked(result);
   return {
     title: result.title,
     meta: resultLine(result),
     blocs: [
-      // A FILM THE LIBRARY HOLDS IS SAID HELD, and no act is offered over it: no operation
-      // replaces a held film, and the note that stood here promised a replacement the
-      // confirmation then never sent. In « identify » mode the result is being ATTACHED to a
-      // folder already in hand, so nothing is withheld.
+      // A FILM THE LIBRARY HOLDS IS SAID HELD, and it is never ADDED again: its act is the
+      // replacement, which asks first (`replace-film.ts`) and is offered to an account that may
+      // delete from the library. In « identify » mode the result is being ATTACHED to a folder
+      // already in hand, so nothing is withheld.
       held ? { type: "note", text: translate("panels.add.ownedFilm") } : null,
       {
         type: "actions",
         actions: [
+          ...(held && replacementOffered(result) ? [{
+            // THE ELLIPSIS PROMISES THE QUESTION: nothing is asked of the server before the
+            // confirmation. A replacement already asked is said so, and offered no second time.
+            text: translate(replacing ? "panels.add.replacementAsked" : "panels.add.replace"),
+            ton: "primary" as const,
+            desactive: replacing,
+            target: { replace: position },
+          }] : []),
           ...(held ? [] : [{
             // ONE DERIVATION: the add SCREEN draws the same word on its own
             // rows, so `addVerb` answers both (§13).

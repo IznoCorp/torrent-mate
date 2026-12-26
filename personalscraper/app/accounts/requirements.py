@@ -108,6 +108,7 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         "searchProviderById": holds(Right.ACQUISITION_REQUEST),
         "readReleases": _PILOT,
         "createFollow": holds(Right.ACQUISITION_REQUEST),
+        "askReplacement": holds(Right.LIBRARY_DELETE),
         "updateFollow": holds(Right.ACQUISITION_FOLLOW),
         "deleteFollow": holds(Right.ACQUISITION_FOLLOW),
         "restoreFollow": holds(Right.ACQUISITION_FOLLOW),

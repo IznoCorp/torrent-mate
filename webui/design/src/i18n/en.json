@@ -909,7 +909,8 @@
         "released": "released",
         "in_production": "in production",
         "planned": "planned"
-      }
+      },
+      "replace": "Replace…"
     },
     "profile": {
       "back": "Back",
@@ -1737,6 +1738,10 @@
         "identity": {
           "anotherMedium_one": "{{count}} found, of another title",
           "anotherMedium_other": "{{count}} found, all of another title"
+        },
+        "not_better": {
+          "none_one": "{{count}} passes the profile, not better than the version in place",
+          "none_other": "{{count}} pass the profile, none better than the version in place"
         }
       },
       "notSearchedYet": "Not searched yet.",
@@ -3077,7 +3082,8 @@
       "absorbedRunning": "{{episode}} — download already in progress",
       "absorbedCovered": "{{episode}} — covered by the season",
       "markSeen": "Mark as seen",
-      "keptNewer": "{{episode}} — kept: chosen more recently"
+      "keptNewer": "{{episode}} — kept: chosen more recently",
+      "replacing": "This acquisition replaces the version in place: it stays in your library until the new one is filed."
     },
     "notMedia": {
       "title": "This is not a title",
@@ -3108,7 +3114,9 @@
       "meta": "{{year}} · {{kind}} · TMDB",
       "metaNoYear": "{{kind}} · TMDB",
       "ownedFilm": "This film is already in your library.",
-      "seeSheet": "See the sheet"
+      "seeSheet": "See the sheet",
+      "replace": "Replace…",
+      "replacementAsked": "Replacement asked"
     },
     "follow": {
       "film": "Movie",
@@ -3153,7 +3161,8 @@
       "resumeOwn": "Resume for me",
       "pausedForAll": "Paused: every requester who can pause it has asked for it.",
       "pauseWaitsForOthers": "Your pause is noted; the acquisition continues until the other requesters have paused it.",
-      "folderAmbiguous": "Several library folders carry this title: this panel cannot tell which one to open."
+      "folderAmbiguous": "Several library folders carry this title: this panel cannot tell which one to open.",
+      "replacing": "Replacement asked: the version in place stays in your library until the new one is filed."
     },
     "reassign": {
       "act": "Reassign…",
@@ -3524,6 +3533,37 @@
           "duplicate": "This cross-seed is being worked on: nothing was deleted."
         }
       }
+    },
+    "replacement": {
+      "heading": "Replace “{{title}}”?",
+      "inPlace": "Version in place",
+      "folder": "Folder",
+      "folderUnread": "not read",
+      "quality": "Quality",
+      "qualityUnread": "not read",
+      "searched": "A new version will be searched for and downloaded. ",
+      "staysUntilFiled": "The version in place stays in your library until the new one is filed, which then replaces it.",
+      "onlyBetter": "Only a version your ranking scores above the one in place is taken: while there is none, nothing is downloaded or replaced.",
+      "uncompared": {
+        "heading": "Quality in place unknown.",
+        "text": "The quality of the version in place could not be read: the new version will not be compared with it. It is chosen by your profile and your ranking alone, and may be of lower or identical quality."
+      },
+      "seed": {
+        "heading": "Still seeding.",
+        "waits": "The torrent of the version in place still seeds these files: the new version will wait for the end of that obligation before it is filed.",
+        "until": "Expected to end on {{date}}.",
+        "unknown": "Seeding is still owed on the version in place, and where its torrent seeds from is not known: the new version will wait until that is read.",
+        "unreadable": "The seeding obligations of the version in place cannot be read for now: the new version will wait until they are."
+      },
+      "disk": {
+        "heading": "Disk absent.",
+        "unreadable": "The disk of the version in place does not answer: the new version will wait for it to come back before it is filed."
+      },
+      "replace": "Replace",
+      "cancel": "Cancel",
+      "asked": "Replacement of “{{title}}” asked — the version in place stays until the new one is filed.",
+      "refused": "The server refused the replacement: nothing was asked.",
+      "unread": "The version in place could not be read: nothing was asked."
     }
   },
   "discover": {
@@ -3780,6 +3820,12 @@
     "follow": {
       "not_restorable": "Nothing was removed under this title: there is nothing to put back.",
       "ambiguous": "One identifier designates several follows: settle the duplicate before changing it."
+    },
+    "replacement": {
+      "film_only": "Only a film is replaced: a show gets the episodes it lacks through its follow.",
+      "not_held": "The library does not hold this film: there is nothing to replace.",
+      "already_asked": "A replacement of this film is already asked: it runs until the new version is filed.",
+      "ownership_unknown": "The library could not say whether it holds this film: nothing was asked. Try again in a moment."
     },
     "staging": {
       "not_in_tunnel": "No run carries this folder: there is nothing to resume.",

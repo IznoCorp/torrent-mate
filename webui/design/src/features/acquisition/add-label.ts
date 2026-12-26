@@ -14,8 +14,8 @@ import type { SearchResult } from "./types";
  *
  * A film is added and a series followed; in the identify mode both are
  * associated. Once done the label says so with a check. No ellipsis: the act
- * happens on the spot, and a held film — the one case that would have asked a
- * question — is offered no act at all (`replacesHeld`).
+ * happens on the spot, and a held film — the one case that asks a question —
+ * is offered its own act, « Remplacer… » (`replacesHeld`, `replace-film.ts`).
  *
  * @param result The search result.
  * @returns The label.

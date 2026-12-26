@@ -85,6 +85,19 @@ state derivation reads, on OPEN wanted rows only (a closed row is history, and
 - FOLLOW_MISSING_POSTER — active follow with poster_url NULL: its card renders
   without artwork — severity ``warning``.
 
+The replacement flag (row 1012) — ``replace_owned`` lives exactly as long as the
+replacement it authorises:
+
+- REPLACE_FLAG_ORPHAN — ``replace_owned = 1`` on a follow that is not a film, or on a
+  film follow with no film want open and one of: the follow is removed; its film want is
+  done or absent; its film want has been abandoned for more than
+  ``_REPLACE_ABANDONED_GRACE_S`` under a standing follow (detect has had its passes by
+  then). No replacement runs behind the flag, and the card still announces one. An
+  abandoned want younger than the bound under a standing follow is silent: the cutoff's
+  abandon does not end a replacement, detect reopens it. A film under a replacement reads owned,
+  in every rule above, only once its own want's release reached the library (the one
+  predicate, ``acquire.reconcile.owned_for``): its pending want is no PENDING_OWNED.
+
 Severity: ``error`` (broken invariant) and ``warning`` (degraded state needing
 an operator) are counted; ``info`` is printed but never counted.
 
@@ -104,6 +117,7 @@ import sys
 import time
 from dataclasses import asdict, dataclass, field
 
+from personalscraper.acquire._provenance_store import LANDED_JOURNEY_STATUSES
 from personalscraper.acquire.domain import OPEN_WANTED_STATUSES
 from personalscraper.acquire.orchestrator import INCONCLUSIVE_OUTCOMES
 from personalscraper.indexer.ownership import is_owned, owned_episode_pairs
@@ -118,6 +132,10 @@ _FUTURE_STATUSES = ("pending", "searching")
 #: Stale-available threshold: 'available' hands an item to the grab pass, so a
 #: row still waiting a day later means that pass is dead or its cron is gone.
 _STALE_AVAILABLE_S = 24 * 3600
+#: How long a replacement's film want may stay abandoned under a standing follow before its raised flag is an
+#: orphan (row 1012, the auditor's bound): detect reopens an abandoned want at its next passes, so a marker
+#: still unanswered past this is one nothing will ever end.
+_REPLACE_ABANDONED_GRACE_S = 24 * 3600
 
 #: Printed marker per severity. The exit code derives from that SAME severity
 #: (see :class:`Anomaly`), so the marker and the code can never disagree.
@@ -305,6 +323,48 @@ def _season_owned(
     return all(ownership.owned("episode", ref, season, episode) for episode in episodes)
 
 
+def _replacement_orphan(follow: sqlite3.Row, wants: list[sqlite3.Row], now: int) -> str | None:
+    """Say why a raised replacement flag has no replacement behind it (row 1012), if it has none.
+
+    Bounded so a marker cannot live for ever unseen (the auditor, 2026-12-25): with no film want open, the
+    flag is an orphan once the follow is removed, its film want is done or absent, or its film want has been
+    abandoned for more than :data:`_REPLACE_ABANDONED_GRACE_S` under a standing follow. The abandon's instant
+    is the want's last touch (the latest of its enqueue, its last search and its last grab): the store keeps
+    no separate stamp, and an abandon is written by a search or a grab pass.
+
+    Args:
+        follow: The ``followed_series`` row, its ``replace_owned`` raised.
+        wants: Its wanted rows, ordered by id.
+        now: The report's clock, epoch seconds.
+
+    Returns:
+        The explanation; ``None`` when a film want is open, or was abandoned less than the bound ago under a
+        standing follow.
+    """
+    if follow["kind"] != "movie":
+        return f"replace_owned=1 on a {follow['kind']} follow — only a film is replaced"
+    films = [want for want in wants if want["kind"] == "movie"]
+    if any(want["status"] in OPEN_WANTED_STATUSES for want in films):
+        return None
+    if follow["removed_at"] is not None:
+        return "replace_owned=1 on a removed follow with no film want open — the replacement has ended"
+    if not films:
+        return "replace_owned=1 with no film want — no replacement runs behind the flag, yet the card announces one"
+    latest = films[-1]
+    if latest["status"] != "abandoned":
+        return (
+            f"replace_owned=1 with its film want {latest['status']} — no replacement runs behind the flag, "
+            "yet the card announces one"
+        )
+    abandoned_at = max(latest["enqueued_at"] or 0, latest["last_search_at"] or 0, latest["last_grab_at"] or 0)
+    if now - abandoned_at <= _REPLACE_ABANDONED_GRACE_S:
+        return None
+    return (
+        f"replace_owned=1 with its film want abandoned for more than {_REPLACE_ABANDONED_GRACE_S // 3600} h "
+        "under a standing follow — detect did not reopen it, and the card still announces a replacement"
+    )
+
+
 def collect_anomalies(
     acquire_conn: sqlite3.Connection,
     indexer_conn: sqlite3.Connection,
@@ -329,12 +389,25 @@ def collect_anomalies(
     """
     followed: dict[int, sqlite3.Row] = {}
     acquire_conn.row_factory = sqlite3.Row
-    for row in acquire_conn.execute("SELECT id, title, active, kind, media_ref_json, poster_url FROM followed_series"):
+    for row in acquire_conn.execute(
+        "SELECT id, title, active, kind, media_ref_json, poster_url, replace_owned, removed_at FROM followed_series"
+    ):
         followed[row["id"]] = row
+    #: The hashes whose journey reached the library: a replacement's film reads owned on these alone (row 1012).
+    landed = {
+        (row[0] or "").lower()
+        for row in acquire_conn.execute(
+            "SELECT info_hash FROM staging_provenance WHERE status IN ("
+            + ", ".join("?" for _ in LANDED_JOURNEY_STATUSES)
+            + ")",
+            tuple(sorted(LANDED_JOURNEY_STATUSES)),
+        )
+    }
 
     wanted_rows = acquire_conn.execute(
         "SELECT id, followed_id, media_ref_json, kind, season, episode, status, grabbed_hash, "
-        "last_search_at, last_search_outcome, last_search_found, absorbed_by FROM wanted ORDER BY id"
+        "last_search_at, last_search_outcome, last_search_found, absorbed_by, enqueued_at, last_grab_at "
+        "FROM wanted ORDER BY id"
     ).fetchall()
     #: Every wanted id that EXISTS — the referent set an ``absorbed_by`` pointer is
     #: checked against (the column carries no FK; the table is advisory).
@@ -449,6 +522,10 @@ def collect_anomalies(
             owned = _season_owned(ownership, ref, w["followed_id"], w["season"], aired_keys)
         else:
             owned = ownership.owned(w["kind"], ref, w["season"], w["episode"])
+        follow_row = followed.get(w["followed_id"]) if w["followed_id"] is not None else None
+        if owned and w["kind"] == "movie" and follow_row is not None and follow_row["replace_owned"]:
+            # The one predicate (row 1012): the copy held is what the replacement replaces.
+            owned = (w["grabbed_hash"] or "").lower() in landed
         common = {
             "title": title,
             "kind": w["kind"],
@@ -710,6 +787,20 @@ def collect_anomalies(
     )
 
     for fid, f in followed.items():
+        if f["replace_owned"]:
+            orphan = _replacement_orphan(f, [w for w in wanted_rows if w["followed_id"] == fid], now)
+            if orphan is not None:
+                anomalies.append(
+                    Anomaly(
+                        rule="REPLACE_FLAG_ORPHAN",
+                        title=f["title"],
+                        kind=f["kind"],
+                        season=None,
+                        episode=None,
+                        followed_id=fid,
+                        explanation=orphan,
+                    )
+                )
         ref = _parse_ref(f["media_ref_json"])
         if ref == (None, None, None):
             anomalies.append(

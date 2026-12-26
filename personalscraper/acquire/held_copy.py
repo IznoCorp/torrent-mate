@@ -1,0 +1,119 @@
+"""The copy a replacement replaces, and the floor it sets on what the replacement may take (row 1012).
+
+A replacement must never land a release worse than the copy in place, nor an identical one: the dispatch
+replaces a film folder whatever the quality of what arrives. The replacement's want therefore carries the
+held copy's facts, as the library knows them (:class:`HeldCopy`, in the want's criteria), and the engine
+refuses every candidate the operator's ranking does not score STRICTLY above that copy
+(:func:`above_held`), with a typed cause (``RefusalCause.NOT_BETTER``).
+
+THE COMPARISON IS THE OPERATOR'S RANKING, OVER THE FACTS THE COPY HAS. The held copy is scored like a
+release by the criteria of ``ranking.json5`` that read its resolution, its source and its size, each only
+when the library knows it. The candidate is scored by the same criteria alone: its seeders, its tracker, a
+freeleech bonus say how well it downloads, not how good the film is, and the held copy has none of them.
+
+A COPY WHOSE RESOLUTION WAS NEVER READ SETS NO FLOOR (:attr:`HeldCopy.known`): its size alone says nothing
+of its quality. The confirmation says so and the person confirms knowing it; the profile alone chooses.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from personalscraper.acquire.desired import HeldCopy
+from personalscraper.api.tracker._base import TrackerResult
+from personalscraper.api.tracker._quality import parse_title_quality
+from personalscraper.api.tracker._ranking import RankingBonuses, rank
+from personalscraper.core.units import ByteSize
+
+if TYPE_CHECKING:
+    from personalscraper.api.tracker._ranking import RankingConfig
+
+__all__ = ["QUALITY_FIELDS", "HeldCopy", "above_held", "compared_fields", "source_named"]
+
+#: The fields of a release a held copy can answer: what its files say of it.
+QUALITY_FIELDS: tuple[str, ...] = ("resolution", "source", "size")
+
+
+def source_named(name: str) -> str | None:
+    """The source a held file's name tells, in the word a tracker's release carries.
+
+    Read by the parser every tracker's release is read with, so a held ``BluRay`` and an offered one are
+    the same token for the ranking.
+
+    Args:
+        name: The file's name, or its path below the media folder.
+
+    Returns:
+        The source token, ``None`` when the name tells none (a renamed file).
+    """
+    return parse_title_quality(name)["source"]
+
+
+def compared_fields(held: HeldCopy) -> tuple[str, ...]:
+    """The fields a held copy answers, among :data:`QUALITY_FIELDS`.
+
+    Args:
+        held: The copy in place.
+
+    Returns:
+        The fields whose value the library knows.
+    """
+    known = {"resolution": held.resolution, "source": held.source, "size": held.size_bytes}
+    return tuple(name for name in QUALITY_FIELDS if known[name] is not None)
+
+
+def above_held(
+    ranked: list[tuple[TrackerResult, int]],
+    held: HeldCopy,
+    ranking: RankingConfig,
+    *,
+    media_kind: str | None,
+) -> tuple[list[tuple[TrackerResult, int]], int]:
+    """Keep the ranked releases the operator's ranking scores strictly above the held copy.
+
+    Args:
+        ranked: The ranked ``(release, score)`` pairs, best first.
+        held: The copy in place.
+        ranking: The operator's ranking.
+        media_kind: The want's kind, for the per-kind size thresholds.
+
+    Returns:
+        ``(kept, refused)``: the pairs kept, in their order and with their own scores, and how many were
+        refused. A copy whose facts are unknown refuses none.
+    """
+    if not held.known:
+        return ranked, 0
+    fields = compared_fields(held)
+    quality = ranking.model_copy(
+        update={
+            "criteria": [criterion for criterion in ranking.criteria if criterion.field in fields],
+            "bonuses": RankingBonuses(freeleech=0, silverleech=0),
+            "min_seeders": 0,
+        }
+    )
+
+    def score(release: TrackerResult) -> int:
+        """Score one release by the quality criteria alone.
+
+        Args:
+            release: The release, or the held copy as one.
+
+        Returns:
+            Its score.
+        """
+        return rank([release], quality, media_kind=media_kind)[0][1]
+
+    floor = score(
+        TrackerResult(
+            provider="",
+            tracker_id="",
+            title="",
+            size=ByteSize(held.size_bytes or 0),
+            seeders=0,
+            leechers=0,
+            resolution=held.resolution,
+            source=held.source,
+        )
+    )
+    kept = [pair for pair in ranked if score(pair[0]) > floor]
+    return kept, len(ranked) - len(kept)

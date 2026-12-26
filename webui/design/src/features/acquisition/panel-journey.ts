@@ -404,6 +404,8 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
     blocs: [
       // THE FIRST LINE OF A CLOSED JOURNEY IS ITS CLOSURE'S SENTENCE (row 866 (c)): why it ended, what follows.
       ...(own?.closure == null ? [] : [{ type: "note" as const, text: closureWords(own.closure) }]),
+      // A REPLACEMENT SAYS SO ON ITS CARD'S PANEL, from the ask to the filing: the copy in place stays until then.
+      ...(own?.replacing === true ? [{ type: "note" as const, text: translate("panels.journey.replacing") }] : []),
       // A REMOVED FOLLOW OR REQUEST SAYS WHAT HAPPENS NEXT (row 866 (a)): the card keeps the short chip.
       ...(removedLine(own) === undefined ? [] : [{ type: "note" as const, text: removedLine(own) as string }]),
       // A DOWNLOAD COMPLETE THE TRIAGE LEAVES ALONE SAYS WHY, in its card's own sentence: the waiting rung below
