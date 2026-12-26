@@ -34,6 +34,8 @@ export const icons = {
     wrench:
       '<path d="M14.7 6.3a4 4 0 0 0 5 5L21 21H10L8.5 12.5a4 4 0 0 1-5-5z"/>',
     left: '<path d="m15 18-6-6 6-6"/>',
+    up: '<path d="m18 15-6-6-6 6"/>',
+    down: '<path d="m6 9 6 6 6-6"/>',
     right: '<path d="m9 18 6-6-6-6"/>',
     trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>',
     sort: '<path d="M11 5h10M11 12h7M11 19h4M3 8l3-3 3 3M6 5v14"/>',

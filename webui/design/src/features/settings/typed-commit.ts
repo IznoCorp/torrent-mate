@@ -2,7 +2,7 @@
 import i18next from "i18next";
 import { panel, toast } from "../../lib/shell-doors";
 import { changeSetting } from "./pending-edits";
-import { refusedText, typedValue } from "./state";
+import { refusalOf, typedValue } from "./state";
 import type { Setting } from "./types";
 
 /*
@@ -34,10 +34,10 @@ export function commitRenewal(): number {
  */
 export function fileTypedText(setting: Setting, identifier: string, text: string): void {
   // A TEXT THE SETTING CANNOT HOLD is filed nowhere, and the reader is told why where it was typed.
-  const refusal = refusedText(setting, text);
+  const refusal = refusalOf(setting, text);
   if (refusal !== null) {
     refusals += 1;
-    toast?.show({ message: i18next.t(refusal) });
+    toast?.show({ message: i18next.t(refusal.key, refusal.values ?? {}) });
     panel.produce("setting", identifier);
     return;
   }

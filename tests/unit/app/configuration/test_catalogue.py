@@ -288,3 +288,31 @@ def test_a_configuration_still_holding_an_unread_order_loads(config_dir: Path) -
     held = MetadataPriorities.model_validate({"recommendations": {"trakt": 1}, "notations": {"omdb": 1}})
 
     assert held.recommendations == {"trakt": 1}
+
+
+def test_a_number_carries_the_bounds_its_field_declares(config_dir: Path, actor_with: Callable[..., Actor]) -> None:
+    """The bounds of a number are the model's own, so the interface refuses where it is typed what a save refuses.
+
+    Preprod reading of 2026-12-26: a port 99999 or 0, a free-space floor of -5 and zero tunnels were each filed as a
+    pending edit, the catalogue serving nothing to check them against.
+    """
+    found = _settings(_topics(config_dir, actor_with(Right.CONFIGURATION_VIEW)))
+
+    bounds = {key: (found[key][1].minimum, found[key][1].maximum) for key in (
+        "web.port",
+        "pipeline.tunnels.max_parallel",
+        "thresholds.min_free_space_disk_gb",
+        "web.session_idle_days",
+        "ranking.bonuses.freeleech",
+        "paths.staging_dir",
+    )}
+    assert bounds == {
+        "web.port": (1, 65535),
+        "pipeline.tunnels.max_parallel": (1, None),
+        "thresholds.min_free_space_disk_gb": (0, None),
+        # A strict bound on a whole number is the next whole number.
+        "web.session_idle_days": (1, None),
+        # No bound declared, none served: a negative weight is a penalty.
+        "ranking.bonuses.freeleech": (None, None),
+        "paths.staging_dir": (None, None),
+    }

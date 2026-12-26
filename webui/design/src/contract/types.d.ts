@@ -2504,6 +2504,10 @@ export interface components {
             raw: unknown;
             /** @description how many decimals the value is WRITTEN with, when it has any. JSON holds one number for 4 and 4.0 and the interface shows two different settings — a size in whole gigabytes and a ratio to one decimal — so the schema is the only thing that knows which. */
             precision?: number;
+            /** @description the smallest number the setting takes, when its field declares one: the interface refuses a smaller one where it is typed, as the save would. Left out when there is none. */
+            minimum?: number;
+            /** @description the largest number the setting takes, when its field declares one. Left out when there is none. */
+            maximum?: number;
         };
         SettingsTopic: {
             /** @description the topic, by the address the page opens it at; the interface words it */

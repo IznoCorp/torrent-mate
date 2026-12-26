@@ -89,3 +89,58 @@ describe("« Ajouter » on a list setting", () => {
     expect(SETTINGS_STATE.modifs.get(IDENTIFIER)).toEqual(["5"]);
   });
 });
+
+// Preprod reading of 2026-12-26: a list took a value it already held, and an order list could only be reordered by
+// removing and re-adding its members.
+describe("a list setting's members", () => {
+  it("refuses a value the list already holds, says so, and keeps the row open", async () => {
+    const { addListItem } = await import("./pending-edits");
+    const { toast } = await import("../../lib/shell-doors");
+    verbs.get("addfield")!(IDENTIFIER, {} as HTMLElement);
+
+    expect(addListItem(IDENTIFIER, " VF ")).toBe(false);
+    expect([...SETTINGS_STATE.modifs]).toEqual([]);
+    expect(SETTINGS_STATE.adding).toBe(IDENTIFIER);
+    expect(toast?.show).toHaveBeenCalledWith({ message: i18next.t("settings.field.alreadyInList", { value: "VF" }) });
+  });
+
+  it("moves a member up and down, one place at a time", async () => {
+    LIST.raw = ["VF", "VOSTFR", "MULTI"];
+    verbs.get("movefield")!(IDENTIFIER, { dataset: { index: "2", by: "-1" } } as unknown as HTMLElement);
+    expect(SETTINGS_STATE.modifs.get(IDENTIFIER)).toEqual(["VF", "MULTI", "VOSTFR"]);
+    verbs.get("movefield")!(IDENTIFIER, { dataset: { index: "0", by: "1" } } as unknown as HTMLElement);
+    expect(SETTINGS_STATE.modifs.get(IDENTIFIER)).toEqual(["MULTI", "VF", "VOSTFR"]);
+  });
+
+  it("moves nothing past either end", async () => {
+    LIST.raw = ["VF", "VOSTFR"];
+    verbs.get("movefield")!(IDENTIFIER, { dataset: { index: "0", by: "-1" } } as unknown as HTMLElement);
+    verbs.get("movefield")!(IDENTIFIER, { dataset: { index: "1", by: "1" } } as unknown as HTMLElement);
+    expect([...SETTINGS_STATE.modifs]).toEqual([]);
+  });
+
+  it("offers the two moves on each member of a list of several, and none on a list of one", async () => {
+    LIST.raw = ["VF", "VOSTFR"];
+    const several = await field();
+    expect(several.match(/data-movefield=/g)).toHaveLength(4);
+    // THE ENDS OFFER NO MOVE THAT DOES NOTHING: the first cannot go up, the last cannot go down.
+    expect(several.match(/data-movefield="[^"]*"[^>]*disabled/g)).toHaveLength(2);
+    LIST.raw = ["VF"];
+    expect(await field()).not.toContain("data-movefield=");
+  });
+});
+
+// A structure is not edited here, yet its content was shown nowhere: « 1 entrée » and a note sending to the file.
+describe("a structure setting's field", () => {
+  it("draws each entry's keys and values, read-only", async () => {
+    await i18next.changeLanguage("fr");
+    await import("./panel-field");
+    const disks = { file: "disks", key: "disks", type: "structure",
+      raw: [{ id: "disk-a", path: "/Volumes/Disk A", categories: ["movies", "tv_shows"] }] };
+    const drawn = renderToStaticMarkup(rendererFor("field")!({ type: "field", setting: disks } as never) as never);
+    expect(drawn).toContain("/Volumes/Disk A");
+    expect(drawn).toContain("disk-a");
+    expect(drawn).toContain("movies, tv_shows");
+    expect(drawn).not.toContain("<input");
+  });
+});

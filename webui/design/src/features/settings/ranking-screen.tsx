@@ -26,6 +26,7 @@ import { bridge, toast } from "../../lib/shell-doors";
 import { HELD, isRequestFailure, read, useHeldEdit } from "../../lib/query-client";
 import { refusalWords } from "../../lib/refusal";
 import type { Schemas } from "../../lib/contract-schemas";
+import { thresholdInWords } from "../../lib/setting-words";
 import {
   actionButton, backAction, body, factDetail, factList, factName, factRow, factRowBody, loadError, loadErrorAction,
   screen, screenBar, scrollport,
@@ -64,7 +65,7 @@ function scoring(criterion: Criterion, t: (key: string, values: Record<string, u
     return Object.entries(criterion.values).map(([value, score]) => `${value} ${score}`).join(" · ");
   }
   return (criterion.thresholds ?? [])
-    .map((threshold) => t("screens.ranking.threshold", { at: threshold.at, score: threshold.score })).join(" · ");
+    .map((threshold) => t("screens.ranking.threshold", { at: thresholdInWords(threshold.at), score: threshold.score })).join(" · ");
 }
 
 /** The weights the operator typed, by criterion, as typed. */

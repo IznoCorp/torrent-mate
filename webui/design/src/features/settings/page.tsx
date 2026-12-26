@@ -37,7 +37,7 @@ import { SETTINGS_STATE, changedFiles, fileName } from "./state";
 import { store, useStoreContent } from "../../lib/store-access";
 import { settingInWords } from "../../lib/setting-words";
 import { useConfigurationStatus, useSecrets, useSettings } from "./queries";
-import { settingLabel } from "../../features/settings/labels";
+import { saidWithUnit, settingLabel, settingNote } from "../../features/settings/labels";
 import { backAction, emptyNote, factsPanel, loadError, loadErrorAction, qualityHint, searchClear, searchField, searchInput, sectionHeading } from "../../ui/variants";
 import { SettingsBanners } from "./banners";
 import { flattenSettings, settingIdentifier, valueShown } from "./catalog";
@@ -50,6 +50,18 @@ import { Breakable } from "../../ui/breakable";
 import { KEY_BREAKS, VALUE_BREAKS } from "./breaks";
 import { Markup, emptyNoteMarkup } from "../../ui/markup";
 import { bridge } from "../../lib/shell-doors";
+
+/**
+ * The value a setting's row says: what the setting holds — a pending edit first — in the interface's words, with its
+ * unit. ONE WRITER for the row and the search, so the search finds what the row shows.
+ *
+ * @param setting The setting.
+ * @returns The row's value.
+ */
+function rowValue(setting: Setting): string {
+  const shown = valueShown(setting, SETTINGS_STATE.modifs);
+  return saidWithUnit(setting, shown, settingInWords(setting.type, shown, setting.precision));
+}
 
 // The pending-edit marker and the row's own identity live on the same element:
 // the row IS the control the delegation reads.
@@ -77,7 +89,7 @@ function SettingRow({
   // element of a four-element list. It says the value the setting HOLDS now, in
   // the interface's own words. A pending edit still wins: what the operator has
   // typed is what they must see, said the same way.
-  const said = settingInWords(setting.type, valueShown(setting, SETTINGS_STATE.modifs), setting.precision);
+  const said = rowValue(setting);
   // `withFile` is false when a group header already names the file: repeating it
   // there prints the file twice on one line and wraps the origin onto two.
   return (
@@ -336,10 +348,14 @@ export function SettingsPage(): ReactElement | null {
   const query = SETTINGS_STATE.q.trim().toLowerCase();
   if (query) {
     const all = flattenSettings(SETTINGS);
+    // A SETTING IS FOUND BY WHAT ITS ROW SAYS — its label, its key, its value with its unit — and by its note:
+    // « 72 » and « heures » found nothing while a row read « 72 heures ».
     const found = all.filter(
       (setting) =>
         settingLabel(setting).toLowerCase().includes(query) ||
-        setting.key.toLowerCase().includes(query),
+        setting.key.toLowerCase().includes(query) ||
+        rowValue(setting).toLowerCase().includes(query) ||
+        (settingNote(setting.key) ?? "").toLowerCase().includes(query),
     );
     // THE SECRETS ARE SEARCHED TOO, by their name and their key: « tmdb » found the provider's switch and never the
     // key it needs, under a count that said « réglages » over the settings alone.

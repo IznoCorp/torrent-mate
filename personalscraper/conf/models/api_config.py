@@ -456,7 +456,7 @@ class TorrentClientEntry(_StrictModel):
 
     enabled: bool = True
     host: str = "localhost"
-    port: int = 8080
+    port: int = Field(default=8080, ge=1, le=65535)
     scope: TorrentScope | None = None
     production_scope: ProductionScope | None = None
     sandbox_categories: tuple[str, ...] = ()

@@ -171,3 +171,34 @@ describe("a zero duration", () => {
     expect(settingInWords("duration", 3600)).toBe("1 heure"); // french-ok: the rendered duration
   });
 });
+
+// Preprod reading of 2026-12-26: « 61 25 * * * » was worded « chaque jour à 25 h 61 », a time no clock has; and the
+// panel's « Valeur enregistrée » cut a list at three members under a field listing every one.
+describe("a value said as it is", () => {
+  it("says a schedule whose figures no clock has as the expression itself", async () => {
+    const { scheduleInWords } = await import("../../lib/setting-words");
+    expect(scheduleInWords("61 25 * * *")).toBe("61 25 * * *");
+    expect(scheduleInWords("0 24 * * *")).toBe("0 24 * * *");
+    expect(scheduleInWords("60 * * * *")).toBe("60 * * * *");
+    expect(scheduleInWords("40 3 * * *")).not.toBe("40 3 * * *");
+  });
+
+  it("names every member of a list where the whole list is asked, and cuts it on a row", async () => {
+    const { settingInWords } = await import("../../lib/setting-words");
+    const members = ["x265", "x264", "av1", "vp9"];
+    expect(settingInWords("list", members, undefined, true)).toBe("x265, x264, av1, vp9");
+    expect(settingInWords("list", members)).not.toContain("vp9");
+  });
+});
+
+// The ranking editor printed a size threshold as the file writes it (« ≥ 1GB »): a size is said in the interface's unit.
+describe("a ranking threshold", () => {
+  it("says a size in the interface's unit, and a figure as it is", async () => {
+    const { thresholdInWords } = await import("../../lib/setting-words");
+    expect(thresholdInWords("1GB")).toBe("1 Go"); // french-ok: the size as the interface writes it
+    expect(thresholdInWords("1.5gb")).toBe("1,5 Go"); // french-ok: the size as the interface writes it
+    expect(thresholdInWords("700MB")).toBe("700 Mo"); // french-ok: the size as the interface writes it
+    expect(thresholdInWords(5)).toBe("5");
+    expect(thresholdInWords("x265")).toBe("x265");
+  });
+});

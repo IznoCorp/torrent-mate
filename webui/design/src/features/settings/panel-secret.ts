@@ -90,7 +90,8 @@ function secretPanel(key: string, cache: PanelCache): PanelDescriptor | null {
                 // reader tapped and nothing at all happened, and had the
                 // message landed it would have said « remplacée » over a
                 // replacement nobody made (NE-DOIT-PAS-1).
-                text: translate("panels.secret.replace"),
+                // AN ABSENT SECRET HAS NOTHING TO REPLACE: the act says what it does.
+                text: translate(secret.defined ? "panels.secret.replace" : "panels.secret.define"),
                 icone: icons.wrench,
                 ton: "primary",
                 target: { replacesecret: secret.key },

@@ -122,6 +122,22 @@ export const listItem = cva(
 /** The control that removes one. */
 export const listRemove = cva("lremove flex-none [border:0] bg-transparent text-muted-foreground p-1 flex");
 
+/** The control that moves one a place up or down; dimmed at the end it cannot pass. */
+export const listMove = cva(
+  "lmove flex-none [border:0] bg-transparent text-muted-foreground p-1 flex disabled:opacity-30",
+);
+
+/** One entry of a structure, read-only: its keys and values. */
+export const structureEntry = cva(
+  "sentry flex flex-col gap-2 m-0 py-4 px-6 rounded-3 border border-border bg-background text-3",
+);
+
+/** One key and its value, in a structure's entry. */
+export const structureLine = cva(
+  "sline flex gap-4 [&_dt]:flex-none [&_dt]:text-muted-foreground " +
+    "[&_dd]:m-0 [&_dd]:min-w-0 [&_dd]:flex-1 [&_dd]:text-right [&_dd]:[overflow-wrap:anywhere]",
+);
+
 /** The control that adds one. */
 export const listAdd = cva(
   "ladd flex items-center justify-center gap-3 p-5 rounded-3 border border-dashed border-border " +

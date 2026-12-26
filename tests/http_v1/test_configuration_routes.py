@@ -327,6 +327,11 @@ class TestReads:
         assert settings[_FREE_SPACE]["raw"] == held
         assert settings["acquire.db_path"]["raw"] is None
         assert "precision" not in settings["acquire.db_path"]
+        # THE BOUNDS OF A NUMBER ARE SERVED, and left out where the model declares none.
+        assert (settings["web.port"]["minimum"], settings["web.port"]["maximum"]) == (1, 65535)
+        assert settings[_FREE_SPACE]["minimum"] == 0
+        assert "maximum" not in settings[_FREE_SPACE]
+        assert "minimum" not in settings["acquire.db_path"]
 
     def test_a_tracker_viewer_reads_the_tracker_settings_alone(self, client_for: Callable[..., TestClient]) -> None:
         """``trackers.view`` without ``configuration.view``."""

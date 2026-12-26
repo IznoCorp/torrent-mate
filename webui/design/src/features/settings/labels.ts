@@ -137,9 +137,36 @@ export function settingLabel(setting: Setting): string {
   return subject ? `${subject} — ${clean}` : clean;
 }
 
+/**
+ * The unit a setting's figure is counted in.
+ *
+ * A FULL KEY WINS OVER A SUFFIX, as a label does: `timeout_per_tracker` and `circuit_breaker_cooldown` are seconds
+ * and their name does not say so.
+ *
+ * @param setting The setting.
+ * @returns The unit's word, or null when the setting has none.
+ */
 export function unitOf(setting: Setting): string | null {
+  const units = words("units");
   const last = nameOf(setting.key).split("_").pop();
-  return last ? (words("units")[last] ?? null) : null;
+  return units[setting.key] ?? (last ? (units[last] ?? null) : null);
+}
+
+/**
+ * A setting's value as its ROW says it: the figure with its unit.
+ *
+ * THE UNIT STOOD ONLY BESIDE THE PANEL'S FIELD: « 720 » on the row of a session's life said no unit. A number that
+ * holds a figure says it with its measure; « ratio » is no measure (« 1,0 ratio »), and a value not set has none.
+ *
+ * @param setting The setting.
+ * @param value The value the row shows: the pending edit, or the file's.
+ * @param said That value in the interface's words.
+ * @returns What the row prints.
+ */
+export function saidWithUnit(setting: Setting, value: unknown, said: string): string {
+  const unit = unitOf(setting);
+  if (setting.type !== "number" || typeof value !== "number" || unit === null || unit === words("units").ratio) return said;
+  return `${said} ${unit}`;
 }
 
 /**
