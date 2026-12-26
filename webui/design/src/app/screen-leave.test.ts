@@ -52,7 +52,7 @@ async function choose(position: number): Promise<void> {
 
 beforeEach(async () => {
   await i18next.changeLanguage("fr");
-  drafts.draftsHeld()?.drop();
+  drafts.forgetDrafts();
   doors.steps.length = 0;
   doors.asked.length = 0;
   doors.edits.count = 0;
@@ -110,7 +110,7 @@ describe("the way back off a screen with a change unsaved", () => {
   it("writes once for a save asked twice", async () => {
     let writes = 0;
     drawn(1, async () => { writes += 1; return true; });
-    const draft = drafts.draftsHeld()!;
+    const draft = drafts.draftsHeld(SCREEN)!;
 
     await Promise.all([draft.save(), draft.save()]);
 
@@ -121,6 +121,7 @@ describe("the way back off a screen with a change unsaved", () => {
 describe("a page chosen from the bar over a screen with a change unsaved", () => {
   it("asks first, the page the screen stands on included", async () => {
     drawn(2);
+    at(SCREEN);
     const left = vi.fn();
 
     expect(heldLeave("acq", left)).toBe(true);
@@ -128,5 +129,13 @@ describe("a page chosen from the bar over a screen with a change unsaved", () =>
     await choose(1);
 
     expect(left).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks nothing on another page once the screen is no longer drawn", () => {
+    drawn(1);
+    at("/library");
+
+    expect(heldLeave("cfg", vi.fn())).toBe(false);
+    expect(doors.asked).toEqual([]);
   });
 });

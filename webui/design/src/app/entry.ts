@@ -34,6 +34,7 @@ import { addressSeam } from "../lib/addresses";
 import { navigationState } from "../lib/navigation-entry";
 import { onSessionLost, onSessionLostBecause } from "../lib/query-client";
 import { speakAsNobody } from "../lib/account";
+import { forgetDrafts } from "../lib/screen-draft";
 import { fly } from "../lib/acts-in-flight";
 import { whileTaken } from "../lib/act-taken";
 import { SIGN_OUT } from "../lib/sign-out-act";
@@ -251,6 +252,8 @@ async function signedOut(): Promise<void> {
   // cache that does, one artefact along: queued offline by one operator, it
   // would otherwise depart under the next one's session.
   await forgetOutbox();
+  // AND WHAT A SCREEN HELD UNSAVED: typed by this session, it is not the next one's to save.
+  forgetDrafts();
   // AND THE ACCOUNT'S LANGUAGE. Nobody is signed in any more, so the sign-in
   // page speaks the browser's (before sign-in, the browser's). The account's
   // entry is left as it is: emptied, the frame behind the gate would read it

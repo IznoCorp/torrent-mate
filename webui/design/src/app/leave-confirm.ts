@@ -25,6 +25,11 @@ function currentPage(): string {
   return String(store.read().state.page ?? "");
 }
 
+/** The address the reader is at, decoded: what a screen's draft is kept under. */
+function addressDrawn(): string {
+  return decodeURIComponent(location.pathname);
+}
+
 /**
  * Whether leaving a page for another must ask first.
  *
@@ -144,7 +149,7 @@ function askBeforeLeaving(left: DraftsLeft, leave: () => void, stay?: () => void
 export function heldLeave(to: string, leave: () => void, stay?: () => void): boolean {
   const from = currentPage();
   // A SCREEN IS LEFT whatever page the verb lands on, the one under it included.
-  const drafts = walk.driven ? null : draftsHeld();
+  const drafts = walk.driven ? null : draftsHeld(addressDrawn());
   if (drafts !== null) {
     askBeforeLeaving(drafts, () => {
       // THE PAGE UNDER THE SCREEN may hold edits of its own, asked next.
@@ -185,7 +190,7 @@ export function heldBack(to: string): boolean {
  * @returns True when the Retour is held; the ladder then does nothing more.
  */
 export function heldScreen(): boolean {
-  const draft = walk.driven ? null : draftSteppedOff(decodeURIComponent(location.pathname));
+  const draft = walk.driven ? null : draftSteppedOff(addressDrawn());
   if (draft === null) return false;
   return steppedBackOn(() => askBeforeLeaving(draft, () => bridge.back()));
 }

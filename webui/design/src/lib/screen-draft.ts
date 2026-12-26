@@ -142,10 +142,22 @@ export function draftSteppedOff(landed: string): DraftsLeft | null {
 /**
  * Every draft a change of page would lose: the screen drawn's, and those of the screens under it.
  *
- * @returns The drafts, or null when none waits.
+ * ASKED OVER THE SCREEN ALONE: a draft whose screen was left some other way waits there, drawn when one comes back, and
+ * holds no page one goes to since.
+ *
+ * @param drawn The address the reader is at.
+ * @returns The drafts, or null when none waits, or no screen that can hold one is drawn.
  */
-export function draftsHeld(): DraftsLeft | null {
-  return leftAt([...held.keys()]);
+export function draftsHeld(drawn: string): DraftsLeft | null {
+  return lastDrawn === drawn ? leftAt([...held.keys()]) : null;
+}
+
+/** Drops every draft: a session's end, or a measured state's start. */
+export function forgetDrafts(): void {
+  values.clear();
+  held.clear();
+  lastDrawn = null;
+  moved();
 }
 
 /**
