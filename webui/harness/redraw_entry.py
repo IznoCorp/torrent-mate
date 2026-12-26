@@ -89,20 +89,21 @@ async def main():
                       f"{opened}")
 
         # THREE EDITS MADE THE WAY A READER MAKES THEM: into the panel's own
-        # field, committed by its own button. `window.__changeSetting` was used
-        # first and the rule went GREEN — the seam writes the pending edit
-        # without re-producing the panel, so it measured a path that cannot
-        # stack an entry at all. The commit button is what re-produces, and the
-        # re-production is the subject.
+        # field, filed by the field's own `change` as the focus leaves it.
+        # `window.__changeSetting` was used first and the rule went GREEN — the
+        # seam writes the pending edit without re-producing the panel, so it
+        # measured a path that cannot stack an entry at all. The field's change
+        # is what re-produces, and the re-production is the subject. « Valider »
+        # is not the gesture here: it closes the panel on a value it takes.
         for attempt in range(3):
             await page.fill('#sheetin [data-part="field/input"]', f"/tmp/r189-{attempt}")
-            await page.click(f'#sheetin [data-commitsetting="{row}"]')
+            await page.locator('#sheetin [data-part="field/input"]').blur()
             await page.wait_for_timeout(320)
             if not await page.query_selector('#sheetin [data-part="field/input"]'):
-                # The panel closed on a commit, which is a different behaviour
-                # from the one under test — said rather than worked around.
+                # The panel closed on an edit filed, which is a different
+                # behaviour from the one under test — said rather than worked around.
                 journal.check(f"the panel stands through edit {attempt + 1}",
-                              False, "it closed on the commit")
+                              False, "it closed on the edit")
                 break
         edited = await page.evaluate(READ)
         journal.check(
