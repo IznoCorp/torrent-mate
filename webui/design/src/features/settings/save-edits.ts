@@ -23,9 +23,10 @@ import {
 import { failureWords, writeRefusalWords } from "../../lib/refusal";
 import { redraw, toast } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
+import { settingLabel } from "./labels";
 import { sameValue } from "./pending-edits";
 import {
-  configurationStatusQuery, digestOnServer, heldDigest, renewPins, settingsQuery, writeConfigurationFile,
+  configurationStatusQuery, digestOnServer, heldDigest, heldSettings, renewPins, settingsQuery, writeConfigurationFile,
 } from "./queries";
 import { SETTINGS_STATE, changedFiles, fileName, fileStem } from "./state";
 import type { SentWrite } from "./types";
@@ -150,7 +151,7 @@ async function readAgain(): Promise<void> {
   await sharedQueryClient?.invalidateQueries({ queryKey: configurationStatusQuery.queryKey });
   // AND WHAT A SETTING GOVERNS ELSEWHERE re-reads it: a tracker's threshold
   // moves its alert in the render that follows, whichever door saved it.
-  editsWritten();
+  void editsWritten();
   redraw();
 }
 
@@ -181,6 +182,23 @@ function waitingWords(waiting: string[]): string[] {
 }
 
 /**
+ * Names what a failed write was about: the settings the engine refused, by their labels, before their file.
+ *
+ * « Non enregistré — trailers.json5 » named no setting, among fifty of one file (played on dev, 2026-12-26).
+ *
+ * @param file The file.
+ * @param failure What its write earned.
+ * @returns The settings and their file; the file alone when the refusal names none it holds.
+ */
+function refusedIn(file: string, failure: RequestFailure): string {
+  const said = Array.isArray(failure.params?.keys) ? failure.params.keys.map(String) : [keyRefused(failure) ?? ""];
+  const named = heldSettings().filter((setting) => fileStem(setting.file) === file
+    && said.some((key) => key === setting.key || key.startsWith(`${setting.key}.`)));
+  return named.length === 0 ? fileName(file)
+    : i18next.t("panels.setting.namedIn", { settings: named.map(settingLabel).join(", "), file: fileName(file) });
+}
+
+/**
  * The words of the writes that failed, one sentence per reason, each naming its settings' files.
  *
  * SAID WHERE THE PERSON IS: the page's own notice stands at its top, thousands of pixels above a save bar tapped
@@ -196,7 +214,7 @@ function failedWords(failures: ReadonlyMap<string, RequestFailure>): string[] {
     byReason.set(reason, [...(byReason.get(reason) ?? []), file]);
   }
   return [...byReason].map(([reason, files]) =>
-    i18next.t("panels.setting.notSavedToast", { files: files.map(fileName).join(", "), reason }));
+    i18next.t("panels.setting.notSavedToast", { files: files.map((file) => refusedIn(file, failures.get(file)!)).join(", "), reason }));
 }
 
 /**

@@ -114,7 +114,7 @@ registerVerb("save", () => {
 registerVerb("reloadsettings", () => settingsVerbs.reload());
 
 // A restart cuts the service for every account of the household (B-300, §17),
-// so the tap ASKS, and only the confirmation restarts.
+// so the tap ASKS, and only the confirmation restarts. The tap is held while the server says what is under way.
 registerVerb("restart", () => settingsVerbs.askToRestart());
 
 registerVerb("confirmrestart", () => {

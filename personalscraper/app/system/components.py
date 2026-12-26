@@ -127,10 +127,12 @@ class Pm2App:
     Attributes:
         running: Online, with a live pid.
         started_at: The epoch its running process started at, when PM2 says it.
+        takes_children: Whether stopping it stops the processes it started (``treekill``, on unless set off).
     """
 
     running: bool
     started_at: float | None = None
+    takes_children: bool = True
 
 
 def _pm2_app(app: Mapping[str, Any]) -> Pm2App:
@@ -140,14 +142,14 @@ def _pm2_app(app: Mapping[str, Any]) -> Pm2App:
         app: The app's entry.
 
     Returns:
-        Whether it runs, and since when.
+        Whether it runs, since when, and whether a stop takes its children.
     """
     env = app["pm2_env"]
     running = env["status"] == "online" and bool(app.get("pid"))
     # PM2 dates the running process's start in milliseconds; a stopped app's date is its last stop.
     uptime_ms = env.get("pm_uptime")
     started_at = uptime_ms / 1000 if running and isinstance(uptime_ms, int | float) else None
-    return Pm2App(running, started_at)
+    return Pm2App(running, started_at, takes_children=env.get("treekill") is not False)
 
 
 def read_pm2() -> Mapping[str, Pm2App] | None:

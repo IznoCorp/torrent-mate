@@ -7,8 +7,10 @@ from typing import Any
 from personalscraper.app.configuration.catalogue import Setting, SettingsTopic, SettingType
 from personalscraper.app.configuration.files import FileContent, FileEntry
 from personalscraper.app.configuration.restart import BootProcess, RestartStatus
+from personalscraper.app.configuration.restart_effects import RestartFate, WorkUnderWay
 from personalscraper.app.configuration.save import SaveOutcome
 from personalscraper.app.configuration.secrets import SecretState
+from personalscraper.app.supervisor.model import RunKind
 from personalscraper.http_v1.contract import ContractModel
 
 
@@ -309,6 +311,49 @@ class ConfigurationStatus(ContractModel):
             processes=[BootProcess(process) for process in status.processes],
             files=list(status.files),
             restart_available=status.restart_available,
+        )
+
+
+class WorkUnderWayModel(ContractModel):
+    """One run under way, and what a restart does to it (the contract's ``WorkUnderWay``).
+
+    Attributes:
+        kind: What it runs.
+        command: The maintenance action or the scheduled job it runs; ``None`` for any other kind.
+        dry_run: Whether it is a trial.
+        fate: What becomes of it.
+    """
+
+    kind: RunKind
+    command: str | None
+    dry_run: bool
+    fate: RestartFate
+
+
+class RestartEffects(ContractModel):
+    """What a restart would do to the work under way.
+
+    Attributes:
+        running: Each run under way, oldest first.
+    """
+
+    running: list[WorkUnderWayModel]
+
+    @classmethod
+    def of(cls, lines: tuple[WorkUnderWay, ...]) -> RestartEffects:
+        """The wire of the runs under way.
+
+        Args:
+            lines: The runs and their fate.
+
+        Returns:
+            The body.
+        """
+        return cls(
+            running=[
+                WorkUnderWayModel(kind=line.kind, command=line.command, dry_run=line.dry_run, fate=line.fate)
+                for line in lines
+            ]
         )
 
 

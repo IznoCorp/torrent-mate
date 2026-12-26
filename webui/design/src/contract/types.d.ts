@@ -1390,7 +1390,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * What a restart would do to the work under way
+         * @description Asked before the restart's own question, which names each run under way and says what becomes of it. 409 `restart.not_configured` where this instance names no application to restart.
+         */
+        get: operations["readRestartEffects"];
         put?: never;
         /**
          * Restart this environment's web and supervisor so a change takes
@@ -2777,6 +2781,27 @@ export interface components {
                 code: "maintenance.duplicate" | "instance.forbidden_write";
             } | null;
         };
+        /** @description one run under way, and what a restart does to it */
+        WorkUnderWay: {
+            /**
+             * @description what it runs: `maintenance` a command that writes, `job` a scheduled job or a command that writes nothing, `tunnel` the filing of one medium
+             * @enum {string}
+             */
+            kind: "pipeline" | "rescrape" | "acquisition" | "tunnel" | "maintenance" | "job" | "cross_seed";
+            /** @description the maintenance action's id, or the scheduled job's; null for any other kind */
+            command: string | null;
+            /** @description whether it is a trial, which writes nothing */
+            dryRun: boolean;
+            /**
+             * @description what becomes of it: it is not touched; it is cut, then taken up where it was; it is cut, and nothing starts it again; the process manager did not answer, it may be cut
+             * @enum {string}
+             */
+            fate: "continues" | "resumes" | "stopped" | "unknown";
+        };
+        RestartEffects: {
+            /** @description each run under way, oldest first; empty when nothing runs */
+            running: components["schemas"]["WorkUnderWay"][];
+        };
         Setting: {
             /** @description the configuration file that owns it, without its extension; `local` where `local.json5` overrides it, and `config` for the master's own keys — neither of the two is saved by `updateConfigurationFile` */
             file: string;
@@ -2803,7 +2828,7 @@ export interface components {
             exclusiveMaximum?: number;
             /** @description whether the setting takes whole numbers only (a port): the interface refuses a decimal where it is typed, as the save would. Left out when it does not. */
             integer?: boolean;
-            /** @description whether the setting has no default and cannot be emptied: the interface refuses an emptied field where it is typed. Left out when it can be. */
+            /** @description whether the setting cannot be emptied: an emptied field is saved as null, which `updateConfigurationFile` refuses for a field that takes none, whatever its default; the interface refuses it where typed. Left out when it can. */
             required?: boolean;
             /** @description whether the setting is a path that must be typed absolute: `updateConfigurationFile` refuses a relative one (`path_relative`), and the interface refuses it where typed. Left out when it need not be. */
             absolute?: boolean;
@@ -7495,6 +7520,32 @@ export interface operations {
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readRestartEffects: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description what a restart would do to each run under way */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestartEffects"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
         };

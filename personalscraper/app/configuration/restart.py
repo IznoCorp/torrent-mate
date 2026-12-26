@@ -20,7 +20,7 @@ import subprocess
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -32,9 +32,11 @@ from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.config_service import _sha256
 from personalscraper.app.configuration.files import declared_files
+from personalscraper.app.configuration.restart_effects import WorkUnderWay, work_under_way
 from personalscraper.app.configuration.switches import without_switches
 from personalscraper.app.errors import AppConflict, RefusalCode
 from personalscraper.app.store.boot_repository import BootRepository, ConfigurationBoot
+from personalscraper.app.supervisor.model import RunRequest
 from personalscraper.logger import get_logger
 
 log = get_logger("app.configuration.restart")
@@ -183,6 +185,21 @@ class RestartStatus:
     restart_available: bool
 
 
+def supervisor_takes_workers(app: str) -> bool | None:
+    """Ask PM2 whether stopping a supervisor stops the workers it started.
+
+    Args:
+        app: The supervisor's PM2 app.
+
+    Returns:
+        Its ``treekill`` as PM2 has it now; ``None`` when PM2 does not answer or does not list it.
+    """
+    from personalscraper.app.system.components import read_pm2  # noqa: PLC0415 — the watch loads on first use
+
+    listed = (read_pm2() or {}).get(app)
+    return None if listed is None else listed.takes_children
+
+
 class ConfigurationRestart:
     """The restart owed, and the asking of one. One per process: it remembers the restart it asked."""
 
@@ -194,6 +211,8 @@ class ConfigurationRestart:
         boots: BootRepository,
         environ: Mapping[str, str] = os.environ,
         spawn: Callable[[list[str]], SpawnedRestart] = spawn_detached,
+        running: Callable[[], Iterable[RunRequest]] = tuple,
+        takes_workers: Callable[[str], bool | None] = supervisor_takes_workers,
     ) -> None:
         """Read one environment's restart status.
 
@@ -203,12 +222,16 @@ class ConfigurationRestart:
             boots: What each process loaded when it started.
             environ: The process's environment, which names its two PM2 apps.
             spawn: Starts the restart, detached.
+            running: Reads the requests under way.
+            takes_workers: Says whether stopping a supervisor stops its workers.
         """
         self._config_dir = config_dir
         self._env_path = env_path
         self._boots = boots
         self._environ = environ
         self._spawn = spawn
+        self._running = running
+        self._takes_workers = takes_workers
         self._asked: SpawnedRestart | None = None
         self._asking = threading.Lock()
 
@@ -224,7 +247,7 @@ class ConfigurationRestart:
     def restart(self, actor: Actor) -> None:
         """Ask PM2 to restart this environment's supervisor and web, after this answer is sent.
 
-        A run in progress is not stopped: its worker outlives the supervisor and is adopted.
+        What becomes of a run in progress is :meth:`effects`' answer; none forbids the restart.
         While a restart asked here still runs, a second ask starts nothing.
 
         Args:
@@ -233,10 +256,7 @@ class ConfigurationRestart:
         Raises:
             AppConflict: ``restart.not_configured`` — one of the two names is not set.
         """
-        apps = self._apps()
-        if apps is None:
-            raise AppConflict("No restart is configured for this instance.", code=RefusalCode.RESTART_NOT_CONFIGURED)
-        supervisor, web = apps
+        supervisor, web = self._configured()
         with self._asking:
             if self._asked is not None and self._asked.poll() is None:
                 return
@@ -245,6 +265,24 @@ class ConfigurationRestart:
                 ["sh", "-c", f"sleep 0.5; pm2 restart {shlex.quote(supervisor)}; pm2 restart {shlex.quote(web)}"]
             )
             log.warning("configuration_restart_asked", supervisor=supervisor, web=web, account=actor.account_id)
+
+    @requires("readRestartEffects")
+    def effects(self, actor: Actor) -> tuple[WorkUnderWay, ...]:
+        """Answer what a restart would do to each request under way, for the question asked before it.
+
+        Args:
+            actor: Who asks.
+
+        Returns:
+            One line per request under way, oldest first; empty when nothing runs.
+
+        Raises:
+            AppConflict: ``restart.not_configured`` — one of the two names is not set.
+        """
+        supervisor, _web = self._configured()
+        running = tuple(self._running())
+        # PM2 is asked only when something runs: its listing takes a second or two.
+        return work_under_way(running, takes_workers=self._takes_workers(supervisor)) if running else ()
 
     @requires("readConfigurationStatus")
     def status(self, actor: Actor) -> RestartStatus:
@@ -263,6 +301,20 @@ class ConfigurationRestart:
             files=tuple(sorted(frozenset().union(*stale.values()))),
             restart_available=self._apps() is not None,
         )
+
+    def _configured(self) -> tuple[str, str]:
+        """Name the two PM2 apps a restart takes, or refuse.
+
+        Returns:
+            The supervisor's and the web's.
+
+        Raises:
+            AppConflict: ``restart.not_configured`` — one of the two names is not set.
+        """
+        apps = self._apps()
+        if apps is None:
+            raise AppConflict("No restart is configured for this instance.", code=RefusalCode.RESTART_NOT_CONFIGURED)
+        return apps
 
     def _apps(self) -> tuple[str, str] | None:
         """Name the two PM2 apps a restart takes.

@@ -163,7 +163,7 @@ engine. The cross-cutting divergences come first because every domain carries th
 | `readLocks` | reshape | a MAINTENANCE run's hold drawn, not the pipeline's alone | §6 | arch § 12 |
 | `readSchedulers`, `readDisks`, `readIndexHealth`, `readDeletionJournal`, `readMaintenanceActions` | reshape | facts with state codes (a disk nearly full and an index anomaly count at the menu's Système badge — L24 OPEN 2 = A) | §8 | reg § 2, § 3 |
 | `runMaintenanceAction`, `runPipeline`, `killPipeline`, `pausePipeline`, `resumePipeline`, `setWatcher` | reshape | `{state, uid}` — `queued` is a state, never a refusal | §6 | reg § 2c |
-| `readSettings`, `readConfigurationFiles`, `readConfigurationFile`, `updateConfigurationFile`, `readSecrets`, `updateSecrets`, `readConfigurationStatus`, `restartWeb` | reshape | the settings as topics of rows (`id`, `key`, `type`, `displayedValue`…), `digest`, `restartRequired`, `conflict` | DOIT-3 | reg § 2 |
+| `readSettings`, `readConfigurationFiles`, `readConfigurationFile`, `updateConfigurationFile`, `readSecrets`, `updateSecrets`, `readConfigurationStatus`, `readRestartEffects`, `restartWeb` | reshape | the settings as topics of rows (`id`, `key`, `type`, `displayedValue`…), `digest`, `restartRequired`, `conflict` | DOIT-3 | reg § 2 |
 | `readVersion` | reshape | `commit` | — | reg § 2 |
 
 ### 1.6 Live events — `/api/v1/events` (v0: `/ws/events`)

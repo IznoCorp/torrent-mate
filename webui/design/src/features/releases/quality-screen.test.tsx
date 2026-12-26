@@ -127,6 +127,34 @@ beforeEach(() => {
   releases.data = [];
 });
 
+describe("a follow's choice not saved yet", () => {
+  it("is found again by the screen drawn anew", async () => {
+    const { keepDraft } = await import("../../lib/screen-draft");
+    held.follow = DUNE;
+    route.name = "tmdb:438631";
+    expect(checked((await readQualityScreen()).html, "data-qres")).toEqual(["1080p"]);
+
+    keepDraft("/quality/tmdb:438631", { floor: "720p", exception: true });
+    const { html } = await readQualityScreen();
+    keepDraft("/quality/tmdb:438631", {});
+
+    expect(checked(html, "data-qres")).toEqual(["720p"]);
+    expect(html).toMatch(/aria-checked="true"[^>]*data-qexception/);
+    expect(html).not.toMatch(/data-save-profile=""[^>]*disabled/);
+  });
+
+  it("promises a new search only when a request of the follow waits", async () => {
+    await i18next.changeLanguage("fr");
+    const { exceptionSaved } = await import("./quality-screen");
+    const waits = { foundNothing: 1, allFiltered: 0, inconclusive: 0, notSearched: 0 };
+
+    expect(i18next.t(exceptionSaved({ subtitlesAccepted: true, askCounts: waits }))).toContain("de nouveau"); // french-ok: the promise of a new search
+    const idle = i18next.t(exceptionSaved({ subtitlesAccepted: true }));
+    expect(idle).not.toContain("de nouveau"); // french-ok: the promise it must not make
+    expect(idle).toContain("VOSTFR acceptée"); // french-ok: what was saved
+  });
+});
+
 describe("the quality screen opened on the global profile", () => {
   it("names the profile « profil par défaut », not its id", async () => {
     route.name = "global";

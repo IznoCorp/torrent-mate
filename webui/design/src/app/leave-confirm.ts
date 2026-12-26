@@ -9,9 +9,12 @@
 // HERE before it leaves, so the confirmation is one, and no emitter asks it.
 //
 // WHAT WAITS IS THE PENDING EDITS' OWN ANSWER (`lib/pending-edits-door.ts`), the
-// table the save bar counts: there is no second dirty-tracker.
+// table the save bar counts: there is no second dirty-tracker. A SCREEN drawn over
+// a page holds its own (`lib/screen-draft.ts`) — a follow's quality, the ranking's
+// weights — and leaving it asks the same question (played on dev, 2026-12-26).
 import i18next from "../i18n";
 import { pendingEdits } from "../lib/pending-edits-door";
+import { draftsHeld, draftSteppedOff, type DraftsLeft } from "../lib/screen-draft";
 import { bridge, dialog } from "../lib/shell-doors";
 import { store } from "../lib/store-access";
 import { rowFor } from "./navigation";
@@ -55,12 +58,32 @@ function askFirst(from: string, to: string): boolean {
  */
 export function askToLeave(from: string, leave: () => void, stay?: () => void): void {
   const edits = pendingEdits();
-  if (edits === undefined || dialog === undefined) {
+  if (edits === undefined) {
     leave();
     return;
   }
-  const count = edits.waiting();
-  const page = i18next.t(rowFor(from)?.labelKey ?? "navigation.pages.cfg");
+  askBeforeLeaving({
+    nameKey: rowFor(from)?.labelKey ?? "navigation.pages.cfg",
+    waiting: edits.waiting(),
+    save: () => edits.save().then(() => edits.waiting() === 0),
+    drop: edits.drop,
+  }, leave, stay);
+}
+
+/**
+ * Opens the same confirmation over what a page or a screen holds unsaved.
+ *
+ * @param left What waits, what it is called, how it is saved and how it is dropped.
+ * @param leave What leaves, once the choice allows it.
+ * @param stay What « Rester » closes besides the confirmation, if anything.
+ */
+function askBeforeLeaving(left: DraftsLeft, leave: () => void, stay?: () => void): void {
+  if (dialog === undefined) {
+    leave();
+    return;
+  }
+  const count = left.waiting;
+  const page = i18next.t(left.nameKey);
   let entryLaid = false;
   const onceClosed = (act: () => void) => () => {
     if (!entryLaid) {
@@ -84,8 +107,8 @@ export function askToLeave(from: string, leave: () => void, stay?: () => void): 
         text: i18next.t("screens.settings.leaveSave"),
         tone: "primary",
         run: onceClosed(() => {
-          void edits.save().then(() => {
-            if (edits.waiting() === 0) leave();
+          void left.save().then((taken) => {
+            if (taken) leave();
           });
         }),
       },
@@ -93,7 +116,7 @@ export function askToLeave(from: string, leave: () => void, stay?: () => void): 
         text: i18next.t("screens.settings.leaveAbandon"),
         tone: "dangerOutline",
         run: onceClosed(() => {
-          edits.drop();
+          left.drop();
           leave();
         }),
       },
@@ -120,6 +143,15 @@ export function askToLeave(from: string, leave: () => void, stay?: () => void): 
  */
 export function heldLeave(to: string, leave: () => void, stay?: () => void): boolean {
   const from = currentPage();
+  // A SCREEN IS LEFT whatever page the verb lands on, the one under it included.
+  const drafts = walk.driven ? null : draftsHeld();
+  if (drafts !== null) {
+    askBeforeLeaving(drafts, () => {
+      // THE PAGE UNDER THE SCREEN may hold edits of its own, asked next.
+      if (!heldLeave(to, leave, stay)) leave();
+    }, stay);
+    return true;
+  }
   if (!askFirst(from, to)) return false;
   askToLeave(from, leave, stay);
   return true;
@@ -141,6 +173,30 @@ export function heldLeave(to: string, leave: () => void, stay?: () => void): boo
 export function heldBack(to: string): boolean {
   const from = currentPage();
   if (!askFirst(from, to)) return false;
+  return steppedBackOn(() => askToLeave(from, () => bridge.back()));
+}
+
+/**
+ * Holds a Retour that has stepped off a screen with changes unsaved.
+ *
+ * Read before anything of the landing: the entry under a screen is a page's, a panel's or another screen's, and the
+ * question is the same over each. The screen is drawn again from its draft, which outlives it.
+ *
+ * @returns True when the Retour is held; the ladder then does nothing more.
+ */
+export function heldScreen(): boolean {
+  const draft = walk.driven ? null : draftSteppedOff(decodeURIComponent(location.pathname));
+  if (draft === null) return false;
+  return steppedBackOn(() => askBeforeLeaving(draft, () => bridge.back()));
+}
+
+/**
+ * Steps forward again onto what a Retour has just left, then asks.
+ *
+ * @param ask Opens the question, once the entry has landed.
+ * @returns False when the step failed: the Retour then stands.
+ */
+function steppedBackOn(ask: () => void): boolean {
   try {
     bridge.forward();
   } catch (error) {
@@ -150,7 +206,7 @@ export function heldBack(to: string): boolean {
     return false;
   }
   walk.afterUnwind = () => {
-    askToLeave(from, () => bridge.back());
+    ask();
     return true;
   };
   return true;

@@ -13,8 +13,8 @@ stacked three entries and happened to be closed by the first Back's own redraw;
 a rule that only counted entries would pass on a panel that writes none and
 cannot be reopened. The two together are the shape.
 
-THE EDIT IS MADE THE WAY A READER MAKES IT — into the field, committed by the
-panel's own button — and not through `window.__changeSetting`. That seam was
+THE EDIT IS MADE THE WAY A READER MAKES IT — on the panel's own switch, which
+redraws the panel at each tap — and not through `window.__changeSetting`. That seam was
 tried first and this rule passed on it: it files a pending edit without
 re-producing the panel, so it measures the one path that cannot stack an entry.
 A hold must drive what the defect travels through.

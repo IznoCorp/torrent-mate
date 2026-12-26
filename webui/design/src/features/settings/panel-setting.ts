@@ -17,7 +17,8 @@ import { flattenSettings, savedFile, settingIdentifier, valueShown } from "./cat
 import { sharedQueryClient } from "../../lib/query-client";
 import { secretsQuery, settingsQuery } from "./queries";
 import { missingKeyOf } from "./provider-keys";
-import { askToRestart, restartService } from "./restart";
+import { askToRestart } from "./restart-question";
+import { restartService } from "./restart";
 import { saveEdits } from "./save-edits";
 import type { Secret, Setting, SettingsTopic } from "./types";
 import { panel, toast, redraw, icons } from "../../lib/shell-doors";
@@ -255,7 +256,7 @@ type SettingsVerbs = {
   /** Files what the panel holds: the one act that does (B-341). */
   commitEdit: (identifier: string) => void;
   /** Asks before cutting the service for the household (B-300, §17). */
-  askToRestart: () => void;
+  askToRestart: () => Promise<void>;
   /** Restarts, once the operator has said so. */
   restart: () => void | Promise<void>;
 };

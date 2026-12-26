@@ -379,15 +379,29 @@ def test_a_path_says_it_is_required_and_absolute(config_dir: Path, actor_with: C
 
     said = {
         key: (found[key][1].required, found[key][1].absolute)
-        for key in ("paths.staging_dir", "paths.torrent_complete_dir", "paths.data_dir", "web.host")
+        for key in ("paths.staging_dir", "paths.torrent_complete_dir", "paths.data_dir")
     }
     assert said == {
         "paths.staging_dir": (True, True),
         "paths.torrent_complete_dir": (True, True),
-        # A default stands for it: emptied, it goes back to that default.
-        "paths.data_dir": (False, True),
-        "web.host": (False, False),
+        # Its default changes nothing: emptied, it is saved as null, which its field refuses.
+        "paths.data_dir": (True, True),
     }
+
+
+def test_a_typed_setting_is_required_when_the_save_would_refuse_it_empty(
+    config_dir: Path, actor_with: Callable[..., Actor]
+) -> None:
+    """Whatever its default: the retries emptied were taken by the panel, then refused by the save (dev, 2026-12-26)."""
+    found = _settings(_topics(config_dir, actor_with(Right.CONFIGURATION_VIEW)))
+
+    assert found["trailers.ytdlp.retries"][1].required is True
+    assert found["web.host"][1].required is True
+    # An optional field takes null: emptied, it has no value.
+    assert found["acquire.max_release_size_gb"][1].required is False
+    # A switch and a list are never emptied that way.
+    assert found["trailers.enabled"][1].required is False
+    assert found["acquire.accepted_audio"][1].required is False
 
 
 def test_the_freeleech_only_list_names_the_trackers_it_can_hold(

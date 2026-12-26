@@ -22,7 +22,7 @@ import {
 import { bridge, panel, redraw, toast } from "../lib/shell-doors";
 import { store } from "../lib/store-access";
 import { reopenAddressedPanel } from "./addressed-panels";
-import { heldBack } from "./leave-confirm";
+import { heldBack, heldScreen } from "./leave-confirm";
 import { BACK_WINDOW, recordPath, walk } from "./page-switch";
 
 export type LayerRegistration = {
@@ -240,6 +240,10 @@ export function onEngineBack(
     if (settle) settle();
     return;
   }
+
+  /* A RETOUR THAT STEPPED OFF A SCREEN with changes unsaved is held, and asks — whatever it landed on. A layer over
+     that screen is not this case: its entry carries the screen's own address. */
+  if (direction === "BACK" && heldScreen()) return;
 
   /* A layer first: it is what sits on top, and it is what a back closes. THE
      DIALOG IS THE TOP RUNG (B-229): D1's third tier reads « Transient: no URL,

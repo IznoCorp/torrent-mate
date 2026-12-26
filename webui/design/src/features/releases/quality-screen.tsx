@@ -56,6 +56,7 @@ import {
   useFollowAt,
 } from "../../lib/own-quality";
 import { pendingEdits } from "../../lib/pending-edits-door";
+import { useDraftSaid, useScreenDraft } from "../../lib/screen-draft";
 import type { Schemas } from "../../lib/contract-schemas";
 
 // The id the GLOBAL profile is opened under (`/quality/global`): the filter that holds for every follow. It is an
@@ -71,6 +72,25 @@ const AUDIO_OPTIONS = ["VF", "VOSTFR", "VO"];
 
 // A medium's key, as a follow's operations take it: `<provider>:<providerId>`.
 const FOLLOW_KEY = /^[a-z]+:[^:\s]+$/;
+
+/** What a follow's screen holds unsaved: each field left out while nothing was picked for it. */
+type FollowDraft = { floor?: Resolution | null; exception?: boolean };
+
+/** Nothing picked: the stored values are drawn. */
+const UNTOUCHED: FollowDraft = {};
+
+/**
+ * The words of the exception as it was saved.
+ *
+ * A SEARCH IS PROMISED ONLY WHERE A REQUEST WAITS: a follow up to date has none to search again.
+ *
+ * @param follow The follow the server answered.
+ * @returns The translation key.
+ */
+export function exceptionSaved(follow: Pick<Schemas["Follow"], "subtitlesAccepted" | "askCounts">): string {
+  if (follow.subtitlesAccepted !== true) return "screens.profile.savedNoException";
+  return follow.askCounts === undefined ? "screens.profile.savedExceptionIdle" : "screens.profile.savedException";
+}
 
 /**
  * How many of a medium's listed releases a floor keeps.
@@ -216,14 +236,16 @@ function FollowProfile({ subject }: { subject: string }) {
   // second alone, and the first would be refused.
   const ownFloor = settable && isRequester(follow, rights);
   const stored = (follow?.ownQuality ?? null) as Resolution | null;
-  // THE CHOICE IS A DRAFT until « Enregistrer »: undefined while nothing was picked, and the stored floor is drawn.
-  const [draft, setDraft] = useState<Resolution | null | undefined>(undefined);
+  // THE CHOICE IS A DRAFT until « Enregistrer »: a field is left out while nothing was picked, and the stored one is
+  // drawn. It outlives the screen (`lib/screen-draft.ts`): « Retour » asks what becomes of it.
+  const address = `/quality/${subject}`;
+  const [draft, setDraft] = useScreenDraft(address, UNTOUCHED);
   const storedException = follow?.subtitlesAccepted === true;
-  const [exceptionDraft, setExceptionDraft] = useState<boolean | undefined>(undefined);
   const [saving, setSaving] = useState(false);
   const [outcome, setOutcome] = useState<string | null>(null);
-  const chosen = draft === undefined ? stored : draft;
-  const exception = exceptionDraft ?? storedException;
+  const chosen = draft.floor === undefined ? stored : draft.floor;
+  const exception = draft.exception ?? storedException;
+  const changes = settable ? Number(ownFloor && chosen !== stored) + Number(exception !== storedException) : 0;
   // FROM THE CACHE (invariant 4). THE MEDIUM'S RELEASES, not every release: the count is of what this medium was offered.
   const { data: listed } = useReleases(
     title ? baseTitle(title) : "",
@@ -234,26 +256,31 @@ function FollowProfile({ subject }: { subject: string }) {
   // nor rule of a follow that does not exist.
   const unfollowed = followsRead && follow === undefined && !ambiguous;
 
-  async function save(): Promise<void> {
-    if (key === null) return;
+  // SAID TAKEN BY THE SAVE ITSELF: false keeps the reader here, the refusal said on the page.
+  async function write(): Promise<boolean> {
+    if (key === null) return false;
     setSaving(true);
+    let taken = true;
+    let left = draft;
     // ONE PRESS, ONE WRITE PER SETTING CHANGED, each with its own answer: a floor saved beside an exception
     // refused says both.
     const sentences: string[] = [];
     const said = (answered: QualitySaved, saved: (follow: Schemas["Follow"]) => string) =>
       answered.kind === "saved" ? saved(answered.follow) : answered.kind === "held" ? t("screens.profile.held") : answered.words;
     try {
-      if (chosen !== stored) {
+      if (ownFloor && chosen !== stored) {
         const answered = await saveOwnQuality(client, key, chosen);
-        if (answered.kind === "saved") setDraft(undefined);
+        taken = taken && answered.kind !== "refused";
+        if (answered.kind === "saved") setDraft((left = { exception: left.exception }));
         sentences.push(said(answered, (now) =>
           t("screens.profile.savedFollow", { floor: now.quality ?? t("screens.profile.inForceDefault") })));
       }
       if (exception !== storedException) {
         const answered = await saveSubtitlesAccepted(client, key, exception);
-        if (answered.kind === "saved") setExceptionDraft(undefined);
+        taken = taken && answered.kind !== "refused";
+        if (answered.kind === "saved") setDraft((left = { floor: left.floor }));
         sentences.push(said(answered, (now) =>
-          t(now.subtitlesAccepted === true ? "screens.profile.savedException" : "screens.profile.savedNoException")));
+          t(exceptionSaved(now))));
       }
     } finally {
       setSaving(false);
@@ -262,7 +289,9 @@ function FollowProfile({ subject }: { subject: string }) {
     const words = [...new Set(sentences)].join(" ");
     setOutcome(words);
     toast?.show({ message: words });
+    return taken;
   }
+  const save = useDraftSaid(address, { nameKey: "screens.profile.name", waiting: changes, save: write });
 
   return (
     // A KEY NO STANDING FOLLOW CARRIES names no medium and is not the default profile: the bar says so, once the
@@ -309,7 +338,7 @@ function FollowProfile({ subject }: { subject: string }) {
                   role="radio"
                   aria-checked={chosen === null}
                   data-qres=""
-                  onClick={() => setDraft(null)}
+                  onClick={() => setDraft({ ...draft, floor: null })}
                 >
                   <span className={optionMark({ kind: "radio" })} />
                   <span className={optionLabel()}>
@@ -325,7 +354,7 @@ function FollowProfile({ subject }: { subject: string }) {
                     role="radio"
                     aria-checked={chosen === reso}
                     data-qres={reso}
-                    onClick={() => setDraft(reso)}
+                    onClick={() => setDraft({ ...draft, floor: reso })}
                   >
                     <span className={optionMark({ kind: "radio" })} />
                     <span className={optionLabel()}>
@@ -356,7 +385,7 @@ function FollowProfile({ subject }: { subject: string }) {
               role="checkbox"
               aria-checked={exception}
               data-qexception=""
-              onClick={() => setExceptionDraft(!exception)}
+              onClick={() => setDraft({ ...draft, exception: !exception })}
             >
               <span className={optionMark({ kind: "check" })} />
               <span className={optionLabel()}>
@@ -409,7 +438,7 @@ function FollowProfile({ subject }: { subject: string }) {
 
       {settable ? (
         <SaveAction
-          offered={chosen !== stored || exception !== storedException}
+          offered={changes > 0}
           saving={saving}
           outcome={outcome}
           onSave={() => void save()}

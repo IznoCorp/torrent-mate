@@ -847,7 +847,12 @@ def _build_configuration_services(
     config_dir = resolve_config_path()
     env_path = env_file_path()
     # The boots repository opens ``app.db``: reached call by call, so building stays inert.
-    restart = ConfigurationRestart(config_dir, env_path=env_path, boots=cast("BootRepository", _LazyBoots(app_store)))
+    restart = ConfigurationRestart(
+        config_dir,
+        env_path=env_path,
+        boots=cast("BootRepository", _LazyBoots(app_store)),
+        running=lambda: app_store.runs.running(),
+    )
     return ConfigurationServices(
         settings=SettingsCatalogue(config_dir, current_environment()),
         files=ConfigurationFiles(config_dir, changed=restart.stale_files),

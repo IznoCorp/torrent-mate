@@ -40,9 +40,13 @@ Nothing known.
 
 ## 4. Rare or cosmetic — fixed in groups by module, after the journeys
 
-- On dev the interface cannot restart the server: `torrentmate-v1-dev` runs without `PERSONALSCRAPER_PM2_NAME` and
-  `PERSONALSCRAPER_PM2_SUPERVISOR`, and no committed PM2 declaration holds that app. The interface now says so and offers
-  no button; the two variables are set by hand on the machine (`docs/reference/operations.md`).
+- On dev a restart kills the work under way: `torrentmate-supervisor-dev` runs with PM2's default `treekill`, on, where
+  the committed declaration of the preprod's and production's supervisors turns it off, and no committed declaration
+  holds dev's. A running maintenance command, pass or job is settled `killed` and nothing starts it again. The question
+  asked before the restart now names it and says so (`readRestartEffects`); the setting is made by hand on the machine.
+- « Retour » from the creation of a role or of an account drops what was typed without asking: the two forms do not hold
+  their fields as a draft of the screen (`webui/design/src/lib/screen-draft.ts`), as a follow's quality and the ranking
+  do. A provisional password is typed there, and a draft outlives its screen: it must not be kept so. Code, 2026-12-26.
 - **The address of a reassignment panel reopens nothing.** `?panel=reassign:…`, reloaded, draws the
   page alone: `app/addressed-panels.ts` lists no `reassign`, and the panel's subject carries a title,
   which that table refuses by ruling. It needs a subject made of served ids. Code, 2026-12-26.
