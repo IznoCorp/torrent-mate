@@ -381,19 +381,11 @@ def _already_gone(mounted: tuple[str, str]) -> bool:
     return listed_absent(category / name, root)
 
 
-def _the_one_holder(
-    holders: Sequence[IndexItem],
-    folders: Mapping[ItemId, set[str]],
-    known_folders: Mapping[tuple[str, str], int] | None,
-    key: tuple[Provider, str],
-) -> IndexItem:
+def _the_one_holder(holders: Sequence[IndexItem], key: tuple[Provider, str]) -> IndexItem:
     """The one library row a deletion's id names, or the refusal of a request that names none or several.
 
     Args:
         holders: The rows holding the id, of either kind.
-        folders: Each row's media folders, by row id.
-        known_folders: The folder counts the caller names, by ``(provider, provider id)``;
-            ``None`` for a caller that deletes nothing (the preview).
         key: The medium's provider and id.
 
     Returns:
@@ -401,10 +393,7 @@ def _the_one_holder(
 
     Raises:
         AppNotFound: ``media.not_found`` when no row holds the id.
-        AppConflict: ``media.ambiguous`` when several rows hold it, or when its one row sits in
-            several media folders whose count the caller does not name: one row in several folders
-            goes whole, and only for a caller that was told how many — any other request would
-            delete folders it never saw.
+        AppConflict: ``media.ambiguous`` when several rows hold it.
     """
     params = {"provider": key[0].value, "providerId": key[1]}
     if not holders:
@@ -412,9 +401,6 @@ def _the_one_holder(
     if len(holders) > 1:
         raise AppConflict("Several library rows hold this id.", code=RefusalCode.MEDIA_AMBIGUOUS, params=params)
     [row] = holders
-    held_in = len(folders.get(row.item_id, ()))
-    if held_in > 1 and known_folders is not None and known_folders.get((key[0].value, key[1])) != held_in:
-        raise AppConflict("Several media folders hold this id.", code=RefusalCode.MEDIA_AMBIGUOUS, params=params)
     return row
 
 
@@ -518,9 +504,9 @@ class LibraryDeletion:
             refs: The media, each by the one id the wire names; a medium named twice (by
                 one id twice, or by two of its ids) is deleted once.
             known_folders: For a medium the caller knows to sit in several media folders, how many,
-                by ``(provider, provider id)``: what :meth:`preview_deletion` listed. One row in
-                several folders goes whole only when the count named is the index's; any other
-                request is refused ``media.ambiguous``, as it always was (O-5 B).
+                by ``(provider, provider id)``: what :meth:`preview_deletion` listed. One row
+                whose deletion would remove several folders goes whole only when the count named
+                is theirs; any other request is refused ``media.ambiguous``, as it always was (O-5 B).
 
         Returns:
             The report: how many media went entirely, and what each deletion did.
@@ -531,8 +517,8 @@ class LibraryDeletion:
             AppConflict: ``library.locked`` while a run, a rescrape or a maintenance write runs, or a
                 tunnel's dispatch still holds one of the folders after ``LIBRARY_FOLDER_WAIT_S``;
                 ``media.ambiguous`` (``params.provider`` / ``params.providerId``) when two
-                or more rows hold an id, or one row's live files sit in two or more media folders
-                the request does not name the count of (operator ruling O-5 B), or when another
+                or more rows hold an id, or the deletion would remove two or more media folders of
+                one row that the request does not name the count of (operator ruling O-5 B), or when another
                 row holds live files in the medium's media folder. Nothing is deleted.
             AppNotFound: ``media.not_found`` (``params.provider`` / ``params.providerId``)
                 when no index row holds an id. Nothing is deleted.
@@ -719,8 +705,11 @@ class LibraryDeletion:
 
         Raises:
             AppNotFound: ``media.not_found`` when no row holds an id.
-            AppConflict: ``media.ambiguous`` when an id is held more than once, or when
-                another row holds live files in the medium's media folder.
+            AppConflict: ``media.ambiguous`` when an id is held more than once, when another row
+                holds live files in the medium's media folder, or when the deletion would remove
+                several media folders of one row whose count the caller does not name: one row in
+                several folders goes whole, and only for a caller that was told how many — any other
+                request would delete folders it never saw.
         """
         plans: list[_DeletionPlan] = []
         seen: set[tuple[Provider, str]] = set()
@@ -739,7 +728,7 @@ class LibraryDeletion:
                 movies, movie_folders = held_of(reader, ref, "movie")
                 shows, show_folders = held_of(reader, ref, "show")
                 holders, folders = [*movies, *shows], {**movie_folders, **show_folders}
-                row = _the_one_holder(holders, folders, known_folders, key)
+                row = _the_one_holder(holders, key)
                 if row.item_id in planned:
                     # One row named by two of its ids (its TVDB and its TMDB id): deleted once,
                     # under the first ref that named it.
@@ -776,6 +765,18 @@ class LibraryDeletion:
                     targets.setdefault(identity, found)
                     named.setdefault(identity, unicodedata.normalize("NFC", one[1]))
                     spelled.append(Path(one[0]) / one[1])
+                # The count asked of the caller is the one the preview hands it: the folders this plan
+                # would remove, never the index's (which also counts a folder the disks no longer list, a
+                # disk that is not mounted and a second spelling of one directory). A request never
+                # removes several folders it was not told of; a folder that is not removed asks no count.
+                if (
+                    len(targets) > 1
+                    and known_folders is not None
+                    and known_folders.get((provider.value, provider_id)) != len(targets)
+                ):
+                    raise AppConflict(
+                        "Several media folders hold this id.", code=RefusalCode.MEDIA_AMBIGUOUS, params=params
+                    )
                 plans.append(
                     _DeletionPlan(
                         ref=ref,

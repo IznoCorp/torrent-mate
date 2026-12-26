@@ -251,3 +251,45 @@ def test_a_lock_whose_holders_start_cannot_be_read_stays_held(tmp_path, monkeypa
 
     assert is_lock_held(lock_file)
     assert not acquire_lock(lock_file)
+
+
+def test_a_held_lock_reads_as_a_process_number_alone(tmp_path):
+    """The lock file holds the process number and nothing else, as every earlier reader expects.
+
+    The holder's start was written on a second line of the file: a process still running the code
+    before it (the seconds of a deploy, a hand command started earlier) read ``int(text.strip())``,
+    met a corrupt file, removed it and took a lock that was held.
+    """
+    lock_file = tmp_path / "item.lock"
+    assert acquire_lock(lock_file)
+
+    assert int(lock_file.read_text().strip()) == os.getpid()
+
+
+def test_a_start_recorded_for_another_lock_file_is_not_read(tmp_path, monkeypatch):
+    """A start left beside the name by an earlier holder says nothing of a lock written since.
+
+    A reader of the earlier code removes a stale lock and writes its own, the number alone: the
+    start still recorded beside the name is its dead predecessor's, never a reason to read the
+    live holder as gone.
+    """
+    import personalscraper.lock as lock_module
+
+    lock_file = tmp_path / "item.lock"
+    assert acquire_lock(lock_file)
+    lock_file.unlink()
+    lock_file.write_text(str(os.getpid()))
+    monkeypatch.setattr(lock_module, "_process_started", lambda pid: "another start")
+
+    assert is_lock_held(lock_file)
+    assert not acquire_lock(lock_file)
+
+
+def test_release_removes_the_recorded_start(tmp_path):
+    """A release leaves nothing beside the lock's name but the directory's claim guard."""
+    lock_file = tmp_path / "item.lock"
+    assert acquire_lock(lock_file)
+
+    release_lock(lock_file)
+
+    assert sorted(path.name for path in tmp_path.iterdir()) == [".claim.guard"]

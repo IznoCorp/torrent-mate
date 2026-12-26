@@ -4646,7 +4646,7 @@ export interface operations {
                         /** @enum {string} */
                         provider: "tvdb" | "tmdb" | "imdb";
                         providerId: string;
-                        /** @description how many media folders `previewLibraryDeletion` listed for this medium, when more than one. A medium whose one library row sits in several folders is deleted whole only when this is the count the index holds; absent or different, the request is refused `media.ambiguous` */
+                        /** @description how many media folders `previewLibraryDeletion` listed for this medium, when more than one. A medium whose deletion would remove several folders is deleted whole only when this is their count, the folders `previewLibraryDeletion` lists (a folder the disks no longer list is not counted); absent or different, the request is refused `media.ambiguous` */
                         folders?: number | null;
                     }[];
                 };
