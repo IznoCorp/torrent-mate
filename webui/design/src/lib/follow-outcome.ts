@@ -230,7 +230,8 @@ export function refusedByProfile(follow: Pick<Follow, "searchRefusals">): boolea
  * What a pending follow says of its last search, from what the server serves — never one sentence for all.
  *
  * Releases exist and the profile rejects them all (`allFiltered`) wins; then a search that concluded nothing about
- * what the trackers hold (`searchInconclusive`: an outage, a broken key — never « rien trouvé »); then a search that
+ * what the trackers hold (`searchInconclusive`: an outage, a broken key — never « rien trouvé » — the broken key
+ * named by `searchKeyRefused`, which says its own sentence); then a search that
  * found nothing; else it was not searched yet. Where the server says what refused the releases, or that the trackers
  * returned none, that sentence stands in for the bare one — for an inconclusive search too: the server serves a
  * refusal there only for a dead swarm, whose releases it read and counted.
@@ -244,6 +245,9 @@ export function outcomeSentence(follow: Follow, t: TFunction): string {
   const verdict = refusalSentence(follow, t);
   const refused = verdict === null ? null : t("screens.acquisition.verdictSentence", { verdict });
   if (follow.allFiltered === true) return refused ?? t("screens.acquisition.noConformRelease");
+  // A REFUSED IDENTIFIER IS NOT AN OUTAGE ([888]): « n'a rien conclu » sent its reader to wait for what only
+  // the trackers' settings repair. The server names it beside the inconclusive search, and it speaks first.
+  if (follow.searchKeyRefused === true) return t("screens.acquisition.searchKeyRefused");
   if (follow.searchInconclusive === true) return refused ?? t("screens.acquisition.searchInconclusive");
   if (follow.searches > 0) return refused ?? t("surfaces.card.searchVerdictBare");
   return t("screens.acquisition.notSearchedYet");

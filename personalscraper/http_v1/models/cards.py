@@ -388,6 +388,7 @@ class QueueCardModel(ContractModel):
         replacing: Its acquisition replaces the copy the library holds, from the ask until the replacement ends
             (row 1012); left out otherwise.
         search_queued: The pass asked for its follow waits in the supervisor's queue; left out otherwise.
+        tracker_key_refused: Every tracker refused its last search for the identifier given; left out otherwise.
     """
 
     journey_id: str | None
@@ -417,6 +418,7 @@ class QueueCardModel(ContractModel):
     next_search_at: float | None = None
     replacing: bool | None = None
     search_queued: bool | None = None
+    tracker_key_refused: bool | None = None
 
     @classmethod
     def from_card(cls, card: Card) -> QueueCardModel:
@@ -466,6 +468,7 @@ class QueueCardModel(ContractModel):
             "all_filtered": card.all_filtered,
             "replacing": card.replacing,
             "search_queued": card.search_queued,
+            "tracker_key_refused": card.tracker_key_refused,
         }
         values.update({name: True for name, holds in said.items() if holds})
         return cls(**values)

@@ -1847,6 +1847,7 @@
       "setAsideByLastSearch": "Laissées de côté par la dernière recherche : {{causes}}.",
       "notSearchedYet": "Pas encore cherché.",
       "searchInconclusive": "La dernière recherche n'a rien conclu.",
+      "searchKeyRefused": "Les trackers refusent l'identifiant qui leur est donné : rien ne peut être cherché tant qu'il n'est pas corrigé, dans Trackers.",
       "asks_one": "{{count}} demande",
       "asks_other": "{{count}} demandes",
       "askCount": "{{count}} {{outcome}}",
@@ -2774,6 +2775,7 @@
       "searchFiltered": "Cherché, des releases existent, aucune ne passe le profil — prochaine recherche le {{day}}.",
       "searchFilteredDue": "Cherché, des releases existent, aucune ne passe le profil — prochaine recherche à la prochaine passe.",
       "searchFilteredBare": "Cherché, des releases existent, aucune ne passe le profil.",
+      "trackerKeyRefused": "Les trackers refusent l'identifiant qui leur est donné : rien ne peut être cherché tant qu'il n'est pas corrigé, dans Trackers.",
       "requester": {
         "qbittorrent": "ajouté par {{name}}, dans qBittorrent",
         "follow": "suivi par {{name}}",

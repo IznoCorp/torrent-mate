@@ -519,6 +519,8 @@ class Card:
             (row 1012): the card says the held version will be replaced at the filing.
         search_queued: The pass asked for its follow waits in the supervisor's queue, not started: its ask is
             in the queue, said on the season's row as long as it waits.
+        tracker_key_refused: Its last search was refused by every tracker for the identifier it gave
+            (``tracker_auth``): the block waits on the trackers' settings, and the card says so.
     """
 
     journey_id: TunnelId | None
@@ -547,6 +549,7 @@ class Card:
     next_search_at: int | None = None
     replacing: bool = False
     search_queued: bool = False
+    tracker_key_refused: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -1159,6 +1162,10 @@ _NOT_FOUND_OUTCOMES: Final = frozenset({"no_candidates", "no_matching_episode", 
 #: :data:`_NOT_FOUND_OUTCOMES` it stays a block, in « À traiter » (the auditor's ruling of 2026-12-22): only a
 #: new profile or a conforming release lifts it. Nothing is being grabbed either, so its card says « cherché ».
 _FILTERED_OUTCOME: Final = "all_filtered"
+
+#: The verdict of a search every tracker refused for the identifier it gave: no wait repairs it, the
+#: trackers' settings do. Its row is blocked, and its card says why ([888]).
+_KEY_REFUSED_OUTCOME: Final = "tracker_auth"
 
 #: The verdicts of a search its trackers did not answer: an outage, never a statement about what they
 #: hold. Such a row stays in flight; the outage of the tracker that holds it is ONE card (ruling A).
@@ -2050,6 +2057,8 @@ class CardReads:
             next_search_at=acquisition.next_search_at,
             replacing=acquisition.replacing,
             search_queued=acquisition.status == _PENDING and acquisition.search_queued,
+            tracker_key_refused=acquisition.status == _PENDING
+            and acquisition.last_search_outcome == _KEY_REFUSED_OUTCOME,
         )
 
     @staticmethod

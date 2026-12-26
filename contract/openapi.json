@@ -9162,6 +9162,10 @@
           "searchQueued": {
             "type": "boolean",
             "description": "a pass asked for this acquisition's follow (a prime, a search or a grab: a season asked, a film taken) waits in the supervisor's queue, not started, and the row is still pending: its ask is in the queue. The season's row says « En file » from it, on every device and after a reload. Left out otherwise."
+          },
+          "trackerKeyRefused": {
+            "type": "boolean",
+            "description": "the last search of this waiting acquisition was refused by every tracker for the identifier it gave (the engine's `tracker_auth` verdict): the card is blocked, no wait repairs it, and the interface says the trackers' identifier is to be corrected. Served only when true"
           }
         },
         "required": [
@@ -9493,6 +9497,10 @@
           "searchInconclusive": {
             "type": "boolean",
             "description": "a row waiting on a search was searched and the search concluded nothing about what the trackers hold (an outage, a broken key, an API error): the card must not say « nothing found » (row 615). Left out otherwise"
+          },
+          "searchKeyRefused": {
+            "type": "boolean",
+            "description": "a row waiting on a search was refused by every tracker for the identifier it gave (the engine's `tracker_auth` verdict): served beside `searchInconclusive`, so the card says the identifier is refused and never the outage's sentence. Left out otherwise"
           },
           "askCounts": {
             "$ref": "#/components/schemas/AskCounts",

@@ -1887,6 +1887,26 @@ def test_a_pending_row_whose_ask_waits_in_the_queue_says_so_on_its_card(
     assert {card.season: card.search_queued for card in queue.in_flight} == {2: True, 3: False}
 
 
+def test_a_pending_row_every_tracker_refused_the_key_of_says_so_on_its_card(
+    reads: CardReads, acquisitions: FakeAcquisitions
+) -> None:
+    """[888]: a search every tracker refused for its identifier blocks its card, and the card says why."""
+    acquisitions.add(
+        _acquisition(
+            1, ALICE, status="pending", grabbed_hash=None, grabbed_at=None, last_search_outcome="tracker_auth"
+        )
+    )
+    acquisitions.add(
+        _acquisition(
+            2, ALICE, status="pending", grabbed_hash=None, grabbed_at=None, last_search_outcome="all_filtered"
+        )
+    )
+
+    queue = reads.queue(_actor(ALICE))
+
+    assert {card.wanted_id: card.tracker_key_refused for card in queue.blocked} == {1: True, 2: False}
+
+
 def test_a_staged_folder_no_tunnel_carries_is_in_the_staging(
     reads: CardReads, repository: TunnelRepository, folders: FakeFolders
 ) -> None:

@@ -101,6 +101,8 @@ export type MediumCard = {
   foundNothing?: boolean;
   /** Releases exist and his profile rejects every one (with `foundNothing`): the card says it in words (row 616). */
   allFiltered?: boolean;
+  /** Every tracker refused its last search for the identifier given: the block says why ([888]). */
+  trackerKeyRefused?: boolean;
   /** When its own cadence tier makes its next search due, epoch seconds (row 585). */
   nextSearchAt?: number | null;
   /** The environment schedules no search: the verdict promises none (the tab says it, from the scheduler's answer). */
@@ -532,6 +534,8 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
       // `step_error` its rung carries (K4b-G8).
       : medium.failedStep ? escapeMarkup(failedStepSaid(medium.failedStep, medium.failedReason))
       : onLadder?.reason ? escapeMarkup(onLadder.reason)
+      // A REFUSED IDENTIFIER IS THE BLOCK'S CAUSE ([888]): the card stood in « À traiter » with no word.
+      : medium.trackerKeyRefused === true ? escapeMarkup(i18next.t("surfaces.card.trackerKeyRefused"))
       // NO NEXT SEARCH IS PROMISED WHERE NONE IS SCHEDULED: the row's due date is only when the pass
       // would take it, and « à la prochaine passe » beside « Recherche automatique : arrêtée » was a lie.
       : medium.foundNothing

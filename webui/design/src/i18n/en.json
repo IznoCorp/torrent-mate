@@ -1847,6 +1847,7 @@
       "setAsideByLastSearch": "Left aside by the last search: {{causes}}.",
       "notSearchedYet": "Not searched yet.",
       "searchInconclusive": "The last search concluded nothing.",
+      "searchKeyRefused": "The trackers refuse the identifier they are given: nothing can be searched until it is corrected, in Trackers.",
       "asks_one": "{{count}} ask",
       "asks_other": "{{count}} asks",
       "askCount": "{{count}} {{outcome}}",
@@ -2774,6 +2775,7 @@
       "searchFiltered": "Searched, releases exist but none passes the profile — next search on {{day}}.",
       "searchFilteredDue": "Searched, releases exist but none passes the profile — next search on the next pass.",
       "searchFilteredBare": "Searched, releases exist but none passes the profile.",
+      "trackerKeyRefused": "The trackers refuse the identifier they are given: nothing can be searched until it is corrected, in Trackers.",
       "requester": {
         "qbittorrent": "added by {{name}}, in qBittorrent",
         "follow": "followed by {{name}}",

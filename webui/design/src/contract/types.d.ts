@@ -2175,6 +2175,8 @@ export interface components {
             replacing?: boolean;
             /** @description a pass asked for this acquisition's follow (a prime, a search or a grab: a season asked, a film taken) waits in the supervisor's queue, not started, and the row is still pending: its ask is in the queue. The season's row says « En file » from it, on every device and after a reload. Left out otherwise. */
             searchQueued?: boolean;
+            /** @description the last search of this waiting acquisition was refused by every tracker for the identifier it gave (the engine's `tracker_auth` verdict): the card is blocked, no wait repairs it, and the interface says the trackers' identifier is to be corrected. Served only when true */
+            trackerKeyRefused?: boolean;
         };
         /** @description A library row as a LISTING shows it: facts, never a pre-formatted line (X4/X5) — the interface composes the line under the title from `year` and `kind` in its own words. The recents carry no category, so the category lives on LibraryItem. */
         LibraryRow: {
@@ -2282,6 +2284,8 @@ export interface components {
             allFiltered?: boolean;
             /** @description a row waiting on a search was searched and the search concluded nothing about what the trackers hold (an outage, a broken key, an API error): the card must not say « nothing found » (row 615). Left out otherwise */
             searchInconclusive?: boolean;
+            /** @description a row waiting on a search was refused by every tracker for the identifier it gave (the engine's `tracker_auth` verdict): served beside `searchInconclusive`, so the card says the identifier is refused and never the outage's sentence. Left out otherwise */
+            searchKeyRefused?: boolean;
             /** @description the follow's WAITING wanted rows counted per outcome of their last search: a fact about the asks, never about the catalogue — a follow with no catalogue ("Non vérifié") still says what its asks found (« 18 demandes · rien trouvé »), whatever the catalogue holds. Left out when no row waits on a search (row 633) */
             askCounts?: components["schemas"]["AskCounts"];
             /** @description what the latest concluded search of a row waiting on a search found and which demand of the quality profile refused it: the card names the cause apart from « nothing found ». Left out when no waiting row's search concluded (row 857) */
