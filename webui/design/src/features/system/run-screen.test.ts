@@ -45,7 +45,7 @@ describe("a passage's facts", () => {
       optionsJson: null, outputTail: null,
     };
     const text = renderToStaticMarkup(createElement(RunBody, { run })).replace(/<[^>]*>/g, "").replace(/\s+/g, " ");
-    expect(text).toMatch(/en ligne de commande · début 14\/07 .* · 1 s · à blanc/); // french-ok: the rendered line
+    expect(text).toMatch(/en ligne de commande · début le 14 juillet à .* · 1 s · à blanc/); // french-ok: the rendered line
   });
 });
 

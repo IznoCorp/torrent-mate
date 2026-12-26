@@ -22,6 +22,7 @@ import { detectionWords, type DetectionCounts } from "./detection-words";
 import { blockedStep, endedAfterRun, lateFailure, passageOutcome } from "./outcome";
 import { usePipelineHistory, usePipelineState } from "./queries";
 import { commandName } from "./compose";
+import { momentOf } from "../../lib/clock";
 import { unbroken } from "../../lib/unbroken";
 import "./run-verbs";
 import type { ReactElement } from "react";
@@ -56,18 +57,26 @@ const DETECTION_COMMAND = "follow-detect";
  * « 02 h 17 » in the list and « 02 h 18 » in its header, two instants taken for one.
  *
  * @param run The run.
- * @returns The day and the hour, in the shape the page already uses, led by its meaning.
+ * @returns The moment, in the page's one date style, led by its meaning.
  */
 export function whenItRan(run: Pick<RunSummary, "startedAt"> & Partial<Pick<RunSummary, "endedAt" | "subject">>): string {
   const filed = Boolean(run.subject && run.endedAt);
-  const instant = new Date(filed && run.endedAt ? run.endedAt : run.startedAt);
-  const day = String(instant.getDate()).padStart(2, "0");
-  const month = String(instant.getMonth() + 1).padStart(2, "0");
-  const hour = String(instant.getHours()).padStart(2, "0");
-  const minute = String(instant.getMinutes()).padStart(2, "0");
-  return i18next.t(filed ? "screens.system.runEnd" : "screens.system.runStart", {
-    when: `${day}/${month} ${hour} h ${minute}`,
-  });
+  return i18next.t(filed ? "screens.system.runEnd" : "screens.system.runStart", { when: momentItRan(run) });
+}
+
+/**
+ * The instant a passage is dated by, in the one date style of the page.
+ *
+ * ONE DATE STYLE ON SYSTÈME (preprod reading of 2026-12-26): the history read « 26/12 05 h 55 » beside the
+ * services' « depuis le 23 décembre à 21 h 02 » and the schedulers' « le 25 décembre à 06 h 30 ». Every moment
+ * of the page is said by the clock's one wording: the hour alone today, the day and the hour before.
+ *
+ * @param run The run.
+ * @returns The moment, with no word of what it is.
+ */
+export function momentItRan(run: Pick<RunSummary, "startedAt"> & Partial<Pick<RunSummary, "endedAt" | "subject">>): string {
+  const filed = Boolean(run.subject && run.endedAt);
+  return momentOf(Date.parse(filed && run.endedAt ? run.endedAt : run.startedAt) / 1000);
 }
 
 /**

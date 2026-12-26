@@ -94,6 +94,18 @@ describe("the worker's push listener", () => {
     expect(worker.shown.map((one) => one.title)).toEqual([words.title.replace("{{tracker}}", "c411"), "Low ratio on c411"]);
   });
 
+  // A scheduled job that failed pushed nothing (preprod reading of 2026-12-25); its push carries the job's id, and
+  // the device names it from the catalogue.
+  it("names a failed scheduled job in the recipient's words, and leaves an id it does not know as it came", async () => {
+    const worker = bootWorker();
+    const words = (french as unknown as { push: { jobs: Record<string, string> } }).push.jobs;
+    await worker.push({ data: { code: "system.run_failed.job", params: JSON.stringify({ job: "search" }), language: "fr" } });
+    await worker.push({ data: { code: "system.run_failed.job", params: JSON.stringify({ job: "new-job" }), language: "fr" } });
+    expect(worker.shown[0]!.options.body).toContain(words.search);
+    expect(worker.shown[0]!.options.body).not.toContain("« search »"); // french-ok: the rendered quotes
+    expect(worker.shown[1]!.options.body).toContain("new-job");
+  });
+
   it.each([
     ["no language", undefined],
     ["a language the interface does not speak", "de"],

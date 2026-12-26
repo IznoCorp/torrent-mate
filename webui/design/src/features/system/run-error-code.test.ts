@@ -43,6 +43,10 @@ const CODES: Record<Exclude<Code, typeof HEALTH>, Record<string, string | number
   job_failed: { code: 1 },
   config_invalid: {},
   engine_error: {},
+  search_inconclusive: {},
+  follow_not_active: {},
+  release_gone: {},
+  release_not_taken: {},
 };
 
 /** The codes whose engine text is kept as a detail under their words. */
@@ -129,6 +133,16 @@ describe("a job that failed in the worker (the Run page drew « RegistryConfigEr
       health.log_errors_other.replace("{{count}}", "4"),
     ].join(" "));
     expect(detailOf(found)).toBe(lines);
+  });
+
+  // Preprod reading of 2026-12-26: a health check recorded before its findings were kept read « the job exited 1 »
+  // beside « anomalies relevées : 1 », with no word on which.
+  it("says a check recorded before its findings were kept did not record which, and prints no English line", () => {
+    speak("fr");
+    const old = { error: "the job exited 1", errorCode: HEALTH as Code, errorParams: { count: 1, unrecorded: 1 } };
+    const health = FR.screens.run.health;
+    expect(failureOf(old)).toBe(`${health.found_one.replace("{{count}}", "1")} ${health.unrecorded}`);
+    expect(detailOf(old)).toBeUndefined();
   });
 
   it("draws no detail for a code whose words carry its facts", () => {

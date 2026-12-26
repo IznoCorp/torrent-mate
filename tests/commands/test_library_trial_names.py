@@ -169,8 +169,8 @@ def test_library_clean_trial_names_its_entries_in_french(tmp_path: Path, test_co
 
     assert result.exit_code == 0, result.output
     assert sorted(line for line in result.output.splitlines() if str(movie) in line) == [
-        f"[DRY-RUN] Supprimerait (dossier vide) : {movie / 'empty'} (0 o)",  # french-ok: rendered output
-        f"[DRY-RUN] Supprimerait (fichier parasite) : {movie / '.DS_Store'}",  # french-ok: rendered output
+        f"[ESSAI À BLANC] Supprimerait (dossier vide) : {movie / 'empty'} (0 o)",  # french-ok: rendered output
+        f"[ESSAI À BLANC] Supprimerait (fichier parasite) : {movie / '.DS_Store'}",  # french-ok: rendered output
     ]
 
 

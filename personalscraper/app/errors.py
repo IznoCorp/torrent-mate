@@ -68,6 +68,7 @@ class RefusalCode(StrEnum):
     PASSWORD_RESET_OWN = "password.reset_own"
     PLEX_UNREACHABLE = "plex.unreachable"
     PLEX_SERVER_UNREACHABLE = "plex.server_unreachable"
+    PLEX_NOT_CONFIGURED = "plex.not_configured"
     PLEX_TOKEN_REFUSED = "plex.token_refused"
     PLEX_PIN_UNKNOWN = "plex.pin_unknown"
     PLEX_PIN_EXPIRED = "plex.pin_expired"

@@ -2,10 +2,10 @@
 //
 // They act on THE MATCH ITSELF: the operator judges the match Plex made without
 // being sent through the candidates screen to confirm it. « Confirmer » answers
-// at once and takes the card off « À traiter ». « Corriger » SENDS NOTHING: it
-// opens the candidates screen on the identity held, and the correction is sent
-// by the pick, carrying the identity picked — leaving the screen without one
-// leaves the match to confirm, the card where it was.
+// at once and takes the card off « À traiter ». « Corriger » SENDS THE CORRECTION
+// AT ONCE, carrying the identity the card holds (RULINGS 24): the medium is
+// matched again to what we hold, and no candidates screen is opened. The
+// resolution screen sends the same answer with the identity picked there.
 //
 // « ABANDONNER » IS THE WAY OUT WHEN PLEX NEVER SHOWS THE ITEM (the operator, 2026-11-30; DOIT-7):
 // « Corriger » is refused while Plex shows nothing and « Revérifier » blocks again when nothing
@@ -184,7 +184,6 @@ export function installPlexVerbs(client: QueryClient): void {
   registerVerb("plex-confirm", (title, element) => {
     void answerMatch("confirm", title, undefined, idOn(element, "journeyId"));
   });
-  // The screen opens on the identity held; nothing is sent until a pick.
   // « CORRIGER » MATCHES IT TO WHAT WE HOLD (RULINGS 24): the identity held is
   // the correction, so no candidates screen is asked for.
   registerVerb("plex-correct", (title, element) => {

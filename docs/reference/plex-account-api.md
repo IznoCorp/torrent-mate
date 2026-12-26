@@ -201,7 +201,8 @@ password had opened (`plex_sign_in.password_dropped`, logged once the link is co
 | plex.tv refused the token the PIN yielded | 401 `plex.token_refused` |
 | an account an Admin cut | 403 `auth.access_disabled` |
 | plex.tv silent | 503 `plex.unreachable` |
-| no `PLEX_TOKEN`, the server silent, its identifier empty, or plex.tv refusing the server's token | 503 `plex.server_unreachable` |
+| no Plex server configured (no `PLEX_TOKEN`) | 503 `plex.not_configured` |
+| the server silent, its identifier empty, or plex.tv refusing the server's token | 503 `plex.server_unreachable` |
 
 A refusal `auth.refused` or `auth.access_disabled` uses the PIN: polling it again answers
 `plex.pin_unknown` without asking plex.tv. A 503 leaves the PIN open.

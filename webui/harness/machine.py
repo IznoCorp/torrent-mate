@@ -68,7 +68,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 # whichever side wandered.
 VOCABULARY = {
     "success": {"à l'heure", "réussi", "joignable", "de la place", "aucune"},
-    "alert": {"hors ligne", "en retard", "échoué", "des erreurs"},
+    "alert": {"hors ligne", "en retard", "échoué"},
     "warning": {"bientôt plein", "à nettoyer"},
 }
 
@@ -139,7 +139,7 @@ BLOCKS = (
 # now, and say their outcome as a word with no badge, so there is no tone to
 # agree with a word. R182 holds the history.
 DERIVED = (
-    ("Erreurs de code", "codeErrors", "code-error row", None),
+    ("Passages en échec", "codeErrors", "code-error row", None),
 )
 
 # WHAT THE WORD-AGREEMENT HALF CANNOT REACH TODAY, named rather than assumed:

@@ -15,6 +15,8 @@ import html
 import importlib.util
 import json
 import re
+import shutil
+import subprocess
 import sys
 from types import ModuleType
 
@@ -155,6 +157,7 @@ def test_every_refusal_of_the_plex_door_has_its_words_on_the_page(language: str)
         "auth.rate_limited",
         "plex.unreachable",
         "plex.server_unreachable",
+        "plex.not_configured",
         "plex.token_refused",
         "plex.pin_unknown",
         "plex.pin_expired",
@@ -179,3 +182,90 @@ def test_the_doors_script_calls_public_operations_only() -> None:
 
     for operation in ("startPlexSignIn", "signInWithPlex"):
         assert isinstance(OPERATION_RIGHTS[operation], Public), operation
+
+
+# Drives the Plex door of the served page under node: `status` and `code` are what the start answers.
+PLEX_DRIVER = """
+const script = process.argv[1];
+const answered = { status: Number(process.argv[2]), code: process.argv[3] };
+const made = {};
+const element = () => ({
+  hidden: true, textContent: '', type: 'password', listeners: {},
+  setAttribute() {}, querySelector() { return element(); },
+  addEventListener(name, handler) { this.listeners[name] = handler; },
+});
+const found = (selector) => (made[selector] = made[selector] || element());
+globalThis.window = { open: () => ({ location: {}, close() {} }) };
+globalThis.location = { replace() {} };
+globalThis.document = {
+  currentScript: { dataset: { refusals: process.argv[4] } },
+  querySelector: (selector) =>
+    selector === 'script[data-return-to]' ? { dataset: { returnTo: '"/"' } } : found(selector),
+};
+globalThis.fetch = () => Promise.resolve({
+  ok: false, status: answered.status,
+  json: () => answered.code ? Promise.resolve({ code: answered.code }) : Promise.reject(new Error('no body')),
+});
+(async () => {
+  new Function(script)();
+  found('[data-part="login/plex-submit"]').listeners.click();
+  await new Promise((settle) => setTimeout(settle, 20));
+  const refusal = found('[data-part="login/plex-refusal"]');
+  console.log(JSON.stringify({
+    refusal: refusal.hidden ? null : refusal.textContent,
+    unreachable: !found('[data-part="login/plex-unreachable"]').hidden,
+    password: !found('#loginform').hidden,
+  }));
+})();
+"""
+
+
+def _tap_plex(status: int, code: str = "") -> dict[str, object]:
+    """Tap the served page's Plex button under node, the start answered once.
+
+    Args:
+        status: What ``startPlexSignIn`` answers.
+        code: The refusal code in its body; none when empty.
+
+    Returns:
+        ``refusal``: the refusal line's words, None while hidden; ``unreachable``: whether the « Plex does not
+        answer » line shows; ``password``: whether the password form is open.
+    """
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("no node on this machine — the doors' script cannot be driven here")
+    words = {
+        "": "Invalid credentials",
+        "plex.not_configured": "No Plex server is configured.",
+        "plex.unreachable": "Plex does not answer.",
+    }
+    run = subprocess.run(
+        [node, "-e", PLEX_DRIVER, (DESIGN / "boot" / "doors.js").read_text(encoding="utf-8"), str(status), code]
+        + [json.dumps(words)],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    )
+    return dict(json.loads(run.stdout))
+
+
+def test_a_plex_server_that_is_not_configured_is_said_so_on_the_served_page() -> None:
+    """Row 741: every 503 of the Plex door read « Plex does not answer », a server never set up included."""
+    said = _tap_plex(503, "plex.not_configured")
+
+    assert said == {"refusal": "No Plex server is configured.", "unreachable": False, "password": True}
+
+
+def test_plex_tv_down_keeps_its_own_line_on_the_served_page() -> None:
+    """The page words ``plex.unreachable`` too: said as a refusal, the « Plex does not answer » line never showed.
+
+    ``tests/app_e2e/test_front_door.py::test_plex_not_answering_opens_the_password`` waits for that line.
+    """
+    assert _tap_plex(503, "plex.unreachable") == {"refusal": None, "unreachable": True, "password": True}
+
+
+def test_a_503_with_no_code_the_page_words_still_says_plex_does_not_answer() -> None:
+    """A proxy's 503, or a code the page carries no words for: the door of last resort opens."""
+    assert _tap_plex(503) == {"refusal": None, "unreachable": True, "password": True}
+    assert _tap_plex(503, "plex.unknown_later")["unreachable"] is True

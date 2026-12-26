@@ -590,14 +590,18 @@ class TestStart:
         assert refusal.code is RefusalCode.PLEX_UNREACHABLE
         assert store.pins.pin(PIN_ID) is None
 
-    def test_no_server_configured_is_server_unreachable_and_asks_nothing(
+    def test_no_server_configured_says_not_configured_and_asks_nothing(
         self, store: AppStore, plextv: _PlexTv, clock: _Clock, bus: EventBus
     ) -> None:
-        """No Plex server to check access against: 503 ``plex.server_unreachable`` before plex.tv is asked."""
+        """No Plex server to check access against: 503 ``plex.not_configured`` before plex.tv is asked.
+
+        Row 741: it answered ``plex.server_unreachable``, so the door said a server that was never set up
+        « does not answer ».
+        """
         door = _build(store, plextv, None, clock, bus, None)
         refusal = _refusal(lambda: door.start(_CLIENT))
         assert isinstance(refusal, AppUnavailable)
-        assert refusal.code is RefusalCode.PLEX_SERVER_UNREACHABLE
+        assert refusal.code is RefusalCode.PLEX_NOT_CONFIGURED
         assert plextv.calls == []
 
     def test_no_server_is_logged_once_however_many_starts(

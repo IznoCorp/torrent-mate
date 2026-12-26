@@ -92,6 +92,7 @@ from personalscraper.app.supervisor.model import (
     RunKind,
     RunRequest,
     RunTrigger,
+    ScheduledJob,
 )
 from personalscraper.conf.isolation import EnvironmentIsolationError, assert_prod_scoped
 from personalscraper.conf.loader import load_config
@@ -615,8 +616,12 @@ def acquisition_body(opener: EngineOpener = open_engine) -> Body:
                 if recorder is not None:
                     recorder.record_counts(counts, step=command, status=status)
 
+            causes: list[RunErrorCode] = []
             with opener(config, settings, job) as engine:
-                code = run_acquisition_job(job, engine, run_uid=request.uid, record=_record)
+                code = run_acquisition_job(job, engine, run_uid=request.uid, record=_record, on_failure=causes.append)
+            if code and causes:
+                # THE PASS SAID WHY: the row closes under that cause, never under a bare exit code.
+                raise _PassFailed(f"the pass exited {code}: {causes[0].value}", code=causes[0])
             if code:
                 raise _PassFailed(f"the pass exited {code}", params={"code": code})
         return code
@@ -1171,7 +1176,81 @@ def run_request(
         # The mark is this run's: a request queued again is never stopped by an old kill.
         kill_mark(data_dir, uid).unlink(missing_ok=True)
     log.info("worker.ended", uid=uid, kind=request.kind, code=code)
+    _tell_scheduled_outcome(config, settings, request, code)
     return code
+
+
+def _scheduled_job_id(request: RunRequest) -> str | None:
+    """The schedule's job a request runs, when a cadence asked it.
+
+    Args:
+        request: The request.
+
+    Returns:
+        The job's id as the schedulers name it; ``None`` for a request a person or another act asked, and
+        for a kind the schedule never asks.
+    """
+    if request.trigger is not RunTrigger.SCHEDULE:
+        return None
+    if request.kind is RunKind.ACQUISITION:
+        return PASS_COMMANDS[request.job.kind]
+    if request.kind is RunKind.JOB and isinstance(request.asked_job, ScheduledJob):
+        return request.asked_job.job
+    return None
+
+
+def _tell_scheduled_outcome(config: Config, settings: Settings, request: RunRequest, code: int) -> None:
+    """Push that a scheduled job failed, or let its next failure be pushed once it succeeded.
+
+    A SCHEDULED JOB THAT FAILS SAYS SO (preprod reading of 2026-12-25): the pipeline-failed push was sent on a
+    step error of the batch pipeline alone, so a search, a detection or a health check that died was said by
+    no push. A run a person launched is watched on its own screen and pushes nothing. The health check that
+    FOUND anomalies pushed its own findings and is no failure of the job: only a check that died is one.
+
+    Never raises: the job's outcome is settled, and its push is a side signal.
+
+    Args:
+        config: Loaded configuration.
+        settings: Loaded settings.
+        request: The request that ran.
+        code: Its exit code.
+    """
+    if code == HELD_EXIT:
+        return
+    job: str | None = None
+    try:
+        # Inside the guard: naming the job parses the request's options, which a malformed request fails.
+        job = _scheduled_job_id(request)
+        if job is None:
+            return
+        from personalscraper.app.notifications.wiring import push_job_failed, rearm_job_failed  # noqa: PLC0415
+
+        if code == 0:
+            rearm_job_failed(config, job)
+        elif _stored_error_code(config, request.uid) != RunErrorCode.HEALTH_ANOMALIES.value:
+            push_job_failed(config, settings, job)
+    except Exception:
+        log.warning("worker.scheduled_outcome_not_told", uid=request.uid, job=job, exc_info=True)
+
+
+def _stored_error_code(config: Config, uid: RunUid) -> str | None:
+    """The code the run's row closed under.
+
+    Args:
+        config: Loaded configuration (``app_db_path`` hosts the row).
+        uid: The run.
+
+    Returns:
+        The stored code; ``None`` for no row, no code, or a history that cannot be read.
+    """
+    from personalscraper.app.history.run_reader import RunHistoryIndex  # noqa: PLC0415
+
+    try:
+        with RunHistoryIndex(config.app_db_path).reader() as reader:
+            row = reader.run(uid)
+    except Exception:  # noqa: BLE001 — the history unread: the failure is pushed, a push too many beats a silence
+        return None
+    return None if row is None else row.error_code
 
 
 def _run_body(bodies: Bodies, config: Config, settings: Settings, request: RunRequest, store: AppStore) -> int:

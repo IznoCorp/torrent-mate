@@ -645,3 +645,84 @@ def test_a_run_that_only_deferred_is_served_incomplete_never_failed(db_path: Pat
 
     assert (listed.outcome, listed.failed_step) == ("incomplete", None)
     assert detail is not None and (detail.outcome, detail.error) == ("incomplete", None)
+
+
+@pytest.mark.parametrize(
+    ("command", "kind", "error", "steps", "code", "facts"),
+    [
+        ("prime", "maintenance", "the pass exited 1", None, RunErrorCode.JOB_FAILED, {"code": 1}),
+        ("library-gc", "maintenance", "the job exited 2", None, RunErrorCode.JOB_FAILED, {"code": 2}),
+        (
+            "health-check",
+            "maintenance",
+            "the job exited 1",
+            [{"name": "health-check", "status": "error", "counts": {"anomalies": 2}}],
+            RunErrorCode.HEALTH_ANOMALIES,
+            {"count": 2, "unrecorded": 1},
+        ),
+        (
+            "seed-sweep",
+            "maintenance",
+            "RegistryConfigError — provider config is invalid:\n  [locked_capability_orphan] section=X provider=tvdb",
+            None,
+            RunErrorCode.CONFIG_INVALID,
+            {},
+        ),
+        ("search", "maintenance", "ValueError — bad", None, RunErrorCode.ENGINE_ERROR, {"kind": "ValueError"}),
+        (
+            None,
+            "pipeline",
+            "scrape failed: [Errno 2] No such file",
+            None,
+            RunErrorCode.SCRAPE_FAILED,
+            {"error": "[Errno 2] No such file"},
+        ),
+        (
+            None,
+            "pipeline",
+            "verify blocked at dispatch: no_empty_dirs",
+            None,
+            RunErrorCode.VERIFY_BLOCKED_AT_DISPATCH,
+            {"status": "blocked", "checks": "no_empty_dirs"},
+        ),
+        (
+            None,
+            "pipeline",
+            "the NFO of Metropolis (1927) names no id to compare with Plex's match",
+            None,
+            RunErrorCode.NFO_NO_ID,
+            {"folder": "Metropolis (1927)"},
+        ),
+    ],
+)
+def test_a_failure_stored_with_its_english_line_alone_answers_the_code_the_line_names(
+    db_path: Path,
+    command: str | None,
+    kind: str,
+    error: str,
+    steps: list[dict[str, Any]] | None,
+    code: RunErrorCode,
+    facts: dict[str, Any],
+) -> None:
+    """A row stored before any code existed still answers the code its English line names.
+
+    Preprod reading of 2026-12-26: the run page of an old failure printed « the job exited 1 » and
+    « RegistryConfigError — … » to its reader.
+    """
+    _row(db_path, "old", started_at=1000.0, outcome="error", kind=kind, command=command, error=error, steps=steps)
+
+    detail = RunHistory(db_path).run("old")
+
+    assert detail is not None
+    assert (detail.error_code, detail.error_params) == (code, facts)
+    assert detail.error == error
+
+
+def test_a_child_s_output_stays_an_uncoded_error(db_path: Path) -> None:
+    """A text no shape names is data: it is served verbatim, with no code."""
+    _row(db_path, "old", started_at=1000.0, outcome="error", kind="maintenance", command="library-gc", error="disk I/O")
+
+    detail = RunHistory(db_path).run("old")
+
+    assert detail is not None
+    assert (detail.error, detail.error_code, detail.error_params) == ("disk I/O", None, None)
