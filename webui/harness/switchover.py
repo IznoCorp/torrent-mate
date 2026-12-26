@@ -78,7 +78,8 @@ def prepare_scratch() -> None:
             # RESOLVED ON BOTH SIDES, because `/tmp` is a symlink to
             # `/private/tmp` here: comparing a resolved target against an
             # unresolved root made every in-tree import look like an escape.
-            target = (module.parent / match.group(1)).resolve()
+            # THE FILE, without the query a bundler reads on its address (`028_baseline.sql?raw`).
+            target = (module.parent / match.group(1).split("?")[0]).resolve()
             root = SCRATCH.resolve()
             if root in target.parents:
                 continue

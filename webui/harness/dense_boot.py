@@ -76,7 +76,8 @@ def prepare_scratch() -> None:
     # and it would rot the day a second reach is allowed.
     for module in sorted(SCRATCH.glob("src/**/*.ts")) + sorted(SCRATCH.glob("src/**/*.tsx")):
         for match in re.finditer(r'from "((?:\.\./)+[^"]+)"', module.read_text()):
-            target = (module.parent / match.group(1)).resolve()
+            # THE FILE, without the query a bundler reads on its address (`028_baseline.sql?raw`).
+            target = (module.parent / match.group(1).split("?")[0]).resolve()
             root = SCRATCH.resolve()
             if root in target.parents:
                 continue
