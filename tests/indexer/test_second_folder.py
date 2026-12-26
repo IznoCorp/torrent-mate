@@ -153,7 +153,11 @@ def library(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Library:
 
 
 def test_a_scan_leaves_the_medium_in_its_own_folder_and_says_the_double(library: _Library) -> None:
-    """The folder read last does not become the medium's, and the double shows without an enrich pass."""
+    """The folder read last does not become the medium's, and the double shows without an enrich pass.
+
+    Design: docs/reference/indexer.md#two-folders-holding-one-id
+    Contract: The folder read last does not become the medium's, and the double shows without an enrich pass.
+    """
     _show(library.series, _COPY, (1, 4))
     library.index()
 
@@ -171,7 +175,11 @@ def test_a_scan_leaves_the_medium_in_its_own_folder_and_says_the_double(library:
 
 
 def test_a_copy_sorted_before_the_original_changes_nothing(library: _Library) -> None:
-    """The names' order decides nothing."""
+    """The names' order decides nothing.
+
+    Design: docs/reference/indexer.md#two-folders-holding-one-id
+    Contract: The names' order decides nothing.
+    """
     _show(library.series, "Aurora (2025)", (1,))
     library.index()
     library.index()
@@ -182,7 +190,11 @@ def test_a_copy_sorted_before_the_original_changes_nothing(library: _Library) ->
 
 
 def test_once_the_original_is_gone_the_other_folder_is_the_mediums(library: _Library) -> None:
-    """The recorded folder deleted from the disk, the next scan records the one that stays, as its own alone."""
+    """The recorded folder deleted from the disk, the next scan records the one that stays, as its own alone.
+
+    Design: docs/reference/indexer.md#two-folders-holding-one-id
+    Contract: The recorded folder deleted from the disk, the next scan records the one that stays, as its own alone.
+    """
     copy = _show(library.series, _COPY, (1, 4))
     library.index()
     shutil.rmtree(library.series / _ORIGINAL)
@@ -194,7 +206,11 @@ def test_once_the_original_is_gone_the_other_folder_is_the_mediums(library: _Lib
 
 
 def test_an_original_on_an_unplugged_disk_stays_the_mediums(library: _Library) -> None:
-    """A folder that cannot be told gone is not replaced."""
+    """A folder that cannot be told gone is not replaced.
+
+    Design: docs/reference/indexer.md#two-folders-holding-one-id
+    Contract: A folder that cannot be told gone is not replaced.
+    """
     away = "/Volumes/Away/series/Northern Lights (2025)"
     library.conn.execute(
         "INSERT INTO disk (uuid, label, mount_path, last_seen_at, is_mounted, unreachable_strikes)"
@@ -211,7 +227,11 @@ def test_an_original_on_an_unplugged_disk_stays_the_mediums(library: _Library) -
 
 
 def test_a_renamed_original_is_followed(library: _Library) -> None:
-    """A folder renamed on the disk is no second one: the old name is gone."""
+    """A folder renamed on the disk is no second one: the old name is gone.
+
+    Design: docs/reference/indexer.md#two-folders-holding-one-id
+    Contract: A folder renamed on the disk is no second one: the old name is gone.
+    """
     renamed = library.series / "Northern Lights - Integrale (2025)"
     (library.series / _ORIGINAL).rename(renamed)
     library.index()
@@ -221,7 +241,11 @@ def test_a_renamed_original_is_followed(library: _Library) -> None:
 
 
 def test_a_folder_naming_no_id_never_takes_the_mediums_place(library: _Library) -> None:
-    """The same title without an NFO, in another category folder: the medium keeps its folder and its facts."""
+    """The same title without an NFO, in another category folder: the medium keeps its folder and its facts.
+
+    Design: docs/reference/indexer.md#two-folders-holding-one-id
+    Contract: The same title without an NFO, in another category folder: the medium keeps its folder and its facts.
+    """
     (library.disk / "anime").mkdir()
     library.config.categories["anime"] = CategoryConfig(folder_name="anime")
     _show(library.disk / "anime", _ORIGINAL, (9,), tvdb="")
@@ -235,7 +259,11 @@ def test_a_folder_naming_no_id_never_takes_the_mediums_place(library: _Library) 
 
 
 def test_a_second_folder_never_describes_the_medium(library: _Library) -> None:
-    """The enrich pass reads the copy's streams, never its NFO nor its images into the medium's row."""
+    """The enrich pass reads the copy's streams, never its NFO nor its images into the medium's row.
+
+    Design: docs/reference/indexer.md#two-folders-holding-one-id
+    Contract: The enrich pass reads the copy's streams, never its NFO nor its images into the medium's row.
+    """
     (library.series / _ORIGINAL / "poster.jpg").write_bytes(b"\xff\xd8")
     copy = _show(library.series, _COPY, (1,))
     library.index()
@@ -253,7 +281,11 @@ def test_a_second_folder_never_describes_the_medium(library: _Library) -> None:
 
 
 def test_a_rebuild_gives_the_medium_back_its_own_folder(library: _Library) -> None:
-    """The dispatch's rebuild drops the rows and stages them again: the recorded folder is the one that comes back."""
+    """The dispatch's rebuild drops the rows and stages them again: the recorded folder is the one that comes back.
+
+    Design: docs/reference/indexer.md#two-folders-holding-one-id
+    Contract: The dispatch's rebuild drops the rows and stages them again: the recorded folder is the one that comes back.
+    """
     _show(library.series, "Aurora (2025)", (1,))
     library.index()
     index = MediaIndex.__new__(MediaIndex)
@@ -266,7 +298,11 @@ def test_a_rebuild_gives_the_medium_back_its_own_folder(library: _Library) -> No
 
 
 def test_a_folder_given_to_another_medium_is_no_longer_a_second_one(library: _Library) -> None:
-    """The copy's NFO corrected, the next scan gives it a row of its own."""
+    """The copy's NFO corrected, the next scan gives it a row of its own.
+
+    Design: docs/reference/indexer.md#two-folders-holding-one-id
+    Contract: The copy's NFO corrected, the next scan gives it a row of its own.
+    """
     copy = _show(library.series, _COPY, (1,))
     library.index()
     (copy / "tvshow.nfo").write_text(
