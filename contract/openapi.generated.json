@@ -6847,6 +6847,7 @@
           "acquisition.season_unknown",
           "acquisition.nothing_sought",
           "acquisition.store_quarantined",
+          "acquisition.store_unreadable",
           "follow.not_restorable",
           "follow.ambiguous",
           "follow.paused",

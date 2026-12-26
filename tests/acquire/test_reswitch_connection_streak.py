@@ -87,6 +87,50 @@ def test_with_no_frequent_reader_the_pass_judges_as_it_did(store: ConcreteAcquir
     assert summary.reswitched == 1
 
 
+def test_a_reader_silent_for_a_whole_deadline_is_no_reader(store: ConcreteAcquireStore) -> None:  # noqa: F811
+    """A supervisor that read once and was stopped long ago: a pass run by hand judges as with no reader.
+
+    Its last read is older than the deadline the pass judges: it recorded nothing of that time, which is
+    the case of a command run with no supervisor, not a streak that ended.
+    """
+    _rowid, item = _lone_broken_past_deadline(store, "lone0005")
+    _read_every_minute(store, _NOW - 3 * 86_400, _NOW - 2 * 86_400)
+
+    summary = reswitch_stalled(
+        store, _ListingClient([item]), _NOW, event_bus=EventBus(), scope=None, journal=_Journal([])
+    )
+
+    assert summary.withheld is None and summary.reswitched == 1
+
+
+def test_a_slow_watch_cadence_still_carries_the_streak(store: ConcreteAcquireStore) -> None:  # noqa: F811
+    """``watch.poll_interval_s`` may be an hour: reads an hour apart, all up, are one streak, and the pass judges."""
+    _rowid, item = _lone_broken_past_deadline(store, "lone0006")
+    client = _ListingClient([item])
+    at = _NOW - 6 * 3_600
+    while at <= _NOW:
+        record_client_connection(store, client, at, cadence_s=3_600)
+        at += 3_600
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert store.stall_watch.connection_streak() == (int(_NOW), int(_NOW - 6 * 3_600))
+    assert summary.withheld is None and summary.reswitched == 1
+
+
+def test_a_slow_reader_whose_streak_is_young_still_withholds(store: ConcreteAcquireStore) -> None:  # noqa: F811
+    """The gap follows the cadence, the deadline does not: a streak an hour old replaces nothing."""
+    _rowid, item = _lone_broken_past_deadline(store, "lone0007")
+    client = _ListingClient([item])
+    record_client_connection(store, _ListingClient([], connection="disconnected"), _NOW - 2 * 3_600, cadence_s=3_600)
+    record_client_connection(store, client, _NOW - 3_600, cadence_s=3_600)
+    record_client_connection(store, client, _NOW, cadence_s=3_600)
+
+    summary = reswitch_stalled(store, client, _NOW, event_bus=EventBus(), scope=None, journal=_Journal([]))
+
+    assert summary.withheld == "connection_recent" and summary.reswitched == 0
+
+
 class TestTheStreak:
     """What the frequent reader records."""
 

@@ -105,10 +105,12 @@ PurgeJournal = Callable[[Path, PurgeStage], None]
 
 
 class _WholeClient:
-    """The whole client's listing, read once for the run.
+    """The whole client's listing, shared by the decisions of one run.
 
-    « Another entry holds these files » is read on every entry of the client. The purge listed it
-    once per torrent it decided on; one listing serves the run, less the torrents the run deleted.
+    « Another entry holds these files » is read on every entry of the client. One listing serves every
+    torrent the run merely decides on; a delete with files is judged on a listing read for it, never on
+    one a torrent decided earlier left behind: an entry another instance added on the same files since
+    would not be in it.
     """
 
     def __init__(self, client: _PurgeClient) -> None:
@@ -119,31 +121,32 @@ class _WholeClient:
         """
         self._client = client
         self._read = False
+        self._fresh = False
         self._entries: list[TorrentItem] | None = None
 
-    def entries(self) -> list[TorrentItem] | None:
+    def next_decision(self) -> None:
+        """Say a new torrent is being decided on: the listing held is from an earlier decision."""
+        self._fresh = False
+
+    def entries(self, *, fresh: bool = False) -> list[TorrentItem] | None:
         """Return every entry of the client, listed on the first call.
 
+        Args:
+            fresh: Ask for a listing read during the current decision (before a delete with files);
+                the one held is listed again unless it was read since :meth:`next_decision`.
+
         Returns:
-            The entries, or ``None`` when the listing failed: unsure keeps, for the whole run.
+            The entries, or ``None`` when a listing failed: unsure keeps, for the whole run.
         """
-        if not self._read:
+        if not self._read or (fresh and not self._fresh and self._entries is not None):
             self._read = True
             try:
                 self._entries = list(list_whole(self._client))
+                self._fresh = True
             except Exception as exc:  # noqa: BLE001 — fail-closed: a client that cannot list keeps the files
                 log.warning("acquire.preprod_purge.listing_failed", error=type(exc).__name__)
                 self._entries = None
         return self._entries
-
-    def forget(self, info_hash: str) -> None:
-        """Drop a torrent the run deleted from the listing.
-
-        Args:
-            info_hash: Its hash, in any letter case.
-        """
-        if self._entries is not None:
-            self._entries = [entry for entry in self._entries if entry.hash.lower() != info_hash.lower()]
 
 
 class _PurgeClient(Protocol):
@@ -290,6 +293,7 @@ def purge_preprod_downloads(
     decisions: list[PurgeDecision] = []
     purged = 0
     for item in items:
+        whole.next_decision()
         decision = _decide(
             store,
             client,
@@ -314,7 +318,6 @@ def purge_preprod_downloads(
         if decision.verdict is PurgeVerdict.PURGED:
             purged += 1
             if not dry_run:
-                whole.forget(item.hash)
                 _record(store, journal, item, decision.obligation_id, now)
 
     kept = len(decisions) - purged
@@ -345,7 +348,7 @@ def _decide(
         config: The loaded preprod configuration.
         item: The torrent.
         scope: The preprod's scope.
-        whole: The whole client's listing, read once for the run.
+        whole: The whole client's listing, shared by the run's decisions.
         journal: The destruction journal: the intent is written before the delete.
         rule_unknown: Whether the torrent's tracker declares no economy (the shared predicate's tracker arm).
         now: Unix epoch seconds of the run (logged on a failed delete).
@@ -389,11 +392,14 @@ def _decide(
         return _kept(PurgeVerdict.KEPT_CAP, obligation_id)
     # « Another entry holds these files » is read on the WHOLE client: the store's pairs know this
     # instance's cross-seeds, not the entry another instance has on the same files.
-    held = _held_elsewhere(client, whole, item)
-    if held is None:
-        return _kept(PurgeVerdict.KEPT_CLIENT_ERROR, obligation_id)
-    if held:
-        return _kept(PurgeVerdict.KEPT_HELD_ELSEWHERE, obligation_id)
+    # The listing the run holds decides a torrent that is kept; a delete with files is judged again on a
+    # listing read for it: an entry another instance added since the held one is then seen.
+    for fresh in (False, True) if not dry_run else (False,):
+        held = _held_elsewhere(client, whole, item, fresh=fresh)
+        if held is None:
+            return _kept(PurgeVerdict.KEPT_CLIENT_ERROR, obligation_id)
+        if held:
+            return _kept(PurgeVerdict.KEPT_HELD_ELSEWHERE, obligation_id)
 
     if not dry_run:
         if item.content_path is not None:
@@ -428,20 +434,23 @@ def _close(journal: PurgeJournal, item: TorrentItem, stage: PurgeStage) -> None:
         log.error("acquire.preprod_purge.journal_failed", info_hash=item.hash, stage=stage, error=str(exc))
 
 
-def _held_elsewhere(client: _PurgeClient, whole: _WholeClient, item: TorrentItem) -> bool | None:
+def _held_elsewhere(
+    client: _PurgeClient, whole: _WholeClient, item: TorrentItem, *, fresh: bool = False
+) -> bool | None:
     """Say whether another entry of the whole client holds any of the torrent's files.
 
     Args:
         client: The shared torrent client (the files of an entry are read through it).
-        whole: The whole client's listing (every instance's entries), read once for the run.
+        whole: The whole client's listing (every instance's entries).
         item: The torrent about to be purged with its files.
+        fresh: The files are about to be deleted: read on a listing taken during this decision.
 
     Returns:
         ``True`` when the files must stay; ``None`` when the listing failed or does not hold the torrent
         itself (an empty or partial answer): unsure keeps.
     """
     info_hash = item.hash.lower()
-    listed = whole.entries()
+    listed = whole.entries(fresh=fresh)
     if listed is None:
         return None
     if info_hash not in {entry.hash.lower() for entry in listed}:

@@ -103,7 +103,7 @@ from personalscraper.acquire._stall import (
     classify_stall_reason,
     is_stalled,
 )
-from personalscraper.acquire._stall_watch import CONNECTION_READ_GAP_S
+from personalscraper.acquire._stall_watch import connection_read_gap
 from personalscraper.acquire.delete_authority import FilesReading, obligation_state
 from personalscraper.acquire.entry_settlement import release_entry
 from personalscraper.acquire.events import GrabReswitched
@@ -476,7 +476,10 @@ def _streak_covers(store: AcquireStore, now: float, dead_after_s: float) -> bool
     replace a lone grab for it. The supervisor reads the connection on its watch cadence
     (:func:`record_client_connection`); a grab is replaced only when every such read found it up for
     *dead_after_s*. Where no frequent reader ever ran (a command run by hand with no supervisor) nothing is
-    known of the time between two passes, and the pass judges as it did.
+    known of the time between two passes, and the pass judges as it did; so does it when the reader's last
+    read is older than the whole deadline and than its own gap (a supervisor stopped since): that reader
+    recorded nothing of the time the pass judges, and a read left in the store would otherwise withhold
+    every pass run by hand for ever.
 
     Args:
         store: The acquire store (``stall_watch``'s connected streak).
@@ -484,19 +487,24 @@ def _streak_covers(store: AcquireStore, now: float, dead_after_s: float) -> bool
         dead_after_s: The hard deadline of a stall.
 
     Returns:
-        ``False`` when a reader recorded the connection and its streak is ended, stale, or shorter than
-        the deadline.
+        ``False`` when a reader recorded the connection within the deadline and its streak is ended,
+        stale, or shorter than the deadline.
     """
     streak = store.stall_watch.connection_streak()
     if streak is None:
         return True
     last, since = streak
-    if since is None or not 0 <= now - last <= CONNECTION_READ_GAP_S:
+    gap_s = store.stall_watch.connection_read_gap()
+    if now - last > max(dead_after_s, gap_s):
+        return True
+    if since is None or not 0 <= now - last <= gap_s:
         return False
     return now - since >= dead_after_s
 
 
-def record_client_connection(store: AcquireStore, torrent_client: object, now: float) -> None:
+def record_client_connection(
+    store: AcquireStore, torrent_client: object, now: float, *, cadence_s: float | None = None
+) -> None:
     """Read the client's network connection once and record it, for the reswitch's streak (row 732).
 
     The supervisor calls it on its watch cadence. A connection that is not read up, whatever the cause,
@@ -507,10 +515,12 @@ def record_client_connection(store: AcquireStore, torrent_client: object, now: f
         store: The acquire store (writes ``stall_watch``'s connected streak).
         torrent_client: The torrent client; ``connection_status`` is its transfer-info reading.
         now: Current Unix epoch seconds.
+        cadence_s: Seconds between two calls (``watch.poll_interval_s``): two reads of one streak may be a
+            few cycles apart, whatever the cadence. ``None`` keeps the default gap.
     """
     up = _connection_withheld(torrent_client) is None  # type: ignore[arg-type]
     try:
-        store.stall_watch.record_connection(int(now), up)
+        store.stall_watch.record_connection(int(now), up, connection_read_gap(cadence_s))
     except Exception as exc:  # noqa: BLE001 — the watch cycle goes on; a stale read withholds by itself
         log.warning("acquire.reswitch.connection_unrecorded", error=type(exc).__name__)
 

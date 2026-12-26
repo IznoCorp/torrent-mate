@@ -35,9 +35,33 @@ _READ_PASS_KEY = "reswitch_read_pass_at"
 _CONNECTION_READ_KEY = "client_connection_read_at"
 _CONNECTED_SINCE_KEY = "client_connected_since"
 
-#: The longest time between two reads of the connection that still makes one streak: a few of the
-#: supervisor's watch cycles (60 s), so one slow cycle or a restart of the process does not break it.
+#: The ``watch_state`` key of the gap the frequent reader declared with its last read (its cadence's).
+_CONNECTION_GAP_KEY = "client_connection_read_gap_s"
+
+#: The shortest « longest time between two reads of the connection that still makes one streak »: a few of
+#: the supervisor's watch cycles at their default (60 s), so one slow cycle or a restart of the process does
+#: not break it. A slower cadence widens it (:func:`connection_read_gap`).
 CONNECTION_READ_GAP_S = 300
+
+#: How many of the reader's cycles may pass between two reads of one streak.
+_CONNECTION_GAP_CYCLES = 5
+
+
+def connection_read_gap(cadence_s: float | None) -> int:
+    """Return the longest time between two reads of one streak, for a reader of the given cadence.
+
+    ``watch.poll_interval_s`` goes up to an hour: under a fixed gap of five minutes a slower reader's
+    streak never carried, and every pass was withheld for ever.
+
+    Args:
+        cadence_s: Seconds between two reads of the connection, or ``None`` when not known.
+
+    Returns:
+        :data:`CONNECTION_READ_GAP_S`, or five cycles of the cadence when that is longer.
+    """
+    if cadence_s is None:
+        return CONNECTION_READ_GAP_S
+    return max(CONNECTION_READ_GAP_S, int(_CONNECTION_GAP_CYCLES * cadence_s))
 
 
 @dataclass(frozen=True)
@@ -178,16 +202,18 @@ class _StallWatchSubStore:
                 (_READ_PASS_KEY, float(at)),
             )
 
-    def record_connection(self, at: int, up: bool) -> None:
+    def record_connection(self, at: int, up: bool, gap_s: int = CONNECTION_READ_GAP_S) -> None:
         """Record one read of the client's network connection by its frequent reader (row 732).
 
         A read that finds it up carries the streak on when the read before is no further than
-        :data:`CONNECTION_READ_GAP_S`, and starts one otherwise; a read that does not (down,
-        unreadable) ends it.
+        *gap_s*, and starts one otherwise; a read that does not (down, unreadable) ends it. The gap
+        is recorded with the read, for the pass that judges whether the read is still a living one.
 
         Args:
             at: Unix epoch seconds of the read.
             up: Whether the connection was read up.
+            gap_s: The longest time between two reads of one streak, from the reader's cadence
+                (:func:`connection_read_gap`).
         """
         with self._write_tx(self._conn):
             state = dict(
@@ -197,11 +223,16 @@ class _StallWatchSubStore:
                 ).fetchall()
             )
             last, since = state.get(_CONNECTION_READ_KEY), state.get(_CONNECTED_SINCE_KEY)
-            carried = since is not None and last is not None and 0 <= at - int(last) <= CONNECTION_READ_GAP_S
+            carried = since is not None and last is not None and 0 <= at - int(last) <= gap_s
             self._conn.execute(
                 "INSERT INTO watch_state (key, value) VALUES (?, ?) "
                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                 (_CONNECTION_READ_KEY, float(at)),
+            )
+            self._conn.execute(
+                "INSERT INTO watch_state (key, value) VALUES (?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (_CONNECTION_GAP_KEY, float(gap_s)),
             )
             if not up:
                 self._conn.execute("DELETE FROM watch_state WHERE key = ?", (_CONNECTED_SINCE_KEY,))
@@ -229,6 +260,15 @@ class _StallWatchSubStore:
         if last is None:
             return None
         return int(last), (int(since) if since is not None else None)
+
+    def connection_read_gap(self) -> int:
+        """Return the gap the frequent reader declared with its last read of the connection.
+
+        Returns:
+            Seconds; :data:`CONNECTION_READ_GAP_S` when no read recorded one.
+        """
+        row = self._conn.execute("SELECT value FROM watch_state WHERE key = ?", (_CONNECTION_GAP_KEY,)).fetchone()
+        return int(row[0]) if row is not None else CONNECTION_READ_GAP_S
 
     def settle_withheld(
         self,

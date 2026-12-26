@@ -219,19 +219,28 @@ def install_problem_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(AcquireStoreQuarantined)
     async def _acquire_store_quarantined(request: Request, exc: AcquireStoreQuarantined) -> JSONResponse:
-        """Answer a request that met ``acquire.db`` set aside as damaged (rows 994-998).
+        """Answer a request that met ``acquire.db`` set aside as damaged, or unreadable (rows 994-998).
 
         The store refuses to open while a quarantined copy lies beside it: every screen reading the
-        acquisitions answered a 500 that said nothing of it.
+        acquisitions answered a 500 that said nothing of it. The same error is raised by a read-only
+        reader that met the file malformed and moved nothing, and for a folder that cannot be listed:
+        those say the store cannot be read, never a quarantine that did not happen.
 
         Args:
             request: The refused request.
             exc: The store's refusal; its text names paths and stays in the log.
 
         Returns:
-            503 ``acquisition.store_quarantined``, no param.
+            503 ``acquisition.store_quarantined`` when a copy was set aside, else 503
+            ``acquisition.store_unreadable``; no param.
         """
-        log.error("v1_acquire_store_quarantined", path=request.url.path, error=str(exc))
+        log.error("v1_acquire_store_quarantined", path=request.url.path, set_aside=exc.set_aside, error=str(exc))
+        if not exc.set_aside:
+            return problem_response(
+                503,
+                RefusalCode.ACQUISITION_STORE_UNREADABLE,
+                "The acquisition store cannot be read; nothing is read or written until it is repaired.",
+            )
         return problem_response(
             503,
             RefusalCode.ACQUISITION_STORE_QUARANTINED,

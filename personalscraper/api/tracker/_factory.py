@@ -216,6 +216,7 @@ def build_tracker_registry(
 
     issues: list[TrackerConfigIssue] = []
     built: dict[str, TorrentSearchable] = {}
+    unbuilt_for_failure: list[str] = []
 
     # Step 1: resolve enabled trackers; collect errors for missing creds.
     for name, provider_cfg in tracker_config.providers.items():
@@ -224,6 +225,7 @@ def build_tracker_registry(
 
         if health is not None and health(name):
             log.warning("tracker_disabled_by_failure", provider=name)
+            unbuilt_for_failure.append(name)
             continue
 
         client, issue = _build_client(name, provider_cfg, env=env, event_bus=event_bus)
@@ -286,6 +288,7 @@ def build_tracker_registry(
         priority_by_media_type=tracker_config.priority_by_media_type or None,
         on_outcome=on_outcome,
         health=health,
+        unbuilt_for_failure=unbuilt_for_failure,
     )
 
 

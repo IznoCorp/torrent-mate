@@ -755,18 +755,50 @@ def test_a_journal_that_cannot_write_the_intent_keeps_the_torrent(
     assert _released_at(store, obligation) is None
 
 
-def test_the_whole_client_is_listed_once_for_the_run(
+def test_torrents_merely_decided_on_cost_one_listing_of_the_whole_client(
     roots: Roots, mounted: None, staging: Callable[[], None], store: ConcreteAcquireStore, run: Run
 ) -> None:
-    """[reading of torrent-mate#1527] three torrents decided on, one listing of the whole client."""
+    """[reading of torrent-mate#1527] three torrents decided on and none deleted: one listing serves the run."""
     config = _config(roots)
     for info_hash in ("aaaa", "bbbb", "cccc"):
         _oblige(store, info_hash, met=True)
     client = FakeClient([_item(roots, h) for h in ("aaaa", "bbbb", "cccc")])
     staging()
-    decisions = run(store, client, config)
+    decisions = run(store, client, config, dry_run=True)
     assert [d.verdict for d in decisions] == [PurgeVerdict.PURGED] * 3
     assert client.calls.count("list_whole") == 1
+
+
+def test_each_delete_with_files_reads_the_whole_client_afresh(
+    roots: Roots, mounted: None, staging: Callable[[], None], store: ConcreteAcquireStore, run: Run
+) -> None:
+    """An entry another instance adds on the same files DURING the run is seen by the delete that follows it.
+
+    The run's first listing knows nothing of it: a delete judged on that listing alone would take the
+    files from under production's entry.
+    """
+    config = _config(roots)
+    for info_hash in ("aaaa", "bbbb"):
+        _oblige(store, info_hash, met=True)
+    first, second = _item(roots, "aaaa"), _item(roots, "bbbb")
+    client = FakeClient([first, second])
+    added_meanwhile = _item(roots, "prod", category="", tags=[], content_path=second.content_path)
+    delete = client.delete
+
+    def delete_then_production_adds(hash: str, *, delete_files: bool = False) -> None:
+        """Delete, then let production add its entry on the second torrent's files."""
+        delete(hash, delete_files=delete_files)
+        client.foreign = [added_meanwhile]
+
+    client.delete = delete_then_production_adds  # type: ignore[method-assign]
+    staging()
+
+    decisions = run(store, client, config)
+
+    assert _verdicts(decisions) == {"aaaa": PurgeVerdict.PURGED, "bbbb": PurgeVerdict.KEPT_HELD_ELSEWHERE}
+    assert client.deleted == [("aaaa", True)]
+    # One listing per delete attempted, never one per torrent decided on and one more.
+    assert client.calls.count("list_whole") == 2
 
 
 def test_listing_failure_raises_before_any_delete(

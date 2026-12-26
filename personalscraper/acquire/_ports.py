@@ -694,8 +694,12 @@ class StallWatchSubStore(Protocol):
         """Record that a reswitch pass read the client connected at *at*."""
         ...
 
-    def record_connection(self, at: int, up: bool) -> None:
+    def record_connection(self, at: int, up: bool, gap_s: int = ...) -> None:
         """Record one read of the client's network connection by its frequent reader (row 732)."""
+        ...
+
+    def connection_read_gap(self) -> int:
+        """Return the longest time between two reads of one streak, as the reader's last read declared it."""
         ...
 
     def connection_streak(self) -> tuple[int, int | None] | None:
