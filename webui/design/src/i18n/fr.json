@@ -4390,7 +4390,8 @@
         "already_exists": "{{name}} : déjà présent à destination",
         "merge_landing_kept": "{{name}} : pas trié, le dossier déjà présent à destination contient un reste d'une fusion interrompue, peut-être la seule copie : à vérifier à la main",
         "folder_unlisted": "{{name}} : pas trié, le dossier déjà présent à destination n'a pas pu être lu en entier : ce qu'il contient est inconnu",
-        "failed": "{{name}} : tri échoué ({{errorClass}})"
+        "failed": "{{name}} : tri échoué ({{errorClass}})",
+        "parked_left": "{{name}} : une copie que le tri avait mise de côté est restée dans la zone de transit ({{path}}). C'est peut-être la seule complète : à comparer avec le dossier en place. « Abandonner » la met en quarantaine"
       },
       "clean": {
         "extracted": "{{name}} : archive extraite",
@@ -4520,6 +4521,11 @@
     },
     "short": {
       "step": {
+        "sort": {
+          "parked_left": {
+            "unknown": "une copie mise de côté par le tri est restée"
+          }
+        },
         "dispatch": {
           "identity_unverified": {
             "old_style_nfo": "fiche NFO en place d'un ancien format",

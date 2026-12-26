@@ -39,7 +39,8 @@
       "already_exists": "{{name}}: already at the destination",
       "merge_landing_kept": "{{name}}: not sorted, the folder already at the destination holds a leftover of an interrupted merge, possibly the only copy: to check by hand",
       "folder_unlisted": "{{name}}: not sorted, the folder already at the destination could not be read whole: what it holds is unknown",
-      "failed": "{{name}}: sorting failed ({{errorClass}})"
+      "failed": "{{name}}: sorting failed ({{errorClass}})",
+      "parked_left": "{{name}}: a copy the sort had set aside is still in the staging ({{path}}). It may be the only whole one: compare it with the folder in place. “Abandon” moves it to the quarantine"
     },
     "clean": {
       "extracted": "{{name}}: archive extracted",

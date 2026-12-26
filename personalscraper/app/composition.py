@@ -1015,6 +1015,7 @@ def _build_tunnel_services(
             # The arrival watch's own record: a complete download it lists is never taken again, and its card
             # says so.
             ingested=lambda info_hash: IngestTracker(tracker_file(config.paths.data_dir)).is_ingested(info_hash),
+            parked=StagingTree(config).parked_folders,
         )
 
     return TunnelServices(

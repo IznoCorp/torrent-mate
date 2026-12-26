@@ -1592,3 +1592,24 @@ class TestTheStagingMovesAreAnnounced:
         media.delete(_OPERATOR, film)
 
         assert [one.media_id for one in said] == [book, moved.media_id, book, film]
+
+
+class TestAParkedFilmIsAnsweredByItsOwnFolder:
+    """« Abandonner » on the card of a film the sorter parked moves that folder, and no other (row 694)."""
+
+    def test_discard_moves_the_parked_folder_alone_to_the_quarantine(
+        self, config: Config, store: AppStore, tracker: Path
+    ) -> None:
+        """The film in place keeps every file; the parked copy is kept whole in the quarantine, journaled."""
+        place, _ = _folder(config, "001-MOVIES", "Dune (2021)")
+        (place / "video.mkv").write_bytes(b"the film in place")
+        parked, media_id = _folder(config, "001-MOVIES", ".tmp_sort_old_Dune (2021)")
+        (parked / "video.mkv").write_bytes(b"the parked copy")
+
+        discarded = _media(config, store, tracker).discard(_OPERATOR, media_id)
+
+        assert discarded.journaled
+        assert not parked.exists()
+        assert (place / "video.mkv").read_bytes() == b"the film in place"
+        assert (discarded.quarantine_path / "video.mkv").read_bytes() == b"the parked copy"
+        assert [(row["op"], row["path"]) for row in _journal_rows(config)] == [(OP_DELETE, str(parked))]

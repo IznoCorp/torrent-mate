@@ -47,6 +47,7 @@ from personalscraper.app.tunnels.read_model import (
     Closure,
     Download,
     LadderRung,
+    ParkedFolder,
     PlexMatch,
     RequesterVia,
     Stage,
@@ -3258,3 +3259,72 @@ def test_a_card_says_why_the_release_a_person_picked_was_not_taken(
     card = _only(reads.queue(_actor(ALICE)).takeable)
 
     assert card.pick_held == said
+
+
+# ---------------------------------------------------------------------------
+# a film the sorter parked and that is still beside its place (row 694)
+# ---------------------------------------------------------------------------
+
+
+def _reads_with_parked(
+    repository: TunnelRepository, acquisitions: FakeAcquisitions, downloads: FakeDownloads, folders: FakeFolders
+) -> CardReads:
+    """The card reads over a staging holding one parked film.
+
+    Args:
+        repository: The tunnels.
+        acquisitions: K3's acquisitions.
+        downloads: The client.
+        folders: The staging's folders.
+
+    Returns:
+        The reads.
+    """
+    parked = ParkedFolder(str(STAGING_ROOT / "001-MOVIES" / ".tmp_sort_old_Dune (2021)"), "Dune (2021)")
+    return CardReads(
+        repository,
+        acquisitions,
+        downloads,
+        folders,
+        owner=CardRequester(OWNER, "Owner", RequesterVia.QBITTORRENT),
+        staging_root=STAGING_ROOT,
+        parked=lambda: [parked],
+    )
+
+
+def test_a_film_the_sorter_parked_is_a_blocked_card_that_says_why_and_names_its_own_folder(
+    repository: TunnelRepository, acquisitions: FakeAcquisitions, downloads: FakeDownloads, folders: FakeFolders
+) -> None:
+    """The queue serves it among the arrivals: blocked at the sort by a hand, its reason and its folder's id."""
+    reads = _reads_with_parked(repository, acquisitions, downloads, folders)
+
+    card = _only(reads.queue(_actor(OWNER)).arrivals)
+
+    assert (card.title, card.kind, card.journey_id) == ("Dune (2021)", TunnelKind.MOVIE, None)
+    assert card.failed_step is Rung.SORT
+    assert card.failed_reason is not None
+    assert card.failed_reason.code.value == "step.sort.parked_left"
+    assert dict(card.failed_reason.params) == {
+        "name": "Dune (2021)",
+        "path": str(STAGING_ROOT / "001-MOVIES" / ".tmp_sort_old_Dune (2021)"),
+    }
+    # The parked folder's own id, never the id of the film standing at its place.
+    assert card.media_id == media_id_for("001-MOVIES/.tmp_sort_old_Dune (2021)")
+    assert card.media_id != media_id_for("001-MOVIES/Dune (2021)")
+    shelf = _rung(card.ladder, LadderRung.SHELVED)
+    assert (shelf.state, shelf.reason, shelf.resumes) == (StageState.BLOCKED, BlockReason.STEP_ERROR, Resumes.HAND)
+
+
+def test_a_parked_film_is_the_owner_s_card(
+    repository: TunnelRepository, acquisitions: FakeAcquisitions, downloads: FakeDownloads, folders: FakeFolders
+) -> None:
+    """Nobody asked for it: another account reads it only with ``see.others``."""
+    reads = _reads_with_parked(repository, acquisitions, downloads, folders)
+
+    assert reads.queue(_actor(ALICE)).arrivals == ()
+    assert len(reads.queue(_actor(ALICE, Right.ACQUISITION_SEE_OTHERS)).arrivals) == 1
+
+
+def test_no_parked_read_wired_says_none(reads: CardReads) -> None:
+    """The reads built without the parked source serve no such card."""
+    assert reads.queue(_actor(OWNER)).arrivals == ()

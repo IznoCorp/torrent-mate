@@ -54,6 +54,7 @@ cycle still cross-seeds and publishes), and once at once for a run asked while t
 
 from __future__ import annotations
 
+import time
 import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -73,6 +74,7 @@ from personalscraper.app.tunnels.model import (
     TunnelState,
 )
 from personalscraper.app.tunnels.read_model import (
+    ParkedFolder,
     StagedFolder,
     StagedFolderFacts,
     reclassified_places,
@@ -109,6 +111,9 @@ log = get_logger("app.tunnels.arrivals")
 
 #: The staging categories whose folders are parked for good (filing there IS the resolution).
 _PARKED_FILE_TYPES: Final = frozenset({"ebook", "audio", "app"})
+
+#: How long a folder the sorter parked is left unsaid, seconds: the time of a replacement at work.
+_PARKED_GRACE_S: Final = 300
 
 #: The closures a torrent listed among the completed, and not skipped by the triage, is back from (:func:`_free`).
 _BACK_WHEN_LISTED: Final = frozenset(
@@ -762,6 +767,67 @@ class StagingTree:
                     continue
                 folders.append(StagedFolder(str(child), kind=kind, series=series))
         return folders
+
+    def parked_folders(self, now: float | None = None) -> Sequence[ParkedFolder]:
+        """Read the films the sorter parked and that are still beside their place (row 694).
+
+        A parked film whose place is free is put back by the next crash-recovery sweep and is not said.
+        One whose place is taken stays until a hand answers it. A replacement at work parks the old film
+        for the time of its move: a folder parked less than :data:`_PARKED_GRACE_S` ago is not said yet.
+
+        Args:
+            now: The instant to read the grace against, epoch seconds; the clock's when ``None``.
+
+        Returns:
+            Them, directory by directory, by name; none for a directory that cannot be read. A parked
+            folder whose age or whose place cannot be read is said: unknown is never silence.
+        """
+        from personalscraper.conf.staging import staging_path  # noqa: PLC0415
+        from personalscraper.dispatch.crash_recovery import (  # noqa: PLC0415
+            LEGACY_REPLACE_BACKUP_SUFFIX,
+            SORT_PARKED_PREFIX,
+        )
+
+        instant = time.time() if now is None else now
+        parked: list[ParkedFolder] = []
+        for entry in self._config.staging_dirs:
+            if entry.file_type != FileType.MOVIE.value:
+                continue
+            category = staging_path(self._config, entry)
+            try:
+                children = sorted(child for child in category.iterdir() if child.is_dir())
+            except OSError:
+                continue
+            for child in children:
+                if child.name.startswith(SORT_PARKED_PREFIX):
+                    name = child.name.removeprefix(SORT_PARKED_PREFIX)
+                elif child.name.endswith(LEGACY_REPLACE_BACKUP_SUFFIX):
+                    name = child.name.removesuffix(LEGACY_REPLACE_BACKUP_SUFFIX)
+                else:
+                    continue
+                if name and _left_parked(child, category / name, instant):
+                    parked.append(ParkedFolder(str(child), name))
+        return parked
+
+
+def _left_parked(parked: Path, place: Path, instant: float) -> bool:
+    """Whether a parked film is left for a hand: its place is taken, and no replacement is at work on it.
+
+    Args:
+        parked: The parked folder.
+        place: The place it was parked from.
+        instant: The instant its age is read against, epoch seconds.
+
+    Returns:
+        False when its place is free (the sweep puts it back) or when it was parked less than
+        :data:`_PARKED_GRACE_S` ago; True otherwise, and when either cannot be read.
+    """
+    try:
+        if not (place.exists() or place.is_symlink()):
+            return False
+        return instant - parked.lstat().st_ctime >= _PARKED_GRACE_S
+    except OSError:
+        return True
 
 
 def _holds_content(folder: Path, junk: frozenset[str]) -> bool:
