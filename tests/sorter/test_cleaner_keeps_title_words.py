@@ -82,6 +82,131 @@ def test_release_debris_still_leaves(cleaner: NameCleaner, raw: str, expected: s
 
 
 @pytest.mark.parametrize(
+    "raw,folder,cleaned",
+    [
+        ("Dexter.S01.2006.MULTi.1080p.BluRay.x265-GRP", "Dexter (2006)", "Dexter S01"),
+        ("Breaking.Bad.S01E01.2008.MULTi.1080p.BluRay.x264-GRP", "Breaking Bad (2008)", "Breaking Bad S01E01"),
+        ("The.Office.US.S02.2005.MULTi.1080p.WEB.x264-GRP", "The Office (2005)", "The Office S02"),
+        ("Show.Name.Saison.2.2020.MULTi.1080p.WEB.x264-GRP", "Show Name (2020)", "Show Name S02"),
+        ("Show.Name.1x02.2020.MULTi.1080p.WEB.x264-GRP", "Show Name (2020)", "Show Name S01E02"),
+    ],
+)
+def test_a_season_marker_before_the_year_ends_the_title_whole(
+    cleaner: NameCleaner, raw: str, folder: str, cleaned: str
+) -> None:
+    """The marker leaves with its letter: guessit's season match is the digits, the « S » stands before it.
+
+    A title cut at the digits kept a stray « S », and the show's staging folder (built from ``clean``
+    minus its season token) named another show.
+    """
+    assert cleaner.clean_for_folder(raw) == folder
+    assert cleaner.clean(raw) == cleaned
+
+
+def test_an_episode_marker_alone_before_the_year_is_not_a_title_word(cleaner: NameCleaner) -> None:
+    """« E02 » standing before the year is the episode, never a word of the show's title."""
+    assert cleaner.clean_for_folder("Show.Name.E02.2020.MULTi.1080p.WEB.x264-GRP") == "Show Name (2020)"
+
+
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        ("Inception.PROPER.2010.1080p.BluRay.x264-GRP", "Inception (2010)"),
+        ("The.Batman.REPACK.2022.1080p.BluRay.x264-GRP", "The Batman (2022)"),
+        (
+            "The.Lord.of.the.Rings.The.Fellowship.of.the.Ring.EXTENDED.2001.1080p.BluRay.x264-GRP",
+            "The Lord of the Rings The Fellowship of the Ring (2001)",
+        ),
+        ("Gladiator.EXTENDED.REMASTERED.2000.1080p.BluRay.x264-GRP", "Gladiator (2000)"),
+        ("Amadeus.Directors.Cut.1984.1080p.BluRay.x264-GRP", "Amadeus (1984)"),
+        ("Die.Hard.UNRATED.1988.1080p.BluRay.x264-GRP", "Die Hard (1988)"),
+        ("Avatar.3D.2009.1080p.BluRay.x264-GRP", "Avatar (2009)"),
+        ("Le.Diner.de.Cons.FRENCH.1998.1080p.BluRay.x264-GRP", "Le Diner de Cons (1998)"),
+        ("Some.Film.VF.2010.1080p.BluRay.x264-GRP", "Some Film (2010)"),
+        ("Some.Film.FR.EN.2010.1080p.BluRay.x264-GRP", "Some Film (2010)"),
+        ("Some.Film.DC.2010.1080p.BluRay.x264-GRP", "Some Film (2010)"),
+        ("Some.Film.HDR.2010.2160p.BluRay.x265-GRP", "Some Film (2010)"),
+        ("Some.Film.HDLight.2010.1080p.x264-GRP", "Some Film (2010)"),
+        ("Some.Film.iNTERNAL.2010.1080p.BluRay.x264-GRP", "Some Film (2010)"),
+        ("Some.Film.LiMiTED.2010.1080p.BluRay.x264-GRP", "Some Film (2010)"),
+        ("Some.Film.HDCAM.2010.x264-GRP", "Some Film (2010)"),
+        ("Some.Film.TS.2010.x264-GRP", "Some Film (2010)"),
+        ("Some.Film.DVDRIP.2010.XviD-GRP", "Some Film (2010)"),
+        ("Some.Film.BluRay.2010.1080p.x264-GRP", "Some Film (2010)"),
+        ("Some.Film.COMPLETE.BLURAY.2010-GRP", "Some Film (2010)"),
+    ],
+)
+def test_a_release_tag_before_the_year_is_not_a_title_word(cleaner: NameCleaner, raw: str, expected: str) -> None:
+    """An edition, a source, a repack or a language written as a tag leaves, wherever the year stands.
+
+    Only the words guessit files under a key a title word can hide in (a language, a release group, a
+    volume, an alternative title) are given back to the title, and only written as words: « English »
+    of « Broken English » stays, « FRENCH » of a release leaves.
+    """
+    assert cleaner.clean_for_folder(raw) == expected
+
+
+@pytest.mark.parametrize(
+    "raw,folder,cleaned",
+    [
+        ("www.Torrent9.uno - Some Film 2020 FRENCH 1080p WEB x264", "Some Film (2020)", "Some Film"),
+        ("www.Torrent9.uno.Inception.FRENCH.DVDRIP.XviD", "Inception", "Inception"),
+        ("S01E02.Pilot.1080p.WEB.mkv", "Pilot", "Pilot S01E02"),
+        ("S01E02 - Pilot.mkv", "Pilot", "Pilot S01E02"),
+        ("1x02.Pilot.720p.mkv", "Pilot", "Pilot S01E02"),
+    ],
+)
+def test_a_site_or_an_episode_marker_opening_a_name_is_not_a_title_word(
+    cleaner: NameCleaner, raw: str, folder: str, cleaned: str
+) -> None:
+    """What a name opens with is put back into its title only when it can be a title word.
+
+    The scrape reads ``clean`` of an episode file to recover a show's title: a site prefix or the
+    episode's own marker in it names no show.
+    """
+    assert cleaner.clean_for_folder(raw) == folder
+    assert cleaner.clean(raw) == cleaned
+
+
+@pytest.mark.parametrize(
+    "raw,folder,cleaned",
+    [
+        # A season numbered by its year: the « year » is the marker's own number and cuts nothing.
+        ("Top Chef - S2024E05 - Cinq.mkv", "Top Chef (2024)", "Top Chef S2024E05"),
+        ("Show.S1946E14E15.1080p.mkv", "Show (1946)", "Show S1946E14"),
+        ("S1946E14 - Invented Title.mkv", "Invented Title (1946)", "Invented Title S1946E14"),
+        # A double episode opening a name: its second number belongs to the marker.
+        ("S09E23-24 - Finale.mkv", "Finale", "Finale S09E23"),
+        # A group in brackets opening a name, with or without a year.
+        ("[Grp] Show - 1x04 [1080p].mkv", "Show", "Show S01E04"),
+        # A disc number, a release group written as one word, a sound format after the title.
+        ("Some.Film.CD1.2010.DVDRip.XviD-GRP", "Some Film (2010)", "Some Film"),
+        ("Some Film 7 1 somegroup (2025).nfo", "Some Film (2025)", "Some Film"),
+        ("Some.Film.Atmos.2010.1080p.BluRay.x264-GRP", "Some Film (2010)", "Some Film"),
+    ],
+)
+def test_what_guessit_read_right_stays_as_it_read_it(cleaner: NameCleaner, raw: str, folder: str, cleaned: str) -> None:
+    """Giving its words back to a title takes nothing a release wrote around it into that title."""
+    assert cleaner.clean_for_folder(raw) == folder
+    assert cleaner.clean(raw) == cleaned
+
+
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        ("Cam.2018.FRENCH.1080p.BluRay.x264-GRP.mkv", "Cam (2018)"),
+        ("Dark.Web.2019.MULTi.1080p.WEB.x264-GRP", "Dark Web (2019)"),
+        ("1923.S02.MULTi.1080p.WEB.x264-GRP", "1923"),
+    ],
+)
+def test_a_word_guessit_reads_as_a_source_is_a_title_word_when_written_as_one(
+    cleaner: NameCleaner, raw: str, expected: str
+) -> None:
+    """« Cam » and « Dark Web » are films: a source written as a word before the year is in the title."""
+    assert cleaner.clean_for_folder(raw) == expected
+
+
+@pytest.mark.parametrize(
     "name",
     [
         "OSS 117 Alerte rouge en Afrique noire (2021)",

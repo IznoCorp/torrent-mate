@@ -95,16 +95,40 @@ _SEPARATORS = re.compile(r"[._\s]+")
 #: A group named in brackets before the title (« [Grp] Some Show »): never a title word.
 _LEADING_GROUP = re.compile(r"^\s*\[[^\]]*\]\s*")
 
-#: The tokens no title holds, as a release writes them: a resolution, a codec, a French release tag.
-#: A word a title can carry (« Web », « French », « Cam », « Proper ») is deliberately absent.
+#: The tokens no title holds, however a release writes them: a resolution, a codec, a rip, a French
+#: release tag. A word a title can carry (« Web », « French », « Cam ») is deliberately absent.
 _RELEASE_ONLY_TOKEN = re.compile(
-    r"^(?:\d{3,4}[pi]|[xh]\.?26[45]|hevc|xvid|divx|multi|vostfr|truefrench|subfrench|vff|vfq|vfi|vf2|vof)$",
+    r"^(?:\d{3,4}[pi]|[xh]\.?26[45]|hevc|xvid|divx|multi|vostfr|truefrench|subfrench|vff|vfq|vfi|vf2|vof"
+    r"|blu-?ray|b[dr]rip|dvdrip|hdrip|webrip|web-?dl|hdtv|hdcam|hdlight)$",
     re.IGNORECASE,
 )
 
 #: What a cut span is trimmed of at its ends: separators and the brackets a year or a tag stood in.
 _SPAN_TAIL = " -([{"
 _SPAN_HEAD = " -)]}"
+
+#: Where a token of a release name ends.
+_TOKEN_EDGES = "._ \t-()[]{}"
+
+#: The guessit keys whose text is a title's own: never cut out of what stands before the year.
+_TITLE_KEYS = frozenset({"title", "alternative_title", "volume", "part", "film", "film_title", "episode_title", "year"})
+
+#: The guessit keys a title word can hide under: a language (« En plein vol », « Broken English »), a
+#: release group (« Afrique noire », a subtitle in parentheses), an episode detail, a country, a source
+#: (« Dark Web », « Cam »), a sound format. Such a match is a title word when it is written as a word,
+#: a release tag when written as one (:func:`_written_as_a_tag`).
+_AMBIGUOUS_KEYS = frozenset(
+    {"language", "subtitle_language", "release_group", "episode_details", "country", "source", "audio_codec"}
+)
+
+#: The word a season or an episode number is announced by, when it stands apart from the number.
+_MARKER_WORD = re.compile(r"(?:^|[._\s\-(\[])((?:saison|season|s|episode|ep|e)[._\s]*)$", re.IGNORECASE)
+
+#: The marker a bare number continues (« S01E01-02 », « 1x01-02 »): the number is its last episode.
+_MARKER_RANGE = re.compile(r"(?:[se]\d+|\d+x\d+)-$", re.IGNORECASE)
+
+#: Brackets a cut tag left empty.
+_EMPTY_BRACKETS = re.compile(r"\(\s*\)|\[\s*\]|\{\s*\}")
 
 
 def _words(text: str) -> list[str]:
@@ -135,37 +159,169 @@ def _matches(parsed: dict[str, Any], key: str) -> list[Any]:
     return value if isinstance(value, list) else [value]
 
 
-def _tidy_span(span: str) -> str:
-    """Spell the part of a name standing before its year as a title, dropping nothing a title can hold.
+def _written_as_a_tag(raw: str) -> bool:
+    """Tell whether a release wrote *raw* as a tag (« FRENCH », « MULTi », « VF », « BluRay »), not a word.
+
+    A release writes its tags in capitals, whole or scattered; a title's word is lower-case or
+    capitalized (« En », « English », « Afrique noire »). A name written whole in capitals reads as tags
+    throughout, which leaves guessit's own reading of it untouched.
 
     Args:
-        span: The name's text up to its release year (or its season marker).
+        raw: The text of one guessit match, as the name spells it.
 
     Returns:
-        The span with its separators as spaces, without a bracketed group before it, without the
-        brackets the year stood in, and without the resolution, codec or release tags closing it.
+        True when one of its tokens holds a capital after its first character, or is a token no title
+        holds.
     """
-    text = span
-    group = _LEADING_GROUP.match(text)
-    if group is not None and text[group.end() :].strip(_SPAN_TAIL):
-        text = text[group.end() :]
+    for token in re.findall(r"[^\W_]+(?:-[^\W_]+)*", raw):
+        if any(char.isupper() for char in token[1:]) or _RELEASE_ONLY_TOKEN.match(token):
+            return True
+    return False
+
+
+def _token_span(name: str, span: tuple[int, int]) -> tuple[int, int]:
+    """Widen a match standing inside a token to that whole token (the « CD » of « CD1 », the « S » of « S01 »).
+
+    Args:
+        name: The raw name.
+        span: A guessit match's span.
+
+    Returns:
+        The span, widened to the token's edges on each side where the match stops mid-token.
+    """
+    start, end = span
+    while 0 < start < len(name) and name[start] not in _TOKEN_EDGES and name[start - 1] not in _TOKEN_EDGES:
+        start -= 1
+    while 0 < end < len(name) and name[end - 1] not in _TOKEN_EDGES and name[end] not in _TOKEN_EDGES:
+        end += 1
+    return start, end
+
+
+def _marker_span(name: str, match: Any) -> tuple[int, int] | None:
+    """Give the whole span of a season or episode marker, from its letter to the end of its token.
+
+    guessit's match is the number alone: the « S » of « S01 », the « E » of « E02 », the « x » of
+    « 1x02 » and the word of « Saison 2 » stand around it. A bare number that no marker announces is
+    not one (« Apollo 13 »): it is left to the title.
+
+    Args:
+        name: The raw name.
+        match: A guessit ``season`` or ``episode`` match.
+
+    Returns:
+        The marker's span in *name*, or None when the number stands alone.
+    """
+    start, end = _token_span(name, match.span)
+    if not name[start:end].isdigit():
+        return start, end
+    if _MARKER_RANGE.search(name[:start]):
+        return start, end
+    word = _MARKER_WORD.search(name[:start])
+    if word is None:
+        return None
+    return word.start(1), end
+
+
+def _is_a_title_word(name: str, key: str, match: Any, title_start: int | None) -> bool:
+    """Tell whether a match guessit filed under an ambiguous key is a word of the title.
+
+    Args:
+        name: The raw name.
+        key: The guessit key of the match, one of :data:`_AMBIGUOUS_KEYS`.
+        match: The match.
+        title_start: Where guessit's own title starts in the name, None when it found none.
+
+    Returns:
+        True when the match is written as a word and stands where a title word of its kind can: a sound
+        format only where the name opens with it (« Dolby Atmos Demo »), a release group only as
+        several words or in parentheses (« Afrique noire », « (Not Suitable for Children) »).
+    """
+    raw = str(match.raw)
+    if _written_as_a_tag(raw):
+        return False
+    start, end = match.span
+    if key == "audio_codec":
+        return title_start is None or end <= title_start
+    if key == "release_group":
+        return name[start:end].strip().startswith("(") or len(_words(raw)) > 1
+    return True
+
+
+def _tidy(text: str) -> str:
+    """Spell a cut of a release name as a title: separators as spaces, no bracket or release tag closing it.
+
+    Args:
+        text: Part of a raw name, what was cut out of it already blanked.
+
+    Returns:
+        The text, composed.
+    """
+    text = _EMPTY_BRACKETS.sub(" ", text)
     text = _SEPARATORS.sub(" ", text).strip(_SPAN_TAIL).lstrip(_SPAN_HEAD)
     while text:
         head, _, last = text.rpartition(" ")
         if not head or not _RELEASE_ONLY_TOKEN.match(last):
             break
         text = head.rstrip(_SPAN_TAIL)
+    # The trim above takes the bracket a name opens or closes with: its partner goes with it.
+    if text.count(")") > text.count("("):
+        text = text[:-1].rstrip() if text.endswith(")") else f"({text}"
     return unicodedata.normalize("NFC", text)
 
 
+def _title_words_of(name: str, end: int, parsed: dict[str, Any]) -> str:
+    """Spell as a title what *name* holds before *end*, without what a release adds around a title.
+
+    Everything guessit files under a release's own keys leaves (an edition, a repack, a site, a disc
+    number, a season or episode marker), as does a match of an ambiguous key that is not a title word
+    (:func:`_is_a_title_word`) and a group in brackets opening the name. The rest stays: the title, the
+    words guessit filed under a key a title word hides in, and the text it left unread.
+
+    Args:
+        name: The raw name.
+        end: Where the title's part of the name stops (its release year, or the start of its title).
+        parsed: guessit's advanced result for the name, whose matches carry their position.
+
+    Returns:
+        The kept text, tidied (:func:`_tidy`).
+    """
+    title_start = min((match.start for match in _matches(parsed, "title")), default=None)
+    cut: list[tuple[int, int]] = []
+    group = _LEADING_GROUP.match(name)
+    if group is not None and name[group.end() :].strip(_SPAN_TAIL):
+        cut.append(group.span())
+    for key in parsed:
+        if key in _TITLE_KEYS:
+            continue
+        for match in _matches(parsed, key):
+            span = getattr(match, "span", None)
+            if span is None or span[0] >= span[1] or span[0] >= end:
+                continue
+            if key in ("season", "episode"):
+                marker = _marker_span(name, match)
+                if marker is not None:
+                    cut.append(marker)
+                continue
+            if key in _AMBIGUOUS_KEYS and _is_a_title_word(name, key, match, title_start):
+                continue
+            cut.append(_token_span(name, span))
+    chars = list(name[:end])
+    for start, stop in cut:
+        for index in range(start, min(stop, end)):
+            chars[index] = " "
+    return _tidy("".join(chars))
+
+
 def _title_before_year(name: str, result: dict[str, Any], parsed: dict[str, Any]) -> tuple[str, int | None]:
-    """Give a dated name the title its own text spells: every word before the release year (row 699).
+    """Give a dated name the title its own text spells before its release year (row 699).
 
     guessit files title words under other keys (a volume, an alternative title, a language, an episode
-    detail, a release group), and the title key alone then names another film. The words standing before
-    the release year belong to the title: when guessit's title does not hold them all, the name's own
-    text is the title. A season marker standing before the year ends the title where it starts. A name
-    that is its year and nothing before it (« 2012.BluRay ») is the film of that name, with no year.
+    detail, a release group), and the title key alone then names another film. What stands before the
+    release year is the title, save what a release adds there (:func:`_title_words_of`): when guessit's
+    title does not hold those words, the name's own text is the title. A season or episode marker
+    standing before the year ends the title where the marker starts, its letter included. A name whose
+    « year » is its season's number (« S2024E05 ») keeps guessit's reading. A name that is its year and
+    nothing before it (« 2012.BluRay ») is the film of that name, with no year.
 
     Args:
         name: The raw name.
@@ -181,46 +337,52 @@ def _title_before_year(name: str, result: dict[str, Any], parsed: dict[str, Any]
     if not years:
         return title, year
     year_match = min(years, key=lambda match: match.start)
-    boundary = year_match.start
-    # guessit also reads a year in brackets as a season: that match is the year's, not a marker.
-    seasons = [match for match in _matches(parsed, "season") if match.span != year_match.span]
-    markers = [*seasons, *(_matches(parsed, "episode") if seasons else [])]
-    boundary = min([boundary, *(match.start for match in markers)])
-    span = _tidy_span(name[:boundary])
-    if not span:
-        if not title and not markers:
-            return str(year), None
+    numbered = [match for key in ("season", "episode") for match in _matches(parsed, key)]
+    # guessit reads a year as a season too. In brackets or alone, that match is the year's, not a
+    # marker; inside a marker (« S2024E05 ») the year is the season's number and cuts nothing.
+    if any(match.span == year_match.span and _marker_span(name, match) is not None for match in numbered):
         return title, year
-    if _words(span) == _words(title):
+    markers = [
+        span
+        for span in (
+            _marker_span(name, match)
+            for match in numbered
+            if match.span != year_match.span and match.start < year_match.start
+        )
+        if span is not None
+    ]
+    boundary = min([year_match.start, *(start for start, _ in markers)])
+    span = _title_words_of(name, boundary, parsed)
+    if span:
+        return (title, year) if _words(span) == _words(title) else (span, year)
+    if title or markers:
         return title, year
-    return span, year
+    # guessit found no title: the word before the year is one (« Cam (2018) »), whatever it filed it as.
+    unread = _tidy(name[:boundary])
+    return (unread, year) if unread else (str(year), None)
 
 
-def _leading_words_kept(name: str, title: str) -> str:
-    """Give back to an undated name's title the words the name starts with (row 699).
+def _leading_words_kept(name: str, title: str, parsed: dict[str, Any]) -> str:
+    """Give back to an undated name's title the title words the name starts with (row 699).
 
     guessit reads a sound format (« Dolby Atmos Demo ») or a language (« En plein vol ») in the words a
-    name opens with and leaves them out of its title. A name starts with its title: what stands before
-    guessit's title, a bracketed group apart, is put back.
+    name opens with and leaves them out of its title. What stands before guessit's title is put back
+    when it can be a title word (:func:`_title_words_of`): a site, a bracketed group or the episode's
+    own marker is not one.
 
     Args:
         name: The raw name.
         title: The title found for it.
+        parsed: guessit's advanced result for the name, whose matches carry their position.
 
     Returns:
-        The title, preceded by the words of the name standing before it.
+        The title, preceded by the title words of the name standing before it.
     """
-    wanted = _words(title)
-    if not wanted:
+    titles = _matches(parsed, "title")
+    if not title or not titles:
         return title
-    group = _LEADING_GROUP.match(name)
-    tokens = [token for token in _SEPARATORS.split(name[group.end() :] if group is not None else name) if token]
-    for index in range(len(tokens)):
-        tail = [word for token in tokens[index:] for word in _words(token)]
-        if tail[: len(wanted)] == wanted:
-            lead = " ".join(tokens[:index]).strip(_SPAN_TAIL)
-            return unicodedata.normalize("NFC", f"{lead} {title}") if lead else title
-    return title
+    lead = _title_words_of(name, min(match.start for match in titles), parsed)
+    return unicodedata.normalize("NFC", f"{lead} {title}") if lead else title
 
 
 @lru_cache(maxsize=512)
@@ -261,7 +423,7 @@ def _guess_cached(name: str) -> dict[str, Any]:
         recovered = dict(guess(modified))
         result["title"] = unicodedata.normalize("NFC", str(recovered.get("title", result["title"])))
 
-    result["title"] = _leading_words_kept(name, result["title"])
+    result["title"] = _leading_words_kept(name, result["title"], dict(guess(name, {"advanced": True})))
     return result
 
 
