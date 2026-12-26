@@ -208,7 +208,7 @@ function FieldBlock({
   const unit = unitOf(setting);
 
   return (
-    <div className={panelField()} data-part="field">
+    <div className={panelField({ wraps: !unit && setting.type === "duration" })} data-part="field">
       <input
         // KEYED BY THE SETTING, and this is a correctness fix, not a hint.
         // `#sheetin` is a persistent node now, where the legacy layer replaced
@@ -257,7 +257,7 @@ function FieldBlock({
       {unit ? (
         <span className={fieldUnit()}>{unit}</span>
       ) : setting.type === "duration" ? (
-        <span className={fieldUnit()}>{t("settings.field.durationFormat")}</span>
+        <span className={fieldUnit({ sentence: true })}>{t("settings.field.durationFormat")}</span>
       ) : setting.type === "schedule" ? (
         <span className={fieldUnit()}>{t("settings.field.scheduleFormat")}</span>
       ) : null}

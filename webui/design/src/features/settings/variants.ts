@@ -69,8 +69,13 @@ export const panelField = cva("field flex my-7", {
       true: "readonly [&_.rulenote]:m-0",
       false: "",
     },
+    // A field whose guidance is a sentence lets it take the line under the input.
+    wraps: {
+      true: "flex-wrap",
+      false: "",
+    },
   },
-  defaultVariants: { list: false, readOnly: false },
+  defaultVariants: { list: false, readOnly: false, wraps: false },
 });
 
 /**
@@ -107,8 +112,21 @@ export const weightInput = cva(
     "[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none",
 );
 
-/** The unit a numeric field carries. */
-export const fieldUnit = cva("fieldunit flex-none text-3 text-muted-foreground");
+/**
+ * The unit a numeric field carries, beside its input and never shrinking.
+ *
+ * `sentence` is the written form a duration asks (« un nombre et son unité : s, m, h, d … »): it is no unit, and
+ * held on one line beside the input it ran out of the panel at a phone's width. It takes its own line, and wraps.
+ */
+export const fieldUnit = cva("fieldunit text-3 text-muted-foreground", {
+  variants: {
+    sentence: {
+      true: "basis-full min-w-0",
+      false: "flex-none",
+    },
+  },
+  defaultVariants: { sentence: false },
+});
 
 /** The label of a field that has no input of its own. */
 export const fieldLabel = cva("fieldlabel text-4 text-muted-foreground");

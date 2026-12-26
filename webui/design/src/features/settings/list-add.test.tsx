@@ -158,3 +158,30 @@ describe("a structure setting's field", () => {
     expect(field).not.toContain("items-center");
   });
 });
+
+// The written form of a duration (« un nombre et son unité : s, m, h, d … ») is a sentence, and it stood beside the
+// input as a unit does — one line, never shrinking — so it ran out of the panel at a phone's width.
+describe("a duration setting's field", () => {
+  it("says the written form on its own line, free to wrap, never beside the input as a unit", async () => {
+    await i18next.changeLanguage("fr");
+    await import("./panel-field");
+    const life = { file: "tracker", key: "tracker.providers.c411.economy.min_seed_time", type: "duration", raw: "72h" };
+    const drawn = renderToStaticMarkup(rendererFor("field")!({ type: "field", setting: life } as never) as never);
+    const field = /<div class="([^"]*)"[^>]*data-part="field"/.exec(drawn)?.[1].split(" ") ?? [];
+    const form = /<span class="([^"]*)">[^<]*72h/.exec(drawn)?.[1].split(" ") ?? [];
+    expect(field).toContain("flex-wrap");
+    expect(form).toContain("basis-full");
+    expect(form).not.toContain("flex-none");
+  });
+
+  it("keeps a number's unit beside its input, on one line", async () => {
+    await i18next.changeLanguage("fr");
+    await import("./panel-field");
+    const hours = { file: "web", key: "web.session_ttl_hours", type: "number", raw: 720 };
+    const drawn = renderToStaticMarkup(rendererFor("field")!({ type: "field", setting: hours } as never) as never);
+    const field = /<div class="([^"]*)"[^>]*data-part="field"/.exec(drawn)?.[1].split(" ") ?? [];
+    const unit = /<span class="([^"]*)">heures/.exec(drawn)?.[1].split(" ") ?? []; // french-ok: the unit the field draws
+    expect(field).not.toContain("flex-wrap");
+    expect(unit).toContain("flex-none");
+  });
+});
