@@ -39,6 +39,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire.domain import AiredEpisodeRow, FollowedSeries, WantedItem
     from personalscraper.app.accounts.actor import Actor
     from personalscraper.app.accounts.ids import AccountId
+    from personalscraper.app.library.one_title import OneTitle
     from personalscraper.core.identity import MediaRef
 
 log = get_logger("app.acquisition.completeness")
@@ -113,6 +114,8 @@ class EpisodeCompleteness:
         last_search_outcome: The verdict of the governing ``wanted`` row the state was derived from.
         kept: Acquiring on a torrent the instance's own triage keeps for seeding only (or no longer its own):
             it will never be filed, and a grabbed row is never searched again (row 866).
+        set_aside: A person stopped waiting for it (« Ne plus attendre cet épisode »), or for its whole season,
+            and the library does not hold it: no pass asks for it until « Reprendre ».
     """
 
     season: int
@@ -122,6 +125,7 @@ class EpisodeCompleteness:
     state: EpisodeState
     last_search_outcome: str | None
     kept: bool = False
+    set_aside: bool = False
 
 
 @dataclass(frozen=True)
@@ -135,6 +139,7 @@ class SeasonCompleteness:
         total: Aired episodes (the announced ones apart).
         announced: Episodes whose air date is still ahead.
         episodes: Its episodes, by number.
+        set_aside: How many of its episodes a person stopped waiting for: what « Reprendre » takes back.
     """
 
     season: int
@@ -143,6 +148,7 @@ class SeasonCompleteness:
     total: int
     announced: int
     episodes: tuple[EpisodeCompleteness, ...]
+    set_aside: int = 0
 
 
 @dataclass(frozen=True)
@@ -252,6 +258,7 @@ def episode_states(
         season_facts = {}
         held = {}
     kept_hashes = _kept(kept, held)
+    aside = _set_aside(store, row.id)
     owned = ownership.owned_pairs(row.media_ref)
     episodes: list[EpisodeCompleteness] = []
     for (season, number), one in sorted(unique.items()):
@@ -275,6 +282,9 @@ def episode_states(
         )
         if episodes[-1].state == "acquiring" and _torrent_of(held, season, number) in kept_hashes:
             episodes[-1] = replace(episodes[-1], kept=True)
+        # SET ASIDE BY HAND, and not held: an episode the library holds is simply held, whatever was asked.
+        if episodes[-1].state != "in_library" and ((season, number) in aside or (season, None) in aside):
+            episodes[-1] = replace(episodes[-1], set_aside=True)
     return episodes, float(max(one.updated_at for one in cached)), source
 
 
@@ -327,6 +337,26 @@ def _held_torrents(
         if own is not None:
             held[(season, number)] = held.get((season, None)) if own.status == "absorbed" else torrent(own)
     return held
+
+
+def _set_aside(store: AcquireStore, followed_id: int | None) -> set[tuple[int, int | None]]:
+    """The episodes and seasons of a follow a person stopped waiting for.
+
+    Args:
+        store: The open acquire store.
+        followed_id: The follow's row.
+
+    Returns:
+        ``{(season, episode)}``, the episode ``None`` for a whole season; empty when the marks cannot be read
+        (logged): the sheet then shows no « Reprendre », and the passes still read the marks themselves.
+    """
+    if followed_id is None:
+        return set()
+    try:
+        return {(mark.season, mark.episode) for mark in store.set_aside.list_for(followed_id)}
+    except Exception:  # fail-soft: marks that cannot be read hide no episode
+        log.warning("app.acquisition.completeness_set_aside_unreadable", followed_id=followed_id, exc_info=True)
+        return set()
 
 
 def _torrent_of(held: Mapping[tuple[int, int | None], str | None], season: int, number: int) -> str | None:
@@ -385,6 +415,7 @@ def seasons_of(episodes: list[EpisodeCompleteness]) -> tuple[SeasonCompleteness,
             total=sum(1 for e in eps if e.state != "announced"),
             announced=sum(1 for e in eps if e.state == "announced"),
             episodes=tuple(eps),
+            set_aside=sum(1 for e in eps if e.set_aside),
         )
         for season, eps in sorted(by_season.items(), reverse=True)
     )
@@ -401,6 +432,7 @@ class FollowCompleteness:
         owner: Callable[[], AccountId],
         today: Callable[[], date] = date.today,
         kept: Callable[[Collection[str]], Collection[str]] | None = None,
+        titles: OneTitle | None = None,
     ) -> None:
         """Build the service; nothing is opened until a read.
 
@@ -410,7 +442,9 @@ class FollowCompleteness:
             owner: The account a follow with no requester is the ask of (ruling 9).
             today: Today's date.
             kept: Of the hashes given, those the triage keeps (row 866); ``None`` reads none kept.
+            titles: The titles the library says (row 811); without it the follow's own title is said.
         """
+        self._titles = titles
         self._open_store = open_store
         self._open_ownership = open_ownership
         self._owner = owner
@@ -449,7 +483,7 @@ class FollowCompleteness:
         return Completeness(
             follow_id=int(follow.id),
             key=follow.key.wire,
-            title=row.title,
+            title=row.title if self._titles is None else self._titles.book().of(row.media_ref, row.kind, row.title),
             kind=row.kind,
             seasons=seasons_of(episodes),
             source=source,

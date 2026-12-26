@@ -3,6 +3,11 @@
 The acquisition that grabbed a hash (``wanted.grabbed_hash``) names its medium: its follow's title,
 its season and episode, its provider ids. The composed title of an obligation falls back to the name
 of the file the dispatch filed.
+
+ONE TITLE PER MEDIUM (row 811): a follow whose medium the library holds is said with the library's title
+here as on every screen. Every read of this package names a follow through :func:`follow_title`, so the
+library's titles are given to this module once, by the composition (:func:`say_library_titles`), instead
+of being threaded through each of the five readers that call it.
 """
 
 from __future__ import annotations
@@ -17,9 +22,24 @@ from personalscraper.app.errors import AppBadRequest
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.domain import WantedItem
+    from personalscraper.app.library.one_title import OneTitle
     from personalscraper.core.identity import MediaRef
 
-__all__ = ["composed_title", "follow_title", "ids_of", "wanted_by_hash"]
+__all__ = ["composed_title", "follow_title", "ids_of", "say_library_titles", "wanted_by_hash"]
+
+#: The titles the library says, given by the composition; ``None`` until then (a follow reads its own title).
+_library_titles: OneTitle | None = None
+
+
+def say_library_titles(titles: OneTitle | None) -> None:
+    """Give this package the titles the library says (row 811); ``None`` takes them back.
+
+    Args:
+        titles: The reader of the library's titles.
+    """
+    global _library_titles
+    _library_titles = titles
+
 
 #: The extensions dropped from a filed file's name when it stands for the title.
 _VIDEO_EXTENSIONS: Final = frozenset({".mkv", ".mp4", ".avi"})
@@ -47,19 +67,23 @@ def wanted_by_hash(store: AcquireStore, hashes: Iterable[str]) -> dict[str, Want
 
 
 def follow_title(store: AcquireStore, followed_id: int | None) -> str | None:
-    """Read a follow's title.
+    """Read the title a follow's medium is said with: the library's when it holds it, else the follow's own.
 
     Args:
         store: The open store.
         followed_id: The follow, if any.
 
     Returns:
-        Its title, ``None`` with no follow or an empty title.
+        The title, ``None`` with no follow or an empty title.
     """
     if followed_id is None:
         return None
     follow = store.follow.get(followed_id)
-    return None if follow is None else follow.title or None
+    if follow is None or not follow.title:
+        return None
+    if _library_titles is None:
+        return follow.title
+    return _library_titles.book().of(follow.media_ref, follow.kind, follow.title)
 
 
 def composed_title(store: AcquireStore, wanted: WantedItem | None, dispatched_path: str | None) -> str | None:

@@ -203,6 +203,11 @@ class MediaDetails:
             ``original_language``, TVDB ``originalLanguage``), or ``None`` when the
             provider names none. The acquisition takes an untagged release only when
             it is ``fr`` (row 857).
+        release_date: A film's release date as the provider gives it (TMDB ``release_date``,
+            ``YYYY-MM-DD``), or ``None`` for a show or when the provider names none. The
+            acquisition reads it to tell a film not released yet (row 813).
+        release_status: A film's release status as the provider names it (TMDB ``status``:
+            « Released », « Post Production »…), or ``None`` for a show or when unknown.
         default_title: The provider's DEFAULT-language name of the medium, read before the
             configured-language translation replaces ``title`` (TVDB ``name``); empty when the
             provider has no such distinction. Kept apart from ``original_title``, which the NFO
@@ -235,6 +240,8 @@ class MediaDetails:
     trailer_language: str | None = None
     original_language: str | None = None
     default_title: str = ""
+    release_date: str | None = None
+    release_status: str | None = None
 
 
 def original_language_of(value: object) -> str | None:

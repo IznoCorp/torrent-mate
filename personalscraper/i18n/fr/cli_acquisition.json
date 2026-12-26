@@ -270,6 +270,7 @@
       "cell_skipped_owned": "ignoré (possédé)",
       "cell_skipped_dup": "ignoré (doublon)",
       "cell_skipped_covered": "ignoré (saison en cours)",
+      "cell_skipped_set_aside": "ignoré (mis de côté à la main)",
       "cell_skipped_partial": "ignoré (lecture partielle, saisons non lues : {{seasons}})",
       "cell_resurrect_dry": "ressusciterait (à blanc)",
       "cell_resurrected": "ressuscité",

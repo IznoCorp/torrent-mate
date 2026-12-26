@@ -7,6 +7,7 @@ webui/design/src/features/account/panel-account-password.tsx
 webui/design/src/features/account/roster-panels.ts
 webui/design/src/features/acquisition/abandon-verb.ts
 webui/design/src/features/acquisition/delete-set-aside-verb.ts
+webui/design/src/features/acquisition/episode-set-aside.ts
 webui/design/src/features/acquisition/journey-verbs.ts
 webui/design/src/features/acquisition/not-media-verb.ts
 webui/design/src/features/acquisition/plex-not-found-block.tsx
@@ -20,6 +21,7 @@ webui/design/src/features/maintenance/action-verbs.ts
 webui/design/src/features/maintenance/panel-action.ts
 webui/design/src/features/media/media-verbs.ts
 webui/design/src/features/media/season-grab.ts
+webui/design/src/features/media/season-resume.ts
 webui/design/src/features/settings/panel-setting.ts
 webui/design/src/features/settings/restart.ts
 webui/design/src/features/settings/queries.ts

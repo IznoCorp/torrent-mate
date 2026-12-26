@@ -67,7 +67,9 @@ class PassGatesMixin:
         season pack past the cadence cutoff (keyed on its age from
         ``enqueued_at``), falls back to its episodes. No item is abandoned for
         its age: a request of an active follow is searched until it is acquired,
-        paused or removed (operator, 2026-12-12).
+        paused or removed (operator, 2026-12-12). A season holding an episode a
+        person set aside falls back the same way, whatever its age: no claim
+        takes its row, and its other episodes go on one by one.
 
         Args:
             item: The queued item (``item.id`` non-None).
@@ -113,6 +115,20 @@ class PassGatesMixin:
             is_past_cutoff(cadence, now=now, enqueued_at=item.enqueued_at)
             and item.kind == "season"
             and item.season is not None
+        ):
+            return self._fallback_season(item, now)
+
+        # --- A SEASON HOLDING AN EPISODE SET ASIDE ---
+        # No pass claims a season row under a mark of its season (its pack would bring the episode back),
+        # while the open row still covers the season: the detection writes no episode row under it and
+        # both passes absorb the ones that exist. Left open it froze every OTHER episode of the season,
+        # unsearched and ungrabbed, until the cutoff above. Its bet is over the day the mark is written:
+        # it falls back to its episodes at once, the ones set aside excepted (``_reenqueue_episodes``).
+        # A season set aside whole hands nothing on and keeps its row, which no claim takes.
+        if (
+            item.kind == "season"
+            and item.season is not None
+            and self._store.set_aside.holds(item.followed_id, item.season, None)
         ):
             return self._fallback_season(item, now)
 

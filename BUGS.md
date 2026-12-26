@@ -36,19 +36,11 @@ Nothing known.
 
 ## 3. Seen, or to be seen, on a main journey
 
-| Journey | Defect | Where |
-| --- | --- | --- |
-| Acquisition | A show's episode whose complete download will never be filed (kept for seeding only, not this instance's, taken once already, superseded) has no act of its own: « Abandonner la demande » ends a film's or a one-off's request, and a followed show's episode ends only with its follow (« Ne plus suivre ») | choice of 2026-12-26: an episode closed alone is reopened by the next detection (`acquire/detect.py`, `_abandoned_to_reopen`, the 12-12 ruling « only pausing or removing a follow stops a request ») and would be grabbed again; an episode-level stop needs a ruling |
+Nothing known.
 
 ## 4. Rare or cosmetic — fixed in groups by module, after the journeys
 
-Screens and words: [811] one medium read under two titles: the follow keeps the provider's title of the
-day it was asked, the library the title of its folder (read in the dev stores on 2026-12-26: « Pinky and
-the Brain » in Suivis and « Minus et Cortex » in the library, tvdb 72880; « Dexter - Résurrection » and
-« Dexter Resurrection », tvdb 452595); one title per medium is a choice across the follows and the index,
-not made · [813] a film not released yet says no date: no store holds a film's release date
-(`followed_series` keeps its year alone, `derive_movie_status` has no « announced »), so its card reads
-« cherché, rien trouvé »; needs the provider's date read at the follow and a column.
+Nothing known.
 
 ## 5. Not defects: not built
 

@@ -16,7 +16,7 @@ import i18next from "i18next";
 import { initials } from "../../lib/titles";
 import { cardMarkup } from "../../ui/card-markup";
 import type { StripCell, StripState } from "../../ui/card";
-import { dayOf, momentOf } from "../../lib/clock";
+import { dateLabel, dayOf, momentOf } from "../../lib/clock";
 import { escapeMarkup } from "../../ui/markup";
 import { posterArtworkMarkup } from "../../ui/poster";
 import { posterFallback } from "../../ui/variants";
@@ -108,6 +108,10 @@ export type MediumCard = {
   trackerKeyRefused?: boolean;
   /** When its own cadence tier makes its next search due, epoch seconds (row 585). */
   nextSearchAt?: number | null;
+  /** Its film's release date, while it is ahead and the request waits on a search: no search before it (row 813). */
+  releaseDate?: string;
+  /** Its film is announced with no release date (row 813). */
+  releaseUndated?: boolean;
   /** Why the release a person picked for it was not taken, while its row is held for that pick. */
   pickHeld?: Schemas["HeldPick"];
   /** What its OWN last search found and which demand refused it (row 886). */
@@ -560,6 +564,11 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
       : medium.trackerKeyRefused === true ? escapeMarkup(i18next.t("surfaces.card.trackerKeyRefused"))
       // NO NEXT SEARCH IS PROMISED WHERE NONE IS SCHEDULED: the row's due date is only when the pass
       // would take it, and « à la prochaine passe » beside « Recherche automatique : arrêtée » was a lie.
+      // A FILM THAT IS NOT OUT YET (row 813): the date and that no search runs before it, never « rien trouvé »
+      // for a film no tracker can hold.
+      : medium.releaseDate
+      ? escapeMarkup(i18next.t("surfaces.card.awaitedRelease", { date: dateLabel(medium.releaseDate) ?? medium.releaseDate }))
+      : medium.releaseUndated && !medium.foundNothing ? escapeMarkup(i18next.t("surfaces.card.awaitedUndated"))
       : medium.foundNothing
       ? escapeMarkup(searchVerdict(medium.searchStopped === true ? null : medium.nextSearchAt, medium.allFiltered === true, medium.searchRefusals))
       : undefined,
