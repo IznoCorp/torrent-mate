@@ -55,6 +55,8 @@ const ACTS: Readonly<Record<string, Asked>> = {
   // « ABANDONNER LA DEMANDE » LEAVES A ONE-OFF REQUEST (the follow's leave, `acquisition.follow`): the server refuses any
   // caller who did not ask for it, a pilot of every acquisition included — `request-drop.ts` draws it for its asker.
   "request-drop": { rights: ["acquisition.follow"] },
+  // « NE PLUS ATTENDRE CET ÉPISODE » acts on ONE acquisition: piloting, on one's own follow or on every one.
+  "episode-set-aside": PILOT,
   rescrape: { rights: ["library.rescrape"] },
   del: { rights: ["library.delete"] },
 };

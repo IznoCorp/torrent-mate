@@ -36,12 +36,13 @@ class _Search:
         """
         self._searched = searched
 
-    def run_search(self, *, limit: int | None, followed_id: int | None) -> _Searched:
+    def run_search(self, *, limit: int | None, followed_id: int | None, before_release: bool = False) -> _Searched:
         """Answer the built summary.
 
         Args:
             limit: The rows asked.
             followed_id: The follow asked.
+            before_release: Whether a film ahead of its release is searched too.
 
         Returns:
             The summary.

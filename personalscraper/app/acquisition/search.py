@@ -51,6 +51,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire.domain import FollowedSeries, FollowKind
     from personalscraper.api.metadata._base import SearchResult
     from personalscraper.app.acquisition.owned_copy import OwnedCopy
+    from personalscraper.app.library.one_title import OneTitle
 
 __all__ = [
     "DEFAULT_LIMIT",
@@ -229,6 +230,7 @@ class ProviderSearch:
         cache: SearchResultCache = SEARCH_CACHE,
         follows: _FollowLookup | None = None,
         owned_copy: Callable[[MediaRef], OwnedCopy | None] | None = None,
+        titles: OneTitle | None = None,
     ) -> None:
         """Hold the seams; no provider is asked and no database opened yet.
 
@@ -244,7 +246,9 @@ class ProviderSearch:
                 no acquire store is configured (no result is then flagged followed). The
                 composer owns its lifecycle.
             owned_copy: Reads the held copy of an owned film (``ownedCopy``, row 1012); ``None`` reads none.
+            titles: The titles the library says (row 811): a result the library holds is said with its title.
         """
+        self._titles = titles
         self._clients = clients
         self._indexer_db = indexer_db
         self._ownership: Callable[[Path], _OwnershipProbe] = ownership or IndexerOwnershipChecker
@@ -531,6 +535,18 @@ class ProviderSearch:
             flagged = [
                 replace(medium, owned_copy=reader(_ref_of(medium)))
                 if medium.owned and medium.kind == "movie"
+                else medium
+                for medium in flagged
+            ]
+        if self._titles is not None:
+            # ONE TITLE PER MEDIUM (row 811): a result the library holds is said as the library says it.
+            book = self._titles.book()
+            flagged = [
+                replace(
+                    medium,
+                    title=book.of(_ref_of(medium), "movie" if medium.kind == "movie" else "show", medium.title),
+                )
+                if medium.owned
                 else medium
                 for medium in flagged
             ]

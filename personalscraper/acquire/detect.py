@@ -22,13 +22,14 @@ the injected bus. Never imports triage packages.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING
 
 from personalscraper.acquire.airing import REASON_SEASON_UNREAD, poll_catalog
 from personalscraper.acquire.domain import OPEN_WANTED_STATUSES, WantedItem, WantedKind
 from personalscraper.acquire.events import FilmAcquired, SeasonAbsorbedEpisodes, WantedEnqueued
+from personalscraper.acquire.film_release import film_release_of
 from personalscraper.acquire.reconcile import owned_for, reconcile_wanted
 from personalscraper.acquire.season import SeasonRecovery
 from personalscraper.core.ownership import OWNERSHIP_UNKNOWN, reason_of
@@ -53,6 +54,12 @@ log = get_logger("acquire.detect")
 #: stall behind one round-trip per legacy follow; the cron cadence drains the
 #: backlog in waves of this size.
 _ORIGINAL_TITLE_BACKFILL_CAP = 25
+
+#: How many films have their release read from the provider per detect pass (the calls are synchronous).
+_RELEASE_READ_CAP = 25
+
+#: How long an unreleased film's release is kept before the provider is asked again: a day.
+_RELEASE_REREAD_S = 24 * 3600
 
 #: The original language stored when the provider answered with none: healed, and unknown.
 _UNDETERMINED_LANGUAGE = "und"
@@ -123,6 +130,8 @@ class DetectOutcome(str, Enum):
     OWNERSHIP_UNKNOWN = "ownership_unknown"
     #: A show whose poll lost a season: read whole or not at all, it does nothing this pass.
     SKIPPED_PARTIAL = "skipped_partial"
+    #: An episode a person stopped waiting for (``episode_set_aside``): neither written nor reopened.
+    SKIPPED_SET_ASIDE = "skipped_set_aside"
 
 
 @dataclass(frozen=True)
@@ -170,6 +179,8 @@ class DetectSummary:
             met; empty when it always answered.
         skipped_partial: Shows withheld this pass because a season of their poll was unread. Not an
             item: it is not part of :attr:`detected`.
+        skipped_set_aside: Episodes left alone because a person stopped waiting for them: no row written
+            nor reopened until « Reprendre » lifts the mark.
     """
 
     enqueued: int = 0
@@ -181,10 +192,11 @@ class DetectSummary:
     ownership_unknown: int = 0
     ownership_unknown_reason: str = ""
     skipped_partial: int = 0
+    skipped_set_aside: int = 0
 
     @property
     def detected(self) -> int:
-        """Total items considered (enqueued + owned + dup + covered + resurrected + unknown)."""
+        """Total items considered (enqueued + owned + dup + covered + resurrected + unknown + set aside)."""
         return (
             self.enqueued
             + self.skipped_owned
@@ -192,6 +204,7 @@ class DetectSummary:
             + self.skipped_covered
             + self.resurrected
             + self.ownership_unknown
+            + self.skipped_set_aside
         )
 
 
@@ -202,6 +215,19 @@ class DetectResult:
     status: DetectStatus
     actions: list[DetectAction]
     summary: DetectSummary
+
+
+@dataclass
+class _Asked:
+    """What the original-title heal asked TMDB in one pass.
+
+    Attributes:
+        calls: How many follows TMDB was asked about, answered or failed.
+        films: The ids of the film follows among them.
+    """
+
+    calls: int = 0
+    films: set[int] = field(default_factory=set)
 
 
 class DetectService:
@@ -331,7 +357,19 @@ class DetectService:
             # persisted value is non-NULL and is never refetched. A one-off request is healed
             # too: its season row is searched, and with no original language its untagged
             # releases would be refused for ever (row 857).
-            self._backfill_original_titles([*active, *requests], now=now)
+            asked = self._backfill_original_titles([*active, *requests], now=now)
+            # Row 813 — a film's release date, read for the rows that never had it and again, a day
+            # apart, for a film still ahead of its release (a date moves).
+            # ONE PROVIDER BUDGET PER PASS: the heal above and this read share the cap, so a pass
+            # never asks the provider more than it did before the release was read. A film the heal
+            # just asked about is not asked a second time: its answer kept the release too, and a
+            # failed call is retried at a next pass.
+            self._read_film_releases(
+                [s for s in active if s.kind == "movie" and s.id not in asked.films],
+                now=now,
+                today=today,
+                places=max(0, min(_RELEASE_READ_CAP, _ORIGINAL_TITLE_BACKFILL_CAP - asked.calls)),
+            )
 
         actions: list[DetectAction] = []
         counts = _MutableCounts()
@@ -391,6 +429,7 @@ class DetectService:
             ownership_unknown=counts.ownership_unknown,
             ownership_unknown_reason=counts.ownership_unknown_reason,
             skipped_partial=len(partial),
+            skipped_set_aside=counts.skipped_set_aside,
         )
         return DetectResult(DetectStatus.OK, actions, summary)
 
@@ -444,7 +483,7 @@ class DetectService:
         row = self._store.follow.get(followed_id)
         return row is not None and row.year is None
 
-    def _backfill_original_titles(self, follows: list[FollowedSeries], *, now: int) -> None:
+    def _backfill_original_titles(self, follows: list[FollowedSeries], *, now: int) -> _Asked:
         """Resolve + persist the missing original title of follows (#435).
 
         A media followed under its localized display title is commonly released
@@ -480,7 +519,14 @@ class DetectService:
         is in the ORIGINAL language (« ワンパンマン »), so every search ran in
         Japanese and the season guard dropped the real « One.Punch.Man » packs.
         See :meth:`_heal_tvdb_only_show`.
+
+        A film's answer carries its release too (row 813): it is kept from the same call, so the
+        release read of this pass does not ask the provider again for the same film.
+
+        Returns:
+            What TMDB was asked in this pass, answered or failed.
         """
+        asked = _Asked()
         # A row heals its original title and, with the same answer, its original language (row 857):
         # one missing is enough to ask the provider.
         unhealed = [
@@ -498,7 +544,7 @@ class DetectService:
             self._heal_tvdb_only_show(mf)
         unhealed = [mf for mf in unhealed if mf.media_ref.tmdb_id is not None]
         if not unhealed:
-            return
+            return asked
         try:
             tmdb = self._registry.get("tmdb")
         except Exception:  # noqa: BLE001 — no TMDB in the chain: nothing to heal with
@@ -506,7 +552,7 @@ class DetectService:
             # identity fix silently never heals a single row — the operator
             # must be able to see WHY from the default log level.
             log.warning("acquire.detect.original_title_no_tmdb", unhealed=len(unhealed))
-            return
+            return asked
         if len(unhealed) > _ORIGINAL_TITLE_BACKFILL_CAP:
             log.info(
                 "acquire.detect.original_title_backfill_capped",
@@ -516,9 +562,14 @@ class DetectService:
             unhealed = unhealed[:_ORIGINAL_TITLE_BACKFILL_CAP]
         for mf in unhealed:
             self._stamp_backfill_attempt(mf, now)
+            asked.calls += 1
+            if mf.kind == "movie" and mf.id is not None:
+                asked.films.add(mf.id)
             try:
                 method = tmdb.get_movie if mf.kind == "movie" else tmdb.get_tv  # type: ignore[attr-defined]
                 details = method(mf.media_ref.tmdb_id)
+                if mf.kind == "movie" and mf.id is not None:
+                    self._keep_film_release(mf.id, details, now=now)
                 original = getattr(details, "original_title", None)
                 if mf.original_title is not None:
                     original = None  # healed already: COALESCE keeps it
@@ -556,6 +607,75 @@ class DetectService:
                     title=mf.title,
                     error=str(exc),
                 )
+        return asked
+
+    def _keep_film_release(self, followed_id: int, details: object, *, now: int) -> None:
+        """Keep the release a film's provider answer carries (row 813).
+
+        Args:
+            followed_id: The film follow.
+            details: The provider's answer for the film.
+            now: The run's Unix epoch seconds.
+        """
+        release = film_release_of(details)
+        self._store.follow.set_release(
+            followed_id, release_date=release.release_date, unreleased=release.unreleased, read_at=now
+        )
+        log.info(
+            "acquire.detect.film_release_read",
+            followed_id=followed_id,
+            release_date=release.release_date,
+            unreleased=release.unreleased,
+        )
+
+    def _read_film_releases(self, films: list[FollowedSeries], *, now: int, today: date, places: int) -> None:
+        """Read from the provider the release of the films that need it, and keep it (row 813).
+
+        A film needs it when its release was never read, or when it is still unreleased (a date ahead,
+        or announced with no date) and the last answer is older than :data:`_RELEASE_REREAD_S`. TMDB is
+        asked with the film's own TMDB id; a film with none is left as it is. Best-effort like the other
+        heals: a provider that fails logs a WARNING, the row keeps what it had and is asked again at a
+        next pass. At most *places* films are read per pass, the never-read first, then the longest
+        unread. The places are what the original-title heal left of the pass's provider budget: while a
+        backlog of unhealed rows fills it, the releases wait (a film's release is read at its follow
+        too, so a new follow does not depend on this pass).
+
+        Args:
+            films: The active film follows of this pass.
+            now: The run's Unix epoch seconds.
+            today: The reference day.
+            places: How many films this pass may ask the provider about.
+        """
+        if places <= 0:
+            return
+        due: list[tuple[int, FollowedSeries]] = []
+        for mf in films:
+            if mf.id is None or mf.media_ref.tmdb_id is None:
+                continue
+            card = self._store.follow.card(mf.id)
+            if card is None:
+                continue
+            if card.release_read_at is None:
+                due.append((0, mf))
+            elif (card.unreleased or card.awaited_release(today) is not None) and (
+                now - card.release_read_at >= _RELEASE_REREAD_S
+            ):
+                due.append((card.release_read_at, mf))
+        if not due:
+            return
+        due.sort(key=lambda one: one[0])
+        try:
+            tmdb = self._registry.get("tmdb")
+        except Exception:  # noqa: BLE001 — no TMDB in the chain: nothing to read the date from
+            log.warning("acquire.detect.film_release_no_tmdb", unread=len(due))
+            return
+        for _, mf in due[:places]:
+            assert mf.id is not None  # filtered above
+            try:
+                details = tmdb.get_movie(mf.media_ref.tmdb_id)  # type: ignore[attr-defined]
+                self._keep_film_release(mf.id, details, now=now)
+            except Exception as exc:  # noqa: BLE001 — a date is never worth aborting detect
+                log.warning("acquire.detect.film_release_read_failed", followed_id=mf.id, error=str(exc))
 
     def _stamp_backfill_attempt(self, mf: FollowedSeries, now: int) -> None:
         """Record that the back-fill is about to ask a provider for a follow (row 950).
@@ -977,6 +1097,32 @@ class DetectService:
                 )
             )
             counts.skipped_owned += 1
+            # A mark the library answered: the episode is held (a download in flight when it was set
+            # aside landed, or it was filed by hand), so nothing of it is set aside any more. Left
+            # standing, the mark showed nowhere (the sheet counts no held episode as set aside, so
+            # « Reprendre » was not offered) while it kept its season from being asked whole.
+            if not dry_run and self._store.set_aside.lift_episode(fs.id, ep.season, ep.episode):
+                log.info(
+                    "acquire.detect.set_aside_lifted_owned", followed_id=fs.id, season=ep.season, episode=ep.episode
+                )
+            return
+
+        # A PERSON STOPPED WAITING FOR IT (« Ne plus attendre cet épisode »): the mark is their word against
+        # the reopening below, which holds for a row nobody closed by hand. No row is written nor reopened
+        # until « Reprendre » lifts it.
+        if self._store.set_aside.holds(fs.id, ep.season, ep.episode):
+            actions.append(
+                DetectAction(
+                    "episode",
+                    fs.title,
+                    ep.season,
+                    ep.episode,
+                    str(ep.air_date),
+                    ep.title,
+                    DetectOutcome.SKIPPED_SET_ASIDE,
+                )
+            )
+            counts.skipped_set_aside += 1
             return
 
         # Dedup against the wanted queue — with the B.4 exception: an
@@ -1156,6 +1302,11 @@ class DetectService:
             # (a') An episode listed with no date is one too (row 706): the cache holds the dated
             # episodes alone, and a season on a break read as a season whose every episode aired.
             if undated and season_num in undated.get(eps[0].media_ref, ()):
+                continue
+
+            # A season holding an episode a person stopped waiting for is never asked whole: its pack
+            # would bring that episode back. Its other episodes go on, one by one.
+            if self._store.set_aside.holds(followed_id, season_num, None):
                 continue
 
             total = len(eps)
@@ -1343,6 +1494,7 @@ class _MutableCounts:
     resurrected: int = 0
     ownership_unknown: int = 0
     ownership_unknown_reason: str = ""
+    skipped_set_aside: int = 0
 
 
 __all__ = [

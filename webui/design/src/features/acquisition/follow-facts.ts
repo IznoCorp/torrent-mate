@@ -32,7 +32,7 @@ import { followsQuery, incompleteShowsQuery } from "./queries";
 // fallback below therefore fills every required field rather than leaving them
 // undefined, which is what the engine's object literal did in practice.
 import type { Follow, FollowSubject } from "./types";
-import { followFraction, UNKNOWN_FRACTION } from "./follow-vocabulary";
+import { awaitedReleaseLabel, followFraction, UNKNOWN_FRACTION } from "./follow-vocabulary";
 import { followKeyOf } from "../../lib/follow-key";
 import { failureInWords } from "../../lib/reasons";
 import {
@@ -400,6 +400,9 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
   const triageReason = acquisition === undefined ? null : triageWait(acquisition);
   const standing = triageReason !== null
     ? i18next.t(`surfaces.ladder.causeShort.${triageReason}`)
+    // A FILM THAT IS NOT OUT YET (row 813): the panel says the date its card says.
+    : acquisition?.releaseDate != null || acquisition?.releaseUndated === true
+    ? awaitedReleaseLabel(acquisition)
     : ladder !== undefined && ladder.length > 0
     ? acquisition?.foundNothing
       // THE CARD'S OWN WORDS: releases that all failed the profile read « hors profil », not « rien trouvé ».

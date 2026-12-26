@@ -68,7 +68,14 @@ _JOB_OPERATIONS: Final[dict[JobKind, tuple[str, ...]]] = {
     JobKind.DETECT: ("runDetection",),
     JobKind.SEARCH: ("searchForFollow",),
     JobKind.GRAB: ("grabForFollow",),
-    JobKind.PRIME: ("createFollow", "restoreFollow", "updateFollow", "grabSeasonForFollow", "setAcquisitionPause"),
+    JobKind.PRIME: (
+        "createFollow",
+        "restoreFollow",
+        "updateFollow",
+        "grabSeasonForFollow",
+        "setAcquisitionPause",
+        "resumeSeason",
+    ),
 }
 
 

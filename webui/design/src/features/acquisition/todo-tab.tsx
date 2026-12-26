@@ -16,6 +16,7 @@ import type { ReactElement } from "react";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import { offeredFeet } from "./act-rights";
 import { requestDropFoot } from "./request-drop";
+import { episodeSetAsideFoot } from "./episode-set-aside";
 import { useRights } from "../../lib/account";
 import { blockDoor, mediumCardMarkup, onSchedule, outageCardMarkup, plexFoundNothing, plexTitleSuspect, triggerHoldCardMarkup } from "./card-markup";
 import { closureFoot } from "./closure-markup";
@@ -144,7 +145,8 @@ export function TodoTab(): ReactElement {
         return { label: t("panels.journey.markSeen"), attributes: { "data-closure-seen": card.title, ...onJourney(card) } };
       // A DOWNLOAD COMPLETE THAT WILL NEVER BE FILED: the act that ends its request, where the account may end
       // it (its own film or one-off) — the card stood here with no way out but qBittorrent.
-      const drop = requestDropFoot(card, card.title, rights.id);
+      // A FOLLOWED SHOW'S EPISODE has its own act: « Ne plus attendre cet épisode », the follow going on.
+      const drop = requestDropFoot(card, card.title, rights.id) ?? episodeSetAsideFoot(card, card.title);
       return (drop === undefined ? undefined : offeredFeet(drop, card, rights)) ?? closureFoot(card);
     }
     // NO FOLDER TO RESOLVE, EVERY RELEASE REJECTED: his profile is the way out, the releases screen lists none (row 615).

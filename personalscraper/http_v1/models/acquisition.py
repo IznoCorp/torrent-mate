@@ -281,6 +281,9 @@ class FollowModel(ContractModel):
             offered or taken and not yet filed; left out when it refused none.
         pick_held: Why the release a person picked for one of its rows was not taken, while that row waits to be
             taken again; left out when no row is held for a pick.
+        release_date: A film's release date while it is ahead and nothing was found nor taken for it (row 813);
+            left out otherwise.
+        release_undated: The provider announces the film and names no date; left out otherwise.
     """
 
     title: str
@@ -310,6 +313,8 @@ class FollowModel(ContractModel):
     replacing: bool | None = None
     search_set_aside: SearchRefusalsModel | None = None
     pick_held: HeldPick | None = None
+    release_date: str | None = None
+    release_undated: bool | None = None
 
     @classmethod
     def from_view(cls, view: FollowView, now: float) -> FollowModel:
@@ -353,8 +358,13 @@ class FollowModel(ContractModel):
         )
         # Left out, not null, where no row is held for a pick: the same reading.
         held: dict[str, Any] = {} if view.pick_held is None else {"pick_held": view.pick_held}
+        # Left out where the film is out, or already found or taken: the same reading.
+        awaited: dict[str, Any] = {} if view.release_date is None else {"release_date": view.release_date}
+        if view.release_undated:
+            awaited["release_undated"] = True
         return cls(
             **held,
+            **awaited,
             title=view.title,
             kind=view.kind,
             year=view.year,
@@ -443,6 +453,16 @@ class SetQualityBody(ContractModel):
     profile: ProfileOrDefault
 
 
+class SetEpisodeAsideBody(ContractModel):
+    """The contract's ``setEpisodeAside`` body.
+
+    Attributes:
+        episode: The episode's number; ``None`` (or no body) sets the whole season aside.
+    """
+
+    episode: Annotated[int, Field(ge=0)] | None = None
+
+
 class SetPauseBody(ContractModel):
     """The contract's ``setAcquisitionPause`` body.
 
@@ -520,6 +540,7 @@ class EpisodeCompletenessModel(ContractModel):
     state: EpisodeState
     last_search_outcome: str | None = None
     kept: bool | None = None
+    set_aside: bool | None = None
 
     @classmethod
     def from_fact(cls, fact: EpisodeCompleteness) -> EpisodeCompletenessModel:
@@ -538,6 +559,7 @@ class EpisodeCompletenessModel(ContractModel):
             state=fact.state,
             last_search_outcome=fact.last_search_outcome,
             **({"kept": True} if fact.kept else {}),
+            **({"set_aside": True} if fact.set_aside else {}),
         )
 
 
@@ -551,6 +573,7 @@ class SeasonCompletenessModel(ContractModel):
         queued: Of those, the ones wanted and not yet held.
         announced: Episodes announced and not yet aired.
         episodes: Its episodes, by number.
+        set_aside: How many of its episodes a person stopped waiting for; left out when none.
     """
 
     season: int
@@ -559,6 +582,7 @@ class SeasonCompletenessModel(ContractModel):
     queued: int
     announced: int
     episodes: list[EpisodeCompletenessModel]
+    set_aside: int | None = None
 
     @classmethod
     def from_fact(cls, fact: SeasonCompleteness) -> SeasonCompletenessModel:
@@ -577,6 +601,7 @@ class SeasonCompletenessModel(ContractModel):
             queued=fact.queued,
             announced=fact.announced,
             episodes=[EpisodeCompletenessModel.from_fact(one) for one in fact.episodes],
+            **({"set_aside": fact.set_aside} if fact.set_aside else {}),
         )
 
 

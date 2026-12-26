@@ -385,6 +385,8 @@ def _detect_action_cell(action: DetectAction, *, dry_run: bool) -> str:
         return "[yellow]" + t("cli_acquisition.follow.detect.cell_skipped_owned") + "[/yellow]"
     if outcome is DetectOutcome.SKIPPED_DUP:
         return "[dim]" + t("cli_acquisition.follow.detect.cell_skipped_dup") + "[/dim]"
+    if outcome is DetectOutcome.SKIPPED_SET_ASIDE:
+        return "[dim]" + t("cli_acquisition.follow.detect.cell_skipped_set_aside") + "[/dim]"
     if outcome is DetectOutcome.SKIPPED_COVERED:
         return "[dim]" + t("cli_acquisition.follow.detect.cell_skipped_covered") + "[/dim]"
     if outcome is DetectOutcome.OWNERSHIP_UNKNOWN:

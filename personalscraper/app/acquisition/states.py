@@ -514,6 +514,7 @@ def derive_movie_status(
     wanted_status: str | None,
     last_search_outcome: str | None,
     last_search_found: int | None,
+    awaited: bool = False,
 ) -> FollowStatus:
     """Derive a followed FILM's card status from its single unit's facts.
 
@@ -524,6 +525,10 @@ def derive_movie_status(
     name. Ownership still beats a phantom ``grabbed`` row, and a film we have
     never searched reads ``unverified`` rather than claiming « À jour ».
 
+    A film that is not out yet (row 813) reads ``announced`` while nothing was found nor taken for it:
+    « cherché, rien trouvé » and « non vérifié » both hid that no tracker can hold it yet. A release
+    found or taken all the same (a person's own search) keeps its own status.
+
     Args:
         active: Whether the follow is active.
         owned: Whether the library holds a live file for this film.
@@ -533,6 +538,8 @@ def derive_movie_status(
             or ``None`` when never searched.
         last_search_found: Number of takeable candidates the last search
             reported, or ``None`` when the search did not conclude.
+        awaited: The film is not released yet: its release date is ahead, or the
+            provider announces it with no date.
 
     Returns:
         The card's :data:`FollowStatus`.
@@ -545,6 +552,8 @@ def derive_movie_status(
         last_search_outcome=last_search_outcome,
         last_search_found=last_search_found,
     )
+    if awaited and state in ("pending", "unverified"):
+        return "announced"
     return _EPISODE_TO_FOLLOW_STATUS[state]
 
 
