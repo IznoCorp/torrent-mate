@@ -10,7 +10,11 @@ import type { components } from "../../contract/types";
 
 /** What a detection step carries when it counted something. */
 export type DetectionCounts = Partial<Record<
-  "detected" | "enqueued" | "resurrected" | "skipped_owned", number
+  | "detected" | "enqueued" | "resurrected" | "skipped_owned"
+  // WHAT THE LATER PASSES DID with what was found new, read by the server from those very requests.
+  | "available" | "grabbed" | "unsearched"
+  // WHAT THE CHECK COULD NOT READ: shows whose catalogue answered in part, media the library could not speak for.
+  | "skipped_partial" | "ownership_unknown", number
 >>;
 
 type Say = (key: string, options?: { count: number }) => string;
@@ -43,8 +47,51 @@ export function detectionWords(
   keys: { found: string; owned: string; nothing: string },
 ): string {
   const { found, owned } = detectionFigures(counts);
-  if (found > 0) return say(keys.found, { count: found });
+  if (found > 0) return foundWords(found, counts ?? {}, say) ?? say(keys.found, { count: found });
   return owned > 0 ? say(keys.owned, { count: owned }) : say(keys.nothing, { count: 0 });
+}
+
+/**
+ * « X détectés, Y disponibles, Z récupérés » : what was found new, and what the search and the grab did with it since.
+ *
+ * ONLY WHAT IS KNOWN IS SAID (§13). A check searches nothing itself: until the scheduled search has reached what it
+ * found, « 0 disponible » would be a search nobody ran, so the media are said not searched yet instead. A row that
+ * carries no such figures (an older check) answers none.
+ *
+ * @param found How many were found new.
+ * @param counts The step's counts.
+ * @param say The translator.
+ * @returns The figures; null when the row does not carry them.
+ */
+function foundWords(found: number, counts: DetectionCounts, say: Say): string | null {
+  const { available, grabbed, unsearched = 0 } = counts;
+  if (available === undefined || grabbed === undefined) return null;
+  const parts = [say("screens.system.watchDetected", { count: found })];
+  if (unsearched < found) {
+    parts.push(say("screens.system.watchAvailable", { count: available }), say("screens.system.watchGrabbed", { count: grabbed }));
+  }
+  if (unsearched > 0) {
+    parts.push(unsearched < found
+      ? say("screens.system.watchUnsearched", { count: unsearched })
+      : say("screens.system.watchUnsearchedAll", { count: unsearched }));
+  }
+  return parts.join(", ");
+}
+
+/**
+ * What a check could not read, one sentence per cause: silence there read as « nothing new ».
+ *
+ * @param counts The step's counts.
+ * @param say The translator.
+ * @returns The sentences; none when everything answered.
+ */
+export function unreadWords(counts: DetectionCounts | null | undefined, say: Say): string[] {
+  const shows = counts?.skipped_partial ?? 0;
+  const unknown = counts?.ownership_unknown ?? 0;
+  return [
+    ...(shows > 0 ? [say("screens.system.watchShowsUnread", { count: shows })] : []),
+    ...(unknown > 0 ? [say("screens.system.watchOwnershipUnknown", { count: unknown })] : []),
+  ];
 }
 
 /** The detection step of a run, as the history answers it. */

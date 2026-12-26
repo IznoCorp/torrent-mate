@@ -11831,9 +11831,12 @@
               },
               "grabbed": {
                 "type": "integer"
+              },
+              "unsearched": {
+                "type": "integer"
               }
             },
-            "description": "a step's own tally, keyed by what it counted. The veille's run carries the three figures DOIT-6 requires under these names; the backend's detection step counts `detected`, `enqueued` and the skips instead, and no `available` or `grabbed` — a demand"
+            "description": "a step's own tally, keyed by what it counted. A detection counts what it considered (`detected`), what it opened (`enqueued`, `resurrected`) and its skips; `available`, `grabbed` and `unsearched` say what the scheduled search and grab have done since with what it opened, read at each reading of the run: found on a tracker (taken or not), taken, and not searched yet. A detection that opened nothing carries none of the three"
           }
         },
         "required": [
@@ -11915,9 +11918,12 @@
               },
               "grabbed": {
                 "type": "integer"
+              },
+              "unsearched": {
+                "type": "integer"
               }
             },
-            "description": "a step's own tally, keyed by what it counted. The veille's run carries the three figures DOIT-6 requires under these names; the backend's detection step counts `detected`, `enqueued` and the skips instead, and no `available` or `grabbed` — a demand"
+            "description": "a step's own tally, keyed by what it counted. A detection counts what it considered (`detected`), what it opened (`enqueued`, `resurrected`) and its skips; `available`, `grabbed` and `unsearched` say what the scheduled search and grab have done since with what it opened, read at each reading of the run: found on a tracker (taken or not), taken, and not searched yet. A detection that opened nothing carries none of the three"
           },
           "reasons": {
             "type": [

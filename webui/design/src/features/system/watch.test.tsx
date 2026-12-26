@@ -105,6 +105,50 @@ describe("the veille's line", () => {
   });
 });
 
+describe("what became of what the check found", () => {
+  const AFTER = { ...NEW, enqueued: 3 };
+  const next = { id: "search", lastAt: null, lastOutcome: null, lastRunUid: null, nextAt: Date.parse("2026-12-22T14:40:00Z") / 1000 };
+
+  it("says how many are available and how many were taken, once they were searched", async () => {
+    held.launched = { runUid: "r" };
+    held.run = detection({ ...AFTER, available: 2, grabbed: 1, unsearched: 0 });
+    held.schedulers = [...job(), next];
+    const text = await block();
+    expect(text).toContain("3 nouveaux films ou épisodes détectés, 2 disponibles, 1 récupéré."); // french-ok: the rendered line
+    expect(text).not.toContain("Prochaine recherche"); // french-ok: the rendered line
+  });
+
+  it("says they are not searched yet, and when they will be, instead of a zero nobody counted", async () => {
+    held.launched = { runUid: "r" };
+    held.run = detection({ ...AFTER, available: 0, grabbed: 0, unsearched: 3 });
+    held.schedulers = [...job(), next];
+    const text = await block();
+    expect(text).toContain("3 nouveaux films ou épisodes détectés, pas encore cherchés. Prochaine recherche automatique :"); // french-ok: the rendered line
+    expect(text).not.toContain("0 disponible"); // french-ok: the rendered line
+  });
+
+  it("says what could not be read, beside what was found", async () => {
+    held.launched = undefined;
+    held.run = detection({ ...OWNED, skipped_partial: 1, ownership_unknown: 2 });
+    held.schedulers = job();
+    const text = await block();
+    expect(text).toContain("1 série n'a pas pu être vérifiée"); // french-ok: the rendered line
+    expect(text).toContain("2 films ou épisodes laissés de côté"); // french-ok: the rendered line
+  });
+
+  it.each([
+    ["launched here", { runUid: "r" }, {}],
+    ["read at rest", undefined, { lastOutcome: "error" }],
+  ])("gives a failed check its own reason, %s", async (_where, launched, last) => {
+    held.launched = launched;
+    held.run = detection({}, { outcome: "error", steps: [], error: "raw", errorCode: "config_invalid", errorParams: null });
+    held.schedulers = job(last);
+    const text = await block();
+    expect(text).toContain("La configuration des fournisseurs de métadonnées est invalide"); // french-ok: the rendered line
+    expect(text).not.toContain("raw");
+  });
+});
+
 describe("the veille's last check, at rest", () => {
   it.each([
     ["error", "elle a échoué"], // french-ok: the rendered words
@@ -120,8 +164,8 @@ describe("the veille's last check, at rest", () => {
     expect(text).toContain(words);
     expect(text).not.toContain("à chercher"); // french-ok: the rendered line
     expect(text).not.toContain("Rien de nouveau"); // french-ok: the rendered line
-    // Two reads are declared, the launched run's and the last pass's: neither names a run.
-    expect(held.read).toEqual([undefined, undefined]);
+    // The last pass is read for its reason, never for its figures.
+    expect(held.read).toEqual([undefined, "r"]);
   });
 
   it("reads the last pass from the job the server names, never from a page of the history", async () => {
@@ -207,9 +251,10 @@ describe("the veille's block names its subject", () => {
 
   it("leads a failed check to its passage, and a check that went well to none", async () => {
     held.launched = undefined;
-    held.run = detection(OWNED);
+    held.run = detection(OWNED, { outcome: "error" });
     held.schedulers = job({ lastOutcome: "error", lastRunUid: "failed-run" });
     expect((await drawn()).html).toContain('data-run="failed-run"');
+    held.run = detection(OWNED);
     held.schedulers = job();
     expect((await drawn()).html).not.toContain("data-run=");
   });

@@ -58,6 +58,7 @@ class PipelineStepRecord:
         reasons: Why it did what it did, as codes; ``None`` when the entry stores no code.
         ended_after_run: The step ended after its run was recorded as ended (a passage's Plex check that
             settled later, read from its tunnel); never stored.
+        wanted_ids: The wanted rows a detection opened, in the order it did; empty for any other step.
     """
 
     name: str
@@ -71,6 +72,7 @@ class PipelineStepRecord:
     ended_at: float | None = None
     reasons: tuple[StepReason, ...] | None = None
     ended_after_run: bool = False
+    wanted_ids: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -189,6 +191,7 @@ def _step_record(entry: dict[str, object], name: str) -> PipelineStepRecord:
     """
     status = entry.get("status")
     raw_counts = entry.get("counts")
+    opened = entry.get("wanted_ids")
     counts = (
         {key: value for key, value in raw_counts.items() if isinstance(key, str) and _count(value) is not None}
         if isinstance(raw_counts, dict)
@@ -205,6 +208,7 @@ def _step_record(entry: dict[str, object], name: str) -> PipelineStepRecord:
         started_at=_moment(entry.get("started_at")),
         ended_at=_moment(entry.get("ended_at")),
         reasons=_reasons(entry.get("reason_codes")),
+        wanted_ids=tuple(one for one in opened if _count(one) is not None) if isinstance(opened, list) else (),
     )
 
 

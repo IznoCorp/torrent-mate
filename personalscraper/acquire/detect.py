@@ -22,6 +22,7 @@ the injected bus. Never imports triage packages.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING
@@ -181,6 +182,8 @@ class DetectSummary:
             item: it is not part of :attr:`detected`.
         skipped_set_aside: Episodes left alone because a person stopped waiting for them: no row written
             nor reopened until « Reprendre » lifts the mark.
+        opened: The wanted rows this run opened or reopened; empty for a dry run. The run's row keeps them, so
+            what the search and grab passes do with them later can be told of this detection.
     """
 
     enqueued: int = 0
@@ -193,6 +196,7 @@ class DetectSummary:
     ownership_unknown_reason: str = ""
     skipped_partial: int = 0
     skipped_set_aside: int = 0
+    opened: tuple[int, ...] = ()
 
     @property
     def detected(self) -> int:
@@ -250,6 +254,7 @@ class DetectService:
         registry: ProviderRegistry,
         event_bus: EventBus,
         config: Config,
+        on_their_way: Callable[[FollowedSeries], bool] | None = None,
     ) -> None:
         """Store the injected collaborators.
 
@@ -259,7 +264,10 @@ class DetectService:
             registry: The metadata provider registry ``poll_known`` polls.
             event_bus: The bus on which ``WantedEnqueued`` / ``FilmAcquired`` fire.
             config: The validated config (read for the cadence default).
+            on_their_way: Whether an open journey still carries a film to its Plex check: an owned film's
+                follow is then left to that journey's end. ``None`` for a caller that knows no journey.
         """
+        self._on_their_way = on_their_way
         self._store = store
         self._ownership = ownership
         self._registry = registry
@@ -430,6 +438,7 @@ class DetectService:
             ownership_unknown_reason=counts.ownership_unknown_reason,
             skipped_partial=len(partial),
             skipped_set_aside=counts.skipped_set_aside,
+            opened=() if dry_run else tuple(counts.opened),
         )
         return DetectResult(DetectStatus.OK, actions, summary)
 
@@ -962,6 +971,24 @@ class DetectService:
             return live
         return WantedItem(media_ref=media_ref, kind="movie", status="pending", enqueued_at=now, followed_id=followed_id)
 
+    def _awaits_plex(self, film: FollowedSeries) -> bool:
+        """Whether an owned film's journey is still on its way to its Plex check (the ruling of 2026-09-15).
+
+        Args:
+            film: The film's follow.
+
+        Returns:
+            Whether it is; ``True`` too when the journeys cannot be read, which proves no confirmation: the follow
+            is left as it is, and the next detection asks again.
+        """
+        if self._on_their_way is None:
+            return False
+        try:
+            return self._on_their_way(film)
+        except Exception as exc:  # noqa: BLE001 — fail-soft: one unread journey never stops the pass
+            log.warning("acquire.detect.film_journey_unread", series=film.title, error=str(exc))
+            return True
+
     def _detect_movie(
         self, mf: FollowedSeries, actions: list[DetectAction], counts: _MutableCounts, *, dry_run: bool, now: int
     ) -> None:
@@ -984,6 +1011,10 @@ class DetectService:
             log.info("acquire.detect.film_replacement_authorised", series=mf.title)
 
         if owned:
+            if self._awaits_plex(mf):
+                actions.append(DetectAction("movie", mf.title, None, None, None, None, DetectOutcome.SKIPPED_OWNED))
+                counts.skipped_owned += 1
+                return
             if not dry_run:
                 try:
                     # §5 closure: the film is IN the library — close its live
@@ -1031,6 +1062,7 @@ class DetectService:
         if reopen is not None and reopen.id is not None and (dry_run or self._store.wanted.resurrect(reopen.id, now)):
             actions.append(DetectAction("movie", mf.title, None, None, None, None, DetectOutcome.RESURRECTED))
             counts.resurrected += 1
+            counts.opened.append(reopen.id)
             log.info("acquire.detect.resurrected", series=mf.title, kind="movie", dry_run=dry_run)
             return
         if existing is not None:
@@ -1041,7 +1073,7 @@ class DetectService:
         actions.append(DetectAction("movie", mf.title, None, None, None, None, DetectOutcome.ENQUEUED))
         counts.enqueued += 1
         if not dry_run:
-            self._store.wanted.add(
+            opened = self._store.wanted.add(
                 WantedItem(
                     media_ref=mf.media_ref,
                     kind="movie",
@@ -1051,6 +1083,7 @@ class DetectService:
                     trigger="automatic",
                 )
             )
+            counts.opened.append(opened)
             self._event_bus.emit(
                 WantedEnqueued(media_ref=mf.media_ref, kind="movie", season=None, episode=None, trigger="automatic")
             )
@@ -1162,6 +1195,7 @@ class DetectService:
                     )
                 )
                 counts.resurrected += 1
+                counts.opened.append(reopen.id)
                 log.info(
                     "acquire.detect.resurrected", series=fs.title, season=ep.season, episode=ep.episode, dry_run=dry_run
                 )
@@ -1186,7 +1220,7 @@ class DetectService:
         if not dry_run:
             # No ``criteria_json`` set: DESIGN §6's mapping reduces to None at D2
             # since FollowedSeries has no per-series source-criteria field yet.
-            self._store.wanted.add(
+            opened = self._store.wanted.add(
                 WantedItem(
                     media_ref=ep.media_ref,
                     kind="episode",
@@ -1198,6 +1232,7 @@ class DetectService:
                     trigger="automatic",
                 )
             )
+            counts.opened.append(opened)
             self._event_bus.emit(
                 WantedEnqueued(
                     media_ref=ep.media_ref,
@@ -1367,6 +1402,7 @@ class DetectService:
                     DetectAction("season", fs_title, season_num, None, str(last_air), None, DetectOutcome.RESURRECTED)
                 )
                 counts.resurrected += 1
+                counts.opened.append(reopen.id)
                 log.info("acquire.detect.resurrected", series=fs_title, season=season_num, kind="season")
                 continue
             if existing is None:
@@ -1416,6 +1452,7 @@ class DetectService:
                     trigger="automatic",
                 )
             )
+            counts.opened.append(season_wid)
             self._event_bus.emit(
                 WantedEnqueued(
                     media_ref=fs.media_ref,
@@ -1495,6 +1532,7 @@ class _MutableCounts:
     ownership_unknown: int = 0
     ownership_unknown_reason: str = ""
     skipped_set_aside: int = 0
+    opened: list[int] = field(default_factory=list)
 
 
 __all__ = [
