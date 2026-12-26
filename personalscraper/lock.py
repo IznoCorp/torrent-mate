@@ -107,7 +107,7 @@ def _process_started(pid: int) -> str | None:
         fields = stat.rsplit(")", 1)[-1].split()
         return fields[19] if len(fields) > 19 else None
     try:
-        answer = subprocess.run(  # noqa: S603 — a fixed command, a number as its only argument
+        answer = subprocess.run(
             ["/bin/ps", "-o", "lstart=", "-p", str(pid)],
             capture_output=True,
             text=True,

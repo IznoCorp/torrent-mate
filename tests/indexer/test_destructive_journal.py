@@ -192,3 +192,16 @@ def test_the_probe_of_a_writable_journal_leaves_no_row(tmp_path: Path) -> None:
 
     assert journal_reachable(db_path)
     assert list_recent(db_path) == []
+
+
+def test_a_journal_another_writer_holds_this_instant_is_reachable(tmp_path: Path) -> None:
+    """A store busy with another writer takes writes: the probe answers reachable, never « unwritable »."""
+    db_path = _db(tmp_path)
+    holder = sqlite3.connect(db_path, timeout=0)
+    try:
+        holder.execute("BEGIN IMMEDIATE")
+
+        assert journal_reachable(db_path)
+    finally:
+        holder.rollback()
+        holder.close()

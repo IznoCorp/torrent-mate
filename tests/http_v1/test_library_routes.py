@@ -221,6 +221,7 @@ def asked(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, Any]]:
         ("read_membership", read_membership),
     ):
         monkeypatch.setattr(LibraryReads, name, fake)
+
     def preview_deletion(self: LibraryDeletion, actor: object, refs: Sequence[MediaRef]) -> tuple[DeletionPreview, ...]:
         """``tmdb/601`` kept for a seeding owed, ``tmdb/409`` refused ambiguous, any other going from one folder."""
         calls.append(("preview_deletion", list(refs)))

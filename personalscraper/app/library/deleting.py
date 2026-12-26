@@ -85,6 +85,7 @@ if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
     from personalscraper.core.destruction_port import DestructionPort
     from personalscraper.core.event_bus import EventBus
+    from personalscraper.indexer.library_view import IndexItem
 
 log = get_logger("app.library.deleting")
 
@@ -380,6 +381,64 @@ def _already_gone(mounted: tuple[str, str]) -> bool:
     return listed_absent(category / name, root)
 
 
+def _the_one_holder(
+    holders: Sequence[IndexItem],
+    folders: Mapping[ItemId, set[str]],
+    known_folders: Mapping[tuple[str, str], int] | None,
+    key: tuple[Provider, str],
+) -> IndexItem:
+    """The one library row a deletion's id names, or the refusal of a request that names none or several.
+
+    Args:
+        holders: The rows holding the id, of either kind.
+        folders: Each row's media folders, by row id.
+        known_folders: The folder counts the caller names, by ``(provider, provider id)``;
+            ``None`` for a caller that deletes nothing (the preview).
+        key: The medium's provider and id.
+
+    Returns:
+        The row.
+
+    Raises:
+        AppNotFound: ``media.not_found`` when no row holds the id.
+        AppConflict: ``media.ambiguous`` when several rows hold it, or when its one row sits in
+            several media folders whose count the caller does not name: one row in several folders
+            goes whole, and only for a caller that was told how many — any other request would
+            delete folders it never saw.
+    """
+    params = {"provider": key[0].value, "providerId": key[1]}
+    if not holders:
+        raise AppNotFound("No library row holds this id.", code=RefusalCode.MEDIA_NOT_FOUND, params=params)
+    if len(holders) > 1:
+        raise AppConflict("Several library rows hold this id.", code=RefusalCode.MEDIA_AMBIGUOUS, params=params)
+    [row] = holders
+    held_in = len(folders.get(row.item_id, ()))
+    if held_in > 1 and known_folders is not None and known_folders.get((key[0].value, key[1])) != held_in:
+        raise AppConflict("Several media folders hold this id.", code=RefusalCode.MEDIA_AMBIGUOUS, params=params)
+    return row
+
+
+def _kept_whole(plan: _DeletionPlan, permit: _Decided) -> tuple[bool, list[Path]]:
+    """Whether a medium in several folders is kept whole, and the folders the authority keeps.
+
+    Args:
+        plan: What the medium's deletion touches.
+        permit: The decisions read for every folder of the request.
+
+    Returns:
+        ``(held back, folders vetoed)``: held back when any folder of a several-folder medium is
+        vetoed, unresolved or on a disk that is not there. A one-folder medium and a copy plan
+        are never held back, and answer no folder.
+    """
+    if isinstance(plan, _CopyPlan) or len(plan.targets) + plan.unresolved + plan.unreachable <= 1:
+        return False, []
+    vetoed = [directory for _root, directory in plan.targets if permit.may_delete(directory) != ALLOW]
+    held_back = bool(vetoed or plan.unresolved or plan.unreachable)
+    if held_back:
+        log.info("app.library.delete_medium_kept_whole", item_id=plan.item_id, folders=len(plan.targets))
+    return held_back, vetoed
+
+
 class LibraryDeletion:
     """Deletes media everywhere: their folders, their index rows, their Plex entries."""
 
@@ -538,6 +597,8 @@ class LibraryDeletion:
             [plan] = self._deletion_plans([ref], None)
             decided = _Decided.read(permit, [plan])
         except (AppNotFound, AppConflict) as refusal:
+            if refusal.code is None:
+                raise
             return DeletionPreview(ref=ref, verdict=PreviewVerdict.REFUSED, reason=str(refusal.code.value))
         except AppUnavailable as refusal:
             if refusal.code is not RefusalCode.LIBRARY_OBLIGATIONS_UNREADABLE:
@@ -678,18 +739,7 @@ class LibraryDeletion:
                 movies, movie_folders = held_of(reader, ref, "movie")
                 shows, show_folders = held_of(reader, ref, "show")
                 holders, folders = [*movies, *shows], {**movie_folders, **show_folders}
-                if not holders:
-                    raise AppNotFound("No library row holds this id.", code=RefusalCode.MEDIA_NOT_FOUND, params=params)
-                if len(holders) > 1:
-                    raise AppConflict("Several library rows hold this id.", code=RefusalCode.MEDIA_AMBIGUOUS, params=params)
-                [row] = holders
-                held_in = len(folders.get(row.item_id, ()))
-                if held_in > 1 and known_folders is not None and known_folders.get((provider.value, provider_id)) != held_in:
-                    # One row in several folders goes whole, and only for a caller that was told
-                    # how many: any other request would delete folders it never saw.
-                    raise AppConflict(
-                        "Several media folders hold this id.", code=RefusalCode.MEDIA_AMBIGUOUS, params=params
-                    )
+                row = _the_one_holder(holders, folders, known_folders, key)
                 if row.item_id in planned:
                     # One row named by two of its ids (its TVDB and its TMDB id): deleted once,
                     # under the first ref that named it.
@@ -1023,16 +1073,11 @@ class LibraryDeletion:
         # A medium in several folders goes whole or not at all (row 840): one folder owed to a tracker, on
         # a disk that is not there or that does not resolve keeps the others, so the answer « kept » never
         # covers a folder that went. The copies of a _CopyPlan are each their own deletion.
-        several = not isinstance(plan, _CopyPlan) and len(plan.targets) + plan.unresolved + plan.unreachable > 1
-        vetoed_first = [directory for _root, directory in plan.targets if several and permit.may_delete(directory) != ALLOW]
-        held_back = several and bool(vetoed_first or plan.unresolved or plan.unreachable)
-        for directory in vetoed_first:
-            vetoed += 1
-            owed.append(permit.owed_until(directory))
-            unwritten.append(permit.rules_unwritten_tracker(directory))
-            unrecorded.append(permit.state_unrecorded(directory))
-        if held_back:
-            log.info("app.library.delete_medium_kept_whole", item_id=plan.item_id, folders=len(plan.targets))
+        held_back, vetoed_first = _kept_whole(plan, permit)
+        vetoed += len(vetoed_first)
+        owed.extend(permit.owed_until(directory) for directory in vetoed_first)
+        unwritten.extend(permit.rules_unwritten_tracker(directory) for directory in vetoed_first)
+        unrecorded.extend(permit.state_unrecorded(directory) for directory in vetoed_first)
         for root, directory in plan.targets if refused + judged == 0 and not held_back else ():
             try:
                 result = delete_media_folder(

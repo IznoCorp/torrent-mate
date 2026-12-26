@@ -85,9 +85,7 @@ def _landed_members(landing: Path) -> list[Path]:
     Returns:
         The relative path of each file, sorted.
     """
-    return sorted(
-        Path(root, name).relative_to(landing) for root, _dirs, names in os.walk(landing) for name in names
-    )
+    return sorted(Path(root, name).relative_to(landing) for root, _dirs, names in os.walk(landing) for name in names)
 
 
 def _clear_landing(landing: Path, journal: DestructionPort) -> None:

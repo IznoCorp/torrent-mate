@@ -81,7 +81,6 @@ _Outcome = Literal[
 ]
 
 
-
 def _drop_pending_backup(pending_bak: Path) -> None:
     """Remove the backup a fix wrote beside its final name, when that fix did not cut the NFO.
 

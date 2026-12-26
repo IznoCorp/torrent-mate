@@ -353,7 +353,11 @@ def _accepts_a_row(db_path: Path) -> bool:
             (time.time(), OP_DELETE, "", "probe", None, None),
         )
         conn.execute("ROLLBACK")
-    except sqlite3.Error:
+    except sqlite3.Error as exc:
+        # ANOTHER WRITER HOLDS THE STORE THIS INSTANT (a queue write of this very process, a
+        # supervisor's): it takes writes, it is busy. Only a store that refuses the write is unwritable.
+        if (getattr(exc, "sqlite_errorcode", 0) or 0) & 0xFF in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+            return True
         log.warning("destructive_journal.unwritable", exc_info=True)
         return False
     finally:
