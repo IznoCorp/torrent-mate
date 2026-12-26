@@ -22,6 +22,7 @@ from personalscraper.app.trackers.removal import KeptBecause, Removal
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.acquisition_reads import ProviderIdsOrNull, ids_of
 from personalscraper.http_v1.models.cards import ReplacementWithheldModel
+from personalscraper.http_v1.models.media import poster_of_medium
 
 #: The contract's nullable ``satisfiedBy``: written as the contract writes a nullable enum.
 _SatisfiedByOrNone = Annotated[
@@ -198,6 +199,23 @@ class DownloadDeferralModel(ContractModel):
         )
 
 
+def _poster(download: Download) -> str | None:
+    """The poster an entry's card draws: its follow's, else what the library's tile of the medium draws.
+
+    Args:
+        download: The entry.
+
+    Returns:
+        The follow's poster; else :func:`poster_of_medium` over what the library holds; else ``None``.
+    """
+    if download.poster is not None:
+        return download.poster
+    held = download.held_poster
+    if held is None:
+        return None
+    return poster_of_medium(held.kind, held.ids, held.folder_poster, held.provider_url, held.language_poster_url)
+
+
 class DownloadModel(ContractModel):
     """The contract's ``Download``: one entry of the download client.
 
@@ -312,7 +330,7 @@ class DownloadModel(ContractModel):
             uploaded_bytes=download.uploaded_bytes,
             download_rate=download.download_rate,
             upload_rate=download.upload_rate,
-            poster=download.poster,
+            poster=_poster(download),
             folder=download.folder,
             cross_seed=None
             if download.cross_seed is None

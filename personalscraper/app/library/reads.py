@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Final, Literal
 
 from personalscraper.acquire.catalogue import CatalogueEpisode
+from personalscraper.acquire.follow_posters import FollowPosters, poster_for
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.errors import AppBadRequest, AppNotFound, RefusalCode
@@ -85,8 +86,10 @@ class LibraryEntry:
         overview: The NFO's synopsis, or ``None``.
         ids: Every provider id (at least one), TVDB/TMDB as integers, IMDb as text.
         poster_url: The provider poster URL the NFO names, or ``None``.
-        local_poster: Whether the poster to show is the folder's own file (a poster file seen,
-            whatever ``poster_url`` says): the v1 image route serves it.
+        local_poster: Whether the folder holds a poster file of its own (a poster file seen, whatever
+            ``poster_url`` says): the v1 image route serves it.
+        language_poster_url: The poster a follow of this medium holds, resolved in the metadata language:
+            the one its torrent card draws, shown before the folder's file; ``None`` when no follow holds one.
     """
 
     title: str
@@ -97,6 +100,7 @@ class LibraryEntry:
     ids: Mapping[str, int | str]
     poster_url: str | None
     local_poster: bool = False
+    language_poster_url: str | None = None
 
 
 @dataclass(frozen=True)
@@ -205,16 +209,18 @@ class SeasonsFacts:
     missing: Mapping[int, tuple[int, ...]]
 
 
-def _entry(row: IndexItem) -> LibraryEntry:
+def _entry(row: IndexItem, posters: FollowPosters) -> LibraryEntry:
     """Serve an index row as a library entry.
 
     Args:
         row: The row.
+        posters: The posters the follows hold, read once for the listing.
 
     Returns:
         The entry.
     """
     return LibraryEntry(
+        language_poster_url=poster_for(posters, row.kind, row.ids),
         title=row.title,
         year=row.year,
         kind=row.kind,
@@ -255,6 +261,7 @@ class LibraryReads:
         view: CatalogueView,
         sheets: MediaSheets,
         clock: Callable[[], float] = time.time,
+        language_posters: Callable[[], FollowPosters] = dict,
     ) -> None:
         """Hold the index, the catalogue view and the sheets; nothing is opened yet.
 
@@ -263,7 +270,10 @@ class LibraryReads:
             view: The aired catalogue and the ownership checker (shared: closed by its owner).
             sheets: The sheets, whose provider cache a show's seasons check an id against.
             clock: Epoch seconds; « today » for the aired counts.
+            language_posters: Reads the posters the follows hold (the metadata language's), once per
+                listing; none by default.
         """
+        self._language_posters = language_posters
         self._index = index
         self._view = view
         self._media_sheets = sheets
@@ -323,6 +333,7 @@ class LibraryReads:
         if page < 0:
             raise AppBadRequest("The page is negative.", code=RefusalCode.REQUEST_INVALID, params={"fields": ["page"]})
         wanted = set(category or ())
+        posters = self._language_posters()
         if sort is not LibrarySort.MISSING:
             with open_reader(self._index) as reader:
                 listed = reader.page(
@@ -336,7 +347,7 @@ class LibraryReads:
                 total=listed.total,
                 matching=listed.matching,
                 loaded=listed.loaded,
-                items=tuple(_entry(row) for row in listed.items),
+                items=tuple(_entry(row, posters) for row in listed.items),
             )
         # « Missing » crosses the aired catalogue (``acquire.db``): the one order SQL over
         # ``library.db`` cannot compute, read over every live row in Python.
@@ -359,7 +370,7 @@ class LibraryReads:
             total=len(result) if filtered else len(rows),
             matching=len(result),
             loaded=len(rows),
-            items=tuple(_entry(row) for row in page_of(result, page)),
+            items=tuple(_entry(row, posters) for row in page_of(result, page)),
         )
 
     @requires("readLibraryCategories")
@@ -394,7 +405,8 @@ class LibraryReads:
         """
         with open_reader(self._index) as reader:
             rows = reader.recent(RECENT_LIMIT)
-        return [_entry(row) for row in rows]
+        posters = self._language_posters()
+        return [_entry(row, posters) for row in rows]
 
     @requires("readLibraryIncomplete")
     def read_incomplete(self, actor: Actor) -> list[IncompleteEntry]:
@@ -416,11 +428,12 @@ class LibraryReads:
         with open_reader(self._index) as reader:
             rows = reader.live_items()
             measured = self._view.library_completeness(reader, rows, self._today())
+        posters = self._language_posters()
         found: list[tuple[int, IncompleteEntry]] = []
         for row in rows:
             counts = measured.get(row.item_id)
             if counts is not None and counts.missing > 0:
-                found.append((counts.missing, IncompleteEntry(_entry(row), counts.owned, counts.aired)))
+                found.append((counts.missing, IncompleteEntry(_entry(row, posters), counts.owned, counts.aired)))
         found.sort(key=lambda pair: -pair[0])
         return [entry for _, entry in found]
 

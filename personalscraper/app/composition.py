@@ -1109,6 +1109,7 @@ def _build_tracker_services(
     from personalscraper.app.supervisor.cross_seed_execution import publishers_of  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.cross_seed import CrossSeedService  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.downloads import DownloadsRead  # noqa: PLC0415 — idem
+    from personalscraper.app.trackers.held_poster import held_poster_of  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.media_cross_seed import MediaCrossSeedRead  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.obligations import ObligationsRead  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.pairs import PairsRead, draft_pages  # noqa: PLC0415 — idem
@@ -1149,13 +1150,22 @@ def _build_tracker_services(
         return [request.cross_seed_job for request in (*runs.running(Lane.CROSS_SEED), *runs.queued(Lane.CROSS_SEED))]
 
     index_db = config.indexer.db_path
-    assert index_db is not None  # resolved by the config loader
+    acquire_db = config.acquire.db_path
+    assert index_db is not None and acquire_db is not None  # resolved by the config loader
     tunnels = _AppTunnels(app_store)
     pairs = PairsRead(tunnels, asked_cross_seeds, draft_url=draft_pages(lambda: publishers_of(event_bus)))
     switches = LiveSwitches(resolve_config_path(), config).read
     roster = TrackerRoster(config, open_store, session, pairs=pairs, switches=switches)
     downloads = DownloadService(
-        DownloadsRead(config, open_store, tunnels, session, pairs=pairs, switches=switches),
+        DownloadsRead(
+            config,
+            open_store,
+            tunnels,
+            session,
+            pairs=pairs,
+            switches=switches,
+            held_poster=lambda ref, kind: held_poster_of(LibraryIndex(index_db), acquire_db, ref, kind),
+        ),
         ObligationsRead(
             open_store,
             economies=tracker_economies(config.tracker.providers),
@@ -1536,6 +1546,9 @@ def _build_library_services(
     from personalscraper.acquire.delete_authority import (  # noqa: PLC0415 — the library tree loads when these services are built (see above)
         StrictDeletePermit,
     )
+    from personalscraper.acquire.follow_posters import (  # noqa: PLC0415 — the library tree loads when these services are built (see above)
+        read_follow_posters,
+    )
     from personalscraper.acquire.standing import tracker_economies  # noqa: PLC0415 — the library tree loads when these services are built (see above)
     from personalscraper.app.library.completeness import (  # noqa: PLC0415 — the library tree loads when these services are built (see above)
         CatalogueView,
@@ -1568,10 +1581,16 @@ def _build_library_services(
     delete_permit = StrictDeletePermit(acquire_db, economies=tracker_economies(config.tracker.providers))
     index = LibraryIndex(index_db)
     view = CatalogueView(catalogue=CatalogueStore.read_only(acquire_db), ownership=IndexerOwnershipChecker(index_db))
-    sheets = MediaSheets(index=index, view=view, providers=providers)
+
+    # The posters the follows hold, in the metadata language: read at each listing, never kept.
+    def language_posters() -> dict[tuple[str, str, str], str]:
+        """Read the follows' posters from ``acquire.db``."""
+        return read_follow_posters(acquire_db)
+
+    sheets = MediaSheets(index=index, view=view, providers=providers, language_posters=language_posters)
     return (
         view,
-        LibraryReads(index=index, view=view, sheets=sheets),
+        LibraryReads(index=index, view=view, sheets=sheets, language_posters=language_posters),
         sheets,
         LibraryRescrape(index=index, runs=runs, config=config),
         LibraryDeletion(
