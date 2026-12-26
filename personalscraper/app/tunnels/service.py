@@ -849,6 +849,7 @@ class TunnelService:
         )
         return correction
 
+    @requires("reidentifyLibraryFolder")
     def correct_library_folder(self, actor: Actor, folder: str, new_id: TunnelId) -> Tunnel | None:
         """Open the tunnel that gives a library folder another identity, whoever filed it, or no tunnel at all.
 
