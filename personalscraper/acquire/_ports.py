@@ -694,6 +694,14 @@ class StallWatchSubStore(Protocol):
         """Record that a reswitch pass read the client connected at *at*."""
         ...
 
+    def record_connection(self, at: int, up: bool) -> None:
+        """Record one read of the client's network connection by its frequent reader (row 732)."""
+        ...
+
+    def connection_streak(self) -> tuple[int, int | None] | None:
+        """Return ``(last read, start of the connected streak)``, or ``None`` when no reader recorded one."""
+        ...
+
     def settle_withheld(
         self, reason: str | None, standing: Mapping[str, float], dead: Collection[str], now: int
     ) -> None:

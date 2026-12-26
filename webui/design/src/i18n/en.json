@@ -2922,6 +2922,7 @@
         "client_idle": "qBittorrent is transferring nothing",
         "transfer_unreadable": "qBittorrent's transfer rate could not be read",
         "pass_gap": "the previous pass is too old: the stall delay starts over from zero",
+        "connection_recent": "qBittorrent's connection has been back for too short a time: the stall delay starts over from zero",
         "unknown": "unknown cause"
       }
     },

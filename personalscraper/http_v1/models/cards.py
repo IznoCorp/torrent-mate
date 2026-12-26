@@ -135,6 +135,7 @@ _WithheldReason = Literal[
     "client_idle",
     "transfer_unreadable",
     "pass_gap",
+    "connection_recent",
 ]
 
 

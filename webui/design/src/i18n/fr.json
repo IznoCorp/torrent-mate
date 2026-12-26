@@ -2922,6 +2922,7 @@
         "client_idle": "qBittorrent ne transfère rien",
         "transfer_unreadable": "le débit de qBittorrent n'a pas pu être lu",
         "pass_gap": "le passage précédent est trop ancien : le délai de blocage repart de zéro",
+        "connection_recent": "la connexion de qBittorrent est revenue depuis trop peu de temps : le délai de blocage repart de zéro",
         "unknown": "cause inconnue"
       }
     },

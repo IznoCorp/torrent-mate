@@ -8,6 +8,10 @@ grabbed row holds any more.
 Beside the marks, the instant of the last pass that read the client connected (row 717, R1), one key of
 the ``watch_state`` key-value table: a mark counts only time such passes covered.
 
+Beside it, the client's connected streak (row 732), two more keys: when a frequent reader of the client
+(the supervisor's watch cadence) last read its connection, and since when every such read found it up. The
+reswitch's own passes are too far apart to see an outage that began and ended between two of them.
+
 Beside them, the downloads whose replacement the reswitch holds back (row 954, migration 046): one row per
 hash with the cause, when the run began and when the cause was last read. A row stays until the download is
 switched, moves, completes or leaves the client's list: a withholding dates the marks again, so the next pass
@@ -26,6 +30,14 @@ from dataclasses import dataclass
 
 #: The ``watch_state`` key of the last reswitch pass that read the client connected (row 717, R1).
 _READ_PASS_KEY = "reswitch_read_pass_at"
+
+#: The ``watch_state`` keys of the client's connected streak (row 732): the last read, and the streak's start.
+_CONNECTION_READ_KEY = "client_connection_read_at"
+_CONNECTED_SINCE_KEY = "client_connected_since"
+
+#: The longest time between two reads of the connection that still makes one streak: a few of the
+#: supervisor's watch cycles (60 s), so one slow cycle or a restart of the process does not break it.
+CONNECTION_READ_GAP_S = 300
 
 
 @dataclass(frozen=True)
@@ -165,6 +177,58 @@ class _StallWatchSubStore:
                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                 (_READ_PASS_KEY, float(at)),
             )
+
+    def record_connection(self, at: int, up: bool) -> None:
+        """Record one read of the client's network connection by its frequent reader (row 732).
+
+        A read that finds it up carries the streak on when the read before is no further than
+        :data:`CONNECTION_READ_GAP_S`, and starts one otherwise; a read that does not (down,
+        unreadable) ends it.
+
+        Args:
+            at: Unix epoch seconds of the read.
+            up: Whether the connection was read up.
+        """
+        with self._write_tx(self._conn):
+            state = dict(
+                self._conn.execute(
+                    "SELECT key, value FROM watch_state WHERE key IN (?, ?)",
+                    (_CONNECTION_READ_KEY, _CONNECTED_SINCE_KEY),
+                ).fetchall()
+            )
+            last, since = state.get(_CONNECTION_READ_KEY), state.get(_CONNECTED_SINCE_KEY)
+            carried = since is not None and last is not None and 0 <= at - int(last) <= CONNECTION_READ_GAP_S
+            self._conn.execute(
+                "INSERT INTO watch_state (key, value) VALUES (?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (_CONNECTION_READ_KEY, float(at)),
+            )
+            if not up:
+                self._conn.execute("DELETE FROM watch_state WHERE key = ?", (_CONNECTED_SINCE_KEY,))
+            elif not carried:
+                self._conn.execute(
+                    "INSERT INTO watch_state (key, value) VALUES (?, ?) "
+                    "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    (_CONNECTED_SINCE_KEY, float(at)),
+                )
+
+    def connection_streak(self) -> tuple[int, int | None] | None:
+        """Return the client's connected streak as its frequent reader recorded it (row 732).
+
+        Returns:
+            ``(last read, start of the streak)`` in Unix epoch seconds, the start ``None`` when the
+            last read did not find the connection up; ``None`` when no reader ever recorded one.
+        """
+        state = dict(
+            self._conn.execute(
+                "SELECT key, value FROM watch_state WHERE key IN (?, ?)",
+                (_CONNECTION_READ_KEY, _CONNECTED_SINCE_KEY),
+            ).fetchall()
+        )
+        last, since = state.get(_CONNECTION_READ_KEY), state.get(_CONNECTED_SINCE_KEY)
+        if last is None:
+            return None
+        return int(last), (int(since) if since is not None else None)
 
     def settle_withheld(
         self, reason: str | None, standing: Mapping[str, float], dead: Collection[str], now: int

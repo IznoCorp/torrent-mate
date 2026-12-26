@@ -567,6 +567,14 @@ def supervise(ctx: typer.Context) -> None:
         supervisor = Supervisor.from_services(
             services, config, ProcessWorkerLauncher(), watcher=watcher, torrent_client=app_context.torrent_client
         )
+    if acquire is not None and acquire.store is not None and app_context.torrent_client is not None:
+        # The client's connection, read every watch cycle: the reswitch replaces a stalled download only
+        # when it was seen up for one whole deadline (row 732).
+        from personalscraper.acquire._reswitch import record_client_connection  # noqa: PLC0415 — with the engine only
+
+        supervisor.attach_connection_watch(
+            partial(record_client_connection, acquire.store, app_context.torrent_client)
+        )
     if acquire is not None:
         # While today's searches are spent the cross-seed lane starts nothing (K6 DESIGN § 2.5).
         supervisor.attach_cross_seed_quota(quota_spent(acquire, config.cross_seed.max_searches_per_day))
