@@ -5,10 +5,10 @@
 what the CI must do (any but `run-ci-on-draft`, `full-suite`, `coverage-rollback`), and
 whose head may already have passed. It writes `proof=<run url>` to the step output only
 when a run of that workflow at the same head ran every job to success and nothing since
-contradicts it. Anything else (no such run, one running beside this one, a later red or
-cancelled one, an answer it cannot read) writes nothing, and the CI runs: its checks are
-required, GitHub reads the latest check suite of the workflow at the head, and a skipped
-job counts as passed, so a doubt is never green.
+contradicts it. Anything else (no such run, one running beside this one, a later red one
+or one cancelled after a job of it had started, an answer it cannot read) writes nothing,
+and the CI runs: its checks are required, GitHub reads the latest check suite of the
+workflow at the head, and a skipped job counts as passed, so a doubt is never green.
 
 The label's run waits for the head's run in the pull request's concurrency group, so the
 run it reads has ended.
@@ -22,10 +22,12 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-# The API reader and the refusal of a partial list are harness-full's lookup's own.
+# The API reader, the refusal of a partial list and what counts as a doubt are
+# harness-full's lookup's own.
 _SHARED = runpy.run_path(str(Path(__file__).with_name("harness-label-proof.py")))
 read_api = _SHARED["read_api"]
 whole_list = _SHARED["whole_list"]
+contradicts = _SHARED["contradicts"]
 
 
 def standing_success(get: Callable[[str], Any], repository: str, head: str, current: int) -> dict[str, Any] | None:
@@ -70,7 +72,8 @@ def standing_success(get: Callable[[str], Any], repository: str, head: str, curr
             # A skipped run ran no job, so it saw nothing red: a draft's `opened` run ends
             # after the run `run-ci-on-draft` starts.
             contradicted = any(
-                other["conclusion"] not in ("success", "skipped") and other["updated_at"] >= since for other in others
+                other["conclusion"] not in ("success", "skipped") and contradicts(get, repository, other, since)
+                for other in others
             )
             return None if contradicted else run
     return None

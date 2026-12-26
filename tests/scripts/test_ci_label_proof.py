@@ -155,6 +155,9 @@ def _proof(get: Callable[[str], Any], tmp_path: Path, monkeypatch: pytest.Monkey
         pytest.param([_run(1, 10), _run(2, 11, jobs=SKIPPED)], id="green-then-a-run-that-ran-no-job"),
         # Two labels in a row: the second run waits in the pull request's concurrency group.
         pytest.param([_run(1, 10), _run(2, 11, None, {}, status="pending")], id="another-label's-run-waiting-behind"),
+        # Three labels in a row: the third's run took the place of the second's, which GitHub
+        # cancelled while it waited, before it ran a job.
+        pytest.param([_run(1, 10), _run(2, 11, "cancelled", {})], id="another-label's-run-cancelled-while-it-waited"),
         # A label's run that relied on the green one: green without having run a job.
         pytest.param(
             [_run(1, 10), _run(2, 11, jobs={"changes": "success", "lint": "skipped", "test": "skipped"})],

@@ -153,6 +153,9 @@ def _proof(
         ),
         # Two labels in a row: the second run waits in the pull request's concurrency group.
         pytest.param([_run(1, 10), _run(2, 11, None, {}, status="pending")], id="another-label's-run-waiting-behind"),
+        # Three labels in a row: the third's run took the place of the second's, which GitHub
+        # cancelled while it waited, before it ran a job.
+        pytest.param([_run(1, 10), _run(2, 11, "cancelled", {})], id="another-label's-run-cancelled-while-it-waited"),
     ],
 )
 def test_a_standing_success_is_relied_on(

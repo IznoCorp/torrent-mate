@@ -4,8 +4,8 @@
 `.github/workflows/harness-full.yml` calls this on a `labeled` event, whose head may
 already have passed. It writes `proof=<run url>` to the step output only when a run of
 that workflow at the same head passed all four shards and nothing since contradicts it.
-Anything else (no such run, one running beside this one, a later red or cancelled one, an
-answer it cannot read) writes nothing, and the shards run: the check is required, GitHub
+Anything else (no such run, one running beside this one, a later red one or one cancelled
+after a job of it had started, an answer it cannot read) writes nothing, and the shards run: the check is required, GitHub
 reads the latest check suite of the workflow at the head, and a skipped job counts as
 passed, so a doubt is never green. The label's run waits for the head's run in the pull
 request's concurrency group, so the run it reads has ended.
@@ -58,6 +58,30 @@ def whole_list(answer: Any, key: str) -> list[dict[str, Any]]:
     return entries
 
 
+def contradicts(get: Callable[[str], Any], repository: str, run: dict[str, Any], since: str) -> bool:
+    """Whether an ended run puts a proof in doubt.
+
+    A run GitHub cancelled while it waited in the pull request's concurrency group (a
+    newer label's run took its place) started no job: it saw nothing of the head, and
+    counting it replayed everything at the third label in a row. A run cancelled after a
+    job had started is a doubt: it may have been about to go red.
+
+    Args:
+        get: Reads an API path.
+        repository: `owner/name`.
+        run: A completed run that is not a success.
+        since: The start of the oldest result the proof rests on.
+
+    Returns:
+        False when it ended before the proof began, or was cancelled with no job started.
+    """
+    if run["updated_at"] < since:
+        return False
+    if run["conclusion"] != "cancelled":
+        return True
+    return bool(whole_list(get(f"repos/{repository}/actions/runs/{run['id']}/jobs?filter=latest&per_page=100"), "jobs"))
+
+
 def standing_success(get: Callable[[str], Any], repository: str, head: str, current: int) -> dict[str, Any] | None:
     """The latest run at this head whose shards passed, unless something since contradicts it.
 
@@ -97,7 +121,9 @@ def standing_success(get: Callable[[str], Any], repository: str, head: str, curr
         conclusions = {job["name"]: job["conclusion"] for job in jobs}
         if all(conclusions.get(shard) == "success" for shard in SHARDS):
             since = min(job["started_at"] for job in jobs)
-            contradicted = any(other["conclusion"] != "success" and other["updated_at"] >= since for other in others)
+            contradicted = any(
+                other["conclusion"] != "success" and contradicts(get, repository, other, since) for other in others
+            )
             return None if contradicted else run
     return None
 
