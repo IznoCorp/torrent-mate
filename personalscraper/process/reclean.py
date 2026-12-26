@@ -20,7 +20,7 @@ from personalscraper.process._identity import merge_refusal
 from personalscraper.process._journal import journaled, merge_failure
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.sorter.cleaner import NameCleaner
-from personalscraper.text_utils import sanitize_filename
+from personalscraper.text_utils import canonical_name
 
 log = get_logger("process.reclean")
 
@@ -238,7 +238,7 @@ def reclean_folder(
     # Re-clean via guessit
     title = cleaner.clean(folder.name)
     year = cleaner.extract_year(folder.name)
-    clean_name = sanitize_filename(_format_clean_name(title, year))
+    clean_name = canonical_name(_format_clean_name(title, year))
 
     if clean_name == folder.name:
         report.skip_count += 1
