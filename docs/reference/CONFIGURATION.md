@@ -236,7 +236,7 @@ The scan modes, the drift policy and the budgets are in [`indexer.md`](indexer.m
 | `metadata.priorities.episode_scraping` | map name → int | `{}` | The order of the providers an episode is fetched from; lower wins. The only order any code reads: `movie_scraping`, `series_scraping`, `recommendations` and `notations` are still accepted in a file but ignored, and the settings page does not list them (the recommendation sources are `providers.RecommendationProvider`). |
 | `metadata.defaults.language`, `.fallback_language`, `.prefer_local_title` | string, string, bool | `fr-FR`, `en-US`, true | The language defaults of the providers. |
 | `metadata.episode_scraping_policy.lock_to_series_provider` | bool | true | An episode is scraped from the provider that owns the series. |
-| `metadata.episode_scraping_policy.allow_synthetic_rename_on_unmatched` | bool | false | Rename an episode no provider matched to a synthetic title. |
+| `metadata.episode_scraping_policy.allow_synthetic_rename_on_unmatched` | bool | false | Rename an episode no provider matched to a synthetic title. Read by the staging scrape only: the library rescrape never invents a name. |
 | `metadata.season_pack_policy.enabled` | bool | true | Recognise season packs by name. |
 | `metadata.season_pack_policy.markers` | list of string | the template's | The name markers of a pack (`integrale`, `complete`, `coffret`, …). |
 | `providers.<Capability>` | map name → int > 0 | `{}` | The provider registry's chain, per capability: `Searchable`, `MovieDetailsProvider`, `TvDetailsProvider`, `EpisodeFetcher`, `RatingProvider`, `ArtworkProvider`, `KeywordProvider`, `VideoProvider`, `RecommendationProvider`, `IDValidator`. Lower is tried first. An unknown section is refused. |

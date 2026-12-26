@@ -104,6 +104,70 @@ def test_a_rescrape_records_its_counts_on_the_run_row(test_config, monkeypatch: 
     recorder.record_counts.assert_called_once_with({"fixed": 2, "skipped": 1, "errors": 3, "artwork_recovered": 0})
 
 
+def _kept_action() -> RescrapeAction:
+    """A show whose episode pass left one file as it is."""
+    return RescrapeAction(
+        path="/disk/Show (2024)",
+        title="Show",
+        media_type="tvshow",
+        disk="Disk1",
+        category="tv_shows",
+        actions_taken=["episodes_renamed"],
+        actions_skipped=[],
+        errors=[],
+        tmdb_id=None,
+        id_source="api_match",
+        match_confidence=None,
+        episodes_kept=["Saison 01/Show.S01E14.1080p.mkv"],
+    )
+
+
+def test_a_rescrape_names_the_files_its_episode_pass_left_as_they_are(
+    test_config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A file the catalogue has no episode for is named in the run's output, not only counted as fixed."""
+    _migrated_index(test_config)
+
+    @contextmanager
+    def run_row(config: object, command: str):
+        yield MagicMock()
+
+    result = LibraryRescrapeResult(
+        rescraped_at="2026",
+        disk_filter=None,
+        category_filter=None,
+        only_filter=None,
+        dry_run=False,
+        fixed_count=1,
+        skipped_count=0,
+        error_count=0,
+        items=[_kept_action()],
+        candidate_count=1,
+    )
+    monkeypatch.setattr("personalscraper.maintenance.rescraper.rescrape_library", lambda *a, **kw: result)
+    out = io.StringIO()
+
+    code = rescrape_item(
+        test_config,
+        MagicMock(),
+        42,
+        console=Console(file=out, width=400),
+        run_row=run_row,
+        step_boundary=_step_boundary,
+    )
+
+    assert code == 0
+    assert (
+        t(
+            "cli_library.analyze.rescrape_episodes_kept",
+            title="Show",
+            number=1,
+            files="Saison 01/Show.S01E14.1080p.mkv",
+        )
+        in out.getvalue()
+    )
+
+
 def test_an_index_that_cannot_be_opened_returns_1_and_records_an_error(
     test_config, monkeypatch: pytest.MonkeyPatch
 ) -> None:

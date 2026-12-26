@@ -463,12 +463,16 @@ def _renamed(tmp_path: Path, raw: str, **match_args: Any) -> dict[str, bytes]:
 
 def test_a_phantom_season_double_is_remapped_with_its_range(tmp_path: Path) -> None:
     """A double labelled with a season the provider lacks keeps its range once remapped."""
-    assert _renamed(tmp_path, "Show.S17E01E02.mkv") == {"Saison 01/S01E01-E02 - Invented Pilot.mkv": b"DOUBLE"}
+    assert _renamed(tmp_path, "Show.S17E01E02.mkv", allow_synthetic_rename=True) == {
+        "Saison 01/S01E01-E02 - Invented Pilot.mkv": b"DOUBLE"
+    }
 
 
 def test_a_synthetic_double_keeps_its_range(tmp_path: Path) -> None:
     """A double the provider does not list, renamed under the synthetic title, keeps its range."""
-    assert _renamed(tmp_path, "Show.S01E05E06.mkv") == {"Saison 01/S01E05-E06 - Episode 5.mkv": b"DOUBLE"}
+    assert _renamed(tmp_path, "Show.S01E05E06.mkv", allow_synthetic_rename=True) == {
+        "Saison 01/S01E05-E06 - Episode 5.mkv": b"DOUBLE"
+    }
 
 
 def test_the_repair_leaves_a_name_whose_episode_reads_otherwise(tmp_path: Path) -> None:

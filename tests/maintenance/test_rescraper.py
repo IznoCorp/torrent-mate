@@ -1151,13 +1151,13 @@ def _season_catalogue(episodes_by_season: dict[int, dict[int, str]]) -> MagicMoc
 class TestRescrapeNeverInventsAnEpisode:
     """The library rescrape leaves a file the catalogue has no episode for as it is (X-2).
 
-    The permanent library is never given a made-up identity: no « Episode N » title, no remap of
+    The permanent library is never given a made-up identity: no "Episode N" title, no remap of
     a season the catalogue does not list onto its last one. Each test runs the real match and the
     real renames on a real tree.
     """
 
     def test_an_episode_the_catalogue_does_not_list_keeps_its_name_and_sidecars(self, tmp_path: Path) -> None:
-        """A raw-named S01E14 the catalogue does not list is not renamed « S01E14 - Episode 14 ».
+        """A raw-named S01E14 the catalogue does not list is not renamed ``S01E14 - Episode 14``.
 
         Before: the match ran with its synthetic fallback, so the video was renamed to a made-up
         title and its NFO and thumbnail were deleted.
@@ -1211,11 +1211,11 @@ class TestRescrapeNeverInventsAnEpisode:
         specials = show / "Saison 00"
         specials.mkdir(parents=True)
         (show / "Saison 03").mkdir()
-        video = specials / "S00E06 - Noël.mkv"
+        video = specials / "S00E06 - Special.mkv"
         video.write_bytes(b"\x00" * 100)
-        nfo = specials / "S00E06 - Noël.nfo"
+        nfo = specials / "S00E06 - Special.nfo"
         nfo.write_text("<episodedetails/>")
-        thumb = specials / "S00E06 - Noël-thumb.jpg"
+        thumb = specials / "S00E06 - Special-thumb.jpg"
         thumb.write_bytes(b"\xff\xd8")
 
         kept: list[Path] = []
@@ -1231,9 +1231,9 @@ class TestRescrapeNeverInventsAnEpisode:
         )
 
         assert sorted(p.name for p in specials.iterdir()) == [
-            "S00E06 - Noël-thumb.jpg",
-            "S00E06 - Noël.mkv",
-            "S00E06 - Noël.nfo",
+            "S00E06 - Special-thumb.jpg",
+            "S00E06 - Special.mkv",
+            "S00E06 - Special.nfo",
         ]
         assert list((show / "Saison 03").iterdir()) == []
         assert kept == [video]

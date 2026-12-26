@@ -1157,9 +1157,14 @@ def _rescrape_episodes(
     # a local file: matching the in-scraper rule, this avoids creating
     # 16 empty Saison NN dirs for shows whose catalog spans seasons we
     # do not own locally.
+    # allow_synthetic_rename=False, whatever the staging policy says: the permanent library is never
+    # given a made-up identity. A file the catalogue has no episode for (not listed, a special) keeps
+    # its name, its NFO and its thumbnail; renamed "Episode N" or onto the last season, it would be
+    # indexed as an episode the library does not hold.
     matched = match_episode_files(
         video_files,
         all_episodes,
+        allow_synthetic_rename=False,
         provider_seasons=provider_seasons,
     )
     if kept is not None:

@@ -169,7 +169,7 @@ class TestMatchEpisodeFiles:
         video.touch()
 
         api_episodes = {(1, 1): {"title": "La Fin", "still_path": ""}}
-        result = match_episode_files([video], api_episodes)
+        result = match_episode_files([video], api_episodes, allow_synthetic_rename=True)
 
         assert len(result) == 1
         assert result[video]["api_title"] == "Episode 99"
@@ -183,7 +183,7 @@ class TestMatchEpisodeFiles:
         video.touch()
 
         api_episodes = {(1, 1): {"title": "La Fin", "still_path": ""}}
-        result = match_episode_files([video], api_episodes, episode_default_name="Épisode")
+        result = match_episode_files([video], api_episodes, episode_default_name="Épisode", allow_synthetic_rename=True)
 
         assert result[video]["api_title"] == "Épisode 99"
         assert result[video]["fallback"] is True
@@ -203,7 +203,7 @@ class TestMatchEpisodeFiles:
         api_episodes = {
             (s, e): {"title": f"Ep S{s:02d}E{e:02d}", "still_path": ""} for s in range(1, 5) for e in range(1, 9)
         }
-        result = match_episode_files([video], api_episodes)
+        result = match_episode_files([video], api_episodes, allow_synthetic_rename=True)
 
         assert len(result) == 1
         # File is remapped to the max season (4), keeping the episode number.
@@ -219,7 +219,7 @@ class TestMatchEpisodeFiles:
 
         # Catalog only has S04 with E01..E07 (E08 hasn't aired yet per the API).
         api_episodes = {(4, e): {"title": f"Ep E{e:02d}", "still_path": ""} for e in range(1, 8)}
-        result = match_episode_files([video], api_episodes)
+        result = match_episode_files([video], api_episodes, allow_synthetic_rename=True)
 
         assert len(result) == 1
         # No remap possible → keep the labeled season, synthesize a title.
@@ -249,7 +249,7 @@ class TestMatchEpisodeFiles:
         video = tmp_path / "Show.S03E05.mkv"
         video.touch()
 
-        result = match_episode_files([video], {})
+        result = match_episode_files([video], {}, allow_synthetic_rename=True)
 
         assert result[video]["season"] == 3
         assert result[video]["episode"] == 5
@@ -492,7 +492,7 @@ class TestEpisodeRenameE2E:
         video_missing.write_text("ep99")
 
         api_episodes = {(1, 1): {"title": "Pilot", "still_path": ""}}  # No S01E99
-        matched = match_episode_files([video_found, video_missing], api_episodes)
+        matched = match_episode_files([video_found, video_missing], api_episodes, allow_synthetic_rename=True)
 
         # Both files are included — the missing one with a synthetic title.
         assert len(matched) == 2
@@ -639,7 +639,7 @@ class TestPhantomRemapNeedsAbsentProviderSeason:
         video.touch()
         api_episodes = {(2, e): {"title": f"S2 title {e}", "still_path": ""} for e in range(1, 9)}
 
-        result = match_episode_files([video], api_episodes, provider_seasons={1, 2})
+        result = match_episode_files([video], api_episodes, provider_seasons={1, 2}, allow_synthetic_rename=True)
 
         # Kept as itself: not turned into S02E01. The catalog lacks S01E01, so it falls to Pass 3.
         assert result[video]["season"] == 1
@@ -652,7 +652,7 @@ class TestPhantomRemapNeedsAbsentProviderSeason:
         video.touch()
         api_episodes = {(4, e): {"title": f"S4 title {e}", "still_path": ""} for e in range(1, 9)}
 
-        result = match_episode_files([video], api_episodes, provider_seasons={1, 2, 3, 4})
+        result = match_episode_files([video], api_episodes, provider_seasons={1, 2, 3, 4}, allow_synthetic_rename=True)
 
         assert result[video]["season"] == 4
         assert result[video]["api_title"] == "S4 title 3"
@@ -663,7 +663,7 @@ class TestPhantomRemapNeedsAbsentProviderSeason:
         video.touch()
         api_episodes = {(4, e): {"title": f"S4 title {e}", "still_path": ""} for e in range(1, 9)}
 
-        result = match_episode_files([video], api_episodes)
+        result = match_episode_files([video], api_episodes, allow_synthetic_rename=True)
 
         assert result[video]["season"] == 4
 

@@ -350,7 +350,7 @@ def match_episode_files(
     video_files: list[Path],
     api_episodes: dict[tuple[int, int], dict[str, Any]],
     episode_default_name: str = "Episode",
-    allow_synthetic_rename: bool = True,
+    allow_synthetic_rename: bool = False,
     season_pack_markers: list[str] | None = None,
     provider_seasons: set[int] | None = None,
     coverage_unknown: list[Path] | None = None,
@@ -374,14 +374,14 @@ def match_episode_files(
     3. **Synthetic fallback** — no API entry available and no remap worked.
        Behavior depends on ``allow_synthetic_rename``:
 
-       - ``True`` (legacy): the title becomes ``"{episode_default_name}
+       - ``True`` (legacy, asked for by name): the title becomes ``"{episode_default_name}
          {episode}"`` and the entry is flagged ``fallback=True`` so NFO
          generation can skip it. The file is propagated to
          ``rename_episodes`` and lands under ``Saison NN/``.
-       - ``False`` (default contract per
+       - ``False`` (the default, and the contract of
          ``metadata.episode_scraping_policy.allow_synthetic_rename_on_unmatched``):
          the file is EXCLUDED from the result dict — no rename, no
-         ``Saison NN/`` created. The file stays at the show-folder root
+         ``Saison NN/`` created. The file stays where it is
          with its raw filename. ``episode_unmatched_no_rename`` is logged
          for observability.
 
@@ -395,8 +395,11 @@ def match_episode_files(
             number (e.g. ``"Episode" + " 8"`` → ``"Episode 8"``).
         allow_synthetic_rename: When ``True`` (legacy), Pass-3 synthesizes
             a title and the file is propagated for renaming. When
-            ``False`` (current default contract), Pass-3 excludes the file
-            entirely so it stays at its current location.
+            ``False`` (the default), Pass-3 excludes the file
+            entirely so it stays at its current location. The default is the
+            safe one: a caller that forgets the argument invents no name. Only
+            the staging scrape passes the operator's policy; the library passes
+            ``False`` always.
         season_pack_markers: Complete-season filename markers enabling the
             whole-season single-file path (see :func:`_try_season_pack_match`).
             ``None`` (default) disables that path entirely — a file with no
