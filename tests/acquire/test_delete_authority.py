@@ -1776,3 +1776,19 @@ def test_a_path_less_read_error_refuses_never_allows(store: ConcreteAcquireStore
             auth.may_delete(folder)
         with pytest.raises(ObligationsUnreadable):
             StrictDeletePermit(tmp_path / "acquire.db", economies=_ECONOMIES).may_delete(folder)
+
+
+def test_the_strict_permit_asks_its_rules_at_each_decision(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """Row 868: a permit given a reader of the rules reads them at every decision, not once."""
+    assert store.seed.list_active_by_hash("none") == []  # opens the store: the file exists
+    asked: list[int] = []
+
+    def rules() -> dict[str, TrackerEconomyConfig]:
+        asked.append(1)
+        return dict(_ECONOMIES)
+
+    permit = StrictDeletePermit(tmp_path / "acquire.db", economies=rules)
+    permit.may_delete(tmp_path / "movie.mkv")
+    permit.may_delete(tmp_path / "movie.mkv")
+
+    assert len(asked) == 2

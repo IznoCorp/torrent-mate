@@ -45,6 +45,7 @@ from personalscraper.core.sqlite import connect_read_only
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from collections.abc import Mapping, Sequence
     from datetime import datetime
 
@@ -1202,16 +1203,31 @@ class StrictDeletePermit:
     never quarantines it, and holds no connection between two decisions.
     """
 
-    def __init__(self, db_path: Path, *, economies: Mapping[str, TrackerEconomyConfig]) -> None:
+    def __init__(
+        self,
+        db_path: Path,
+        *,
+        economies: Mapping[str, TrackerEconomyConfig] | Callable[[], Mapping[str, TrackerEconomyConfig]],
+    ) -> None:
         """Hold the path of ``acquire.db`` and the trackers' economies; nothing is opened yet.
 
         Args:
             db_path: Path of ``acquire.db`` (resolved by the config layer).
             economies: Each tracker's economy now (``acquire.standing.tracker_economies``): a row of
-                a tracker absent from it vetoes (:func:`_decide`).
+                a tracker absent from it vetoes (:func:`_decide`). A callable is asked at EACH
+                decision (row 868): a long-lived process built with the map of its start went on
+                deciding on rules the files no longer hold.
         """
         self._db_path = db_path
         self._economies = economies
+
+    def _economies_now(self) -> Mapping[str, TrackerEconomyConfig]:
+        """Answer the trackers' economies this decision reads.
+
+        Returns:
+            The map held, or what its reader answers now.
+        """
+        return self._economies() if callable(self._economies) else self._economies
 
     def may_delete(self, path: Path) -> PermitDecision:
         """Consult the persisted seed obligations, refusing to answer when they cannot be read.
@@ -1243,7 +1259,7 @@ class StrictDeletePermit:
             raise ObligationsUnreadable("acquire.db is quarantined")
         try:
             with closing(connect_read_only(self._db_path, timeout=_READ_TIMEOUT_S)) as conn:
-                return _decide(_SeedSubStore(conn), path, self._economies)
+                return _decide(_SeedSubStore(conn), path, self._economies_now())
         except Exception as exc:
             log.warning(
                 "acquire.delete_authority.store_unreadable",

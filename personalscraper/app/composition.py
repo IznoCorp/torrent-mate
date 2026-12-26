@@ -1539,7 +1539,7 @@ def _build_library_services(
     from personalscraper.acquire.delete_authority import (  # noqa: PLC0415 — the library tree loads when these services are built (see above)
         StrictDeletePermit,
     )
-    from personalscraper.acquire.standing import tracker_economies  # noqa: PLC0415 — the library tree loads when these services are built (see above)
+    from personalscraper.app.configuration.switches import LiveEconomies  # noqa: PLC0415 — the library tree loads when these services are built (see above)
     from personalscraper.app.library.completeness import (  # noqa: PLC0415 — the library tree loads when these services are built (see above)
         CatalogueView,
     )
@@ -1562,13 +1562,16 @@ def _build_library_services(
         IndexerOwnershipChecker,
     )
 
+    from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source module
+
     index_db = config.indexer.db_path
     acquire_db = config.acquire.db_path
     assert index_db is not None and acquire_db is not None  # resolved by the config loader
     # The pipeline's decision, read-only and refusing what it cannot read (operator ruling
     # R1): the web process never creates nor migrates acquire.db, and a deletion whose seed
     # obligations are unreadable is refused rather than allowed.
-    delete_permit = StrictDeletePermit(acquire_db, economies=tracker_economies(config.tracker.providers))
+    # The rules as the files say them at each deletion, never the map of this process's start (row 868).
+    delete_permit = StrictDeletePermit(acquire_db, economies=LiveEconomies(resolve_config_path(), config).read)
     index = LibraryIndex(index_db)
     view = CatalogueView(catalogue=CatalogueStore.read_only(acquire_db), ownership=IndexerOwnershipChecker(index_db))
     sheets = MediaSheets(index=index, view=view, providers=providers)
