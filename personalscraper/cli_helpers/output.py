@@ -8,15 +8,32 @@ by the top-level ``--format`` callback.
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Callable
 from typing import Any
 
 import typer
 
+from personalscraper.cli_helpers.write_hold import RUN_UID_ENV
 from personalscraper.cli_state import state
 from personalscraper.logger import get_logger
 
 log = get_logger("cli.output")
+
+
+def print_payload(payload: dict[str, Any] | str) -> None:
+    """Print a payload no renderer words, in the readable format.
+
+    A run asked from the interface prints it as one JSON line: the interface words it from the
+    catalogue, and could not read the console's Python representation, folded at its width.
+
+    Args:
+        payload: The payload.
+    """
+    if os.environ.get(RUN_UID_ENV) and not isinstance(payload, str):
+        typer.echo(json.dumps(payload, default=str))
+    else:
+        state["console"].print(payload)
 
 
 def emit(
@@ -32,7 +49,7 @@ def emit(
             ``--format rich``.  When not provided, Rich mode falls back
             to ``console.print(payload)``.
 
-    - ``rich`` → call *rich_renderer* (or ``console.print(payload)``).
+    - ``rich`` → call *rich_renderer* (or :func:`print_payload`).
     - ``plain`` → ``typer.echo(str(payload))`` for strings, or ``key: value``
       lines for dicts.
     - ``json`` → ``typer.echo(json.dumps(payload, default=str, indent=2))``.
@@ -55,9 +72,9 @@ def emit(
                 rich_renderer()
             except Exception:
                 log.error("emit_rich_renderer_failed", exc_info=True)
-                state["console"].print(payload)
+                print_payload(payload)
         else:
-            state["console"].print(payload)
+            print_payload(payload)
     else:  # plain
         if isinstance(payload, str):
             typer.echo(payload)

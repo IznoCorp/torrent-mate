@@ -41,6 +41,24 @@ describe("a screen that asks for more than its page", () => {
   });
 });
 
+// Dev, 2026-12-26: a guest opened /dev/lots by its address and read what the work stood at. Each route draws what it
+// names, so the gate is one import that a new screen forgets.
+describe("the screens the routes draw", () => {
+  /** The screens that say the reservation themselves, and the medium's sheet, which every account opens. */
+  const OWN = ["account-create", "role-create", "media-sheet"];
+  const routes = import.meta.glob<Record<string, { options?: { component?: () => unknown } }>>("../routes/*.tsx");
+
+  it.each(Object.keys(routes))("%s draws a page's frame, or a screen behind its gate", async (path) => {
+    const drawn = Object.values(await routes[path]()).map((route) => route.options?.component).filter((one) => one !== undefined);
+    expect(drawn.length).toBeGreaterThan(0);
+    if (OWN.some((name) => path.endsWith(`/${name}.tsx`))) return;
+    for (const component of drawn) {
+      if (component.name === "GatedScreen") continue;
+      expect(component.toString().replace(/\s/g, ""), `${path} draws itself to any account`).toBe("()=>null");
+    }
+  });
+});
+
 describe("a screen of the acquisition page", () => {
   it("is closed to an account that only reads the library", () => {
     expect(screenOpens("acq", rights("library.read"))).toBe(false);

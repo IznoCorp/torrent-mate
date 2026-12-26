@@ -6,7 +6,7 @@
 // the same job `shell.tsx` does for the rest of the boot, in its own file
 // because it is its own subject and `shell.tsx` owns WHEN rather than WHAT.
 //
-// FOUR JOINS, and each names the thing the outbox is forbidden to know:
+// FIVE JOINS, and each names the thing the outbox is forbidden to know:
 //
 //   THE CACHE — what a departed envelope made stale. Matched on the ADDRESS and
 //       never on a domain: a query key in this tree IS an address, so comparing
@@ -14,10 +14,11 @@
 //   THE RELAY — the connection coming back, which `online` cannot answer: the
 //       browser fires that for the network INTERFACE, not for a server becoming
 //       reachable, and the outage this queue is for is most often the second.
+//   THE ACCOUNT — whose session it is now: a held write leaves under its owner's.
 //   THE HARNESS — a driving seam, read by rules and never by a component.
 //   THE MOCK LAYER'S RESET — because the outbox is IndexedDB and survives it.
 import { readCondition, subscribeToCondition } from "../lib/relay-condition";
-import { HELD, send } from "../lib/query-client";
+import { askWhoIsSignedIn, HELD, send } from "../lib/query-client";
 import { ADDRESSES_THAT_MOVE_TOGETHER, REPLAY_REFRESHES } from "../lib/queue";
 import type { QueryClient } from "@tanstack/react-query";
 import {
@@ -25,6 +26,7 @@ import {
   forgetOutbox,
   installOutbox,
   publishOutboxSeam,
+  setHolder,
   setRefresh,
 } from "./outbox";
 import { mockLayer } from "../mocks";
@@ -75,6 +77,7 @@ export function installOutboxWiring(queryClient: QueryClient): void {
       },
     });
   });
+  setHolder(askWhoIsSignedIn);
   installOutbox();
   departOnReconnection(subscribeToCondition, readCondition);
   publishOutboxSeam(async (method, path, body) => {

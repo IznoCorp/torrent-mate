@@ -19,7 +19,14 @@ from _repo_paths import DESIGN, MAQUETTE
 from tests._served_interface import gate_pages, stand_in_build
 
 PUBLISH = Path(__file__).resolve().parents[2] / "scripts" / "publish-interface.py"
-VARIANTS = ("signin.html", "signin-refused.html", "signin-reasonExpired.html", "signin-reasonDisabled.html")
+VARIANTS = (
+    "signin.html",
+    "signin-refused.html",
+    "signin-reasonExpired.html",
+    "signin-reasonDisabled.html",
+    "signin-reasonAccountDeleted.html",
+    "signin-reasonPasswordReset.html",
+)
 
 
 def publish(build: Path, served: Path) -> subprocess.CompletedProcess[str]:
@@ -65,7 +72,12 @@ def test_the_writer_writes_every_page_in_both_languages(tmp_path: Path) -> None:
     described = json.loads((gate / "gate.json").read_text(encoding="utf-8"))
     assert described["languages"] == ["fr", "en"]
     assert described["default"] == "en"
-    assert described["reasons"] == {"auth.required": "reasonExpired", "auth.access_disabled": "reasonDisabled"}
+    assert described["reasons"] == {
+        "auth.required": "reasonExpired",
+        "auth.access_disabled": "reasonDisabled",
+        "auth.account_deleted": "reasonAccountDeleted",
+        "auth.password_reset": "reasonPasswordReset",
+    }
     assert described["environments"] == ["prod", "staging", "dev"]
     for environment in described["environments"]:
         for language in described["languages"]:

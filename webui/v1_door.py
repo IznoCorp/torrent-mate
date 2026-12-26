@@ -14,7 +14,8 @@ the sign-in page never asks v1 about it again.
 
 THE PAGE SAYS WHY THE SESSION ENDED (the operator, 2026-10-04): v1's refusal
 carries a closed code — `auth.required` for a session that is gone, `auth.access_disabled`
-for an account an Admin cut — and the page words it from the interface's resource.
+for an account an Admin cut, `auth.account_deleted` for one he deleted, `auth.password_reset` for
+a password he changed — and the page words it from the interface's resource.
 It also RETURNS WHERE THE VISITOR WAS GOING, to the address that was asked and not
 to `/`; only a same-origin path is honoured (`safe_return_path`).
 """
@@ -32,6 +33,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from typing import IO
 
 # Where v1 answers, from this host — the loopback, behind the reverse proxy.
 V1_URL = os.environ.get("TM_DESIGN_V1_URL", "http://127.0.0.1:8713").rstrip("/")
@@ -53,6 +55,8 @@ REFUSED = frozenset({401, 403})
 REASONS = {
     "auth.required": "reasonExpired",
     "auth.access_disabled": "reasonDisabled",
+    "auth.account_deleted": "reasonAccountDeleted",
+    "auth.password_reset": "reasonPasswordReset",
 }
 # The query parameters the sign-in page itself writes. They are never part of
 # the place a visitor was going.
@@ -60,6 +64,8 @@ OWN_PARAMS = frozenset({"refus", "why", "next"})
 # The longest address the page will return to: a browser's own limits are far
 # above any address the application draws.
 MAX_RETURN = 2048
+# How much of v1's answer is read: an account is a few hundred bytes.
+MAX_BODY = 65536
 
 # Sessions v1 accepted, by a digest of their value, until when. The value
 # itself is never kept.
@@ -91,15 +97,15 @@ def session_of(cookie_header: str | None) -> str | None:
     return found.value if found is not None and found.value else None
 
 
-def ask_v1(token: str) -> tuple[int, str | None]:
-    """Asks v1 whether a session holds, and why not when it does not.
+def ask_v1(token: str) -> tuple[int, dict[str, object]]:
+    """Asks v1 whose session a value is.
 
     Args:
         token: The `tm_v1_session` value.
 
     Returns:
-        v1's status for `/api/v1/auth/me`, and the refusal `code` its body
-        carries when it refused (None otherwise, or when the body is no problem).
+        v1's status for `/api/v1/auth/me`, and its body: the account, or the
+        refusal's problem (empty when the body cannot be read).
 
     Raises:
         V1Unreachable: When v1 does not answer.
@@ -110,28 +116,57 @@ def ask_v1(token: str) -> tuple[int, str | None]:
     )
     try:
         with urllib.request.urlopen(request, timeout=V1_TIMEOUT) as answer:  # a configured loopback URL
-            return answer.status, None
+            return answer.status, _body_of(answer)
     except urllib.error.HTTPError as refusal:
-        return refusal.code, _code_of(refusal)
+        return refusal.code, _body_of(refusal)
     except (urllib.error.URLError, OSError) as down:
         raise V1Unreachable(f"v1 at {V1_URL} did not answer: {down}") from down
 
 
-def _code_of(refusal: urllib.error.HTTPError) -> str | None:
-    """Reads the `code` of a refusal's problem body.
+def _body_of(answer: IO[bytes]) -> dict[str, object]:
+    """Reads an answer's JSON body.
 
     Args:
-        refusal: v1's refusal, its body not read yet.
+        answer: v1's answer, its body not read yet.
 
     Returns:
-        The code, or None when the body carries none or cannot be read.
+        The body, or an empty one when it is not a JSON object or cannot be read.
     """
     try:
-        body = json.loads(refusal.read(4096))
+        body = json.loads(answer.read(MAX_BODY))
     except (OSError, ValueError):
-        return None
-    code = body.get("code") if isinstance(body, dict) else None
-    return code if isinstance(code, str) else None
+        return {}
+    return body if isinstance(body, dict) else {}
+
+
+def status_for(cookie_header: str | None, right: str) -> int:
+    """What the host answers for an address one right opens.
+
+    v1 is asked each time: a right moves while the session holds, and what
+    `check_session` remembers is the session alone.
+
+    Args:
+        cookie_header: The request's raw `Cookie` header.
+        right: The right, by its name in the contract.
+
+    Returns:
+        200 when the account's role is Admin's or holds the right, 403 when it
+        does not, 401 with no session v1 accepts.
+
+    Raises:
+        V1Unreachable: When v1 does not answer, or answers neither.
+    """
+    token = session_of(cookie_header)
+    if token is None:
+        return 401
+    status, account = ask_v1(token)
+    if status in REFUSED:
+        return 401
+    if status != 200:
+        raise V1Unreachable(f"v1 at {V1_URL} answered {status} to /api/v1/auth/me")
+    role = account.get("role")
+    held = role if isinstance(role, dict) else {}
+    return 200 if held.get("kind") == "admin" or right in (held.get("rights") or []) else 403
 
 
 def check_session(cookie_header: str | None) -> tuple[bool, str | None]:
@@ -161,9 +196,10 @@ def check_session(cookie_header: str | None) -> tuple[bool, str | None]:
     with _admitted_lock:
         if _admitted.get(digest, 0.0) > now:
             return True, None
-    status, code = ask_v1(token)
+    status, body = ask_v1(token)
     if status in REFUSED:
-        return False, code
+        code = body.get("code")
+        return False, code if isinstance(code, str) else None
     if status != 200:
         raise V1Unreachable(f"v1 at {V1_URL} answered {status} to /api/v1/auth/me")
     with _admitted_lock:

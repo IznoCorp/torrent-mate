@@ -15,10 +15,21 @@ from __future__ import annotations
 import sqlite3
 import threading
 from dataclasses import dataclass, field
-from typing import Any
+from enum import StrEnum
+from typing import Any, Final
 
 from personalscraper.app.accounts.ids import AccountId, SessionId
 from personalscraper.core.sqlite import serialised
+
+#: How long the reason of an ended session is kept (seconds): long enough for a device opened once a month.
+ENDED_SESSION_KEPT_S: Final = 30 * 86_400.0
+
+
+class SessionEndReason(StrEnum):
+    """Why an administrator's act ended a session, as ``ended_session`` records it."""
+
+    ACCOUNT_DELETED = "account_deleted"
+    PASSWORD_RESET = "password_reset"
 
 
 @dataclass(frozen=True)
@@ -77,7 +88,10 @@ class SessionRepository:
 
     @serialised
     def insert_session(self, row: SessionRow) -> SessionId:
-        """Insert a session; its ``id`` is ignored and assigned by the base.
+        """Insert a session; its ``id`` is ignored and assigned here.
+
+        The key is above every one still known, those of sessions deleted with their account included: a replaced
+        cookie value or an open event stream that names a deleted session must never name a later one.
 
         Args:
             row: The session.
@@ -89,8 +103,9 @@ class SessionRepository:
             sqlite3.IntegrityError: On a taken hash or an unknown account.
         """
         cursor = self._conn.execute(
-            "INSERT INTO session (account_id, token_hash, created_at, expires_at, last_seen_at, revoked_at, user_agent)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO session (id, account_id, token_hash, created_at, expires_at, last_seen_at, revoked_at,"
+            " user_agent) VALUES (1 + MAX(COALESCE((SELECT MAX(id) FROM session), 0),"
+            " COALESCE((SELECT MAX(session_id) FROM ended_session), 0)), ?, ?, ?, ?, ?, ?, ?)",
             (
                 row.account_id,
                 row.token_hash,
@@ -191,20 +206,78 @@ class SessionRepository:
         self._conn.execute("UPDATE session SET revoked_at = ? WHERE id = ?", (now, session_id))
 
     @serialised
-    def revoke_sessions_of(self, account_id: AccountId, *, except_id: SessionId | None, now: float) -> int:
+    def revoke_sessions_of(
+        self,
+        account_id: AccountId,
+        *,
+        except_id: SessionId | None,
+        now: float,
+        because: SessionEndReason | None = None,
+    ) -> int:
         """Mark every live session of an account revoked, but one.
+
+        Several statements when a reason is given: the caller holds the transaction.
 
         Args:
             account_id: The account.
             except_id: The session kept live; ``None`` revokes them all.
             now: The revocation time (epoch seconds).
+            because: Why, when their holders are to be told; ``None`` records nothing.
 
         Returns:
             How many sessions were revoked.
         """
+        if because is not None:
+            self._record_ended(because, account_id, live_only=True, now=now)
         # ``id IS NOT NULL`` holds for every row, so ``except_id=None`` spares none.
         cursor = self._conn.execute(
             "UPDATE session SET revoked_at = ? WHERE account_id = ? AND revoked_at IS NULL AND id IS NOT ?",
             (now, account_id, except_id),
         )
         return cursor.rowcount
+
+    @serialised
+    def record_account_deleted(self, account_id: AccountId, *, now: float) -> None:
+        """Keep why an account's sessions end, before its deletion takes their rows.
+
+        Every session of it, over or not: the account is gone for each. The caller holds the transaction.
+
+        Args:
+            account_id: The account about to be deleted.
+            now: The deletion time (epoch seconds).
+        """
+        self._record_ended(SessionEndReason.ACCOUNT_DELETED, account_id, live_only=False, now=now)
+
+    def _record_ended(self, reason: SessionEndReason, account_id: AccountId, *, live_only: bool, now: float) -> None:
+        """Record why an account's sessions ended, and drop the records kept long enough.
+
+        Args:
+            reason: Why.
+            account_id: The account.
+            live_only: Whether the sessions already revoked are left out.
+            now: The end time (epoch seconds).
+        """
+        self._conn.execute("DELETE FROM ended_session WHERE ended_at <= ?", (now - ENDED_SESSION_KEPT_S,))
+        self._conn.execute(
+            "INSERT OR REPLACE INTO ended_session (session_id, token_hash, reason, ended_at)"
+            " SELECT id, token_hash, ?, ? FROM session WHERE account_id = ? AND (revoked_at IS NULL OR NOT ?)",
+            (reason.value, now, account_id, live_only),
+        )
+
+    @serialised
+    def end_reason(self, *, token_hash: str, session_id: SessionId | None, now: float) -> SessionEndReason | None:
+        """Why the session a cookie value named was ended, while it is kept.
+
+        Args:
+            token_hash: The value's hash.
+            session_id: The session's key, when the value is one a renewal replaced.
+            now: The current time (epoch seconds).
+
+        Returns:
+            The reason; ``None`` when nothing is kept for it.
+        """
+        row = self._conn.execute(
+            "SELECT reason FROM ended_session WHERE (token_hash = ? OR session_id = ?) AND ended_at > ?",
+            (token_hash, session_id, now - ENDED_SESSION_KEPT_S),
+        ).fetchone()
+        return None if row is None else SessionEndReason(row[0])

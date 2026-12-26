@@ -7295,6 +7295,8 @@
           "auth.plex_only",
           "auth.rate_limited",
           "auth.access_disabled",
+          "auth.account_deleted",
+          "auth.password_reset",
           "right.missing",
           "instance.read_only",
           "instance.forbidden_write",

@@ -76,8 +76,8 @@ def v1_perimeter(request: Request) -> None:
 
     Raises:
         AppForbidden: ``request.cross_origin``, or ``authorise``'s refusals.
-        AppUnauthenticated: ``auth.required`` (from ``authorise``), or ``auth.access_disabled`` (from the
-            resolver) for a session whose account an Admin cut.
+        AppUnauthenticated: ``auth.required`` (from ``authorise``), or, from the resolver, why an Admin ended the
+            session (``auth.access_disabled``, ``auth.account_deleted``, ``auth.password_reset``).
         AppInternalError: ``internal`` — the route's operation is not in the table.
     """
     if request.method in _UNSAFE_METHODS and is_cross_origin(request):
