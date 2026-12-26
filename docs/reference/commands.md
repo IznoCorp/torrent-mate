@@ -177,6 +177,7 @@ commands are the manual door.
 | `torrents adopt` | Marks the torrents already in the client as production's, with the instance tags; a preview unless `--apply`. Needs `production_scope`. |
 | `seed list` / `seed mark HASH` / `seed unmark HASH` | The `seed-pure` mark: a torrent the triage leaves alone. Under a `production_scope` the tag is `seed-only` and refused on a torrent that is not the instance's. |
 | `seed sweep` | One seed-obligation sweep: asks the client about every open obligation, stamps the satisfied and the released ones, pushes the alerts, prints one JSON line. `--silent` settles without telling anyone (the first sweep after the reprise); refused while a supervisor holds its lease. |
+| `seed ledger [TRACKER]` | Reads what each tracker's account uploaded and downloaded by day, its rate with the period it rests on, and the room before each threshold with the date it is crossed at that rate (`--days`, default 14). Without a name, every tracker switched on. Reads `acquire.db` only: no tracker is called. The volumes are the whole account's, shared by the three environments and the torrents added by hand. |
 | `seed purge` | A sandbox's purge: deletes its torrents whose seed obligation is met (`--dry-run`, `--max`, default 20). Refused in prod. |
 | `cross-seed` | The native cross-seeding engine: `--sweep` for the whole back-catalogue, `--hash H` for one torrent (idempotent). Exclusive. Exit 1 on an unreachable client or total failure, 2 on a bad combination. A disabled `cross_seed.enabled` exits 0. |
 

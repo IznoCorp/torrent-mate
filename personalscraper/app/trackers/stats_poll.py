@@ -14,7 +14,8 @@ A key that lacks the right to the statistics alone (C411's without the profile s
 key works. The tracker is counted as failed.
 
 A tracker whose client does not claim the capability is UNKNOWN: nothing is derived, read or written for it
-(NE-DOIT-PAS-1). Readings older than :data:`OBSERVATION_RETENTION_SECONDS` are pruned.
+(NE-DOIT-PAS-1). The readings are folded into ``tracker_day`` (:mod:`~personalscraper.app.trackers.ledger`),
+then those older than :data:`OBSERVATION_RETENTION_SECONDS` are pruned; a fold that fails prunes nothing.
 """
 
 from __future__ import annotations
@@ -31,6 +32,7 @@ from personalscraper.acquire.events import RatioMeasured
 from personalscraper.api.tracker import AccountStatsReadable, CategoryListable, failure_kind
 from personalscraper.app.trackers.activation import PROBE_FAILURES, lacks_statistics_right
 from personalscraper.app.trackers.health import TrackerHealth
+from personalscraper.app.trackers.ledger import fresh_days
 from personalscraper.conf.models.api_config import DEFAULT_ALERT_THRESHOLD
 from personalscraper.core import ApiError, CircuitOpenError
 from personalscraper.logger import get_logger
@@ -114,9 +116,24 @@ class AccountStatsPoll:
                 log.warning("tracker_stats_poll_faulted", tracker=name, exc_info=True)
                 failed += 1
         if observed or failed:
-            self._store.tracker_observations.prune_before(int(self._clock()) - OBSERVATION_RETENTION_SECONDS)
+            self._fold_then_prune()
         log.info("tracker_stats_polled", observed=observed, unknown=unknown, failed=failed)
         return StatsPollReport(observed=observed, unknown=unknown, failed=failed)
+
+    def _fold_then_prune(self) -> None:
+        """Keep the days of every tracker's readings, then delete the readings past their retention.
+
+        A tracker that is no longer read is folded too: its readings leave with the others'. A fold that
+        fails is logged and the readings stay, for the next pass to fold.
+        """
+        readings = self._store.tracker_observations
+        try:
+            for tracker in readings.trackers():
+                readings.keep_days(fresh_days(readings, tracker))
+        except Exception:  # the ledger is a side record: its fault must not end the pass
+            log.warning("tracker_days_fold_failed", exc_info=True)
+            return
+        readings.prune_before(int(self._clock()) - OBSERVATION_RETENTION_SECONDS)
 
     def _read(self, name: str, client: AccountStatsReadable) -> bool:
         """Make the account call of a tracker and keep what it answered.

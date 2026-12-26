@@ -11,4 +11,5 @@
 // The obligation's outcome block (`obligationOutcome`) is reached the same
 // way, so it is gathered here too.
 import "./panel-cross-seed";
+import "./panel-ledger";
 import "./panel-obligation-outcome";

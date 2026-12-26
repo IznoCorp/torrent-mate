@@ -1,4 +1,4 @@
-"""``tracker_observation`` and ``tracker_health`` sub-stores (K5 P1, migration 029).
+"""``tracker_observation`` (with ``tracker_day``) and ``tracker_health`` sub-stores (migrations 029 and 053).
 
 The account's figures as each tracker published them, and the outcome of every real call into a
 tracker (DESIGN §§ 2.2, 2.4). This module only stores: the writers that decide WHAT to record (the
@@ -11,18 +11,24 @@ Reads are lock-free (WAL); writes use ``BEGIN IMMEDIATE`` via the shared ``_writ
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from contextlib import AbstractContextManager
 from typing import cast
 
 from personalscraper.acquire.domain import (
     TRACKER_FAILURE_AUTH,
+    TrackerDay,
     TrackerDisabledReason,
     TrackerHealthRow,
     TrackerObservation,
 )
 
 _OBSERVATION_COLUMNS = "tracker, observed_at, uploaded_bytes, downloaded_bytes, ratio, ratio_infinite, bonus, hnr_count"
+
+_DAY_COLUMNS = (
+    "tracker, day, first_at, last_at, uploaded_bytes, downloaded_bytes, uploaded_delta, downloaded_delta, "
+    "from_start, restarted"
+)
 
 _HEALTH_COLUMNS = (
     "tracker, reachable, unreachable_since, last_ok_at, last_failure_at, failure_kind, auth_failures, "
@@ -79,8 +85,31 @@ def _row_to_health(row: sqlite3.Row | tuple[object, ...]) -> TrackerHealthRow:
     )
 
 
+def _row_to_day(row: sqlite3.Row | tuple[object, ...]) -> TrackerDay:
+    """Map a ``tracker_day`` row (selected as :data:`_DAY_COLUMNS`) to its value object.
+
+    Args:
+        row: The row, columns in the order of :data:`_DAY_COLUMNS`.
+
+    Returns:
+        The frozen :class:`TrackerDay`.
+    """
+    return TrackerDay(
+        tracker=cast(str, row[0]),
+        day=cast(str, row[1]),
+        first_at=cast(int, row[2]),
+        last_at=cast(int, row[3]),
+        uploaded_bytes=cast(int, row[4]),
+        downloaded_bytes=cast(int, row[5]),
+        uploaded_delta=cast("int | None", row[6]),
+        downloaded_delta=cast("int | None", row[7]),
+        from_start=bool(row[8]),
+        restarted=bool(row[9]),
+    )
+
+
 class _TrackerObservationSubStore:
-    """Writer + reader for the ``tracker_observation`` table."""
+    """Writer + reader for the ``tracker_observation`` table, and for ``tracker_day``, its readings by day."""
 
     def __init__(
         self,
@@ -164,6 +193,91 @@ class _TrackerObservationSubStore:
         with self._write_tx(self._conn):
             cur = self._conn.execute("DELETE FROM tracker_observation WHERE observed_at < ?", (observed_at,))
             return cur.rowcount
+
+    def readings_from(self, tracker: str, observed_at: int) -> list[TrackerObservation]:
+        """Return a tracker's readings made at or after an instant.
+
+        Args:
+            tracker: The tracker's name.
+            observed_at: The instant, unix epoch seconds; a reading at exactly this instant counts.
+
+        Returns:
+            The readings, oldest first.
+        """
+        rows = self._conn.execute(
+            f"SELECT {_OBSERVATION_COLUMNS} FROM tracker_observation "  # noqa: S608 — constant column list
+            "WHERE tracker = ? AND observed_at >= ? ORDER BY observed_at",
+            (tracker, observed_at),
+        ).fetchall()
+        return [_row_to_observation(row) for row in rows]
+
+    def trackers(self) -> list[str]:
+        """Return the trackers that hold a reading.
+
+        Returns:
+            Their names, sorted.
+        """
+        rows = self._conn.execute("SELECT DISTINCT tracker FROM tracker_observation ORDER BY tracker").fetchall()
+        return [cast(str, row[0]) for row in rows]
+
+    def days(self, tracker: str, since: str) -> list[TrackerDay]:
+        """Return a tracker's kept days (``tracker_day``) from a day on.
+
+        Args:
+            tracker: The tracker's name.
+            since: The first day wanted, ``YYYY-MM-DD``.
+
+        Returns:
+            The days, oldest first.
+        """
+        rows = self._conn.execute(
+            f"SELECT {_DAY_COLUMNS} FROM tracker_day "  # noqa: S608 — constant column list
+            "WHERE tracker = ? AND day >= ? ORDER BY day",
+            (tracker, since),
+        ).fetchall()
+        return [_row_to_day(row) for row in rows]
+
+    def last_day(self, tracker: str) -> TrackerDay | None:
+        """Return a tracker's newest kept day.
+
+        Args:
+            tracker: The tracker's name.
+
+        Returns:
+            The day, ``None`` when none was kept.
+        """
+        row = self._conn.execute(
+            f"SELECT {_DAY_COLUMNS} FROM tracker_day "  # noqa: S608 — constant column list
+            "WHERE tracker = ? ORDER BY day DESC LIMIT 1",
+            (tracker,),
+        ).fetchone()
+        return _row_to_day(row) if row is not None else None
+
+    def keep_days(self, days: Iterable[TrackerDay]) -> None:
+        """Write days in one transaction, each replacing the row of its tracker and day.
+
+        Args:
+            days: The days to keep.
+        """
+        with self._write_tx(self._conn):
+            self._conn.executemany(
+                f"INSERT OR REPLACE INTO tracker_day ({_DAY_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",  # noqa: S608 — constant column list
+                [
+                    (
+                        day.tracker,
+                        day.day,
+                        day.first_at,
+                        day.last_at,
+                        day.uploaded_bytes,
+                        day.downloaded_bytes,
+                        day.uploaded_delta,
+                        day.downloaded_delta,
+                        int(day.from_start),
+                        int(day.restarted),
+                    )
+                    for day in days
+                ],
+            )
 
 
 class _TrackerHealthSubStore:
