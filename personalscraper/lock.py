@@ -39,9 +39,12 @@ import fcntl
 import hashlib
 import math
 import os
+import subprocess
 import time
+import uuid
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import ExitStack, contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 
 from personalscraper.core.path_forms import path_key
@@ -66,12 +69,134 @@ _LIBRARY_LOCKS_SUBDIR = "library"
 _FOLDER_RETRY_S = 0.25
 
 
-def acquire_lock(lock_file: Path) -> bool:
-    """Create a lock file with the current process PID.
+#: The file, in a locks directory, whose kernel lock serialises the claims made there: judging a lock
+#: stale, removing it and taking its place is one step no other claimant interleaves with.
+_CLAIM_GUARD = ".claim.guard"
 
-    Checks for existing locks and handles stale ones (dead process)
-    or locks held by other users (PermissionError on os.kill).
+
+@dataclass(frozen=True)
+class _Holder:
+    """Who a pid file names.
+
+    Attributes:
+        pid: The process number.
+        started: When that process started, as :func:`_process_started` spells it; ``None`` in a
+            file that names a number alone.
+    """
+
+    pid: int
+    started: str | None
+
+
+def _process_started(pid: int) -> str | None:
+    """Spell when process *pid* started: what tells it from another process given the same number later.
+
+    Args:
+        pid: A process number.
+
+    Returns:
+        The kernel's start time of that process (``/proc/<pid>/stat`` where it exists, else
+        ``ps -o lstart=`` read in the C locale), ``None`` when it cannot be read.
+    """
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text()
+    except OSError:
+        stat = ""
+    if stat:
+        # The command name, in brackets, may hold spaces: the fields are counted after it.
+        fields = stat.rsplit(")", 1)[-1].split()
+        return fields[19] if len(fields) > 19 else None
+    try:
+        answer = subprocess.run(  # noqa: S603 — a fixed command, a number as its only argument
+            ["/bin/ps", "-o", "lstart=", "-p", str(pid)],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            env={"LC_ALL": "C", "PATH": "/bin:/usr/bin"},
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return answer.stdout.strip() or None
+
+
+def _read_holder(lock_file: Path) -> _Holder | None:
+    """Read who a pid file names.
+
+    Args:
+        lock_file: Path to the lock file.
+
+    Returns:
+        The holder, or ``None`` when the file is absent.
+
+    Raises:
+        ValueError: The file does not start with a process number.
+        OSError: The file is there and cannot be read.
+    """
+    try:
+        text = lock_file.read_text()
+    except FileNotFoundError:
+        return None
+    lines = text.strip().splitlines()
+    pid = int(lines[0].strip()) if lines else int("")
+    return _Holder(pid, lines[1].strip() if len(lines) > 1 and lines[1].strip() else None)
+
+
+def _holder_lives(holder: _Holder) -> tuple[bool, str]:
+    """Tell whether the process a pid file names is still its holder.
+
+    A process number alone proves nothing once the system gave it again: the start recorded in the
+    file must be the live process's. A start that cannot be read leaves the lock held.
+
+    Args:
+        holder: Who the file names.
+
+    Returns:
+        Whether the lock is held, and the log event saying so (``lock_held``, ``lock_held_other_user``).
+    """
+    event = "lock_held"
+    try:
+        os.kill(holder.pid, 0)
+    except ProcessLookupError:
+        return False, event
+    except PermissionError:
+        # Process exists but owned by another user — treat as live
+        event = "lock_held_other_user"
+    if holder.started is None:
+        return True, event
+    started = _process_started(holder.pid)
+    return started is None or started == holder.started, event
+
+
+@contextmanager
+def _claiming(locks_dir: Path) -> Iterator[None]:
+    """Hold the claim guard of a locks directory: one claimant at a time judges, removes and takes.
+
+    Args:
+        locks_dir: The directory of the lock being claimed.
+
+    Yields:
+        Nothing; the guard is released on exit.
+    """
+    fd = os.open(str(locks_dir / _CLAIM_GUARD), os.O_CREAT | os.O_RDWR, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def acquire_lock(lock_file: Path) -> bool:
+    """Create a lock file naming the current process: its number, and when it started.
+
+    Checks for existing locks and handles stale ones (dead process, or a process number the system
+    gave to another process since) or locks held by other users (PermissionError on os.kill).
     Creates parent directory if it doesn't exist.
+
+    The file is written under a private name and takes the lock's name by a hard link, which fails
+    when the name exists: the lock file is never seen empty, so no claimant takes a lock being written
+    for a corrupt one. The judgement of a stale lock, its removal and the link are made under the
+    directory's claim guard, so two claimants of one stale lock cannot each remove the other's.
 
     Args:
         lock_file: Path to the lock file.
@@ -80,51 +205,50 @@ def acquire_lock(lock_file: Path) -> bool:
         True if lock was acquired, False if another live instance holds it.
     """
     lock_file.parent.mkdir(parents=True, exist_ok=True)
-
-    if lock_file.exists():
-        try:
-            stored_pid = int(lock_file.read_text().strip())
-        except ValueError:
-            # Corrupt PID file — remove stale lock
-            log.info("stale_lock_removed", lock_file=str(lock_file))
-            lock_file.unlink(missing_ok=True)
-        else:
+    pid = os.getpid()
+    record = f"{pid}\n{_process_started(pid) or ''}\n".encode()
+    claim = lock_file.with_name(f".{lock_file.name}.{pid}.{uuid.uuid4().hex}.claim")
+    fd = os.open(str(claim), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    try:
+        os.write(fd, record)
+    finally:
+        os.close(fd)
+    try:
+        with _claiming(lock_file.parent):
             try:
-                os.kill(stored_pid, 0)
-                # Process is alive → lock is valid
-                log.warning("lock_held", pid=stored_pid, lock_file=str(lock_file))
-                return False
-            except ProcessLookupError:
-                # Process dead → stale lock, safe to remove
+                holder = _read_holder(lock_file)
+            except ValueError:
+                # Corrupt PID file — remove stale lock
                 log.info("stale_lock_removed", lock_file=str(lock_file))
                 lock_file.unlink(missing_ok=True)
-            except PermissionError:
-                # Process exists but owned by another user — treat as live
-                log.warning("lock_held_other_user", pid=stored_pid, lock_file=str(lock_file))
+            else:
+                if holder is not None:
+                    held, event = _holder_lives(holder)
+                    if held:
+                        log.warning(event, pid=holder.pid, lock_file=str(lock_file))
+                        return False
+                    # Process dead → stale lock, safe to remove
+                    log.info("stale_lock_removed", lock_file=str(lock_file))
+                    lock_file.unlink(missing_ok=True)
+            try:
+                os.link(claim, lock_file)
+            except FileExistsError:
+                # A claimant that does not take the guard (an older process) took the name meanwhile.
+                log.warning("lock_race_lost", lock_file=str(lock_file))
                 return False
-
-    # Atomic lock creation — O_CREAT|O_EXCL fails if file already exists,
-    # closing the TOCTOU race window between exists() check and write.
-    try:
-        fd = os.open(str(lock_file), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-        os.write(fd, str(os.getpid()).encode())
-        os.close(fd)
-    except FileExistsError:
-        # Another process grabbed the lock between our stale check and now
-        log.warning("lock_race_lost", lock_file=str(lock_file))
-        return False
-    log.debug("lock_acquired", pid=os.getpid(), lock_file=str(lock_file))
+    finally:
+        claim.unlink(missing_ok=True)
+    log.debug("lock_acquired", pid=pid, lock_file=str(lock_file))
     return True
 
 
 def is_lock_held(lock_file: Path) -> bool:
     """Return ``True`` if *lock_file* is held by a live process (read-only probe).
 
-    Implements the SAME stale-PID detection as :func:`acquire_lock` — exists +
-    valid PID integer + ``os.kill(pid, 0)`` alive → ``True``; missing / stale /
-    corrupt → ``False`` (with no write and no unlink); owned by another user
-    (``PermissionError`` on ``os.kill``) → ``True`` (lock held by another
-    user's live process, mirroring :func:`acquire_lock`).
+    Implements the SAME stale detection as :func:`acquire_lock` — a file naming a live process whose
+    start is the one recorded → ``True``; missing / stale / corrupt → ``False`` (with no write and no
+    unlink); owned by another user (``PermissionError`` on ``os.kill``) → ``True`` (lock held by
+    another user's live process, mirroring :func:`acquire_lock`).
 
     Safe to call every poll cycle from a long-lived daemon that must not mutate a lock
     owned by a concurrent process.
@@ -133,13 +257,11 @@ def is_lock_held(lock_file: Path) -> bool:
         lock_file: Path to the lock file.
 
     Returns:
-        ``True`` when the lock file exists AND contains a PID of a live process
-        reachable by the current user; ``False`` otherwise.
+        ``True`` when the lock file exists AND names a live process that is still its holder;
+        ``False`` otherwise.
     """
-    if not lock_file.exists():
-        return False
     try:
-        stored_pid = int(lock_file.read_text().strip())
+        holder = _read_holder(lock_file)
     except ValueError:
         # Corrupt PID text — lock is effectively not held.
         return False
@@ -152,24 +274,25 @@ def is_lock_held(lock_file: Path) -> bool:
             exc_info=True,
         )
         return False
-    try:
-        os.kill(stored_pid, 0)
-        # Process is alive — lock is valid.
-        return True
-    except ProcessLookupError:
-        # Process dead — lock is stale.
-        return False
-    except PermissionError:
-        # Process exists but owned by another user — treat as held.
-        return True
+    return holder is not None and _holder_lives(holder)[0]
 
 
 def release_lock(lock_file: Path) -> None:
-    """Remove the lock file.
+    """Remove the lock file, when it is the caller's own.
+
+    A file naming another process is that process's lock: a release reaching it (a path computed
+    twice, a lock lost to a reclaim) leaves it, and says so.
 
     Args:
         lock_file: Path to the lock file.
     """
+    try:
+        holder = _read_holder(lock_file)
+    except (ValueError, OSError):
+        holder = None
+    if holder is not None and holder.pid != os.getpid():
+        log.warning("lock_release_refused_not_owner", pid=holder.pid, lock_file=str(lock_file))
+        return
     lock_file.unlink(missing_ok=True)
     log.debug("lock_released", lock_file=str(lock_file))
 
@@ -414,10 +537,10 @@ def release_tunnel_locks_of(pid: int, tunnel_locks_dir: Path) -> int:
     released = 0
     for item_lock in tunnel_locks_dir.glob("*.lock"):
         try:
-            holder = int(item_lock.read_text().strip())
+            holder = _read_holder(item_lock)
         except (OSError, ValueError):
             continue
-        if holder == pid:
+        if holder is not None and holder.pid == pid:
             release_lock(item_lock)
             released += 1
     return released
