@@ -110,6 +110,19 @@ def _indent(elem: ET.Element, level: int = 0) -> None:
             elem.tail = indent
 
 
+def render_nfo(root: ET.Element) -> str:
+    """Write an NFO's tree as the generator does: indented, under its XML declaration.
+
+    Args:
+        root: The NFO's root, indented in place.
+
+    Returns:
+        The NFO's text.
+    """
+    _indent(root)
+    return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' + ET.tostring(root, encoding="unicode")
+
+
 def _strip_title_year(title: str, date: str) -> str:
     """Strip a trailing ``(YYYY)`` from a title when it matches the release year.
 
@@ -316,11 +329,7 @@ class NFOGenerator:
         generator = ET.SubElement(root, "generator")
         _sub(generator, "appname", "personalscraper")
 
-        _indent(root)
-        return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' + ET.tostring(
-            root,
-            encoding="unicode",
-        )
+        return render_nfo(root)
 
     def generate_tvshow_nfo(
         self,
@@ -460,11 +469,7 @@ class NFOGenerator:
         generator = ET.SubElement(root, "generator")
         _sub(generator, "appname", "personalscraper")
 
-        _indent(root)
-        return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' + ET.tostring(
-            root,
-            encoding="unicode",
-        )
+        return render_nfo(root)
 
     def generate_episode_nfo(self, episode_data: dict[str, Any], stream_info: dict[str, Any] | None = None) -> str:
         """Generate an <episodedetails> NFO XML string matching MediaElch format.
@@ -581,11 +586,7 @@ class NFOGenerator:
         generator = ET.SubElement(root, "generator")
         _sub(generator, "appname", "personalscraper")
 
-        _indent(root)
-        return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' + ET.tostring(
-            root,
-            encoding="unicode",
-        )
+        return render_nfo(root)
 
     def write_nfo(self, xml_content: str, path: Path) -> None:
         """Write NFO XML content to a file with fsync durability.
