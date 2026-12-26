@@ -47,7 +47,8 @@
     "follow_shared": "D'autres comptes suivent aussi ce titre : chacun le met en pause pour lui-même.",
     "release_unavailable": "Cette release ne peut pas être récupérée maintenant : sa recherche ou sa récupération est en cours, ou terminée.",
     "season_unknown": "La liste des épisodes de cette série n'est pas encore connue. Sa saison ne peut pas être demandée pour l'instant.",
-    "nothing_sought": "Rien n'attend une recherche pour ce titre : aucune recherche n'a été lancée."
+    "nothing_sought": "Rien n'attend une recherche pour ce titre : aucune recherche n'a été lancée.",
+    "store_quarantined": "La base des acquisitions a été mise de côté car elle est endommagée : rien n'est lu ni lancé tant qu'elle n'est pas restaurée sur le serveur."
   },
   "follow": {
     "not_restorable": "Rien de retiré sous ce titre : il n'y a rien à remettre.",
