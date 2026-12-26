@@ -328,3 +328,85 @@ def test_a_scan_that_left_a_disk_unread_is_incomplete_and_its_request_is_done(
     row, _steps = _row(config, uid)
     assert code == 0
     assert (row["outcome"], row["error"], row["error_code"]) == ("incomplete", None, None)
+
+
+@pytest.fixture
+def told(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
+    """Record what the worker tells of a scheduled job's outcome, in place of the push wiring.
+
+    Args:
+        monkeypatch: The test's patcher.
+
+    Returns:
+        ``("failed" | "rearmed", job)`` per call.
+    """
+    from personalscraper.app.notifications import wiring
+
+    calls: list[tuple[str, str]] = []
+    monkeypatch.setattr(wiring, "push_job_failed", lambda _config, _settings, job: calls.append(("failed", job)))
+    monkeypatch.setattr(wiring, "rearm_job_failed", lambda _config, job: calls.append(("rearmed", job)))
+    return calls
+
+
+def test_a_scheduled_job_that_fails_is_pushed(
+    store: AppStore, config: Config, monkeypatch: pytest.MonkeyPatch, told: list[tuple[str, str]]
+) -> None:
+    """Preprod reading of 2026-12-25: a search, a detection or a sweep that died was said by no push."""
+    _stub(monkeypatch, seed_sweep, JobResult(1))
+
+    _run(store, config, "seed-sweep")
+
+    assert told == [("failed", "seed-sweep")]
+
+
+def test_a_scheduled_job_that_raises_is_pushed(
+    store: AppStore, config: Config, monkeypatch: pytest.MonkeyPatch, told: list[tuple[str, str]]
+) -> None:
+    """A body that dies of an exception failed as much as one that answered a failing code."""
+
+    def boom(_config: object, _settings: object, **_kwargs: Any) -> JobResult:
+        raise RuntimeError("the body broke")
+
+    monkeypatch.setattr(health_check, "run", boom)
+
+    _run(store, config, "health-check")
+
+    assert told == [("failed", "health-check")]
+
+
+def test_a_health_check_that_found_anomalies_pushed_its_own_findings_and_is_not_pushed_as_failed(
+    store: AppStore, config: Config, monkeypatch: pytest.MonkeyPatch, told: list[tuple[str, str]]
+) -> None:
+    """The check tells what it found itself (``system.service_down`` and its variants): one push, not two."""
+    found = JobResult(1, {"anomalies": 1}, error_code=RunErrorCode.HEALTH_ANOMALIES, error_params={"count": 1})
+    _stub(monkeypatch, health_check, found)
+
+    _run(store, config, "health-check")
+
+    assert told == []
+
+
+def test_a_scheduled_job_that_succeeds_lets_its_next_failure_be_pushed(
+    store: AppStore, config: Config, monkeypatch: pytest.MonkeyPatch, told: list[tuple[str, str]]
+) -> None:
+    """One push per failure streak: the success ends the streak."""
+    _stub(monkeypatch, seed_sweep, JobResult(0))
+
+    _run(store, config, "seed-sweep")
+
+    assert told == [("rearmed", "seed-sweep")]
+
+
+def test_a_job_a_person_launched_pushes_nothing(
+    store: AppStore, config: Config, monkeypatch: pytest.MonkeyPatch, told: list[tuple[str, str]]
+) -> None:
+    """Its launcher watches it on its own screen."""
+    _stub(monkeypatch, seed_sweep, JobResult(1))
+    request = RunRequest.ask(RunKind.JOB, RunTrigger.WEB, ScheduledJob("seed-sweep"), AccountId("account-a"), 100.0)
+    store.runs.insert(request)
+    request.admit(os.getpid(), 100.0)
+    store.runs.save(request)
+
+    worker.run_request(request.uid, config=config, settings=object(), store=store)  # type: ignore[arg-type]
+
+    assert told == []

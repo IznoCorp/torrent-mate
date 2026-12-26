@@ -1993,7 +1993,7 @@
         },
         "notices": {
           "heading": "Notices",
-          "holds": "This list keeps the Plex sign-ins to your account and, for an administrator, a refused start of the engine. A password sign-in leaves no notice here, and the notifications sent to your devices (full disk, pipeline, acquisitions) are not listed here.",
+          "holds": "This list keeps the Plex sign-ins to your account and, if you can see System, the machine's alerts sent to your devices (full disk, unreachable service, failed step or job, refused start of the engine), even once their cause is gone. A password sign-in leaves no notice here, and the acquisition and tracker notifications are not listed here: their screens keep them.",
           "loading": "Reading your notices…",
           "loadFailed": "Your notices cannot be read right now.",
           "held": "Offline: the mark will go through when the network is back.",
@@ -2001,6 +2001,7 @@
           "markAll": "Mark all as read",
           "marking": "Marking…",
           "markFailed": "The notices could not be marked as read.",
+          "pushLine": "{{title}} — {{body}}",
           "none": "No notice to report."
         }
       },
@@ -3939,6 +3940,20 @@
     }
   },
   "push": {
+    "jobs": {
+      "index-full": "Index the library · full analysis",
+      "index-enrich": "Index the library · enrichment",
+      "backfill-ids": "Id completion",
+      "suggestions-refresh": "Suggestions refresh",
+      "follow-detect": "Follow detection",
+      "search": "Release search",
+      "grab": "Release grab",
+      "health-check": "Health check",
+      "seed-sweep": "Seed obligations follow-up",
+      "seed-purge": "Preprod torrent purge",
+      "library-catalogue-refresh": "Refresh the aired catalogue",
+      "cross-seed-sweep": "Cross-seed catch-up"
+    },
     "generic": {
       "title": "TorrentMate",
       "body": "Something new is waiting for you in the app."
@@ -4034,7 +4049,11 @@
     "system": {
       "run_failed": {
         "title": "Pipeline step failed",
-        "body": "The {{step}} step failed. See System."
+        "body": "The {{step}} step failed. See System.",
+        "job": {
+          "title": "Scheduled job failed",
+          "body": "The job “{{job}}” failed. See System."
+        }
       },
       "disk_full": {
         "title": "Disk almost full",
@@ -4130,8 +4149,8 @@
       },
       "system": {
         "run_failed": {
-          "label": "Pipeline failed",
-          "description": "A pipeline step fails."
+          "label": "Pipeline or job failed",
+          "description": "A pipeline step or a scheduled job fails."
         },
         "disk_full": {
           "label": "Disk almost full",

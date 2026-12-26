@@ -1993,7 +1993,7 @@
         },
         "notices": {
           "heading": "Avis",
-          "holds": "Cette liste garde les connexions par Plex à votre compte et, pour un administrateur, un démarrage refusé du moteur. Une connexion par mot de passe n'y laisse pas d'avis, et les notifications envoyées sur vos appareils (disque plein, pipeline, acquisitions) n'y sont pas listées.",
+          "holds": "Cette liste garde les connexions par Plex à votre compte et, si vous voyez Système, les alertes de la machine envoyées sur vos appareils (disque plein, service injoignable, étape ou tâche en échec, démarrage refusé du moteur), même une fois leur cause disparue. Une connexion par mot de passe n'y laisse pas d'avis, et les notifications d'acquisitions et de trackers n'y sont pas listées : leurs écrans les gardent.",
           "loading": "Lecture de vos avis…",
           "loadFailed": "Vos avis ne peuvent pas être lus pour le moment.",
           "held": "Hors connexion : le marquage partira au retour du réseau.",
@@ -2001,6 +2001,7 @@
           "markAll": "Tout marquer comme lu",
           "marking": "Marquage…",
           "markFailed": "Les avis n'ont pas pu être marqués comme lus.",
+          "pushLine": "{{title}} — {{body}}",
           "none": "Aucun avis à signaler."
         }
       },
@@ -3939,6 +3940,20 @@
     }
   },
   "push": {
+    "jobs": {
+      "index-full": "Indexer la médiathèque · analyse complète",
+      "index-enrich": "Indexer la médiathèque · enrichissement",
+      "backfill-ids": "Complétion des identifiants",
+      "suggestions-refresh": "Rafraîchissement des suggestions",
+      "follow-detect": "Détection des suivis",
+      "search": "Recherche de releases",
+      "grab": "Récupération des releases",
+      "health-check": "Contrôle de santé",
+      "seed-sweep": "Suivi des obligations de seed",
+      "seed-purge": "Purge des torrents de la préproduction",
+      "library-catalogue-refresh": "Rafraîchir le catalogue diffusé",
+      "cross-seed-sweep": "Rattrapage du cross-seed"
+    },
     "generic": {
       "title": "TorrentMate",
       "body": "Du nouveau vous attend dans l'application."
@@ -4034,7 +4049,11 @@
     "system": {
       "run_failed": {
         "title": "Étape du pipeline en échec",
-        "body": "L'étape {{step}} a échoué. Voir Système."
+        "body": "L'étape {{step}} a échoué. Voir Système.",
+        "job": {
+          "title": "Tâche planifiée en échec",
+          "body": "La tâche « {{job}} » a échoué. Voir Système."
+        }
       },
       "disk_full": {
         "title": "Disque presque plein",
@@ -4130,8 +4149,8 @@
       },
       "system": {
         "run_failed": {
-          "label": "Pipeline en échec",
-          "description": "Une étape du pipeline échoue."
+          "label": "Pipeline ou tâche en échec",
+          "description": "Une étape du pipeline ou une tâche planifiée échoue."
         },
         "disk_full": {
           "label": "Disque presque plein",

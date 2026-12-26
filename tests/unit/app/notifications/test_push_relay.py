@@ -738,3 +738,142 @@ def test_the_supervisor_down_is_tagged_by_its_code_alone(bus: EventBus, push: _P
     bus.emit(_changed("supervisor", ServiceState.OFFLINE))
 
     assert [m.tag for _, m in push.sent] == ["system.supervisor_down"]
+
+
+class _Notices:
+    """Records each push kept as a notice.
+
+    Attributes:
+        kept: ``(account_id, code, params)`` per call.
+    """
+
+    def __init__(self) -> None:
+        """Start with nothing kept."""
+        self.kept: list[tuple[str, str, dict[str, str]]] = []
+
+    def keep(self, account_id: str, code: str, params: dict[str, str]) -> None:
+        """Record the notice.
+
+        Args:
+            account_id: The account.
+            code: The push's code.
+            params: Its parameters.
+        """
+        self.kept.append((account_id, code, dict(params)))
+
+
+def _keeping_relay(store: AppStore, push: _Push, notices: object, memory: PushMemory | None = None) -> PushRelay:
+    """A relay that keeps its system pushes, its sends run at once.
+
+    Args:
+        store: The store.
+        push: The fake channel.
+        notices: Where the pushes are kept.
+        memory: What was already pushed.
+
+    Returns:
+        The relay.
+    """
+    return PushRelay(
+        AppStoreAccounts(store),
+        AppStoreSwitches(store),
+        push,
+        defer=lambda send: send(),
+        notices=notices,  # type: ignore[arg-type]
+        memory=memory,
+    )
+
+
+def test_a_system_push_is_kept_as_a_notice_of_each_recipient(store: AppStore, push: _Push, operator: str) -> None:
+    """Journeys of 2026-12-25: a full-disk warning left no trace once the disk was back over its floor."""
+    notices = _Notices()
+    bus = EventBus()
+    _keeping_relay(store, push, notices).subscribe(bus)
+
+    bus.emit(DiskFullWarning(disk_path=Path("/Volumes/Disk 2"), free_bytes=0, threshold_bytes=0))
+
+    assert notices.kept == [(operator, "system.disk_full", {"disk": "Disk 2"})]
+
+
+def test_a_health_finding_is_kept_with_its_figures_as_text(store: AppStore, push: _Push, operator: str) -> None:
+    """A notice's parameters are text, as the contract's ``Notice.params`` serves them."""
+    notices = _Notices()
+
+    _keeping_relay(store, push, notices).push_health_finding("system.service_down.log_errors", {"count": 4})
+
+    assert notices.kept == [(operator, "system.service_down.log_errors", {"count": "4"})]
+
+
+def test_a_push_that_is_not_the_machine_s_is_not_kept(store: AppStore, push: _Push) -> None:
+    """An obligation, an arrival and a tracker have a screen of their own."""
+    notices = _Notices()
+    bus = EventBus()
+    _keeping_relay(store, push, notices).subscribe(bus)
+
+    bus.emit(SeedObligationSatisfied(info_hash=_HASH, source_tracker="c411", satisfied_by="ratio"))
+
+    assert len(push.sent) == 1
+    assert notices.kept == []
+
+
+def test_a_notice_that_cannot_be_written_does_not_cost_the_push(store: AppStore, push: _Push, operator: str) -> None:
+    """The notice is a trace; the push is the alert."""
+
+    class _Broken:
+        """A keeper whose store refuses the write."""
+
+        def keep(self, account_id: str, code: str, params: dict[str, str]) -> None:
+            """Refuse.
+
+            Args:
+                account_id: The account.
+                code: The push's code.
+                params: Its parameters.
+
+            Raises:
+                RuntimeError: Always.
+            """
+            raise RuntimeError("app.db is locked")
+
+    _keeping_relay(store, push, _Broken()).push_health_finding("system.service_down", {"service": "plex"})
+
+    assert [(account, m.code) for account, m in push.sent] == [(operator, "system.service_down")]
+
+
+def test_the_store_keeps_one_unread_notice_for_a_warning_repeated(store: AppStore, operator: str) -> None:
+    """A disk still full at each health check is one thing to read, until it is read."""
+    keeper = push_events.AppStoreNotices(store, clock=lambda: 50.0)
+
+    keeper.keep(operator, "system.disk_full", {"disk": "Disk 2"})
+    keeper.keep(operator, "system.disk_full", {"disk": "Disk 2"})
+    keeper.keep(operator, "system.disk_full", {"disk": "Disk 3"})
+
+    held = store.notices.notices_of(operator, limit=10)
+    assert sorted((row.code, row.params["disk"]) for row in held) == [
+        ("system.disk_full", "Disk 2"),
+        ("system.disk_full", "Disk 3"),
+    ]
+    store.notices.mark_read_up_to(operator, max(row.id for row in held), now=60.0)
+    keeper.keep(operator, "system.disk_full", {"disk": "Disk 2"})
+    assert len(store.notices.notices_of(operator, limit=10)) == 3
+
+
+def test_a_failed_scheduled_job_is_pushed_once_until_it_succeeds_again(
+    store: AppStore, push: _Push, operator: str, tmp_path: Path
+) -> None:
+    """Preprod reading of 2026-12-25: a scheduled job that died pushed nothing.
+
+    A job failing at each cadence is one push, and the next after a success is another.
+    """
+    memory = PushMemory(tmp_path / "pushed.json")
+    relay = _keeping_relay(store, push, _Notices(), memory)
+
+    relay.push_job_failed("search")
+    relay.push_job_failed("search")
+
+    assert [(account, m.code, dict(m.params), m.link) for account, m in push.sent] == [
+        (operator, "system.run_failed.job", {"job": "search"}, "/system")
+    ]
+    memory.forget(push_events.job_failed_entry("search"))
+    relay.push_job_failed("search")
+    assert len(push.sent) == 2
