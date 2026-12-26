@@ -486,7 +486,9 @@ stand-in v1 and asks, afterwards, whether a session v1 has ended still opens any
 
 **The sign-in page says why, and returns where you were.** The host asks v1 about the session a
 request carries; v1's refusal carries a closed code, and the page says it in the interface's words —
-`auth.required` « session expirée », `auth.access_disabled` « accès désactivé par un administrateur »
+`auth.required` « session expirée », `auth.access_disabled` « accès désactivé par un administrateur »,
+`auth.account_deleted` « compte supprimé », `auth.password_reset` « mot de passe changé par un administrateur »,
+these three told only to a browser that presents a session which was that account's
 (`server.login.reason*` in `fr.json`/`en.json`; the in-app gate says the same from `screens.gate.*`).
 A plain first visit says nothing, and a code that is no reason says nothing either. After a sign-in
 the page goes to the address that was asked, not `/`, and only a same-origin path is honoured

@@ -25,7 +25,7 @@ import hmac
 import secrets
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Final
 
@@ -33,7 +33,8 @@ from personalscraper.app.accounts import ceiling as instance_ceiling
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId, SessionId
-from personalscraper.app.accounts.session_repository import SessionRow
+from personalscraper.app.accounts.session_repository import SessionEndReason, SessionRow
+from personalscraper.app.errors import RefusalCode
 from personalscraper.app.store.store import AppStore
 
 #: A session is renewed — its expiry moved, its value rotated — at most this often
@@ -54,6 +55,12 @@ COMMAND_LINE_SESSION_LIFETIME_S: Final = 900.0
 #: Bytes of randomness in a cookie value (``secrets.token_urlsafe``: 43 characters).
 _TOKEN_BYTES: Final = 32
 _SECONDS_PER_DAY: Final = 86_400
+
+#: The refusal code each kept reason is told under.
+_TOLD: Final[Mapping[SessionEndReason, RefusalCode]] = {
+    SessionEndReason.ACCOUNT_DELETED: RefusalCode.AUTH_ACCOUNT_DELETED,
+    SessionEndReason.PASSWORD_RESET: RefusalCode.AUTH_PASSWORD_RESET,
+}
 
 
 def session_idle_s(idle_days: int) -> int:
@@ -312,27 +319,36 @@ class SessionService:
             renewed = self._renew(store, session, now)
         return SessionUse(actor=actor, renewed_token=renewed)
 
-    def access_was_cut(self, token: str) -> bool:
-        """Whether a cookie value named a session of an account an Admin has since cut.
+    def end_told(self, token: str) -> RefusalCode | None:
+        """What the holder of a cookie value that signs nobody in is told, beyond « your session expired ».
 
-        What tells « your access was cut » from « your session expired » on the request that follows
-        the cut. The holder of the value was signed in to that account, so the answer tells nothing
-        to anybody else: a value the base never held answers ``False``.
+        An Admin cut the account, deleted it, or changed its password. The holder of the value was signed in to
+        that account, so the answer tells nothing to anybody else: a value the base never held answers ``None``,
+        and a sign-in, which presents an e-mail, never reads this.
 
         Args:
             token: The cookie value.
 
         Returns:
-            ``True`` when the value names a session, revoked or not, whose account may not sign in.
+            ``auth.access_disabled``, ``auth.account_deleted`` or ``auth.password_reset``; ``None`` when the
+            session merely ended, or never was.
         """
         store = self._store
+        now = self._clock()
         token_hash = _token_hash(token)
         session = store.sessions.session_by_hash(token_hash)
+        replaced_id: SessionId | None = None
         if session is None:
-            replaced = self._replaced_session(store, token_hash, self._clock())
-            session = replaced[0] if replaced is not None else None
+            with self._lock:
+                replaced = self._replaced.get(token_hash)
+                if replaced is not None and (replaced.until is None or now < replaced.until):
+                    replaced_id = replaced.session_id
+            session = store.sessions.session(replaced_id) if replaced_id is not None else None
         account = store.accounts.account(session.account_id) if session is not None else None
-        return account is not None and not account.sign_in_allowed
+        if account is not None and not account.sign_in_allowed:
+            return RefusalCode.AUTH_ACCESS_DISABLED
+        reason = store.sessions.end_reason(token_hash=token_hash, session_id=replaced_id, now=now)
+        return _TOLD[reason] if reason is not None else None
 
     def _renew(self, store: AppStore, session: SessionRow, now: float) -> str | None:
         """Move a session's expiry to now plus its idle lifetime, under a new value.

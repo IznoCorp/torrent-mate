@@ -144,6 +144,48 @@ function noticeSession(answer: Response): void {
   void answer.clone().json().then(refusalCode, () => undefined).then((code) => sessionLostBecause(code));
 }
 
+/**
+ * Leaves a session that is over, from the notice's « Se reconnecter »: the gate at the tap, then why.
+ *
+ * THE TAP DOES NOT WAIT FOR THE SERVER. Whatever told the interface that the session is over — the live
+ * connection refused, which carries no reason — the gate comes up at once, and the server is asked why
+ * meanwhile. No answer, or a session that is still good, adds no line: the gate is there either way.
+ */
+export async function leaveEndedSession(): Promise<void> {
+  sessionLost();
+  const answer = await globalThis.fetch(`${SERVER_BASE}/auth/me`).catch(() => null);
+  if (answer?.status !== NO_SESSION) return;
+  sessionLostBecause(await answer.json().then(refusalCode, () => undefined));
+}
+
+// NOBODY IS SIGNED IN between a session's end and the next sign-in: nothing is read then. The frame stays
+// mounted behind the gate, and a surface that asked again would fill the cache with what the next account must
+// not find, or be told « session expired » over the reason the gate is saying.
+let nobodyReads = false;
+
+/** What a read asked while nobody is signed in is refused with, without the network. */
+const NOBODY: RequestFailure = {
+  status: NO_SESSION, title: "nobody is signed in", detail: "no read leaves behind the sign-in gate", code: "auth.required",
+};
+
+/** Empties the cache of what the ended session read, and refuses every read until the next sign-in. */
+export function forgetServerState(): void {
+  nobodyReads = true;
+  void sharedQueryClient?.resetQueries();
+}
+
+/**
+ * Lets the interface read again: somebody signed in, or the gate was lifted.
+ *
+ * @returns True when the reads were closed, so a caller that lifts the gate knows that what is drawn must be
+ *     asked again.
+ */
+export function readAgain(): boolean {
+  const closed = nobodyReads;
+  nobodyReads = false;
+  return closed;
+}
+
 /** Every address the maquette's own contract declares, under its base. */
 type ContractPath = `${typeof SERVER_BASE}${keyof paths}`;
 
@@ -229,6 +271,33 @@ function newIdempotencyKey(): string {
   const source = globalThis.crypto;
   if (source && typeof source.randomUUID === "function") return source.randomUUID();
   return `k-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+// THE ACCOUNT'S OWN ENTRY (`lib/account.ts`, which reads through this module and cannot be imported back).
+const ACCOUNT_KEY = [`${SERVER_BASE}/auth/me`];
+
+/**
+ * Who the cache says is signed in.
+ *
+ * @returns The account's id, or undefined while it has not been read.
+ */
+export function signedInId(): string | undefined {
+  return sharedQueryClient?.getQueryData<{ id?: string }>(ACCOUNT_KEY)?.id;
+}
+
+/**
+ * Asks the server who is signed in NOW, for the held writes about to depart.
+ *
+ * NOT FROM THE CACHE: the session may have been opened by another account since it was filled.
+ *
+ * @returns The account's id.
+ * @throws RequestFailure When the server names nobody, or what the network threw.
+ */
+export async function askWhoIsSignedIn(): Promise<string> {
+  const path = `${SERVER_BASE}/auth/me`;
+  const answer = await globalThis.fetch(path);
+  if (!answer.ok) throw await failureOf(answer, `GET ${path}`);
+  return (await answer.json() as { id: string }).id;
 }
 
 /** What a held write's departure came back with: its answer, or the refusal that is final. */
@@ -482,6 +551,7 @@ export async function read<Result>(
   path: ContractPath | (string & {}),
   query?: URLSearchParams,
 ): Promise<Result> {
+  if (nobodyReads) throw NOBODY;
   const address = query && [...query.keys()].length ? `${path}?${query}` : path;
   const answer = await globalThis.fetch(address);
   noticeSession(answer);
@@ -502,6 +572,7 @@ export async function read<Result>(
  * @throws RequestFailure When the layer refuses, carrying its real reason.
  */
 export async function readByPost<Result>(path: ContractPath | (string & {}), question: unknown): Promise<Result> {
+  if (nobodyReads) throw NOBODY;
   const answer = await globalThis.fetch(path, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(question) });
   noticeSession(answer);
@@ -555,7 +626,7 @@ export async function send<Result>(
   const file = neverHeld ? undefined : fileWritten(path);
   if (file !== undefined && (await matching((envelope) => fileWritten(envelope.path) === file)).length > 0) {
     accepted += 1;
-    if (await holdBack({ key, method, path, body, accepted: Date.now(), order: accepted })) {
+    if (await holdBack({ key, method, path, body, accepted: Date.now(), order: accepted, owner: signedInId() })) {
       void departAll();
       return HELD;
     }
@@ -578,7 +649,7 @@ export async function send<Result>(
     if (isRequestFailure(refused) || neverHeld) throw refused;
     accepted += 1;
     const held = await holdBack({
-      key, method, path, body, accepted: Date.now(), order: accepted,
+      key, method, path, body, accepted: Date.now(), order: accepted, owner: signedInId(),
     });
     // COULD NOT EVEN BE KEPT — no storage at all, a private window. Then the
     // mutation really is lost, and the ONE thing that must not happen is

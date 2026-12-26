@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 from test_design_host_switches import ACCEPTED, ask, scratch_root, serving, stub_v1
 
 ADDRESS = "/dev/lots.json"
@@ -60,6 +61,21 @@ def test_no_session_reads_nothing(tmp_path: Path) -> None:
         for cookie in (None, "tm_v1_session=refused"):
             status, _, body = ask(port, ADDRESS, cookie=cookie)
             assert (status, body) == (401, b"")
+
+
+@pytest.mark.parametrize(
+    ("rights", "expected"), [(["library.read"], 403), (["library.read", "system.view"], 200)], ids=["guest", "system"]
+)
+def test_only_who_reads_the_system_reads_it(tmp_path: Path, rights: list[str], expected: int) -> None:
+    """An account without « Système »'s right gets an empty 403, the document never sent."""
+    out = written(tmp_path)
+    with (
+        stub_v1({"kind": "ordinary", "rights": rights}) as (v1, _),
+        serving(scratch_root(tmp_path, stale=False), TM_DESIGN_V1_URL=v1, TM_DEV_LOTS_OUT=str(out)) as port,
+    ):
+        status, _, body = ask(port, ADDRESS, cookie=COOKIE)
+    assert status == expected
+    assert (body == b"") is (expected == 403)
 
 
 def test_an_unconfigured_or_unwritten_output_is_not_found(tmp_path: Path) -> None:

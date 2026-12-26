@@ -14,7 +14,9 @@
     "refused": "The sign-in was refused.",
     "plex_only": "This account signs in with Plex: it has no password here.",
     "rate_limited": "Too many failed attempts; try again later.",
-    "access_disabled": "This account's access is cut: an Admin gives it back in Accounts."
+    "access_disabled": "This account's access is cut: an Admin gives it back in Accounts.",
+    "account_deleted": "This session's account was deleted.",
+    "password_reset": "This account's password was changed by an administrator."
   },
   "right": {
     "missing": "The account's role lacks the right this needs.",
