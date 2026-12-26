@@ -25,7 +25,8 @@ The operator's rulings, as coded here (K1 P1-7; the contract's ``signInWithPlex`
   when Plex is down. An e-mail plex.tv has not confirmed, or whose account is another plex.tv
   identity's, is refused.
 - **plex.tv down, the server down and a token refused are told apart**: ``plex.unreachable``,
-  ``plex.server_unreachable``, ``plex.token_refused`` — none tells whether an identity matches.
+  ``plex.server_unreachable``, ``plex.token_refused`` — none tells whether an identity matches. An
+  installation with no Plex server at all is ``plex.not_configured``.
 
 The user's token, the PIN code, the nonce and the e-mail never reach a log, a refusal or a
 ``repr``; the token is kept only sealed in the vault, under the account it signs in.
@@ -236,8 +237,9 @@ class PlexSignInService:
         Raises:
             AppTooManyRequests: ``auth.rate_limited`` — ``client_key`` asked too many PINs in
                 the window; plex.tv is not asked.
-            AppUnavailable: ``plex.server_unreachable`` — no Plex server is configured, so
-                nobody could be admitted (plex.tv is not asked); ``plex.unreachable`` —
+            AppUnavailable: ``plex.not_configured`` — no Plex server is configured, so
+                nobody could be admitted (plex.tv is not asked): a server that was never set up is not
+                one that « does not answer », and the door says which; ``plex.unreachable`` —
                 plex.tv did not answer.
         """
         if self._server is None:
@@ -245,7 +247,7 @@ class PlexSignInService:
             if not self._no_server_logged:
                 self._no_server_logged = True
                 log.warning("plex_sign_in.no_server")
-            raise AppUnavailable("No Plex server is configured.", code=RefusalCode.PLEX_SERVER_UNREACHABLE)
+            raise AppUnavailable("No Plex server is configured.", code=RefusalCode.PLEX_NOT_CONFIGURED)
         if not self._start_limiter.allow(client_key):
             log.warning("plex_sign_in.start_rate_limited", client_key=client_key)
             raise AppTooManyRequests("Too many sign-in starts from this client.", code=RefusalCode.AUTH_RATE_LIMITED)
@@ -359,13 +361,13 @@ class PlexSignInService:
                 yielded; ``auth.refused`` — no access to this server, an owned resource
                 under another account than the server's, or an e-mail another identity holds.
             AppForbidden: ``auth.access_disabled`` — the identity holds an account an Admin cut.
-            AppUnavailable: ``plex.unreachable``, ``plex.server_unreachable``.
+            AppUnavailable: ``plex.unreachable``, ``plex.server_unreachable``, ``plex.not_configured``.
         """
         store = self._store
         now = self._clock()
         row = self._live_pin(pin_id, nonce, now)
         if self._server is None:
-            raise AppUnavailable("No Plex server is configured.", code=RefusalCode.PLEX_SERVER_UNREACHABLE)
+            raise AppUnavailable("No Plex server is configured.", code=RefusalCode.PLEX_NOT_CONFIGURED)
         if not store.pins.claim_pin_check(pin_id, now=now, min_interval=PIN_CHECK_MIN_INTERVAL_S):
             return PlexPending()
         client = self._client()

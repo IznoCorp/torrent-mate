@@ -14634,6 +14634,7 @@
           "right.unknown",
           "plex.unreachable",
           "plex.server_unreachable",
+          "plex.not_configured",
           "plex.token_refused",
           "plex.pin_unknown",
           "plex.pin_expired",

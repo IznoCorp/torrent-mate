@@ -3812,6 +3812,7 @@
     "plex": {
       "unreachable": "Plex ne répond pas : connectez-vous avec un mot de passe.",
       "server_unreachable": "Le serveur Plex de TorrentMate ne répond pas : connectez-vous avec un mot de passe.",
+      "not_configured": "Aucun serveur Plex n'est configuré sur cette installation : connectez-vous avec un mot de passe.",
       "token_refused": "Plex a refusé la connexion : recommencez.",
       "pin_unknown": "Cette demande Plex n'existe plus : recommencez.",
       "pin_expired": "La demande Plex a expiré avant d'être confirmée : recommencez."

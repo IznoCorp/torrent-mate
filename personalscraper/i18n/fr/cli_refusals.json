@@ -101,6 +101,7 @@
   "plex": {
     "unreachable": "plex.tv n'a pas répondu ; réessayez plus tard.",
     "server_unreachable": "Le serveur Plex n'a pas répondu ; réessayez plus tard.",
+    "not_configured": "Aucun serveur Plex n'est configuré sur cette installation.",
     "token_refused": "plex.tv a refusé la connexion ; recommencez-la.",
     "pin_unknown": "Aucune connexion Plex commencée dans ce navigateur ne répond à cette demande ; recommencez-la.",
     "pin_expired": "La connexion Plex a expiré ; recommencez-la."

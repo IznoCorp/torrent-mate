@@ -60,6 +60,14 @@ import { svgIcon } from "../lib/markup-text";
 // The statuses the two doors answer with.
 const PENDING = 202;
 const UNREACHABLE = 503;
+// From here up the answer is a failure of the service, not a judgement on what was sent.
+const SERVER_ERROR = 500;
+
+/** The code a problem body carries, when it carries one. */
+const refusalCodeOf = (body: unknown): string | undefined => {
+  const code = (body as { code?: unknown } | undefined)?.code;
+  return typeof code === "string" ? code : undefined;
+};
 // How often an unclaimed PIN is asked about: at most once a second (NE-DOIT-PAS-8).
 const POLL_EVERY = 1000;
 
@@ -428,6 +436,22 @@ function plexDown(): void {
 }
 
 /**
+ * Says a 503 of Plex's door: by its own code when it carries one, else that Plex does not answer.
+ *
+ * A SERVER THAT IS NOT CONFIGURED IS NOT ONE THAT « DOES NOT ANSWER » (row 741): every 503 read « Plex ne
+ * répond pas », whatever the server said of it. The password door opens in every case: it is the way in.
+ *
+ * @param answer The 503.
+ */
+async function plexUnavailable(answer: Response): Promise<void> {
+  const body = await bodyOf(answer);
+  const code = (body as { code?: unknown } | undefined)?.code;
+  if (typeof code !== "string" || !i18next.exists(`refusals.${code}`)) return plexDown();
+  plexRefused(body);
+  setPasswordOpen(true);
+}
+
+/**
  * Says why Plex's door refused, in `fr.json`'s words for its code.
  *
  * @param body The problem the server answered.
@@ -461,8 +485,8 @@ async function signInWithPlex(): Promise<void> {
     method: "POST",
   }).catch(() => null);
   if (generation !== plexGeneration) return;
-  if (started === null || started.status === UNREACHABLE)
-    return (stopPlex(), plexDown());
+  if (started === null) return (stopPlex(), plexDown());
+  if (started.status === UNREACHABLE) return (stopPlex(), plexUnavailable(started));
   const body = await bodyOf(started);
   if (!started.ok) return (stopPlex(), plexRefused(body));
   const { pinId, signInUrl } = body as Schemas["StartedPlexSignIn"];
@@ -494,7 +518,8 @@ async function awaitPlex(pinId: number, generation: number): Promise<void> {
     }
     stopPlex();
     if (answer?.ok) return land();
-    if (answer === null || answer.status === UNREACHABLE) return plexDown();
+    if (answer === null) return plexDown();
+    if (answer.status === UNREACHABLE) return plexUnavailable(answer);
     return plexRefused(await bodyOf(answer));
   }
 }
@@ -515,10 +540,13 @@ async function signInWithPassword(
   if (refusal) {
     // THE LINE IS AN ALERT, so a screen reader says the refusal it cannot see appear.
     refusal.setAttribute("role", "alert");
-    // A REQUEST NEVER ANSWERED IS NOT « BAD CREDENTIALS »: nothing was checked, and the line says so.
-    refusal.textContent = answer === null
+    // A REQUEST NEVER ANSWERED IS NOT « BAD CREDENTIALS »: nothing was checked, and the line says so. NOR IS A
+    // SERVER ERROR WITH NO CODED BODY (row 666): a proxy's 502 while the service restarts checked nothing either.
+    const body = answer === null ? undefined : await bodyOf(answer);
+    const unchecked = answer === null || (answer.status >= SERVER_ERROR && refusalCodeOf(body) === undefined);
+    refusal.textContent = unchecked
       ? i18next.t("screens.gate.noAnswer")
-      : refusalWords(await bodyOf(answer), "screens.gate.invalid");
+      : refusalWords(body, "screens.gate.invalid");
     refusal.hidden = false;
   }
 }

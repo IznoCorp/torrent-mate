@@ -164,13 +164,13 @@ class TestStartPlexSignIn:
         assert "evil" not in url
 
     def test_the_composed_door_without_a_server_token_asks_nobody(self, v1_client: Callable[..., TestClient]) -> None:
-        """``build_app_services``'s door with no ``PLEX_TOKEN``: 503 ``plex.server_unreachable``, no pin cookie."""
+        """``build_app_services``'s door with no ``PLEX_TOKEN``: 503 ``plex.not_configured``, no pin cookie."""
         client = v1_client(role=None)
 
         response = client.post("/auth/plex/start")
 
         assert response.status_code == 503
-        assert response.json()["code"] == "plex.server_unreachable"
+        assert response.json()["code"] == "plex.not_configured"
         assert PLEX_PIN_COOKIE not in _cookies(response)
 
     def test_plex_tv_down_is_a_503_problem(self, v1_client: Callable[..., TestClient]) -> None:

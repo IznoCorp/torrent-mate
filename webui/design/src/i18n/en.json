@@ -3812,6 +3812,7 @@
     "plex": {
       "unreachable": "Plex is not answering: sign in with a password.",
       "server_unreachable": "TorrentMate's Plex server is not answering: sign in with a password.",
+      "not_configured": "No Plex server is configured on this installation: sign in with a password.",
       "token_refused": "Plex refused the sign-in: try again.",
       "pin_unknown": "This Plex request no longer exists: try again.",
       "pin_expired": "The Plex request expired before it was confirmed: try again."

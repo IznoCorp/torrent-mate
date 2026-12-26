@@ -50,6 +50,9 @@
           var code = problem && problem.code;
           // A refusal v1 explains (an access switched off) is its own page: the reason line says why.
           if (REASONS.indexOf(code) >= 0) return location.replace(refused(code));
+          // A SERVER ERROR WITH NO CODED BODY (a proxy's 502 while the service restarts) checked nothing:
+          // it is said as an unanswered request, never as « bad credentials ».
+          if (answer.status >= 500 && !code) return stay(data.noAnswer || INVALID);
           stay(INVALID);
         });
     }).catch(function () { stay(data.noAnswer || INVALID); });
