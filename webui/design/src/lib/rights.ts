@@ -113,6 +113,17 @@ export function rightsOf(account: Account | undefined): Rights {
 type Requested = { requesters?: readonly { id: string }[] };
 
 /**
+ * Whether an account asked for an acquisition: what a setting of ITS OWN on it needs, whatever its role pilots.
+ *
+ * @param acquisition A follow or a queue card.
+ * @param rights What the account may do.
+ * @returns True when the account is among its requesters.
+ */
+export function isRequester(acquisition: Requested, rights: Rights): boolean {
+  return (acquisition.requesters ?? []).some((one) => one.id === rights.id);
+}
+
+/**
  * Whether an acquisition is the account's own to act on (§ 17: « own tunnel »).
  *
  * MEMBERSHIP, NOT SINGLE OWNERSHIP (F27): the account is AMONG its requesters —
@@ -123,8 +134,7 @@ type Requested = { requesters?: readonly { id: string }[] };
  * @returns True when the account may act on it.
  */
 export function isOwn(acquisition: Requested, rights: Rights): boolean {
-  if (rights.holds("acquisition.pilot.any")) return true;
-  return (acquisition.requesters ?? []).some((one) => one.id === rights.id);
+  return rights.holds("acquisition.pilot.any") || isRequester(acquisition, rights);
 }
 
 /**

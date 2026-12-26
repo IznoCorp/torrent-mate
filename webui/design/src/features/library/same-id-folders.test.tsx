@@ -126,6 +126,20 @@ describe("an identifier several folders hold", () => {
     }]);
   });
 
+  it("holds every answer of the section while one is out, and gives them back when it lands", async () => {
+    const medium = show(FIRST, SECOND);
+    drawn(medium);
+    let land: (value: unknown) => void = () => undefined;
+    const landed = answer;
+    answer = new Promise((resolve) => { land = resolve; });
+    await tap("same-id-keep", medium, FIRST);
+    opened[0].actions[0].run?.();
+    expect(drawn(medium).match(/disabled=""/g)).toHaveLength(4);
+    land(landed);
+    await vi.waitFor(() => expect(drawn(medium)).not.toContain('disabled=""'));
+    expect(sent).toHaveLength(1);
+  });
+
   it("says why every folder was kept, never that one went", async () => {
     const medium = show(FIRST, SECOND);
     drawn(medium);

@@ -22,7 +22,7 @@ from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_st
 from personalscraper.app.accounts.actor import Actor, RoleKind
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId, RoleId
-from personalscraper.app.accounts.model import Account, Role
+from personalscraper.app.accounts.model import Account, RemovedAccount, Role
 from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
 from personalscraper.app.acquisition.completeness import FollowCompleteness
 from personalscraper.app.acquisition.follows import FollowService
@@ -301,6 +301,19 @@ class FollowWorld:
         self.completeness = FollowCompleteness(
             open_store=self.open_store, open_ownership=lambda: self.ownership, owner=lambda: OWNER, today=lambda: TODAY
         )
+
+    def delete_account(self, account: AccountId) -> None:
+        """Delete an account as « Comptes » does.
+
+        Args:
+            account: The account.
+        """
+        row = self.app_store.accounts.account(account)
+        assert row is not None
+        role = self.app_store.roles.role(row.role_id)
+        assert role is not None
+        with self.app_store.immediate():
+            self.app_store.accounts.delete_account(RemovedAccount.of(row, role), now=2.0)
 
     def _never_taken(self, hashes: Collection[str]) -> set[str]:
         """Answer, of the hashes asked, those the arrival watch will never take; the ask is recorded.

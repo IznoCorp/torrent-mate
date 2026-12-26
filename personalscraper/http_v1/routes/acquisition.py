@@ -449,7 +449,7 @@ def set_acquisition_audio(
     Raises:
         AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.
         AppNotFound: ``acquisition.not_found`` when no follow holds the key.
-        AppForbidden: ``acquisition.not_requester`` when the caller did not ask for it.
+        AppForbidden: ``acquisition.not_requester`` when the caller neither asked for it nor pilots every one.
     """
     view = app_services.acquisition.follows.set_subtitles_accepted(
         signed_in, AcquisitionKey.parse(followed_id), body.subtitles_accepted

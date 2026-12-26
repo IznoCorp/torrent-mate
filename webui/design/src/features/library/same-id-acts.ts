@@ -11,6 +11,7 @@ import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { sizeOf } from "../../lib/byte-size";
 import type { Schemas } from "../../lib/contract-schemas";
 import { takeAct } from "../../lib/act-taken";
+import { fly } from "../../lib/acts-in-flight";
 import { HELD, read, send } from "../../lib/query-client";
 import type { Rights } from "../../lib/rights";
 import { dialog, screens, toast } from "../../lib/shell-doors";
@@ -33,8 +34,8 @@ export function useSameId() {
   return useQuery(sameIdQuery);
 }
 
-/** Both acts under one name: while one is out, no other leaves. */
-const SETTLING = "library-same-id";
+/** Both acts under one name: while one is out, no other leaves, and the section draws every answer held. */
+export const SETTLING = "library-same-id";
 
 /** How many episodes a sentence names before it counts the rest. */
 const NAMED_EPISODES = 8;
@@ -135,7 +136,7 @@ function askToKeep(client: QueryClient, medium: SameIdMedium, kept: SameIdFolder
     heading: say("confirm.heading", { title: medium.title }),
     body,
     actions: [
-      { text: say(going.length > 0 ? "confirm.act" : "confirm.actEntries"), tone: "danger", run: () => void keepOne(client, medium, kept) },
+      { text: say(going.length > 0 ? "confirm.act" : "confirm.actEntries"), tone: "danger", run: () => void fly(SETTLING, kept.id, () => keepOne(client, medium, kept)) },
       { text: say("confirm.cancel"), tone: "ghost", dismiss: true },
     ],
   });
@@ -225,6 +226,7 @@ export function installSameIdVerbs(client: QueryClient): void {
   });
   registerVerb("same-id-another", (folderId, control) => {
     const found = named(folderId, control);
-    return found === null ? undefined : another(client, found.medium, found.folder, control);
+    return found === null ? undefined
+      : fly(SETTLING, folderId, () => another(client, found.medium, found.folder, control));
   });
 }

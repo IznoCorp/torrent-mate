@@ -1122,6 +1122,7 @@
       "othersToo_other": "« Enregistrer » écrit aussi les {{count}} autres réglages en attente dans Réglages.",
       "notFollowed": "Ce média n'est pas suivi : il n'a pas de plancher à régler.",
       "notOwn": "Vous ne réglez pas la qualité de ce suivi : seul un compte qui l'a demandé, et dont le rôle choisit sa qualité, le peut.",
+      "floorNotOwn": "Vous n'avez pas demandé ce suivi : sa résolution minimale se règle par les comptes qui l'ont demandé.",
       "ambiguous": "Plusieurs suivis portent ce titre : ouvrez le profil depuis la carte du suivi voulu.",
       "acceptedNow": "Pistes acceptées : {{audio}}.",
       "readOnlyDefault": "Votre rôle ne modifie pas la configuration.",

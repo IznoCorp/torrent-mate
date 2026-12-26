@@ -17,9 +17,7 @@ import { dialog, panel, toast } from "../../lib/shell-doors";
 import { neverHeldWords } from "../../lib/unsent-words";
 import { registerVerb } from "../../lib/verbs";
 import type { PanelBlock } from "../../ui/panel/contract";
-
-// « Comptes »' one act (`roster-panels.ts`, `ROSTER_CHANGE`): while a change is out, no other leaves.
-const ROSTER_CHANGE = "roster-change";
+import { ROSTER_CHANGE } from "./roster-change";
 
 /**
  * Whether an account's deletion is offered to who looks at it.

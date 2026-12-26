@@ -1122,6 +1122,7 @@
       "othersToo_other": "“Save” also writes the {{count}} other settings pending in Settings.",
       "notFollowed": "This medium is not followed: it has no floor to set.",
       "notOwn": "You do not set this follow's quality: only an account that asked for it, whose role chooses its quality, can.",
+      "floorNotOwn": "You did not ask for this follow: its minimum resolution is set by the accounts that did.",
       "ambiguous": "Several follows carry this title: open the profile from the card of the follow you mean.",
       "acceptedNow": "Accepted tracks: {{audio}}.",
       "readOnlyDefault": "Your role does not change the configuration.",

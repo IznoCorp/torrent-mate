@@ -1055,7 +1055,7 @@ class FollowService:
 
     @requires("setAcquisitionAudio")
     def set_subtitles_accepted(self, actor: Actor, key: AcquisitionKey, accepted: bool) -> FollowView:
-        """A requester asks, or withdraws, the VOSTFR exception of this one acquisition.
+        """A requester, or an Admin, asks or withdraws the VOSTFR exception of this one acquisition.
 
         French audio stays the rule (ruling of 2026-12-23): the exception is the acquisition's own, whoever
         among its requesters asks it, and every search, automatic grab and list of releases of it reads it.
@@ -1063,7 +1063,7 @@ class FollowService:
         exception accepts. A French release still comes first.
 
         Args:
-            actor: A requester; needs ``acquisition.quality.own``.
+            actor: A requester, or who pilots every acquisition; needs ``acquisition.quality.own``.
             key: The medium's key.
             accepted: Whether a release subtitled in French is accepted.
 
@@ -1072,14 +1072,16 @@ class FollowService:
 
         Raises:
             AppNotFound: ``acquisition.not_found`` when no standing follow holds the key.
-            AppForbidden: ``acquisition.not_requester`` when the actor did not ask for it.
+            AppForbidden: ``acquisition.not_requester`` when the actor neither asked for it nor pilots every one.
             AppConflict: ``follow.ambiguous`` when two rows hold the key.
         """
         owner = self._owner()
         with self._guarded(key) as store:
             repository = FollowRepository(store)
             follow = self._standing(repository, key)
-            if not self._asks(follow, actor.account_id, owner):
+            # THE EXCEPTION IS THE ACQUISITION'S, not one account's setting on it: who pilots every acquisition settles
+            # it too, else one a deleted account asked would be withdrawn by nobody.
+            if not actor.holds(Right.ACQUISITION_PILOT_ANY) and not self._asks(follow, actor.account_id, owner):
                 raise refuse_not_requester(key)
             changed = store.follow.set_subtitles_accepted(int(follow.id), accepted)
             row = repository.row(follow.id)

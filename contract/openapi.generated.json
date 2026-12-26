@@ -13041,7 +13041,7 @@
     },
     "/acquisition/followed/{followedId}/audio": {
       "put": {
-        "description": "Ask, or withdraw, the VOSTFR exception of one acquisition.\n\nArgs:\n    followed_id: The medium's key.\n    body: Whether a release subtitled in French is accepted for it.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The follow as it now stands.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.\n    AppNotFound: ``acquisition.not_found`` when no follow holds the key.\n    AppForbidden: ``acquisition.not_requester`` when the caller did not ask for it.",
+        "description": "Ask, or withdraw, the VOSTFR exception of one acquisition.\n\nArgs:\n    followed_id: The medium's key.\n    body: Whether a release subtitled in French is accepted for it.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The follow as it now stands.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.\n    AppNotFound: ``acquisition.not_found`` when no follow holds the key.\n    AppForbidden: ``acquisition.not_requester`` when the caller neither asked for it nor pilots every one.",
         "operationId": "setAcquisitionAudio",
         "parameters": [
           {

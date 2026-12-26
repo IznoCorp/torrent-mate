@@ -44,7 +44,7 @@ import { qualityGroup } from "../../features/releases/variants";
 import { bridge, toast } from "../../lib/shell-doors";
 import { baseTitle } from "../../lib/titles";
 import { useRights } from "../../lib/account";
-import { isOwn } from "../../lib/rights";
+import { isOwn, isRequester } from "../../lib/rights";
 import { followKeyOf } from "../../lib/follow-key";
 import {
   defaultProfileSaid,
@@ -212,6 +212,9 @@ function FollowProfile({ subject }: { subject: string }) {
     key !== null &&
     rights.holds("acquisition.quality.own") &&
     isOwn(follow, rights);
+  // THE FLOOR IS THE ACCOUNT'S OWN, the exception the acquisition's: an Admin who did not ask for it settles the
+  // second alone, and the first would be refused.
+  const ownFloor = settable && isRequester(follow, rights);
   const stored = (follow?.ownQuality ?? null) as Resolution | null;
   // THE CHOICE IS A DRAFT until « Enregistrer »: undefined while nothing was picked, and the stored floor is drawn.
   const [draft, setDraft] = useState<Resolution | null | undefined>(undefined);
@@ -285,57 +288,63 @@ function FollowProfile({ subject }: { subject: string }) {
 
       {settable ? (
         <div className={qualityGroup()}>
-          <h2 className={sectionHeading()} data-part="heading">
-            {t("screens.profile.minResolution")}
-          </h2>
-          <p className={qualityHint()}>
-            {t("screens.profile.minResolutionHint")}
-          </p>
-          <p className={optionKind()}>{t("screens.profile.singleChoice")}</p>
-          <div
-            className={optionList()}
-            data-part="option/list"
-            role="radiogroup"
-            aria-label={t("screens.profile.minResolution")}
-          >
-            <button
-              className={`${option()} radio`}
-              data-part="option"
-              role="radio"
-              aria-checked={chosen === null}
-              data-qres=""
-              onClick={() => setDraft(null)}
-            >
-              <span className={optionMark({ kind: "radio" })} />
-              <span className={optionLabel()}>
-                {t("screens.profile.noFloor")}
-                <small>{t("screens.profile.noFloorHint")}</small>
-              </span>
-            </button>
-            {RESOLUTIONS.map((reso) => (
-              <button
-                key={reso}
-                className={`${option()} radio`}
-                data-part="option"
-                role="radio"
-                aria-checked={chosen === reso}
-                data-qres={reso}
-                onClick={() => setDraft(reso)}
+          {ownFloor ? (
+            <>
+              <h2 className={sectionHeading()} data-part="heading">
+                {t("screens.profile.minResolution")}
+              </h2>
+              <p className={qualityHint()}>
+                {t("screens.profile.minResolutionHint")}
+              </p>
+              <p className={optionKind()}>{t("screens.profile.singleChoice")}</p>
+              <div
+                className={optionList()}
+                data-part="option/list"
+                role="radiogroup"
+                aria-label={t("screens.profile.minResolution")}
               >
-                <span className={optionMark({ kind: "radio" })} />
-                <span className={optionLabel()}>
-                  {reso} {t("screens.profile.orBetter")}
-                  <small>
-                    {reso === "720p"
-                      ? t("screens.profile.hint720")
-                      : reso === "1080p"
-                        ? t("screens.profile.hint1080")
-                        : t("screens.profile.hint2160")}
-                  </small>
-                </span>
-              </button>
-            ))}
-          </div>
+                <button
+                  className={`${option()} radio`}
+                  data-part="option"
+                  role="radio"
+                  aria-checked={chosen === null}
+                  data-qres=""
+                  onClick={() => setDraft(null)}
+                >
+                  <span className={optionMark({ kind: "radio" })} />
+                  <span className={optionLabel()}>
+                    {t("screens.profile.noFloor")}
+                    <small>{t("screens.profile.noFloorHint")}</small>
+                  </span>
+                </button>
+                {RESOLUTIONS.map((reso) => (
+                  <button
+                    key={reso}
+                    className={`${option()} radio`}
+                    data-part="option"
+                    role="radio"
+                    aria-checked={chosen === reso}
+                    data-qres={reso}
+                    onClick={() => setDraft(reso)}
+                  >
+                    <span className={optionMark({ kind: "radio" })} />
+                    <span className={optionLabel()}>
+                      {reso} {t("screens.profile.orBetter")}
+                      <small>
+                        {reso === "720p"
+                          ? t("screens.profile.hint720")
+                          : reso === "1080p"
+                            ? t("screens.profile.hint1080")
+                            : t("screens.profile.hint2160")}
+                      </small>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : (
+            <p className={ruleNote()} data-part="profile/floor-not-own">{t("screens.profile.floorNotOwn")}</p>
+          )}
           <h2 className={sectionHeading()} data-part="heading">
             {t("screens.profile.exceptionHeading")}
           </h2>

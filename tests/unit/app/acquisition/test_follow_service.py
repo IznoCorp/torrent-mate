@@ -31,7 +31,6 @@ from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.events import AccountRightsChanged, RightsChangeCause
 from personalscraper.app.accounts.ids import AccountId
-from personalscraper.app.accounts.model import RemovedAccount
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acquisition.follow_repository import FollowRepository
 from personalscraper.app.acquisition.follows import (
@@ -1535,21 +1534,6 @@ class TestRemovalEndsWhatWillNeverArrive:
 class TestADeletedAccount:
     """A deleted account's requests stay, said to be a removed account's (product intent, §17)."""
 
-    @staticmethod
-    def _delete(world: FollowWorld, account: AccountId) -> None:
-        """Delete an account as « Comptes » does.
-
-        Args:
-            world: The world.
-            account: The account.
-        """
-        row = world.app_store.accounts.account(account)
-        assert row is not None
-        role = world.app_store.roles.role(row.role_id)
-        assert role is not None
-        with world.app_store.immediate():
-            world.app_store.accounts.delete_account(RemovedAccount.of(row, role), now=2.0)
-
     def test_its_follow_stands_and_names_it_as_removed(self, world: FollowWorld) -> None:
         """The follow is still there, its requester named as it was and said removed; the others are not."""
         _create(world, ALICE)
@@ -1557,7 +1541,7 @@ class TestADeletedAccount:
         name = world.app_store.accounts.account(ALICE)
         assert name is not None
 
-        self._delete(world, ALICE)
+        world.delete_account(ALICE)
 
         (view,) = world.follows.read_follows(actor(BOB))
         assert [(one.id, one.name, one.removed) for one in view.requesters] == [
@@ -1571,7 +1555,7 @@ class TestADeletedAccount:
         world.follows.set_quality(actor(ALICE), SHOW, QualityFloor(1080))
         world.follows.set_pause(actor(ALICE), SHOW, True)
 
-        self._delete(world, ALICE)
+        world.delete_account(ALICE)
         world.follows.on_rights_changed(
             AccountRightsChanged(account_ids=(ALICE,), cause=RightsChangeCause.ROLE_ASSIGNED)
         )
@@ -1584,7 +1568,7 @@ class TestADeletedAccount:
     def test_its_ask_is_given_to_another_account(self, world: FollowWorld) -> None:
         """« Réattribuer » moves a removed account's ask like any other's."""
         _create(world, ALICE)
-        self._delete(world, ALICE)
+        world.delete_account(ALICE)
 
         left = world.follows.reassign(SYSTEM, "follow", SHOW, ALICE, BOB)
 
