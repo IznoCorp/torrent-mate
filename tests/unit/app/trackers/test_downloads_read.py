@@ -544,6 +544,7 @@ def test_the_deadline_is_the_stored_reading_and_does_not_slide_with_the_clock(
     """
     row = stores.obligation(HASH_A)
     stores.seeding.seed.record_observed(row, 0.2, 5_000, NOW - 600)
+    stores.seeding.seed.set_seeding_since(row, NOW - 600 - 5_000)
     client = FakeClient([entry(HASH_A, seeding_time_s=5_000)])
     stored = NOW - 600 + FLOOR_S - 5_000
 
@@ -574,6 +575,7 @@ def test_a_stored_date_already_past_is_never_served_for_seeding_still_owed(
     swept = NOW - 2 * 86_400
     row = stores.obligation(HASH_A)
     stores.seeding.seed.record_observed(row, 0.2, FLOOR_S - 3_600, swept)
+    stores.seeding.seed.set_seeding_since(row, swept - (FLOOR_S - 3_600))
     client = FakeClient([entry(HASH_A, seeding_time_s=FLOOR_S - 3_600)])
 
     [read] = _read(config, stores, tunnels, client).downloads
@@ -1010,6 +1012,7 @@ def test_a_row_met_under_a_looser_written_rule_is_owed_again_on_its_card(
     looser = stores.obligation(HASH_A, RULED, seed_rule="time_or_ratio", min_ratio=0.0)
     stores.seeding.seed.record_observed(looser, 0.36, 1_000, NOW - 30)
     stores.seeding.seed.mark_satisfied(looser, NOW - 30, "ratio")
+    stores.seeding.seed.set_seeding_since(looser, NOW - 30 - 1_000)
     client = FakeClient([entry(HASH_A, tags=[RULED], seeding_time_s=1_000, ratio=0.36)])
 
     [row] = _read(_ruled_config(config), stores, tunnels, client).downloads

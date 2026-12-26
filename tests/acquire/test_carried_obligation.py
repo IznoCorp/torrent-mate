@@ -151,3 +151,22 @@ def test_a_tracker_with_no_client_is_unknown(
 
     assert refused.value.params["fields"] == ["tracker"]
     assert _held(store) == []
+
+
+def test_a_hash_carried_in_capitals_is_stored_lower_case_and_takes_its_filed_path(
+    open_store: Callable[[], ConcreteAcquireStore], store: ConcreteAcquireStore
+) -> None:
+    """Row 922: v0's letter case is not kept, and a path written in the other case reaches the row."""
+    carry_obligation(open_store, TRACKERS, replace(OWED, info_hash=HASH.upper(), dispatched_path=None))
+
+    assert [one.info_hash for one in _held(store)] == [HASH]
+    assert store.seed.set_dispatched_path(HASH.upper(), "/library/Invented (2020)") == 1
+    assert [one.dispatched_path for one in _held(store)] == ["/library/Invented (2020)"]
+
+
+def test_a_row_stored_in_capitals_takes_the_path_asked_in_lower_case(store: ConcreteAcquireStore) -> None:
+    """Row 922: the path write folds the case as the reads do; byte-exact, the row stayed path-less."""
+    store.seed.add(replace(OWED, info_hash=HASH.upper(), dispatched_path=None))
+
+    assert store.seed.set_dispatched_path(HASH, "/library/Invented (2020)") == 1
+    assert [one.dispatched_path for one in _held(store)] == ["/library/Invented (2020)"]

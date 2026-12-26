@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING, Final, Protocol
 from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.events import SeedObligationRecorded
 from personalscraper.acquire.obligation_backfill import UNRESOLVED_TRACKER, held_row, obligation_row
-from personalscraper.acquire.obligations import binding_rule, judge, rules_unwritten
+from personalscraper.acquire.obligations import binding_rule, deadline_of, judge, rules_unwritten
 from personalscraper.acquire.store import _SeedSubStore, quarantine_files
 from personalscraper.api.torrent._base import lookup_scoped, scoped
 from personalscraper.core.delete_permit import (
@@ -538,7 +538,9 @@ class DeleteAuthority:
                     continue
                 if standing.dispatched_path == str(dispatched_dest):
                     continue
-                self._store.seed.set_dispatched_path(info_hash, str(dispatched_dest))
+                _warn_unwritten_path(
+                    self._store.seed.set_dispatched_path(info_hash, str(dispatched_dest)), info_hash, dispatched_dest
+                )
             except Exception as exc:  # noqa: BLE001 — fail-soft store write
                 log.warning(
                     "acquire.record_dispatch.write_failed",
@@ -715,7 +717,9 @@ class DeleteAuthority:
             # Row 873: the sweep's back-fill may record the hash between the read and the write: the
             # insert checks again under the writer lock, and a row found then takes the filed path.
             if standing is not None or self._store.seed.add_if_absent(fresh) is None:
-                self._store.seed.set_dispatched_path(item.hash, str(dispatched_dest))
+                _warn_unwritten_path(
+                    self._store.seed.set_dispatched_path(item.hash, str(dispatched_dest)), item.hash, dispatched_dest
+                )
         except Exception as exc:  # noqa: BLE001 — fail-soft store write
             log.warning(
                 "acquire.record_dispatch.write_failed",
@@ -973,6 +977,22 @@ _BREAK_ORDER: Final = (
 )
 
 
+def _warn_unwritten_path(written: int, info_hash: str, dispatched_dest: Path) -> None:
+    """Say when a standing obligation took no filed path: zero rows written is never silence (row 922).
+
+    Args:
+        written: The rows :meth:`set_dispatched_path` updated.
+        info_hash: The torrent's hash.
+        dispatched_dest: Where its medium was filed.
+    """
+    if written == 0:
+        log.warning(
+            "acquire.record_dispatch.path_not_written",
+            info_hash=info_hash,
+            dispatched_dest=str(dispatched_dest),
+        )
+
+
 def _owed(obligation: SeedObligation, economies: Mapping[str, TrackerEconomyConfig], now: int) -> bool:
     """Say whether *obligation* is still owed at *now*: the permit's reading of THE one judge (row 960).
 
@@ -1011,8 +1031,8 @@ def _decide(seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEcon
     through the one resolver, a NULL row of a tracker with no economy included, or its tracker
     declares no economy now) is unmet whatever its floors and ``satisfied_at``: it vetoes with no
     ``owed_until``. The veto names
-    the first unmet obligation and carries, as ``owed_until``, the latest moment
-    any of them is met (``added_at`` + its binding seed floor). With no known debt, a torrent filed under
+    the first unmet obligation and carries, as ``owed_until``, the latest of their deadlines
+    (:func:`~personalscraper.acquire.obligations.deadline_of`, the date the card and the dialog serve). With no known debt, a torrent filed under
     *path* whose seeding state is recorded nowhere vetoes with ``state_unrecorded`` (row 873,
     :func:`_unrecorded_or_allow`), whatever other rows lie there.
 
@@ -1063,7 +1083,9 @@ def _decide(seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEcon
         seed_time_elapsed=seed_time_elapsed,
         min_seed_time_s=owed_s[id(first)],
     )
-    return veto(reason, owed_until=max(one.added_at + owed_s[id(one)] for one in unmet))
+    # THE one deadline (``obligations.deadline_of``), the card's and the dialog's: no date when one row has none.
+    dates = [deadline_of(one, owed_s[id(one)]) for one in unmet]
+    return veto(reason, owed_until=None if None in dates else max(date for date in dates if date is not None))
 
 
 def _owed_under(
