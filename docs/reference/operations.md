@@ -273,7 +273,7 @@ italics are estimates; the others were measured by the rehearsal of 2026-12-16.
 | Step | What | Its check | Duration | Way back |
 | --- | --- | --- | --- | --- |
 | D1 | `<python> scripts/release_preflight.py --live` | every line green | seconds | nothing done |
-| D2 | v0 stops, **the poller first**: left running, it would deploy `prod` within a minute of D4. `cp -p ~/.pm2/dump.pm2 ~/.torrentmate/backups/dump.pm2.before-switchover`; `pm2 delete torrentmate-autodeploy`; `pm2 delete` of the eight crons, of `personalscraper-watch` and of `torrentmate-web`; `pm2 save` | `pm2 list` shows none of the eleven; the preflight says « no v0 run in progress »; nothing listens on 8710 | *2 min* | [v0 starts again](#starting-the-previous-version-again) |
+| D2 | v0 stops, **the poller first**: left running, it would deploy `prod` within a minute of D4. `install -m 600 ~/.pm2/dump.pm2 ~/.pm2/dump.pm2.before-switchover` (that list holds tokens: never a copy under `~/.torrentmate/backups/`, [The secrets](#the-secrets)); `pm2 delete torrentmate-autodeploy`; `pm2 delete` of the eight crons, of `personalscraper-watch` and of `torrentmate-web`; `pm2 save` | `pm2 list` shows none of the eleven; the preflight says « no v0 run in progress »; nothing listens on 8710 | *2 min* | [v0 starts again](#starting-the-previous-version-again) |
 | D3 | `~/.local/bin/tm-data-snapshot.sh --label before-switchover --secrets`, then `python3 ~/.local/bin/tm_snapshot_check.py <the labeled archive> --covers ~/.torrentmate/data`; the dry run of `personalscraper torrents adopt`, which lists the client's torrents, is kept beside them | the check is green for v0's and v1's stores; `secrets/` holds an archive of the day | *2 min* | nothing done |
 | D3b | The settings: `<python> scripts/switchover_settings.py`, read once more; the same with `--apply --day <today>` and the operator's `--take` and `--leave`; then D1 again | a second reading says « 0 keys to carry »; the preflight is still green | *3 min* | the files kept in `config-prod/.backups/switchover-<stamp>/`, and `.env-prod.bak-<stamp>`, go back |
 | D4 | `scripts/promote.sh prod`, which tags; then `git fetch origin && git checkout -B prod origin/prod` | the tag exists; the commit is the one `staging` serves | *2 min* | none for the branch, which only moves forward; v0's clone has not moved |
@@ -329,8 +329,8 @@ the application, while it is kept.
   removes no torrent. The longer v1 has run, the more there is to lose, and after a few days repairing v1 is the better
   answer.
 - When the way back is given up, on the operator's word, the previous version's clone, environment, configuration and data
-  are archived then removed, the `seed-pure` mark leaves the torrents, and the reprise, `--back` and the one-off code are
-  deleted from the repository.
+  are archived then removed, `~/.pm2/dump.pm2.before-switchover` is deleted, the `seed-pure` mark leaves the torrents, and
+  the reprise, `--back` and the one-off code are deleted from the repository.
 
 ## The backups
 
@@ -365,7 +365,8 @@ files, the push channel's service account, the four overlays with their history,
 declarations. `tm_secrets_backup.py list` prints the exact list, by name. The operator's own credential store is not the
 project's and is not in it. The archive is made in memory and encrypted (AES-256, openssl's CMS) to the operator's **public**
 certificate, `~/.torrentmate/backups/backup-recipient.pem`: nothing plain reaches a disk, and this machine cannot read what it
-writes. Without the certificate nothing is archived, and the nightly log says so.
+writes. Without the certificate nothing is archived, and the nightly log says so. No plain copy of any of these files goes
+under `~/.torrentmate/backups/`, PM2's list included: that folder is copied as it is to another disk every week.
 
 **The key pair is made once, by the operator, on another computer.** The command (`tm_secrets_backup.py key-command` prints it)
 asks for a passphrase twice, then once more:
