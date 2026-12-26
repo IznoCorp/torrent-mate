@@ -337,7 +337,7 @@ The job ids, their default cadence per environment and which of them are heavy a
 | `web.stream_key` | string | `personalscraper:events` | The Redis stream's key; each environment needs its own, and `staging` refuses the default. |
 | `web.stream_maxlen` | int | 10000 | The entries the stream keeps. |
 | `web.session_idle_days` | int > 0 | 30 | A session ends after this many days unused; each use renews it. |
-| `web.session_ttl_hours` | int | 720 | The lifetime of the legacy (v0) session cookie; v1 uses `session_idle_days`. |
+| `web.session_ttl_hours` | int | 720 | v0's session cookie lifetime: accepted and read by nothing on v1 (`session_idle_days` is the one), so Réglages does not list it. |
 | `web.cookie_secure` | bool | true | The session cookie carries the `Secure` flag (HTTPS only). |
 | `web.dev_mode` | bool | false | Allow the web to boot without a built interface (a Vite dev proxy). |
 | `web.plex_forward_url` | string | none | Where plex.tv sends the sign-in window once the person confirms: the interface's public address. Configuration only, never derived from a request. `web` refuses to start without it under `prod` and `staging`. |

@@ -46,7 +46,9 @@ class WebConfig(_StrictModel):
     redis_url: str = "redis://127.0.0.1:6379/0"
     stream_key: str = "personalscraper:events"
     stream_maxlen: int = 10000
-    session_ttl_hours: int = 720
+    # v0's cookie lifetime: nothing on v1 reads it, so Réglages does not list it (``unread``). A file still
+    # holding it loads.
+    session_ttl_hours: int = Field(default=720, json_schema_extra={"unread": True})
     session_idle_days: int = Field(default=30, gt=0)
     cookie_secure: bool = True
     dev_mode: bool = False

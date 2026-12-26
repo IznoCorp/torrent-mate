@@ -2556,6 +2556,18 @@ export interface components {
             minimum?: number;
             /** @description the largest number the setting takes, when its field declares one. Left out when there is none. */
             maximum?: number;
+            /** @description the number the setting must stay strictly above, when its field declares one on a decimal (a size ceiling above 0). A whole number's strict bound is served as `minimum`. Left out when there is none. */
+            exclusiveMinimum?: number;
+            /** @description the number the setting must stay strictly under, likewise. Left out when there is none. */
+            exclusiveMaximum?: number;
+            /** @description whether the setting takes whole numbers only (a port): the interface refuses a decimal where it is typed, as the save would. Left out when it does not. */
+            integer?: boolean;
+            /** @description whether the setting has no default and cannot be emptied: the interface refuses an emptied field where it is typed. Left out when it can be. */
+            required?: boolean;
+            /** @description whether the setting is a path that must be typed absolute: `updateConfigurationFile` refuses a relative one (`path_relative`), and the interface refuses it where typed. Left out when it need not be. */
+            absolute?: boolean;
+            /** @description the only values the items of this list may take, read from the files as they are now (the configured trackers' names for `acquire.freeleech_only_trackers`): the interface refuses another where it is typed, as the save would. Left out for a list that takes any value. */
+            choices?: string[];
         };
         SettingsTopic: {
             /** @description the topic, by the address the page opens it at; the interface words it */

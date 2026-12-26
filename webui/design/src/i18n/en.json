@@ -351,7 +351,23 @@
       "moveDownAria": "Move {{value}} down",
       "scheduleFormat": "minute hour day month weekday",
       "scheduleRefused": "This schedule cannot be read: it is written in five fields, minute, hour, day of the month, month and weekday (“40 3 * * *” for every day at 3:40). Nothing was kept.",
-      "emptyRow": "Type a value before applying: an empty row adds nothing."
+      "emptyRow": "Type a value before applying: an empty row adds nothing.",
+      "numberNotAbove": "This value must be greater than {{minimum}}. Nothing was kept.",
+      "numberNotBelow": "This value must stay under {{maximum}}. Nothing was kept.",
+      "numberWhole": "This value is a whole number: no decimal. Nothing was kept.",
+      "required": "This setting cannot stay empty: it has no default value. Nothing was kept.",
+      "pathRelative": "This path must be absolute: it starts with “/”. Nothing was kept.",
+      "scheduleFieldOut": "This schedule is not taken: {{field}} (“{{typed}}”) runs from {{low}} to {{high}}, with a step of at least 1. Nothing was kept.",
+      "scheduleNever": "This schedule would never fire: none of the months named has that day. Nothing was kept.",
+      "scheduleFields": {
+        "0": "the minute",
+        "1": "the hour",
+        "2": "the day of the month",
+        "3": "the month",
+        "4": "the day of the week"
+      },
+      "notAChoice": "“{{value}}” is not a name this list takes. Possible names: {{choices}}. Nothing was added.",
+      "noChoice": "“{{value}}” was not added: no value is possible for this list until something is configured."
     },
     "topics": {
       "rangement": {
@@ -496,7 +512,51 @@
       "isolation": "Nothing was saved: a value points at something that belongs to another environment.",
       "overridden_locally": "Nothing was saved: on this machine local.json5 overrides this setting, which is edited by hand.",
       "invalid_pattern": "Nothing was saved: the pattern of a category rule is not a valid regular expression.",
-      "whole": "Nothing was saved: the configuration as a whole would no longer be valid."
+      "whole": "Nothing was saved: the configuration as a whole would no longer be valid.",
+      "path_relative": "Nothing was saved: this path must be absolute, it starts with “/”."
+    },
+    "structure": {
+      "keys": {
+        "id": "Identifier",
+        "path": "Path",
+        "categories": "Categories",
+        "name": "Name",
+        "role": "Role",
+        "file_type": "File type",
+        "max_age_hours": "Release age, up to",
+        "interval_minutes": "Searched every",
+        "field": "Criterion",
+        "prefer": "Preference",
+        "thresholds": "Thresholds",
+        "values": "Values",
+        "weight": "Weight"
+      },
+      "values": {
+        "categories": {
+          "movies": "Films",
+          "movies_animation": "Animated films",
+          "movies_documentary": "Documentaries",
+          "tv_shows": "Series",
+          "tv_shows_animation": "Animated series",
+          "tv_shows_documentary": "Documentary series",
+          "anime": "Anime",
+          "tv_programs": "Programmes",
+          "standup": "Stand-up",
+          "theater": "Theatre",
+          "audiobooks": "Audiobooks"
+        },
+        "role": {
+          "ingest": "downloads arrive here"
+        },
+        "file_type": {
+          "movie": "film",
+          "tvshow": "series",
+          "ebook": "e-book",
+          "audio": "audio",
+          "app": "application",
+          "other": "other"
+        }
+      }
     }
   },
   "screens": {
@@ -3064,7 +3124,9 @@
       "savedToast": "Saved — {{files}}.",
       "commit": "Apply",
       "notSavedHere": "This setting is edited by hand, in {{file}}: it is not saved from here.",
-      "heldToast": "Offline: {{files}} will be sent when the network is back. The changes stay pending."
+      "heldToast": "Offline: {{files}} will be sent when the network is back. The changes stay pending.",
+      "choices": "This list takes these names only: {{names}}.",
+      "noChoices": "This list can take nothing for now: nothing of what it names is configured."
     },
     "sort": {
       "title": "Sort the library",

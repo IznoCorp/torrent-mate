@@ -6,10 +6,10 @@
 // until that object has a home of its own; what a field DRAWS and what a tap
 // FILES are this feature's.
 import i18next from "i18next";
-import { toast } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
 import { settingIdentifier } from "./catalog";
 import { heldDigest, heldSettings } from "./queries";
+import { dropRefusal, sayRefusal } from "./refusal-toast";
 import type { Setting } from "./types";
 import { SETTINGS_STATE } from "./state";
 
@@ -55,7 +55,8 @@ export function sameValue(first: unknown, second: unknown): boolean {
  * AN EMPTY ROW IS NOT A VALUE: nothing is filed for it, and the row stays open. A list of numbers takes a number:
  * the list as drawn says what it holds, and once the person has emptied it, the list the file holds does. A list
  * empty in the file too names no kind (the catalogue types a list, not its items), and takes the text as typed.
- * A VALUE THE LIST ALREADY HOLDS IS NOT ADDED TWICE: it is said, and the row stays open for another.
+ * A VALUE THE LIST ALREADY HOLDS IS NOT ADDED TWICE: it is said, and the row stays open for another. So is a
+ * value that is none of those the catalogue says the list can hold.
  *
  * Args:
  *     identifier: The list setting's `<file>:<key>`.
@@ -72,11 +73,21 @@ export function addListItem(identifier: string, text: string): boolean {
   const items = Array.isArray(drawn) ? [...(drawn as unknown[])] : [];
   const witness = items.length > 0 ? items : Array.isArray(setting.raw) ? (setting.raw as unknown[]) : [];
   const numeric = witness.length > 0 && witness.every((item) => typeof item === "number") && !Number.isNaN(Number(typed));
-  const added = numeric ? Number(typed) : typed;
-  if (items.some((item) => String(item) === String(added))) {
-    toast?.show({ message: i18next.t("settings.field.alreadyInList", { value: String(added) }) });
+  // A LIST THAT NAMES ITS VALUES TAKES NO OTHER (the catalogue's `choices`): the save would refuse the name, and
+  // « pasuntracker » read as a tracker forbidden. Taken as the configuration writes it, whatever the case typed.
+  const choice = setting.choices?.find((one) => one.toLowerCase() === typed.toLowerCase());
+  if (setting.choices !== undefined && choice === undefined) {
+    sayRefusal(setting.choices.length === 0
+      ? i18next.t("settings.field.noChoice", { value: typed })
+      : i18next.t("settings.field.notAChoice", { value: typed, choices: setting.choices.join(", ") }));
     return false;
   }
+  const added = choice ?? (numeric ? Number(typed) : typed);
+  if (items.some((item) => String(item) === String(added))) {
+    sayRefusal(i18next.t("settings.field.alreadyInList", { value: String(added) }));
+    return false;
+  }
+  dropRefusal();
   SETTINGS_STATE.adding = null;
   changeSetting(identifier, [...items, added]);
   return true;

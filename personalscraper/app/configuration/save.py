@@ -262,6 +262,36 @@ def _unheld_keys(annotation: Any, value: Any, path: str = "") -> Iterator[str]:
             yield from _unheld_keys(get_args(base)[0], item, f"{prefix}{index}")
 
 
+def _relative_paths(annotation: Any, value: Any, path: str = "", absolute: bool = False) -> Iterator[str]:
+    """Find the paths written relative where the model marks them ``absolute``.
+
+    The loader resolves a relative path against the checkout, for the files written by hand (the
+    example ships some). A value typed in the interface is refused instead: saved, the transit
+    folder would be a directory of the deployment.
+
+    Args:
+        annotation: The type the value is written under.
+        value: What is written: an object or a leaf.
+        path: The dotted key of ``value``.
+        absolute: Whether the field ``value`` is written under carries the mark.
+
+    Yields:
+        Each such key, dotted.
+    """
+    base = _unwrap(annotation)
+    if isinstance(base, type) and issubclass(base, pydantic.BaseModel) and isinstance(value, Mapping):
+        for name, item in value.items():
+            field = base.model_fields.get(name)
+            if field is None:
+                continue
+            marks = field.json_schema_extra if isinstance(field.json_schema_extra, Mapping) else {}
+            yield from _relative_paths(
+                field.annotation, item, f"{path}.{name}" if path else name, bool(marks.get("absolute"))
+            )
+    elif absolute and isinstance(value, str) and not Path(value).is_absolute():
+        yield path
+
+
 def _without(held: Mapping[str, Any], segments: list[str]) -> tuple[dict[str, Any], tuple[str, ...]] | None:
     """Take a key out of a copy of the file's content, with every object it leaves empty.
 
@@ -628,8 +658,9 @@ class ConfigurationSave:
 
         Raises:
             AppValidationError: ``configuration.invalid`` — a key this file does not hold
-                (``unknown_key``), one ``local.json5`` overrides (``overridden_locally``), or a text
-                no file can hold (``unreadable``).
+                (``unknown_key``), one ``local.json5`` overrides (``overridden_locally``), a text
+                no file can hold (``unreadable``), or a relative path where it must be absolute
+                (``path_relative``).
         """
         local_path = self._config_dir / LOCAL_FILENAME
         local = load_file(local_path).values if local_path.is_file() else {}
@@ -653,6 +684,8 @@ class ConfigurationSave:
                 problems.append((key, "unreadable"))
             elif unheld := list(_unheld_keys(Config, _written(key, value, candidate))):
                 problems.extend((path, "unknown_key") for path in unheld)
+            elif relative := list(_relative_paths(Config, _written(key, value, candidate))):
+                problems.extend((path, "path_relative") for path in relative)
             else:
                 node = candidate
                 for segment in segments[:-1]:

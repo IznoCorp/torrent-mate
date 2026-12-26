@@ -1,0 +1,147 @@
+// A refusal said in a setting's panel leaves when the next value is taken; a list that names its possible values
+// refuses another; a structure is drawn in the interface's words.
+//
+// WHAT MAKES THIS NON-VACUOUS. On the preprod (reading of 2026-12-26) the toast « Cette valeur ne peut pas être
+// inférieure à 1. Rien n'a été retenu. » stayed over « modifié, pas encore écrit · Nouvelle valeur 80,5 »;
+// « pasuntracker » was added to the freeleech-only trackers; and a disk's panel read « id / path / categories »
+// over « movies, tv_shows », a tier's « max_age_hours 72 ».
+import { renderToStaticMarkup } from "react-dom/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import i18next from "../../i18n";
+import { rendererFor } from "../../ui/panel/contract";
+import { SETTINGS_STATE } from "./state";
+
+const shown = vi.hoisted(() => ({ message: null as string | null, hides: 0 }));
+const PORT = { file: "web", key: "web.port", type: "number", raw: 8710, minimum: 1, maximum: 65535, integer: true };
+const TRACKERS = {
+  file: "acquire", key: "acquire.freeleech_only_trackers", type: "list", raw: [] as unknown[], choices: ["c411", "lacale"],
+};
+const UNCONFIGURED = { ...TRACKERS, key: "acquire.other_list", choices: [] as string[] };
+const DISKS = {
+  file: "disks", key: "disks", type: "structure",
+  raw: [{ id: "disk1", path: "/Volumes/Disk1", categories: ["movies", "tv_shows"] }],
+};
+const TIERS = {
+  file: "acquire", key: "acquire.cadence.tiers", type: "structure", raw: [{ max_age_hours: 72, interval_minutes: 120 }],
+};
+
+vi.mock("./queries", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./queries")>()),
+  heldSettings: () => [PORT, TRACKERS, UNCONFIGURED],
+  heldDigest: () => "read",
+}));
+vi.mock("../../lib/shell-doors", () => ({
+  toast: {
+    show: ({ message }: { message: string }) => { shown.message = message; },
+    hide: () => { shown.hides += 1; shown.message = null; },
+    read: () => ({ message: shown.message === null ? null : { message: shown.message }, shown: shown.message !== null }),
+  },
+  redraw: vi.fn(), panel: { close: vi.fn(), produce: vi.fn() }, dialog: undefined, icons: {}, bridge: {}, screens: {},
+}));
+vi.mock("../../lib/engine-drawing", () => ({ useEngineDrawing: () => ({ icons: {} }) }));
+vi.mock("../../ui/icon", () => ({ Icon: () => null }));
+vi.mock("../../lib/store-access", () => ({ store: { touch: vi.fn() }, useStoreContent: () => 0 }));
+
+beforeEach(async () => {
+  await i18next.changeLanguage("fr");
+  shown.message = null;
+  shown.hides = 0;
+  SETTINGS_STATE.modifs.clear();
+  SETTINGS_STATE.adding = null;
+});
+
+describe("a refusal said in a setting's panel", () => {
+  it("leaves when the next value typed is taken", async () => {
+    const { fileTypedText } = await import("./typed-commit");
+
+    fileTypedText(PORT as never, "web:web.port", "0");
+    expect(shown.message).toBe(i18next.t("settings.field.numberBelow", { minimum: "1" }));
+
+    fileTypedText(PORT as never, "web:web.port", "8711");
+    expect(SETTINGS_STATE.modifs.get("web:web.port")).toBe(8711);
+    expect(shown.message).toBeNull();
+  });
+
+  it("leaves as soon as the field is typed in again", async () => {
+    const { fileTypedText } = await import("./typed-commit");
+    const { dropRefusal } = await import("./refusal-toast");
+
+    fileTypedText(PORT as never, "web:web.port", "80.5");
+    expect(shown.message).toBe(i18next.t("settings.field.numberWhole"));
+    dropRefusal();
+
+    expect(shown.message).toBeNull();
+  });
+
+  it("takes down no message that is not its own", async () => {
+    const { fileTypedText } = await import("./typed-commit");
+    const { dropRefusal } = await import("./refusal-toast");
+
+    fileTypedText(PORT as never, "web:web.port", "0");
+    shown.message = "another message";
+    dropRefusal();
+    fileTypedText(PORT as never, "web:web.port", "8711");
+
+    expect(shown.message).toBe("another message");
+    expect(shown.hides).toBe(0);
+  });
+});
+
+describe("a list that names the values it can hold", () => {
+  it("refuses a name that is none of them, naming them, and files nothing", async () => {
+    const { addListItem } = await import("./pending-edits");
+
+    expect(addListItem("acquire:acquire.freeleech_only_trackers", "pasuntracker")).toBe(false);
+
+    expect([...SETTINGS_STATE.modifs]).toEqual([]);
+    expect(shown.message).toBe(i18next.t("settings.field.notAChoice", { value: "pasuntracker", choices: "c411, lacale" }));
+  });
+
+  it("takes one of them, as the configuration writes it", async () => {
+    const { addListItem } = await import("./pending-edits");
+
+    expect(addListItem("acquire:acquire.freeleech_only_trackers", " C411 ")).toBe(true);
+
+    expect(SETTINGS_STATE.modifs.get("acquire:acquire.freeleech_only_trackers")).toEqual(["c411"]);
+  });
+
+  it("says nothing can be added while nothing is configured", async () => {
+    const { addListItem } = await import("./pending-edits");
+
+    expect(addListItem("acquire:acquire.other_list", "c411")).toBe(false);
+
+    expect(shown.message).toBe(i18next.t("settings.field.noChoice", { value: "c411" }));
+  });
+});
+
+describe("a structure's panel", () => {
+  /**
+   * The field of one structure, as the panel draws it.
+   *
+   * @param setting The structure setting.
+   * @returns Its markup.
+   */
+  async function field(setting: unknown): Promise<string> {
+    await import("./panel-field");
+    return renderToStaticMarkup(rendererFor("field")!({ type: "field", setting } as never) as never);
+  }
+
+  it("names a disk's keys and its categories in French", async () => {
+    const drawn = await field(DISKS);
+
+    expect(drawn).toContain("<dt>Identifiant</dt>"); // french-ok: the label the panel draws
+    expect(drawn).toContain("<dt>Chemin</dt>"); // french-ok: the label the panel draws
+    expect(drawn).toContain("<dd>Films, Séries</dd>"); // french-ok: the categories as the interface names them
+    expect(drawn).not.toMatch(/<dt>(id|path|categories)<\/dt>/);
+    expect(drawn).not.toContain("tv_shows");
+  });
+
+  it("says a tier's age and interval with their units", async () => {
+    const drawn = await field(TIERS);
+
+    expect(drawn).toContain("<dd>72 heures</dd>"); // french-ok: the value with its unit
+    expect(drawn).toContain("<dd>120 minutes</dd>"); // french-ok: the value with its unit
+    expect(drawn).not.toContain("max_age_hours");
+    expect(drawn).not.toContain("interval_minutes");
+  });
+});

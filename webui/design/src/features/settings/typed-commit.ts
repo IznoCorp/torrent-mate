@@ -1,7 +1,8 @@
 // Filing what a setting's field holds: ONE act, reached by the field's own change and by « Valider ».
 import i18next from "i18next";
-import { panel, toast } from "../../lib/shell-doors";
+import { panel } from "../../lib/shell-doors";
 import { changeSetting } from "./pending-edits";
+import { dropRefusal, sayRefusal } from "./refusal-toast";
 import { refusalOf, typedValue } from "./state";
 import type { Setting } from "./types";
 
@@ -37,10 +38,12 @@ export function fileTypedText(setting: Setting, identifier: string, text: string
   const refusal = refusalOf(setting, text);
   if (refusal !== null) {
     refusals += 1;
-    toast?.show({ message: i18next.t(refusal.key, refusal.values ?? {}) });
+    sayRefusal(i18next.t(refusal.key, refusal.values ?? {}));
     panel.produce("setting", identifier);
     return;
   }
+  // A VALUE TAKEN ENDS THE REFUSAL OF THE ONE BEFORE IT (`refusal-toast.ts`).
+  dropRefusal();
   changeSetting(identifier, typedValue(setting, text));
   // REDRAWN THROUGH THE SEAM: the pending chip, the two value lines and the bottom bar all read the edit.
   panel.produce("setting", identifier);

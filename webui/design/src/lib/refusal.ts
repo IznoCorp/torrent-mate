@@ -20,7 +20,7 @@ const STILL_FAILING = "tracker.still_failing";
 const INVALID = "configuration.invalid";
 
 /** The reasons of a refused configuration that have words of their own. */
-const INVALID_REASONS = ["isolation", "overridden_locally", "invalid_pattern"];
+const INVALID_REASONS = ["isolation", "overridden_locally", "invalid_pattern", "path_relative"];
 
 /**
  * The reason of its own a refused configuration is said with, if it has one.

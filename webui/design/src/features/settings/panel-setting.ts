@@ -123,6 +123,14 @@ function settingPanel(identifier: string, cache: PanelCache): PanelDescriptor | 
         spacedAbove: changed || note !== undefined,
       },
       byHand ? { type: "note", text: translate("panels.setting.notSavedHere", { file: fileName(setting.file) }), spacedAbove: true } : null,
+      // THE NAMES A LIST CAN HOLD, said before one is typed: the catalogue serves them, and another is refused.
+      setting.choices === undefined || readOnly || byHand ? null : {
+        type: "note",
+        text: setting.choices.length === 0
+          ? translate("panels.setting.noChoices")
+          : translate("panels.setting.choices", { names: setting.choices.join(", ") }),
+        spacedAbove: true,
+      },
       readOnly || byHand ? null : { type: "field", setting },
       {
         type: "faits",

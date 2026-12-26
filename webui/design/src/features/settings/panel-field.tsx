@@ -10,12 +10,14 @@
 // one implementation, read by the page that lists the settings and by this
 // field alike, so a curated label cannot say one thing on a row and another
 // above it.
+import i18next from "i18next";
 import { useTranslation } from "react-i18next";
 import type { Setting } from "./types";
 import { addListItem, rawValue } from "./pending-edits";
 import { SETTINGS_STATE } from "./state";
 import { fileName } from "./state";
 import { settingIdentifier } from "./catalog";
+import { dropRefusal } from "./refusal-toast";
 import { fileTypedText } from "./typed-commit";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import { Icon } from "../../ui/icon";
@@ -55,17 +57,40 @@ function structureEntries(raw: unknown): [string, unknown][][] {
     .map((member) => Object.entries(member));
 }
 
+// A key that counts in a unit, by its ending: « max_age_hours », « interval_minutes ».
+const COUNTED_IN: readonly (readonly [string, string])[] = [["_hours", "h"], ["_minutes", "m"], ["_days", "d"], ["_seconds", "s"]];
+
+/**
+ * The name of one key of a structure's entry, in the interface's words.
+ *
+ * THE FILE'S KEYS ARE NOT WORDS: a disk read « id / path / categories » and a tier « max_age_hours » (preprod
+ * reading, 2026-12-26). A key nobody named is said as the file writes it, never dropped.
+ *
+ * @param name The key as the file writes it.
+ * @returns Its label.
+ */
+function structureKey(name: string): string {
+  return i18next.t(`settings.structure.keys.${name}`, { defaultValue: name });
+}
+
 /**
  * One value of a structure's entry, in the interface's words.
  *
+ * @param name The key it is written under: it says what the value is.
  * @param value The value as the file holds it.
- * @returns A list named whole, an object as its JSON, anything else as a setting's value is said.
+ * @returns A list named whole, each member in its word where it has one; a count with its unit; an object as its
+ *     JSON; anything else as a setting's value is said.
  */
-function structureValue(value: unknown): string {
+function structureValue(name: string, value: unknown): string {
+  const word = (member: unknown): unknown => typeof member === "string"
+    ? i18next.t(`settings.structure.values.${name}.${member}`, { defaultValue: member })
+    : member;
   if (Array.isArray(value) && value.every((member) => member === null || typeof member !== "object"))
-    return settingInWords("list", value, undefined, true);
+    return settingInWords("list", value.map(word), undefined, true);
   if (value !== null && typeof value === "object") return JSON.stringify(value);
-  return settingInWords("text", value);
+  const unit = COUNTED_IN.find(([ending]) => name.endsWith(ending))?.[1];
+  if (unit !== undefined && typeof value === "number") return i18next.t(`settingValue.duration.${unit}`, { count: value });
+  return settingInWords("text", word(value));
 }
 
 function FieldBlock({
@@ -95,8 +120,8 @@ function FieldBlock({
           <dl className={structureEntry()} data-part="field/structure-entry" key={index}>
             {entry.map(([name, value]) => (
               <div className={structureLine()} key={name}>
-                <dt>{name}</dt>
-                <dd>{structureValue(value)}</dd>
+                <dt>{structureKey(name)}</dt>
+                <dd>{structureValue(name, value)}</dd>
               </div>
             ))}
           </dl>
@@ -251,7 +276,12 @@ function FieldBlock({
           // ONE ACT WITH « VALIDER » (`typed-commit.ts`): filed, or refused and said, and the panel re-produced.
           const commit = () => fileTypedText(setting, id, element.value);
           element.addEventListener("change", commit);
-          return () => element.removeEventListener("change", commit);
+          // THE REFUSAL OF THE LAST TEXT LEAVES AS THE NEXT IS TYPED: it was about a text no longer in the field.
+          element.addEventListener("input", dropRefusal);
+          return () => {
+            element.removeEventListener("change", commit);
+            element.removeEventListener("input", dropRefusal);
+          };
         }}
       />
       {unit ? (

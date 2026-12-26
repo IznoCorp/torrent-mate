@@ -140,7 +140,7 @@ describe("a structure setting's field", () => {
     const drawn = renderToStaticMarkup(rendererFor("field")!({ type: "field", setting: disks } as never) as never);
     expect(drawn).toContain("/Volumes/Disk A");
     expect(drawn).toContain("disk-a");
-    expect(drawn).toContain("movies, tv_shows");
+    expect(drawn).toContain("Films, Séries"); // french-ok: the categories as the interface names them
     expect(drawn).not.toContain("<input");
   });
 
