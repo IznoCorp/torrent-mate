@@ -90,6 +90,8 @@ export type TapGuard = {
   readonly look: () => boolean;
   /** A layer began to move, for so long: it opens (or shows something else), or it closes. */
   readonly layerMoves: (milliseconds: number, opens: boolean) => void;
+  /** The history went back: the page shown now is one that was left, not one a tap opened. */
+  readonly wentBack: () => void;
   /** The gesture is not a tap, or a key was pressed: the last place no longer counts. */
   readonly letGo: () => void;
 };
@@ -103,9 +105,13 @@ type LastTap = {
 
 /**
  * The taps that keep coming at one place: what the last one TAKEN landed on, the page it was on, whether a layer has
- * opened since, and whether one of them has acted already.
+ * opened since, whether something was left since (a layer closed, the way back taken), and whether one of them has
+ * acted already.
  */
-type Chain = { readonly aimed: Control | null; readonly page: string; readonly layerOpened: boolean; readonly acted: boolean };
+type Chain = {
+  readonly aimed: Control | null; readonly page: string;
+  readonly layerOpened: boolean; readonly left: boolean; readonly acted: boolean;
+};
 
 /**
  * Whether two readings of a place found the same control, acting on the same thing.
@@ -180,10 +186,13 @@ export function createTapGuard(page: TapGuardPage): TapGuard {
    *   one had acted.
    */
   function goOn(chain: Chain | null, control: Control | null): Chain | null {
-    const next = { aimed: control, page: page.pageShown(), layerOpened: false };
+    const next = { aimed: control, page: page.pageShown(), layerOpened: false, left: false };
     if (chain === null) return { ...next, acted: false };
     if (sameControl(chain.aimed, control)) return { ...next, acted: chain.acted };
-    if (!chain.layerOpened && next.page === chain.page) return { ...next, acted: true };
+    // GOING BACK OPENS NOTHING, though the page's name changes with it: a panel that closes gives its address back,
+    // and an act made on a page of its own returns to the list.
+    const opened = chain.layerOpened || (next.page !== chain.page && !chain.left);
+    if (!opened) return { ...next, acted: true };
     return chain.acted ? null : { ...next, acted: false };
   }
 
@@ -202,9 +211,15 @@ export function createTapGuard(page: TapGuardPage): TapGuard {
       return taken;
     },
     layerMoves: (milliseconds, opens) => {
-      if (opens && last !== null && last.chain !== null) last = { ...last, chain: { ...last.chain, layerOpened: true } };
+      if (last !== null && last.chain !== null) {
+        const { layerOpened, left } = last.chain;
+        last = { ...last, chain: { ...last.chain, layerOpened: layerOpened || opens, left: left || !opens } };
+      }
       layerMovedAt = page.now();
       layerStillAt = Math.max(layerStillAt, layerMovedAt + milliseconds);
+    },
+    wentBack: () => {
+      if (last !== null && last.chain !== null) last = { ...last, chain: { ...last.chain, left: true } };
     },
     letGo: () => {
       last = null;
@@ -330,6 +345,7 @@ export function installTapGuard(readState: () => LayerState, followState: (chang
   }, { capture: true, passive: true });
   window.addEventListener("pointercancel", notATap, { capture: true });
   window.addEventListener("pointerup", () => void (landing = null), { capture: true });
+  window.addEventListener("popstate", guard.wentBack, { capture: true });
   window.addEventListener("wheel", guard.letGo, { capture: true, passive: true });
   window.addEventListener("keydown", guard.letGo, { capture: true, passive: true });
   // THE PRESS ITSELF IS REFUSED TOO: it moves the focus, and a field left commits what it holds.

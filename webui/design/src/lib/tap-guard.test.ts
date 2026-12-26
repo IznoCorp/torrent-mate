@@ -134,7 +134,7 @@ describe("taps that keep coming at one place, slower than a slide", () => {
   const card = (name: string): Control => ({ element: `card ${name}`, subject: `panel=${name}` });
 
   /** A list whose cards open a panel under the finger, and whose panel's act closes it: what each tap does. */
-  function burst(gaps: readonly number[], opens: "layer" | "page" = "layer") {
+  function burst(gaps: readonly number[], opens: "layer" | "page" | "addressed layer" = "layer") {
     const taps = guard();
     const written: string[] = [];
     const films = ["A", "B", "C", "D", "E", "F"];
@@ -150,12 +150,13 @@ describe("taps that keep coming at one place, slower than a slide", () => {
       if ((page.control?.subject ?? "").startsWith("add=")) {
         written.push(films.shift() ?? "");
         page.control = card(films[0]);
-        if (opens === "layer") taps.layerMoves(450, false);
-        else page.shown = "/discover";
+        if (opens === "page") taps.wentBack();
+        else taps.layerMoves(450, false);
+        if (opens !== "layer") page.shown = "/";
       } else {
         page.control = act(films[0]);
-        if (opens === "layer") taps.layerMoves(450, true);
-        else page.shown = `/media/${films[0]}`;
+        if (opens !== "page") taps.layerMoves(450, true);
+        if (opens !== "layer") page.shown = `/media/${films[0]}`;
       }
     }
     return { taps, written };
@@ -165,8 +166,8 @@ describe("taps that keep coming at one place, slower than a slide", () => {
     for (const count of [2, 3, 5]) expect(burst(Array(count - 1).fill(gap)).written, `${count} taps`).toEqual(["A"]);
   });
 
-  it("write once too where the card opens a page and not a panel", () => {
-    expect(burst([600, 600, 600, 600], "page").written).toEqual(["A"]);
+  it.each(["page", "addressed layer"] as const)("write once too where the card opens: %s", (opens) => {
+    expect(burst([600, 600, 600, 600], opens).written).toEqual(["A"]);
   });
 
   it("are deliberate again after a pause", () => {
