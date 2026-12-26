@@ -16,6 +16,7 @@
 // from the prototype rather than restating them — a rule carrying its own copy
 // of six labels goes green the day the interface renames one.
 import i18next from "i18next";
+import { tabMemory } from "../../lib/tab-memory";
 
 /**
  * The sort keys, in the order the panel offers them.
@@ -31,6 +32,41 @@ export const SORT_KEYS = ["recent", "az", "missing"] as const;
 export const SORT_DIRECTIONS = ["normal", "inverse"] as const;
 
 export type SortWay = { normal: string; inverse: string };
+
+/** What marks a kept sort as reversed: the key, then this. */
+const REVERSED = ":inverse";
+
+/**
+ * THE SORT STAYS ON THIS DEVICE, as its panel's note says: the way chosen last, its direction with it, is kept in
+ * the browser's storage and read back when the document opens. It was held in memory only, so a reload returned
+ * to the first way under a note saying it stayed (preprod reading, 2026-12-26).
+ */
+const SORT_MEMORY = tabMemory(
+  "library-sort",
+  SORT_KEYS[0],
+  new Set(SORT_KEYS.flatMap((key) => [key, key + REVERSED])),
+);
+
+/**
+ * Keeps the sort just chosen for the next opening on this device.
+ *
+ * @param key The way chosen; one the library does not offer is not kept.
+ * @param reversed Whether its inverse direction was chosen.
+ */
+export function rememberSort(key: string, reversed: boolean): void {
+  SORT_MEMORY.remember(reversed ? key + REVERSED : key);
+}
+
+/**
+ * The sort the library opens on: the one chosen last on this device, or the first way.
+ *
+ * @returns The store's two sort fields.
+ */
+export function rememberedSort(): { sortKey: string; sortReversed: boolean } {
+  const kept = SORT_MEMORY.remembered();
+  const sortReversed = kept.endsWith(REVERSED);
+  return { sortKey: sortReversed ? kept.slice(0, -REVERSED.length) : kept, sortReversed };
+}
 
 /**
  * What each way of sorting is CALLED, both directions.

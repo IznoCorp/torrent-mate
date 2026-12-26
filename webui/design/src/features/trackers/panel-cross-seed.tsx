@@ -447,12 +447,15 @@ function CrossSeedBlock({ block: posed }: { block: { type: "crossSeed" } & Panel
 function CrossSeedSwitchBlock({ block: posed }: { block: { type: "crossSeedSwitch" } & PanelBlockMap["crossSeedSwitch"] }): ReactElement {
   const { t } = useTranslation();
   // THE SUMMARY READ ITSELF, so the switch moves in the render the write's answer lands in.
-  const summary = useTrackers().data?.find((one) => one.name === posed.tracker)?.crossSeed;
+  const tracker = useTrackers().data?.find((one) => one.name === posed.tracker);
+  const summary = tracker?.crossSeed;
   const block = summary ? { ...posed, summary } : posed;
   const say = (key: string, values: Record<string, string> = {}) => t(`screens.crossSeed.switch.${key}`, values);
   const on = block.summary.enabled;
   const accepts = block.summary.acceptsUploads;
-  const control = useRights().holds("trackers.control");
+  // NO SWITCH FOR A TRACKER THE ENGINE HAS NO CLIENT FOR: its block does nothing, so either switch would
+  // write a setting that changes nothing (preprod reading, 2026-12-26). The state is still said.
+  const control = useRights().holds("trackers.control") && tracker?.disabled?.by !== "noClient";
   // THE DETAIL SAYS WHAT IS TRUE: the engine off, the tracker on searches nothing
   // (M6, as the roster's line says it); the running ones cut, they no longer continue.
   const detail = on

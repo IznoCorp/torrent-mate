@@ -1,7 +1,7 @@
 // A sign-in through the in-app gate returns to the place the person was.
 //
 // WHAT MAKES THIS NON-VACUOUS. The gate used to land every sign-in on the account's entry page, so a session
-// lost on `/media?cat=films` came back on Acquisition — the deep link dropped at the one moment the person
+// lost on `/media?cat=movies` came back on Acquisition — the deep link dropped at the one moment the person
 // asked for nothing but to go on. Each leg keeps a place the way the entry does when the gate comes up, signs
 // in through the password door over a recording `fetch`, and reads where the frame was told to land: the
 // place kept, or the entry page when the place is absent, foreign, or one the account does not open.
@@ -103,9 +103,9 @@ afterEach(() => {
 
 describe("the gate's landing after a sign-in", () => {
   it("returns to the page and the dials of the place kept", async () => {
-    expect(await signInFrom("/media?cat=films&mode=list")).toEqual({
+    expect(await signInFrom("/media?cat=movies&mode=list")).toEqual({
       page: "lib",
-      dials: { libCat: "films", libMode: "list" },
+      dials: { libCat: "movies", libMode: "list" },
     });
   });
 
@@ -139,10 +139,10 @@ describe("the gate's landing after a sign-in", () => {
   });
 
   it("keeps the place the entry's gate comes up over, and only when a person is there", async () => {
-    vi.stubGlobal("location", { pathname: "/media", search: "?cat=films" });
+    vi.stubGlobal("location", { pathname: "/media", search: "?cat=movies" });
     const { showSignIn } = await import("./entry");
     showSignIn(false);
-    expect(await signInFrom(undefined)).toEqual({ page: "lib", dials: { libCat: "films" } });
+    expect(await signInFrom(undefined)).toEqual({ page: "lib", dials: { libCat: "movies" } });
   });
 
   it("keeps no place for a gate the harness drives", async () => {

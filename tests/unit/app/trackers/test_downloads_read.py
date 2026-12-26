@@ -533,6 +533,71 @@ def test_the_deadline_is_the_seed_time_still_owed(config: Config, stores: Stores
     assert [row.deadline for row in rows] == [NOW + FLOOR_S - 1_000, None, None]
 
 
+def test_the_deadline_is_the_stored_reading_and_does_not_slide_with_the_clock(
+    config: Config, stores: Stores, tunnels: TunnelRepository
+) -> None:
+    """Preprod reading 2026-12-26: a client counter that stands still must not push the date later at each read.
+
+    The sweep read 5 000 s of seeding ten minutes ago. The client still answers 5 000 (an idle torrent's cached
+    figure): the deadline is the sweep's instant plus what was then owed, and a read five minutes later says
+    the same date.
+    """
+    row = stores.obligation(HASH_A)
+    stores.seeding.seed.record_observed(row, 0.2, 5_000, NOW - 600)
+    client = FakeClient([entry(HASH_A, seeding_time_s=5_000)])
+    stored = NOW - 600 + FLOOR_S - 5_000
+
+    def read_at(clock: int) -> int | None:
+        read = DownloadsRead(
+            config,
+            stores.open,
+            tunnels,
+            Session(client),
+            pairs=PairsRead(tunnels, lambda: ()),
+            switches=lambda: config,
+            clock=lambda: float(clock),
+        )
+        return read.read().downloads[0].deadline
+
+    assert [read_at(NOW), read_at(NOW + 300)] == [stored, stored]
+
+
+def test_a_stored_date_already_past_is_never_served_for_seeding_still_owed(
+    config: Config, stores: Stores, tunnels: TunnelRepository
+) -> None:
+    """A torrent paused since the last sweep: the stored date passes, the seed time is still owed.
+
+    The sweep read all but one hour of the floor two days ago and none ran since; the client's counter has
+    not moved. The stored reading dates the deadline two days back, for an obligation still unmet: the date
+    served is ``now`` plus the hour the live counter leaves owed, never a past one.
+    """
+    swept = NOW - 2 * 86_400
+    row = stores.obligation(HASH_A)
+    stores.seeding.seed.record_observed(row, 0.2, FLOOR_S - 3_600, swept)
+    client = FakeClient([entry(HASH_A, seeding_time_s=FLOOR_S - 3_600)])
+
+    [read] = _read(config, stores, tunnels, client).downloads
+
+    assert (read.deadline_state, read.deadline) == ("dated", NOW + 3_600)
+
+
+def test_a_row_only_read_while_downloading_keeps_the_live_estimate(
+    config: Config, stores: Stores, tunnels: TunnelRepository
+) -> None:
+    """A sweep that read no seeding yet dates nothing.
+
+    The seeding starts when the download ends, so the date is ``now`` plus the whole floor, as for a row no
+    sweep read.
+    """
+    row = stores.obligation(HASH_A)
+    stores.seeding.seed.record_observed(row, 0.0, 0, NOW - 600)
+    client = FakeClient([entry(HASH_A, seeding_time_s=0)])
+
+    [read] = _read(config, stores, tunnels, client).downloads
+
+    assert read.deadline == NOW + FLOOR_S
+
+
 def test_a_broken_obligation_owes_no_deadline_and_the_longest_unmet_one_wins(
     config: Config, stores: Stores, tunnels: TunnelRepository
 ) -> None:
@@ -949,7 +1014,7 @@ def test_a_row_met_under_a_looser_written_rule_is_owed_again_on_its_card(
 
     [row] = _read(_ruled_config(config), stores, tunnels, client).downloads
 
-    assert (row.deadline_state, row.deadline) == ("dated", NOW + FLOOR_S - 1_000)
+    assert (row.deadline_state, row.deadline) == ("dated", NOW - 30 + FLOOR_S - 1_000)
 
 
 # --- Row 954: the replacement of a dead download held back by the reswitch says so --------------------------------

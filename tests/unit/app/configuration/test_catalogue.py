@@ -116,6 +116,20 @@ def test_the_parallelism_bound_is_in_service(config_dir: Path, actor_with: Calla
     assert (setting.file, setting.type, setting.raw) == ("pipeline", SettingType.NUMBER, 2)
 
 
+def test_a_setting_says_whether_its_file_writes_it(config_dir: Path, actor_with: Callable[..., Actor]) -> None:
+    """Preprod reading 2026-12-26: a key absent from the file was drawn « Valeur enregistrée » over its default.
+
+    ``max_parallel`` is commented out in the file: its default is served, ``written`` false. A key the file
+    holds is ``written``, and so is one under an object the file holds only in part.
+    """
+    (config_dir / "tracker.json5").write_text(_TRACKER_ECONOMY, encoding="utf-8")
+    found = _settings(_topics(config_dir, actor_with(Right.CONFIGURATION_VIEW)))
+
+    assert found["pipeline.tunnels.max_parallel"][1].written is False
+    assert found["tracker.providers.v3x.club.economy.min_seed_time"][1].written is True
+    assert found["tracker.providers.v3x.club.economy.alert_threshold"][1].written is False
+
+
 def test_a_topic_carries_the_digest_of_each_of_its_files(config_dir: Path, actor_with: Callable[..., Actor]) -> None:
     """``files`` names the same files as ``file_names``, each with the SHA-256 of its bytes."""
     topics = _topics(config_dir, actor_with(Right.CONFIGURATION_VIEW))

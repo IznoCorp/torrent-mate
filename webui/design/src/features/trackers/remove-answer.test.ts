@@ -13,10 +13,10 @@ const [entry] = DOWNLOADS as unknown as Download[];
 // THE SENTENCES, WRITTEN OUT: reading them from the catalogue would make the test agree with the code.
 const LEFT = `« ${entry.title} » a quitté qBittorrent.`; // french-ok: the done sentence the toast must show
 const LEFT_TAIL = "a quitté qBittorrent."; // french-ok: the done sentence a partial removal must NOT show
-const IN_LIBRARY = "Fichiers conservés : ils sont dans la bibliothèque"; // french-ok: the operator's words, O-14 A
+const IN_LIBRARY = "Fichiers conservés : ils sont dans la médiathèque"; // french-ok: the operator's words, O-14 A
 const SHARED = "un autre torrent les partage encore"; // french-ok: the shared reason's sentence
 const OUTSIDE = "hors des dossiers de cet environnement"; // french-ok: the sandbox reason's sentence
-const LIBRARY = "bibliothèque"; // french-ok: the library a non-library reason must never name
+const LIBRARY = "médiathèque"; // french-ok: the library a non-library reason must never name
 const PARTIAL = "Retrait incomplet"; // french-ok: the partial removal's sentence
 const UNAVAILABLE = "Le retrait n'a pas abouti : qBittorrent ne répond pas."; // french-ok: the 503 refusal's sentence
 

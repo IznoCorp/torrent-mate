@@ -66,7 +66,7 @@ describe("the policy of a tracker whose obligations seed time alone meets", () =
   ] as Setting[];
   // THE SENTENCES, WRITTEN OUT: reading them from the catalogue would make the test agree with the code.
   const TIME_ONLY = "seule la durée de partage libère un torrent"; // french-ok: the time-only note, as rendered
-  const FLOOR = "Le ratio à partir duquel un torrent peut être retiré sans dette"; // french-ok: the floor's note
+  const FLOOR = "dès que son ratio dépasse le plancher d'une marge"; // french-ok: the floor's note
 
   it("draws no ratio floor: no ratio frees a torrent there", async () => {
     await i18next.changeLanguage("fr");

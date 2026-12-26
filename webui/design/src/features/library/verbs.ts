@@ -26,7 +26,7 @@ import { store } from "../../lib/store-access";
 import { mediaNamedBy, openDeleteDialog, type Doomed } from "./delete-dialog";
 import { refOfKey } from "../../lib/membership";
 import { asMediaKind } from "../../lib/held-identity";
-import { sortWays } from "./sorting";
+import { rememberSort, sortWays } from "./sorting";
 import { closeThenApply } from "../../ui/pill-select";
 
 /** Starts the listing again from its top. */
@@ -59,6 +59,7 @@ registerVerb("cat", (category) => closeThenApply(() => {
   store.write({ libCat: category });
   backToTheTop();
   redraw();
+  replaceAddress?.();
 }));
 registerVerb("lmode", (mode) => {
   store.write({ libMode: mode });
@@ -70,6 +71,7 @@ registerVerb("setsort", (key, element) => {
   const reversed = element.dataset.reversed === "1";
   closeThenApply(() => {
     store.write({ sortKey: key, sortReversed: reversed });
+    rememberSort(key, reversed);
     redraw();
     const way = sortWays()[key][reversed ? "inverse" : "normal"];
     toast?.show({ message: i18next.t("verbs.library.sorted", { way: way.toLowerCase() }) });

@@ -302,7 +302,7 @@ describe("a save is some keys over the version read (K8-G6)", () => {
 describe("the settings are served without words (K8-G7)", () => {
   it("drops every sentence from the schemas", () => {
     expect(Object.keys(SCHEMAS.SettingsTopic.properties)).toEqual(["id", "fileNames", "files", "settings"]);
-    expect(Object.keys(SCHEMAS.Setting.properties).sort()).toEqual(["file", "key", "precision", "raw", "type"]);
+    expect(Object.keys(SCHEMAS.Setting.properties).sort()).toEqual(["file", "key", "precision", "raw", "type", "written"]);
     expect(Object.keys(SCHEMAS.Secret.properties).sort()).toEqual(["defined", "key"]);
   });
 
