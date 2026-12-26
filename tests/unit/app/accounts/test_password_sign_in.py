@@ -370,6 +370,23 @@ class TestSetPassword:
         _refused(accounts, "local@example.org", _PASSWORD)
         assert _sign_in(accounts, "local@example.org", "The replacement 2!").account.id == "account-local"
 
+    def test_the_sessions_opened_with_the_old_password_end(self, accounts: CredentialService, store: AppStore) -> None:
+        """The door of last resort is used when a password is lost or leaked: whoever holds a session is put out.
+
+        The command-line reset left every session of the account open (BUGS.md, old row 653): the one who had
+        the old password kept the account.
+        """
+        first = _sign_in(accounts, "local@example.org", _PASSWORD).session_token
+        other = _sign_in(accounts, "admin@example.org", _PASSWORD).session_token
+        sessions = SessionService(store, idle_days=1, ceiling=lambda: _NO_CEILING)
+        assert sessions.resolve(first) is not None
+
+        accounts.set_password("local@example.org", "The replacement 2!")
+
+        assert sessions.resolve(first) is None
+        # Another account's session is not this reset's.
+        assert sessions.resolve(other) is not None
+
     @pytest.mark.parametrize(
         ("password", "code"),
         [("Short 1!", RefusalCode.PASSWORD_TOO_SHORT), ("no class at all", RefusalCode.PASSWORD_TOO_WEAK)],

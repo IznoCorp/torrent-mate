@@ -24,10 +24,11 @@ from typing import Annotated, Final
 from fastapi import APIRouter, Body, Depends, Path
 
 from personalscraper.app.accounts.actor import Actor
+from personalscraper.app.accounts.rights import Right
 from personalscraper.app.decisions.staged_medium import DecisionPlaces
 from personalscraper.app.errors import AppBadRequest, RefusalCode
 from personalscraper.app.services import AppServices
-from personalscraper.app.tunnels.decisions import DecisionNotFound
+from personalscraper.app.tunnels.decisions import DecisionNotFound, Decisions
 from personalscraper.http_v1.contract import PROBLEM_RESPONSES
 from personalscraper.http_v1.deps import actor, services
 from personalscraper.http_v1.models.decisions import (
@@ -85,7 +86,8 @@ def read_decisions(
         app_services: The application services.
 
     Returns:
-        ``pending`` and ``settled``.
+        ``pending`` and ``settled``: every decision for ``acquisition.see.others``, else those of the media
+        whose staging card the actor reads.
     """
     decisions = app_services.tunnels.decisions.read(signed_in)
     folders = [one.folder for one in decisions.pending] + [one.folder for one in decisions.settled]
@@ -94,6 +96,16 @@ def read_decisions(
         if folders
         else DecisionPlaces(media_ids={}, journey_ids={})
     )
+    if folders and not signed_in.holds(Right.ACQUISITION_SEE_OTHERS):
+        # SCOPED AS THE STAGING CARDS ARE: a decision carries its folder's path and its candidates, and a
+        # requester read every one of them, whoever the medium was for. It reads those of the media whose
+        # staging card it reads — its own, the owner's for a folder nobody asked for.
+        staging = app_services.tunnels.cards().staging(signed_in)
+        own = {card.media_id for card in (*staging.stuck, *staging.moving, *staging.settled)} - {None}
+        decisions = Decisions(
+            pending=[one for one in decisions.pending if places.media_ids.get(one.folder) in own],
+            settled=[one for one in decisions.settled if places.media_ids.get(one.folder) in own],
+        )
     return DecisionsModel.from_decisions(decisions, places)
 
 
