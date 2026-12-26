@@ -217,10 +217,14 @@ describe("the errors", () => {
 
   // Journeys of 2026-12-25: a prime whose search concluded nothing was a bare « code de sortie 1 ».
   it.each([
-    ["search_inconclusive", "la recherche n'a rien pu conclure"], // french-ok: the rendered words
-    ["follow_not_active", "le suivi n'est plus actif"], // french-ok: the rendered words
-    ["release_gone", "la release choisie n'est plus proposée"], // french-ok: the rendered words
-    ["release_not_taken", "la release choisie n'a pas été prise"], // french-ok: the rendered words
+    // french-ok: the rendered words
+    ["search_inconclusive", "la recherche n'a rien pu conclure"],
+    // french-ok: the rendered words
+    ["follow_not_active", "le suivi n'est plus actif"],
+    // french-ok: the rendered words
+    ["release_gone", "la release choisie n'est plus proposée"],
+    // french-ok: the rendered words
+    ["release_not_taken", "la release choisie n'a pas été prise"],
   ])("words an acquisition pass's own cause (%s)", (code, words) => {
     const rows = errorRows({ total: 1, outOf: 9, latest: { at: SINCE, runUid: "a", command: "prime", step: "search", code } });
     expect(rows[0].secondaryLine).toContain(words);

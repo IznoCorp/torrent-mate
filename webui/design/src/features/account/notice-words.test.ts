@@ -38,7 +38,7 @@ describe.each([
     expect(said).toContain(catalogue.push.system.run_failed.job.title);
   });
 
-  it("names every scheduled job as Système names it", () => {
+  it("names every scheduled job as the System screen names it", () => {
     expect(catalogue.push.jobs).toEqual(catalogue.screens.system.job);
   });
 });

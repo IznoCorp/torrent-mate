@@ -133,8 +133,10 @@ describe("a seed time under an hour says its minutes, never « 0 h »", () => {
   it.each([
     [40 * 60, "40 min partagées"], // french-ok: the rendered line
     [59 * 60 + 59, "59 min partagées"], // french-ok: the rendered line
-    [30, "moins d'une minute partagée"], // french-ok: the rendered line
-    [0, "moins d'une minute partagée"], // french-ok: the rendered line
+    // french-ok: the rendered line
+    [30, "moins d'une minute partagée"],
+    // french-ok: the rendered line
+    [0, "moins d'une minute partagée"],
     [3600, "1 h partagées"], // french-ok: the rendered line
   ])("%s s reads « %s »", (seconds, said) => {
     expect(sharedTimeOf(seconds)).toBe(said);

@@ -49,7 +49,8 @@ describe("« Vu » on a broken obligation", () => {
     held.verbs.get("obligation-seen")!("c411:abcdef");
     await new Promise((done) => setTimeout(done, 0));
 
-    expect(said).toEqual(["Hors connexion : l'action est gardée et partira au retour du réseau."]); // french-ok: the rendered toast
+    // french-ok: the rendered toast
+    expect(said).toEqual(["Hors connexion : l'action est gardée et partira au retour du réseau."]);
   });
 
   it("says the refusal by its code when the server refuses the write", async () => {

@@ -68,7 +68,8 @@ describe("a lever the server refuses", () => {
     held.verbs.get("pipeline-pause")!("");
     await new Promise((done) => setTimeout(done, 0));
 
-    expect(said).toEqual(["Hors connexion : l'action est gardée et partira au retour du réseau."]); // french-ok: the rendered toast
+    // french-ok: the rendered toast
+    expect(said).toEqual(["Hors connexion : l'action est gardée et partira au retour du réseau."]);
   });
 
   it("says the network did not answer when no server did", async () => {
@@ -77,7 +78,8 @@ describe("a lever the server refuses", () => {
     press("on");
     await new Promise((done) => setTimeout(done, 0));
 
-    expect(said).toEqual(["Le réseau n'a pas répondu : l'action n'a pas été faite."]); // french-ok: the rendered toast
+    // french-ok: the rendered toast
+    expect(said).toEqual(["Le réseau n'a pas répondu : l'action n'a pas été faite."]);
   });
 });
 

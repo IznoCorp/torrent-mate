@@ -413,8 +413,8 @@ def test_cli_catalogues_are_translated_not_copied() -> None:
 def test_no_french_value_keeps_the_dry_run_token() -> None:
     """Journeys of 2026-12-25: a Maintenance command's French output read « DRY-RUN ».
 
-    A French line says « essai à blanc » (« à blanc » as a tag). The option's own name, ``--dry-run``, is what
-    a person types and stays as it is.
+    A French line says its trial in French words. The option's own name, ``--dry-run``, is what a person
+    types and stays as it is.
     """
     import re
 

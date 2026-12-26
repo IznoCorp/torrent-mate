@@ -491,7 +491,7 @@ def _live(config: Config, item: int) -> None:
 def test_a_title_with_no_live_file_is_not_counted_among_the_library_s(
     config: Config, store: AppStore, clock: _Clock
 ) -> None:
-    """Row 760: Système counted every row of the index, the library the live titles alone."""
+    """Row 760: the System screen counted every row of the index, the library the live titles alone."""
     _live(config, _item(config, "movie", nfo="valid", provider="tmdb"))
     gone = _item(config, "movie", nfo="valid", provider="tvdb")
     disk = _sql(config, "INSERT INTO disk (uuid, label, mount_path, is_mounted) VALUES ('gone', 'd', '/vol/gone', 1)")

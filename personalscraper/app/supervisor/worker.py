@@ -1202,7 +1202,7 @@ def _scheduled_job_id(request: RunRequest) -> str | None:
 def _tell_scheduled_outcome(config: Config, settings: Settings, request: RunRequest, code: int) -> None:
     """Push that a scheduled job failed, or let its next failure be pushed once it succeeded.
 
-    A SCHEDULED JOB THAT FAILS SAYS SO (preprod reading of 2026-12-25): « Pipeline en échec » was sent on a
+    A SCHEDULED JOB THAT FAILS SAYS SO (preprod reading of 2026-12-25): the pipeline-failed push was sent on a
     step error of the batch pipeline alone, so a search, a detection or a health check that died was said by
     no push. A run a person launched is watched on its own screen and pushes nothing. The health check that
     FOUND anomalies pushed its own findings and is no failure of the job: only a check that died is one.

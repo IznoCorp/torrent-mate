@@ -66,8 +66,10 @@ async function settle(): Promise<void> {
 }
 
 // THE SENTENCES, WRITTEN OUT: reading them from the catalogue would make the test agree with the code.
-const NOT_CONFIGURED = "Aucun serveur Plex n'est configuré"; // french-ok: the first words of the sentence of a server never set up
-const NO_ANSWER = "Le serveur n'a pas répondu"; // french-ok: the first words of the unanswered request's sentence
+// french-ok: the first words of the sentence of a server never set up
+const NOT_CONFIGURED = "Aucun serveur Plex n'est configuré";
+// french-ok: the first words of the unanswered request's sentence
+const NO_ANSWER = "Le serveur n'a pas répondu";
 const INVALID = "Identifiants invalides"; // french-ok: the refused credentials' sentence
 
 beforeEach(async () => {

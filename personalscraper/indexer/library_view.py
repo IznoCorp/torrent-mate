@@ -876,8 +876,8 @@ class LibraryReader:
         """Count what the index holds and what waits on it.
 
         A TITLE IS COUNTED WHILE A FILE OF IT LIVES (row 760): the library lists the live items alone, and
-        Système counted every row — an item whose files are all tombstoned stood in « Films » on one screen
-        and on no other.
+        the System screen counted every row — an item whose files are all tombstoned stood among its films
+        there and on no other screen.
 
         Returns:
             The figures.
