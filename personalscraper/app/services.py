@@ -67,6 +67,7 @@ if TYPE_CHECKING:
     from personalscraper.app.system.service import SystemService
     from personalscraper.app.trackers.cross_seed import CrossSeedService
     from personalscraper.app.trackers.publication import UploadService
+    from personalscraper.app.trackers.ratio_measures import RatioMeasureService
     from personalscraper.app.trackers.service import DownloadService, TrackerService
     from personalscraper.app.tunnels.decisions import DecisionService
     from personalscraper.app.tunnels.levers import PipelineLevers
@@ -135,12 +136,14 @@ class TrackerServices:
             « Retirer de qBittorrent ».
         cross_seed: The cross-seed's gestures: cut, exclude, undo, search.
         uploads: The upload's gestures: the sheet, the publication or draft, its settlement and deletion.
+        measures: What this environment's grabs cost in ratio, and what its torrents gave back.
     """
 
     roster: TrackerService
     downloads: DownloadService
     cross_seed: CrossSeedService
     uploads: UploadService
+    measures: RatioMeasureService
 
 
 @dataclass(frozen=True)
