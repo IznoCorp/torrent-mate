@@ -466,7 +466,9 @@ class YtdlpDownloader:
         The file is created exclusively: a trailer (or anything else) already at *output_path* is
         kept and the download is answered as failed. A copy that fails or comes out short removes
         only the file this call created, and the ``Trailers`` folder this call created when it is
-        left empty (an empty one blocks the dispatch at verify).
+        left empty (an empty one blocks the dispatch at verify). A failure before the exclusive
+        create (the staged trailer unreadable, the create refused) created no file: whatever stands
+        at *output_path* then is not this call's and stays.
 
         Args:
             staged: The finished trailer, in the work folder.
@@ -477,18 +479,23 @@ class YtdlpDownloader:
         """
         folder = output_path.parent
         made_folder = False
+        created = False
         try:
             if not folder.is_dir():
                 folder.mkdir(parents=True)
                 made_folder = True
             with staged.open("rb") as source, output_path.open("xb") as target:
+                created = True
                 shutil.copyfileobj(source, target)
-        except FileExistsError:
-            logger.warning("ytdlp_output_already_there", output_path=str(output_path))
-            return DownloadResult(status=DownloadStatus.YTDLP_ERROR, error_message="a file is already at the output")
         except OSError as exc:
+            if isinstance(exc, FileExistsError) and not created:
+                logger.warning("ytdlp_output_already_there", output_path=str(output_path))
+                self._withdraw(None, folder if made_folder else None)
+                return DownloadResult(
+                    status=DownloadStatus.YTDLP_ERROR, error_message="a file is already at the output"
+                )
             logger.warning("ytdlp_place_failed", output_path=str(output_path), error=str(exc))
-            self._withdraw(output_path, folder if made_folder else None)
+            self._withdraw(output_path if created else None, folder if made_folder else None)
             return DownloadResult(status=DownloadStatus.YTDLP_ERROR, error_message=f"trailer not placed: {exc}")
         try:
             whole = output_path.stat().st_size == staged.stat().st_size
@@ -502,18 +509,20 @@ class YtdlpDownloader:
         return DownloadResult(status=DownloadStatus.SUCCESS, output_path=output_path)
 
     @staticmethod
-    def _withdraw(created: Path, made_folder: Path | None) -> None:
+    def _withdraw(created: Path | None, made_folder: Path | None) -> None:
         """Remove the partial trailer this download created, and the folder it created for it.
 
         Args:
-            created: The file :meth:`_place` created exclusively (nothing was there before).
+            created: The file :meth:`_place` created exclusively (nothing was there before), or ``None``
+                when it created none: a file standing at the output is then left alone.
             made_folder: The ``Trailers`` folder :meth:`_place` created, or ``None`` when it was there.
         """
-        try:
-            created.unlink(missing_ok=True)
-        except OSError as exc:
-            logger.error("ytdlp_partial_trailer_left", path=str(created), error=str(exc))
-            return
+        if created is not None:
+            try:
+                created.unlink(missing_ok=True)
+            except OSError as exc:
+                logger.error("ytdlp_partial_trailer_left", path=str(created), error=str(exc))
+                return
         if made_folder is None:
             return
         try:

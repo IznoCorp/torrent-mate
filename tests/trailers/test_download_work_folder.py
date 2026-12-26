@@ -263,3 +263,30 @@ def test_a_work_folder_that_cannot_be_made_downloads_nothing(film: Path, tmp_pat
     assert result.status is DownloadStatus.YTDLP_ERROR
     assert ydl.call_count == 0
     assert _names(film) == ["Dune (2021).mkv"]
+
+
+def test_a_placement_that_fails_before_creating_anything_keeps_the_file_at_the_output(
+    downloader: YtdlpDownloader, film: Path, work: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A finished trailer that cannot be read is not placed, and what stands at the output is not this call's.
+
+    The read of the staged file failed before the exclusive create: the failure was answered by removing
+    whatever was at the output, a file this download never created.
+    """
+    held = film / "Dune (2021)-trailer.mp4"
+    held.write_bytes(b"the trailer already there")
+    real_open = Path.open
+
+    def unreadable_in_work(self: Path, *args: Any, **kwargs: Any) -> Any:
+        if self.is_relative_to(work) and args[:1] == ("rb",):
+            raise PermissionError(13, "Permission denied")
+        return real_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", unreadable_in_work)
+    with patch("yt_dlp.YoutubeDL", side_effect=_ydl(_finished)):
+        result = downloader.download(URL, held)
+
+    assert result.status is DownloadStatus.YTDLP_ERROR
+    assert held.read_bytes() == b"the trailer already there"
+    assert _names(film) == ["Dune (2021)-trailer.mp4", "Dune (2021).mkv"]
+    assert _names(work) == []

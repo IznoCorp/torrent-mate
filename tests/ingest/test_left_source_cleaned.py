@@ -306,3 +306,70 @@ def test_the_filing_is_read_from_the_journey_record_only_once_the_dispatch_wrote
     assert read("unknown") is None
     assert filed_reader(None) is None
     assert filed_reader(object()) is None
+
+
+def _with_another_torrent_at(ctx: IngestContext, source: Path, elsewhere: Path) -> None:
+    """List a second torrent in the client, whose content path is *elsewhere*.
+
+    Args:
+        ctx: The ingest context.
+        source: The left source, the first torrent's content path.
+        elsewhere: The second torrent's content path.
+    """
+    client = cast_client(ctx)
+    other = _torrent("Another.Release.2023.1080p-GRP", "hash_other")
+    client.get_all_hashes.return_value = {HASH, other.hash}
+    client.get_by_hashes.return_value = [_torrent(NAME, HASH), other]
+    client.get_content_path.side_effect = lambda torrent: source if torrent.hash == HASH else elsewhere
+
+
+def test_a_torrent_whose_files_are_not_there_yet_holds_nothing_of_the_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unrelated entry of the client queued before its files exist does not keep every left source.
+
+    Its content path is read missing; a path that is not there was answered as overlapping, so on a
+    shared client one such torrent withheld the cleanup of every left source, on every run.
+    """
+    ctx, source, _filed = _left_and_filed(tmp_path, monkeypatch)
+    _with_another_torrent_at(ctx, source, tmp_path / "downloads" / "Another.Release.2023.1080p-GRP")
+
+    ingest_one(_torrent(NAME, HASH), ctx)
+
+    assert not source.exists()
+    assert not _said_left(ctx, source)
+
+
+def test_a_torrent_whose_missing_files_lie_in_the_source_still_holds_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A content path that is not there but lies inside the source is a torrent of these files: kept."""
+    ctx, source, _filed = _left_and_filed(tmp_path, monkeypatch)
+    _with_another_torrent_at(ctx, source, source / "not-written-yet.mkv")
+
+    ingest_one(_torrent(NAME, HASH), ctx)
+
+    assert {name: (source / name).read_bytes() for name in CONTENT} == CONTENT
+    assert _said_left(ctx, source)
+
+
+def test_a_content_path_that_cannot_be_read_still_holds_the_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only a path read missing is cleared: one that answers an error holds the source, as any doubt does."""
+    ctx, source, _filed = _left_and_filed(tmp_path, monkeypatch)
+    elsewhere = tmp_path / "downloads" / "unreadable"
+    _with_another_torrent_at(ctx, source, elsewhere)
+    real_samefile = os.path.samefile
+
+    def samefile(first: str | os.PathLike[str], second: str | os.PathLike[str]) -> bool:
+        if Path(second) == elsewhere or Path(first) == elsewhere:
+            raise OSError(errno.EIO, os.strerror(errno.EIO))
+        return real_samefile(first, second)
+
+    monkeypatch.setattr(os.path, "samefile", samefile)
+
+    ingest_one(_torrent(NAME, HASH), ctx)
+
+    assert {name: (source / name).read_bytes() for name in CONTENT} == CONTENT
+    assert _said_left(ctx, source)

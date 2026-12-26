@@ -759,6 +759,10 @@ def _read_presence(path: Path) -> bool | None:
 def _overlaps(first: Path, second: Path) -> bool:
     """Tell whether two paths are the same file, or one lies inside the other.
 
+    A path read missing is no file of the other's, yet it can still be named inside the other (a torrent
+    whose files are not written yet): the two are then compared as they are spelled, symlinks of the
+    part that exists resolved. Any other failure to read is a doubt, and a doubt overlaps.
+
     Args:
         first: A path.
         second: Another path.
@@ -769,6 +773,8 @@ def _overlaps(first: Path, second: Path) -> bool:
     try:
         if os.path.samefile(first, second):
             return True
+    except FileNotFoundError:
+        pass
     except OSError:
         return True
     first_real, second_real = Path(os.path.realpath(first)), Path(os.path.realpath(second))
