@@ -3411,6 +3411,7 @@
           "external_ids_already_present": "Ids already present",
           "skipped": "Left aside",
           "items_scanned": "Entries examined",
+          "files_scanned": "Files examined",
           "items_updated": "Entries completed",
           "items_skipped": "Entries left aside",
           "items_failed": "Entries failed",
@@ -3474,6 +3475,17 @@
           "ghost_items_lower_bound": "In a dry run, the entries whose folder no longer exists may be more than this count.",
           "interrupted": "The read was interrupted before the end.",
           "frozen": "This disk was not checked: it did not answer as usual."
+        },
+        "trial": {
+          "items_updated": "Entries that would be completed",
+          "ids_added_count": "Ids that would be added",
+          "ratings_added_count": "Ratings that would be added",
+          "canonical_provider_populated": "Reference providers that would be filled in",
+          "external_ids_seeded_with_canonical": "Ids that would be filled in with the provider",
+          "external_ids_seeded_alone": "Ids that would be filled in alone",
+          "plan": "Groups that would be handled",
+          "episode_level_fixed": "Files that would be attached to an episode",
+          "item_level_fixed": "Files that would be attached to an entry"
         },
         "reasons": {
           "no_dispatch_path": "no known folder",

@@ -59,16 +59,29 @@ function nameOf(entry: unknown): string | null {
 }
 
 /**
+ * The words a field's key is said in.
+ *
+ * SOME COMMANDS PRINT ONE KEY FOR A TRIAL AND FOR A REAL RUN: a trial's count is what would change, never what did.
+ *
+ * @param key Its name in the command's output.
+ * @param trial Whether the run was a trial, which changes nothing.
+ * @returns Its label.
+ */
+const labelOf = (key: string, trial: boolean): string =>
+  i18next.t(trial && i18next.exists(`${WORDS}.trial.${key}`) ? `${WORDS}.trial.${key}` : `${WORDS}.fields.${key}`);
+
+/**
  * Says one field of a result.
  *
  * @param key Its name in the command's output.
  * @param value Its value.
+ * @param trial Whether the run was a trial, which changes nothing.
  * @returns Its lines, none when nothing is owed.
  */
-function told(key: string, value: unknown): Told {
+function told(key: string, value: unknown, trial: boolean): Told {
   if (SAID_ELSEWHERE.has(key) || value === null || value === false) return { lines: [], untold: false };
   if (!i18next.exists(`${WORDS}.fields.${key}`)) return { lines: [], untold: true };
-  const label = i18next.t(`${WORDS}.fields.${key}`);
+  const label = labelOf(key, trial);
   // A FLAG IS A SENTENCE, said when it is true.
   if (value === true) return { lines: [label], untold: false };
   if (typeof value === "number" || typeof value === "string") return { lines: [fact(label, value)], untold: false };
@@ -96,7 +109,8 @@ function told(key: string, value: unknown): Told {
  * @returns Its lines; the sober sentence alone when no field has words.
  */
 function resultLines(result: Named): string[] {
-  const fields = Object.entries(result).map(([key, value]) => told(key, value));
+  const trial = result.dry_run === true || result.apply === false;
+  const fields = Object.entries(result).map(([key, value]) => told(key, value, trial));
   const lines = fields.flatMap((field) => field.lines);
   if (lines.length === 0) return [i18next.t(`${WORDS}.untold`)];
   return fields.some((field) => field.untold) ? [...lines, i18next.t(`${WORDS}.more`)] : lines;

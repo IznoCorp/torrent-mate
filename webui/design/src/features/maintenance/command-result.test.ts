@@ -61,6 +61,33 @@ describe("a command's result", () => {
   });
 });
 
+describe("a trial's result", () => {
+  // THE COMMANDS THAT PRINT ONE KEY FOR A TRIAL AND FOR A REAL RUN: in a trial the count is what would change.
+  const SHARED: [flag: string, trial: boolean, counts: object][] = [
+    ["dry_run", true, { items_updated: 12, ids_added_count: 30, ratings_added_count: 5 }],
+    ["dry_run", true, { canonical_provider_populated: 3, external_ids_seeded_with_canonical: 2, external_ids_seeded_alone: 1 }],
+    ["apply", false, { episode_level_fixed: 2, item_level_fixed: 1 }],
+    ["apply", false, { plan: [{ survivor: 1, reason: "newest", deleted: [2] }] }],
+  ];
+
+  it("never says as done what only a real run does", () => {
+    for (const [flag, trial, counts] of SHARED) {
+      const real = said({ [flag]: !trial, ...counts }).split("\n");
+      const dry = said({ [flag]: trial, ...counts }).split("\n");
+      expect(real).toEqual(Object.entries(counts).map(([key, value]) => `${field(key)} : ${Array.isArray(value) ? value.length : value}`));
+      expect(dry).toHaveLength(real.length);
+      for (const line of dry) {
+        expect(real).not.toContain(line);
+        expect(line).toMatch(/ser(?:ait|aient) /); // french-ok: the conditional a trial speaks in
+      }
+    }
+  });
+
+  it("keeps the words of what a trial does measure", () => {
+    expect(said({ dry_run: true, items_scanned: 9 })).toBe(`${field("items_scanned")} : 9`);
+  });
+});
+
 describe("a result nobody worded", () => {
   const untold = i18next.t("panels.maintenance.result.untold");
 

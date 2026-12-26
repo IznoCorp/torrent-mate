@@ -129,6 +129,8 @@ def test_every_field_a_command_prints_has_words(language: str) -> None:
     fields = every_field()
     assert {"rows_to_delete", "repair_would_drain", "ghost_items", "would_retire", "nfo_unreadable"} <= fields
     assert fields - UNSAID - set(words) == set()
+    trial = resource["panels"]["maintenance"]["result"]["trial"]
+    assert set(trial) <= fields, "a trial's words name a field no command prints"
 
 
 @pytest.fixture

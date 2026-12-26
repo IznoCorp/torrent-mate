@@ -3411,6 +3411,7 @@
           "external_ids_already_present": "Identifiants déjà présents",
           "skipped": "Laissés de côté",
           "items_scanned": "Fiches examinées",
+          "files_scanned": "Fichiers examinés",
           "items_updated": "Fiches complétées",
           "items_skipped": "Fiches laissées de côté",
           "items_failed": "Fiches en échec",
@@ -3474,6 +3475,17 @@
           "ghost_items_lower_bound": "À blanc, les fiches dont le dossier n'existe plus peuvent être plus nombreuses que ce compte.",
           "interrupted": "Le parcours a été interrompu avant la fin.",
           "frozen": "Ce disque n'a pas été vérifié : il ne répondait pas comme d'habitude."
+        },
+        "trial": {
+          "items_updated": "Fiches qui seraient complétées",
+          "ids_added_count": "Identifiants qui seraient ajoutés",
+          "ratings_added_count": "Notes qui seraient ajoutées",
+          "canonical_provider_populated": "Fournisseurs de référence qui seraient renseignés",
+          "external_ids_seeded_with_canonical": "Identifiants qui seraient renseignés avec le fournisseur",
+          "external_ids_seeded_alone": "Identifiants qui seraient renseignés seuls",
+          "plan": "Groupes qui seraient traités",
+          "episode_level_fixed": "Fichiers qui seraient rattachés à un épisode",
+          "item_level_fixed": "Fichiers qui seraient rattachés à une fiche"
         },
         "reasons": {
           "no_dispatch_path": "sans dossier connu",
