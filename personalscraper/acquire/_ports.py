@@ -703,7 +703,12 @@ class StallWatchSubStore(Protocol):
         ...
 
     def settle_withheld(
-        self, reason: str | None, standing: Mapping[str, float], dead: Collection[str], now: int
+        self,
+        reason: str | None,
+        standing: Mapping[str, float],
+        dead: Collection[str],
+        now: int,
+        left: Mapping[str, str] | None = None,
     ) -> None:
         """Settle the downloads whose replacement is held back after a pass, in one transaction (row 954)."""
         ...

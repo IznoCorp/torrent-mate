@@ -136,6 +136,8 @@ _WithheldReason = Literal[
     "transfer_unreadable",
     "pass_gap",
     "connection_recent",
+    "size_unknown",
+    "download_path_unknown",
 ]
 
 

@@ -91,7 +91,7 @@ from __future__ import annotations
 
 import os
 import shutil
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Protocol
@@ -759,7 +759,11 @@ def _try_read_grabs(
 
 
 def _record_withheld(
-    store: AcquireStore, readings: Collection[_Reading] | None, reason: WithheldBecause | None, now: float
+    store: AcquireStore,
+    readings: Collection[_Reading] | None,
+    reason: WithheldBecause | None,
+    now: float,
+    left: Mapping[str, str] | None = None,
 ) -> None:
     """Settle which downloads the reswitch holds the replacement of back, after the pass's decision (row 954).
 
@@ -775,6 +779,8 @@ def _record_withheld(
         readings: The pass's readings, ``None`` when they could not be read.
         reason: The pass's ``withheld`` code, ``None`` when it held nothing back.
         now: Current Unix epoch seconds.
+        left: Lower-case hash → ``size_unknown`` or ``download_path_unknown``, for each download a pass that
+            judged left in place though dead: said where the screens read it, like a withholding (rows 994-998).
     """
     if readings is None:
         return
@@ -786,7 +792,7 @@ def _record_withheld(
             if read.grabbed_hash.lower() in grabbed and read.verdict is not StallVerdict.HEALTHY
         }
         dead = {read.grabbed_hash.lower() for read in readings if read.verdict is StallVerdict.STALLED_DEAD}
-        store.stall_watch.settle_withheld(reason, standing, dead, int(now))
+        store.stall_watch.settle_withheld(reason, standing, dead, int(now), left)
     except Exception as exc:  # noqa: BLE001 — the record is advisory: the pass's outcome stands
         log.warning("acquire.reswitch.withheld_unrecorded", error_class=type(exc).__name__)
 
@@ -943,6 +949,8 @@ def reswitch_stalled(
     delete_raised: list[tuple[str, str]] = []
     size_unknown: list[str] = []
     download_path_unknown: list[str] = []
+    # The dead downloads this pass leaves in place, each with its own cause, for the screens (rows 994-998).
+    left: dict[str, str] = {}
     # A switch that raised stops the pass: what it did is said, and the pass is no read pass (round 2 finding 1).
     failed = False
     stopped: tuple[str, str, StoppedWhere] | None = None
@@ -954,12 +962,14 @@ def reswitch_stalled(
             # client does not state is no reading. This grab stays, said; the others are judged.
             log.info("acquire.reswitch.download_path_unknown", info_hash=info_hash)
             download_path_unknown.append(item.name)
+            left[info_hash] = "download_path_unknown"
             continue
         if unread == "size_unknown":
             # A size the client does not say is no reading of room on the disk (round 1 finding 2): this grab
             # stays, said; the others are judged, so a magnet without metadata never holds every switch.
             log.info("acquire.reswitch.size_unknown", info_hash=info_hash)
             size_unknown.append(item.name)
+            left[info_hash] = "size_unknown"
             continue
 
         try:
@@ -1038,7 +1048,7 @@ def reswitch_stalled(
         except Exception as exc:  # noqa: BLE001 — unrecorded, the next pass reads a gap and switches nothing
             log.warning("acquire.reswitch.read_pass_unrecorded", error=type(exc).__name__)
     # The pass held nothing back: a download read moving, complete, switched or gone leaves the record (row 954).
-    _record_withheld(store, readings, None, now)
+    _record_withheld(store, readings, None, now, left)
     return ReswitchSummary(
         checked=len(readings),
         reswitched=reswitched,

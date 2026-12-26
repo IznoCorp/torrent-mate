@@ -2923,6 +2923,8 @@
         "transfer_unreadable": "qBittorrent's transfer rate could not be read",
         "pass_gap": "the previous pass is too old: the stall delay starts over from zero",
         "connection_recent": "qBittorrent's connection has been back for too short a time: the stall delay starts over from zero",
+        "size_unknown": "qBittorrent does not say this download's size yet: the free space cannot be checked",
+        "download_path_unknown": "qBittorrent does not say the folder this download is written to: its disk cannot be checked",
         "unknown": "unknown cause"
       }
     },
@@ -3944,7 +3946,8 @@
       "follow_shared": "Other accounts follow this title too: each one pauses it for itself.",
       "release_unavailable": "This release cannot be grabbed now: it is still being searched or grabbed, or already done.",
       "season_unknown": "The episode list of this show is not known yet. Its season cannot be asked for now.",
-      "nothing_sought": "Nothing waits on a search for this title: no search was started."
+      "nothing_sought": "Nothing waits on a search for this title: no search was started.",
+      "store_quarantined": "The acquisitions database was set aside because it is damaged: nothing is read or started until it is restored on the server."
     },
     "follow": {
       "not_restorable": "Nothing was removed under this title: there is nothing to put back.",

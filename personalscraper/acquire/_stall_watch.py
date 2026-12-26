@@ -231,7 +231,12 @@ class _StallWatchSubStore:
         return int(last), (int(since) if since is not None else None)
 
     def settle_withheld(
-        self, reason: str | None, standing: Mapping[str, float], dead: Collection[str], now: int
+        self,
+        reason: str | None,
+        standing: Mapping[str, float],
+        dead: Collection[str],
+        now: int,
+        left: Mapping[str, str] | None = None,
     ) -> None:
         """Settle the downloads held back after a pass, in ONE transaction (row 954).
 
@@ -246,25 +251,29 @@ class _StallWatchSubStore:
             standing: Lower-case hash → progress, of every download this pass read incomplete and not healthy.
             dead: Lower-case hashes this pass judged dead (read before a withholding dates the marks again).
             now: Unix epoch seconds of the pass.
+            left: Lower-case hash → the cause of its own, for each download a pass that judged left in
+                place though dead (its size, or the folder it writes to, the client does not say): written
+                like a withholding, for that download alone.
         """
         with self._write_tx(self._conn):
             rows = {row[0]: row[1] for row in self._conn.execute("SELECT info_hash, progress FROM reswitch_withheld")}
             for info_hash, held_at in rows.items():
                 if info_hash not in standing or standing[info_hash] > held_at:
                     self._conn.execute("DELETE FROM reswitch_withheld WHERE info_hash = ?", (info_hash,))
-            if reason is None:
-                return
             for info_hash in standing:
+                cause = reason if reason is not None else (left or {}).get(info_hash)
+                if cause is None:
+                    continue
                 if info_hash in rows and standing[info_hash] <= rows[info_hash]:
                     self._conn.execute(
                         "UPDATE reswitch_withheld SET reason = ?, read_at = ? WHERE info_hash = ?",
-                        (reason, now, info_hash),
+                        (cause, now, info_hash),
                     )
                 elif info_hash in dead:
                     self._conn.execute(
                         "INSERT OR REPLACE INTO reswitch_withheld (info_hash, reason, since, read_at, progress) "
                         "VALUES (?, ?, ?, ?, ?)",
-                        (info_hash, reason, now, now, standing[info_hash]),
+                        (info_hash, cause, now, now, standing[info_hash]),
                     )
 
     def withheld(self, info_hashes: Collection[str]) -> dict[str, ReplacementWithheld]:

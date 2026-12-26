@@ -12705,9 +12705,11 @@
               "client_idle",
               "transfer_unreadable",
               "pass_gap",
-              "connection_recent"
+              "connection_recent",
+              "size_unknown",
+              "download_path_unknown"
             ],
-            "description": "the cause the latest pass read, as a token the interface words: `all_stalled` and `all_broken`, every incomplete download stalled or broken together; `download_root_absent`, `download_root_unknown`, `download_root_unmounted`, `free_space_unreadable`, `disk_full`, the folder or the disk it writes to; `client_disconnected`, `connection_unreadable`, `connection_unknown`, `client_idle`, `transfer_unreadable`, the client's connection or transfers; `pass_gap`, the previous pass too old; `connection_recent`, the client's connection not seen up for one whole stall delay; `marks_unreadable`, the stall records could not be read or written"
+            "description": "the cause the latest pass read, as a token the interface words: `all_stalled` and `all_broken`, every incomplete download stalled or broken together; `download_root_absent`, `download_root_unknown`, `download_root_unmounted`, `free_space_unreadable`, `disk_full`, the folder or the disk it writes to; `client_disconnected`, `connection_unreadable`, `connection_unknown`, `client_idle`, `transfer_unreadable`, the client's connection or transfers; `pass_gap`, the previous pass too old; `connection_recent`, the client's connection not seen up for one whole stall delay; `marks_unreadable`, the stall records could not be read or written; `size_unknown`, `download_path_unknown`, this download alone judged dead and left in place by a pass that judged, because the client says neither its size nor the folder it writes to"
           },
           "since": {
             "type": "number",
@@ -14811,6 +14813,7 @@
           "acquisition.release_unavailable",
           "acquisition.season_unknown",
           "acquisition.nothing_sought",
+          "acquisition.store_quarantined",
           "follow.not_restorable",
           "follow.ambiguous",
           "follow.paused",
