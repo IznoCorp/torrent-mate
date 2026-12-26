@@ -165,11 +165,10 @@ def _restore_disk_mounts(
         row = disk_repo.get_by_label(conn, disk_cfg.id)
         if row is None or row.is_mounted == 1:
             continue
-        if is_sandboxed() and _holds_files(conn, row.id):
-            # A COPIED ROW IS NOT REPOINTED (row 815): an unmounted row that already holds files was filled
-            # elsewhere. Pointed at the sandbox's own root, a full scan finds none of them there and
-            # retires them all. A sandbox's own row that went unmounted holds its files too: it stays
-            # unmounted until an operator's act, which is the reading that retires nothing.
+        if is_sandboxed() and _holds_files_found_nowhere_under(conn, row.id, disk_cfg.path):
+            # A COPIED ROW IS NOT REPOINTED (row 815): an unmounted row whose files are not under this
+            # environment's root was filled elsewhere. Pointed here, a full scan finds none of them and
+            # retires them all. The sandbox's own row, whose files are there, comes back as before.
             log.warning("indexer.disk.mount_not_restored_in_sandbox", disk_id=disk_cfg.id)
             continue
         candidate = replace(row, mount_path=str(disk_cfg.path))
@@ -181,22 +180,28 @@ def _restore_disk_mounts(
     return restored
 
 
-def _holds_files(conn: sqlite3.Connection, disk_id: int) -> bool:
-    """Whether the index holds a live file on a disk.
+#: How many indexed files are looked for under a root before a row is read as filled elsewhere.
+_FOUND_SAMPLE = 25
+
+
+def _holds_files_found_nowhere_under(conn: sqlite3.Connection, disk_id: int, root: Path) -> bool:
+    """Whether a disk row holds live files and none of a sample of them is under a root.
 
     Args:
         conn: Open SQLite connection.
         disk_id: The disk row.
+        root: The root the row would be pointed at.
 
     Returns:
-        ``True`` when at least one file row not retired sits under a path of the disk.
+        ``True`` when the row holds at least one live file and no sampled one exists under *root*; ``False``
+        for a row holding no file, and as soon as one sampled file is found there.
     """
-    row = conn.execute(
-        "SELECT 1 FROM media_file f JOIN path p ON p.id = f.path_id"
-        " WHERE p.disk_id = ? AND f.deleted_at IS NULL LIMIT 1",
-        (disk_id,),
-    ).fetchone()
-    return row is not None
+    sample = conn.execute(
+        "SELECT p.rel_path, f.filename FROM media_file f JOIN path p ON p.id = f.path_id"
+        " WHERE p.disk_id = ? AND f.deleted_at IS NULL ORDER BY f.id LIMIT ?",
+        (disk_id, _FOUND_SAMPLE),
+    ).fetchall()
+    return bool(sample) and not any((root / rel_path / filename).exists() for rel_path, filename in sample)
 
 
 def build_fs_type_overrides(cfg_disks: Sequence[DiskConfig]) -> dict[str, str]:

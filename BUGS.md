@@ -67,18 +67,14 @@ reads no download.
 
 Files and index: [694] a film the sorter
 parked tells no screen · [699] the name cleaner eats title words · [725] a left ingest source is never
-cleaned · [688] a second library folder after a staging rename (not established) · [650] trailer
-intermediates in the media folder · [728, 804, 815, 951, 752, 789] index edge cases on a
-new, small or copied disk · [preprod reading] a scanner move whose source path is
-written in decomposed Unicode stays pending in `index_outbox` (preprod row 10, « Le Règne animal
-(2023) »; cause not established, `indexer/outbox/_drain.py:698`), and Système cannot say since when
-a write waits: the contract serves no age of the oldest pending write (a field on `IndexFact`).
+cleaned · [650] trailer intermediates in the media folder · [951] a path row kept by retired file rows
+keeps its old spelling after its folder is deleted, and a folder re-created under the same name is
+indexed under it · [804] the bulk-change freeze of a walk is said on the command line only (exit 3):
+no screen says a walk is frozen nor what lifts it (`indexer/scanner/_merkle_gate.py`).
 
 Screens and words: [895] « À jour » beside a pending
 ask · [811, 813] two titles for one medium, no date
-on an announced film · [886] no refusal cause per request · [987] the rescrape
-toast when the guard skips (the toast is said when the ask is accepted, `features/media/media-verbs.ts:94`;
-the guard skips the item later, inside the run, and no event carries that outcome to the sheet) · [551] « En file » on a season is kept in the
+on an announced film · [886] no refusal cause per request · [551] « En file » on a season is kept in the
 browser only (`features/media/queued-seasons.ts`): the server serves no queued state of a season's ask,
 so the mark is lost on a reload; needs a contract field, not built on 2026-12-26 · [554] a read no
 stream event names stays as first read until a reload: no refetch on focus (`lib/query-client.ts:56-68`);
@@ -86,10 +82,7 @@ a reconnection replays the missed events by cursor (`lib/relay.ts`), and no fals
 established from it on 2026-12-26 · [765] the journey panel may keep an empty answer under the infinite
 stale time (the old `panel-journey.ts:230`; the file has moved since and the case was not reproduced on
 2026-12-26) · [850] a write the outbox holds is announced as done by the verbs that do not read the held
-answer; the system levers and « Vu » now say it, the other call sites of `send` were not read again ·
-[preprod reading] two posters for
-one film: the library tile draws the folder's poster file, taken in the artwork language (English by
-default, `conf/models/scraper.py:38`), the torrent card the follow's French poster.
+answer; the system levers and « Vu » now say it, the other call sites of `send` were not read again.
 
 Settings and accounts: [887] no economy fields for a tracker without its block: the block's required keys
 (`target_ratio`, `min_seed_time`) must be written together, which one setting's editor cannot do

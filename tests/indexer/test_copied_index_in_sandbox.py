@@ -86,7 +86,7 @@ def _restore(conn: sqlite3.Connection, tmp_path: Path, *, sandboxed: bool) -> in
         return _restore_disk_mounts(conn, listed)
 
 
-def test_a_sandbox_does_not_repoint_an_unmounted_row_that_holds_files(conn: sqlite3.Connection, tmp_path: Path) -> None:
+def test_a_sandbox_does_not_repoint_a_row_whose_files_are_elsewhere(conn: sqlite3.Connection, tmp_path: Path) -> None:
     """The copied row keeps no mount path: no full scan can retire the files it holds."""
     disk_id = _disk(conn, "disk", None)
     _live_file(conn, disk_id)
@@ -99,6 +99,18 @@ def test_a_sandbox_does_not_repoint_an_unmounted_row_that_holds_files(conn: sqli
 def test_a_sandbox_restores_an_empty_row(conn: sqlite3.Connection, tmp_path: Path) -> None:
     """A row holding no file has nothing a scan could retire: its mount comes back."""
     disk_id = _disk(conn, "disk", None)
+
+    assert _restore(conn, tmp_path, sandboxed=True) == 1
+    assert conn.execute("SELECT mount_path FROM disk WHERE id = ?", (disk_id,)).fetchone()[0] == str(tmp_path)
+
+
+def test_a_sandbox_restores_its_own_row_whose_files_are_there(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    """The sandbox's own disk that went away and came back holds its files under its root: its mount comes back."""
+    disk_id = _disk(conn, "disk", None)
+    _live_file(conn, disk_id)
+    film = tmp_path / "films" / "Film (2031)"
+    film.mkdir(parents=True)
+    (film / "f.mkv").write_bytes(b"v")
 
     assert _restore(conn, tmp_path, sandboxed=True) == 1
     assert conn.execute("SELECT mount_path FROM disk WHERE id = ?", (disk_id,)).fetchone()[0] == str(tmp_path)
