@@ -10,7 +10,7 @@ import { body, emptyNote, foldedCards, posterGrid, section as sectionClass, swip
 import { Markup, emptyNoteMarkup, sectionInnerMarkup } from "../../ui/markup";
 import { Disclosure } from "../../ui/disclosure";
 import { posterArtwork, useEngineDrawing } from "../../lib/engine-drawing";
-import { mediumCardMarkup } from "./card-markup";
+import { mediumCardMarkup, type MediumCardFoot } from "./card-markup";
 import { swipeRowMarkup } from "../../ui/rows";
 import { tileMarkup } from "../../ui/tile";
 import { tileBadgeOf } from "./tile-badge";
@@ -32,7 +32,7 @@ import {
   nextSearchSentence,
   askSentence,
 } from "./follow-vocabulary";
-import { heldPickSentence, outcomeSentence, refusedByProfile } from "../../lib/follow-outcome";
+import { heldPickSentence, outcomeSentence, refusedByProfile, costDoor } from "../../lib/follow-outcome";
 
 // The swipe action a follow that can be searched again reveals. It is a
 // data-ATTRIBUTE VALUE the document-level delegation dispatches on — a contract
@@ -113,7 +113,8 @@ export function FollowsTab(): ReactElement {
       heldPickSentence(follow.pickHeld, t),
       askSentence(follow, nextSearchAt)
       // A FILM AWAITED WHOSE ASKS THE SERVER DOES NOT COUNT still says it is not searched before its release.
-      ?? (follow.releaseDate != null ? nextSearchSentence(follow, nextSearchAt) : null)
+      ?? (follow.releaseDate != null || (follow.releaseUndated === true && follow.status === "disabled")
+        ? nextSearchSentence(follow, nextSearchAt) : null)
       ?? (follow.status === "pending"
         ? [
             outcomeSentence(follow, t),
@@ -154,6 +155,17 @@ export function FollowsTab(): ReactElement {
         .join(" · ") || undefined,
   });
 
+  // THE WAY OUT OF A SEARCH THAT REFUSED EVERY RELEASE, one tap away (row 857): the setting where a cost limit of the
+  // configuration did, his profile where one of its demands did — the profile lifts no ceiling.
+  const wayOutOf = (follow: Follow): MediumCardFoot | undefined => {
+    if (follow.status !== "pending") return undefined;
+    const cost = costDoor(follow.searchRefusals, t);
+    if (cost !== null) return { label: cost.label, attributes: { "data-open-setting": cost.setting } };
+    return refusedByProfile(follow)
+      ? { label: t("screens.releases.openProfile"), attributes: { "data-profile": follow.title, [`data-${FOLLOW_KEY}`]: carriedId(followKeyOf(follow)) } }
+      : undefined;
+  };
+
   const rowOf = (follow: Follow, showStatus: boolean) => {
     const offered = (verb: string, markup: string) => (actOffered(verb, follow, rights) ? markup : "");
     const title = escapeHtml(follow.title);
@@ -168,14 +180,11 @@ export function FollowsTab(): ReactElement {
       ? "screens.acquisition.swipeResume"
       : follow.kind === "movie" ? "screens.acquisition.swipeStopSearching" : "screens.acquisition.swipePause";
     return swipeRowMarkup(
-      // EVERY RELEASE REFUSED BY ONE DEMAND OF HIS PROFILE: the profile is the way out, one tap away (row 857).
-      mediumCardMarkup(descriptorOf(follow, showStatus), follow.status === "pending" && refusedByProfile(follow)
-        ? offeredFeet({ label: t("screens.releases.openProfile"), attributes: { "data-profile": follow.title, [`data-${FOLLOW_KEY}`]: carriedId(followKeyOf(follow)) } }, follow, rights)
-        : undefined),
+      mediumCardMarkup(descriptorOf(follow, showStatus), offeredFeet(wayOutOf(follow), follow, rights)),
       keyed("pause", `<button class="${swipeAction({ tone: "pause" })}" data-part="swipe/action" data-action="pause" data-swipeact="pause" data-pause="${title}" data-${FOLLOW_KEY}="${key}">${svgIcon(paused ? icons.play : icons.pause)}${t(pauseLabel)}</button>`)
         + keyed("remove", `<button class="${swipeAction({ tone: "remove" })}" data-part="swipe/action" data-action="remove" data-swipeact="remove" data-remove="${title}" data-${FOLLOW_KEY}="${key}">${svgIcon(icons.trash)}${t("screens.acquisition.swipeRemove")}</button>`),
       follow.status === "pending" || follow.status === "to_grab"
-        ? offered("search-again", `<button class="${swipeAction({ tone: "resume" })}" data-part="swipe/action" data-action="resume" data-swipeact="${SEARCH_AGAIN}" data-search-again="${title}">${svgIcon(icons.refresh)}${t("screens.acquisition.swipeSearch")}</button>`)
+        ? keyed("search-again", `<button class="${swipeAction({ tone: "resume" })}" data-part="swipe/action" data-action="resume" data-swipeact="${SEARCH_AGAIN}" data-search-again="${title}" data-${FOLLOW_KEY}="${key}">${svgIcon(icons.refresh)}${t("screens.acquisition.swipeSearch")}</button>`)
         : "",
     );
   };

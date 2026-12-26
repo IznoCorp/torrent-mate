@@ -8,8 +8,12 @@
 import i18next from "i18next";
 import { escapeHtml } from "../../lib/markup-text";
 import { dateLabel, dayOf } from "../../lib/clock";
+import { costDoor, filteredWord, refusalSentence } from "../../lib/follow-outcome";
 import { heldOverTotal } from "../../lib/season-rows";
 import type { Follow, FollowSubject } from "./types";
+
+// The status of a follow its requesters paused, as the contract names it.
+const PAUSED_STATUS = "disabled";
 
 /** The tone of a status chip, by status token. */
 export const STATUS_TONE: Record<string, string> = {
@@ -279,10 +283,15 @@ const ASK_OUTCOMES = [
  * found, beside « Non vérifié ». One outcome is named once; several are counted apart.
  *
  * @param counts The server's `askCounts` of the follow.
+ * @param refusals What its latest refused search said: it words the one ask it is of (« au-dessus de 15 Gio »);
+ *   over several, it is one of them alone, and says nothing of the others.
  * @returns The line, or null where no ask is counted.
  */
-export function askLine(counts: NonNullable<Follow["askCounts"]>): string | null {
-  const present = ASK_OUTCOMES.map(([name, key]) => ({ count: counts[name], word: i18next.t(key, { count: counts[name] }) }))
+export function askLine(counts: NonNullable<Follow["askCounts"]>, refusals?: Follow["searchRefusals"]): string | null {
+  const present = ASK_OUTCOMES.map(([name, key]) => ({
+    count: counts[name],
+    word: name === "allFiltered" && counts.allFiltered === 1 ? filteredWord(refusals, i18next.t) : i18next.t(key, { count: counts[name] }),
+  }))
     .filter((outcome) => outcome.count > 0);
   if (present.length === 0) return null;
   const total = present.reduce((sum, outcome) => sum + outcome.count, 0);
@@ -301,8 +310,17 @@ export function askLine(counts: NonNullable<Follow["askCounts"]>): string | null
  * @returns The sentence, or null while the schedule is unread.
  */
 export function nextSearchSentence(
-  follow: Pick<Follow, "nextSearchAt" | "releaseDate">, fire: string | null | undefined,
+  follow: Pick<Follow, "nextSearchAt" | "releaseDate"> & { status?: string; releaseUndated?: boolean },
+  fire: string | null | undefined,
 ): string | null {
+  // NO PASS TAKES A PAUSED FOLLOW: an hour promised there was never kept. A film not out yet says its date, paused or
+  // not, since its chip then says « En pause » and nothing else on the card says when it is released.
+  if (follow.status === PAUSED_STATUS) {
+    if (follow.releaseDate != null)
+      return i18next.t("surfaces.card.awaitedRelease", { date: dateLabel(follow.releaseDate) ?? follow.releaseDate });
+    const paused = i18next.t("screens.acquisition.noSearchWhilePaused");
+    return follow.releaseUndated === true ? `${i18next.t("surfaces.card.awaitedUndated")} ${paused}` : paused;
+  }
   // A FILM WHOSE RELEASE IS AHEAD IS NOT SEARCHED BEFORE IT (row 813): no hour is promised, the wait is said.
   if (follow.releaseDate != null) return i18next.t("screens.acquisition.noSearchBeforeRelease");
   if (fire === undefined) return null;
@@ -320,8 +338,15 @@ export function nextSearchSentence(
  * @param fire The scheduler's next fire, as `nextSearchSentence` reads it.
  * @returns The sentence, or null where the server counts no ask for the follow.
  */
-export function askSentence(follow: Pick<Follow, "askCounts" | "nextSearchAt" | "releaseDate">, fire: string | null | undefined): string | null {
-  const line = follow.askCounts === undefined ? null : askLine(follow.askCounts);
+export function askSentence(
+  follow: Pick<Follow, "askCounts" | "nextSearchAt" | "releaseDate">
+    & Partial<Pick<Follow, "searchRefusals">> & { status?: string; releaseUndated?: boolean },
+  fire: string | null | undefined,
+): string | null {
+  const line = follow.askCounts === undefined ? null : askLine(follow.askCounts, follow.searchRefusals);
   if (line === null) return null;
-  return [`${line}.`, nextSearchSentence(follow, fire)].filter(Boolean).join(" ");
+  // SEVERAL ASKS REFUSED: the latest search says which row a cost limit refused, and by how much.
+  const costly = (follow.askCounts?.allFiltered ?? 0) > 1 && costDoor(follow.searchRefusals, i18next.t) !== null
+    ? refusalSentence(follow, i18next.t) : null;
+  return [`${line}.`, costly === null ? null : `${costly}.`, nextSearchSentence(follow, fire)].filter(Boolean).join(" ");
 }

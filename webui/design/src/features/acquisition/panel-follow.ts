@@ -40,10 +40,10 @@ import { pauseOffer } from "./acquisition-settings";
 import { accountQuery, heldRights } from "../../lib/account";
 import { isOwn } from "../../lib/rights";
 import { acquisitionStatusQuery, followsQuery, incompleteShowsQuery, type AcquisitionStatus } from "./queries";
-import { STATUS_TONE, askSentence, fractionMeta, followStatusLabel, nextSearchClock } from "./follow-vocabulary";
+import { STATUS_TONE, askSentence, nextSearchSentence, fractionMeta, followStatusLabel, nextSearchClock } from "./follow-vocabulary";
 import { CLOSED_TONE } from "./closure-markup";
 import { AWAITING_ANSWER_TONE } from "./card-markup";
-import { heldPickSentence, setAsideSentence } from "../../lib/follow-outcome";
+import { heldPickSentence, refusalSentence, setAsideSentence } from "../../lib/follow-outcome";
 
 /**
  * Whether the account is the follow's one requester, as the follow serves them.
@@ -243,8 +243,12 @@ function followPanel(
   // server's next search, read as the follows' line reads it: none scheduled
   // when it is null, never derived from the cadence.
   const nextSearchAt = cache.held<AcquisitionStatus>(acquisitionStatusQuery.queryKey)?.nextSearch;
-  const asks = askSentence(follow, nextSearchAt);
+  // A FILM AWAITED SAYS ITS RELEASE, paused or not, though no ask of it is counted yet.
+  const awaited = follow.releaseDate != null || (follow.releaseUndated === true && follow.status === "disabled");
+  const asks = askSentence(follow, nextSearchAt) ?? (awaited ? nextSearchSentence(follow, nextSearchAt) : null);
   const setAside = setAsideSentence(follow, translate);
+  // WHAT REFUSED EVERY RELEASE, in its card's own sentence: the panel the card opens offered the way out and not why.
+  const refused = follow.status === "pending" && !facts.toTake ? refusalSentence(follow, translate) : null;
   const taken = facts.toTake
     ? nextSearchAt
       ? translate("panels.follow.foundNextPassAt", { at: nextSearchClock(nextSearchAt) })
@@ -306,6 +310,7 @@ function followPanel(
       // air date. The sheet's « Hors catalogue ou sans date » line, in the panel's words.
       !isFilm && facts.apart > 0 ? { type: "note", text: translate("panels.follow.apart", { count: facts.apart }) } : null,
       // WHAT THE FOLLOW'S ASKS SAY, counted per outcome, as its card says it (row 633).
+      facts.isFollowed && refused && asks?.includes(refused) !== true ? { type: "note", text: `${refused}.` } : null,
       facts.isFollowed && asks ? { type: "note", text: asks } : null,
       facts.origin ? { type: "note", text: facts.origin } : null,
       // A FILM'S VARIANT draws no seasons and no episodes, not even a note

@@ -34,9 +34,12 @@ from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
 from personalscraper.app.acquisition import search as search_module
 from personalscraper.app.acquisition.follows import RefusalCause, SearchRefusals
 from personalscraper.app.acquisition.held_films import HeldFilm
+from personalscraper.app.acquisition.search_schedule import SearchFires
 from personalscraper.app.errors import AppUnavailable, RefusalCode
+from personalscraper.app.schedulers.scheduler import LiveSchedules
 from personalscraper.app.supervisor.model import JobKind, RunTrigger, Settlement
 from personalscraper.conf.models.config import Config
+from personalscraper.conf.models.schedules import SchedulesConfig
 from personalscraper.core.identity import MediaRef
 from personalscraper.http_v1.routes import acquisition as acquisition_routes
 
@@ -367,23 +370,36 @@ def _wait_on_a_search(
 
 
 def test_a_follow_waiting_on_a_search_serves_the_date_its_own_back_off_ends(
-    v1_client: ClientFactory, test_config: Config
+    v1_client: ClientFactory, test_config: Config, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """``nextSearchAt`` is the configured cadence's date for the row: composed with that policy, and on the wire."""
+    """``nextSearchAt`` is the pass that finds the row due: composed with the cadence and the schedule, on the wire."""
+    monkeypatch.setattr(LiveSchedules, "read", lambda _self: SchedulesConfig(enabled=True))
     client = v1_client()
     _follow(client)
     enqueued_at, last_search_at = _wait_on_a_search(test_config, SILO["providerId"], searched_ago=3_600)
 
     served = client.get("/acquisition/followed").json()[0]
 
-    expected = next_search_at(
+    due = next_search_at(
         cadence_from_config(test_config.acquire.cadence),
         now=int(time.time()),
         enqueued_at=enqueued_at,
         last_search_at=last_search_at,
     )
-    assert served["nextSearchAt"] == expected
+    assert served["nextSearchAt"] == SearchFires(lambda: SchedulesConfig(enabled=True)).first_from(due)
+    assert served["nextSearchAt"] >= due
     assert served["nextSearchAt"] > last_search_at
+
+
+def test_a_follow_no_pass_will_search_leaves_next_search_at_out_of_the_answer(
+    v1_client: ClientFactory, test_config: Config
+) -> None:
+    """The scheduler off (this configuration's): a waiting row is searched by nothing, and no date is promised."""
+    client = v1_client()
+    _follow(client)
+    _wait_on_a_search(test_config, SILO["providerId"], searched_ago=3_600)
+
+    assert "nextSearchAt" not in client.get("/acquisition/followed").json()[0]
 
 
 def test_a_follow_with_no_search_due_leaves_next_search_at_out_of_the_answer(v1_client: ClientFactory) -> None:

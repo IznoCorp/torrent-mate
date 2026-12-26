@@ -113,7 +113,7 @@ another heavy one. A cadence is changed per job under `schedules.jobs`, either k
 | `index-full` | `0 1 * * 1` | `0 1 * * 3` | yes |
 | `index-enrich` | `30 4 * * 0` | `0 5 * * 0` | yes |
 | `backfill-ids` | `0 5 * * 0` | `30 5 * * 0` | yes |
-| `suggestions-refresh` | `30 5 * * 0` | `0 6 * * 0` | |
+| `suggestions-refresh` | `30 5 * * *` | `0 6 * * *` | |
 | `library-catalogue-refresh` | `0 6 * * *` | `30 6 * * *` | |
 | `follow-detect` | `0 3 * * *` | `30 3 * * *` | |
 | `search` | `10 3,15 * * *` | `40 3,15 * * *` | |

@@ -86,7 +86,7 @@ export function openAbandonConfirm(title: string, mediaId: string | null): void 
       ],
     }],
     actions: [
-      { text: say("confirm"), tone: "danger", run: () => void quarantine(title, mediaId) },
+      { text: say("confirm"), tone: "danger", run: () => quarantine(title, mediaId) },
       { text: say("cancel"), tone: "ghost", dismiss: true },
     ],
   });

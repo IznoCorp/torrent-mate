@@ -107,6 +107,9 @@ export function primaryAction(facts: FollowFacts, rights?: Rights): Action | nul
     };
   // BLOCKED WITH NO FOLDER (the profile rejected every release found): the identification has nothing to
   // answer and the releases screen lists none, so the primary act opens the quality profile (row 615).
+  // OR THE SETTING OF THE COST LIMIT that refused them, which no profile lifts.
+  if (facts.toProfile && facts.costDoor != null)
+    return { text: facts.costDoor.label, icone: icons.sort, ton: "primary", target: { "open-setting": facts.costDoor.setting } };
   if (facts.toProfile)
     return {
       text: i18next.t("screens.releases.openProfile"), icone: icons.sort, ton: "primary",
@@ -247,6 +250,10 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
     // same door twice.
     sought && !facts.toProfile
       ? { text: say("otherRelease"), icone: icons.search, target: { releases: follow.title, ...onFollow(facts) } }
+      : null,
+    // THE COST LIMIT'S SETTING, where the panel does not already lead with it.
+    facts.costDoor != null && lead?.target?.["open-setting"] === undefined
+      ? { text: facts.costDoor.label, icone: icons.sort, target: { "open-setting": facts.costDoor.setting } }
       : null,
     beingAcquired && !facts.toProfile
       ? { text: say("qualityProfile"), icone: icons.sort, target: { profile: follow.title, ...onFollow(facts) } }

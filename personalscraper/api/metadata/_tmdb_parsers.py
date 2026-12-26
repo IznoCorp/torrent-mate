@@ -401,6 +401,7 @@ def parse_media_details(raw: dict[str, Any], provider: str) -> MediaDetails:
         original_language=_original_language(raw.get("original_language")),
         year=year,
         overview=raw.get("overview", "") or "",
+        overview_localized=bool(raw.get("overview")),
         genres=genres,
         runtime_minutes=runtime_minutes,
         rating=raw.get("vote_average"),

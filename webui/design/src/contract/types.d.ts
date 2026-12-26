@@ -2213,7 +2213,7 @@ export interface components {
             foundNothing?: boolean;
             /** @description the acquisition's last search found releases and the quality profile rejected every one (with `foundNothing`): the card says it in words, apart from « nothing found », and the row stays in « À traiter » — only a new profile or a conforming release lifts it. Left out otherwise (row 616). */
             allFiltered?: boolean;
-            /** @description when this acquisition's OWN cadence tier (its follow's override, else the global policy) makes its next search due, epoch seconds — the date the card gives, never the job's next fire. Left out for a row not waiting on a search, or never searched (the next pass takes it) (row 585, I-08). */
+            /** @description the search pass that finds this acquisition due again, epoch seconds: the first fire of the search job's schedule at or after the date its OWN cadence tier (its follow's override, else the global policy) makes it due. The follow gives the same date. Left out for a row not waiting on a search, never searched (the next pass takes it), or that no scheduled pass will take (the job or the scheduler off) (row 585, I-08). */
             nextSearchAt?: number;
             /** @description this acquisition replaces the copy the library holds, from the ask until the replacement ends, the follow removed with a torrent in flight included: the card says the held version will be replaced at the filing. Left out otherwise. */
             replacing?: boolean;
@@ -2333,7 +2333,7 @@ export interface components {
             nextAirDate: string | null;
             /** @description how many searches have run for it */
             searches: number;
-            /** @description when the search pass takes one of its WAITING rows again, epoch seconds: the sooner of their own cadence tiers' dates (the follow's override, else the global policy) — what Suivis says, never the scheduler's next fire, which skips a row whose back-off has not run out. Left out when no row waits on a search, or one was never searched (the next pass takes it) (row 611) */
+            /** @description the search pass that takes one of its WAITING rows again, epoch seconds: the first fire of the search job's schedule at or after the soonest of their own cadence tiers' dates (the follow's override, else the global policy). The queue's card gives the same date. Left out when no row waits on a search, one was never searched (the next pass takes it), the follow is paused, or no scheduled pass will run (the job or the scheduler off) (row 611) */
             nextSearchAt?: number;
             /** @description a row waiting on a search found releases and the quality profile rejected every one: the card says so, apart from « nothing found » (row 615). Left out otherwise */
             allFiltered?: boolean;
@@ -2373,7 +2373,7 @@ export interface components {
             replacing?: boolean;
             /**
              * Format: date
-             * @description a film's release date, while it is still ahead and nothing was found nor taken for the film: the card says « sortie prévue le … » and no scheduled search runs before it (a search the person asks runs all the same). Read from the provider at the follow and again by the detection, a day apart, while the film is not out. Left out for a show, a film that is out, or one whose date the provider does not name (row 813)
+             * @description a film's release date, while it is still ahead and nothing was found nor taken for the film, the follow paused or not: the card says « sortie prévue le … » and no scheduled search runs before it (a search the person asks runs all the same). Read from the provider at the follow and again by the detection, a day apart, while the film is not out. Left out for a show, a film that is out, or one whose date the provider does not name (row 813)
              */
             releaseDate?: string;
             /** @description the provider announces the film and names no release date for it: the card says « annoncé, date inconnue ». Left out otherwise (row 813) */

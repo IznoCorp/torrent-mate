@@ -206,6 +206,32 @@ class TestNextSearch:
         assert acquisition is not None
         assert acquisition.next_search_at == 210
 
+    def test_the_date_said_is_the_pass_that_finds_the_row_due(self, test_config: Config) -> None:
+        """Due at 650, searched by the pass at 1000: the card promises the pass, never the due time alone."""
+        with _store(test_config) as store:
+            wanted = self._waiting(store)
+        asked: list[float] = []
+
+        def pass_at(due: float) -> int:
+            asked.append(due)
+            return 1000
+
+        acquisition = _facts(test_config, cadence=_CADENCE, search_fire=pass_at, clock=lambda: 200).acquisition(wanted)
+
+        assert acquisition is not None
+        assert (asked, acquisition.next_search_at) == ([650], 1000)
+
+    def test_a_paused_follows_row_names_no_date(self, test_config: Config) -> None:
+        """No pass takes a paused follow: its card promises no search."""
+        with _store(test_config) as store:
+            wanted = self._waiting(store)
+            store._ensure_open().execute("UPDATE followed_series SET active = 0")  # noqa: SLF001 — the pause alone
+
+        acquisition = _facts(test_config, cadence=_CADENCE, clock=lambda: 200).acquisition(wanted)
+
+        assert acquisition is not None
+        assert acquisition.next_search_at is None
+
     def test_a_row_never_searched_or_not_pending_names_no_date(self, test_config: Config) -> None:
         """The next pass takes a row never searched; a grabbed one waits on no search."""
         with _store(test_config) as store:

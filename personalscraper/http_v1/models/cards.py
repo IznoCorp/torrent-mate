@@ -405,7 +405,7 @@ class QueueCardModel(ContractModel):
         release_date: Its film's release date while it is ahead and the request waits on a search (row 813): no
             search runs before it; left out otherwise.
         release_undated: Its film is announced with no date; left out otherwise.
-        next_search_at: When its own cadence tier makes its next search due, epoch seconds; left out when
+        next_search_at: The search pass that finds it due again, epoch seconds; left out when
             the row is not waiting on one.
         replacing: Its acquisition replaces the copy the library holds, from the ask until the replacement ends
             (row 1012); left out otherwise.

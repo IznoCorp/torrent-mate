@@ -221,8 +221,9 @@ class Acquisition:
         last_search_at: When it was last searched; ``None`` when never.
         last_search_outcome: The last search's named outcome; ``None`` when never searched.
         last_search_found: The takeable candidates it counted; ``None`` when it did not conclude.
-        next_search_at: When the row's own cadence tier makes it due again, epoch seconds; ``None`` for a row
-            not waiting on a search or never searched (the next pass takes it).
+        next_search_at: The first search pass at or after the date the row's own cadence tier makes it due
+            again, epoch seconds; ``None`` for a row not waiting on a search, never searched (the next pass
+            takes it), whose follow is paused, or where no pass is scheduled.
         grabbed_hash: The hash of the release it is committed to, if any.
         grabbed_at: When that release was grabbed.
         release_name: That release's name, when known.
@@ -561,7 +562,7 @@ class Card:
         all_filtered: The second case alone: releases exist, none passes the profile. The card says so in words
             apart from a search that found nothing, and the row stays in « À traiter » (the auditor's ruling
             of 2026-12-22).
-        next_search_at: When its own cadence tier makes its next search due, epoch seconds.
+        next_search_at: The search pass that takes it again, epoch seconds (:attr:`Acquisition.next_search_at`).
         release_date: Its film's release date while it is ahead and the row waits on a search (row 813): the
             card says « sortie prévue le … », and that no search runs before it.
         release_undated: Its film is announced with no date, and the row waits on a search.

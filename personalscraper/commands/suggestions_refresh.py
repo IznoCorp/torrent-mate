@@ -4,7 +4,7 @@ Seeds the configured recommendation providers with the titles the follows and th
 (the library read through the index, never ``library.db`` by SQL) and replaces the deck in
 ``acquire.db``. Polite, as ``library-catalogue-refresh`` is: a deck younger than six days is not
 asked again (``--force`` lifts it) and ``--max`` bounds the seeds asked in one run, the least
-recently asked first. Meant to run under ``personalscraper schedule`` (weekly).
+recently asked first. Meant to run under ``personalscraper schedule`` (daily; the deck itself is rebuilt once a week).
 
 Examples:
     personalscraper acquisition-suggestions-refresh --max 10

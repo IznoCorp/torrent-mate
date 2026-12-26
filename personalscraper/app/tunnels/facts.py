@@ -124,6 +124,7 @@ class AcquireFacts:
         name_of: Callable[[AccountId], str],
         owner: Callable[[], AccountId],
         cadence: Cadence | None = None,
+        search_fire: Callable[[float], int | None] | None = None,
         clock: Callable[[], float] = time.time,
         open_ownership: Callable[[], OwnershipReader] | None = None,
         queued_follows: Callable[[], Collection[int]] | None = None,
@@ -138,6 +139,8 @@ class AcquireFacts:
             owner: The account a requester-less follow is the ask of (ruling 9).
             cadence: The global cadence policy the search pass gates rows by; without it no row says when
                 its next search is due.
+            search_fire: The first search pass at or after a row's due time (``SearchFires.first_from``),
+                ``None`` where none is scheduled; without it a row says its own due time.
             clock: The current unix time, for the tier a row's age puts it in.
             open_ownership: Opens the library's ownership reader for one read (closed after it): an open row's
                 film or episode the library holds reads owned, as « Suivis » reads it (row 891). Without it no
@@ -156,6 +159,7 @@ class AcquireFacts:
         self._name_of = name_of
         self._owner = owner
         self._cadence = cadence
+        self._search_fire = search_fire
         self._clock = clock
         self._queued_follows = queued_follows
 
@@ -355,7 +359,10 @@ class AcquireFacts:
         return store.stall_watch.withheld([item.grabbed_hash]).get(item.grabbed_hash.lower())
 
     def _next_search_at(self, item: WantedItem, follow: FollowedSeries | None) -> int | None:
-        """When the search pass takes a waiting row again: its own cadence tier, the follow's override first.
+        """When the search pass takes a waiting row again: the first pass at or after its own cadence's date.
+
+        The follow's cadence override comes first. « Suivis » reads the same two facts the same way
+        (``FollowService``), so a film says one date everywhere.
 
         Args:
             item: The wanted row.
@@ -363,12 +370,15 @@ class AcquireFacts:
 
         Returns:
             The instant, epoch seconds; ``None`` for a row not ``pending``, never searched (the next pass
-            takes it) or read with no cadence policy.
+            takes it), whose follow is paused (no pass takes it), read with no cadence policy or where no pass is
+            scheduled.
         """
         if self._cadence is None or item.status != "pending" or item.last_search_at is None:
             return None
+        if follow is not None and not follow.active:
+            return None
         override = cadence_from_json(follow.cadence_json) if follow is not None and follow.cadence_json else None
-        return next_search_at(
+        due = next_search_at(
             effective_cadence(override, self._cadence),
             now=int(self._clock()),
             enqueued_at=item.enqueued_at,
@@ -376,6 +386,7 @@ class AcquireFacts:
             last_outcome=item.last_search_outcome,
             outage_streak=item.outage_streak,
         )
+        return due if self._search_fire is None else self._search_fire(due)
 
     def _requesters(self, store: AcquireStore, follow: FollowedSeries | None) -> tuple[CardRequester, ...]:
         """Name who asked for a follow; the owner for a follow nobody asked for through the model.

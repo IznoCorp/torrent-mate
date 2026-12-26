@@ -27,8 +27,11 @@ export type DialogAction = {
   tone?: "danger" | "dangerOutline" | "primary" | "ghost";
   /** The `data-*` the document-level delegation reads. It moves at L19. */
   target?: Record<string, string>;
-  /** What the act IS, where the producer keeps it as a closure. */
-  run?: () => void;
+  /**
+   * What the act IS, where the producer keeps it as a closure. One that hands its promise back is said under way
+   * until it lands: the dialog closes at the tap, and its button with it.
+   */
+  run?: () => unknown;
   /** Closes and does nothing else. */
   dismiss?: boolean;
 };

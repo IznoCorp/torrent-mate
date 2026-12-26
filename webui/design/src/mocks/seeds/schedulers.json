@@ -74,7 +74,7 @@
   {
     "id": "suggestions-refresh",
     "enabled": true,
-    "cron": "30 5 * * 0",
+    "cron": "30 5 * * *",
     "lastAt": null,
     "lastOutcome": null,
     "lastRunUid": null,

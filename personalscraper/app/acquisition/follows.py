@@ -244,9 +244,10 @@ class FollowView:
         added_at: Epoch seconds the READER's follow was made: its own ask's ``since``, else the row's.
         next_air_date: The next cached air date of a show, ISO, ``None`` when none is known or for a film.
         searches: Searches that concluded for its rows (``wanted.attempts`` summed; a grab claim adds none).
-        next_search_at: When the search pass takes one of its waiting rows again, epoch seconds: the sooner of
-            their own cadence tiers' dates, the follow's override first. ``None`` when no row waits on a search,
-            a row was never searched (the next pass takes it) or no cadence policy is wired.
+        next_search_at: When the search pass takes one of its waiting rows again, epoch seconds: the first pass
+            the scheduler fires at or after the sooner of their own cadence tiers' dates, the follow's override
+            first. ``None`` when no row waits on a search, a row was never searched (the next pass takes it), the
+            follow is paused, no pass is scheduled or no cadence policy is wired.
         all_filtered: A row waiting on a search concluded that releases exist and the quality profile rejects every
             one of them: the card says so, apart from « nothing found ».
         search_inconclusive: A row waiting on a search was searched and the search concluded nothing about what the
@@ -271,8 +272,8 @@ class FollowView:
             is offered or taken and not yet filed; ``None`` when no such search refused a release.
         pick_held: Why the release a person picked for one of its rows was not taken, while that row waits to be
             taken again (``over_size``, ``not_freeleech``, ``gone``, ``failed``); ``None`` when no row is held.
-        release_date: A film's release date while it is still ahead, ISO-8601 (row 813); ``None`` for a show,
-            a film that is out, or one whose date is not known.
+        release_date: A film's release date while it is still ahead, ISO-8601 (row 813), paused or not;
+            ``None`` for a show, a film that is out, or one whose date is not known.
         release_undated: The provider announces the film and names no date for it.
     """
 
@@ -388,6 +389,7 @@ class FollowService:
         today: Callable[[], date] = date.today,
         clients: Callable[[], AbstractContextManager[tuple[object, object]]] | None = None,
         cadence: Cadence | None = None,
+        search_fire: Callable[[float], int | None] | None = None,
         held_films: HeldFilms | None = None,
         never_taken: Callable[[Collection[str]], set[str]] | None = None,
         titles: OneTitle | None = None,
@@ -408,6 +410,8 @@ class FollowService:
                 ``None`` resolves none.
             cadence: The global cadence policy the search pass gates rows by; without it no follow says when
                 its next search is due.
+            search_fire: The first search pass at or after a row's due time (``SearchFires.first_from``),
+                ``None`` where none is scheduled; without it a follow says its row's own due time.
             held_films: What the library holds of a film, which a replacement replaces; without it
                 ``askReplacement`` answers ``library.unavailable``.
             never_taken: Of the torrents' hashes asked, those whose download is complete and that the arrival
@@ -419,6 +423,7 @@ class FollowService:
         self._titles = titles
         self._never_taken = never_taken
         self._cadence = cadence
+        self._search_fire = search_fire
         self._held = held_films
         self._open_store = open_store
         self._open_ownership = open_ownership
@@ -1439,8 +1444,14 @@ class FollowService:
             status = _PENDING_STATUS if asks.found_nothing + asks.all_filtered > 0 else _UNVERIFIED_STATUS
         added_at = own.since if own is not None and own.since > 0 else row.added_at
         # SAID ONLY WHILE THE CARD READS « ANNONCÉ » (row 813): a release a person's own search found or took
-        # before the date is on its way, and the card then says that.
-        announced = awaited if row.kind == "movie" and status == _ANNOUNCED_STATUS else None
+        # before the date is on its way, and the card then says that. A PAUSE CHANGES NOTHING OF THE FILM: its
+        # date is said wherever the same follow, not paused, would read « annoncé ».
+        waits = status == _ANNOUNCED_STATUS or (
+            awaited is not None
+            and status == PAUSED_STATUS
+            and self._status(store, ownership, replace(row, active=True), card, awaited)[0] == _ANNOUNCED_STATUS
+        )
+        announced = awaited if row.kind == "movie" and waits else None
         return FollowView(
             key=follow.key.wire,
             title=book.of(row.media_ref, row.kind, row.title),
@@ -1795,12 +1806,13 @@ class FollowService:
         )
 
     def _next_search_at(self, store: AcquireStore, row: FollowedSeries) -> int | None:
-        """When the search pass takes the follow's waiting rows again: the sooner of their own cadence dates.
+        """When the search pass takes the follow's waiting rows again: the first pass that finds one due.
 
         The pass gates EVERY row by its own tier (the follow's override first), so the scheduler's next fire
         is not the date a row is searched: a row searched an hour ago is skipped by the pass that fires next
-        (row 611, § 13). Only a row waiting on a search counts; one the pass never took is due at the next pass,
-        which no date of its own can name.
+        (row 611, § 13). Nor is it the row's due time: a row is searched when a pass runs after it. NO PASS
+        TAKES A PAUSED FOLLOW, whose rows say no date. Only a row waiting on a search counts; one the pass
+        never took is due at the next pass, which no date of its own can name.
 
         Args:
             store: The open acquire store.
@@ -1809,7 +1821,7 @@ class FollowService:
         Returns:
             The instant, epoch seconds; ``None`` as described on :attr:`FollowView.next_search_at`.
         """
-        if self._cadence is None:
+        if self._cadence is None or not row.active:
             return None
         waiting = [
             item for kind in _ROW_KINDS for item in self._rows(store, row, kind) if item.status == _WAITING_ON_SEARCH
@@ -1818,7 +1830,7 @@ class FollowService:
             return None
         cadence = effective_cadence(cadence_from_json(row.cadence_json), self._cadence)
         now = int(self._clock())
-        return min(
+        due = min(
             next_search_at(
                 cadence,
                 now=now,
@@ -1829,6 +1841,7 @@ class FollowService:
             )
             for item in waiting
         )
+        return due if self._search_fire is None else self._search_fire(due)
 
     def _status(
         self,

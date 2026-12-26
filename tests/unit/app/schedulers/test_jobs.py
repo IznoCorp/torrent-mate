@@ -19,7 +19,7 @@ _PROD_PM2_CRONS: dict[JobId, str] = {
     JobId.INDEX_FULL: "0 1 * * 1",
     JobId.INDEX_ENRICH: "30 4 * * 0",
     JobId.BACKFILL_IDS: "0 5 * * 0",
-    JobId.SUGGESTIONS_REFRESH: "30 5 * * 0",
+    JobId.SUGGESTIONS_REFRESH: "30 5 * * *",
     JobId.FOLLOW_DETECT: "0 3 * * *",
     JobId.SEARCH: "10 3,15 * * *",
     JobId.GRAB: "20 3,15 * * *",
@@ -68,7 +68,7 @@ def test_the_jobs_pm2_ran_on_preprod_keep_their_times(job: JobId, cron: str) -> 
     [
         (JobId.INDEX_ENRICH, "30 4 * * 0", "0 5 * * 0"),
         (JobId.BACKFILL_IDS, "0 5 * * 0", "30 5 * * 0"),
-        (JobId.SUGGESTIONS_REFRESH, "30 5 * * 0", "0 6 * * 0"),
+        (JobId.SUGGESTIONS_REFRESH, "30 5 * * *", "0 6 * * *"),
         (JobId.CATALOGUE_REFRESH, "0 6 * * *", "30 6 * * *"),
     ],
 )

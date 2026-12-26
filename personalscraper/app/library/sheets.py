@@ -217,6 +217,25 @@ def _sheet_ids(
     return ids
 
 
+def _synopsis(held: IndexItem | None, details: MediaDetails) -> str | None:
+    """Choose the synopsis a sheet shows: the configured language's first.
+
+    An NFO written before its provider held the translation keeps the English text for good, while the add
+    screen shows the French one of the same show. The provider's text in the configured language therefore
+    speaks first; with none, the library's NFO, then whatever the provider holds.
+
+    Args:
+        held: The live row holding the medium, or ``None``.
+        details: The provider's answer.
+
+    Returns:
+        The synopsis, or ``None`` when neither holds one.
+    """
+    if details.overview_localized and details.overview:
+        return details.overview
+    return (held.overview if held is not None else None) or details.overview or None
+
+
 def _crossed_trailer_and_rating(details: MediaDetails, crossed: MediaDetails) -> MediaDetails:
     """Fill a TVDB answer's missing trailer and rating from the TMDB answer for the same show.
 
@@ -326,7 +345,7 @@ class MediaSheets:
             rating=details.rating,
             genres=genres_of(details),
             runtime=details.runtime_minutes,
-            overview=(held.overview if held is not None and held.overview else None) or details.overview or None,
+            overview=_synopsis(held, details),
             director=details.director,
             creator=answer.creator,
             cast=cast_of(details),

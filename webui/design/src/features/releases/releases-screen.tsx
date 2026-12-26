@@ -32,8 +32,9 @@ import { useAcquisitionQueue } from "../../lib/queue";
 import { useStoreContent } from "../../lib/store-access";
 import { liveCards, tabHolding } from "../../lib/arrival-slots";
 import { useFollowOf, useFollowsRead } from "../../lib/own-quality";
+import { heldRights } from "../../lib/account";
 import { followKeyOf } from "../../lib/follow-key";
-import { heldPickSentence, nothingSought, refusalSentence } from "../../lib/follow-outcome";
+import { costDoor, heldPickSentence, nothingSought, refusalSentence } from "../../lib/follow-outcome";
 
 /**
  * The whole-season recoveries live for one title — a series' alone: a film has
@@ -106,6 +107,8 @@ export function ReleasesScreen() {
   // audio, from the follow the server serves — never « 0 candidat retenu » beside « rien trouvé » for one fact.
   const follow = useFollowOf(baseTitle(title), followKey);
   const refused = answered?.length === 0 && follow !== undefined ? refusalSentence(follow, t) : null;
+  // A COST LIMIT REFUSED THEM ALL: the setting is the way out, never the profile.
+  const cost = refused === null ? null : costDoor(follow?.searchRefusals, t);
   // NOTHING IS SOUGHT UNDER THIS TITLE: no standing follow carries it (the list is then never asked of the
   // server), or its follow wants nothing — and, either way, the queue holds nothing of it. The emptiness is not
   // the profile's doing, and « 0 candidat retenu par le profil de qualité » with « Élargir le profil… » blamed
@@ -268,6 +271,16 @@ export function ReleasesScreen() {
             {refused !== null ? null : (
               <b>{t(answered?.length === 0 ? "screens.acquisition.noConformRelease" : "screens.releases.emptyTitle")}</b>
             )}
+            {cost !== null ? (
+              <>
+                {t("screens.releases.emptyCostBody")}
+                {heldRights().holds("configuration.view") ? (
+                  <button className={`${actionButton({ kind: "cardFoot" })} mt-5`} data-part="card/foot" data-open-setting={cost.setting}>
+                    {cost.label}
+                  </button>
+                ) : null}
+              </>
+            ) : <>
             {t("screens.releases.emptyBody")}
             <button
               className={`${actionButton({ kind: "cardFoot" })} mt-5`}
@@ -278,6 +291,7 @@ export function ReleasesScreen() {
             >
               {t("screens.releases.openProfile")}
             </button>
+            </>}
           </div> : null}
         </div>
       </div>
