@@ -150,7 +150,7 @@ function ProfileFrame({
  * @param props.outcome The last answer, in words, or null.
  * @param props.onSave The write.
  */
-function SaveAction({
+export function SaveAction({
   offered,
   saving,
   outcome,
@@ -181,7 +181,8 @@ function SaveAction({
           onClick={onSave}
         >
           <Icon paths={icons.check} />
-          {t("screens.profile.save")}
+          {/* THE WRITE UNDER WAY IS SAID ON THE BUTTON THAT ASKED IT: disabled alone, it read as a tap not taken. */}
+          {saving ? t("screens.profile.saving") : t("screens.profile.save")}
         </button>
       </div>
     </>

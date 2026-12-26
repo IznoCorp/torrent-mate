@@ -1,0 +1,220 @@
+// « Valider » on a setting's panel ends the act where the save is: a value taken closes the panel onto the page
+// and its save bar, a value refused keeps the panel open with its refusal.
+//
+// WHAT MAKES THIS NON-VACUOUS. On the preprod (the operator, phone, 2026-12-26) 15 was typed in « Taille maximale
+// d'une release (Go) » and « Valider » tapped: the panel stayed up over the save bar, with a chip and one more
+// button — « Clic sur validé rien ne se passe on ne sait pas si ça valide ». The verb is run against the field as
+// the panel draws it; the panel's close, the pending edits and the save bar's own markup are read after it.
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import i18next from "../../i18n";
+import { producerFor, type Action, type PanelDescriptor } from "../../ui/panel/contract";
+import { settingsQuery } from "./queries";
+import { SETTINGS_STATE } from "./state";
+
+const shown = vi.hoisted(() => ({
+  closed: 0,
+  toasts: [] as string[],
+  produced: [] as string[],
+  blurred: [] as string[],
+  verbs: new Map<string, (value: string, element: HTMLElement) => void>(),
+  fields: new Map<string, { value: string; blur: () => void }>(),
+}));
+const SIZE = { file: "acquire", key: "acquire.max_release_size_gb", type: "number", raw: null, minimum: 1 };
+const NAME = { file: "web", key: "web.title", type: "text", raw: "TorrentMate" };
+const ROOT = { file: "paths", key: "paths.staging", type: "path", raw: "/Volumes/Staging", absolute: true };
+const WAIT = { file: "acquire", key: "acquire.grace", type: "duration", raw: "2h" };
+const CRON = { file: "schedules", key: "schedules.jobs.search.cron", type: "schedule", raw: "40 3 * * *" };
+const CODECS = { file: "encoding", key: "library.video.rejected_codecs", type: "list", raw: ["mpeg2"] as unknown[] };
+const ENABLED = { file: "schedules", key: "schedules.enabled", type: "boolean", raw: true };
+const EVERY = [SIZE, NAME, ROOT, WAIT, CRON, CODECS, ENABLED];
+const TOPICS = [{ id: "t", fileNames: [], files: [], settings: EVERY }];
+
+vi.mock("./queries", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./queries")>()),
+  heldSettings: () => EVERY,
+  heldDigest: () => "read",
+}));
+vi.mock("../../lib/verbs", () => ({
+  registerVerb: (name: string, act: (value: string, element: HTMLElement) => void) => shown.verbs.set(name, act),
+}));
+vi.mock("../../lib/shell-doors", () => ({
+  toast: { show: ({ message }: { message: string }) => shown.toasts.push(message) }, redraw: vi.fn(),
+  panel: {
+    close: () => { shown.closed += 1; },
+    produce: (kind: string, subject: string) => shown.produced.push(`${kind}:${subject}`),
+  },
+  dialog: undefined, icons: {}, bridge: {}, screens: {},
+}));
+vi.mock("../../lib/account", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/account")>()),
+  useRights: () => ({ forbidden: [], holds: () => true }),
+  heldRights: () => ({ forbidden: [], holds: () => true }),
+}));
+vi.mock("../../lib/store-access", () => ({ store: { touch: vi.fn() }, useStoreContent: () => 0 }));
+vi.mock("../../lib/query-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/query-client")>()),
+  sharedQueryClient: { getQueryData: () => TOPICS },
+}));
+
+const cache = {
+  held: <Data,>(key: readonly unknown[]): Data | undefined =>
+    (key[0] === settingsQuery.queryKey[0] ? TOPICS : undefined) as Data | undefined,
+};
+
+/**
+ * The commit action of one setting's panel, as the producer builds it now.
+ *
+ * @param identifier The setting's `<file>:<key>`.
+ * @returns The action, or undefined when the panel offers none.
+ */
+function commitOf(identifier: string): Action | undefined {
+  const descriptor = producerFor("setting")!(identifier, cache as never) as PanelDescriptor;
+  return (descriptor.blocs as ({ actions?: (Action | null)[] } | null)[])
+    .flatMap((block) => block?.actions ?? [])
+    .find((action): action is Action => action?.target?.commitsetting !== undefined);
+}
+
+/**
+ * Puts a text in the field the verb will look up.
+ *
+ * @param part The field's `data-part`.
+ * @param identifier The setting's `<file>:<key>`.
+ * @param value What the field holds.
+ */
+function typed(part: string, identifier: string, value: string): void {
+  shown.fields.set(`${part}|${identifier}`, { value, blur: () => { shown.blurred.push(identifier); } });
+}
+
+/**
+ * Taps « Valider » on one setting's panel.
+ *
+ * @param identifier The setting's `<file>:<key>`.
+ */
+function validate(identifier: string): void {
+  shown.verbs.get("commitsetting")!(identifier, {} as HTMLElement);
+}
+
+/** The save bar's markup, as the frame draws it now. */
+async function saveBar(): Promise<string> {
+  const { SaveBar } = await import("./banners");
+  return renderToStaticMarkup(createElement(SaveBar));
+}
+
+beforeEach(async () => {
+  await i18next.changeLanguage("fr");
+  shown.closed = 0;
+  shown.toasts.length = 0;
+  shown.produced.length = 0;
+  shown.blurred.length = 0;
+  shown.fields.clear();
+  SETTINGS_STATE.modifs.clear();
+  SETTINGS_STATE.adding = null;
+  vi.stubGlobal("CSS", { escape: (text: string) => text });
+  vi.stubGlobal("document", {
+    querySelector: (selector: string) => {
+      const part = /data-part="([^"]+)"/.exec(selector)?.[1] ?? "";
+      const field = /data-field="([^"]+)"/.exec(selector)?.[1] ?? "";
+      return shown.fields.get(`${part}|${field}`) ?? null;
+    },
+  });
+  await import("./panel-setting");
+});
+
+describe("« Valider » on a value the setting takes", () => {
+  it.each([
+    ["a number", "acquire:acquire.max_release_size_gb", "15", 15],
+    ["a text", "web:web.title", "Chez nous", "Chez nous"],
+    ["a path", "paths:paths.staging", "/Volumes/Other", "/Volumes/Other"],
+    ["a duration", "acquire:acquire.grace", "3h", "3h"],
+    ["a schedule", "schedules:schedules.jobs.search.cron", "15 4 * * *", "15 4 * * *"],
+  ])("closes the panel of %s, with the edit pending and the save bar drawn", async (_kind, identifier, text, value) => {
+    typed("field/input", identifier, text);
+
+    validate(identifier);
+
+    expect(shown.closed).toBe(1);
+    expect(SETTINGS_STATE.modifs.get(identifier)).toBe(value);
+    // THE KEYBOARD LEAVES WITH THE PANEL: the field is blurred while the panel is still the one open.
+    expect(shown.blurred).toEqual([identifier]);
+    expect(shown.toasts).toEqual([]);
+    const bar = await saveBar();
+    expect(bar).toContain(i18next.t("screens.settings.pendingOne", { count: 1 }));
+    expect(bar).toContain('data-save="1"');
+  });
+
+  it("closes the panel of a list on the row just typed", async () => {
+    const identifier = "encoding:library.video.rejected_codecs";
+    SETTINGS_STATE.adding = identifier;
+    typed("field/list-input", identifier, "vc1");
+
+    validate(identifier);
+
+    expect(shown.closed).toBe(1);
+    expect(SETTINGS_STATE.modifs.get(identifier)).toEqual(["mpeg2", "vc1"]);
+    expect(await saveBar()).toContain('data-save="1"');
+  });
+
+  it.each([
+    ["a switch", "schedules:schedules.enabled", false],
+    ["a list", "encoding:library.video.rejected_codecs", ["mpeg2", "vc1"]],
+  ])("is offered to %s once it is changed, and closes its panel", async (_kind, identifier, value) => {
+    expect(commitOf(identifier)).toBeUndefined();
+    SETTINGS_STATE.modifs.set(identifier, value);
+
+    expect(commitOf(identifier)?.text).toBe(i18next.t("panels.setting.commit"));
+    validate(identifier);
+
+    expect(shown.closed).toBe(1);
+    expect(SETTINGS_STATE.modifs.get(identifier)).toEqual(value);
+    expect(await saveBar()).toContain('data-save="1"');
+  });
+
+  it("keeps the field's focus through the press, so no blur re-produces the panel under the finger", () => {
+    expect(commitOf("acquire:acquire.max_release_size_gb")?.keepsFocus).toBe(true);
+  });
+});
+
+describe("« Valider » on a value the setting refuses", () => {
+  it.each([
+    ["a number under its minimum", "acquire:acquire.max_release_size_gb", "0"],
+    ["a relative path", "paths:paths.staging", "Volumes/Other"],
+    ["a duration with no unit", "acquire:acquire.grace", "three hours"],
+    ["a schedule nobody can read", "schedules:schedules.jobs.search.cron", "every day at three"],
+  ])("keeps the panel open on %s, says why, and files nothing", async (_kind, identifier, text) => {
+    typed("field/input", identifier, text);
+
+    validate(identifier);
+
+    expect(shown.closed).toBe(0);
+    expect(shown.toasts).toHaveLength(1);
+    expect(shown.produced).toEqual([`setting:${identifier}`]);
+    expect(shown.blurred).toEqual([]);
+    expect([...SETTINGS_STATE.modifs]).toEqual([]);
+    expect(await saveBar()).toBe("");
+  });
+
+  it.each([["a value the list already holds", "mpeg2"], ["an empty row", "  "]])(
+    "keeps the panel of a list open on %s", (_kind, text) => {
+      const identifier = "encoding:library.video.rejected_codecs";
+      SETTINGS_STATE.adding = identifier;
+      typed("field/list-input", identifier, text);
+
+      validate(identifier);
+
+      expect(shown.closed).toBe(0);
+      expect(shown.toasts).toHaveLength(1);
+      expect([...SETTINGS_STATE.modifs]).toEqual([]);
+    },
+  );
+});
+
+describe("the note under a setting's panel", () => {
+  it("no longer tells the person to close the panel themselves", () => {
+    const said = i18next.t("panels.setting.nothingWritten");
+
+    expect(said).not.toContain("Fermez ce panneau"); // french-ok: the instruction the note gave
+    expect(said).toContain(i18next.t("screens.settings.save"));
+  });
+});

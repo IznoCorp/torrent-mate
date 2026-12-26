@@ -57,6 +57,8 @@ function secretPanel(key: string, cache: PanelCache): PanelDescriptor | null {
   // WRITING IS A RIGHT (`configuration.write`), and the instance's forbidden
   // writes subtract it (ruling 23): read through the model, as every surface does.
   const readOnly = !heldRights().holds("configuration.write");
+  // THE WRITE OF THIS SECRET THAT IS OUT, if one is (`secret-verbs.ts`).
+  const writing = SETTINGS_STATE.writingSecrets.get(secret.key);
   return {
     title: translate(`settings.secrets.${secret.key}`, { defaultValue: secret.key }),
     meta: [{ m: secret.key }],
@@ -91,10 +93,13 @@ function secretPanel(key: string, cache: PanelCache): PanelDescriptor | null {
                 // message landed it would have said « remplacée » over a
                 // replacement nobody made (NE-DOIT-PAS-1).
                 // AN ABSENT SECRET HAS NOTHING TO REPLACE: the act says what it does.
-                text: translate(secret.defined ? "panels.secret.replace" : "panels.secret.define"),
+                // THE WRITE UNDER WAY IS SAID ON THE ACT THAT ASKED IT, which can ask nothing twice meanwhile.
+                text: translate(writing === "replace" ? "panels.secret.writing"
+                  : secret.defined ? "panels.secret.replace" : "panels.secret.define"),
                 icone: icons.wrench,
                 ton: "primary",
                 target: { replacesecret: secret.key },
+                desactive: writing !== undefined,
               },
           secret.defined
             ? {
@@ -102,10 +107,11 @@ function secretPanel(key: string, cache: PanelCache): PanelDescriptor | null {
                 // that stops answering for every account of the household
                 // (§17), which is NE-DOIT-PAS-6's case. It asks first, and the
                 // question names what stops answering.
-                text: translate("panels.secret.removeKey"),
+                text: translate(writing === "remove" ? "panels.secret.removing" : "panels.secret.removeKey"),
                 icone: icons.trash,
                 ton: "danger",
                 target: { removesecret: secret.key },
+                desactive: writing !== undefined,
               }
             : null,
         ],

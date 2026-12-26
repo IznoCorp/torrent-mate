@@ -18,5 +18,7 @@ export function resetSettings(): void {
   SETTINGS_STATE.digests.clear();
   SETTINGS_STATE.sent.clear();
   SETTINGS_STATE.saving = null;
+  SETTINGS_STATE.restarting = false;
+  SETTINGS_STATE.writingSecrets.clear();
   SETTINGS_STATE.refused.clear();
 }
