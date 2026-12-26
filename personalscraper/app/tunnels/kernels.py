@@ -339,7 +339,7 @@ class EngineKernels:
         from personalscraper.api.torrent import TorrentUnreachableError, scoped  # noqa: PLC0415
         from personalscraper.conf.sandbox_guard import assert_within_sandbox  # noqa: PLC0415
         from personalscraper.conf.staging import find_ingest_dir, staging_path  # noqa: PLC0415
-        from personalscraper.ingest.ingest import IngestContext, ingest_one  # noqa: PLC0415
+        from personalscraper.ingest.ingest import IngestContext, filed_reader, ingest_one  # noqa: PLC0415
         from personalscraper.ingest.tracker import IngestTracker  # noqa: PLC0415
 
         if tunnel.info_hash is None:
@@ -372,6 +372,7 @@ class EngineKernels:
             staging_dir=self.config.paths.staging_dir,
             seed_checker=getattr(self.acquire, "delete_authority", None),
             provenance=self._provenance,
+            filed_at=filed_reader(self._provenance),
             # No min_ratio: the ingest waits on the global ``ingest.min_ratio`` alone (rows 826, 832).
         )
         try:
