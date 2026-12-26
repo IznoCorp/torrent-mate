@@ -16,7 +16,7 @@
 // draws. A row that leads somewhere carries the `data-*` attributes its
 // descriptor names, which are what the delegated click handlers read.
 import { useTranslation } from "react-i18next";
-import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
+import { Reading, Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import { memo, useMemo, type ReactElement } from "react";
 import { PipelinePanel } from "./pipeline-panel";
 import { RunList } from "./run-list";
@@ -136,7 +136,9 @@ export const SystemPage = memo(function SystemPage(): ReactElement | null {
   // A SECTION WHOSE OWN READ FAILED SAYS SO, in its place, while the others
   // stay drawn (L24 S2). Defaulting the answer to `[]` drew the heading over
   // nothing: « rien ne se passe » without a reason, which § 8 forbids.
-  function factsOf(read: { isError: boolean }, section: string, rows: FactRow[]) {
+  // AND ONE WHOSE READ IS STILL OUT SAYS THAT: a heading over an empty box read as « there is none ».
+  function factsOf(read: { isError: boolean; data?: unknown }, section: string, rows: FactRow[]) {
+    if (read.data === undefined && !read.isError) return <Reading />;
     return facts(
       read.isError
         ? [{
@@ -162,14 +164,16 @@ export const SystemPage = memo(function SystemPage(): ReactElement | null {
         </div>
       ) : null}
       <h2 className={sectionHeading()} data-part="heading">{t("screens.system.services")}</h2>
-      {state.fault ? facts(servicesDown(SERVICES).map(serviceRow)) : factsOf(services, "services", lines.services)}
+      {state.fault && services.data ? facts(servicesDown(SERVICES).map(serviceRow)) : factsOf(services, "services", lines.services)}
 
       <h2 className={sectionHeading()} data-part="heading">{t("screens.system.schedulers")}</h2>
       <div className={guidance()} data-part="guidance">
         <b>{t("screens.system.schedulerLead")}</b>
         {t("screens.system.schedulerRest")}
       </div>
-      {facts(state.fault ? schedulersDown(SCHEDULERS).map((job) => schedulerRow(job)) : lines.schedulers)}
+      {schedulers.data === undefined && !schedulers.isError ? <Reading />
+        : schedulers.data === undefined ? factsOf(schedulers, "schedulers", [])
+          : facts(state.fault ? schedulersDown(SCHEDULERS).map((job) => schedulerRow(job)) : lines.schedulers)}
 
       <PipelinePanel />
 

@@ -51,7 +51,16 @@ const CODES: Record<Exclude<Code, typeof HEALTH>, Record<string, string | number
 };
 
 /** The codes whose engine text is kept as a detail under their words. */
-const DETAILED: Code[] = ["config_invalid", "engine_error", HEALTH];
+const DETAILED: Code[] = [
+  "config_invalid", "engine_error", HEALTH, "ingest_refused", "sort_refused", "clean_failed", "scrape_failed",
+  "enforce_failed", "verify_blocked", "verify_blocked_at_dispatch", "dispatch_refused", "torrent_not_completed",
+];
+
+/** The facts that are the engine's own codes, said in words: what each catalogue calls them. */
+const SAID = (catalogue: typeof FR | typeof EN): Record<string, string> => ({
+  "library-gc --older-than-days 30": catalogue.screens.maintenance.actions["library-gc"].title,
+  no_empty_dirs: catalogue.checks.no_empty_dirs,
+});
 
 /** The technical detail the passage's screen draws under the failure, as text. */
 const detailOf = (extra: Partial<Run>): string | undefined =>
@@ -83,7 +92,7 @@ describe.each([
     const words = catalogue.screens.run.errors[code];
     expect(words, `${language} words of ${code}`).toBeTruthy();
     const params = CODES[code];
-    const expected = Object.entries(params).reduce((text, [name, value]) => text.replace(`{{${name}}}`, String(value)), words);
+    const expected = Object.entries(params).reduce((text, [name, value]) => text.replace(`{{${name}}}`, SAID(catalogue as typeof FR)[String(value)] ?? String(value)), words);
 
     const drawn = failureOf({ error: LOG_LINE, errorCode: code, errorParams: params });
 
@@ -91,9 +100,21 @@ describe.each([
     expect(drawn).not.toContain(LOG_LINE);
   });
 
-  it("draws an exception as recorded, with no code", () => {
+  // Dev, 2026-12-26: a failed run's page read English and codes (« ValueError: … », « no_empty_dirs »).
+  it("words an exception with no code as an unexpected error, its text kept as the detail", () => {
     speak(language);
-    expect(failureOf({ error: "OSError: boom", errorCode: null, errorParams: null })).toBe("OSError: boom");
+    const raw = { error: "OSError: boom", errorCode: null, errorParams: null };
+    expect(failureOf(raw)).toBe(catalogue.screens.run.errors.engine_error);
+    expect(detailOf(raw)).toBe("OSError: boom");
+  });
+
+  it("draws no code of the engine: neither a check's nor a refusal's", () => {
+    speak(language);
+    const blocked = { error: LOG_LINE, errorCode: "verify_blocked" as const, errorParams: { status: "blocked", checks: "not_a_known_check" } };
+    expect(failureOf(blocked)).not.toMatch(/not_a_known_check/);
+    const refused = { error: "disk full", errorCode: "dispatch_refused" as const, errorParams: { action: "skipped", reason: "disk full" } };
+    expect(failureOf(refused)).not.toMatch(/skipped|disk full/);
+    expect(detailOf(refused)).toBe("disk full");
   });
 
   it("draws no failure when none was recorded", () => {
@@ -148,7 +169,11 @@ describe("a job that failed in the worker (the Run page drew « RegistryConfigEr
 
   it("draws no detail for a code whose words carry its facts", () => {
     expect(detailOf({ error: LOG_LINE, errorCode: "step_timeout", errorParams: { step: "x", seconds: 1 } })).toBeUndefined();
-    expect(DETAILED).toHaveLength(3);
+  });
+
+  it("keeps the engine's text as a detail for every code whose words name the act alone", () => {
+    for (const code of DETAILED)
+      expect(detailOf({ error: LOG_LINE, errorCode: code, errorParams: {} }), code).toBe(LOG_LINE);
   });
 });
 

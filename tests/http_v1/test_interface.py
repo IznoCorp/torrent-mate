@@ -285,6 +285,24 @@ def test_the_page_says_why_a_dead_session_ended(client: TestClient) -> None:
     assert 'data-part="login/reason"' in answer.text
 
 
+def test_the_page_says_that_the_access_was_cut(test_config: Config, signed_in: TestClient) -> None:
+    """Reloaded by a person whose access was cut, the page says the cut, never an expired session."""
+    services = build_app_services(test_config, _settings(), event_bus=EventBus())
+    try:
+        actor = services.sessions.resolve(signed_in.cookies[SESSION_COOKIE])
+        assert actor is not None
+        services.app_store.accounts.set_sign_in_allowed(actor.account_id, allowed=False, now=2.0)
+        services.sessions.close(signed_in.cookies[SESSION_COOKIE])
+    finally:
+        services.close()
+    words = json.loads((_WEBUI / "design" / "src" / "i18n" / "fr.json").read_text(encoding="utf-8"))["server"]["login"]
+
+    page = signed_in.get("/", headers=_FRENCH).text
+
+    assert html.escape(words["reasonDisabled"], quote=False) in page
+    assert html.escape(words["reasonExpired"], quote=False) not in page
+
+
 def test_a_refused_sign_in_comes_back_with_the_form_open_and_its_reason(client: TestClient) -> None:
     """``?refus=1`` shows the refusal; a known ``why`` says it instead."""
     refused = client.get("/?refus=1&next=%2Fmedia").text

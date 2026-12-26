@@ -11,6 +11,7 @@
 
 import { createRoute } from "@tanstack/react-router";
 import { rootRoute } from "../app/root-route";
+import { gatedScreen } from "../app/screen-gate";
 import { AddScreen } from "../features/acquisition/add-screen";
 
 // The second screen route, and the first whose OWN search params are
@@ -31,5 +32,6 @@ export const addRoute = createRoute({
     if (raw.mode === "identify") read.mode = "identify";
     return read;
   },
-  component: AddScreen,
+  // ADDING A TITLE IS ASKING FOR A MEDIUM, whatever else opens Acquisition.
+  component: gatedScreen(() => "acq", AddScreen, ["acquisition.request"]),
 });

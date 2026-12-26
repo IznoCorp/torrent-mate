@@ -40,7 +40,9 @@ Nothing known.
 
 ## 4. Rare or cosmetic — fixed in groups by module, after the journeys
 
-Nothing known.
+- **The address of a reassignment panel reopens nothing.** `?panel=reassign:…`, reloaded, draws the
+  page alone: `app/addressed-panels.ts` lists no `reassign`, and the panel's subject carries a title,
+  which that table refuses by ruling. It needs a subject made of served ids. Code, 2026-12-26.
 
 ## 5. Not defects: not built
 

@@ -19,7 +19,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 
 import { accountsQuery, roleLabel } from "../../lib/account";
-import { refusalCode, refusalWords } from "../../lib/refusal";
+import { refusalCode } from "../../lib/refusal";
+import { neverHeldWords } from "../../lib/unsent-words";
 import { bypassesRights } from "../../lib/rights";
 import { PASSWORD_MINIMUM, passwordShortfall } from "../../lib/password-policy";
 import { bridge } from "../../lib/shell-doors";
@@ -120,7 +121,7 @@ export function AccountCreateScreen(): ReactElement {
     }
     // A REFUSAL SAYS WHY, AT ITS FIELD, in `fr.json`'s words for its code (gap G-1).
     const code = refusalCode(problem);
-    setRefusal({ field: code === undefined ? null : FIELD_OF[code] ?? null, words: refusalWords(problem, "screens.accounts.createRefused") });
+    setRefusal({ field: code === undefined ? null : FIELD_OF[code] ?? null, words: neverHeldWords(problem, "screens.accounts.createRefused") });
   }
 
   /** The attributes every control carries: its name, its state, what describes it. */

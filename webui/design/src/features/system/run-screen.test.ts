@@ -77,6 +77,13 @@ describe("one medium's passage", () => {
     expect(markup).not.toContain("run/options");
   });
 
+  it("says nothing of an output « not kept » while it waits, and says it once it ended", () => {
+    const drawn = (outcome: string) =>
+      renderToStaticMarkup(createElement(RunBody, { run: { ...passage, outcome, outputTail: null } as typeof passage }));
+    expect(drawn("queued")).not.toContain('data-part="run/log"');
+    expect(drawn("error")).toContain('data-part="run/log"');
+  });
+
   it("words the Plex check and a step left unfinished", () => {
     const row = drawn({ name: "plex", status: "unfinished", successCount: 0 });
     expect(row).toContain("Vérification dans Plex"); // french-ok: the rendered words

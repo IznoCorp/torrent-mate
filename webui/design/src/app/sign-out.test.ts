@@ -57,6 +57,29 @@ describe("signOut", () => {
     expect(flightOf("signout")).toBeUndefined();
   });
 
+  // Dev, 2026-12-26: on a slow network the avatar's panel closed and nothing said a sign-out was under way.
+  it("says it is under way for as long as the network takes, and not once it is over", async () => {
+    const doors = await import("../lib/shell-doors");
+    const { default: i18next } = await import("../i18n");
+    const said: { shown: boolean; message: { message: string; standing?: boolean } | null } = { shown: false, message: null };
+    doors.fillToastDoor({
+      show: (message: never) => void Object.assign(said, { shown: true, message }),
+      hide: () => void Object.assign(said, { shown: false }),
+      read: () => said,
+    } as never);
+    let answer: (response: Response) => void = () => undefined;
+    vi.stubGlobal("fetch", () => new Promise((resolve) => { answer = resolve as never; }));
+    const { signOut } = await import("./entry");
+
+    const leaving = signOut();
+    expect(said).toMatchObject({ shown: true, message: { message: i18next.t("screens.accountPage.signingOut"), standing: true } });
+
+    vi.stubGlobal("fetch", async () => new Response("{}", { status: 200 }));
+    await vi.waitFor(() => answer(new Response("{}", { status: 200 })));
+    await leaving;
+    expect(said.shown).toBe(false);
+  });
+
   it("asks v1 to end the session, and the host for no route of its own", async () => {
     const { signOut } = await import("./entry");
     await signOut();

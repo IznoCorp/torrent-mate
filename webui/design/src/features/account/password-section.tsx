@@ -17,7 +17,7 @@ import { useState, type FormEvent, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 
 import { PASSWORD_MINIMUM, passwordShortfall } from "../../lib/password-policy";
-import { refusalWords } from "../../lib/refusal";
+import { neverHeldWords } from "../../lib/unsent-words";
 import { actionButton, guidance, sectionHeading, surfaceError } from "../../ui/variants";
 import { sendNow } from "./send-now";
 import { accountField, accountForm } from "./variants";
@@ -49,7 +49,7 @@ export function PasswordSection(): ReactElement {
       form.reset();
       return setOutcome({ kind: "changed" });
     }
-    setOutcome({ kind: "refused", words: refusalWords(problem, "screens.accountPage.password.refused") });
+    setOutcome({ kind: "refused", words: neverHeldWords(problem, "screens.accountPage.password.refused") });
   }
 
   return (

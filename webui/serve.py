@@ -748,13 +748,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # Never the sign-in page: it would send a signed-in person to a
             # door that cannot open, saying nothing about why.
             language = request_language(self.headers.get("Accept-Language"))
+            # FOR WHOEVER LOOKS INTO IT, and for nobody else: it names the machine's own address.
+            print(f"v1 door: {down}", file=sys.stderr, flush=True)
             try:
                 texts = served_texts(language)["v1Unreachable"]
             except (OSError, ValueError, KeyError) as unreadable:
                 # As `build_failure`: the last resort names the copy as what broke.
                 self._send(503, diagnostic_page(f"{down}\n\n{unreadable}"))
                 return
-            self._send(503, v1_door.unreachable_page(str(down), texts, language))
+            self._send(503, v1_door.unreachable_page(texts, language, self.path))
 
     def _get(self) -> None:
         """Answers a GET: the prototype to a session, the login screen otherwise."""

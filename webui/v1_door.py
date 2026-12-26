@@ -375,17 +375,19 @@ def email_label(resource: str) -> str:
     return str(json.loads(resource)["screens"]["gate"]["email"])
 
 
-def unreachable_page(error: str, texts: dict[str, str], language: str) -> bytes:
+def unreachable_page(texts: dict[str, str], language: str, address: str) -> bytes:
     """Returns the 503 served when the v1 door cannot ask v1.
 
     A visitor signing in meets it, so its words are the interface's
-    (`server.v1Unreachable`); what v1 did, or did not, answer follows for
-    whoever looks into it.
+    (`server.v1Unreachable`), and nothing else is on it: what v1 did, or did
+    not, answer names the machine's own address in English, and goes to the
+    host's log (`serve.py`). « Réessayer » is a link to the address asked: it
+    needs no script, which this page's policy would refuse.
 
     Args:
-        error: What v1 did, or did not, answer.
-        texts: The `server.v1Unreachable` words: `title`, `heading`, `body`.
+        texts: The `server.v1Unreachable` words: `title`, `heading`, `body`, `retry`.
         language: The language `texts` speaks, declared as the page's `lang`.
+        address: The path and query the visitor asked for.
 
     Returns:
         A complete HTML document that names the server that did not answer,
@@ -397,7 +399,6 @@ def unreachable_page(error: str, texts: dict[str, str], language: str) -> bytes:
         f"<title>{html.escape(texts['title'], quote=False)}</title>"
         '<link rel="stylesheet" href="/host.css"></head><body class="failure">'
         f"<h1>{html.escape(texts['heading'], quote=False)}</h1><p>{html.escape(texts['body'], quote=False)}"
-        "</p><pre>"
-        f"{html.escape(error)}"
-        "</pre></body></html>"
+        f'</p><a class="retry" href="{html.escape(safe_return_path(address))}">'
+        f"{html.escape(texts['retry'], quote=False)}</a></body></html>"
     ).encode()

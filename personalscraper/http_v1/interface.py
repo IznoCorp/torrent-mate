@@ -87,6 +87,8 @@ _CONTENT_TYPES: Final[Mapping[str, str]] = {
 
 #: The refusal code of a cookie no live session answers to.
 _SESSION_GONE: Final = "auth.required"
+#: The refusal code of a cookie whose account an Admin cut since.
+_ACCESS_CUT: Final = "auth.access_disabled"
 
 #: The query parameters the sign-in page itself writes: never part of the place asked.
 _OWN_PARAMS: Final[frozenset[str]] = frozenset({"refus", "why", "next"})
@@ -349,7 +351,11 @@ class Interface:
             raw,
             query,
             status=401 if served else 404,
-            refused_code=None if token is None else _SESSION_GONE,
+            refused_code=None
+            if token is None
+            else _ACCESS_CUT
+            if self._sessions.access_was_cut(token)
+            else _SESSION_GONE,
         )
 
 

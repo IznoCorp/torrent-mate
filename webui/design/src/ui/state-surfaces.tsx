@@ -22,7 +22,7 @@
 import type { ReactElement, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { failureWords } from "../lib/refusal";
-import { skeleton, skeletonLine, surfaceError } from "./variants";
+import { guidance, skeleton, skeletonLine, surfaceError } from "./variants";
 
 /**
  * The placeholders a surface shows while its data is in flight.
@@ -52,6 +52,24 @@ export function Skeletons({
         />
       ))}
     </>
+  );
+}
+
+/**
+ * A block whose read is out, SAID as well as drawn: its placeholders under « Lecture en cours… ».
+ *
+ * A heading over an empty box reads as « nothing here », and a grey bar alone as a decoration.
+ */
+export function Reading({ count = 1 }: {
+  /** How many placeholders stand for the answer. */
+  count?: number;
+}): ReactElement {
+  const { t } = useTranslation();
+  return (
+    <div className="flex flex-col gap-3" data-part="surface/reading" role="status">
+      <p className={guidance()}>{t("surfaces.reading")}</p>
+      <Skeletons count={count} shape="card" />
+    </div>
   );
 }
 
