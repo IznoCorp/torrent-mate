@@ -533,7 +533,7 @@
       },
       "values": {
         "categories": {
-          "movies": "Films",
+          "movies": "Movies",
           "movies_animation": "Animated films",
           "movies_documentary": "Documentaries",
           "tv_shows": "Series",
@@ -549,11 +549,11 @@
           "ingest": "downloads arrive here"
         },
         "file_type": {
-          "movie": "film",
+          "movie": "movie",
           "tvshow": "series",
           "ebook": "e-book",
-          "audio": "audio",
-          "app": "application",
+          "audio": "audio file",
+          "app": "app",
           "other": "other"
         }
       }

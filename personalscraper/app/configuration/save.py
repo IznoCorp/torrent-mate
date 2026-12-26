@@ -30,7 +30,7 @@ import copy
 import datetime
 import hashlib
 import json
-from collections.abc import Callable, Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, get_args, get_origin
@@ -260,6 +260,22 @@ def _unheld_keys(annotation: Any, value: Any, path: str = "") -> Iterator[str]:
     elif get_origin(base) is list and isinstance(value, list):
         for index, item in enumerate(value):
             yield from _unheld_keys(get_args(base)[0], item, f"{prefix}{index}")
+
+
+def _write_at(candidate: dict[str, Any], segments: Sequence[str], value: Any) -> None:
+    """Write one value at its path in the candidate content, making the tables on the way.
+
+    Args:
+        candidate: The file's candidate content, changed in place.
+        segments: The key's path.
+        value: The value to write.
+    """
+    node = candidate
+    for segment in segments[:-1]:
+        child = node.get(segment)
+        node[segment] = child if isinstance(child, dict) else {}
+        node = node[segment]
+    node[segments[-1]] = value
 
 
 def _relative_paths(annotation: Any, value: Any, path: str = "", absolute: bool = False) -> Iterator[str]:
@@ -687,12 +703,7 @@ class ConfigurationSave:
             elif relative := list(_relative_paths(Config, _written(key, value, candidate))):
                 problems.extend((path, "path_relative") for path in relative)
             else:
-                node = candidate
-                for segment in segments[:-1]:
-                    child = node.get(segment)
-                    node[segment] = child if isinstance(child, dict) else {}
-                    node = node[segment]
-                node[segments[-1]] = value
+                _write_at(candidate, segments, value)
         if problems:
             raise _invalid(problems)
         return candidate

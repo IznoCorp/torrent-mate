@@ -101,9 +101,7 @@ class CategoryRule(_StrictModel):
 
     category: str = Field(..., description="Resulting category_id when this rule matches.")
 
-    @field_validator(
-        "path_contains", "path_regex", "title_regex", "tmdb_genre_contains", "tmdb_keyword", mode="before"
-    )
+    @field_validator("path_contains", "path_regex", "title_regex", "tmdb_genre_contains", "tmdb_keyword", mode="before")
     @classmethod
     def _empty_is_unset(cls, value: object) -> object:
         """Read an empty pattern as no pattern, once, for every reader of the rule.

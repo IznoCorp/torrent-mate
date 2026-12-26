@@ -12,8 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from personalscraper.core.sqlite import apply_migrations
 from personalscraper.core.sqlite import _migrate as migrate_module
+from personalscraper.core.sqlite import apply_migrations
 from personalscraper.core.sqlite.errors import SqliteMigrationError
 
 _CREATE = "BEGIN TRANSACTION;\nCREATE TABLE item (name TEXT NOT NULL);\nPRAGMA user_version = 1;\nCOMMIT;\n"
