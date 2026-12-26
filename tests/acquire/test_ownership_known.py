@@ -411,3 +411,32 @@ def test_the_unknown_answer_carries_its_reason_for_a_lookup_of_pairs(tmp_path: P
         checker.owned_pairs(_FILM)
 
     assert raised.value.reason == "never_scanned"
+
+
+def test_a_long_lived_checker_reads_the_file_a_quarantine_put_in_its_place(tmp_path: Path) -> None:
+    """Row 728: after a quarantine the checker answered from the renamed file until the process restarted.
+
+    The supervisor keeps one strict checker for its whole life. Its index is renamed away and a fresh one
+    stands under the path: the connection it holds still reads the renamed file, and the completed scan it
+    saw there says nothing of the new one. It must say « unknown » again, never « owned » nor « not owned ».
+    """
+    library = make_index(tmp_path / "library.db", _scan("full", "ok", _CLEAN_STATS), owned_film_tmdb=555)
+    checker = engine_checker(library)
+    assert checker.owns(_OWNED_FILM, kind="movie") is True
+
+    library.rename(tmp_path / "library.db.corrupt-1")
+    make_index(tmp_path / "library.db")
+
+    with pytest.raises(OwnershipUnknown) as unknown:
+        checker.owns(_OWNED_FILM, kind="movie")
+    assert unknown.value.reason == "never_scanned"
+
+
+def test_a_context_that_can_grab_and_was_given_no_checker_answers_unknown() -> None:
+    """Row 728: the factory's fallback answered « not owned » to a context able to download on that answer."""
+    from personalscraper.acquire._factory import _default_ownership  # noqa: PLC0415 — the fallback under test
+    from personalscraper.core.ownership import NullOwnershipChecker  # noqa: PLC0415 — the lenient answer
+
+    with pytest.raises(OwnershipUnknown):
+        _default_ownership(can_grab=True).owns(_FILM, kind="movie")
+    assert isinstance(_default_ownership(can_grab=False), NullOwnershipChecker)
