@@ -17,8 +17,8 @@ import sqlite3
 from collections.abc import Mapping
 from contextlib import closing
 from pathlib import Path
-from urllib.parse import quote
 
+from personalscraper.core.sqlite import connect_read_only
 from personalscraper.logger import get_logger
 
 log = get_logger("acquire.follow_posters")
@@ -45,7 +45,7 @@ def read_follow_posters(db_path: Path) -> dict[tuple[str, str, str], str]:
     """
     posters: dict[tuple[str, str, str], str] = {}
     try:
-        with closing(sqlite3.connect(f"file:{quote(str(db_path))}?mode=ro", uri=True)) as conn:
+        with closing(connect_read_only(db_path)) as conn:
             rows = conn.execute(
                 "SELECT media_ref_json, kind, poster_url FROM followed_series"
                 " WHERE poster_url IS NOT NULL AND poster_url != '' ORDER BY id"

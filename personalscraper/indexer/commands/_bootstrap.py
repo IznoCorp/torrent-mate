@@ -76,6 +76,39 @@ def _bootstrap_disks_from_config(
     return registered
 
 
+def _register_newly_listed_disks(
+    conn: sqlite3.Connection,
+    cfg_disks: Sequence[DiskConfig],
+) -> int:
+    """Give its ``disk`` row to every configured disk that has none and whose volume is mounted.
+
+    The table was filled from the config only while it was empty (row 728): a disk added to the config
+    afterwards got its row from the full scan's first pass, after the command had read the rows it hands to
+    the walk, and under its label in place of its volume's identity. Its first full scan staged its media,
+    never walked its files, and said it unfinished though mounted and read. Each scan calls this before it
+    reads the rows.
+
+    A disk whose volume is not mounted is left without a row: its path then resolves to the system disk,
+    whose identity must never be written under the disk's name.
+
+    Args:
+        conn: Open :class:`sqlite3.Connection` with migrations applied.
+        cfg_disks: The configured disks.
+
+    Returns:
+        Number of disk rows inserted.
+    """
+    from personalscraper.core.sqlite import is_mounted  # noqa: PLC0415 — resolved at call, a test's patch is asked
+    from personalscraper.indexer.repos import disk_repo  # noqa: PLC0415
+
+    missing = [
+        disk_cfg
+        for disk_cfg in cfg_disks
+        if disk_repo.get_by_label(conn, disk_cfg.id) is None and is_mounted(disk_cfg.path)
+    ]
+    return _bootstrap_disks_from_config(conn, missing) if missing else 0
+
+
 def _restore_disk_mounts(
     conn: sqlite3.Connection,
     cfg_disks: Sequence[DiskConfig],

@@ -237,6 +237,10 @@ def library_index_command(
                 # deletions as soon as its volume answers again.
                 if not dry_run:
                     indexer_cli._restore_disk_mounts(conn, cfg.disks)
+                    # A disk listed since the table was filled gets its row here, before the rows are
+                    # read: its first scan walks it (row 728).
+                    if not disk_table_empty:
+                        disks_bootstrapped += indexer_cli._register_newly_listed_disks(conn, cfg.disks)
 
                 # --- Resolve disk list from the ``disk`` table ---
                 conn.row_factory = sqlite3.Row
