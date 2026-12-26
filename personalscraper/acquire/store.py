@@ -1302,7 +1302,8 @@ class _SeedSubStore:
         """
         with _write_tx(self._conn):
             cur = self._conn.execute(
-                "UPDATE seed_obligation SET dispatched_path = ? WHERE lower(info_hash) = lower(?) AND released_at IS NULL",
+                "UPDATE seed_obligation SET dispatched_path = ? "
+                "WHERE lower(info_hash) = lower(?) AND released_at IS NULL",
                 (path, info_hash),
             )
             return cur.rowcount

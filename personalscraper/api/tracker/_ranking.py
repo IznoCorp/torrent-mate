@@ -11,6 +11,7 @@ byte value at validation time.
 """
 
 from personalscraper.api.tracker._base import TrackerResult
+from personalscraper.api.tracker._language import AudioTier, tier_of
 
 # Re-export Ranking* config models from their canonical config-layer home
 # (arch-cleanup-2 Phase 2, Option A). Runtime callers of
@@ -27,7 +28,6 @@ from personalscraper.conf.models._ranking import (
 from personalscraper.conf.models._ranking import (
     ThresholdEntry as ThresholdEntry,
 )
-from personalscraper.api.tracker._language import AudioTier, tier_of
 from personalscraper.core.units import ByteSize
 
 #: The spellings of one quality, by criterion field: a release token the map does not hold scores as the

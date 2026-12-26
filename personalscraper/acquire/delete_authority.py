@@ -1032,7 +1032,8 @@ def _decide(seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEcon
     declares no economy now) is unmet whatever its floors and ``satisfied_at``: it vetoes with no
     ``owed_until``. The veto names
     the first unmet obligation and carries, as ``owed_until``, the latest of their deadlines
-    (:func:`~personalscraper.acquire.obligations.deadline_of`, the date the card and the dialog serve). With no known debt, a torrent filed under
+    (:func:`~personalscraper.acquire.obligations.deadline_of`, the date the card and the dialog serve).
+    With no known debt, a torrent filed under
     *path* whose seeding state is recorded nowhere vetoes with ``state_unrecorded`` (row 873,
     :func:`_unrecorded_or_allow`), whatever other rows lie there.
 

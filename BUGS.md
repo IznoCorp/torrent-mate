@@ -34,8 +34,7 @@ Nothing known.
 
 | Defect | Where |
 | --- | --- |
-| A release named after a spin-off may be taken for the followed parent show [798] | not established: needs a test on a real pair of names |
-| The date a refused deletion names (« owed until ») is the obligation's writing plus its seed time, not the deadline the card and the dialog serve from the sweep's reading; and the client's seed counter of an idle torrent jumps (3 249 s in 1 019 s on the preprod), cause not established on qBittorrent [preprod reading] | code: `acquire/delete_authority.py:1010` (`added_at + owed`) against `app/trackers/downloads.py` (`_met_by_time_at`) |
+| A release that puts words BEFORE the followed show's title is still taken for it (« Fear the Walking Dead » for « The Walking Dead »): a spin-off and a studio's prefix (« Marvel's Daredevil ») read alike there. The other direction, the parent's title followed by a subtitle (« NCIS Sydney » for « NCIS »), is refused [798] | code: `acquire/_filters.py` (`_adds_distinct_words` reads the words added after the title only); telling the two prefixes apart needs the provider's list of a show's own titles |
 
 ## 3. Seen, or to be seen, on a main journey
 
@@ -63,15 +62,15 @@ Nothing known.
 
 Acquisition engine: [986] grab-pass status writes unguarded · [928] a hand-blocked tunnel ended on one
 client read · [732] a short client outage before a pass · [706] season airing rules · [709] a partly
-unreadable search · [855] a marked torrent reswitched like another · [839] releases read empty for a
-show key with no season · [834, 863, 670] audio and language tokens the ranking misses, ties with no
-break · [994–998] quarantined-store and reswitch states said nowhere · [678] unknown hit-and-run count
-stored as 0 · [816] a cross-seed request fired while cross-seed is off · [reading of torrent-mate#1527]
+unreadable search · [863] a release whose French is said by its tracker's label alone, or by no mark at
+all, scores no language in the ranking (a mark the map does not hold now scores its `FRENCH` entry) ·
+[994–998] quarantined-store and reswitch states said nowhere · [reading of torrent-mate#1527]
 the sandbox purge journals and releases after the client's delete, with no intent row before it, and
 lists the whole client once per torrent it decides on (`acquire/preprod_purge.py:331`, `:339`) ·
 [reading of torrent-mate#1527] a release whose payload yields no hash is answered retryable
 `hash_underivable` with no bound: every pass fetches the same payload again
-(`acquire/orchestrator.py:1577`) · [film journey] a search that takes a release stores none of its
+(`acquire/orchestrator.py`, « hash_underivable »; read on 2026-12-26: the release has no hash to put in
+the row's `tried_hashes`, so excluding it needs a memory keyed by tracker and release id) · [film journey] a search that takes a release stores none of its
 refusals, so no screen says the size ceiling refused the others: `wanted.last_search_refusals_json` is
 written only when nothing was kept (`acquire/_search_pass.py:363`) · [film journey] neither the
 torrent card nor the film sheet says the release taken was freeleech, though
@@ -116,12 +115,18 @@ says « 0 h partagées » after 50 minutes of seeding: the hours are rounded dow
 closes it · [film journey] the « ajouté à votre liste » toast covers the add screen's search field
 and the top of its type tabs until dismissed.
 
-Settings and accounts: [887, 909] no economy fields for a tracker without its block · [preprod reading]
-the tracker panel says a torrent is freed above its ratio floor « d'une marge » without the figure: the
-margin is served on an obligation only (`requiredRatio`), not on the roster · [868] the delete permit reads the tracker rules once at start · [653] a
+Settings and accounts: [887] no economy fields for a tracker without its block: the block's required keys
+(`target_ratio`, `min_seed_time`) must be written together, which one setting's editor cannot do
+(`app/configuration/catalogue.py` `_walk`) · [868] the delete permit reads the tracker rules once at start
+(`app/composition.py`, `tracker_economies(config.tracker.providers)` at composition; the live re-read
+covers the cross-seed switches only, `app/configuration/switches.py`) · [653] a
 password change keeps sessions open, a requester reads every requester's decisions · [947, 948, 888] a
 refused provider or tracker key said as an outage · [982] a failed first read of a sentence catalogue
-cached for the process's life · [976, 922, 919, 988, 849] obligation edge cases (byte-exact hash, ratio before triage when `ingest.min_ratio` is above 0) · [914]
+cached for the process's life · [976] an obligation no sweep reads (its torrent in another category of the client, or left it less than
+half an hour ago) is freed by the delete permit's wall clock on its writing while the panel says it owed
+(`acquire/obligations.py` `judge`; a row the sweep reads is now judged on that reading by both) · [849] a
+ratio deferral serves neither the floor compared nor the ratio observed (a dead path while
+`ingest.min_ratio` is 0 everywhere) · [914]
 a deletion veto no screen lifts · [917, 926] migration restore
 and numbering · [212] a dead push token on a real device · [preprod reading] Réglages › « Comment ils
 sont nommés » announces renaming patterns and the encoding of file names, where the rubric holds the

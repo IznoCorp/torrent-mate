@@ -732,7 +732,7 @@ def test_the_migration_adds_the_rule_and_leaves_every_row_as_it_was(tmp_path: Pa
     try:
         assert (
             conn.execute("PRAGMA user_version").fetchone()[0] == 50
-        )  # 041, then 042 to 050 (rows 916, 941, 954, the outage streak, a kept ask, a candidate's freeleech, seeding_since)
+        )  # 041, then 042 to 050 (the latest: an obligation's seeding_since)
         row = conn.execute("SELECT min_seed_time_s, min_ratio, satisfied_at, seed_rule FROM seed_obligation").fetchone()
     finally:
         conn.close()
