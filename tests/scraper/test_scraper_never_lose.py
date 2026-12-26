@@ -925,9 +925,9 @@ def test_a_library_folder_is_never_merged_into_another_of_its_own_id(
 
     result = _forced(_filing(_scraper(mock_registry, test_config, journal), NoFiledRecords()), uncut, "Film", 1994)
 
-    assert (result.action, result.folder_taken, result.merged) == ("error", "Film (1994)", False)
     assert (good / "Film.mkv").read_bytes() == b"GOOD"
     assert (uncut / "Film.mkv").read_bytes() == b"UNCUT"
+    assert (result.action, result.folder_taken, result.merged) == ("error", "Film (1994)", False)
     assert journal.rows == []
 
 
