@@ -286,10 +286,9 @@ describe("a follow's card whose last search kept nothing", () => {
         freeleechOnlyTrackers: ["c411", "v3x"],
       },
     });
-    // french-ok: the two ruled sentences, refused.over_size.aboveCeiling_other and refused.not_freeleech.onTrackers_one
-    expect(await textOf(both)).toContain(
-      "2 releases au-dessus de la taille maximale (2 Go), 1 release hors freeleech sur c411, v3x.",
-    );
+    // The two ruled sentences, refused.over_size.aboveCeiling_other and refused.not_freeleech.onTrackers_one.
+    const said = "2 releases au-dessus de la taille maximale (2 Go), 1 release hors freeleech sur c411, v3x."; // french-ok: the two ruled sentences
+    expect(await textOf(both)).toContain(said);
   });
 
   it("keeps today's sentence where a cost limit and a demand of the profile share the releases found", async () => {

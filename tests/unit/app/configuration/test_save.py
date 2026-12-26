@@ -1226,7 +1226,7 @@ def test_a_reader_cannot_save(rig: Rig, actor_with: Callable[..., Actor]) -> Non
 
 
 def test_the_cost_limits_saved_are_what_the_search_filters_on(rig: Rig, writer: Actor) -> None:
-    """Réglages saves the ceiling and the freeleech-only trackers; the hard filters refuse by them."""
+    """The settings screen saves the ceiling and the freeleech-only trackers; the hard filters refuse by them."""
     title = "Quiet.Harbour.2021.MULTi.1080p.WEB-NOGRP"
     heavy = TrackerResult(
         provider="c411",
