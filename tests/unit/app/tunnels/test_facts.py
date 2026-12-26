@@ -18,7 +18,13 @@ from personalscraper.acquire.desired import cadence_to_json
 from personalscraper.acquire.domain import FollowedSeries, FollowRequester, WantedItem
 from personalscraper.acquire.store import ConcreteAcquireStore, _FollowSubStore, build_acquire_store
 from personalscraper.app.accounts.ids import AccountId
-from personalscraper.app.tunnels.facts import AcquireFacts, AcquireTrackers, ProvenanceGrabDates, SharedTorrentClient
+from personalscraper.app.tunnels.facts import (
+    AcquireFacts,
+    AcquireTrackers,
+    NeverTaken,
+    ProvenanceGrabDates,
+    SharedTorrentClient,
+)
 from personalscraper.app.tunnels.model import TunnelKind
 from personalscraper.app.tunnels.read_model import CardRequester, Download, RequesterVia, StageWait, TrackerDown
 from personalscraper.conf.models.api_config import TorrentScope
@@ -963,3 +969,41 @@ class TestReplacementWithheld:
         held = _facts(test_config).acquisition(wanted_id)
 
         assert held is not None and held.replacement_withheld is None
+
+
+class _Torrents:
+    """The download client, as a table of torrents by hash."""
+
+    def __init__(self, torrents: dict[str, Download]) -> None:
+        """Hold the torrents.
+
+        Args:
+            torrents: The torrents by hash.
+        """
+        self._torrents = torrents
+
+    def download(self, info_hash: str) -> Download | None:
+        """Read one torrent.
+
+        Args:
+            info_hash: Its hash.
+
+        Returns:
+            The torrent, ``None`` when the client holds none.
+        """
+        return self._torrents.get(info_hash)
+
+
+def test_never_taken_names_only_the_complete_downloads_the_watch_passes_by() -> None:
+    """Kept by the triage or listed by the ingest record: never taken. Downloading, absent or takeable: not one."""
+    torrents = _Torrents(
+        {
+            "K" * 40: Download(progress=1.0, kept="seed_only"),
+            "i" * 40: Download(progress=1.0),
+            "d" * 40: Download(progress=0.5, kept="seed_only"),
+            "t" * 40: Download(progress=1.0),
+        }
+    )
+    reader = NeverTaken(torrents, lambda info_hash: None, lambda info_hash: info_hash == "i" * 40)
+
+    assert reader(["K" * 40, "i" * 40, "d" * 40, "t" * 40, "a" * 40]) == {"k" * 40, "i" * 40}

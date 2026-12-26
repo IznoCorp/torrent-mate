@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from personalscraper.acquire._stall_watch import ReplacementWithheld
+from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
 from personalscraper.app.accounts.actor import Actor, RoleKind
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId, RoleId
@@ -3048,3 +3049,187 @@ def test_a_replacement_s_card_says_so_from_the_ask_to_the_filing(
     repository.save(_tunnel("t-1"))
     arrived = reads.queue(_actor(ALICE))
     assert _only(arrived.arrivals).replacing is True
+
+
+def test_a_card_says_what_its_own_search_refused(reads: CardReads, acquisitions: FakeAcquisitions) -> None:
+    """Row 886: each request names the cause of ITS refusal, never the latest of its follow's rows.
+
+    Args:
+        reads: The reads.
+        acquisitions: K3's acquisitions.
+    """
+    refused = SearchRefusals(raw=3, causes={RefusalCause.LANGUAGE: 3}, accepted_audio=("VF",))
+    acquisitions.add(
+        _acquisition(
+            1,
+            ALICE,
+            status="pending",
+            grabbed_hash=None,
+            grabbed_at=None,
+            last_search_outcome="all_filtered",
+            last_search_found=0,
+            last_search_refusals=refused,
+            last_search_at=1_700_000_000,
+        )
+    )
+    acquisitions.add(
+        _acquisition(
+            2,
+            ALICE,
+            status="grabbed",
+            last_search_outcome="all_filtered",
+            last_search_refusals=refused,
+            last_search_at=1_700_000_000,
+        )
+    )
+
+    cards = {card.wanted_id: card for card in _every_card(reads.queue(_actor(ALICE)))}
+
+    assert cards[1].search_refusals == refused
+    assert cards[1].searched_at == 1_700_000_000
+    assert cards[2].search_refusals is None, "a row no longer waiting on a search says nothing of an old one"
+
+
+def _every_card(queue: object) -> list[Card]:
+    """Every card of a queue, whatever its bucket.
+
+    Args:
+        queue: The queue read.
+
+    Returns:
+        The cards.
+    """
+    return [card for bucket in ("takeable", "blocked", "in_flight", "none") for card in getattr(queue, bucket, ())]
+
+
+def _reads_with_record(
+    repository: TunnelRepository,
+    acquisitions: FakeAcquisitions,
+    downloads: FakeDownloads,
+    folders: FakeFolders,
+    ingested: set[str],
+) -> CardReads:
+    """The card reads, with an ingest record that lists some hashes.
+
+    Args:
+        repository: The tunnels.
+        acquisitions: K3's acquisitions.
+        downloads: The client.
+        folders: The staging's folders.
+        ingested: The hashes the ingest record lists.
+
+    Returns:
+        The reads.
+    """
+    return CardReads(
+        repository,
+        acquisitions,
+        downloads,
+        folders,
+        owner=CardRequester(OWNER, "Owner", RequesterVia.QBITTORRENT),
+        staging_root=STAGING_ROOT,
+        ingested=lambda info_hash: info_hash in ingested,
+    )
+
+
+def test_a_complete_download_the_ingest_record_already_lists_says_why_it_will_not_arrive(
+    repository: TunnelRepository, acquisitions: FakeAcquisitions, downloads: FakeDownloads, folders: FakeFolders
+) -> None:
+    """The arrival watch passes by a hash the ingest record lists: its card says so in « À traiter », with a reason.
+
+    Without it the card stood in « En cours » at « arrivée », no reason, for ever: no tunnel will open on it.
+    """
+    acquisitions.add(_acquisition(1, ALICE, episode=5, grabbed_hash="k" * 40))
+    acquisitions.add(_acquisition(2, ALICE, episode=6, grabbed_hash="d" * 40))
+    downloads.torrents["k" * 40] = Download(progress=1.0, completed_at=1_700_000_900)
+    downloads.torrents["d" * 40] = Download(progress=1.0)
+    reads = _reads_with_record(repository, acquisitions, downloads, folders, {"k" * 40})
+
+    queue = reads.queue(_actor(ALICE))
+
+    assert [card.wanted_id for card in queue.in_flight] == [2], "a complete download the watch will take is on its way"
+    card = _only(queue.blocked)
+    assert card.wanted_id == 1
+    arrived = _rung(card.ladder, LadderRung.ARRIVED)
+    assert (arrived.state, arrived.reason, arrived.resumes) == (
+        StageState.WAITING,
+        StageWait.ALREADY_TAKEN,
+        Resumes.HAND,
+    )
+    assert arrived.blocked_since == 1_700_000_900
+
+
+@pytest.mark.parametrize(
+    ("ended", "reason"),
+    [
+        ({"state": TunnelState.DONE}, StageWait.ALREADY_TAKEN),
+        ({"state": TunnelState.CLOSED, "closure_reason": ClosureReason.SUPERSEDED}, StageWait.SUPERSEDED),
+    ],
+)
+def test_a_complete_download_whose_journey_ended_says_why_it_will_not_arrive(
+    reads: CardReads,
+    repository: TunnelRepository,
+    acquisitions: FakeAcquisitions,
+    downloads: FakeDownloads,
+    ended: dict[str, object],
+    reason: StageWait,
+) -> None:
+    """A torrent whose tunnel is done, or closed « superseded », never opens another: its open row says the cause."""
+    acquisitions.add(_acquisition(7, ALICE, episode=5, grabbed_hash="e" * 40))
+    downloads.torrents["e" * 40] = Download(progress=1.0)
+    tunnel = _tunnel("t-ended", info_hash="e" * 40, wanted_id=7, rungs=_passed(*Rung), **ended)
+    repository.save(tunnel)
+    if tunnel.state is TunnelState.CLOSED:
+        repository.mark_seen(tunnel.id, ALICE, now=200)  # its closure card is read: the open row is what is left
+
+    queue = reads.queue(_actor(ALICE))
+
+    assert queue.in_flight == ()
+    arrived = _rung(_only(queue.blocked).ladder, LadderRung.ARRIVED)
+    assert (arrived.state, arrived.reason, arrived.resumes) == (StageState.WAITING, reason, Resumes.HAND)
+
+
+def test_a_download_still_coming_is_never_said_already_taken(
+    repository: TunnelRepository, acquisitions: FakeAcquisitions, downloads: FakeDownloads, folders: FakeFolders
+) -> None:
+    """Only a COMPLETE download is left for good: one still downloading stays on its way, whatever the record lists."""
+    acquisitions.add(_acquisition(1, ALICE, grabbed_hash="k" * 40))
+    downloads.torrents["k" * 40] = Download(progress=0.4)
+    reads = _reads_with_record(repository, acquisitions, downloads, folders, {"k" * 40})
+
+    queue = reads.queue(_actor(ALICE))
+
+    assert (queue.blocked, [card.wanted_id for card in queue.in_flight]) == ((), [1])
+
+
+@pytest.mark.parametrize(
+    ("reason", "said"),
+    [
+        ("chosen_release_over_size", "over_size"),
+        ("chosen_release_not_freeleech", "not_freeleech"),
+        ("chosen_release_gone", "gone"),
+        ("chosen_release_failed", "failed"),
+        ("fetch_failed", None),
+        (None, None),
+    ],
+)
+def test_a_card_says_why_the_release_a_person_picked_was_not_taken(
+    reads: CardReads, acquisitions: FakeAcquisitions, reason: str | None, said: str | None
+) -> None:
+    """A row held for a person's pick says which hold: the limit that refused it, the release gone, its grab failed."""
+    acquisitions.add(
+        _acquisition(
+            1,
+            ALICE,
+            status="available",
+            grabbed_hash=None,
+            grabbed_at=None,
+            last_search_outcome="available",
+            last_search_found=2,
+            last_grab_reason=reason,
+        )
+    )
+
+    card = _only(reads.queue(_actor(ALICE)).takeable)
+
+    assert card.pick_held == said

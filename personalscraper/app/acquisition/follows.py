@@ -32,7 +32,7 @@ its ``prime`` as the system actor, the act being nobody's.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from contextlib import AbstractContextManager, closing, contextmanager
 from dataclasses import dataclass, replace
 from datetime import date
@@ -45,7 +45,13 @@ from personalscraper.acquire.desired import (
     source_criteria_from_json,
     source_criteria_to_json,
 )
-from personalscraper.acquire.domain import OPEN_WANTED_STATUSES, FollowedSeries, FollowKind, WantedItem
+from personalscraper.acquire.domain import (
+    OPEN_WANTED_STATUSES,
+    FollowedSeries,
+    FollowKind,
+    WantedItem,
+    held_pick_of,
+)
 from personalscraper.acquire.events import AcquisitionChanged, SeriesFollowed, SeriesUnfollowed, WantedAbandoned
 from personalscraper.acquire.metadata_enrich import FollowMetadata, enrich_follow_metadata
 from personalscraper.acquire.reconcile import owned_for, release_landed
@@ -132,6 +138,18 @@ _ALL_FILTERED = "all_filtered"
 #: (an outage, a broken key, an API error) says nothing about what the trackers hold. Kept equal to the queue
 #: card's own reading (``read_model._NOT_FOUND_OUTCOMES`` and ``_FILTERED_OUTCOME``), which a test pins.
 _CONCLUDED_OUTCOMES = frozenset({"no_candidates", "no_matching_episode", "no_matching_season", _ALL_FILTERED})
+
+#: The statuses of a row that holds a torrent the client may still have: grabbed, or a season fallen back on its pack.
+_HOLDS_A_TORRENT = frozenset({"grabbed", "fallback_episodes"})
+
+#: The statuses of a row a person's pick can still hold: it waits to be taken, or a pass holds its claim.
+_TAKEABLE_AGAIN = frozenset({"pending", "available", "searching"})
+
+#: The card statuses that say nothing is asked (« À jour », « Terminé »), and the two an ask still waiting on a
+#: search reads instead (row 895).
+_SETTLED_STATUSES = frozenset({"up_to_date", "ended"})
+_PENDING_STATUS = "pending"
+_UNVERIFIED_STATUS = "unverified"
 
 #: The outcomes of a search that stores what refused its releases (row 857): the concluded ones, and a dead swarm,
 #: which concludes nothing about what can be taken yet read and counted the releases the seeders minimum dropped.
@@ -237,6 +255,8 @@ class FollowView:
         replacing: A film follow carries a replacement asked and not yet ended (row 1012).
         search_set_aside: What the latest search that KEPT a release refused beside it, for a row whose release
             is offered or taken and not yet filed; ``None`` when no such search refused a release.
+        pick_held: Why the release a person picked for one of its rows was not taken, while that row waits to be
+            taken again (``over_size``, ``not_freeleech``, ``gone``, ``failed``); ``None`` when no row is held.
     """
 
     key: str
@@ -264,6 +284,7 @@ class FollowView:
     paused: bool
     replacing: bool = False
     search_set_aside: RefusedSearch | None = None
+    pick_held: str | None = None
 
 
 def _film_want(row: FollowedSeries, films: list[WantedItem]) -> WantedItem:
@@ -348,6 +369,7 @@ class FollowService:
         clients: Callable[[], AbstractContextManager[tuple[object, object]]] | None = None,
         cadence: Cadence | None = None,
         held_films: HeldFilms | None = None,
+        never_taken: Callable[[Collection[str]], set[str]] | None = None,
     ) -> None:
         """Build the service; nothing is opened until a call.
 
@@ -367,7 +389,11 @@ class FollowService:
                 its next search is due.
             held_films: What the library holds of a film, which a replacement replaces; without it
                 ``askReplacement`` answers ``library.unavailable``.
+            never_taken: Of the torrents' hashes asked, those whose download is complete and that the arrival
+                watch will never take (lowercase); one read of the client. Without it a removal closes no
+                grabbed ask.
         """
+        self._never_taken = never_taken
         self._cadence = cadence
         self._held = held_films
         self._open_store = open_store
@@ -647,7 +673,10 @@ class FollowService:
         A removed follow keeps its row and its history. Its asks that hold no torrent are closed
         ``abandoned`` (row 921): kept open they were skipped by every pass and listed on no screen. A
         row holding a torrent, or one a pass is working on, goes on: its download is in flight and the
-        queue still lists it. ``restore`` brings the follow back, and the next detection asks again
+        queue still lists it. A grabbed ask whose download is COMPLETE and that the arrival watch will never
+        take (its torrent kept for seeding only, not this instance's, taken once already, superseded) is
+        closed too: no journey will ever carry it, and nothing else ended its request. Its torrent is left
+        as it is in the client. ``restore`` brings the follow back, and the next detection asks again
         what is still missing. Leaving a one-off request publishes ``AcquisitionChanged``, and each ask
         closed publishes ``WantedAbandoned`` (reason ``follow_removed``).
         Removing a film follow under a replacement ends the replacement when its want holds no torrent (the
@@ -663,6 +692,8 @@ class FollowService:
             AppConflict: ``follow.ambiguous`` when two rows hold the key.
         """
         now = int(self._clock())
+        # Read before the write transaction: the client is asked once, and never under the writer lock.
+        stranded = self._stranded_hashes(key)
         with self._guarded(key) as store:
             repository = FollowRepository(store)
             follow = self._standing(repository, key)
@@ -674,6 +705,8 @@ class FollowService:
             repository.save(left, in_force, left_ask=leaver if left.removed_at is not None else None)
             # In the removal's own transaction: a removed follow never stands with an ask no pass takes.
             closed = store.wanted.abandon_untaken(follow.id) if left.removed_at is not None else []
+            if left.removed_at is not None and stranded:
+                closed += store.wanted.abandon_grabbed(follow.id, stranded)
             row = repository.row(follow.id)
             if left.removed_at is not None and row is not None and row.kind == "movie" and row.replace_owned:
                 self._end_abandoned_replacement(store, row)
@@ -693,6 +726,35 @@ class FollowService:
             removed=left.removed_at is not None,
             asks_closed=len(closed),
         )
+
+    def _stranded_hashes(self, key: AcquisitionKey) -> set[str]:
+        """The torrents of a follow's grabbed asks whose complete download the arrival watch will never take.
+
+        Fail-soft: a follow that cannot be read, or a client that does not answer, strands nothing, and the
+        removal goes on as it did (the ask is left to the reconciliation).
+
+        Args:
+            key: The follow's key.
+
+        Returns:
+            Their hashes, lowercase; empty when no reader is wired or none is stranded.
+        """
+        if self._never_taken is None:
+            return set()
+        with closing(self._open_store()) as store:
+            try:
+                follow = FollowRepository(store).get(key)
+            except FollowAmbiguous:
+                return set()
+            if follow is None:
+                return set()
+            held = {
+                item.grabbed_hash
+                for kind in _ROW_KINDS
+                for item in store.wanted.list_for_followed(follow.id, kind=kind)
+                if item.grabbed_hash and item.status in _HOLDS_A_TORRENT
+            }
+        return {one.lower() for one in self._never_taken(held)} if held else set()
 
     @staticmethod
     def _end_abandoned_replacement(store: AcquireStore, row: FollowedSeries) -> None:
@@ -1201,6 +1263,13 @@ class FollowService:
         in_force: InForce = follow.in_force(holds)
         card = self._card(store, row)
         status, aired, owned, next_air = self._status(store, ownership, row, card)
+        asks = self._ask_counts(store, row)
+        # « À JOUR » IS NEVER SAID BESIDE AN ASK THAT WAITS (row 895): the catalogue's aired episodes are all held,
+        # and a row of the follow still waits on a search (a season asked, an episode the catalogue does not
+        # list). The follow asks for something: it says what that ask found, or that nothing looked yet. A film
+        # the library holds is done whatever row it left behind: its status is the film's own derivation.
+        if row.kind == "show" and asks is not None and status in _SETTLED_STATUSES:
+            status = _PENDING_STATUS if asks.found_nothing + asks.all_filtered > 0 else _UNVERIFIED_STATUS
         added_at = own.since if own is not None and own.since > 0 else row.added_at
         return FollowView(
             key=follow.key.wire,
@@ -1224,7 +1293,7 @@ class FollowService:
             next_search_at=self._next_search_at(store, row),
             all_filtered=self._all_filtered(store, row),
             search_inconclusive=self._search_inconclusive(store, row),
-            ask_counts=self._ask_counts(store, row),
+            ask_counts=asks,
             search_refusals=self._search_refusals(store, row),
             aired=aired,
             owned=owned,
@@ -1237,7 +1306,30 @@ class FollowService:
             paused=in_force.paused,
             replacing=row.kind == "movie" and row.replace_owned,
             search_set_aside=self._search_set_aside(store, row),
+            pick_held=self._pick_held(store, row),
         )
+
+    def _pick_held(self, store: AcquireStore, row: FollowedSeries) -> str | None:
+        """Why the release a person picked for one of the follow's rows was not taken.
+
+        Only a row still waiting to be taken speaks (a release grabbed since is the pick met); of several,
+        the oldest.
+
+        Args:
+            store: The open acquire store.
+            row: The follow's row.
+
+        Returns:
+            ``over_size``, ``not_freeleech``, ``gone`` or ``failed``; ``None`` when no row is held for a pick.
+        """
+        for kind in _ROW_KINDS:
+            for item in self._rows(store, row, kind):
+                if item.id is None or item.status not in _TAKEABLE_AGAIN or item.grabbed_hash is not None:
+                    continue
+                held = held_pick_of(store.wanted.grab_reason(item.id))
+                if held is not None:
+                    return held
+        return None
 
     def _film_year(self, key: AcquisitionKey, title: str) -> int | None:
         """A film's year, read from the provider by the film's own ids, for a follow created without one.

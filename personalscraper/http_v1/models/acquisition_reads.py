@@ -15,6 +15,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, SerializerFunctionWrapHandler, WithJsonSchema, field_validator, model_serializer
 
+from personalscraper.acquire.cost_limits import BYTES_PER_GIGABYTE
 from personalscraper.app.acquisition.owned_copy import OwnedCopy
 from personalscraper.app.acquisition.ranking import PreviewedRelease
 from personalscraper.app.acquisition.recommendation_sources import SourceFact, SourceState
@@ -26,9 +27,6 @@ from personalscraper.core.identity import MediaRef
 from personalscraper.core.units import ByteSize
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.media import ProviderIdValue
-
-#: Bytes in the decimal gigabyte a release's size is told in, as the preview's samples are written.
-_BYTES_PER_GIGABYTE = 1_000_000_000
 
 #: The contract's nullable ``ProviderIds``: a map of ids, each an integer or a string, or ``null``.
 ProviderIdsOrNull = Annotated[
@@ -93,7 +91,7 @@ class ReleaseModel(ContractModel):
         source: Its source, ``""`` when unknown.
         language: Its language tag, ``""`` when unknown.
         seeders: Its seeders when searched.
-        size_gigabytes: Its size in decimal gigabytes.
+        size_gigabytes: Its size in binary gigabytes (2**30 bytes), rounded to the hundredth.
         score: The ranking score.
         tracker: The tracker that offers it: a criterion of the score, and whose ratio a grab spends.
         freeleech: What its tracker said when searched: ``True`` free, ``False`` counted, ``None``
@@ -133,7 +131,7 @@ class ReleaseModel(ContractModel):
             source=candidate.source or "",
             language=candidate.language or "",
             seeders=candidate.seeders,
-            size_gigabytes=candidate.size_bytes / _BYTES_PER_GIGABYTE,
+            size_gigabytes=round(candidate.size_bytes / BYTES_PER_GIGABYTE, 2),
             score=candidate.score,
             tracker=candidate.provider,
             freeleech=candidate.freeleech,

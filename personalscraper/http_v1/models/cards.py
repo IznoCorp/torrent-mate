@@ -26,11 +26,13 @@ from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, get_args
 
 from pydantic import ValidationError, WithJsonSchema
 
+from personalscraper.app.acquisition.follows import RefusedSearch
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppBadRequest
 from personalscraper.app.tunnels.model import BlockDetails, FilingUnit, LiftedBlock, TunnelKind
 from personalscraper.app.tunnels.read_model import Card, CardRequester, Closure, PlexMatch, Stage
 from personalscraper.http_v1.contract import ContractModel
+from personalscraper.http_v1.models.acquisition import HeldPick, SearchRefusalsModel
 from personalscraper.http_v1.models.acquisition_reads import ProviderIdsOrNull, ids_of
 from personalscraper.http_v1.models.media import ProviderIdValue
 from personalscraper.http_v1.models.pipeline import StepReason
@@ -61,6 +63,8 @@ _BlockReason = Literal[
     "medium_held",
     "kept_for_seeding",
     "not_own",
+    "already_taken",
+    "superseded",
 ]
 
 #: ``JourneyStage.resumes``, with the ``null`` the contract lists among its members.
@@ -387,6 +391,10 @@ class QueueCardModel(ContractModel):
             the row is not waiting on one.
         replacing: Its acquisition replaces the copy the library holds, from the ask until the replacement ends
             (row 1012); left out otherwise.
+        pick_held: Why the release a person picked for it was not taken, while its row is held for that pick;
+            left out for a row no pick holds.
+        search_refusals: What this row's own last search found and which demand refused it, while the row waits
+            on a search that kept none (row 886); left out otherwise.
     """
 
     journey_id: str | None
@@ -415,6 +423,8 @@ class QueueCardModel(ContractModel):
     all_filtered: bool | None = None
     next_search_at: float | None = None
     replacing: bool | None = None
+    pick_held: HeldPick | None = None
+    search_refusals: SearchRefusalsModel | None = None
 
     @classmethod
     def from_card(cls, card: Card) -> QueueCardModel:
@@ -458,6 +468,17 @@ class QueueCardModel(ContractModel):
             values["closure"] = ClosureModel.from_closure(card.closure)
         if card.next_search_at is not None:
             values["next_search_at"] = card.next_search_at
+        if card.pick_held is not None:
+            values["pick_held"] = card.pick_held
+        if card.search_refusals is not None:
+            values["search_refusals"] = SearchRefusalsModel.from_refusals(
+                RefusedSearch(
+                    refusals=card.search_refusals,
+                    season=card.season,
+                    episode=card.episode,
+                    searched_at=card.searched_at,
+                )
+            )
         # Each said only when true: left out, never false.
         said = {"found_nothing": card.found_nothing, "all_filtered": card.all_filtered, "replacing": card.replacing}
         values.update({name: True for name, holds in said.items() if holds})

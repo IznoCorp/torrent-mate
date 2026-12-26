@@ -39,7 +39,7 @@ from personalscraper.core.units import ByteSize
 
 _RESOLVE = "personalscraper.acquire._resolve_walk.resolve_source"
 _REF = MediaRef(tmdb_id=9_100_002)
-_GB = 1_000_000_000
+_GB = 2**30  # the binary gigabyte (« Gio ») every size of the interface is told in
 _SMALL = "Quiet.Harbour.2021.MULTi.1080p.WEB.x264-SMALL"
 _LARGE = "Quiet.Harbour.2021.MULTi.2160p.WEB.x265-LARGE"
 

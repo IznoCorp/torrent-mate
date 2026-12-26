@@ -185,7 +185,7 @@
       "schedules.enabled": "Passes scheduled by the application",
       "acquire.db_path": "Acquisitions database location",
       "acquire.accepted_audio": "Accepted soundtrack languages",
-      "acquire.max_release_size_gb": "Maximum size of a release (GB)",
+      "acquire.max_release_size_gb": "Maximum size of a release (GiB)",
       "acquire.freeleech_only_trackers": "Trackers taken in freeleech only",
       "per_torrent_down": "Download cap per torrent (bytes/s)",
       "per_torrent_up": "Upload cap per torrent (bytes/s)",
@@ -843,7 +843,7 @@
       "pickAlternative": "Take this one instead",
       "sourcesUnit": "sources",
       "freeleech": "Freeleech",
-      "goUnit": "GB",
+      "goUnit": "GiB",
       "scoreLabel": "score",
       "emptyTitle": "None of them fits?",
       "emptyBody": "Only the candidates matching the quality profile are listed. Widening the profile may bring up others.",
@@ -1827,8 +1827,8 @@
           "none_other": "{{count}} pass the profile, none better than the version in place"
         },
         "over_size": {
-          "aboveCeiling_one": "{{count}} release above the maximum size ({{size}} GB)",
-          "aboveCeiling_other": "{{count}} releases above the maximum size ({{size}} GB)"
+          "aboveCeiling_one": "{{count}} release above the maximum size ({{size}} GiB)",
+          "aboveCeiling_other": "{{count}} releases above the maximum size ({{size}} GiB)"
         },
         "not_freeleech": {
           "onTrackers_one": "{{count}} release not freeleech on {{trackers}}",

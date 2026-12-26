@@ -265,6 +265,14 @@ class WantedSubStore(Protocol):
         """
         ...
 
+    def abandon_grabbed(self, followed_id: int, hashes: Collection[str]) -> list[WantedItem]:
+        """Close ``abandoned`` the grabbed rows of a follow holding one of *hashes*; the torrents are left."""
+        ...
+
+    def grab_reason(self, wanted_id: int) -> str | None:
+        """Return the reason the row's LAST grab attempt left; ``None`` when it left none."""
+        ...
+
     def claim_for_search(self, wanted_id: int, now: int) -> bool:
         """Atomically claim a pending item; return ``True`` iff this call won."""
         ...

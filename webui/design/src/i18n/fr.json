@@ -185,7 +185,7 @@
       "schedules.enabled": "Passages programmés par l'application",
       "acquire.db_path": "Emplacement de la base des acquisitions",
       "acquire.accepted_audio": "Langues de la bande son acceptées",
-      "acquire.max_release_size_gb": "Taille maximale d'une release (Go)",
+      "acquire.max_release_size_gb": "Taille maximale d'une release (Gio)",
       "acquire.freeleech_only_trackers": "Trackers pris en freeleech seulement",
       "per_torrent_down": "Réception maximale par torrent (octets/s)",
       "per_torrent_up": "Envoi maximal par torrent (octets/s)",
@@ -843,7 +843,7 @@
       "pickAlternative": "Prendre celle-ci à la place",
       "sourcesUnit": "sources",
       "freeleech": "Freeleech",
-      "goUnit": "Go",
+      "goUnit": "Gio",
       "scoreLabel": "score",
       "emptyTitle": "Aucune ne convient ?",
       "emptyBody": "Seuls les candidats conformes au profil de qualité sont listés. Élargir le profil peut en faire apparaître d'autres.",
@@ -1827,8 +1827,8 @@
           "none_other": "{{count}} conformes au profil, aucune meilleure que la version en place"
         },
         "over_size": {
-          "aboveCeiling_one": "{{count}} release au-dessus de la taille maximale ({{size}} Go)",
-          "aboveCeiling_other": "{{count}} releases au-dessus de la taille maximale ({{size}} Go)"
+          "aboveCeiling_one": "{{count}} release au-dessus de la taille maximale ({{size}} Gio)",
+          "aboveCeiling_other": "{{count}} releases au-dessus de la taille maximale ({{size}} Gio)"
         },
         "not_freeleech": {
           "onTrackers_one": "{{count}} release hors freeleech sur {{trackers}}",

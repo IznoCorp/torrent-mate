@@ -24,8 +24,9 @@ if TYPE_CHECKING:
     from personalscraper.api.tracker._base import TrackerResult
     from personalscraper.conf.models.acquire import AcquireConfig
 
-#: The bytes of one decimal gigabyte, the unit the ceiling is set in and a release's size is served in.
-BYTES_PER_GIGABYTE: Final = 1_000_000_000
+#: The bytes of one binary gigabyte (2**30, the interface's « Gio »), the unit the ceiling is set in and a
+#: release's size is served in: the unit of every other size the interface tells.
+BYTES_PER_GIGABYTE: Final = 2**30
 
 
 @dataclass(frozen=True)
@@ -33,7 +34,7 @@ class CostLimits:
     """The cost limits one search or grab runs under.
 
     Attributes:
-        max_size_gb: The size ceiling, in decimal gigabytes; ``None`` for no ceiling.
+        max_size_gb: The size ceiling, in binary gigabytes (2**30 bytes); ``None`` for no ceiling.
         freeleech_only: The trackers, by their lowercase name, of which only a freeleech
             release is taken; empty for none.
     """

@@ -952,7 +952,7 @@ def _build_tunnel_services(
     from personalscraper.conf.staging import folder_names_of  # noqa: PLC0415 — idem
     from personalscraper.core.media_types import FileType  # noqa: PLC0415 — idem
     from personalscraper.indexer.ownership import IndexerOwnershipChecker  # noqa: PLC0415 — idem
-    from personalscraper.ingest.tracker import tracker_file  # noqa: PLC0415 — idem
+    from personalscraper.ingest.tracker import IngestTracker, tracker_file  # noqa: PLC0415 — idem
     from personalscraper.lock import tunnel_locks_dir_for, tunnel_waits_on_held  # noqa: PLC0415 — idem
 
     acquire_db = config.acquire.db_path
@@ -1012,6 +1012,9 @@ def _build_tunnel_services(
             medium_waits=lambda tunnel_id: tunnel_waits_on_held(tunnel_id, locks_dir),
             show_dirs=folder_names_of(config, FileType.TVSHOW),
             film_dirs=folder_names_of(config, FileType.MOVIE),
+            # The arrival watch's own record: a complete download it lists is never taken again, and its card
+            # says so.
+            ingested=lambda info_hash: IngestTracker(tracker_file(config.paths.data_dir)).is_ingested(info_hash),
         )
 
     return TunnelServices(
@@ -1259,10 +1262,11 @@ def _build_acquisition_services(
     from personalscraper.app.acquisition.triggers import AcquisitionRuns  # noqa: PLC0415 — idem
     from personalscraper.app.schedulers.scheduler import LiveSchedules  # noqa: PLC0415 — idem
     from personalscraper.app.torrent_session import shared_torrent_client  # noqa: PLC0415 — idem
-    from personalscraper.app.tunnels.facts import SharedTorrentClient  # noqa: PLC0415 — idem
+    from personalscraper.app.tunnels.facts import NeverTaken, SharedTorrentClient  # noqa: PLC0415 — idem
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source module
     from personalscraper.indexer.library_view import LibraryIndex  # noqa: PLC0415 — idem
     from personalscraper.indexer.ownership import IndexerOwnershipChecker  # noqa: PLC0415 — idem
+    from personalscraper.ingest.tracker import IngestTracker, tracker_file  # noqa: PLC0415 — idem
 
     index_db = config.indexer.db_path
     assert index_db is not None  # resolved by the config loader
@@ -1331,6 +1335,14 @@ def _build_acquisition_services(
         clients=lambda: scoped_provider_clients(providers),
         cadence=cadence_from_config(config.acquire.cadence),
         held_films=held_films,
+        # Leaving a follow ends the grabbed ask whose complete download the arrival watch will never take.
+        never_taken=NeverTaken(
+            SharedTorrentClient(config.torrent),
+            app_store.tunnels.by_hash,
+            lambda info_hash: IngestTracker(tracker_file(config.paths.data_dir)).is_ingested(info_hash),
+        )
+        if config.torrent.active and not config.torrent.active_client_disabled()
+        else None,
     )
     follows.subscribe(event_bus)
     return AcquisitionServices(

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import date
@@ -270,7 +270,11 @@ class FollowWorld:
             requesters=AcquireRequesters(self.acquire_db),
         )
         self.bus = EventBus()
+        #: The hashes whose complete download the arrival watch will never take, and each read asked of the client.
+        self.never_taken: set[str] = set()
+        self.asked_of_client: list[set[str]] = []
         self.follows = FollowService(
+            never_taken=self._never_taken,
             open_store=self.open_store,
             open_ownership=lambda: self.ownership,
             app_store=self.app_store,
@@ -297,6 +301,28 @@ class FollowWorld:
         self.completeness = FollowCompleteness(
             open_store=self.open_store, open_ownership=lambda: self.ownership, owner=lambda: OWNER, today=lambda: TODAY
         )
+
+    def _never_taken(self, hashes: Collection[str]) -> set[str]:
+        """Answer, of the hashes asked, those the arrival watch will never take; the ask is recorded.
+
+        Args:
+            hashes: The hashes asked.
+
+        Returns:
+            Those among ``never_taken``.
+        """
+        self.asked_of_client.append(set(hashes))
+        return set(hashes) & self.never_taken
+
+    def grabbed(self, wanted_id: int, info_hash: str) -> None:
+        """Write the torrent a wanted row holds.
+
+        Args:
+            wanted_id: The row.
+            info_hash: Its torrent's hash.
+        """
+        with closing(sqlite3.connect(self.acquire_db)) as conn, conn:
+            conn.execute("UPDATE wanted SET grabbed_hash = ? WHERE id = ?", (info_hash, wanted_id))
 
     def open_store(self) -> ConcreteAcquireStore:
         """Open the acquire store (a fresh handle per call, as production's).

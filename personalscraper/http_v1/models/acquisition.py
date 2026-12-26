@@ -96,6 +96,10 @@ AudioTierName = Literal["VF", "VOSTFR", "VO"]
 _AUDIO_TIERS: Final = frozenset(get_args(AudioTierName))
 
 
+#: The contract's ``HeldPick``: why the release a person picked was not taken, while its row is held for that pick.
+HeldPick = Literal["gone", "failed", "over_size", "not_freeleech"]
+
+
 class RefusalCountModel(ContractModel):
     """The contract's ``RefusalCount``: how many releases one demand of the quality profile refused.
 
@@ -118,7 +122,7 @@ class SearchRefusalsModel(ContractModel):
             is counted in ``raw_count`` alone.
         accepted_audio: The audio the search accepted, as the profile or the overlay held it then: the
             sentence that names the language cause says what the profile accepts.
-        max_release_size_gigabytes: The size ceiling the search ran under, in decimal gigabytes;
+        max_release_size_gigabytes: The size ceiling the search ran under, in binary gigabytes;
             left out when no release was refused for its size.
         freeleech_only_trackers: The trackers whose releases were refused for not being freeleech;
             left out when none was.
@@ -262,6 +266,8 @@ class FollowModel(ContractModel):
             (row 1012); left out otherwise.
         search_set_aside: What the latest search that kept a release refused beside it, while that release is
             offered or taken and not yet filed; left out when it refused none.
+        pick_held: Why the release a person picked for one of its rows was not taken, while that row waits to be
+            taken again; left out when no row is held for a pick.
     """
 
     title: str
@@ -289,6 +295,7 @@ class FollowModel(ContractModel):
     search_refusals: SearchRefusalsModel | None = None
     replacing: bool | None = None
     search_set_aside: SearchRefusalsModel | None = None
+    pick_held: HeldPick | None = None
 
     @classmethod
     def from_view(cls, view: FollowView, now: float) -> FollowModel:
@@ -328,7 +335,10 @@ class FollowModel(ContractModel):
             if view.search_set_aside is None
             else {"search_set_aside": SearchRefusalsModel.from_refusals(view.search_set_aside)}
         )
+        # Left out, not null, where no row is held for a pick: the same reading.
+        held: dict[str, Any] = {} if view.pick_held is None else {"pick_held": view.pick_held}
         return cls(
+            **held,
             title=view.title,
             kind=view.kind,
             year=view.year,

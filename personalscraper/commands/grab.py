@@ -176,7 +176,7 @@ def _refused_line(screened: Screened, cost_limits: CostLimits) -> str | None:
         cost_limits: The cost limits the preview ran under.
 
     Returns:
-        ``language: 2, over_size: 1 (1.5 GB), not_freeleech: 1 (c411)``; ``None`` when no
+        ``language: 2, over_size: 1 (1.5 GiB), not_freeleech: 1 (c411)``; ``None`` when no
         filter refused a release.
     """
     from personalscraper.acquire.refusals import RefusalCause  # noqa: PLC0415
@@ -184,7 +184,7 @@ def _refused_line(screened: Screened, cost_limits: CostLimits) -> str | None:
     if not screened.refusals:
         return None
     details = {
-        RefusalCause.OVER_SIZE: f"{cost_limits.max_size_gb:g} GB" if cost_limits.max_size_gb is not None else "",
+        RefusalCause.OVER_SIZE: f"{cost_limits.max_size_gb:g} GiB" if cost_limits.max_size_gb is not None else "",
         RefusalCause.NOT_FREELEECH: ", ".join(sorted(screened.not_freeleech_on)),
     }
     parts: list[str] = []

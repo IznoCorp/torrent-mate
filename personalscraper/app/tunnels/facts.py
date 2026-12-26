@@ -24,6 +24,7 @@ import time
 from collections.abc import Callable, Collection, Sequence
 from contextlib import closing
 from dataclasses import replace
+from functools import partial
 from typing import TYPE_CHECKING, Final
 
 from personalscraper.acquire.cadence import Cadence, next_search_at
@@ -35,8 +36,16 @@ from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.torrent_session import shared_torrent_client
 from personalscraper.app.tunnels.arrivals import GrabbedFor
-from personalscraper.app.tunnels.model import TunnelKind
-from personalscraper.app.tunnels.read_model import Acquisition, CardRequester, Download, RequesterVia, TrackerDown
+from personalscraper.app.tunnels.model import Tunnel, TunnelKind
+from personalscraper.app.tunnels.read_model import (
+    Acquisition,
+    CardRequester,
+    Download,
+    DownloadFacts,
+    RequesterVia,
+    TrackerDown,
+    watch_refusal,
+)
 from personalscraper.core import ApiError
 from personalscraper.logger import get_logger
 
@@ -47,7 +56,7 @@ if TYPE_CHECKING:
     from personalscraper.app.acquisition.completeness import OwnershipReader
     from personalscraper.conf.models.api_config import TorrentConfig
 
-__all__ = ["AcquireFacts", "AcquireTrackers", "ProvenanceGrabDates", "SharedTorrentClient"]
+__all__ = ["AcquireFacts", "AcquireTrackers", "NeverTaken", "ProvenanceGrabDates", "SharedTorrentClient"]
 
 log = get_logger("app.tunnels.facts")
 
@@ -250,6 +259,8 @@ class AcquireFacts:
             dispatched=provenance is not None and provenance.dispatched_at is not None,
             replacement_withheld=self._withheld(store, item),
             replacing=follow is not None and item.kind == "movie" and follow.replace_owned,
+            last_grab_reason=store.wanted.grab_reason(item.id),
+            last_search_refusals=item.last_search_refusals,
         )
 
     @staticmethod
@@ -455,6 +466,50 @@ class ProvenanceGrabDates:
         with closing(self._open_store()) as store:
             rows = [store.provenance.by_hash(info_hash) for info_hash in store.provenance.hashes_under(folder)]
         return min((row.grabbed_at for row in rows if row is not None and row.grabbed_at is not None), default=None)
+
+
+class NeverTaken:
+    """Of some torrents, those whose download is complete and that the arrival watch will never take.
+
+    The card's own reading (``CardReads._held_download``), for an act that ends such a request: the triage
+    keeps the torrent, or the watch refuses it (taken once already, superseded).
+    """
+
+    def __init__(
+        self,
+        downloads: DownloadFacts,
+        tunnel_of: Callable[[str], Tunnel | None],
+        ingested: Callable[[str], bool],
+    ) -> None:
+        """Bind the reader to the client, the tunnels and the ingest record.
+
+        Args:
+            downloads: The download client's torrents.
+            tunnel_of: A torrent's tunnel, by its hash.
+            ingested: Whether the ingest record lists a hash.
+        """
+        self._downloads = downloads
+        self._tunnel_of = tunnel_of
+        self._ingested = ingested
+
+    def __call__(self, hashes: Collection[str]) -> set[str]:
+        """Read which of *hashes* will never arrive.
+
+        Args:
+            hashes: The torrents' hashes.
+
+        Returns:
+            Those, lowercase; a torrent the client does not hold or still downloads is never one.
+        """
+        stranded: set[str] = set()
+        for info_hash in hashes:
+            download = self._downloads.download(info_hash)
+            if download is None or download.progress < 1.0:
+                continue
+            refused = download.kept or watch_refusal(self._tunnel_of(info_hash), partial(self._ingested, info_hash))
+            if refused is not None:
+                stranded.add(info_hash.lower())
+        return stranded
 
 
 class SharedTorrentClient:
