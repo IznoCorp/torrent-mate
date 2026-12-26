@@ -3457,6 +3457,9 @@
       "rescrapeHeld": "Re-scrape de « {{title}} » demandé — en attente du réseau, il partira au retour.",
       "rescrapeRefused": "Le re-scrape de « {{title}} » n'a pas abouti.",
       "rescrapeTaken": "Re-scrape de « {{title}} » pris en compte : la demande part.",
+      "rescrapeRefreshed": "Re-scrape de « {{title}} » terminé : ses métadonnées sont rafraîchies.",
+      "rescrapeUnchanged": "Re-scrape de « {{title}} » terminé : rien n'a été modifié, le média a été laissé tel quel.",
+      "rescrapeFailed": "Le re-scrape de « {{title}} » a échoué. Son passage est dans l'historique de Système.",
       "rescrapeUnidentified": "« {{title}} » n'a aucune identité fournisseur : il n'y a rien à re-scraper tant qu'il n'est pas identifié.",
       "seasonForbidden": "Saison {{season}} de « {{title}} » : votre rôle ne vous donne pas le droit de la récupérer.",
       "seasonUnknown": "Saison {{season}} de « {{title}} » : la liste des épisodes de cette série n'est pas encore connue."

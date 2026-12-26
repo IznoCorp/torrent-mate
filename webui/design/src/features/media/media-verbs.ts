@@ -32,6 +32,7 @@ import { panel, screens, toast } from "../../lib/shell-doors";
 import { popover } from "../../app/popover-host";
 import { episodeSaying } from "./popover-episode";
 import { takeAct } from "../../lib/act-taken";
+import { rescrapeOutcome } from "./rescrape-outcome";
 
 /** What the operation answers, as the contract declares it. */
 type MediaRescrape = {
@@ -96,6 +97,8 @@ async function rescrapeMedia(
     toast?.show({
       message: say(outcome?.queued ? "rescrapeQueued" : "rescrapeAsked", { title }),
     });
+    // WHAT IT CAME TO IS SAID WHEN ITS RUN ENDS (row 987), never waited for here: the button is given back now.
+    if (outcome?.runUid) void sayWhatItCameTo(outcome.runUid, title);
     // THE SHEET, AND THE SHEET ALONE. The seasons read at the same address is a
     // different key and the act moves nothing in it; refetching it would be a
     // second request nobody's surface is waiting for.
@@ -128,6 +131,20 @@ async function rescrapeMedia(
   } finally {
     end();
   }
+}
+
+/**
+ * Says what an accepted rescrape came to, once its run has ended: metadata written, the medium left as it
+ * was by the rescraper's guard, or a failure. Nothing is said of a run that could not be read.
+ *
+ * @param runUid The run the ask was answered with.
+ * @param title The medium, as the surfaces know it.
+ */
+async function sayWhatItCameTo(runUid: string, title: string): Promise<void> {
+  const came = await rescrapeOutcome(runUid);
+  if (came === null) return;
+  const key = { refreshed: "rescrapeRefreshed", unchanged: "rescrapeUnchanged", failed: "rescrapeFailed" }[came];
+  toast?.show({ message: i18next.t(`verbs.media.${key}`, { title }) });
 }
 
 /**

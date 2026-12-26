@@ -3457,6 +3457,9 @@
       "rescrapeHeld": "Rescrape of “{{title}}” requested — waiting for the network, it will go out when it is back.",
       "rescrapeRefused": "The rescrape of “{{title}}” did not go through.",
       "rescrapeTaken": "Rescrape of “{{title}}” taken: the request is leaving.",
+      "rescrapeRefreshed": "Rescrape of “{{title}}” done: its metadata is refreshed.",
+      "rescrapeUnchanged": "Rescrape of “{{title}}” done: nothing was changed, the medium was left as it is.",
+      "rescrapeFailed": "The rescrape of “{{title}}” failed. Its run is in Système's history.",
       "rescrapeUnidentified": "“{{title}}” has no provider identity: there is nothing to rescrape until it is identified.",
       "seasonForbidden": "Season {{season}} of “{{title}}”: your role does not give you the right to download it.",
       "seasonUnknown": "Season {{season}} of “{{title}}”: the episode list of this show is not known yet."

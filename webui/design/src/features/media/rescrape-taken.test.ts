@@ -75,7 +75,7 @@ describe("« Re-scraper », from the tap to the answer", () => {
     expect(attributes.has("aria-busy")).toBe(true);
     expect(world.sent).toBe(1);
 
-    world.answer?.({ provider: "tmdb", providerId: "9101", queued: false, runUid: "run" });
+    world.answer?.({ provider: "tmdb", providerId: "9101", queued: false, runUid: null });
     await settle();
 
     expect(world.said.at(-1)).toEqual({ message: i18next.t("verbs.media.rescrapeAsked", { title: TITLE }) });
