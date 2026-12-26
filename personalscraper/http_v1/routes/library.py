@@ -22,6 +22,7 @@ from personalscraper.http_v1.models.library import (
     DeleteLibraryItemsResult,
     IncompleteShow,
     LibraryCategory,
+    LibraryDeletionPreviewResult,
     LibraryItemsPage,
     LibraryMembership,
     LibraryRow,
@@ -111,14 +112,54 @@ def delete_library_items(
         AppBadRequest: ``request.invalid`` naming the field at fault (``provider`` or
             ``providerId``), before anything is read.
         AppNotFound: ``media.not_found`` when no library row holds an id; nothing deleted.
-        AppConflict: ``media.ambiguous`` when an id is held twice, ``library.locked`` while
-            the pipeline holds its lock; nothing deleted.
+        AppConflict: ``media.ambiguous`` when an id is held by two rows, or by one row in several
+            folders whose count the request does not name, ``library.locked`` while the pipeline
+            holds its lock; nothing deleted.
         AppUnavailable: ``library.obligations_unreadable`` when the seed obligations cannot
             be read (operator ruling R1), ``library.unavailable`` when ``library.db`` cannot
             be read; nothing deleted.
     """
     refs = [parse_media_ref(medium.provider.value, medium.provider_id) for medium in body.media]
-    return DeleteLibraryItemsResult.from_report(app_services.deletion.delete_media(signed_in, refs))
+    known = {
+        (medium.provider.value, medium.provider_id): medium.folders
+        for medium in body.media
+        if medium.folders is not None
+    }
+    return DeleteLibraryItemsResult.from_report(
+        app_services.deletion.delete_media(signed_in, refs, known_folders=known)
+    )
+
+
+@router.get(
+    "/library/deletion-preview",
+    operation_id="previewLibraryDeletion",
+    response_model=LibraryDeletionPreviewResult,
+    status_code=200,
+    responses=PROBLEM_RESPONSES,
+)
+def preview_library_deletion(
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+    media: Annotated[
+        list[str], Query(description="the media, each `<provider>:<providerId>`, one at least", min_length=1)
+    ],
+) -> LibraryDeletionPreviewResult:
+    """Say what deleting these media would do now, and delete nothing.
+
+    Args:
+        signed_in: The signed-in actor.
+        app_services: The application services.
+        media: The media, each ``<provider>:<providerId>``.
+
+    Returns:
+        Each medium's verdict: it would go, it would be kept and why, or its request would be refused.
+
+    Raises:
+        AppBadRequest: ``request.invalid`` naming the field at fault (``provider`` or ``providerId``).
+        AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.
+    """
+    refs = [parse_media_ref(*one.partition(":")[::2]) for one in media]
+    return LibraryDeletionPreviewResult.from_previews(app_services.deletion.preview_deletion(signed_in, refs))
 
 
 @router.get(

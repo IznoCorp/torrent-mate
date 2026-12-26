@@ -279,9 +279,29 @@ export interface paths {
         post?: never;
         /**
          * Delete media from the library, by provider identity
-         * @description Each medium is named by its provider identity. Refused, and nothing is deleted: 404 `media.not_found` when no library row holds an id; 409 `media.ambiguous` when an id is held by two or more rows or folders, until the duplicate is settled (operator ruling O-5 B, 2026-10-03), `params.provider` and `params.providerId` naming it; 409 `library.locked` while the pipeline holds its lock. 503 `library.obligations_unreadable` when the seed obligations cannot be read (the acquisition store absent, corrupt, locked, or any lookup error): a medium still owed to a tracker cannot be told apart, so nothing is deleted (operator ruling R1, « Refuser si illisible », 2026-10-05). Past these refusals the deletion goes medium by medium, and the answer says, per medium, whether it went or was kept and why (operator ruling R2). 503 `library.unavailable` when the library index (`library.db`) is absent or cannot be read: a typed refusal the interface words, never a 500 (B-697, B-698, B-699).
+         * @description Each medium is named by its provider identity. Refused, and nothing is deleted: 404 `media.not_found` when no library row holds an id; 409 `media.ambiguous` when an id is held by two or more rows, until the duplicate is settled (operator ruling O-5 B, 2026-10-03), or by one row in several media folders whose count the request does not name (`media[].folders`, as `previewLibraryDeletion` listed them), `params.provider` and `params.providerId` naming it; 409 `library.locked` while the pipeline holds its lock. 503 `library.obligations_unreadable` when the seed obligations cannot be read (the acquisition store absent, corrupt, locked, or any lookup error): a medium still owed to a tracker cannot be told apart, so nothing is deleted (operator ruling R1, « Refuser si illisible », 2026-10-05). Past these refusals the deletion goes medium by medium, and the answer says, per medium, whether it went or was kept and why (operator ruling R2). 503 `library.unavailable` when the library index (`library.db`) is absent or cannot be read: a typed refusal the interface words, never a 500 (B-697, B-698, B-699).
          */
         delete: operations["deleteLibraryItems"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/library/deletion-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Say what deleting media would do now, deleting nothing
+         * @description The delete dialog's read: the exact verdict of `deleteLibraryItems` for each medium, before anything is offered. Every medium is answered, also one whose request would be refused. 400 `request.invalid` naming `provider` or `providerId` for a malformed identity. 503 `library.unavailable` when the library index cannot be read.
+         */
+        get: operations["previewLibraryDeletion"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3922,6 +3942,31 @@ export interface components {
             owedUntil: number | null;
             /** @description on `seed_rules_unwritten`: the tracker whose seeding rules are not written, as the obligation names it (row 832); null for any other reason */
             tracker: string | null;
+            /** @description how many of its media folders this deletion removed from the disks. 0 on `deleted` when no folder was left to remove (the disks no longer listed them: only its library row went, and a folder renamed outside the application is listed again by the next scan); above 0 on `kept` when a later folder's removal failed after an earlier one went. A medium in several folders is otherwise deleted whole or not at all: one folder a tracker is owed, on a disk that is not mounted or that does not resolve keeps every folder of it */
+            foldersDeleted: number;
+        };
+        /** @description What deleting ONE medium would do now, read without deleting anything: the deletion's own verdict, from the same plan (its library row, its folders on the disks), the same deletion authority asked of each folder and the same sandbox guard. Nothing is locked: a deletion asked afterwards may still be refused `library.locked`, and a folder's seeding may change between the two. */
+        LibraryDeletionPreview: {
+            /** @description the medium, as the request named it */
+            ref: components["schemas"]["MediaRef"];
+            /**
+             * @description `deletes`: every folder of it, its library row and its Plex entry would go; `keeps`: it would be kept, `reason` saying why; `refused`: the request naming it would be refused whole, `reason` carrying the refusal's code
+             * @enum {string}
+             */
+            verdict: "deletes" | "keeps" | "refused";
+            /**
+             * @description null on `deletes`. On `keeps`, the `LibraryDeletion` reason the deletion would answer. On `refused`, the code the deletion would be refused with: `media.not_found` (no library row holds the id), `media.ambiguous` (two or more library rows hold it), `library.obligations_unreadable` (the seed obligations cannot be read)
+             * @enum {string|null}
+             */
+            reason: "seed_rules_unwritten" | "seed_owed" | "seed_state_unrecorded" | "disk_unreachable" | "failed" | "outside_sandbox" | "media.not_found" | "media.ambiguous" | "library.obligations_unreadable" | null;
+            /** @description on `seed_owed`: when the seeding owed is met, Unix-epoch seconds, null when the authority does not know it; null for any other reason */
+            owedUntil: number | null;
+            /** @description on `seed_rules_unwritten`: the tracker whose seeding rules are not written; null for any other reason */
+            tracker: string | null;
+            /** @description its media folders on the disks, each `<category>/<media folder>`: what would go on `deletes`, what would stay on `keeps`; empty on `refused`. A medium listed in several folders is deleted only by a request that names their count (`deleteLibraryItems`, `media[].folders`) */
+            folders: string[];
+            /** @description its media folders the library index holds and the disks no longer list. On `deletes` with no folder, only its library row would be removed */
+            foldersGone: number;
         };
         /**
          * @description whether a service or a dependency answers. `unknown` is its own answer: with the engine down, what it watched is not « joignable » (K8-G1)
@@ -4597,7 +4642,13 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    media: components["schemas"]["MediaRef"][];
+                    media: {
+                        /** @enum {string} */
+                        provider: "tvdb" | "tmdb" | "imdb";
+                        providerId: string;
+                        /** @description how many media folders `previewLibraryDeletion` listed for this medium, when more than one. A medium whose one library row sits in several folders is deleted whole only when this is the count the index holds; absent or different, the request is refused `media.ambiguous` */
+                        folders?: number | null;
+                    }[];
                 };
             };
         };
@@ -4618,6 +4669,37 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    previewLibraryDeletion: {
+        parameters: {
+            query: {
+                /** @description the media, each `<provider>:<providerId>`, one at least */
+                media: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description each medium's verdict, in request order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        media: components["schemas"]["LibraryDeletionPreview"][];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
             503: components["responses"]["Problem"];

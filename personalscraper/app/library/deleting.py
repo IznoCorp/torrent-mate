@@ -4,8 +4,10 @@ The deletion is ``library.delete``: the method is authorised by ``@requires`` be
 opens anything, and ``actor`` is consulted again only to journal who deleted. The folder,
 index and Plex primitives are split: the folder and index ones (``delete_media_folder``,
 ``remove_items``) are in ``indexer/deletion.py``; the empty-parent removal and the Plex
-follow-up (``remove_empty_parents``, ``follow_up_plex``) are in ``app/library/deletion.py``. An id held by two rows,
-or by one row in two media folders, is a duplicate, and the deletion refuses it (O-5 B).
+follow-up (``remove_empty_parents``, ``follow_up_plex``) are in ``app/library/deletion.py``. An id held by two rows
+is a duplicate, and the deletion refuses it (O-5 B); so is one row in two media folders, unless the request
+names how many folders it knows the medium to sit in (what :meth:`LibraryDeletion.preview_deletion` lists):
+the medium then goes whole, or not at all.
 :meth:`LibraryDeletion.delete_lesser_copies` is what settles the second kind: it deletes the
 named folders of one row's lesser copies (``app/library/copies.py`` chooses them), through the
 same guards and the same steps, and the row stays.
@@ -23,6 +25,7 @@ import os
 import socket
 import sqlite3
 import time
+import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass, field, replace
@@ -46,9 +49,12 @@ from personalscraper.app.library.copies import (
 )
 from personalscraper.app.library.deletion import (
     TOMBSTONE_REASON,
+    DeletionPreview,
     DeletionReport,
+    KeptReason,
     MediaDeletion,
     PlexOutcome,
+    PreviewVerdict,
     follow_up_plex,
     remove_empty_parents,
 )
@@ -104,6 +110,8 @@ class _DeletionPlan:
         spelled: The same folders as the index spells them (``<mount point>/<media folder>``, not resolved
             through any symlink), which a dispatch locks them by: a folder lock is keyed by its path, so the
             deletion holds the resolved spelling and the index's.
+        named: The same folders as a screen names them (``<category>/<media folder>``), one per target.
+        gone: Its media folders the index holds and the disk no longer lists: nothing to delete there.
     """
 
     ref: MediaRef
@@ -112,6 +120,8 @@ class _DeletionPlan:
     unresolved: int
     unreachable: int
     spelled: tuple[Path, ...] = field(default=(), kw_only=True)
+    named: tuple[str, ...] = field(default=(), kw_only=True)
+    gone: int = field(default=0, kw_only=True)
 
 
 @dataclass(frozen=True)
@@ -420,7 +430,13 @@ class LibraryDeletion:
         self._monotonic = monotonic
 
     @requires("deleteLibraryItems")
-    def delete_media(self, actor: Actor, refs: Sequence[MediaRef]) -> DeletionReport:
+    def delete_media(
+        self,
+        actor: Actor,
+        refs: Sequence[MediaRef],
+        *,
+        known_folders: Mapping[tuple[str, str], int] | None = None,
+    ) -> DeletionReport:
         """Delete media everywhere: their folders on the disks, their index rows, their Plex entries.
 
         All or nothing at the refusal: every reference is validated, the library folder lock of
@@ -442,6 +458,10 @@ class LibraryDeletion:
             actor: Who deletes; authorised by ``@requires`` (``library.delete``).
             refs: The media, each by the one id the wire names; a medium named twice (by
                 one id twice, or by two of its ids) is deleted once.
+            known_folders: For a medium the caller knows to sit in several media folders, how many,
+                by ``(provider, provider id)``: what :meth:`preview_deletion` listed. One row in
+                several folders goes whole only when the count named is the index's; any other
+                request is refused ``media.ambiguous``, as it always was (O-5 B).
 
         Returns:
             The report: how many media went entirely, and what each deletion did.
@@ -452,9 +472,9 @@ class LibraryDeletion:
             AppConflict: ``library.locked`` while a run, a rescrape or a maintenance write runs, or a
                 tunnel's dispatch still holds one of the folders after ``LIBRARY_FOLDER_WAIT_S``;
                 ``media.ambiguous`` (``params.provider`` / ``params.providerId``) when two
-                or more rows, or one row's live files in two or more media folders, hold an
-                id (operator ruling O-5 B), or when another row holds live files in the
-                medium's media folder. Nothing is deleted.
+                or more rows hold an id, or one row's live files sit in two or more media folders
+                the request does not name the count of (operator ruling O-5 B), or when another
+                row holds live files in the medium's media folder. Nothing is deleted.
             AppNotFound: ``media.not_found`` (``params.provider`` / ``params.providerId``)
                 when no index row holds an id. Nothing is deleted.
             AppUnavailable: ``library.obligations_unreadable`` when the deletion authority
@@ -466,7 +486,7 @@ class LibraryDeletion:
         if permit is None:
             log.error("app.library.delete_without_permit")
             raise AppInternalError("No deletion authority is wired.", code=RefusalCode.INTERNAL)
-        plans = self._deletion_plans(refs)
+        plans = self._deletion_plans(refs, known_folders or {})
         with ExitStack() as held:
             self._hold(held, plans)
             decided = _Decided.read(permit, plans)
@@ -476,6 +496,85 @@ class LibraryDeletion:
             if removed:
                 self._bus.emit(LibraryItemsDeleted(media_count=removed))
             return self._told_plex(done)
+
+    @requires("previewLibraryDeletion")
+    def preview_deletion(self, actor: Actor, refs: Sequence[MediaRef]) -> tuple[DeletionPreview, ...]:
+        """Say what a deletion of these media would do now, medium by medium, and delete nothing.
+
+        The verdict is the deletion's own, read the way :meth:`delete_media` reads it: the same plan
+        (the row, its folders on the disks), the same deletion authority asked of each folder, the same
+        sandbox guard. Nothing is locked and no writer is read: a deletion asked later may still be
+        refused ``library.locked``, and a folder's seeding may change between the two.
+
+        Args:
+            actor: Who asks; authorised by ``@requires`` (``library.delete``).
+            refs: The media, each by the one id the wire names.
+
+        Returns:
+            One preview per reference, in request order.
+
+        Raises:
+            AppInternalError: ``internal`` when no deletion authority is wired.
+            AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.
+        """
+        del actor  # authorised by ``@requires``; a preview journals nothing
+        permit = self._delete_permit
+        if permit is None:
+            log.error("app.library.delete_without_permit")
+            raise AppInternalError("No deletion authority is wired.", code=RefusalCode.INTERNAL)
+        return tuple(self._preview_one(permit, ref) for ref in refs)
+
+    def _preview_one(self, permit: DeletePermit, ref: MediaRef) -> DeletionPreview:
+        """Read one medium's verdict.
+
+        Args:
+            permit: The deletion authority.
+            ref: The medium.
+
+        Returns:
+            Its preview: it goes, it is kept and why, or the deletion would be refused and why.
+        """
+        try:
+            [plan] = self._deletion_plans([ref], None)
+            decided = _Decided.read(permit, [plan])
+        except (AppNotFound, AppConflict) as refusal:
+            return DeletionPreview(ref=ref, verdict=PreviewVerdict.REFUSED, reason=str(refusal.code.value))
+        except AppUnavailable as refusal:
+            if refusal.code is not RefusalCode.LIBRARY_OBLIGATIONS_UNREADABLE:
+                raise
+            return DeletionPreview(ref=ref, verdict=PreviewVerdict.REFUSED, reason=str(refusal.code.value))
+        provider, _provider_id = ref_key(ref)
+        refused, unjudged = self._judged_in_sandbox(plan, provider)
+        vetoes = [directory for _root, directory in plan.targets if decided.may_delete(directory) != ALLOW]
+        owed = [decided.owed_until(directory) for directory in vetoes]
+        known = [moment for moment in owed if moment is not None]
+        unwritten = [decided.rules_unwritten_tracker(directory) for directory in vetoes]
+        # The same reading as the deletion's report: what would be kept is judged by its counts.
+        judged = MediaDeletion(
+            ref=ref,
+            folders_deleted=0,
+            folders_vetoed=len(vetoes),
+            folders_failed=plan.unresolved + unjudged,
+            folders_unreachable=plan.unreachable,
+            parents_removed=0,
+            rows_removed=0,
+            plex=PlexOutcome.NOT_NEEDED,
+            owed_until=max(known) if owed and len(known) == len(owed) else None,
+            rules_unwritten_tracker=next((tracker for tracker in unwritten if tracker is not None), None),
+            folders_refused=refused,
+            state_unrecorded=bool(vetoes) and all(decided.state_unrecorded(directory) for directory in vetoes),
+        )
+        kept = judged.folders_vetoed + judged.folders_failed + judged.folders_unreachable + judged.folders_refused
+        reason = judged.kept_reason if kept else None
+        return DeletionPreview(
+            ref=ref,
+            verdict=PreviewVerdict.KEEPS if reason is not None else PreviewVerdict.DELETES,
+            reason=reason.value if reason is not None else None,
+            folders=plan.named,
+            folders_gone=plan.gone,
+            owed_until=judged.owed_until if reason is KeptReason.SEED_OWED else None,
+            tracker=judged.rules_unwritten_tracker if reason is KeptReason.SEED_RULES_UNWRITTEN else None,
+        )
 
     def _hold(self, held: ExitStack, plans: Sequence[_DeletionPlan]) -> None:
         """Take the lock of every folder the plans delete, then refuse while a writer runs.
@@ -542,11 +641,16 @@ class LibraryDeletion:
             return True
         return False
 
-    def _deletion_plans(self, refs: Sequence[MediaRef]) -> list[_DeletionPlan]:
+    def _deletion_plans(
+        self, refs: Sequence[MediaRef], known_folders: Mapping[tuple[str, str], int] | None
+    ) -> list[_DeletionPlan]:
         """Validate every reference and name what each deletion touches; refuse before anything goes.
 
         Args:
             refs: The media asked.
+            known_folders: How many media folders the caller knows a medium to sit in, by
+                ``(provider, provider id)``; ``None`` asks nothing of the caller (a preview, which
+                deletes nothing and lists the folders itself).
 
         Returns:
             One plan per distinct medium (one index row, whichever of its ids named it), in
@@ -576,12 +680,16 @@ class LibraryDeletion:
                 holders, folders = [*movies, *shows], {**movie_folders, **show_folders}
                 if not holders:
                     raise AppNotFound("No library row holds this id.", code=RefusalCode.MEDIA_NOT_FOUND, params=params)
-                holdings = sum(max(1, len(folders.get(row.item_id, ()))) for row in holders)
-                if holdings > 1:
-                    raise AppConflict(
-                        "Several library rows or folders hold this id.", code=RefusalCode.MEDIA_AMBIGUOUS, params=params
-                    )
+                if len(holders) > 1:
+                    raise AppConflict("Several library rows hold this id.", code=RefusalCode.MEDIA_AMBIGUOUS, params=params)
                 [row] = holders
+                held_in = len(folders.get(row.item_id, ()))
+                if held_in > 1 and known_folders is not None and known_folders.get((provider.value, provider_id)) != held_in:
+                    # One row in several folders goes whole, and only for a caller that was told
+                    # how many: any other request would delete folders it never saw.
+                    raise AppConflict(
+                        "Several media folders hold this id.", code=RefusalCode.MEDIA_AMBIGUOUS, params=params
+                    )
                 if row.item_id in planned:
                     # One row named by two of its ids (its TVDB and its TMDB id): deleted once,
                     # under the first ref that named it.
@@ -600,8 +708,9 @@ class LibraryDeletion:
                 # Keyed by the folder's (device, inode): two spellings of one folder (NFC / NFD,
                 # unequal as paths, one directory on APFS) delete it once.
                 targets: dict[tuple[int, int], tuple[Path, Path]] = {}
+                named: dict[tuple[int, int], str] = {}
                 spelled: list[Path] = []
-                unresolved = 0
+                unresolved = gone = 0
                 for one in mounted:
                     found = deletable_folder(one)
                     identity = _folder_identity(found[1]) if found is not None else None
@@ -609,11 +718,13 @@ class LibraryDeletion:
                         # Removed outside the app, or by an earlier call whose index write failed: nothing
                         # to delete, and nothing that keeps the medium's rows (HR-7).
                         log.info("app.library.delete_folder_already_gone", item_id=row.item_id, folder=one[1])
+                        gone += 1
                         continue
                     if found is None or identity is None:
                         unresolved += 1
                         continue
                     targets.setdefault(identity, found)
+                    named.setdefault(identity, unicodedata.normalize("NFC", one[1]))
                     spelled.append(Path(one[0]) / one[1])
                 plans.append(
                     _DeletionPlan(
@@ -623,6 +734,8 @@ class LibraryDeletion:
                         unresolved=unresolved,
                         unreachable=max(0, len(folders.get(row.item_id, ())) - len(mounted)),
                         spelled=tuple(spelled),
+                        named=tuple(named.values()),
+                        gone=gone,
                     )
                 )
         return plans
@@ -907,7 +1020,20 @@ class LibraryDeletion:
         unrecorded: list[bool] = []
         refused, judged = self._judged_in_sandbox(plan, provider)
         failed += judged
-        for root, directory in plan.targets if refused + judged == 0 else ():
+        # A medium in several folders goes whole or not at all (row 840): one folder owed to a tracker, on
+        # a disk that is not there or that does not resolve keeps the others, so the answer « kept » never
+        # covers a folder that went. The copies of a _CopyPlan are each their own deletion.
+        several = not isinstance(plan, _CopyPlan) and len(plan.targets) + plan.unresolved + plan.unreachable > 1
+        vetoed_first = [directory for _root, directory in plan.targets if several and permit.may_delete(directory) != ALLOW]
+        held_back = several and bool(vetoed_first or plan.unresolved or plan.unreachable)
+        for directory in vetoed_first:
+            vetoed += 1
+            owed.append(permit.owed_until(directory))
+            unwritten.append(permit.rules_unwritten_tracker(directory))
+            unrecorded.append(permit.state_unrecorded(directory))
+        if held_back:
+            log.info("app.library.delete_medium_kept_whole", item_id=plan.item_id, folders=len(plan.targets))
+        for root, directory in plan.targets if refused + judged == 0 and not held_back else ():
             try:
                 result = delete_media_folder(
                     directory,

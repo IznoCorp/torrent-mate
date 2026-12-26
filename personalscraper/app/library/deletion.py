@@ -45,12 +45,14 @@ __all__ = [
     "PLEX_SCAN_GRACE_S",
     "PLEX_SCAN_POLL_S",
     "PLEX_SCAN_WAIT_S",
+    "DeletionPreview",
     "DeletionReport",
     "KeptReason",
     "MediaDeletion",
     "PlexOutcome",
     "TOMBSTONE_REASON",
     "PlexSteps",
+    "PreviewVerdict",
     "TrashKept",
     "follow_up_plex",
     "remove_empty_parents",
@@ -243,6 +245,43 @@ class MediaDeletion:
         if self.folders_refused and not self.folders_failed:
             return KeptReason.OUTSIDE_SANDBOX
         return KeptReason.FAILED
+
+
+class PreviewVerdict(StrEnum):
+    """What a deletion asked now would do to one medium."""
+
+    DELETES = "deletes"
+    """Every folder of it would go, and its rows."""
+    KEEPS = "keeps"
+    """It would be kept, for a :class:`KeptReason`."""
+    REFUSED = "refused"
+    """The request naming it would be refused whole, with a refusal code."""
+
+
+@dataclass(frozen=True)
+class DeletionPreview:
+    """What the deletion of one medium would do, read without deleting.
+
+    Attributes:
+        ref: The medium, as the request named it.
+        verdict: Whether it would go, be kept, or have its request refused.
+        reason: A :class:`KeptReason` value on ``keeps``, a refusal code (``media.not_found``,
+            ``media.ambiguous``, ``library.obligations_unreadable``) on ``refused``, ``None`` on ``deletes``.
+        folders: Its media folders on the disks, as a screen names them (``<category>/<media folder>``):
+            what would go on ``deletes``, what stays on ``keeps``. Empty on ``refused``.
+        folders_gone: Its media folders the index holds and the disk no longer lists: on ``deletes``
+            with no folder, only its rows would be removed.
+        owed_until: On ``seed_owed``, when the seeding is met, epoch seconds, ``None`` when unknown.
+        tracker: On ``seed_rules_unwritten``, the tracker whose seeding rules are not written.
+    """
+
+    ref: MediaRef
+    verdict: PreviewVerdict
+    reason: str | None
+    folders: tuple[str, ...] = ()
+    folders_gone: int = 0
+    owed_until: int | None = None
+    tracker: str | None = None
 
 
 @dataclass(frozen=True)
