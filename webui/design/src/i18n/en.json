@@ -3378,8 +3378,8 @@
         "untold": "The command returned a technical result: it is on the run's page.",
         "fields": {
           "older_than_days": "Minimum age, in days",
-          "rows_to_delete": "Settled queue rows that would be deleted",
-          "rows_deleted": "Settled queue rows deleted",
+          "rows_to_delete": "Settled writes that would be deleted",
+          "rows_deleted": "Settled writes deleted",
           "repair_would_drain": "Pending repairs that would be handled",
           "oldest_pending_age_seconds": "Age of the oldest pending repair, in seconds",
           "budget_seconds": "Time allowed, in seconds",

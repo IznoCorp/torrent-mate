@@ -3378,8 +3378,8 @@
         "untold": "La commande a rendu un résultat technique : il est dans le passage.",
         "fields": {
           "older_than_days": "Ancienneté minimale, en jours",
-          "rows_to_delete": "Lignes de file déjà traitées qui seraient effacées",
-          "rows_deleted": "Lignes de file déjà traitées effacées",
+          "rows_to_delete": "Écritures traitées qui seraient supprimées",
+          "rows_deleted": "Écritures traitées supprimées",
           "repair_would_drain": "Réparations en attente, qui seraient traitées",
           "oldest_pending_age_seconds": "Attente de la plus ancienne réparation, en secondes",
           "budget_seconds": "Temps accordé, en secondes",
