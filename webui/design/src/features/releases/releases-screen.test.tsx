@@ -58,6 +58,7 @@ const candidate = (name: string): Release =>
     sizeGigabytes: 2.5,
     score: 80,
     tracker: "c411",
+    ratioCost: { sizeBytes: 2.5 * 1024 ** 3, downloadFactor: null, costBytes: null },
   }) as Release;
 
 /** A film looked for under the screen's default title: a standing follow with an open ask. */
@@ -239,6 +240,22 @@ describe("a release's row", () => {
     expect(html.match(/data-chip="freeleech"/g)).toHaveLength(1);
     expect(html).toMatch(/data-chip="freeleech"[^>]*>Freeleech</);
     expect(html.indexOf('data-chip="freeleech"')).toBeLessThan(html.indexOf("WEB-DL-COUNTED"));
+  });
+
+  it("says what a release costs in ratio: its size counted, a part of it, or unknown — never free unsaid", async () => {
+    const sizeBytes = 2.5 * 1024 ** 3;
+    reads.releases = [
+      { ...candidate("FREE"), freeleech: true, ratioCost: { sizeBytes, downloadFactor: 0, costBytes: 0 } },
+      { ...candidate("COUNTED"), freeleech: false, ratioCost: { sizeBytes, downloadFactor: 1, costBytes: sizeBytes } },
+      { ...candidate("HALF"), freeleech: false, ratioCost: { sizeBytes, downloadFactor: 0.5, costBytes: sizeBytes / 2 } },
+      { ...candidate("UNSAID"), freeleech: null },
+    ];
+    const { ReleasesScreen } = await import("./releases-screen");
+    const html = renderToStaticMarkup(createElement(ReleasesScreen));
+    // french-ok: the rendered words
+    expect([...html.matchAll(/data-chip="ratio-cost"[^>]*>([^<]+)</g)].map((found) => found[1])).toEqual([
+      "Coût ratio : 2,5 Gio", "Coût ratio : 1,3 Gio (50 % de la taille)", "Coût ratio : inconnu", // french-ok: the rendered words
+    ]);
   });
 });
 

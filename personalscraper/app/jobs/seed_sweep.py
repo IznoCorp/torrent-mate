@@ -1,4 +1,4 @@
-"""The ``seed-sweep`` job: one obligation sweep, then the trackers' statistics and health."""
+"""The ``seed-sweep`` job: one obligation sweep, the torrents' uploads, then the trackers' statistics and health."""
 
 from __future__ import annotations
 
@@ -10,7 +10,9 @@ from typing import TYPE_CHECKING, Any
 
 from personalscraper.acquire.entry_tracker import EntryTracker
 from personalscraper.acquire.obligations import DEFAULT_SEED_RULE, sweep_obligations
+from personalscraper.acquire.ratio_cost import UploadReading
 from personalscraper.acquire.standing import tracker_economies
+from personalscraper.api.torrent import scoped
 from personalscraper.api.tracker import build_tracker_client, resolve_active
 from personalscraper.app.jobs.base import JobBoundary, JobResult, job_boundary
 from personalscraper.app.notifications.wiring import AttachedRelay, attach_push_relay
@@ -26,6 +28,7 @@ from personalscraper.subscribers.redis_stream import build_redis_publisher
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.context import AcquireContext
+    from personalscraper.api.torrent._contracts import TorrentLister
     from personalscraper.app.supervisor.execution import RunRecorder
     from personalscraper.conf.models.config import Config
     from personalscraper.config import Settings
@@ -103,6 +106,40 @@ def poll_account_stats(
         return {}
 
 
+def sample_uploads(config: Config, store: AcquireStore, client: TorrentLister, now: int) -> None:
+    """Keep what each complete torrent of this environment has sent, for its yield (ratio module, form B).
+
+    The client's own counters, one listing and no tracker call. Only measured: no obligation, no torrent
+    and no download is touched. Fail-soft: the sample is a side job of the sweep, whose report and exit code
+    it never changes, and a missed pass is caught up by the next one's counters.
+
+    Args:
+        config: Loaded configuration (the instance's scope in the client, the trackers' names).
+        store: The acquire store the figures are kept in.
+        client: The torrent client.
+        now: Unix epoch seconds of the pass.
+    """
+    try:
+        tracker_of = EntryTracker(config).of
+        readings = [
+            UploadReading(
+                info_hash=item.hash.lower(),
+                name=item.name,
+                tracker=tracker_of(item),
+                size_bytes=item.size_bytes,
+                added_at=None if item.added_on is None else int(item.added_on.timestamp()),
+                counter_bytes=item.uploaded_bytes,
+            )
+            for item in scoped(client.get_completed(), config.torrent.active_scope())
+            # A client that does not serve the counter says nothing: no row, never a zero.
+            if item.uploaded_bytes is not None and item.size_bytes > 0
+        ]
+        store.torrent_uploads.sample(readings, now)
+        log.info("seed_sweep_uploads_sampled", torrents=len(readings))
+    except Exception:
+        log.warning("seed_sweep_uploads_sample_failed", exc_info=True)
+
+
 def run(
     config: Config,
     settings: Settings,
@@ -119,8 +156,8 @@ def run(
 ) -> JobResult:
     """Run one seed-obligation sweep.
 
-    Asks the torrent client once about every open obligation, then reads the account statistics of
-    the trackers that publish them and looks after the trackers' health. The pass's events are
+    Asks the torrent client once about every open obligation, keeps what each torrent sent, then reads
+    the account statistics of the trackers that publish them and looks after the trackers' health. The pass's events are
     pushed to the accounts that receive them and published on the web's live stream.
 
     A silent pass settles the obligations on a bus of its own, which nobody listens to: nothing is
@@ -177,6 +214,7 @@ def run(
                 # Row 873: the pass first writes the rows no writer recorded, trackers resolved as everywhere.
                 tracker_of=EntryTracker(config).of,
             )
+            sample_uploads(config, store, app_context.torrent_client, int(time.time()))
             if not silent:
                 # Before the probe: a tracker the poll just called is no longer idle, so it is called once per pass.
                 polled = poll(config, app_context.acquire, store, app_context.event_bus)
