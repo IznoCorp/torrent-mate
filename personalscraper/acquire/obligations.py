@@ -429,8 +429,11 @@ def judge(
       judged again on *figures*, or the sweep's last fresh reading of them, under the binding rule, and owed
       when they miss it or are stale (``met_earlier``).
     * An unstamped row is met when *figures* (the sweep's live reading) meet the binding rule, or, with no
-      figures, *now* given and no fresh reading of the sweep on the row (never read, or its torrent left the
-      client), when the binding seed-time floor has elapsed since it was written (K5 O-13). A row the sweep
+      figures, *now* given and a row no sweep ever read, when the binding seed-time floor has elapsed since
+      it was written (K5 O-13). A row whose torrent has left the client (``absent_since``) is NOT met by the
+      wall clock (row 976): the sweep settles it once the absence is confirmed (released, or stamped
+      broken), and until then the permit freed its files while Trackers said it owed. The settlement itself
+      (:func:`owed_now`) reads the wall clock on a copy of the row with no absence. A row the sweep
       reads is never met by the wall clock: its torrent may have seeded less than the time elapsed since its
       writing (its download took a part of it), and the permit would free files the panel says owed.
 
@@ -458,7 +461,7 @@ def judge(
     arm = None if seen is None else _arm(rule.binding, seen, margins)
     if stamped:
         return Verdict(arm is not None, arm, False, met_earlier=arm is None, unwritten=False, rule=rule)
-    if arm is None and figures is None and now is not None and read is None:
+    if arm is None and figures is None and now is not None and read is None and obligation.absent_since is None:
         elapsed = now - obligation.added_at >= rule.binding.min_seed_time_s
         return Verdict(elapsed, None, False, met_earlier=False, unwritten=False, rule=rule)
     return Verdict(arm is not None, arm, False, met_earlier=False, unwritten=False, rule=rule)
@@ -467,9 +470,9 @@ def judge(
 def deadline_of(obligation: SeedObligation, owed_s: int) -> int | None:
     """Date an unmet row: THE one deadline the card, the deletion dialog and the refusal serve.
 
-    A row no sweep reads (never read, or its torrent left the client, whatever an earlier sweep wrote) is
-    judged by the wall clock on its writing (:func:`judge`), so that instant dates it: dated from
-    ``seeding_since``, the refusal named an instant later than the one the permit frees the files at. A
+    A row no sweep ever read is judged by the wall clock on its writing (:func:`judge`), so that instant
+    dates it: dated from ``seeding_since``, the refusal named an instant later than the one the permit
+    frees the files at. A row whose torrent left the client has no date: the sweep settles it (row 976). A
     row a sweep reads seeding is dated from ``seeding_since``, written once (migration 050): the date does
     not move with the client's seed counter, which an idle torrent does not run with the wall clock. A row
     read while its torrent had not seeded yet has no date: its seeding starts when its download ends.
@@ -481,6 +484,10 @@ def deadline_of(obligation: SeedObligation, owed_s: int) -> int | None:
     Returns:
         Unix epoch seconds, or ``None`` when no instant can be named.
     """
+    if obligation.absent_since is not None:
+        # Its torrent left the client: the sweep settles the row once the absence is confirmed, and the
+        # permit keeps its files until then (row 976). No instant can be named for that.
+        return None
     if _observed(obligation) is None:
         return obligation.added_at + owed_s
     if obligation.seeding_since is not None:
@@ -587,7 +594,7 @@ def owed_now(
             return False
         # Nobody read the torrent as it left: the wall clock stands for its seed time, never the sweep's
         # last reading, which is up to one sweep old and would stamp broken a row met since.
-        verdict = judge(replace(obligation, observed_at=None), economies, now=now)
+        verdict = judge(replace(obligation, observed_at=None, absent_since=None), economies, now=now)
         return not verdict.unwritten and not verdict.met
     if not leaving.completed:
         return False
@@ -596,7 +603,7 @@ def owed_now(
         return False
     if leaving.figures.seeding_time_s is None:
         # No seed time reported: the wall clock stands for it, as for a row the sweep has not judged.
-        return not judge(replace(obligation, observed_at=None), economies, now=now).met
+        return not judge(replace(obligation, observed_at=None, absent_since=None), economies, now=now).met
     return True
 
 
