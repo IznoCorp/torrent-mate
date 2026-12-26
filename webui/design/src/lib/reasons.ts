@@ -159,6 +159,16 @@ export function shortReasonInWords(reason: StepReason): string | null {
 }
 
 /**
+ * Whether a passage's failure is a destination a sandbox's guard refused (row 718).
+ *
+ * @param run The passage.
+ * @returns True for that refusal, whose one plain sentence says it whole.
+ */
+function refusedOutsideSandbox(run: Partial<Pick<RunDetail, "errorCode" | "errorParams">>): boolean {
+  return run.errorCode === "dispatch_refused" && run.errorParams?.refusal === "outside_sandbox";
+}
+
+/**
  * The failure a passage recorded, in the reader's words.
  *
  * A FAILURE THE ENGINE COMPOSED (a timeout) ARRIVES AS A CODE AND ITS FACTS, worded under
@@ -171,7 +181,7 @@ export function shortReasonInWords(reason: StepReason): string | null {
  */
 export function runErrorInWords(run: Pick<RunDetail, "error" | "errorCode" | "errorParams" | "failedReason">): string | null {
   // A DESTINATION A SANDBOX'S GUARD REFUSED (row 718) is said plainly: the `reason` beside it is the guard's raw line.
-  if (run.errorCode === "dispatch_refused" && run.errorParams?.refusal === "outside_sandbox")
+  if (refusedOutsideSandbox(run))
     return i18next.t("screens.run.dispatchOutsideSandbox");
   // A FAILURE THAT SAID WHY (row 949) carries the step's own reason, typed: said as the batch passage says it, never
   // as « refusé (skipped) : Replace blocked… ». A code this build has no words for keeps the code's own sentence.
@@ -254,6 +264,8 @@ const DETAILED_CODES: ReadonlySet<string> = new Set([
  */
 export function runErrorDetail(run: Pick<RunDetail, "error" | "errorCode"> & Partial<Pick<RunDetail, "errorParams">>): string | null {
   if (run.errorCode && !DETAILED_CODES.has(run.errorCode)) return null;
+  // THE GUARD'S LINE ADDS NOTHING to the plain sentence, and is never shown on that page, folded or not.
+  if (refusedOutsideSandbox(run)) return null;
   // « the job exited 1 » is all such a row kept: it adds nothing to the words above it.
   if (run.errorParams?.[HEALTH_UNRECORDED]) return null;
   return run.error ? run.error : null;

@@ -9,6 +9,9 @@ vi.hoisted(() => {
   vi.stubGlobal("window", { addEventListener: () => undefined });
 });
 
+// THE FRAME'S VERBS LOAD EVERY SURFACE, and the landing is not what is read here.
+vi.mock("./frame-verbs", () => ({ landSignedIn: () => undefined }));
+
 const { movedFromHome } = await import("./entry-page");
 
 /** The rights of an account holding the rights named. */

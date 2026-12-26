@@ -13,7 +13,8 @@ import { entryPageFor, opensFor, rowFor } from "./navigation";
 import { useRights } from "../lib/account";
 import { HOME_PAGE, PAGE_PATHS, setEntryPage } from "../lib/addresses";
 import type { Rights } from "../lib/rights";
-import { store, useUiState } from "../lib/store-access";
+import { useUiState } from "../lib/store-access";
+import { landSignedIn } from "./frame-verbs";
 import { replacePath, walk } from "./page-switch";
 import { standingIndex } from "./trail";
 
@@ -56,7 +57,8 @@ export function EntryPage(): null {
   const moved = movedFromHome(rights, page, typeof location === "undefined" ? "" : location.pathname);
   useLayoutEffect(() => {
     if (moved === undefined || walk.naming) return;
-    store.write({ page: moved });
+    // THROUGH THE GATE'S OWN LANDING: only `frame-verbs.ts` switches a page.
+    landSignedIn(moved);
     // THE ENTRY STOOD ON BECOMES THE ENTRY PAGE'S, and it is the floor: Retour from it arms the exit, as on any other.
     if (replacePath([{ page: moved, at: standingIndex() }])) walk.homeFloorExists = true;
   }, [moved]);
