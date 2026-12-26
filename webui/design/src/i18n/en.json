@@ -2852,6 +2852,8 @@
       "notFound": "{{rung}} — not found",
       "closed": "closed",
       "ratioWithoutThreshold": "Deferred: this torrent's ratio is below the filing floor.",
+      "ratioUnderFilingFloor": "Deferred: this torrent's ratio ({{ratio}}) is below the filing floor ({{minimum}}).",
+      "liftAtFilingFloor": "It resumes on its own once this ratio reaches {{minimum}}.",
       "reasons": {
         "queued": "Queued — this pass waits for the maintenance in progress to finish.",
         "medium_held": "Queued — waits for another download of the same medium to be shelved, then resumes on its own.",

@@ -2852,6 +2852,8 @@
       "notFound": "{{rung}} — introuvable",
       "closed": "clos",
       "ratioWithoutThreshold": "Différé : le ratio de ce torrent est sous le seuil de rangement.",
+      "ratioUnderFilingFloor": "Différé : le ratio de ce torrent ({{ratio}}) est sous le seuil de rangement ({{minimum}}).",
+      "liftAtFilingFloor": "Il repart seul dès que ce ratio atteint {{minimum}}.",
       "reasons": {
         "queued": "En file — ce passage attend que la maintenance en cours se termine.",
         "medium_held": "En file — attend qu'un autre téléchargement du même média soit rangé, puis repart seul.",

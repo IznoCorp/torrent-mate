@@ -11188,7 +11188,14 @@
               "number",
               "null"
             ],
-            "description": "for a ratio deferral, THAT tracker's own threshold (its economy block's `min_ratio`). A DEMAND: the engine defers on the global `ingest.min_ratio` (deferral.py:73); the next version reads the tracker's own, which is what the interface names"
+            "description": "for a ratio deferral, the floor the torrent's ratio was compared with: the global `ingest.min_ratio` (no tracker's own floor defers an ingest, so `tracker` is null)"
+          },
+          "ratio": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "for a ratio deferral, the torrent's ratio as the deferral read it, beside the floor it is under (`minimumRatio`); absent or null on any other rung"
           },
           "provider": {
             "type": [
