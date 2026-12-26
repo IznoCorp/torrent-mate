@@ -583,6 +583,19 @@ def test_the_latest_successful_pass_of_a_quiet_job_is_listed_the_older_ones_are_
         }
 
 
+def test_a_check_of_one_accounts_follows_is_not_the_detection_jobs_last_pass(db_path: Path) -> None:
+    """It looked at a few follows only: the job's last pass stays the one that looked at all of them."""
+    _row(db_path, "whole", started_at=1000.0, kind="maintenance", command="follow-detect")
+    _row(
+        db_path, "own", started_at=1001.0, kind="maintenance", command="follow-detect", options_json='{"scope": "own"}'
+    )
+
+    with RunHistory(db_path)._runs.reader() as reader:
+        last = reader.last_run_of("follow-detect")
+
+    assert last is not None and last.run_uid == "whole"
+
+
 def test_an_acquisition_pass_asked_for_a_follow_names_that_follow(db_path: Path) -> None:
     """A pass records the follow's id, never a title: the list and the run say the follow's title (row 848)."""
     _row(db_path, "prime", started_at=1000.0, kind="maintenance", command="grab", options_json='{"followed_id":7}')

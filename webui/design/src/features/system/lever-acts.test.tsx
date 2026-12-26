@@ -110,5 +110,15 @@ describe("« Vérifier les nouveautés maintenant »", () => {
     net.open[0].reject(new TypeError("Failed to fetch"));
     await settled();
     expect(drawn()).toContain(`>${i18next.t("screens.system.watchNow")}<`);
+    // THE « ⋮ » SHEET DRAWS NO BLOCK: a refusal it did not say read as a check taken.
+    expect(net.toasts).toHaveLength(1);
+    expect(net.toasts[0]).not.toBe(i18next.t("verbs.system.watchLaunched"));
+  });
+
+  it("says that what it detects is searched and taken at once", async () => {
+    net.verbs.get("watch-now")!("");
+    net.open[0].resolve({ runUid: "r" });
+    await settled();
+    expect(net.toasts).toEqual([i18next.t("verbs.system.watchLaunched")]);
   });
 });

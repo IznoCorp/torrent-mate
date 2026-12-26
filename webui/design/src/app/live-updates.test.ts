@@ -74,6 +74,13 @@ describe("the engine's queue", () => {
   });
 });
 
+// THE OPERATOR, 2026-12-26: the three figures of a check fill in while it goes, with no reload and no clock.
+describe("a check that moves on", () => {
+  it("reads the passages again, the check's own among them, and nothing else", () => {
+    expect(refreshedBy("RunProgressed", { kind: "acquisition" })).toEqual(["/api/v1/pipeline/history"]);
+  });
+});
+
 describe("a re-scrape's settlement (row 534, D16)", () => {
   const SHEETS = "/api/v1/media";
 

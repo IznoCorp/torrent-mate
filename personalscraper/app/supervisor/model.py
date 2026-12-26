@@ -114,6 +114,8 @@ class JobKind(StrEnum):
     PRIME = "prime"
     SEARCH = "search"
     GRAB = "grab"
+    #: « Vérifier maintenant »: a detection asked by a person, then the search and the grab of what it opened alone.
+    CHECK = "check"
 
 
 class TunnelAction(StrEnum):
@@ -307,7 +309,9 @@ class RunOptions:
 class AcquisitionJob:
     """What an acquisition request is asked to run: one pass of the acquisition engine, whole or for one follow.
 
-    A ``prime`` is the amorce of one follow: its detect, then its search, then its grab.
+    A ``prime`` is the amorce of one follow: its detect, then its search, then its grab. A ``check`` is the
+    detection a person asks: its detect, then the search and the grab of the rows that detect opened, and of no
+    other (the operator, 2026-12-26). The scheduled detection stays a ``detect``.
 
     Attributes:
         kind: The pass.
@@ -320,6 +324,8 @@ class AcquisitionJob:
             of; ``None`` finds it from the stored candidates. Beside a release only.
         release_id: The handle of the very release picked on that row, so two releases published under one
             name are two asks and only the one picked is taken. Beside a wanted row only.
+        account: The account a ``check`` is held to: it passes over the follows that account asked for, and no
+            other; ``None`` for every follow. A check only.
     """
 
     kind: JobKind
@@ -328,6 +334,7 @@ class AcquisitionJob:
     release: str | None = None
     wanted_id: int | None = None
     release_id: str | None = None
+    account: str | None = None
 
     def __post_init__(self) -> None:
         """Refuse a job no pass can run.
@@ -335,8 +342,12 @@ class AcquisitionJob:
         Raises:
             ValueError: A ``prime`` with no follow, a limit on a pass that takes none or below 1, a release
                 on anything but the grab of one follow, a wanted row with no release, a release handle with no
-                wanted row.
+                wanted row, a check of one follow, an account on anything but a check.
         """
+        if self.kind is JobKind.CHECK and self.followed_id is not None:
+            raise ValueError("a check passes over the follows, not over one: its amorce is a prime")
+        if self.account is not None and self.kind is not JobKind.CHECK:
+            raise ValueError("only a check is held to one account's follows")
         if self.kind is JobKind.PRIME and self.followed_id is None:
             raise ValueError("a prime is the amorce of one follow: it needs a followed_id")
         if self.limit is not None and (self.limit < 1 or self.kind not in (JobKind.SEARCH, JobKind.GRAB)):
@@ -378,6 +389,9 @@ def _canonical(options: Asked) -> str:
         # An ask with no option keeps the text it always had: a supervisor older than the options field reads it,
         # and an ask already waiting joins an equal one.
         del data["options"]
+    if isinstance(options, AcquisitionJob) and options.account is None:
+        # The same for an acquisition pass over every follow, which names no account.
+        del data["account"]
     return json.dumps(data, sort_keys=True)
 
 
@@ -501,6 +515,11 @@ class RunRequest:
         return AcquisitionJob(kind=JobKind(data["kind"]), **{k: v for k, v in data.items() if k != "kind"})
 
     @property
+    def is_check(self) -> bool:
+        """Whether this is a person's check: a detection, then the search and the grab of what it opened."""
+        return self.kind is RunKind.ACQUISITION and self.job.kind is JobKind.CHECK
+
+    @property
     def tunnel_job(self) -> TunnelJob:
         """What a tunnel request was asked, parsed back from its canonical text.
 
@@ -562,7 +581,8 @@ class RunRequest:
         A pipeline run sweeps the whole staging, so an ask equal in kind and options to a request
         still queued joins it; a running one does not absorb it (new arrivals may have come). An
         acquisition pass follows the same rule (a running pass has already read the queue it works
-        on), and so do a maintenance write and a job: another action, mode or job is another ask.
+        on), and so do a maintenance write and a job: another action, mode or job is another ask. A CHECK
+        joins a running one too: a second tap is the same check, whose figures are read under one uid.
         A rescrape joins a queued or a running request of the same item. A tunnel ask joins a
         queued or a running request of the same tunnel (the tunnel's state is in ``app.db``: the
         request that runs it reads it as the ask left it) — save a tunnel rescrape, which joins only
@@ -601,7 +621,8 @@ class RunRequest:
                 and other.state is RequestState.QUEUED
                 and (queued.act, queued.info_hash, queued.tracker) == (asked.act, asked.info_hash, asked.tracker)
             )
-        return other.state is RequestState.QUEUED and other.options_json == self.options_json
+        joinable = (RequestState.QUEUED, RequestState.RUNNING) if self.is_check else (RequestState.QUEUED,)
+        return other.state in joinable and other.options_json == self.options_json
 
     def promote(self, asked: RunRequest) -> bool:
         """Give a queued cross-seed request the rank of an ask that joins it, when that one is higher.

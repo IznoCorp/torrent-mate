@@ -8,6 +8,7 @@
 import { describe, expect, it } from "vitest";
 import i18next from "../../lib/unit-words";
 import { producerFor } from "../../ui/panel/contract";
+import { accountQuery } from "../../lib/account";
 import "./panel-more";
 
 /** The leaves allowed to say « veille »: they name the downloads watcher daemon, not the detection pass. */
@@ -28,7 +29,7 @@ function strings(node: unknown, path: string): [string, string][] {
 
 /** The cache the sheet reads its two facts from: the detection job, as the scheduler read answers it. */
 const SCHEDULERS = {
-  held: () => [{ id: "follow-detect", enabled: true, cron: "30 3 * * *", lastAt: 1_786_323_600, lastOutcome: "success", lastRunUid: null, nextAt: 1_786_410_000, state: "on_time" }],
+  held: ([address]: readonly unknown[]) => address !== "/api/v1/maintenance/schedulers" ? undefined : [{ id: "follow-detect", enabled: true, cron: "30 3 * * *", lastAt: 1_786_323_600, lastOutcome: "success", lastRunUid: null, nextAt: 1_786_410_000, state: "on_time" }],
 } as never;
 
 /** The sheet's descriptor, asked the way the panel engine asks for it. */
@@ -62,6 +63,32 @@ describe("the « ⋮ » sheet", () => {
     for (const words of sheetText()) {
       expect(words).not.toMatch(/veille|second rang|lancer/i);
     }
+  });
+});
+
+/** An account of an ordinary role, as `readAccount` answers it. */
+const account = (...rights: string[]) => ({ id: "a", forbiddenWrites: [], role: { id: "r", name: "R", kind: "ordinary", rights } });
+
+/** The sheet as an account holding some rights opens it: its explanation, and whether it offers the button. */
+function sheetOf(...rights: string[]): { meta: string; offered: boolean } {
+  const cache = { held: ([address]: readonly unknown[]) => (address === accountQuery.queryKey[0] ? account(...rights) : undefined) } as never;
+  const descriptor = producerFor("more")?.("", cache);
+  const actions = (descriptor?.blocs ?? []).some((block) => block?.type === "actions");
+  return { meta: String(descriptor?.meta), offered: actions };
+}
+
+describe("what a tap does, said before the tap", () => {
+  it.each([
+    ["any", ["pipeline.control", "acquisition.pilot.any"], true],
+    ["own", ["pipeline.control", "acquisition.pilot.own"], true],
+    ["detects", ["pipeline.control"], true],
+    ["refused", ["acquisition.pilot.own"], false],
+  ])("is « %s » for the rights %j", (scope, rights, offered) => {
+    const said = sheetOf(...rights);
+    expect(i18next.exists(`screens.system.watchEffect.${scope}`)).toBe(true);
+    expect(said.meta).toContain(i18next.t(`screens.system.watchEffect.${scope}`));
+    expect(said.meta).not.toMatch(/veille|second rang|lancer/i);
+    expect(said.offered).toBe(offered);
   });
 });
 

@@ -183,6 +183,9 @@ class DetectSummary:
             nor reopened until « Reprendre » lifts the mark.
         opened: The wanted rows this run opened or reopened; empty for a dry run. The run's row keeps them, so
             what the search and grab passes do with them later can be told of this detection.
+        fresh: The rows of :attr:`opened` that ask for nothing but what this run detected: all of them, save a
+            season's when it stands for an episode another run had already asked for. A check searches and
+            grabs these alone; a season left out waits for the scheduled search like any older request.
     """
 
     enqueued: int = 0
@@ -196,6 +199,7 @@ class DetectSummary:
     skipped_partial: int = 0
     skipped_set_aside: int = 0
     opened: tuple[int, ...] = ()
+    fresh: tuple[int, ...] = ()
 
     @property
     def detected(self) -> int:
@@ -301,7 +305,15 @@ class DetectService:
         self._config = config
         self._season_recovery = SeasonRecovery(store)
 
-    def run(self, *, series: str | None, dry_run: bool, today: date, now: int) -> DetectResult:
+    def run(
+        self,
+        *,
+        series: str | None,
+        dry_run: bool,
+        today: date,
+        now: int,
+        followed_ids: frozenset[int] | None = None,
+    ) -> DetectResult:
         """Run one detect pass over the active followed set.
 
         Args:
@@ -311,6 +323,7 @@ class DetectService:
                 actions still reflect what would occur.
             today: The reference date for the airing poll.
             now: Unix-epoch timestamp stamped on new/resurrected rows.
+            followed_ids: The only follows the pass looks at (an account's own); ``None`` for every one.
 
         Returns:
             A :class:`DetectResult` — ``NO_ACTIVE`` / ``NO_MATCH`` (empty
@@ -320,6 +333,9 @@ class DetectService:
         # A one-off request (DESIGN O-2 A) is polled for its aired cache and series status and
         # never enqueued: it is no follow, and its season wanted row is its whole work.
         requests = self._store.follow.list_requests()
+        if followed_ids is not None:
+            active = [s for s in active if s.id in followed_ids]
+            requests = [s for s in requests if s.id in followed_ids]
         if not active and not requests:
             return DetectResult(DetectStatus.NO_ACTIVE, [], DetectSummary())
 
@@ -465,8 +481,37 @@ class DetectService:
             skipped_partial=len(partial),
             skipped_set_aside=counts.skipped_set_aside,
             opened=() if dry_run else tuple(counts.opened),
+            fresh=() if dry_run else self._fresh(counts.opened),
         )
         return DetectResult(DetectStatus.OK, actions, summary)
+
+    def _fresh(self, opened: list[int]) -> tuple[int, ...]:
+        """The rows this run opened that ask for nothing an earlier run had asked for.
+
+        A season's pack brings every episode of its season: where one of them was already waiting, taken or
+        absorbed under a row this run did not open, taking the pack would take an older request too.
+
+        Args:
+            opened: The rows this run opened or reopened.
+
+        Returns:
+            Them, without such seasons.
+        """
+        mine = set(opened)
+        older = OPEN_WANTED_STATUSES | {"absorbed"}
+        fresh: list[int] = []
+        for wanted_id in opened:
+            row = self._store.wanted.get(wanted_id)
+            if row is None:
+                continue
+            if row.kind == "season" and any(
+                one.season == row.season and one.status in older and one.id not in mine
+                for one in self._store.wanted.list_for_followed(row.followed_id, kind="episode")
+            ):
+                log.info("acquire.detect.season_covers_older", season_wanted_id=wanted_id, season=row.season)
+                continue
+            fresh.append(wanted_id)
+        return tuple(fresh)
 
     def _poll(self, show_follows: list[FollowedSeries], *, today: date) -> list[SeriesCatalog]:
         """Poll every active show's catalogue (fail-soft → empty).

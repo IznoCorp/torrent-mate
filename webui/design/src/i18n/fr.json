@@ -1372,6 +1372,14 @@
       "watchUnsearchedAll_one": "pas encore cherché",
       "watchUnsearchedAll_other": "pas encore cherchés",
       "watchNextSearch": "Prochaine recherche automatique : {{when}}.",
+      "watchNotTaken_one": "{{count}} non récupéré — {{why}}",
+      "watchNotTaken_other": "{{count}} non récupérés — {{why}}",
+      "watchEffect": {
+        "any": "À la demande, elle cherche et récupère aussitôt ce qu'elle vient de détecter, dans vos limites : taille maximale, freeleech, qualité et langue.",
+        "own": "À la demande, elle ne regarde que vos suivis, puis cherche et récupère aussitôt ce qu'elle vient de détecter, dans vos limites : taille maximale, freeleech, qualité et langue.",
+        "detects": "À la demande, elle détecte seulement : la recherche et la récupération se font aux passages automatiques suivants.",
+        "refused": "Votre compte n'a pas le droit de demander cette vérification."
+      },
       "watchShowsUnread_one": "{{count}} série n'a pas pu être vérifiée : son catalogue n'a répondu qu'en partie, elle le sera à la prochaine vérification.",
       "watchShowsUnread_other": "{{count}} séries n'ont pas pu être vérifiées : leur catalogue n'a répondu qu'en partie, elles le seront à la prochaine vérification.",
       "watchOwnershipUnknown_one": "{{count}} film ou épisode laissé de côté : la médiathèque n'a pas pu dire si vous l'avez déjà.",
@@ -3838,7 +3846,8 @@
       "removeRefused": "La clé n'a pas pu être retirée."
     },
     "system": {
-      "watchLaunched": "Vérification lancée — elle est en cours, son résultat s'affichera dans Système."
+      "watchLaunched": "Vérification lancée — ce qu'elle détecte est cherché et récupéré aussitôt, son résultat s'affichera dans Système.",
+      "watchLaunchedDetects": "Vérification lancée — elle est en cours, son résultat s'affichera dans Système."
     },
     "maintenance": {
       "queued": "Commande en file — suivez-la dans « Système ».",

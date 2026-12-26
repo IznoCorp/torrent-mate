@@ -89,6 +89,8 @@ from personalscraper.acquire.domain import CHOSEN_RELEASE_FAILED, HOLD_REASONS
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
+
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.domain import FollowedSeries, WantedItem
     from personalscraper.acquire.orchestrator import GrabOrchestrator
@@ -223,6 +225,22 @@ class _PassQueue:
     paused: int
 
 
+def _each(queue: list[WantedItem], on_item: Callable[[], None] | None) -> Iterator[WantedItem]:
+    """Yield a pass's items one by one, and say when each is behind.
+
+    Args:
+        queue: The items.
+        on_item: Called once the pass is done with an item, before the next; ``None`` tells nobody.
+
+    Yields:
+        The items, in order.
+    """
+    for item in queue:
+        yield item
+        if on_item is not None:
+            on_item()
+
+
 class AcquisitionService(SearchPassMixin, GrabPassMixin):
     """Search pass + batch grab loop over the wanted queue (RP5b).
 
@@ -283,6 +301,8 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         release: str | None = None,
         wanted_id: int | None = None,
         release_id: str | None = None,
+        wanted_ids: frozenset[int] | None = None,
+        on_item: Callable[[], None] | None = None,
     ) -> RunSummary:
         """Run the GRAB pass over the available + stale-searching queue.
 
@@ -329,6 +349,9 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
                 (:meth:`_bound_row`). ``None`` finds the rows by the name (:meth:`_rows_of_release`).
             release_id: The handle of the very release picked on *wanted_id*'s row; needs *wanted_id*.
                 Only that release is taken, never another published under its name.
+            wanted_ids: The only rows the pass may take, a stale claim included; ``None`` for the whole queue.
+                Applied BEFORE ``limit``.
+            on_item: Called after each item, whatever became of it.
 
         Returns:
             A :class:`RunSummary` of outcome counts.
@@ -366,7 +389,7 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         else:
             held = self._store.wanted.ids_with_grab_reason(HOLD_REASONS)
             head = self._without_held(self._store.wanted.list_available(), held)
-        pass_queue = self._build_queue(head, now=now, limit=limit, followed_id=followed_id)
+        pass_queue = self._build_queue(head, now=now, limit=limit, followed_id=followed_id, wanted_ids=wanted_ids)
         # The queue adds the follow's stale-'searching' rows after the head: a named run asks only the rows
         # the release was chosen for, and an unnamed one leaves a held row alone, whichever list it came from.
         queue, follow_map = pass_queue.items, pass_queue.follow_map
@@ -382,7 +405,7 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         grabbed = retried = abandoned = absorbed = release_gone = 0
         skipped = pass_queue.paused
 
-        for item in queue:
+        for item in _each(queue, on_item):
             assert item.id is not None  # ensured by the SELECTs above
             wanted_id = item.id
 
@@ -553,7 +576,13 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         return owners
 
     def run_search(
-        self, *, limit: int | None = None, followed_id: int | None = None, before_release: bool = False
+        self,
+        *,
+        limit: int | None = None,
+        followed_id: int | None = None,
+        before_release: bool = False,
+        wanted_ids: frozenset[int] | None = None,
+        on_item: Callable[[], None] | None = None,
     ) -> SearchRunSummary:
         """Run the SEARCH pass over the pending + stale-searching queue.
 
@@ -599,6 +628,9 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
                 every pass the schedule or a follow's amorce runs: no tracker holds a film that is
                 not out, and each such search is a request on the operator's accounts for nothing.
                 On only for the search a person asks of one acquisition by hand.
+            wanted_ids: The only rows the pass may take, a stale claim included; ``None`` for the whole queue.
+                Applied BEFORE ``limit``.
+            on_item: Called after each item, whatever became of it.
 
         Returns:
             A :class:`SearchRunSummary` of outcome counts.
@@ -606,6 +638,8 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         now = int(time.time())
         head = self._store.wanted.list_pending()
         unreleased = 0
+        if wanted_ids is not None:
+            head = [item for item in head if item.id in wanted_ids]
         if not before_release:
             head, unreleased = self._without_unreleased_films(head, date.fromtimestamp(now))
         pass_queue = self._build_queue(
@@ -613,6 +647,7 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
             now=now,
             limit=limit,
             followed_id=followed_id,
+            wanted_ids=wanted_ids,
         )
         queue, follow_map = pass_queue.items, pass_queue.follow_map
         global_cadence = cadence_from_config(self._config.acquire.cadence)
@@ -629,7 +664,7 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         # season would otherwise fire ten identical season searches, every pass.
         season_probed: set[tuple[int, int]] = set()
 
-        for item in queue:
+        for item in _each(queue, on_item):
             assert item.id is not None  # ensured by the SELECTs above
             wanted_id = item.id
 
@@ -738,6 +773,7 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         now: int,
         limit: int | None,
         followed_id: int | None,
+        wanted_ids: frozenset[int] | None = None,
     ) -> _PassQueue:
         """Return ``head`` + the stale-searching sweep as one pass queue, pause gate applied.
 
@@ -764,6 +800,7 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
             limit: Maximum number of items to return; ``None`` = no cap.
             followed_id: When set, keep only items of that followed series.
                 Applied BEFORE ``limit`` so the cap counts the series' items.
+            wanted_ids: When set, keep only these rows, stale claims included.
 
         Returns:
             The :class:`_PassQueue`: the queued :class:`WantedItem` list (possibly empty),
@@ -790,6 +827,8 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         # whatever their order) and before the limit so `limit` caps the series.
         if followed_id is not None:
             queue = [item for item in queue if item.followed_id == followed_id]
+        if wanted_ids is not None:
+            queue = [item for item in queue if item.id in wanted_ids]
 
         # The pause gate (O-3 A), before the cap: a paused follow's row is neither searched nor
         # grabbed and takes no slot of the `limit`.

@@ -46,3 +46,15 @@ def grab_options_json(followed_id: int) -> str:
         ``'{"followed_id":N}'`` — the canonical grab scope string.
     """
     return json.dumps({"followed_id": followed_id}, sort_keys=True, separators=(",", ":"))
+
+
+def own_check_options_json() -> str:
+    """Canonical ``options_json`` of a check held to one account's follows (stable string).
+
+    It names no account: the run's page serves this text to whoever may read the history. What it says is that
+    the check was not one of every follow, so it is not read as the detection job's last pass.
+
+    Returns:
+        ``'{"scope": "own"}'``.
+    """
+    return json.dumps({"scope": "own"})

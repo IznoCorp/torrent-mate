@@ -1,7 +1,8 @@
 // « Détection des nouveautés » — the « ⋮ » sheet of the Acquisition page.
 //
 // It says what it does: it checks whether the follows have something new, so that
-// it gets searched for. It lives with Acquisitions because that is what makes it
+// it gets searched for — and that a tap searches and takes it at once, within the
+// limits, for an account that may (the operator, 2026-12-26). It lives with Acquisitions because that is what makes it
 // change — when the check last ran, and when it runs next.
 //
 // THE RATIO AND THE OBLIGATIONS ARE NOT HERE: they have their own page, the
@@ -18,8 +19,11 @@
 // unchanged: a producer here offers exactly what it offered.
 import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
+import { accountQuery } from "../../lib/account";
+import { checkScope } from "../../lib/check-scope";
 import { momentOf } from "../../lib/clock";
 import type { Schemas } from "../../lib/contract-schemas";
+import { rightsOf } from "../../lib/rights";
 import { registerProducer, type FactLine, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
 import { schedulersQuery } from "./queries";
 
@@ -98,14 +102,18 @@ function passes(cache: PanelCache): FactLine[] {
 function standbyPanel(_subject: string, cache: PanelCache): PanelDescriptor {
   const translate = i18next.t.bind(i18next);
   const lines = passes(cache);
+  const scope = checkScope(rightsOf(cache.held<Schemas["Account"]>(accountQuery.queryKey)));
+  const automatic = translate(detectionJob(cache)?.enabled === false ? "panels.standby.metaOff" : "panels.standby.meta");
   return {
     title: translate("panels.standby.title"),
     // A DETECTION THE READ SAYS IS OFF does not « se fait automatiquement » (row 786 j): the explanation said it
     // ran at regular intervals right above « Aucune : la détection est désactivée ».
-    meta: translate(detectionJob(cache)?.enabled === false ? "panels.standby.metaOff" : "panels.standby.meta"),
+    // THEN WHAT A TAP DOES, which can download: the sentence Système's block says, for the same account.
+    meta: scope === null ? automatic : `${automatic} ${translate(`screens.system.watchEffect.${scope}`)}`,
     blocs: [
       lines.length === 0 ? null : { type: "faits", lignes: lines },
-      {
+      // THE BUTTON IS OFFERED TO WHO MAY PRESS IT: the sentence above says why it is not there.
+      scope === "refused" ? null : {
         type: "actions",
         actions: [
           {

@@ -56,7 +56,7 @@ from typing import TYPE_CHECKING, Any, Final, Protocol
 from rich.console import Console
 
 from personalscraper.app._runner_engine import OUTCOME_INCOMPLETE
-from personalscraper.app.acquisition.runner import grab_options_json, prime_options_json
+from personalscraper.app.acquisition.runner import grab_options_json, own_check_options_json, prime_options_json
 from personalscraper.app.history.passages import mark_passage_start
 from personalscraper.app.maintenance.execution import ActionKilled, run_action
 from personalscraper.app.notifications.wiring import attach_push_relay
@@ -71,6 +71,7 @@ from personalscraper.app.supervisor.acquisition_execution import (
     run_acquisition_job,
 )
 from personalscraper.app.supervisor.cross_seed_execution import CrossSeedBody, cross_seed_body, open_cross_seed
+from personalscraper.app.supervisor.events import RunProgressed
 from personalscraper.app.supervisor.execution import execute_run, rescrape_item
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.job_execution import SCHEDULED_JOBS
@@ -106,6 +107,7 @@ from personalscraper.pipeline_history import PipelineRunWriter
 if TYPE_CHECKING:
     from contextlib import AbstractContextManager
 
+    from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.reconcile import ReconcileSummary
     from personalscraper.app.tunnels.kernels import FilingRecords
     from personalscraper.app.tunnels.steps import RungKernels, TunnelRunContext
@@ -415,11 +417,34 @@ def _streaming(bus: EventBus, config: Config) -> Iterator[None]:
             publisher.close()
 
 
+def _follows_of(store: AcquireStore, account: str) -> frozenset[int]:
+    """The follows an account asked for.
+
+    Args:
+        store: The open acquire store.
+        account: The account.
+
+    Returns:
+        Their rows.
+    """
+    return frozenset(store.requesters.follows_of([account]))
+
+
+def _announce_progress(bus: EventBus, uid: RunUid) -> None:
+    """Announce that a running check's figures moved.
+
+    Args:
+        bus: The check's bus, streamed to the live feed.
+        uid: The request's uid.
+    """
+    bus.emit(RunProgressed(uid=uid, kind=RunKind.ACQUISITION))
+
+
 @contextmanager
 def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iterator[AcquisitionEngine]:
     """Open the engine services *job* needs over the CLI's per-invocation boundary, and close them after.
 
-    A grab or a prime connects the torrent client, which the grab adds torrents through; a detect or a
+    A grab, a prime or a check connects the torrent client, which the grab adds torrents through; a detect or a
     search never does, as their commands never did. The search service is built as the ``search`` command builds it
     (no client), the grab's from the boundary's grab core. Around the passes runs what the commands ran
     (:mod:`personalscraper.commands.acquisition_surroundings`): the Redis publisher for the whole job, the
@@ -464,15 +489,15 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
                 config=config,
                 journeys=FilmJourneys(config.app_db_path),
             )
-            if job.kind in (JobKind.DETECT, JobKind.PRIME)
+            if job.kind in (JobKind.DETECT, JobKind.PRIME, JobKind.CHECK)
             else None
         )
         core = acquire.grab if job.kind in NEEDS_TORRENT_CLIENT else None
         if job.kind is JobKind.GRAB and core is None:
             raise AcquisitionUnavailable("no torrent client: the grab service is not wired")
-        # A prime with no client still detects and searches, as v0's runner did: only its grab needs the client.
+        # A prime or a check with no client still detects and searches: only its grab needs the client.
         search = core.service if core is not None else None
-        if search is None and job.kind in (JobKind.SEARCH, JobKind.PRIME):
+        if search is None and job.kind in (JobKind.SEARCH, JobKind.PRIME, JobKind.CHECK):
             search = build_search_service(acquire, config, context.event_bus)
         console = Console()
 
@@ -504,6 +529,10 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
                 # The sweep closed no owned row and the pass is refused (``_reconciled_or_blind``): a reswitch
                 # would requeue rows, burn a release and delete a torrent on a pass that touches nothing.
                 return reconciled
+            if job.kind is JobKind.CHECK:
+                # The reswitch replaces OLDER downloads that stalled: the scheduled grab's work. A check takes what
+                # it has just detected, and spends nothing on anything else.
+                return reconciled
             # AFTER the reconcile: it closes the owned rows first, so the reswitch acts on live downloads only.
             surroundings.reswitch_before_run(acquire, context.event_bus, console, config.app_db_path, scope=scope)
             return reconciled
@@ -511,10 +540,12 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
         with _streaming(context.event_bus, config):
             yield AcquisitionEngine(
                 detect=detect,
-                search=search if job.kind in (JobKind.SEARCH, JobKind.PRIME) else None,
+                search=search if job.kind in (JobKind.SEARCH, JobKind.PRIME, JobKind.CHECK) else None,
                 grab=core.service if core is not None else None,
                 before_search=_before_search,
                 before_grab=_before_grab,
+                follows_of=partial(_follows_of, acquire.store),
+                progressed=partial(_announce_progress, context.event_bus),
             )
 
 
@@ -1025,8 +1056,11 @@ def _follow_options(job: AcquisitionJob) -> str | None:
         job: The pass.
 
     Returns:
-        The follow's scope string; ``None`` for a pass over the whole queue.
+        The follow's scope string; ``{"scope": "own"}`` for a check held to one account's follows, which is no
+        check of every follow and names no account; ``None`` for a pass over the whole queue.
     """
+    if job.account is not None:
+        return own_check_options_json()
     if job.followed_id is None:
         return None
     scope = grab_options_json if job.kind is JobKind.GRAB else prime_options_json

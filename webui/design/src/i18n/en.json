@@ -1372,6 +1372,14 @@
       "watchUnsearchedAll_one": "not searched yet",
       "watchUnsearchedAll_other": "not searched yet",
       "watchNextSearch": "Next automatic search: {{when}}.",
+      "watchNotTaken_one": "{{count}} not grabbed — {{why}}",
+      "watchNotTaken_other": "{{count}} not grabbed — {{why}}",
+      "watchEffect": {
+        "any": "On demand, it searches for and grabs at once what it has just detected, within your limits: maximum size, freeleech, quality and language.",
+        "own": "On demand, it looks at your follows only, then searches for and grabs at once what it has just detected, within your limits: maximum size, freeleech, quality and language.",
+        "detects": "On demand, it only detects: the search and the grab happen at the next automatic passes.",
+        "refused": "Your account may not ask for this check."
+      },
       "watchShowsUnread_one": "{{count}} show could not be checked: its catalogue answered only in part, it will be at the next check.",
       "watchShowsUnread_other": "{{count}} shows could not be checked: their catalogue answered only in part, they will be at the next check.",
       "watchOwnershipUnknown_one": "{{count}} film or episode left aside: the library could not say whether you already have it.",
@@ -3838,7 +3846,8 @@
       "removeRefused": "The key could not be removed."
     },
     "system": {
-      "watchLaunched": "Check launched — it is running, its result will appear in System."
+      "watchLaunched": "Check launched — what it detects is searched for and grabbed at once, its result will appear in System.",
+      "watchLaunchedDetects": "Check launched — it is running, its result will appear in System."
     },
     "maintenance": {
       "queued": "Command queued — follow it in “System”.",

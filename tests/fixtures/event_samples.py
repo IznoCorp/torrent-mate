@@ -13,7 +13,7 @@ from pathlib import Path
 
 from personalscraper.app.accounts.events import AccountRightsChanged, PlexSessionOpened, RightsChangeCause
 from personalscraper.app.store.component_repository import ComponentKind
-from personalscraper.app.supervisor.events import RunAdmitted, RunQueued, RunSettled
+from personalscraper.app.supervisor.events import RunAdmitted, RunProgressed, RunQueued, RunSettled
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.model import RunKind, RunTrigger, Settlement
 from personalscraper.app.system.events import ServiceState, ServiceStateChanged
@@ -266,6 +266,12 @@ def make_service_state_changed() -> ServiceStateChanged:
 def make_run_admitted() -> RunAdmitted:
     """Realistic :class:`RunAdmitted` factory."""
     return RunAdmitted(uid=_SAMPLE_RUN_UID, kind=RunKind.PIPELINE)
+
+
+@register_factory(RunProgressed)
+def make_run_progressed() -> RunProgressed:
+    """Realistic :class:`RunProgressed` factory."""
+    return RunProgressed(uid=_SAMPLE_RUN_UID, kind=RunKind.ACQUISITION)
 
 
 @register_factory(RunSettled)
