@@ -1609,7 +1609,7 @@
       },
       "DependencyFact": {
         "additionalProperties": false,
-        "description": "One thing the engine depends on (the contract's ``DependencyFact``).\n\nAttributes:\n    id: Which one; the interface names it.\n    state: Whether it answers.\n    since: Since when, epoch seconds; ``None`` when never established.\n    checked_at: When it was last looked at; ``None`` before the first look.\n    restriction: ``\"sign_in_only\"`` for Plex where it serves the sign-in alone (``web.plex_sign_in_only``),\n        ``\"disabled\"`` for the torrent client the configuration switches off: the interface says so instead of\n        a state; absent otherwise.",
+        "description": "One thing the engine depends on (the contract's ``DependencyFact``).\n\nAttributes:\n    id: Which one; the interface names it.\n    state: Whether it answers.\n    since: Since when, epoch seconds; ``None`` when never established.\n    checked_at: When it was last looked at; ``None`` before the first look.\n    restriction: ``\"sign_in_only\"`` for Plex where it serves the sign-in alone (``web.plex_sign_in_only``),\n        ``\"disabled\"`` for the torrent client the configuration switches off: the interface says so instead of\n        a state; absent otherwise.\n    key_refused: ``True`` for an offline dependency that refuses the key it is given (a metadata\n        provider answering 401 or 403): it answers, and only a new key repairs it; absent otherwise.",
         "properties": {
           "checkedAt": {
             "anyOf": [
@@ -1632,6 +1632,17 @@
             ],
             "title": "Id",
             "type": "string"
+          },
+          "keyRefused": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keyrefused"
           },
           "restriction": {
             "anyOf": [
@@ -4637,6 +4648,7 @@
               "system.disk_full.followed",
               "system.disk_full.unreadable",
               "system.service_down",
+              "system.service_down.key_refused",
               "system.service_down.log_errors",
               "system.service_down.log_unreadable",
               "system.service_down.disk_unmounted",

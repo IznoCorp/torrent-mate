@@ -1186,6 +1186,8 @@
         "lastTry": "last try {{time}}"
       },
       "downSince": "not answering since {{time}}",
+      "keyRefused": "refuses our key",
+      "keyRefusedSince": "since {{time}} — the key is to be replaced",
       "unavailableLabel": "State",
       "unavailable": "unavailable",
       "unavailableLine": {
@@ -4171,6 +4173,10 @@
       "service_down": {
         "title": "Service unreachable",
         "body": "{{service}} is no longer answering.",
+        "key_refused": {
+          "title": "Key refused",
+          "body": "{{service}} refuses the key it is given: it is to be replaced. See System."
+        },
         "log_errors": {
           "title": "Errors in the log",
           "body": "Errors found in the log: {{count}}. See System."

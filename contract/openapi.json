@@ -14665,6 +14665,7 @@
           "system.disk_full.followed",
           "system.disk_full.unreadable",
           "system.service_down",
+          "system.service_down.key_refused",
           "system.service_down.log_errors",
           "system.service_down.log_unreadable",
           "system.service_down.disk_unmounted",
@@ -14735,6 +14736,7 @@
           "system.disk_full.followed",
           "system.disk_full.unreadable",
           "system.service_down",
+          "system.service_down.key_refused",
           "system.service_down.log_errors",
           "system.service_down.log_unreadable",
           "system.service_down.disk_unmounted",
@@ -15194,6 +15196,10 @@
               "disabled"
             ],
             "description": "`sign_in_only` for Plex where it serves the sign-in alone (`web.plex_sign_in_only`), `disabled` for the torrent client the configuration switches off (`enabled: false` on the active one): the interface says so in place of a state; absent otherwise"
+          },
+          "keyRefused": {
+            "type": "boolean",
+            "description": "`true` for an offline dependency that refuses the key it is given (a metadata provider answering 401 or 403): it answers, and only a new key repairs it, so the interface never says it « does not answer »; absent otherwise"
           }
         },
         "required": [

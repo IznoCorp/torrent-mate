@@ -1186,6 +1186,8 @@
         "lastTry": "dernier essai {{time}}"
       },
       "downSince": "ne répond pas depuis {{time}}",
+      "keyRefused": "refuse notre clé",
+      "keyRefusedSince": "depuis {{time}} — la clé est à remplacer",
       "unavailableLabel": "État",
       "unavailable": "indisponible",
       "unavailableLine": {
@@ -4171,6 +4173,10 @@
       "service_down": {
         "title": "Service injoignable",
         "body": "{{service}} ne répond plus.",
+        "key_refused": {
+          "title": "Clé refusée",
+          "body": "{{service}} refuse la clé qui lui est donnée : elle est à remplacer. Voir Système."
+        },
         "log_errors": {
           "title": "Erreurs dans le journal",
           "body": "Erreurs relevées dans le journal : {{count}}. Voir Système."

@@ -257,7 +257,7 @@ def provider_refusal(provider: str, *failures: BaseException) -> AppUnavailable:
         ``provider.key_refused`` when every failure is a refused key, ``provider.unavailable``
         otherwise, naming the provider.
     """
-    if failures and all(_key_refused(failure) for failure in failures):
+    if failures and all(refuses_key(failure) for failure in failures):
         return AppUnavailable(
             "A metadata provider refuses the key it is given.",
             code=RefusalCode.PROVIDER_KEY_REFUSED,
@@ -268,7 +268,7 @@ def provider_refusal(provider: str, *failures: BaseException) -> AppUnavailable:
     )
 
 
-def _key_refused(failure: BaseException | None) -> bool:
+def refuses_key(failure: BaseException | None) -> bool:
     """Tell whether a failure, or one of its causes, is a provider refusing the key.
 
     Args:

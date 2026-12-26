@@ -7,7 +7,9 @@ supervisor's own torrent client and provider registry, the mount table and the d
   are one ``get_by_hashes`` call; the ratios are one ``get_by_hashes`` call, the floor
   each is held against is the global ``ingest.min_ratio`` the config holds now;
 - a metadata provider answers when one search of it returns — a provider whose circuit is open in
-  this process refuses at once, so a dead provider costs one timeout per circuit cooldown;
+  this process refuses at once, so a dead provider costs one timeout per circuit cooldown; one that
+  answers 401 or 403 refuses the key it is given, which :meth:`EngineLiftProbes.provider_look` tells
+  from a silence (a block is lifted by neither);
 - Plex answers when a fresh client lists its sections — a client kept would answer from its cache;
 - a volume is mounted per ``is_mounted`` (``core/sqlite/_fs_probe.py``);
 - the room is the ingest directory's free bytes and each library disk's free GB, an unmounted disk
@@ -26,8 +28,10 @@ from __future__ import annotations
 
 import shutil
 from collections.abc import Callable, Mapping
+from enum import StrEnum
 from typing import TYPE_CHECKING, Final
 
+from personalscraper.app.errors import refuses_key
 from personalscraper.app.tunnels.lifts import SpaceReading
 from personalscraper.app.tunnels.model import BlockReason
 from personalscraper.core.sqlite import is_mounted
@@ -40,9 +44,17 @@ if TYPE_CHECKING:
     from personalscraper.api.torrent.transmission import TransmissionClient
     from personalscraper.conf.models.config import Config
 
-__all__ = ["EngineLiftProbes"]
+__all__ = ["EngineLiftProbes", "ProviderLook"]
 
 log = get_logger("app.tunnels.probes")
+
+
+class ProviderLook(StrEnum):
+    """What one search of a metadata provider came to."""
+
+    ANSWERS = "answers"
+    KEY_REFUSED = "key_refused"
+    SILENT = "silent"
 
 #: The title one search of a provider asks, to see it answer.
 PROBE_TITLE: Final = "Inception"
@@ -119,25 +131,38 @@ class EngineLiftProbes:
             Whether the search returned; ``False`` for a provider the registry does not hold or that
             cannot search.
         """
+        return self.provider_look(name) is ProviderLook.ANSWERS
+
+    def provider_look(self, name: str) -> ProviderLook:
+        """Search one provider once, and say what came of it.
+
+        Args:
+            name: The provider, as the registry names it.
+
+        Returns:
+            Whether the search returned, was refused for its key (401 or 403, read through the
+            failure's causes), or got no answer; silent for a provider the registry does not hold or
+            that cannot search.
+        """
         import requests  # noqa: PLC0415
 
         from personalscraper.api.metadata.registry import UnknownProviderError  # noqa: PLC0415
         from personalscraper.core import ApiError, CircuitOpenError  # noqa: PLC0415
 
         if self._registry is None:
-            return False
+            return ProviderLook.SILENT
         try:
             provider = self._registry.get(name)
         except UnknownProviderError:
-            return False
+            return ProviderLook.SILENT
         search = getattr(provider, "search", None)
         if search is None:
-            return False
+            return ProviderLook.SILENT
         try:
             search(PROBE_TITLE)
-        except (ApiError, CircuitOpenError, requests.RequestException, OSError):
-            return False
-        return True
+        except (ApiError, CircuitOpenError, requests.RequestException, OSError) as exc:
+            return ProviderLook.KEY_REFUSED if refuses_key(exc) else ProviderLook.SILENT
+        return ProviderLook.ANSWERS
 
     def mounted(self, volume: str) -> bool:
         """Say whether a volume is mounted.

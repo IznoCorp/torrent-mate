@@ -21,7 +21,7 @@ from typing import Any, Final
 
 from personalscraper.core.sqlite import serialised
 
-_COLUMNS: Final = "kind, id, state, since, checked_at, failures"
+_COLUMNS: Final = "kind, id, state, since, checked_at, failures, key_refused"
 
 
 class ComponentKind(StrEnum):
@@ -49,6 +49,8 @@ class Component:
         since: Since when it is in that state (epoch); ``None`` with no state.
         checked_at: When it was last looked at (epoch).
         failures: How many looks in a row have failed.
+        key_refused: Whether its last failed look was a refusal of the key it is given (a metadata
+            provider answering 401 or 403), which is not a silence; ``False`` once it answers.
     """
 
     kind: ComponentKind
@@ -57,6 +59,7 @@ class Component:
     since: float | None
     checked_at: float
     failures: int = 0
+    key_refused: bool = False
 
 
 def _component(row: tuple[Any, ...]) -> Component:
@@ -68,7 +71,7 @@ def _component(row: tuple[Any, ...]) -> Component:
     Returns:
         The component.
     """
-    kind, component_id, state, since, checked_at, failures = row
+    kind, component_id, state, since, checked_at, failures, key_refused = row
     return Component(
         kind=ComponentKind(kind),
         id=str(component_id),
@@ -76,6 +79,7 @@ def _component(row: tuple[Any, ...]) -> Component:
         since=None if since is None else float(since),
         checked_at=float(checked_at),
         failures=int(failures),
+        key_refused=bool(key_refused),
     )
 
 
@@ -128,9 +132,9 @@ class ComponentRepository:
             component: The component.
         """
         self._conn.execute(
-            f"INSERT INTO component_state ({_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (kind, id) DO UPDATE SET"  # noqa: S608 — fixed columns
+            f"INSERT INTO component_state ({_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (kind, id) DO UPDATE SET"  # noqa: S608 — fixed columns
             " state = excluded.state, since = excluded.since, checked_at = excluded.checked_at,"
-            " failures = excluded.failures",
+            " failures = excluded.failures, key_refused = excluded.key_refused",
             (
                 component.kind.value,
                 component.id,
@@ -138,5 +142,6 @@ class ComponentRepository:
                 component.since,
                 component.checked_at,
                 component.failures,
+                int(component.key_refused),
             ),
         )
