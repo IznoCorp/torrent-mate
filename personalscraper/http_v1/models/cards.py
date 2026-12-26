@@ -32,7 +32,7 @@ from personalscraper.app.errors import AppBadRequest
 from personalscraper.app.tunnels.model import BlockDetails, FilingUnit, LiftedBlock, TunnelKind
 from personalscraper.app.tunnels.read_model import Card, CardRequester, Closure, PlexMatch, Stage
 from personalscraper.http_v1.contract import ContractModel
-from personalscraper.http_v1.models.acquisition import HeldPick, SearchRefusalsModel
+from personalscraper.http_v1.models.acquisition import GrabFailure, HeldPick, SearchRefusalsModel
 from personalscraper.http_v1.models.acquisition_reads import ProviderIdsOrNull, ids_of
 from personalscraper.http_v1.models.media import ProviderIdValue
 from personalscraper.http_v1.models.pipeline import StepReason
@@ -414,8 +414,10 @@ class QueueCardModel(ContractModel):
             the row is not waiting on one.
         replacing: Its acquisition replaces the copy the library holds, from the ask until the replacement ends
             (row 1012); left out otherwise.
+        subtitles_accepted: Its acquisition also takes a release subtitled in French; left out otherwise.
         pick_held: Why the release a person picked for it was not taken, while its row is held for that pick;
             left out for a row no pick holds.
+        grab_failed: Why it still waits after a grab; left out when no grab left a reason, or once searched since.
         search_refusals: What this row's own last search found and which demand refused it, while the row waits
             on a search that kept none (row 886); left out otherwise.
         search_queued: The pass asked for its follow waits in the supervisor's queue; left out otherwise.
@@ -451,7 +453,9 @@ class QueueCardModel(ContractModel):
     all_filtered: bool | None = None
     next_search_at: float | None = None
     replacing: bool | None = None
+    subtitles_accepted: bool | None = None
     pick_held: HeldPick | None = None
+    grab_failed: GrabFailure | None = None
     search_refusals: SearchRefusalsModel | None = None
     search_queued: bool | None = None
     tracker_key_refused: bool | None = None
@@ -502,6 +506,7 @@ class QueueCardModel(ContractModel):
         optional = {
             "next_search_at": card.next_search_at,
             "pick_held": card.pick_held,
+            "grab_failed": card.grab_failed,
             "release_date": card.release_date,
         }
         values.update({name: value for name, value in optional.items() if value is not None})
@@ -519,6 +524,7 @@ class QueueCardModel(ContractModel):
             "found_nothing": card.found_nothing,
             "all_filtered": card.all_filtered,
             "replacing": card.replacing,
+            "subtitles_accepted": card.subtitles_accepted,
             "search_queued": card.search_queued,
             "tracker_key_refused": card.tracker_key_refused,
             "release_undated": card.release_undated,

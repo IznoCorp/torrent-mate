@@ -13,18 +13,18 @@ import { crossReference, crossReferenceLink, guidance, liveDot, liveStrip } from
 import { watchSubject } from "./variants";
 import { WATCH_NOW, useLaunchedWatch, useWatchRun } from "./watch-run";
 import { useFlights } from "../../lib/acts-in-flight";
-import { detectionFigures, detectionWords, type DetectionCounts } from "./detection-words";
+import { detectionWords, unreadWords, type DetectionCounts } from "./detection-words";
+import { runErrorInWords } from "../../lib/reasons";
 import { useSchedulers } from "./queries";
 import { momentItRan } from "./run-list";
 import { momentOf } from "../../lib/clock";
 import type { ReactElement } from "react";
 import type { TFunction } from "i18next";
 
-/** What a step of a run carries when it counted something. */
-type Counts = DetectionCounts & { available?: number; grabbed?: number };
-
 /** The job a veille is, as the schedulers name it. */
 const DETECTION_JOB = "follow-detect";
+/** The job that searches what a veille found. */
+const SEARCH_JOB = "search";
 
 /** The words of a last check that did not end well, by how it ended. */
 const ENDED_BADLY: Record<string, string> = {
@@ -42,28 +42,35 @@ const NOT_ENDED: Record<string, string> = {
 const WORDS = { found: "screens.system.detectedCount", owned: "screens.system.watchNothingOwned", nothing: "screens.system.watchNothing" };
 
 /**
- * What a veille found, in the words its counts allow.
+ * What a veille found and what became of it, in the words its counts allow.
  *
- * ONLY WHAT WAS COUNTED IS SAID. DOIT-6's three figures are drawn when the run
- * carries all three; a run that recorded only what it detected says that, and
- * nothing is printed as a zero it never counted (§13). WHAT « DETECTED » MEANS
- * is what was found NEW — what the pass merely met already owned is said as
- * such, never as a detection (row 536 D17).
+ * ONLY WHAT WAS COUNTED IS SAID (`detection-words.ts`): DOIT-6's three figures when the run carries them, what is
+ * still to search with the moment the next search runs, and what the check could not read.
  *
  * @param counts The run's first step's counts.
  * @param t The translator.
- * @returns The sentence.
+ * @param searchAt When the next scheduled search runs, epoch seconds; none when it is off or not read yet.
+ * @returns The sentences.
  */
-export function figuresOf(counts: Counts, t: TFunction): string {
+export function figuresOf(counts: DetectionCounts, t: TFunction, searchAt?: number | null): string {
   const say = (key: string, options?: { count: number }) => t(key, options);
-  const { available, grabbed } = counts;
-  const { found } = detectionFigures(counts);
-  if (counts.detected !== undefined && available !== undefined && grabbed !== undefined) {
-    return found + available + grabbed === 0
-      ? detectionWords(counts, say, WORDS)
-      : t("screens.system.watchFigures", { detected: found, available, grabbed });
-  }
-  return detectionWords(counts, say, WORDS);
+  const found = detectionWords(counts, say, WORDS);
+  const next = (counts.unsearched ?? 0) > 0 && searchAt != null
+    ? [t("screens.system.watchNextSearch", { when: momentOf(searchAt) })]
+    : [];
+  return [found.endsWith(".") || counts.available === undefined ? found : `${found}.`, ...next, ...unreadWords(counts, say)].join(" ");
+}
+
+/**
+ * A failed check's line: that it failed, then why, in the words the run's own page uses.
+ *
+ * @param line What failed, and when.
+ * @param run The run, once read.
+ * @returns The line.
+ */
+function failedCheck(line: string, run: Parameters<typeof runErrorInWords>[0] | undefined): string {
+  const why = run === undefined ? null : runErrorInWords(run);
+  return why === null ? line : `${line} ${why}`;
 }
 
 /**
@@ -74,16 +81,18 @@ export function figuresOf(counts: Counts, t: TFunction): string {
  *
  * @param run The run, from the history or read by its uid.
  * @param t The translator.
+ * @param searchAt When the next scheduled search runs, epoch seconds.
  * @returns The line.
  */
 function lastCheck(
   run: Parameters<typeof momentItRan>[0] & { steps?: { counts?: unknown }[] | null },
   t: TFunction,
+  searchAt: number | null | undefined,
 ): string {
-  const counts = (run.steps?.[0]?.counts ?? {}) as Counts;
+  const counts = (run.steps?.[0]?.counts ?? {}) as DetectionCounts;
   // THE MOMENT ALONE: « Dernière vérification : début 26/12 03 h 30 — … » carried the history's « début » into a
   // sentence that already says what the moment is.
-  return `${t("screens.system.watchLast", { when: momentItRan(run) })} ${figuresOf(counts, t)}`;
+  return `${t("screens.system.watchLast", { when: momentItRan(run) })} ${figuresOf(counts, t, searchAt)}`;
 }
 
 /**
@@ -99,11 +108,11 @@ export function WatchBlock(): ReactElement {
   const { data: run } = useWatchRun(launched?.runUid);
   // AT REST, THE LAST VEILLE THE SERVER NAMES — the job's last pass, a fact it serves whatever the history's
   // first page holds: read from that page, a check older than fifty runs read « jamais lancée ».
-  const { data: schedulers } = useSchedulers();
+  const { data: schedulers, isError: unread } = useSchedulers();
   const job = schedulers?.find((one) => one.id === DETECTION_JOB);
-  const failed = job?.lastOutcome != null && job.lastOutcome in ENDED_BADLY;
-  // ITS FIGURES ARE THE RUN'S, read by the uid the job names; a check that failed found nothing to count.
-  const { data: last } = useWatchRun(launched === undefined && !failed ? job?.lastRunUid ?? undefined : undefined);
+  const searchAt = schedulers?.find((one) => one.id === SEARCH_JOB)?.nextAt;
+  // ITS FIGURES ARE THE RUN'S, and so is the reason it failed: read by the uid the job names.
+  const { data: last } = useWatchRun(launched === undefined ? job?.lastRunUid ?? undefined : undefined);
   // WHERE THE LAST PASS STANDS: the run's own answer once it is read, the schedulers' before. The job's last
   // pass is its newest one WHATEVER ITS OUTCOME, so a pass nobody launched from this screen (the night's,
   // another tab's) is named while it still runs: it is said running, and « Dernière vérification » dates only
@@ -127,11 +136,11 @@ export function WatchBlock(): ReactElement {
         {launched?.failed ? (
           t("screens.system.watchFailed")
         ) : run === undefined ? (
-          schedulers === undefined ? null : job === undefined || job.lastAt === null ? (
+          schedulers === undefined ? (unread ? t("screens.system.unavailable") : t("surfaces.reading")) : job === undefined || job.lastAt === null ? (
             t("screens.system.watchIdle")
           ) : endedBadly !== undefined ? (
             // A FAILED CHECK IS SAID FAILED, never worded as a check that found something.
-            t(endedBadly, { when: momentOf(job.lastAt) })
+            failedCheck(t(endedBadly, { when: momentOf(job.lastAt) }), last)
           ) : notEnded !== undefined ? (
             // A CHECK THAT HAS NOT ENDED HAS FOUND NOTHING YET: no date of a « last » check, no figure.
             <>
@@ -141,7 +150,7 @@ export function WatchBlock(): ReactElement {
           ) : last === undefined ? (
             t("screens.system.watchLastAt", { when: momentOf(job.lastAt) })
           ) : (
-            lastCheck(last, t)
+            lastCheck(last, t, searchAt)
           )
         ) : run.outcome === "queued" ? (
           t("screens.system.watchQueued")
@@ -151,9 +160,9 @@ export function WatchBlock(): ReactElement {
             {t("screens.system.watchRunning")}
           </>
         ) : run.outcome === "error" ? (
-          t("screens.system.watchFailed")
+          failedCheck(t("screens.system.watchFailed"), run)
         ) : (
-          lastCheck(run, t)
+          lastCheck(run, t, searchAt)
         )}
       </div>
       {failedRun ? (

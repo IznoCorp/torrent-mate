@@ -80,7 +80,7 @@ from typing import TYPE_CHECKING, Protocol
 
 from personalscraper.acquire._provenance_store import LANDED_JOURNEY_STATUSES
 from personalscraper.acquire._season_fallback import fall_back_to_episodes
-from personalscraper.acquire.domain import aired_of_season
+from personalscraper.acquire.domain import TORRENT_GONE, aired_of_season
 from personalscraper.acquire.events import DownloadCompleted, DownloadProgressed, DownloadStarted, TorrentRemoved
 from personalscraper.acquire.obligations import DEFAULT_CONFIRM_ABSENT_AFTER_S
 from personalscraper.acquire.ratio_cost import GrabCost, RatioCost
@@ -969,6 +969,9 @@ def reconcile_wanted(
                     store.wanted.append_tried_hash(row.id, row_hash)
             if store.wanted.requeue_missing(row.id):
                 requeued += 1
+                if row.status != "searching":
+                    # Its card goes back to « recherchée »: it says why, never a download that vanished in silence.
+                    store.wanted.record_grab_failure(row.id, TORRENT_GONE, now)
                 log.warning(
                     "acquire.reconcile.requeued_missing",
                     wanted_id=row.id,
@@ -1013,6 +1016,7 @@ def reconcile_wanted(
             store.wanted.append_tried_hash(row.id, row_hash)
             if store.wanted.requeue_missing(row.id):
                 requeued += 1
+                store.wanted.record_grab_failure(row.id, TORRENT_GONE, now)
                 log.warning("acquire.reconcile.requeued_files_absent", wanted_id=row.id, info_hash=row_hash)
             continue
 

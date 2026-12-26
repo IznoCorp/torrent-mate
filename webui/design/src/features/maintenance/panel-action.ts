@@ -20,6 +20,7 @@ import { riskLabel, riskPip } from "./risks";
 import { actionWords } from "./compose";
 import { flightOf } from "../../lib/acts-in-flight";
 import { runAct } from "./action-verbs";
+import { launchedRunQuery, type LaunchedRun } from "./panel-outcome";
 import type { MaintenanceAction } from "./types";
 import "./panel-run-for-real";
 import "./panel-outcome";
@@ -78,11 +79,21 @@ function maintenancePanel(
   // button the operator actually read.
   // THE ASK IS OUT (`action-verbs.ts`): the button pressed says so, and both wait for its answer.
   const flight = flightOf(runAct(action.id));
+  // THE RUN IT ASKED IS NOT OVER: neither run is offered beside it. « Lancer » stayed live while the blank run whose
+  // answer decides it was still running.
+  const launched = cache.held<LaunchedRun | null>(launchedRunQuery(action.id));
+  const underWay = launched?.uid !== undefined && launched.over !== true ? launched : null;
   const runButton = (blank: boolean) => {
     const text = translate(blank ? "panels.maintenance.runDry" : "panels.maintenance.run");
     if (refused !== undefined) return { text, desactive: true, infobulle: refused };
     if (flight !== undefined)
       return { text: flight === (blank ? "dry" : "real") ? translate("panels.maintenance.asked") : text, desactive: true };
+    if (underWay !== null)
+      return {
+        text, desactive: true,
+        mention: underWay.dry === blank ? translate("panels.maintenance.underWay") : undefined,
+        infobulle: translate("panels.maintenance.underWayHint"),
+      };
     return {
       text,
       ton: blank && !deletes ? "plain" : "solid",
@@ -90,6 +101,9 @@ function maintenancePanel(
     };
   };
   const words = actionWords(action.id);
+  // RUNNING A COMMAND IS A WRITE (`pipeline.control`): the panel still says what the command is and costs, and offers
+  // an account that may not neither a run nor the place where a run's outcome would show.
+  const mayRun = heldRights().holds("pipeline.control");
   return {
     address: "action:" + identifier,
     title: words.title,
@@ -134,9 +148,7 @@ function maintenancePanel(
           }
         : null,
       refused === undefined ? null : { type: "note", text: [refused] },
-      // RUNNING A COMMAND IS A WRITE (`pipeline.control`): the panel still says
-      // what the command is and costs, and offers no run to an account that may not.
-      !heldRights().holds("pipeline.control") ? null : {
+      !mayRun ? null : {
         type: "actions",
         actions: [
           // A WRITING COMMAND THAT OFFERS A BLANK RUN OFFERS BOTH, the blank one first.
@@ -147,16 +159,17 @@ function maintenancePanel(
       },
       // « LANCER POUR DE VRAI » STANDS UNDER WHAT THE TRIAL NAMED, and observes by
       // itself: it opens when a trial settles and closes thirty minutes later.
-      deletes && heldRights().holds("pipeline.control")
+      deletes && mayRun
         ? { type: "runForReal", action: action.id, title: words.title, unavailable: refused ?? null }
         : null,
-      // WHAT THE LAST ASK BECAME, under the buttons that made it (row 536 D19). IT STANDS LAST, below « Lancer pour de
+      // WHAT THE LAST ASK BECAME, under the buttons that made it (row 536 D19), in a place kept from the opening
+      // (`variants.ts`): they do not move when it is said. IT STANDS LAST, below « Lancer pour de
       // vrai »: placed above, it pushed that button off a phone's first screen, and reaching it by scrolling redraws
       // the panel (rule run_for_real, b12: a slept device keeps the button open until it is pressed).
       // UNDER AN OPEN TRIAL the outcome says what became of the run and leaves its output to the block above.
-      {
-        type: "commandOutcome", action: action.id,
-        underTrial: deletes && refused == null && heldRights().holds("pipeline.control")
+      !mayRun ? null : {
+        type: "commandOutcome", action: action.id, writes: action.risk !== "ro",
+        underTrial: deletes && refused == null
           && heldRights().holds("library.delete") && !heldRights().forbidden.includes("library.delete"),
       },
     ],

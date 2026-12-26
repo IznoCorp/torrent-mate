@@ -138,6 +138,7 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   dismissClosure: null,
   rescrapeJourney: PILOT,
   setAcquisitionQuality: "acquisition.quality.own",
+  setAcquisitionAudio: "acquisition.quality.own",
   setAcquisitionPause: "acquisition.pause.own",
   reassignRequester: "acquisition.reassign",
 

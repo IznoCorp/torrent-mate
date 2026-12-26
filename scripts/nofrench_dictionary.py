@@ -24,13 +24,24 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from nofrench_lexicon import (
     walk,
-    DICTIONARY_EXCEPTIONS, FROZEN_IDENTIFIERS, HARNESS, MAQUETTE, ROOT,
-    SCRIPTS, SHELL, examined, maquette_servers, read, relative,
+    DICTIONARY_EXCEPTIONS,
+    FROZEN_IDENTIFIERS,
+    HARNESS,
+    MAQUETTE,
+    ROOT,
+    SCRIPTS,
+    SHELL,
+    examined,
+    maquette_servers,
+    read,
+    relative,
     split_identifier,
 )
 from nofrench_scan import (
-    TS_DECLARATION, python_declarations,
+    TS_DECLARATION,
+    python_declarations,
 )
+
 
 def dictionary_suspects(words: set[str]) -> set[str]:
     """Returns the words French knows and English does not.
@@ -59,21 +70,26 @@ def dictionary_suspects(words: set[str]) -> set[str]:
         return set()
     listed = sorted(words)
     try:
-        unknown_english = set(subprocess.run(
-            ["aspell", "--lang=en", "list"], input="\n".join(listed),
-            capture_output=True, text=True, check=True).stdout.split())
-        unknown_french = set(subprocess.run(
-            ["aspell", "--lang=fr", "list"], input="\n".join(listed),
-            capture_output=True, text=True, check=True).stdout.split())
+        unknown_english = set(
+            subprocess.run(
+                ["aspell", "--lang=en", "list"], input="\n".join(listed), capture_output=True, text=True, check=True
+            ).stdout.split()
+        )
+        unknown_french = set(
+            subprocess.run(
+                ["aspell", "--lang=fr", "list"], input="\n".join(listed), capture_output=True, text=True, check=True
+            ).stdout.split()
+        )
     except (OSError, subprocess.CalledProcessError):
         # Fail SOFT and SAY SO: a machine without the dictionaries must not
         # report a cleanliness it never measured.
-        print("check-no-french: aspell absent — the dictionary arm measured "
-              "NOTHING (install aspell, aspell-en, aspell-fr)", file=sys.stderr)
+        print(
+            "check-no-french: aspell absent — the dictionary arm measured "
+            "NOTHING (install aspell, aspell-en, aspell-fr)",
+            file=sys.stderr,
+        )
         return set()
-    return {w for w in listed
-            if w in unknown_english and w not in unknown_french
-            and w not in DICTIONARY_EXCEPTIONS}
+    return {w for w in listed if w in unknown_english and w not in unknown_french and w not in DICTIONARY_EXCEPTIONS}
 
 
 def declared_names() -> list[tuple[str, str, int]]:
@@ -87,12 +103,13 @@ def declared_names() -> list[tuple[str, str, int]]:
         (relative path, declared name, 1-based line) for each declaration.
     """
     out: list[tuple[str, str, int]] = []
-    python = (maquette_servers()
-              + sorted(walk(HARNESS, "*.py", recursive=False))
-              + [p for p in sorted(walk(SCRIPTS, "*.py"))
-                 if p.name != Path(__file__).name]
-              + sorted(walk((ROOT / "personalscraper"), "*.py"))
-              + sorted(walk((ROOT / "tests"), "*.py")))
+    python = (
+        maquette_servers()
+        + sorted(walk(HARNESS, "*.py", recursive=False))
+        + [p for p in sorted(walk(SCRIPTS, "*.py")) if p.name != Path(__file__).name]
+        + sorted(walk((ROOT / "personalscraper"), "*.py"))
+        + sorted(walk((ROOT / "tests"), "*.py"))
+    )
     for path in python:
         for name, line_no in python_declarations(read(path)):
             out.append((relative(path), name, line_no))
@@ -103,8 +120,7 @@ def declared_names() -> list[tuple[str, str, int]]:
             continue
         source = read(path)
         for match in TS_DECLARATION.finditer(source):
-            out.append((relative(path), match.group("name"),
-                        source.count("\n", 0, match.start()) + 1))
+            out.append((relative(path), match.group("name"), source.count("\n", 0, match.start()) + 1))
     return out
 
 
@@ -125,4 +141,5 @@ def check_dictionary(violations: list[str]) -> None:
         violations.append(
             f"{where} is built from {word!r}, which French knows and English "
             f"does not — name it in English, or add it to DICTIONARY_EXCEPTIONS "
-            f"in {relative(Path(__file__))} with the reason it is not French here")
+            f"in {relative(Path(__file__))} with the reason it is not French here"
+        )

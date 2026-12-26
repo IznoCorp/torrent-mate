@@ -45,7 +45,7 @@ import signal
 import sys
 import threading
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager, suppress
 from dataclasses import dataclass, field
 from functools import partial
@@ -439,6 +439,7 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
     from personalscraper.acquire import build_search_service  # noqa: PLC0415 — the engine loads only when a pass runs
     from personalscraper.acquire.detect import DetectService  # noqa: PLC0415
     from personalscraper.app.tunnels.closures import VanishedTunnels  # noqa: PLC0415 — the tunnels, for the reconcile
+    from personalscraper.app.tunnels.film_ending import FilmJourneys  # noqa: PLC0415 — idem
     from personalscraper.cli_helpers import per_step_boundary  # noqa: PLC0415 — the command layer, likewise
     from personalscraper.commands import acquisition_surroundings as surroundings  # noqa: PLC0415
 
@@ -461,6 +462,7 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
                 registry=context.provider_registry,
                 event_bus=context.event_bus,
                 config=config,
+                journeys=FilmJourneys(config.app_db_path),
             )
             if job.kind in (JobKind.DETECT, JobKind.PRIME)
             else None
@@ -605,16 +607,19 @@ def acquisition_body(opener: EngineOpener = open_engine) -> Body:
         # ``suppress`` is outermost: the row sees the failure and closes ``error`` before it is swallowed.
         with suppress(_PassFailed), run_row(config, PASS_COMMANDS[job.kind]) as recorder:
 
-            def _record(command: str, counts: dict[str, int], status: str = "success") -> None:
+            def _record(
+                command: str, counts: dict[str, int], status: str = "success", *, wanted_ids: Sequence[int] = ()
+            ) -> None:
                 """Append one pass's numbers to the row, when there is one.
 
                 Args:
                     command: The pass's command, the entry's name.
                     counts: Its numbers.
                     status: What became of the pass.
+                    wanted_ids: The wanted rows a detection opened.
                 """
                 if recorder is not None:
-                    recorder.record_counts(counts, step=command, status=status)
+                    recorder.record_counts(counts, step=command, status=status, wanted_ids=wanted_ids)
 
             causes: list[RunErrorCode] = []
             with opener(config, settings, job) as engine:
@@ -708,9 +713,9 @@ def tunnel_body(opener: KernelOpener | None = None, events: TunnelEventsOpener =
                 blocked ``step_error`` on the rung it was due to run; the worker exits
                 :data:`FAILED_EXIT`.
         """
-        from personalscraper.app.tunnels.model import (  # noqa: PLC0415 — the tunnels load only for a tunnel
-            TunnelId,
-        )
+        from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — the tunnels load only for one
+        from personalscraper.app.tunnels.film_ending import FilmFollowEnding, FilmJourneys  # noqa: PLC0415
+        from personalscraper.app.tunnels.model import TunnelId  # noqa: PLC0415
         from personalscraper.app.tunnels.steps import (  # noqa: PLC0415
             TunnelRunContext,
             TunnelRunOutcome,
@@ -735,6 +740,12 @@ def tunnel_body(opener: KernelOpener | None = None, events: TunnelEventsOpener =
             return hold.excludes(read_writer())
 
         with events(config) as bus, _KillSwitch(killed) as switch, listening_for_filed(switch.filed):
+            # The passed Plex check ends its film's follow (the ruling of 2026-09-15), never the filing.
+            FilmFollowEnding(
+                store.tunnels,
+                lambda: build_acquire_store(config.acquire),
+                FilmJourneys(config.app_db_path).on_their_way,
+            ).subscribe(bus)
             blank = TunnelRunContext(
                 tunnels=store.tunnels, kernels={}, data_dir=data_dir, event_bus=bus, writer_running=writer_running
             )
@@ -961,16 +972,32 @@ class _RequestRunRecorder:
         self._command = command
         self._started_at = time.time()
 
-    def record_counts(self, counts: dict[str, int], *, step: str | None = None, status: str = "success") -> None:
+    def record_counts(
+        self,
+        counts: dict[str, int],
+        *,
+        step: str | None = None,
+        status: str = "success",
+        wanted_ids: Sequence[int] = (),
+    ) -> None:
         """Append the result as one ``steps_json`` entry, timed from the entry before it.
 
         Args:
             counts: The counters to record.
             step: The entry's name; the row's command when ``None``.
             status: The entry's outcome.
+            wanted_ids: The wanted rows a detection opened.
         """
         started_at, self._started_at = self._started_at, time.time()
-        self._writer.update_step(self._uid, step or self._command, started_at, self._started_at, status, counts=counts)
+        self._writer.update_step(
+            self._uid,
+            step or self._command,
+            started_at,
+            self._started_at,
+            status,
+            counts=counts,
+            wanted_ids=wanted_ids,
+        )
 
 
 class _RequestRowFactory(Protocol):

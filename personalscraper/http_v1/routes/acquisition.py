@@ -37,6 +37,7 @@ from personalscraper.http_v1.models.acquisition import (
     FollowModel,
     ReassignBody,
     Requesters,
+    SetAudioBody,
     SetEpisodeAsideBody,
     SetPauseBody,
     SetQualityBody,
@@ -416,6 +417,42 @@ def set_acquisition_quality(
     """
     view = app_services.acquisition.follows.set_quality(
         signed_in, AcquisitionKey.parse(followed_id), floor_of(body.profile)
+    )
+    return FollowModel.from_view(view, _now())
+
+
+@router.put(
+    "/acquisition/followed/{followedId}/audio",
+    operation_id="setAcquisitionAudio",
+    response_model=FollowModel,
+    response_model_exclude_unset=True,
+    status_code=200,
+    responses=_FOLLOW_RESPONSES,
+)
+def set_acquisition_audio(
+    followed_id: FollowedIdParam,
+    body: Annotated[SetAudioBody, Body()],
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+) -> FollowModel:
+    """Ask, or withdraw, the VOSTFR exception of one acquisition.
+
+    Args:
+        followed_id: The medium's key.
+        body: Whether a release subtitled in French is accepted for it.
+        signed_in: The signed-in actor.
+        app_services: The application services.
+
+    Returns:
+        The follow as it now stands.
+
+    Raises:
+        AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.
+        AppNotFound: ``acquisition.not_found`` when no follow holds the key.
+        AppForbidden: ``acquisition.not_requester`` when the caller did not ask for it.
+    """
+    view = app_services.acquisition.follows.set_subtitles_accepted(
+        signed_in, AcquisitionKey.parse(followed_id), body.subtitles_accepted
     )
     return FollowModel.from_view(view, _now())
 

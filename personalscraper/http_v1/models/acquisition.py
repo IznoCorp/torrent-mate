@@ -105,6 +105,19 @@ _AUDIO_TIERS: Final = frozenset(get_args(AudioTierName))
 
 #: The contract's ``HeldPick``: why the release a person picked was not taken, while its row is held for that pick.
 HeldPick = Literal["gone", "failed", "over_size", "not_freeleech"]
+#: The contract's ``GrabFailure``: why a request still waits after a grab.
+GrabFailure = Literal[
+    "fetch_failed",
+    "client_refused",
+    "key_refused",
+    "already_in_client",
+    "unverifiable",
+    "no_seeders",
+    "trackers_silent",
+    "gone_from_client",
+    "switched",
+    "failed",
+]
 
 
 class RefusalCountModel(ContractModel):
@@ -286,6 +299,8 @@ class FollowModel(ContractModel):
         release_date: A film's release date while it is ahead and nothing was found nor taken for it (row 813);
             left out otherwise.
         release_undated: The provider announces the film and names no date; left out otherwise.
+        subtitles_accepted: This acquisition also takes a release subtitled in French; left out otherwise.
+        grab_failed: Why one of its requests still waits after a grab; left out when none does.
     """
 
     title: str
@@ -317,6 +332,8 @@ class FollowModel(ContractModel):
     pick_held: HeldPick | None = None
     release_date: str | None = None
     release_undated: bool | None = None
+    subtitles_accepted: bool | None = None
+    grab_failed: GrabFailure | None = None
 
     @classmethod
     def from_view(cls, view: FollowView, now: float) -> FollowModel:
@@ -360,13 +377,19 @@ class FollowModel(ContractModel):
         )
         # Left out, not null, where no row is held for a pick: the same reading.
         held: dict[str, Any] = {} if view.pick_held is None else {"pick_held": view.pick_held}
+        # Left out, not null, where no request waits after a grab: the same reading.
+        if view.grab_failed is not None:
+            held["grab_failed"] = view.grab_failed
         # Left out where the film is out, or already found or taken: the same reading.
         awaited: dict[str, Any] = {} if view.release_date is None else {"release_date": view.release_date}
         if view.release_undated:
             awaited["release_undated"] = True
+        # Left out, not false, where the acquisition keeps the common rule: the same reading.
+        exception: dict[str, Any] = {"subtitles_accepted": True} if view.subtitles_accepted else {}
         return cls(
             **held,
             **awaited,
+            **exception,
             title=view.title,
             kind=view.kind,
             year=view.year,
@@ -453,6 +476,16 @@ class SetQualityBody(ContractModel):
     """
 
     profile: ProfileOrDefault
+
+
+class SetAudioBody(ContractModel):
+    """The contract's ``setAcquisitionAudio`` body.
+
+    Attributes:
+        subtitles_accepted: Whether this acquisition also takes a release subtitled in French.
+    """
+
+    subtitles_accepted: bool
 
 
 class SetEpisodeAsideBody(ContractModel):

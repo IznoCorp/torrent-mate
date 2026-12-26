@@ -261,6 +261,7 @@ export const WRITE_HOLDING: Readonly<Declared> = {
   unresolveDecision: { method: "POST", template: "/decisions/{decisionId}/unresolve", holding: "held" },
   reassignRequester: { method: "POST", template: "/acquisition/requesters/reassign", holding: "held" },
   setAcquisitionQuality: { method: "PUT", template: "/acquisition/followed/{followedId}/quality", holding: "held" },
+  setAcquisitionAudio: { method: "PUT", template: "/acquisition/followed/{followedId}/audio", holding: "held" },
   setAcquisitionPause: { method: "PUT", template: "/acquisition/followed/{followedId}/pause", holding: "held" },
   updateAccount: { method: "PATCH", template: "/accounts/{accountId}", holding: "held" },
   createRole: { method: "POST", template: "/roles", holding: "held" },

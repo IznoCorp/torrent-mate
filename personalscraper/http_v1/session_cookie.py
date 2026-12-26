@@ -19,6 +19,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.sessions import SessionService, session_idle_s
+from personalscraper.app.errors import AppUnauthenticated, RefusalCode
 from personalscraper.conf.models.web import WebConfig
 
 #: The cookie v1's session travels in.
@@ -148,12 +149,18 @@ class SessionActorResolver:
         Returns:
             The signed-in actor, or ``None`` with no cookie (the store is not touched)
             or with an unknown, expired or revoked session.
+
+        Raises:
+            AppUnauthenticated: ``auth.access_disabled`` — the session was one of an account an
+                Admin cut, and its holder is told that rather than an expiry.
         """
         token = session_token(request)
         if token is None:
             return None
         use = self._sessions.use(token)
         if use is None:
+            if self._sessions.access_was_cut(token):
+                raise AppUnauthenticated("This account's access is cut.", code=RefusalCode.AUTH_ACCESS_DISABLED)
             return None
         if use.renewed_token is not None:
             setattr(request.state, _RENEWED_STATE_KEY, use.renewed_token)

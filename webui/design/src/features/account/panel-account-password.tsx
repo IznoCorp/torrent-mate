@@ -16,11 +16,14 @@ import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 
 import { PASSWORD_MINIMUM, passwordShortfall } from "../../lib/password-policy";
-import { refusalWords } from "../../lib/refusal";
+import { useFlights, fly, IN_FLIGHT } from "../../lib/acts-in-flight";
+import { panel } from "../../lib/shell-doors";
+import { neverHeldWords } from "../../lib/unsent-words";
 import { registerBlock, type PanelBlockMap } from "../../ui/panel/contract";
 import { actionButton, guidance, surfaceError } from "../../ui/variants";
+import { ROSTER_CHANGE } from "./roster-change";
 import { sendNow } from "./send-now";
-import { accountField, accountForm } from "./variants";
+import { accountField, accountForm, accountSaid } from "./variants";
 
 declare module "../../ui/panel/contract" {
   interface PanelBlockMap {
@@ -28,8 +31,8 @@ declare module "../../ui/panel/contract" {
   }
 }
 
-/** Where the form stands: at rest, asking, set, or refused with its words. */
-type Outcome = { kind: "rest" } | { kind: "sending" } | { kind: "set" } | { kind: "refused"; words: string };
+/** What the form's last send became: nothing sent yet, set, or refused with its words. */
+type Outcome = { kind: "rest" } | { kind: "set" } | { kind: "refused"; words: string };
 
 /**
  * The field and the act that set a local account's provisional password.
@@ -40,6 +43,10 @@ type Outcome = { kind: "rest" } | { kind: "sending" } | { kind: "set" } | { kind
 function AccountPasswordBlock({ block }: { block: { type: "accountPassword" } & PanelBlockMap["accountPassword"] }) {
   const { t } = useTranslation();
   const [outcome, setOutcome] = useState<Outcome>({ kind: "rest" });
+  // ONE CHANGE OF THE ROSTER AT A TIME: while this password leaves, the role buttons beside it wait, and while a
+  // role is being given this form does.
+  const flight = useFlights().get(ROSTER_CHANGE);
+  const sending = flight === `account-password:${block.account}`;
 
   async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -48,20 +55,24 @@ function AccountPasswordBlock({ block }: { block: { type: "accountPassword" } & 
     const shortfall = password ? passwordShortfall(password) : undefined;
     if (shortfall !== undefined)
       return setOutcome({ kind: "refused", words: t(`refusals.${shortfall}`, { minimum: PASSWORD_MINIMUM }) });
-    setOutcome({ kind: "sending" });
-    const problem = await sendNow("POST", `/api/v1/accounts/${encodeURIComponent(block.account)}/password`, { password });
-    if (problem === null) {
+    const flown = fly(ROSTER_CHANGE, `account-password:${block.account}`, async () => {
+      setOutcome({ kind: "rest" });
+      const problem = await sendNow("POST", `/api/v1/accounts/${encodeURIComponent(block.account)}/password`, { password });
+      if (problem !== null) return setOutcome({ kind: "refused", words: neverHeldWords(problem, "screens.accounts.reset.refused") });
       form.reset();
-      return setOutcome({ kind: "set" });
-    }
-    setOutcome({ kind: "refused", words: refusalWords(problem, "screens.accounts.reset.refused") });
+      setOutcome({ kind: "set" });
+    });
+    // THE ROLES ARE THE DESCRIPTOR'S: drawn again at the departure and at the answer, they read the flight.
+    panel?.redraw();
+    if ((await flown) !== IN_FLIGHT) panel?.redraw();
   }
 
   return (
     <form
       className={accountForm()}
       data-part="accounts/password-reset"
-      data-account={block.account}
+      // NEVER `data-account`: that is the avatar's verb, and a tap anywhere in the form opened the reader's own panel.
+      data-account-id={block.account}
       onSubmit={(event) => void submit(event)}
       noValidate
     >
@@ -70,23 +81,26 @@ function AccountPasswordBlock({ block }: { block: { type: "accountPassword" } & 
         <input className={accountField()} name="provisionalPassword" type="password" autoComplete="new-password" required />
       </label>
       <p className={guidance()} data-part="accounts/password-rule">{t("common.passwordRule", { minimum: PASSWORD_MINIMUM })}</p>
-      <p className={guidance()}>{t("screens.accounts.reset.hint")}</p>
-      {outcome.kind === "refused" ? (
-        <p className={surfaceError({ tone: "danger" })} role="status" data-part="accounts/password-reset-refusal">{outcome.words}</p>
-      ) : null}
-      {outcome.kind === "set" ? (
-        <p className={guidance()} role="status" data-part="accounts/password-reset-done">
-          {t("screens.accounts.reset.done", { name: block.name })}
-        </p>
-      ) : null}
       <button
         className={actionButton({ kind: "cardFoot", tone: "solid" })}
         type="submit"
         data-part="accounts/password-reset-submit"
-        disabled={outcome.kind === "sending"}
+        disabled={flight !== undefined}
+        aria-busy={sending || undefined}
       >
-        {t(outcome.kind === "sending" ? "screens.accounts.reset.sending" : "screens.accounts.reset.submit")}
+        {t(sending ? "screens.accounts.reset.sending" : "screens.accounts.reset.submit")}
       </button>
+      {/* WHAT BECAME OF IT STANDS UNDER THE BUTTON, in a place kept from the opening: the panel is anchored at the
+          bottom of a phone, so a line that appears anywhere moves the button, and the next tap falls on a role. */}
+      <div className={accountSaid()} role="status" data-part="accounts/password-reset-said">
+        {outcome.kind === "refused" ? (
+          <p className={surfaceError({ tone: "danger" })} data-part="accounts/password-reset-refusal">{outcome.words}</p>
+        ) : (
+          <p className={guidance()} data-part={outcome.kind === "set" ? "accounts/password-reset-done" : "accounts/password-reset-hint"}>
+            {outcome.kind === "set" ? t("screens.accounts.reset.done", { name: block.name }) : t("screens.accounts.reset.hint")}
+          </p>
+        )}
+      </div>
     </form>
   );
 }

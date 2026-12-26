@@ -79,10 +79,18 @@ HTML_COMMENT = re.compile(r"<!--.*?-->", re.S)
 # were held by the 20-minute tier alone, so a rename on one end reached `main`
 # whenever the wave gate ran after it — which is exactly the interval this list
 # exists to shorten.
-NAMING_ATTRIBUTES = ("data-part", "data-region", "data-tone",
-                     "data-action", "data-side",
-                     "data-pressing", "data-feedback", "data-arrival",
-                     "data-virtualised", "data-lanes")
+NAMING_ATTRIBUTES = (
+    "data-part",
+    "data-region",
+    "data-tone",
+    "data-action",
+    "data-side",
+    "data-pressing",
+    "data-feedback",
+    "data-arrival",
+    "data-virtualised",
+    "data-lanes",
+)
 
 
 def parse_failures(paths: Iterable[Path]) -> list[tuple[Path, int, str]]:
@@ -146,7 +154,7 @@ def read_literal(text: str, start: int) -> tuple[str, int] | None:
             i += 2
             continue
         if ch == delimiter:
-            return text[start + 1:i], i + 1
+            return text[start + 1 : i], i + 1
         i += 1
     return None
 
@@ -284,7 +292,7 @@ def braced_expression(text: str, open_idx: int) -> tuple[str, int] | None:
         elif ch == "}":
             depth -= 1
             if depth == 0:
-                return text[open_idx + 1:i], i + 1
+                return text[open_idx + 1 : i], i + 1
     return None
 
 
@@ -345,20 +353,17 @@ def comment_masked(text: str) -> str:
         return text
     for tok in tokens:
         if tok.type == tokenize.COMMENT:
-            blank(position(tok.start[0], tok.start[1]),
-                  position(tok.end[0], tok.end[1]))
+            blank(position(tok.start[0], tok.start[1]), position(tok.end[0], tok.end[1]))
     for i, tok in enumerate(tokens):
-        if tok.type != tokenize.STRING or not (
-                tok.string.startswith('"""') or tok.string.startswith("'''")):
+        if tok.type != tokenize.STRING or not (tok.string.startswith('"""') or tok.string.startswith("'''")):
             continue
         prev = tokens[i - 1] if i else None
         start = position(tok.start[0], tok.start[1])
         end = position(tok.end[0], tok.end[1])
-        if prev is None or prev.type in (tokenize.NEWLINE, tokenize.NL,
-                                         tokenize.INDENT, tokenize.DEDENT):
-            blank(start, end)          # a docstring: prose, read by nothing
+        if prev is None or prev.type in (tokenize.NEWLINE, tokenize.NL, tokenize.INDENT, tokenize.DEDENT):
+            blank(start, end)  # a docstring: prose, read by nothing
             continue
-        content = text[start + 3:end - 3]
+        content = text[start + 3 : end - 3]
         for match in COMMENT.finditer(content):
             blank(start + 3 + match.start(), start + 3 + match.end())
     return "".join(out)

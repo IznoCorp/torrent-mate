@@ -48,6 +48,7 @@ BLOCK = "#sheet [data-part='maintenance/real']"
 REAL = "#sheet [data-run-for-real]"
 DRY = "#sheet [data-maintenance-run]"
 CONFIRM = "[data-part='dialog/button'][data-tone='danger']"
+CONFIRM_WRITE = "[data-part='dialog/button']:not([data-dialog-dismiss])"
 CANCEL = "[data-part='dialog/button'][data-dialog-dismiss]"
 
 READ = """() => {
@@ -228,7 +229,8 @@ async def network_down(page, journal, width):
     await page.evaluate(FORGET)
     asked = await page.evaluate(RUNS)
     await page.evaluate(UNPLUG, "false")
-    pressed = await tap(page, DRY)
+    # A COMMAND THAT WRITES ASKS FIRST: its « Lancer » is confirmed before anything leaves.
+    pressed = await tap(page, DRY) and await tap(page, CONFIRM_WRITE)
     waiting = await page.evaluate(WAITING)
     said = await page.evaluate(TOAST)
     await page.evaluate(PLUG)

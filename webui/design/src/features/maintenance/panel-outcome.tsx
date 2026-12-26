@@ -10,21 +10,25 @@
 // `[info]` line is the program talking to itself, and it buried the command's result under it (D19, dev audit 2).
 // A COMMAND'S OWN READABLE RESULT (« 12 fichiers sans NFO ») is not here: each command writes its own lines, and a
 // sentence per command is a follow-up, not this block.
-import type { ReactElement } from "react";
+import { useEffect, type ReactElement } from "react";
 import i18next from "i18next";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { isRequestFailure, read } from "../../lib/query-client";
+import { runErrorInWords } from "../../lib/reasons";
+import { panel } from "../../lib/shell-doors";
 import { registerBlock, type PanelBlockMap } from "../../ui/panel/contract";
 import { SurfaceError } from "../../ui/state-surfaces";
 import { actionButton, ruleNote, runLog, sheetActions } from "../../ui/variants";
 import type { components } from "../../contract/types";
 import { trialDrawnAbove, trialQuery } from "./trial";
+import { outcomePlace, outcomeText } from "./variants";
+import { LOCKS_ADDRESS, LOCKS_KEY, waitingWords } from "./waiting";
 
 type RunDetail = components["schemas"]["RunDetail"];
 
 declare module "../../ui/panel/contract" {
   interface PanelBlockMap {
-    commandOutcome: { action: string; underTrial?: boolean };
+    commandOutcome: { action: string; writes?: boolean; underTrial?: boolean };
   }
 }
 
@@ -60,8 +64,11 @@ export function failureOf(error: unknown): ReadFailure {
   return isRequestFailure(error) && error.status === NOT_FOUND ? "missing" : "unreadable";
 }
 
-/** What the interface keeps of an ask the server accepted. */
-export type LaunchedRun = { uid: string; dry: boolean };
+/**
+ * What the interface keeps of an ask the server accepted: its run, whether it was blank, and whether it is OVER —
+ * settled, or unreadable. Until it is, the panel offers no run of the command (`panel-action.ts`).
+ */
+export type LaunchedRun = { uid: string; dry: boolean; over?: boolean };
 
 /**
  * The words of a run's state.
@@ -92,25 +99,46 @@ export function writtenBy(output: string | null): string | null {
 }
 
 /**
+ * Whether a run has ended.
+ *
+ * @param run The run, or undefined while it is not read.
+ * @returns True once it neither waits nor runs.
+ */
+function ended(run: RunDetail | undefined): boolean {
+  return run !== undefined && run.outcome != null && run.outcome !== "queued" && run.outcome !== "running";
+}
+
+/**
  * The block's drawing, from the run alone.
+ *
+ * ITS PLACE IS KEPT FROM THE OPENING, at one height whatever it says. The panel is anchored at the bottom of a phone:
+ * an outcome added under the buttons moved them up, and « Lancer » came to stand where « Lancer à blanc » had just
+ * been tapped (dev, 2026-12-26: a third tap at the same point ran the command for real).
  *
  * @param props.uid The run the last ask named, or null when none was asked.
  * @param props.run The run as the server describes it, once read.
  * @param props.failure Why the run could not be read, when its read failed.
+ * @param props.waiting Why a queued run has not started, once known.
  * @param props.outputAbove Whether the run's output is already drawn above, as the open trial's.
- * @returns The block; nothing before an ask.
+ * @returns The block; before an ask, where its outcome will stand.
  */
 export function CommandOutcomeView(
-  { uid, run, failure, outputAbove = false }:
-  { uid: string | null; run: RunDetail | undefined; failure?: ReadFailure | null; outputAbove?: boolean },
-): ReactElement | null {
-  if (uid === null) return null;
+  { uid, run, failure, waiting, outputAbove = false }:
+  { uid: string | null; run: RunDetail | undefined; failure?: ReadFailure | null; waiting?: string; outputAbove?: boolean },
+): ReactElement {
   const say = (key: string) => i18next.t(`panels.maintenance.outcome.${key}`);
+  if (uid === null) {
+    return (
+      <div className={outcomePlace()} data-part="maintenance/outcome" data-state="none">
+        <p className={ruleNote()} data-part="maintenance/outcome-said">{say("none")}</p>
+      </div>
+    );
+  }
   // A FAILED READ IS SAID, NEVER « ASKED » FOREVER: « asked » is the state before the run is read, and a read
   // that failed will not turn it into anything. A run the server does not hold has no screen to link.
   if (run === undefined && failure) {
     return (
-      <div data-part="maintenance/outcome" data-state={failure}>
+      <div className={outcomePlace()} data-part="maintenance/outcome" data-state={failure} role="status">
         <p className={ruleNote()} data-part="maintenance/outcome-said">{say(failure === "missing" ? "neverRan" : "unreadable")}</p>
         {failure === "missing" ? null : (
           <div className={sheetActions({ flush: true })} data-part="sheet/actions">
@@ -123,17 +151,22 @@ export function CommandOutcomeView(
     );
   }
   const output = writtenBy(run?.outputTail ?? null);
-  const settled = run !== undefined && run.outcome !== "queued" && run.outcome !== "running";
+  // THE FAILURE IN THE READER'S WORDS; the engine's own text is on the run's page, folded.
+  const error = run === undefined ? null : runErrorInWords(run);
   return (
-    <div data-part="maintenance/outcome" data-state={run?.outcome ?? "asked"}>
-      <p className={ruleNote()} data-part="maintenance/outcome-said">{say(stateKey(run))}</p>
-      {run?.error ? <SurfaceError tone="danger" part="maintenance/outcome-error">{run.error}</SurfaceError> : null}
-      {/* ONE RUN'S OUTPUT IS DRAWN ONCE: the open trial's stands above, under « Lancer pour de vrai ». */}
-      {!settled || outputAbove ? null : output ? (
-        <pre className={runLog({ inPanel: true })} data-part="maintenance/outcome-output" tabIndex={0}>{output}</pre>
-      ) : (
-        <p className={ruleNote()} data-part="maintenance/outcome-output">{say("wroteNothing")}</p>
-      )}
+    <div className={outcomePlace()} data-part="maintenance/outcome" data-state={run?.outcome ?? "asked"} role="status">
+      <div className={outcomeText()} tabIndex={0}>
+        <p className={ruleNote()} data-part="maintenance/outcome-said">
+          {run?.outcome === "queued" && waiting !== undefined ? waiting : say(stateKey(run))}
+        </p>
+        {error !== null ? <SurfaceError tone="danger" part="maintenance/outcome-error">{error}</SurfaceError> : null}
+        {/* ONE RUN'S OUTPUT IS DRAWN ONCE: the open trial's stands above, under « Lancer pour de vrai ». */}
+        {!ended(run) || outputAbove ? null : output ? (
+          <pre className={runLog({ inPanel: true })} data-part="maintenance/outcome-output">{output}</pre>
+        ) : (
+          <p className={ruleNote()} data-part="maintenance/outcome-output">{say("wroteNothing")}</p>
+        )}
+      </div>
       <div className={sheetActions({ flush: true })} data-part="sheet/actions">
         <button className={actionButton({ kind: "panelAction", tone: "plain" })} data-part="sheet/action" data-run={uid}>
           {say("seeRun")}
@@ -149,7 +182,8 @@ export function CommandOutcomeView(
  * @param props.block The command.
  * @returns The block.
  */
-function CommandOutcomeBlock({ block }: { block: PanelBlockMap["commandOutcome"] }): ReactElement | null {
+function CommandOutcomeBlock({ block }: { block: PanelBlockMap["commandOutcome"] }): ReactElement {
+  const client = useQueryClient();
   const { data: launched } = useQuery({
     queryKey: launchedRunQuery(block.action),
     queryFn: async () => null as LaunchedRun | null,
@@ -161,10 +195,30 @@ function CommandOutcomeBlock({ block }: { block: PanelBlockMap["commandOutcome"]
     queryFn: async () => (await read(`${HISTORY}/${uid}`)) as RunDetail,
     enabled: uid !== null,
   });
+  // WHAT IT WAITS FOR, read only while it waits, under Système's own key: the queue's events refresh both.
+  const { data: locks } = useQuery({
+    queryKey: LOCKS_KEY,
+    queryFn: async () => (await read(LOCKS_ADDRESS)) as components["schemas"]["Locks"],
+    enabled: run?.outcome === "queued",
+  });
+  const waiting = run?.outcome === "queued" ? waitingWords(run, block.writes === true, locks) : undefined;
+  // THE BUTTONS ARE GIVEN BACK WHEN THE RUN IS OVER: they are the descriptor's, drawn again from what is kept here.
+  // A run that cannot be read is over too: a hold nobody can end would take the command away.
+  const over = ended(run) || isError;
+  useEffect(() => {
+    if (!over || uid === null) return;
+    const kept = client.getQueryData<LaunchedRun | null>(launchedRunQuery(block.action));
+    if (!kept || kept.uid !== uid || kept.over) return;
+    client.setQueryData(launchedRunQuery(block.action), { ...kept, over: true } satisfies LaunchedRun);
+    // OUT OF REACT'S COMMIT, where the door's synchronous flush is refused.
+    queueMicrotask(() => panel?.redraw());
+  }, [over, uid, block.action, client]);
   // THE TRIAL THE PANEL HOLDS, read from the cache alone: the block above asks for it.
   const { data: trial } = useQuery({ ...trialQuery(block.action), enabled: false });
   const outputAbove = block.underTrial === true && trialDrawnAbove(trial, uid, Date.now());
-  return <CommandOutcomeView uid={uid} run={run} failure={isError ? failureOf(error) : null} outputAbove={outputAbove} />;
+  return (
+    <CommandOutcomeView uid={uid} run={run} failure={isError ? failureOf(error) : null} waiting={waiting} outputAbove={outputAbove} />
+  );
 }
 
 // KEYED BY THE COMMAND: another command's panel is another block, never this one's outcome.

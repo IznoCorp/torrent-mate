@@ -11,7 +11,7 @@ import { resolve } from "../../mocks/router";
 import SEED from "../../mocks/seeds/deletion-journal.json";
 import { installMaintenanceVerbs } from "./action-verbs";
 import { maintenanceLiveRules } from "./live";
-import { askNextPage, deletionJournalQuery, rereadIfShifted } from "./queries";
+import { askNextPage, deletionJournalQuery, maintenanceActionsQuery, rereadIfShifted } from "./queries";
 
 const shell = vi.hoisted(() => ({
   said: [] as string[],
@@ -129,7 +129,10 @@ describe("the journal while a run settles", () => {
 
 describe("a command's ask", () => {
   it("is answered queued and said queued, dry or real", async () => {
-    installMaintenanceVerbs(new QueryClient());
+    const client = new QueryClient();
+    // A READ, known as one: it leaves at the tap. A command that writes is asked about (`run-in-flight.test.ts`).
+    client.setQueryData(maintenanceActionsQuery.queryKey, [{ id: "library-status", risk: "ro" }] as never);
+    installMaintenanceVerbs(client);
     shell.run("library-clean", { dataset: { dryRun: "true" } });
     shell.run("library-status", { dataset: { dryRun: "false" } });
     await vi.waitFor(() => expect(shell.said).toHaveLength(2));

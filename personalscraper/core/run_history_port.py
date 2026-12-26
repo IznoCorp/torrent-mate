@@ -12,7 +12,7 @@ and say so: a locked or broken store is retried, never taken for a missing row.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from enum import StrEnum
 from typing import Protocol
 
@@ -145,8 +145,9 @@ class RunHistoryPort(Protocol):
         unmatched_count: int | None = None,
         counts: dict[str, int] | None = None,
         reason_codes: list[StepReason] | None = None,
+        wanted_ids: Sequence[int] | None = None,
     ) -> None:
-        """Append a step's timing, counts and reason codes to the row's ``steps_json``."""
+        """Append a step's timing, counts, reason codes and opened wanted rows to the row's ``steps_json``."""
         ...
 
     def finalize(

@@ -1,6 +1,7 @@
 """The preflight of the switchover day: every line green, else the day stops.
 
-K9 DESIGN § 4.3, step D1, over the names of § 4.2. Run with v1's venv:
+Step D1 of the day (docs/reference/operations.md, « The day »), run again after the settings are
+carried (D3b). Run with v1's venv:
 
     ~/deploy/torrentmate-app-venv/bin/python scripts/release_preflight.py [--live]
 
@@ -9,6 +10,7 @@ It reads and writes nothing. One line per check:
 - the two PM2 apps name their environment, overlay and secrets file;
 - the secrets file holds each name production needs, and none that was not to be copied;
 - production's overlay loads in ``prod`` and holds the four settings v1's production needs;
+- each enabled tracker has its key in the secrets file;
 - its torrent client carries production's scope, and its data folder is not v0's and is marked
   ``prod``;
 - every disk is mounted, and the data folder, the staging folder and a disk keep their room;
@@ -41,6 +43,7 @@ from pathlib import Path
 from dotenv import dotenv_values
 from structlog.testing import capture_logs
 
+from personalscraper.api._activation import PROVIDER_CREDS
 from personalscraper.api.notify.fcm import FcmSender, PushMessage
 from personalscraper.api.plex import PlexClient
 from personalscraper.conf.environment import ENV_VAR, Environment
@@ -50,7 +53,7 @@ from personalscraper.conf.isolation import (
     assert_prod_scoped,
     read_marker,
 )
-from personalscraper.conf.loader import load_config_dir
+from personalscraper.conf.loader import validate_candidate
 from personalscraper.conf.models.config import Config
 from personalscraper.core.sqlite._fs_probe import is_mounted
 from personalscraper.lock import any_scrape_resolve_active, is_lock_held
@@ -59,10 +62,10 @@ from personalscraper.lock import any_scrape_resolve_active, is_lock_held
 _APPS = ("torrentmate-app", "torrentmate-supervisor")
 _APP_NAMES = ("PERSONALSCRAPER_ENV", "PERSONALSCRAPER_CONFIG", "PERSONALSCRAPER_ENV_FILE")
 
-#: The names production's secrets file must hold (§ 4.2).
+#: The names production's secrets file must hold.
 _SECRET_NAMES = ("FCM_SERVICE_ACCOUNT_FILE", "PLEX_TOKEN_KEYS", "PLEX_URL", "PLEX_TOKEN", "C411_API_KEY")
 
-#: The names that stay in the old files (§ 4.2): whole families, and two names.
+#: The names that stay in the old files: whole families, and two names.
 _LEFT_FAMILIES = ("TELEGRAM_", "LACALE_", "TORR9_", "TR4KER_")
 _LEFT_NAMES = ("WEB_PASSWORD_HASH", "WEB_JWT_SECRET")
 
@@ -160,6 +163,27 @@ def overlay_lines(config: Config) -> list[Line]:
         ("schedules.enabled", config.schedules.enabled),
     )
     return [Line(ok, f"overlay: {key} set" if ok else f"overlay: {key} is not set") for key, ok in settings]
+
+
+def tracker_lines(config: Config, env_file: Path) -> list[Line]:
+    """Judge that each enabled tracker has its key: without it v1 does not boot.
+
+    Args:
+        config: Production's overlay, loaded.
+        env_file: The secrets file.
+
+    Returns:
+        One line per missing name, or one green line.
+    """
+    held = {name for name, value in dotenv_values(env_file).items() if value} if env_file.is_file() else set()
+    enabled = [name for name, entry in config.tracker.providers.items() if entry.enabled]
+    lines = [
+        Line(False, f"{env_file} holds no {key}, and the tracker {name} is enabled")
+        for name in enabled
+        for key in PROVIDER_CREDS.get(name, [])
+        if key not in held
+    ]
+    return lines or [Line(True, f"the {len(enabled)} enabled trackers have their key")]
 
 
 def scope_lines(config: Config) -> list[Line]:
@@ -380,12 +404,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     os.environ[ENV_VAR] = Environment.PROD.value
     lines = app_lines(args.clone) + secret_lines(args.env_file)
     try:
-        config = load_config_dir(args.config)
+        # Not load_config_dir: it opens production's library.db to read its categories, and writes beside it.
+        config, _ = validate_candidate(args.config, {})
     except (OSError, ValueError) as exc:
         lines.append(Line(False, f"the overlay {args.config} does not load in 'prod': {' '.join(str(exc).split())}"))
     else:
         lines.append(Line(True, f"the overlay {args.config} loads in 'prod'"))
-        lines += overlay_lines(config) + scope_lines(config)
+        lines += overlay_lines(config) + tracker_lines(config, args.env_file) + scope_lines(config)
         lines += data_folder_lines(config, args.v0_data) + disk_lines(config)
     lines += v0_run_lines(args.v0_data)
     lines += config_copy_lines(args.v0_config, args.config)

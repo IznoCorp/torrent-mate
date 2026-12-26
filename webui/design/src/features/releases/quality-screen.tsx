@@ -2,8 +2,9 @@
 // The quality-profile screen (NOT the account page at `?page=profil`). The frame's tags and classes are the ones
 // the stylesheet already targets (`.screen`, `.screen .port`, `.qgroup`, `.opt`, …).
 //
-// IT OFFERS WHAT THE SERVER HOLDS, AND NOTHING ELSE. A follow's profile is one field per requester: the
-// resolution floor (`setAcquisitionQuality`). The default profile, opened at `/quality/global`, is one
+// IT OFFERS WHAT THE SERVER HOLDS, AND NOTHING ELSE. A follow's profile is one field per requester, the
+// resolution floor (`setAcquisitionQuality`), and one of the acquisition's own, the VOSTFR exception
+// (`setAcquisitionAudio`): French audio is every acquisition's rule, and one may be let off it. The default profile, opened at `/quality/global`, is one
 // configuration setting: the audio a release must carry (`acquire.accepted_audio`). The screen used to draw a
 // floor, three audio tracks and two locks over the browser's own state, and « Enregistrer » only said
 // « Profil enregistré »: nothing was sent, and the search read none of it.
@@ -49,10 +50,13 @@ import {
   defaultProfileSaid,
   saveAcceptedAudio,
   saveOwnQuality,
+  saveSubtitlesAccepted,
+  type QualitySaved,
   useAcceptedAudio,
   useFollowAt,
 } from "../../lib/own-quality";
 import { pendingEdits } from "../../lib/pending-edits-door";
+import type { Schemas } from "../../lib/contract-schemas";
 
 // The id the GLOBAL profile is opened under (`/quality/global`): the filter that holds for every follow. It is an
 // address, not a name — the header says « profil par défaut », in the operator's words.
@@ -190,7 +194,7 @@ export function SaveAction({
 }
 
 /**
- * One follow's profile: the caller's own resolution floor.
+ * One follow's profile: the caller's own resolution floor, and whether this acquisition takes a VOSTFR release.
  *
  * @param props.subject The address: the follow's key, or a title one follow carries.
  */
@@ -211,9 +215,12 @@ function FollowProfile({ subject }: { subject: string }) {
   const stored = (follow?.ownQuality ?? null) as Resolution | null;
   // THE CHOICE IS A DRAFT until « Enregistrer »: undefined while nothing was picked, and the stored floor is drawn.
   const [draft, setDraft] = useState<Resolution | null | undefined>(undefined);
+  const storedException = follow?.subtitlesAccepted === true;
+  const [exceptionDraft, setExceptionDraft] = useState<boolean | undefined>(undefined);
   const [saving, setSaving] = useState(false);
   const [outcome, setOutcome] = useState<string | null>(null);
   const chosen = draft === undefined ? stored : draft;
+  const exception = exceptionDraft ?? storedException;
   // FROM THE CACHE (invariant 4). THE MEDIUM'S RELEASES, not every release: the count is of what this medium was offered.
   const { data: listed } = useReleases(
     title ? baseTitle(title) : "",
@@ -227,24 +234,31 @@ function FollowProfile({ subject }: { subject: string }) {
   async function save(): Promise<void> {
     if (key === null) return;
     setSaving(true);
-    let answered;
+    // ONE PRESS, ONE WRITE PER SETTING CHANGED, each with its own answer: a floor saved beside an exception
+    // refused says both.
+    const sentences: string[] = [];
+    const said = (answered: QualitySaved, saved: (follow: Schemas["Follow"]) => string) =>
+      answered.kind === "saved" ? saved(answered.follow) : answered.kind === "held" ? t("screens.profile.held") : answered.words;
     try {
-      answered = await saveOwnQuality(client, key, chosen);
+      if (chosen !== stored) {
+        const answered = await saveOwnQuality(client, key, chosen);
+        if (answered.kind === "saved") setDraft(undefined);
+        sentences.push(said(answered, (now) =>
+          t("screens.profile.savedFollow", { floor: now.quality ?? t("screens.profile.inForceDefault") })));
+      }
+      if (exception !== storedException) {
+        const answered = await saveSubtitlesAccepted(client, key, exception);
+        if (answered.kind === "saved") setExceptionDraft(undefined);
+        sentences.push(said(answered, (now) =>
+          t(now.subtitlesAccepted === true ? "screens.profile.savedException" : "screens.profile.savedNoException")));
+      }
     } finally {
       setSaving(false);
     }
-    const said =
-      answered.kind === "saved"
-        ? t("screens.profile.savedFollow", {
-            floor:
-              answered.follow.quality ?? t("screens.profile.inForceDefault"),
-          })
-        : answered.kind === "held"
-          ? t("screens.profile.held")
-          : answered.words;
-    if (answered.kind === "saved") setDraft(undefined);
-    setOutcome(said);
-    toast?.show({ message: said });
+    // TWO WRITES THAT WAIT FOR THE NETWORK ARE ONE SENTENCE.
+    const words = [...new Set(sentences)].join(" ");
+    setOutcome(words);
+    toast?.show({ message: words });
   }
 
   return (
@@ -265,6 +279,7 @@ function FollowProfile({ subject }: { subject: string }) {
           {t("screens.profile.inForce", {
             floor: follow.quality ?? t("screens.profile.inForceDefault"),
           })}
+          {storedException ? ` ${t("screens.profile.exceptionInForce")}` : ""}
         </p>
       ) : null}
 
@@ -321,6 +336,26 @@ function FollowProfile({ subject }: { subject: string }) {
               </button>
             ))}
           </div>
+          <h2 className={sectionHeading()} data-part="heading">
+            {t("screens.profile.exceptionHeading")}
+          </h2>
+          <p className={qualityHint()}>{t("screens.profile.exceptionHint")}</p>
+          <div className={optionList()} data-part="option/list">
+            <button
+              className={`${option()} check`}
+              data-part="option"
+              role="checkbox"
+              aria-checked={exception}
+              data-qexception=""
+              onClick={() => setExceptionDraft(!exception)}
+            >
+              <span className={optionMark({ kind: "check" })} />
+              <span className={optionLabel()}>
+                {t("screens.profile.acceptSubtitles")}
+                <small>{t("screens.profile.acceptSubtitlesHint")}</small>
+              </span>
+            </button>
+          </div>
         </div>
       ) : !followsRead ? null : (
         // NO CONTROL WHERE NOTHING CAN BE SENT: the reason is said instead.
@@ -365,7 +400,7 @@ function FollowProfile({ subject }: { subject: string }) {
 
       {settable ? (
         <SaveAction
-          offered={chosen !== stored}
+          offered={chosen !== stored || exception !== storedException}
           saving={saving}
           outcome={outcome}
           onSave={() => void save()}

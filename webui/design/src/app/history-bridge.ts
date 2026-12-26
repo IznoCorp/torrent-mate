@@ -366,7 +366,7 @@ fillScreensDoor({
       leavePanel,
     );
   },
-  run: (runUid: string) => go({ to: "/run/$runUid", params: { runUid } }),
+  run: (runUid: string) => go({ to: "/run/$runUid", params: { runUid } }, leavePanel),
   ranking: () => go({ to: "/settings/ranking" }),
   newRole: () => go({ to: "/accounts/roles/new" }),
   newAccount: () => go({ to: "/accounts/new" }),

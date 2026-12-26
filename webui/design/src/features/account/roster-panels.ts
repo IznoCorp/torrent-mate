@@ -30,7 +30,6 @@ import { IN_FLIGHT, flightOf, fly } from "../../lib/acts-in-flight";
 import { accountQuery, accountsQuery, roleLabel } from "../../lib/account";
 import { RIGHTS, bypassesRights, rightsOf, sameRole, type Right } from "../../lib/rights";
 import { HELD, send } from "../../lib/query-client";
-import { refusalWords } from "../../lib/refusal";
 import { neverHeldWords } from "../../lib/unsent-words";
 import { sayWriteHeld } from "../../lib/say-write-failure";
 import { dialog, panel, screens, toast } from "../../lib/shell-doors";
@@ -39,6 +38,7 @@ import { registerProducer, type PanelCache, type PanelDescriptor } from "../../u
 import type { Schemas } from "../../lib/contract-schemas";
 import { accountDeletion, installAccountDeletion } from "./account-delete";
 import { typedRoleName } from "./panel-role-name";
+import { ROSTER_CHANGE } from "./roster-change";
 
 type Roster = Schemas["Roster"];
 type Role = Schemas["Role"];
@@ -59,12 +59,6 @@ export function withinReach(rights: readonly Right[], account: Schemas["Account"
   const own = rightsOf({ ...account, forbiddenWrites: [] });
   return rights.every((right) => own.holds(right));
 }
-
-/**
- * « Comptes »' one act: while a change is asked, no other leaves (`lib/acts-in-flight.ts`). A role's rights are
- * sent as the whole list a change leaves, so a second change sent before the first has landed would undo it.
- */
-export const ROSTER_CHANGE = "roster-change";
 
 /**
  * The variant one change flies under: its verb and what it carries.
@@ -313,8 +307,18 @@ async function deleted(client: QueryClient, id: string): Promise<void> {
   }
 }
 
-registerProducer("roster", { produce: accountPanel, needs: [accountsQuery, accountQuery] });
-registerProducer("role", { produce: rolePanel, needs: [accountsQuery, accountQuery] });
+/**
+ * Whether the roster holds what a panel is about: what a typed address asks before it reopens one.
+ *
+ * @param list The accounts or the roles.
+ * @returns The holder, which answers by the id.
+ */
+function heldIn(list: "accounts" | "roles"): (id: string, cache: PanelCache) => boolean {
+  return (id, cache) => (cache.held<Roster>(accountsQuery.queryKey)?.[list] ?? []).some((one) => one.id === id);
+}
+
+registerProducer("roster", { produce: accountPanel, needs: [accountsQuery, accountQuery], holds: heldIn("accounts") });
+registerProducer("role", { produce: rolePanel, needs: [accountsQuery, accountQuery], holds: heldIn("roles") });
 
 /**
  * Asks for one change, then reads the roster and the signed-in account again.
@@ -346,8 +350,8 @@ async function changed(client: QueryClient, ask: () => Promise<unknown>): Promis
     await client.refetchQueries({ queryKey: accountQuery.queryKey });
     panel?.redraw();
     toast?.show({ message: i18next.t("screens.accounts.saved") });
-  } catch {
-    toast?.show({ message: i18next.t("screens.accounts.refused") });
+  } catch (failure) {
+    toast?.show({ message: neverHeldWords(failure, "screens.accounts.refused") });
   }
 }
 
@@ -380,7 +384,7 @@ async function accessSet(client: QueryClient, id: string, allowed: boolean): Pro
     await client.refetchQueries({ queryKey: accountsQuery.queryKey });
     toast?.show({ message: i18next.t(allowed ? "screens.accounts.access.restored" : "screens.accounts.access.cutDone", { name }) });
   } catch (failure) {
-    toast?.show({ message: refusalWords(failure, "screens.accounts.access.refused") });
+    toast?.show({ message: neverHeldWords(failure, "screens.accounts.access.refused") });
   }
 }
 
@@ -404,6 +408,30 @@ function askToCut(client: QueryClient, id: string): void {
 }
 
 /**
+ * Asks before an account is made Admin, naming what the role gives: it bypasses every right, and one tap in a
+ * list of roles handed it out.
+ *
+ * @param client The cache.
+ * @param id The account.
+ * @param give Gives the role, once confirmed.
+ */
+function askToMakeAdmin(client: QueryClient, id: string, give: () => void): void {
+  const translate = i18next.t.bind(i18next);
+  const name = client.getQueryData<Roster>(accountsQuery.queryKey)?.accounts.find((one) => one.id === id)?.name ?? id;
+  dialog?.open({
+    heading: translate("screens.accounts.makeAdmin.heading", { name }),
+    body: [
+      { type: "paragraph", runs: [{ text: translate("screens.accounts.makeAdmin.body") }] },
+      { type: "warning", strong: translate("screens.accounts.makeAdmin.warning"), text: translate("screens.accounts.makeAdmin.warningRest") },
+    ],
+    actions: [
+      { text: translate("screens.accounts.makeAdmin.confirm"), tone: "danger", run: give },
+      { text: translate("screens.accounts.makeAdmin.cancel"), tone: "ghost", dismiss: true },
+    ],
+  });
+}
+
+/**
  * Declares « Comptes »' acts to the tap registry.
  *
  * @param client The cache the roster and the account are read from again.
@@ -412,7 +440,12 @@ export function installRosterVerbs(client: QueryClient): void {
   installAccountDeletion(client);
   registerVerb("account-role", (value) => {
     const [id, role] = value.split(PART);
-    void change(client, variantOf("account-role", value), () => send("PATCH", `/api/v1/accounts/${encodeURIComponent(id)}`, { role }));
+    const give = () => void change(client, variantOf("account-role", value),
+      () => send("PATCH", `/api/v1/accounts/${encodeURIComponent(id)}`, { role }));
+    const given = client.getQueryData<Roster>(accountsQuery.queryKey)?.roles.find((one) => one.id === role);
+    // THE ONE ROLE THAT GIVES EVERYTHING ASKS FIRST; any other is given at the tap, and taken back by the next.
+    if (given !== undefined && bypassesRights(given)) askToMakeAdmin(client, id, give);
+    else give();
   });
   registerVerb("account-access", (value) => {
     const [id, allowed] = value.split(PART);

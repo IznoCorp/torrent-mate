@@ -29,6 +29,7 @@ _V0_READERS = frozenset(
         "personalscraper/app/reprise/plan.py",
         "scripts/release_preflight.py",
         "tests/scripts/test_release_preflight.py",
+        "tests/scripts/test_switchover_settings.py",
         "tests/unit/app/reprise/test_back.py",
         "tests/unit/app/reprise/test_refusals.py",
         # This file names what it forbids.

@@ -26,7 +26,7 @@ from personalscraper.acquire._reswitch import (
     reswitch_stalled,
 )
 from personalscraper.acquire._stall import DEAD_SWARM_MIN_AGE_S
-from personalscraper.acquire.domain import SeedObligation, WantedItem
+from personalscraper.acquire.domain import SeedObligation, WantedItem, grab_failure_of
 from personalscraper.acquire.events import GrabReswitched, SeedObligationReleased, TorrentRemoved
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.torrent._base import TorrentErrorCode, TorrentItem
@@ -186,6 +186,7 @@ def test_dead_swarm_reswitches_records_deletes_and_emits(store: ConcreteAcquireS
     row = store.wanted.get(rowid)
     assert row is not None and row.status == "pending" and row.grabbed_hash is None
     assert row.tried_hashes == ("deadbeef",)
+    assert grab_failure_of(store.wanted.grab_failure(rowid)) == "switched"  # its card says it
     assert client.deleted == ["deadbeef"]
     assert len(seen) == 1 and seen[0].old_hash == "deadbeef" and seen[0].reason == "dead_swarm"
 

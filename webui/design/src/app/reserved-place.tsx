@@ -19,7 +19,7 @@ import { escapeHtml } from "../lib/markup-text";
  * Args:
  *     row: The page the account opened and does not hold.
  */
-export function ReservedPlace({ row }: { row: NavigationRow }): ReactElement {
+export function ReservedPlace({ row }: { row: Pick<NavigationRow, "labelKey" | "opens"> }): ReactElement {
   const { t } = useTranslation();
   const right = row.opens?.[0] ?? "";
   return (

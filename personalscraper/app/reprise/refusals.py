@@ -22,6 +22,7 @@ class Refusal(StrEnum):
     SOURCE_UNREADABLE = "source_unreadable"
     SOURCE_SCHEMA = "source_schema"
     SOURCE_MOVED = "source_moved"
+    NOT_SET_ASIDE = "not_set_aside"
 
 
 class RepriseRefused(Exception):

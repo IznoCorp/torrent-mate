@@ -575,10 +575,10 @@ class TestResetAccountPassword:
 class TestSetAccountAccess:
     """``PUT /accounts/{accountId}/access`` — ``setAccountAccess``, an Admin's act."""
 
-    def test_cutting_ends_the_accounts_sessions_and_its_next_request_is_auth_required(
+    def test_cutting_ends_the_accounts_sessions_and_its_next_request_says_the_access_is_cut(
         self, v1_client: Callable[..., TestClient]
     ) -> None:
-        """200, ``signInAllowed`` false; the cut account's next request is 401 ``auth.required``."""
+        """200, ``signInAllowed`` false; the cut account's next request is 401 ``auth.access_disabled``."""
         client = v1_client(role="admin")
         _add_account(client, "account-guest", "local-guest")
         running = _services(client).sessions.open("account-guest", user_agent="pytest")
@@ -593,8 +593,19 @@ class TestSetAccountAccess:
         assert (body["id"], body["signInAllowed"], body["signInKind"]) == ("account-guest", False, "local")
         after = guest.get("/auth/me")
         assert after.status_code == 401
-        assert after.json()["code"] == "auth.required"
+        assert after.json()["code"] == "auth.access_disabled"
         assert client.get("/auth/me").status_code == 200
+
+    def test_a_session_that_only_ended_is_still_auth_required(self, v1_client: Callable[..., TestClient]) -> None:
+        """Given back, the account's old session is an ended one, and its holder is told that."""
+        client = v1_client(role="admin")
+        _add_account(client, "account-guest", "local-guest")
+        guest = TestClient(client.app, raise_server_exceptions=False)
+        guest.cookies.set(SESSION_COOKIE, _services(client).sessions.open("account-guest", user_agent="pytest"))
+        client.put("/accounts/account-guest/access", json={"signInAllowed": False})
+        client.put("/accounts/account-guest/access", json={"signInAllowed": True})
+
+        assert guest.get("/auth/me").json()["code"] == "auth.required"
 
     def test_giving_back_answers_the_account_allowed(self, v1_client: Callable[..., TestClient]) -> None:
         """200, ``signInAllowed`` true, and the roster reads it."""

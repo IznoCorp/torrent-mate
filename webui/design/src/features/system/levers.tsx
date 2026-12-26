@@ -17,7 +17,7 @@ import { useRights } from "../../lib/account";
 import { LEVER } from "./lever-verbs";
 import { useFlights } from "../../lib/acts-in-flight";
 import { useTranslation } from "react-i18next";
-import { Skeletons } from "../../ui/state-surfaces";
+import { Reading } from "../../ui/state-surfaces";
 import { actionButton } from "../../ui/variants/controls";
 import { factList, guidance, section } from "../../ui/variants";
 import { FactRows } from "../../ui/fact-rows";
@@ -57,7 +57,7 @@ export function Levers(): ReactElement {
   if (locks === undefined || pipeline === undefined) {
     return (
       <div className={section()} data-part="levers" data-region="system/levers">
-        <Skeletons count={WAITING_ROWS} shape="card" />
+        <Reading count={WAITING_ROWS} />
       </div>
     );
   }

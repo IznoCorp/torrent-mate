@@ -47,6 +47,7 @@ and « it is only local » is the sentence a real rank would hide behind. It liv
 here rather than in the frame's list because that list's claim is about what the
 FRAME paints.
 """
+
 import pathlib
 import re
 import sys
@@ -81,16 +82,24 @@ LOCAL_DETAILS = {
     ("stripDot", 1): "the same dot, drawn by its variant, over the stepper's own connector line",
     ("sheetDragBand", 1): "the sheet's drag band over the sheet's own head",
     ("sheetGrab", 1): "the side sheet's upright grip over its own content's left padding, on a desktop",
-    ("::view-transition-group(shell-tab-bar)", 10):
-        "the ORDER OF TRANSITION GROUPS, a stacking space of its own that exists "
-        "for the length of a crossing",
-    ("::view-transition-group(leaving-panel)", 20):
-        "the same crossing's other group, ranked above the bar's",
+    (
+        "::view-transition-group(shell-tab-bar)",
+        10,
+    ): "the ORDER OF TRANSITION GROUPS, a stacking space of its own that exists for the length of a crossing",
+    ("::view-transition-group(leaving-panel)", 20): "the same crossing's other group, ranked above the bar's",
     ("viewTabs", 30): "tabs sticky over the body they scroll with",
-    ("heroImage", 2): "the banner's melt, over the arrival cover and the poster, inside the banner's own isolated stacking context",
-    ('[data-part="hero/background"][data-arrival="faded"]::before', 1):
-        "the arrival cover, over a poster `<img>` and under the melt, inside the banner's own isolated stacking context",
-    ("heroTitle", -10): "the title's scrim, under its own glyphs and over the melt, inside the hero text's isolated stacking context",
+    (
+        "heroImage",
+        2,
+    ): "the banner's melt, over the arrival cover and the poster, inside the banner's own isolated stacking context",
+    (
+        '[data-part="hero/background"][data-arrival="faded"]::before',
+        1,
+    ): "the arrival cover, over a poster `<img>` and under the melt, inside the banner's own isolated stacking context",
+    (
+        "heroTitle",
+        -10,
+    ): "the title's scrim, under its own glyphs and over the melt, inside the hero text's isolated stacking context",
 }
 
 # A `z-index` declaration, and the opening of a block, so the selector that
@@ -165,8 +174,7 @@ def css_ranks(text: str, where: str, first_line: int = 1) -> list[tuple[str, int
     for number, line in enumerate(lines):
         hit = DECLARED.search(line)
         if hit:
-            found.append((selector_of(lines, number), int(hit.group(1)),
-                          f"{where}:{number + first_line}"))
+            found.append((selector_of(lines, number), int(hit.group(1)), f"{where}:{number + first_line}"))
     return found
 
 
@@ -279,8 +287,7 @@ def declared(design: pathlib.Path | None = None) -> list[tuple[str, int, str]]:
         lines = without_comments(source.read_text(encoding="utf-8"), True).split("\n")
         for number, line in enumerate(lines):
             for hit in UTILITY.finditer(line):
-                found.append((site_of(lines, number), rank_of(hit),
-                              f"{source.relative_to(design)}:{number + 1}"))
+                found.append((site_of(lines, number), rank_of(hit), f"{source.relative_to(design)}:{number + 1}"))
     for name in SHELL_MARKUP:
         markup = design.parent / name
         if not markup.exists():
@@ -290,9 +297,12 @@ def declared(design: pathlib.Path | None = None) -> list[tuple[str, int, str]]:
         # this arm was written for then named lines 66 and 90 short of where
         # they are. A finding that points at the wrong line costs its reader
         # the search the finding existed to save.
-        text = re.sub(r"<!--.*?-->",
-                      lambda hit: "\n" * hit.group(0).count("\n"),
-                      markup.read_text(encoding="utf-8"), flags=re.DOTALL)
+        text = re.sub(
+            r"<!--.*?-->",
+            lambda hit: "\n" * hit.group(0).count("\n"),
+            markup.read_text(encoding="utf-8"),
+            flags=re.DOTALL,
+        )
         for block in STYLE_BLOCK.finditer(text):
             found += css_ranks(block.group(2), name, text.count("\n", 0, block.start(2)) + 1)
         for attribute in CLASS_ATTRIBUTE.finditer(text):
@@ -307,9 +317,11 @@ def declared(design: pathlib.Path | None = None) -> list[tuple[str, int, str]]:
     return found
 
 
-def disagreements(entries: dict[tuple[str, int], str],
-                  sites: list[tuple[str, int, str]],
-                  exempt: dict[tuple[str, int], str] | None = None) -> list[str]:
+def disagreements(
+    entries: dict[tuple[str, int], str],
+    sites: list[tuple[str, int, str]],
+    exempt: dict[tuple[str, int], str] | None = None,
+) -> list[str]:
     """Where the record and the sources do not say the same thing.
 
     A FUNCTION OF ITS OWN, and it was not: both halves lived inside the arm,
@@ -331,11 +343,12 @@ def disagreements(entries: dict[tuple[str, int], str],
     """
     exempt = LOCAL_DETAILS if exempt is None else exempt
     findings: list[str] = []
-    for (site, rank) in exempt:
+    for site, rank in exempt:
         if (site, rank) in entries:
             findings.append(
                 f"`{site}` at {rank} is BOTH a frame rank in the list and a local stacking "
-                "detail in the arm's own table. It is one or the other.")
+                "detail in the arm's own table. It is one or the other."
+            )
     known = {**exempt, **entries}
     for site, rank, where in sites:
         if (site, rank) not in known:
@@ -345,24 +358,29 @@ def disagreements(entries: dict[tuple[str, int], str],
                     f"{where} — `{site}` declares {rank} and the ranked list does not "
                     "name it. Every rank the frame paints is named there once, with "
                     "the file that declares it; a stacking detail local to one box "
-                    "is named there too, under its own heading.")
+                    "is named there too, under its own heading."
+                )
             else:
                 findings.append(
                     f"{where} — `{site}` declares {rank}, the ranked list records "
                     f"{recorded_rank}. A rank moves in the list and in the source in "
-                    "one step, or the record is the previous version.")
+                    "one step, or the record is the previous version."
+                )
     for (site, rank), where in sorted(known.items()):
         if not any(name == site and other == rank for name, other, _ in sites):
             findings.append(
                 f"`{site}` is recorded at {rank} ({where}) and nothing declares it "
                 "there any more — a record that outlived its subject is read as "
-                "current by the next session.")
+                "current by the next session."
+            )
     return findings
 
 
-def ranks_arm(list_file: pathlib.Path | None = None,
-              design: pathlib.Path | None = None,
-              exempt: dict[tuple[str, int], str] | None = None) -> int:
+def ranks_arm(
+    list_file: pathlib.Path | None = None,
+    design: pathlib.Path | None = None,
+    exempt: dict[tuple[str, int], str] | None = None,
+) -> int:
     """Holds the frame's ranked list to what the maquette declares.
 
     Args:
@@ -382,12 +400,17 @@ def ranks_arm(list_file: pathlib.Path | None = None,
     for finding in findings:
         print(f"  {finding}", file=sys.stderr)
     if findings:
-        print(f"\nranks: {len(findings)} finding(s) — `ui/variants/frame.ts`'s ranked "
-              "list is the frame's z-order record, and it is only a record while it "
-              "says the same thing as the stylesheets.", file=sys.stderr)
+        print(
+            f"\nranks: {len(findings)} finding(s) — `ui/variants/frame.ts`'s ranked "
+            "list is the frame's z-order record, and it is only a record while it "
+            "says the same thing as the stylesheets.",
+            file=sys.stderr,
+        )
         return 1
-    print(f"ranks: {len(entries)} recorded and {len(LOCAL_DETAILS if exempt is None else exempt)} "
-          f"exempt, {len(sites)} declared — the list and the sources say the same thing.")
+    print(
+        f"ranks: {len(entries)} recorded and {len(LOCAL_DETAILS if exempt is None else exempt)} "
+        f"exempt, {len(sites)} declared — the list and the sources say the same thing."
+    )
     return 0
 
 

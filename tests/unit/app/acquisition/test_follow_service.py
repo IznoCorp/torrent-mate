@@ -1427,6 +1427,33 @@ class TestHeldPick:
 
         assert view.pick_held is None
 
+    @pytest.mark.parametrize(
+        ("reason", "said"),
+        [("fetch_failed", "fetch_failed"), ("add_failed", "client_refused"), ("a_reason_with_no_word", "failed")],
+    )
+    def test_a_release_found_and_not_taken_says_why(self, world: FollowWorld, reason: str, said: str) -> None:
+        """A follow frozen on « à récupérer » names what stopped it, until a search runs again."""  # french-ok: a label
+        row = _create(world, ALICE)
+        failed = world.searched_row(row, 1, last_search_at=NOW - 3_600, status="available", outcome="available")
+        world.store.wanted.record_grab_failure(failed, reason, NOW - 60)
+        (view,) = world.follows.read_follows(actor(ALICE))
+        assert view.grab_failed == said
+
+        world.store.wanted.record_grab_failure(failed, reason, NOW - 7_200)  # searched since
+        (searched,) = world.follows.read_follows(actor(ALICE))
+        assert searched.grab_failed is None
+
+    def test_a_paused_follow_promises_no_next_try(self, world: FollowWorld) -> None:
+        """No pass takes its rows: the card says the pause alone."""
+        row = _create(world, ALICE)
+        failed = world.searched_row(row, 1, last_search_at=NOW - 3_600, status="available", outcome="available")
+        world.store.wanted.record_grab_failure(failed, "fetch_failed", NOW - 60)
+        world.follows.set_pause(actor(ALICE), SHOW, True)
+
+        (view,) = world.follows.read_follows(actor(ALICE))
+
+        assert view.grab_failed is None
+
     def test_a_row_no_longer_waiting_to_be_taken_says_nothing(self, world: FollowWorld) -> None:
         """A row whose release was grabbed since is the pick met."""
         row = _create(world, ALICE)

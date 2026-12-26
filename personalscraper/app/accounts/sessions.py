@@ -312,6 +312,28 @@ class SessionService:
             renewed = self._renew(store, session, now)
         return SessionUse(actor=actor, renewed_token=renewed)
 
+    def access_was_cut(self, token: str) -> bool:
+        """Whether a cookie value named a session of an account an Admin has since cut.
+
+        What tells « your access was cut » from « your session expired » on the request that follows
+        the cut. The holder of the value was signed in to that account, so the answer tells nothing
+        to anybody else: a value the base never held answers ``False``.
+
+        Args:
+            token: The cookie value.
+
+        Returns:
+            ``True`` when the value names a session, revoked or not, whose account may not sign in.
+        """
+        store = self._store
+        token_hash = _token_hash(token)
+        session = store.sessions.session_by_hash(token_hash)
+        if session is None:
+            replaced = self._replaced_session(store, token_hash, self._clock())
+            session = replaced[0] if replaced is not None else None
+        account = store.accounts.account(session.account_id) if session is not None else None
+        return account is not None and not account.sign_in_allowed
+
     def _renew(self, store: AppStore, session: SessionRow, now: float) -> str | None:
         """Move a session's expiry to now plus its idle lifetime, under a new value.
 

@@ -89,10 +89,15 @@ class Backend:
 
 
 BACKENDS = {
-    "v1": Backend("v1", SERVED_CONTRACT, V1_ROOT, V1_ROOT,
-                  ROOT / "docs" / "reference" / "frontend-backend-demands-v1.md", " --have v1"),
+    "v1": Backend(
+        "v1",
+        SERVED_CONTRACT,
+        V1_ROOT,
+        V1_ROOT,
+        ROOT / "docs" / "reference" / "frontend-backend-demands-v1.md",
+        " --have v1",
+    ),
 }
-
 
 
 def shape_of(key: str) -> str:
@@ -160,7 +165,7 @@ def below(key: str, root: str) -> str:
         `METHOD path`, the path as it reads below that root.
     """
     method, address = key.split(" ", 1)
-    return f"{method} {address[len(root):] if address.startswith(root) else address}"
+    return f"{method} {address[len(root) :] if address.startswith(root) else address}"
 
 
 def success_codes(operation: dict) -> list:
@@ -172,9 +177,7 @@ def success_codes(operation: dict) -> list:
     Returns:
         Its success statuses, sorted, so two readings are comparable.
     """
-    return sorted(
-        code for code in (operation.get("responses") or {}) if code.startswith("2")
-    )
+    return sorted(code for code in (operation.get("responses") or {}) if code.startswith("2"))
 
 
 def response_properties(document: dict, operation: dict) -> set:
@@ -214,14 +217,8 @@ def response_properties(document: dict, operation: dict) -> set:
     Returns:
         Every property name reachable from any of its 2xx responses.
     """
-    answers = [
-        answer for code, answer in (operation.get("responses") or {}).items()
-        if code.startswith("2")
-    ]
-    schemas = [
-        (answer.get("content", {}).get("application/json", {}) or {}).get("schema")
-        for answer in answers
-    ]
+    answers = [answer for code, answer in (operation.get("responses") or {}).items() if code.startswith("2")]
+    schemas = [(answer.get("content", {}).get("application/json", {}) or {}).get("schema") for answer in answers]
     names: set = set()
     seen: set = set()
 
@@ -321,9 +318,7 @@ def compute(backend: Backend = BACKENDS["v1"], wanted_path: Path = WANTED) -> tu
         return theirs_by_shape[shape_of(ours_below(key))]
 
     spelling = sorted(
-        (key, counterpart_of(key))
-        for key in shared
-        if ours_below(key) != theirs_below(counterpart_of(key))
+        (key, counterpart_of(key)) for key in shared if ours_below(key) != theirs_below(counterpart_of(key))
     )
 
     # WHICH STATUS EACH SIDE ANSWERS ON SUCCESS, and it is a demand of its own.
@@ -335,8 +330,7 @@ def compute(backend: Backend = BACKENDS["v1"], wanted_path: Path = WANTED) -> tu
     status = sorted(
         (key, ours[key]["operationId"], required, answered)
         for key, required, answered in (
-            (key, success_codes(ours[key]), success_codes(theirs[counterpart_of(key)]))
-            for key in shared
+            (key, success_codes(ours[key]), success_codes(theirs[counterpart_of(key)])) for key in shared
         )
         if required != answered
     )
@@ -351,10 +345,15 @@ def compute(backend: Backend = BACKENDS["v1"], wanted_path: Path = WANTED) -> tu
             shape.append((key, ours[key]["operationId"], added, dropped))
 
     formatted = formatted_fields(wanted)
-    counts = {"missing": len(missing), "shape": len(shape), "spelling": len(spelling),
-              "status": len(status), "unused": len(unused)}
-    return render_v1(root, len(ours), len(theirs), missing, ours, shape, spelling, status,
-                     formatted, unused), counts
+    counts = {
+        "missing": len(missing),
+        "shape": len(shape),
+        "spelling": len(spelling),
+        "status": len(status),
+        "unused": len(unused),
+    }
+    return render_v1(root, len(ours), len(theirs), missing, ours, shape, spelling, status, formatted, unused), counts
+
 
 def table(rows: list, header: str, divider: str) -> list:
     """Renders one register table, or « None. » when it has no row.
@@ -376,23 +375,43 @@ def table(rows: list, header: str, divider: str) -> list:
 #: what v1 serves, why)``; a row leaves when v1 gives the value. Regenerating keeps them, and
 #: ``--check`` holds the committed register to them.
 V1_VALUE_GAPS = (
-    ("GET /staging/media", "readStaging", "`QueueCard.acquisitionId`",
-     "`null` for a staged folder no tunnel carries yet, even when an acquisition asked for it",
-     "the staging's folders carry no wanted row: the link from a torrent to its acquisition is "
-     "row 100"),
-    ("GET /staging/media", "readStaging", "`QueueCard.poster`, `QueueCard.withoutPoster`",
-     "`null` and `true` on every card",
-     "the card read model knows no poster"),
-    ("POST /staging/media/{mediaId}/continue", "continueStagedMedia", "request `choice`",
-     "every outcome resumes the tunnel; a picked title is logged "
-     "`http_v1.staging.choice_not_applied`, not applied",
-     "a title is no identity: the interface applies a pick through `resolveDecision`, and "
-     "sends `choice` only where no decision waits"),
+    (
+        "GET /staging/media",
+        "readStaging",
+        "`QueueCard.acquisitionId`",
+        "`null` for a staged folder no tunnel carries yet, even when an acquisition asked for it",
+        "the staging's folders carry no wanted row: the link from a torrent to its acquisition is row 100",
+    ),
+    (
+        "GET /staging/media",
+        "readStaging",
+        "`QueueCard.poster`, `QueueCard.withoutPoster`",
+        "`null` and `true` on every card",
+        "the card read model knows no poster",
+    ),
+    (
+        "POST /staging/media/{mediaId}/continue",
+        "continueStagedMedia",
+        "request `choice`",
+        "every outcome resumes the tunnel; a picked title is logged `http_v1.staging.choice_not_applied`, not applied",
+        "a title is no identity: the interface applies a pick through `resolveDecision`, and "
+        "sends `choice` only where no decision waits",
+    ),
 )
 
 
-def render_v1(root: str, required: int, served: int, missing: list, ours: dict, shape: list,
-              spelling: list, status: list, formatted: list, unused: list) -> str:
+def render_v1(
+    root: str,
+    required: int,
+    served: int,
+    missing: list,
+    ours: dict,
+    shape: list,
+    spelling: list,
+    status: list,
+    formatted: list,
+    unused: list,
+) -> str:
     """Writes v1's register.
 
     Args:
@@ -410,6 +429,7 @@ def render_v1(root: str, required: int, served: int, missing: list, ours: dict, 
     Returns:
         The register's text.
     """
+
     def codes(found: list) -> str:
         return ", ".join(f"`{code}`" for code in found) or "—"
 
@@ -454,36 +474,48 @@ def render_v1(root: str, required: int, served: int, missing: list, ours: dict, 
         "",
         "## 1. Operations the interface requires and v1 does not serve",
         "",
-        *table([f"| `{key}` | `{ours[key]['operationId']}` | {ours[key].get('summary', '')} |"
-                for key in missing],
-               "| operation | operationId | what it is for |", "| --- | --- | --- |"),
+        *table(
+            [f"| `{key}` | `{ours[key]['operationId']}` | {ours[key].get('summary', '')} |" for key in missing],
+            "| operation | operationId | what it is for |",
+            "| --- | --- | --- |",
+        ),
         "",
         "## 2. Operations both declare, whose response carries different property names",
         "",
-        *table([f"| `{key}` (`{operation_id}`) | {codes(added)} | {codes(dropped)} |"
-                for key, operation_id, added, dropped in shape],
-               "| operation | the interface adds | v1 has and the interface does not use |",
-               "| --- | --- | --- |"),
+        *table(
+            [
+                f"| `{key}` (`{operation_id}`) | {codes(added)} | {codes(dropped)} |"
+                for key, operation_id, added, dropped in shape
+            ],
+            "| operation | the interface adds | v1 has and the interface does not use |",
+            "| --- | --- | --- |",
+        ),
         "",
         "## 2b. Operations both declare, whose path parameter is spelled differently",
         "",
-        *table([f"| `{mine}` | `{yours}` |" for mine, yours in spelling],
-               "| the interface requires | v1 has |", "| --- | --- |"),
+        *table(
+            [f"| `{mine}` | `{yours}` |" for mine, yours in spelling],
+            "| the interface requires | v1 has |",
+            "| --- | --- |",
+        ),
         "",
         "## 2c. Operations both declare, answered with a different status",
         "",
-        *table([f"| `{key}` | `{operation_id}` | {codes(mine)} | {codes(yours)} |"
-                for key, operation_id, mine, yours in status],
-               "| operation | operationId | the interface requires | v1 answers |",
-               "| --- | --- | --- | --- |"),
+        *table(
+            [
+                f"| `{key}` | `{operation_id}` | {codes(mine)} | {codes(yours)} |"
+                for key, operation_id, mine, yours in status
+            ],
+            "| operation | operationId | the interface requires | v1 answers |",
+            "| --- | --- | --- | --- |",
+        ),
         "",
         "## 3. Fields the interface carries pre-formatted",
         "",
         "The demand is the same for every one of them: supply the underlying fact and let the",
         "interface format it.",
         "",
-        *table([f"| `{where}` | `{name}` |" for where, name in formatted],
-               "| where | field |", "| --- | --- |"),
+        *table([f"| `{where}` | `{name}` |" for where, name in formatted], "| where | field |", "| --- | --- |"),
         "",
         "## 4. Operations v1 serves and the interface does not declare",
         "",
@@ -497,9 +529,14 @@ def render_v1(root: str, required: int, served: int, missing: list, ours: dict, 
         "WRITTEN BY HAND in `scripts/compare-contracts.py` (`V1_VALUE_GAPS`), emitted verbatim: both",
         "documents declare these fields, so no diff sees them; only the value differs.",
         "",
-        *table([f"| `{key.replace(' ', f' {root}', 1)}` (`{operation_id}`) | {field} | {served} | {why} |"
-                for key, operation_id, field, served, why in V1_VALUE_GAPS],
-               "| operation | field | what v1 serves | why |", "| --- | --- | --- | --- |"),
+        *table(
+            [
+                f"| `{key.replace(' ', f' {root}', 1)}` (`{operation_id}`) | {field} | {served} | {why} |"
+                for key, operation_id, field, served, why in V1_VALUE_GAPS
+            ],
+            "| operation | field | what v1 serves | why |",
+            "| --- | --- | --- | --- |",
+        ),
         "",
     ]
     return "\n".join(lines)
@@ -511,15 +548,15 @@ def main() -> int:
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--write", action="store_true", help="(re)compute the register")
     group.add_argument("--check", action="store_true", help="report drift, exit 1")
-    parser.add_argument("--have", choices=sorted(BACKENDS), default="v1",
-                        help="the backend compared against the contract (default: v1)")
+    parser.add_argument(
+        "--have", choices=sorted(BACKENDS), default="v1", help="the backend compared against the contract (default: v1)"
+    )
     arguments = parser.parse_args()
     backend = BACKENDS[arguments.have]
     register = backend.register
 
     computed, counts = compute(backend)
-    summary = f"compare-contracts: {backend.name} " + " ".join(
-        f"{kind}={count}" for kind, count in counts.items())
+    summary = f"compare-contracts: {backend.name} " + " ".join(f"{kind}={count}" for kind, count in counts.items())
     if arguments.write:
         register.parent.mkdir(parents=True, exist_ok=True)
         register.write_text(computed, encoding="utf-8")
@@ -528,14 +565,20 @@ def main() -> int:
         return 0
 
     if not register.is_file():
-        print(f"compare-contracts: {register.relative_to(ROOT)} is missing — the register "
-              f"is the deliverable, not a by-product", file=sys.stderr)
+        print(
+            f"compare-contracts: {register.relative_to(ROOT)} is missing — the register "
+            f"is the deliverable, not a by-product",
+            file=sys.stderr,
+        )
         print(summary)
         return 1
     if register.read_text(encoding="utf-8") != computed:
-        print(f"compare-contracts: {register.relative_to(ROOT)} differs from the two "
-              f"contracts it is computed from. Rebuild with "
-              f"`python3 scripts/compare-contracts.py --write{backend.flag}`", file=sys.stderr)
+        print(
+            f"compare-contracts: {register.relative_to(ROOT)} differs from the two "
+            f"contracts it is computed from. Rebuild with "
+            f"`python3 scripts/compare-contracts.py --write{backend.flag}`",
+            file=sys.stderr,
+        )
         print(summary)
         return 1
     print(f"compare-contracts: {register.relative_to(ROOT)} matches the computed diff")

@@ -11,8 +11,8 @@ import DISKS from "../../mocks/seeds/disks.json";
 import RUNS from "../../mocks/seeds/pipeline-runs.json";
 import { systemLiveRules } from "./live";
 import { passageOutcome } from "./outcome";
+import { commandName } from "../../lib/command-name";
 import {
-  commandName,
   dependencyRow,
   diskRow,
   errorRows,
@@ -230,6 +230,19 @@ describe("the errors", () => {
     expect(rows[0].secondaryLine).toBe(
       `14 exécutions sur 425 en 7 jours · la dernière : début ${momentOf(SINCE)} — commande « Récupération des releases », ` // french-ok: the rendered line
       + "étape « Récupération », une étape a échoué"); // french-ok: the rendered line
+  });
+
+  // Dev, 2026-12-26: the row counted the failures and led nowhere.
+  it("leads to the failed run when there is one, to their list when there are several", () => {
+    const latest = { at: SINCE, runUid: "a", command: "grab", step: "grab", code: "step_error" };
+    expect(errorRows({ total: 1, outOf: 9, latest })[0].target).toEqual({ run: "a" });
+    expect(errorRows({ total: 7, outOf: 9, latest })[0].target).toEqual({ "failed-runs": "7" });
+    expect(errorRows({ total: 0, outOf: 9, latest: null })[0].target).toBeUndefined();
+  });
+
+  it("names a command recorded with its arguments", () => {
+    expect(commandName("library-gc --dry-run")).toBe(commandName("library-gc"));
+    expect(commandName("library-gc")).toBe(i18next.t("screens.maintenance.actions.library-gc.title"));
   });
 
   it("says no run failed under a label that fits the answer", () => {

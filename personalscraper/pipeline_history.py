@@ -42,7 +42,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from pathlib import Path
 
@@ -335,6 +335,7 @@ class PipelineRunWriter:
         unmatched_count: int | None = None,
         counts: dict[str, int] | None = None,
         reason_codes: list[StepReason] | None = None,
+        wanted_ids: Sequence[int] | None = None,
     ) -> None:
         """Append a step timing record to the row's ``steps_json`` array.
 
@@ -373,6 +374,8 @@ class PipelineRunWriter:
                 in the reader's language. Persisted (capped at :data:`_MAX_PERSISTED_REASONS`,
                 the cut said by ``step.more``) so the operator sees the "why" after the live
                 WS stream is gone (§8). ``None``/empty omits the key. No sentence is stored.
+            wanted_ids: The wanted rows a detection opened, which its figures are read from later
+                (:mod:`personalscraper.app.history.detected`); ``None``/empty omits the key.
         """
         entry: dict[str, object] = {
             "name": step_name,
@@ -392,6 +395,8 @@ class PipelineRunWriter:
             entry["unmatched_count"] = unmatched_count
         if counts:
             entry["counts"] = counts
+        if wanted_ids:
+            entry["wanted_ids"] = list(wanted_ids)
         if reason_codes:
             # Capped so a pathological run (thousands of per-item reasons) cannot bloat
             # steps_json; the raw log tail keeps the full detail.

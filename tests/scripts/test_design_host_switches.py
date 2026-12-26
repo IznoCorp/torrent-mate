@@ -296,7 +296,6 @@ def test_the_v1_door_names_v1_when_it_does_not_answer(tmp_path: Path) -> None:
     with serving(scratch_root(tmp_path, stale=False), TM_DESIGN_V1_URL=silent) as port:
         status, _, body = ask(port, "/", cookie=f"tm_v1_session={ACCEPTED}")
     assert status == 503
-    assert silent.encode() in body
     assert b"loginform" not in body
 
 
@@ -304,11 +303,15 @@ def test_the_v1_unreachable_page_speaks_the_interface_words_and_names_no_dead_se
     """The 503 a visitor meets when v1 is down is worded from `server.v1Unreachable`; no retired variable is named."""
     silent = f"http://127.0.0.1:{free_port()}"
     with serving(scratch_root(tmp_path, stale=False), TM_DESIGN_V1_URL=silent) as port:
-        _, _, body = ask(port, "/", cookie=f"tm_v1_session={ACCEPTED}")
+        _, _, body = ask(port, "/media?panel=x&y=1", cookie=f"tm_v1_session={ACCEPTED}")
     texts = json.loads((DESIGN / "src" / "i18n" / "fr.json").read_text(encoding="utf-8"))["server"]["v1Unreachable"]
-    for key in ("title", "heading", "body"):
+    for key in ("title", "heading", "body", "retry"):
         assert texts[key].encode() in body
     assert b"TM_DESIGN_GATE" not in body
+    # NO LOCAL ADDRESS, in no language: what v1 did is the host's log's. « Réessayer » asks the same page again.
+    assert b"127.0.0.1" not in body
+    assert b"answer" not in body
+    assert b'href="/media?panel=x&amp;y=1"' in body
 
 
 def test_the_v1_door_answers_no_form_post_and_issues_no_cookie(tmp_path: Path) -> None:
