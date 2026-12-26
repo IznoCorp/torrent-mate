@@ -45,7 +45,6 @@ Nothing known.
 | Acquisition | A download complete whose torrent the triage keeps (seeding only, or not this instance's) is said in « À traiter », but no act of the interface ends its request: only the mark lifted in qBittorrent does | code: `features/acquisition/request-drop.ts:64` refuses a grabbed request; no operation abandons a grabbed wanted row |
 | Acquisition | A download complete the arrival watch will not take for another cause than the triage (the ingest record already lists its hash, or its tunnel is done or closed « superseded ») and no open tunnel carries stays « En cours » at « arrivée » with no reason | code: `app/tunnels/arrivals.py:550` (`is_ingested`, `_free`), not seen on the application |
 | Acquisition | A film filed leaves the three tabs while its Plex check is still owed: about 50 s of « Rien en cours. » and « Aucun suivi. », with nothing saying the check is pending [film journey] | seen on dev: the engine removes the film's follow at the filing, before Plex agrees (log `tunnel.waiting` `rung=plex`, then `tunnel.plex_agrees`) |
-| Acquisition | The cost limits' refusal card and the freeleech-only filter were never seen on a real search: the one film played was taken, and every release offered was stated freeleech [film journey] | to play on dev: a search whose every release a limit refuses, and a counted release on a tracker of `acquire.freeleech_only_trackers` |
 | Acquisition | A release a person picks and a cost limit refuses says nothing of the limit on screen: the row keeps `chosen_release_failed` and the cause stays in the log; and when the picked release is the only one offered, the grab's own search ends `all_filtered` and the row records `chosen_release_gone` [film journey] | code: `acquire/_grab_pass.py:199-209`, `:235`; the wording needs a contract field |
 | Library | A library whose first read failed, or is still out, is drawn as an empty library under « 0 affichés sur 0 »: the list reads the harness's phase, always ready on a served build, not its own query [651] | code: `features/library/library-list.tsx:160-184`, `app/arrival.ts:47` |
 | Library | A medium whose id sits in two folders cannot be deleted from the screen [750] | code: `app/library/deleting.py:572` |
@@ -55,7 +54,6 @@ Nothing known.
 | Notifications | A scheduled job that fails pushes nothing: « Pipeline en échec » is sent on a step error of the batch pipeline only, so a search, a detection or a health check that dies is said by no push [preprod reading] | code: `app/notifications/push_events.py:485`, sole emitter `pipeline.py:856` |
 | Sign-in | Plex sign-in on the preprod; an unconfigured server reads « ne répond pas » [741] | to play on the preprod |
 | Notifications | A push the health check sent is kept nowhere readable: « Avis » lists no push, and a full-disk warning leaves no trace once the disk is back over its floor (journeys of 2026-12-25) | needs a new read: `app/jobs/health_check.py:225-300` persists nothing a screen serves |
-| Follow | The server queues a search for a follow that is paused or holds no open ask, and the idle pass tells nobody; the interface no longer offers that search (journeys of 2026-12-25) | code: `app/acquisition/triggers.py:147`; a refusal needs its own problem code |
 | Système | A prime whose search concluded nothing is worded « code de sortie 1 »: its step now reads failed, but no code names the cause (journeys of 2026-12-25) | code: `app/supervisor/worker.py:620`; needs a `RunErrorCode` |
 | Maintenance | A command's French output keeps the token « DRY-RUN » (journeys of 2026-12-25) | `personalscraper/i18n/fr/cli_library.json:28`, `:60`, and the same token across the CLI catalogues |
 
@@ -71,11 +69,9 @@ the sandbox purge journals and releases after the client's delete, with no inten
 lists the whole client once per torrent it decides on (`acquire/preprod_purge.py:331`, `:339`) ·
 [reading of torrent-mate#1527] a release whose payload yields no hash is answered retryable
 `hash_underivable` with no bound: every pass fetches the same payload again
-(`acquire/orchestrator.py:1577`) · [film journey] a search that takes a release stores none of its
-refusals, so no screen says the size ceiling refused the others: `wanted.last_search_refusals_json` is
-written only when nothing was kept (`acquire/_search_pass.py:363`) · [film journey] neither the
-torrent card nor the film sheet says the release taken was freeleech, though
-`wanted_candidate.freeleech` holds it: `Download` serves no such field.
+(`acquire/orchestrator.py:1577`) · [film journey] the film sheet does not say the release taken was
+freeleech: `Download.freeleech` serves it and the torrent card and its panel say it, but the sheet
+reads no download.
 
 Files and index: [690] an archive extraction overwrites a same-named file · [694] a film the sorter
 parked tells no screen · [699] the name cleaner eats title words · [725] a left ingest source is never
@@ -97,8 +93,7 @@ ask · [811, 813] two titles for one medium, no date
 on an announced film · [886] no refusal cause per request · [762] held English synopses · [987] the rescrape
 toast when the guard skips · [551, 554] « En file » kept in the
 browser only, no refetch on focus or reconnect · [765, 850, 864] panel and outbox follow-ups · [716] a
-stale comment · [preprod reading] a finished download's rung reads « téléchargé fait » with no date
-before any tunnel carries it (`app/tunnels/read_model.py:2021`) · [preprod reading] two posters for
+stale comment · [preprod reading] two posters for
 one film: the library tile draws the folder's poster file, taken in the artwork language (English by
 default, `conf/models/scraper.py:38`), the torrent card the follow's French poster · [preprod reading]
 Système's « Erreurs de code » counts every failed passage, a refused configuration and a health
@@ -113,8 +108,7 @@ automatic-processing switch say nothing on a refusal (`features/system/lever-ver
 says « 0 h partagées » after 50 minutes of seeding: the hours are rounded down
 (`features/trackers/panel-torrent.ts:114`) · [film journey] at phone width a setting's panel says
 « Fermez ce panneau » and shows no close control that can be tapped, only its handle; a tap outside
-closes it · [film journey] the « ajouté à votre liste » toast covers the add screen's search field
-and the top of its type tabs until dismissed.
+closes it.
 
 Settings and accounts: [887, 909] no economy fields for a tracker without its block · [preprod reading]
 the tracker panel says a torrent is freed above its ratio floor « d'une marge » without the figure: the

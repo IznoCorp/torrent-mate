@@ -200,9 +200,7 @@ def test_a_search_is_answered_en_file_with_the_runs_uid(v1_client: ClientFactory
     assert first.json() == second.json() == {"queued": True, "runUid": uid}
 
 
-@pytest.mark.parametrize(
-    ("paused", "code"), [(True, "follow.paused"), (False, "acquisition.nothing_sought")]
-)
+@pytest.mark.parametrize(("paused", "code"), [(True, "follow.paused"), (False, "acquisition.nothing_sought")])
 def test_a_search_no_pass_would_act_on_is_a_409_and_queues_nothing(
     v1_client: ClientFactory, paused: bool, code: str
 ) -> None:
