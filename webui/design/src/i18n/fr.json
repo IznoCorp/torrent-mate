@@ -1060,6 +1060,10 @@
       "emptyBody": "Vos recherches récentes sont au-dessus. La recherche part dès que vous cessez de taper, ou à la validation.",
       "emptyBodyNoRecent": "La recherche part dès que vous cessez de taper, ou à la validation.",
       "searchSubject": "La recherche",
+      "degraded": {
+        "key_refused": "{{provider}} refuse notre clé : les séries viennent de l'autre fournisseur seul, certaines peuvent manquer. La clé est à remplacer.",
+        "unavailable": "{{provider}} ne répond pas : les séries viennent de l'autre fournisseur seul, certaines peuvent manquer. Réessayez dans un instant."
+      },
       "noResultTitle": "Aucun résultat pour « {{query}} ».",
       "noResultBody": "Vérifiez l'orthographe, essayez le titre original, ou ajoutez le média par son identifiant ci-dessous.",
       "noResultBodyKind": "Rien de ce type sous ce titre : essayez « Tout », le titre original, ou l'identifiant ci-dessous.",

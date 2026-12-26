@@ -263,6 +263,18 @@ class SearchResultModel(ContractModel):
         )
 
 
+class SearchDegradedModel(ContractModel):
+    """The contract's ``SearchDegraded``: one provider a served lot is missing, and why.
+
+    Attributes:
+        provider: Which provider failed.
+        cause: ``key_refused`` when it refused the key it was given, ``unavailable`` otherwise.
+    """
+
+    provider: Literal["tvdb", "tmdb"]
+    cause: Literal["key_refused", "unavailable"]
+
+
 class SearchResults(ContractModel):
     """The contract's ``SearchResults``: one page of a search, or the media found by an identifier.
 
@@ -270,11 +282,14 @@ class SearchResults(ContractModel):
         total: How many the provider has.
         shown: How many this page carries.
         results: The page, best first.
+        degraded: The providers whose television search failed while the page was served from the
+            others; empty for a whole lot.
     """
 
     total: int
     shown: int
     results: list[SearchResultModel]
+    degraded: list[SearchDegradedModel] = []
 
     @classmethod
     def from_page(cls, page: SearchPage) -> SearchResults:
@@ -287,7 +302,8 @@ class SearchResults(ContractModel):
             The body.
         """
         results = [SearchResultModel.from_medium(medium) for medium in page.results]
-        return cls(total=page.total, shown=len(results), results=results)
+        degraded = [SearchDegradedModel(provider=one.provider, cause=one.cause) for one in page.degraded]  # type: ignore[arg-type]
+        return cls(total=page.total, shown=len(results), results=results, degraded=degraded)
 
     @classmethod
     def from_media(cls, media: tuple[SearchedMedium, ...]) -> SearchResults:

@@ -1060,6 +1060,10 @@
       "emptyBody": "Your recent searches are above. The search starts when you stop typing, or when you submit.",
       "emptyBodyNoRecent": "The search starts when you stop typing, or when you submit.",
       "searchSubject": "The search",
+      "degraded": {
+        "key_refused": "{{provider}} refuses our key: the shows come from the other provider alone, and some may be missing. The key is to be replaced.",
+        "unavailable": "{{provider}} is not answering: the shows come from the other provider alone, and some may be missing. Try again in a moment."
+      },
       "noResultTitle": "No result for “{{query}}”.",
       "noResultBody": "Check the spelling, try the original title, or add the medium by its identifier below.",
       "noResultBodyKind": "Nothing of this kind under this title: try “All”, the original title, or the identifier below.",

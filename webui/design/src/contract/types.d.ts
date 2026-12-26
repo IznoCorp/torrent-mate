@@ -2348,12 +2348,27 @@ export interface components {
             /** @description the copy the library holds of this film, as the replacement dialog reads it; left out for a show or a film the library does not hold */
             ownedCopy?: components["schemas"]["OwnedCopy"];
         };
+        /** @description One provider a served search lot is missing, and why: the page is partial, and the interface says of whom. */
+        SearchDegraded: {
+            /**
+             * @description which provider failed
+             * @enum {string}
+             */
+            provider: "tvdb" | "tmdb";
+            /**
+             * @description `key_refused`: it refused the key it was given (401 or 403), and only a new key repairs it; `unavailable`: any other failure
+             * @enum {string}
+             */
+            cause: "key_refused" | "unavailable";
+        };
         SearchResults: {
             /** @description how many the provider has */
             total: number;
             /** @description how many this page carries */
             shown: number;
             results: components["schemas"]["SearchResult"][];
+            /** @description the providers whose television search failed while this page was served from the others (TVDB alone refusing its key, TMDB's shows served): empty or absent for a whole lot. A degraded lot is not cached: the next page asks the providers again */
+            degraded?: components["schemas"]["SearchDegraded"][];
         };
         /** @description why a title is suggested: a CODE the interface words in its own strings (fr.json), and the values those words name. The server sends no sentence. */
         SuggestionReason: {

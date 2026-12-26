@@ -9697,6 +9697,32 @@
           "year"
         ]
       },
+      "SearchDegraded": {
+        "type": "object",
+        "description": "One provider a served search lot is missing, and why: the page is partial, and the interface says of whom.",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "tvdb",
+              "tmdb"
+            ],
+            "description": "which provider failed"
+          },
+          "cause": {
+            "type": "string",
+            "enum": [
+              "key_refused",
+              "unavailable"
+            ],
+            "description": "`key_refused`: it refused the key it was given (401 or 403), and only a new key repairs it; `unavailable`: any other failure"
+          }
+        },
+        "required": [
+          "cause",
+          "provider"
+        ]
+      },
       "SearchResults": {
         "type": "object",
         "properties": {
@@ -9713,6 +9739,13 @@
             "items": {
               "$ref": "#/components/schemas/SearchResult"
             }
+          },
+          "degraded": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SearchDegraded"
+            },
+            "description": "the providers whose television search failed while this page was served from the others (TVDB alone refusing its key, TMDB's shows served): empty or absent for a whole lot. A degraded lot is not cached: the next page asks the providers again"
           }
         },
         "required": [

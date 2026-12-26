@@ -8069,6 +8069,34 @@
         "title": "SearchAsk",
         "type": "object"
       },
+      "SearchDegradedModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``SearchDegraded``: one provider a served lot is missing, and why.\n\nAttributes:\n    provider: Which provider failed.\n    cause: ``key_refused`` when it refused the key it was given, ``unavailable`` otherwise.",
+        "properties": {
+          "cause": {
+            "enum": [
+              "key_refused",
+              "unavailable"
+            ],
+            "title": "Cause",
+            "type": "string"
+          },
+          "provider": {
+            "enum": [
+              "tvdb",
+              "tmdb"
+            ],
+            "title": "Provider",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "cause"
+        ],
+        "title": "SearchDegradedModel",
+        "type": "object"
+      },
       "SearchQueued": {
         "additionalProperties": false,
         "description": "The contract's ``searchForFollow`` answer (O-6 B): the search is \u00ab en file \u00bb.\n\nWhat it found is read afterwards, from the follow and its releases.\n\nAttributes:\n    queued: The search waits in the supervisor's queue.\n    run_uid: The request answering the ask.",
@@ -8280,8 +8308,16 @@
       },
       "SearchResults": {
         "additionalProperties": false,
-        "description": "The contract's ``SearchResults``: one page of a search, or the media found by an identifier.\n\nAttributes:\n    total: How many the provider has.\n    shown: How many this page carries.\n    results: The page, best first.",
+        "description": "The contract's ``SearchResults``: one page of a search, or the media found by an identifier.\n\nAttributes:\n    total: How many the provider has.\n    shown: How many this page carries.\n    results: The page, best first.\n    degraded: The providers whose television search failed while the page was served from the\n        others; empty for a whole lot.",
         "properties": {
+          "degraded": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SearchDegradedModel"
+            },
+            "title": "Degraded",
+            "type": "array"
+          },
           "results": {
             "items": {
               "$ref": "#/components/schemas/SearchResultModel"
