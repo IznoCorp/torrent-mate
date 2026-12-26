@@ -666,7 +666,9 @@ class TrackerProviderConfig(_StrictModel):
     """
 
     enabled: bool = False
-    economy: TrackerEconomyConfig | None = None
+    # ``offered_unset``: Réglages lists the block's required keys while the block is absent, so a tracker
+    # with no economy can be given one (row 887); written together they create the block.
+    economy: TrackerEconomyConfig | None = Field(default=None, json_schema_extra={"offered_unset": True})
     cross_seed: bool = False
     accepts_uploads: bool = False
 
