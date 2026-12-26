@@ -145,6 +145,16 @@ class RoleDeleted(ContractModel):
     ok: bool
 
 
+class AccountDeleted(ContractModel):
+    """``deleteAccount``'s acknowledgement.
+
+    Attributes:
+        ok: Always true: the account is gone.
+    """
+
+    ok: bool
+
+
 class ResetAccountPasswordBody(ContractModel):
     """``resetAccountPassword``'s body.
 

@@ -76,6 +76,25 @@ def is_same_or_under(candidate: str | PurePath, root: str | PurePath) -> bool:
     return PurePosixPath(path_key(candidate)).parts[: len(root_parts)] == root_parts
 
 
+def rebased(candidate: str | PurePath, root: str | PurePath, new_root: str | PurePath) -> str | None:
+    """Return where *candidate* lies once the folder *root* is renamed *new_root*.
+
+    What is below the root keeps its own spelling; nothing is read from the disk.
+
+    Args:
+        candidate: A stored path.
+        root: The folder before its rename, in any spelling :func:`is_same_or_under` holds for the same.
+        new_root: The folder after it.
+
+    Returns:
+        The path under *new_root*; ``None`` when *candidate* does not lie in *root*.
+    """
+    if not is_same_or_under(candidate, root):
+        return None
+    below = PurePosixPath(os.path.normpath(os.path.abspath(str(candidate)))).parts
+    return str(PurePosixPath(str(new_root)).joinpath(*below[len(PurePosixPath(path_key(root)).parts) :]))
+
+
 #: The errors that mean "nothing there", the only ones read as absent; any other propagates.
 _ABSENT = frozenset({errno.ENOENT, errno.ENOTDIR})
 

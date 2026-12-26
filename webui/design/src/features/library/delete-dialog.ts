@@ -155,7 +155,7 @@ function leaveTheSheetOf(gone: Doomed[]): void {
  * Returns:
  *     The reason, with the date the seeding is owed until when the store knows it.
  */
-function keptReason(medium: Pick<LibraryDeletion, "reason" | "owedUntil" | "tracker">): string {
+export function keptReason(medium: Pick<LibraryDeletion, "reason" | "owedUntil" | "tracker">): string {
   if (medium.reason === "disk_unreachable") return say("keptDiskUnreachable");
   // Its tracker's seeding rules are not written (rows 832, 862): kept for its seeding, with no date to
   // name, so its own sentence — naming the tracker the server serves, « its tracker » when it serves none —
@@ -210,10 +210,12 @@ function openKeptDialog(kept: (Doomed & { medium: LibraryDeletion })[], asked: n
             ...(one.medium.foldersDeleted > 0
               ? [{ text: counted(one.medium.foldersDeleted, "keptAfterSomeOne", "keptAfterSomeMany") }]
               : []),
+            // A FOLDER HALF GONE IS SAID TOO: its removal failed after some of its files went.
+            ...(one.medium.foldersPartlyDeleted > 0 ? [{ text: ` ${i18next.t("screens.library.sameId.keptPartly")}` }] : []),
           ],
         }),
       ),
-      { type: "paragraph", runs: [{ text: say(kept.some((one) => one.medium.foldersDeleted > 0) ? "keptPartlyText" : "keptText") }] },
+      { type: "paragraph", runs: [{ text: say(kept.some((one) => one.medium.foldersDeleted + one.medium.foldersPartlyDeleted > 0) ? "keptPartlyText" : "keptText") }] },
     ],
     actions: [{ text: say("close"), tone: "ghost", dismiss: true }],
   });

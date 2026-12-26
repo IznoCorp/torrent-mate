@@ -73,6 +73,7 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         "updateAccount": holds(Right.ACCOUNTS_MANAGE),
         "resetAccountPassword": holds(Right.ACCOUNTS_MANAGE),
         "setAccountAccess": holds(Right.ACCOUNTS_MANAGE),
+        "deleteAccount": holds(Right.ACCOUNTS_MANAGE),
         "createRole": holds(Right.ACCOUNTS_MANAGE),
         "updateRole": holds(Right.ACCOUNTS_MANAGE),
         "deleteRole": holds(Right.ACCOUNTS_MANAGE),
@@ -88,6 +89,12 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         "deleteLibraryItems": holds(Right.LIBRARY_DELETE),
         "previewLibraryDeletion": holds(Right.LIBRARY_DELETE),
         "rescrapeMedia": holds(Right.LIBRARY_RESCRAPE),
+        # An id several folders hold: who may delete one of them sees them. Saying one is another medium opens a
+        # decision, so it asks the right that settles decisions; the service asks for the two other rights the
+        # act needs (``SameIdFolders.reidentify``).
+        "readLibraryDuplicates": holds(Right.LIBRARY_DELETE),
+        "keepLibraryFolder": holds(Right.LIBRARY_DELETE),
+        "reidentifyLibraryFolder": holds(Right.PIPELINE_CONTROL),
         # The acquisition reads are scopes, never doors: the service filters by right.
         "readFollows": SignedIn(),
         "readFollowCompleteness": SignedIn(),

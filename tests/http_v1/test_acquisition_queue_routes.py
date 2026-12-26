@@ -573,9 +573,9 @@ class TestAbandonJourney:
 class TestDismissClosure:
     """``dismissClosure``: the account's own seen mark on a closed tunnel."""
 
-    def test_any_signed_in_account_marks_a_closure_seen_twice_alike(self, v1_client: Callable[..., TestClient]) -> None:
-        """A session write: no right asked; seen again, the same answer."""
-        client = v1_client(rights=frozenset())
+    def test_a_closure_is_marked_seen_twice_alike(self, v1_client: Callable[..., TestClient]) -> None:
+        """Seen again, the same answer."""
+        client = v1_client(rights=_READER)
         tunnel = _stored(client)
         _moved(client, tunnel, lambda one: one.close(ClosureReason.SUPERSEDED, "The.Matrix.2160p", 1300))
 
@@ -587,10 +587,22 @@ class TestDismissClosure:
 
     def test_a_journey_not_closed_is_refused(self, v1_client: Callable[..., TestClient]) -> None:
         """No closure to see: 409 ``journey.not_closed``."""
-        client = v1_client(rights=frozenset())
+        client = v1_client(rights=_READER)
         _stored(client)
 
         assert _problem(client.post("/acquisition/journeys/tunnel-1/closure/seen")) == (409, "journey.not_closed")
+
+    def test_a_closure_the_reader_has_no_card_of_answers_as_an_unknown_one(
+        self, v1_client: Callable[..., TestClient]
+    ) -> None:
+        """An account that reads its own cards only marks none of another's, and learns nothing of it."""
+        client = v1_client(rights=frozenset())
+        _closed(client)
+
+        response = client.post("/acquisition/journeys/tunnel-1/closure/seen")
+
+        assert _problem(response) == (400, "request.invalid")
+        assert response.json()["params"]["fields"] == ["journeyId"]
 
     def test_an_unknown_journey_is_an_invalid_request(self, v1_client: Callable[..., TestClient]) -> None:
         """A key no tunnel has: 400 ``request.invalid`` naming ``journeyId``."""

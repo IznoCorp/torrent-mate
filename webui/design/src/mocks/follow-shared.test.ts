@@ -68,3 +68,30 @@ describe("pausing a follow other accounts asked for", () => {
     expect(pause().status).toBe(200);
   });
 });
+
+describe("the settings of a follow somebody else asked for", () => {
+  beforeEach(() => resetMockState());
+  afterEach(() => adoptAccount(null));
+
+  /** Writes one setting of the follow and reads the answer: the follow, or the refusal's status. */
+  const write = (setting: string, body: Record<string, unknown>) => {
+    const path = `${PATH}/${setting}`;
+    const found = resolve(routes(), "PUT", path);
+    if (found === null) throw new Error(`no route PUT ${path}`);
+    return found.route.handle({ path, parameters: found.parameters, query: new URLSearchParams(), body });
+  };
+
+  it("lets who pilots every acquisition settle its VOSTFR exception, and no floor of its own", () => {
+    // As an Admin's role does, it reads every follow: the answer is the follow.
+    adoptAccount({ ...PILOT_ANY, role: { ...PILOT_ANY.role, rights: [...PILOT_ANY.role.rights, "acquisition.see.others", "acquisition.quality.own"] } });
+    expect(write("audio", { subtitlesAccepted: true })).toMatchObject({ subtitlesAccepted: true });
+    expect(write("audio", { subtitlesAccepted: false })).not.toHaveProperty("subtitlesAccepted");
+    expect(settled(200, write("quality", { profile: "1080p" }) as never).status).toBe(403);
+  });
+
+  it("refuses both to an account that neither asked for it nor pilots every one", () => {
+    adoptAccount(PILOT_OWN);
+    expect(settled(200, write("audio", { subtitlesAccepted: true }) as never).status).toBe(403);
+    expect(settled(200, write("quality", { profile: "1080p" }) as never).status).toBe(403);
+  });
+});

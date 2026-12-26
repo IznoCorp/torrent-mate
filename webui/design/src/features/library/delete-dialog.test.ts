@@ -205,9 +205,11 @@ describe("the library's delete flow", () => {
     await openDeleteDialog([DUPLICATE]);
     const drawn = wordsOf(opened[0]);
     expect(drawn).toContain("présent 2 fois, un même identifiant"); // french-ok: the rendered words
-    expect(drawn.join(" ")).toContain("Ce média est présent plusieurs fois dans la médiathèque sous un même identifiant."); // french-ok: the rendered words
+    expect(drawn.join(" ")).toContain("Ce média est présent plusieurs fois dans la médiathèque sous un même identifiant"); // french-ok: the rendered words
+    // WHERE IT IS SETTLED: the library's own section, which lists its folders.
+    expect(drawn.join(" ")).toContain("en haut de la Médiathèque"); // french-ok: the rendered words
     for (const sentence of [drawn.join(" "), i18next.t("refusals.media.ambiguous")]) {
-      expect(sentence).not.toMatch(/doublon|lignes|dossiers|réglez|Réglez/i); // french-ok: the words the sentences must not hold
+      expect(sentence).not.toMatch(/doublon|lignes/i); // french-ok: the words the sentences must not hold
     }
     expect(i18next.t("refusals.media.ambiguous")).toContain("présent plusieurs fois dans la médiathèque"); // french-ok: the rendered words
   });

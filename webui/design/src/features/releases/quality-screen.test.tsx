@@ -22,6 +22,9 @@ const held = vi.hoisted(() => ({
     value: string[];
   } | null,
   rights: true,
+  // Whether the account asked for the follow; one that did not still settles it when it pilots every acquisition.
+  requester: true,
+  own: true,
   pending: undefined as { value: unknown } | undefined,
   waiting: 0,
 }));
@@ -67,7 +70,7 @@ vi.mock("../../lib/pending-edits-door", () => ({
 vi.mock("../../lib/account", () => ({
   useRights: () => ({ forbidden: [], holds: () => held.rights }),
 }));
-vi.mock("../../lib/rights", () => ({ isOwn: () => true }));
+vi.mock("../../lib/rights", () => ({ isOwn: () => held.own, isRequester: () => held.requester }));
 vi.mock("../../lib/query-client", () => ({ sharedQueryClient: undefined }));
 
 /** The screen as the reader sees it: its bar note, its text, and its markup. */
@@ -117,6 +120,8 @@ beforeEach(() => {
   held.ambiguous = false;
   held.audio = { identifier: "acquire:acquire.accepted_audio", value: ["VF"] };
   held.rights = true;
+  held.requester = true;
+  held.own = true;
   held.pending = undefined;
   held.waiting = 0;
   releases.data = [];
@@ -240,6 +245,23 @@ describe("the quality screen opened on a follow", () => {
     const excepted = await readQualityScreen();
     expect(excepted.html).toMatch(/<button[^>]*aria-checked="true"[^>]*data-qexception=""/);
     expect(excepted.text).toContain(i18next.t("screens.profile.exceptionInForce"));
+  });
+
+  it("offers an Admin who did not ask for it the exception, and no floor the server would refuse", async () => {
+    route.name = "tmdb:438631";
+    held.follow = DUNE;
+    held.requester = false;
+    const admin = await readQualityScreen();
+    expect(admin.html).toContain("data-qexception");
+    expect(admin.html).toContain("data-save-profile");
+    expect(admin.html).not.toContain("data-qres");
+    expect(admin.text).toContain(i18next.t("screens.profile.floorNotOwn"));
+
+    held.own = false;
+    const stranger = await readQualityScreen();
+    expect(stranger.html).not.toContain("data-qexception");
+    expect(stranger.html).not.toContain("data-save-profile");
+    expect(stranger.text).toContain(i18next.t("screens.profile.notOwn"));
   });
 
   it("carries an act on « Enregistrer », never a sentence", async () => {

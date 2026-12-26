@@ -73,6 +73,7 @@ if TYPE_CHECKING:
     from personalscraper.api.metadata.registry import ProviderRegistry
     from personalscraper.api.torrent.qbittorrent import QBitClient
     from personalscraper.api.torrent.transmission import TransmissionClient
+    from personalscraper.app.accounts.actor import Actor
     from personalscraper.app.accounts.ids import AccountId
     from personalscraper.app.history.run_reader import RunRow
     from personalscraper.app.library.completeness import CatalogueView
@@ -80,6 +81,7 @@ if TYPE_CHECKING:
     from personalscraper.app.library.one_title import OneTitle
     from personalscraper.app.library.reads import LibraryReads
     from personalscraper.app.library.rescrape import LibraryRescrape
+    from personalscraper.app.library.same_id import SameIdFolders
     from personalscraper.app.library.sheets import MediaSheets
     from personalscraper.app.store.boot_repository import BootRepository, ConfigurationBoot
     from personalscraper.app.store.store import AppStore
@@ -676,6 +678,7 @@ def build_app_services(
     push_relay.subscribe(event_bus)
     acquisition = _build_acquisition_services(config, lookup, app_store, runs, credentials, view, event_bus)
     trackers = _build_tracker_services(config, app_store, runs, event_bus, lookup)
+    tunnels = _build_tunnel_services(config, settings, lookup, app_store, credentials, event_bus, plex)
     return AppServices(
         event_bus=event_bus,
         build_info=BUILD_INFO,
@@ -683,6 +686,7 @@ def build_app_services(
         sheets=sheets,
         rescrape=rescrape,
         deletion=deletion,
+        same_id=_build_same_id(config, deletion, tunnels),
         catalogue_view=view,
         app_store=app_store,
         sessions=sessions,
@@ -697,7 +701,7 @@ def build_app_services(
             app_store, key_path=fingerprint_key_path(store_path(config.paths.data_dir, StoreName.APP))
         ),
         acquisition=acquisition,
-        tunnels=_build_tunnel_services(config, settings, lookup, app_store, credentials, event_bus, plex),
+        tunnels=tunnels,
         trackers=trackers,
         notifications=NotificationServices(devices=PushDevices(app_store, config.push.fcm.web, sessions)),
         system=_build_system_services(config, app_store, runs, plex_token_set=bool(settings.plex_token)),
@@ -974,6 +978,7 @@ def _build_tunnel_services(
     """
     from personalscraper.acquire.desired import cadence_from_config  # noqa: PLC0415 — the acquisition tree loads here
     from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — the acquisition tree loads here
+    from personalscraper.app.acquisition.follows import requester_name  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.search_schedule import SearchFires  # noqa: PLC0415 — idem
     from personalscraper.app.decisions.search import v1_candidate_search  # noqa: PLC0415 — idem
     from personalscraper.app.decisions.staged_medium import DecisionMedia  # noqa: PLC0415 — idem
@@ -1014,17 +1019,7 @@ def _build_tunnel_services(
     titles = _one_title(index_db)
     search_fire = SearchFires(LiveSchedules(resolve_config_path(), config.schedules).read).first_from
 
-    def name_of(account: AccountId) -> str:
-        """An account's display name.
-
-        Args:
-            account: Its key.
-
-        Returns:
-            Its name; its key when the account is gone.
-        """
-        found = app_store.accounts.account(account)
-        return found.name if found is not None else account
+    name_of = partial(requester_name, app_store)
 
     def owner() -> AccountId:
         """The account unattended acts are attributed to: the system actor's (ruling 9).
@@ -1057,7 +1052,7 @@ def _build_tunnel_services(
             ),
             client if client is not None else _NoDownloads(),
             StagingTree(config),
-            owner=CardRequester(owner_id, name_of(owner_id), RequesterVia.QBITTORRENT),
+            owner=CardRequester(owner_id, name_of(owner_id)[0], RequesterVia.QBITTORRENT),
             staging_root=config.paths.staging_dir,
             trackers=AcquireTrackers(
                 open_store=lambda: build_acquire_store(config.acquire),
@@ -1314,8 +1309,10 @@ def _build_acquisition_services(
     from personalscraper.app.acquisition.completeness import (  # noqa: PLC0415 — idem
         FollowCompleteness,
     )
+    from personalscraper.app.acquisition.follow_repository import FollowRepository  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.follows import FollowService  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.held_films import IndexedFilms  # noqa: PLC0415 — idem
+    from personalscraper.app.acquisition.model import FollowId  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.owned_copy import OwnedCopyReader, filing_authority  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.ranking import RankingPreview  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.recommendation_sources import (  # noqa: PLC0415 — idem
@@ -1368,6 +1365,21 @@ def _build_acquisition_services(
         return IndexerOwnershipChecker(index_db)
 
     schedules = LiveSchedules(resolve_config_path(), config.schedules).read
+
+    def reads_follow(reader: Actor, row: FollowedSeries) -> bool:
+        """Whether an account reads a follow: its own, or every one with ``acquisition.see.others``.
+
+        Args:
+            reader: The account.
+            row: The follow's row.
+
+        Returns:
+            :meth:`Follow.readable_by`'s answer; ``False`` for a row gone meanwhile.
+        """
+        with closing(open_store()) as store:
+            follow = None if row.id is None else FollowRepository(store).get_by_id(FollowId(row.id))
+        return follow is not None and follow.readable_by(reader, owner())
+
     held_films = IndexedFilms(LibraryIndex(index_db))
     # ONE TITLE PER MEDIUM (row 811): the library's titles, read by every composing read of the acquisition.
     titles = _one_title(index_db)
@@ -1454,6 +1466,7 @@ def _build_acquisition_services(
             follows=_PerCallFollowLookup(open_store),
             owned_copy=owned_copies.owned_copy,
             titles=titles,
+            reads=reads_follow,
         ),
         suggestions=Suggestions(
             open_store=open_store,
@@ -1688,6 +1701,34 @@ def _build_library_services(
             config=config,
             store=app_store,
         ),
+    )
+
+
+def _build_same_id(config: Config, deletion: LibraryDeletion, tunnels: TunnelServices) -> SameIdFolders:
+    """Build what settles a provider id several library folders hold, over the deletion and the decisions.
+
+    Args:
+        config: The configuration, naming ``library.db`` and the ranking its facts are read with.
+        deletion: The library's deletion, whose authority judges each folder.
+        tunnels: The tunnels' services, whose decisions a folder's new identity awaits.
+
+    Returns:
+        The service; nothing is opened yet.
+    """
+    from personalscraper.app.library.same_id import (  # noqa: PLC0415 — the library tree loads when these services are built (see above)
+        SameIdFolders,
+    )
+    from personalscraper.indexer.library_view import (  # noqa: PLC0415 — the library tree loads when these services are built (see above)
+        LibraryIndex,
+    )
+
+    index_db = config.indexer.db_path
+    assert index_db is not None  # resolved by the config loader
+    return SameIdFolders(
+        index=LibraryIndex(index_db),
+        deletion=deletion,
+        ranking=config.ranking,
+        identify=tunnels.decisions.identify_anew,
     )
 
 

@@ -1993,7 +1993,11 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete an account; what it asked for stays
+         * @description An Admin in « Comptes » deletes an account, after a confirmation that names it. ITS SESSIONS END WITH IT: its next request answers 401 `auth.required`, and its devices, notices, push choices and Plex link go too. WHAT IT ASKED FOR STAYS (§ 17): its follows and its requests stand, with the quality and the pauses it had set on them, and every answer that names it says `removed: true` beside the name it had; « Réaffecter » (`reassignRequester`) gives them to another account. THREE ACCOUNTS ARE NEVER DELETED: the Plex server's owner, refused `account.owner_delete`; the caller's own, refused `account.own_delete`; the last on the Admin role, refused 409 `account.last_admin`. ADMIN ONLY, as `setAccountAccess`: a caller whose role is not Admin is refused `account.delete_admin_only` even holding `accounts.manage`, and that check comes FIRST, before `account.unknown` (404). A person of the managed Plex server who signs in again is given a new account: keeping them out is `setAccountAccess`.
+         */
+        delete: operations["deleteAccount"];
         options?: never;
         head?: never;
         /** Assign an account its one role */
@@ -2203,6 +2207,66 @@ export interface paths {
          */
         put: operations["setAccountAccess"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/library/duplicates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The provider ids several library folders hold
+         * @description One id names one medium (§ 8); two folders carrying it are the same medium twice, or two media one of which was identified wrongly. NOTHING IS CHOSEN HERE: each folder is served with what tells it from the others, and whether a deletion would take it now.
+         */
+        get: operations["readLibraryDuplicates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/library/duplicates/keep": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Same medium: keep one folder, delete the others
+         * @description After a confirmation that names what goes. The other folders go through the ordinary deletion — folder locks, seed obligations, sandbox guard, journal, index, Plex — ALL OF THEM OR NONE: one that still owes its seeding keeps them all, answered `outcome: kept` with its reason. The medium's empty entries go with them. Refused 409 `library.folders_changed` when the folders are not the ones `seen` names, 409 `library.folder_unreadable` when one of them cannot be acted on, 409 `library.locked` while a run writes there, 404 `media.not_found` when the id is not held twice any more: nothing is deleted.
+         */
+        post: operations["keepLibraryFolder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/library/duplicates/reidentify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * This folder is another medium: ask what it is
+         * @description The folder's identity awaits a decision, the id it does not have left out of its candidates; `resolveDecision` scrapes the folder in place, `dismissDecision` leaves it as it was. NO FILE IS DELETED, by the ask or by the scrape: a folder that would take the name of another library folder is refused there (`library_folder_taken`), never merged into it. Beside its right, the act asks `library.delete`, which reads these folders, and `acquisition.see.others`, which reads the decision it opens: 403 without them. Refused 409 `library.folders_changed`, `library.folder_unreadable`, or `decision.started` while a tunnel files into it.
+         */
+        post: operations["reidentifyLibraryFolder"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3049,10 +3113,10 @@ export interface components {
          */
         RunOutcome: "success" | "error" | "killed" | "incomplete" | "running" | "paused" | "queued";
         /**
-         * @description WHY A RUN FAILED when the engine itself says so, as a closed code the interface words in the account's language (`screens.run.errors.<code>`) with its facts (`RunDetail.errorParams`): `queue_timeout`, `pipeline.lock` stayed held past the wait (`seconds`); `requeue_timeout`, the lock stayed busy through the retries (`seconds`); `step_timeout`, a step overran its ceiling and was killed (`step`, `seconds`); `nfo_no_id`, the Plex check of a filed folder found no provider id in its NFO (`folder`); the tunnel's other refusals: `no_filed_folder`, `no_torrent_client` and `no_medium` (no fact), `torrent_not_completed` (`hash`), `ingest_refused` (`kind`, `reason`), `sort_refused` (`status`, `detail`), `clean_failed` and `enforce_failed` (`problems`), `scrape_failed` (`error`), `verify_blocked` and `verify_blocked_at_dispatch` (`status`, `checks`), `dispatch_refused` (`action`, `reason`, and `refusal`: `outside_sandbox` when a sandbox's guard refused the destination). A job the worker runs in its own process: `job_failed`, its body answered a failing exit code (`code`); `config_invalid`, the providers' configuration refused to load; `engine_error`, any other exception (`kind`, its class); `health_anomalies`, the health check found something (`count`, and whichever it found of `services`, those that do not answer, `disks`, those not mounted, `log_errors`, the error lines of the log, `log_unreadable`). For these four the technical text (the exception's, the anomaly lines) stays in `error`, which the interface shows as a detail under the code's words. A maintenance command's output is not a code: it stays in `error`, verbatim. An acquisition pass that ends its job with no exception names why, with no fact: `search_inconclusive`, the search could verify no item (the trackers did not answer; an outage is no absence); `follow_not_active`, the follow the job names does not exist or is not active; `release_gone`, the release a person picked is no longer offered; `release_not_taken`, it was not taken for another reason; a prime with no torrent client is `no_torrent_client`. A FAILURE STORED WITH ITS ENGLISH LINE ALONE (recorded before the codes, or by a command that stores none) is served under the code its line names (`the job exited 1` is `job_failed`, or `health_anomalies` with `count` and `unrecorded` for the health check, whose row kept how many findings and not which; `RegistryConfigError — …` is `config_invalid`; a tunnel's line is its refusal's code with the facts read from it).
+         * @description WHY A RUN FAILED when the engine itself says so, as a closed code the interface words in the account's language (`screens.run.errors.<code>`) with its facts (`RunDetail.errorParams`): `queue_timeout`, `pipeline.lock` stayed held past the wait (`seconds`); `requeue_timeout`, the lock stayed busy through the retries (`seconds`); `step_timeout`, a step overran its ceiling and was killed (`step`, `seconds`); `nfo_no_id`, the Plex check of a filed folder found no provider id in its NFO (`folder`); the tunnel's other refusals: `no_filed_folder`, `no_torrent_client` and `no_medium` (no fact), `torrent_not_completed` (`hash`), `ingest_refused` (`kind`, `reason`), `sort_refused` (`status`, `detail`), `clean_failed` and `enforce_failed` (`problems`), `scrape_failed` (`error`), `library_folder_taken` (`folder`: a medium of the library scraped in place would take the name of another library folder; the two are never merged and nothing moved), `verify_blocked` and `verify_blocked_at_dispatch` (`status`, `checks`), `dispatch_refused` (`action`, `reason`, and `refusal`: `outside_sandbox` when a sandbox's guard refused the destination). A job the worker runs in its own process: `job_failed`, its body answered a failing exit code (`code`); `config_invalid`, the providers' configuration refused to load; `engine_error`, any other exception (`kind`, its class); `health_anomalies`, the health check found something (`count`, and whichever it found of `services`, those that do not answer, `disks`, those not mounted, `log_errors`, the error lines of the log, `log_unreadable`). For these four the technical text (the exception's, the anomaly lines) stays in `error`, which the interface shows as a detail under the code's words. A maintenance command's output is not a code: it stays in `error`, verbatim. An acquisition pass that ends its job with no exception names why, with no fact: `search_inconclusive`, the search could verify no item (the trackers did not answer; an outage is no absence); `follow_not_active`, the follow the job names does not exist or is not active; `release_gone`, the release a person picked is no longer offered; `release_not_taken`, it was not taken for another reason; a prime with no torrent client is `no_torrent_client`. A FAILURE STORED WITH ITS ENGLISH LINE ALONE (recorded before the codes, or by a command that stores none) is served under the code its line names (`the job exited 1` is `job_failed`, or `health_anomalies` with `count` and `unrecorded` for the health check, whose row kept how many findings and not which; `RegistryConfigError — …` is `config_invalid`; a tunnel's line is its refusal's code with the facts read from it).
          * @enum {string}
          */
-        RunErrorCode: "queue_timeout" | "requeue_timeout" | "step_timeout" | "nfo_no_id" | "no_filed_folder" | "no_torrent_client" | "torrent_not_completed" | "ingest_refused" | "sort_refused" | "clean_failed" | "scrape_failed" | "provider_key_refused" | "enforce_failed" | "verify_blocked" | "verify_blocked_at_dispatch" | "dispatch_refused" | "no_medium" | "job_failed" | "config_invalid" | "engine_error" | "health_anomalies" | "search_inconclusive" | "follow_not_active" | "release_gone" | "release_not_taken";
+        RunErrorCode: "queue_timeout" | "requeue_timeout" | "step_timeout" | "nfo_no_id" | "no_filed_folder" | "no_torrent_client" | "torrent_not_completed" | "ingest_refused" | "sort_refused" | "clean_failed" | "scrape_failed" | "provider_key_refused" | "library_folder_taken" | "enforce_failed" | "verify_blocked" | "verify_blocked_at_dispatch" | "dispatch_refused" | "no_medium" | "job_failed" | "config_invalid" | "engine_error" | "health_anomalies" | "search_inconclusive" | "follow_not_active" | "release_gone" | "release_not_taken";
         /** @description One step of a run, as a LIST row needs it: its name, its status and its counts. */
         StepCounts: {
             name: string;
@@ -3894,6 +3958,8 @@ export interface components {
         AccountRef: {
             id: string;
             name: string;
+            /** @description true when the account was deleted (`deleteAccount`): what it asked for stays, and `name` is the one it had. The interface says beside it that the account is removed; absent reads as false */
+            removed?: boolean;
         };
         /** @description An account a card's `requesters` names, with WHERE IT ASKED: each requester carries its own `via`, so a series one account requested once and another follows says both truly, where the card's single `requester` can only name the first asker's (« Un suivi peut avoir plusieurs demandeurs », product-intent § 17). A fact, never a sentence: the interface composes « suivi par … » and « demandé par … » itself. */
         CardAccount: {
@@ -3904,6 +3970,8 @@ export interface components {
              * @enum {string}
              */
             via?: "follow" | "followRemoved" | "qbittorrent" | "request" | "requestRemoved";
+            /** @description true when the account was deleted (`deleteAccount`): what it asked for stays, and `name` is the one it had. The interface says beside it that the account is removed; absent reads as false */
+            removed?: boolean;
         };
         /** @description ONE ACCOUNT OF THE ROSTER, as « Comptes » and the reassign chooser read it: its name, its mandatory e-mail, its ONE role (ruling 20), how it signs in, whether it may sign in at all, and — after its link demoted it — the role it held before. */
         AccountSummary: {
@@ -4215,7 +4283,7 @@ export interface components {
          * @description WHY A REQUEST WAS REFUSED, as a closed code (X4: no sentence on the wire). The interface says it in its own words, read from fr.json by this code; `params` carries the values those words name. The set grows per lot: an operation whose lot has not landed its codes yet may refuse without one. ANTI-ENUMERATION (O-K1-4): the two doors refuse with ONE code, `auth.refused`, whatever the cause — an unknown e-mail, a wrong password, a Plex-linked account's password, a Plex identity without access to the server — so no attempt tells which e-mails the server knows. ONE CODE IS ANSWERED PAST THAT CHECK, `auth.access_disabled`: an account an Admin cut (`setAccountAccess`) is refused it only once its credentials — or its Plex identity — are PROVEN, so it tells nothing to someone who does not hold them.
          * @enum {string}
          */
-        RefusalCode: "request.invalid" | "request.cross_origin" | "request.key_reused" | "request.in_progress" | "route.unknown" | "run.not_found" | "internal" | "auth.required" | "auth.refused" | "auth.plex_only" | "auth.rate_limited" | "auth.access_disabled" | "right.missing" | "right.not_own" | "instance.read_only" | "instance.forbidden_write" | "account.unknown" | "account.email_invalid" | "account.email_taken" | "account.admin_untouchable" | "account.last_admin" | "account.access_admin_only" | "account.owner_access" | "account.own_access" | "account.admin_owner_only" | "account.owner_admin" | "role.unknown" | "role.system_immutable" | "role.own_role" | "role.escalation" | "role.name_required" | "role.name_taken" | "role.in_use" | "role.default" | "right.unknown" | "plex.unreachable" | "plex.server_unreachable" | "plex.not_configured" | "plex.token_refused" | "plex.pin_unknown" | "plex.pin_expired" | "session.unknown" | "session.current" | "device.unknown" | "device.token_dead" | "password.current_wrong" | "password.required" | "password.too_short" | "password.too_weak" | "password.held_by_cli" | "password.reset_admin_only" | "password.reset_own" | "media.not_found" | "media.ambiguous" | "media.outside_sandbox" | "provider.unavailable" | "provider.key_refused" | "library.locked" | "library.obligations_unreadable" | "library.unavailable" | "acquisition.not_found" | "acquisition.not_requester" | "acquisition.follow_shared" | "acquisition.release_unavailable" | "acquisition.season_unknown" | "acquisition.nothing_sought" | "acquisition.store_quarantined" | "acquisition.store_unreadable" | "follow.not_restorable" | "follow.ambiguous" | "follow.paused" | "replacement.film_only" | "replacement.not_held" | "replacement.already_asked" | "replacement.ownership_unknown" | "suggestion.not_found" | "staging.not_in_tunnel" | "staging.not_reclassified" | "staging.place_taken" | "staging.not_enqueueable" | "staging.in_tunnel" | "plex_correction.no_match" | "plex_correction.plex_unreachable" | "plex_correction.identity_not_held" | "plex_correction.ambiguous" | "plex_correction.no_candidate" | "plex_correction.match_refused" | "journey.ended" | "journey.filed" | "journey.not_at_plex" | "journey.not_closed" | "journey.running" | "journey.not_filed" | "journey.nothing_to_confirm" | "tunnel.medium_filed" | "decision.not_found" | "decision.not_pending" | "decision.not_settled" | "decision.started" | "decision.folder_taken" | "decision.medium_gone" | "tracker.not_found" | "tracker.broken_obligation_not_found" | "download.not_found" | "download.client_unavailable" | "cross_seed.not_running" | "cross_seed.duplicate" | "cross_seed.engine_off" | "cross_seed.not_searchable" | "cross_seed.not_uploadable" | "cross_seed.already_published" | "cross_seed.unanswered" | "cross_seed.sheet_changed" | "cross_seed.draft_exists" | "cross_seed.no_draft" | "cross_seed.draft_missing" | "cross_seed.tracker_unavailable" | "maintenance.action_unknown" | "maintenance.duplicate" | "maintenance.dry_run_first" | "maintenance.journal_unavailable" | "configuration.file_unknown" | "configuration.invalid" | "configuration.password_in_url" | "tracker.still_failing" | "secret.unknown" | "secret.invalid" | "restart.not_configured";
+        RefusalCode: "request.invalid" | "request.cross_origin" | "request.key_reused" | "request.in_progress" | "route.unknown" | "run.not_found" | "internal" | "auth.required" | "auth.refused" | "auth.plex_only" | "auth.rate_limited" | "auth.access_disabled" | "right.missing" | "right.not_own" | "instance.read_only" | "instance.forbidden_write" | "account.unknown" | "account.email_invalid" | "account.email_taken" | "account.admin_untouchable" | "account.last_admin" | "account.access_admin_only" | "account.owner_access" | "account.own_access" | "account.delete_admin_only" | "account.owner_delete" | "account.own_delete" | "account.admin_owner_only" | "account.owner_admin" | "role.unknown" | "role.system_immutable" | "role.own_role" | "role.escalation" | "role.name_required" | "role.name_taken" | "role.in_use" | "role.default" | "right.unknown" | "plex.unreachable" | "plex.server_unreachable" | "plex.not_configured" | "plex.token_refused" | "plex.pin_unknown" | "plex.pin_expired" | "session.unknown" | "session.current" | "device.unknown" | "device.token_dead" | "password.current_wrong" | "password.required" | "password.too_short" | "password.too_weak" | "password.held_by_cli" | "password.reset_admin_only" | "password.reset_own" | "media.not_found" | "media.ambiguous" | "media.outside_sandbox" | "provider.unavailable" | "provider.key_refused" | "library.folders_changed" | "library.folder_unreadable" | "library.locked" | "library.obligations_unreadable" | "library.unavailable" | "acquisition.not_found" | "acquisition.not_requester" | "acquisition.follow_shared" | "acquisition.release_unavailable" | "acquisition.season_unknown" | "acquisition.nothing_sought" | "acquisition.store_quarantined" | "acquisition.store_unreadable" | "follow.not_restorable" | "follow.ambiguous" | "follow.paused" | "replacement.film_only" | "replacement.not_held" | "replacement.already_asked" | "replacement.ownership_unknown" | "suggestion.not_found" | "staging.not_in_tunnel" | "staging.not_reclassified" | "staging.place_taken" | "staging.not_enqueueable" | "staging.in_tunnel" | "plex_correction.no_match" | "plex_correction.plex_unreachable" | "plex_correction.identity_not_held" | "plex_correction.ambiguous" | "plex_correction.no_candidate" | "plex_correction.match_refused" | "journey.ended" | "journey.filed" | "journey.not_at_plex" | "journey.not_closed" | "journey.running" | "journey.not_filed" | "journey.nothing_to_confirm" | "tunnel.medium_filed" | "decision.not_found" | "decision.not_pending" | "decision.not_settled" | "decision.started" | "decision.folder_taken" | "decision.medium_gone" | "tracker.not_found" | "tracker.broken_obligation_not_found" | "download.not_found" | "download.client_unavailable" | "cross_seed.not_running" | "cross_seed.duplicate" | "cross_seed.engine_off" | "cross_seed.not_searchable" | "cross_seed.not_uploadable" | "cross_seed.already_published" | "cross_seed.unanswered" | "cross_seed.sheet_changed" | "cross_seed.draft_exists" | "cross_seed.no_draft" | "cross_seed.draft_missing" | "cross_seed.tracker_unavailable" | "maintenance.action_unknown" | "maintenance.duplicate" | "maintenance.dry_run_first" | "maintenance.journal_unavailable" | "configuration.file_unknown" | "configuration.invalid" | "configuration.password_in_url" | "tracker.still_failing" | "secret.unknown" | "secret.invalid" | "restart.not_configured";
         /** @description A PLEX SIGN-IN STARTED on the server: its PIN, and Plex's page where the person confirms it (round 4 P-2 = B). */
         StartedPlexSignIn: {
             /** @description the PIN's key, the one `signInWithPlex` takes */
@@ -4269,6 +4337,8 @@ export interface components {
             tracker: string | null;
             /** @description how many of its media folders this deletion removed from the disks. 0 on `deleted` when no folder was left to remove (the disks no longer listed them: only its library row went, and a folder renamed outside the application is listed again by the next scan); above 0 on `kept` when a later folder's removal failed after an earlier one went. A medium in several folders is otherwise deleted whole or not at all: one folder a tracker is owed, on a disk that is not mounted or that does not resolve keeps every folder of it */
             foldersDeleted: number;
+            /** @description how many of its media folders are still on the disks with part of their files gone, their removal having failed on the way: 0 on `deleted` */
+            foldersPartlyDeleted: number;
         };
         /** @description What deleting ONE medium would do now, read without deleting anything: the deletion's own verdict, from the same plan (its library row, its folders on the disks), the same deletion authority asked of each folder and the same sandbox guard. Nothing is locked: a deletion asked afterwards may still be refused `library.locked`, and a folder's seeding may change between the two. */
         LibraryDeletionPreview: {
@@ -4427,6 +4497,53 @@ export interface components {
             movies: number;
             /** @description the shows */
             shows: number;
+        };
+        /** @description one folder of a medium several library folders hold, with what tells it from the others (§ 8) */
+        SameIdFolder: {
+            /** @description what names it in an act */
+            id: string;
+            disk: string;
+            /** @description `<category>/<media folder>` */
+            folder: string;
+            videos: number;
+            /** @description what its videos weigh together */
+            sizeBytes: number;
+            /** @description among its videos, the most files first; empty when none was read */
+            resolutions: string[];
+            codecs: string[];
+            /** @description language codes */
+            audioLanguages: string[];
+            subtitleLanguages: string[];
+            /** @description the episodes it holds, `S01E02`, in order; none for a film. What one folder holds and another does not is read from the two lists */
+            episodes: string[];
+            /** @description the files beside its videos a deletion would lose for good: extras, external audio… */
+            otherFiles: number;
+            /**
+             * @description why it cannot be acted on, null when it can: its disk is not mounted, it cannot be read whole, its videos on disk are not the index's, another entry holds files in it. One such folder refuses « keep this one » for all
+             * @enum {string|null}
+             */
+            block: "disk_unreachable" | "unreadable" | "files_differ" | "shared" | null;
+            /**
+             * @description why a kept medium was kept, null when it went. `seed_rules_unwritten`: one of its folders is seeded for a tracker whose seeding rules are not written (no economy in the configuration), so nothing is known of what it is owed, and it is kept until they are or its torrent leaves the client (`tracker` names it); `seed_owed`: a tracker is still owed seeding of one of its folders; `seed_state_unrecorded`: a torrent filed into its folders has no recorded seeding state (no obligation row, or one naming no tracker), so what it owes is unknown, and it is kept until the seed-obligation pass records it or its torrent leaves the client (row 873); `disk_unreachable`: one of its folders is on a disk that is not mounted; `failed`: removing one of its folders failed; `outside_sandbox`: in a sandbox (the preprod, the dev environment), one of its folders lies outside the environment's own marked roots — prod's library, copied into the preprod's index — and the environment removes none of its folders, every one judged before any is removed (row 718). When several hold, the first in that order is answered, save that `failed` outranks `outside_sandbox`
+             * @enum {string|null}
+             */
+            kept: "seed_rules_unwritten" | "seed_owed" | "seed_state_unrecorded" | "disk_unreachable" | "failed" | "outside_sandbox" | null;
+            /** @description on `seed_owed`: when the seeding owed is met, Unix-epoch seconds — the latest over its folders — or null when the store does not know it; null for any other reason */
+            owedUntil: number | null;
+            /** @description on `seed_rules_unwritten`: the tracker whose seeding rules are not written, as the obligation names it (row 832); null for any other reason */
+            tracker: string | null;
+        };
+        /** @description a provider id several library folders, or several library entries, hold */
+        SameIdMedium: {
+            ref: components["schemas"]["MediaRef"];
+            /** @enum {string} */
+            kind: "movie" | "show";
+            title: string;
+            /** @description its library entries that hold no file: keeping a folder removes them */
+            emptyEntries: number;
+            folders: components["schemas"]["SameIdFolder"][];
+            /** @description the state of the folders and of their videos, given back by an act on them */
+            seen: string;
         };
     };
     responses: {
@@ -8606,6 +8723,41 @@ export interface operations {
             503: components["responses"]["Problem"];
         };
     };
+    deleteAccount: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description the account */
+                accountId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description it is gone */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
     updateAccount: {
         parameters: {
             query?: never;
@@ -9180,6 +9332,121 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccountSummary"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readLibraryDuplicates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the media, by kind then id; empty when every id names one folder */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SameIdMedium"][];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    keepLibraryFolder: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    ref: components["schemas"]["MediaRef"];
+                    /** @enum {string} */
+                    kind: "movie" | "show";
+                    /** @description the `id` of the folder that stays */
+                    keep: string;
+                    /** @description the state of the folders and of their videos, given back by an act on them */
+                    seen: string;
+                };
+            };
+        };
+        responses: {
+            /** @description what was done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryDeletion"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    reidentifyLibraryFolder: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    ref: components["schemas"]["MediaRef"];
+                    /** @enum {string} */
+                    kind: "movie" | "show";
+                    /** @description the `id` of the folder */
+                    folder: string;
+                    /** @description the state of the folders and of their videos, given back by an act on them */
+                    seen: string;
+                };
+            };
+        };
+        responses: {
+            /** @description the decision that waits */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        decisionId: string;
+                        /** @description the folder the decision settles */
+                        folder: string;
+                        candidatesCount: number;
+                    };
                 };
             };
             400: components["responses"]["Problem"];

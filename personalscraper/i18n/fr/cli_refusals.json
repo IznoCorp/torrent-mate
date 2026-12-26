@@ -33,6 +33,9 @@
     "access_admin_only": "Seul un Admin coupe ou rétablit l'accès d'un compte.",
     "owner_access": "L'accès du propriétaire du serveur ne se coupe jamais.",
     "own_access": "Un Admin ne peut pas couper son propre accès.",
+    "delete_admin_only": "Seul un Admin supprime un compte.",
+    "owner_delete": "Le compte du propriétaire du serveur ne se supprime jamais.",
+    "own_delete": "Un Admin ne peut pas supprimer son propre compte.",
     "admin_owner_only": "Seul le propriétaire du serveur donne le rôle Admin.",
     "owner_admin": "Le compte du propriétaire du serveur ne quitte jamais le rôle Admin."
   },
@@ -80,6 +83,8 @@
     "unavailable": "Un fournisseur de métadonnées n'a pas répondu ; réessayez plus tard."
   },
   "library": {
+    "folder_unreadable": "Un des dossiers de ce média ne peut pas être lu en entier : rien n'a été fait.",
+    "folders_changed": "Les dossiers de ce média ont changé depuis leur affichage : rien n'a été fait. Relisez-les, puis décidez.",
     "locked": "Le pipeline tient la médiathèque : réessayez à la fin de l'exécution ; rien n'a été supprimé.",
     "obligations_unreadable": "Les obligations de partage sont illisibles : rien n'a été supprimé tant qu'on ne sait pas ce qu'un tracker attend encore.",
     "unavailable": "L'index de la médiathèque (library.db) est illisible ou absent ; rien n'a été lu ni changé."

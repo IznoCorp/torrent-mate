@@ -202,11 +202,13 @@ class AccountRefModel(ContractModel):
 
     Attributes:
         id: The account's key.
-        name: Its display name.
+        name: Its display name; the one it had, once deleted.
+        removed: True for a deleted account; left out for any other.
     """
 
     id: str
     name: str
+    removed: bool | None = None
 
     @classmethod
     def from_ref(cls, ref: AccountRef) -> AccountRefModel:
@@ -218,7 +220,7 @@ class AccountRefModel(ContractModel):
         Returns:
             The body.
         """
-        return cls(id=ref.id, name=ref.name)
+        return cls(id=ref.id, name=ref.name, removed=True) if ref.removed else cls(id=ref.id, name=ref.name)
 
 
 class AskCountsModel(ContractModel):

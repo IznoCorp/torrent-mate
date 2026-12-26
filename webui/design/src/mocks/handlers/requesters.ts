@@ -104,7 +104,9 @@ export function withAcquisitionFacts(follows: Schemas["Follow"][]): Schemas["Fol
 function setOwn(followedId: string, change: Preference): unknown {
   const follow = followForKey(followedId);
   if (follow === undefined) return refused(MISSING, NO_SUCH);
-  if (!requestersOf(follow.title).some((one) => one.id === signedInId())) return refused(FORBIDDEN, NOT_THEIRS);
+  // THE EXCEPTION IS THE ACQUISITION'S: who pilots every one settles it too. A floor and a pause are each account's own.
+  const pilots = change.subtitles !== undefined && signedInRights().holds("acquisition.pilot.any");
+  if (!pilots && !requestersOf(follow.title).some((one) => one.id === signedInId())) return refused(FORBIDDEN, NOT_THEIRS);
   const preferences = preferencesOf(follow.title);
   // THE EXCEPTION IS THE ACQUISITION'S, whoever asked it: withdrawn by one requester, it is withdrawn.
   if (change.subtitles !== undefined) for (const one of Object.values(preferences)) one.subtitles = change.subtitles;

@@ -128,3 +128,19 @@ describe("a cut account", () => {
     expect(sessionEnded()).toBe(false);
   });
 });
+
+describe("deleteAccount", () => {
+  beforeEach(() => resetMockState());
+
+  it("takes the account off the roster, ends its sessions, and answers 404 the second time", () => {
+    expect(ask("DELETE", `/accounts/${LINKED}`)).toEqual({ ok: true });
+    expect(ask("GET", "/accounts").accounts?.some((one) => one.id === LINKED)).toBe(false);
+    expect(ask("DELETE", `/accounts/${LINKED}`).coded?.code).toBe("account.unknown");
+  });
+
+  it("refuses the owner's account, and a caller who is not Admin before the account is looked up", () => {
+    expect(ask("DELETE", `/accounts/${ACCOUNT.id}`).coded?.code).toBe("account.owner_delete");
+    identityDials.setIdentity(LINKED);
+    expect(ask("DELETE", "/accounts/nobody").coded?.code).toBe("account.delete_admin_only");
+  });
+});

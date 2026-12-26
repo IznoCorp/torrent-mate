@@ -1,0 +1,161 @@
+"""The index of a library folder scraped in place under another identity.
+
+A correction rewrites a folder's NFO, and may rename the folder; the files' own rows follow in
+:func:`~personalscraper.dispatch.post_maintenance.run_scoped_refresh`, which creates no ``media_item``. Without a
+row of its own, the folder's files stayed under the medium it is no longer, or under no medium at all.
+
+Two moves, around that refresh. :func:`stage_corrected_folder` gives the folder the row its new NFO names, once
+the row it leaves points at another folder of its own, if it has one: a row in two folders is never renamed whole
+by one of them. :func:`retire_emptied` removes the rows the folder left holding no file.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Sequence
+from contextlib import closing
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from personalscraper.core.identity import ItemId
+from personalscraper.core.sqlite import apply_pragmas, refuse_newer_schema
+from personalscraper.indexer.deletion import forget_copy_files, remove_items
+from personalscraper.indexer.duplicates import item_copies
+from personalscraper.indexer.migrations import MIGRATIONS_DIR as LIBRARY_MIGRATIONS_DIR
+from personalscraper.indexer.release_linker import relink_after_rename
+from personalscraper.indexer.repos.item_repo import find_id_by_dispatch_path
+from personalscraper.indexer.scanner._modes._item_stage import _category_dirs_on_disk, scan_and_stage_dir
+from personalscraper.logger import get_logger
+
+if TYPE_CHECKING:
+    from personalscraper.conf.models.config import Config
+    from personalscraper.conf.models.disks import DiskConfig
+    from personalscraper.indexer.schema import MediaItemKind
+
+log = get_logger("indexer.reidentify")
+
+__all__ = ["retire_emptied", "stage_corrected_folder"]
+
+#: ``deleted_item.reason`` of a row whose one folder was given to another medium.
+RETIRED_REASON = "reidentified"
+
+
+def _connected(db_path: Path) -> sqlite3.Connection:
+    """Open the index for writing.
+
+    Args:
+        db_path: Path of ``library.db``.
+
+    Returns:
+        The connection, in autocommit.
+    """
+    conn = sqlite3.connect(str(db_path), isolation_level=None)
+    refuse_newer_schema(conn, LIBRARY_MIGRATIONS_DIR)
+    apply_pragmas(conn)
+    return conn
+
+
+def _files_of(conn: sqlite3.Connection, folders: Sequence[Path]) -> list[tuple[int, int | None, str]]:
+    """The live files the index holds below some folders.
+
+    Args:
+        conn: The index.
+        folders: The folders.
+
+    Returns:
+        Each file's id, the row holding it (``None`` when none does) and its path.
+    """
+    found: list[tuple[int, int | None, str]] = []
+    for folder in folders:
+        found.extend(
+            conn.execute(
+                "SELECT f.id, COALESCE(r.item_id, s.item_id), d.mount_path || '/' || p.rel_path || '/' || f.filename"
+                " FROM media_file f"
+                " LEFT JOIN media_release r ON r.id = f.release_id"
+                " LEFT JOIN episode e ON e.id = r.episode_id LEFT JOIN season s ON s.id = e.season_id"
+                " JOIN path p ON p.id = f.path_id JOIN disk d ON d.id = p.disk_id"
+                " WHERE f.deleted_at IS NULL"
+                " AND substr(d.mount_path || '/' || p.rel_path || '/', 1, length(:folder)) = :folder",
+                {"folder": f"{folder}/"},
+            ).fetchall()
+        )
+    return found
+
+
+def _owners(conn: sqlite3.Connection, folders: Sequence[Path]) -> list[int]:
+    """The rows that own some folders: by their dispatch folder, and by the files they hold there.
+
+    Args:
+        conn: The index.
+        folders: The folder before its scrape, and after it.
+
+    Returns:
+        Their ids, each once.
+    """
+    found = [find_id_by_dispatch_path(conn, str(folder)) for folder in folders]
+    found.extend(item_id for _file_id, item_id, _path in _files_of(conn, folders))
+    return [one for one in dict.fromkeys(found) if one is not None]
+
+
+def stage_corrected_folder(
+    config: Config, disk: DiskConfig, folder: Path, scraped: Path, kind: MediaItemKind
+) -> list[int]:
+    """Give a corrected folder the row its new NFO names, before its files are refreshed.
+
+    Args:
+        config: The configuration, naming the categories and ``library.db``.
+        disk: The disk holding the folder.
+        folder: The folder before its scrape.
+        scraped: The folder after it.
+        kind: ``"movie"`` or ``"show"``.
+
+    Returns:
+        The rows that owned the folder until now and are not its new row, for :func:`retire_emptied`.
+        Empty when the folder lies in no category of the disk: nothing was written.
+
+    Raises:
+        sqlite3.Error: When the index cannot be read or written.
+    """
+    db_path = config.indexer.db_path
+    assert db_path is not None  # resolved by the config loader
+    category = next((one for one, root in _category_dirs_on_disk(config, disk) if scraped.parent == root), None)
+    if category is None:
+        log.warning("indexer.reidentify.no_category", folder=str(scraped))
+        return []
+    with closing(_connected(db_path)) as conn:
+        owners = _owners(conn, list(dict.fromkeys((folder, scraped))))
+        own = {str(folder), str(scraped)}
+        for owner in owners:
+            others = [
+                (copy.disk_label, Path(copy.mount_path) / copy.spellings[0])
+                for copy in item_copies(conn, owner)
+                if copy.mount_path is not None and str(Path(copy.mount_path) / copy.spellings[0]) not in own
+            ]
+            if others:
+                label, stays = others[0]
+                # NO FILE IS FORGOTTEN: the row only stops naming the folder it is about to leave.
+                forget_copy_files(db_path, ItemId(owner), [], kept_disk=label, kept_folder=stays)
+        staged = scan_and_stage_dir(conn, scraped, disk, category, kind)
+        # A folder that kept its name keeps its files' rows: the refresh sees nothing moved, so they follow here.
+        for file_id, _item_id, path in _files_of(conn, [scraped]) if staged is not None else ():
+            relink_after_rename(conn, file_id, path)
+    log.info("indexer.reidentify.staged", folder=str(scraped), item_id=staged, owners=owners)
+    return [owner for owner in owners if owner != staged] if staged is not None else []
+
+
+def retire_emptied(db_path: Path, owners: Sequence[int]) -> int:
+    """Remove the rows a corrected folder left with no live file: they name a medium the library does not hold.
+
+    Args:
+        db_path: Path of ``library.db``.
+        owners: What :func:`stage_corrected_folder` returned, once the folder's files were refreshed.
+
+    Returns:
+        The rows removed.
+
+    Raises:
+        sqlite3.Error: When the index cannot be read or written.
+    """
+    with closing(_connected(db_path)) as conn:
+        emptied = [ItemId(owner) for owner in owners if not item_copies(conn, owner)]
+    return remove_items(db_path, emptied, journal=None, actor="tunnel", reason=RETIRED_REASON)

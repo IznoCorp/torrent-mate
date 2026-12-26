@@ -98,6 +98,21 @@ describe("a tap where a layer has just brought a control", () => {
     expect(taps.landed(AT)).toBe(true);
   });
 
+  it("is refused on what a dialog uncovered, though the dialog's shorter slide is over", () => {
+    // « Couper l'accès » tapped twice opened the role's panel behind the closing confirmation (dev, 2026-12-26).
+    for (const [gap, taken] of [[150, false], [350, false], [400, false], [460, true]] as const) {
+      page.control = FIRST;
+      const taps = guard();
+      taps.landed(AT);
+      taps.layerMoves(300);
+      page.control = SECOND;
+      page.now += 50;
+      taps.look();
+      page.now += gap - 50;
+      expect(taps.landed(AT), `${gap} ms`).toBe(taken);
+    }
+  });
+
   it("is refused again while a burst goes on after the layer is still", () => {
     const taps = guard();
     taps.landed(AT);

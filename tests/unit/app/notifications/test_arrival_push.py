@@ -29,6 +29,8 @@ from tests.fixtures.event_samples import EVENT_SAMPLE_FACTORIES
 
 _FOLLOWER = "account-follower"
 _STRANGER = "account-stranger"
+_NEIGHBOUR = "account-neighbour"
+_ADMIN = "account-admin"
 _ARRIVED = "acquisition.arrived"
 _RUN = "run-one"
 
@@ -109,6 +111,7 @@ def store(tmp_path: Path) -> Iterator[AppStore]:
     )
     app_store.accounts.insert_account(_account(_FOLLOWER, "role-follower"))
     app_store.accounts.insert_account(_account(_STRANGER, "role-stranger"))
+    app_store.accounts.insert_account(_account(_NEIGHBOUR, "role-follower"))
     try:
         yield app_store
     finally:
@@ -125,6 +128,19 @@ def push() -> _Push:
     return _Push()
 
 
+def _asked_by_the_follower(ref: MediaRef | None, kind: str | None) -> list[str]:
+    """Every medium of this file was asked for by :data:`_FOLLOWER`; one with no id by nobody.
+
+    Args:
+        ref: The medium.
+        kind: Its kind.
+
+    Returns:
+        The accounts that asked.
+    """
+    return [] if ref is None else [_FOLLOWER]
+
+
 def _relay(store: AppStore, push: _Push, memory: PushMemory | None = None) -> PushRelay:
     """A relay over the store, its sends run at once.
 
@@ -136,7 +152,14 @@ def _relay(store: AppStore, push: _Push, memory: PushMemory | None = None) -> Pu
     Returns:
         The relay, not yet subscribed.
     """
-    return PushRelay(AppStoreAccounts(store), AppStoreSwitches(store), push, defer=lambda send: send(), memory=memory)
+    return PushRelay(
+        AppStoreAccounts(store),
+        AppStoreSwitches(store),
+        push,
+        defer=lambda send: send(),
+        memory=memory,
+        asked_by=_asked_by_the_follower,
+    )
 
 
 @pytest.fixture
@@ -227,11 +250,39 @@ def test_a_film_filed_by_the_dispatch_pushes_its_arrival_to_the_follower(bus: Ev
     assert message.language == "fr"
 
 
-def test_a_medium_with_no_reference_lands_on_the_library(bus: EventBus, push: _Push) -> None:
-    """With no NFO id the event names no sheet: the tap opens the library, the title is still the folder's."""
+def _reads_everyone(store: AppStore) -> None:
+    """Add :data:`_ADMIN`, an account that reads every acquisition.
+
+    Args:
+        store: The store.
+    """
+    rights = frozenset({Right.ACQUISITION_FOLLOW, Right.ACQUISITION_SEE_OTHERS})
+    store.roles.insert_role(
+        Role(id=RoleId("role-reads-all"), name="reads all", kind=RoleKind.ORDINARY, rights=rights), now=1.0
+    )
+    store.accounts.insert_account(_account(_ADMIN, "role-reads-all"))
+
+
+def test_an_arrival_is_told_to_who_asked_for_it_and_to_who_reads_everyone(
+    bus: EventBus, push: _Push, store: AppStore
+) -> None:
+    """A neighbour that follows other titles is not told what the follower asked for; the Admin is."""
+    _reads_everyone(store)
+
+    bus.emit(_film())
+
+    assert sorted(account for account, _ in _arrivals(push)) == [_ADMIN, _FOLLOWER]
+
+
+def test_a_medium_nobody_asked_for_is_told_to_who_reads_everyone_alone(
+    bus: EventBus, push: _Push, store: AppStore
+) -> None:
+    """With no NFO id nobody's ask is found; the tap opens the library, the title is still the folder's."""
+    _reads_everyone(store)
     bus.emit(_film(media_ref=None))
 
-    [(_, message)] = _arrivals(push)
+    [(account, message)] = _arrivals(push)
+    assert account == _ADMIN
     assert message.params == {"title": _FILM}
     assert message.link == "/media"
 

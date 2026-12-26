@@ -1,6 +1,21 @@
 {
   "components": {
     "schemas": {
+      "AccountDeleted": {
+        "additionalProperties": false,
+        "description": "``deleteAccount``'s acknowledgement.\n\nAttributes:\n    ok: Always true: the account is gone.",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "title": "AccountDeleted",
+        "type": "object"
+      },
       "AccountModel": {
         "additionalProperties": false,
         "description": "The contract's ``Account``: who is signed in, and what the instance forbids.\n\nAttributes:\n    name: The display name.\n    email: The e-mail.\n    avatar: The picture's address \u2014 its Plex avatar, else its Gravatar; absent for an\n        account that has neither.\n    id: The account's key.\n    role: Its one role.\n    sign_in_kind: How it signs in.\n    forbidden_writes: The instance's forbidden writes.\n    language: The language it is spoken to in.",
@@ -59,7 +74,7 @@
       },
       "AccountRefModel": {
         "additionalProperties": false,
-        "description": "The contract's ``AccountRef``: an account named by another answer, a requester.\n\nAttributes:\n    id: The account's key.\n    name: Its display name.",
+        "description": "The contract's ``AccountRef``: an account named by another answer, a requester.\n\nAttributes:\n    id: The account's key.\n    name: Its display name; the one it had, once deleted.\n    removed: True for a deleted account; left out for any other.",
         "properties": {
           "id": {
             "title": "Id",
@@ -68,6 +83,17 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "removed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Removed"
           }
         },
         "required": [
@@ -404,7 +430,7 @@
       },
       "CardAccountModel": {
         "additionalProperties": false,
-        "description": "The contract's ``CardAccount``: an account a card's ``requesters`` names, with where it asked.\n\nEach requester carries its OWN ``via``: a series one account requested and another follows says\nboth, where the card's single ``requester`` can only name the first asker's (row 586).\n\nAttributes:\n    id: The account's key.\n    name: Its display name.\n    via: Where this account asked; always set by the server, optional on the wire so an older answer still reads.",
+        "description": "The contract's ``CardAccount``: an account a card's ``requesters`` names, with where it asked.\n\nEach requester carries its OWN ``via``: a series one account requested and another follows says\nboth, where the card's single ``requester`` can only name the first asker's (row 586).\n\nAttributes:\n    id: The account's key.\n    name: Its display name; the one it had, once deleted.\n    removed: True for a deleted account; left out for any other.\n    via: Where this account asked; always set by the server, optional on the wire so an older answer still reads.",
         "properties": {
           "id": {
             "title": "Id",
@@ -413,6 +439,17 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "removed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Removed"
           },
           "via": {
             "anyOf": [
@@ -2545,6 +2582,17 @@
         "title": "EpisodeModel",
         "type": "object"
       },
+      "FolderBlock": {
+        "description": "Why a folder cannot be acted on: neither deleted, nor kept in place of the others.",
+        "enum": [
+          "disk_unreachable",
+          "unreadable",
+          "files_differ",
+          "shared"
+        ],
+        "title": "FolderBlock",
+        "type": "string"
+      },
       "FollowCompletenessModel": {
         "additionalProperties": false,
         "description": "The contract's ``FollowCompleteness``: what has aired against what the library holds, per season.\n\nAttributes:\n    followed_id: The follow's key, ``<provider>:<providerId>``, as the follow operations name it (K3-G15).\n    title: Its title.\n    kind: ``show`` or ``movie`` (a film has no seasons).\n    seasons: Its seasons, newest first; empty for a film or with no cached catalogue.\n    source: ``cache``, ``catalogue`` when the library catalogue answered for an empty cache, or\n        ``unknown`` when neither holds the show.\n    provider_catalog_empty: Reserved for a detect-confirmed empty catalogue: never set today.\n    catalog_refreshed_at: Epoch seconds of the detect pass that wrote the cache, ``None`` without one.",
@@ -3567,6 +3615,39 @@
         "title": "JourneyStageModel",
         "type": "object"
       },
+      "KeepLibraryFolderBody": {
+        "additionalProperties": false,
+        "description": "``keepLibraryFolder``'s request: the one folder of a medium that stays.\n\nAttributes:\n    ref: The id several folders hold.\n    kind: What it names.\n    keep: The folder that stays, by its ``id``.\n    seen: The state of the folders the confirmation showed.",
+        "properties": {
+          "keep": {
+            "title": "Keep",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "ref": {
+            "$ref": "#/components/schemas/MediaRefModel"
+          },
+          "seen": {
+            "title": "Seen",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "kind",
+          "keep",
+          "seen"
+        ],
+        "title": "KeepLibraryFolderBody",
+        "type": "object"
+      },
       "KeptBecause": {
         "enum": [
           "library",
@@ -3675,10 +3756,14 @@
       },
       "LibraryDeletion": {
         "additionalProperties": false,
-        "description": "The contract's ``LibraryDeletion``: what the deletion did to one medium (operator ruling R2).\n\nAttributes:\n    ref: The medium, as the request named it.\n    outcome: ``deleted`` when it went, ``kept`` when it is still in the library.\n    reason: Why a kept medium was kept, ``None`` when it went; ``outside_sandbox`` when, in a\n        sandbox, the guard refused one of its folders and none of them was removed (row 718).\n    owed_until: On ``seed_owed``, when the seeding is met, epoch seconds, ``None`` when\n        the authority does not know it; ``None`` for any other reason.\n    tracker: On ``seed_rules_unwritten``, the tracker whose seeding rules are not written\n        (row 832); ``None`` for any other reason.\n    folders_deleted: How many of its media folders this deletion removed from the disks: 0 on\n        ``deleted`` when none was left to remove (only its rows went), above 0 on ``kept`` when\n        a later folder's removal failed after an earlier one went.",
+        "description": "The contract's ``LibraryDeletion``: what the deletion did to one medium (operator ruling R2).\n\nAttributes:\n    ref: The medium, as the request named it.\n    outcome: ``deleted`` when it went, ``kept`` when it is still in the library.\n    reason: Why a kept medium was kept, ``None`` when it went; ``outside_sandbox`` when, in a\n        sandbox, the guard refused one of its folders and none of them was removed (row 718).\n    owed_until: On ``seed_owed``, when the seeding is met, epoch seconds, ``None`` when\n        the authority does not know it; ``None`` for any other reason.\n    tracker: On ``seed_rules_unwritten``, the tracker whose seeding rules are not written\n        (row 832); ``None`` for any other reason.\n    folders_deleted: How many of its media folders this deletion removed from the disks: 0 on\n        ``deleted`` when none was left to remove (only its rows went), above 0 on ``kept`` when\n        a later folder's removal failed after an earlier one went.\n    folders_partly_deleted: How many of its media folders are still there with part of their files\n        gone, their removal having failed on the way.",
         "properties": {
           "foldersDeleted": {
             "title": "Foldersdeleted",
+            "type": "integer"
+          },
+          "foldersPartlyDeleted": {
+            "title": "Folderspartlydeleted",
             "type": "integer"
           },
           "outcome": {
@@ -3736,7 +3821,8 @@
           "reason",
           "owedUntil",
           "tracker",
-          "foldersDeleted"
+          "foldersDeleted",
+          "foldersPartlyDeleted"
         ],
         "title": "LibraryDeletion",
         "type": "object"
@@ -7207,6 +7293,9 @@
           "account.access_admin_only",
           "account.owner_access",
           "account.own_access",
+          "account.delete_admin_only",
+          "account.owner_delete",
+          "account.own_delete",
           "account.admin_owner_only",
           "account.owner_admin",
           "role.unknown",
@@ -7240,6 +7329,8 @@
           "media.outside_sandbox",
           "provider.unavailable",
           "provider.key_refused",
+          "library.folders_changed",
+          "library.folder_unreadable",
           "library.locked",
           "library.obligations_unreadable",
           "library.unavailable",
@@ -7332,6 +7423,64 @@
           "count"
         ],
         "title": "RefusalCountModel",
+        "type": "object"
+      },
+      "ReidentifiedFolder": {
+        "additionalProperties": false,
+        "description": "``reidentifyLibraryFolder``'s answer: the decision its identity awaits.\n\nAttributes:\n    decision_id: The decision.\n    folder: The folder it settles.\n    candidates_count: How many candidates it offers.",
+        "properties": {
+          "candidatesCount": {
+            "title": "Candidatescount",
+            "type": "integer"
+          },
+          "decisionId": {
+            "title": "Decisionid",
+            "type": "string"
+          },
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decisionId",
+          "folder",
+          "candidatesCount"
+        ],
+        "title": "ReidentifiedFolder",
+        "type": "object"
+      },
+      "ReidentifyLibraryFolderBody": {
+        "additionalProperties": false,
+        "description": "``reidentifyLibraryFolder``'s request: the folder that is another medium.\n\nAttributes:\n    ref: The id several folders hold.\n    kind: What it names.\n    folder: The folder, by its ``id``.\n    seen: The state of the folders shown.",
+        "properties": {
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "ref": {
+            "$ref": "#/components/schemas/MediaRefModel"
+          },
+          "seen": {
+            "title": "Seen",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "kind",
+          "folder",
+          "seen"
+        ],
+        "title": "ReidentifyLibraryFolderBody",
         "type": "object"
       },
       "ReleaseModel": {
@@ -7557,7 +7706,7 @@
       },
       "RequesterModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Requester``: who asked for a card's medium, and where.\n\nAttributes:\n    name: The account's display name.\n    via: Where it asked.",
+        "description": "The contract's ``Requester``: who asked for a card's medium, and where.\n\nAttributes:\n    name: The account's display name; the one it had, once deleted.\n    via: Where it asked.",
         "properties": {
           "name": {
             "title": "Name",
@@ -8068,7 +8217,7 @@
         "type": "object"
       },
       "RunErrorCode": {
-        "description": "Why a run failed when the engine itself says so: a closed set the interface words.\n\nIt is the contract's ``RunDetail.errorCode``.\n\nAn exception's text and a child's output tail are not codes: they stay in ``error`` verbatim.\nEach code travels with its facts (``error_params``), so the interface words them in the\nreader's language. ``NFO_NO_ID`` is a tunnel's Plex check refused for want of an id in the filed\nfolder's NFO (``folder``).\n\nThe tunnel's other refusals, each raised by the rung's kernel with its facts: ``NO_FILED_FOLDER``,\n``NO_TORRENT_CLIENT``, ``NO_MEDIUM`` (none), ``TORRENT_NOT_COMPLETED`` (``hash``), ``INGEST_REFUSED``\n(``kind``, ``reason``), ``SORT_REFUSED`` (``status``, ``detail``), ``CLEAN_FAILED`` and\n``ENFORCE_FAILED`` (``problems``), ``SCRAPE_FAILED`` (``error``), ``PROVIDER_KEY_REFUSED`` (``provider``:\nevery provider of the scrape's chain answered 401 or 403, said so instead of its own text), ``VERIFY_BLOCKED`` and\n``VERIFY_BLOCKED_AT_DISPATCH`` (``status``, ``checks``), ``DISPATCH_REFUSED`` (``action``, ``reason``,\nand ``refusal``: ``outside_sandbox`` when a sandbox's guard refused the destination).\n\nA job the worker runs in its own process: ``JOB_FAILED`` when its body answered a failing exit code\n(``code``), ``CONFIG_INVALID`` when the providers' configuration refused to load, ``ENGINE_ERROR`` for\nany other exception (``kind``, its class), ``HEALTH_ANOMALIES`` when the health check found something\n(``count``, and whichever of ``services``, ``disks``, ``log_errors``, ``log_unreadable`` it found). The\nexception's text and the anomaly lines stay in ``error``, which the interface shows as a detail.\n\nAn acquisition pass that ends its job without an exception names why (none carries a fact):\n``SEARCH_INCONCLUSIVE`` when the search could verify no item (the trackers did not answer: an outage\nis no absence), ``FOLLOW_NOT_ACTIVE`` when the follow the job names does not exist or is not active,\n``RELEASE_GONE`` when the release a person picked is no longer offered, ``RELEASE_NOT_TAKEN`` when it\nwas not taken for another reason; a prime with no torrent client is ``NO_TORRENT_CLIENT``.",
+        "description": "Why a run failed when the engine itself says so: a closed set the interface words.\n\nIt is the contract's ``RunDetail.errorCode``.\n\nAn exception's text and a child's output tail are not codes: they stay in ``error`` verbatim.\nEach code travels with its facts (``error_params``), so the interface words them in the\nreader's language. ``NFO_NO_ID`` is a tunnel's Plex check refused for want of an id in the filed\nfolder's NFO (``folder``).\n\nThe tunnel's other refusals, each raised by the rung's kernel with its facts: ``NO_FILED_FOLDER``,\n``NO_TORRENT_CLIENT``, ``NO_MEDIUM`` (none), ``TORRENT_NOT_COMPLETED`` (``hash``), ``INGEST_REFUSED``\n(``kind``, ``reason``), ``SORT_REFUSED`` (``status``, ``detail``), ``CLEAN_FAILED`` and\n``ENFORCE_FAILED`` (``problems``), ``SCRAPE_FAILED`` (``error``), ``PROVIDER_KEY_REFUSED`` (``provider``:\nevery provider of the scrape's chain answered 401 or 403, said so instead of its own text),\n``LIBRARY_FOLDER_TAKEN`` (``folder``: a filed medium scraped in place would take the name of another library\nfolder, and the two are never merged), ``VERIFY_BLOCKED`` and ``VERIFY_BLOCKED_AT_DISPATCH`` (``status``,\n``checks``), ``DISPATCH_REFUSED`` (``action``, ``reason``, and ``refusal``: ``outside_sandbox`` when a sandbox's\nguard refused the destination).\n\nA job the worker runs in its own process: ``JOB_FAILED`` when its body answered a failing exit code\n(``code``), ``CONFIG_INVALID`` when the providers' configuration refused to load, ``ENGINE_ERROR`` for\nany other exception (``kind``, its class), ``HEALTH_ANOMALIES`` when the health check found something\n(``count``, and whichever of ``services``, ``disks``, ``log_errors``, ``log_unreadable`` it found). The\nexception's text and the anomaly lines stay in ``error``, which the interface shows as a detail.\n\nAn acquisition pass that ends its job without an exception names why (none carries a fact):\n``SEARCH_INCONCLUSIVE`` when the search could verify no item (the trackers did not answer: an outage\nis no absence), ``FOLLOW_NOT_ACTIVE`` when the follow the job names does not exist or is not active,\n``RELEASE_GONE`` when the release a person picked is no longer offered, ``RELEASE_NOT_TAKEN`` when it\nwas not taken for another reason; a prime with no torrent client is ``NO_TORRENT_CLIENT``.",
         "enum": [
           "queue_timeout",
           "requeue_timeout",
@@ -8082,6 +8231,7 @@
           "clean_failed",
           "scrape_failed",
           "provider_key_refused",
+          "library_folder_taken",
           "enforce_failed",
           "verify_blocked",
           "verify_blocked_at_dispatch",
@@ -8290,6 +8440,186 @@
           "subject"
         ],
         "title": "RunSummary",
+        "type": "object"
+      },
+      "SameIdFolderModel": {
+        "additionalProperties": false,
+        "description": "One folder of a medium several library folders hold, with what tells it from the others.\n\nAttributes:\n    id: What names it in an act.\n    disk: Its disk.\n    folder: ``<category>/<media folder>``.\n    videos: Its video files.\n    size_bytes: What they weigh together.\n    resolutions: The resolutions among them, the most files first.\n    codecs: The video codecs among them, likewise.\n    audio_languages: The languages of their audio tracks.\n    subtitle_languages: The languages their subtitles name.\n    episodes: The episodes they hold, in order; none for a film.\n    other_files: The files beside its videos that a deletion would lose for good.\n    block: Why it cannot be acted on, ``None`` when it can.\n    kept: Why a deletion would keep it now, ``None`` when it would go.\n    owed_until: On a seeding owed, when it is met, epoch seconds.\n    tracker: On seeding rules that are not written, the tracker.",
+        "properties": {
+          "audioLanguages": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Audiolanguages",
+            "type": "array"
+          },
+          "block": {
+            "enum": [
+              "disk_unreachable",
+              "unreadable",
+              "files_differ",
+              "shared",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "codecs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Codecs",
+            "type": "array"
+          },
+          "disk": {
+            "title": "Disk",
+            "type": "string"
+          },
+          "episodes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Episodes",
+            "type": "array"
+          },
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kept": {
+            "enum": [
+              "seed_rules_unwritten",
+              "seed_owed",
+              "seed_state_unrecorded",
+              "disk_unreachable",
+              "failed",
+              "outside_sandbox",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "otherFiles": {
+            "title": "Otherfiles",
+            "type": "integer"
+          },
+          "owedUntil": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oweduntil"
+          },
+          "resolutions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Resolutions",
+            "type": "array"
+          },
+          "sizeBytes": {
+            "title": "Sizebytes",
+            "type": "integer"
+          },
+          "subtitleLanguages": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Subtitlelanguages",
+            "type": "array"
+          },
+          "tracker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tracker"
+          },
+          "videos": {
+            "title": "Videos",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "disk",
+          "folder",
+          "videos",
+          "sizeBytes",
+          "resolutions",
+          "codecs",
+          "audioLanguages",
+          "subtitleLanguages",
+          "episodes",
+          "otherFiles",
+          "block",
+          "kept",
+          "owedUntil",
+          "tracker"
+        ],
+        "title": "SameIdFolderModel",
+        "type": "object"
+      },
+      "SameIdMediumModel": {
+        "additionalProperties": false,
+        "description": "A provider id several library folders, or several library entries, hold.\n\nAttributes:\n    ref: The id.\n    kind: What it names.\n    title: The medium's title.\n    empty_entries: Its library entries that hold no file.\n    folders: Its folders.\n    seen: The state of the folders, which an act on them gives back.",
+        "properties": {
+          "emptyEntries": {
+            "title": "Emptyentries",
+            "type": "integer"
+          },
+          "folders": {
+            "items": {
+              "$ref": "#/components/schemas/SameIdFolderModel"
+            },
+            "title": "Folders",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "ref": {
+            "$ref": "#/components/schemas/MediaRefModel"
+          },
+          "seen": {
+            "title": "Seen",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "kind",
+          "title",
+          "emptyEntries",
+          "folders",
+          "seen"
+        ],
+        "title": "SameIdMediumModel",
         "type": "object"
       },
       "SaveAnswer": {
@@ -11405,6 +11735,127 @@
       }
     },
     "/accounts/{accountId}": {
+      "delete": {
+        "description": "Delete an account: its sessions end, what it asked for stays.\n\nArgs:\n    account_id: The account.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    ``{\"ok\": true}``.",
+        "operationId": "deleteAccount",
+        "parameters": [
+          {
+            "description": "the account",
+            "in": "path",
+            "name": "accountId",
+            "required": true,
+            "schema": {
+              "description": "the account",
+              "title": "Accountid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountDeleted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Delete Account"
+      },
       "patch": {
         "description": "Put an account on its one role.\n\nArgs:\n    account_id: The account.\n    body: The role.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The account, on its new role.",
         "operationId": "updateAccount",
@@ -12590,7 +13041,7 @@
     },
     "/acquisition/followed/{followedId}/audio": {
       "put": {
-        "description": "Ask, or withdraw, the VOSTFR exception of one acquisition.\n\nArgs:\n    followed_id: The medium's key.\n    body: Whether a release subtitled in French is accepted for it.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The follow as it now stands.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.\n    AppNotFound: ``acquisition.not_found`` when no follow holds the key.\n    AppForbidden: ``acquisition.not_requester`` when the caller did not ask for it.",
+        "description": "Ask, or withdraw, the VOSTFR exception of one acquisition.\n\nArgs:\n    followed_id: The medium's key.\n    body: Whether a release subtitled in French is accepted for it.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The follow as it now stands.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.\n    AppNotFound: ``acquisition.not_found`` when no follow holds the key.\n    AppForbidden: ``acquisition.not_requester`` when the caller neither asked for it nor pilots every one.",
         "operationId": "setAcquisitionAudio",
         "parameters": [
           {
@@ -14125,7 +14576,7 @@
     },
     "/acquisition/journeys/{journeyId}/closure/seen": {
       "post": {
-        "description": "Mark one closed journey seen, for the signed-in account (BK5).\n\nArgs:\n    journey_id: The journey.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acknowledgement; a closure already seen answers the same.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``journeyId``.\n    AppConflict: ``journey.not_closed``.",
+        "description": "Mark one closed journey seen, for the signed-in account (BK5).\n\nArgs:\n    journey_id: The journey.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acknowledgement; a closure already seen answers the same.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``journeyId``, for a journey whose card the actor does not\n        read too: the answer tells nothing of it.\n    AppConflict: ``journey.not_closed``.",
         "operationId": "dismissClosure",
         "parameters": [
           {
@@ -18660,6 +19111,333 @@
         "summary": "Preview Library Deletion"
       }
     },
+    "/library/duplicates": {
+      "get": {
+        "description": "The provider ids several library folders hold, their folders side by side.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The media; empty when every id names one folder.\n\nRaises:\n    AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.",
+        "operationId": "readLibraryDuplicates",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SameIdMediumModel"
+                  },
+                  "title": "Response Readlibraryduplicates",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Library Duplicates"
+      }
+    },
+    "/library/duplicates/keep": {
+      "post": {
+        "description": "Keep one folder of a medium several hold: the others are deleted, all of them or none.\n\nArgs:\n    body: The medium, the folder that stays and the state the confirmation showed.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What the deletion did, or why every folder was kept.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``keep``.\n    AppNotFound: ``media.not_found`` when the id is not held twice any more; nothing deleted.\n    AppConflict: ``library.folders_changed``, ``library.folder_unreadable`` or ``library.locked``; nothing deleted.\n    AppUnavailable: ``library.obligations_unreadable`` or ``library.unavailable``; nothing deleted.",
+        "operationId": "keepLibraryFolder",
+        "parameters": [
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeepLibraryFolderBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryDeletion"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Keep Library Folder"
+      }
+    },
+    "/library/duplicates/reidentify": {
+      "post": {
+        "description": "Say one folder of a medium is another medium: its identity awaits a decision, no file is touched.\n\nArgs:\n    body: The medium, the folder and the state shown.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The decision that waits.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``folder``.\n    AppNotFound: ``media.not_found`` when the id is not held twice any more.\n    AppConflict: ``library.folders_changed``, ``library.folder_unreadable`` or ``decision.started``.\n    AppUnavailable: ``library.unavailable``.",
+        "operationId": "reidentifyLibraryFolder",
+        "parameters": [
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReidentifyLibraryFolderBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReidentifiedFolder"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Reidentify Library Folder"
+      }
+    },
     "/library/incomplete": {
       "get": {
         "description": "The shows missing aired episodes.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The incomplete shows, most missing first, each with its episodes owned and aired:\n    the client derives how many are missing.\n\nRaises:\n    AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.",
@@ -23002,7 +23780,7 @@
     },
     "/staging/media/{mediaId}/copies": {
       "get": {
-        "description": "Whether the staging holds the only copy of a staged medium's files.\n\nArgs:\n    media_id: The staged medium.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    ``keeps_files``, ``only_copy`` or ``unknown``.\n\nRaises:\n    AppNotFound: ``media.not_found``.",
+        "description": "Whether the staging holds the only copy of a staged medium's files.\n\nArgs:\n    media_id: The staged medium.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    ``keeps_files``, ``only_copy`` or ``unknown``.\n\nRaises:\n    AppNotFound: ``media.not_found``, for a medium whose card the actor does not read too: the answer\n        tells nothing of it.",
         "operationId": "readStagedMediaCopies",
         "parameters": [
           {

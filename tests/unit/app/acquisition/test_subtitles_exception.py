@@ -20,7 +20,7 @@ from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.acquisition.model import AcquisitionKey, QualityFloor
 from personalscraper.app.errors import AppForbidden
 from personalscraper.core.units import ByteSize
-from tests.unit.app.acquisition.follow_world import ALICE, BOB, NOW, FollowWorld, actor
+from tests.unit.app.acquisition.follow_world import ALICE, BOB, CAROL, DAVE, NOW, FollowWorld, actor
 
 SHOW = AcquisitionKey.parse("tvdb:81189")
 OTHER = AcquisitionKey.parse("tvdb:4242")
@@ -165,6 +165,39 @@ def test_an_account_that_did_not_ask_for_it_is_refused(world: FollowWorld) -> No
 
     with pytest.raises(AppForbidden):
         world.follows.set_subtitles_accepted(actor(BOB), SHOW, True)
+
+
+def test_who_pilots_every_acquisition_settles_the_exception_of_another(world: FollowWorld) -> None:
+    """An Admin settles every acquisition: with its requester gone, nobody else could take the exception back."""
+    _follow(world)
+    world.follows.set_subtitles_accepted(actor(ALICE), SHOW, True)
+
+    assert world.follows.set_subtitles_accepted(actor(CAROL), SHOW, False).subtitles_accepted is False
+    assert world.follows.set_subtitles_accepted(actor(CAROL), SHOW, True).subtitles_accepted is True
+
+
+def test_what_a_follow_says_is_told_to_its_requesters_and_to_who_reads_them_all(world: FollowWorld) -> None:
+    """The exception and the failed grab are on the follow alone: another account's lists and refusals say neither."""
+    row = _follow(world)
+    waiting = world.episode(row, 1, 1, "pending")
+    world.store.wanted.record_grab_failure(waiting, "fetch_failed", NOW)
+    world.follows.set_subtitles_accepted(actor(ALICE), SHOW, True)
+
+    for reader in (ALICE, DAVE):
+        (view,) = world.follows.read_follows(actor(reader))
+        assert (view.subtitles_accepted, view.grab_failed) == (True, "fetch_failed")
+    assert world.follows.read_follows(actor(BOB)) == []
+
+
+def test_the_exception_a_deleted_account_asked_stays_with_its_acquisition(world: FollowWorld) -> None:
+    """A deletion changes nothing of what is searched, and an Admin still withdraws the exception."""
+    _follow(world)
+    world.follows.set_subtitles_accepted(actor(ALICE), SHOW, True)
+    world.delete_account(ALICE)
+
+    (view,) = world.follows.read_follows(actor(DAVE))
+    assert (view.subtitles_accepted, [one.removed for one in view.requesters]) == (True, [True])
+    assert world.follows.set_subtitles_accepted(actor(CAROL), SHOW, False).subtitles_accepted is False
 
 
 def test_a_follow_removed_and_asked_anew_starts_french_only(world: FollowWorld) -> None:

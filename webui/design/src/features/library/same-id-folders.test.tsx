@@ -1,0 +1,192 @@
+// An identifier several folders hold: what tells them apart is drawn, and nothing goes without the confirmation.
+//
+// WHAT MAKES THIS NON-VACUOUS. The delete dialog refused such an identifier and no screen settled it. Here the page's
+// own markup is read, its two verbs are tapped through the registry, and the requests that leave are what is asserted.
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import i18next from "../../lib/unit-words";
+import type { DialogDescriptor } from "../../ui/dialog/contract";
+import type { SameIdFolder, SameIdMedium } from "./same-id-acts";
+
+const opened: DialogDescriptor[] = [];
+const toasts: string[] = [];
+const shown: string[] = [];
+const sent: { address: string; body: Record<string, unknown> }[] = [];
+/** What the write answers, or throws when it is an error. */
+let answer: unknown;
+const verbs = new Map<string, (value: string, element: HTMLElement) => unknown>();
+
+vi.mock("../../lib/query-client", () => ({
+  HELD: Symbol("held"),
+  isRequestFailure: () => false,
+  quietWhenCancelled: () => undefined,
+  read: async () => [],
+  send: async (_method: string, address: string, body: Record<string, unknown>) => {
+    sent.push({ address, body });
+    if (answer instanceof Error) throw answer;
+    return answer;
+  },
+}));
+vi.mock("../../lib/verbs", () => ({
+  registerVerb: (name: string, act: (value: string, element: HTMLElement) => unknown) => verbs.set(name, act),
+}));
+vi.mock("../../lib/unsent-words", () => ({ neverHeldWords: (_failure: unknown, key: string) => i18next.t(key) }));
+vi.mock("../../lib/shell-doors", () => ({
+  redraw: () => undefined,
+  dialog: { open: (descriptor: DialogDescriptor) => opened.push(descriptor) },
+  toast: { show: ({ message }: { message: string }) => toasts.push(message), hide: () => undefined },
+  screens: { resolution: (folder: string) => shown.push(folder) },
+}));
+
+/** The rights of the account signed in. */
+let held: string[] = [];
+vi.mock("../../lib/account", () => ({ useRights: () => ({ holds: (right: string) => held.includes(right) }) }));
+
+const { SameIdFolders } = await import("./same-id-folders");
+const { installSameIdVerbs, sameIdKey, sameIdQuery } = await import("./same-id-acts");
+
+/** One folder holding these episodes. */
+function folder(name: string, episodes: string[], over: Partial<SameIdFolder> = {}): SameIdFolder {
+  return {
+    id: `Disk1:${name}`, disk: "Disk1", folder: name, videos: episodes.length, sizeBytes: 1024 ** 3, resolutions: ["1080p"],
+    codecs: ["hevc"], audioLanguages: ["fr"], subtitleLanguages: [], episodes, otherFiles: 0, block: null, kept: null,
+    owedUntil: null, tracker: null, ...over,
+  };
+}
+
+/** A show in these folders. */
+function show(...folders: SameIdFolder[]): SameIdMedium {
+  return { ref: { provider: "tvdb", providerId: "1" }, kind: "show", title: "Demo", emptyEntries: 0, folders, seen: "state-1" };
+}
+
+const FIRST = folder("tv/Demo", ["S01E01", "S01E02"]);
+const SECOND = folder("tv/Demo Uncut", ["S01E01", "S01E03"]);
+let client: QueryClient;
+
+/** The section's markup over these media. */
+function drawn(...media: SameIdMedium[]): string {
+  client.setQueryData(sameIdQuery.queryKey, media);
+  return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(SameIdFolders)));
+}
+
+/** Taps one verb on one folder. */
+async function tap(verb: string, medium: SameIdMedium, on: SameIdFolder): Promise<void> {
+  const control = { dataset: { sameIdMedium: sameIdKey(medium) } } as unknown as HTMLElement;
+  await verbs.get(verb)?.(on.id, control);
+}
+
+/** Every sentence of the last dialog. */
+function said(): string {
+  return JSON.stringify(opened.at(-1)?.body);
+}
+
+beforeEach(() => {
+  for (const list of [opened, toasts, shown, sent]) list.length = 0;
+  held = ["library.delete", "pipeline.control", "acquisition.see.others"];
+  answer = { ref: { provider: "tvdb", providerId: "1" }, outcome: "deleted", reason: null, owedUntil: null, tracker: null, foldersDeleted: 1, foldersPartlyDeleted: 0 };
+  client = new QueryClient();
+  installSameIdVerbs(client);
+});
+
+describe("an identifier several folders hold", () => {
+  it("draws nothing when there is none, and each folder with the episodes only it holds", () => {
+    expect(drawn()).toBe("");
+    const html = drawn(show(FIRST, SECOND));
+    const only = (episodes: string) => i18next.t("screens.library.sameId.onlyHere", { episodes });
+    expect(html).toContain(only("S01E02"));
+    expect(html).toContain(only("S01E03"));
+    expect(html.match(/data-same-id-keep/g)).toHaveLength(2);
+    expect(html).not.toContain('disabled=""');
+  });
+
+  it("offers no « keep » that would delete a folder still owed, nor any over a folder it cannot read", () => {
+    const owed = folder("tv/Demo Uncut", ["S01E01"], { kept: "seed_owed" });
+    expect(drawn(show(FIRST, owed)).match(/disabled=""/g)).toHaveLength(1);
+    const unread = folder("tv/Demo Uncut", [], { block: "disk_unreachable" });
+    // Both « keep », and the unreadable folder's « another medium ».
+    expect(drawn(show(FIRST, unread)).match(/disabled=""/g)).toHaveLength(3);
+  });
+
+  it("asks before anything goes, naming what goes and what the kept folder lacks", async () => {
+    const medium = show(FIRST, SECOND);
+    drawn(medium);
+    await tap("same-id-keep", medium, FIRST);
+    expect(sent).toHaveLength(0);
+    expect(said()).toContain("tv/Demo Uncut");
+    expect(said()).toContain("S01E03");
+    expect(said()).not.toContain("S01E02");
+
+    opened[0].actions[0].run?.();
+    await vi.waitFor(() => expect(toasts.at(-1)).toBe(i18next.t("screens.library.sameId.deleted", { title: "Demo" })));
+    expect(sent).toEqual([{
+      address: "/api/v1/library/duplicates/keep",
+      body: { ref: medium.ref, kind: "show", seen: "state-1", keep: "Disk1:tv/Demo" },
+    }]);
+  });
+
+  it("holds every answer of the section while one is out, and gives them back when it lands", async () => {
+    const medium = show(FIRST, SECOND);
+    drawn(medium);
+    let land: (value: unknown) => void = () => undefined;
+    const landed = answer;
+    answer = new Promise((resolve) => { land = resolve; });
+    await tap("same-id-keep", medium, FIRST);
+    opened[0].actions[0].run?.();
+    expect(drawn(medium).match(/disabled=""/g)).toHaveLength(4);
+    land(landed);
+    await vi.waitFor(() => expect(drawn(medium)).not.toContain('disabled=""'));
+    expect(sent).toHaveLength(1);
+  });
+
+  it("says why every folder was kept, never that one went", async () => {
+    const medium = show(FIRST, SECOND);
+    drawn(medium);
+    answer = { ref: medium.ref, outcome: "kept", reason: "seed_owed", owedUntil: null, tracker: null, foldersDeleted: 0, foldersPartlyDeleted: 0 };
+    await tap("same-id-keep", medium, FIRST);
+    opened[0].actions[0].run?.();
+    await vi.waitFor(() => expect(opened).toHaveLength(2));
+    expect(said()).toContain(i18next.t("verbs.library.delete.keptSeedOwedUndated"));
+    expect(toasts).not.toContain(i18next.t("screens.library.sameId.deleted", { title: "Demo" }));
+  });
+
+  it.each([
+    { gone: 0, partly: 0, words: "keptAll" },
+    { gone: 0, partly: 1, words: "keptPartly" },
+    { gone: 1, partly: 0, words: "keptPartly" },
+  ])("says « $words » of $gone folders gone and $partly partly gone", async ({ gone, partly, words }) => {
+    const medium = show(FIRST, SECOND);
+    drawn(medium);
+    answer = {
+      ref: medium.ref, outcome: "kept", reason: "failed", owedUntil: null, tracker: null,
+      foldersDeleted: gone, foldersPartlyDeleted: partly,
+    };
+    await tap("same-id-keep", medium, FIRST);
+    opened[0].actions[0].run?.();
+    await vi.waitFor(() => expect(opened).toHaveLength(2));
+    expect(said()).toContain(i18next.t(`screens.library.sameId.${words}`));
+  });
+
+  it.each(["pipeline.control", "acquisition.see.others"])("offers no « another medium » without %s", (missing) => {
+    held = held.filter((right) => right !== missing);
+    const html = drawn(show(FIRST, SECOND));
+    expect(html).not.toContain("data-same-id-another");
+    expect(html.match(/data-same-id-keep/g)).toHaveLength(2);
+  });
+
+  it("sends the other medium to identification and opens its screen; a refusal opens nothing and says so", async () => {
+    const medium = show(FIRST, SECOND);
+    drawn(medium);
+    answer = { decisionId: "7", folder: "/disk/tv/Demo Uncut", candidatesCount: 2 };
+    await tap("same-id-another", medium, SECOND);
+    expect(sent.map((one) => [one.address, one.body.folder])).toEqual([["/api/v1/library/duplicates/reidentify", SECOND.id]]);
+    expect(shown).toEqual(["/disk/tv/Demo Uncut"]);
+
+    answer = new Error("refused");
+    await tap("same-id-another", medium, SECOND);
+    expect(shown).toHaveLength(1);
+    expect(toasts.at(-1)).toBe(i18next.t("screens.library.sameId.identifyRefused"));
+    expect(opened).toHaveLength(0);
+  });
+});

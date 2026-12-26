@@ -103,6 +103,8 @@ export type MockState = {
    * surface right, which is what a repair for it was measured against.
    */
   deletedTitles: string[];
+  /** The identifiers several folders hold (§ 8): none in the seed, a named state gives one. */
+  sameIdMedia: Schemas["SameIdMedium"][];
   /**
    * THE MEDIA A DELETION KEEPS, by `provider:providerId`, and why (operator
    * ruling R2, 2026-10-05). A kept medium is not a refusal: the request goes
@@ -352,6 +354,7 @@ const seeded = (): MockState => ({
   pipeline: copyOf<Schemas["Pipeline"]>(PIPELINE),
   library: copyOf<Schemas["LibraryItem"][]>(LIBRARY_ITEMS),
   deletedTitles: [],
+  sameIdMedia: [],
   deletionKept: {},
   yearlessIncomplete: [],
   notificationsOff: {},
@@ -460,6 +463,12 @@ export type MockDials = {
   setRunDispatchUnverified: (title: string, cause: string | null) => void;
   setRunPlexEndedAfter: (ended: "verified" | "failed" | "blocked" | null, subject: string) => void;
   setRunJourney: (cardHeld: boolean) => void;
+  /**
+   * Poses the identifiers several folders hold.
+   *
+   * @param media The media, as the read serves them.
+   */
+  setSameIdMedia: (media: Schemas["SameIdMedium"][]) => void;
   setDeletionKept: (
     ref: { provider: string; providerId: string },
     reason: NonNullable<Schemas["LibraryDeletion"]["reason"]>,
@@ -540,6 +549,9 @@ export const mockDials: MockDials = {
       creator: null, cast: [{ name: "Invented Actor", role: "Invented Role" }], trailer: null, ids, status: "released",
       owned: true,
     };
+  },
+  setSameIdMedia: (media) => {
+    mockState().sameIdMedia = media;
   },
   setDeletionKept: (ref, reason, owedUntil = null) => {
     mockState().deletionKept[`${ref.provider}:${ref.providerId}`] = { reason, owedUntil };

@@ -38,6 +38,7 @@ if TYPE_CHECKING:
     from personalscraper.api.metadata.registry import ProviderRegistry
     from personalscraper.conf.models.config import Config
     from personalscraper.core.destruction_port import DestructionPort
+    from personalscraper.core.filing_port import FiledRecords
     from personalscraper.naming_patterns import NamingPatterns
     from personalscraper.scraper.artwork import ArtworkDownloader
     from personalscraper.scraper.confidence import MatchResult
@@ -66,6 +67,8 @@ class MovieServiceMixin:
     dry_run: bool
     _registry: ProviderRegistry
     _journal: DestructionPort
+    # Class default: a scraper given no records renames no library folder.
+    _filings: FiledRecords | None = None
     # Class default: a scraper built without the acquire store queues every tie.
     _followed_ids: Mapping[str, frozenset[tuple[str, int]]] = MappingProxyType({})
     _artwork: ArtworkDownloader
@@ -439,7 +442,14 @@ class MovieServiceMixin:
         # cleaned once the new directory exists.
         old_title = title
         renamed = apply_canonical_dir_rename(
-            movie_dir, clean_name, dry_run=self.dry_run, result=result, media_type="movie", journal=self._journal
+            movie_dir,
+            clean_name,
+            dry_run=self.dry_run,
+            result=result,
+            media_type="movie",
+            journal=self._journal,
+            staging_dir=self.config.paths.staging_dir if self.config is not None else None,
+            filings=self._filings,
         )
         if result.error is not None:
             return result

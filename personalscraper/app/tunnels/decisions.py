@@ -817,6 +817,68 @@ class DecisionService:
             self._tunnels.keep_identity(actor, tunnel.id)
         log.info("app.tunnels.decisions.dismissed", decision_id=row.id, account_id=actor.account_id)
 
+    @requires("reidentifyLibraryFolder")
+    def identify_anew(
+        self, actor: Actor, folder: Path, kind: str, title: str, year: int | None, but: tuple[str, str]
+    ) -> Reopened:
+        """Ask what a library folder is, the identity it holds now ruled out by the operator.
+
+        The decision waits on the folder with fresh candidates, that identity left out, and a tunnel waits on the
+        decision (:meth:`TunnelService.correct_library_folder`): its resolve scrapes the folder in place, dismissing
+        it leaves the folder as it was. A provider search that fails offers no candidate: the operator searches by
+        hand. A folder that already waits keeps its decision, searched afresh.
+
+        Args:
+            actor: Who says it is another medium.
+            folder: The library folder, as the index spells it.
+            kind: ``"movie"`` or ``"show"``.
+            title: The title to search.
+            year: Its year, if known.
+            but: The provider and the id the folder does not have.
+
+        Returns:
+            The decision, its folder and how many candidates it offers.
+
+        Raises:
+            DecisionStarted: A tunnel of the folder runs: the decision does not wait.
+            AppUnavailable: ``library.unavailable``.
+            AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
+        """
+        media_kind = "tvshow" if kind == "show" else "movie"
+        try:
+            found = list(self._search(media_kind, title, year))
+        except ProviderSearchError as exc:
+            log.warning("app.tunnels.decisions.identify_search_failed", folder=str(folder), error=str(exc))
+            found = []
+        candidates = [one for one in found if (one.provider, str(one.provider_id)) != but]
+        # THE TUNNEL FIRST: it is the move that can refuse, and a tunnel waiting on a decision not yet written
+        # reads as waiting; a decision with no tunnel would resolve into nothing.
+        tunnel = self._tunnels.correct_library_folder(actor, str(folder), self._new_id())
+        if tunnel is None:
+            raise DecisionStarted(0)
+        if self._db_path is None:
+            raise AppUnavailable("no app database is configured", code=RefusalCode.LIBRARY_UNAVAILABLE)
+        decision_id = DecisionWriter(self._db_path).upsert(
+            staging_path=folder,
+            media_kind=media_kind,
+            extracted_title=title,
+            extracted_year=year,
+            trigger="manual",
+            candidates_json=json.dumps([one.model_dump() for one in candidates]),
+            run_uid=None,
+            reopen=True,
+        )
+        if decision_id is None:
+            raise AppUnavailable("the decision could not be written", code=RefusalCode.LIBRARY_UNAVAILABLE)
+        self._announce(decision_id)
+        log.info(
+            "app.tunnels.decisions.identify_anew",
+            decision_id=decision_id,
+            candidates=len(candidates),
+            account_id=actor.account_id,
+        )
+        return Reopened(decision_id=decision_id, folder=_nfc(folder), candidates_count=len(candidates))
+
     def _announce(self, decision_id: int) -> None:
         """Publish that a committed act moved a decision.
 

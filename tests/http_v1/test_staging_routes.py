@@ -439,6 +439,16 @@ class TestDestinationsAndCopies:
 
         assert (response.status_code, response.json()) == (200, {"case": case})
 
+    def test_the_copies_of_a_medium_the_reader_has_no_card_of_are_not_found(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """An account that reads its own cards only learns nothing of another's folder, not even that it is there."""
+        _, media_id = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
+
+        response = v1_client(rights=frozenset({Right.ACQUISITION_REQUEST})).get(f"/staging/media/{media_id}/copies")
+
+        assert _problem(response) == (404, "media.not_found")
+
     def test_copies_of_an_unknown_id_is_not_found(self, v1_client: Callable[..., TestClient]) -> None:
         """No staged folder has the id: 404 ``media.not_found``."""
         assert _problem(v1_client(rights=_READER).get("/staging/media/0123456789abcdef/copies")) == (

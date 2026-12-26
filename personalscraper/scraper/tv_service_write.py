@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     from personalscraper.api.metadata.registry import ProviderRegistry
     from personalscraper.conf.models.config import Config
     from personalscraper.core.destruction_port import DestructionPort
+    from personalscraper.core.filing_port import FiledRecords
     from personalscraper.naming_patterns import NamingPatterns
     from personalscraper.scraper.artwork import ArtworkDownloader
     from personalscraper.scraper.confidence import MatchResult
@@ -67,6 +68,8 @@ class TvServiceWriteMixin:
     config: Config | None
     _registry: ProviderRegistry
     _journal: DestructionPort
+    # Class default: a scraper given no records renames no library folder.
+    _filings: FiledRecords | None = None
     _imdb: Any
     _rotten_tomatoes: Any
     _scraper_language: str
@@ -145,7 +148,14 @@ class TvServiceWriteMixin:
         # ``verify_tvshow_scrape_drift`` for the matching normalization on the
         # read side.
         renamed = apply_canonical_dir_rename(
-            show_dir, canonical, dry_run=self.dry_run, result=result, media_type="tvshow", journal=self._journal
+            show_dir,
+            canonical,
+            dry_run=self.dry_run,
+            result=result,
+            media_type="tvshow",
+            journal=self._journal,
+            staging_dir=self.config.paths.staging_dir if self.config is not None else None,
+            filings=self._filings,
         )
         if result.error is not None:
             return result

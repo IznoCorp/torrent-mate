@@ -711,3 +711,36 @@ def test_every_write_on_the_read_only_clone_is_forbidden(
     response = v1_client(role="admin").request(method, path, json=body)
     assert response.status_code == 403
     assert response.json()["code"] == "instance.forbidden_write"
+
+
+class TestDeleteAccount:
+    """``DELETE /accounts/{accountId}`` — ``deleteAccount``, an Admin's act."""
+
+    def test_the_account_is_gone_and_its_next_request_is_auth_required(
+        self, v1_client: Callable[..., TestClient]
+    ) -> None:
+        """200 ``{"ok": true}``; its session answers 401, the roster no longer lists it, a second ask is 404."""
+        client = v1_client(role="admin")
+        _add_account(client, "account-guest", "local-guest")
+        guest = TestClient(client.app, raise_server_exceptions=False)
+        guest.cookies.set(SESSION_COOKIE, _services(client).sessions.open("account-guest", user_agent="pytest"))
+        assert guest.get("/auth/me").status_code == 200
+
+        response = client.delete("/accounts/account-guest")
+
+        assert (response.status_code, response.json()) == (200, {"ok": True})
+        assert guest.get("/auth/me").status_code == 401
+        assert "account-guest" not in [one["id"] for one in client.get("/accounts").json()["accounts"]]
+        again = client.delete("/accounts/account-guest")
+        assert (again.status_code, again.json()["code"]) == (404, "account.unknown")
+
+    def test_a_manager_who_is_not_admin_is_refused(self, v1_client: Callable[..., TestClient]) -> None:
+        """403 ``account.delete_admin_only``, even holding ``accounts.manage``; 403 without the right."""
+        client = v1_client(rights=frozenset({Right.ACCOUNTS_MANAGE}))
+        _add_account(client, "account-guest", "local-guest")
+
+        refused = client.delete("/accounts/account-guest")
+        without = v1_client(role="household").delete("/accounts/account-guest")
+
+        assert (refused.status_code, refused.json()["code"]) == (403, "account.delete_admin_only")
+        assert (without.status_code, without.json()["code"]) == (403, "right.missing")

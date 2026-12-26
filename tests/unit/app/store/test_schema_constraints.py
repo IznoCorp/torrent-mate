@@ -75,7 +75,7 @@ def _tunnel_row(
 
 def test_a_new_store_has_the_six_tunnel_tables(store: sqlite3.Connection) -> None:
     """Every tunnel table exists and ``user_version`` reads the baseline's number."""
-    assert store.execute("PRAGMA user_version").fetchone()[0] == 30
+    assert store.execute("PRAGMA user_version").fetchone()[0] == 31
     names = {row[0] for row in store.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     assert set(_TABLES) <= names
 

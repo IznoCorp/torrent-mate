@@ -106,6 +106,7 @@ def test_rescrape_drift_episode_triggers_rename_sweep(
     ep_file.write_bytes(b"\x00")
 
     mixin = _make_scrape_mixin(verify_return=(False, drift_reason))
+    mixin.config.paths.staging_dir = tmp_path
 
     match = MatchResult(
         api_id=475278,

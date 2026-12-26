@@ -20,7 +20,8 @@
 // have read a control and decided to press it sooner than it has arrived. A refused tap counts as another change
 // of the place, so a burst — five taps, 180 ms or 400 ms apart — is one gesture to its end. A tap ANYWHERE ELSE
 // waits for the layer only (300 ms for a dialog or the drawer, 450 ms for a panel), and nothing at all when no
-// layer moved. What a layer's own slide brings under the finger is taken as soon as the layer is still.
+// layer moved. What a layer's own slide brings under the finger counts from the slide's start: a panel's button is
+// taken once the panel is still, and what a dialog uncovered 450 ms after it closed, not at its 300 ms.
 //
 // WHAT IT LEAVES ALONE. A key, a screen reader's or a switch control's activation and a script's `click()` carry no
 // finger: none has a place, none is ever refused. A scroll, a swipe and a drag are never refused either; each ends
@@ -34,7 +35,7 @@ import { PRESS_TOLERANCE_PIXELS } from "./press-arbitration";
 export const SETTLE_MILLISECONDS = 450;
 
 /** How far two taps of one gesture may land from each other: a thumb's spread, less than a control's 44 px. */
-const SAME_PLACE_PIXELS = 30;
+const SAME_PLACE_PIXELS = 32;
 
 /** How late a slide's last frame may land after its own duration: what it brings then is still the slide's. */
 const LATE_FRAME_MILLISECONDS = 150;
@@ -108,16 +109,17 @@ function sameControl(before: Control | null, after: Control | null): boolean {
  */
 export function createTapGuard(page: TapGuardPage): TapGuard {
   let last: LastTap | null = null;
+  let layerMovedAt = Number.NEGATIVE_INFINITY;
   let layerStillAt = Number.NEGATIVE_INFINITY;
 
   /**
    * When what has just changed under the last tap counts as come there.
    *
-   * WHAT A LAYER'S SLIDE BRINGS HAS WAITED THE SLIDE OUT: counted from its last frame, a panel's button would be held
+   * WHAT A LAYER'S SLIDE BRINGS CAME WITH ITS START: counted from its last frame, a panel's button would be held
    * twice, for its slide and again after it, and a tap meant 700 ms after the panel opened was refused.
    */
   function arrivedAt(now: number): number {
-    return now < layerStillAt + LATE_FRAME_MILLISECONDS ? Math.min(now, layerStillAt - SETTLE_MILLISECONDS) : now;
+    return now < layerStillAt + LATE_FRAME_MILLISECONDS ? Math.min(now, layerMovedAt) : now;
   }
 
   function look(): boolean {
@@ -149,7 +151,8 @@ export function createTapGuard(page: TapGuardPage): TapGuard {
       return taken;
     },
     layerMoves: (milliseconds) => {
-      layerStillAt = Math.max(layerStillAt, page.now() + milliseconds);
+      layerMovedAt = page.now();
+      layerStillAt = Math.max(layerStillAt, layerMovedAt + milliseconds);
     },
     letGo: () => {
       last = null;

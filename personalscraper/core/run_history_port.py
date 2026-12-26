@@ -40,9 +40,11 @@ class RunErrorCode(StrEnum):
     ``NO_TORRENT_CLIENT``, ``NO_MEDIUM`` (none), ``TORRENT_NOT_COMPLETED`` (``hash``), ``INGEST_REFUSED``
     (``kind``, ``reason``), ``SORT_REFUSED`` (``status``, ``detail``), ``CLEAN_FAILED`` and
     ``ENFORCE_FAILED`` (``problems``), ``SCRAPE_FAILED`` (``error``), ``PROVIDER_KEY_REFUSED`` (``provider``:
-    every provider of the scrape's chain answered 401 or 403, said so instead of its own text), ``VERIFY_BLOCKED`` and
-    ``VERIFY_BLOCKED_AT_DISPATCH`` (``status``, ``checks``), ``DISPATCH_REFUSED`` (``action``, ``reason``,
-    and ``refusal``: ``outside_sandbox`` when a sandbox's guard refused the destination).
+    every provider of the scrape's chain answered 401 or 403, said so instead of its own text),
+    ``LIBRARY_FOLDER_TAKEN`` (``folder``: a filed medium scraped in place would take the name of another library
+    folder, and the two are never merged), ``VERIFY_BLOCKED`` and ``VERIFY_BLOCKED_AT_DISPATCH`` (``status``,
+    ``checks``), ``DISPATCH_REFUSED`` (``action``, ``reason``, and ``refusal``: ``outside_sandbox`` when a sandbox's
+    guard refused the destination).
 
     A job the worker runs in its own process: ``JOB_FAILED`` when its body answered a failing exit code
     (``code``), ``CONFIG_INVALID`` when the providers' configuration refused to load, ``ENGINE_ERROR`` for
@@ -69,6 +71,7 @@ class RunErrorCode(StrEnum):
     CLEAN_FAILED = "clean_failed"
     SCRAPE_FAILED = "scrape_failed"
     PROVIDER_KEY_REFUSED = "provider_key_refused"
+    LIBRARY_FOLDER_TAKEN = "library_folder_taken"
     ENFORCE_FAILED = "enforce_failed"
     VERIFY_BLOCKED = "verify_blocked"
     VERIFY_BLOCKED_AT_DISPATCH = "verify_blocked_at_dispatch"

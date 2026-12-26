@@ -35,13 +35,14 @@ from personalscraper.app.tunnels.decisions import (
     DecisionStarted,
 )
 from personalscraper.app.tunnels.events import DecisionsChanged
-from personalscraper.app.tunnels.kernels import EngineKernels
+from personalscraper.app.tunnels.kernels import EngineKernels, RungRefused
 from personalscraper.app.tunnels.model import BlockReason, IllegalMove, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.scraper._match_score import MatchResult
 from personalscraper.scraper.decision_candidate import DecisionCandidate
 from personalscraper.scraper.decision_writer import DecisionWriter
@@ -937,6 +938,30 @@ class TestTheScrapeKernel:
         assert tunnel.filed_path == str(renamed)
         assert _row(db_path, decision_id)["staging_path"] == str(renamed)
 
+    def test_a_filed_medium_whose_new_name_is_taken_is_refused_by_name(
+        self, config: Config, db_path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Another library folder has the name: the refusal says which, and the tunnel keeps its folder."""
+        library = tmp_path / "disk_a" / "movies" / "Inception (2010)"
+        library.mkdir(parents=True)
+        DecisionWriter(db_path).resolve(_pending(db_path, library), "tmdb", 64956)
+        _Scrapes(
+            monkeypatch,
+            ScrapeResult(media_path=library, media_type="movie", error="taken", folder_taken="Heat (1995)"),
+        )
+        tunnel = Tunnel(
+            id=TunnelId("t"), created_at=1, updated_at=1, staging_path=str(library), filed_path=str(library)
+        )
+
+        with pytest.raises(RungRefused) as refused:
+            _kernels(config).scrape(tunnel, library)
+
+        assert (refused.value.code, refused.value.params) == (
+            RunErrorCode.LIBRARY_FOLDER_TAKEN,
+            {"folder": "Heat (1995)"},
+        )
+        assert tunnel.filed_path == str(library)
+
 
 # ---------------------------------------------------------------------------
 # review r1 of torrent-mate#983: the order of the writes, every tunnel of a folder, the dismiss
@@ -1320,6 +1345,58 @@ def test_an_in_place_correction_refreshes_the_index_on_its_folder(
     _kernels(config).scrape(tunnel, library)
 
     assert refreshed == [("disk_a", [renamed, library])]
+
+
+class TestIdentifyAnew:
+    """« This one is another medium »: a library folder awaits another identity, whoever filed it, or nobody."""
+
+    def test_a_folder_no_tunnel_filed_waits_and_its_resolve_scrapes_it_in_place(
+        self, service: DecisionService, store: AppStore, db_path: Path, tmp_path: Path
+    ) -> None:
+        """The folder's decision waits without the identity ruled out; the choice sends its tunnel on; asked twice, one.
+
+        Killed by: writing the decision with no tunnel (the resolve then moves nothing), or a tunnel per ask.
+        """
+        library = tmp_path / "disk_a" / "movies" / "Inception (2010)"
+        for _ in range(2):
+            waits = service.identify_anew(_SYSTEM, library, "movie", "Inception", 2010, ("tmdb", "1"))
+        tunnel = _tunnel(store, "opened-1")
+        assert (tunnel.rung, tunnel.block_reason, tunnel.filed_path) == (
+            Rung.SCRAPE,
+            BlockReason.IDENTITY_PENDING,
+            str(library),
+        )
+        assert store.tunnels.get(TunnelId("opened-2")) is None
+        row = _row(db_path, waits.decision_id)
+        assert (row["status"], row["staging_path"], row["media_kind"]) == ("pending", str(library), "movie")
+        [offered] = json.loads(str(row["candidates_json"]))
+        ruled_out = (offered["provider"], str(offered["provider_id"]))
+        assert service.identify_anew(_SYSTEM, library, "movie", "Inception", 2010, ruled_out).candidates_count == 0
+
+        service.resolve(_SYSTEM, str(waits.decision_id), "tmdb", 64956)
+
+        assert _tunnel(store, "opened-1").state is TunnelState.QUEUED
+
+    def test_the_tunnel_that_filed_it_ends_and_one_that_runs_refuses(
+        self, service: DecisionService, store: AppStore, staging: Path, tmp_path: Path
+    ) -> None:
+        """A filing waiting on Plex ends, its check carried by the correction; one that runs keeps the folder."""
+        library = tmp_path / "disk_a" / "movies" / "Inception (2010)"
+        _filed(store, staging / "001-MOVIES" / "Inception (2010)", library, plex_block=BlockReason.PLEX_MATCH)
+        [filed] = store.tunnels.filed_into(str(library))
+
+        service.identify_anew(_SYSTEM, library, "movie", "Inception", 2010, ("tmdb", "1"))
+
+        assert _tunnel(store, filed.id).state is TunnelState.DONE
+        running = tmp_path / "disk_a" / "movies" / "Heat (1995)"
+        tunnel = Tunnel(
+            id=TunnelId("runs"), created_at=1, updated_at=1, staging_path=str(running), filed_path=str(running)
+        )
+        tunnel.advance(Rung.SCRAPE, 1)
+        tunnel.state = TunnelState.RUNNING
+        store.tunnels.save(tunnel)
+        with pytest.raises(DecisionStarted):
+            service.identify_anew(_SYSTEM, running, "movie", "Heat", 1995, ("tmdb", "1"))
 
 
 class TestAReopenOfAFolderStagedAgain:
