@@ -39,7 +39,22 @@ export type WriteOperation = {
   door?: true;
   /** Why a DELETE — which destroys by default — may be held. Required of it. */
   why?: string;
+  /**
+   * What the write settles, as a template of its own path's parameters. Two writes that settle the same thing leave
+   * in the order they were made: one that overtook the other would be undone by it.
+   */
+  settles?: string;
+  /** Whether a later write of the same address says all an earlier one said: the two are one, the last value kept. */
+  replaces?: true;
 };
+
+const FOLLOW = "/acquisition/followed/{followedId}";
+const SEASON_ASIDE = "/acquisition/followed/{followedId}/seasons/{season}/set-aside";
+const REJECTION = "/acquisition/suggestions/{suggestionId}/rejection";
+const EXCLUSIONS = "/torrents/{infoHash}/cross-seed/exclusions";
+const RECLASSIFY = "/staging/media/{mediaId}/reclassify";
+const DECISION = "/decisions/{decisionId}";
+const PIPELINE = "/pipeline";
 
 /** Every write operation of the contract, by its operationId. */
 type Declared = Record<string, WriteOperation>;
@@ -124,7 +139,7 @@ export const WRITE_HOLDING: Readonly<Declared> = {
   // engine's next pass away from the pair — and is held as before. Anything that does not name a
   // tracker as a string is read as the title's.
   writeCrossSeedExclusion: {
-    method: "PUT", template: "/torrents/{infoHash}/cross-seed/exclusions", holding: titleExclusionNever,
+    method: "PUT", template: "/torrents/{infoHash}/cross-seed/exclusions", holding: titleExclusionNever, settles: EXCLUSIONS,
     gesture: "verbs.crossSeed.titleConfirm",
   },
 
@@ -177,27 +192,27 @@ export const WRITE_HOLDING: Readonly<Declared> = {
   // rows are KEPT (:420-427), and `restoreFollow` brings it back as it was. No file, no torrent, no
   // library entry, no staged media goes: held as before.
   deleteFollow: {
-    method: "DELETE", template: "/acquisition/followed/{followedId}", holding: "held",
+    method: "DELETE", template: "/acquisition/followed/{followedId}", holding: "held", settles: FOLLOW,
     why: "Soft removal of a follow: the row and its history are kept, `restoreFollow` puts it back; no file, torrent or library entry goes.",
   },
   // « REPRENDRE » deletes the marks of a season's set-aside episodes and nothing else.
   resumeSeason: {
-    method: "DELETE", template: "/acquisition/followed/{followedId}/seasons/{season}/set-aside", holding: "held",
+    method: "DELETE", template: "/acquisition/followed/{followedId}/seasons/{season}/set-aside", holding: "held", settles: SEASON_ASIDE,
     why: "Deletes the marks of the episodes set aside in one season: the follow asks for them again; nothing is destroyed.",
   },
   // « ANNULER » on a rejected suggestion removes the account's own rejection mark and nothing else.
   undoSuggestionRejection: {
-    method: "DELETE", template: "/acquisition/suggestions/{suggestionId}/rejection", holding: "held",
+    method: "DELETE", template: "/acquisition/suggestions/{suggestionId}/rejection", holding: "held", settles: REJECTION,
     why: "Removes the account's own rejection mark; the card is back in its deck, nothing is destroyed.",
   },
   // THE INVERSE OF A RECLASSIFICATION: the folder returns to where it stood.
   restoreReclassifiedMedia: {
-    method: "DELETE", template: "/staging/media/{mediaId}/reclassify", holding: "held",
+    method: "DELETE", template: "/staging/media/{mediaId}/reclassify", holding: "held", settles: RECLASSIFY,
     why: "An undo: the folder returns to the staging area where it stood; nothing is destroyed.",
   },
   // « never destructive, so never confirmed » (the contract's own words).
   undoCrossSeedExclusion: {
-    method: "DELETE", template: "/torrents/{infoHash}/cross-seed/exclusions", holding: "held",
+    method: "DELETE", template: "/torrents/{infoHash}/cross-seed/exclusions", holding: "held", settles: EXCLUSIONS,
     why: "Lifts an exclusion, which is never destructive: the pair or the title is searchable again.",
   },
 
@@ -209,16 +224,16 @@ export const WRITE_HOLDING: Readonly<Declared> = {
     why: "Ends one session: no file and no media is lost and the owner signs in again; held, as the validated maquette draws it.",
   },
   setAccountAccess: {
-    method: "PUT", template: "/accounts/{accountId}/access", holding: "held",
+    method: "PUT", template: "/accounts/{accountId}/access", holding: "held", settles: "/accounts/{accountId}/access", replaces: true,
     why: "Cuts or restores an account's sign-in: it protects and destroys nothing that cannot be restored by the same operation.",
   },
-  updateNotificationPreference: { method: "PUT", template: "/notifications/preferences/{type}", holding: "held" },
+  updateNotificationPreference: { method: "PUT", template: "/notifications/preferences/{type}", holding: "held", settles: "/notifications/preferences/{type}", replaces: true },
   registerPushDevice: { method: "POST", template: "/notifications/devices", holding: "held" },
   markNoticesRead: { method: "POST", template: "/notices/read", holding: "held" },
   rescrapeMedia: { method: "POST", template: "/media/{provider}/{providerId}/rescrape", holding: "held" },
   createFollow: { method: "POST", template: "/acquisition/followed", holding: "held" },
-  updateFollow: { method: "PATCH", template: "/acquisition/followed/{followedId}", holding: "held" },
-  restoreFollow: { method: "POST", template: "/acquisition/followed/{followedId}/restore", holding: "held" },
+  updateFollow: { method: "PATCH", template: "/acquisition/followed/{followedId}", holding: "held", settles: FOLLOW, replaces: true },
+  restoreFollow: { method: "POST", template: "/acquisition/followed/{followedId}/restore", holding: "held", settles: FOLLOW },
   searchForFollow: { method: "POST", template: "/acquisition/followed/{followedId}/search", holding: "held" },
   grabSeasonForFollow: {
     method: "POST", template: "/acquisition/follows/{followedId}/seasons/{season}/grab", holding: "held",
@@ -227,45 +242,45 @@ export const WRITE_HOLDING: Readonly<Declared> = {
   // « NE PLUS ATTENDRE CET ÉPISODE » writes a mark and closes requests that hold nothing to file; no file, no
   // torrent goes, and `resumeSeason` takes the mark back: held like the unfollow it is the episode's twin of.
   setEpisodeAside: {
-    method: "POST", template: "/acquisition/followed/{followedId}/seasons/{season}/set-aside", holding: "held",
+    method: "POST", template: "/acquisition/followed/{followedId}/seasons/{season}/set-aside", holding: "held", settles: SEASON_ASIDE,
   },
-  rejectSuggestion: { method: "POST", template: "/acquisition/suggestions/{suggestionId}/rejection", holding: "held" },
+  rejectSuggestion: { method: "POST", template: "/acquisition/suggestions/{suggestionId}/rejection", holding: "held", settles: REJECTION },
   runDetection: { method: "POST", template: "/acquisition/detect", holding: "held" },
   requeueJourney: { method: "POST", template: "/acquisition/journeys/{journeyId}/requeue", holding: "held" },
   rescrapeJourney: { method: "POST", template: "/acquisition/journeys/{journeyId}/rescrape", holding: "held" },
   continueStagedMedia: { method: "POST", template: "/staging/media/{mediaId}/continue", holding: "held" },
   runPipeline: { method: "POST", template: "/pipeline/run", holding: "held" },
-  pausePipeline: { method: "POST", template: "/pipeline/pause", holding: "held" },
-  resumePipeline: { method: "POST", template: "/pipeline/resume", holding: "held" },
+  pausePipeline: { method: "POST", template: "/pipeline/pause", holding: "held", settles: PIPELINE },
+  resumePipeline: { method: "POST", template: "/pipeline/resume", holding: "held", settles: PIPELINE },
   // A KILL REPLAYED AT A LATER BOOT kills whatever run is THEN running, not the one the reader meant. No
   // gesture of the interface sends it today, so no `fr.json` string names it: were one dropped at a boot,
   // the notice would name it by its address.
   killPipeline: { method: "POST", template: "/pipeline/kill", holding: "never" },
-  resolveDecision: { method: "POST", template: "/decisions/{decisionId}/resolve", holding: "held" },
-  dismissDecision: { method: "POST", template: "/decisions/{decisionId}/dismiss", holding: "held" },
+  resolveDecision: { method: "POST", template: "/decisions/{decisionId}/resolve", holding: "held", settles: DECISION },
+  dismissDecision: { method: "POST", template: "/decisions/{decisionId}/dismiss", holding: "held", settles: DECISION },
   searchForDecision: { method: "POST", template: "/decisions/{decisionId}/search", holding: "held" },
   // A SECRET DOES NOT SIT IN BROWSER STORAGE: a held envelope keeps the values (API keys, tokens) in the
   // outbox's IndexedDB until it departs, and a 401 keeps it there across sign-ins. Like the password doors.
   updateSecrets: { method: "PUT", template: "/config/secrets", holding: "never", gesture: secretGesture },
   updateConfigurationFile: { method: "PUT", template: "/config/files/{name}", holding: "held" },
   restartWeb: { method: "POST", template: "/config/restart-web", holding: "held" },
-  setWatcher: { method: "POST", template: "/pipeline/watcher", holding: "held" },
-  reclassifyStagedMedia: { method: "POST", template: "/staging/media/{mediaId}/reclassify", holding: "held" },
+  setWatcher: { method: "POST", template: "/pipeline/watcher", holding: "held", settles: "/pipeline/watcher", replaces: true },
+  reclassifyStagedMedia: { method: "POST", template: "/staging/media/{mediaId}/reclassify", holding: "held", settles: RECLASSIFY },
   resolvePlexMatch: { method: "POST", template: "/acquisition/journeys/{journeyId}/plex-match", holding: "held" },
   dismissClosure: { method: "POST", template: "/acquisition/journeys/{journeyId}/closure/seen", holding: "held" },
   markBrokenObligationSeen: {
     method: "POST", template: "/trackers/{tracker}/broken-obligations/{infoHash}/seen", holding: "held",
   },
   enqueueForResolution: { method: "POST", template: "/staging/media/{mediaId}/enqueue", holding: "held" },
-  reopenDecision: { method: "POST", template: "/decisions/{decisionId}/reopen", holding: "held" },
-  unresolveDecision: { method: "POST", template: "/decisions/{decisionId}/unresolve", holding: "held" },
+  reopenDecision: { method: "POST", template: "/decisions/{decisionId}/reopen", holding: "held", settles: DECISION },
+  unresolveDecision: { method: "POST", template: "/decisions/{decisionId}/unresolve", holding: "held", settles: DECISION },
   reassignRequester: { method: "POST", template: "/acquisition/requesters/reassign", holding: "held" },
-  setAcquisitionQuality: { method: "PUT", template: "/acquisition/followed/{followedId}/quality", holding: "held" },
-  setAcquisitionAudio: { method: "PUT", template: "/acquisition/followed/{followedId}/audio", holding: "held" },
-  setAcquisitionPause: { method: "PUT", template: "/acquisition/followed/{followedId}/pause", holding: "held" },
-  updateAccount: { method: "PATCH", template: "/accounts/{accountId}", holding: "held" },
+  setAcquisitionQuality: { method: "PUT", template: "/acquisition/followed/{followedId}/quality", holding: "held", settles: "/acquisition/followed/{followedId}/quality", replaces: true },
+  setAcquisitionAudio: { method: "PUT", template: "/acquisition/followed/{followedId}/audio", holding: "held", settles: "/acquisition/followed/{followedId}/audio", replaces: true },
+  setAcquisitionPause: { method: "PUT", template: "/acquisition/followed/{followedId}/pause", holding: "held", settles: FOLLOW, replaces: true },
+  updateAccount: { method: "PATCH", template: "/accounts/{accountId}", holding: "held", settles: "/accounts/{accountId}", replaces: true },
   createRole: { method: "POST", template: "/roles", holding: "held" },
-  updateRole: { method: "PATCH", template: "/roles/{roleId}", holding: "held" },
+  updateRole: { method: "PATCH", template: "/roles/{roleId}", holding: "held", settles: "/roles/{roleId}", replaces: true },
   searchCrossSeed: { method: "POST", template: "/torrents/{infoHash}/cross-seed/search", holding: "held" },
 };
 
@@ -309,6 +324,33 @@ export function operationOf(method: string, path: string): { id: string; operati
     }
   }
   return best;
+}
+
+/**
+ * What a write settles, as an address: two writes that answer the same one leave in the order they were made.
+ *
+ * @param method The method.
+ * @param path The address, its base and its query string included.
+ * @returns The address settled, or undefined for a write that settles nothing another one does.
+ */
+export function settledBy(method: string, path: string): string | undefined {
+  const operation = operationOf(method, path)?.operation;
+  if (operation?.settles === undefined) return undefined;
+  const asked = path.slice(SERVER_BASE.length).split("?")[0].split("/");
+  return operation.template.split("/").reduce(
+    (address, segment, index) => (segment.startsWith("{") ? address.replace(segment, () => asked[index]) : address),
+    operation.settles);
+}
+
+/**
+ * Whether a write says all that an earlier one of the same address said.
+ *
+ * @param method The method.
+ * @param path The address, its base and its query string included.
+ * @returns True when the later body stands for both.
+ */
+export function replacesEarlier(method: string, path: string): boolean {
+  return operationOf(method, path)?.operation.replaces === true;
 }
 
 /**

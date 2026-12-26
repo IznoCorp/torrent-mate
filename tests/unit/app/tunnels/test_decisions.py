@@ -36,7 +36,15 @@ from personalscraper.app.tunnels.decisions import (
 )
 from personalscraper.app.tunnels.events import DecisionsChanged
 from personalscraper.app.tunnels.kernels import EngineKernels, RungRefused
-from personalscraper.app.tunnels.model import BlockReason, IllegalMove, Rung, Tunnel, TunnelId, TunnelState
+from personalscraper.app.tunnels.model import (
+    BlockReason,
+    ClosureReason,
+    IllegalMove,
+    Rung,
+    Tunnel,
+    TunnelId,
+    TunnelState,
+)
 from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
@@ -1376,6 +1384,39 @@ class TestIdentifyAnew:
         service.resolve(_SYSTEM, str(waits.decision_id), "tmdb", 64956)
 
         assert _tunnel(store, "opened-1").state is TunnelState.QUEUED
+
+    def test_the_folder_deleted_closes_the_question_at_once(
+        self, service: DecisionService, store: AppStore, db_path: Path, tmp_path: Path
+    ) -> None:
+        """The decision is superseded and its tunnel closed; the question on a folder still there stays.
+
+        Killed by: leaving both to the watch's next cycle, or closing what waits on another folder.
+        """
+        deleted = tmp_path / "disk_a" / "movies" / "Inception (2010)"
+        kept = tmp_path / "disk_a" / "movies" / "Heat (1995)"
+        kept.mkdir(parents=True)
+        gone = service.identify_anew(_SYSTEM, deleted, "movie", "Inception", 2010, ("tmdb", "1"))
+        stays = service.identify_anew(_SYSTEM, kept, "movie", "Heat", 1995, ("tmdb", "1"))
+
+        service.library_folders_deleted([str(deleted), str(kept)])
+
+        assert _row(db_path, gone.decision_id)["status"] == "superseded"
+        assert _row(db_path, stays.decision_id)["status"] == "pending"
+        closed = _tunnel(store, "opened-1")
+        assert (closed.state, closed.closure_reason) == (TunnelState.CLOSED, ClosureReason.FILES_ABSENT)
+        assert _tunnel(store, "opened-2").state is TunnelState.BLOCKED
+
+    def test_a_filing_waiting_on_its_plex_check_closes_with_its_folder(
+        self, service: DecisionService, store: AppStore, staging: Path, tmp_path: Path
+    ) -> None:
+        """Whatever opened the question: Plex's, on a medium a tunnel filed, closes too."""
+        library = tmp_path / "disk_a" / "movies" / "Inception (2010)"
+        _filed(store, staging / "001-MOVIES" / "Inception (2010)", library, plex_block=BlockReason.PLEX_MATCH)
+        [filed] = store.tunnels.filed_into(str(library))
+
+        service.library_folders_deleted([str(library)])
+
+        assert _tunnel(store, filed.id).state is TunnelState.CLOSED
 
     def test_the_tunnel_that_filed_it_ends_and_one_that_runs_refuses(
         self, service: DecisionService, store: AppStore, staging: Path, tmp_path: Path

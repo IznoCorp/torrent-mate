@@ -3038,6 +3038,7 @@
         "torrent_removed": "The torrent was removed from qBittorrent: this journey is closed.",
         "files_absent": "Its files have disappeared from qBittorrent's disk: this journey is closed.",
         "folder_gone": "Its folder is no longer in the transit folder: this journey is closed.",
+        "library_folder_gone": "Its folder is no longer in the library: there is nothing left to identify, this journey is closed.",
         "superseded": "Replaced by a more recent choice: {{winner}} is in place.",
         "reopens": "If it comes back, a new journey will open.",
         "seeding": "Its torrent keeps seeding.",

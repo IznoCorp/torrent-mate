@@ -3038,6 +3038,7 @@
         "torrent_removed": "Le torrent a été retiré de qBittorrent : ce parcours est clos.",
         "files_absent": "Ses fichiers ont disparu du disque de qBittorrent : ce parcours est clos.",
         "folder_gone": "Son dossier n'est plus dans le dossier de transit : ce parcours est clos.",
+        "library_folder_gone": "Son dossier n'est plus dans la médiathèque : il n'y a plus rien à identifier, ce parcours est clos.",
         "superseded": "Remplacé par un choix plus récent : {{winner}} est en place.",
         "reopens": "S'il revient, un nouveau parcours s'ouvrira.",
         "seeding": "Son torrent continue de semer.",

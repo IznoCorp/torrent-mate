@@ -20,11 +20,15 @@
 // proved, and all of it is code somebody else has.
 import { CancelledError, QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { amend, departAll, departureStoppedBy, holdBack, matching, outboxDepth, setDeparture, subscribeToOutbox } from "../app/outbox";
+import {
+  amend, departAll, departureStoppedBy, holdBack, matching, outboxDepth, queueBehind, rewriteWaiting, setDeparture,
+  subscribeToOutbox, type Rewritten,
+} from "../app/outbox";
+import type { Envelope } from "../app/outbox-store";
 import type { components, paths } from "../contract/types";
 import { refusalCode } from "./refusal";
 import { SERVER_BASE } from "./server-base";
-import { gestureOf, holdingOf } from "./write-holding";
+import { gestureOf, holdingOf, replacesEarlier, settledBy } from "./write-holding";
 
 /**
  * Lets a read CANCELLED by the cache's own reset pass in silence.
@@ -309,6 +313,79 @@ export async function rebaseHeld(path: string, over: string, now: string, depart
   });
 }
 
+/** What a write of a configuration file carries. */
+type FileBody = { edits: Record<string, unknown>; digest: string };
+
+/**
+ * What a held write settles: the file it writes, whatever its address spells it, or what the table says of it.
+ *
+ * @param method The method.
+ * @param path The address.
+ * @returns The address of what it settles, or undefined.
+ */
+function settledAt(method: string, path: string): string | undefined {
+  const file = fileWritten(path);
+  return file === undefined ? settledBy(method, path) : `${FILE_ADDRESS}${file}`;
+}
+
+/**
+ * What a later write makes of one that waits about the same thing: THE LAST VALUE WINS, in one entry. Two writes of
+ * one file asked the same way are one, over the version the first was made over; a key the later one carries leaves
+ * the earlier one even where the two stay apart (a switch asked with its running pairs stopped, then turned back).
+ *
+ * @param later The later write.
+ * @param earlier The one that waits.
+ * @param body The later write's body, with what it already took over.
+ * @returns What becomes of the earlier one, and of the later body.
+ */
+function met(later: Envelope, earlier: Envelope, body: unknown): { earlier: Rewritten; body: unknown } {
+  if (fileWritten(later.path) !== undefined) {
+    const mine = body as FileBody;
+    const theirs = earlier.body as FileBody;
+    const rest = Object.fromEntries(Object.entries(theirs.edits).filter(([key]) => !(key in mine.edits)));
+    if (earlier.path === later.path) {
+      return { earlier: null, body: { ...mine, edits: { ...rest, ...mine.edits }, digest: theirs.digest } };
+    }
+    const kept = Object.keys(rest).length;
+    if (kept === 0) return { earlier: null, body: { ...mine, digest: theirs.digest } };
+    return { earlier: kept === Object.keys(theirs.edits).length ? undefined : { body: { ...theirs, edits: rest } }, body };
+  }
+  return earlier.method === later.method && earlier.path === later.path && replacesEarlier(later.method, later.path)
+    ? { earlier: null, body: { ...(earlier.body as object), ...(body as object) } }
+    : { earlier: undefined, body };
+}
+
+/**
+ * Changes one key of what the held writes of a file carry, because the reader changed it while they wait.
+ *
+ * @param file The file, without its extension.
+ * @param key The dotted key.
+ * @param wanted The value it takes; undefined takes the key back, and a write left with none is dropped.
+ * @returns False when no held write carries the key any more, or the one that does is being sent.
+ */
+export async function changeHeldEdit(file: string, key: string, wanted?: { value: unknown }): Promise<boolean> {
+  return await rewriteWaiting((envelope) => {
+    const body = envelope.body as FileBody | undefined;
+    if (fileWritten(envelope.path) !== file || body?.edits === undefined || !(key in body.edits)) return undefined;
+    const edits = { ...body.edits };
+    if (wanted === undefined) delete edits[key];
+    else edits[key] = wanted.value;
+    return Object.keys(edits).length === 0 ? null : { body: { ...body, edits } };
+  }) > 0;
+}
+
+/**
+ * What the last held write of an address carries: what a write of a WHOLE value there is composed over, or it would
+ * take back the change that waits.
+ *
+ * @param method The method.
+ * @param path The address.
+ * @returns The body, or undefined while none waits.
+ */
+export async function heldBody<Body>(method: string, path: string): Promise<Body | undefined> {
+  return (await matching((envelope) => envelope.method === method && envelope.path === path)).at(-1)?.body as Body | undefined;
+}
+
 /**
  * What the last held write of a file, made over one version, puts under a key:
  * what a write of that whole value is composed over, or it undoes the held one.
@@ -548,17 +625,22 @@ export async function send<Result>(
   // leaves now or not at all, and no call site has to remember to say so.
   const neverHeld = holdingOf(method, path, body) === "never";
   const key = newIdempotencyKey();
-  // ONE FILE, ONE WRITE AHEAD. While a write of a configuration file is held, a
-  // later one waits behind it, whoever makes it: sent now over the same version,
-  // one of the two would be refused as though someone else had written. The first
-  // to depart moves the others to the version it left (`rebaseHeld`).
-  const file = neverHeld ? undefined : fileWritten(path);
-  if (file !== undefined && (await matching((envelope) => fileWritten(envelope.path) === file)).length > 0) {
+  // ONE THING SETTLED, ONE WRITE AHEAD. While a write is held, a later one about the
+  // same thing waits with it, whoever makes it: sent now, a file's would be refused as
+  // though someone else had written, and any other would be undone by the held one once
+  // it left. What the later one replaces is taken over (`met`); a write already
+  // leaving stays ahead, and moves a file's others to the version it left (`rebaseHeld`).
+  const settled = neverHeld ? undefined : settledAt(method, path);
+  const joined = async (): Promise<boolean> => {
+    if (settled === undefined) return false;
     accepted += 1;
-    if (await holdBack({ key, method, path, body, accepted: Date.now(), order: accepted })) {
-      void departAll();
-      return HELD;
-    }
+    const later = { key, method, path, body, accepted: Date.now(), order: accepted };
+    return queueBehind(later, (envelope) => settledAt(envelope.method, envelope.path) === settled,
+      (earlier, carried) => met(later, earlier, carried));
+  };
+  if (await joined()) {
+    void departAll();
+    return HELD;
   }
   try {
     return await dispatch<Result>(method, path, body, key);
@@ -576,6 +658,8 @@ export async function send<Result>(
     // and rolling it back would erase an action the operator made and that is
     // still going to happen.
     if (isRequestFailure(refused) || neverHeld) throw refused;
+    // ANOTHER ONE MAY HAVE BEEN HELD while this one was asked of a network that is gone.
+    if (await joined()) return HELD;
     accepted += 1;
     const held = await holdBack({
       key, method, path, body, accepted: Date.now(), order: accepted,

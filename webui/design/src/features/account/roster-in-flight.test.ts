@@ -30,6 +30,7 @@ vi.mock("../../lib/verbs", async (importOriginal) => ({
 }));
 vi.mock("../../lib/query-client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/query-client")>()),
+  heldBody: async () => net.waiting,
   send: (_method: string, address: string, body: unknown) => {
     net.sent.push({ address, body });
     return new Promise((resolve, reject) => { net.open.push({ resolve, reject }); });
@@ -174,9 +175,21 @@ describe("two rights of a role tapped one after the other", () => {
   it("send one list: the second waits for the first, and cannot leave with the list read before it", async () => {
     net.verbs.get("role-right")!(["friends", "media.request", "true"].join(PART));
     net.verbs.get("role-right")!(["friends", "library.delete", "true"].join(PART));
+    await settled();
 
     expect(net.sent).toEqual([{ address: "/api/v1/roles/friends", body: { rights: ["library.read", "media.request"] } }]);
     expect(buttons("role", "friends").every((one) => one.desactive === true)).toBe(true);
+  });
+});
+
+describe("a right changed while another one's write waits for the network", () => {
+  it("sends both: the list is made over the one that waits, not over the one the server served", async () => {
+    net.waiting = { rights: ["library.read", "media.request"] };
+    net.verbs.get("role-right")!(["friends", "library.delete", "true"].join(PART));
+    await settled();
+    net.waiting = undefined;
+
+    expect(net.sent.map((one) => one.body)).toEqual([{ rights: ["library.read", "media.request", "library.delete"] }]);
   });
 });
 

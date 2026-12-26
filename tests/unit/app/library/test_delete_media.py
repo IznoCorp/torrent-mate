@@ -215,6 +215,19 @@ def test_one_movie_goes_from_the_disk_the_index_and_plex(shelf: Shelf) -> None:
     assert shelf.permit.asked == [folder]
 
 
+def test_the_folders_that_went_are_told_and_a_kept_one_is_not(shelf: Shelf) -> None:
+    """What waits for a word on a folder hears it was deleted, before Plex; a folder kept tells nothing."""
+    _, folder = shelf.movie("Movie (2020)", "11")
+    _, owed = shelf.movie("Other (2019)", "12")
+    shelf.permit.kept.add(owed)
+    told: list[tuple[str, ...]] = []
+    shelf.deletion.on_deleted = lambda folders: told.append((*folders, f"plex calls: {len(shelf.plex.calls)}"))
+
+    shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=11), MediaRef(tmdb_id=12)])
+
+    assert told == [(str(folder), "plex calls: 0")]
+
+
 def test_the_emptied_parent_goes_and_the_library_root_stays(shelf: Shelf) -> None:
     """The last medium of a category: its category folder goes, the disk's root never; Plex rescans the root."""
     _, folder = shelf.movie("Movie (2020)", "11")

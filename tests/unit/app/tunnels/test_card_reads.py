@@ -612,6 +612,25 @@ def test_a_grabbed_release_closed_files_absent_says_whose_files_went(
     assert card.closure.folder_gone is folder_gone
 
 
+@pytest.mark.parametrize("filed", [True, False], ids=["the-library-s", "the-staging-s"])
+def test_a_folder_that_left_is_said_the_library_s_when_it_was(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions, filed: bool
+) -> None:
+    """A correction's folder is the library's: its card never says it left the transit folder."""
+    acquisitions.add(_acquisition(1, ALICE))
+    folder = "/disks/d1/series/Silo" if filed else "/staging/001-TV Shows/Silo"
+    closed = _tunnel("t-closed", rungs=_passed(Rung.INGEST), rung=Rung.SCRAPE, staging_path=folder)
+    closed.filed_path = folder if filed else None
+    closed.state = TunnelState.RUNNING
+    closed.close(ClosureReason.FILES_ABSENT, None, 300)
+    repository.save(closed)
+
+    card = _only(reads.queue(_actor(ALICE)).arrivals)
+
+    assert card.closure is not None
+    assert (card.closure.folder_gone, card.closure.library_folder) == (True, filed)
+
+
 def test_sorted_is_done_before_identified(
     reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
 ) -> None:

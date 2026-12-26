@@ -37,7 +37,8 @@ const WINNER_MARK = "\u2063";
  *
  * `files_absent` HAS TWO CAUSES, and the server says which (`folderGone`): the medium's staging folder left
  * the disk, which names the folder and says nothing of a torrent client (the torrent may be intact, or never
- * have existed); or the torrent's content left the client's disk, which names qBittorrent (row 529).
+ * have existed); or the torrent's content left the client's disk, which names qBittorrent (row 529). A folder
+ * of the library (`libraryFolder`) was never in transit, and nothing brings it back: its sentence stands alone.
  *
  * @param closure The closure, as served.
  * @returns The two sentences, as markup.
@@ -55,6 +56,9 @@ export function closureMarkup(closure: NonNullable<MediumCard["closure"]>): stri
  * @returns The two sentences.
  */
 export function closureWords(closure: NonNullable<MediumCard["closure"]>, winner = closure.winner ?? ""): string {
+  if (closure.reason === FILES_ABSENT && closure.libraryFolder === true) {
+    return i18next.t("surfaces.card.closure.library_folder_gone");
+  }
   const reason = closure.reason === FILES_ABSENT && closure.folderGone === true ? "folder_gone" : closure.reason;
   const why = i18next.t(`surfaces.card.closure.${reason}`, { winner });
   return `${why} ${i18next.t(THEN[closure.reason] ?? REOPENS)}`;

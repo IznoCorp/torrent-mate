@@ -29,7 +29,7 @@ import { IN_FLIGHT, flightOf, fly } from "../../lib/acts-in-flight";
 
 import { accountQuery, accountsQuery, roleLabel } from "../../lib/account";
 import { RIGHTS, bypassesRights, rightsOf, sameRole, type Right } from "../../lib/rights";
-import { HELD, send } from "../../lib/query-client";
+import { HELD, heldBody, send } from "../../lib/query-client";
 import { neverHeldWords } from "../../lib/unsent-words";
 import { sayWriteHeld } from "../../lib/say-write-failure";
 import { dialog, panel, screens, toast } from "../../lib/shell-doors";
@@ -457,10 +457,15 @@ export function installRosterVerbs(client: QueryClient): void {
     const [id, right, on] = value.split(PART);
     // READ ONLY ONCE NOTHING IS OUT: the list sent is the whole one, and one read under a write is the old one.
     if (flightOf(ROSTER_CHANGE) !== undefined) return;
-    const roster = client.getQueryData<Roster>(accountsQuery.queryKey);
-    const current = roster?.roles.find((one) => one.id === id)?.rights ?? [];
-    const rights = rightsAfter(current, right as Right, on === "true");
-    void change(client, variantOf("role-right", value), () => send("PATCH", `/api/v1/roles/${encodeURIComponent(id)}`, { rights }));
+    const address = `/api/v1/roles/${encodeURIComponent(id)}`;
+    void change(client, variantOf("role-right", value), async () => {
+      // OVER THE LIST THAT WAITS, when one does: the list is written whole, and one made over the served rights would
+      // take back the right changed just before.
+      const waiting = (await heldBody<{ rights?: Right[] }>("PATCH", address))?.rights;
+      const roster = client.getQueryData<Roster>(accountsQuery.queryKey);
+      const current = waiting ?? roster?.roles.find((one) => one.id === id)?.rights ?? [];
+      return send("PATCH", address, { rights: rightsAfter(current, right as Right, on === "true") });
+    });
   });
   registerVerb("role-rename", (id) => {
     const name = typedRoleName(id);

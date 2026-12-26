@@ -59,9 +59,18 @@ from personalscraper.app.supervisor.model import (
     TunnelJob,
 )
 from personalscraper.app.supervisor.service import ANSWERS, RequesterLookup, RunAsked
-from personalscraper.app.tunnels.events import TunnelBlocked, TunnelDone, TunnelQueued, TunnelResumed, identity_of
+from personalscraper.app.tunnels.closures import held_folder
+from personalscraper.app.tunnels.events import (
+    TunnelBlocked,
+    TunnelClosed,
+    TunnelDone,
+    TunnelQueued,
+    TunnelResumed,
+    identity_of,
+)
 from personalscraper.app.tunnels.model import (
     BlockReason,
+    ClosureReason,
     IllegalMove,
     MediumFiled,
     Resumes,
@@ -913,6 +922,41 @@ class TunnelService:
             TunnelBlocked(**identity_of(correction), reason=BlockReason.IDENTITY_PENDING, resumes=Resumes.HAND)
         )
         return correction
+
+    def library_folder_deleted(self, folder: str) -> int:
+        """Close the tunnels that wait for a person's word on a library folder that was deleted.
+
+        Whoever opened them: a correction asked by hand, a filing whose Plex check asks which medium it is. The lift
+        watch reads the same on its next cycle (``VanishedTunnels.folder_gone``);
+        a deletion says it at once, so its author finds no question about what he deleted.
+
+        Args:
+            folder: The folder, as the index spells it.
+
+        Returns:
+            How many were closed; ``0`` while the folder is still there.
+        """
+        if Path(folder).exists():
+            return 0
+        now = self._clock()
+        closed: list[Tunnel] = []
+        with self._store.immediate():
+            found = {one.id: one for one in self._store.tunnels.filed_into(folder)}
+            found |= {one.id: one for one in self._store.tunnels.on_staging_path(folder)}
+            for tunnel in found.values():
+                requests = self._store.runs.open_for_tunnel(tunnel.id)
+                if held_folder(tunnel) != folder or runs(tunnel, requests):
+                    continue
+                for request in requests:
+                    request.abandon(now)
+                    self._store.runs.save(request)
+                tunnel.close(ClosureReason.FILES_ABSENT, None, int(now))
+                self._store.tunnels.save(tunnel)
+                closed.append(tunnel)
+        for tunnel in closed:
+            log.info("app.tunnels.library_folder_deleted", tunnel_id=tunnel.id, folder=folder)
+            self._bus.emit(TunnelClosed(**identity_of(tunnel), reason=ClosureReason.FILES_ABSENT))
+        return len(closed)
 
     def _confirm_plex(self, actor: Actor, tunnel_id: TunnelId) -> None:
         """End a tunnel whose Plex match is the medium: its check passed by the operator's word.

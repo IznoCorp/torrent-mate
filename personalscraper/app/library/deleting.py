@@ -174,12 +174,14 @@ class _Deleted:
         folders: Its deleted folders.
         removed: The parent folders its deletion left empty and removed.
         item_id: Its index row, naming it in the log.
+        spelled: Its folders as the index spells them, beside the resolved ones; none when no folder went.
     """
 
     deletion: MediaDeletion
     folders: tuple[Path, ...]
     removed: tuple[Path, ...]
     item_id: int
+    spelled: tuple[str, ...] = ()
 
 
 class _Decided:
@@ -444,6 +446,7 @@ class LibraryDeletion:
         store: AppStore | None = None,
         sleep: Callable[[float], None] = time.sleep,
         monotonic: Callable[[], float] = time.monotonic,
+        on_deleted: Callable[[Sequence[str]], None] | None = None,
     ) -> None:
         """Hold the index, the clients and the authority; nothing is opened yet.
 
@@ -463,6 +466,8 @@ class LibraryDeletion:
                 ``data_dir`` for each read.
             sleep: Pauses a deletion's wait for a Plex scan, and for a folder a dispatch holds.
             monotonic: Monotonic seconds, bounding those waits.
+            on_deleted: Told every folder deleted, in the index's spelling, before Plex is: what waits for a word on
+                one closes there (``DecisionService.library_folders_deleted``); ``None`` tells no one.
         """
         self._index = index
         self._index_db = index_db
@@ -475,6 +480,7 @@ class LibraryDeletion:
         self._store = store
         self._sleep = sleep
         self._monotonic = monotonic
+        self.on_deleted = on_deleted
 
     @property
     def permit(self) -> DeletePermit | None:
@@ -1197,6 +1203,8 @@ class LibraryDeletion:
             tuple(folders),
             tuple(removed),
             plan.item_id,
+            # A folder the plan could not delete is still there: whoever is told reads the disk.
+            tuple(str(one) for one in (*plan.spelled, *folders)) if folders else (),
         )
 
     def _delete_together(self, actor: Actor, plans: Sequence[_DeletionPlan], permit: _Decided) -> MediaDeletion:
@@ -1290,6 +1298,16 @@ class LibraryDeletion:
             log.warning("app.library.delete_disks_unreadable", error=type(exc).__name__)
             return True
 
+    def _tell_deleted(self, done: Sequence[_Deleted]) -> None:
+        """Tell :attr:`on_deleted` the folders that went, each spelling once.
+
+        Args:
+            done: Each medium's deletion.
+        """
+        gone = list(dict.fromkeys(folder for one in done for folder in one.spelled))
+        if gone and self.on_deleted is not None:
+            self.on_deleted(gone)
+
     def _told_plex(self, done: Sequence[_Deleted]) -> DeletionReport:
         """Tell Plex of every deleted folder at once, and fold its steps into each medium's report.
 
@@ -1305,6 +1323,7 @@ class LibraryDeletion:
         Returns:
             The request's report.
         """
+        self._tell_deleted(done)
         deleted = [folder for one in done for folder in one.folders]
         removed = {parent for one in done for parent in one.removed}
         steps = (

@@ -10,14 +10,15 @@ import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
-import { departAll, forgetOutbox, refusedDepartures } from "../../app/outbox";
+import { departAll, forgetOutbox, outboxDepth, refusedDepartures } from "../../app/outbox";
 import type { Envelope } from "../../app/outbox-store";
 import { pendingEdits } from "../../lib/pending-edits-door";
 import { createQueryClient, installSharedQueryClient, onReplayed } from "../../lib/query-client";
 import { SaveBar } from "./banners";
+import { heldSaveFollowed } from "./held-save";
 import { changeSetting } from "./pending-edits";
 import { settingsVerbs } from "./panel-setting";
-import { settingsQuery } from "./queries";
+import { settingsQuery, writeConfigurationFile } from "./queries";
 import { SETTINGS_STATE } from "./state";
 import "./verbs";
 import "../trackers/cross-seed-verbs";
@@ -326,7 +327,7 @@ describe("a save held offline", () => {
     expect(said).toContain(i18next.t("panels.setting.heldToast", { files: "thresholds.json5" }));
   });
 
-  it("lets go of what the replay wrote, and keeps what was retyped since", async () => {
+  it("writes what was retyped since, and lets go of it", async () => {
     changeSetting(FREE, 41);
     changeSetting(DISK, 42);
     engine.offline = true;
@@ -335,9 +336,8 @@ describe("a save held offline", () => {
     engine.offline = false;
     await departAll();
 
-    await vi.waitFor(() => expect([...SETTINGS_STATE.modifs.keys()]).toEqual([DISK]));
+    await vi.waitFor(() => expect([...SETTINGS_STATE.modifs.keys()]).toEqual([]));
     expect(said).toContain(savedWords());
-    await settingsVerbs.save();
     expect(SETTINGS_STATE.conflictFiles).toEqual([]);
     expect(engine.files.thresholds.values["thresholds.disk"]).toBe(44);
   });
@@ -359,6 +359,90 @@ describe("a save held offline", () => {
   });
 });
 
+describe("a save that waits, edited again", () => {
+  /** What the one entry of the queue carries. */
+  const carried = () => [...held.values()].map((one) => (one.body as { edits: Record<string, unknown> }).edits);
+  const KEY = "tracker.providers.a.enabled";
+
+  it("sends what the screen shows: the last value, in the one entry", async () => {
+    changeSetting(FREE, 41);
+    engine.offline = true;
+    await settingsVerbs.save();
+    const first = [...held.keys()];
+    changeSetting(FREE, 43);
+    changeSetting(FREE, 44);
+    await heldSaveFollowed();
+    expect(carried()).toEqual([{ "thresholds.free": 44 }]);
+    // ANOTHER BODY IS ANOTHER REQUEST: under the first key the server could answer the first one's answer.
+    expect([...held.keys()]).not.toEqual(first);
+    engine.offline = false;
+    await departAll();
+
+    expect(engine.writes.map((write) => write.body.edits)).toEqual([{ "thresholds.free": 44 }]);
+    expect(SETTINGS_STATE.modifs.size).toBe(0);
+  });
+
+  it("sends nothing of a switch put back, and nothing waits any more", async () => {
+    changeSetting(ACTIVE, true);
+    engine.offline = true;
+    await settingsVerbs.save();
+    expect(carried()).toEqual([{ [KEY]: true }]);
+    changeSetting(ACTIVE, false);
+    await heldSaveFollowed();
+
+    expect(held.size).toBe(0);
+    expect(outboxDepth()).toBe(0);
+    expect(SETTINGS_STATE.modifs.size).toBe(0);
+    expect(SETTINGS_STATE.sent.size).toBe(0);
+    engine.offline = false;
+    await departAll();
+    expect(engine.writes).toEqual([]);
+  });
+
+  it("takes back the one setting put back and leaves the others", async () => {
+    changeSetting(FREE, 41);
+    changeSetting(DISK, 42);
+    engine.offline = true;
+    await settingsVerbs.save();
+    changeSetting(FREE, engine.files.thresholds.values["thresholds.free"]);
+    await heldSaveFollowed();
+    expect(carried()).toEqual([{ "thresholds.disk": 42 }]);
+    engine.offline = false;
+    await departAll();
+
+    expect(engine.files.thresholds.values["thresholds.disk"]).toBe(42);
+    expect(SETTINGS_STATE.modifs.size).toBe(0);
+  });
+
+  it("cancels it from the panel, and says so", async () => {
+    changeSetting(FREE, 41);
+    engine.offline = true;
+    await settingsVerbs.save();
+    await settingsVerbs.cancelEdit(FREE);
+
+    expect(said.at(-1)).toBe(i18next.t("panels.setting.cancelledToast"));
+    expect(held.size).toBe(0);
+    expect(SETTINGS_STATE.modifs.size).toBe(0);
+  });
+
+  it("changes nothing in a write that is leaving: the edit waits for the next save", async () => {
+    changeSetting(FREE, 41);
+    engine.offline = true;
+    await settingsVerbs.save();
+    engine.offline = false;
+    const release = gated();
+    const leaving = departAll();
+    await writtenOnce();
+    changeSetting(FREE, 43);
+    await heldSaveFollowed();
+    release();
+    await leaving;
+
+    expect(engine.writes.map((write) => write.body.edits)).toEqual([{ "thresholds.free": 41 }]);
+    expect([...SETTINGS_STATE.modifs]).toEqual([[FREE, 43]]);
+  });
+});
+
 describe("a file with a write still held", () => {
   beforeEach(() => {
     client.setQueryData(["/api/v1/trackers"], ["a", "b"].map(
@@ -368,9 +452,15 @@ describe("a file with a write still held", () => {
 
   /** Switches one tracker's uploads on while the network is gone, and waits for it to be held. */
   async function switchHeld(name: string): Promise<void> {
-    const waiting = held.size;
     verbs.get("uploads-switch")!(name);
-    await vi.waitFor(() => expect(held.size).toBe(waiting + 1));
+    await vi.waitFor(() => expect([...held.values()].some((one) =>
+      `tracker.providers.${name}.accepts_uploads` in (one.body as { edits: object }).edits)).toBe(true));
+  }
+
+  /** Holds a write of the same file asked another way (a cross-seed switch that stops its running pairs): it stays apart. */
+  async function heldApart(): Promise<void> {
+    await writeConfigurationFile(
+      "tracker", { "tracker.providers.b.cross_seed": false }, digest("tracker"), "?stopRunningCrossSeeds=true");
   }
 
   /** Brings the network back, sends what waits, and holds that nothing was taken for a conflict. */
@@ -387,6 +477,7 @@ describe("a file with a write still held", () => {
     engine.offline = true;
     await switchHeld("b");
     await switchHeld("a");
+    expect(held.size).toBe(1);
     await replayedWithoutConflict();
 
     expect([uploads("a"), uploads("b")]).toEqual([true, true]);
@@ -416,7 +507,17 @@ describe("a file with a write still held", () => {
     expect(SETTINGS_STATE.modifs.size).toBe(0);
   });
 
-  it("keeps a later write behind the held one when the network is back and nothing has left yet", async () => {
+  it("takes a switch back out of the write it waited in, once another carries it", async () => {
+    engine.offline = true;
+    await heldApart();
+    await writeConfigurationFile("tracker", { "tracker.providers.b.cross_seed": true }, digest("tracker"));
+
+    // SENT, THE FIRST ONE WOULD STOP PAIRS for a switch that ends where it was.
+    expect([...held.values()].map((one) => [one.path.includes("?"), (one.body as { edits: unknown }).edits]))
+      .toEqual([[false, { "tracker.providers.b.cross_seed": true }]]);
+  });
+
+  it("keeps a later write with the held one when the network is back and nothing has left yet", async () => {
     changeSetting(ACTIVE, true);
     engine.offline = true;
     await switchHeld("b");
@@ -426,12 +527,12 @@ describe("a file with a write still held", () => {
 
     expect(refusedDepartures()).toHaveLength(0);
     expect(uploads("b")).toBe(true);
-    expect(engine.writes.map((write) => write.body.digest)).toEqual(["tracker-0", "tracker-1"]);
+    expect(engine.writes.map((write) => write.body.digest)).toEqual(["tracker-0"]);
   });
 
   it("keeps a departed write queued until the version it left can be read, then moves the next one", async () => {
     engine.offline = true;
-    await switchHeld("b");
+    await heldApart();
     await switchHeld("a");
     engine.offline = false;
     engine.unread = true;
@@ -441,7 +542,7 @@ describe("a file with a write still held", () => {
     engine.unread = false;
     await replayedWithoutConflict();
 
-    expect([uploads("a"), uploads("b")]).toEqual([true, true]);
+    expect([uploads("a"), engine.files.tracker.values["tracker.providers.b.cross_seed"]]).toEqual([true, false]);
   });
 
   it("keeps on disk the version the departing write was sent over: a page closed there re-sends the same body", async () => {
@@ -451,7 +552,7 @@ describe("a file with a write still held", () => {
       if (watching) onDisk.push([...held.values()].map((one) => (one.body as { digest: string }).digest));
     });
     engine.offline = true;
-    await switchHeld("b");
+    await heldApart();
     await switchHeld("a");
     await replayedWithoutConflict();
     watching = false;
@@ -461,14 +562,14 @@ describe("a file with a write still held", () => {
 
   it("still conflicts both with a write someone else made meanwhile", async () => {
     engine.offline = true;
-    await switchHeld("b");
+    await heldApart();
     await switchHeld("a");
     writtenElsewhere("tracker");
     engine.offline = false;
     await departAll();
 
     expect(refusedDepartures()).toHaveLength(2);
-    expect([uploads("a"), uploads("b")]).toEqual([false, false]);
+    expect([uploads("a"), engine.files.tracker.values["tracker.providers.b.cross_seed"]]).toEqual([false, undefined]);
   });
 });
 
@@ -544,13 +645,13 @@ describe("« Annuler la modification » on a setting whose write has left", () =
 });
 
 describe("a new edit saved while the save's own write is held", () => {
-  it("is queued behind it, and written with it", async () => {
+  it("joins it in the one entry, and is written with it", async () => {
     changeSetting(FREE, 41);
     engine.offline = true;
     await settingsVerbs.save();
     changeSetting(DISK, 42);
     await settingsVerbs.save();
-    expect(held.size).toBe(2);
+    expect(held.size).toBe(1);
     engine.offline = false;
     await departAll();
 
@@ -561,7 +662,7 @@ describe("a new edit saved while the save's own write is held", () => {
 });
 
 describe("a held write a later save replaced, once taken", () => {
-  it("keeps a value retyped back to what it carried, pending over the later one", async () => {
+  it("carries a value retyped back to what it first carried", async () => {
     changeSetting(FREE, 41);
     engine.offline = true;
     await settingsVerbs.save();
@@ -571,27 +672,22 @@ describe("a held write a later save replaced, once taken", () => {
     engine.offline = false;
     await departAll();
 
-    expect(engine.files.thresholds.values["thresholds.free"]).toBe(43);
-    expect([...SETTINGS_STATE.modifs]).toEqual([[FREE, 41]]);
+    expect(engine.files.thresholds.values["thresholds.free"]).toBe(41);
+    expect([...SETTINGS_STATE.modifs]).toEqual([]);
   });
 
-  it("lets go of what it put in the file, though the write that replaced it is refused", async () => {
-    let refusing = true;
-    onReplayed(() => {
-      if (refusing) engine.invalid = { keys: ["thresholds.disk"], codes: ["greater_than"] };
-    });
+  it("keeps the setting it carried pending, when the write that took it over is refused for another", async () => {
     changeSetting(FREE, 41);
     engine.offline = true;
     await settingsVerbs.save();
     changeSetting(DISK, -1);
     await settingsVerbs.save();
     engine.offline = false;
+    engine.invalid = { keys: ["thresholds.disk"], codes: ["greater_than"] };
     await departAll();
-    refusing = false;
 
-    expect(engine.files.thresholds.values["thresholds.free"]).toBe(41);
     expect(refusedDepartures()).toHaveLength(1);
-    expect([...SETTINGS_STATE.modifs]).toEqual([]);
+    expect([...SETTINGS_STATE.modifs]).toEqual([[FREE, 41]]);
   });
 });
 
