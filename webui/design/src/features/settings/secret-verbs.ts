@@ -19,6 +19,7 @@ import { registerVerb } from "../../lib/verbs";
 import { neverHeldWords } from "../../lib/unsent-words";
 import { configurationStatusQuery, secretsQuery, writeSecret } from "./queries";
 import { dialog, panel, toast, redraw } from "../../lib/shell-doors";
+import { SETTINGS_STATE } from "./state";
 
 /** What the layer is asked, and what each outcome is called. */
 type Act = "replace" | "remove";
@@ -37,6 +38,12 @@ type Act = "replace" | "remove";
  */
 async function writeTheKey(act: Act, key: string, value: string): Promise<void> {
   const say = (outcome: string) => i18next.t(`verbs.secret.${act}${outcome}`);
+  // ONE WRITE OF A SECRET AT A TIME: a second tap while the first is out asks nothing.
+  if (SETTINGS_STATE.writingSecrets.has(key)) return;
+  // UNDER WAY FROM THE TAP: the panel is drawn again with its act busy (`panel-secret.ts`), and given back its
+  // acts if the write fails. The field keeps what was typed through both.
+  SETTINGS_STATE.writingSecrets.set(key, act);
+  panel?.redraw();
   try {
     await writeSecret(key, value);
     // THE SURFACES ARE RE-READ, because « posée » / « absente » is what the row
@@ -47,10 +54,13 @@ async function writeTheKey(act: Act, key: string, value: string): Promise<void> 
     await sharedQueryClient?.refetchQueries({ queryKey: secretsQuery.queryKey });
     await sharedQueryClient?.invalidateQueries({
       queryKey: configurationStatusQuery.queryKey });
+    SETTINGS_STATE.writingSecrets.delete(key);
     panel?.close();
     redraw();
     toast?.show({ message: say("Done") });
   } catch (failure) {
+    SETTINGS_STATE.writingSecrets.delete(key);
+    panel?.redraw();
     // NEVER HELD: a secret does not sit in browser storage, so with no answer from the network nothing
     // was sent and nothing will be (the table, `lib/write-holding.ts`). The write may have been delivered
     // all the same, so the read is marked stale; marked, not asked now, the network being down.

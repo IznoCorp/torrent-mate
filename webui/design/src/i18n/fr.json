@@ -1005,6 +1005,7 @@
       "rankingWeights": "Poids du classement (global) →",
       "rulenote": "Si ce profil n'accepte plus aucun torrent, le suivi le signale une fois la recherche en file terminée.",
       "save": "Enregistrer",
+      "saving": "Enregistrement…",
       "audioOptions": {
         "VF": "Piste française (VF, VFF, VFQ, TRUEFRENCH)",
         "VOSTFR": "Sous-titres français",
@@ -2417,7 +2418,13 @@
       "replayConflict": "Conflit de version : {{files}} a changé sur le disque avant le retour du réseau. Rien n'y a été écrit.",
       "defaultProfileTitle": "Profil de qualité par défaut",
       "defaultProfileSubtitle": "Les pistes audio qu'une release doit porter, pour tous les suivis.",
-      "restartHeld": "Hors connexion : le redémarrage n'a pas encore été demandé au service. Il partira au retour du réseau."
+      "restartHeld": "Hors connexion : le redémarrage n'a pas encore été demandé au service. Il partira au retour du réseau.",
+      "restartAsked": "Redémarrage demandé.",
+      "saving": "Enregistrement…",
+      "restarting": "Redémarrage en cours…",
+      "restartUnderWay": " sont en cours de prise en compte : le service s'arrête et repart, et cette page se met à jour dès qu'il répond de nouveau.",
+      "restartStillOwed": "Le redémarrage a été demandé, mais après {{seconds}} s le service répond sans avoir redémarré. Réessayez dans un instant.",
+      "restartSilent": "Le redémarrage a été demandé, mais le service ne répond pas après {{seconds}} s. Rechargez la page dans un instant pour voir s'il est revenu."
     },
     "noAccess": {
       "title": "Ce compte n'ouvre aucune page.",
@@ -3110,6 +3117,8 @@
       "replace": "Remplacer la valeur",
       "define": "Définir la valeur",
       "removeKey": "Retirer la clé",
+      "writing": "Enregistrement…",
+      "removing": "Retrait…",
       "newKeyLabel": "Nouvelle valeur",
       "newKeyPlaceholder": "Saisir la nouvelle valeur",
       "removeConfirmHeading": "Retirer la clé {{provider}} ?",
@@ -3124,7 +3133,7 @@
       "defaultValue": "Valeur par défaut",
       "readOnly": "Lecture seule sur cette instance",
       "cancelEdit": "Annuler la modification",
-      "nothingWritten": "Rien n'est écrit tant que vous n'avez pas enregistré. Fermez ce panneau : la barre d'enregistrement, en bas de l'écran, dit quels fichiers seront touchés.",
+      "nothingWritten": "Rien n'est écrit tant que vous n'avez pas enregistré. Une valeur validée referme ce panneau : la barre d'enregistrement, en bas de l'écran, dit alors quels fichiers seront touchés et propose « Enregistrer ».",
       "cancelledToast": "Modification annulée — rien n'avait été écrit.",
       "cancelTooLate": "La valeur envoyée à l'enregistrement ne s'annule plus.",
       "savedToast": "Enregistré — {{files}}.",
