@@ -496,7 +496,7 @@ def test_the_scheduled_detection_only_detects(world: _World) -> None:
     assert (world.searched, world.added, world.row(followed, 1).status) == ([], [], "pending")
 
 
-def test_a_paused_a_removed_follow_an_unaired_and_a_set_aside_episode_are_left_alone(world: _World) -> None:
+def test_a_paused_follow_an_unaired_and_a_set_aside_episode_are_left_alone(world: _World) -> None:
     """What nobody waits for, or what is not out, is neither detected nor searched."""
     followed = world.follow()
     paused = world.follow(_OTHER)

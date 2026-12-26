@@ -39,14 +39,13 @@ function sheet() {
   return descriptor;
 }
 
-/** The sheet's text, as a person reads it: title, explanation, facts and buttons. */
+/** The words the sheet and its live block (`features/system/detection-block.tsx`) are written with. */
 function sheetText(): string[] {
   const descriptor = sheet();
-  const words: string[] = [descriptor.title ?? "", String(descriptor.meta ?? "")];
-  for (const block of descriptor.blocs as { lignes?: { c: string }[]; actions?: { text: string }[] }[]) {
-    words.push(...(block.lignes ?? []).map((ligne) => ligne.c), ...(block.actions ?? []).map((action) => action.text));
-  }
-  return words;
+  return [
+    descriptor.title, String(descriptor.meta), i18next.t("panels.standby.nextPass"), i18next.t("panels.standby.runNow"),
+    i18next.t("screens.system.watchLast"), i18next.t("screens.system.watchFailed"),
+  ];
 }
 
 describe("the « ⋮ » sheet", () => {
@@ -55,8 +54,9 @@ describe("the « ⋮ » sheet", () => {
     expect(descriptor.title).toBe("Détection des nouveautés"); // french-ok: the engine's own output, asserted
     expect(descriptor.meta).toBe(i18next.t("panels.standby.meta"));
     expect(sheetText()).toEqual(
-      expect.arrayContaining(["Dernière vérification", "Prochaine vérification", "Vérifier maintenant"]), // french-ok: the engine's own output, asserted
+      expect.arrayContaining(["Prochaine vérification", "Vérifier maintenant"]), // french-ok: the engine's own output, asserted
     );
+    expect(descriptor.blocs).toEqual([{ type: "detection" }]);
   });
 
   it("keeps no « veille » and no « Second rang » on the sheet", () => {
@@ -69,26 +69,23 @@ describe("the « ⋮ » sheet", () => {
 /** An account of an ordinary role, as `readAccount` answers it. */
 const account = (...rights: string[]) => ({ id: "a", forbiddenWrites: [], role: { id: "r", name: "R", kind: "ordinary", rights } });
 
-/** The sheet as an account holding some rights opens it: its explanation, and whether it offers the button. */
-function sheetOf(...rights: string[]): { meta: string; offered: boolean } {
+/** The sheet's explanation, as an account holding some rights opens it. */
+function explainedTo(...rights: string[]): string {
   const cache = { held: ([address]: readonly unknown[]) => (address === accountQuery.queryKey[0] ? account(...rights) : undefined) } as never;
-  const descriptor = producerFor("more")?.("", cache);
-  const actions = (descriptor?.blocs ?? []).some((block) => block?.type === "actions");
-  return { meta: String(descriptor?.meta), offered: actions };
+  return String(producerFor("more")?.("", cache)?.meta);
 }
 
 describe("what a tap does, said before the tap", () => {
   it.each([
-    ["any", ["pipeline.control", "acquisition.pilot.any"], true],
-    ["own", ["pipeline.control", "acquisition.pilot.own"], true],
-    ["detects", ["pipeline.control"], true],
-    ["refused", ["acquisition.pilot.own"], false],
-  ])("is « %s » for the rights %j", (scope, rights, offered) => {
-    const said = sheetOf(...rights);
+    ["any", ["pipeline.control", "acquisition.pilot.any"]],
+    ["own", ["pipeline.control", "acquisition.pilot.own"]],
+    ["detects", ["pipeline.control"]],
+    ["refused", ["acquisition.pilot.own"]],
+  ])("is « %s » for the rights %j", (scope, rights) => {
+    const said = explainedTo(...rights);
     expect(i18next.exists(`screens.system.watchEffect.${scope}`)).toBe(true);
-    expect(said.meta).toContain(i18next.t(`screens.system.watchEffect.${scope}`));
-    expect(said.meta).not.toMatch(/veille|second rang|lancer/i);
-    expect(said.offered).toBe(offered);
+    expect(said).toContain(i18next.t(`screens.system.watchEffect.${scope}`));
+    expect(said).not.toMatch(/veille|second rang|lancer/i);
   });
 });
 

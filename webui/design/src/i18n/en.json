@@ -1358,6 +1358,7 @@
       "watchLastAt": "Last check: {{when}}.",
       "watchLastFailed": "Last check: {{when}} — it failed.",
       "watchLastKilled": "Last check: {{when}} — it was interrupted.",
+      "watchLastIncomplete": "Last check: {{when}} — it stayed incomplete.",
       "detectedCount_one": "{{count}} new film or episode to search for",
       "detectedCount_other": "{{count}} new films or episodes to search for",
       "watchRunning": "In progress…",
@@ -3503,13 +3504,8 @@
       "title": "New-release detection",
       "meta": "Checks whether your follows have something new — an aired episode, a released film — so that it gets searched for. Runs automatically at regular intervals.",
       "metaOff": "Checks whether your follows have something new — an aired episode, a released film — so that it gets searched for. Automatic detection is switched off: it only runs on demand.",
-      "lastPass": "Last check",
       "nextPass": "Next check",
-      "neverRan": "None yet",
       "noNext": "None: detection is switched off",
-      "lastFailed": "{{when}} — it failed",
-      "lastKilled": "{{when}} — it was interrupted",
-      "lastIncomplete": "{{when}} — it stayed incomplete",
       "runNow": "Check now"
     },
     "suggestion": {
@@ -3846,8 +3842,8 @@
       "removeRefused": "The key could not be removed."
     },
     "system": {
-      "watchLaunched": "Check launched — what it detects is searched for and grabbed at once, its result will appear in System.",
-      "watchLaunchedDetects": "Check launched — it is running, its result will appear in System."
+      "watchLaunched": "Check launched — what it detects is searched for and grabbed at once, its result will appear here and in System.",
+      "watchLaunchedDetects": "Check launched — it is running, its result will appear here and in System."
     },
     "maintenance": {
       "queued": "Command queued — follow it in “System”.",

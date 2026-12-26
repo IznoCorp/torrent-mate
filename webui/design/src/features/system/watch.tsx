@@ -29,7 +29,7 @@ import type { TFunction } from "i18next";
 import type { components } from "../../contract/types";
 
 /** The job a veille is, as the schedulers name it. */
-const DETECTION_JOB = "follow-detect";
+export const DETECTION_JOB = "follow-detect";
 /** The job that searches what a veille found. */
 const SEARCH_JOB = "search";
 
@@ -44,6 +44,7 @@ const INCONCLUSIVE = "search_inconclusive";
 const ENDED_BADLY: Record<string, string> = {
   error: "screens.system.watchLastFailed",
   killed: "screens.system.watchLastKilled",
+  incomplete: "screens.system.watchLastIncomplete",
 };
 
 /** The words of a pass that has not ended, by where it stands. */
@@ -183,17 +184,19 @@ function hasDetected(run: { steps?: DetectionStep[] | null }): boolean {
 }
 
 /**
- * The veille's block: its last run, its figures, and its button.
+ * Where the check stands: asked, running with its figures, ended with what became of what it found, or failed.
  *
- * @returns The block, in whichever of DOIT-6's states the run is in.
+ * ONE LINE FOR THE TWO SURFACES THAT OFFER THE CHECK, Système's block and the « ⋮ » sheet of Acquisitions
+ * (`detection-block.tsx`): the sheet drew a time read when it opened and nothing of the run its own button had
+ * started, so the two screens told two stories of one check.
+ *
+ * @param props.leadsToRun Whether a failed check leads to its passage.
+ * @returns The line, in whichever of DOIT-6's states the run is in.
  */
-export function WatchBlock(): ReactElement {
+export function CheckLine({ leadsToRun = false }: { leadsToRun?: boolean }): ReactElement {
   const { t } = useTranslation();
   const launched = useLaunchedWatch();
-  // THE ASK IS OUT: the button says so and takes no second press.
-  const asking = useFlights().has(WATCH_NOW);
-  const scope = checkScope(useRights());
-  const { data: run } = useWatchRun(launched?.runUid);
+  const { data: run, isError: runUnread } = useWatchRun(launched?.runUid);
   // AT REST, THE LAST VEILLE THE SERVER NAMES — the job's last pass, a fact it serves whatever the history's
   // first page holds: read from that page, a check older than fifty runs read « jamais lancée ».
   const { data: schedulers, isError: unread } = useSchedulers();
@@ -208,21 +211,23 @@ export function WatchBlock(): ReactElement {
   const standing = job?.lastAt == null ? undefined : last?.outcome ?? job.lastOutcome ?? undefined;
   const endedBadly = standing ? ENDED_BADLY[standing] : undefined;
   const notEnded = standing ? NOT_ENDED[standing] : undefined;
-  const live = !launched?.failed && (run?.outcome ?? standing) === "running";
+  // ACCEPTED, AND ITS RUN NOT READ YET: on a slow network the previous check's line stood there with the button
+  // given back, as if the tap had done nothing.
+  const awaited = launched?.runUid !== undefined && run === undefined && !runUnread;
+  const live = !awaited && !launched?.failed && (run?.outcome ?? standing) === "running";
 
   // A FAILED CHECK LEADS TO ITS PASSAGE, where its error is said in full: the sentence alone said that it failed.
-  const failedRun = launched === undefined && run === undefined && endedBadly !== undefined ? job?.lastRunUid : undefined;
+  const failedRun = leadsToRun && launched === undefined && run === undefined && endedBadly !== undefined ? job?.lastRunUid : undefined;
 
   return (
-    <div data-part="levers/watch">
-      {/* THE BLOCK NAMES WHAT IT CHECKS: under the automatic-processing switch, « Dernière vérification » and
-          « Vérifier maintenant » read as that switch's. */}
-      <h3 className={watchSubject()} data-part="levers/watch-subject">{t("panels.standby.title")}</h3>
+    <>
       {/* WHILE A VEILLE RUNS, the line is the live strip Découvrir draws: its dot
           is seen, and it says the run is going now. */}
       <div className={live ? liveStrip() : guidance()} data-part="levers/figures">
         {launched?.failed ? (
           t("screens.system.watchFailed")
+        ) : awaited ? (
+          t("screens.system.watchAsked")
         ) : run === undefined ? (
           schedulers === undefined ? (unread ? t("screens.system.unavailable") : t("surfaces.reading")) : job === undefined || job.lastAt === null ? (
             t("screens.system.watchIdle")
@@ -261,6 +266,26 @@ export function WatchBlock(): ReactElement {
           <span className={crossReferenceLink()}>{t("screens.system.watchSeeRun")}</span>
         </button>
       ) : null}
+    </>
+  );
+}
+
+/**
+ * The veille's block: its last run, its figures, and its button.
+ *
+ * @returns The block.
+ */
+export function WatchBlock(): ReactElement {
+  const { t } = useTranslation();
+  // THE ASK IS OUT: the button says so and takes no second press.
+  const asking = useFlights().has(WATCH_NOW);
+  const scope = checkScope(useRights());
+  return (
+    <div data-part="levers/watch">
+      {/* THE BLOCK NAMES WHAT IT CHECKS: under the automatic-processing switch, « Dernière vérification » and
+          « Vérifier maintenant » read as that switch's. */}
+      <h3 className={watchSubject()} data-part="levers/watch-subject">{t("panels.standby.title")}</h3>
+      <CheckLine leadsToRun />
       {/* WHAT A TAP DOES, before the tap: it can download, and what it does depends on the account's rights. */}
       {scope === null ? null : (
         <p className={watchEffect()} data-part="levers/watch-effect">{t(`screens.system.watchEffect.${scope}`)}</p>

@@ -1358,6 +1358,7 @@
       "watchLastAt": "Dernière vérification : {{when}}.",
       "watchLastFailed": "Dernière vérification : {{when}} — elle a échoué.",
       "watchLastKilled": "Dernière vérification : {{when}} — elle a été interrompue.",
+      "watchLastIncomplete": "Dernière vérification : {{when}} — elle est restée incomplète.",
       "detectedCount_one": "{{count}} nouveau film ou épisode à chercher",
       "detectedCount_other": "{{count}} nouveaux films ou épisodes à chercher",
       "watchRunning": "En cours…",
@@ -3503,13 +3504,8 @@
       "title": "Détection des nouveautés",
       "meta": "Vérifie si vos suivis ont du nouveau — un épisode diffusé, un film sorti — pour qu'il soit cherché. Se fait automatiquement à intervalles réguliers.",
       "metaOff": "Vérifie si vos suivis ont du nouveau — un épisode diffusé, un film sorti — pour qu'il soit cherché. La détection automatique est désactivée : elle ne se fait qu'à la demande.",
-      "lastPass": "Dernière vérification",
       "nextPass": "Prochaine vérification",
-      "neverRan": "Aucune pour l'instant",
       "noNext": "Aucune : la détection est désactivée",
-      "lastFailed": "{{when}} — elle a échoué",
-      "lastKilled": "{{when}} — elle a été interrompue",
-      "lastIncomplete": "{{when}} — elle est restée incomplète",
       "runNow": "Vérifier maintenant"
     },
     "suggestion": {
@@ -3846,8 +3842,8 @@
       "removeRefused": "La clé n'a pas pu être retirée."
     },
     "system": {
-      "watchLaunched": "Vérification lancée — ce qu'elle détecte est cherché et récupéré aussitôt, son résultat s'affichera dans Système.",
-      "watchLaunchedDetects": "Vérification lancée — elle est en cours, son résultat s'affichera dans Système."
+      "watchLaunched": "Vérification lancée — ce qu'elle détecte est cherché et récupéré aussitôt, son résultat s'affichera ici et dans Système.",
+      "watchLaunchedDetects": "Vérification lancée — elle est en cours, son résultat s'affichera ici et dans Système."
     },
     "maintenance": {
       "queued": "Commande en file — suivez-la dans « Système ».",

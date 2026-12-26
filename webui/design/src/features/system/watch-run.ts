@@ -72,9 +72,8 @@ async function launchTheWatch(refused?: (failure: unknown) => void): Promise<boo
   return true;
 }
 
-// THE ACT ANSWERS WHERE THE FINGER PRESSED (DOIT-4). The « ⋮ » sheet draws no
-// run, so without a message a press there changed nothing a person could see;
-// the message is the verb's, so it says the same from either emitter — a refusal too. A named
+// THE ACT ANSWERS WHERE THE FINGER PRESSED (DOIT-4). The message is the
+// verb's, so it says the same from either emitter — a refusal too. A named
 // state launching a veille goes through `watchNow` and raises none.
 registerVerb("watch-now", () => {
   // ONE ASK AT A TIME, drawn busy by the block while it is out: a second press launched a second veille.

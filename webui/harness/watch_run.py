@@ -54,6 +54,8 @@ SHEET = "sheet-more"
 # The two emitters, by the `data-part` each carries.
 IN_LEVERS = "levers/watch-now"
 IN_SHEET = "sheet/action"
+# The check's live block inside the « ⋮ » sheet.
+SHEET_CHECK = "sheet/check"
 
 # WHAT THE FIGURES BLOCK SAYS.
 FIGURES_PART = "levers/figures"
@@ -249,14 +251,27 @@ async def main():
         await page.wait_for_timeout(ACTED)
         called = await page.evaluate(ANSWERED, "runDetection")
         journal.check("pressing THAT one CALLS runDetection too", bool(called), f"{called}")
-        # AND IT ANSWERS WHERE THE FINGER PRESSED (DOIT-4): the sheet draws no
-        # run, so the act's own message is the only thing a person there sees.
+        # AND IT ANSWERS WHERE THE FINGER PRESSED (DOIT-4), in the act's own message.
         message = await page.evaluate(MESSAGE)
         journal.check(
             "and the sheet's press is answered on its surface, in the verb's sentence",
             bool(VERB_SENTENCES.get("watchLaunched")) and message == VERB_SENTENCES.get("watchLaunched"),
             f"said {message!r}, expected {VERB_SENTENCES.get('watchLaunched')!r}",
         )
+
+        # AND THE OPEN SHEET FOLLOWS ITS RUN (dev reading of 2026-12-26): it drew the hour of its opening and never
+        # the run its own button had started, whose figures only Système gave.
+        said, going = "", False
+        for _ in range(FIGURES_WAIT // POLL):
+            said = await page.evaluate(TEXT, SHEET_CHECK) or ""
+            if SENTENCES["watchRunning"] in said:
+                going = True
+            elif going:
+                break
+            await page.wait_for_timeout(POLL)
+        journal.check("the open sheet draws the check running, then its figures once it has ended",
+                      going and "détectés" in said and "récupéré" in said,  # french-ok: the rendered words
+                      f"seen running: {going}, then {said!r}")
 
         # 2 — THE FIGURES DRAWN ARE THE LAYER'S.
         await drive(journal, page, FIGURES)
