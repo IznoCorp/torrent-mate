@@ -140,3 +140,15 @@ def test_a_title_word_is_not_the_source() -> None:
     """A bare WEB is a source only after the medium's title."""
     assert parse_title_quality("Charlottes.Web.2006.1080p.BluRay.x264-GRP")["source"] == "BluRay"
     assert parse_title_quality("Invented.Show.S01E02.1080p.WEB.H264-GRP")["source"] == "WEB"
+
+
+@pytest.mark.parametrize("spelling", ["WEB.Rip", "WEB-Rip", "WEB Rip", "WEBRip"])
+def test_a_webrip_spelled_with_a_separator_is_not_a_web_dl(spelling: str) -> None:
+    """``WEB.Rip`` is a WEBRip: the bare WEB read it as a WEB-DL and gave it that entry's points."""
+    title = f"Invented.Film.2020.1080p.{spelling}.x264-GRP"
+
+    assert (
+        str(parse_title_quality(title)["source"]).lower().replace("-", "").replace(".", "").replace(" ", "") == "webrip"
+    )
+    assert _score(title) == _score("Invented.Film.2020.1080p.WEBRip.x264-GRP")
+    assert _score(title) < _score("Invented.Film.2020.1080p.WEB-DL.x264-GRP")

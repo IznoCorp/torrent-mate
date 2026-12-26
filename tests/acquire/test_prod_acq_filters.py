@@ -651,3 +651,23 @@ class TestSpinOffIsNotTheParent:
     def test_the_show_itself_is_kept(self, release: str, titles: list[str | None]) -> None:
         """A country, a year, a studio's prefix or the follow's own subtitle name the same show."""
         assert _titles(filter_to_episode([_result(release)], 1, 3, titles=titles)) == [release]
+
+    @pytest.mark.parametrize(
+        ("release", "titles"),
+        [
+            ("Top.Chef.France.S01E03.FRENCH.1080p.WEB.H264-GRP", ["Top Chef", "Top Chef"]),
+            ("Mask.Singer.France.S01E03.FRENCH.1080p.WEB.H264-GRP", ["Mask Singer", "Mask Singer"]),
+            ("Lego.Masters.France.S01E03.FRENCH.1080p.WEB.H264-GRP", ["Lego Masters", "LEGO Masters"]),
+            (
+                "Pekin.Express.La.Route.Des.Tribus.S01E03.FRENCH.1080p.WEB.H264-GRP",
+                ["Pékin Express", "Pékin Express"],
+            ),
+            ("Koh.Lanta.Le.Totem.Maudit.S01E03.FRENCH.1080p.WEB.H264-GRP", ["Koh-Lanta", "Koh-Lanta"]),
+        ],
+    )
+    def test_a_programme_named_with_its_country_or_its_season_is_kept(self, release: str, titles: list[str]) -> None:
+        """A French programme's release spells its country out, or carries the season's subtitle."""
+        pack = release.replace("S01E03", "S01")
+
+        assert _titles(filter_to_episode([_result(release)], 1, 3, titles=titles)) == [release]
+        assert _titles(filter_to_season([_result(pack)], 1, titles=titles)) == [pack]

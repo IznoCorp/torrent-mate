@@ -467,11 +467,12 @@ def judge(
 def deadline_of(obligation: SeedObligation, owed_s: int) -> int | None:
     """Date an unmet row: THE one deadline the card, the deletion dialog and the refusal serve.
 
-    A row a sweep read seeding is dated from ``seeding_since``, written once (migration 050): the date does
+    A row no sweep reads (never read, or its torrent left the client, whatever an earlier sweep wrote) is
+    judged by the wall clock on its writing (:func:`judge`), so that instant dates it: dated from
+    ``seeding_since``, the refusal named an instant later than the one the permit frees the files at. A
+    row a sweep reads seeding is dated from ``seeding_since``, written once (migration 050): the date does
     not move with the client's seed counter, which an idle torrent does not run with the wall clock. A row
-    no sweep reads (never read, or its torrent left the client) is judged by the wall clock on its writing
-    (:func:`judge`), so that instant dates it. A row read while its torrent had not seeded yet has no date:
-    its seeding starts when its download ends.
+    read while its torrent had not seeded yet has no date: its seeding starts when its download ends.
 
     Args:
         obligation: The row.
@@ -480,10 +481,10 @@ def deadline_of(obligation: SeedObligation, owed_s: int) -> int | None:
     Returns:
         Unix epoch seconds, or ``None`` when no instant can be named.
     """
-    if obligation.seeding_since is not None:
-        return obligation.seeding_since + owed_s
     if _observed(obligation) is None:
         return obligation.added_at + owed_s
+    if obligation.seeding_since is not None:
+        return obligation.seeding_since + owed_s
     return None
 
 

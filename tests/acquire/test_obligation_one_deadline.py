@@ -8,6 +8,7 @@ also read an unstamped row met by the wall clock since its writing, while the pa
 
 from __future__ import annotations
 
+import dataclasses
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -212,3 +213,22 @@ def test_a_row_no_sweep_read_is_dated_by_the_wall_clock_that_judges_it(
 
     assert decision is not ALLOW
     assert decision.owed_until == now - 1_000 + _FLOOR_S  # type: ignore[union-attr]
+
+
+def test_a_row_whose_torrent_left_the_client_is_dated_where_the_permit_frees_it(
+    store: ConcreteAcquireStore, tmp_path: Path
+) -> None:
+    """Read seeding once, then gone from the client: the wall clock on its writing judges it and dates it."""
+    folder = _folder(tmp_path)
+    now = int(time.time())
+    _add(store, folder, added_at=now - 90_000)
+    _sweep(store, _Client(40_000), now - 3_600)
+    gone = dataclasses.replace(_row(store), absent_since=now)
+
+    said = deadline_of(gone, _FLOOR_S)
+
+    assert gone.seeding_since is not None and gone.seeding_since > gone.added_at
+    assert said == gone.added_at + _FLOOR_S
+    assert said is not None
+    assert judge(gone, _ECONOMIES, now=said).met is True
+    assert judge(gone, _ECONOMIES, now=said - 1).met is False

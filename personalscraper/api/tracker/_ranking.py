@@ -42,6 +42,7 @@ _SPELLINGS: dict[str, tuple[frozenset[str], ...]] = {
     ),
     "source": (
         frozenset({"web-dl", "webdl", "web dl", "web.dl", "web"}),
+        frozenset({"webrip", "web-rip", "web rip", "web.rip"}),
         frozenset({"bluray", "blu-ray", "uhd.bluray", "uhd bluray", "uhd-bluray"}),
     ),
     "audio": (
