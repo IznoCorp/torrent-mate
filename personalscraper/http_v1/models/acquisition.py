@@ -260,6 +260,8 @@ class FollowModel(ContractModel):
             none (row 857); left out when no waiting row's search concluded.
         replacing: A film follow replaces the copy the library holds, from the ask until the replacement ends
             (row 1012); left out otherwise.
+        search_set_aside: What the latest search that kept a release refused beside it, while that release is
+            offered or taken and not yet filed; left out when it refused none.
     """
 
     title: str
@@ -286,6 +288,7 @@ class FollowModel(ContractModel):
     paused: bool | None = None
     search_refusals: SearchRefusalsModel | None = None
     replacing: bool | None = None
+    search_set_aside: SearchRefusalsModel | None = None
 
     @classmethod
     def from_view(cls, view: FollowView, now: float) -> FollowModel:
@@ -319,6 +322,12 @@ class FollowModel(ContractModel):
         )
         # Left out, not false, where no replacement is asked: the same reading.
         replacing: dict[str, Any] = {"replacing": True} if view.replacing else {}
+        # Left out, not null, where the search that kept a release refused none beside it: the same reading.
+        set_aside: dict[str, Any] = (
+            {}
+            if view.search_set_aside is None
+            else {"search_set_aside": SearchRefusalsModel.from_refusals(view.search_set_aside)}
+        )
         return cls(
             title=view.title,
             kind=view.kind,
@@ -342,6 +351,7 @@ class FollowModel(ContractModel):
             **asks,
             **refused,
             **replacing,
+            **set_aside,
             **shows_only,
         )
 

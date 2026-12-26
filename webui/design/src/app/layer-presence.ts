@@ -46,11 +46,20 @@ function publishScreenBarBottom(layer: Element | null): void {
   const bar = layer?.matches('[data-part="screen"]')
     ? layer.querySelector<HTMLElement>('[data-part="screen/bar"]')
     : null;
+  // WHAT THE SCREEN KEEPS CLEAR UNDER ITS BAR (`data-message-below`): the add screen's search field and type
+  // switch, which a message placed at the bar's foot covered until dismissed.
+  const kept = bar ? layer.querySelector<HTMLElement>("[data-message-below]") : null;
   const publish = () => {
     const frame = document.getElementById("toast")?.offsetParent;
-    const offset = bar && frame
-      ? Math.ceil(bar.getBoundingClientRect().bottom - frame.getBoundingClientRect().top)
-      : 0;
+    let offset = 0;
+    if (bar && frame) {
+      const box = frame.getBoundingClientRect();
+      const barFoot = bar.getBoundingClientRect().bottom - box.top;
+      const keptFoot = kept ? kept.getBoundingClientRect().bottom - box.top : 0;
+      // A KEPT PART SCROLLED AWAY, or one reaching past half the frame, moves nothing: the message never
+      // leaves the top half for it.
+      offset = Math.ceil(keptFoot > barFoot && keptFoot <= box.height / 2 ? keptFoot : barFoot);
+    }
     const current =
       document.documentElement.style.getPropertyValue("--tm-screen-bar-bottom");
     if (current !== offset + "px")

@@ -3099,7 +3099,7 @@
       "absorbedCovered": "{{episode}} — couvert par la saison",
       "markSeen": "Marquer comme vu",
       "keptNewer": "{{episode}} — gardé : choisi plus récemment",
-      "replacing": "Cette acquisition remplace la version en place : elle reste dans votre médiathèque jusqu'au classement de la nouvelle."
+      "replacing": "Cette acquisition remplace la version en place : elle reste dans votre médiathèque jusqu'à ce que la nouvelle soit rangée."
     },
     "notMedia": {
       "title": "Ce n'est pas un média",
@@ -3178,7 +3178,7 @@
       "pausedForAll": "En pause : chaque demandeur qui peut la mettre en pause l'a demandé.",
       "pauseWaitsForOthers": "Votre pause est notée ; l'acquisition continue tant que les autres demandeurs ne l'ont pas mise en pause.",
       "folderAmbiguous": "Plusieurs dossiers de la médiathèque portent ce titre : ce panneau ne peut pas savoir lequel ouvrir.",
-      "replacing": "Remplacement demandé : la version en place reste dans votre médiathèque jusqu'au classement de la nouvelle."
+      "replacing": "Remplacement demandé : la version en place reste dans votre médiathèque jusqu'à ce que la nouvelle soit rangée."
     },
     "reassign": {
       "act": "Réaffecter…",
@@ -3558,7 +3558,7 @@
       "quality": "Qualité",
       "qualityUnread": "non lue",
       "searched": "Une nouvelle version sera recherchée et téléchargée. ",
-      "staysUntilFiled": "La version en place reste dans votre médiathèque jusqu'au classement de la nouvelle, qui la remplacera alors.",
+      "staysUntilFiled": "La version en place reste dans votre médiathèque jusqu'à ce que la nouvelle soit rangée : elle la remplacera alors.",
       "onlyBetter": "Seule une version que votre classement note au-dessus de celle en place sera prise : tant qu'il n'y en a pas, rien n'est téléchargé ni remplacé.",
       "uncompared": {
         "heading": "Qualité en place inconnue.",
@@ -3577,7 +3577,7 @@
       },
       "replace": "Remplacer",
       "cancel": "Annuler",
-      "asked": "Remplacement de « {{title}} » demandé — la version en place reste jusqu'au classement de la nouvelle.",
+      "asked": "Remplacement de « {{title}} » demandé — la version en place reste jusqu'à ce que la nouvelle soit rangée.",
       "refused": "Le serveur a refusé le remplacement : rien n'a été demandé.",
       "unread": "La version en place n'a pas pu être lue : rien n'a été demandé."
     }
@@ -3840,7 +3840,7 @@
     "replacement": {
       "film_only": "Seul un film se remplace : une série reçoit les épisodes qui lui manquent par son suivi.",
       "not_held": "La médiathèque ne possède pas ce film : il n'y a rien à remplacer.",
-      "already_asked": "Le remplacement de ce film est déjà demandé : il court jusqu'au classement de la nouvelle version.",
+      "already_asked": "Le remplacement de ce film est déjà demandé : il court jusqu'à ce que la nouvelle version soit rangée.",
       "ownership_unknown": "La médiathèque n'a pas pu dire si elle possède ce film : rien n'a été demandé. Réessayez dans un instant."
     },
     "staging": {

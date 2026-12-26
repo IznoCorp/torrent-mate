@@ -55,7 +55,7 @@
   "replacement": {
     "film_only": "Seul un film se remplace : une série reçoit les épisodes qui lui manquent par son suivi.",
     "not_held": "La médiathèque ne possède pas ce film : il n'y a rien à remplacer.",
-    "already_asked": "Le remplacement de ce film est déjà demandé : il court jusqu'au classement de la nouvelle version.",
+    "already_asked": "Le remplacement de ce film est déjà demandé : il court jusqu'à ce que la nouvelle version soit rangée.",
     "ownership_unknown": "La médiathèque n'a pas pu dire si elle possède ce film : rien n'a été demandé."
   },
   "suggestion": {

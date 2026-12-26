@@ -2264,6 +2264,8 @@ export interface components {
             askCounts?: components["schemas"]["AskCounts"];
             /** @description what the latest concluded search of a row waiting on a search found and which demand of the quality profile refused it: the card names the cause apart from « nothing found ». Left out when no waiting row's search concluded (row 857) */
             searchRefusals?: components["schemas"]["SearchRefusals"];
+            /** @description what the latest search that KEPT a release refused beside it, for a row whose release is offered or taken and not yet filed: the panel says the size ceiling or a freeleech-only tracker refused the others. Never served with a refusal of the same row: `searchRefusals` is of a search that kept none. Left out when that search refused no release */
+            searchSetAside?: components["schemas"]["SearchRefusals"];
             /** @description episodes held. Shows only */
             owned?: number;
             /** @description episodes aired. Shows only */

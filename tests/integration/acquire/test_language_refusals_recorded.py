@@ -9,6 +9,7 @@ The tracker registry is a fake; every title is invented.
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -17,6 +18,7 @@ import pytest
 
 from personalscraper.acquire._dedup import SearchOutcome
 from personalscraper.acquire._factory import build_orchestrator_resolvers
+from personalscraper.acquire.cost_limits import CostLimits
 from personalscraper.acquire.domain import FollowedSeries, WantedItem
 from personalscraper.acquire.orchestrator import GrabOrchestrator
 from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
@@ -58,13 +60,19 @@ def _result(title: str, info_hash: str) -> TrackerResult:
     )
 
 
-def _search(store: ConcreteAcquireStore, original_language: str | None, results: list[TrackerResult]) -> WantedItem:
+def _search(
+    store: ConcreteAcquireStore,
+    original_language: str | None,
+    results: list[TrackerResult],
+    limits: CostLimits | None = None,
+) -> WantedItem:
     """Follow an invented film of the given original language, search it once, return its row.
 
     Args:
         store: The acquire store.
         original_language: The follow's stored original language.
         results: What the fake trackers answer.
+        limits: The cost limits the search runs under, none by default.
 
     Returns:
         The film's row after the search.
@@ -89,6 +97,7 @@ def _search(store: ConcreteAcquireStore, original_language: str | None, results:
         event_bus=EventBus(),
         ranking=RankingConfig(min_seeders=0),
         bandwidth=BandwidthConfig(),
+        cost_limits=limits or CostLimits(),
         **build_orchestrator_resolvers(store, {}, lambda _ref: 2021),
     )
     service = AcquisitionService(
@@ -115,8 +124,12 @@ def test_an_untagged_release_of_a_film_not_known_french_is_refused_and_counted(
     assert row.last_search_refusals == SearchRefusals(raw=1, causes={RefusalCause.LANGUAGE: 1}, accepted_audio=("VF",))
 
 
-def test_a_french_release_is_kept_and_no_refusal_is_stored(store: ConcreteAcquireStore) -> None:
-    """A MULTi release beside the untagged one: the search finds it, and stores no refusal."""
+def test_a_french_release_is_kept_and_the_refusal_beside_it_is_stored(store: ConcreteAcquireStore) -> None:
+    """A MULTi release beside the untagged one: the search finds it, and keeps what it refused beside it.
+
+    A search that took a release stored none of its refusals, so no screen said why the others were left
+    (film journey of 2026-12-26).
+    """
     row = _search(
         store,
         "en",
@@ -127,7 +140,58 @@ def test_a_french_release_is_kept_and_no_refusal_is_stored(store: ConcreteAcquir
     )
 
     assert row.last_search_outcome == "available"
-    assert row.last_search_refusals is None
+    assert row.last_search_refusals == SearchRefusals(raw=2, causes={RefusalCause.LANGUAGE: 1}, accepted_audio=("VF",))
+
+
+def test_a_search_that_takes_the_one_release_under_the_ceiling_stores_the_ceiling_that_refused_the_others(
+    store: ConcreteAcquireStore,
+) -> None:
+    """Two releases of 5 GB, one of 1.2 GB, a ceiling of 1.5 GB: the small one is kept, the ceiling is on the row."""
+    small = replace(_result("Quiet.Harbour.2021.MULTi.720p.WEB-DL.x264-NOGRP", "h3"), size=ByteSize(1_200_000_000))
+    row = _search(
+        store,
+        "en",
+        [
+            _result("Quiet.Harbour.2021.MULTi.1080p.WEB-DL.x264-NOGRP", "h1"),
+            _result("Quiet.Harbour.2021.MULTi.2160p.WEB-DL.x265-NOGRP", "h2"),
+            small,
+        ],
+        CostLimits(max_size_gb=1.5),
+    )
+
+    assert (row.status, row.last_search_outcome, row.last_search_found) == ("available", "available", 1)
+    assert row.last_search_refusals == SearchRefusals(
+        raw=3, causes={RefusalCause.OVER_SIZE: 2}, accepted_audio=("VF",), max_release_size_gb=1.5
+    )
+
+
+def test_a_search_whose_every_release_a_cost_limit_refuses_stores_what_the_card_words(
+    store: ConcreteAcquireStore,
+) -> None:
+    """The cost limits' refusal, from the search pass to the row the follow card reads: never seen on a real search.
+
+    One release above the ceiling, one counted on a freeleech-only tracker: the row waits, and holds both
+    counts, the ceiling and the tracker, which is what the card's sentence names.
+    """
+    counted = replace(
+        _result("Quiet.Harbour.2021.MULTi.720p.WEB-DL.x264-NOGRP", "h2"),
+        size=ByteSize(1_200_000_000),
+        is_freeleech=False,
+        freeleech_stated=True,
+    )
+    large = replace(
+        _result("Quiet.Harbour.2021.MULTi.1080p.WEB-DL.x264-NOGRP", "h1"), is_freeleech=True, freeleech_stated=True
+    )
+    row = _search(store, "en", [large, counted], CostLimits(max_size_gb=1.5, freeleech_only=frozenset({"c411"})))
+
+    assert (row.status, row.last_search_outcome) == ("pending", "all_filtered")
+    assert row.last_search_refusals == SearchRefusals(
+        raw=2,
+        causes={RefusalCause.OVER_SIZE: 1, RefusalCause.NOT_FREELEECH: 1},
+        accepted_audio=("VF",),
+        max_release_size_gb=1.5,
+        freeleech_only_trackers=("c411",),
+    )
 
 
 def test_an_untagged_release_of_a_french_original_film_is_kept(store: ConcreteAcquireStore) -> None:

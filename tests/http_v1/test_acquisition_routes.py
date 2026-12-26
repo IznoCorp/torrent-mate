@@ -586,6 +586,61 @@ def test_a_refusal_with_no_cost_cause_serves_neither_the_ceiling_nor_a_tracker(
     assert "freeleechOnlyTrackers" not in served
 
 
+@pytest.mark.parametrize("status", ["available", "grabbed"])
+def test_a_follow_serves_what_the_search_that_took_a_release_set_aside(
+    v1_client: ClientFactory, test_config: Config, status: str
+) -> None:
+    """A search that kept a release says what it refused beside it, apart from a search that kept none.
+
+    The film journey of 2026-12-26: the one release under the size ceiling was taken, and no screen said the
+    ceiling had refused the others.
+    """
+    client = v1_client()
+    _follow(client)
+    _wait_on_a_search(test_config, SILO["providerId"], searched_ago=3_600, outcome="all_filtered")
+    store = build_acquire_store(test_config.acquire)
+    try:
+        (followed,) = store.follow.find_all_by_ref(MediaRef(tvdb_id=SILO["providerId"]), kind="show")
+        assert followed.id is not None
+        (row,) = store.wanted.list_for_followed(followed.id, kind="season")
+        assert row.id is not None
+        refused = SearchRefusals(
+            raw=3, causes={RefusalCause.OVER_SIZE: 2}, accepted_audio=("VF",), max_release_size_gb=1.5
+        )
+        store.wanted.record_search_outcome(row.id, "available", 1, refusals=refused)
+        store.wanted.set_status(row.id, status)  # type: ignore[arg-type]  # the two statuses of a kept release
+    finally:
+        store.close()
+
+    follow = client.get("/acquisition/followed").json()[0]
+
+    assert "searchRefusals" not in follow, "a search that kept a release is no refused search"
+    assert follow["searchSetAside"]["rawCount"] == 3
+    assert follow["searchSetAside"]["causes"] == [{"cause": "over_size", "count": 2}]
+    assert follow["searchSetAside"]["maxReleaseSizeGigabytes"] == 1.5
+    assert (follow["searchSetAside"]["season"], "episode" in follow["searchSetAside"]) == (1, False)
+
+
+def test_a_search_that_refused_nothing_beside_its_release_serves_nothing_set_aside(
+    v1_client: ClientFactory, test_config: Config
+) -> None:
+    """No cause, no field: the follow of a search that kept every release reads as before."""
+    client = v1_client()
+    _follow(client)
+    _wait_on_a_search(test_config, SILO["providerId"], searched_ago=3_600, outcome="available")
+    store = build_acquire_store(test_config.acquire)
+    try:
+        (followed,) = store.follow.find_all_by_ref(MediaRef(tvdb_id=SILO["providerId"]), kind="show")
+        assert followed.id is not None
+        (row,) = store.wanted.list_for_followed(followed.id, kind="season")
+        assert row.id is not None
+        store.wanted.set_status(row.id, "available")
+    finally:
+        store.close()
+
+    assert "searchSetAside" not in client.get("/acquisition/followed").json()[0]
+
+
 def test_the_follows_are_listed_with_the_contracts_shape(v1_client: ClientFactory) -> None:
     """``readFollows``: 200, an array of ``Follow``."""
     client = v1_client()

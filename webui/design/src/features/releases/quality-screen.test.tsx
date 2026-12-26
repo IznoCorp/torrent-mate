@@ -323,3 +323,24 @@ describe("the quality screen opened on a key no follow carries", () => {
     expect(text).toContain(i18next.t("screens.profile.rulenote"));
   });
 });
+
+// The residue the preprod reading of 2026-12-26 still found: the page of a medium nothing follows opened with « Ce
+// suivi règle une chose… » above « Ce média n'est pas suivi », and its bar read « Média non suivi » by key and the
+// medium's name by title.
+describe("the quality screen of a medium nothing follows, by key and by title", () => {
+  it.each(["tvdb:77041", "The Dick Van Dyke Show"])("speaks of no follow and is titled one way at %s", async (address) => {
+    route.name = address;
+    held.follow = undefined;
+    const { note, text } = await readQualityScreen();
+    expect(text).not.toContain(i18next.t("screens.profile.followNote"));
+    expect(note).toBe(i18next.t("screens.profile.unknownMedium"));
+  });
+
+  it("keeps the follow's note for a follow that stands", async () => {
+    route.name = "tmdb:438631";
+    held.follow = DUNE;
+    const { note, text } = await readQualityScreen();
+    expect(text).toContain(i18next.t("screens.profile.followNote"));
+    expect(note).toBe("Dune");
+  });
+});
