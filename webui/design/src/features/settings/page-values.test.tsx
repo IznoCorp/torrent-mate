@@ -19,6 +19,8 @@ const TOPICS = [{
     { file: "tracker", key: "tracker.timeout_per_tracker", type: "number", raw: 15 },
     { file: "thresholds", key: "thresholds.circuit_breaker_cooldown", type: "number", raw: 300 },
     { file: "web", key: "web.port", type: "number", raw: 8710 },
+    { file: "indexer", key: "indexer.scan.read_rate_mb_per_sec", type: "number", raw: 50 },
+    { file: "trailers", key: "trailers.ytdlp.socket_timeout_sec", type: "number", raw: 30 },
     { file: "tracker", key: "tracker.providers.c411.economy.min_ratio", type: "number", raw: 1, precision: 1 },
     { file: "tracker", key: "tracker.providers.c411.economy.min_seed_time", type: "duration", raw: "72h" },
   ],
@@ -73,6 +75,15 @@ describe("a setting's row", () => {
     const html = await searched("t");
     expect(valueOf(html, "tracker:tracker.timeout_per_tracker")).toBe("15 secondes"); // french-ok: the row's value with its unit
     expect(valueOf(html, "thresholds:thresholds.circuit_breaker_cooldown")).toBe("300 secondes"); // french-ok: the row's value with its unit
+  });
+
+  // « sec » is a unit word for a key that ends on it (a socket timeout), and it gave a read RATE the unit
+  // « secondes »: « 50 secondes » under a note that says the figure is in Mo/s. A rate says its own unit.
+  it("says a rate in its own unit, never the last word of its key", async () => {
+    const html = await searched("e");
+    expect(valueOf(html, "indexer:indexer.scan.read_rate_mb_per_sec")).toBe("50 Mo/s"); // french-ok: the row's value with its unit
+    expect(valueOf(html, "trailers:trailers.ytdlp.socket_timeout_sec")).toBe("30 secondes"); // french-ok: the row's value with its unit
+    expect(found(await searched("50 secondes"))).toEqual([]); // french-ok: the unit the row no longer says
   });
 
   it("adds no unit to a figure that has none, nor the word « ratio » to a ratio", async () => {

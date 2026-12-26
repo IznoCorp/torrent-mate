@@ -325,6 +325,7 @@
       "ratio": "ratio",
       "tracker.timeout_per_tracker": "secondes",
       "thresholds.circuit_breaker_cooldown": "secondes",
+      "indexer.scan.read_rate_mb_per_sec": "Mo/s",
       "thresholds.min_free_space_staging_gb": "Gio",
       "thresholds.min_free_space_disk_gb": "Gio"
     },
