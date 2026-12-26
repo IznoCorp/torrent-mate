@@ -6,16 +6,17 @@ still owed. The method is `docs/reference/method.md`; what is known broken is `B
 rows, is this file at `b085e2bb0`).
 
 Written on 2026-12-25, late, against `develop` at `efddeb257`, by the session that took the work over
-that day. What it says of the code was read in the code; what it says of the application is marked
-« played » only when a journey was run on the real application since that date.
+that day, and brought to `1bc8ed66e` on 2026-12-26, after the journeys were played. What it says of
+the code was read in the code; what it says of the application is marked « played » only when a
+journey was run on the real application since 2026-12-25.
 
 ## 1. Environments
 
-| Environment | Branch | Runs | State on 2026-12-25, late |
+| Environment | Branch | Runs | State on 2026-12-26 |
 | --- | --- | --- | --- |
 | prod (`tm`) | `prod` at `6fddba725` | v0, the previous application | in service; two hotfixes of 2026-12-24 (`e0fd6e8dd`, `6fddba725`) are on `prod` and not merged back into `develop`, whose own code already guards both cases |
-| preprod (`tm-staging`) | `staging` at `efddeb257` | v1 | deployed on 2026-12-25 at 23:05 (Paris), `main` at the same commit; torrent client, four trackers, schedules and supervisor active; no follow, test torrents of earlier agents left seeding until their obligation is met |
-| dev (`tm-design`) | `develop` at `efddeb257` | v1 | follows `develop` at every merge; a test set left by earlier agents |
+| preprod (`tm-staging`) | `staging` at `d4d49f07f` | v1 | `main` at the same commit; torrent-mate#1541 and torrent-mate#1542, merged after it, are not deployed yet; torrent client, four trackers, schedules and supervisor active; no follow, test torrents of earlier agents left seeding until their obligation is met |
+| dev (`tm-design`) | `develop` at `1bc8ed66e` | v1 | follows `develop` at every merge; both cost limits are set in its overlay (a 1.5 GB ceiling; c411 and digitalcore in freeleech only); it holds the film of the journey of 2026-12-26, its torrent left seeding until its obligation is met, and a test set left by earlier agents |
 
 `develop` is v1 whole: v0 is deleted from it. Production moves to v1 by the switchover, on the
 operator's word, under the conditions of § 4.
@@ -26,7 +27,7 @@ Everything is built except what § 5 lists: accounts and rights, the library and
 acquisition model (follows, requests, search, grab), the supervisor and its pipeline (ingest, sort,
 scrape, verify, dispatch, Plex check), trackers with ratio readings and seeding obligations,
 cross-seed, Système and Maintenance, notifications, the reprise tool for the switchover. The contract
-(`contract/openapi.json`) describes 121 operations and the server serves the 121.
+(`contract/openapi.json`) describes 122 operations and the server serves the 122.
 
 Merged on 2026-12-25 after the takeover: torrent-mate#1516 (double-encoded provider texts),
 torrent-mate#1460 (a journey its own triage skips is closed), torrent-mate#1494 (a withheld
@@ -34,26 +35,35 @@ replacement is said), torrent-mate#1528 (the three file-loss paths), torrent-mat
 obligations judged and stamped on what is true), torrent-mate#1529 (the quality profile saves,
 Réglages), torrent-mate#1533 (Système, library, add and follow-engine screens).
 
+Merged on 2026-12-26: torrent-mate#1536 (a complete download the triage leaves alone is said),
+torrent-mate#1538 and torrent-mate#1539 (what the journeys played on dev found false, by area),
+torrent-mate#1537 (« Remplacer » a film the library holds, behind a confirmation), torrent-mate#1540
+(the cost limits: a size ceiling and freeleech-only trackers), torrent-mate#1541 and
+torrent-mate#1542 (what the second reading of the preprod found false, by area).
+
 ## 3. The journeys
 
 The product is done when each works end to end on the preprod (§ 4, « Done »). « Played » means run
-for real on the application since 2026-12-25; until then a journey's state is what the code and the
-earlier sessions' traces say, which is not a proof. A reading of the preprod's screens at phone width
-was made on 2026-12-25 at `5336d1d64` (before the last five merges): what it confirmed and is still
-true is in `BUGS.md`.
+for real on the application since 2026-12-25. The ten were played end to end on dev between
+2026-12-25 and 2026-12-26; « add a film » was played again on 2026-12-26 under the cost limits, from
+the tap on « Ajouter » to Plex's agreement in 3 min 01 s, with one download. The preprod's screens
+were then read at phone width, on 2026-12-25 at `5336d1d64` and again on 2026-12-26, once the fixes
+merged until then were deployed. What these found is fixed (§ 2) or listed in `BUGS.md`; a journey's
+state below is what `BUGS.md` still lists for it. Playing a journey on dev and reading the preprod's
+screens is not the operator's test of the preprod, which is still to come (§ 4).
 
 | Journey | State |
 | --- | --- |
-| Sign-in: password, Plex | not played; Plex sign-in on the preprod depends on its environment file |
-| Add a film: search, download, filing, Plex | not played; earlier agents' downloads on dev were filed |
-| Follow a show and receive its episodes | not played; the preprod holds no follow |
-| Acquisition's three tabs tell the truth | not played; screens read on the preprod, fixes merged since |
-| Library: browse, sheet, delete | not played; screens read on the preprod |
-| Trackers, ratio, seeding obligations | not played; screens read on the preprod; the obligation defects are fixed (torrent-mate#1527) |
-| Settings: quality profile, ranking, trackers | not played; the quality profile screen saves since torrent-mate#1529 |
-| Système and Maintenance | not played; screens read on the preprod, fixes merged since |
-| Notifications | not played; no push was received on his phone for a real filing |
-| Accounts | not played |
+| Sign-in: password, Plex | played on dev. Left: a whole Plex sign-in played by him on the preprod, and the wording for a Plex server that is not configured [741]; the password door answers « Identifiants invalides » to a proxy's 502 [666] |
+| Add a film: search, download, filing, Plex | played on dev, the last time under the cost limits: searched, taken, downloaded, filed and confirmed by Plex. Left: the film's card leaves the three tabs while the Plex check is still owed; nothing on screen says the size ceiling refused other releases, nor that the release taken was freeleech; the limits' refusal card and the freeleech-only filter are not played; « Remplacer » a held film is built (torrent-mate#1537) and not played |
+| Follow a show and receive its episodes | played on dev. Left: a spin-off's release may be taken for its parent show (not established) [798]; the server still queues a search for a paused follow; the season airing rules [706] |
+| Acquisition's three tabs tell the truth | played on dev. Left: two screens still addressed by a title [736, 643]; a complete download the triage keeps is said, and no act of the interface ends its request; a complete download the arrival watch will not take stays « En cours » with no reason (code, not seen); a hand pick a cost limit refuses says nothing of the limit |
+| Library: browse, sheet, delete | played on dev. Left: a failed first read is drawn as an empty library [651]; a medium whose id sits in two folders cannot be deleted from the screen [750]; the delete dialog says before the act only the seeding debts the client shows; a rescrape refuses a title differing only in form [962], and a show's rescrape renames an unlisted episode [664] |
+| Trackers, ratio, seeding obligations | played on dev. Left: the date a refused deletion names is not the deadline the card serves (`BUGS.md` § 2); the ratio margin has no figure on the tracker's panel; « 0 h partagées » under an hour of seeding |
+| Settings: quality profile, ranking, trackers | played on dev; both cost limits were set from Réglages and read back in the overlay. Left: a path setting is not checked where typed; a category rule's empty pattern [668]; the rubric « Comment ils sont nommés » |
+| Système and Maintenance | played on dev. Left: Système's figures against Réglages and the library [760]; a prime that found nothing reads « code de sortie 1 »; what « Erreurs de code » counts (a decision); the levers and the restart say nothing, or too early [666]; the token « DRY-RUN » in a command's French output |
+| Notifications | played on dev: the filing of the film of 2026-12-26 pushed to one device. Left: a scheduled job that fails pushes nothing; a push the health check sent is kept nowhere readable; a push received on his phone for a filing on the preprod (§ 5) |
+| Accounts | played on dev. Left: a password change keeps sessions open and a requester reads every requester's decisions [653]; « Comptes » offers a right's switch the server refuses [651] |
 
 ## 4. What comes next
 
@@ -67,7 +77,9 @@ His word: « 2 vagues, A puis C ».
 
 - **Wave 1 — Saturday 2026-12-26, evening.** The ten journeys of § 3 played end to end by the session
   on dev, then read on the preprod at phone width; no known defect that loses a file or touches the
-  ratio; a short list of what is left.
+  ratio; a short list of what is left. Standing on 2026-12-26: the ten are played and the preprod
+  read (§ 3); `BUGS.md` § 1 is empty; its § 2 holds two entries, one not established and one a date
+  wrongly said, neither shown to spend ratio; the short list is § 3's « Left ».
 - **Wave 2 — Tuesday 2026-12-29, evening.** `BUGS.md` emptied, cosmetics included.
 
 ### The proof page, at each delivery
@@ -82,17 +94,22 @@ travail ». Production moves to v1 once these are delivered, target mid-January 
 
 1. the two waves;
 2. his test of the preprod, and his returns fixed;
-3. what the switchover needs: the settings validated on dev and the preprod carried to production's
-   configuration, the data take-over (`personalscraper/app/reprise/`), the backup (§ 5);
-4. the ratio module in its form B: the per-tracker ledger and the stored ratio cost of each release
-   (§ 5, « The ratio module »).
+3. what the switchover needs (detail in § 5, « The switchover's own needs »):
+   - the encrypted backup of the secrets, which needs his key pair (he gives the public half);
+   - the settings validated on dev and the preprod carried to production's overlay, `config-prod`;
+   - a rehearsal of the data take-over (`personalscraper/app/reprise/`) on his real data, before the
+     run of the day;
+4. the ratio module in its form B (§ 5, « The ratio module »). Its first brick is merged: the cost
+   limits (`acquire.max_release_size_gb`, `acquire.freeleech_only_trackers`, torrent-mate#1540). The
+   per-tracker ledger and forecast, the stored cost of each release and the cost-aware ranking are
+   still to build.
 
 Everything else he asked and is not delivered is built afterwards, on v1 in production (§ 5).
 
 ### Test downloads
 
 - The agents' tests (1 to 2 GB in all) take first on draupnirr or v3x, and on c411 only in freeleech.
-  His own tests on the preprod are free.
+  His own tests on the preprod are free. On dev the cost limits now hold the engine to it (§ 1).
 - The agents' leftover torrents — his word: « A, et on trouve si y'a des trucs inutiles (non branché,
   oublié) qui traine sur le disque SSD pour faire de la place également. Et on privilégie pour les
   tests des choses qui vont avoir une forte demande et dont on va pouvoir rentabilisé en ratio (faire
@@ -125,17 +142,18 @@ with its references, never repaired (`docs/reference/method.md`, point 6).
 
 One line per goal: the goal, his words with their date where a document quotes them, what is missing.
 Read in the code at `143e3897b` on 2026-12-25 against every request found in his documents and in the
-earlier plans; what torrent-mate#1527, #1528, #1529 and #1533 delivered since is taken out. A goal
-that is delivered, or that a later word of his replaced, is not here.
+earlier plans; what torrent-mate#1527, #1528, #1529 and #1533 delivered since is taken out, and on
+2026-12-26 what torrent-mate#1536 to #1542 delivered. A goal that is delivered, or that a later word
+of his replaced, is not here.
 
 ### Before the switchover
 
 - **v1 replaces the shipped application** — « TOUS les écrans sont à redessiner. Tous. »
   (2026-08-19). Missing: the switchover itself, and his test on Mac and Android of a working
-  application; no journey of § 3 is played.
+  application; the journeys of § 3 are played on dev, not yet by him.
 - **The follow module** (a followed list, detection, automatic grab of new episodes on every tracker)
-  — asked on 2026-06-01. Built and wired; missing: the journey played on v1 (follow a show, an episode
-  airs, it is grabbed, filed, seen in Plex).
+  — asked on 2026-06-01. Built and wired, and its journey played on dev (§ 3); missing: the same on the
+  preprod, by him (follow a show, an episode airs, it is grabbed, filed, seen in Plex).
 - **Plex sign-in** — « je peux pas me connecté avec le SSO plex, c'est un bug » (2026-12-23). Missing:
   one whole sign-in played by him on the preprod, and the wording for a Plex server that is not
   configured (`BUGS.md` [741]).
@@ -144,8 +162,8 @@ that is delivered, or that a later word of his replaced, is not here.
   notification push » (2026-12-23). The sender is merged (torrent-mate#1445); missing: the push
   received, which needs the FCM service-account file in the preprod's environment.
 - **Three isolated environments, each wholly functional** (delete, add, pipelines, watcher, purge) —
-  his order of 2026-12-12. Missing: the dev supervisor declared in a committed PM2 file; Découvrir's
-  recommendation sources in the preprod overlay (`BUGS.md` [944]); the journeys played on both.
+  his order of 2026-12-12. Missing: the dev supervisor declared in a committed PM2 file; the journeys
+  played on the preprod.
 - **The pipeline's states readable per medium, each with a clear French label.** Missing: a « renamed »
   state on the medium's ladder, or his word that sorting and identification cover it; each state read
   on the real application at phone width.
@@ -156,9 +174,10 @@ that is delivered, or that a later word of his replaced, is not here.
   anomaly. The cross-check exists (`scripts/check-acquisition-coherence.py`) and nothing runs it;
   missing: one run at zero anomaly on the preprod's data before he tests, and its equivalent for
   staging and the library.
-- **A confirmed replacement of a film the library holds.** Missing: the act itself (`BUGS.md` [1012],
-  server half in the draft torrent-mate#1524). A film's follow also ends at the library scan after the
-  filing, where his ruling of 2026-09-15 ends it once confirmed in Plex.
+- **A confirmed replacement of a film the library holds.** The act is built, contract, server and
+  screen (torrent-mate#1537); missing: it played on the running application. A film's follow also
+  ends at the filing, where his ruling of 2026-09-15 ends it once confirmed in Plex: on dev the card
+  left the three tabs about 50 s before Plex agreed (`BUGS.md` § 3).
 - **The manual check of new episodes says « X détectés, Y disponibles, Z récupérés » or the real
   error.** Missing: the manual run is a detection alone, so the last two figures never come.
 - **No library medium without a provider id; delete by id only; a duplicated id refused until
@@ -180,10 +199,12 @@ that is delivered, or that a later word of his replaced, is not here.
   - *Data take-over* (follows with their profiles, open and abandoned asks with the releases tried,
     seeding obligations and ratio states, cross-seed history, the destructive journal; the index
     rebuilt by a full scan). The tool is built and never ran against production; missing: a check that
-    each of the six families has its carried line, and the run of the day.
+    each of the six families has its carried line, a rehearsal on his real data, and the run of the
+    day.
   - *Backup* (daily snapshots, weekly copy, an encrypted archive of the secrets — his ruling B of
     2026-12-21). The snapshots and the weekly copy run on the machine; missing: the secrets archive,
-    which waits for his public certificate; the scripts versioned; a paragraph in `operations.md`.
+    which waits for his key pair (his public certificate); the scripts versioned; a paragraph in
+    `operations.md`.
   - *digitalcore in production* — « 2 nouveaux trackers : https://torr9.net/ et
     https://digitalcore.club/ » (2026-06-01). On in dev and on the preprod; it reaches production
     with v1. His later word (2026-10-04) says its releases rarely hold French audio, so the language
@@ -203,6 +224,9 @@ copies of one release, a ranking criterion on the tracker's standing that no con
 Two hard limits bound what a grab may cost, unset by default: a size ceiling
 (`acquire.max_release_size_gb`) and the trackers taken in freeleech only
 (`acquire.freeleech_only_trackers`); the stored candidate keeps whether its tracker states it freeleech.
+These cost limits (torrent-mate#1540) are the module's first brick. The ceiling was seen at work on a
+real search on dev on 2026-12-26; the freeleech-only filter and the limits' refusal card were not
+(`BUGS.md` § 3).
 Nothing keeps a ledger, a ratio cost or a yield; nothing downloads to seed. The module left the plans
 on 2026-12-15 (torrent-mate#1304); the issues torrent-mate#173, torrent-mate#175 and torrent-mate#176
 are still open.
